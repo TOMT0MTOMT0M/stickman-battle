@@ -31,10 +31,11 @@ GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier
 
 ## Commandes
 
-À compléter quand le workspace existe :
 - Tests de la simulation : `cargo test -p sb_sim`
 - Lint : `cargo clippy --workspace --all-targets -- -D warnings`
 - Formatage : `cargo fmt --all`
+- Garde-fous de `sb_sim` (flottants, `HashMap`) : `bash scripts/ci/check-no-floats.sh`, et `bash scripts/ci/test-guards.sh` pour vérifier qu'ils mordent
+- Pont Godot sans affichage : `cargo build`, puis `bash scripts/ci/godot-smoke.sh` (demande `GODOT4_BIN`)
 
 ## Façon de travailler
 

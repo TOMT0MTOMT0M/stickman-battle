@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["crates/sb_sim", "crates/sb_godot"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+# Versions figées (ADR 0002) : ne pas les monter sans accord de l'équipe.
+[workspace.dependencies]
+godot = { version = "=0.5.6", features = ["api-4-7"] }
+sb_sim = { path = "crates/sb_sim" }
+
+[profile.release]
+# Un dépassement arrête la partie au lieu de la désynchroniser en silence (ADR 0002).
+overflow-checks = true

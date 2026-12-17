@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  GODOT_VERSION: 4.7.2-stable
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            godot: linux.x86_64
+            godot_sha256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+          - os: windows-latest
+            godot: win64.exe
+            godot_sha256: 731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: No floats in sb_sim
+        run: bash scripts/ci/check-no-floats.sh
+      - name: Determinism guards reject forbidden code
+        run: bash scripts/ci/test-guards.sh
+      - name: Test (debug)
+        run: cargo test --locked --workspace
+      - name: Test the simulation (release)
+        run: cargo test --locked -p sb_sim --release
+      - name: Install Godot
+        run: |
+          zip="Godot_v${GODOT_VERSION}_${{ matrix.godot }}.zip"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/$zip"
+          echo "${{ matrix.godot_sha256 }}  $zip" | sha256sum -c -
+          # The Windows runner has no unzip.
+          if command -v unzip; then unzip -q "$zip" -d godot-bin; else 7z x -ogodot-bin "$zip"; fi
+          bin=$(ls godot-bin/*console.exe 2>/dev/null || ls godot-bin/Godot_*)
+          echo "GODOT4_BIN=$PWD/$bin" >> "$GITHUB_ENV"
+      - name: Godot loads the Rust bridge
+        run: |
+          cargo build --locked --workspace
+          bash scripts/ci/godot-smoke.sh
