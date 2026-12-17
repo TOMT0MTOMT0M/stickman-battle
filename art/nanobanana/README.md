@@ -1,6 +1,6 @@
 # Prototypes visuels — Nano Banana
 
-16 images pour fixer la DA de Stickman Battle, en 4 lots. Le détail de chaque image est dans le doc de cadrage du projet.
+16 images pour fixer la DA de Stickman Battle, en 4 lots. Les décisions tirées de ces images sont dans docs/guide-de-style.md.
 
 ## Installation (une fois)
 

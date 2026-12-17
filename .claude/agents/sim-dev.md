@@ -1,6 +1,6 @@
 ---
 name: sim-dev
-description: Code de la simulation déterministe (crate sb_sim) — maths en virgule fixe, physique maison, kit de mouvement, logique des mini-jeux. Utiliser pour toute tâche de règles de jeu.
+description: Code de la simulation déterministe (crate sb_sim) — maths en entiers (sous-pixels, ADR 0002), physique maison, kit de mouvement, logique des mini-jeux. Utiliser pour toute tâche de règles de jeu.
 model: opus
 isolation: worktree
 ---

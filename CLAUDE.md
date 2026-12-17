@@ -1,7 +1,7 @@
 # Stickman Battle
 
 Collection de mini-jeux compétitifs en ligne (2 à 8 joueurs), stickmen en 2D, sortie Steam.
-GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier de janvier, étude de marché) : `docs/gdd/`, lecture seule. Les valeurs chiffrées du kit de mouvement sont dans les fiches du prototype, en unités de simulation (voir ADR 0003 pour l'échelle d'affichage). Cadrage et workflow : `docs/`.
+GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier de janvier, étude de marché) : `docs/gdd/`, lecture seule. Les valeurs chiffrées du kit de mouvement sont dans les fiches du prototype, en unités de simulation (voir ADR 0003 pour l'échelle d'affichage). Les ADR (`docs/adr/`) font foi pour les décisions techniques.
 
 ## Architecture (voir docs/adr/)
 
@@ -14,7 +14,7 @@ GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier
 
 ## Règles de la simulation (sans exception)
 
-- Aucun flottant dans `sb_sim` : virgule fixe (crate `fixed`). Le lint `clippy::float_arithmetic` y est en erreur.
+- Aucun flottant dans `sb_sim` : entiers en sous-pixels, 1 px = 256 unités (ADR 0002). Le lint `clippy::float_arithmetic` y est en erreur.
 - Pas de `HashMap` ni `HashSet` (ordre non déterministe) : `BTreeMap`, `Vec` ou tableaux.
 - Pas d'horloge système ni de hasard système : uniquement le tirage à graine fourni par la partie.
 - L'état complet d'un mini-jeu se clone vite et reste petit (le rollback le sauvegarde à chaque pas).

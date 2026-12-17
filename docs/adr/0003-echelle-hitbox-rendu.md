@@ -1,6 +1,6 @@
 # 0003 — Échelle d'affichage, hitbox et rendu du stickman
 
-- Statut : Proposé (Tom valide)
+- Statut : Accepté (Tom, 2026-12-17)
 - Date : 2026-12-17
 
 ## Contexte
@@ -16,7 +16,11 @@ Les « Fiches du prototype » donnent toutes les valeurs (kit de mouvement, arè
 5. **Tête** : petite tête pleine, diamètre d'environ 18 % de la hauteur du stickman (planche 01b, choix de Tom). Elle reste dans la boîte du corps.
 6. **Rendu** : les membres du côté éloigné sont dessinés en premier, dans une teinte plus sombre et opaque (jamais de transparence), pour lire les poses et les gardes.
 
-## Point ouvert
+## Précision (Tom, 2026-12-17)
+
+Le « 1920 × 1080 » des fiches désigne la taille de l'écran, pas celle de l'arène. Une arène à caméra fixe tient dans la zone visible, soit 1 418 × 798 unités au plus. C'est aussi le cas de l'arène de test du jalon 1.
+
+## Point tranché
 
 - **Dash** : tranché par Hugo le 17 décembre 2026. Le dash garde la même boîte que debout (28 × 96) ; il est plus dur à toucher seulement parce qu'il va vite. La règle « ce qu'on voit est ce qui compte » impose donc de limiter l'inclinaison du dessin pendant le dash pour que le corps reste dans la boîte.
 

@@ -2,13 +2,15 @@
 
 Par défaut, une session sur Fable orchestre et délègue à des sous-agents qui ont chacun leur modèle et leur worktree (`.claude/agents/`). C'est déjà du travail en parallèle, et c'est le mode normal.
 
-Un essaim (équipe d'agents ou workflow dynamique) coûte beaucoup plus de tokens : chaque agent consomme son propre quota. On le réserve aux moments où le parallèle rapporte vraiment. Ils sont listés ci-dessous, dans l'ordre où ils arrivent dans le projet.
+On travaille dans l'onglet Code de Claude Desktop. Il lit la même configuration que le terminal (`CLAUDE.md`, `.claude/`, hooks, skills) et affiche les sous-agents et les workflows dans son panneau des tâches. Seules les équipes d'agents (agent teams) n'y existent pas : on les remplace par des workflows dynamiques.
+
+Un essaim (workflow dynamique) coûte beaucoup plus de tokens : chaque agent consomme son propre quota. On le réserve aux moments où le parallèle rapporte vraiment. Ils sont listés ci-dessous, dans l'ordre où ils arrivent dans le projet.
 
 ## Réglages
 
-- Les équipes d'agents sont expérimentales et désactivées par défaut. On les active pour une seule session, sans toucher aux réglages du dépôt :
-  `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 claude --model fable`
-  Une fois activées, un sous-agent que Claude nomme se lance comme coéquipier : c'est pour ça qu'on ne les laisse pas activées en permanence.
+- Modèle Fable dans le sélecteur sous la zone de saisie. Mode Auto ou Accept edits pour le code, Plan pour préparer une spec.
+- Pour une session qui doit travailler à part (une tâche de code par exemple), activer « Worktree » avant de la démarrer.
+- Les équipes d'agents n'existent que dans le terminal. On ne s'en sert pas : les moments 2 et 3 passent par des workflows dynamiques.
 - Les workflows dynamiques se lancent avec le mot `ultracode` dans le prompt, ou en demandant « use a workflow ». On garde `/config workflowSizeGuideline=small` ou `medium` tant qu'on n'a pas mesuré le coût d'un essai.
 - Avant un gros run : `/usage`, et passer les étapes simples sur Sonnet ou Haiku.
 
@@ -20,24 +22,24 @@ Dès que la spec fixe l'état exposé par `sb_sim` à Godot (positions, poses, c
 La spec 001 est validée et l'interface d'état est fixée. Lance en parallèle sim-dev sur le kit de mouvement dans sb_sim, et godot-dev sur l'arène de test et le rendu du stickman en squelette, avec un état factice qui respecte l'interface. Chacun dans son worktree. Quand les deux ont fini, branche le vrai état sur le rendu, puis demande au reviewer de relire les deux contre la spec 001.
 ```
 
-## 2. Relecture d'une PR critique (équipe de 3)
+## 2. Relecture d'une PR critique (workflow, 3 relecteurs)
 
 Pour toute PR qui touche au réseau, au rollback ou aux règles d'un jeu.
 
 ```
-Crée une équipe de 3 relecteurs pour la PR #<n>, chacun en lecture seule et sur Opus :
+ultracode: relis la PR #<n> avec 3 relecteurs en parallèle, chacun en lecture seule et sur Opus (agent reviewer) :
 - un sur le déterminisme de sb_sim (flottants, collections, horloge, tirage, taille de l'état) ;
 - un sur le rollback et le réseau (sauvegarde et restauration de l'état, délai d'entrée, test de synchronisation) ;
 - un sur la conformité aux fiches du prototype et à l'étude game feel (valeurs, durées en images, fenêtres).
 Chacun rend ses points avec fichier et ligne, sans le style. Fais la synthèse et classe par gravité.
 ```
 
-## 3. Chasse à une désynchronisation (équipe à hypothèses concurrentes)
+## 3. Chasse à une désynchronisation (workflow à hypothèses concurrentes)
 
 Quand le test de synchronisation ou un replay de référence échoue et que la cause n'est pas évidente.
 
 ```
-Le test de synchronisation échoue sur <jeu> à partir du pas <n>. Crée une équipe de 4 enquêteurs, chacun avec une hypothèse : ordre de parcours d'une collection, état non sauvegardé par le rollback, calcul dépendant de la plateforme, entrée appliquée au mauvais pas. Qu'ils essaient de réfuter les hypothèses des autres. Garde celle qui survit, puis écris le test qui la reproduit avant toute correction.
+Le test de synchronisation échoue sur <jeu> à partir du pas <n>. ultracode: lance 4 enquêteurs en parallèle, chacun avec une hypothèse : ordre de parcours d'une collection, état non sauvegardé par le rollback, calcul dépendant de la plateforme, entrée appliquée au mauvais pas. Chacun cherche une preuve pour ou contre la sienne, sans rien corriger. Ensuite, un dernier agent confronte les quatre rapports et garde l'hypothèse qui tient. Écris le test qui la reproduit avant toute correction.
 ```
 
 ## 4. Production des mini-jeux, après le jalon 6 (workflow dynamique)
@@ -63,7 +65,7 @@ ultracode: audite chaque module de crates/sb_sim/src/games/ pour le déterminism
 ```
 
 ```
-ultracode: pour chaque mini-jeu, enregistre 5 secondes en mode Movie Maker de Godot, puis fais vérifier chaque capture par un agent contre docs/guide-de-style : couleurs réservées, échelle du stickman, décor qui imite un signal de jeu, lisibilité à 8 joueurs.
+ultracode: pour chaque mini-jeu, enregistre 5 secondes en mode Movie Maker de Godot, puis fais vérifier chaque capture par un agent contre docs/guide-de-style.md : couleurs réservées, échelle du stickman, décor qui imite un signal de jeu, lisibilité à 8 joueurs.
 ```
 
 ## Ce qu'on ne fait pas

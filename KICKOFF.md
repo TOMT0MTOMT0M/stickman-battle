@@ -13,7 +13,7 @@ claude --model fable --permission-mode plan
 Prompt :
 
 ```
-On démarre Stickman Battle. Lis CLAUDE.md, les docs de Hugo dans docs/gdd/ (GDD, fiches du prototype, comparatif, roadmap, dossier de janvier), docs/cadrage.md, docs/workflow.md et les ADR existants (0001 stack Godot + Rust, 0003 échelle et hitbox, 0004 périmètre v1).
+On démarre Stickman Battle. Lis CLAUDE.md, les docs de Hugo dans docs/gdd/ (GDD, fiches du prototype, comparatif, roadmap, dossier de janvier), docs/guide-de-style.md, docs/recherches-2026-12.md et les ADR existants (0001 stack Godot + Rust, 0003 échelle et hitbox, 0004 périmètre v1).
 
 Objectif de cette session : préparer le jalon 1, sans écrire de code.
 
