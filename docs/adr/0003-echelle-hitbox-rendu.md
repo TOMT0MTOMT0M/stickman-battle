@@ -9,16 +9,18 @@ Les « Fiches du prototype » donnent toutes les valeurs (kit de mouvement, arè
 
 ## Décision
 
-1. **Échelle** : la simulation garde exactement les unités et les valeurs des fiches (stickman de 96 unités). L'affichage applique un zoom de 130/96, soit environ ×1,35. À l'écran, le stickman fait 130 px et tout garde les mêmes proportions : un saut reste « environ 2 corps ».
-2. **Conséquences à l'écran (1080p)** : l'écran montre une zone de 1 418 × 798 unités. L'arène du sabre (1 280 × 600 unités) occupe 1 728 × 810 px. La plateforme du Roi au départ (1 400 unités) occupe 1 890 px, presque toute la largeur. Les jeux plus larges que l'écran utilisent une caméra qui suit, comme déjà prévu pour le parkour.
+1. **Échelle** : la simulation garde exactement les valeurs des fiches, en px de simulation (stickman de 96 px). L'affichage applique un zoom de 130/96, soit environ ×1,35. À l'écran, le stickman fait 130 px et tout garde les mêmes proportions : un saut reste « environ 2 corps ».
+2. **Conséquences à l'écran (1080p)** : l'écran montre une zone d'un peu moins de 1 418 × 798 px de simulation. L'arène du sabre (1 280 × 600 px de simulation) occupe 1 728 × 810 px à l'écran. La plateforme du Roi au départ (1 400 px de simulation) occupe 1 890 px à l'écran, presque toute la largeur. Les jeux plus larges que l'écran utilisent une caméra qui suit, comme déjà prévu pour le parkour.
 3. **Le zoom est un réglage** : une constante unique, à ajuster pendant les tests sans toucher aux règles.
-4. **Hitbox** : on est touché sur la boîte du corps (28 × 96 unités debout, 28 × 48 en glissade), et le dessin du corps (tête, torse, jambes) reste dans cette boîte. Les bras qui sortent en course n'ont pas de hitbox. Une attaque a sa propre zone de coup (sa portée), dessinée par le bras et l'arme. Le mode Entraînement affiche les deux.
+4. **Hitbox** : on est touché sur la boîte du corps (28 × 96 px de simulation debout, 28 × 48 en glissade), et le dessin du corps (tête, torse, jambes) reste dans cette boîte. Les bras qui sortent en course n'ont pas de hitbox. Une attaque a sa propre zone de coup (sa portée), dessinée par le bras et l'arme. Le mode Entraînement affiche les deux.
 5. **Tête** : petite tête pleine, diamètre d'environ 18 % de la hauteur du stickman (planche 01b, choix de Tom). Elle reste dans la boîte du corps.
 6. **Rendu** : les membres du côté éloigné sont dessinés en premier, dans une teinte plus sombre et opaque (jamais de transparence), pour lire les poses et les gardes.
 
 ## Précision (Tom, 2026-12-17)
 
-Le « 1920 × 1080 » des fiches désigne la taille de l'écran, pas celle de l'arène. Une arène à caméra fixe tient dans la zone visible, soit 1 418 × 798 unités au plus. C'est aussi le cas de l'arène de test du jalon 1.
+Le « 1920 × 1080 » des fiches désigne la taille de l'écran, pas celle de l'arène. Une arène à caméra fixe tient dans la zone visible, soit 1 417 × 797 px de simulation au plus. C'est aussi le cas de l'arène de test du jalon 1.
+
+« Unité » veut dire 1/256 px de simulation, partout (ADR 0002). Les longueurs des fiches sont en px de simulation, à ne pas confondre avec les px à l'écran.
 
 ## Point tranché
 
@@ -32,4 +34,4 @@ Le « 1920 × 1080 » des fiches désigne la taille de l'écran, pas celle de l'
 ## Conséquences
 
 - Toutes les fiches restent valables telles quelles pour le code.
-- Les dessins d'arènes et de parcours se font en unités de simulation.
+- Les dessins d'arènes et de parcours se font en px de simulation.

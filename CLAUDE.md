@@ -1,7 +1,7 @@
 # Stickman Battle
 
 Collection de mini-jeux compétitifs en ligne (2 à 8 joueurs), stickmen en 2D, sortie Steam.
-GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier de janvier, étude de marché) : `docs/gdd/`, lecture seule. Les valeurs chiffrées du kit de mouvement sont dans les fiches du prototype, en unités de simulation (voir ADR 0003 pour l'échelle d'affichage). Les ADR (`docs/adr/`) font foi pour les décisions techniques.
+GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier de janvier, étude de marché) : `docs/gdd/`, lecture seule. Les valeurs chiffrées du kit de mouvement sont dans les fiches du prototype, en px de simulation (voir ADR 0003 pour l'échelle d'affichage). Les ADR (`docs/adr/`) font foi pour les décisions techniques.
 
 ## Architecture (voir docs/adr/)
 
