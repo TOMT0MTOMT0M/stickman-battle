@@ -1,8 +1,15 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" path="res://bands.gd" id="2_bands"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
 
 [node name="Camera" type="Camera2D" parent="."]
+
+[node name="BandsLayer" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="Bands" type="Node2D" parent="BandsLayer"]
+script = ExtResource("2_bands")

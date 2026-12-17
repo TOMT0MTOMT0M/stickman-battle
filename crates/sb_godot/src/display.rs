@@ -20,6 +20,7 @@ fn rect2(r: PxRect) -> Rect2 {
 #[class(init, base = RefCounted)]
 struct SimDisplay {
     game: Option<Sandbox>,
+    arena: Option<ArenaId>,
     clock: StepClock,
     base: Base<RefCounted>,
 }
@@ -48,6 +49,7 @@ impl SimDisplay {
             return false;
         }
         self.game = Some(Sandbox::new(players, seed as u64, id));
+        self.arena = Some(id);
         self.clock = StepClock::default();
         true
     }
@@ -58,11 +60,11 @@ impl SimDisplay {
     #[func]
     fn update(&mut self, delta: f64) {
         let steps = self.clock.push(delta);
-        let Some(game) = self.game.as_mut() else {
+        let (Some(game), Some(arena)) = (self.game.as_mut(), self.arena) else {
             return;
         };
         for _ in 0..steps {
-            let input = scripted_input(game.step());
+            let input = scripted_input(game.step(), arena);
             let inputs = vec![input; game.player_count()];
             game.advance(&inputs);
         }
@@ -74,6 +76,23 @@ impl SimDisplay {
         self.game.as_ref().map_or(Rect2::default(), |g| {
             rect2(view::rect_to_px(g.arena().frame))
         })
+    }
+
+    /// Centre de la caméra, en px de simulation (critère 33). `visible` : taille de la zone
+    /// montrée, en px de simulation (taille du viewport divisée par le zoom). Horizontalement,
+    /// elle suit la position AFFICHÉE du joueur 0 (même alpha que le dessin), bloquée aux bouts
+    /// du cadre ; verticalement, elle reste au milieu du cadre. Calcul dans `view.rs`.
+    #[func]
+    fn camera_center_px(&self, visible: Vector2) -> Vector2 {
+        let Some(game) = self.game.as_ref() else {
+            return Vector2::ZERO;
+        };
+        let frame = view::rect_to_px(game.arena().frame);
+        let shown_x = self
+            .view_of(0)
+            .map_or(0.0, |v| view::interpolated_pos(&v, self.clock.alpha()).x);
+        let x = view::camera_center_x(shown_x, frame.pos.x, frame.size.x, f64::from(visible.x));
+        Vector2::new(x as f32, (frame.pos.y + frame.size.y / 2.0) as f32)
     }
 
     /// Solides de l'arène, en px de simulation.
@@ -118,10 +137,17 @@ impl SimDisplay {
     }
 }
 
-/// Entrée scriptée provisoire, en fonction du numéro de pas déjà simulé.
-fn scripted_input(step: u32) -> StepInput {
-    let phase = step % 240;
-    let horizontal = if phase < 120 {
+/// Entrée scriptée provisoire, en fonction du numéro de pas déjà simulé (tâche 11 : à remplacer
+/// par les vraies entrées). Elle va à droite, puis à gauche, puis réapparaît au départ. Sur la
+/// piste, chaque trajet dure 480 pas (4 320 px à 9 px par pas) : assez pour traverser les 4 000 px
+/// et rester un moment contre chaque bout, sans quoi on ne verrait jamais la caméra bloquée.
+fn scripted_input(step: u32, arena: ArenaId) -> StepInput {
+    let leg = match arena {
+        ArenaId::TestArena => 120,
+        ArenaId::TestTrack => 480,
+    };
+    let phase = step % (2 * leg);
+    let horizontal = if phase < leg {
         Horizontal::Right
     } else {
         Horizontal::Left
