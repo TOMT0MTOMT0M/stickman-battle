@@ -25,3 +25,4 @@ run() {
 
 run --script res://tests/bridge_smoke.gd || exit 1
 run --quit-after 10 || exit 1
+run --script res://tests/input_reader_test.gd || exit 1

@@ -2,6 +2,9 @@
 
 use godot::prelude::*;
 
+mod input;
+mod input_reader;
+
 struct StickmanBattleExtension;
 
 #[gdextension]
