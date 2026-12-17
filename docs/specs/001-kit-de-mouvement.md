@@ -6,7 +6,7 @@ Un stickman jouable sur un PC, au clavier et à la manette, avec le kit de mouve
 
 Sources : `docs/gdd/Fiches du prototype.pdf` (kit de mouvement), `docs/gdd/Etude game feel.pdf` (règles de mouvement), `docs/gdd/Equipe outils et jalons.pdf` (jalon 1), ADR 0001, 0002, 0003 et 0005, `docs/guide-de-style.md` (proportions, couleurs et poses). En cas d'écart, les ADR priment sur le guide.
 
-Les longueurs et vitesses sont en unités des fiches (px de simulation, stickman de 96 px). Le signe **(H)** marque une valeur provisoire, en attente de la réponse de Hugo.
+Les longueurs et vitesses sont en unités des fiches (px de simulation, stickman de 96 px). Le signe **(H)** marque une valeur choisie par Claude à la demande de Tom, que Hugo peut encore changer.
 
 ### Convention : compter les images
 
@@ -179,7 +179,7 @@ Les tâches 3 à 7b (`sb_sim`) et 8 à 10 (`godot/`, `sb_godot`) avancent en par
 
 ## Questions pour Hugo
 
-Les valeurs marquées (H) servent en attendant les réponses. Détail et calculs dans `docs/questions/2026-12-17-contradictions.md`, questions J1 à J18.
+Aucune ne bloque le code. Les valeurs marquées (H) sont retenues à titre provisoire et seront jugées à la tâche 13. Détail et calculs dans `docs/questions/2026-12-17-contradictions.md`, questions J1 à J18.
 
 ## Questions pour Tom
 

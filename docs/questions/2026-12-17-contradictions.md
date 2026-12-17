@@ -2,13 +2,15 @@
 
 Relevé fait en préparant le jalon 1. Les documents de Hugo ne sont pas modifiés ici : c'est à Hugo d'y reporter ses réponses.
 
-## Questions pour Hugo
+## Questions de design
+
+**Statut : réponses provisoires.** Le 17 décembre 2026, Tom a demandé à Claude d'y répondre. Hugo ne les a pas encore vues et peut toutes les changer. La poussière au dash (S7) et le Next Fest (S13) ne sont que des propositions contraires au GDD : elles attendent son accord. Une fois d'accord, Hugo les reporte dans le GDD ou les fiches.
 
 ### Jalon 1 (kit de mouvement)
 
-Le code utilise la proposition en attendant la réponse.
+Les 18 propositions sont retenues telles quelles. Le code les utilise, et elles se règlent à la séance de ressenti (tâche 13 de la spec 001).
 
-| # | Question | Proposition |
+| # | Question | Réponse retenue |
 |---|---|---|
 | J1 | **Bunnyhop.** Si l'excès de vitesse retombe de 1 200 px/s² en l'air, un saut en fait perdre environ 850 px/s, alors qu'un bunnyhop en gagne 43. Il ne servirait à rien. Où l'excès doit-il retomber ? | En l'air, seulement au-dessus de 864 px/s |
 | J2 | **Gravité au sommet.** Aucune valeur dans l'étude game feel. Combien, et combien de temps ? Maintenir le bouton ne doit pas faire sauter plus haut. | 50 % pendant 6 images au plus, à partir du sommet |
@@ -31,21 +33,21 @@ Le code utilise la proposition en attendant la réponse.
 
 ### Jalons suivants
 
-| # | Jeu ou sujet | Question |
-|---|---|---|
-| S1 | Flow | Un seul fantôme, en solo seulement. En versus, voit-on encore les autres joueurs courir en direct ? |
-| S2 | Flow en soirée | 90 s d'essais libres (GDD, paquet 45) ou course unique avec 15 s pour finir (fiches) ? |
-| S3 | Last Stand | Rétrécissement toutes les 15 s (GDD) ou 10 s (fiches) ? |
-| S4 | Sword Art | Les murs se rapprochent après 30 s sans touche (GDD) et la manche s'arrête à 45 s (fiches) : les deux ? |
-| S5 | Sword Art | Bas veut dire garde basse et glissade. Laquelle garde-t-on ? |
-| S6 | Trails | Les zones rouge-orangé restent, comme vrai danger, redessinées avec une forme reconnaissable (par exemple une rangée de pics le long du mur). Que se passe-t-il exactement quand on les touche ? |
-| S7 | Dash | Poussière au dash (paquet 39) ou aucune particule (règle du GDD) ? |
-| S8 | TimingS, Freestyle | « 1 joueur » dans le tableau, pas de solo dans les fiches. |
-| S9 | Incognito | Manche de 60 s (tableau) ou 90 s (fiche) ? |
-| S10 | Hyperball | 4 joueurs au plus (tableau) ou 8 (fiche) ? Le choix change la classe réseau. |
-| S11 | Soirée | 1 h, ou 20 à 30 min pour 10 jeux ? Écran des règles de 10 ou 5 s ? Le réglage « fête » est encore cité alors qu'il est supprimé. |
-| S12 | Tournoi | Jusqu'à 16 joueurs, mais le lobby s'arrête à 8. |
-| S13 | Démo | Citée dans Équipe, outils et jalons, refusée dans le GDD. |
+| # | Jeu ou sujet | Question | Réponse retenue |
+|---|---|---|---|
+| S1 | Flow | Un seul fantôme, en solo seulement. En versus, voit-on encore les autres joueurs courir en direct ? | Oui, en direct et semi-transparents, sans contact. Le fantôme d'un record reste réservé au solo. |
+| S2 | Flow en soirée | 90 s d'essais libres (GDD, paquet 45) ou course unique avec 15 s pour finir (fiches) ? | En soirée, 90 s d'essais libres : c'est la décision la plus récente. En Versus libre, course unique avec 15 s pour finir. |
+| S3 | Last Stand | Rétrécissement toutes les 15 s (GDD) ou 10 s (fiches) ? | 10 s. À 15 % par palier, la plateforme fait 350 px à 50 s, juste avant le passage à 300 px prévu par les fiches. |
+| S4 | Sword Art | Les murs se rapprochent après 30 s sans touche (GDD) et la manche s'arrête à 45 s (fiches) : les deux ? | Les deux. Les murs poussent au combat dès 30 s sans touche, et la manche s'arrête à 45 s. |
+| S5 | Sword Art | Bas veut dire garde basse et glissade. Laquelle garde-t-on ? | La garde basse. La glissade au sol est coupée dans ce jeu, comme les fiches le permettent. |
+| S6 | Trails | Les zones rouge-orangé restent, comme vrai danger, redessinées avec une forme reconnaissable (par exemple une rangée de pics le long du mur). Que se passe-t-il exactement quand on les touche ? | On est éliminé au contact. Le rouge-orangé veut dire « ça tue » partout. |
+| S7 | Dash | Poussière au dash (paquet 39) ou aucune particule (règle du GDD) ? | **Proposition contraire au GDD (pas de particules), à valider par Hugo** : 3 bouffées grises en aplat, après le jalon 1. Rien n'est codé avant sa réponse. |
+| S8 | TimingS, Freestyle | « 1 joueur » dans le tableau, pas de solo dans les fiches. | Pas de solo pour ces deux jeux. Le tableau passe à 2–8 joueurs. |
+| S9 | Incognito | Manche de 60 s (tableau) ou 90 s (fiche) ? | 90 s : c'est la durée confirmée au paquet 58. |
+| S10 | Hyperball | 4 joueurs au plus (tableau) ou 8 (fiche) ? Le choix change la classe réseau. | 8 joueurs, donc classe réseau C. |
+| S11 | Soirée | 1 h, ou 20 à 30 min pour 10 jeux ? Écran des règles de 10 ou 5 s ? Le réglage « fête » est encore cité alors qu'il est supprimé. | 10 jeux, soit 20 à 30 min. Une soirée d'une heure en enchaîne plusieurs. Écran des règles de 10 s, passé dès que tout le monde est prêt. Le réglage « fête » disparaît. |
+| S12 | Tournoi | Jusqu'à 16 joueurs, mais le lobby s'arrête à 8. | 8 joueurs au plus, comme le lobby. |
+| S13 | Démo | Citée dans Équipe, outils et jalons. Le GDD (paquet 40) refuse la démo gratuite et le Next Fest. | On suit le GDD : pas de démo gratuite ni de Next Fest. Un Steam Playtest sert aux tests. **Proposition contraire au GDD, à valider par Hugo** : participer au Next Fest d'octobre 2027 avec une démo, pour la visibilité avant la sortie. |
 
 ## Points techniques, tranchés par Tom le 17 décembre 2026
 
@@ -54,8 +56,8 @@ Le code utilise la proposition en attendant la réponse.
 | 60 ou 120 pas (GDD), 60 (fiches) | 60 |
 | Tolérances de 80 ms (GDD) ou 83 ms (fiches) | En images : 5 pour le bord et le bunnyhop, 6 pour la mémoire de touche |
 | « Hors de l'écran » dépend du zoom | Limites de mort écrites dans l'arène, en unités |
-| Recharge du dash | Au déclenchement, à confirmer par Hugo (J8) |
-| Vitesse de course | 540 px/s, remarque des fiches à clarifier (J9) |
+| Recharge du dash | Au déclenchement (J8) |
+| Vitesse de course | 540 px/s (J9) |
 | Dash sous un plafond bas | Refusé, recharge non consommée, signal visuel et sonore court |
 | Gauche et droite ensemble | La dernière pressée gagne, résolu à la lecture des entrées, avant GGRS |
 | Saut gardé en mémoire avant l'atterrissage | Compte comme bunnyhop |
@@ -64,7 +66,7 @@ Le code utilise la proposition en attendant la réponse.
 | Numérotation des images | Image 1 = pas qui suit la détection, exemples chiffrés dans la spec 001 |
 | Bunnyhop impossible à tester dans 1 418 px | Deuxième arène d'environ 4 000 px, caméra qui suit à l'horizontale seulement, sans lissage |
 | Coin et plafond touchés ensemble | Correction de coin d'abord |
-| Hyperball, classe B dans le GDD | Classe C si le jeu va jusqu'à 8 joueurs (S10) |
+| Hyperball, classe B dans le GDD | Classe C, le jeu va jusqu'à 8 joueurs (S10) |
 | Classement Steam : exclu du proto (GDD), prévu au jalon 5 | Suivre le jalon 5, tester tôt ce que permet l'app 480 |
 | Cadrage cité mais absent de `docs/` | Mention retirée, les ADR font foi |
 
