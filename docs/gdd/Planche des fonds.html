@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fonds de jeu Stickman Battle</title>
+<meta name="claude:search" content="Planche de comparaison des couleurs de fond pour un jeu de mini-jeux stickman. Six arènes miniatures montrent les huit stickmen colorés sur un gris neutre, des gris teintés avec motifs légers, et un fond clair. Sert à choisir l'ambiance visuelle du jeu.">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f2,#101012);--ink:light-dark(#141416,#ececec);--mut:light-dark(#55555c,#a4a4ad)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:28px 16px 48px}
+h1{font:800 clamp(30px,5vw,46px)/1.05 Outfit,sans-serif;margin:0 0 10px}
+p.lead{max-width:68ch;margin:0 0 24px;color:var(--mut)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:18px}
+figure{margin:0}
+svg{display:block;width:100%;height:auto;border-radius:10px}
+figcaption{padding:8px 2px 0}
+figcaption b{font:600 18px Outfit,sans-serif;display:block}
+figcaption span{color:var(--mut);font-size:15px}
+.reco{outline:3px solid #ff5a1f;outline-offset:3px;border-radius:12px}
+.tag{display:inline-block;background:#ff5a1f;color:#fff;font-size:13px;font-weight:600;padding:1px 8px;border-radius:99px;margin-left:6px;vertical-align:2px}
+</style></head><body><main>
+<h1>Quel fond pour les arènes ?</h1>
+<p class="lead">Choix de Hugo : le n° 3, gris foncé teinté avec motif léger, la teinte changeant selon le jeu. Les mêmes 8 stickmen (trait épais, tête ronde, taille agrandie), une plateforme et une zone de danger rouge-orangé, sur six fonds possibles. Le gris neutre seul fait un peu terne ; un gris foncé légèrement teinté, avec un motif discret qui change selon le jeu, garde la lisibilité et donne une identité à chaque jeu.</p>
+<div class="grid" id="g"></div>
+</main>
+<script>
+{
+const P=['#ff3b3b','#ffb020','#ffe14d','#3ddc5a','#29c7e6','#4a7dff','#b45cff','#ff5fc4'];
+const H=['c','c','c','c','c','c','c','c'];
+const F=[
+ {n:'Gris neutre uni',d:'Le fond actuel. Très lisible, mais un peu terne et pareil partout.',bg:'#2b2b2f',fl:'#d8d8dc'},
+ {n:'Gris neutre + grille',d:'Même gris, avec une grille très légère : déjà plus vivant.',bg:'#2b2b2f',fl:'#d8d8dc',m:'grid',mc:'#ffffff0d'},
+ {n:'Bleu nuit + grille (ex. Parkour)',d:'Gris foncé teinté bleu. Les 8 couleurs ressortent très bien.',bg:'#1b2233',fl:'#cfd8ea',m:'grid',mc:'#9fb6ff14',r:1},
+ {n:'Prune + points (ex. Sabre)',d:'Gris teinté violet, motif de points : ambiance duel.',bg:'#2a1f30',fl:'#e2d6ea',m:'dots',mc:'#e0b8ff1c',r:1},
+ {n:'Vert sapin + diagonales (ex. Roi)',d:'Gris teinté vert, rayures fines : ambiance de groupe.',bg:'#1c2a26',fl:'#d3e6de',m:'diag',mc:'#b8ffe014',r:1},
+ {n:'Fond clair',d:'Joli en capture, mais les couleurs vives (jaune, cyan) se lisent moins et ça fatigue les yeux le soir.',bg:'#ecebe6',fl:'#3a3a40',lt:1}
+];
+const W=480,Hh=270;
+const head=(k,x,y,c)=>k=='c'?`<circle cx="${x}" cy="${y}" r="9" fill="none" stroke="${c}" stroke-width="5"/>`:k=='s'?`<rect x="${x-8}" y="${y-8}" width="16" height="16" fill="none" stroke="${c}" stroke-width="5"/>`:k=='t'?`<path d="M${x} ${y-10}L${x+10} ${y+8}L${x-10} ${y+8}Z" fill="none" stroke="${c}" stroke-width="5" stroke-linejoin="round"/>`:`<path d="M${x} ${y-11}L${x+10} ${y}L${x} ${y+11}L${x-10} ${y}Z" fill="none" stroke="${c}" stroke-width="5" stroke-linejoin="round"/>`;
+const man=(x,y,c,k,i)=>{const s=i%2?1:-1;return `<g transform="translate(${x} ${y}) scale(1.3) translate(${-x} ${-y})" stroke="${c}" stroke-width="4" stroke-linecap="round" fill="none">${head(k,x,y-52,c)}<path d="M${x} ${y-41}V${y-18}M${x} ${y-36}L${x+14*s} ${y-24}M${x} ${y-36}L${x-12*s} ${y-26}M${x} ${y-18}L${x+10} ${y}M${x} ${y-18}L${x-10} ${y}"/></g>`};
+const pat=(f,i)=>{if(!f.m)return '';const id='p'+i;let s=f.m=='grid'?`<path d="M24 0H0V24" fill="none" stroke="${f.mc}" stroke-width="1.5"/>`:f.m=='dots'?`<circle cx="12" cy="12" r="2" fill="${f.mc}"/>`:`<path d="M0 24L24 0" stroke="${f.mc}" stroke-width="2"/>`;return `<defs><pattern id="${id}" width="24" height="24" patternUnits="userSpaceOnUse">${s}</pattern></defs><rect width="${W}" height="${Hh}" fill="url(#${id})"/>`};
+document.getElementById('g').innerHTML=F.map((f,i)=>{
+ const men=P.map((c,j)=>{const x=j<4?95+j*95:142+(j-4)*95,y=j<4?118:150;return man(x,y,c,H[j],j)}).join('');
+ return `<figure class="${f.r==1&&i==2?'reco':''}"><svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="${f.n}"><rect width="${W}" height="${Hh}" fill="${f.bg}"/>${pat(f,i)}<rect x="40" y="152" width="400" height="10" rx="3" fill="${f.fl}"/><rect x="60" y="120" width="340" height="8" rx="3" fill="${f.fl}" opacity=".7"/><rect x="0" y="236" width="${W}" height="34" fill="#ff5a1f" opacity=".85"/><path d="M0 236h${W}" stroke="#ff8a4f" stroke-width="3"/>${men}<text x="16" y="28" fill="${f.lt?'#3a3a40':'#ffffffcc'}" font-family="Outfit" font-weight="800" font-size="18">0:42</text></svg><figcaption><b>${f.n}${i==2?'<span class="tag">recommandé</span>':''}</b><span>${f.d}</span></figcaption></figure>`}).join('');
+}
+</script></body></html>

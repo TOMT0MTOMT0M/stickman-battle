@@ -1,0 +1,52 @@
+# Stickman Battle
+
+Collection de mini-jeux compétitifs en ligne (2 à 8 joueurs), stickmen en 2D, sortie Steam.
+GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier de janvier, étude de marché) : `docs/gdd/`, lecture seule. Les valeurs chiffrées du kit de mouvement sont dans les fiches du prototype, en unités de simulation (voir ADR 0003 pour l'échelle d'affichage). Cadrage et workflow : `docs/`.
+
+## Architecture (voir docs/adr/)
+
+- `crates/sb_sim` : simulation déterministe à 60 pas/s. Aucune dépendance à Godot ni au réseau.
+- `crates/sb_net` : rollback GGRS + transport Steam. Seule cette crate initialise Steam (crate `steamworks`).
+- `crates/sb_replay` : fantômes et replays (tirage + entrées).
+- `crates/sb_godot` : pont gdext qui expose la simulation à Godot.
+- `godot/` : affichage, sons, menus, contrôles (Godot 4). Aucune règle de jeu côté Godot : Godot lit l'état et le dessine.
+- Le comparatif de Hugo (docs/gdd/) recommandait Bevy : Tom a retenu Godot (ADR 0001). Ne propose pas Bevy.
+
+## Règles de la simulation (sans exception)
+
+- Aucun flottant dans `sb_sim` : virgule fixe (crate `fixed`). Le lint `clippy::float_arithmetic` y est en erreur.
+- Pas de `HashMap` ni `HashSet` (ordre non déterministe) : `BTreeMap`, `Vec` ou tableaux.
+- Pas d'horloge système ni de hasard système : uniquement le tirage à graine fourni par la partie.
+- L'état complet d'un mini-jeu se clone vite et reste petit (le rollback le sauvegarde à chaque pas).
+- Chaque mini-jeu suit le même contrat : il reçoit les joueurs, un tirage et les entrées de chaque pas, et rend un état et un classement.
+
+## Règles de design (GDD de Hugo)
+
+- Chaque mini-jeu doit être aussi bon à la manette qu'au clavier-souris.
+- Une couleur = un sens. Rouge-orangé réservé au danger, jaune aux objectifs. Palette des joueurs : ADR 0005.
+- Pas d'élimination en sautant sur la tête, pas de jeu en 1 contre tous.
+- Seulement le mode classé : aucun coup de pouce au dernier, même tirage pour tous.
+- Toute nouvelle règle de jeu va d'abord dans le GDD ou les fiches, puis dans le code.
+- Règles de game feel : docs/gdd/Etude game feel.pdf (coyote time, buffer de saut, gravité réduite au sommet, correction de coin, arrêt sur image, flash de touche, corrections de rollback lissées).
+
+## Commandes
+
+À compléter quand le workspace existe :
+- Tests de la simulation : `cargo test -p sb_sim`
+- Lint : `cargo clippy --workspace --all-targets -- -D warnings`
+- Formatage : `cargo fmt --all`
+
+## Façon de travailler
+
+- Toute tâche part d'une spec dans `docs/specs/`. S'il n'y en a pas : `/spec`.
+- Une branche et une PR par tâche. Jamais de commit direct sur `main`.
+- Une PR qui touche aux règles d'un jeu ou au réseau est relue par l'autre membre de l'équipe.
+- La version de Godot et celle de chaque crate sont figées : ne jamais les monter sans accord de l'équipe.
+- Les jalons du prototype sont dans docs/gdd/Equipe outils et jalons.pdf. On passe au suivant quand le précédent est « fini ».
+- Toute décision technique durable : un ADR via `/adr`.
+- Délégation : simulation → `sim-dev`, réseau → `net-dev`, Godot → `godot-dev`, relecture → `reviewer`, tests et builds → `test-runner`, décisions → `architecte`.
+- Une tâche n'est finie que si ses tests passent ET que le `reviewer` l'a relue contre sa spec.
+
+## Langue
+
+Code, identifiants et messages de commit en anglais. Specs, ADR, docs et commentaires de haut niveau en français.

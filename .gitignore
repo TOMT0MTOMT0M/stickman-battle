@@ -1,0 +1,25 @@
+# Rust
+/target/
+**/target/
+
+# Godot
+godot/.godot/
+godot/export/
+*.import.tmp
+
+# Claude Code (préférences perso)
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Secrets
+.env
+*.env
+
+# Protos visuels générés (on ne versionne que les choix)
+art/nanobanana/out/
+art/nanobanana/.venv/
+art/nanobanana/generation-log.jsonl
+
+# Système
+.DS_Store
+Thumbs.db
