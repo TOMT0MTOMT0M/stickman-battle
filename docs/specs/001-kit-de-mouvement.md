@@ -71,7 +71,7 @@ Une image = un pas de 1/60 s. Le contact (sol, mur, plafond) est détecté à la
 
 ### Arènes et affichage
 
-30. Arène de test : 1 417 × 797 px de simulation au plus, entière à l'écran, caméra fixe. Sol et plateformes fins en `#F2F2F2`, fond `#1E2230`, rien de dessiné dans le vide. Zoom de 130/96 défini par une constante unique : le stickman debout mesure 130 px en 1080p (± 1). Les autres résolutions montrent la même zone, avec des bandes si le format diffère.
+30. Arène de test : 1 417 × 797 px de simulation au plus, entière à l'écran, caméra fixe. Sol et plateformes fins en `#F2F2F2`, fond `#1E2230`, rien de dessiné dans le vide. Zoom de 130/96 défini par une constante unique : le stickman debout mesure 130 px en 1080p (± 1). Les autres résolutions montrent la même zone, avec des bandes si le format diffère. Les bandes sont en `#1E2230`, le fond par défaut du guide de style, et non en noir.
 31. L'arène contient : sol long, deux murs proches, un mur isolé, un plafond accrochable, un passage de moins de 96 px de haut, un coin à corriger, un vide.
 32. Piste de test : environ 4 000 px de simulation de long, 797 de haut au plus, sol plat. On y atteint 864 px/s en bunnyhop en partant de l'arrêt (environ 3 400 px).
 33. Caméra de la piste : centrée sur la position affichée du stickman, à l'horizontale seulement, sans lissage, bloquée aux deux bouts. À vitesse constante, loin des bouts, le stickman reste à la même place à l'écran, à 1 px près.
@@ -84,7 +84,7 @@ Une image = un pas de 1/60 s. Le contact (sol, mur, plafond) est détecté à la
 
 ### Contrôles
 
-40. Clavier et souris : ZQSD par position physique (WASD en QWERTY), Espace pour sauter, clic gauche pour Action, clic droit ou Maj pour Défense (dash). Manette : stick gauche, A, X, B ou gâchette droite. F1 affiche la boîte, F2 passe de l'arène à la piste.
+40. Clavier et souris : ZQSD par position physique (WASD en QWERTY), Espace pour sauter, clic gauche pour Action, clic droit ou Maj pour Défense (dash). Manette : stick gauche, A, X, B ou gâchette droite. Une seule manette est active à la fois. F1 affiche la boîte, F2 passe de l'arène à la piste.
 41. Stick converti en 8 directions, zone morte circulaire de 25 %, aucune vitesse analogique. Une même suite de commandes produit les mêmes entrées de simulation au clavier et à la manette.
 42. Latence mesurée au clavier et à la manette, entre la réception de l'appui par Godot et la première image qui montre la nouvelle pose : un pas plus une image affichée au maximum. Les mesures sont notées dans la PR.
 43. Aucune règle de jeu côté Godot (ADR 0001), vérifié en relecture.
@@ -98,7 +98,8 @@ Une image = un pas de 1/60 s. Le contact (sol, mur, plafond) est détecté à la
 |---|---|
 | Gauche + droite, ou haut + bas | La dernière direction pressée gagne. Si on la relâche, l'autre reprend. Résolu à la lecture des entrées : la simulation ne reçoit qu'une direction par axe |
 | Touche pressée et relâchée entre deux pas | L'appui est gardé pour le pas suivant |
-| Fenêtre sans focus, ou manette débranchée | Toutes les entrées sont relâchées |
+| Fenêtre sans focus, ou manette active débranchée | Toutes les entrées sont relâchées |
+| Plusieurs manettes branchées | Une seule manette active, une autre prend la main quand la première est au repos (aucun bouton tenu, stick dans la zone morte). Les autres sont ignorées, et en débrancher une ne change rien |
 
 ### Sauts et vitesse
 
