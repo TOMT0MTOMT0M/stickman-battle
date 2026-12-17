@@ -57,7 +57,7 @@ Gauche + droite : la dernière pressée gagne. C'est résolu à la lecture des e
 
 - `sb_sim` en `#![no_std]` + `alloc` : `HashMap`, `Instant` et les sinus ou racines flottants de `std` sont hors de portée.
 - `overflow-checks = true` en release : un dépassement arrête la partie au lieu de la désynchroniser en silence.
-- Clippy : `float_arithmetic` en erreur ; `disallowed-types` dans `crates/sb_sim/clippy.toml`. **Non vérifié** : que ce lint bloque les types primitifs `f32` et `f64`. La tâche 1 le teste ; en repli, une recherche de texte en CI.
+- Clippy : `float_arithmetic` en erreur ; `disallowed-types` dans `crates/sb_sim/clippy.toml`. Vérifié à la tâche 1 : ce lint bloque bien `f32` et `f64` écrits en toutes lettres, mais pas un littéral au type déduit (`let x = 1.5;`) ni `core::f64::consts`. Une recherche de texte en CI couvre ces cas (`scripts/ci/check-no-floats.sh`).
 - Tests : deux exécutions identiques, sauvegarde puis restauration au milieu, replay de référence à somme figée.
 - CI Windows et Linux, en debug et en release : mêmes sommes partout.
 

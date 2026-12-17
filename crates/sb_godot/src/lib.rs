@@ -1,0 +1,21 @@
+//! Pont gdext : expose la simulation à Godot. Aucune règle de jeu ici (ADR 0001).
+
+use godot::prelude::*;
+
+struct StickmanBattleExtension;
+
+#[gdextension]
+unsafe impl ExtensionLibrary for StickmanBattleExtension {}
+
+/// Entry point to the simulation for Godot scripts.
+#[derive(GodotClass)]
+#[class(init, base = RefCounted)]
+struct SimBridge {}
+
+#[godot_api]
+impl SimBridge {
+    #[func]
+    fn steps_per_second() -> i32 {
+        sb_sim::STEPS_PER_SECOND
+    }
+}
