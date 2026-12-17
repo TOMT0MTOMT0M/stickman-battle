@@ -44,8 +44,8 @@ pub mod binding {
     pub const SPACE: Binding = 1 << 1;
     pub const MOUSE_LEFT: Binding = 1 << 2;
     pub const MOUSE_RIGHT: Binding = 1 << 3;
-    pub const SHIFT_LEFT: Binding = 1 << 4;
-    pub const SHIFT_RIGHT: Binding = 1 << 5;
+    /// Les deux Maj ensemble : voir `InputReader::handle_key`.
+    pub const SHIFT: Binding = 1 << 4;
 
     pub const STICK: Binding = 1 << 8;
     pub const PAD_A: Binding = 1 << 9;
@@ -162,7 +162,7 @@ impl InputAccumulator {
     }
 
     /// Perte du focus, manette active débranchée : tout repasse à faux, appui en attente compris,
-    /// clavier comprise (ADR 0006). Une touche restée enfoncée demande un nouvel appui.
+    /// clavier compris (ADR 0006). Une touche restée enfoncée demande un nouvel appui.
     pub fn release_all(&mut self) {
         self.down = [0; CONTROLS];
         self.pending = [0; CONTROLS];
@@ -393,10 +393,10 @@ mod tests {
     #[test]
     fn table_row_5_release_then_new_press() {
         let mut acc = InputAccumulator::default();
-        acc.set(Control::Defense, SHIFT_LEFT, true);
+        acc.set(Control::Defense, SHIFT, true);
         acc.take_step();
-        acc.set(Control::Defense, SHIFT_LEFT, false);
-        acc.set(Control::Defense, SHIFT_LEFT, true);
+        acc.set(Control::Defense, SHIFT, false);
+        acc.set(Control::Defense, SHIFT, true);
         assert_eq!(acc.take_step().defense, PRESSED_HELD);
         assert_eq!(acc.take_step().defense, HELD);
     }
@@ -567,11 +567,11 @@ mod tests {
     fn button_with_two_bindings_stays_down_until_both_are_released() {
         let mut acc = InputAccumulator::default();
         acc.set(Control::Defense, MOUSE_RIGHT, true);
-        acc.set(Control::Defense, SHIFT_LEFT, true);
+        acc.set(Control::Defense, SHIFT, true);
         assert_eq!(acc.take_step().defense, PRESSED_HELD);
         acc.set(Control::Defense, MOUSE_RIGHT, false);
         assert_eq!(acc.take_step().defense, HELD);
-        acc.set(Control::Defense, SHIFT_LEFT, false);
+        acc.set(Control::Defense, SHIFT, false);
         assert_eq!(acc.take_step().defense, NONE);
     }
 
@@ -768,20 +768,6 @@ mod tests {
         acc.pad_axis(0, PadAxis::StickX, 1.0);
         acc.pad_axis(0, PadAxis::StickX, 0.0);
         assert_eq!(acc.take_step().direction, Direction::default());
-    }
-
-    // ---- Maj gauche et droite ----
-
-    #[test]
-    fn left_and_right_shift_are_separate_bindings() {
-        let mut acc = InputAccumulator::default();
-        acc.set(Control::Defense, SHIFT_LEFT, true);
-        acc.set(Control::Defense, SHIFT_RIGHT, true);
-        assert_eq!(acc.take_step().defense, PRESSED_HELD);
-        acc.set(Control::Defense, SHIFT_LEFT, false);
-        assert_eq!(acc.take_step().defense, HELD);
-        acc.set(Control::Defense, SHIFT_RIGHT, false);
-        assert_eq!(acc.take_step().defense, NONE);
     }
 
     // ---- Stick : zone morte ----
@@ -1005,7 +991,7 @@ mod tests {
                 }
                 Command::Jump(d) => acc.set(Control::Jump, SPACE, d),
                 Command::Action(d) => acc.set(Control::Action, MOUSE_LEFT, d),
-                Command::Defense(d) => acc.set(Control::Defense, SHIFT_LEFT, d),
+                Command::Defense(d) => acc.set(Control::Defense, SHIFT, d),
                 Command::Step => out.push(acc.take_step()),
             }
         }

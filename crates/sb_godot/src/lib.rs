@@ -1,9 +1,9 @@
 //! Pont gdext : expose la simulation à Godot. Aucune règle de jeu ici (ADR 0001).
 
-use godot::prelude::*;
-
 mod input;
 mod input_reader;
+
+use godot::prelude::*;
 
 struct StickmanBattleExtension;
 

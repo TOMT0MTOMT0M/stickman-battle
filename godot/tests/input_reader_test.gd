@@ -191,14 +191,16 @@ func _run() -> void:
 	_stick(0.0, 0.0)
 	await _step()
 
-	# Maj gauche et droite sont deux liaisons : relâcher l'une garde la défense.
+	# Deux Maj tenues, un seul relâchement signalé (Windows) : la défense ne reste pas bloquée.
 	_key(KEY_SHIFT, true, false, KEY_LOCATION_LEFT)
 	_key(KEY_SHIFT, true, false, KEY_LOCATION_RIGHT)
 	_expect("both shifts", await _step(), {"defense_pressed": true, "defense_held": true})
-	_key(KEY_SHIFT, false, false, KEY_LOCATION_LEFT)
-	_expect("right shift keeps defense", await _step(), {"defense_held": true})
 	_key(KEY_SHIFT, false, false, KEY_LOCATION_RIGHT)
 	_expect("both shifts released", await _step(), {"defense_held": false})
+	_key(KEY_SHIFT, true, false, KEY_LOCATION_RIGHT)
+	_expect("shift works again", await _step(), {"defense_pressed": true, "defense_held": true})
+	_key(KEY_SHIFT, false, false, KEY_LOCATION_RIGHT)
+	await _step()
 
 	# Un stick à deux axes : (0 ; -0,3) puis (0,4 ; 1), X avant Y, ne crée pas de Droite.
 	_stick(0.0, -0.3)
@@ -277,6 +279,8 @@ func _run() -> void:
 	_expect("window focus lost", reader.take_step(), _all_false())
 	_expect("window focus still lost", await _step(), _all_false())
 	reader.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_key(KEY_SPACE, true)
+	_expect("window focus back", await _step(), {"jump_pressed": true, "jump_held": true})
 	await _clear()
 
 	# Manette active débranchée : tout est relâché, clavier compris ; une touche restée

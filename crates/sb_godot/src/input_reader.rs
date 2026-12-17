@@ -7,7 +7,7 @@ use godot::classes::{
     Input, InputEvent, InputEventJoypadButton, InputEventJoypadMotion, InputEventKey,
     InputEventMouseButton, Node,
 };
-use godot::global::{JoyAxis, JoyButton, Key, KeyLocation, MouseButton};
+use godot::global::{JoyAxis, JoyButton, Key, MouseButton};
 use godot::prelude::*;
 use sb_sim::{Horizontal, StepInput, Vertical};
 
@@ -35,6 +35,11 @@ impl INode for InputReader {
     }
 
     fn ready(&mut self) {
+        // Lancé en arrière-plan, le jeu ne reçoit pas de perte de focus : on lit l'état réel.
+        self.focused = self
+            .base()
+            .get_window()
+            .is_none_or(|window| window.has_focus());
         let input = Input::singleton();
         input.signals().joy_connection_changed().connect_other(
             &self.to_gd(),
@@ -93,7 +98,9 @@ impl InputReader {
         }
     }
 
-    /// ZQSD par position physique (WASD en QWERTY), Espace, Maj gauche et droite séparées.
+    /// ZQSD par position physique (WASD en QWERTY), Espace, Maj.
+    /// Les deux Maj comptent pour une seule touche : quand elles sont tenues ensemble, Windows
+    /// peut ne signaler que le second relâchement, et une liaison par côté resterait enfoncée.
     fn handle_key(&mut self, key: &Gd<InputEventKey>) {
         if key.is_echo() {
             return;
@@ -105,15 +112,7 @@ impl InputReader {
             Key::W => self.acc.set(Control::Up, binding::DIRECTION_KEYS, down),
             Key::S => self.acc.set(Control::Down, binding::DIRECTION_KEYS, down),
             Key::SPACE => self.acc.set(Control::Jump, binding::SPACE, down),
-            Key::SHIFT => {
-                // Sans position connue, on compte la touche comme la gauche.
-                let side = if key.get_location() == KeyLocation::RIGHT {
-                    binding::SHIFT_RIGHT
-                } else {
-                    binding::SHIFT_LEFT
-                };
-                self.acc.set(Control::Defense, side, down);
-            }
+            Key::SHIFT => self.acc.set(Control::Defense, binding::SHIFT, down),
             _ => {}
         }
     }
