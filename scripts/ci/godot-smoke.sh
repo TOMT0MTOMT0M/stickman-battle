@@ -5,7 +5,14 @@ cd "$(dirname "$0")/../.." || exit 1
 : "${GODOT4_BIN:?GODOT4_BIN is not set}"
 
 # Godot ne découvre les extensions qu'à l'import.
-"$GODOT4_BIN" --headless --path godot --import || exit 1
+import_project() { "$GODOT4_BIN" --headless --path godot --import; }
+
+# Godot 4.7.2 peut planter à la fermeture du tout premier import d'un projet avec extension ;
+# l'import est alors terminé et le suivant passe (godotengine/godot#111048). D'où un seul réessai.
+if ! import_project; then
+  echo "First import failed, retrying once (godotengine/godot#111048)" >&2
+  import_project || exit 1
+fi
 
 # Godot sort avec le code 0 même après une erreur : on lit aussi sa sortie.
 run() {

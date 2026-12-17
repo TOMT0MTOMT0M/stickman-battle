@@ -57,7 +57,8 @@ jobs:
           cd "$RUNNER_TEMP"
           curl -fsSLO --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/$zip"
           echo "${{ matrix.godot_sha256 }}  $zip" | sha256sum -c -
-          unzip -q "$zip" -d godot-bin
+          # The Windows runner has no unzip.
+          if command -v unzip; then unzip -q "$zip" -d godot-bin; else 7z x -ogodot-bin "$zip"; fi
           bin=$(ls godot-bin/*console.exe 2>/dev/null || ls godot-bin/Godot_*)
           echo "GODOT4_BIN=$PWD/$bin" >> "$GITHUB_ENV"
       - name: Godot loads the Rust bridge
