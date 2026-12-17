@@ -10,9 +10,11 @@ mod arena;
 mod checksum;
 mod geom;
 mod input;
+mod math;
 mod player;
 mod rng;
 mod sandbox;
+mod trig;
 
 pub use arena::{Arena, ArenaId};
 pub use geom::{Rect, Vec2};
