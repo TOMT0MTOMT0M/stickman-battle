@@ -4,6 +4,7 @@ use crate::UNITS_PER_PIXEL;
 use crate::checksum::Checksum;
 use crate::geom::Vec2;
 use crate::input::{Direction, Horizontal};
+use crate::math::integrate_axis;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +77,10 @@ pub struct PlayerState {
     pub(crate) pose: Pose,
     pub(crate) dash_dir: Direction,
     pub(crate) dash_cooldown: u8,
+    /// Integration remainders, from 0 to 119 (ADR 0002). An imposed position resets the
+    /// remainder of the moved axis.
+    pub(crate) rem_x: u8,
+    pub(crate) rem_y: u8,
 }
 
 impl Facing {
@@ -130,7 +135,28 @@ impl PlayerState {
             pose: Pose::Idle,
             dash_dir: Direction::default(),
             dash_cooldown: 0,
+            rem_x: 0,
+            rem_y: 0,
         }
+    }
+
+    /// Moves both axes for this step (ADR 0002). `v0`: speed after dash and jumps,
+    /// `v1`: speed after gravity and accelerations, in units per second.
+    pub(crate) fn integrate(&mut self, v0: Vec2, v1: Vec2) {
+        (self.pos.x, self.rem_x) = integrate_axis(self.pos.x, self.rem_x, v0.x, v1.x);
+        (self.pos.y, self.rem_y) = integrate_axis(self.pos.y, self.rem_y, v0.y, v1.y);
+    }
+
+    /// Imposed position on x: the x remainder goes back to 0, speeds are kept.
+    pub(crate) fn place_x(&mut self, x: i32) {
+        self.pos.x = x;
+        self.rem_x = 0;
+    }
+
+    /// Imposed position on y: the y remainder goes back to 0, speeds are kept.
+    pub(crate) fn place_y(&mut self, y: i32) {
+        self.pos.y = y;
+        self.rem_y = 0;
     }
 
     pub(crate) fn body_size(&self) -> Vec2 {
@@ -175,6 +201,8 @@ impl PlayerState {
             pose,
             dash_dir,
             dash_cooldown,
+            rem_x,
+            rem_y,
         } = self;
         prev_pos.write_to(sum);
         pos.write_to(sum);
@@ -187,5 +215,74 @@ impl PlayerState {
         pose.write_to(sum);
         dash_dir.write_to(sum);
         sum.write_u8(*dash_cooldown);
+        sum.write_u8(*rem_x);
+        sum.write_u8(*rem_y);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use super::*;
+    use crate::rng::Rng;
+
+    /// Integrates one player with speeds drawn from `seed`, both signs, and returns the
+    /// checksum of the player after each step.
+    fn run(player: &mut PlayerState, rng: &mut Rng, steps: u32) -> Vec<u64> {
+        let mut sums = Vec::new();
+        for _ in 0..steps {
+            let draw = |rng: &mut Rng| i32::try_from(rng.below(2 * 409_600 + 1)).unwrap() - 409_600;
+            let v0 = Vec2 {
+                x: draw(rng),
+                y: draw(rng),
+            };
+            let v1 = Vec2 {
+                x: v0.x + draw(rng) / 32,
+                y: v0.y + 13_653,
+            };
+            player.integrate(v0, v1);
+            player.vel = v1;
+            let mut sum = Checksum::new();
+            player.write_to(&mut sum);
+            sums.push(sum.finish());
+        }
+        sums
+    }
+
+    // Déterminisme : même graine, mêmes vitesses, même somme à chaque pas ; un clone
+    // pris au milieu reprend à l'identique.
+    #[test]
+    fn integration_is_deterministic() {
+        let start = PlayerState::spawned(Vec2 { x: 0, y: 0 }, 0);
+        let (mut a, mut rng_a) = (start.clone(), Rng::from_seed(2026));
+        let (mut b, mut rng_b) = (start.clone(), Rng::from_seed(2026));
+        let first_a = run(&mut a, &mut rng_a, 300);
+        let first_b = run(&mut b, &mut rng_b, 300);
+        assert_eq!(first_a, first_b);
+        assert!(a.rem_x != 0 || a.rem_y != 0, "remainders are exercised");
+
+        let (mut saved, mut saved_rng) = (a.clone(), rng_a.clone());
+        let tail_a = run(&mut a, &mut rng_a, 300);
+        let tail_saved = run(&mut saved, &mut saved_rng, 300);
+        assert_eq!(tail_a, tail_saved);
+        assert_eq!(a, saved);
+
+        let mut other = start.clone();
+        let other_sums = run(&mut other, &mut Rng::from_seed(2027), 300);
+        assert_ne!(other_sums, first_a);
+    }
+
+    #[test]
+    fn placing_resets_only_its_axis() {
+        let mut p = PlayerState::spawned(Vec2 { x: 5, y: 6 }, 0);
+        p.rem_x = 10;
+        p.rem_y = 20;
+        p.vel = Vec2 { x: -7, y: 8 };
+        p.place_x(-100);
+        assert_eq!((p.pos, p.rem_x, p.rem_y), (Vec2 { x: -100, y: 6 }, 0, 20));
+        p.place_y(-200);
+        assert_eq!((p.pos, p.rem_x, p.rem_y), (Vec2 { x: -100, y: -200 }, 0, 0));
+        assert_eq!(p.vel, Vec2 { x: -7, y: 8 });
     }
 }

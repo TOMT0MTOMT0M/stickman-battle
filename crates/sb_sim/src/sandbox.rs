@@ -14,7 +14,7 @@ use crate::player::{
     BODY_HEIGHT, BODY_WIDTH, DASH_COOLDOWN_STEPS, Facing, PlayerState, PlayerView, Pose,
 };
 use crate::rng::Rng;
-use crate::{MAX_PLAYERS, MiniGame, STEPS_PER_SECOND};
+use crate::{MAX_PLAYERS, MiniGame};
 
 /// Speed of the dummy movement, in units per second: 2 304 units per step.
 const DUMMY_SPEED: i32 = 138_240;
@@ -130,13 +130,24 @@ fn dummy_step(player: &mut PlayerState, input: &StepInput, step: u32, arena: &Ar
         Horizontal::Left => player.facing = Facing::Left,
         Horizontal::Right => player.facing = Facing::Right,
     }
+    // Speed set at once, so v0 = v1: 2 304 units per step and no remainder.
+    let vel = player.vel;
+    player.integrate(vel, vel);
     // The full standing height is used so that no later pose change can leave the frame.
+    // A clamped axis is an imposed position: its remainder goes back to 0.
     let frame = arena.frame;
     let half_width = BODY_WIDTH / 2;
-    player.pos.x = (player.pos.x + player.vel.x / STEPS_PER_SECOND)
+    let x = player
+        .pos
+        .x
         .clamp(frame.min.x + half_width, frame.max.x - half_width);
-    player.pos.y = (player.pos.y + player.vel.y / STEPS_PER_SECOND)
-        .clamp(frame.min.y + BODY_HEIGHT, frame.max.y);
+    if x != player.pos.x {
+        player.place_x(x);
+    }
+    let y = player.pos.y.clamp(frame.min.y + BODY_HEIGHT, frame.max.y);
+    if y != player.pos.y {
+        player.place_y(y);
+    }
 
     // 3. Action: next pose.
     if input.action.pressed {
@@ -240,9 +251,11 @@ mod tests {
             vertical: Vertical::Up,
         };
         p.dash_cooldown = 90;
+        p.rem_x = 119;
+        p.rem_y = 3;
 
         #[rustfmt::skip]
-        let bytes: [u8; 62] = [
+        let bytes: [u8; 64] = [
             0x44, 0x33, 0x22, 0x11,                         // step
             0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, // rng
             0x01, 0x00, 0x00, 0x00,                         // players.len()
@@ -257,6 +270,8 @@ mod tests {
             0x07,                                           // pose
             0x02, 0x01,                                     // dash_dir
             0x5a,                                           // dash_cooldown
+            0x77,                                           // rem_x
+            0x03,                                           // rem_y
             0x01,                                           // arena
         ];
         assert_eq!(checksum(&game), fnv1a(&bytes));
@@ -288,6 +303,8 @@ mod tests {
             pose: _,
             dash_dir: _,
             dash_cooldown: _,
+            rem_x: _,
+            rem_y: _,
         } = &base.players[0];
 
         let game_changes: Vec<Change<Sandbox>> = vec![
@@ -317,6 +334,8 @@ mod tests {
             }),
             ("dash_dir.vertical", |p| p.dash_dir.vertical = Vertical::Up),
             ("dash_cooldown", |p| p.dash_cooldown += 1),
+            ("rem_x", |p| p.rem_x += 1),
+            ("rem_y", |p| p.rem_y += 1),
         ];
 
         for (name, change) in game_changes {
@@ -329,6 +348,86 @@ mod tests {
                 let mut game = base.clone();
                 change(&mut game.players[slot]);
                 assert_ne!(checksum(&game), base_sum, "players[{slot}].{name}");
+            }
+        }
+    }
+
+    fn held(horizontal: Horizontal, vertical: Vertical) -> StepInput {
+        StepInput {
+            direction: Direction {
+                horizontal,
+                vertical,
+            },
+            ..StepInput::default()
+        }
+    }
+
+    // Tâche 3 : une position imposée (bord du cadre) remet à 0 le reste de l'axe déplacé,
+    // et seulement celui-là.
+    #[test]
+    fn clamping_resets_only_the_moved_axis_remainder() {
+        let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
+        let frame = game.arena.data().frame;
+        // Against the left edge of the frame.
+        game.players[0].place_x(frame.min.x + BODY_WIDTH / 2 + 100);
+        game.players[0].rem_x = 50;
+        game.players[0].rem_y = 70;
+        game.advance(&[held(Horizontal::Left, Vertical::None)]);
+        let p = &game.players[0];
+        assert_eq!(p.pos.x, frame.min.x + BODY_WIDTH / 2);
+        assert_eq!(p.rem_x, 0);
+        // y did not move: 0 + 0 + 70 keeps its remainder.
+        assert_eq!(p.rem_y, 70);
+
+        // Not clamped: the remainder is carried, 2 × 138 240 + 50 = 2 304 × 120 + 50.
+        let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
+        game.players[0].rem_x = 50;
+        let x = game.players[0].pos.x;
+        game.advance(&[held(Horizontal::Right, Vertical::None)]);
+        assert_eq!(game.players[0].pos.x, x + 2304);
+        assert_eq!(game.players[0].rem_x, 50);
+
+        // Against the floor of the frame, on y only.
+        let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
+        game.players[0].place_y(frame.max.y);
+        game.players[0].rem_x = 9;
+        game.players[0].rem_y = 9;
+        game.advance(&[held(Horizontal::None, Vertical::Down)]);
+        assert_eq!(game.players[0].pos.y, frame.max.y);
+        assert_eq!(game.players[0].rem_y, 0);
+        assert_eq!(game.players[0].rem_x, 9);
+    }
+
+    #[test]
+    fn respawn_resets_both_remainders() {
+        let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
+        game.players[0].rem_x = 11;
+        game.players[0].rem_y = 22;
+        game.advance(&[StepInput {
+            jump: crate::input::Button {
+                pressed: true,
+                held: true,
+            },
+            ..StepInput::default()
+        }]);
+        assert_eq!(game.players[0].rem_x, 0);
+        assert_eq!(game.players[0].rem_y, 0);
+        assert_eq!(game.players[0].pos, game.arena.data().spawn);
+    }
+
+    #[test]
+    fn dummy_step_moves_2304_units_with_any_remainder() {
+        for rem in [0, 1, 60, 119] {
+            for (h, dx) in [(Horizontal::Left, -2304), (Horizontal::Right, 2304)] {
+                let mut game = Sandbox::new(1, 0, ArenaId::TestTrack);
+                game.players[0].rem_x = rem;
+                // 20 steps stay clear of the frame edges (start at x = 200 px).
+                for _ in 0..20 {
+                    let x = game.players[0].pos.x;
+                    game.advance(&[held(h, Vertical::None)]);
+                    assert_eq!(game.players[0].pos.x - x, dx);
+                    assert_eq!(game.players[0].rem_x, rem);
+                }
             }
         }
     }
