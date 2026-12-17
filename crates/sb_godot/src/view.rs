@@ -98,6 +98,21 @@ pub fn camera_center_x(
     shown_x.clamp(frame_min_x + half, frame_min_x + frame_width - half)
 }
 
+/// Centre complet de la caméra (critère 33), en px de simulation : horizontalement la position
+/// AFFICHÉE du joueur (`prev_pos` + (`pos` - `prev_pos`) × `alpha`, celle que dessine le stickman)
+/// passée à [`camera_center_x`], verticalement le milieu du cadre. `visible` : zone montrée.
+pub fn camera_center(view: &PlayerView, alpha: f64, frame: PxRect, visible: Px) -> Px {
+    Px {
+        x: camera_center_x(
+            interpolated_pos(view, alpha).x,
+            frame.pos.x,
+            frame.size.x,
+            visible.x,
+        ),
+        y: frame.pos.y + frame.size.y / 2.0,
+    }
+}
+
 /// Cadence provisoire de l'affichage : transforme le temps écoulé en pas de simulation dus
 /// et en `alpha`. La vraie boucle (rattrapage, paniques) est la tâche 11 ; celle-ci sert à
 /// montrer l'interpolation et à tester le critère 38.
@@ -385,7 +400,7 @@ mod tests {
     #[test]
     fn camera_stays_fixed_when_the_frame_is_narrower_than_the_view() {
         let vw = visible_width();
-        // Arène de test : 1 417 px de large, 1 417,5 visibles.
+        // Arène de test : 1 417 px de large, 1 417,85 visibles (1 920 × 96 / 130).
         for x in [0.0, 200.0, 708.5, 1417.0, 5000.0] {
             assert_eq!(camera_center_x(x, 0.0, 1417.0, vw), 708.5);
         }
@@ -393,34 +408,32 @@ mod tests {
         assert_eq!(camera_center_x(10.0, 40.0, 500.0, vw), 290.0);
     }
 
-    /// Place à l'écran, en px de simulation, du stickman à la fenêtre `hz` : `camera_of` choisit
-    /// ce que la caméra suit (position affichée ou position du dernier pas).
-    fn screen_offsets(hz: f64, camera_of: fn(f64, f64) -> f64) -> Vec<f64> {
+    /// Place à l'écran (en px de simulation) du stickman à `hz` images par seconde, avec la caméra
+    /// complète de `camera_center` : loin des bouts, à vitesse constante.
+    fn screen_offsets(hz: f64) -> Vec<f64> {
         let vw = visible_width();
+        let frame = PxRect {
+            pos: Px { x: 0.0, y: 0.0 },
+            size: Px {
+                x: 4000.0,
+                y: 797.0,
+            },
+        };
+        let visible = Px { x: vw, y: 810.0 };
         let mut clock = StepClock::default();
         let dt = 1.0 / hz;
         let mut step = 0;
         let mut offsets = Vec::new();
         for _ in 0..(hz * 3.0) as u32 {
             step += clock.push(dt) as i32;
-            // Loin des bouts : piste de 4 000 px, départ à 200, 9 px par pas.
             let v = constant_speed_view(step + 60);
             let shown = interpolated_pos(&v, clock.alpha()).x;
-            let last = units_to_px(v.pos.x);
-            let cam = camera_center_x(camera_of(shown, last), 0.0, 4000.0, vw);
+            let cam = camera_center(&v, clock.alpha(), frame, visible).x;
             if cam > vw / 2.0 && cam < 4000.0 - vw / 2.0 && step > 0 {
                 offsets.push(shown - cam);
             }
         }
         offsets
-    }
-
-    fn follows_shown(shown: f64, _last_step: f64) -> f64 {
-        shown
-    }
-
-    fn follows_last_step(_shown: f64, last_step: f64) -> f64 {
-        last_step
     }
 
     fn spread(offsets: &[f64]) -> f64 {
@@ -432,7 +445,7 @@ mod tests {
     #[test]
     fn criterion_33_stickman_keeps_its_screen_place_at_constant_speed() {
         for hz in [60.0, 144.0, 240.0] {
-            let offsets = screen_offsets(hz, follows_shown);
+            let offsets = screen_offsets(hz);
             assert!(offsets.len() > hz as usize, "{hz} Hz: too few samples");
             // À 1 px d'écran près, donc 96/130 px de simulation.
             assert!(
@@ -444,12 +457,33 @@ mod tests {
     }
 
     #[test]
-    fn criterion_33_test_catches_a_camera_that_follows_the_last_step() {
-        // Garde-fou du test précédent : suivre pos au lieu de la position affichée fait
-        // bouger le stickman de presque 9 px entre deux pas, aux cadences au-dessus de 60 Hz.
-        for hz in [144.0, 240.0] {
-            let offsets = screen_offsets(hz, follows_last_step);
-            assert!(spread(&offsets) * zoom() > 1.0, "{hz} Hz");
-        }
+    fn camera_follows_the_interpolated_position_not_the_last_step() {
+        let frame = PxRect {
+            pos: Px { x: 0.0, y: 0.0 },
+            size: Px {
+                x: 4000.0,
+                y: 797.0,
+            },
+        };
+        let visible = Px {
+            x: visible_width(),
+            y: 810.0,
+        };
+        // prev_pos et pos diffèrent, alpha = 0,5 : la caméra vaut le milieu, pas pos.
+        let v = view((px(2000), px(757)), (px(2009), px(757)), BODY_HEIGHT);
+        let cam = camera_center(&v, 0.5, frame, visible);
+        assert_eq!(cam.x, 2004.5);
+        assert_ne!(cam.x, units_to_px(v.pos.x));
+        assert_eq!(cam.x, interpolated_pos(&v, 0.5).x);
+        assert_eq!(camera_center(&v, 0.0, frame, visible).x, 2000.0);
+        assert_eq!(camera_center(&v, 1.0, frame, visible).x, 2009.0);
+        // Verticalement : milieu du cadre.
+        assert_eq!(cam.y, 398.5);
+        // Aux bouts, la valeur interpolée est elle aussi bloquée.
+        let near_end = view((px(3990), px(757)), (px(3999), px(757)), BODY_HEIGHT);
+        assert_eq!(
+            camera_center(&near_end, 0.5, frame, visible).x,
+            4000.0 - visible.x / 2.0
+        );
     }
 }

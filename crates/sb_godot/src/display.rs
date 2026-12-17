@@ -55,7 +55,7 @@ impl SimDisplay {
     }
 
     /// Avance l'horloge de `delta` secondes et simule les pas dus. PROVISOIRE : les entrées sont
-    /// scriptées (droite 120 pas, gauche 120 pas, saut = réapparition), pour montrer
+    /// scriptées (droite, puis gauche, puis réapparition ; 120 pas par sens sur l'arène, 480 sur la piste), pour montrer
     /// l'interpolation. La vraie boucle et les vraies entrées arrivent aux tâches 10 et 11.
     #[func]
     fn update(&mut self, delta: f64) {
@@ -78,6 +78,13 @@ impl SimDisplay {
         })
     }
 
+    /// Avancement dans le pas courant, dans [0, 1] : l'alpha de l'interpolation (lecture seule,
+    /// pour les tests d'affichage).
+    #[func]
+    fn display_alpha(&self) -> f64 {
+        self.clock.alpha()
+    }
+
     /// Centre de la caméra, en px de simulation (critère 33). `visible` : taille de la zone
     /// montrée, en px de simulation (taille du viewport divisée par le zoom). Horizontalement,
     /// elle suit la position AFFICHÉE du joueur 0 (même alpha que le dessin), bloquée aux bouts
@@ -87,12 +94,15 @@ impl SimDisplay {
         let Some(game) = self.game.as_ref() else {
             return Vector2::ZERO;
         };
+        let Some(v) = self.view_of(0) else {
+            return Vector2::ZERO;
+        };
         let frame = view::rect_to_px(game.arena().frame);
-        let shown_x = self
-            .view_of(0)
-            .map_or(0.0, |v| view::interpolated_pos(&v, self.clock.alpha()).x);
-        let x = view::camera_center_x(shown_x, frame.pos.x, frame.size.x, f64::from(visible.x));
-        Vector2::new(x as f32, (frame.pos.y + frame.size.y / 2.0) as f32)
+        let visible = Px {
+            x: f64::from(visible.x),
+            y: f64::from(visible.y),
+        };
+        vector(view::camera_center(&v, self.clock.alpha(), frame, visible))
     }
 
     /// Solides de l'arène, en px de simulation.
