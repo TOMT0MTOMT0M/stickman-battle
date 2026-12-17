@@ -13,6 +13,9 @@ const FEET_MARK := Color("#22D3EE")
 var _sim := SimDisplay.new()
 var _zoom: float = SimDisplay.display_zoom()
 var _show_box := false
+## Lus une seule fois au lancement (ADR 0006, section 4), puis seulement dessinés.
+var _frame := Rect2()
+var _solids: Array[Rect2] = []
 
 @onready var _camera: Camera2D = $Camera
 
@@ -22,9 +25,10 @@ func _ready() -> void:
 	if not _sim.start(1, 1, 0):
 		push_error("SimDisplay.start refused its parameters")
 		return
-	var frame := _sim.frame_px()
+	_frame = _sim.frame_px()
+	_solids = _sim.solids_px()
 	_camera.zoom = Vector2(_zoom, _zoom)
-	_camera.position = frame.get_center()
+	_camera.position = _frame.get_center()
 	_show_box = "--box" in OS.get_cmdline_user_args()
 
 
@@ -41,8 +45,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	draw_rect(_sim.frame_px(), BACKGROUND)
-	for solid in _sim.solids_px():
+	draw_rect(_frame, BACKGROUND)
+	for solid in _solids:
 		draw_rect(solid, SOLID)
 	for slot in _sim.player_count():
 		draw_circle(_sim.player_feet_px(slot), 5.0 / _zoom, FEET_MARK)

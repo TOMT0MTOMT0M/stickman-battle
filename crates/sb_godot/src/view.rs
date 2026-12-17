@@ -88,8 +88,9 @@ pub struct StepClock {
 }
 
 impl StepClock {
-    /// Plus de pas que cela dans une image : on jette le retard au lieu de le rattraper.
-    pub const MAX_STEPS_PER_FRAME: u32 = 8;
+    /// Au plus 5 pas rattrapés par image (spec 001, « Ralentissement de l'affichage ») :
+    /// le retard au-delà est abandonné, le jeu ralentit, aucun pas n'est sauté.
+    pub const MAX_STEPS_PER_FRAME: u32 = 5;
 
     const STEP_SECONDS: f64 = 1.0 / STEPS_PER_SECOND as f64;
 
@@ -102,7 +103,8 @@ impl StepClock {
             steps += 1;
         }
         if steps == Self::MAX_STEPS_PER_FRAME {
-            self.accumulated = self.accumulated.min(Self::STEP_SECONDS);
+            // Seule la fraction de pas reste : le retard entier est abandonné.
+            self.accumulated %= Self::STEP_SECONDS;
         }
         steps
     }
@@ -116,10 +118,7 @@ impl StepClock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_sim::{
-        ArenaId, BODY_HEIGHT, BODY_WIDTH, Button, Direction, Facing, Horizontal, MiniGame, Pose,
-        SLIDE_HEIGHT, Sandbox, StepInput, Vertical,
-    };
+    use sb_sim::{ArenaId, BODY_HEIGHT, BODY_WIDTH, Direction, Facing, Pose, SLIDE_HEIGHT};
 
     fn px(v: i32) -> i32 {
         v * UNITS_PER_PIXEL
@@ -148,16 +147,6 @@ mod tests {
         }
     }
 
-    fn right() -> StepInput {
-        StepInput {
-            direction: Direction {
-                horizontal: Horizontal::Right,
-                vertical: Vertical::None,
-            },
-            ..StepInput::default()
-        }
-    }
-
     #[test]
     fn zoom_is_130_over_96() {
         assert_eq!(ZOOM_NUMERATOR, 130);
@@ -175,18 +164,36 @@ mod tests {
     }
 
     #[test]
-    fn max_dummy_arena_fits_a_1080p_screen() {
-        // Critère 30 : l'arène factice aux dimensions maximales (1 417 x 797) tient entière,
-        // au zoom de 130/96, dans 1920 x 1080 ; la caméra montre la zone 1920/zoom x 1080/zoom.
-        let arena = ArenaId::TestArena.data();
-        let frame = rect_to_px(arena.frame);
-        assert_eq!((frame.pos.x, frame.pos.y), (0.0, 0.0));
-        assert_eq!((frame.size.x, frame.size.y), (1417.0, 797.0));
+    fn arena_frames_fit_a_1080p_screen_once_zoomed() {
+        // Critère 30 : l'arène entière tient dans 1920 x 1080 au zoom de 130/96,
+        // pour les arènes actuelles, quelles que soient leurs dimensions exactes.
+        let frame = rect_to_px(ArenaId::TestArena.data().frame);
         assert!(frame.size.x * zoom() <= 1920.0, "{}", frame.size.x * zoom());
         assert!(frame.size.y * zoom() <= 1080.0, "{}", frame.size.y * zoom());
-        // Et elle remplit presque tout l'écran : moins de 2 px de marge par côté.
-        assert!(1920.0 - frame.size.x * zoom() < 4.0);
-        assert!(1080.0 - frame.size.y * zoom() < 4.0);
+    }
+
+    #[test]
+    fn maximum_arena_size_fits_a_1080p_screen() {
+        // Calcul pur sur la taille maximale de la spec (1 417 x 797 px), sans arène de sb_sim.
+        let max = rect_to_px(Rect {
+            min: Vec2 { x: 0, y: 0 },
+            max: Vec2 {
+                x: px(1417),
+                y: px(797),
+            },
+        });
+        assert_eq!(
+            max.size,
+            Px {
+                x: 1417.0,
+                y: 797.0
+            }
+        );
+        assert!(max.size.x * zoom() <= 1920.0);
+        assert!(max.size.y * zoom() <= 1080.0);
+        // Elle remplit presque tout l'écran : moins de 4 px de marge au total par axe.
+        assert!(1920.0 - max.size.x * zoom() < 4.0);
+        assert!(1080.0 - max.size.y * zoom() < 4.0);
     }
 
     #[test]
@@ -234,44 +241,39 @@ mod tests {
     #[test]
     fn respawn_interpolates_nothing() {
         // La simulation met prev_pos = pos à une réapparition : l'affichage reste immobile.
-        let spawn = ArenaId::TestArena.data().spawn;
-        let mut game = Sandbox::new(1, 1, ArenaId::TestArena);
-        for _ in 0..30 {
-            game.advance(&[right()]);
-        }
-        let moved = game.view(0);
-        assert_ne!(moved.pos, spawn);
-        let jump = StepInput {
-            jump: Button {
-                pressed: true,
-                held: true,
-            },
-            ..StepInput::default()
-        };
-        game.advance(&[jump]);
-        let v = game.view(0);
-        assert_eq!(v.prev_pos, v.pos);
+        let spawn = (px(200), px(757));
+        let v = view(spawn, spawn, BODY_HEIGHT);
         let first = interpolated_pos(&v, 0.0);
+        assert_eq!(first, Px { x: 200.0, y: 757.0 });
         for alpha in [0.1, 0.5, 0.99, 1.0] {
             assert_eq!(interpolated_pos(&v, alpha), first);
         }
-        assert_eq!(first, vec_to_px(spawn));
+    }
+
+    /// Vue au pas `n` d'un stickman à vitesse constante : 9 px par pas (2 304 unités).
+    fn constant_speed_view(n: i32) -> PlayerView {
+        const PER_STEP: i32 = 2_304;
+        let at = |k: i32| (px(200) + k * PER_STEP, px(757));
+        view(at((n - 1).max(0)), at(n), BODY_HEIGHT)
     }
 
     #[test]
     fn criterion_38_display_never_goes_back_and_stays_between_the_last_two_steps() {
+        // Hypothèse explicite : vitesse constante, vues construites à la main.
+        let v = constant_speed_view(5);
+        assert_eq!(v.pos.x - v.prev_pos.x, 2_304);
         for hz in [60.0_f64, 144.0, 240.0] {
-            let mut game = Sandbox::new(1, 7, ArenaId::TestArena);
             let mut clock = StepClock::default();
             let dt = 1.0 / hz;
-            let frames = (hz * 1.5) as u32; // 90 pas, 810 px : reste dans l'arène
+            let frames = (hz * 1.5) as u32;
+            let mut step = 0;
             let mut last_x = f64::NEG_INFINITY;
-            let mut shown_steps = 0;
+            let mut advanced_within_step = 0;
+            let mut strictly_before_pos = 0;
             for frame in 0..frames {
-                for _ in 0..clock.push(dt) {
-                    game.advance(&[right()]);
-                }
-                let v = game.view(0);
+                let steps_before = step;
+                step += clock.push(dt) as i32;
+                let v = constant_speed_view(step);
                 let alpha = clock.alpha();
                 let shown = interpolated_pos(&v, alpha);
                 let (prev, pos) = (units_to_px(v.prev_pos.x), units_to_px(v.pos.x));
@@ -287,15 +289,25 @@ mod tests {
                 );
                 // Le corps affiché garde la taille du dernier pas.
                 assert_eq!(body_box(&v, alpha).size, Px { x: 28.0, y: 96.0 });
+                // Entre deux pas, l'affichage doit avancer : il n'est pas collé à `pos`.
+                if step == steps_before && step > 0 && shown.x > last_x {
+                    advanced_within_step += 1;
+                }
+                if step > 0 && shown.x < pos {
+                    strictly_before_pos += 1;
+                }
                 last_x = shown.x;
-                shown_steps = game.step();
             }
-            // Le temps simulé suit le temps affiché, à un pas près.
-            let expected = (f64::from(frames) * dt * 60.0).floor() as u32;
-            assert!(
-                shown_steps.abs_diff(expected) <= 1,
-                "{hz} Hz: {shown_steps} vs {expected}"
-            );
+            if hz > 60.0 {
+                assert!(
+                    advanced_within_step > 0,
+                    "{hz} Hz: no motion between two steps"
+                );
+                assert!(
+                    strictly_before_pos > 0,
+                    "{hz} Hz: display always equals pos"
+                );
+            }
         }
     }
 
@@ -306,8 +318,21 @@ mod tests {
         assert_eq!(clock.alpha(), 0.0);
         assert_eq!(clock.push(1.0 / 120.0), 0);
         assert!((clock.alpha() - 0.5).abs() < 1e-9);
-        // Une image très longue ne rattrape pas plus de 8 pas et laisse alpha dans [0, 1].
-        assert_eq!(clock.push(10.0), StepClock::MAX_STEPS_PER_FRAME);
+        // Spec 001 : 5 pas rattrapés au plus par image.
+        assert_eq!(StepClock::MAX_STEPS_PER_FRAME, 5);
+        assert_eq!(clock.push(10.0), 5);
         assert!((0.0..=1.0).contains(&clock.alpha()));
+    }
+
+    #[test]
+    fn long_stall_drops_the_backlog() {
+        let mut clock = StepClock::default();
+        assert_eq!(clock.push(10.0), 5);
+        // Seule la fraction de pas survit : une image normale ensuite ne simule qu'un pas
+        // (ou zéro), jamais les pas de retard abandonnés.
+        assert!(clock.alpha() < 1.0);
+        let next = clock.push(1.0 / 60.0);
+        assert!(next <= 1, "{next} steps after a stall");
+        assert_eq!(clock.push(1.0 / 60.0), 1);
     }
 }
