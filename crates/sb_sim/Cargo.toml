@@ -9,5 +9,5 @@ publish.workspace = true
 unsafe_code = "forbid"
 
 [lints.clippy]
-float_arithmetic = "deny"
-disallowed_types = "deny"
+float_arithmetic = "forbid"
+disallowed_types = "forbid"

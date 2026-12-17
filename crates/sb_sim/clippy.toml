@@ -4,6 +4,7 @@ disallowed-types = [
     { path = "f64", reason = "no floats in sb_sim: use integer subpixels (ADR 0002)" },
     { path = "std::collections::HashMap", reason = "non-deterministic order: use BTreeMap (ADR 0002)" },
     { path = "std::collections::HashSet", reason = "non-deterministic order: use BTreeSet (ADR 0002)" },
+    { path = "std::hash::RandomState", reason = "no system randomness in sb_sim (ADR 0002)" },
     { path = "std::time::Instant", reason = "no system clock in sb_sim (ADR 0002)" },
     { path = "std::time::SystemTime", reason = "no system clock in sb_sim (ADR 0002)" },
     { path = "std::rc::Rc", reason = "the state must not share pointers (ADR 0002)" },

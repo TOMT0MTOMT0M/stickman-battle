@@ -32,6 +32,10 @@ expect_rejected 'disallowed type `std::collections::HashMap`' \
   'pub fn p() -> usize { std::collections::HashMap::<u8, u8>::new().len() }' "${clippy[@]}"
 expect_rejected 'disallowed type `std::collections::HashSet`' \
   'pub fn p() -> usize { std::collections::HashSet::<u8>::new().len() }' "${clippy[@]}"
+expect_rejected 'disallowed type `std::hash::RandomState`' \
+  'pub fn p() { let _ = std::collections::hash_map::RandomState::new(); }' "${clippy[@]}"
+expect_rejected 'incompatible with previous forbid' \
+  '#[allow(clippy::disallowed_types)] pub fn p(x: f32) -> f32 { x }' "${clippy[@]}"
 
 floats=(bash scripts/ci/check-no-floats.sh)
 for code in 'let x = 1.5;' 'let x = 1.;' 'let x = 1_f32;' 'let x = 1e3;' 'core::f64::consts::PI'; do
