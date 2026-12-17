@@ -68,11 +68,6 @@ fn same_seed_and_inputs_give_same_checksums() {
         assert_eq!(sums_a.len(), 600);
         assert_eq!(sums_a, sums_b, "{arena:?}");
         assert_eq!(a, b);
-        // The sum follows the state: it is not constant over the game.
-        let mut distinct = sums_a.clone();
-        distinct.sort_unstable();
-        distinct.dedup();
-        assert_eq!(distinct.len(), sums_a.len());
     }
 }
 

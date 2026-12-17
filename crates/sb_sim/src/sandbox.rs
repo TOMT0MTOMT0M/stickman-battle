@@ -237,7 +237,7 @@ mod tests {
         p.pose = Pose::Slide;
         p.dash_dir = Direction {
             horizontal: Horizontal::Right,
-            vertical: Vertical::Down,
+            vertical: Vertical::Up,
         };
         p.dash_cooldown = 90;
 
@@ -255,7 +255,7 @@ mod tests {
             0xff, 0xff, 0xff, 0xff,                         // dash_early_at
             0x00,                                           // facing
             0x07,                                           // pose
-            0x02, 0x02,                                     // dash_dir
+            0x02, 0x01,                                     // dash_dir
             0x5a,                                           // dash_cooldown
             0x01,                                           // arena
         ];

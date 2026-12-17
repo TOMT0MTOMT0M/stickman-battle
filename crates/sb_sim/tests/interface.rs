@@ -215,8 +215,24 @@ fn respawn_leaves_nothing_to_interpolate() {
     for _ in 0..30 {
         advance(&mut g, run_left);
     }
+    // Fills every field that the respawn must clear.
     advance(&mut g, dash(Direction::default()));
-    assert_ne!(g.view(0).pos, g.arena().spawn);
+    advance(&mut g, dash(Direction::default()));
+    advance(&mut g, dash(dir(Horizontal::None, Vertical::Down)));
+    while g.view(0).pose != Pose::Land {
+        advance(
+            &mut g,
+            StepInput {
+                action: PRESS,
+                ..StepInput::default()
+            },
+        );
+    }
+    let before = g.view(0);
+    assert_ne!(before.pos, g.arena().spawn);
+    assert_ne!(before.landed_at, 0);
+    assert_ne!(before.dash_refused_at, 0);
+    assert_ne!(before.dash_early_at, 0);
 
     advance(
         &mut g,
@@ -232,7 +248,10 @@ fn respawn_leaves_nothing_to_interpolate() {
     assert_eq!(v.vel, Vec2::default());
     assert_eq!(v.facing, Facing::Right);
     assert_eq!(v.pose, Pose::Idle);
-    assert_eq!(v.pose_since, 32);
+    assert_eq!(v.pose_since, g.step());
+    assert_eq!(v.landed_at, 0);
+    assert_eq!(v.dash_refused_at, 0);
+    assert_eq!(v.dash_early_at, 0);
     assert_eq!(v.dash_cooldown, 0);
     assert_eq!(v.dash_dir, Direction::default());
 }
