@@ -14,7 +14,7 @@ Valeurs mesurées sur la planche 01b, la référence retenue par Tom.
 
 | Élément | Valeur | Remarque |
 | --- | --- | --- |
-| Hauteur à l’écran | 130 px en 1080p | 96 unités de simulation × zoom 130/96 (ADR 0003) |
+| Hauteur à l’écran | 130 px en 1080p | 96 px de simulation × zoom 130/96 (ADR 0003) |
 | Trait | environ 4,5 % de la hauteur, soit 6 px | Arrondi aux extrémités, épaisseur constante |
 | Tête | disque plein, diamètre environ 18 % de la hauteur | Identique dans toutes les poses |
 | Cou | environ 6 % | Un vrai trait visible entre tête et épaules |
@@ -23,7 +23,7 @@ Valeurs mesurées sur la planche 01b, la référence retenue par Tom.
 | Bras | environ 33 % de l’épaule à la main | Coude marqué |
 | Membres du côté éloigné | même teinte assombrie d’environ 30 %, opaque | Dessinés en premier, jamais en transparence |
 | Pieds | petit trait vers l’avant | Aide à lire les appuis |
-| Boîte de collision | 28 × 96 unités debout, 28 × 48 en glissade | Le dessin du corps reste dedans (ADR 0003) |
+| Boîte de collision | 28 × 96 px de simulation debout, 28 × 48 en glissade | Le dessin du corps reste dedans (ADR 0003) |
 
 ### Couleurs des joueurs
 
@@ -73,7 +73,7 @@ Fond gris foncé teinté avec un motif léger, la teinte changeant selon le jeu 
 - Il ne doit pas non plus ressembler à une surface où l’on peut se tenir : dans un thème de toits, les immeubles du fond sont petits, sombres et lointains.
 - Le vide doit se voir. Sous une plateforme d’où l’on peut tomber, il n’y a rien.
 - Pas de grandes masses blanches : sols et plateformes sont fins.
-- Aucun effet de particules, de flou, de halo ni de tremblement par défaut. La poussière du dash, en aplats gris, est une proposition contraire au GDD (pas de particules), à valider par Hugo (question S7) et hors du jalon 1.
+- Aucun effet de flou, de halo ni de tremblement par défaut. Les particules légères sont autorisées (Hugo, question S7), comme la poussière du dash, en aplats gris, prévue après le jalon 1.
 
 ## Animations
 
@@ -94,7 +94,7 @@ Les animations sont nerveuses : la pose change dès l’image où la touche est 
 | Saut | 21 images de montée, étirement 4 à 6 | Corps tendu, bras vers le haut | — |
 | Double saut | — | Boule (genoux contre la poitrine), nettement différente du premier saut | — |
 | Atterrissage | 4 à 6 images | Écrasement, mains vers le sol | — |
-| Dash | 9 images (150 ms), recharge 90 images | Corps tendu en une ligne dans la direction, bras en arrière, jambes serrées, 3 bouffées de poussière grises (proposition contraire au GDD, à valider par Hugo, question S7, hors du jalon 1), trait de recharge sous les pieds | Même boîte de collision que debout, 28 × 96 : l’inclinaison du dessin est limitée pour que le corps reste dedans (ADR 0003) |
+| Dash | 9 images (150 ms), recharge 90 images | Corps tendu en une ligne dans la direction, bras en arrière, jambes serrées, 3 bouffées de poussière grises (question S7, hors du jalon 1), trait de recharge sous les pieds | Même boîte de collision que debout, 28 × 96 : l’inclinaison du dessin est limitée pour que le corps reste dedans (ADR 0003) |
 | Glissade le long d’un mur | tant qu’on pousse vers le mur | De côté, une main contre le mur, on descend | Sur la planche, il est face au mur comme s’il grimpait : à éviter |
 | Saut mural | direction vers le mur ignorée 8 images | Poussée franche hors du mur | — |
 | Accroche au plafond | jusqu’à 60 images | Suspendu, déplacement main sur main | La planche est statique : il faut le mouvement de main |
@@ -116,7 +116,7 @@ Le duel repose sur la lecture des poses : un joueur doit distinguer en un coup d
 | Désarmé | 24 images (400 ms) | Il garde l’épée mais recule d’un pas, buste en arrière, bras libre qui part, lame vers l’arrière et vers le bas. Ne doit jamais ressembler à une préparation haute |
 | Parade ratée | 18 images vulnérable | Déséquilibre léger |
 | Attaque plongeante | en l’air | Lame tenue à deux mains vers le bas, sous les pieds |
-| Choc | recul de 150 unités | Les deux lames se heurtent, les deux reculent |
+| Choc | recul de 150 px de simulation | Les deux lames se heurtent, les deux reculent |
 
 ### Coups, touches et morts
 

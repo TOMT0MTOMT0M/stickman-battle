@@ -6,7 +6,7 @@ Un stickman jouable sur un PC, au clavier et à la manette, avec le kit de mouve
 
 Sources : `docs/gdd/Fiches du prototype.pdf` (kit de mouvement), `docs/gdd/Etude game feel.pdf` (règles de mouvement), `docs/gdd/Equipe outils et jalons.pdf` (jalon 1), ADR 0001, 0002, 0003 et 0005, `docs/guide-de-style.md` (proportions, couleurs et poses). En cas d'écart, les ADR priment sur le guide.
 
-Les longueurs et vitesses sont en unités des fiches (px de simulation, stickman de 96 px). Le signe **(H)** marque une valeur choisie par Claude à la demande de Tom, que Hugo peut encore changer.
+Les longueurs et vitesses sont en px de simulation, comme dans les fiches (stickman de 96 px). Une **unité** vaut 1/256 px (ADR 0002). Le signe **(H)** marque un choix provisoire de Claude ou de Tom, que Hugo peut encore changer.
 
 ### Convention : compter les images
 
@@ -42,10 +42,10 @@ Une image = un pas de 1/60 s. Le contact (sol, mur, plafond) est détecté à la
 
 ### Dash et vitesse
 
-10. Dash : 1 600 px/s pendant 9 images, soit 240 px (± 1), gravité coupée, dans les 8 directions de déplacement (H). En diagonale, les 240 px sont mesurés le long de la diagonale.
+10. Dash : 1 600 px/s pendant 9 images, soit 240 px (± 1), gravité coupée, dans les 8 directions de déplacement. En diagonale, les 240 px sont mesurés le long de la diagonale.
 11. La boîte reste de 28 × 96 pendant le dash (ADR 0003).
 12. Recharge de 90 images à partir du déclenchement (H).
-13. Fin du dash sans saut (H) : vitesse horizontale ramenée à 540 px/s au plus, vitesse verticale à 0. Cela vaut aussi quand on avait plus de 540 px/s avant le dash (H).
+13. Fin du dash sans saut (H) : vitesse horizontale ramenée à 540 px/s au plus, vitesse verticale à 0. Cela vaut aussi quand on avait plus de 540 px/s avant le dash.
 14. Dash-saut : un saut pendant les 9 images met fin au dash, garde sa vitesse horizontale et donne l'élan vertical du saut.
 15. Direction tenue, au-dessus de 540 px/s : l'excès retombe de 4 000 px/s² au sol. En l'air, il retombe de 1 200 px/s², mais seulement au-dessus de 864 px/s (H).
 16. Bunnyhop : un saut dans les 5 images après l'atterrissage, ou gardé en mémoire avant lui, part à la vitesse d'atterrissage + 8 %. Plafond de 864 px/s, atteint au 7e saut en partant de 540.
@@ -71,12 +71,12 @@ Une image = un pas de 1/60 s. Le contact (sol, mur, plafond) est détecté à la
 
 ### Arènes et affichage
 
-30. Arène de test : 1 417 × 797 unités au plus, entière à l'écran, caméra fixe. Sol et plateformes fins en `#F2F2F2`, fond `#1E2230`, rien de dessiné dans le vide. Zoom de 130/96 défini par une constante unique : le stickman debout mesure 130 px en 1080p (± 1). Les autres résolutions montrent la même zone, avec des bandes si le format diffère.
+30. Arène de test : 1 417 × 797 px de simulation au plus, entière à l'écran, caméra fixe. Sol et plateformes fins en `#F2F2F2`, fond `#1E2230`, rien de dessiné dans le vide. Zoom de 130/96 défini par une constante unique : le stickman debout mesure 130 px en 1080p (± 1). Les autres résolutions montrent la même zone, avec des bandes si le format diffère.
 31. L'arène contient : sol long, deux murs proches, un mur isolé, un plafond accrochable, un passage de moins de 96 px de haut, un coin à corriger, un vide.
-32. Piste de test : environ 4 000 unités de long, 797 de haut au plus, sol plat. On y atteint 864 px/s en bunnyhop en partant de l'arrêt (environ 3 400 px).
+32. Piste de test : environ 4 000 px de simulation de long, 797 de haut au plus, sol plat. On y atteint 864 px/s en bunnyhop en partant de l'arrêt (environ 3 400 px).
 33. Caméra de la piste : centrée sur la position affichée du stickman, à l'horizontale seulement, sans lissage, bloquée aux deux bouts. À vitesse constante, loin des bouts, le stickman reste à la même place à l'écran, à 1 px près.
 34. Le stickman est un squelette dessiné par le code : trait de 4 à 6 px en 1080p, tête ronde et pleine de 18 % de la hauteur, membres éloignés dessinés d'abord dans une teinte plus sombre et opaque. Proportions et couleurs du guide de style, stickman en cyan `#22D3EE` (ADR 0005).
-35. Poses distinctes, décrites dans le guide de style : arrêt, course, saut, double saut (en boule), chute, atterrissage, dash, glissade au sol, glissade murale, saut mural, plafond. Étirement au saut et écrasement à l'atterrissage durent 4 à 6 images.
+35. Poses distinctes, décrites dans le guide de style : arrêt, course, saut, double saut (en boule), chute, atterrissage, dash, glissade au sol, glissade murale, saut mural, plafond. Étirement au saut et écrasement à l'atterrissage durent 4 à 6 images. Atterrissage avec une direction tenue : course immédiate, écrasement dessiné par-dessus (H). La boule du double saut dure jusqu'au sommet, et le dash-saut en l'air la montre aussi (H). La glissade au sol est dessinée dans le sens du mouvement (H).
 36. Tête, torse et jambes restent dans la boîte, dash et étirement compris. Seuls les bras peuvent en sortir (H).
 37. Un trait sous le stickman montre la recharge du dash, plein quand il est prêt.
 38. Interpolation : à vitesse constante, avec des images affichées tous les 1/60, 1/144 et 1/240 s, la position affichée ne recule jamais et reste entre les deux derniers pas. La pose et la taille de la boîte viennent du dernier pas, sans interpolation.
@@ -123,6 +123,7 @@ Une image = un pas de 1/60 s. Le contact (sol, mur, plafond) est détecté à la
 | Dash et saut au même pas | Le dash passe d'abord : c'est un dash-saut immédiat |
 | Dash pendant une glissade, une accroche au plafond, une glissade murale ou les 8 images du saut mural | Il met fin à cet état |
 | Dash là où la boîte debout ne passe pas | Refusé. La recharge n'est pas consommée. La simulation expose le refus, Godot fait clignoter le trait de recharge en gris et joue un son court |
+| Dash pressé pendant la recharge | Refusé. Le trait de recharge clignote, sans son (H) |
 | Dash contre une surface | La composante bloquée s'annule, le dash garde sa durée |
 | Dash-saut en l'air | Utilise le double saut. Impossible s'il est déjà dépensé |
 
@@ -168,7 +169,7 @@ Une image = un pas de 1/60 s. Le contact (sol, mur, plafond) est détecté à la
 | 7a | Glissade au sol, passage bas, dash refusé | `sim-dev` | 6 | 1/2 j | 18 à 20, cas limites de glissade et de dash refusé |
 | 7b | Glissade murale, saut mural, plafond | `sim-dev` | 7a | 1/2 j | 8 pour le saut mural, 21 à 23, cas limites des murs et du plafond |
 | 8 | Affichage de l'arène, zoom, interpolation, boîte affichable | `godot-dev` | 2 | 1/2 j | 30 (arène factice aux dimensions maximales), 38, projet ouvert sans erreur |
-| 8b | Piste longue : caméra qui suit à l'horizontale, touche F2 | `godot-dev` | 8 | 1/2 j | 33, sur une piste factice de 4 000 unités |
+| 8b | Piste longue : caméra qui suit à l'horizontale, touche F2 | `godot-dev` | 8 | 1/2 j | 33, sur une piste factice de 4 000 px de simulation |
 | 9 | Squelette, poses, étirement, trait de recharge | `godot-dev` | 8 | 1/2 j | 34 à 37, captures relues |
 | 10 | Lecture du clavier et de la manette | `godot-dev` | 2 | 1/2 j | 40, 41, tests d'entrées |
 | 11 | Branchement du vrai état, boucle à 60 pas, signal de dash refusé, mesures | `godot-dev` | 7b, 8b, 9, 10 | 1/2 j | 30 à 33 avec les vraies arènes, 39, 42, 43, panique provoquée exprès qui arrête la partie |
@@ -179,7 +180,7 @@ Les tâches 3 à 7b (`sb_sim`) et 8 à 10 (`godot/`, `sb_godot`) avancent en par
 
 ## Questions pour Hugo
 
-Aucune ne bloque le code. Les valeurs marquées (H) sont retenues à titre provisoire et seront jugées à la tâche 13. Détail et calculs dans `docs/questions/2026-12-17-contradictions.md`, questions J1 à J18.
+Aucune ne bloque le code. Les valeurs marquées (H) sont retenues à titre provisoire et seront jugées à la tâche 13. Détail et calculs dans `docs/questions/2026-12-17-contradictions.md`, questions J1 à J22.
 
 ## Questions pour Tom
 
