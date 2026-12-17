@@ -24,11 +24,12 @@ func _init() -> void:
 
 # --- injection ---
 
-func _key(physical: Key, down: bool, echo := false) -> void:
+func _key(physical: Key, down: bool, echo := false, location := KEY_LOCATION_UNSPECIFIED) -> void:
 	var e := InputEventKey.new()
 	e.physical_keycode = physical
 	e.pressed = down
 	e.echo = echo
+	e.location = location
 	Input.parse_input_event(e)
 
 
@@ -39,23 +40,25 @@ func _mouse(index: MouseButton, down: bool) -> void:
 	Input.parse_input_event(e)
 
 
-func _pad(index: JoyButton, down: bool) -> void:
+func _pad(index: JoyButton, down: bool, device := 0) -> void:
 	var e := InputEventJoypadButton.new()
+	e.device = device
 	e.button_index = index
 	e.pressed = down
 	Input.parse_input_event(e)
 
 
-func _axis(axis: JoyAxis, value: float) -> void:
+func _axis(axis: JoyAxis, value: float, device := 0) -> void:
 	var e := InputEventJoypadMotion.new()
+	e.device = device
 	e.axis = axis
 	e.axis_value = value
 	Input.parse_input_event(e)
 
 
-func _stick(x: float, y: float) -> void:
-	_axis(JOY_AXIS_LEFT_X, x)
-	_axis(JOY_AXIS_LEFT_Y, y)
+func _stick(x: float, y: float, device := 0) -> void:
+	_axis(JOY_AXIS_LEFT_X, x, device)
+	_axis(JOY_AXIS_LEFT_Y, y, device)
 
 
 ## Les événements sont remis à la boucle principale : une image les livre.
@@ -74,6 +77,7 @@ func _expect(name: String, got: Dictionary, want: Dictionary) -> void:
 
 func _clear() -> void:
 	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	await process_frame
 	reader.take_step()
 
@@ -187,14 +191,56 @@ func _run() -> void:
 	_stick(0.0, 0.0)
 	await _step()
 
-	# Critère 41 : même suite de commandes, mêmes entrées au clavier et à la manette.
+	# Maj gauche et droite sont deux liaisons : relâcher l'une garde la défense.
+	_key(KEY_SHIFT, true, false, KEY_LOCATION_LEFT)
+	_key(KEY_SHIFT, true, false, KEY_LOCATION_RIGHT)
+	_expect("both shifts", await _step(), {"defense_pressed": true, "defense_held": true})
+	_key(KEY_SHIFT, false, false, KEY_LOCATION_LEFT)
+	_expect("right shift keeps defense", await _step(), {"defense_held": true})
+	_key(KEY_SHIFT, false, false, KEY_LOCATION_RIGHT)
+	_expect("both shifts released", await _step(), {"defense_held": false})
+
+	# Un stick à deux axes : (0 ; -0,3) puis (0,4 ; 1), X avant Y, ne crée pas de Droite.
+	_stick(0.0, -0.3)
+	_expect("stick weak up", await _step(), {"h": 0, "v": -1})
+	_axis(JOY_AXIS_LEFT_X, 0.4)
+	_axis(JOY_AXIS_LEFT_Y, 1.0)
+	_expect("no stray direction", await _step(), {"h": 0, "v": 1})
+	_expect("no stray direction later", await _step(), {"h": 0, "v": 1})
+	_stick(0.0, 0.0)
+	await _step()
+
+	# Un coup de stick étalé sur plusieurs images entre deux pas reste gardé.
+	_stick(1.0, 0.0)
+	await process_frame
+	await process_frame
+	_stick(0.0, 0.0)
+	_expect("stick flick kept", await _step(), {"h": 1})
+	_expect("stick flick consumed", await _step(), {"h": 0})
+
+	# Critère 41 : même suite de commandes, mêmes entrées, comparées à des valeurs fixes.
+	var expected := [
+		_si(0, 0, "", "", ""),
+		_si(1, 0, "", "", ""),
+		_si(1, 0, "PH", "", ""),
+		_si(1, 0, "H", "", ""),
+		_si(1, -1, "", "", "P"),
+		_si(-1, 0, "", "PH", ""),
+		_si(0, 0, "", "H", ""),
+		_si(-1, 1, "", "", ""),
+	]
 	var keyboard := await _scripted(false)
 	var gamepad := await _scripted(true)
-	if keyboard != gamepad:
-		printerr("FAIL criterion 41: keyboard ", keyboard, " != gamepad ", gamepad)
+	if keyboard.size() != expected.size() or gamepad.size() != expected.size():
+		printerr("FAIL criterion 41: sizes ", keyboard.size(), " / ", gamepad.size())
 		failures += 1
+	else:
+		for i in expected.size():
+			_expect("criterion 41 keyboard step %d" % i, keyboard[i], expected[i])
+			_expect("criterion 41 gamepad step %d" % i, gamepad[i], expected[i])
 
-	# Perte du focus : tout repasse à faux, appui en attente compris.
+	# Perte du focus : tout repasse à faux, appui en attente compris, et plus rien n'est lu
+	# jusqu'au retour du focus.
 	_key(KEY_D, true)
 	_key(KEY_SPACE, true)
 	_stick(0.0, -1.0)
@@ -203,14 +249,40 @@ func _run() -> void:
 	_mouse(MOUSE_BUTTON_LEFT, false)
 	await process_frame
 	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	_expect("focus lost", reader.take_step(), {"h": 0, "v": 0, "jump_held": false, "action_pressed": false, "action_held": false})
-	reader.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
-	_key(KEY_SPACE, true)
-	_expect("press after focus", await _step(), {"jump_pressed": true})
+	_expect("focus lost", reader.take_step(), _all_false())
+	_pad(JOY_BUTTON_A, true)
+	_stick(1.0, 0.0)
+	_key(KEY_W, true)
+	_expect("events ignored without focus", await _step(), _all_false())
+	_expect("events still ignored", await _step(), _all_false())
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_pad(JOY_BUTTON_A, false)
+	_stick(0.0, 0.0)
+	_key(KEY_W, false)
+	await _step()
+	_pad(JOY_BUTTON_A, true)
+	_expect("press after focus", await _step(), {"jump_pressed": true, "jump_held": true, "h": 0, "v": 0})
 	await _clear()
 
-	# Manette débranchée : la manette est relâchée, le clavier garde son état.
+	# WM_WINDOW_FOCUS_OUT seule, entrées tenues et appuis en attente.
+	_key(KEY_A, true)
+	_key(KEY_SPACE, true)
+	_pad(JOY_BUTTON_X, true)
+	_stick(0.0, 1.0)
+	await _step()
+	_mouse(MOUSE_BUTTON_RIGHT, true)
+	_mouse(MOUSE_BUTTON_RIGHT, false)
+	await process_frame
+	reader.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_expect("window focus lost", reader.take_step(), _all_false())
+	_expect("window focus still lost", await _step(), _all_false())
+	reader.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	await _clear()
+
+	# Manette active débranchée : tout est relâché, clavier compris ; une touche restée
+	# enfoncée demande un nouvel appui.
 	_key(KEY_D, true)
+	_key(KEY_SPACE, true)
 	_pad(JOY_BUTTON_A, true)
 	_stick(-1.0, 0.0)
 	await _step()
@@ -218,64 +290,103 @@ func _run() -> void:
 	_pad(JOY_BUTTON_X, false)
 	await process_frame
 	Input.joy_connection_changed.emit(0, false)
-	_expect("gamepad lost", reader.take_step(), {"h": 1, "jump_held": false, "action_pressed": false})
+	_expect("active gamepad lost", reader.take_step(), _all_false())
+	_expect("keyboard released too", await _step(), _all_false())
+	_key(KEY_SPACE, false)
+	_key(KEY_SPACE, true)
+	_expect("new press needed", await _step(), {"jump_pressed": true, "h": 0})
+	await _clear()
+
+	# Plusieurs manettes : une seule est suivie.
+	_stick(1.0, 0.0, 0)
+	_expect("pad 0 active", await _step(), {"h": 1})
+	_stick(0.0, 0.0, 1)
+	_expect("pad 1 at rest does not overwrite", await _step(), {"h": 1})
+	_pad(JOY_BUTTON_X, true, 1)
+	_expect("pad 1 ignored while 0 is deflected", await _step(), {"action_held": false, "h": 1})
+	_pad(JOY_BUTTON_X, false, 1)
+	_stick(0.0, 0.0, 0)
+	await _step()
+	_pad(JOY_BUTTON_X, true, 1)
+	_expect("pad 1 takes over at rest", await _step(), {"action_pressed": true, "action_held": true})
+	Input.joy_connection_changed.emit(0, false)
+	_expect("inactive pad unplugged changes nothing", await _step(), {"action_held": true})
+	Input.joy_connection_changed.emit(1, false)
+	_expect("active pad unplugged", await _step(), _all_false())
 	await _clear()
 
 
-## Une suite de commandes identique, jouée avec les périphériques du clavier ou de la manette.
+func _all_false() -> Dictionary:
+	return {
+		"h": 0, "v": 0, "jump_pressed": false, "jump_held": false, "action_pressed": false,
+		"action_held": false, "defense_pressed": false, "defense_held": false,
+	}
+
+
+## Entrée attendue : "P" = pressed, "H" = held, "PH" = les deux.
+func _si(h: int, v: int, jump: String, action: String, defense: String) -> Dictionary:
+	return {
+		"h": h, "v": v,
+		"jump_pressed": jump.contains("P"), "jump_held": jump.contains("H"),
+		"action_pressed": action.contains("P"), "action_held": action.contains("H"),
+		"defense_pressed": defense.contains("P"), "defense_held": defense.contains("H"),
+	}
+
+
+## Touches [gauche, droite, haut, bas] et position du stick de chaque mouvement, écrites à la main.
+const MOVES := {
+	"neutral": [[], 0.0, 0.0],
+	"right": [[KEY_D], 1.0, 0.0],
+	"left": [[KEY_A], -1.0, 0.0],
+	"up_right": [[KEY_D, KEY_W], 0.8, -0.8],
+	"down_left": [[KEY_A, KEY_S], -0.7, 0.7],
+}
+
+
+## Même suite de commandes que le test Rust, jouée au clavier ou à la manette. Chaque commande
+## dure une image ; "step" lit un pas.
 func _scripted(use_pad: bool) -> Array:
 	var out: Array = []
-	var dirs := {
-		"right": [KEY_D, 1.0, 0.0], "up_left": [KEY_A, -1.0, -1.0], "none": [KEY_UNKNOWN, 0.0, 0.0],
-		"down": [KEY_S, 0.0, 1.0],
-	}
-	var plan := ["right", "J", "S", "up_left", "D", "S", "none", "A", "S", "down", "S", "none", "S"]
-	var held_keys: Array = []
+	var held: Array = []
+	var plan := [
+		"step", "right", "step", "jump_down", "step", "step", "jump_up", "up_right",
+		"defense_down", "defense_up", "step", "left", "neutral", "action_down", "step", "step",
+		"down_left", "action_up", "step",
+	]
 	for cmd in plan:
-		match cmd:
-			"J":
-				if use_pad:
-					_pad(JOY_BUTTON_A, true)
-				else:
-					_key(KEY_SPACE, true)
-			"D":
-				if use_pad:
-					_pad(JOY_BUTTON_B, true)
-					_pad(JOY_BUTTON_B, false)
-				else:
-					_key(KEY_SHIFT, true)
-					_key(KEY_SHIFT, false)
-			"A":
-				if use_pad:
-					_pad(JOY_BUTTON_A, false)
-					_pad(JOY_BUTTON_X, true)
-				else:
-					_key(KEY_SPACE, false)
-					_mouse(MOUSE_BUTTON_LEFT, true)
-			"S":
-				out.append(await _step())
-			_:
-				var d: Array = dirs[cmd]
-				if use_pad:
-					_stick(d[1], d[2])
-				else:
-					for k in held_keys:
-						_key(k, false)
-					held_keys.clear()
-					if cmd == "up_left":
-						_key(KEY_A, true)
-						_key(KEY_W, true)
-						held_keys.append_array([KEY_A, KEY_W])
-					elif d[0] != KEY_UNKNOWN:
-						_key(d[0], true)
-						held_keys.append(d[0])
-	# Remise à zéro pour le cas suivant.
-	for k in held_keys:
+		if cmd == "step":
+			out.append(reader.take_step())
+			continue
+		if MOVES.has(cmd):
+			var m: Array = MOVES[cmd]
+			if use_pad:
+				_stick(m[1], m[2])
+			else:
+				for k in held:
+					_key(k, false)
+				held = m[0].duplicate()
+				for k in held:
+					_key(k, true)
+		else:
+			match cmd:
+				"jump_down":
+					_key(KEY_SPACE, true) if not use_pad else _pad(JOY_BUTTON_A, true)
+				"jump_up":
+					_key(KEY_SPACE, false) if not use_pad else _pad(JOY_BUTTON_A, false)
+				"action_down":
+					_mouse(MOUSE_BUTTON_LEFT, true) if not use_pad else _pad(JOY_BUTTON_X, true)
+				"action_up":
+					_mouse(MOUSE_BUTTON_LEFT, false) if not use_pad else _pad(JOY_BUTTON_X, false)
+				"defense_down":
+					_key(KEY_SHIFT, true) if not use_pad else _pad(JOY_BUTTON_B, true)
+				"defense_up":
+					_key(KEY_SHIFT, false) if not use_pad else _pad(JOY_BUTTON_B, false)
+		await process_frame
+	# Remise à zéro pour la suite.
+	for k in held:
 		_key(k, false)
-	_key(KEY_SPACE, false)
 	_mouse(MOUSE_BUTTON_LEFT, false)
 	_pad(JOY_BUTTON_X, false)
-	_pad(JOY_BUTTON_A, false)
 	_stick(0.0, 0.0)
 	await _step()
 	return out

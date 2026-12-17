@@ -44,7 +44,8 @@ pub mod binding {
     pub const SPACE: Binding = 1 << 1;
     pub const MOUSE_LEFT: Binding = 1 << 2;
     pub const MOUSE_RIGHT: Binding = 1 << 3;
-    pub const SHIFT: Binding = 1 << 4;
+    pub const SHIFT_LEFT: Binding = 1 << 4;
+    pub const SHIFT_RIGHT: Binding = 1 << 5;
 
     pub const STICK: Binding = 1 << 8;
     pub const PAD_A: Binding = 1 << 9;
@@ -52,7 +53,7 @@ pub mod binding {
     pub const PAD_B: Binding = 1 << 11;
     pub const PAD_TRIGGER: Binding = 1 << 12;
 
-    /// Toutes les liaisons de la manette, pour la débrancher d'un coup.
+    /// Toutes les liaisons de la manette.
     pub const GAMEPAD: Binding = STICK | PAD_A | PAD_X | PAD_B | PAD_TRIGGER;
 }
 
@@ -97,6 +98,32 @@ pub struct InputAccumulator {
     pending: [Binding; CONTROLS],
     /// Dernière direction pressée sur chaque axe, d'un pas à l'autre : elle tranche gauche + droite.
     last_pressed: [Option<Control>; 2],
+    /// Manette suivie : les événements des autres sont ignorés (voir `claim_pad`).
+    active_pad: Option<DeviceId>,
+    /// Dernière position brute du stick gauche de chaque manette vue.
+    sticks: Vec<(DeviceId, f32, f32)>,
+    /// Le stick brut de la manette active a changé depuis la dernière application.
+    stick_dirty: bool,
+}
+
+pub type DeviceId = i32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadButton {
+    A,
+    X,
+    B,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadAxis {
+    StickX,
+    StickY,
+    Trigger,
+}
+
+fn outside_dead_zone(x: f32, y: f32) -> bool {
+    x * x + y * y >= STICK_DEAD_ZONE * STICK_DEAD_ZONE
 }
 
 impl InputAccumulator {
@@ -134,16 +161,107 @@ impl InputAccumulator {
         self.set(Control::Down, binding::STICK, d.vertical == Vertical::Down);
     }
 
-    /// Relâche ces liaisons, appui en attente compris (manette débranchée).
-    pub fn release_bindings(&mut self, bindings: Binding) {
-        for mask in self.down.iter_mut().chain(self.pending.iter_mut()) {
-            *mask &= !bindings;
+    /// Perte du focus, manette active débranchée : tout repasse à faux, appui en attente compris,
+    /// clavier comprise (ADR 0006). Une touche restée enfoncée demande un nouvel appui.
+    pub fn release_all(&mut self) {
+        self.down = [0; CONTROLS];
+        self.pending = [0; CONTROLS];
+        self.last_pressed = [None; 2];
+        self.active_pad = None;
+        self.sticks.clear();
+        self.stick_dirty = false;
+    }
+
+    // ---- Manettes : une seule est suivie ----
+
+    fn raw_stick(&self, device: DeviceId) -> (f32, f32) {
+        self.sticks
+            .iter()
+            .find(|s| s.0 == device)
+            .map_or((0.0, 0.0), |s| (s.1, s.2))
+    }
+
+    /// Aucun bouton ni gâchette tenus, stick dans la zone morte.
+    fn active_pad_at_rest(&self) -> bool {
+        let Some(device) = self.active_pad else {
+            return true;
+        };
+        let (x, y) = self.raw_stick(device);
+        let buttons = binding::GAMEPAD & !binding::STICK;
+        !outside_dead_zone(x, y) && self.down.iter().all(|m| m & buttons == 0)
+    }
+
+    /// Dit si l'événement de `device` doit être pris en compte. `acts` : l'événement est un appui,
+    /// ou sort le stick de la zone morte, ou enfonce la gâchette. Une autre manette ne prend la
+    /// place de l'active que si celle-ci est au repos et qu'elle agit.
+    fn claim_pad(&mut self, device: DeviceId, acts: bool) -> bool {
+        match self.active_pad {
+            Some(active) if active == device => true,
+            Some(_) if !(acts && self.active_pad_at_rest()) => false,
+            _ if !acts => false,
+            _ => {
+                self.active_pad = Some(device);
+                self.stick_dirty = true;
+                true
+            }
         }
     }
 
-    /// Perte du focus : tout repasse à faux, appui en attente compris.
-    pub fn release_all(&mut self) {
-        self.release_bindings(Binding::MAX);
+    pub fn pad_button(&mut self, device: DeviceId, button: PadButton, down: bool) {
+        if !self.claim_pad(device, down) {
+            return;
+        }
+        let (control, bind) = match button {
+            PadButton::A => (Control::Jump, binding::PAD_A),
+            PadButton::X => (Control::Action, binding::PAD_X),
+            PadButton::B => (Control::Defense, binding::PAD_B),
+        };
+        self.set(control, bind, down);
+    }
+
+    pub fn pad_axis(&mut self, device: DeviceId, axis: PadAxis, value: f32) {
+        if axis == PadAxis::Trigger {
+            let down = value > TRIGGER_THRESHOLD;
+            if self.claim_pad(device, down) {
+                self.set(Control::Defense, binding::PAD_TRIGGER, down);
+            }
+            return;
+        }
+        if !self.sticks.iter().any(|s| s.0 == device) {
+            self.sticks.push((device, 0.0, 0.0));
+        }
+        if let Some(entry) = self.sticks.iter_mut().find(|s| s.0 == device) {
+            match axis {
+                PadAxis::StickX => entry.1 = value,
+                _ => entry.2 = value,
+            }
+        }
+        let (x, y) = self.raw_stick(device);
+        if self.active_pad == Some(device) {
+            self.stick_dirty = true;
+        } else {
+            self.claim_pad(device, outside_dead_zone(x, y));
+        }
+    }
+
+    /// Manette débranchée. Seule celle qu'on suit relâche tout ; une autre ne change rien.
+    pub fn pad_disconnected(&mut self, device: DeviceId) {
+        if self.active_pad == Some(device) {
+            self.release_all();
+        } else {
+            self.sticks.retain(|s| s.0 != device);
+        }
+    }
+
+    /// Applique le stick de la manette active, une fois, après tous les événements de l'image
+    /// (ses deux axes arrivent séparément : un état à moitié mis à jour créerait une direction
+    /// parasite). Appelée à chaque image, et avant la lecture d'un pas.
+    pub fn apply_stick(&mut self) {
+        if self.stick_dirty {
+            self.stick_dirty = false;
+            let (x, y) = self.active_pad.map_or((0.0, 0.0), |d| self.raw_stick(d));
+            self.set_stick(x, y);
+        }
     }
 
     fn is_active(&self, control: Control) -> bool {
@@ -172,6 +290,7 @@ impl InputAccumulator {
     /// Entrées du prochain pas. Remet `pressed` et les directions en attente à faux : un second
     /// appel sans événement entre-temps (pas rattrapé dans la même image) ne rend plus que `held`.
     pub fn take_step(&mut self) -> StepInput {
+        self.apply_stick();
         let horizontal = match self.axis(0, Control::Left, Control::Right) {
             Some(Control::Left) => Horizontal::Left,
             Some(Control::Right) => Horizontal::Right,
@@ -274,10 +393,10 @@ mod tests {
     #[test]
     fn table_row_5_release_then_new_press() {
         let mut acc = InputAccumulator::default();
-        acc.set(Control::Defense, SHIFT, true);
+        acc.set(Control::Defense, SHIFT_LEFT, true);
         acc.take_step();
-        acc.set(Control::Defense, SHIFT, false);
-        acc.set(Control::Defense, SHIFT, true);
+        acc.set(Control::Defense, SHIFT_LEFT, false);
+        acc.set(Control::Defense, SHIFT_LEFT, true);
         assert_eq!(acc.take_step().defense, PRESSED_HELD);
         assert_eq!(acc.take_step().defense, HELD);
     }
@@ -448,11 +567,11 @@ mod tests {
     fn button_with_two_bindings_stays_down_until_both_are_released() {
         let mut acc = InputAccumulator::default();
         acc.set(Control::Defense, MOUSE_RIGHT, true);
-        acc.set(Control::Defense, SHIFT, true);
+        acc.set(Control::Defense, SHIFT_LEFT, true);
         assert_eq!(acc.take_step().defense, PRESSED_HELD);
         acc.set(Control::Defense, MOUSE_RIGHT, false);
         assert_eq!(acc.take_step().defense, HELD);
-        acc.set(Control::Defense, SHIFT, false);
+        acc.set(Control::Defense, SHIFT_LEFT, false);
         assert_eq!(acc.take_step().defense, NONE);
     }
 
@@ -503,33 +622,166 @@ mod tests {
     }
 
     #[test]
-    fn gamepad_disconnect_releases_gamepad_including_pending_presses() {
+    fn active_gamepad_disconnect_releases_everything_keyboard_included() {
         let mut acc = InputAccumulator::default();
-        acc.set(Control::Jump, PAD_A, true);
-        acc.set(Control::Defense, PAD_TRIGGER, true);
-        acc.set_stick(1.0, 0.0);
+        acc.set(Control::Jump, SPACE, true);
+        acc.set(Control::Right, DIRECTION_KEYS, true);
+        acc.pad_button(0, PadButton::A, true);
+        acc.pad_axis(0, PadAxis::Trigger, 1.0);
+        acc.pad_axis(0, PadAxis::StickX, 1.0);
         acc.take_step();
         // En attente : appui bref sur X, et un coup de stick vers le haut.
-        acc.set(Control::Action, PAD_X, true);
-        acc.set(Control::Action, PAD_X, false);
-        acc.set_stick(0.0, -1.0);
-        acc.set_stick(0.0, 0.0);
-        acc.release_bindings(GAMEPAD);
+        acc.pad_button(0, PadButton::X, true);
+        acc.pad_button(0, PadButton::X, false);
+        acc.pad_axis(0, PadAxis::StickY, -1.0);
+        acc.apply_stick();
+        acc.pad_axis(0, PadAxis::StickY, 0.0);
+        acc.pad_disconnected(0);
         assert_eq!(acc.take_step(), StepInput::default());
+        assert_eq!(acc.take_step(), StepInput::default());
+        // La touche restée enfoncée demande un nouvel appui.
+        acc.set(Control::Jump, SPACE, false);
+        acc.set(Control::Jump, SPACE, true);
+        assert_eq!(acc.take_step().jump, PRESSED_HELD);
     }
 
     #[test]
-    fn gamepad_disconnect_keeps_keyboard_state() {
+    fn inactive_gamepad_disconnect_changes_nothing() {
         let mut acc = InputAccumulator::default();
         acc.set(Control::Jump, SPACE, true);
-        acc.set(Control::Jump, PAD_A, true);
-        acc.set(Control::Right, DIRECTION_KEYS, true);
-        acc.set_stick(-1.0, 0.0);
+        acc.pad_button(0, PadButton::X, true);
+        acc.pad_axis(1, PadAxis::StickX, 0.1);
         acc.take_step();
-        acc.release_bindings(GAMEPAD);
+        acc.pad_disconnected(1);
+        let s = acc.take_step();
+        assert_eq!((s.jump, s.action), (HELD, HELD));
+    }
+
+    // ---- Plusieurs manettes ----
+
+    #[test]
+    fn resting_stick_of_another_pad_does_not_overwrite_the_active_one() {
+        let mut acc = InputAccumulator::default();
+        acc.pad_axis(0, PadAxis::StickX, 1.0);
+        assert_eq!(acc.take_step().direction.horizontal, Horizontal::Right);
+        acc.pad_axis(1, PadAxis::StickX, 0.0);
+        acc.pad_axis(1, PadAxis::StickY, 0.0);
+        assert_eq!(acc.take_step().direction.horizontal, Horizontal::Right);
+        // Même chose pour une manette vue deux fois : l'autre copie reste au repos.
+        acc.pad_axis(1, PadAxis::Trigger, 0.0);
+        assert_eq!(acc.take_step().direction.horizontal, Horizontal::Right);
+    }
+
+    #[test]
+    fn other_pad_is_ignored_while_active_is_in_use() {
+        let mut acc = InputAccumulator::default();
+        acc.pad_button(0, PadButton::A, true);
+        acc.take_step();
+        // A tenu : l'autre manette agit sans être suivie.
+        acc.pad_button(1, PadButton::X, true);
+        acc.pad_axis(1, PadAxis::StickX, 1.0);
+        acc.pad_axis(1, PadAxis::Trigger, 1.0);
         let s = acc.take_step();
         assert_eq!(s.jump, HELD);
-        assert_eq!(s.direction.horizontal, Horizontal::Right);
+        assert_eq!(s.action, NONE);
+        assert_eq!(s.defense, NONE);
+        assert_eq!(s.direction, Direction::default());
+        // Active avec le stick hors de la zone morte : même chose.
+        let mut acc = InputAccumulator::default();
+        acc.pad_axis(0, PadAxis::StickY, 1.0);
+        acc.pad_button(1, PadButton::B, true);
+        assert_eq!(acc.take_step().defense, NONE);
+    }
+
+    #[test]
+    fn other_pad_takes_over_once_the_active_is_at_rest() {
+        let mut acc = InputAccumulator::default();
+        acc.pad_button(0, PadButton::A, true);
+        acc.pad_button(0, PadButton::A, false);
+        acc.take_step();
+        // Bouton de l'autre : pris en compte.
+        acc.pad_button(1, PadButton::X, true);
+        assert_eq!(acc.take_step().action, PRESSED_HELD);
+        // La 0 agit maintenant sans être suivie (la 1 tient X).
+        acc.pad_button(0, PadButton::A, true);
+        assert_eq!(acc.take_step().jump, NONE);
+        acc.pad_button(1, PadButton::X, false);
+        acc.take_step();
+        // La 1 est au repos : la 0 reprend la main avec un nouvel appui.
+        acc.pad_button(0, PadButton::A, true);
+        assert_eq!(acc.take_step().jump, PRESSED_HELD);
+    }
+
+    #[test]
+    fn other_pad_takes_over_by_leaving_the_dead_zone() {
+        let mut acc = InputAccumulator::default();
+        acc.pad_axis(0, PadAxis::StickX, 0.1);
+        acc.pad_axis(0, PadAxis::StickX, 0.0);
+        acc.pad_axis(1, PadAxis::StickX, 0.2);
+        assert_eq!(acc.take_step().direction, Direction::default());
+        acc.pad_axis(1, PadAxis::StickX, -0.6);
+        assert_eq!(acc.take_step().direction.horizontal, Horizontal::Left);
+        // Et la 1 est suivie : une gâchette de la 0 ne passe pas pendant que le stick est dévié.
+        acc.pad_axis(0, PadAxis::Trigger, 1.0);
+        assert_eq!(acc.take_step().defense, NONE);
+    }
+
+    #[test]
+    fn active_stick_in_dead_zone_but_trigger_held_is_not_at_rest() {
+        let mut acc = InputAccumulator::default();
+        acc.pad_axis(0, PadAxis::Trigger, 1.0);
+        acc.take_step();
+        acc.pad_button(1, PadButton::A, true);
+        assert_eq!(acc.take_step().jump, NONE);
+    }
+
+    // ---- Stick : une application par image ----
+
+    #[test]
+    fn half_updated_stick_makes_no_stray_direction() {
+        let mut acc = InputAccumulator::default();
+        acc.pad_axis(0, PadAxis::StickY, -0.3);
+        assert_eq!(acc.take_step().direction.vertical, Vertical::Up);
+        // (0 ; -0,3) -> (0,4 ; 1) : X arrive avant Y.
+        acc.pad_axis(0, PadAxis::StickX, 0.4);
+        acc.pad_axis(0, PadAxis::StickY, 1.0);
+        let s = acc.take_step();
+        assert_eq!(s.direction, dir(Horizontal::None, Vertical::Down));
+        assert_eq!(acc.take_step().direction.horizontal, Horizontal::None);
+    }
+
+    #[test]
+    fn stick_flick_spread_over_frames_between_steps_is_kept() {
+        let mut acc = InputAccumulator::default();
+        acc.pad_axis(0, PadAxis::StickX, 1.0);
+        acc.apply_stick(); // fin de l'image 1
+        acc.apply_stick(); // image 2 sans événement
+        acc.pad_axis(0, PadAxis::StickX, 0.0);
+        acc.apply_stick(); // fin de l'image 3
+        assert_eq!(acc.take_step().direction.horizontal, Horizontal::Right);
+        assert_eq!(acc.take_step().direction.horizontal, Horizontal::None);
+    }
+
+    #[test]
+    fn stick_flick_inside_one_frame_is_not_seen() {
+        let mut acc = InputAccumulator::default();
+        acc.pad_axis(0, PadAxis::StickX, 1.0);
+        acc.pad_axis(0, PadAxis::StickX, 0.0);
+        assert_eq!(acc.take_step().direction, Direction::default());
+    }
+
+    // ---- Maj gauche et droite ----
+
+    #[test]
+    fn left_and_right_shift_are_separate_bindings() {
+        let mut acc = InputAccumulator::default();
+        acc.set(Control::Defense, SHIFT_LEFT, true);
+        acc.set(Control::Defense, SHIFT_RIGHT, true);
+        assert_eq!(acc.take_step().defense, PRESSED_HELD);
+        acc.set(Control::Defense, SHIFT_LEFT, false);
+        assert_eq!(acc.take_step().defense, HELD);
+        acc.set(Control::Defense, SHIFT_RIGHT, false);
+        assert_eq!(acc.take_step().defense, NONE);
     }
 
     // ---- Stick : zone morte ----
@@ -679,10 +931,56 @@ mod tests {
     }
 
     // ---- Critère 41 : mêmes commandes, mêmes StepInput ----
+    // Les touches et les positions du stick sont écrites à la main pour chaque mouvement : rien
+    // n'est calculé avec `stick_to_direction` côté clavier. Les deux suites sont comparées à
+    // des `StepInput` fixes.
+
+    #[derive(Clone, Copy)]
+    enum Move {
+        Neutral,
+        Right,
+        Left,
+        Up,
+        Down,
+        UpRight,
+        UpLeft,
+        DownRight,
+        DownLeft,
+    }
+
+    /// Touches [gauche, droite, haut, bas] enfoncées pour chaque mouvement.
+    fn keys(m: Move) -> [bool; 4] {
+        match m {
+            Move::Neutral => [false, false, false, false],
+            Move::Right => [false, true, false, false],
+            Move::Left => [true, false, false, false],
+            Move::Up => [false, false, true, false],
+            Move::Down => [false, false, false, true],
+            Move::UpRight => [false, true, true, false],
+            Move::UpLeft => [true, false, true, false],
+            Move::DownRight => [false, true, false, true],
+            Move::DownLeft => [true, false, false, true],
+        }
+    }
+
+    /// Position du stick pour chaque mouvement (y positif vers le bas).
+    fn stick(m: Move) -> (f32, f32) {
+        match m {
+            Move::Neutral => (0.0, 0.0),
+            Move::Right => (1.0, 0.0),
+            Move::Left => (-1.0, 0.0),
+            Move::Up => (0.0, -1.0),
+            Move::Down => (0.0, 1.0),
+            Move::UpRight => (0.8, -0.8),
+            Move::UpLeft => (-0.8, -0.8),
+            Move::DownRight => (0.8, 0.8),
+            Move::DownLeft => (-0.7, 0.7),
+        }
+    }
 
     #[derive(Clone, Copy)]
     enum Command {
-        Dir(f32, f32),
+        Move(Move),
         Jump(bool),
         Action(bool),
         Defense(bool),
@@ -692,28 +990,22 @@ mod tests {
     fn run_keyboard(script: &[Command]) -> Vec<StepInput> {
         let mut acc = InputAccumulator::default();
         let mut out = Vec::new();
-        let mut keys = [false; 4];
+        let mut down = [false; 4];
+        let controls = [Control::Left, Control::Right, Control::Up, Control::Down];
         for &c in script {
             match c {
-                Command::Dir(x, y) => {
-                    let d = stick_to_direction(x, y);
-                    let want = [
-                        d.horizontal == Horizontal::Left,
-                        d.horizontal == Horizontal::Right,
-                        d.vertical == Vertical::Up,
-                        d.vertical == Vertical::Down,
-                    ];
-                    let controls = [Control::Left, Control::Right, Control::Up, Control::Down];
+                Command::Move(m) => {
+                    let want = keys(m);
                     for i in 0..4 {
-                        if want[i] != keys[i] {
-                            keys[i] = want[i];
+                        if want[i] != down[i] {
+                            down[i] = want[i];
                             acc.set(controls[i], DIRECTION_KEYS, want[i]);
                         }
                     }
                 }
                 Command::Jump(d) => acc.set(Control::Jump, SPACE, d),
                 Command::Action(d) => acc.set(Control::Action, MOUSE_LEFT, d),
-                Command::Defense(d) => acc.set(Control::Defense, SHIFT, d),
+                Command::Defense(d) => acc.set(Control::Defense, SHIFT_LEFT, d),
                 Command::Step => out.push(acc.take_step()),
             }
         }
@@ -725,98 +1017,129 @@ mod tests {
         let mut out = Vec::new();
         for &c in script {
             match c {
-                Command::Dir(x, y) => acc.set_stick(x, y),
-                Command::Jump(d) => acc.set(Control::Jump, PAD_A, d),
-                Command::Action(d) => acc.set(Control::Action, PAD_X, d),
-                Command::Defense(d) => acc.set(Control::Defense, PAD_B, d),
+                // Un mouvement = une image : le stick est appliqué à la fin.
+                Command::Move(m) => {
+                    let (x, y) = stick(m);
+                    acc.pad_axis(0, PadAxis::StickX, x);
+                    acc.pad_axis(0, PadAxis::StickY, y);
+                    acc.apply_stick();
+                }
+                Command::Jump(d) => acc.pad_button(0, PadButton::A, d),
+                Command::Action(d) => acc.pad_button(0, PadButton::X, d),
+                Command::Defense(d) => acc.pad_button(0, PadButton::B, d),
                 Command::Step => out.push(acc.take_step()),
             }
         }
         out
     }
 
-    #[test]
-    fn same_commands_give_same_step_inputs_on_keyboard_and_gamepad() {
-        use Command::*;
-        let script = [
-            Step,
-            Dir(1.0, 0.0),
-            Step,
-            Jump(true),
-            Step,
-            Step,
-            Jump(false),
-            Dir(1.0, -0.9),
-            Defense(true),
-            Defense(false),
-            Step,
-            Dir(-1.0, 0.0),
-            Dir(0.0, 0.0),
-            Action(true),
-            Step,
-            Step,
-            Dir(-0.6, 0.7),
-            Action(false),
-            Step,
-            Dir(0.0, 1.0),
-            Jump(true),
-            Jump(false),
-            Jump(true),
-            Step,
-            Dir(0.1, 0.1),
-            Step,
-        ];
-        let keyboard = run_keyboard(&script);
-        let gamepad = run_gamepad(&script);
-        assert_eq!(keyboard.len(), 10);
-        assert_eq!(keyboard, gamepad);
-        // La suite n'est pas triviale.
-        assert!(keyboard.iter().any(|s| s.jump.pressed));
-        assert!(
-            keyboard
-                .iter()
-                .any(|s| s.defense.pressed && !s.defense.held)
-        );
-        assert!(
-            keyboard
-                .iter()
-                .any(|s| s.direction.vertical == Vertical::Up)
-        );
+    fn step_input(
+        h: Horizontal,
+        v: Vertical,
+        jump: Button,
+        action: Button,
+        defense: Button,
+    ) -> StepInput {
+        StepInput {
+            direction: dir(h, v),
+            jump,
+            action,
+            defense,
+        }
     }
 
     #[test]
-    fn same_commands_with_random_script_agree_on_both_devices() {
+    fn same_commands_give_the_same_fixed_step_inputs_on_keyboard_and_gamepad() {
+        use Command::*;
+        use Horizontal as H;
+        use Vertical as V;
+        let script = [
+            Step,
+            Move(self::Move::Right),
+            Step,
+            Jump(true),
+            Step,
+            Step,
+            Jump(false),
+            Move(self::Move::UpRight),
+            Defense(true),
+            Defense(false),
+            Step,
+            Move(self::Move::Left),
+            Move(self::Move::Neutral),
+            Action(true),
+            Step,
+            Step,
+            Move(self::Move::DownLeft),
+            Action(false),
+            Step,
+        ];
+        let expected = [
+            StepInput::default(),
+            step_input(H::Right, V::None, NONE, NONE, NONE),
+            step_input(H::Right, V::None, PRESSED_HELD, NONE, NONE),
+            step_input(H::Right, V::None, HELD, NONE, NONE),
+            step_input(H::Right, V::Up, NONE, NONE, PRESSED_ONLY),
+            step_input(H::Left, V::None, NONE, PRESSED_HELD, NONE),
+            step_input(H::None, V::None, NONE, HELD, NONE),
+            step_input(H::Left, V::Down, NONE, NONE, NONE),
+        ];
+        assert_eq!(run_keyboard(&script), expected);
+        assert_eq!(run_gamepad(&script), expected);
+    }
+
+    #[test]
+    fn every_move_gives_the_same_direction_on_both_devices() {
+        use Move::*;
+        let expected = [
+            (Neutral, dir(Horizontal::None, Vertical::None)),
+            (Right, dir(Horizontal::Right, Vertical::None)),
+            (Left, dir(Horizontal::Left, Vertical::None)),
+            (Up, dir(Horizontal::None, Vertical::Up)),
+            (Down, dir(Horizontal::None, Vertical::Down)),
+            (UpRight, dir(Horizontal::Right, Vertical::Up)),
+            (UpLeft, dir(Horizontal::Left, Vertical::Up)),
+            (DownRight, dir(Horizontal::Right, Vertical::Down)),
+            (DownLeft, dir(Horizontal::Left, Vertical::Down)),
+        ];
+        for (m, want) in expected {
+            let script = [Command::Move(m), Command::Step];
+            assert_eq!(run_keyboard(&script)[0].direction, want);
+            assert_eq!(run_gamepad(&script)[0].direction, want);
+        }
+    }
+
+    #[test]
+    fn random_script_agrees_on_both_devices() {
         // Générateur congruentiel local : aucun hasard système, suite fixée.
         let mut state: u32 = 0x1234_5678;
         let mut next = move || {
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             state >> 16
         };
-        let stick = [
-            (0.0, 0.0),
-            (1.0, 0.0),
-            (-1.0, 0.0),
-            (0.0, 1.0),
-            (0.0, -1.0),
-            (0.8, 0.8),
-            (-0.7, 0.7),
-            (0.9, -0.9),
-            (-0.8, -0.8),
+        let moves = [
+            Move::Neutral,
+            Move::Right,
+            Move::Left,
+            Move::Up,
+            Move::Down,
+            Move::UpRight,
+            Move::UpLeft,
+            Move::DownRight,
+            Move::DownLeft,
         ];
         let mut script = Vec::new();
         for _ in 0..2000 {
-            script.push(match next() % 8 {
-                0 => Command::Dir(
-                    stick[(next() % 9) as usize].0,
-                    stick[(next() % 9) as usize].1,
-                ),
-                1 | 2 => Command::Dir(stick[(next() % 9) as usize].0, 0.0),
+            script.push(match next() % 7 {
+                0..=2 => Command::Move(moves[(next() % 9) as usize]),
                 3 => Command::Jump(next() % 2 == 0),
                 4 => Command::Action(next() % 2 == 0),
                 5 => Command::Defense(next() % 2 == 0),
                 _ => Command::Step,
             });
         }
-        assert_eq!(run_keyboard(&script), run_gamepad(&script));
+        let keyboard = run_keyboard(&script);
+        assert!(keyboard.len() > 100);
+        assert_eq!(keyboard, run_gamepad(&script));
     }
 }

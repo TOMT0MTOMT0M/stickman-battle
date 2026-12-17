@@ -7,60 +7,74 @@ use godot::classes::{
     Input, InputEvent, InputEventJoypadButton, InputEventJoypadMotion, InputEventKey,
     InputEventMouseButton, Node,
 };
-use godot::global::{JoyAxis, JoyButton, Key, MouseButton};
+use godot::global::{JoyAxis, JoyButton, Key, KeyLocation, MouseButton};
 use godot::prelude::*;
 use sb_sim::{Horizontal, StepInput, Vertical};
 
-use crate::input::{Control, InputAccumulator, TRIGGER_THRESHOLD, binding};
+use crate::input::{Control, InputAccumulator, PadAxis, PadButton, binding};
 
 /// Lit clavier, souris et manette ; `take_step` rend les entrées du prochain pas.
 #[derive(GodotClass)]
-#[class(init, base = Node)]
+#[class(base = Node)]
 pub struct InputReader {
     acc: InputAccumulator,
-    stick_x: f32,
-    stick_y: f32,
+    /// Faux entre la perte du focus et son retour : tous les événements sont alors ignorés
+    /// (Godot continue de lire les manettes en arrière-plan).
+    focused: bool,
     base: Base<Node>,
 }
 
 #[godot_api]
 impl INode for InputReader {
+    fn init(base: Base<Node>) -> Self {
+        Self {
+            acc: InputAccumulator::default(),
+            focused: true,
+            base,
+        }
+    }
+
     fn ready(&mut self) {
         let input = Input::singleton();
         input.signals().joy_connection_changed().connect_other(
             &self.to_gd(),
-            |this, _device, connected| {
+            |this, device, connected| {
                 if !connected {
-                    this.on_gamepad_lost();
+                    this.acc
+                        .pad_disconnected(i32::try_from(device).unwrap_or(i32::MAX));
                 }
             },
         );
     }
 
     fn input(&mut self, event: Gd<InputEvent>) {
-        self.handle_event(event);
+        if self.focused {
+            self.handle_event(event);
+        }
+    }
+
+    /// Le stick est appliqué une fois par image, après tous ses événements.
+    fn process(&mut self, _delta: f64) {
+        self.acc.apply_stick();
     }
 
     fn on_notification(&mut self, what: NodeNotification) {
-        // Perte du focus de l'application ou de la fenêtre : tout est relâché.
-        if matches!(
-            what,
-            NodeNotification::APPLICATION_FOCUS_OUT | NodeNotification::WM_WINDOW_FOCUS_OUT
-        ) {
-            self.acc.release_all();
-            self.stick_x = 0.0;
-            self.stick_y = 0.0;
+        match what {
+            // Perte du focus de l'application ou de la fenêtre : tout est relâché, et plus rien
+            // n'est lu avant son retour.
+            NodeNotification::APPLICATION_FOCUS_OUT | NodeNotification::WM_WINDOW_FOCUS_OUT => {
+                self.focused = false;
+                self.acc.release_all();
+            }
+            NodeNotification::APPLICATION_FOCUS_IN | NodeNotification::WM_WINDOW_FOCUS_IN => {
+                self.focused = true;
+            }
+            _ => {}
         }
     }
 }
 
 impl InputReader {
-    fn on_gamepad_lost(&mut self) {
-        self.acc.release_bindings(binding::GAMEPAD);
-        self.stick_x = 0.0;
-        self.stick_y = 0.0;
-    }
-
     fn handle_event(&mut self, event: Gd<InputEvent>) {
         let event = match event.try_cast::<InputEventKey>() {
             Ok(key) => return self.handle_key(&key),
@@ -79,7 +93,7 @@ impl InputReader {
         }
     }
 
-    /// ZQSD par position physique (WASD en QWERTY), Espace, Maj.
+    /// ZQSD par position physique (WASD en QWERTY), Espace, Maj gauche et droite séparées.
     fn handle_key(&mut self, key: &Gd<InputEventKey>) {
         if key.is_echo() {
             return;
@@ -91,7 +105,15 @@ impl InputReader {
             Key::W => self.acc.set(Control::Up, binding::DIRECTION_KEYS, down),
             Key::S => self.acc.set(Control::Down, binding::DIRECTION_KEYS, down),
             Key::SPACE => self.acc.set(Control::Jump, binding::SPACE, down),
-            Key::SHIFT => self.acc.set(Control::Defense, binding::SHIFT, down),
+            Key::SHIFT => {
+                // Sans position connue, on compte la touche comme la gauche.
+                let side = if key.get_location() == KeyLocation::RIGHT {
+                    binding::SHIFT_RIGHT
+                } else {
+                    binding::SHIFT_LEFT
+                };
+                self.acc.set(Control::Defense, side, down);
+            }
             _ => {}
         }
     }
@@ -107,34 +129,24 @@ impl InputReader {
 
     /// A saute, X agit, B défend (positions Xbox ; Godot les nomme pareil sur les autres manettes).
     fn handle_pad_button(&mut self, button: &Gd<InputEventJoypadButton>) {
+        let device = button.get_device();
         let down = button.is_pressed();
         match button.get_button_index() {
-            JoyButton::A => self.acc.set(Control::Jump, binding::PAD_A, down),
-            JoyButton::X => self.acc.set(Control::Action, binding::PAD_X, down),
-            JoyButton::B => self.acc.set(Control::Defense, binding::PAD_B, down),
+            JoyButton::A => self.acc.pad_button(device, PadButton::A, down),
+            JoyButton::X => self.acc.pad_button(device, PadButton::X, down),
+            JoyButton::B => self.acc.pad_button(device, PadButton::B, down),
             _ => {}
         }
     }
 
     /// Stick gauche (deux axes) et gâchette droite (axe, vue comme un bouton).
     fn handle_pad_axis(&mut self, motion: &Gd<InputEventJoypadMotion>) {
+        let device = motion.get_device();
         let value = motion.get_axis_value();
         match motion.get_axis() {
-            JoyAxis::LEFT_X => {
-                self.stick_x = value;
-                self.acc.set_stick(self.stick_x, self.stick_y);
-            }
-            JoyAxis::LEFT_Y => {
-                self.stick_y = value;
-                self.acc.set_stick(self.stick_x, self.stick_y);
-            }
-            JoyAxis::TRIGGER_RIGHT => {
-                self.acc.set(
-                    Control::Defense,
-                    binding::PAD_TRIGGER,
-                    value > TRIGGER_THRESHOLD,
-                );
-            }
+            JoyAxis::LEFT_X => self.acc.pad_axis(device, PadAxis::StickX, value),
+            JoyAxis::LEFT_Y => self.acc.pad_axis(device, PadAxis::StickY, value),
+            JoyAxis::TRIGGER_RIGHT => self.acc.pad_axis(device, PadAxis::Trigger, value),
             _ => {}
         }
     }
