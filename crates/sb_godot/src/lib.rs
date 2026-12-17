@@ -2,6 +2,9 @@
 
 use godot::prelude::*;
 
+mod display;
+mod view;
+
 struct StickmanBattleExtension;
 
 #[gdextension]
