@@ -146,6 +146,7 @@ pub(crate) fn project(v: i32, s: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::checksum::Checksum;
     use crate::math::integrate_axis;
 
     const PX: i32 = crate::UNITS_PER_PIXEL;
@@ -177,6 +178,17 @@ mod tests {
             // The slope of 16 384 × sin is at most 16 384 × π / 2 048 = 25,1 per step.
             assert!(pair[1] - pair[0] <= 26);
         }
+    }
+
+    // Somme FNV-1a (valeurs en `i32`) calculée hors de la crate, à partir de la formule de la
+    // table : une seule valeur fausse d'une unité la change.
+    #[test]
+    fn table_matches_the_formula() {
+        let mut sum = Checksum::new();
+        for value in QUARTER_SINE {
+            sum.write_i32(i32::from(value));
+        }
+        assert_eq!(sum.finish(), 0x5be3_456c_f908_c7b8);
     }
 
     #[test]
@@ -238,7 +250,16 @@ mod tests {
     #[test]
     fn diagonal_dash_moves_240_px_along_the_diagonal() {
         let dash = 1600 * PX;
-        for angle in [512, 1536, 2560, 3584, -512] {
+        // 43 443,75 units per axis: 43 443 forwards, 43 444 backwards (floor).
+        const FORWARD: i32 = 43_443;
+        const BACKWARD: i32 = -43_444;
+        for (angle, expected) in [
+            (512, (FORWARD, FORWARD)),
+            (1536, (BACKWARD, FORWARD)),
+            (2560, (BACKWARD, BACKWARD)),
+            (3584, (FORWARD, BACKWARD)),
+            (-512, (FORWARD, BACKWARD)),
+        ] {
             let v = (project(dash, cos(angle)), project(dash, sin(angle)));
             let (mut x, mut rem_x) = (0, 0);
             let (mut y, mut rem_y) = (0, 0);
@@ -246,10 +267,7 @@ mod tests {
                 (x, rem_x) = integrate_axis(x, rem_x, v.0, v.0);
                 (y, rem_y) = integrate_axis(y, rem_y, v.1, v.1);
             }
-            // 43 443,75 units per axis: 43 443 forwards, 43 444 backwards (floor).
-            for d in [x, y] {
-                assert!(d == 43_443 || d == -43_444, "angle {angle}: {d}");
-            }
+            assert_eq!((x, y), expected, "angle {angle}");
             // 240 px ± 1 along the diagonal (criterion 10).
             let length2 = i64::from(x) * i64::from(x) + i64::from(y) * i64::from(y);
             let (low, high) = (i64::from(239 * PX), i64::from(241 * PX));

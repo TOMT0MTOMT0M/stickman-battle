@@ -25,7 +25,7 @@ pub(crate) const fn accel_per_step(px_per_s2: i32) -> i32 {
     expect(dead_code, reason = "run and air control arrive at task 5")
 )]
 pub(crate) fn approach(v: i32, target: i32, delta: i32) -> i32 {
-    debug_assert!(delta >= 0, "delta is a magnitude");
+    assert!(delta >= 0, "delta is a magnitude");
     if v < target {
         (v + delta).min(target)
     } else {
@@ -50,7 +50,7 @@ pub(crate) fn percent(v: i32, percent: u32) -> i32 {
 /// after gravity and accelerations, `rem`: remainder kept in the state, from 0 to 119.
 /// Returns the new position and remainder. Holds in `i32` while |v| <= 2^30 - 60.
 pub(crate) fn integrate_axis(pos: i32, rem: u8, v0: i32, v1: i32) -> (i32, u8) {
-    debug_assert!(i32::from(rem) < INTEGRATION_DIVISOR);
+    assert!(i32::from(rem) < INTEGRATION_DIVISOR, "remainder below 120");
     let n = v0 + v1 + i32::from(rem);
     let rem = u8::try_from(n.rem_euclid(INTEGRATION_DIVISOR)).expect("remainder below 120");
     (pos + n.div_euclid(INTEGRATION_DIVISOR), rem)
@@ -230,6 +230,18 @@ mod tests {
         }
     }
 
+    #[test]
+    #[should_panic(expected = "delta is a magnitude")]
+    fn approach_refuses_a_negative_delta() {
+        approach(0, 100, -1);
+    }
+
+    #[test]
+    #[should_panic(expected = "remainder below 120")]
+    fn integration_refuses_a_remainder_of_120() {
+        integrate_axis(0, 120, 0, 0);
+    }
+
     /// Jump from rest with `speed` upwards, plain gravity: highest point and its step.
     fn jump_peak(speed: i32) -> (i32, u32) {
         let (mut pos, mut rem) = (0, 0);
@@ -251,14 +263,12 @@ mod tests {
     #[test]
     fn jump_reaches_200_px() {
         assert_eq!(jump_peak(1131 * PX), (51_163, 21));
-        assert_eq!(51_163 * 100 / PX, 19_985);
     }
 
     // ADR 0002, tableau de vérification : double saut, 160,03 px au pas 19.
     #[test]
     fn double_jump_reaches_160_px() {
         assert_eq!(jump_peak(1012 * PX), (40_967, 19));
-        assert_eq!(40_967 * 100 / PX, 16_002);
     }
 
     // ADR 0002, tableau de vérification : dash de 9 pas, 61 440 unités = 240 px exactement.
