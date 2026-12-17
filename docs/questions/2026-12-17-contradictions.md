@@ -4,7 +4,7 @@ Relevé fait en préparant le jalon 1. Les documents de Hugo ne sont pas modifi�
 
 ## Questions de design
 
-**Statut : réponses provisoires.** Le 17 décembre 2026, Tom a demandé à Claude d'y répondre. Hugo ne les a pas encore vues et peut toutes les changer. S7 n'est qu'une proposition : elle attend son accord. Une fois d'accord, Hugo les reporte dans le GDD ou les fiches.
+**Statut : réponses provisoires.** Le 17 décembre 2026, Tom a demandé à Claude d'y répondre. Hugo ne les a pas encore vues et peut toutes les changer. La poussière au dash (S7) et le Next Fest (S13) ne sont que des propositions contraires au GDD : elles attendent son accord. Une fois d'accord, Hugo les reporte dans le GDD ou les fiches.
 
 ### Jalon 1 (kit de mouvement)
 
@@ -47,7 +47,7 @@ Les 18 propositions sont retenues telles quelles. Le code les utilise, et elles 
 | S10 | Hyperball | 4 joueurs au plus (tableau) ou 8 (fiche) ? Le choix change la classe réseau. | 8 joueurs, donc classe réseau C. |
 | S11 | Soirée | 1 h, ou 20 à 30 min pour 10 jeux ? Écran des règles de 10 ou 5 s ? Le réglage « fête » est encore cité alors qu'il est supprimé. | 10 jeux, soit 20 à 30 min. Une soirée d'une heure en enchaîne plusieurs. Écran des règles de 10 s, passé dès que tout le monde est prêt. Le réglage « fête » disparaît. |
 | S12 | Tournoi | Jusqu'à 16 joueurs, mais le lobby s'arrête à 8. | 8 joueurs au plus, comme le lobby. |
-| S13 | Démo | Citée dans Équipe, outils et jalons, refusée dans le GDD. | Pas de démo avant le Next Fest, un Steam Playtest d'ici là. Puis une démo jouable pour le Next Fest d'octobre 2027, qui en exige une. |
+| S13 | Démo | Citée dans Équipe, outils et jalons. Le GDD (paquet 40) refuse la démo gratuite et le Next Fest. | On suit le GDD : pas de démo gratuite ni de Next Fest. Un Steam Playtest sert aux tests. **Proposition contraire au GDD, à valider par Hugo** : participer au Next Fest d'octobre 2027 avec une démo, pour la visibilité avant la sortie. |
 
 ## Points techniques, tranchés par Tom le 17 décembre 2026
 
