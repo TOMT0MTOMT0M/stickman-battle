@@ -1,0 +1,458 @@
+//! Interface publique de `sb_sim` et pas factice (ADR 0006, tests 7 à 13).
+
+use sb_sim::{
+    ArenaId, BODY_HEIGHT, BODY_WIDTH, Button, DASH_COOLDOWN_STEPS, Direction, Facing, Horizontal,
+    MAX_PLAYERS, MiniGame, Pose, SLIDE_HEIGHT, Sandbox, StepInput, UNITS_PER_PIXEL, Vec2, Vertical,
+};
+
+const PRESS: Button = Button {
+    pressed: true,
+    held: true,
+};
+const HOLD: Button = Button {
+    pressed: false,
+    held: true,
+};
+
+fn px(v: i32) -> i32 {
+    v * UNITS_PER_PIXEL
+}
+
+fn game(players: usize) -> Sandbox {
+    Sandbox::new(players, 7, ArenaId::TestArena)
+}
+
+fn dir(horizontal: Horizontal, vertical: Vertical) -> Direction {
+    Direction {
+        horizontal,
+        vertical,
+    }
+}
+
+/// Advances one step, `input` for slot 0 and nothing for the others.
+fn advance(game: &mut Sandbox, input: StepInput) {
+    let mut inputs = vec![StepInput::default(); game.player_count()];
+    inputs[0] = input;
+    game.advance(&inputs);
+}
+
+fn advance_to(game: &mut Sandbox, step: u32) {
+    while game.step() < step {
+        advance(game, StepInput::default());
+    }
+}
+
+fn dash(direction: Direction) -> StepInput {
+    StepInput {
+        direction,
+        defense: PRESS,
+        ..StepInput::default()
+    }
+}
+
+// Test 7 : numéros des énumérations, un par un.
+#[test]
+fn enum_numbers_are_fixed() {
+    assert_eq!(Pose::Idle as u8, 0);
+    assert_eq!(Pose::Run as u8, 1);
+    assert_eq!(Pose::Jump as u8, 2);
+    assert_eq!(Pose::DoubleJump as u8, 3);
+    assert_eq!(Pose::Fall as u8, 4);
+    assert_eq!(Pose::Land as u8, 5);
+    assert_eq!(Pose::Dash as u8, 6);
+    assert_eq!(Pose::Slide as u8, 7);
+    assert_eq!(Pose::WallSlide as u8, 8);
+    assert_eq!(Pose::WallJump as u8, 9);
+    assert_eq!(Pose::Ceiling as u8, 10);
+    assert_eq!(Facing::Left as u8, 0);
+    assert_eq!(Facing::Right as u8, 1);
+    assert_eq!(Horizontal::None as u8, 0);
+    assert_eq!(Horizontal::Left as u8, 1);
+    assert_eq!(Horizontal::Right as u8, 2);
+    assert_eq!(Vertical::None as u8, 0);
+    assert_eq!(Vertical::Up as u8, 1);
+    assert_eq!(Vertical::Down as u8, 2);
+    assert_eq!(ArenaId::TestArena as u8, 0);
+    assert_eq!(ArenaId::TestTrack as u8, 1);
+}
+
+#[test]
+fn step_input_default_touches_nothing() {
+    assert_eq!(std::mem::size_of::<StepInput>(), 8);
+    let none = StepInput::default();
+    assert_eq!(none.direction, dir(Horizontal::None, Vertical::None));
+    for b in [none.jump, none.action, none.defense] {
+        assert_eq!(
+            b,
+            Button {
+                pressed: false,
+                held: false
+            }
+        );
+    }
+}
+
+// Test 8 : 1 et 8 joueurs acceptés ; 0, 9, ou un nombre d'entrées faux paniquent.
+#[test]
+fn one_and_eight_players_are_accepted() {
+    for players in [1, MAX_PLAYERS] {
+        let mut g = game(players);
+        assert_eq!(g.player_count(), players);
+        g.advance(&vec![StepInput::default(); players]);
+    }
+}
+
+#[test]
+#[should_panic]
+fn zero_players_panics() {
+    game(0);
+}
+
+#[test]
+#[should_panic]
+fn nine_players_panics() {
+    game(MAX_PLAYERS + 1);
+}
+
+#[test]
+#[should_panic]
+fn too_few_inputs_panics() {
+    game(3).advance(&[StepInput::default(); 2]);
+}
+
+#[test]
+#[should_panic]
+fn too_many_inputs_panics() {
+    game(3).advance(&[StepInput::default(); 4]);
+}
+
+// Test 9 : classement vide ; step() vaut 0 puis 1.
+#[test]
+fn ranking_is_empty_and_steps_count_from_zero() {
+    let mut g = game(2);
+    assert_eq!(g.step(), 0);
+    assert!(g.ranking().is_empty());
+    advance(&mut g, StepInput::default());
+    assert_eq!(g.step(), 1);
+    assert!(g.ranking().is_empty());
+}
+
+#[test]
+fn players_start_at_spawn_standing_still() {
+    let g = game(MAX_PLAYERS);
+    let spawn = g.arena().spawn;
+    for slot in 0..MAX_PLAYERS {
+        let v = g.view(slot);
+        assert_eq!(v.pos, spawn);
+        assert_eq!(v.prev_pos, spawn);
+        assert_eq!(v.vel, Vec2::default());
+        assert_eq!(
+            v.body_size,
+            Vec2 {
+                x: BODY_WIDTH,
+                y: BODY_HEIGHT
+            }
+        );
+        assert_eq!(v.facing, Facing::Right);
+        assert_eq!(v.pose, Pose::Idle);
+        assert_eq!(v.pose_since, 0);
+        assert_eq!(v.landed_at, 0);
+        assert_eq!(v.dash_dir, Direction::default());
+        assert_eq!(v.dash_cooldown, 0);
+        assert_eq!(v.dash_refused_at, 0);
+        assert_eq!(v.dash_early_at, 0);
+    }
+}
+
+// Test 10 : à vitesse constante, pos - prev_pos = 2 304 et prev_pos = pos du pas précédent ;
+// à la réapparition, prev_pos == pos.
+#[test]
+fn constant_speed_moves_2304_units_per_step() {
+    let cases = [
+        (
+            dir(Horizontal::Right, Vertical::None),
+            2304,
+            0,
+            Facing::Right,
+        ),
+        (
+            dir(Horizontal::Left, Vertical::Up),
+            -2304,
+            -2304,
+            Facing::Left,
+        ),
+        (dir(Horizontal::None, Vertical::Up), 0, -2304, Facing::Right),
+    ];
+    for (direction, dx, dy, facing) in cases {
+        let mut g = game(2);
+        let held = StepInput {
+            direction,
+            ..StepInput::default()
+        };
+        for _ in 0..20 {
+            let before = g.view(0).pos;
+            advance(&mut g, held);
+            let v = g.view(0);
+            assert_eq!(v.prev_pos, before);
+            assert_eq!(v.pos.x - v.prev_pos.x, dx);
+            assert_eq!(v.pos.y - v.prev_pos.y, dy);
+            assert_eq!(v.vel.x, dx * 60);
+            assert_eq!(v.vel.y, dy * 60);
+            assert_eq!(v.facing, facing);
+            // Slot 1 has no input and stays put.
+            assert_eq!(g.view(1).pos, g.arena().spawn);
+        }
+    }
+}
+
+#[test]
+fn respawn_leaves_nothing_to_interpolate() {
+    let mut g = game(1);
+    let run_left = StepInput {
+        direction: dir(Horizontal::Left, Vertical::Up),
+        ..StepInput::default()
+    };
+    for _ in 0..30 {
+        advance(&mut g, run_left);
+    }
+    advance(&mut g, dash(Direction::default()));
+    assert_ne!(g.view(0).pos, g.arena().spawn);
+
+    advance(
+        &mut g,
+        StepInput {
+            direction: dir(Horizontal::Left, Vertical::None),
+            jump: PRESS,
+            ..StepInput::default()
+        },
+    );
+    let v = g.view(0);
+    assert_eq!(v.pos, g.arena().spawn);
+    assert_eq!(v.prev_pos, v.pos);
+    assert_eq!(v.vel, Vec2::default());
+    assert_eq!(v.facing, Facing::Right);
+    assert_eq!(v.pose, Pose::Idle);
+    assert_eq!(v.pose_since, 32);
+    assert_eq!(v.dash_cooldown, 0);
+    assert_eq!(v.dash_dir, Direction::default());
+}
+
+#[test]
+fn box_stays_inside_frame() {
+    for arena in [ArenaId::TestArena, ArenaId::TestTrack] {
+        let mut g = Sandbox::new(1, 7, arena);
+        let frame = g.arena().frame;
+        let corners = [
+            dir(Horizontal::Left, Vertical::Up),
+            dir(Horizontal::Right, Vertical::Down),
+        ];
+        for direction in corners {
+            for _ in 0..1000 {
+                advance(
+                    &mut g,
+                    StepInput {
+                        direction,
+                        ..StepInput::default()
+                    },
+                );
+                let v = g.view(0);
+                assert!(v.pos.x - v.body_size.x / 2 >= frame.min.x);
+                assert!(v.pos.x + v.body_size.x / 2 <= frame.max.x);
+                assert!(v.pos.y - v.body_size.y >= frame.min.y);
+                assert!(v.pos.y <= frame.max.y);
+            }
+        }
+        // Pressed against the top-left corner, then the bottom-right one.
+        let v = g.view(0);
+        assert_eq!(
+            v.pos,
+            Vec2 {
+                x: frame.max.x - BODY_WIDTH / 2,
+                y: frame.max.y
+            }
+        );
+    }
+}
+
+#[test]
+fn action_cycles_through_poses() {
+    let mut g = game(1);
+    let action = StepInput {
+        action: PRESS,
+        ..StepInput::default()
+    };
+    let order = [
+        Pose::Run,
+        Pose::Jump,
+        Pose::DoubleJump,
+        Pose::Fall,
+        Pose::Land,
+        Pose::Dash,
+        Pose::Slide,
+        Pose::WallSlide,
+        Pose::WallJump,
+        Pose::Ceiling,
+        Pose::Idle,
+    ];
+    for expected in order {
+        advance(&mut g, StepInput::default());
+        advance(&mut g, action);
+        let v = g.view(0);
+        assert_eq!(v.pose, expected);
+        assert_eq!(v.pose_since, g.step());
+        let height = if expected == Pose::Slide {
+            SLIDE_HEIGHT
+        } else {
+            BODY_HEIGHT
+        };
+        assert_eq!(
+            v.body_size,
+            Vec2 {
+                x: BODY_WIDTH,
+                y: height
+            }
+        );
+        if expected == Pose::Land {
+            assert_eq!(v.landed_at, g.step());
+        }
+    }
+    // Land was reached at step 10, and holding the button does nothing.
+    let held = StepInput {
+        action: HOLD,
+        ..StepInput::default()
+    };
+    advance(&mut g, held);
+    assert_eq!(g.view(0).pose, Pose::Idle);
+    assert_eq!(g.view(0).landed_at, 10);
+}
+
+// Test 11 : dash au pas 300, refusé au 389 (dash_early_at = 389, dash_refused_at
+// inchangé), accepté au 390.
+#[test]
+fn dash_cooldown_lasts_ninety_steps() {
+    let mut g = game(1);
+    advance_to(&mut g, 299);
+    advance(&mut g, dash(dir(Horizontal::Left, Vertical::Up)));
+    assert_eq!(g.step(), 300);
+    let v = g.view(0);
+    assert_eq!(v.dash_cooldown, DASH_COOLDOWN_STEPS - 1);
+    assert_eq!(v.dash_dir, dir(Horizontal::Left, Vertical::Up));
+
+    advance_to(&mut g, 388);
+    assert_eq!(g.view(0).dash_cooldown, 1);
+
+    advance(&mut g, dash(dir(Horizontal::Right, Vertical::None)));
+    assert_eq!(g.step(), 389);
+    let v = g.view(0);
+    assert_eq!(v.dash_early_at, 389);
+    assert_eq!(v.dash_refused_at, 0);
+    assert_eq!(v.dash_cooldown, 0);
+    assert_eq!(v.dash_dir, dir(Horizontal::Left, Vertical::Up));
+
+    advance(&mut g, dash(dir(Horizontal::Right, Vertical::None)));
+    assert_eq!(g.step(), 390);
+    let v = g.view(0);
+    assert_eq!(v.dash_early_at, 389);
+    assert_eq!(v.dash_cooldown, DASH_COOLDOWN_STEPS - 1);
+    assert_eq!(v.dash_dir, dir(Horizontal::Right, Vertical::None));
+}
+
+#[test]
+fn dash_without_direction_follows_facing() {
+    let mut g = game(1);
+    advance(
+        &mut g,
+        StepInput {
+            direction: dir(Horizontal::Left, Vertical::None),
+            ..StepInput::default()
+        },
+    );
+    advance(&mut g, dash(Direction::default()));
+    assert_eq!(g.view(0).dash_dir, dir(Horizontal::Left, Vertical::None));
+}
+
+// Test 12 : les deux numéros de refus restent aux pas suivants, et une resimulation
+// depuis un clone redonne les mêmes.
+#[test]
+fn refusal_steps_persist_and_resimulate_identically() {
+    let script = |g: &mut Sandbox| {
+        let step = g.step() + 1;
+        let input = match step {
+            5 | 20 => dash(Direction::default()),
+            12 => dash(dir(Horizontal::None, Vertical::Down)),
+            _ => StepInput::default(),
+        };
+        advance(g, input);
+    };
+
+    let mut g = game(2);
+    for _ in 0..4 {
+        script(&mut g);
+    }
+    let saved = g.clone();
+    while g.step() < 60 {
+        script(&mut g);
+        let v = g.view(0);
+        let step = g.step();
+        assert_eq!(v.dash_refused_at, if step >= 12 { 12 } else { 0 });
+        assert_eq!(v.dash_early_at, if step >= 20 { 20 } else { 0 });
+        // A refused dash with Down does not start the cooldown again.
+        if step == 12 {
+            assert_eq!(v.dash_cooldown, DASH_COOLDOWN_STEPS - 1 - 7);
+        }
+    }
+
+    let mut again = saved;
+    while again.step() < 60 {
+        script(&mut again);
+    }
+    assert_eq!(again.view(0).dash_refused_at, 12);
+    assert_eq!(again.view(0).dash_early_at, 20);
+    assert_eq!(again, g);
+    assert_eq!(again.checksum(), g.checksum());
+}
+
+// Test 13 : dimensions des deux arènes, boîte de départ entière dans frame.
+#[test]
+fn arenas_have_the_dummy_dimensions() {
+    for (id, width) in [(ArenaId::TestArena, 1417), (ArenaId::TestTrack, 4000)] {
+        let arena = id.data();
+        let frame = arena.frame;
+        assert_eq!(frame.min, Vec2 { x: 0, y: 0 });
+        assert_eq!(
+            frame.max,
+            Vec2 {
+                x: px(width),
+                y: px(797)
+            }
+        );
+
+        // Ground: 40 px over the whole width, then one platform.
+        assert_eq!(arena.solids.len(), 2);
+        let ground = arena.solids[0];
+        assert_eq!(ground.min, Vec2 { x: 0, y: px(757) });
+        assert_eq!(ground.max, frame.max);
+        for solid in arena.solids {
+            assert!(solid.min.x >= frame.min.x && solid.max.x <= frame.max.x);
+            assert!(solid.min.y >= frame.min.y && solid.max.y <= frame.max.y);
+            assert!(solid.min.x < solid.max.x && solid.min.y < solid.max.y);
+        }
+
+        // Spawn at x = 200 px, feet on the ground, standing box inside the frame.
+        let spawn = arena.spawn;
+        assert_eq!(
+            spawn,
+            Vec2 {
+                x: px(200),
+                y: ground.min.y
+            }
+        );
+        assert!(spawn.x - BODY_WIDTH / 2 >= frame.min.x);
+        assert!(spawn.x + BODY_WIDTH / 2 <= frame.max.x);
+        assert!(spawn.y - BODY_HEIGHT >= frame.min.y);
+        assert!(spawn.y <= frame.max.y);
+
+        let g = Sandbox::new(1, 0, id);
+        assert!(std::ptr::eq(g.arena(), arena));
+    }
+}

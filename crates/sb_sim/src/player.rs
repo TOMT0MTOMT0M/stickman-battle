@@ -1,0 +1,191 @@
+//! État complet d'un joueur (privé à `sb_sim`) et état exposé à Godot (ADR 0006 section 3).
+
+use crate::UNITS_PER_PIXEL;
+use crate::checksum::Checksum;
+use crate::geom::Vec2;
+use crate::input::{Direction, Horizontal};
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Facing {
+    Left = 0,
+    Right = 1,
+}
+
+/// Numbers never change: a new pose takes the next number.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pose {
+    Idle = 0,
+    Run = 1,
+    Jump = 2,
+    DoubleJump = 3,
+    Fall = 4,
+    Land = 5,
+    Dash = 6,
+    Slide = 7,
+    WallSlide = 8,
+    WallJump = 9,
+    Ceiling = 10,
+}
+
+pub const BODY_WIDTH: i32 = 28 * UNITS_PER_PIXEL;
+pub const BODY_HEIGHT: i32 = 96 * UNITS_PER_PIXEL;
+pub const SLIDE_HEIGHT: i32 = 48 * UNITS_PER_PIXEL;
+pub const DASH_COOLDOWN_STEPS: u8 = 90;
+
+/// Everything Godot may read about a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerView {
+    /// Units, position at the end of the previous step.
+    pub prev_pos: Vec2,
+    /// Units, middle of the feet.
+    pub pos: Vec2,
+    /// Units per second.
+    pub vel: Vec2,
+    /// Units, width and height.
+    pub body_size: Vec2,
+    pub facing: Facing,
+    pub pose: Pose,
+    /// Step at which the pose started.
+    pub pose_since: u32,
+    /// Step of the last landing, 0 = never.
+    pub landed_at: u32,
+    /// Direction of the last dash.
+    pub dash_dir: Direction,
+    /// Steps left, 0 = ready.
+    pub dash_cooldown: u8,
+    /// Step of the last dash refused for lack of room, 0 = never.
+    pub dash_refused_at: u32,
+    /// Step of the last dash pressed during the cooldown, 0 = never.
+    pub dash_early_at: u32,
+}
+
+/// Full state of a player. Tasks 3 to 7b add fields here, never to `PlayerView`.
+/// The checksum writes the fields in declaration order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerState {
+    pub(crate) prev_pos: Vec2,
+    pub(crate) pos: Vec2,
+    pub(crate) vel: Vec2,
+    pub(crate) pose_since: u32,
+    pub(crate) landed_at: u32,
+    pub(crate) dash_refused_at: u32,
+    pub(crate) dash_early_at: u32,
+    pub(crate) facing: Facing,
+    pub(crate) pose: Pose,
+    pub(crate) dash_dir: Direction,
+    pub(crate) dash_cooldown: u8,
+}
+
+impl Facing {
+    pub(crate) fn horizontal(self) -> Horizontal {
+        match self {
+            Facing::Left => Horizontal::Left,
+            Facing::Right => Horizontal::Right,
+        }
+    }
+
+    pub(crate) fn write_to(&self, sum: &mut Checksum) {
+        sum.write_u8(*self as u8);
+    }
+}
+
+impl Pose {
+    /// Next pose in numbering order, back to `Idle` after the last one (dummy step).
+    pub(crate) fn next(self) -> Self {
+        match self {
+            Pose::Idle => Pose::Run,
+            Pose::Run => Pose::Jump,
+            Pose::Jump => Pose::DoubleJump,
+            Pose::DoubleJump => Pose::Fall,
+            Pose::Fall => Pose::Land,
+            Pose::Land => Pose::Dash,
+            Pose::Dash => Pose::Slide,
+            Pose::Slide => Pose::WallSlide,
+            Pose::WallSlide => Pose::WallJump,
+            Pose::WallJump => Pose::Ceiling,
+            Pose::Ceiling => Pose::Idle,
+        }
+    }
+
+    pub(crate) fn write_to(&self, sum: &mut Checksum) {
+        sum.write_u8(*self as u8);
+    }
+}
+
+impl PlayerState {
+    /// Player standing still at `spawn`, at creation (`step` = 0) or at a respawn.
+    /// `prev_pos` equals `pos`: there is nothing to interpolate.
+    pub(crate) fn spawned(spawn: Vec2, step: u32) -> Self {
+        Self {
+            prev_pos: spawn,
+            pos: spawn,
+            vel: Vec2::default(),
+            pose_since: step,
+            landed_at: 0,
+            dash_refused_at: 0,
+            dash_early_at: 0,
+            facing: Facing::Right,
+            pose: Pose::Idle,
+            dash_dir: Direction::default(),
+            dash_cooldown: 0,
+        }
+    }
+
+    pub(crate) fn body_size(&self) -> Vec2 {
+        let height = if self.pose == Pose::Slide {
+            SLIDE_HEIGHT
+        } else {
+            BODY_HEIGHT
+        };
+        Vec2 {
+            x: BODY_WIDTH,
+            y: height,
+        }
+    }
+
+    pub(crate) fn view(&self) -> PlayerView {
+        PlayerView {
+            prev_pos: self.prev_pos,
+            pos: self.pos,
+            vel: self.vel,
+            body_size: self.body_size(),
+            facing: self.facing,
+            pose: self.pose,
+            pose_since: self.pose_since,
+            landed_at: self.landed_at,
+            dash_dir: self.dash_dir,
+            dash_cooldown: self.dash_cooldown,
+            dash_refused_at: self.dash_refused_at,
+            dash_early_at: self.dash_early_at,
+        }
+    }
+
+    pub(crate) fn write_to(&self, sum: &mut Checksum) {
+        let PlayerState {
+            prev_pos,
+            pos,
+            vel,
+            pose_since,
+            landed_at,
+            dash_refused_at,
+            dash_early_at,
+            facing,
+            pose,
+            dash_dir,
+            dash_cooldown,
+        } = self;
+        prev_pos.write_to(sum);
+        pos.write_to(sum);
+        vel.write_to(sum);
+        sum.write_u32(*pose_since);
+        sum.write_u32(*landed_at);
+        sum.write_u32(*dash_refused_at);
+        sum.write_u32(*dash_early_at);
+        facing.write_to(sum);
+        pose.write_to(sum);
+        dash_dir.write_to(sum);
+        sum.write_u8(*dash_cooldown);
+    }
+}

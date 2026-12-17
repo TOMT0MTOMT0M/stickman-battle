@@ -1,8 +1,45 @@
 //! Simulation déterministe de Stickman Battle, à pas fixe et en entiers (ADR 0002).
+//! Interface : ADR 0006.
 #![no_std]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
+
+mod arena;
+mod checksum;
+mod geom;
+mod input;
+mod player;
+mod rng;
+mod sandbox;
+
+pub use arena::{Arena, ArenaId};
+pub use geom::{Rect, Vec2};
+pub use input::{Button, Direction, Horizontal, StepInput, Vertical};
+pub use player::{
+    BODY_HEIGHT, BODY_WIDTH, DASH_COOLDOWN_STEPS, Facing, PlayerState, PlayerView, Pose,
+    SLIDE_HEIGHT,
+};
+pub use rng::Rng;
+pub use sandbox::Sandbox;
 
 /// Simulation steps per second.
 pub const STEPS_PER_SECOND: i32 = 60;
 
 /// Position units in one simulation pixel.
 pub const UNITS_PER_PIXEL: i32 = 256;
+
+pub const MAX_PLAYERS: usize = 8;
+
+/// Common contract of the mini-games. Creation stays outside the trait:
+/// `new(players, seed, …game options)`, which panics on a wrong player count.
+pub trait MiniGame: Clone {
+    /// One simulation step. `inputs[slot]` ; panics if the length is not the player count.
+    fn advance(&mut self, inputs: &[StepInput]);
+    /// Number of steps already simulated. 0 before the first one.
+    fn step(&self) -> u32;
+    fn checksum(&self) -> u64;
+    /// `ranking()[slot]` = place, 1 is first, ties share a place. Empty until the game is over.
+    fn ranking(&self) -> Vec<u8>;
+}
