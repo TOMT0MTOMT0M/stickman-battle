@@ -47,10 +47,12 @@ fn style_guide_values() {
     assert!((4.0..=6.0).contains(&stroke_1080), "{stroke_1080}");
     assert!((2.0 * HEAD_RADIUS / HEIGHT - 0.18).abs() < 1e-12);
     assert!((NECK_LENGTH / HEIGHT - 0.06).abs() < 1e-12);
-    assert!((TORSO_LENGTH / HEIGHT - 0.37).abs() < 1e-12);
+    // Spec 005, critère 3 bis : le torse (0,37 du guide) est 15 % plus court.
+    assert!((TORSO_LENGTH / HEIGHT - 0.37 * 0.85).abs() < 1e-12);
     assert!((ARM_LENGTH / HEIGHT - 0.33).abs() < 1e-12);
-    // Les jambes valent 39 % moins le demi-trait du pied (voir LEG_LENGTH).
-    assert!((LEG_LENGTH - (0.39 * HEIGHT - STROKE / 2.0)).abs() < 1e-9);
+    // Les jambes valent 39 % moins le demi-trait du pied (voir LEG_LENGTH), plus les 15 % du
+    // torse qu'elles ont repris : la hauteur totale ne change pas.
+    assert!((LEG_LENGTH - (0.39 * HEIGHT + 0.37 * 0.15 * HEIGHT - STROKE / 2.0)).abs() < 1e-9);
     assert_eq!(PLAYER_COLORS[0], [0x22, 0xD3, 0xEE]);
     // Membres éloignés : 30 % plus sombres, opaques (trois canaux, pas d'alpha).
     assert_eq!(far_tint([0x22, 0xD3, 0xEE]), [24, 148, 167]);

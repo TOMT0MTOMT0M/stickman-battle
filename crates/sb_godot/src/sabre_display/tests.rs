@@ -131,13 +131,25 @@ fn the_left_side_is_the_mirror_of_the_right_side() {
 }
 
 #[test]
-fn a_high_guard_holds_the_blade_flat_above_the_head() {
+fn a_guard_holds_the_blade_naturally_hand_low_blade_slanted_up_and_forward() {
+    // Spec 005, critères 1 et 2 : avant, la main était au-dessus de l'épaule et la lame à
+    // l'horizontale à hauteur de tête (« tenu en l'air »).
     let sk = body(true);
     let b = blade_of(&fighter(), 0);
-    assert!((b.tip.y - b.hilt.y).abs() < 1e-9, "horizontal");
-    assert!(b.tip.x > b.hilt.x, "pointing forward");
-    // Au-dessus du sommet du disque de la tête.
-    assert!(b.hilt.y < sk.head.y - skeleton::HEAD_RADIUS);
+    let shoulder = sk.arms[1][0];
+    assert!(b.hilt.y > shoulder.y + 5.0, "hand below the shoulder");
+    assert!(b.hilt.y < sk.torso[0].y, "hand above the hip");
+    let d = direction(&b);
+    assert!(
+        d.x > 0.4 && d.y < -0.5,
+        "slanted up and toward the opponent: {d:?}"
+    );
+    assert!(b.tip.x > b.hilt.x && b.tip.y < b.hilt.y);
+    // La pointe ne dépasse pas la tête : une garde, pas une lame brandie.
+    assert!(b.tip.y > sk.head.y - skeleton::HEAD_RADIUS);
+    // Longueur inchangée.
+    let len = (b.tip.x - b.hilt.x).hypot(b.tip.y - b.hilt.y);
+    assert!((len - BLADE_LENGTH).abs() < 1e-9);
 }
 
 #[test]
@@ -166,8 +178,8 @@ fn a_preparation_reads_differently_from_a_guard_and_from_each_other() {
     // Haute : lame en arrière, pointe en l'air, par-dessus l'épaule ; basse : en arrière, plus bas.
     assert!(direction(&high).x < -0.5 && direction(&high).y < -0.3);
     assert!(direction(&low).x < -0.5 && direction(&low).y > 0.0);
-    assert!(high.hilt.y < low.hilt.y - 20.0);
-    assert!(direction(&guard).x > 0.9);
+    assert!(high.hilt.y < low.hilt.y - 10.0);
+    assert!(direction(&guard).x > 0.5 && direction(&guard).y < -0.5);
     assert!(high.tip.x < high.hilt.x && low.tip.x < low.hilt.x);
 }
 
