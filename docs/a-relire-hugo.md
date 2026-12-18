@@ -24,3 +24,4 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 27 | 18 décembre 2026 | rollback | Test de synchronisation GGRS sur le kit de mouvement, 16 combinaisons, et preuve qu'il mord sur deux jeux fautifs (spec 002, tâche 3). Tests seulement. Relue par 3 relecteurs. |
 | 28 | 18 décembre 2026 | replays | Enregistreur de replays, relecture pas à pas avec localisation du premier écart, création du jeu d'après l'en-tête (spec 002, tâche 5b). |
 | 29 | 18 décembre 2026 | rollback | Test de prédiction fausse corrigée par chargement et rejeu, mesure du coût du rollback, étape de CI qui affiche cette mesure (spec 002, tâche 4). Tests seulement. Relue par 3 relecteurs. |
+| 30 | 18 décembre 2026 | replays | Lecture du format texte du replay de référence, replays figés à 8 joueurs rejoués par la CI, outil `replay-check`, étape ajoutée à la procédure de `SIM_VERSION` (spec 002, tâche 6). Dans `sb_sim`, des commentaires seulement. |
