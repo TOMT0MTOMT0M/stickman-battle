@@ -2,8 +2,8 @@
 
 use sb_sim::{
     ArenaId, BODY_HEIGHT, BODY_WIDTH, Button, DASH_COOLDOWN_STEPS, Direction, Facing, Horizontal,
-    MAX_PLAYERS, MiniGame, PlayerView, Pose, Rect, Sandbox, StepInput, UNITS_PER_PIXEL, Vec2,
-    Vertical,
+    MAX_PLAYERS, MiniGame, PlayerView, Pose, Rect, SLIDE_HEIGHT, Sandbox, StepInput,
+    UNITS_PER_PIXEL, Vec2, Vertical,
 };
 
 const PRESS: Button = Button {
@@ -193,54 +193,110 @@ fn constant_speed_moves_2304_units_per_step() {
 }
 
 // À la réapparition, tout revient à l'état du premier pas et il n'y a rien à interpoler,
-// quelles que soient les entrées du pas. Sortie au bout gauche de la piste.
+// quelles que soient les entrées du pas. Dans l'arène de test : un atterrissage, un dash refusé
+// faute de place sous la dalle basse, un dash vers le haut par-dessus le mur isolé et un appui
+// pendant sa recharge, puis une chute dans le vide.
 #[test]
 fn respawn_leaves_nothing_to_interpolate() {
-    let mut g = Sandbox::new(1, 7, ArenaId::TestTrack);
+    let mut g = game(1);
     let spawn = g.arena().spawn;
-    let jump = StepInput {
-        jump: PRESS,
+    let tap = Button {
+        pressed: true,
+        held: false,
+    };
+    let right = |vertical| StepInput {
+        direction: dir(Horizontal::Right, vertical),
         ..StepInput::default()
     };
-    advance(&mut g, jump);
+    advance(
+        &mut g,
+        StepInput {
+            jump: tap,
+            ..StepInput::default()
+        },
+    );
     while g.view(0).landed_at == 0 {
         advance(&mut g, StepInput::default());
     }
-    // Fills every field that the respawn must clear: a dash, then a press during the cooldown.
-    // `dash_refused_at` cannot be filled before task 7a, which brings the refusal for lack of
-    // room.
-    advance(&mut g, dash(Direction::default()));
+    // Slide under the low slab, Down held, and press the dash there: refused for lack of room.
+    while g.view(0).dash_refused_at == 0 {
+        let v = g.view(0);
+        let mut input = right(Vertical::Down);
+        input.defense.pressed = v.pose == Pose::Slide && v.pos.x > px(440);
+        advance(&mut g, input);
+        assert!(g.step() < 100, "never under the slab");
+    }
+    assert_eq!(
+        g.view(0).dash_cooldown,
+        0,
+        "a refusal does not use the cooldown"
+    );
+    // On to the right, Down let go, then stop between the corner and the lone wall.
+    while g.view(0).pos.x < px(1140) {
+        advance(&mut g, right(Vertical::None));
+    }
+    while g.view(0).vel.x != 0 {
+        advance(&mut g, StepInput::default());
+    }
+    // Jump straight up; at the apex, dash up, then press the dash again during its cooldown.
+    advance(
+        &mut g,
+        StepInput {
+            jump: tap,
+            ..StepInput::default()
+        },
+    );
+    while g.view(0).vel.y < 0 {
+        advance(&mut g, StepInput::default());
+    }
+    advance(&mut g, dash(dir(Horizontal::None, Vertical::Up)));
     advance(&mut g, dash(Direction::default()));
     let before = g.view(0);
     assert_ne!(before.landed_at, 0);
+    assert_ne!(before.dash_refused_at, 0);
     assert_ne!(before.dash_early_at, 0);
     assert_ne!(before.dash_cooldown, 0);
     assert_eq!(before.pose, Pose::Dash);
 
-    let run_left = StepInput {
-        direction: dir(Horizontal::Left, Vertical::None),
-        ..StepInput::default()
-    };
     let everything = StepInput {
         direction: dir(Horizontal::Left, Vertical::Down),
         jump: PRESS,
         action: PRESS,
         defense: PRESS,
     };
+    // Over the lone wall to the right, then down into the void. Above it, the double jump is
+    // spent, far from any wall: no jump can save the stickman any more.
+    let mut spent = false;
     loop {
+        let input = if g.view(0).pos.x < px(1290) {
+            right(Vertical::None)
+        } else if !spent {
+            spent = true;
+            StepInput {
+                jump: tap,
+                ..StepInput::default()
+            }
+        } else {
+            StepInput::default()
+        };
         let mut next = g.clone();
-        advance(&mut next, run_left);
+        advance(&mut next, input);
         if next.view(0).pos == spawn {
+            assert_ne!(g.view(0).dash_cooldown, 0);
             advance(&mut g, everything);
             break;
         }
+        if input.jump.pressed {
+            assert_eq!(next.view(0).pose, Pose::DoubleJump);
+        }
         g = next;
-        assert!(g.step() < 200, "never left the track");
+        assert!(g.step() < 400, "never fell into the void");
     }
     let v = g.view(0);
     assert_eq!(v.pos, spawn);
     assert_eq!(v.prev_pos, v.pos);
     assert_eq!(v.vel, Vec2::default());
+    assert_eq!(v.body_size.y, BODY_HEIGHT);
     assert_eq!(v.facing, Facing::Right);
     assert_eq!(v.pose, Pose::Idle);
     assert_eq!(v.pose_since, g.step());
@@ -399,16 +455,22 @@ fn dash_without_direction_follows_facing() {
 }
 
 // Test 12 : les numéros de refus restent aux pas suivants, et une resimulation depuis un
-// clone redonne les mêmes. Depuis la tâche 6, le refus factice « avec Bas » n'existe plus :
-// `dash_refused_at` reste à 0 jusqu'au vrai refus faute de place (tâche 7a), et un dash vers
-// le bas pressé pendant la recharge est un dash pressé trop tôt.
+// clone redonne les mêmes. Depuis la tâche 7a, le vrai refus faute de place : glissade sous la
+// dalle basse de l'arène (Bas et Droite tenus dès le pas 1, glissade au pas 4), dash pressé
+// dessous aux pas 15 et 20, refusé sans consommer la recharge ; accepté au pas 45, une fois
+// sorti ; pressé pendant la recharge au pas 50.
 #[test]
 fn refusal_steps_persist_and_resimulate_identically() {
     let script = |g: &mut Sandbox| {
         let step = g.step() + 1;
+        let slide = dir(Horizontal::Right, Vertical::Down);
         let input = match step {
-            5 | 20 => dash(Direction::default()),
-            12 => dash(dir(Horizontal::None, Vertical::Down)),
+            15 | 20 | 45 => dash(slide),
+            50 => dash(Direction::default()),
+            ..45 => StepInput {
+                direction: slide,
+                ..StepInput::default()
+            },
             _ => StepInput::default(),
         };
         advance(g, input);
@@ -418,21 +480,30 @@ fn refusal_steps_persist_and_resimulate_identically() {
     for _ in 0..4 {
         script(&mut g);
     }
+    assert_eq!(g.view(0).pose, Pose::Slide);
+    assert_eq!(g.view(0).body_size.y, SLIDE_HEIGHT);
     let saved = g.clone();
     while g.step() < 60 {
         script(&mut g);
         let v = g.view(0);
         let step = g.step();
-        assert_eq!(v.dash_refused_at, 0);
-        let early = match step {
-            0..12 => 0,
-            12..20 => 12,
+        let refused = match step {
+            0..15 => 0,
+            15..20 => 15,
             _ => 20,
         };
-        assert_eq!(v.dash_early_at, early);
-        // A dash pressed during the cooldown does not start it again.
-        if step == 12 || step == 20 {
-            assert_eq!(v.dash_cooldown, DASH_COOLDOWN_STEPS - 1 - (step - 5) as u8);
+        assert_eq!(v.dash_refused_at, refused, "{step}");
+        assert_eq!(v.dash_early_at, if step >= 50 { 50 } else { 0 }, "{step}");
+        if step < 45 {
+            // Refusals for lack of room do not use the cooldown.
+            assert_eq!(v.dash_cooldown, 0, "{step}");
+        }
+        if step == 15 || step == 20 {
+            assert_eq!(v.pose, Pose::Slide);
+        }
+        if step == 45 {
+            assert_eq!(v.pose, Pose::Dash);
+            assert_eq!(v.dash_cooldown, DASH_COOLDOWN_STEPS - 1);
         }
     }
 
@@ -440,8 +511,8 @@ fn refusal_steps_persist_and_resimulate_identically() {
     while again.step() < 60 {
         script(&mut again);
     }
-    assert_eq!(again.view(0).dash_refused_at, 0);
-    assert_eq!(again.view(0).dash_early_at, 20);
+    assert_eq!(again.view(0).dash_refused_at, 20);
+    assert_eq!(again.view(0).dash_early_at, 50);
     assert_eq!(again, g);
     assert_eq!(again.checksum(), g.checksum());
 }

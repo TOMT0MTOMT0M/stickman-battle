@@ -1,11 +1,18 @@
-//! Kit de mouvement des tâches 5 et 6 (spec 001, critères 1 à 17) : course, contrôle en l'air,
-//! saut, double saut, coyote time, buffer de saut et sa prévision, gravité réduite au sommet,
-//! dash, dash-saut, vitesses au-dessus de 540 px/s et bunnyhop, et les poses qui en découlent
-//! (ADR 0006 section 3).
+//! Kit de mouvement des tâches 5, 6 et 7a (spec 001, critères 1 à 20) : course, contrôle en
+//! l'air, saut, double saut, coyote time, buffer de saut et sa prévision, gravité réduite au
+//! sommet, dash, dash-saut, vitesses au-dessus de 540 px/s, bunnyhop, glissade au sol, passage
+//! bas et dash refusé faute de place, et les poses qui en découlent (ADR 0006 section 3).
 //!
-//! Un pas suit l'ordre du critère 24 : le dash, puis les sauts, puis la gravité et la vitesse,
-//! puis les collisions horizontales et verticales, puis la détection des surfaces, qui sert au
-//! pas suivant. La glissade (7a), les murs et le plafond (7b) s'y ajouteront.
+//! Un pas suit l'ordre du critère 24 : le dash, puis la glissade, puis les sauts, puis la
+//! gravité et la vitesse, puis les collisions horizontales et verticales, puis la détection des
+//! surfaces, qui sert au pas suivant. Les murs et le plafond (7b) s'y ajouteront.
+//!
+//! Glissade : elle commence au pas où Bas est tenu au sol à 378 px/s ou plus (image 1). Sa fin
+//! se décide dans la phase de glissade, au début du pas, d'après les entrées du pas et l'état de
+//! la fin du pas précédent : Bas relâché au pas E, elle finit au pas E ; arrêt complet ou sol
+//! perdu à la fin du pas N, elle finit au pas N + 1. Un saut ou un dash la finit à son pas. La
+//! recharge vaut 24 au pas de la fin et baisse de 1 à la fin de chaque pas, celui-ci compris :
+//! fin au pas 400, glissade refusée au pas 423, acceptée au pas 424.
 //!
 //! Compter les images (convention de la spec) : le contact détecté à la fin du pas N sert au
 //! pas N + 1. Les compteurs de fenêtre (`coyote_left`, `buffer_left`) sont lus, puis baissés
@@ -18,7 +25,7 @@
 //! `landed_at` = 200, fenêtre aux pas 201 à 205.
 
 use crate::UNITS_PER_PIXEL;
-use crate::collision::{Obstacles, move_and_collide};
+use crate::collision::{Obstacles, fits, move_and_collide};
 use crate::geom::Vec2;
 use crate::input::{Direction, Horizontal, StepInput, Vertical};
 use crate::math::{accel_per_step, approach, percent};
@@ -78,6 +85,24 @@ pub(crate) const BUNNYHOP_CAP: i32 = 864 * PX;
 /// image 5 of the landing (criterion 17). Images 1 to 4 keep it.
 pub(crate) const GROUND_EXCESS_FROM_IMAGE: u32 = 5;
 
+/// A ground slide starts from 378 px/s, 70 % of 540 (criterion 18).
+pub(crate) const SLIDE_MIN_SPEED: i32 = 378 * PX;
+/// The speed of a slide is kept during its first 30 images (criterion 18), (H) an excess above
+/// 540 px/s included...
+pub(crate) const SLIDE_KEEP_STEPS: u8 = 30;
+/// ...then braked by 2 000 px/s², i.e. 8 533 per step (criterion 18).
+pub(crate) const SLIDE_DECEL: i32 = accel_per_step(2000);
+/// (H) Slide cooldown, 24 images from the end of the slide (criterion 19).
+pub(crate) const SLIDE_COOLDOWN_STEPS: u8 = 24;
+/// Slide jump: speed + 15 % (criterion 20), percentage of criterion 25.
+pub(crate) const SLIDE_JUMP_PERCENT: u32 = 115;
+/// (H) A slide jump never goes above 864 px/s through its bonus, and never loses speed
+/// (spec, edge cases).
+pub(crate) const SLIDE_JUMP_CAP: i32 = BUNNYHOP_CAP;
+/// (H) Under a low obstacle, a slide never goes below 378 px/s, and restarts at 378 px/s when
+/// the free direction is pressed after a wall stopped it (spec, edge cases).
+pub(crate) const LOW_SLIDE_SPEED: i32 = SLIDE_MIN_SPEED;
+
 /// What the jump phase of a step did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Jump {
@@ -95,25 +120,38 @@ pub(crate) fn step(player: &mut PlayerState, input: &StepInput, obstacles: &Obst
     // speed the step begins with (criterion 8).
     let was_on_ground = player.on_ground;
     let start_vy = player.vel.y;
+    // The standing box fits where the stickman is: always when it already stands, otherwise
+    // by the exact check. The position does not change before the collisions, so this holds
+    // for the dash, the slide and the jumps.
+    let room = !player.low_box || fits(obstacles, &player.standing_box());
 
-    // Dash: started, or pressed during the cooldown.
-    let dash_started = dash(player, input, step);
+    // Dash: started, pressed during the cooldown, or refused for lack of room.
+    let dash_started = dash(player, input, room, step);
+
+    // Ground slide: ends, standing up, start, and its speed under a low obstacle.
+    let cramped = slide(player, input, room);
 
     // Jumps. A jump during the dash is a dash-jump, which ends the dash (criterion 14). v0 is
     // the speed after them (ADR 0002).
-    let jump = jumps(player, input, obstacles, step);
+    let jump = jumps(player, input, obstacles, room, step);
     if jump != Jump::None {
         player.dash_left = 0;
     }
     let dashing = player.dash_left > 0;
     let v0 = player.vel;
 
-    // Gravity and speed: v1. The dash cuts gravity and keeps its speed (criterion 10).
+    // Gravity and speed: v1. The dash cuts gravity and keeps its speed (criterion 10). The
+    // slide has its own horizontal speed, where the direction has no effect (criterion 18).
     let v1 = if dashing {
         v0
     } else {
+        let x = if player.sliding {
+            slide_speed(player, cramped)
+        } else {
+            horizontal_speed(player, input, jump, step)
+        };
         Vec2 {
-            x: horizontal_speed(player, input, jump, step),
+            x,
             y: vertical_speed(player, input, start_vy, jump),
         }
     };
@@ -160,9 +198,11 @@ pub(crate) fn step(player: &mut PlayerState, input: &StepInput, obstacles: &Obst
 
 /// Dash phase (criteria 10 and 12, spec edge cases). Defense pressed with the cooldown at 0
 /// starts a dash towards the held direction, or where the stickman faces without one. Pressed
-/// during the cooldown, it is refused and `dash_early_at` takes the step (J19). Returns true
-/// when a dash starts. The refusal for lack of room arrives at task 7a.
-fn dash(player: &mut PlayerState, input: &StepInput, step: u32) -> bool {
+/// during the cooldown, it is refused and `dash_early_at` takes the step (J19). Where the
+/// standing box does not fit (`room` false), it is refused, the cooldown is not used and
+/// `dash_refused_at` takes the step; (H) the cooldown is checked first. An accepted dash ends
+/// the slide and stands the box up (criterion 11). Returns true when a dash starts.
+fn dash(player: &mut PlayerState, input: &StepInput, room: bool, step: u32) -> bool {
     if !input.defense.pressed {
         return false;
     }
@@ -170,6 +210,15 @@ fn dash(player: &mut PlayerState, input: &StepInput, step: u32) -> bool {
         player.dash_early_at = step;
         return false;
     }
+    if !room {
+        player.dash_refused_at = step;
+        return false;
+    }
+    if player.sliding {
+        end_slide(player);
+    }
+    // The standing box fits: checked by `room`.
+    player.low_box = false;
     let dir = if input.direction == Direction::default() {
         Direction {
             horizontal: player.facing.horizontal(),
@@ -194,6 +243,77 @@ fn dash(player: &mut PlayerState, input: &StepInput, step: u32) -> bool {
     // kept in memory (spec, edge cases).
     player.buffer_left = 0;
     true
+}
+
+/// End of a slide (criterion 19), its cooldown starting at this step. The box stays low: only
+/// the caller knows whether the standing box fits.
+fn end_slide(player: &mut PlayerState) {
+    player.sliding = false;
+    player.slide_left = 0;
+    player.slide_cooldown = SLIDE_COOLDOWN_STEPS;
+}
+
+/// Slide phase, after the dash and before the jumps (criterion 24). Returns true when the slide
+/// goes on where the standing box does not fit (`room` false).
+///
+/// - End (criterion 19): on leaving the ground (seen at the end of the previous step), or,
+///   where the standing box fits, on letting go of Down or at a full stop (speed of 0 at the
+///   end of the previous step). The jump and the dash end it in their own phases.
+/// - Standing up: a low box that no slide holds stands up as soon as the standing box fits,
+///   in the air too, keeping its speed (spec, edge cases).
+/// - Start (criterion 18): Down held on the ground at 378 px/s or more, cooldown over, not
+///   during a dash. The direction does not matter.
+/// - Under a low obstacle (spec, edge cases): at least 378 px/s; the opposite direction turns
+///   the slide round at once, keeping its speed; stopped by a wall, it restarts at 378 px/s
+///   when a direction is pressed ((H) towards the wall, the collision stops it again).
+fn slide(player: &mut PlayerState, input: &StepInput, room: bool) -> bool {
+    let down = input.direction.vertical == Vertical::Down;
+    if player.sliding && (!player.on_ground || (room && (!down || player.vel.x == 0))) {
+        end_slide(player);
+    }
+    if !player.sliding && player.low_box && room {
+        player.low_box = false;
+    }
+    if !player.sliding
+        && player.dash_left == 0
+        && player.on_ground
+        && down
+        && player.vel.x.abs() >= SLIDE_MIN_SPEED
+        && player.slide_cooldown == 0
+    {
+        player.sliding = true;
+        player.low_box = true;
+        player.slide_left = SLIDE_KEEP_STEPS;
+    }
+    let cramped = player.sliding && !room;
+    if cramped {
+        let v = player.vel.x;
+        let towards = match input.direction.horizontal {
+            Horizontal::None => v.signum(),
+            Horizontal::Left => -1,
+            Horizontal::Right => 1,
+        };
+        if towards != 0 {
+            player.vel.x = towards * v.abs().max(LOW_SLIDE_SPEED);
+        }
+    }
+    cramped
+}
+
+/// Horizontal speed of a slide (criterion 18): kept during the first 30 images, then braked
+/// by 2 000 px/s², down to 0, or down to 378 px/s under a low obstacle (`cramped`).
+fn slide_speed(player: &mut PlayerState, cramped: bool) -> i32 {
+    let v = player.vel.x;
+    if player.slide_left > 0 {
+        player.slide_left -= 1;
+        return v;
+    }
+    let floor = if cramped { LOW_SLIDE_SPEED } else { 0 };
+    if v.abs() <= floor {
+        v
+    } else {
+        approach(v, v.signum() * floor, SLIDE_DECEL)
+    }
 }
 
 /// Speed of a dash towards `dir`, one of the 8 directions: 1 600 px/s along it, projected on
@@ -223,14 +343,25 @@ fn landed_within(player: &PlayerState, step: u32, images: u32) -> bool {
     player.landed_at != 0 && step - player.landed_at <= images
 }
 
-/// Take-off speed of a bunnyhop (criterion 16): + 8 %, capped at 864 px/s. Above the cap,
+/// `v` + a bonus of `percent_of_v` (criterion 25), capped at `cap`. At or above the cap,
 /// neither gain nor loss (spec, edge cases).
-fn bunnyhop(v: i32) -> i32 {
-    if v.abs() >= BUNNYHOP_CAP {
+fn boosted(v: i32, percent_of_v: u32, cap: i32) -> i32 {
+    if v.abs() >= cap {
         v
     } else {
-        percent(v, BUNNYHOP_PERCENT).clamp(-BUNNYHOP_CAP, BUNNYHOP_CAP)
+        percent(v, percent_of_v).clamp(-cap, cap)
     }
+}
+
+/// Take-off speed of a bunnyhop (criterion 16): + 8 %, capped at 864 px/s.
+fn bunnyhop(v: i32) -> i32 {
+    boosted(v, BUNNYHOP_PERCENT, BUNNYHOP_CAP)
+}
+
+/// Take-off speed of a slide jump (criterion 20): + 15 %, (H) capped at 864 px/s without ever
+/// losing speed.
+fn slide_jump(v: i32) -> i32 {
+    boosted(v, SLIDE_JUMP_PERCENT, SLIDE_JUMP_CAP)
 }
 
 /// Jump phase. Priority (spec, edge cases): ground or coyote time, then wall (task 7b), then
@@ -238,8 +369,18 @@ fn bunnyhop(v: i32) -> i32 {
 /// a dash, a press is a dash-jump: from the ground or the coyote time, otherwise with the
 /// double jump, never kept in memory (the dash has emptied the buffer). It keeps the speed of
 /// the dash on x (criterion 14).
-fn jumps(player: &mut PlayerState, input: &StepInput, obstacles: &Obstacles, step: u32) -> Jump {
-    let pressed = input.jump.pressed;
+///
+/// Where the standing box does not fit (`room` false), no jump at all: the press is dropped,
+/// not kept in memory (spec, edge cases). A jump from a slide ends it, stands the box up and
+/// gives + 15 % instead of the bunnyhop bonus (criterion 20, (H) no stacking).
+fn jumps(
+    player: &mut PlayerState,
+    input: &StepInput,
+    obstacles: &Obstacles,
+    room: bool,
+    step: u32,
+) -> Jump {
+    let pressed = input.jump.pressed && room;
     let dashing = player.dash_left > 0;
     // A press means the button was let go since the previous step: the reduced gravity of the
     // current jump stops for good (ADR 0006 section 2). A new jump below arms its own.
@@ -248,7 +389,9 @@ fn jumps(player: &mut PlayerState, input: &StepInput, obstacles: &Obstacles, ste
     }
     let coyote = player.coyote_left > 0;
     player.coyote_left = player.coyote_left.saturating_sub(1);
-    let buffered = player.buffer_left > 0;
+    // Guard only: a buffer is filled standing and the box only gets low on the ground, so a
+    // buffered jump never meets a low box today. No jump stands the box up unchecked.
+    let buffered = player.buffer_left > 0 && room;
     player.buffer_left = player.buffer_left.saturating_sub(1);
 
     let jump = if (player.on_ground && (pressed || buffered)) || (pressed && coyote) {
@@ -275,10 +418,15 @@ fn jumps(player: &mut PlayerState, input: &StepInput, obstacles: &Obstacles, ste
         Jump::None => return Jump::None,
         Jump::Ground => {
             player.vel.y = -JUMP_SPEED;
-            // Bunnyhop: a jump from the ground in the 5 images after the landing, the buffer
-            // included (criterion 16). (H) The bonus applies to the speed of the moment, not
-            // to the landing speed: below 540 px/s, the run may have sped up since the landing.
-            if landed_within(player, step, BUNNYHOP_STEPS) {
+            if player.sliding {
+                // Slide jump (criterion 20); (H) the bunnyhop bonus does not stack.
+                end_slide(player);
+                player.vel.x = slide_jump(player.vel.x);
+            } else if landed_within(player, step, BUNNYHOP_STEPS) {
+                // Bunnyhop: a jump from the ground in the 5 images after the landing, the
+                // buffer included (criterion 16). (H) The bonus applies to the speed of the
+                // moment, not to the landing speed: below 540 px/s, the run may have sped up
+                // since the landing.
                 player.vel.x = bunnyhop(player.vel.x);
             }
         }
@@ -287,6 +435,8 @@ fn jumps(player: &mut PlayerState, input: &StepInput, obstacles: &Obstacles, ste
             player.double_jump_ready = false;
         }
     }
+    // The standing box fits: checked by `room`.
+    player.low_box = false;
     player.coyote_left = 0;
     player.buffer_left = 0;
     player.apex_left = APEX_STEPS;
@@ -395,6 +545,9 @@ fn choose_pose(
         // (H) Every step that the dash moves, the 9th included, whose end already brings the
         // speed back to 540 px/s.
         Jump::None if dashed => Pose::Dash,
+        // (H) Slide as long as the box is low, in the air too: the drawing matches the box
+        // (ADR 0006: 28 × 48 for Slide, 28 × 96 otherwise).
+        Jump::None if player.low_box => Pose::Slide,
         Jump::None if player.on_ground => {
             if running {
                 // J20: with a direction, Run at once, the squash is drawn from `landed_at`.

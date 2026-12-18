@@ -108,7 +108,7 @@ const FLOOR_END: Rect = px_rect(VOID_PX.1, FLOOR_TOP_PX, ARENA_WIDTH_PX, HEIGHT_
 const CLOSE_WALL_OUTER: Rect = px_rect(0, 0, THICKNESS_PX, FLOOR_TOP_PX);
 const CLOSE_WALL_INNER: Rect = px_rect(176, 221, 192, FLOOR_TOP_PX - 120);
 /// Low passage: a slab 72 px above the floor (less than 96, more than the 48 of a slide).
-const LOW_SLAB: Rect = px_rect(420, FLOOR_TOP_PX - 88, 580, FLOOR_TOP_PX - 72);
+pub(crate) const LOW_SLAB: Rect = px_rect(420, FLOOR_TOP_PX - 88, 580, FLOOR_TOP_PX - 72);
 /// Ceiling to hang from: underside 276 px above the floor, so 180 px above a standing head,
 /// within reach of a 200 px jump.
 const CEILING: Rect = px_rect(660, FLOOR_TOP_PX - 292, 1000, FLOOR_TOP_PX - 276);

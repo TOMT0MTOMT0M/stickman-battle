@@ -226,7 +226,7 @@ Chaque type de l'état a une méthode `pub(crate) fn write_to(&self, sum: &mut C
 
 La somme change à chaque tâche qui ajoute un champ. C'est sans conséquence jusqu'au replay de référence (tâche 12).
 
-### 6. État factice : tâche 2, puis tâches 4 à 6
+### 6. État factice : tâche 2, puis tâches 4 à 7a
 
 **Entre dans la tâche 2** : tous les types et signatures ci-dessus, sauf `to_bits`/`from_bits` (tâche 12) et `bounds` (tâche 4) ; la somme de contrôle complète ; `Rng::from_seed`, qui garde la graine. SplitMix64 et ses fonctions de tirage attendent la tâche 3.
 
@@ -260,12 +260,21 @@ La somme change à chaque tâche qui ajoute un champ. C'est sans conséquence ju
 - Le point 5 est devenu la vraie recharge : elle baisse de 1 à la fin de chaque pas, celui du dash compris.
 - Champ ajouté : `dash_left` (`u8`, comme prévu au tableau). `PlayerState` fait toujours 56 octets (l'alignement absorbe l'octet), soit 488 octets à 8 joueurs.
 - Ordre d'un pas : `prev_pos`, regard, dash, sauts, gravité et vitesse, collisions horizontales puis verticales suivies de la détection des surfaces, fin du dash, effets des nouveaux contacts (coyote time, double saut, atterrissage), pose, recharge, limites.
-- **Reste factice jusqu'à la tâche 7a** : le refus faute de place. Le refus factice « avec Bas » a disparu, `dash_refused_at` reste donc à 0. En attendant, un dash vers le bas au sol est bloqué par le sol : le stickman ne bouge pas, montre la pose `Dash` 9 images et consomme la recharge ; en l'air, il descend de 240 px ou jusqu'au sol, puis finit sa durée sur place. En diagonale vers le bas au sol, seule la composante horizontale reste.
-- Les poses `Slide`, `WallSlide`, `WallJump` et `Ceiling` ne sont pas encore produites (tâches 7a et 7b).
+- Restait factice jusqu'à la tâche 7a : le refus faute de place. Un dash vers le bas au sol est bloqué par le sol : le stickman ne bouge pas, montre la pose `Dash` 9 images et consomme la recharge ; en l'air, il descend de 240 px ou jusqu'au sol, puis finit sa durée sur place. En diagonale vers le bas au sol, seule la composante horizontale reste. La tâche 7a garde ce comportement (cas limite « dash contre une surface ») : ce n'est pas un refus.
+
+**Depuis la tâche 7a**, la glissade au sol, le passage bas et le vrai refus du dash faute de place s'ajoutent, entre le dash et les sauts (critère 24) :
+
+- Glissade : Bas tenu au sol à 378 px/s ou plus, hors dash, recharge finie. Boîte de 28 × 48, vitesse gardée 30 images puis freinée de 2 000 px/s², direction sans effet. Fin quand on relâche Bas, à l'arrêt complet, au saut, au dash ou en quittant le sol. Sauf en quittant le sol, la fin exige la place de la boîte debout ; sans place, la boîte reste basse ; recharge de 24 images à partir de la fin. Saut de glissade à + 15 %, plafonné à 864 px/s sans perte, sans cumul avec le bunnyhop.
+- Passage bas : la boîte ne redevient debout qu'après une vérification exacte de la place (la boîte debout ne chevauche aucun solide), car le balayage ignore un solide déjà chevauché. Sous un obstacle bas, la glissade garde au moins 378 px/s, la direction opposée l'inverse d'un coup, et elle repart à 378 px/s contre un mur dès qu'on presse la direction libre.
+- `dash_refused_at` : un dash pressé là où la boîte debout ne passe pas est refusé, sans consommer la recharge. La recharge est vérifiée avant la place : pendant la recharge, c'est `dash_early_at`.
+- Pose `Slide` tant que la boîte est basse, en l'air compris : `body_size` vaut 28 × 48 exactement quand la pose est `Slide`, comme le prévoyait l'état factice. `body_size` se lit désormais dans l'état (`low_box`), plus dans la pose.
+- Champs ajoutés, comme prévu au tableau : `sliding`, `low_box`, `slide_left`, `slide_cooldown` (4 octets). `PlayerState` fait 60 octets, soit 520 octets d'état à 8 joueurs.
+- Ordre d'un pas : `prev_pos`, regard, dash, glissade, sauts, gravité et vitesse, collisions horizontales puis verticales suivies de la détection des surfaces, fin du dash, effets des nouveaux contacts, pose, recharges du dash et de la glissade, limites.
+- **Reste à faire, tâche 7b** : glissade murale, saut mural, accroche au plafond. Les poses `WallSlide`, `WallJump` et `Ceiling` ne sont pas encore produites, et le contact d'un mur recharge encore le double saut sans saut mural.
 
 Les choix faits faute de source sont marqués (H) dans le code et listés dans `docs/decisions-nuit.md`.
 
-Chaque bouton a ainsi un effet visible pour les tâches 8 à 10. Ce comportement est un échafaudage : la tâche 4 a remplacé les arènes factices, la 5 a retiré les points 2, 3 et 6 ainsi que les murs aux bords de `frame`, la 6 retire le point 4 (le vrai refus arrive à la 7a). Pour les captures de poses, `godot-dev` peut aussi construire un `PlayerView` à la main, tous ses champs sont publics.
+Chaque bouton a ainsi un effet visible pour les tâches 8 à 10. Ce comportement est un échafaudage : la tâche 4 a remplacé les arènes factices, la 5 a retiré les points 2, 3 et 6 ainsi que les murs aux bords de `frame`, la 6 retire le point 4, la 7a apporte le vrai refus faute de place. Pour les captures de poses, `godot-dev` peut aussi construire un `PlayerView` à la main, tous ses champs sont publics.
 
 **Tests attendus à la tâche 2 :**
 

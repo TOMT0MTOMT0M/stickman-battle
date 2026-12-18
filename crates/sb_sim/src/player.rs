@@ -101,6 +101,18 @@ pub struct PlayerState {
     /// dash-jump or the end of the 9th step brings it to 0. The bunnyhop window is read from
     /// `landed_at`.
     pub(crate) dash_left: u8,
+    /// Ground slide in progress (criterion 18). It ends on letting go of Down, at a full stop,
+    /// on a jump, on a dash or on leaving the ground (criterion 19), but never where the
+    /// standing box does not fit, except on leaving the ground.
+    pub(crate) sliding: bool,
+    /// The box is 28 × 48 px (ADR 0003): from the start of a slide until the standing box fits
+    /// again, checked exactly against the solids. Never back to standing without that check.
+    pub(crate) low_box: bool,
+    /// Steps of the slide during which its speed is still kept, 30 at the start, 0 = braking.
+    pub(crate) slide_left: u8,
+    /// Slide cooldown (criterion 19): 24 at the end of a slide, lowered by 1 at the end of each
+    /// step, this one included; a new slide needs 0.
+    pub(crate) slide_cooldown: u8,
 }
 
 impl Facing {
@@ -151,6 +163,10 @@ impl PlayerState {
             apex_left: 0,
             double_jump_ready: true,
             dash_left: 0,
+            sliding: false,
+            low_box: false,
+            slide_left: 0,
+            slide_cooldown: 0,
         }
     }
 
@@ -166,8 +182,10 @@ impl PlayerState {
         self.rem_y = 0;
     }
 
+    /// 28 × 48 px while the box is low (slide), 28 × 96 px otherwise. The pose is `Slide`
+    /// exactly when the box is low (`movement::choose_pose`).
     pub(crate) fn body_size(&self) -> Vec2 {
-        let height = if self.pose == Pose::Slide {
+        let height = if self.low_box {
             SLIDE_HEIGHT
         } else {
             BODY_HEIGHT
@@ -181,6 +199,17 @@ impl PlayerState {
     /// Collision box, from the position and the current body size.
     pub(crate) fn body_box(&self) -> Rect {
         Rect::body(self.pos, self.body_size())
+    }
+
+    /// The standing box, 28 × 96 px, at the current position, whatever the current size.
+    pub(crate) fn standing_box(&self) -> Rect {
+        Rect::body(
+            self.pos,
+            Vec2 {
+                x: BODY_WIDTH,
+                y: BODY_HEIGHT,
+            },
+        )
     }
 
     pub(crate) fn view(&self) -> PlayerView {
@@ -224,6 +253,10 @@ impl PlayerState {
             apex_left,
             double_jump_ready,
             dash_left,
+            sliding,
+            low_box,
+            slide_left,
+            slide_cooldown,
         } = self;
         prev_pos.write_to(sum);
         pos.write_to(sum);
@@ -247,6 +280,10 @@ impl PlayerState {
         sum.write_u8(*apex_left);
         sum.write_bool(*double_jump_ready);
         sum.write_u8(*dash_left);
+        sum.write_bool(*sliding);
+        sum.write_bool(*low_box);
+        sum.write_u8(*slide_left);
+        sum.write_u8(*slide_cooldown);
     }
 }
 

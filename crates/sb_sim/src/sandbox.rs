@@ -1,9 +1,10 @@
 //! Bac à sable du jalon 1, de 1 à 8 joueurs (ADR 0006).
 //!
-//! Le pas suit l'ordre du critère 24 : entrées, dash, sauts, gravité et vitesse, collisions
-//! horizontales puis verticales, détection des surfaces pour le pas suivant. Depuis la tâche 6,
-//! la course, les sauts, la gravité, le dash et le bunnyhop sont les vrais (`movement.rs`).
-//! Le refus du dash faute de place arrive à la tâche 7a (ADR 0006 section 6).
+//! Le pas suit l'ordre du critère 24 : entrées, dash, glissade, sauts, gravité et vitesse,
+//! collisions horizontales puis verticales, détection des surfaces pour le pas suivant. Depuis
+//! la tâche 7a, la course, les sauts, la gravité, le dash, le bunnyhop, la glissade au sol et
+//! le refus du dash faute de place sont les vrais (`movement.rs`). Les murs et le plafond
+//! arrivent à la tâche 7b (ADR 0006 section 6).
 
 use alloc::vec::Vec;
 
@@ -152,6 +153,23 @@ fn out_of_bounds(player: &PlayerState, arena: &Arena) -> bool {
 
 /// One step of one player, in the order of criterion 24.
 fn player_step(player: &mut PlayerState, input: &StepInput, step: u32, arena: &Arena) {
+    move_player(player, input, step, &solids_of(arena));
+
+    // Last of all: out of the bounds, back to the start, exactly as at the first step, whatever
+    // the inputs of this step.
+    if out_of_bounds(player, arena) {
+        *player = spawn_player(arena, step);
+    }
+}
+
+/// One step of one player among `obstacles`, without the bounds: everything but the respawn.
+/// Tests also use it with solids made to measure.
+pub(crate) fn move_player(
+    player: &mut PlayerState,
+    input: &StepInput,
+    step: u32,
+    obstacles: &Obstacles,
+) {
     // Interpolation start.
     player.prev_pos = player.pos;
 
@@ -163,18 +181,14 @@ fn player_step(player: &mut PlayerState, input: &StepInput, step: u32, arena: &A
         Horizontal::Right => player.facing = Facing::Right,
     }
 
-    // Dash, jumps, gravity and speed, collisions, surfaces, pose.
-    movement::step(player, input, &solids_of(arena), step);
+    // Dash, slide, jumps, gravity and speed, collisions, surfaces, pose.
+    movement::step(player, input, obstacles, step);
 
     // Dash cooldown, this step included (ADR 0006 section 3): set to 90 at a dash at step 300,
-    // 1 at the end of step 388, 0 at the end of step 389.
+    // 1 at the end of step 388, 0 at the end of step 389. The slide cooldown counts the same
+    // way: set to 24 at the end of a slide at step 400, 0 at the end of step 423.
     player.dash_cooldown = player.dash_cooldown.saturating_sub(1);
-
-    // Last of all: out of the bounds, back to the start, exactly as at the first step, whatever
-    // the inputs of this step.
-    if out_of_bounds(player, arena) {
-        *player = spawn_player(arena, step);
-    }
+    player.slide_cooldown = player.slide_cooldown.saturating_sub(1);
 }
 
 #[cfg(test)]
@@ -258,9 +272,13 @@ mod tests {
         p.apex_left = 5;
         p.double_jump_ready = false;
         p.dash_left = 9;
+        p.sliding = true;
+        p.low_box = false;
+        p.slide_left = 30;
+        p.slide_cooldown = 24;
 
         #[rustfmt::skip]
-        let bytes: [u8; 73] = [
+        let bytes: [u8; 77] = [
             0x44, 0x33, 0x22, 0x11,                         // step
             0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, // rng
             0x01, 0x00, 0x00, 0x00,                         // players.len()
@@ -283,6 +301,10 @@ mod tests {
             0x05,                                           // apex_left
             0x00,                                           // double_jump_ready
             0x09,                                           // dash_left
+            0x01,                                           // sliding
+            0x00,                                           // low_box
+            0x1e,                                           // slide_left
+            0x18,                                           // slide_cooldown
             0x01,                                           // arena
         ];
         assert_eq!(checksum(&game), fnv1a(&bytes));
@@ -325,6 +347,10 @@ mod tests {
             apex_left: _,
             double_jump_ready: _,
             dash_left: _,
+            sliding: _,
+            low_box: _,
+            slide_left: _,
+            slide_cooldown: _,
         } = &base.players[0];
 
         let game_changes: Vec<Change<Sandbox>> = vec![
@@ -367,6 +393,10 @@ mod tests {
                 p.double_jump_ready = !p.double_jump_ready;
             }),
             ("dash_left", |p| p.dash_left += 1),
+            ("sliding", |p| p.sliding = !p.sliding),
+            ("low_box", |p| p.low_box = !p.low_box),
+            ("slide_left", |p| p.slide_left += 1),
+            ("slide_cooldown", |p| p.slide_cooldown += 1),
         ];
 
         for (name, change) in game_changes {
@@ -413,16 +443,32 @@ mod tests {
         }
     }
 
-    /// Player standing on the floor of `id` at `x_px`. It first jumps straight up and lands,
-    /// then dashes straight down, which the floor blocks (9 steps without moving), presses the
-    /// dash twice more during the cooldown, and walks towards `h`, off the floor. At the ends
-    /// of the track, the floor ends with the bounds: the box leaves them sideways. In the air
-    /// it lets go of the direction, so as not to touch the side of the floor (a wall contact
-    /// recharges the double jump), and spends its double jump once the coyote time is over: no
-    /// jump can save it any more. Returns the step at which it came back to the start, and the
-    /// game just before that step.
-    fn walk_off(id: ArenaId, x_px: i32, h: Horizontal) -> (u32, Sandbox) {
-        let mut game = Sandbox::new(1, 0, id);
+    /// Player standing on the floor of `id` at `x_px`, after a real dash refused for lack of
+    /// room. The track has no low obstacle: the refusal happens under the low slab of the test
+    /// arena (slide from the spawn, dash pressed under the slab, slide over), then the game is
+    /// carried to `id` and the player put at `x_px`.
+    fn refused_then_placed(id: ArenaId, x_px: i32) -> Sandbox {
+        let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
+        let slide = StepInput {
+            direction: Direction {
+                horizontal: Horizontal::Right,
+                vertical: Vertical::Down,
+            },
+            ..StepInput::default()
+        };
+        while game.players[0].dash_refused_at == 0 {
+            let p = &game.players[0];
+            let mut input = slide;
+            input.defense.pressed =
+                !crate::collision::fits(&solids_of(game.arena()), &p.standing_box());
+            game.advance(&[input]);
+            assert!(game.step < 100, "never under the slab");
+        }
+        assert_eq!(game.players[0].dash_cooldown, 0);
+        while game.players[0].low_box {
+            game.advance(&[walk(Horizontal::Right)]);
+        }
+        game.arena = id;
         game.place(
             0,
             Vec2 {
@@ -430,12 +476,27 @@ mod tests {
                 y: id.data().spawn.y,
             },
         );
+        game
+    }
+
+    /// Player standing on the floor of `id` at `x_px`, a dash already refused for lack of room.
+    /// It first jumps straight up and lands, then dashes straight down, which the floor blocks
+    /// (9 steps without moving, not a refusal: "dash contre une surface"), presses the dash
+    /// twice more during the cooldown, and walks towards `h`, off the floor. At the ends
+    /// of the track, the floor ends with the bounds: the box leaves them sideways. In the air
+    /// it lets go of the direction, so as not to touch the side of the floor (a wall contact
+    /// recharges the double jump), and spends its double jump once the coyote time is over: no
+    /// jump can save it any more. Returns the step at which it came back to the start, and the
+    /// game just before that step.
+    fn walk_off(id: ArenaId, x_px: i32, h: Horizontal) -> (u32, Sandbox) {
+        let mut game = refused_then_placed(id, x_px);
+        let first = game.step() + 1;
         let (mut walking, mut falling) = (0, 0);
         loop {
             let before = game.clone();
             let p = &game.players[0];
             let mut input = StepInput::default();
-            if game.step() == 0 {
+            if game.step() + 1 == first {
                 input.jump.pressed = true;
             } else if p.landed_at != 0 && falling == 0 {
                 walking += 1;
@@ -477,9 +538,7 @@ mod tests {
         ];
         for (id, x, h) in cases {
             let arena = id.data();
-            let (respawn, mut before) = walk_off(id, x, h);
-            // The refusal for lack of room arrives at task 7a: its signal is filled by hand.
-            before.players[0].dash_refused_at = before.step;
+            let (respawn, before) = walk_off(id, x, h);
             // The state just before is still inside the bounds, its signals filled.
             let p = &before.players[0];
             assert!(!out_of_bounds(p, arena));

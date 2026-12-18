@@ -916,6 +916,8 @@ fn random_run(
     seen: &mut [u32; SEEN],
 ) -> Vec<u64> {
     let mut sums = Vec::new();
+    let solids = game.arena().solids;
+    let obstacles = crate::collision::Obstacles { solids };
     while game.step() < last {
         for input in inputs.iter_mut() {
             *input = draw_input(rng, *input);
@@ -924,6 +926,10 @@ fn random_run(
         sums.push(game.checksum());
         for slot in 0..game.player_count() {
             let p = game.player(slot);
+            // The box never enters a solid; the pose is Slide exactly when the box is low.
+            assert!(solids.iter().all(|r| !p.body_box().overlaps(r)), "{p:?}");
+            assert_eq!(p.pose == Pose::Slide, p.low_box, "{p:?}");
+            assert!(!p.sliding || p.low_box, "{p:?}");
             seen[p.pose as usize] += 1;
             seen[11] += u32::from(p.coyote_left == COYOTE_STEPS);
             seen[12] += u32::from(p.buffer_left == BUFFER_STEPS);
@@ -942,17 +948,29 @@ fn random_run(
             seen[19] += u32::from(
                 started && p.pose == Pose::Jump && landed_within(p, game.step(), BUNNYHOP_STEPS),
             );
+            seen[20] += u32::from(started && p.sliding);
+            // A low passage: low box where the standing box does not fit.
+            seen[21] +=
+                u32::from(p.low_box && !crate::collision::fits(&obstacles, &p.standing_box()));
+            seen[22] += u32::from(p.dash_refused_at == game.step());
+            // A slide jump: a jump that ended a slide at this step.
+            seen[23] += u32::from(
+                started && p.pose == Pose::Jump && p.slide_cooldown == SLIDE_COOLDOWN_STEPS - 1,
+            );
         }
     }
     sums
 }
 
-/// Counters of `random_run`: steps in each pose (0 to 10), then events (11 to 19).
-const SEEN: usize = 20;
+/// Counters of `random_run`: steps in each pose (0 to 10), then events (11 to 23).
+const SEEN: usize = 24;
 
 // Déterminisme : 8 joueurs, dans l'arène et sur la piste, entrées tirées à graine fixe.
 // Deux exécutions de 3 600 pas, mêmes sommes à chaque pas ; clone au pas 1 800, suite et
-// reprise depuis le clone, mêmes sommes et même état. Tout le kit des tâches 5 et 6 y passe.
+// reprise depuis le clone, mêmes sommes et même état. Tout le kit des tâches 5, 6 et 7a y
+// passe : glissades et sauts de glissade partout, passages bas et dashes refusés faute de place
+// dans l'arène (la piste n'a pas d'obstacle bas). À chaque pas, aucune boîte dans un solide, et
+// la pose `Slide` exactement quand la boîte est basse.
 #[test]
 fn movement_is_deterministic_with_eight_players() {
     use crate::MAX_PLAYERS;
@@ -967,9 +985,10 @@ fn movement_is_deterministic_with_eight_players() {
         };
         let (mut a, mut rng_a, mut in_a) = fresh();
         let (mut b, mut rng_b, mut in_b) = fresh();
-        // Steps seen in each pose of tasks 5 and 6 (numbers 0 to 6), then coyote time opened,
+        // Steps seen in each pose of tasks 5 to 7a (numbers 0 to 7), then coyote time opened,
         // buffer filled, reduced gravity in use, double jumps, respawns (11 to 15), dashes,
-        // dash-jumps, speeds above 540 px/s and bunnyhops (16 to 19).
+        // dash-jumps, speeds above 540 px/s and bunnyhops (16 to 19), slides, steps in a low
+        // passage, dashes refused for lack of room and slide jumps (20 to 23).
         let mut seen = [0; SEEN];
         let first_a = random_run(&mut a, &mut rng_a, &mut in_a, 1800, &mut seen);
         let first_b = random_run(&mut b, &mut rng_b, &mut in_b, 1800, &mut [0; SEEN]);
@@ -986,14 +1005,15 @@ fn movement_is_deterministic_with_eight_players() {
         assert_eq!(a, c);
 
         std::println!("{id:?}: poses and events = {seen:?}");
-        assert!(seen[..7].iter().all(|&n| n > 0), "{id:?}: {seen:?}");
-        assert!(seen[7..11].iter().all(|&n| n == 0), "{id:?}: {seen:?}");
-        // On the track the floor ends with the bounds: no ledge, so no coyote time.
-        let coyote = usize::from(id == ArenaId::TestTrack);
-        assert!(
-            seen[11 + coyote..].iter().all(|&n| n > 0),
-            "{id:?}: {seen:?}"
-        );
+        assert!(seen[..8].iter().all(|&n| n > 0), "{id:?}: {seen:?}");
+        assert!(seen[8..11].iter().all(|&n| n == 0), "{id:?}: {seen:?}");
+        // On the track the floor ends with the bounds: no ledge, so no coyote time; and there
+        // is no low obstacle, so no low passage and no dash refused for lack of room.
+        let track = id == ArenaId::TestTrack;
+        for (i, &n) in seen.iter().enumerate().skip(11) {
+            let impossible = track && matches!(i, 11 | 21 | 22);
+            assert_eq!(n == 0, impossible, "{id:?} {i}: {seen:?}");
+        }
     }
 }
 
@@ -1039,3 +1059,6 @@ fn buffer_forecast_uses_the_fall_cap_to_the_unit() {
 
 /// Tests of task 6: dash, dash-jump, speeds above 540 px/s, bunnyhop.
 mod task6;
+
+/// Tests of task 7a: ground slide, low passage, dash refused for lack of room.
+mod task7a;
