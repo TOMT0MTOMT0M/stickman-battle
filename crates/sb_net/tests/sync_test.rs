@@ -47,9 +47,9 @@ fn sync_test_passes(arena: ArenaId, players: usize) {
             assert_eq!(game.step() as usize, DRAWN_STEPS, "{context}");
             assert_not_idle(&run, settings, &context);
 
-            // Inputs received at the first pass: those given, delayed by `input_delay` (the
-            // drawn inputs start empty: the empty first steps are checked by
-            // `with_an_input_delay_of_2_the_first_two_steps_get_the_empty_input`).
+            // Inputs received at the first pass: those given, delayed by `input_delay`. The
+            // empty first steps are also checked on their own, with a key held from the first
+            // step, by `with_an_input_delay_of_2_the_first_two_steps_get_the_empty_input`.
             let received = delayed(&inputs, input_delay);
             assert!(run.inputs == received, "{context}: inputs received");
 
@@ -123,7 +123,7 @@ fn the_input_delay_shifts_the_drawn_inputs() {
 }
 
 // Cas limite de la spec : avec un délai de 2 images, les deux premiers pas reçoivent l'entrée
-// vide. Les entrées tirées commencent vides ; ici, chaque joueur tient une touche dès le
+// vide. Ici, chaque joueur tient une touche dès le
 // premier pas, pour que le décalage se voie.
 #[test]
 fn with_an_input_delay_of_2_the_first_two_steps_get_the_empty_input() {
@@ -357,5 +357,41 @@ fn the_same_wrappers_without_the_fault_pass_the_sync_test() {
         assert_eq!(scored.score, 3 * FAULT_STEPS as u64);
         assert_eq!(scored.sandbox, reference);
         assert!(run.loads > 0 && run.resimulated > 0);
+    }
+}
+
+// Les entrées tirées font-elles passer la session par le kit ? Une faute de sauvegarde propre
+// à un état jamais atteint passerait sans être vue : le test compte donc les poses de la
+// partie de référence, pour chaque arène et chaque nombre de joueurs du critère 8 : les onze
+// poses dans l'arène, les huit premières sur la piste. Les fenêtres en images (coyote time,
+// buffer, bunnyhop) ne sont pas comptées ici : les entrées de référence du critère 9 (tâche 7),
+// qui utilisent tout le kit, les font passer par le même test.
+
+/// Poses, by number (ADR 0006), seen by any player in a game played straight through.
+fn poses_reached(arena: ArenaId, players: usize) -> std::collections::BTreeSet<u8> {
+    let inputs = drawn_inputs(DRAWN_SEED, players, DRAWN_STEPS);
+    let mut game = Sandbox::new(players, GAME_SEED, arena);
+    let mut poses = std::collections::BTreeSet::new();
+    for step_inputs in &inputs {
+        game.advance(step_inputs);
+        for slot in 0..players {
+            poses.insert(game.view(slot).pose as u8);
+        }
+    }
+    poses
+}
+
+#[test]
+fn the_drawn_inputs_reach_the_poses_of_the_kit() {
+    for arena in [ArenaId::TestArena, ArenaId::TestTrack] {
+        for players in [2, MAX_PLAYERS] {
+            // The track has no wall and no ceiling: poses 8 to 10 only exist in the arena.
+            let expected: Vec<u8> = match arena {
+                ArenaId::TestArena => (0..=10).collect(),
+                ArenaId::TestTrack => (0..=7).collect(),
+            };
+            let reached: Vec<u8> = poses_reached(arena, players).into_iter().collect();
+            assert_eq!(reached, expected, "{arena:?}, {players} players");
+        }
     }
 }

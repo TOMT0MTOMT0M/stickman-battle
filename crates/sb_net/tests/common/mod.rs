@@ -39,7 +39,7 @@ impl Draw {
 }
 
 /// Next input of a player who keeps a direction for a while, holds jump, and taps the buttons
-/// now and then, so that every move of the kit happens.
+/// now and then. Which poses they reach is checked in `sync_test.rs`.
 pub fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     let mut input = last;
     input.jump.pressed = false;

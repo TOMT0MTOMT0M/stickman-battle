@@ -8,7 +8,7 @@
 //!   chacune, sauf la première), puis toujours la sauvegarde de l'image `c` et l'avance de
 //!   premier passage, en dernier ;
 //! - les sommes sont comparées au début de l'appel suivant, sur les images
-//!   `c - check_distance` à `c` : la première somme vue pour une image est retenue, toute
+//!   `c + 1 - check_distance` à `c + 1` : la première somme vue pour une image est retenue, toute
 //!   sauvegarde suivante de la même image doit la redonner. Une différence rend
 //!   `GgrsError::MismatchedChecksum` (la doc de `SyncTestSession` parle d'une panique, le code
 //!   rend une erreur) ;
