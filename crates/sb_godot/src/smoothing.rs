@@ -250,23 +250,34 @@ mod tests {
 
     #[test]
     fn repeated_gaps_in_the_same_direction_stack_but_never_past_96_px() {
-        // Chaque rollback ajoute 4 px sans que le retour finisse : l'empilement monte, puis dès
-        // que le total dépasse 96 px la vraie position est montrée d'un coup (zéro).
+        // Chaque rollback ajoute 20 px sans que le retour finisse : l'empilement monte (5/6 du
+        // décalage plus 20 px à chaque pas, ce qui tendrait vers 120 px), puis dès que le total
+        // dépasse 96 px la vraie position est montrée d'un coup (zéro), et il remonte.
         let mut s = Smoothing::default();
         let mut peak: f64 = 0.0;
+        let mut resets = 0;
+        let mut last: f64 = 0.0;
         for step in 0..200u32 {
             let pos = f64::from(step) * 5.0;
             s.correct(
                 step,
                 true,
                 &[track(pos - 5.0, pos)],
-                &[track(pos - 9.0, pos)],
+                &[track(pos - 20.0, pos)],
             );
             let now = s.offset(0, f64::from(step)).x;
             assert!(now <= SMOOTHING_MAX_PX, "bounded: {now}");
+            if now == 0.0 && last > 0.0 {
+                resets += 1;
+            }
             peak = peak.max(now);
+            last = now;
         }
-        assert!(peak > 20.0, "it does stack: {peak}");
+        assert!(peak > 80.0, "it does stack close to the bound: {peak}");
+        assert!(
+            resets >= 2,
+            "past 96 px the true position is shown at once: {resets}"
+        );
     }
 
     #[test]
