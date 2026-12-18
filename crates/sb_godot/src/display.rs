@@ -334,7 +334,7 @@ impl SimDisplay {
 
     /// État de la partie en ligne : `offline` (pas de duel), `synchronizing`, `running`,
     /// `interrupted`, `disconnected`, `desynchronized` ou `failed`. Les trois derniers sont
-    /// finals : la boucle ne reprend pas. Les textes viennent de la tâche 13.
+    /// finals : la boucle ne reprend pas. Les textes affichés sont ceux de `online_hud`.
     #[func]
     fn online_status(&self) -> GString {
         let name = match self.host.online_status() {
@@ -448,7 +448,7 @@ impl SimDisplay {
 
     /// Ce que le duel en ligne affiche en plus du jeu (tâche 13, critères 48 et 49), vide hors
     /// ligne : `online` (bool), `ping` (texte, « Ping : — » sans mesure), `ping_warning` (bool :
-    /// plus de 150 ms) et `ping_warning_text`, `banner` (synchronisation, pause avant forfait,
+    /// plus de 150 ms) et `ping_warning_text` (vide sans avertissement), `banner` (synchronisation, pause avant forfait,
     /// victoire par forfait ; vide en jeu) et `banner_slot` (joueur dont la couleur teinte le
     /// texte, -1 sinon). Les erreurs ont leur écran : `failure_message`.
     #[func]
@@ -457,20 +457,16 @@ impl SimDisplay {
         let (Some(status), Some(online)) = (self.host.online_status(), self.host.online()) else {
             return d;
         };
-        let ping = online.ping_ms();
-        let banner = online_texts::banner(&status, online.local_slot());
+        let hud = online_texts::hud(&status, online.local_slot(), online.ping_ms());
         d.set("online", true);
-        d.set(
-            "ping",
-            &GString::from(&online_texts::ping_text(ping)).to_variant(),
-        );
-        d.set("ping_warning", online_texts::ping_warning(ping));
+        d.set("ping", &GString::from(&hud.ping).to_variant());
+        d.set("ping_warning", hud.warning.is_some());
         d.set(
             "ping_warning_text",
-            &GString::from(&online_texts::ping_warning_text()).to_variant(),
+            &GString::from(hud.warning.as_deref().unwrap_or_default()).to_variant(),
         );
-        d.set("banner", &GString::from(&banner.text).to_variant());
-        d.set("banner_slot", banner.slot.map_or(-1, |s| s as i64));
+        d.set("banner", &GString::from(&hud.banner.text).to_variant());
+        d.set("banner_slot", hud.banner.slot.map_or(-1, |s| s as i64));
         d
     }
 
