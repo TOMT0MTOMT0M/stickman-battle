@@ -1,5 +1,9 @@
 //! Arènes : données constantes hors de l'état, qui n'en garde que le numéro (ADR 0006 section 4).
-//! Arènes factices de la tâche 2, remplacées à la tâche 4.
+//!
+//! Géométrie de la tâche 4 (spec 001, critères 30 à 32), en px de simulation, coin haut gauche
+//! du cadre en (0, 0), y vers le bas. Les documents de Hugo ne donnent ni l'épaisseur des
+//! solides ni la place de chaque élément : toutes les positions ci-dessous sont des choix
+//! provisoires de Claude (H), à valider par Tom et Hugo à la séance de ressenti (tâche 13).
 
 use crate::UNITS_PER_PIXEL;
 use crate::checksum::Checksum;
@@ -20,6 +24,8 @@ pub struct Arena {
     pub solids: &'static [Rect],
     /// Middle of the feet, shared by all players.
     pub spawn: Vec2,
+    /// Death limits: a player whose box no longer overlaps them goes back to `spawn`.
+    pub bounds: Rect,
 }
 
 impl ArenaId {
@@ -52,27 +58,357 @@ const fn px_rect(x0: i32, y0: i32, x1: i32, y1: i32) -> Rect {
     }
 }
 
+/// Frame height of both arenas, the most a fixed camera shows (ADR 0003).
 const HEIGHT_PX: i32 = 797;
-const GROUND_TOP_PX: i32 = HEIGHT_PX - 40;
-const SPAWN: Vec2 = Vec2 {
-    x: px(200),
-    y: px(GROUND_TOP_PX),
-};
+/// Thickness of the floors, platforms and walls (H): "fins" in the style guide, no value.
+const THICKNESS_PX: i32 = 16;
+/// Top of the floor, which lies along the bottom of the frame: under the void there is
+/// nothing left to draw.
+const FLOOR_TOP_PX: i32 = HEIGHT_PX - THICKNESS_PX;
+
+// Test arena, 1 417 × 797 px (criterion 30). Each element of criterion 31 has its own name.
+const ARENA_WIDTH_PX: i32 = 1417;
+/// Void: a gap in the floor, 80 px wide, nothing below it.
+const VOID_PX: (i32, i32) = (1260, 1340);
+/// Long floor, from the left edge to the void, and its short end on the other side.
+const FLOOR: Rect = px_rect(0, FLOOR_TOP_PX, VOID_PX.0, HEIGHT_PX);
+const FLOOR_END: Rect = px_rect(VOID_PX.1, FLOOR_TOP_PX, ARENA_WIDTH_PX, HEIGHT_PX);
+/// Two close walls, 160 px apart: the left edge of the arena and a wall hanging 120 px
+/// above the floor, so that one walks into the gap from below.
+const CLOSE_WALL_OUTER: Rect = px_rect(0, 0, THICKNESS_PX, FLOOR_TOP_PX);
+const CLOSE_WALL_INNER: Rect = px_rect(176, 221, 192, FLOOR_TOP_PX - 120);
+/// Low passage: a slab 72 px above the floor (less than 96, more than the 48 of a slide).
+const LOW_SLAB: Rect = px_rect(420, FLOOR_TOP_PX - 88, 580, FLOOR_TOP_PX - 72);
+/// Ceiling to hang from: underside 276 px above the floor, so 180 px above a standing head,
+/// within reach of a 200 px jump.
+const CEILING: Rect = px_rect(660, FLOOR_TOP_PX - 292, 1000, FLOOR_TOP_PX - 276);
+/// Small platform whose two lower corners catch the head, 100 px above a standing head.
+const CORNER: Rect = px_rect(1060, FLOOR_TOP_PX - 212, 1120, FLOOR_TOP_PX - 196);
+/// Isolated wall standing on the floor, 320 px high: more than a jump, less than a double jump.
+const LONE_WALL: Rect = px_rect(1180, FLOOR_TOP_PX - 320, 1196, FLOOR_TOP_PX);
+/// Right edge of the arena.
+const RIGHT_WALL: Rect = px_rect(
+    ARENA_WIDTH_PX - THICKNESS_PX,
+    0,
+    ARENA_WIDTH_PX,
+    FLOOR_TOP_PX,
+);
+
+static TEST_ARENA_SOLIDS: [Rect; 9] = [
+    FLOOR,
+    FLOOR_END,
+    CLOSE_WALL_OUTER,
+    CLOSE_WALL_INNER,
+    LOW_SLAB,
+    CEILING,
+    CORNER,
+    LONE_WALL,
+    RIGHT_WALL,
+];
 
 static TEST_ARENA: Arena = Arena {
-    frame: px_rect(0, 0, 1417, HEIGHT_PX),
-    solids: &[
-        px_rect(0, GROUND_TOP_PX, 1417, HEIGHT_PX),
-        px_rect(600, GROUND_TOP_PX - 200, 900, GROUND_TOP_PX - 180),
-    ],
-    spawn: SPAWN,
+    frame: px_rect(0, 0, ARENA_WIDTH_PX, HEIGHT_PX),
+    solids: &TEST_ARENA_SOLIDS,
+    // Between the close walls and the low passage.
+    spawn: Vec2 {
+        x: px(300),
+        y: px(FLOOR_TOP_PX),
+    },
+    // (H) The frame itself: a player dies once the whole box is off the screen, as in the
+    // sheets ("tomber hors de l'écran tue"), on every side, the top included.
+    bounds: px_rect(0, 0, ARENA_WIDTH_PX, HEIGHT_PX),
 };
 
+// Test track, 4 000 × 797 px, flat floor over the whole length (criterion 32). No wall at
+// the ends: past them, the player falls off the screen and goes back to the start.
+const TRACK_WIDTH_PX: i32 = 4000;
+
+static TEST_TRACK_SOLIDS: [Rect; 1] = [px_rect(0, FLOOR_TOP_PX, TRACK_WIDTH_PX, HEIGHT_PX)];
+
 static TEST_TRACK: Arena = Arena {
-    frame: px_rect(0, 0, 4000, HEIGHT_PX),
-    solids: &[
-        px_rect(0, GROUND_TOP_PX, 4000, HEIGHT_PX),
-        px_rect(1800, GROUND_TOP_PX - 200, 2200, GROUND_TOP_PX - 180),
-    ],
-    spawn: SPAWN,
+    frame: px_rect(0, 0, TRACK_WIDTH_PX, HEIGHT_PX),
+    solids: &TEST_TRACK_SOLIDS,
+    // 3 800 px of floor ahead, for the ~3 400 px of the bunnyhop run.
+    spawn: Vec2 {
+        x: px(200),
+        y: px(FLOOR_TOP_PX),
+    },
+    bounds: px_rect(0, 0, TRACK_WIDTH_PX, HEIGHT_PX),
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collision::{CORNER_TOLERANCE, Obstacles, detect_surfaces, move_and_collide};
+    use crate::player::{BODY_HEIGHT, BODY_WIDTH, PlayerState, SLIDE_HEIGHT};
+
+    const HALF: i32 = BODY_WIDTH / 2;
+    /// Jump speed, 1 131 px/s, in units per second.
+    const JUMP: i32 = 1131 * UNITS_PER_PIXEL;
+
+    fn obstacles(arena: &Arena) -> Obstacles<'_> {
+        Obstacles {
+            solids: arena.solids,
+            enclosure: None,
+        }
+    }
+
+    fn free(arena: &Arena, body: &Rect) -> bool {
+        arena.solids.iter().all(|s| !s.overlaps(body))
+    }
+
+    fn standing(x: i32) -> PlayerState {
+        let mut p = PlayerState::spawned(
+            Vec2 {
+                x,
+                y: px(FLOOR_TOP_PX),
+            },
+            0,
+        );
+        detect_surfaces(&mut p, &obstacles(&TEST_ARENA));
+        p
+    }
+
+    /// Highest point reached by a jump from the floor at `x`, with plain gravity, through
+    /// the collisions of the arena (gravity is imposed here: it arrives at task 5).
+    fn jump_from(x: i32) -> PlayerState {
+        let gravity = 13_653;
+        let mut p = standing(x);
+        let mut v = -JUMP;
+        let mut top = p.clone();
+        for _ in 0..40 {
+            let v0 = Vec2 { x: 0, y: v };
+            let v1 = Vec2 {
+                x: 0,
+                y: v + gravity,
+            };
+            move_and_collide(&mut p, &obstacles(&TEST_ARENA), v0, v1);
+            v = p.vel.y;
+            if p.pos.y < top.pos.y || p.on_ceiling {
+                top = p.clone();
+            }
+            if p.on_ceiling {
+                break;
+            }
+        }
+        top
+    }
+
+    // Critère 30 : 1 417 × 797 px de simulation au plus, coin en (0, 0).
+    // Critère 32 : environ 4 000 px de long, 797 de haut au plus.
+    #[test]
+    fn frames_have_the_required_dimensions() {
+        assert_eq!(TEST_ARENA.frame, px_rect(0, 0, 1417, 797));
+        assert_eq!(TEST_TRACK.frame, px_rect(0, 0, 4000, 797));
+        for arena in [&TEST_ARENA, &TEST_TRACK] {
+            for solid in arena.solids {
+                assert!(solid.min.x < solid.max.x && solid.min.y < solid.max.y);
+                assert!(solid.min.x >= arena.frame.min.x && solid.max.x <= arena.frame.max.x);
+                assert!(solid.min.y >= arena.frame.min.y && solid.max.y <= arena.frame.max.y);
+            }
+            // Thin solids (criterion 30): 16 px in one direction.
+            for solid in arena.solids {
+                let thin = (solid.max.x - solid.min.x).min(solid.max.y - solid.min.y);
+                assert_eq!(thin, px(THICKNESS_PX), "{solid:?}");
+            }
+        }
+    }
+
+    // Départ : debout sur le sol, boîte libre et dans le cadre, contact du sol détecté.
+    #[test]
+    fn spawns_stand_on_the_floor() {
+        for arena in [&TEST_ARENA, &TEST_TRACK] {
+            let mut p = PlayerState::spawned(arena.spawn, 0);
+            let body = p.body_box();
+            assert!(free(arena, &body));
+            assert!(body.min.x >= arena.frame.min.x && body.max.x <= arena.frame.max.x);
+            assert!(body.min.y >= arena.frame.min.y && body.max.y <= arena.frame.max.y);
+            assert!(body.overlaps(&arena.bounds));
+            detect_surfaces(&mut p, &obstacles(arena));
+            assert!(p.on_ground && !p.wall_left && !p.wall_right && !p.on_ceiling);
+        }
+    }
+
+    // Critère 32 : sol plat sur toute la longueur, 3 400 px de course au moins devant le
+    // départ, rien d'autre sur la piste.
+    #[test]
+    fn track_is_a_flat_floor() {
+        assert_eq!(TEST_TRACK.solids.len(), 1);
+        let floor = TEST_TRACK.solids[0];
+        assert_eq!((floor.min.x, floor.max.x), (0, TEST_TRACK.frame.max.x));
+        assert_eq!(floor.min.y, TEST_TRACK.spawn.y);
+        assert!(floor.max.x - HALF - TEST_TRACK.spawn.x >= px(3400));
+        // Walking the whole floor at constant speed never hits anything.
+        let mut p = PlayerState::spawned(TEST_TRACK.spawn, 0);
+        let v = Vec2 { x: 864 * 256, y: 0 };
+        while p.pos.x + HALF + px(15) < floor.max.x {
+            move_and_collide(&mut p, &obstacles(&TEST_TRACK), v, v);
+            assert_eq!(p.vel, v);
+            assert!(p.on_ground);
+        }
+    }
+
+    // Critère 31 : sol long.
+    #[test]
+    fn arena_has_a_long_floor() {
+        assert!(FLOOR.max.x - FLOOR.min.x >= px(1200));
+        assert_eq!(FLOOR.min.y, TEST_ARENA.spawn.y);
+        assert!(FLOOR.min.x <= TEST_ARENA.spawn.x && TEST_ARENA.spawn.x < FLOOR.max.x);
+    }
+
+    // Critère 31 : deux murs proches, face à face, avec la place d'un stickman entre eux,
+    // touchés tous les deux depuis l'intérieur.
+    #[test]
+    fn arena_has_two_close_walls() {
+        let gap = CLOSE_WALL_INNER.min.x - CLOSE_WALL_OUTER.max.x;
+        assert!(gap > BODY_WIDTH && gap <= px(200), "{gap}");
+        // Walking in under the inner wall, then touching each wall in turn.
+        let mut p = standing(TEST_ARENA.spawn.x);
+        let obs = obstacles(&TEST_ARENA);
+        let left = Vec2 {
+            x: -540 * 256,
+            y: 0,
+        };
+        for _ in 0..60 {
+            move_and_collide(&mut p, &obs, left, left);
+        }
+        assert_eq!(p.pos.x, CLOSE_WALL_OUTER.max.x + HALF);
+        assert!(p.wall_left && p.on_ground);
+        // Up along the gap (imposed speed): the inner wall faces the box.
+        let mut q = p.clone();
+        q.place_y(CLOSE_WALL_INNER.max.y - px(10));
+        q.place_x(CLOSE_WALL_INNER.min.x - HALF - 100);
+        let right = Vec2 { x: 540 * 256, y: 0 };
+        move_and_collide(&mut q, &obs, right, right);
+        assert_eq!(q.pos.x, CLOSE_WALL_INNER.min.x - HALF);
+        assert!(q.wall_right);
+    }
+
+    // Critère 31 : un mur isolé, que rien ne touche, plus haut qu'un saut et moins haut
+    // qu'un saut plus un double saut (200 + 160 px).
+    #[test]
+    fn arena_has_an_isolated_wall() {
+        for other in TEST_ARENA_SOLIDS
+            .iter()
+            .filter(|s| **s != LONE_WALL && **s != FLOOR)
+        {
+            let grown = Rect {
+                min: Vec2 {
+                    x: other.min.x - BODY_WIDTH,
+                    y: other.min.y,
+                },
+                max: Vec2 {
+                    x: other.max.x + BODY_WIDTH,
+                    y: other.max.y,
+                },
+            };
+            assert!(!grown.overlaps(&LONE_WALL), "{other:?} too close");
+        }
+        let height = LONE_WALL.max.y - LONE_WALL.min.y;
+        assert!(height > px(200) && height < px(360), "{height}");
+        // Both faces are walls.
+        for (x, left) in [
+            (LONE_WALL.max.x + HALF, true),
+            (LONE_WALL.min.x - HALF, false),
+        ] {
+            let p = standing(x);
+            assert_eq!((p.wall_left, p.wall_right), (left, !left));
+        }
+    }
+
+    // Critère 31 : un plafond accrochable, atteint par un saut simple depuis le sol.
+    #[test]
+    fn arena_has_a_ceiling_within_jump_reach() {
+        let x = (CEILING.min.x + CEILING.max.x) / 2;
+        let top = jump_from(x);
+        assert!(top.on_ceiling);
+        assert_eq!(top.pos.y, CEILING.max.y + BODY_HEIGHT);
+        assert!(
+            CEILING.max.x - CEILING.min.x >= px(200),
+            "room to run under it"
+        );
+    }
+
+    // Critère 31 : un passage de moins de 96 px de haut, où passe une boîte de glissade.
+    #[test]
+    fn arena_has_a_passage_lower_than_a_standing_body() {
+        let clearance = FLOOR_TOP_PX * UNITS_PER_PIXEL - LOW_SLAB.max.y;
+        assert!(
+            (SLIDE_HEIGHT..BODY_HEIGHT).contains(&clearance),
+            "{clearance}"
+        );
+        let x = (LOW_SLAB.min.x + LOW_SLAB.max.x) / 2;
+        let feet = px(FLOOR_TOP_PX);
+        let standing_box = Rect::body(
+            Vec2 { x, y: feet },
+            Vec2 {
+                x: BODY_WIDTH,
+                y: BODY_HEIGHT,
+            },
+        );
+        let sliding_box = Rect::body(
+            Vec2 { x, y: feet },
+            Vec2 {
+                x: BODY_WIDTH,
+                y: SLIDE_HEIGHT,
+            },
+        );
+        assert!(!free(&TEST_ARENA, &standing_box));
+        assert!(free(&TEST_ARENA, &sliding_box));
+        // Walking into it: the standing body bumps into the slab.
+        let mut p = standing(TEST_ARENA.spawn.x);
+        let right = Vec2 { x: 540 * 256, y: 0 };
+        for _ in 0..60 {
+            move_and_collide(&mut p, &obstacles(&TEST_ARENA), right, right);
+        }
+        assert_eq!(p.pos.x, LOW_SLAB.min.x - HALF);
+        assert!(p.wall_right);
+    }
+
+    // Critère 31 et 9 : un coin à corriger. Un saut le long du bloc, la tête dessous de
+    // 1 024 unités, passe à côté ; de 1 025 unités, bute.
+    #[test]
+    fn arena_has_a_corner_to_correct() {
+        for (x, side) in [
+            (CORNER.max.x + HALF - CORNER_TOLERANCE, 1),
+            (CORNER.min.x - HALF + CORNER_TOLERANCE, -1),
+        ] {
+            let top = jump_from(x);
+            assert_eq!(top.pos.x, x + side * CORNER_TOLERANCE);
+            assert!(
+                top.pos.y - BODY_HEIGHT < CORNER.min.y,
+                "head rose past the block"
+            );
+            let bumped = jump_from(x - side);
+            assert!(bumped.on_ceiling);
+            assert_eq!(
+                bumped.pos,
+                Vec2 {
+                    x: x - side,
+                    y: CORNER.max.y + BODY_HEIGHT
+                }
+            );
+        }
+    }
+
+    // Critère 31 : un vide, trou dans le sol plus large qu'un stickman, sans rien dessous
+    // jusqu'à la limite de mort.
+    #[test]
+    fn arena_has_a_void() {
+        let (start, end) = (px(VOID_PX.0), px(VOID_PX.1));
+        assert!(end - start > BODY_WIDTH);
+        assert_eq!(FLOOR.max.x, start);
+        assert_eq!(FLOOR_END.min.x, end);
+        let column = Rect {
+            min: Vec2 {
+                x: start,
+                y: px(FLOOR_TOP_PX),
+            },
+            max: Vec2 {
+                x: end,
+                y: TEST_ARENA.bounds.max.y,
+            },
+        };
+        assert!(free(&TEST_ARENA, &column));
+    }
+}

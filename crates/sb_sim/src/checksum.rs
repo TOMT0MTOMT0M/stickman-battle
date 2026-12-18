@@ -17,7 +17,6 @@ impl Checksum {
         self.0 = self.0.wrapping_mul(PRIME);
     }
 
-    #[allow(dead_code, reason = "first bool field of the state arrives at task 4")]
     pub(crate) fn write_bool(&mut self, v: bool) {
         self.write_u8(u8::from(v));
     }

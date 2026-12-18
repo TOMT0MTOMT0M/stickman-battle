@@ -196,6 +196,7 @@ pub struct Arena {
     pub frame: Rect,               // zone the camera may show
     pub solids: &'static [Rect],   // solid on every side
     pub spawn: Vec2,               // middle of the feet, shared by all players
+    pub bounds: Rect,              // death limits, added by task 4
 }
 
 impl ArenaId {
@@ -203,7 +204,7 @@ impl ArenaId {
 }
 ```
 
-Les arènes sont des constantes Rust ; l'état n'en garde que le numéro. Godot lit `frame` et `solids` une seule fois, au lancement et à F2, puis les dessine. Il n'en recopie aucune valeur dans une scène. La tâche 4 ajoute `bounds: Rect`, les limites de mort. Un seul point de départ suffit au jalon 1 : les stickmen se traversent.
+Les arènes sont des constantes Rust ; l'état n'en garde que le numéro. Godot lit `frame` et `solids` une seule fois, au lancement et à F2, puis les dessine. Il n'en recopie aucune valeur dans une scène. La tâche 4 a ajouté `bounds: Rect`, les limites de mort : un joueur dont la boîte ne chevauche plus `bounds` retourne à `spawn`. Un seul point de départ suffit au jalon 1 : les stickmen se traversent.
 
 ### 5. Somme de contrôle (`checksum.rs`)
 
@@ -225,13 +226,13 @@ Chaque type de l'état a une méthode `pub(crate) fn write_to(&self, sum: &mut C
 
 La somme change à chaque tâche qui ajoute un champ. C'est sans conséquence jusqu'au replay de référence (tâche 12).
 
-### 6. État factice : ce que fait la tâche 2
+### 6. État factice : tâche 2, puis tâche 4
 
 **Entre dans la tâche 2** : tous les types et signatures ci-dessus, sauf `to_bits`/`from_bits` (tâche 12) et `bounds` (tâche 4) ; la somme de contrôle complète ; `Rng::from_seed`, qui garde la graine. SplitMix64 et ses fonctions de tirage attendent la tâche 3.
 
-**Arènes factices**, coin haut gauche en (0, 0) : `TestArena` de 1 417 × 797 px, `TestTrack` de 4 000 × 797 px. Chacune a un sol de 40 px sur toute la largeur et une plateforme. Départ à x = 200 px, pieds sur le sol.
+**Arènes**, coin haut gauche en (0, 0) : `TestArena` de 1 417 × 797 px, `TestTrack` de 4 000 × 797 px. À la tâche 2, elles étaient factices : un sol de 40 px et une plateforme. Depuis la tâche 4, ce sont les vraies arènes des critères 31 et 32, écrites dans `arena.rs`, qui fait foi pour leur géométrie. Sols, murs et plateformes font 16 px d'épaisseur. Départ pieds sur le sol, à x = 300 px dans l'arène et x = 200 px sur la piste. `bounds` est égal à `frame` dans les deux. Cette géométrie et ces limites sont provisoires (H) : la sortie par le haut reste à trancher par Tom avant la tâche 6.
 
-**Pas factice**, pour chaque joueur, dans cet ordre. Aucune gravité, aucune collision :
+**Pas factice**, pour chaque joueur. Aucune gravité. Les points sont ceux de la tâche 2 ; depuis la tâche 4, le pas heurte les solides et suit l'ordre du critère 24 (voir plus bas) :
 
 1. `prev_pos = pos`.
 2. Direction : vitesse de ±138 240 sur chaque axe tenu, 0 sinon, donc 2 304 unités par pas. `facing` suit la dernière direction horizontale. La boîte reste dans `frame`.
@@ -240,7 +241,14 @@ La somme change à chaque tâche qui ajoute un champ. C'est sans conséquence ju
 5. La recharge baisse de 1 si elle n'est pas à 0.
 6. Saut pressé : réapparition au départ, pour tester l'affichage sans interpolation.
 
-Chaque bouton a ainsi un effet visible pour les tâches 8 à 10. Ce comportement est un échafaudage : la tâche 4 remplace les arènes factices, la 5 retire les points 2, 3 et 6, la 6 retire le point 4 (le vrai refus arrive à la 7a). Pour les captures de poses, `godot-dev` peut aussi construire un `PlayerView` à la main, tous ses champs sont publics.
+**Depuis la tâche 4**, le déplacement du point 2 passe par les collisions de l'ADR 0002, et les points s'exécutent dans cet ordre : 1, regard du point 2, 4, déplacement du point 2, détection des surfaces, 3, 5, 6.
+
+- Contre un solide, le stickman s'arrête au contact : sur l'axe bloqué, vitesse et reste à 0.
+- Les bords de `frame` agissent comme des murs, ce qui remplace « la boîte reste dans `frame` ». La vitesse tombe donc à 0 contre un bord, et ce bord compte comme sol, mur ou plafond dans `on_ground`, `wall_left`, `wall_right` et `on_ceiling`. Le bord du haut laisse la place de la hauteur debout.
+- La sortie de `bounds` renvoie au départ, mais ces murs empêchent de l'atteindre tant que le pas factice existe : elle n'est testée qu'à l'intérieur de la crate.
+- Le changement de pose du point 3 peut agrandir la boîte de 48 à 96 px dans un solide. Le balayage ignore un solide déjà chevauché, donc la boîte peut alors le traverser. Ce défaut disparaît avec le point 3.
+
+Chaque bouton a ainsi un effet visible pour les tâches 8 à 10. Ce comportement est un échafaudage : la tâche 4 a remplacé les arènes factices, la 5 retire les points 2, 3 et 6 ainsi que les murs aux bords de `frame`, la 6 retire le point 4 (le vrai refus arrive à la 7a). Pour les captures de poses, `godot-dev` peut aussi construire un `PlayerView` à la main, tous ses champs sont publics.
 
 **Tests attendus à la tâche 2 :**
 
@@ -257,6 +265,8 @@ Chaque bouton a ainsi un effet visible pour les tâches 8 à 10. Ce comportement
 11. Recharge : dash au pas 300, refusé au 389 (`dash_early_at` = 389, `dash_refused_at` inchangé), accepté au 390.
 12. Refus : pour les deux champs, le numéro du pas reste aux pas suivants, et une resimulation depuis un clone redonne le même.
 13. Dimensions des deux arènes, boîte de départ entière dans `frame`.
+
+Les tests 10 et 13 ont été adaptés aux vraies arènes à la tâche 4.
 
 ### Partage du travail côté pont
 
