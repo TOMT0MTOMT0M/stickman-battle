@@ -12,7 +12,7 @@
 //! Médiane sur 1 000 répétitions : le bac à sable dans l'arène et sur la piste, puis le Sabre.
 //! En release, chaque médiane doit rester sous 2 ms (H), un huitième d'une image de 16,7 ms ; en
 //! debug, le test mesure et affiche sans limite. Le Sabre a la même limite (spec 003,
-//! critère 41) : 10 s d'entrées tirées l'ont mis en combat, phase où le kit tourne. Les mesures sont sur une ligne qui commence par `rollback-cost:`,
+//! critère 41) : 10 s d'entrées tirées l'ont mis en combat au début de la mesure, phase où le kit tourne. Les mesures sont sur une ligne qui commence par `rollback-cost:`,
 //! visible avec `cargo test -p sb_net --test rollback_cost -- --nocapture`.
 //!
 //! Seul ce test est dans ce fichier : `cargo test` lance les fichiers de test l'un après
@@ -179,7 +179,9 @@ fn a_rollback_of_8_frames_costs_less_than_2_ms() {
     let players = Sabre::PLAYERS;
     let context = format!("Sabre, {players} players");
     let (rollback, frame, warm) = measure(|| Sabre::new(players, GAME_SEED), players, &context);
-    // Le rollback mesuré rejoue des pas de combat : le kit et les règles du Sabre tournent.
+    // Le rollback mesuré part d'un état en combat, phase où le kit et les règles du Sabre
+    // tournent ; rien ne garantit que chacun des 9 pas rejoués y reste (une touche ouvre un arrêt
+    // sur image).
     assert_eq!(warm.match_view().phase, MatchPhase::Fighting, "{context}");
     report(&context, profile, rollback, frame);
 }
