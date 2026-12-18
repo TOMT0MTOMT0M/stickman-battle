@@ -22,6 +22,9 @@
 //!   suivent les précédents, sans trou ni double (critère 34). Après un `poll`, il n'y en a
 //!   jamais de nouveau : l'image confirmée n'est retenue qu'à un `advance` (ADR 0010).
 //!
+//! - « En jeu » (`in_game`) : `Running` ou `Interrupted` (spec 003, critère 35) ; GGRS est
+//!   synchronisé dans les deux cas, les contrôles d'un appel en jeu valent pour les deux.
+//!
 //! Pas confirmés : lu dans `ggrs` 0.13.0, une session n'avance de l'image `F - 1` à `F` que si
 //! la dernière image confirmée est au moins `F - max_prediction`, et elle a alors vérifié les
 //! entrées reçues jusqu'à cette image, rechargé et rejoué si l'une démentait une prédiction.
@@ -47,6 +50,15 @@ use sb_net::{
     SessionStatus,
 };
 use sb_sim::{Button, Direction, Horizontal, MiniGame, StepInput, Vertical};
+
+/// The session is synchronized and the game goes on: running, or interrupted and waiting for
+/// messages (prediction window full at worst).
+pub fn in_game(status: SessionStatus) -> bool {
+    matches!(
+        status,
+        SessionStatus::Running | SessionStatus::Interrupted { .. }
+    )
+}
 
 /// What a game under a session computed, step by step.
 #[derive(Clone, Debug, Default)]
@@ -219,19 +231,25 @@ impl<G: MiniGame + 'static> Duel<G> {
     /// Two sessions over two copies of `game` (2 players, never advanced), with the settings of
     /// ADR 0010, linked by a memory link of `settings` drawn from `seed`.
     pub fn new(game: G, inputs: Vec<Vec<StepInput>>, settings: LinkSettings, seed: u64) -> Self {
+        Self::with_settings(game, inputs, settings, seed, DuelSettings::default())
+    }
+
+    /// `new`, with the session settings `duel`: short delays for the tests of interruption and
+    /// disconnection.
+    pub fn with_settings(
+        game: G,
+        inputs: Vec<Vec<StepInput>>,
+        settings: LinkSettings,
+        seed: u64,
+        duel: DuelSettings,
+    ) -> Self {
         let ids = [PeerId(0), PeerId(1)];
         let (link, socket_0, socket_1) = MemoryLink::new(ids, settings, seed);
         let side = |slot: usize, socket| {
             let (logged, log) = Logged::new(game.clone());
-            let session = DuelSession::new(
-                logged,
-                2,
-                slot,
-                &[(1 - slot, ids[1 - slot])],
-                socket,
-                DuelSettings::default(),
-            )
-            .expect("valid session");
+            let session =
+                DuelSession::new(logged, 2, slot, &[(1 - slot, ids[1 - slot])], socket, duel)
+                    .expect("valid session");
             Side {
                 session,
                 log,
@@ -284,7 +302,7 @@ impl<G: MiniGame + 'static> Duel<G> {
             .get(side.cursor)
             .unwrap_or_else(|| panic!("side {slot} has used all {} inputs", self.inputs.len()))
             [slot];
-        let running = side.session.status() == SessionStatus::Running;
+        let running = in_game(side.session.status());
         let step = side.step();
         let served = side.served == Some(step);
         let input = if served { trap(next) } else { next };
@@ -301,7 +319,7 @@ impl<G: MiniGame + 'static> Duel<G> {
             stats.rollbacks += 1;
             stats.replays_without_new_step += usize::from(!advance.new_step);
         }
-        if side.session.status() == SessionStatus::Running {
+        if in_game(side.session.status()) {
             // GGRS has registered an input for the frame of `step` during this call.
             side.served = Some(step);
             if running {
@@ -322,7 +340,7 @@ impl<G: MiniGame + 'static> Duel<G> {
             confirmed <= step,
             "side {slot}: {confirmed} steps confirmed of {step}"
         );
-        if running && side.session.status() == SessionStatus::Running {
+        if running && in_game(side.session.status()) {
             let before_any_input = confirmed == 0 && step <= MAX_PREDICTION;
             assert!(
                 confirmed + MAX_PREDICTION > step || before_any_input,
@@ -352,11 +370,7 @@ impl<G: MiniGame + 'static> Duel<G> {
     /// Tours with both sides playing until both are synchronized. Returns the number of tours.
     pub fn synchronize(&mut self, max_tours: usize) -> usize {
         for tours in 0..max_tours {
-            if self
-                .sides
-                .iter()
-                .all(|side| side.session.status() == SessionStatus::Running)
-            {
+            if self.sides.iter().all(|side| in_game(side.session.status())) {
                 return tours;
             }
             self.tour([Behaviour::Play; 2]);
