@@ -9,6 +9,10 @@ extends SceneTree
 ##    fois, pour que A prédise les entrées de B et les rejoue (rollback). Le test exige que les
 ##    deux hôtes aient la même somme à chaque pas confirmé et que A ait compté au moins un pas
 ##    rejoué : il ne passe pas sans.
+## 3. Tâche 13 (critères 47 et 48) : pendant la synchronisation, le ping est « — », le texte de
+##    synchronisation s'affiche et F5 n'écrit rien. Une fois les 600 pas confirmés, les deux hôtes
+##    écrivent (F5) deux fichiers égaux octet pour octet, qui se rejouent à l'identique
+##    (`replay-check`), malgré les rollbacks de A : le replay vient des pas confirmés.
 ##
 ## Borné : au plus MAX_FRAMES images et DEADLINE_MS de temps réel, puis échec avec la raison. Les
 ## ports viennent du système (port 0 sondé, puis relâché) : deux jobs de CI ne se gênent pas.
@@ -198,7 +202,23 @@ func _run_duel() -> void:
 	_check(launched, "both hosts launch: %s" % message_b["message"])
 	if not launched:
 		return
+	# Les sommes sont lues sans rien prendre ; les deux enregistrements s'arrêtent au même pas.
+	for sim: SimDisplay in [a, b]:
+		sim.test_keep_confirmed()
+		sim.test_stop_recording_after(CONFIRMED_TARGET)
 	_check(a.online_local_slot() == 0 and b.online_local_slot() == 1, "each host has its slot")
+	# Synchronisation : texte, ping inconnu, avertissement absent, F5 n'écrit rien et le dit.
+	var replay_dir := ProjectSettings.globalize_path("user://duel_udp_test_replays")
+	for sim: SimDisplay in [a, b]:
+		var hud := sim.online_hud()
+		_check(hud.get("online", false) and hud["ping"] == "Ping : —" and not hud["ping_warning"],
+				"no ping before a measure: %s" % hud.get("ping", "?"))
+		_check("Synchronisation" in hud["banner"], "the synchronization text: %s" % hud["banner"])
+		var early := sim.save_recording(replay_dir)
+		_check(not early["ok"] and "synchronise" in early["message"],
+				"F5 writes nothing while synchronizing: %s" % early["message"])
+	_check(not DirAccess.dir_exists_absolute(replay_dir) or DirAccess.get_files_at(replay_dir).is_empty(),
+			"no file after the refused F5")
 	_check(a.game_id() == 1 and b.game_id() == 1 and a.player_count() == 2, "both play the sabre")
 
 	var sums_a := {}
@@ -255,10 +275,43 @@ func _run_duel() -> void:
 	# Les entrées attaquent : la partie comparée a au moins une touche (d'après la vue du match de A).
 	_check(touched, "at least one touch happened in the compared game")
 	_check(a.failure_message() == "" and b.failure_message() == "", "no failure on either host")
+	# Pendant la partie : plus de texte de synchronisation, le ping a un texte.
+	for sim: SimDisplay in [a, b]:
+		var hud := sim.online_hud()
+		_check(hud["banner"] == "" and str(hud["ping"]).begins_with("Ping : "),
+				"in game: no banner, a ping text (%s)" % hud["ping"])
 	# Les prédictions fausses de A ont été rejouées : sans rollback, le test ne prouve pas ce que
 	# demande le critère 46.
 	_check(a.online_replayed_total() >= 1, "host A replayed steps (rollback): %d" % a.online_replayed_total())
+	_check_replays(a, b, replay_dir)
 	print("duel udp: %d confirmed steps equal, A replayed %d steps, B replayed %d, %d frames, %d ms"
 			% [compared, a.online_replayed_total(), b.online_replayed_total(), frame,
 			Time.get_ticks_msec() - started])
 	main_a.queue_free()
+
+
+## Critère 47 : les deux hôtes écrivent le même fichier, qui se rejoue à l'identique, alors que A a
+## rejoué des pas : le replay vient des entrées confirmées, pas du premier passage.
+func _check_replays(a: SimDisplay, b: SimDisplay, dir: String) -> void:
+	_check(a.recorded_steps() == CONFIRMED_TARGET and b.recorded_steps() == CONFIRMED_TARGET,
+			"both recordings stopped at step %d (A %d, B %d)"
+			% [CONFIRMED_TARGET, a.recorded_steps(), b.recorded_steps()])
+	var saved_a := a.save_recording(dir)
+	var saved_b := b.save_recording(dir)
+	_check(saved_a["ok"] and saved_b["ok"], "F5 writes at both hosts: %s / %s"
+			% [saved_a["message"], saved_b["message"]])
+	if not (saved_a["ok"] and saved_b["ok"]):
+		return
+	_check(saved_a["path"] != saved_b["path"], "two distinct files")
+	var bytes_a := FileAccess.get_file_as_bytes(saved_a["path"])
+	var bytes_b := FileAccess.get_file_as_bytes(saved_b["path"])
+	_check(bytes_a.size() > 0 and bytes_a == bytes_b, "the two files are equal byte for byte (%d, %d bytes)"
+			% [bytes_a.size(), bytes_b.size()])
+	for saved in [saved_a, saved_b]:
+		var report := a.check_replay_file(saved["path"])
+		_check(report["identical"], "replay-check: %s" % report["text"])
+	_check(a.file_matches_recording(saved_a["path"]) and b.file_matches_recording(saved_b["path"]),
+			"each file is its host's recording")
+	for file in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(file))
+	DirAccess.remove_absolute(dir)

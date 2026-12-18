@@ -6,6 +6,7 @@ mod host;
 mod input;
 mod input_reader;
 mod online_loop;
+mod online_texts;
 mod recording;
 mod replaying;
 
