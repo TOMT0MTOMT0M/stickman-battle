@@ -14,7 +14,7 @@ Un replay est un fichier binaire, écrit et lu à la main (aucune dépendance), 
 
 | Partie | Contenu |
 |---|---|
-| En-tête | Magie `SBRP` (4 octets), version du format (`u16`, 1), `SIM_VERSION` (`u32`), numéro du jeu (`u8`, 0 = bac à sable), nombre de joueurs (`u8`), graine (`u64`), longueur des options (`u16`) puis les options du jeu (bac à sable : 1 octet, le numéro de l'arène), nombre de pas (`u32`), intervalle des points de contrôle (`u16`) |
+| En-tête | Magie `SBRP` (4 octets), version du format (`u16`, 1), `SIM_VERSION` (`u32`), numéro du jeu (`u8`, 0 = bac à sable, 1 = Sabre), nombre de joueurs (`u8`), graine (`u64`), longueur des options (`u16`) puis les options du jeu (bac à sable : 1 octet, le numéro de l'arène ; Sabre : aucune), nombre de pas (`u32`), intervalle des points de contrôle (`u16`) |
 | Entrées | Suite de plages : durée en pas (`u16`, jamais 0), puis un `u16` par joueur, le format compact `StepInput::to_bits` (ADR 0006). La somme des durées est le nombre de pas |
 | Points de contrôle | Tous les `intervalle` pas, puis après le dernier pas s'il n'y est pas déjà : la somme de contrôle de l'état (`u64`, ADR 0002), puis l'empreinte des pas (`u64`), le FNV-1a 64 bits des sommes de chacun des pas depuis le point précédent, octets en petit-boutiste. C'est le calcul du replay de référence de la spec 001 |
 | Fin | Empreinte du fichier : FNV-1a 64 bits de tous les octets précédents |
