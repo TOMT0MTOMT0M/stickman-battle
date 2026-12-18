@@ -1,6 +1,22 @@
 //! Replays de Stickman Battle : le tirage et les entrées d'une partie, que la simulation
 //! déterministe rejoue à l'identique (ADR 0008, spec 002). Les fantômes arrivent au jalon 5.
 //! Dépend de `sb_sim` seulement.
+//!
+//! Tâche 5a : le type [`Replay`], son écriture en octets et sa lecture avec refus. L'enregistreur
+//! pas à pas et la relecture qui fait tourner la simulation arrivent à la tâche 5b.
+
+mod error;
+mod fnv;
+mod format;
+mod game;
+
+pub use error::{BuildError, ReplayError};
+pub use fnv::Fnv1a64;
+pub use format::{
+    Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, Header, InputRun, MAGIC, MAX_RUN_LENGTH, Replay,
+    checkpoint_steps,
+};
+pub use game::{GameSetup, SANDBOX_GAME_ID, arena_from_number, arena_number};
 
 /// Version of the replay file format (ADR 0008).
 pub const FORMAT_VERSION: u16 = 1;
@@ -19,5 +35,45 @@ mod tests {
         assert!(same_rules(sb_sim::SIM_VERSION));
         assert!(!same_rules(sb_sim::SIM_VERSION + 1));
         assert!(!same_rules(0));
+    }
+
+    #[test]
+    fn fnv1a64_matches_the_published_vectors() {
+        assert_eq!(Fnv1a64::hash(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(Fnv1a64::hash(b"a"), 0xaf63_dc4c_8601_ec8c);
+        assert_eq!(Fnv1a64::hash(b"foobar"), 0x8594_4171_f739_67e8);
+    }
+
+    #[test]
+    fn arena_numbers_round_trip_and_match_arena_id() {
+        for arena in [sb_sim::ArenaId::TestArena, sb_sim::ArenaId::TestTrack] {
+            assert_eq!(arena_number(arena), arena as u8);
+            assert_eq!(arena_from_number(arena_number(arena)), Some(arena));
+        }
+        for number in 2..=u8::MAX {
+            assert_eq!(arena_from_number(number), None);
+        }
+    }
+
+    #[test]
+    fn checkpoint_steps_add_the_last_step_once() {
+        let every = |n| core::num::NonZeroU16::new(n).unwrap();
+        assert_eq!(checkpoint_steps(0, every(60)).count(), 0);
+        assert_eq!(
+            checkpoint_steps(125, every(60)).collect::<Vec<_>>(),
+            [60, 120, 125]
+        );
+        assert_eq!(
+            checkpoint_steps(120, every(60)).collect::<Vec<_>>(),
+            [60, 120]
+        );
+        assert_eq!(checkpoint_steps(3, every(60)).collect::<Vec<_>>(), [3]);
+        assert_eq!(checkpoint_steps(3, every(1)).collect::<Vec<_>>(), [1, 2, 3]);
+        let last = checkpoint_steps(u32::MAX, every(u16::MAX)).last();
+        assert_eq!(last, Some(u32::MAX));
+        assert_eq!(
+            checkpoint_steps(u32::MAX, every(u16::MAX)).count(),
+            usize::try_from(u32::MAX.div_ceil(u32::from(u16::MAX))).unwrap()
+        );
     }
 }
