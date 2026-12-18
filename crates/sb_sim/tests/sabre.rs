@@ -329,7 +329,8 @@ fn digest(sums: &[u64]) -> u64 {
 ///
 /// After a change of the rules of the sabre duel (bump `SIM_VERSION`, ADR 0002 and ADR 0009
 /// point 9), the failure message of `long_run_is_deterministic_and_frozen` prints the new
-/// values to copy here.
+/// values to copy here; the procedure of `SIM_VERSION` then records the frozen replays of
+/// `sb_replay` again, `sabre.sbr` included.
 const FROZEN_SABRE_RUN: (u64, u64, u64) = (0x4e72_2fe9_6bb4_2b59, 0x91f5_6c59_0409_f9b5, 2);
 
 // Critère 9 et tests attendus : deux exécutions identiques de la partie longue (entrées tirées
