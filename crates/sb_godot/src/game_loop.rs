@@ -11,6 +11,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use sb_sim::{MAX_PLAYERS, MiniGame, StepInput};
 
+use crate::recording::Recording;
 use crate::view::StepClock;
 
 /// Pourquoi un pas n'a pas eu lieu.
@@ -60,18 +61,29 @@ impl<G: MiniGame> Session<G> {
 
     /// Un pas. Sans partie, ne fait rien et rend `Stopped` : l'appelant le sait.
     pub fn advance(&mut self, inputs: &[StepInput]) -> Result<(), StepError> {
+        self.advance_checked(inputs, false).map(|_| ())
+    }
+
+    /// Un pas, et la somme de l'état après lui si `with_checksum` (calculée sous le même garde
+    /// que le pas : une panique de `checksum` perd la partie comme une panique de `advance`).
+    fn advance_checked(
+        &mut self,
+        inputs: &[StepInput],
+        with_checksum: bool,
+    ) -> Result<Option<(u32, u64)>, StepError> {
         let Some(mut game) = self.game.take() else {
             return Err(StepError::Stopped);
         };
         // `game` est déplacée dans la fermeture : si `advance` panique, elle est perdue avec elle.
         let result = catch_unwind(AssertUnwindSafe(move || {
             game.advance(inputs);
-            game
+            let mark = with_checksum.then(|| (game.step(), game.checksum()));
+            (game, mark)
         }));
         match result {
-            Ok(game) => {
+            Ok((game, mark)) => {
                 self.game = Some(game);
-                Ok(())
+                Ok(mark)
             }
             Err(payload) => {
                 let message = panic_message(payload.as_ref());
@@ -108,6 +120,8 @@ pub struct FrameLoop<G: MiniGame> {
     pub session: Session<G>,
     pub clock: StepClock,
     players: usize,
+    /// Enregistrement de la partie depuis son pas 0, s'il a été demandé (`start_recording`).
+    recording: Option<Recording>,
 }
 
 impl<G: MiniGame> FrameLoop<G> {
@@ -120,7 +134,23 @@ impl<G: MiniGame> FrameLoop<G> {
             session: Session::new(game),
             clock: StepClock::default(),
             players,
+            recording: None,
         }
+    }
+
+    /// Enregistre la partie à partir de maintenant : à appeler quand elle est à son pas 0, sinon
+    /// le replay ne pourrait pas la reconstruire (refusé, rien n'est enregistré).
+    pub fn start_recording(&mut self, recording: Recording) -> bool {
+        if self.session.game().is_none_or(|g| g.step() != 0) {
+            return false;
+        }
+        self.recording = Some(recording);
+        true
+    }
+
+    /// L'enregistrement en cours, s'il y en a un.
+    pub fn recording(&self) -> Option<&Recording> {
+        self.recording.as_ref()
     }
 
     /// Traite une image affichée de `dt` secondes : simule les pas dus (au plus
@@ -147,7 +177,14 @@ impl<G: MiniGame> FrameLoop<G> {
                 Ok(input) => input,
                 Err(payload) => return Err(self.session.abort(panic_message(payload.as_ref()))),
             };
-            self.session.advance(&inputs[..self.players])?;
+            let inputs = &inputs[..self.players];
+            let mark = self
+                .session
+                .advance_checked(inputs, self.recording.is_some())?;
+            // Les entrées notées sont celles que la simulation vient de recevoir.
+            if let (Some(recording), Some((step, state))) = (self.recording.as_mut(), mark) {
+                recording.record(step, inputs, state);
+            }
         }
         Ok(steps)
     }
@@ -358,5 +395,71 @@ mod tests {
         let game = lp.session.game().unwrap();
         assert!(game.view(0).pos.x > game.view(1).pos.x);
         assert_eq!(game.view(1).pos, game.view(2).pos);
+    }
+
+    fn recording_of(players: u8) -> Recording {
+        Recording::new(sb_replay::Header {
+            game: sb_replay::GameSetup::Sandbox {
+                arena: ArenaId::TestArena,
+            },
+            players,
+            seed: 1,
+            checkpoint_interval: sb_replay::DEFAULT_CHECKPOINT_INTERVAL,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn the_recording_holds_the_inputs_the_game_received_and_replays_identically() {
+        let mut lp = FrameLoop::new(Sandbox::new(2, 1, ArenaId::TestArena), 2);
+        assert!(lp.start_recording(recording_of(2)));
+        let mut acc = InputAccumulator::default();
+        acc.set(Control::Right, binding::DIRECTION_KEYS, true);
+        for i in 0..90 {
+            if i == 30 {
+                acc.set(Control::Jump, binding::SPACE, true);
+            }
+            if i == 40 {
+                acc.set(Control::Jump, binding::SPACE, false);
+            }
+            // Images de durées variées : 0, 1 ou 2 pas par image.
+            lp.run_frame(STEP * [0.5, 1.0, 1.5, 2.0][i % 4], || acc.take_step())
+                .unwrap();
+        }
+        let steps = lp.session.game().unwrap().step();
+        let rec = lp.recording().unwrap();
+        assert_eq!(rec.step_count(), steps);
+        let replay = rec.replay().unwrap();
+        // Slot 0 : l'entrée lue ; slot 1 : rien d'enfoncé. Un seul appui de saut enregistré.
+        assert!(replay.steps().all(|s| s[1] == StepInput::default()));
+        assert_eq!(replay.steps().filter(|s| s[0].jump.pressed).count(), 1);
+        assert_eq!(
+            sb_replay::play_back(&replay),
+            Ok(sb_replay::Verdict::Identical)
+        );
+        // Même fin que la partie jouée : la dernière somme est celle du jeu.
+        let last = replay.checkpoints().last().unwrap();
+        assert_eq!(last.step, steps);
+        assert_eq!(last.state, lp.session.game().unwrap().checksum());
+    }
+
+    #[test]
+    fn a_game_not_at_step_zero_cannot_be_recorded() {
+        let mut lp = FrameLoop::new(Sandbox::new(1, 1, ArenaId::TestArena), 1);
+        lp.run_frame(STEP, StepInput::default).unwrap();
+        assert!(!lp.start_recording(recording_of(1)));
+        assert!(lp.recording().is_none());
+        // Sans enregistrement, la boucle marche comme avant.
+        lp.run_frame(STEP, StepInput::default).unwrap();
+    }
+
+    #[test]
+    fn a_panic_stops_the_game_and_the_recording_keeps_only_whole_steps() {
+        let mut lp = bomb(3);
+        assert!(lp.start_recording(recording_of(1)));
+        assert!(lp.run_frame(10.0 * STEP, StepInput::default).is_err());
+        // Pas 1 et 2 notés ; le pas 3 a paniqué : il n'est pas noté, la partie n'existe plus.
+        assert_eq!(lp.recording().unwrap().step_count(), 2);
+        assert!(lp.session.game().is_none());
     }
 }

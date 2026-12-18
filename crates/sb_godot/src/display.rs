@@ -6,6 +6,7 @@ use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, Sandbox, StepInpu
 
 use crate::game_loop::{FrameLoop, StepError};
 use crate::input_reader::InputReader;
+use crate::recording::{self, Recording};
 use crate::skeleton;
 use crate::view::{self, Px, PxRect};
 
@@ -56,10 +57,17 @@ impl SimDisplay {
         if !(1..=sb_sim::MAX_PLAYERS).contains(&players) {
             return false;
         }
-        self.lp = Some(FrameLoop::new(
-            Sandbox::new(players, seed as u64, id),
-            players,
-        ));
+        let mut lp = FrameLoop::new(Sandbox::new(players, seed as u64, id), players);
+        // L'enregistrement repart de zéro avec chaque nouvelle partie (critère 22).
+        let header = sb_replay::Header {
+            game: sb_replay::GameSetup::Sandbox { arena: id },
+            players: players as u8,
+            seed: seed as u64,
+            checkpoint_interval: sb_replay::DEFAULT_CHECKPOINT_INTERVAL,
+        };
+        let recording = Recording::new(header).is_ok_and(|r| lp.start_recording(r));
+        debug_assert!(recording, "a new game is at step 0 and 1 to 8 players");
+        self.lp = Some(lp);
         self.sound_marks = vec![0; players];
         self.provoke_panic = false;
         true
@@ -92,6 +100,83 @@ impl SimDisplay {
             }
             Err(StepError::Stopped) => false,
         }
+    }
+
+    /// Pas enregistrés depuis le début de la partie (0 sans enregistrement).
+    #[func]
+    fn recorded_steps(&self) -> i64 {
+        self.lp
+            .as_ref()
+            .and_then(FrameLoop::recording)
+            .map_or(0, |r| i64::from(r.step_count()))
+    }
+
+    /// F5 : écrit dans le dossier `dir` (chemin du système, créé au besoin) l'enregistrement de la
+    /// partie, depuis son pas 0. L'enregistrement continue ensuite. Dictionnaire : `ok` (bool),
+    /// `message` (texte à afficher : le chemin du fichier, ou pourquoi rien n'est écrit) et `path`
+    /// (chemin du fichier, vide en cas d'échec). Une erreur ne fait jamais paniquer le jeu.
+    #[func]
+    fn save_recording(&self, dir: GString) -> VarDictionary {
+        let outcome = match self.lp.as_ref() {
+            Some(lp) if lp.session.game().is_some() => lp.recording().map_or_else(
+                || Err("Rien n'est écrit : cette partie n'est pas enregistrée.".to_owned()),
+                |rec| {
+                    let dir = dir.to_string();
+                    recording::save(rec, std::path::Path::new(&dir), unix_seconds())
+                        .map_err(|e| e.message())
+                },
+            ),
+            _ => Err("Rien n'est écrit : la simulation est arrêtée.".to_owned()),
+        };
+        let mut d = VarDictionary::new();
+        match outcome {
+            Ok(saved) => {
+                d.set("ok", true);
+                d.set("message", &GString::from(&saved.message()).to_variant());
+                d.set(
+                    "path",
+                    &GString::from(&saved.path.display().to_string()).to_variant(),
+                );
+            }
+            Err(message) => {
+                d.set("ok", false);
+                d.set("message", &GString::from(&message).to_variant());
+                d.set("path", &GString::new().to_variant());
+            }
+        }
+        d
+    }
+
+    /// Relit le fichier `path` comme `replay-check` : dictionnaire `identical` (bool : le replay se
+    /// rejoue à l'identique) et `text` (le rapport de l'outil). Pour les tests et la relecture.
+    #[func]
+    fn check_replay_file(&self, path: GString) -> VarDictionary {
+        let report = sb_replay::replay_check([std::ffi::OsString::from(path.to_string())]);
+        let mut d = VarDictionary::new();
+        d.set(
+            "identical",
+            report.status == sb_replay::CheckStatus::Identical,
+        );
+        d.set("text", &GString::from(&report.text).to_variant());
+        d
+    }
+
+    /// Vrai si le fichier `path` se relit en exactement le replay de la partie enregistrée
+    /// jusqu'ici (même en-tête, mêmes entrées, mêmes points de contrôle). Pour les tests.
+    #[func]
+    fn file_matches_recording(&self, path: GString) -> bool {
+        let Some(replay) = self
+            .lp
+            .as_ref()
+            .and_then(FrameLoop::recording)
+            .and_then(|r| r.replay().ok())
+        else {
+            return false;
+        };
+        std::fs::read(path.to_string())
+            .ok()
+            .and_then(|bytes| sb_replay::Replay::from_bytes(&bytes).ok())
+            .is_some_and(|read| read == replay)
     }
 
     /// Message de la panique qui a arrêté la partie, vide tant que tout va bien.
@@ -472,6 +557,14 @@ impl SimDisplay {
         let game = self.game()?;
         Some(skeleton::anim_of(&self.view_of(slot)?, game.step()))
     }
+}
+
+/// Heure du système en secondes depuis 1970, pour nommer le fichier. Jamais utilisée par la
+/// simulation (sb_sim n'a pas d'horloge, CLAUDE.md).
+fn unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 fn rgb(c: [u8; 3]) -> Color {

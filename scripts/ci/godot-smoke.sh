@@ -46,3 +46,4 @@ run --script res://tests/input_reader_test.gd || exit 1
 run --script res://tests/skeleton_test.gd || exit 1
 run --script res://tests/game_loop_test.gd || exit 1
 run_expecting_panic --script res://tests/panic_test.gd || exit 1
+run_expecting_panic --script res://tests/recording_test.gd || exit 1

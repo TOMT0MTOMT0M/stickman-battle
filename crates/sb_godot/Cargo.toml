@@ -11,3 +11,4 @@ crate-type = ["cdylib"]
 [dependencies]
 godot.workspace = true
 sb_sim.workspace = true
+sb_replay = { path = "../sb_replay" }
