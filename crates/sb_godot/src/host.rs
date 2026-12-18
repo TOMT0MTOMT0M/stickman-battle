@@ -214,11 +214,17 @@ impl Host {
     }
 
     /// Les pas confirmés de la partie en ligne pris depuis le dernier appel (tâche 13).
+    #[allow(dead_code)] // pris par l'enregistrement de la tâche 13 ; testé
     pub fn take_confirmed(&mut self) -> Vec<sb_net::ConfirmedStep> {
         self.online
             .as_mut()
             .map(OnlineLoop::take_confirmed)
             .unwrap_or_default()
+    }
+
+    /// Les pas confirmés en attente, sans les prendre (lecture des tests).
+    pub fn peek_confirmed(&self) -> &[sb_net::ConfirmedStep] {
+        self.online.as_ref().map_or(&[], OnlineLoop::peek_confirmed)
     }
 
     /// Pourquoi F5 n'écrit rien en ligne, `None` hors ligne.

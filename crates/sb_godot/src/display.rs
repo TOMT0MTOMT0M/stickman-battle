@@ -378,14 +378,15 @@ impl SimDisplay {
             .map_or(0, |online| online.replayed_total() as i64)
     }
 
-    /// RÉSERVÉ AUX TESTS : prend les pas confirmés du duel depuis le dernier appel, sous la forme
+    /// RÉSERVÉ AUX TESTS : les pas confirmés du duel qui n'ont pas été pris, sous la forme
     /// `[pas, somme, pas, somme, ...]` (la somme est celle de l'état après le pas, lue comme un
-    /// entier signé de 64 bits). L'enregistrement en ligne (tâche 13) prend ces mêmes pas : il
-    /// n'est pas branché, rien d'autre ne les prend.
+    /// entier signé de 64 bits). Lecture seule : elle ne prend rien, donc l'enregistrement en
+    /// ligne (tâche 13) trouvera tous les pas. Tant que personne ne les prend, ils s'accumulent
+    /// sans borne.
     #[func]
-    fn test_take_confirmed_sums(&mut self) -> PackedInt64Array {
+    fn test_confirmed_sums(&self) -> PackedInt64Array {
         let mut out = PackedInt64Array::new();
-        for step in self.host.take_confirmed() {
+        for step in self.host.peek_confirmed() {
             out.push(i64::from(step.step));
             out.push(step.checksum as i64);
         }
@@ -431,6 +432,18 @@ impl SimDisplay {
             action: Button::default(),
             defense: button(defense),
         });
+    }
+
+    /// RÉSERVÉ AUX TESTS : le bouton d'action (l'attaque) de l'entrée imposée par `test_set_input`
+    /// (sans effet sans elle) : 0 relâché, 1 tenu, 2 tenu avec un appui.
+    #[func]
+    fn test_set_action(&mut self, mode: i64) {
+        if let Some(input) = self.test_input.as_mut() {
+            input.action = Button {
+                pressed: mode == 2,
+                held: mode >= 1,
+            };
+        }
     }
 
     #[func]

@@ -74,6 +74,14 @@ fn address(name: &str, text: &str) -> Result<SocketAddr, String> {
     if address.port() == 0 {
         return Err(format!("{name}={text} : le port doit être fixe, pas 0"));
     }
+    // Spec 003, critère 45 et ADR 0010 point 4 : l'UDP sert aux deux fenêtres d'un PC, jamais
+    // hors de la boucle locale. Cela ferme aussi `--local=0.0.0.0:p --peer=127.0.0.1:p`.
+    if !address.ip().is_loopback() {
+        return Err(format!(
+            "{name}={text} : seule la boucle locale (127.0.0.1 ou [::1]) est acceptée en UDP ; \
+             le duel entre deux PC passe par Steam (--duel=steam)"
+        ));
+    }
     Ok(address)
 }
 
@@ -171,17 +179,34 @@ mod tests {
     }
 
     #[test]
+    fn addresses_off_the_loopback_are_refused() {
+        assert!(refused("0", "0.0.0.0:47001", PEER).contains("--local=0.0.0.0:47001"));
+        assert!(refused("0", "192.168.1.5:47001", PEER).contains("Steam"));
+        assert!(refused("0", LOCAL, "192.168.1.6:47002").contains("--peer=192.168.1.6:47002"));
+        assert!(refused("0", LOCAL, "10.0.0.2:47002").contains("Steam"));
+        assert!(refused("0", "[::]:47001", "[::1]:47002").contains("--local"));
+        assert!(refused("0", "[::1]:47001", "[fe80::1]:47002").contains("--peer"));
+        assert!(UdpArgs::parse("0", "127.0.0.2:47001", "127.1.2.3:47002").is_ok());
+    }
+
+    #[test]
     fn a_taken_port_is_an_error_not_a_panic() {
         let taken = UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let local = taken.local_addr().unwrap();
         let args = UdpArgs {
             slot: 0,
             local,
-            peer: "127.0.0.1:47002".parse().unwrap(),
+            peer: free_addr().parse().unwrap(),
         };
         let error = launch_udp(args).expect_err("the port is taken");
         assert!(error.contains("lier"), "{error}");
         assert!(error.contains(&local.to_string()), "{error}");
+    }
+
+    /// Une adresse de la boucle locale libre au moment de l'appel, donnée par le système.
+    fn free_addr() -> String {
+        let socket = UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        socket.local_addr().unwrap().to_string()
     }
 
     #[test]
@@ -190,12 +215,14 @@ mod tests {
         assert!(host.start(crate::host::Start::sabre()));
         let taken = UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let local = taken.local_addr().unwrap().to_string();
+        let (mine, peer) = (free_addr(), free_addr());
         let epoch = host.epoch();
         for (slot, local, peer) in [
-            ("2", LOCAL, PEER),
-            ("0", "x", PEER),
-            ("0", LOCAL, "[::1]:1"),
-            ("0", local.as_str(), PEER),
+            ("2", mine.as_str(), peer.as_str()),
+            ("0", "x", peer.as_str()),
+            ("0", mine.as_str(), "[::1]:1"),
+            ("0", "192.168.1.5:47001", peer.as_str()),
+            ("0", local.as_str(), peer.as_str()),
         ] {
             assert!(start_udp(&mut host, slot, local, peer).is_err());
             assert!(!host.is_online());
@@ -204,25 +231,22 @@ mod tests {
         }
         // Le port refusé est libre dès que le refus est rendu : rien n'est resté lié.
         drop(taken);
-        let message = start_udp(&mut host, "0", &local, PEER).unwrap();
+        let message = start_udp(&mut host, "0", &local, &peer).unwrap();
         assert!(message.contains("emplacement 0"), "{message}");
         assert!(host.is_online() && host.lp().is_none());
         // Pas de second duel pendant le premier, et pas de socket lié pour rien.
-        let error = start_udp(&mut host, "1", LOCAL, PEER).unwrap_err();
+        let error = start_udp(&mut host, "1", &mine, &peer).unwrap_err();
         assert!(error.contains("déjà"), "{error}");
-        assert!(UdpPeerSocket::bind(LOCAL.parse().unwrap()).is_ok());
+        assert!(UdpPeerSocket::bind(mine.parse().unwrap()).is_ok());
     }
 
     #[test]
     fn a_valid_launch_gives_a_synchronizing_sabre_in_the_asked_slot() {
         for slot in [0, 1] {
-            let socket = UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap();
-            let local = socket.local_addr().unwrap();
-            drop(socket);
             let args = UdpArgs {
                 slot,
-                local,
-                peer: "127.0.0.1:47002".parse().unwrap(),
+                local: free_addr().parse().unwrap(),
+                peer: free_addr().parse().unwrap(),
             };
             let online = launch_udp(args).unwrap();
             assert_eq!(online.local_slot(), Some(slot));

@@ -61,14 +61,24 @@ func _new_main() -> Node:
 	return main
 
 
-## Entrée de l'hôte à la `frame`-ième image : varie vite, pour que les prédictions (entrée
-## répétée) se trompent. `salt` distingue les deux hôtes.
+## Entrée de l'hôte à la `frame`-ième image : déterministe en images, varie vite pour que les
+## prédictions (entrée répétée) se trompent. Les deux hôtes marchent l'un vers l'autre et
+## attaquent à des rythmes différents, pour que des touches aient lieu. `salt` distingue les hôtes
+## (A : 0, regarde à droite ; B : 5, regarde à gauche).
 func _set_input(sim: SimDisplay, frame: int, salt: int) -> void:
-	var h := ((frame / (23 + salt)) % 3) - 1
+	var toward := 1 if salt == 0 else -1
+	# Presque toujours vers l'adversaire, avec des demi-tours et des pauses qui changent l'entrée.
+	var h := toward
+	match (frame / (23 + salt)) % 4:
+		2:
+			h = 0
+		3:
+			h = -toward if frame % 2 == 0 else toward
 	var v := 1 if (frame / 41) % 5 == 0 else 0
 	var jump := 2 if frame % (53 + salt) == 0 else 0
 	var defense := 2 if (frame + salt * 7) % 97 == 0 else 0
 	sim.test_set_input(h, v, jump, defense)
+	sim.test_set_action(2 if frame % (11 + salt) == 0 else 0)
 
 
 func _slow(frame: int) -> bool:
@@ -78,10 +88,21 @@ func _slow(frame: int) -> bool:
 	return false
 
 
-func _collect(into: Dictionary, sim: SimDisplay) -> void:
-	var pairs := sim.test_take_confirmed_sums()
+## Les sommes des pas confirmés du duel, `pas -> somme` (lecture qui ne prend rien).
+func _sums(sim: SimDisplay) -> Dictionary:
+	var out := {}
+	var pairs := sim.test_confirmed_sums()
 	for i in range(0, pairs.size(), 2):
-		into[pairs[i]] = pairs[i + 1]
+		out[pairs[i]] = pairs[i + 1]
+	return out
+
+
+## Vrai si un joueur du Sabre a perdu une touche d'après sa vue (3 au départ de chaque manche).
+func _touched(sim: SimDisplay) -> bool:
+	for slot in 2:
+		if sim.fighter_view(slot).get("touches_left", 3) < 3:
+			return true
+	return sim.match_view().get("round", 1) > 1
 
 
 func _run() -> void:
@@ -106,6 +127,8 @@ func _run_arguments() -> void:
 		["unreadable peer", ["--duel=udp", "--slot=0", "--local=" + local, "--peer=127.0.0.1"]],
 		["port 0", ["--duel=udp", "--slot=0", "--local=127.0.0.1:0", "--peer=" + peer]],
 		["other address family", ["--duel=udp", "--slot=0", "--local=" + local, "--peer=[::1]:%d" % ports[1]]],
+		["local off the loopback", ["--duel=udp", "--slot=0", "--local=0.0.0.0:%d" % ports[0], "--peer=" + peer]],
+		["peer off the loopback", ["--duel=udp", "--slot=0", "--local=" + local, "--peer=192.168.1.9:%d" % ports[1]]],
 		["same address", ["--duel=udp", "--slot=0", "--local=" + local, "--peer=" + local]],
 		["unknown mode", ["--duel=carrier-pigeon"]],
 		["valueless", ["--duel"]],
@@ -147,26 +170,32 @@ func _frame(main: Node) -> void:
 
 
 func _run_duel() -> void:
-	var main_a := await _new_main()
-	var a: SimDisplay = main_a._sim
-	var b := SimDisplay.new()
+	var main_a: Node = null
+	var a: SimDisplay = null
+	var b: SimDisplay = null
 	var launched := false
-	var message_a := {}
 	var message_b := {}
-	# Un port sondé peut avoir été repris entre-temps : au plus 3 essais, avec de nouveaux ports.
+	# Un port sondé peut avoir été repris entre-temps : au plus 3 essais, chacun avec de nouveaux
+	# ports et deux hôtes neufs (l'ancien A, s'il s'était lancé, est libéré et son socket avec).
 	for attempt in 3:
+		if main_a != null:
+			main_a.queue_free()
+			await process_frame
+		main_a = await _new_main()
+		a = main_a._sim
+		b = SimDisplay.new()
 		var ports := _free_ports()
 		var addr_a := "127.0.0.1:%d" % ports[0]
 		var addr_b := "127.0.0.1:%d" % ports[1]
 		var args_a := PackedStringArray(["--duel=udp", "--slot=0", "--local=" + addr_a, "--peer=" + addr_b])
-		main_a._start_duel_from_arguments(args_a)
-		message_a = {"ok": a.online_status() != "offline", "message": main_a._notice_label.text}
-		message_b = b.start_duel_udp("1", addr_b, addr_a) if message_a["ok"] else {"ok": false, "message": ""}
-		launched = message_a["ok"] and message_b["ok"]
+		var launched_a: bool = main_a._start_duel_from_arguments(args_a)
+		message_b = {"ok": false, "message": "A refused: %s" % main_a._notice_label.text}
+		if launched_a:
+			message_b = b.start_duel_udp("1", addr_b, addr_a)
+		launched = launched_a and message_b["ok"]
 		if launched:
 			break
-		b = SimDisplay.new()
-	_check(launched, "both hosts launch: %s / %s" % [message_a["message"], message_b["message"]])
+	_check(launched, "both hosts launch: %s" % message_b["message"])
 	if not launched:
 		return
 	_check(a.online_local_slot() == 0 and b.online_local_slot() == 1, "each host has its slot")
@@ -174,6 +203,7 @@ func _run_duel() -> void:
 
 	var sums_a := {}
 	var sums_b := {}
+	var touched := false
 	var started := Time.get_ticks_msec()
 	var game_frame := -1
 	var frame := 0
@@ -191,8 +221,9 @@ func _run_duel() -> void:
 		if not _slow(game_frame):
 			b.update(STEP, null)
 		await process_frame
-		_collect(sums_a, a)
-		_collect(sums_b, b)
+		sums_a = _sums(a)
+		sums_b = _sums(b)
+		touched = touched or _touched(a)
 		var status_a := a.online_status()
 		var status_b := b.online_status()
 		if status_a != "synchronizing" and status_a != "running" \
@@ -221,6 +252,8 @@ func _run_duel() -> void:
 	_check(compared == CONFIRMED_TARGET, "all %d steps compared (%d)" % [CONFIRMED_TARGET, compared])
 	# Des entrées différentes ont bien fait vivre la partie : ce n'est pas une somme constante.
 	_check(distinct.size() > 100, "the game moved: %d distinct checksums" % distinct.size())
+	# Les entrées attaquent : la partie comparée a au moins une touche (d'après la vue du match de A).
+	_check(touched, "at least one touch happened in the compared game")
 	_check(a.failure_message() == "" and b.failure_message() == "", "no failure on either host")
 	# Les prédictions fausses de A ont été rejouées : sans rollback, le test ne prouve pas ce que
 	# demande le critère 46.

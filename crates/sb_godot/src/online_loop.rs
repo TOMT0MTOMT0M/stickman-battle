@@ -187,6 +187,11 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         std::mem::take(&mut self.confirmed)
     }
 
+    /// Les pas confirmés pris et pas encore rendus, sans les consommer (lecture des tests).
+    pub fn peek_confirmed(&self) -> &[ConfirmedStep] {
+        &self.confirmed
+    }
+
     /// Pas rejoués depuis le début de la partie, toutes images confondues.
     pub fn replayed_total(&self) -> u64 {
         self.replayed_total
