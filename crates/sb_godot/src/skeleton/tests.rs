@@ -1,7 +1,8 @@
 use super::*;
 use crate::view::{units_to_px, zoom};
 use sb_sim::{
-    ArenaId, BODY_HEIGHT, BODY_WIDTH, Button, Direction, MiniGame, SLIDE_HEIGHT, Sandbox, StepInput,
+    ArenaId, BODY_HEIGHT, BODY_WIDTH, Button, Direction, Facing, MiniGame, PlayerView, Pose,
+    SLIDE_HEIGHT, Sandbox, StepInput, Vec2, Vertical,
 };
 
 fn anim(pose: Pose) -> Anim {
@@ -73,13 +74,14 @@ fn drawn_lengths_follow_the_guide() {
 }
 
 #[test]
-fn head_has_the_same_size_in_every_pose() {
-    // La tête est un disque de rayon fixe : seule sa position change, jamais sa taille. Le
-    // rayon est une constante unique, et la tête est dans la boîte en entier.
+fn head_disc_is_inside_the_box_in_every_pose() {
+    // Le rayon de la tête est une constante unique (`HEAD_RADIUS`, voir `style_guide_values`) ;
+    // ici, le disque entier est dans la boîte, en haut comme sur les côtés.
     for pose in ALL_POSES {
         let sk = skeleton(&anim(pose));
         assert!(
-            sk.head.y - HEAD_RADIUS >= -box_height(pose) - 1e-6,
+            sk.head.y - HEAD_RADIUS >= -box_height(pose) - 1e-6
+                && sk.head.x.abs() + HEAD_RADIUS <= BOX_WIDTH / 2.0 + 1e-6,
             "{pose:?}"
         );
     }
@@ -445,4 +447,121 @@ fn real_poses_fit_the_box_the_simulation_reports() {
     );
     assert!(squashed_run, "a landing with a held direction was drawn");
     assert!(stretched);
+}
+
+/// `PlayerView` fait à la main : tout à zéro, regard et vitesse au choix.
+fn hand_view(pose: Pose, facing: Facing, vel_x: i32, dash_h: Horizontal) -> PlayerView {
+    PlayerView {
+        prev_pos: Vec2::default(),
+        pos: Vec2::default(),
+        vel: Vec2 { x: vel_x, y: 0 },
+        body_size: Vec2 {
+            x: BODY_WIDTH,
+            y: BODY_HEIGHT,
+        },
+        facing,
+        pose,
+        pose_since: 0,
+        landed_at: 0,
+        dash_dir: Direction {
+            horizontal: dash_h,
+            vertical: Vertical::None,
+        },
+        dash_cooldown: 0,
+        dash_refused_at: 0,
+        dash_early_at: 0,
+    }
+}
+
+fn drawn_right(pose: Pose, facing: Facing, vel_x: i32, dash_h: Horizontal) -> bool {
+    anim_of(&hand_view(pose, facing, vel_x, dash_h), 5).right
+}
+
+#[test]
+fn slide_is_drawn_in_the_direction_of_movement() {
+    use Facing::{Left, Right};
+    let n = Horizontal::None;
+    // Vitesse vers la gauche, regard à droite : dessiné à gauche (et le miroir).
+    assert!(!drawn_right(Pose::Slide, Right, -300 * 256, n));
+    assert!(drawn_right(Pose::Slide, Left, 300 * 256, n));
+    // Vitesse nulle : le regard décide.
+    assert!(drawn_right(Pose::Slide, Right, 0, n));
+    assert!(!drawn_right(Pose::Slide, Left, 0, n));
+}
+
+#[test]
+fn dash_is_drawn_in_the_direction_of_the_dash() {
+    use Facing::{Left, Right};
+    // Dash à gauche, regard à droite : dessiné à gauche (et le miroir), quelle que soit la vitesse.
+    assert!(!drawn_right(Pose::Dash, Right, 0, Horizontal::Left));
+    assert!(drawn_right(Pose::Dash, Left, 0, Horizontal::Right));
+    assert!(!drawn_right(Pose::Dash, Right, 500 * 256, Horizontal::Left));
+    // Dash vertical : le regard décide.
+    assert!(drawn_right(Pose::Dash, Right, 0, Horizontal::None));
+    assert!(!drawn_right(Pose::Dash, Left, 0, Horizontal::None));
+}
+
+#[test]
+fn wall_jump_is_drawn_by_the_sign_of_the_speed() {
+    use Facing::{Left, Right};
+    let n = Horizontal::None;
+    // Regard figé à droite, mais la vitesse est repartie vers la gauche : dessiné à gauche.
+    assert!(!drawn_right(Pose::WallJump, Right, -100 * 256, n));
+    assert!(drawn_right(Pose::WallJump, Left, 100 * 256, n));
+    // Vitesse nulle : le regard.
+    assert!(drawn_right(Pose::WallJump, Right, 0, n));
+    assert!(!drawn_right(Pose::WallJump, Left, 0, n));
+}
+
+#[test]
+fn other_poses_follow_the_facing_whatever_the_speed() {
+    use Facing::{Left, Right};
+    for pose in ALL_POSES
+        .into_iter()
+        .filter(|p| !matches!(p, Pose::Slide | Pose::Dash | Pose::WallJump))
+    {
+        assert!(
+            drawn_right(pose, Right, -300 * 256, Horizontal::Left),
+            "{pose:?}"
+        );
+        assert!(
+            !drawn_right(pose, Left, 300 * 256, Horizontal::Right),
+            "{pose:?}"
+        );
+    }
+}
+
+#[test]
+fn double_jump_knees_are_against_the_chest() {
+    // Critère 35, « en boule » : les genoux sont au-dessus des hanches et au-dessous des
+    // épaules, le tout dans la boîte.
+    for right in [true, false] {
+        let sk = skeleton(&Anim {
+            right,
+            ..anim(Pose::DoubleJump)
+        });
+        assert!(sk.body_inside_box(HEIGHT));
+        let shoulder = sk.torso[1];
+        for leg in sk.legs {
+            let (hip, knee) = (leg[0], leg[1]);
+            assert!(
+                knee.y < hip.y - 5.0,
+                "knee above the hip: {knee:?} vs {hip:?}"
+            );
+            assert!(
+                knee.y > shoulder.y,
+                "knee below the shoulder: {knee:?} vs {shoulder:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn slide_neck_is_visible() {
+    // Le cou dépasse les bouts arrondis : plus long que le trait, donc un vrai trait visible.
+    let sk = skeleton(&anim(Pose::Slide));
+    let len =
+        ((sk.neck[0].x - sk.neck[1].x).powi(2) + (sk.neck[0].y - sk.neck[1].y).powi(2)).sqrt();
+    assert!(len > STROKE, "neck of {len} px");
+    assert!(sk.body_inside_box(SLIDE_BOX_HEIGHT));
 }

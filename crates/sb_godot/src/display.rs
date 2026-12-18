@@ -218,13 +218,15 @@ impl SimDisplay {
         })
     }
 
-    /// Pas de recharge restants du dash (0 = prêt).
+    /// Pas de recharge restants du dash (0 = prêt). Pour un joueur inconnu, rend 0 comme un joueur
+    /// prêt : l'appelant vérifie `player_count` d'abord.
     #[func]
     fn player_dash_cooldown(&self, slot: i64) -> i64 {
         self.view_of(slot).map_or(0, |v| i64::from(v.dash_cooldown))
     }
 
-    /// Remplissage du trait de recharge, dans [0, 1] : 1 quand le dash est prêt.
+    /// Remplissage du trait de recharge, dans [0, 1] : 1 quand le dash est prêt. Pour un joueur
+    /// inconnu, rend 1.0 comme un joueur prêt : l'appelant vérifie `player_count` d'abord.
     #[func]
     fn player_recharge_fill(&self, slot: i64) -> f64 {
         self.view_of(slot)

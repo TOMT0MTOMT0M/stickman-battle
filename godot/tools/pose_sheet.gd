@@ -53,9 +53,9 @@ func _draw() -> void:
 ## Un stickman posé sur un sol court, aux pieds (`feet`, en px d'écran). `scale` : zoom de la
 ## planche (1,354 = le jeu en 1080p).
 func _figure(feet: Vector2, scale: float, pose: int, right: bool, age: int, land_age: int,
-		dash: Vector2i, with_box: bool, color: Color = Color("#22D3EE")) -> void:
+		dash: Vector2i, with_box: bool, color: Color = SimDisplay.slot_color(0)) -> void:
 	var skeleton := SimDisplay.preview_skeleton(pose, right, age, land_age, dash)
-	var far := Color(color.r * 0.7, color.g * 0.7, color.b * 0.7)
+	var far := SimDisplay.slot_far_color(0)
 	draw_set_transform(feet, 0.0, Vector2(scale, scale))
 	# Décor minimal pour lire les poses de contact : sol, plafond, mur (px de simulation).
 	draw_line(Vector2(-22, 0.5), Vector2(22, 0.5), SOLID, 1.0 / scale)
@@ -149,7 +149,7 @@ func _page_bars() -> void:
 		draw_set_transform(feet, 0.0, Vector2(_zoom, _zoom))
 		var bar := SimDisplay.preview_recharge_bar(Vector2.ZERO)
 		StickmanDraw.draw_recharge_bar(self, bar, SimDisplay.recharge_fill_for(cooldowns[i]),
-				SimDisplay.stroke_px(), Color("#22D3EE"), Color("#18949B"))
+				SimDisplay.stroke_px(), SimDisplay.slot_color(0), SimDisplay.slot_far_color(0))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		_text(Vector2(x - 80, 480), "recharge restante : %d" % cooldowns[i])
 		# Le même trait avec une autre couleur : prevu pour le clignotement gris (tache 11).

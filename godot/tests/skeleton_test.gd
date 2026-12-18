@@ -1,8 +1,10 @@
 extends SceneTree
-## Vérifie que le dessin du stickman lit bien l'état exposé par le pont (critères 34 à 37, côté
-## Godot) : la pose lue au dessin est celle de SimDisplay, le squelette dessiné est celui que le
-## pont calcule pour cette pose, la position est interpolée, le trait de recharge est plein au
-## départ. Les formes elles-mêmes sont testées en Rust (cargo test -p sb_godot).
+## Vérifie le lien entre le pont et la boucle de dessin, pas le dessin lui-même : la pose que
+## main.gd lit en dessinant (`_drawn_pose`) est celle que SimDisplay expose, le squelette du pont
+## pour cette pose (`player_skeleton`) est celui de `preview_skeleton` aux pieds affichés, le
+## trait de recharge est centré sous les pieds et plein au départ, et les couleurs et le trait sont
+## ceux du guide. Il ne regarde pas ce que StickmanDraw trace : le dessin est jugé sur les
+## captures (godot/tools/pose_sheet.gd). Les formes sont testées en Rust (cargo test -p sb_godot).
 
 var _failed := false
 

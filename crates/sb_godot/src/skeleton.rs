@@ -110,6 +110,9 @@ pub fn anim_of(view: &PlayerView, step: u32) -> Anim {
         Pose::Slide if view.vel.x != 0 => view.vel.x > 0,
         // Le dash est dessiné dans le sens du dash, du regard sans direction horizontale.
         Pose::Dash if dash_h != Horizontal::None => dash_h == Horizontal::Right,
+        // (H) Le saut mural est dessiné selon le signe de `vel.x` (le regard si elle est nulle) : le
+        // regard n'est figé que 8 images, la pose dure jusqu'au sommet.
+        Pose::WallJump if view.vel.x != 0 => view.vel.x > 0,
         _ => facing_right,
     };
     Anim {
@@ -367,8 +370,8 @@ fn pose_rig(a: &Anim) -> Rig {
             r.head_lean = 0.2;
             r.torso_scale = 0.6;
             r.neck_scale = 0.5;
-            r.feet = [p(-7.0, -26.0), p(-3.0, -24.0)];
-            r.hands = [p(8.0, -47.0), p(11.0, -42.0)];
+            r.feet = [p(-4.0, -38.0), p(-3.0, -36.0)];
+            r.hands = [p(8.0, -53.0), p(11.0, -49.0)];
             r
         }
         Pose::Fall => {
@@ -391,8 +394,8 @@ fn pose_rig(a: &Anim) -> Rig {
         Pose::Slide => {
             // Accroupi très bas, compact, pieds devant : pas plus large qu'un stickman debout.
             let mut r = rig(p(-6.0, -9.0), 0.1);
-            r.torso_scale = 0.45;
-            r.neck_scale = 0.3;
+            r.torso_scale = 0.4;
+            r.neck_scale = 1.0;
             r.head_lean = 0.2;
             r.feet = [p(4.5, ANKLE_Y), p(6.0, ANKLE_Y)];
             let s = r.shoulder();

@@ -90,8 +90,9 @@ Les chiffres du guide de style (proportions, 18 % de tête, 4,5 % de trait, 30 %
 | Cycle de course de 24 pas (deux foulées), calculé sur l'âge de la pose ; cycle de l'accroche, main sur main, de 40 pas | `RUN_CYCLE_STEPS`, `HANG_CYCLE_STEPS` | Cycle lié à la vitesse horizontale, ou plus rapide |
 | La course s'anime tant que la pose `Run` dure, même arrêté contre un mur (la pose suit la direction tenue, décision de la tâche 5) ; l'accroche s'anime même à l'arrêt sous le plafond | `pose_rig` (`Pose::Run`, `Pose::Ceiling`) | Figer le cycle quand `vel.x` vaut 0 |
 | Dash : corps penché de 0,2 rad au plus vers l'avant, jambes serrées, bras en arrière (en V derrière le corps quand le dash est vertical). Le guide demande une inclinaison limitée pour rester dans la boîte de 28 px. Dessiné dans le sens horizontal de `dash_dir`, du regard sans direction horizontale | `dash_rig`, `anim_of` | Corps plus couché (la boîte l'interdit tant qu'elle ne change pas) |
-| Double saut : boule rendue par un torse et un cou raccourcis (60 % et 50 %), genoux remontés, bras autour des genoux, corps décollé du sol ; une vraie boule serait plus large que la boîte de 28 px | `Pose::DoubleJump` dans `pose_rig` | Boule plus grosse avec une boîte plus large |
-| Glissade : torse raccourci à 45 %, tête posée presque sur les genoux, pieds devant, pour tenir dans 28 × 48 avec une tête de 17 px | `Pose::Slide` dans `pose_rig` | Corps plus long, donc boîte basse plus haute |
+| Double saut : boule rendue par un torse et un cou raccourcis (60 % et 50 %), corps décollé du sol, genoux montés contre la poitrine (au-dessus des hanches, sous les épaules, dans la boîte), bras autour des genoux. La boîte de 28 px n'est pas ce qui limite : c'est le torse raccourci qui garde la tête dans la boîte | `Pose::DoubleJump` dans `pose_rig` (cibles des pieds et des mains) | Torse à pleine longueur, donc tête hors de la boîte |
+| Glissade : torse raccourci à 40 %, cou à pleine longueur (5,8 px, visible au-delà des bouts arrondis), tête posée presque sur les genoux, pieds devant, pour tenir dans 28 × 48 avec une tête de 17 px | `Pose::Slide` dans `pose_rig` | Torse plus long, donc boîte basse plus haute ; ou cou plus court |
+| Saut mural dessiné selon le signe de `vel.x` (le regard si elle est nulle), pas selon le regard : la pose dure jusqu'au sommet, le regard n'est figé que 8 images. Revers : si la vitesse horizontale change de signe en montant, le dessin se retourne à ce moment | `anim_of`, `skeleton.rs` | Dessiner selon le regard (le dessin se retourne dès qu'on repart vers le mur) ; ou figer le sens à la pose, ce qui demande un champ de plus dans l'état |
 | Plafond : mains au haut de la boîte (y = −96), bras tendus, jambes repliées derrière ; les bras ont le droit de sortir de la boîte | `Pose::Ceiling` dans `pose_rig` | Mains un peu sous le plafond |
 | Les bras sont exemptés du test de boîte, comme le dit le critère 36 | `body_inside_box` | Les inclure : bras plus courts ou collés au corps |
 | Trait de recharge : aussi long que la boîte (28 px), 8 px sous les pieds (donc dans le sol quand le stickman est posé), même épaisseur que le stickman ; la partie vide est dans la teinte sombre du joueur | `BAR_LENGTH`, `BAR_OFFSET` (`skeleton.rs`), `draw_recharge_bar` (`godot/stickman_draw.gd`) | Trait plus court, ou plus bas, ou partie vide invisible |
@@ -99,6 +100,15 @@ Les chiffres du guide de style (proportions, 18 % de tête, 4,5 % de trait, 30 %
 | Couleur du joueur = couleur de la palette (ADR 0005) de même rang que le numéro de joueur, jusqu'au choix de couleur au lobby | `PLAYER_COLORS`, `skeleton.rs` | Couleur choisie au lobby, lue dans l'état de la partie |
 | Teinte sombre des membres éloignés : chaque canal × 0,70, arrondi (cyan : `#1894A7`) | `FAR_DARKEN`, `far_tint` | Assombrir en luminosité (HSV) plutôt qu'en RGB |
 | Poses de la planche et du jeu : la boîte (96 ou 48) est déduite de la pose pour le dessin ; un test de simulation vérifie que le dessin tient dans la boîte exposée sur 24 000 pas aux entrées aléatoires | `skeleton.rs`, test `real_poses_fit_the_box_the_simulation_reports` | Passer la hauteur de la boîte du dernier pas à `skeleton()` |
+
+À juger sur les captures (Hugo) :
+
+- Dash presque debout : la boîte de 28 px interdit de le coucher, il se lit « penché, bras en arrière ».
+- Dash vers le haut : proche de l'arrêt, avec les bras en V derrière le corps.
+- Poses bras levés (saut, plafond, saut mural) : distinguées surtout par le décor (sol, plafond, mur).
+- Étirement : un redressement (de genoux pliés à jambes serrées), pas un allongement.
+- Glissade murale : peut se lire comme « grimper » (une main contre le mur, corps debout).
+- Trait de recharge : cyan peu lisible sur le sol clair `#F2F2F2`, car il est posé dans le sol.
 
 ## Effets à connaître avant les essais
 

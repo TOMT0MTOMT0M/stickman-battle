@@ -21,7 +21,7 @@ var _arena := 0
 ## Lus une seule fois au lancement (ADR 0006, section 4), puis seulement dessinés.
 var _frame := Rect2()
 var _solids: Array[Rect2] = []
-## Pose lue (SimDisplay.player_pose) pour chaque stickman au dernier dessin : display_smoke.gd
+## Pose lue (SimDisplay.player_pose) pour chaque stickman au dernier dessin : skeleton_test.gd
 ## vérifie que le dessin lit bien la pose exposée.
 var _drawn_pose: Array[int] = []
 
