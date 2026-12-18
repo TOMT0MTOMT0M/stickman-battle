@@ -6,6 +6,7 @@ use sb_replay::Game;
 use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, StepInput, Vertical};
 
 use crate::duel;
+use crate::duel_steam;
 use crate::game_loop::StepError;
 use crate::host::{Host, Shown, Start};
 use crate::input_reader::InputReader;
@@ -382,6 +383,30 @@ impl SimDisplay {
             self.provoke_panic = false;
         }
         outcome(result)
+    }
+
+    /// Lance un duel au Sabre par Steam (`--duel=steam --peer=<identifiant>`, spec 003 critère
+    /// 55, `duel_steam.rs`), ou, `peer` vide, initialise Steam pour donner l'identifiant du
+    /// joueur local. Dictionnaire : `ok`, `message`, `duel` (vrai si la partie locale est
+    /// remplacée) et `steam_id` (texte, vide sans Steam). Un refus ne touche à rien.
+    #[func]
+    fn start_duel_steam(&mut self, peer: GString) -> VarDictionary {
+        let result = duel_steam::start_steam(&mut self.host, &peer.to_string());
+        let started = result.as_ref().ok().cloned();
+        if started.as_ref().is_some_and(|s| s.duel) {
+            self.provoke_panic = false;
+        }
+        let mut d = outcome(result.map(|s| s.message));
+        d.set("duel", started.as_ref().is_some_and(|s| s.duel));
+        let id = started.map_or(String::new(), |s| s.local_id.0.to_string());
+        d.set("steam_id", &GString::from(&id).to_variant());
+        d
+    }
+
+    /// Vrai si ce binaire est compilé avec la feature `steam`.
+    #[func]
+    fn steam_build() -> bool {
+        duel_steam::steam_build()
     }
 
     /// Pas rejoués depuis le début du duel (rollbacks), 0 hors ligne. Lu par le test à deux hôtes.

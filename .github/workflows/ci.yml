@@ -78,3 +78,10 @@ jobs:
         run: |
           cargo clippy --locked -p sb_net --all-targets --features steam -- -D warnings
           cargo build --locked -p sb_net --all-targets --features steam
+      - name: Steam duel bridge builds and passes Clippy (never run)
+        # Spec 003, criterion 53 (task 16): sb_godot with its `steam` feature, which only turns on
+        # sb_net's. Built with its tests, linked to the Steam library, nothing run. Placed after the
+        # Godot smoke test, which uses the default bridge without Steam.
+        run: |
+          cargo clippy --locked -p sb_godot --all-targets --features steam -- -D warnings
+          cargo build --locked -p sb_godot --all-targets --features steam
