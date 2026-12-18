@@ -328,6 +328,93 @@ fn landing_without_a_slide_to_come_shows_the_normal_pose() {
     }
 }
 
+// Un dash pendant une glissade au sol la finit (critère 19) : un saut pressé pendant ce dash,
+// au même pas ou au pas suivant, est un dash-saut et non un saut de glissade. Pose `Jump`, même
+// Bas tenu, et jamais `Slide` en l'air ensuite. À droite et à gauche.
+#[test]
+fn a_dash_jump_from_a_ground_slide_shows_jump() {
+    for s in [1, -1] {
+        for jump_step in [2, 3] {
+            let ctx = format!("{s} {jump_step}");
+            let solids = world(&[], s);
+            let rec = play_among(start(&solids, s), &solids, 150, |t, _| {
+                let jump = if t == jump_step { PRESS } else { NONE };
+                act(towards(s), DOWN, jump, t == 2)
+            });
+            assert!(rec[1].sliding && rec[1].pose == Pose::Slide, "{ctx}");
+            if jump_step == 3 {
+                let d = &rec[2];
+                assert!(
+                    !d.sliding && d.dash_left > 0 && d.pose == Pose::Dash,
+                    "{ctx}: {d:?}"
+                );
+            }
+            let j = usize::try_from(jump_step).unwrap();
+            let p = &rec[j];
+            assert_eq!(
+                (p.pose, p.pose_since),
+                (Pose::Jump, jump_step),
+                "{ctx}: {p:?}"
+            );
+            assert!(
+                p.vel.x.abs() > RUN_SPEED && p.vel.y < 0,
+                "a dash-jump: {p:?}"
+            );
+            assert_eq!(p.dash_left, 0, "{ctx}");
+            let landing = landing_after(&rec, j + 1);
+            for t in j..landing {
+                assert_ne!(rec[t].pose, Pose::Slide, "{ctx} step {t}");
+                assert!(!rec[t].on_ground, "{ctx} step {t}");
+            }
+        }
+    }
+}
+
+// Réapparition (sortie par le bas, dans le vide de l'arène) pendant la pose de glissade gardée :
+// l'état repart de zéro, pose `Idle`, et Bas toujours tenu, aucun `Slide` en l'air ensuite, même
+// après un saut. Saut de glissade au bord du vide, Bas seul : la vitesse retombe en l'air et le
+// stickman tombe dans le vide.
+#[test]
+fn a_respawn_ends_the_slide_pose_kept_in_the_air() {
+    let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
+    game.place(
+        0,
+        Vec2 {
+            x: (VOID_PX.0 - 5) * PX,
+            y: FLOOR_Y,
+        },
+    );
+    game.player_mut(0).vel.x = RUN_SPEED;
+    assert!(game.player(0).on_ground);
+    let down_only = |jump| act(N, DOWN, jump, false);
+    let p = adv(&mut game, act(R, DOWN, NONE, false));
+    assert!(p.sliding, "{p:?}");
+    let p = adv(&mut game, down_only(PRESS));
+    assert_eq!(p.pose, Pose::Slide, "slide jump: {p:?}");
+    let mut kept = 0;
+    let respawn = loop {
+        let p = adv(&mut game, down_only(NONE));
+        if p == game.spawned_state(game.step()) {
+            break game.step();
+        }
+        assert_air_slide(&p, "over the void");
+        kept += 1;
+        assert!(game.step() < 300);
+    };
+    assert!(kept > 20, "{kept} steps kept over the void");
+    assert_eq!(game.player(0).pose, Pose::Idle);
+    // Down held from the start point, then a jump with Down held: never Slide in the air.
+    let mut rec = Vec::new();
+    for t in respawn + 1..respawn + 80 {
+        let jump = if t == respawn + 10 { PRESS } else { NONE };
+        rec.push(adv(&mut game, down_only(jump)));
+    }
+    assert!(rec.iter().any(|p| !p.on_ground));
+    for p in &rec {
+        assert_ne!(p.pose, Pose::Slide, "{p:?}");
+    }
+}
+
 /// Chain of slide jumps on the track, Down and the direction held from the start: the first
 /// at step 2, each next one at the step after the landing. Records every step until 10 steps
 /// after the landing of the last jump, and returns the take-off steps.
@@ -458,10 +545,14 @@ fn write_movement(p: &PlayerState, sum: &mut Checksum) {
 
 /// Movement of the scripted chains and of drawn games, step by step, folded into one sum. With
 /// `pose_blind`, the pose is wiped after every step: whatever the pose was, the rest must not
-/// change.
-fn movement_print(pose_blind: bool) -> (u64, Vec<PlayerState>) {
+/// change. Also returns the steps in the air with the slide pose kept (standing box), in the
+/// scripted chains and in the drawn games (always 0 with `pose_blind`).
+fn movement_print(pose_blind: bool) -> (u64, Vec<PlayerState>, [u32; 2]) {
     let mut sum = Checksum::new();
     let mut all = Vec::new();
+    let mut kept = [0; 2];
+    let kept_in_the_air =
+        |p: &PlayerState| u32::from(p.pose == Pose::Slide && !p.low_box && !p.on_ground);
     let mut keep = |p: &PlayerState, sum: &mut Checksum| {
         write_movement(p, sum);
         let mut q = p.clone();
@@ -484,6 +575,7 @@ fn movement_print(pose_blind: bool) -> (u64, Vec<PlayerState>) {
                 if press { PRESS } else { NONE },
                 false,
             )]);
+            kept[0] += kept_in_the_air(game.player(0));
             if pose_blind {
                 game.player_mut(0).pose = Pose::Idle;
                 game.player_mut(0).pose_since = 0;
@@ -500,6 +592,7 @@ fn movement_print(pose_blind: bool) -> (u64, Vec<PlayerState>) {
         let mut game = Sandbox::new(1, 7, arena);
         for input in drawn_inputs(seed, 4000) {
             game.advance(&[input]);
+            kept[1] += kept_in_the_air(game.player(0));
             if pose_blind {
                 game.player_mut(0).pose = Pose::Idle;
                 game.player_mut(0).pose_since = 0;
@@ -507,7 +600,7 @@ fn movement_print(pose_blind: bool) -> (u64, Vec<PlayerState>) {
             keep(game.player(0), &mut sum);
         }
     }
-    (sum.finish(), all)
+    (sum.finish(), all, kept)
 }
 
 /// Value of `movement_print(false)` computed on `main` at 8d7cba4, before the slide pose in
@@ -520,15 +613,17 @@ const MOVEMENT_PRINT_BEFORE: u64 = 0xc0ea_19e0_dbd5_6f61;
 // mouvement).
 #[test]
 fn movement_is_unchanged_by_the_slide_pose() {
-    let (print, states) = movement_print(false);
-    let (blind_print, blind_states) = movement_print(true);
+    let (print, states, kept) = movement_print(false);
+    let (blind_print, blind_states, _) = movement_print(true);
     assert_eq!(states.len(), blind_states.len());
     for (k, (a, b)) in states.iter().zip(&blind_states).enumerate() {
         assert_eq!(a, b, "state {k}");
     }
     assert_eq!(print, blind_print);
-    // The drawn games do go through slide jumps held in the air.
+    // The scripted chains and the drawn games do go through slide jumps held in the air.
     assert!(states.len() > 16_000);
+    std::println!("steps with the slide pose kept in the air: {kept:?}");
+    assert!(kept[0] > 100 && kept[1] > 0, "{kept:?}");
     assert_eq!(
         print, MOVEMENT_PRINT_BEFORE,
         "movement print {print:#018x} differs from main"

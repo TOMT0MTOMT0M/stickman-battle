@@ -963,13 +963,23 @@ fn random_run(
             let (prev, input) = (&before[slot], &inputs[slot]);
             // The box never enters a solid; a low box always shows Slide, and the standing box
             // shows Slide only when kept after a slide jump, Down held and no ground slide
-            // (asked by Tom on 18 December 2026); Ceiling exactly when hanging.
+            // (asked by Tom on 18 December 2026): either this step is a slide jump (a jump, the
+            // pose restarted, from a ground slide), or the previous step already showed Slide.
+            // A Slide coming back after Down was let go (Jump or Fall in between) fails here.
+            // The slide may have started at this very step, before the jump: the slide jump is
+            // then seen by its cooldown, started at this step (24, lowered by 1 at its end).
+            // Ceiling exactly when hanging.
             assert!(solids.iter().all(|r| !p.body_box().overlaps(r)), "{p:?}");
             assert!(!p.low_box || p.pose == Pose::Slide, "{p:?}");
             if p.pose == Pose::Slide && !p.low_box {
+                let slide_jump = prev.on_ground
+                    && p.pose_since == game.step()
+                    && p.slide_cooldown == SLIDE_COOLDOWN_STEPS - 1;
                 assert!(
-                    input.direction.vertical == Vertical::Down && !p.sliding,
-                    "{p:?}"
+                    input.direction.vertical == Vertical::Down
+                        && !p.sliding
+                        && (slide_jump || prev.pose == Pose::Slide),
+                    "{prev:?} -> {p:?}"
                 );
             }
             assert!(!p.sliding || p.low_box, "{p:?}");
