@@ -1,12 +1,23 @@
 //! Transport UDP (spec 003, critère 39 ; ADR 0010, point 4) : un `std::net::UdpSocket` non
 //! bloquant, lié à une adresse locale, et une table `PeerId` → adresse. Sert au duel sur la
-//! boucle locale (deux fenêtres sur un PC) et aux tests ; aucune garantie hors d'un réseau de
-//! confiance (ni chiffrement, ni contrôle de l'expéditeur au-delà de son adresse).
+//! boucle locale (deux fenêtres sur un PC) et aux tests. Jamais présenté comme utilisable hors
+//! d'un réseau de confiance : ni chiffrement, ni contrôle de l'expéditeur au-delà de son
+//! adresse ; sous Windows, un autre programme de la même machine peut même se lier au port d'un
+//! pair et l'usurper (pas de `SO_EXCLUSIVEADDRUSE`).
+//!
+//! « Sans panique » vaut pour ce transport, jusqu'au `Message` de GGRS rendu à la session. Pas
+//! au-delà : un message `Input` bien formé pour `bincode`, venu de l'adresse du pair avec le bon
+//! numéro magique, peut faire paniquer GGRS 0.13.0 quand il décode les entrées (`bitfield-rle`
+//! 0.2.1 alloue la longueur de série annoncée, sans borne). Pour l'UDP, c'est le risque accepté
+//! de l'ADR 0010 (boucle locale, réseau de confiance) ; pour Steam, voir l'ADR 0012.
 //!
 //! Le `UdpNonBlockingSocket` de GGRS n'est pas repris : son adresse est une `SocketAddr`, alors
 //! que `DuelSession` prend un `NonBlockingSocket<PeerId>` pour tous ses transports (ADR 0010).
 //!
-//! La table se remplit par `add_peer`, avant de donner le socket à la session.
+//! La table se remplit par `add_peer`, avant de donner le socket à la session. Une adresse de
+//! pair doit être de la famille de l'adresse locale (IPv4 ou IPv6) : un socket lié à `[::]`
+//! verrait un pair IPv4 sous une adresse IPv6 mappée et ne le reconnaîtrait jamais. Les
+//! adresses se comparent par adresse IP et port seulement (ni `flowinfo` ni `scope_id`).
 //!
 //! - **Format** : chaque message de GGRS est un paquet, sérialisé par `bincode` 1.3.3 avec les
 //!   options de `bincode::serialize` (entiers de taille fixe, petit-boutiste), plus une limite de
@@ -19,7 +30,9 @@
 //!   Un paquet d'une adresse absente de la table, plus long que `MAX_PACKET` ou illisible est
 //!   jeté et compté, sans panique ni erreur. Une erreur de réception autre que « rien en
 //!   attente » est comptée et la lecture continue : sous Windows, un pair pas encore lancé ou
-//!   parti renvoie une erreur de connexion refusée à la réception qui suit un envoi vers lui.
+//!   parti renvoie une erreur de connexion refusée à la réception qui suit un envoi vers lui, et
+//!   un datagramme plus long que le tampon rend une erreur (il est jeté par le système, compté
+//!   dans `receive_failed`) là où Linux le tronque (compté dans `unreadable`).
 //! - **Mémoire** : le tampon est fixe et le nombre de paquets lus par appel borné. La
 //!   désérialisation ne lit jamais au-delà du paquet ; une longueur de vecteur mensongère ne fait
 //!   réserver à `serde` qu'1 Mio au plus, rendu aussitôt, puis le paquet est jeté.
@@ -57,9 +70,12 @@ pub struct UdpStats {
     pub received: u64,
     /// Packets from an address absent from the table: dropped.
     pub unknown_source: u64,
-    /// Packets from a peer that are not one whole GGRS message, or too long: dropped.
+    /// Packets from a peer that are not one whole GGRS message, or longer than `MAX_PACKET`
+    /// but no longer than the buffer: dropped. A datagram longer than the buffer lands here on
+    /// Linux (truncated), in `receive_failed` on Windows.
     pub unreadable: u64,
-    /// Receive errors other than "nothing waiting": counted, reading goes on.
+    /// Receive errors other than "nothing waiting": counted, reading goes on. On Windows, also
+    /// a datagram longer than the buffer, which the system drops.
     pub receive_failed: u64,
 }
 
@@ -68,8 +84,9 @@ pub struct UdpPeerSocket {
     socket: UdpSocket,
     /// `(peer, address)` of every peer, in the order given.
     peers: Vec<(PeerId, SocketAddr)>,
-    /// One byte more than `MAX_PACKET`, to tell a packet too long (truncated by some systems)
-    /// from one of exactly `MAX_PACKET` bytes.
+    /// One byte more than `MAX_PACKET`, to tell a packet too long from one of exactly
+    /// `MAX_PACKET` bytes. Longer datagrams: truncated to it (Linux) or a receive error
+    /// (Windows).
     buffer: Box<[u8]>,
     /// Reused serialization buffer.
     out: Vec<u8>,
@@ -93,13 +110,21 @@ impl UdpPeerSocket {
         })
     }
 
-    /// Adds `peer`, reached at `address`, to the table. Error (`InvalidInput`): the table
-    /// already has this identifier or this address.
+    /// Adds `peer`, reached at `address`, to the table. Errors (`InvalidInput`): `address` is
+    /// not of the family of the local address (IPv4 or IPv6), or the table already has this
+    /// identifier or this address (IP and port).
     pub fn add_peer(&mut self, peer: PeerId, address: SocketAddr) -> io::Result<()> {
+        let local = self.socket.local_addr()?;
+        if local.is_ipv4() != address.is_ipv4() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{peer:?} at {address}: not of the family of the local address {local}"),
+            ));
+        }
         if let Some(&(other, _)) = self
             .peers
             .iter()
-            .find(|&&(known, known_address)| known == peer || known_address == address)
+            .find(|&&(known, known_address)| known == peer || same_endpoint(known_address, address))
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -129,9 +154,14 @@ impl UdpPeerSocket {
     fn peer_at(&self, address: SocketAddr) -> Option<PeerId> {
         self.peers
             .iter()
-            .find(|&&(_, known)| known == address)
+            .find(|&&(_, known)| same_endpoint(known, address))
             .map(|&(peer, _)| peer)
     }
+}
+
+/// Same IP address and port: `flowinfo` and `scope_id` of IPv6 addresses do not count.
+fn same_endpoint(a: SocketAddr, b: SocketAddr) -> bool {
+    (a.ip(), a.port()) == (b.ip(), b.port())
 }
 
 /// `bincode::serialize` options (fixed-size integers, little endian), bounded to `MAX_PACKET`
@@ -177,7 +207,8 @@ impl NonBlockingSocket<PeerId> for UdpPeerSocket {
             };
             let message = match self.buffer.get(..length) {
                 Some(packet) if length <= MAX_PACKET => wire().deserialize::<Message>(packet).ok(),
-                // Too long: truncated to the buffer by the system, or would have been.
+                // Longer than `MAX_PACKET`, up to the buffer: on Linux, longer datagrams are
+                // truncated to it and land here too (on Windows, a receive error above).
                 _ => None,
             };
             match message {
@@ -195,7 +226,7 @@ impl NonBlockingSocket<PeerId> for UdpPeerSocket {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::{IpAddr, Ipv4Addr};
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddrV6};
     use std::time::{Duration, Instant};
 
     const A: PeerId = PeerId(10);
@@ -346,12 +377,14 @@ mod tests {
             !got.is_empty() && stats.unknown_source >= 2
         });
         assert_eq!(got, vec![(B, message(4))]);
-        assert_eq!(a.stats().unknown_source, 2);
+        // Au moins : un autre test qui tourne en même temps peut envoyer vers un port relâché
+        // que le système vient de redonner à celui-ci.
+        assert!(a.stats().unknown_source >= 2, "{:?}", a.stats());
         assert_eq!(a.stats().unreadable, 0);
     }
 
     // Critère 39 : un paquet du pair illisible (octets quelconques, message tronqué, octets en
-    // trop, variante inconnue, vide, plus long que la limite, longueur de vecteur mentieuse)
+    // trop, variante inconnue, vide, plus long que la limite, longueur de vecteur mensongère)
     // est jeté, sans panique ; le message lisible qui suit passe.
     #[test]
     fn a_corrupt_or_truncated_packet_is_dropped() {
@@ -410,6 +443,58 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::AddrInUse, "{error}");
     }
 
+    // Datagramme plus long que le tampon : Linux le tronque (illisible), Windows rend une
+    // erreur de réception (WSAEMSGSIZE). Dans les deux cas il est jeté et la lecture continue.
+    #[test]
+    fn a_datagram_longer_than_the_buffer_is_dropped() {
+        let peer = raw();
+        let mut a = socket(&[(B, peer.local_addr().unwrap())]);
+        let to_a = a.local_addr().unwrap();
+        peer.send_to(&vec![7; 3 * MAX_PACKET], to_a).unwrap();
+        peer.send_to(&bincode::serialize(&message(5)).unwrap(), to_a)
+            .unwrap();
+        let got = receive_until(&mut a, |got, _| !got.is_empty());
+        assert_eq!(got, vec![(B, message(5))]);
+        let stats = a.stats();
+        assert_eq!(stats.unreadable + stats.receive_failed, 1, "{stats:?}");
+    }
+
+    // Un message de plus de `MAX_PACKET` octets une fois sérialisé n'est pas envoyé. GGRS n'en
+    // produit pas dans un duel : on en lit un, sans limite, depuis sa forme `bincode`.
+    #[test]
+    fn a_message_too_large_is_not_sent() {
+        let (mut a, mut b) = pair();
+        let huge: Message = bincode::deserialize(&input_bytes(2, &[3; MAX_PACKET])).unwrap();
+        a.send_to(&huge, &B);
+        a.send_to(&message(2), &B);
+        let got = receive_until(&mut b, |got, _| !got.is_empty());
+        assert_eq!(got, vec![(A, message(2))]);
+        assert_eq!((a.stats().too_large, a.stats().sent), (1, 1));
+    }
+
+    // Une adresse de pair d'une autre famille que l'adresse locale est refusée : un socket lié
+    // en IPv6 ne reconnaîtrait jamais un pair IPv4 (adresse mappée), et inversement.
+    #[test]
+    fn a_peer_of_another_family_is_an_error() {
+        let mut a = socket(&[]);
+        let v6 = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 40_001);
+        let error = a.add_peer(B, v6).expect_err("refused");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{error}");
+        assert!(a.peers.is_empty());
+    }
+
+    // Les adresses se comparent par adresse IP et port : `flowinfo` et `scope_id` d'une
+    // adresse IPv6 ne comptent pas.
+    #[test]
+    fn addresses_compare_by_ip_and_port() {
+        let plain = SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 5000, 0, 0));
+        let decorated = SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 5000, 7, 3));
+        assert!(same_endpoint(plain, decorated));
+        let other_port = SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 5001, 0, 0));
+        assert!(!same_endpoint(plain, other_port));
+        assert!(!same_endpoint(loopback(5000), plain));
+    }
+
     #[test]
     fn two_peers_with_the_same_identifier_or_address_are_an_error() {
         let one = loopback(40_001);
@@ -424,7 +509,9 @@ mod tests {
     }
 
     // Un pair parti (port fermé) ne casse ni l'envoi ni la réception : sous Windows, l'envoi
-    // vers lui fait échouer la réception suivante, qui continue.
+    // vers lui fait échouer la réception suivante, qui continue. Le port relâché peut être
+    // redonné à un autre test qui tourne en même temps : les autres tests ne comptent donc les
+    // paquets d'adresses inconnues qu'en « au moins ».
     #[test]
     fn a_peer_that_is_gone_does_not_stop_the_others() {
         let gone = raw().local_addr().unwrap();
@@ -445,48 +532,49 @@ mod tests {
         assert_eq!(got, vec![(C, message(8))]);
     }
 
-    // Réception bornée : au plus `MAX_PACKETS_PER_RECEIVE` paquets par appel ; le reste attend
-    // l'appel suivant. Les paquets jetés comptent dans la borne. Sur la boucle locale, un paquet
-    // est en file dès la fin de son envoi ; la pause avant la première lecture n'est qu'une
-    // marge large.
+    // Réception bornée : au plus `MAX_PACKETS_PER_RECEIVE` paquets traités par appel, jetés
+    // compris ; le reste attend l'appel suivant. Envoi par lots de 12, chacun suivi d'une
+    // petite pause, sans lecture : 84 paquets de 6 octets tiennent largement dans la file du
+    // système, mais le test tolère quelques pertes. Il demande seulement plus que la borne en
+    // file : le premier appel en traite exactement la borne, les suivants le reste.
     #[test]
     fn one_reception_reads_a_bounded_number_of_packets() {
         let peer = raw();
         let mut a = socket(&[(B, peer.local_addr().unwrap())]);
         let to_a = a.local_addr().unwrap();
         let count = MAX_PACKETS_PER_RECEIVE + 20;
-        for sent in 0..count {
-            let packet = if sent < 10 {
-                b"garbage".to_vec()
-            } else {
-                bincode::serialize(&message(u16::try_from(sent).unwrap())).unwrap()
-            };
-            peer.send_to(&packet, to_a).unwrap();
+        for batch in (0..count).collect::<Vec<_>>().chunks(12) {
+            for &sent in batch {
+                let packet = if sent < 10 {
+                    b"garbage".to_vec()
+                } else {
+                    bincode::serialize(&message(u16::try_from(sent).unwrap())).unwrap()
+                };
+                peer.send_to(&packet, to_a).unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(2));
         }
         std::thread::sleep(Duration::from_millis(100));
+        let handled = |stats: UdpStats| {
+            stats.received + stats.unreadable + stats.unknown_source + stats.receive_failed
+        };
         let first = a.receive_all_messages();
         assert_eq!(
-            first.len() as u64 + a.stats().unreadable,
+            handled(a.stats()),
             MAX_PACKETS_PER_RECEIVE as u64,
-            "the first call reads exactly the bound: {:?}",
+            "the first call handles exactly the bound: {:?}",
             a.stats()
         );
+        assert!(first.len() <= MAX_PACKETS_PER_RECEIVE);
         let start = Instant::now();
-        let mut calls = vec![first.len()];
-        let mut total = MAX_PACKETS_PER_RECEIVE as u64;
-        while total < count as u64 {
+        while handled(a.stats()) <= MAX_PACKETS_PER_RECEIVE as u64 {
             std::thread::sleep(Duration::from_millis(1));
-            let got = a.receive_all_messages();
-            calls.push(got.len());
-            total = a.stats().received + a.stats().unreadable;
-            assert!(
-                start.elapsed() < DEADLINE,
-                "{total} of {count}: {:?}",
-                a.stats()
-            );
+            let before = handled(a.stats());
+            a.receive_all_messages();
+            assert!(handled(a.stats()) - before <= MAX_PACKETS_PER_RECEIVE as u64);
+            assert!(start.elapsed() < DEADLINE, "{:?}", a.stats());
         }
-        assert!(calls.iter().all(|&got| got <= MAX_PACKETS_PER_RECEIVE));
-        assert_eq!(a.stats().unreadable, 10);
-        assert_eq!(a.stats().received, count as u64 - 10);
+        assert!(a.stats().unreadable <= 10);
+        assert!(a.stats().received >= 1);
     }
 }
