@@ -8,7 +8,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use sb_replay::{Advance, Divergence, Game, Playback, Replay, Verdict};
-use sb_sim::Sandbox;
 
 use crate::view::StepClock;
 
@@ -98,8 +97,8 @@ impl PlaybackSession {
     }
 
     /// Le jeu rejoué, tel qu'il est après les pas joués.
-    pub fn sandbox(&self) -> Option<&Sandbox> {
-        self.playback.game().as_sandbox()
+    pub fn game(&self) -> &Game {
+        self.playback.game()
     }
 
     pub fn alpha(&self) -> f64 {
@@ -377,7 +376,7 @@ pub(crate) mod tests {
             play.run_frame(STEP);
             assert_eq!(play.step(), original.step());
             let a = original.as_sandbox().unwrap();
-            let b = play.sandbox().unwrap();
+            let b = play.game().as_sandbox().unwrap();
             assert_eq!(a.view(0).pos, b.view(0).pos, "step {}", original.step());
             assert_eq!(a.checksum(), b.checksum());
         }
