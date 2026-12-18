@@ -354,6 +354,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "ggrs",
+ "sb_replay",
  "sb_sim",
  "serde",
 ]
