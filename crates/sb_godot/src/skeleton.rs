@@ -518,8 +518,17 @@ pub const BAR_OFFSET: f64 = 8.0;
 /// Remplissage du trait dans [0, 1] : plein (1) quand le dash est prêt (`dash_cooldown` = 0),
 /// proportionnel sinon (ADR 0006 : `(90 - dash_cooldown) / 90`).
 pub fn recharge_fill(dash_cooldown: u8) -> f64 {
-    let total = f64::from(DASH_COOLDOWN_STEPS);
-    (total - f64::from(dash_cooldown.min(DASH_COOLDOWN_STEPS))) / total
+    recharge_fill_of(dash_cooldown, DASH_COOLDOWN_STEPS)
+}
+
+/// Même remplissage pour une recharge totale de `max` pas (`dash_cooldown_max` de la vue du
+/// combattant au Sabre : 60). Un `max` nul rend 1 (rien à attendre).
+pub fn recharge_fill_of(dash_cooldown: u8, max: u8) -> f64 {
+    if max == 0 {
+        return 1.0;
+    }
+    let total = f64::from(max);
+    (total - f64::from(dash_cooldown.min(max))) / total
 }
 
 /// Extrémités du trait de recharge pour un stickman dont les pieds sont en `feet`.
