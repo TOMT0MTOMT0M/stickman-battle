@@ -289,9 +289,11 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             };
             let (advance, confirmed, skip) = self.guarded(|session| {
                 let advance = session.advance(input);
+                let skip = session.skip_frames();
                 // Après chaque `advance`, même sans enregistrement : sinon le journal grossit.
+                // En dernier : une panique de ce qui précède ne perd pas des pas déjà pris.
                 let confirmed = session.take_confirmed();
-                (advance, confirmed, session.skip_frames())
+                (advance, confirmed, skip)
             })?;
             self.record(confirmed);
             self.skip_left = self.skip_left.max(skip);
@@ -377,9 +379,10 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                     _ => 0,
                 },
             },
-            SessionStatus::Failed => OnlineStatus::Failed(
-                error.map_or_else(|| "session failed".to_owned(), |e| e.to_string()),
-            ),
+            SessionStatus::Failed => OnlineStatus::Failed(error.map_or_else(
+                || "la session est arrêtée".to_owned(),
+                |e| online_texts::net_error_text(&e),
+            )),
             other => convert(other),
         };
         if self.status.is_final() {
@@ -1093,13 +1096,47 @@ mod tests {
     }
 
     #[test]
-    fn the_ping_is_read_at_each_frame_and_cleared_at_the_end() {
-        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+    fn the_ping_is_none_at_first_then_a_real_measure_then_none_again_at_the_end() {
+        let duel = DuelSettings {
+            disconnect_notify_delay: Duration::from_millis(400),
+            disconnect_timeout: Duration::from_millis(900),
+            ..DuelSettings::default()
+        };
+        let mut pair = sabre_pair(LinkSettings::default(), duel);
         assert_eq!(pair.loops[0].ping_ms(), None);
-        pair.run(30);
-        // Hors ligne ou pas encore mesuré, le ping vaut `None` ou une valeur : il vient de la session.
-        let expected = pair.loops[0].session_mut().unwrap().ping_ms();
-        assert_eq!(pair.loops[0].ping_ms().is_some(), expected.is_some());
+        assert_eq!(online_texts::ping_text(None), "Ping : —");
+        // GGRS ne rend rien pendant la première seconde : on attend le temps réel nécessaire.
+        pair.run_until("a ping measure", |p| {
+            p.loops.iter().all(|l| l.ping_ms().is_some())
+        });
+        for (slot, looped) in pair.loops.iter_mut().enumerate() {
+            let from_session = looped.session_mut().unwrap().ping_ms();
+            let ping = looped.ping_ms();
+            assert_eq!(ping, from_session, "the loop reads the session's ping");
+            let hud = online_texts::hud(&looped.status(), Some(slot), ping);
+            let text = &hud.ping;
+            assert!(text.starts_with("Ping : ") && text.contains("ms"), "{text}");
+            assert!(hud.warning.is_none(), "memory transport: far under 150 ms");
+            assert!(ping.unwrap() < 50, "no delay on the memory link");
+        }
+        // Fin du duel : le ping redevient `None`, et le texte « — ».
+        pair.link.set_cut(Cut::Both);
+        pair.run_until("final state", |p| p.loops[0].status().is_final());
+        assert_eq!(pair.loops[0].ping_ms(), None);
+        let hud = online_texts::hud(&pair.loops[0].status(), Some(0), pair.loops[0].ping_ms());
+        assert_eq!(hud.ping, "Ping : —");
+    }
+
+    #[test]
+    fn a_ping_above_150_ms_puts_the_warning_in_the_hud() {
+        let calm = online_texts::hud(&OnlineStatus::Running, Some(0), Some(150));
+        assert!(calm.warning.is_none() && calm.ping == "Ping : 150 ms");
+        let slow = online_texts::hud(&OnlineStatus::Running, Some(0), Some(200));
+        assert!(slow.warning.as_deref().is_some_and(|w| w.contains("150")));
+        assert_eq!(slow.ping, "Ping : 200 ms");
+        // Sans mesure : « — » et pas d'avertissement, même en synchronisation.
+        let sync = online_texts::hud(&OnlineStatus::Synchronizing, Some(0), None);
+        assert!(sync.warning.is_none() && sync.ping == "Ping : —");
     }
 
     #[test]
@@ -1202,6 +1239,21 @@ mod tests {
         assert!(!host.online_active());
         assert!(host.start(crate::host::Start::sabre()));
         assert!(!host.is_online());
+        // La partie neuve a son propre enregistrement, vide, à son en-tête ; F5 n'y est pas refusé.
+        let fresh = host.recording().unwrap();
+        assert_eq!(fresh.step_count(), 0);
+        assert_eq!(fresh.replay().unwrap().header().game, GameSetup::Sabre);
+        assert!(host.recording_refusal().is_none());
+        // Pareil pour un bac à sable.
+        let sandbox = crate::host::Start::sandbox(1, 3, sb_sim::ArenaId::TestArena);
+        assert!(host.start(sandbox));
+        let fresh = host.recording().unwrap();
+        assert_eq!(fresh.step_count(), 0);
+        assert!(matches!(
+            fresh.replay().unwrap().header().game,
+            GameSetup::Sandbox { .. }
+        ));
+        assert!(host.recording_refusal().is_none());
     }
 
     /// Le nombre de pas de l'enregistrement et le dernier pas confirmé vu par les tests.
@@ -1270,13 +1322,23 @@ mod tests {
         );
         pair.loops[0].stop_recording_after(250);
         pair.loops[1].stop_recording_after(250);
-        pair.run_until("250 steps confirmed", |p| {
-            recorded(p, 0) >= 250 && recorded(p, 1) >= 250
-        });
-        for t in 0..40 {
+        // Des entrées différentes avant le pas d'arrêt : des prédictions fausses, donc des
+        // rollbacks, et le fichier vient pourtant des seuls pas confirmés.
+        let mut t = 0;
+        while recorded(&pair, 0) < 250 || recorded(&pair, 1) < 250 {
+            script(&mut pair, t);
+            pair.tour([true; 2]);
+            t += 1;
+            assert!(t < 5000, "250 steps confirmed");
+        }
+        for t in t..t + 40 {
             script(&mut pair, t);
             pair.tour([true; 2]);
         }
+        assert!(
+            pair.replayed.iter().sum::<usize>() > 0,
+            "rollbacks happened"
+        );
         assert!(recorded(&pair, 0) == 250 && recorded(&pair, 1) == 250);
         let files: Vec<Vec<u8>> = (0..2)
             .map(|s| {
