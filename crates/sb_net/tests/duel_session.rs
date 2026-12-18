@@ -273,11 +273,12 @@ fn a_full_prediction_window_takes_each_local_input_once() {
     for (slot, side) in duel.sides.iter().enumerate() {
         let log = side.log.borrow();
         let presses = |inputs: &mut dyn Iterator<Item = StepInput>| {
-            inputs.fold([0; 3], |count, input| {
+            inputs.fold([0; 4], |count, input| {
                 [
                     count[0] + usize::from(input.jump.pressed),
                     count[1] + usize::from(input.action.pressed),
                     count[2] + usize::from(input.defense.pressed),
+                    count[3] + usize::from(input.parry.pressed),
                 ]
             })
         };

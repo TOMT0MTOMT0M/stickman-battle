@@ -78,7 +78,7 @@ Précisions données ensuite par Tom, le même soir :
 **Parade sur sa propre commande**
 
 10. Le format des entrées gagne un quatrième bouton, la parade (ADR à écrire, bits libres de l'ADR 0006). Les replays existants du bac à sable restent lisibles.
-11. La parade s'ouvre que le joueur tienne une direction ou non, au sol comme en l'air, en état neutre et hors temps mort du dash.
+11. La parade s'ouvre sur l'appui du bouton (`parry.pressed`, jamais sur le bouton seulement tenu : ADR 0013), que le joueur tienne une direction ou non, au sol comme en l'air, en état neutre et hors temps mort du dash.
 12. Commandes : parade sur clic droit et, à la manette, B ; dash sur Maj et gâchette droite (P : la manette n'a pas été précisée). Le dash garde ses règles (recharge de 60 pas, temps mort de 6 pas).
 13. Parade et dash pressés au même pas : la parade l'emporte (P).
 
@@ -92,7 +92,7 @@ Précisions données ensuite par Tom, le même soir :
 
 **Simulation fiable**
 
-19. `SIM_VERSION` passe à 3 : les règles du Sabre changent. Le replay figé du Sabre est régénéré selon la procédure de l'ADR 0002, et l'ancien est refusé avec un message lisible.
+19. `SIM_VERSION` passe à 3 à la première tâche qui change une règle du Sabre (tâche 3), selon la procédure de l'ADR 0002 : le replay figé du Sabre est régénéré et l'ancien est refusé avec un message lisible. Elle reste à 3 jusqu'à la fin de cette spec : les tâches de règles suivantes (4 et 5) régénèrent le replay figé et les sommes figées du Sabre sans la remonter, car aucun replay de version 3 n'existe hors des tests tant que la spec n'est pas finie (même exception écrite que la spec 003). (Corrigé à la relecture de la tâche 2 : la première rédaction ne montait la version qu'à la tâche 8, ce qui aurait changé des sommes sans changer la version.)
 20. Le test de synchronisation de GGRS et le match entier en pair à pair (spec 003, critère 40) passent avec les nouvelles règles, y compris un rollback qui traverse une touche et son invincibilité.
 
 ## Cas limites
@@ -126,7 +126,7 @@ Précisions données ensuite par Tom, le même soir :
 | 5 | Après une touche : plus de replacement, invincibilité de 30 pas | `sim-dev` | — | 1/2 j | critères 14 à 16, 18 |
 | 6 | Lecture clavier-souris et manette de la parade et du dash | `godot-dev` | 2 | 1/4 j | critère 12 |
 | 7 | Pose d'étourdi, clignotement d'invincibilité | `godot-dev` | 3, 5 | 1/2 j | critères 9, 17 |
-| 8 | `SIM_VERSION` à 3, replay figé régénéré, synchronisation GGRS | `sim-dev`, `net-dev` | 3, 4, 5 | 1/2 j | critères 19 et 20 |
+| 8 | Synchronisation GGRS et match entier avec les règles finales, replay figé final | `sim-dev`, `net-dev` | 3, 4, 5 | 1/2 j | critères 19 et 20 |
 
 Les tâches 2 à 5 et 8 touchent aux règles ou au format des entrées : relecture par l'autre membre de l'équipe. Les tâches 2 et 8 touchent au réseau et au rollback : relecture à 3 relecteurs.
 

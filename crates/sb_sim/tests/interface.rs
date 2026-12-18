@@ -75,10 +75,11 @@ fn enum_numbers_are_fixed() {
 
 #[test]
 fn step_input_default_touches_nothing() {
-    assert_eq!(std::mem::size_of::<StepInput>(), 8);
+    // 2 directions and 4 buttons of 2 booleans (the parry since ADR 0013).
+    assert_eq!(std::mem::size_of::<StepInput>(), 10);
     let none = StepInput::default();
     assert_eq!(none.direction, dir(Horizontal::None, Vertical::None));
-    for b in [none.jump, none.action, none.defense] {
+    for b in [none.jump, none.action, none.defense, none.parry] {
         assert_eq!(
             b,
             Button {
@@ -263,6 +264,7 @@ fn respawn_leaves_nothing_to_interpolate() {
         jump: PRESS,
         action: PRESS,
         defense: PRESS,
+        parry: PRESS,
     };
     // Over the lone wall to the right, then down into the void. Above it, the double jump is
     // spent, far from any wall: no jump can save the stickman any more.

@@ -455,6 +455,7 @@ mod tests {
             jump: press,
             action: press,
             defense: press,
+            parry: press,
         }
     }
 

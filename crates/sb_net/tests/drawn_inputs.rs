@@ -67,6 +67,7 @@ fn keys_are_held_over_several_steps_and_every_button_is_pressed() {
             |i: &StepInput| i.jump.pressed,
             |i: &StepInput| i.action.pressed,
             |i: &StepInput| i.defense.pressed,
+            |i: &StepInput| i.parry.pressed,
         ] {
             let count = player.iter().filter(|i| pressed(i)).count();
             assert!(

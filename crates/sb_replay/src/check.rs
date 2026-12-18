@@ -294,7 +294,7 @@ mod tests {
             ReplayError::InvalidInputBits {
                 step: 3,
                 slot: 1,
-                bits: 0x400,
+                bits: 0x1000,
             },
         ];
         let mut seen = Vec::new();

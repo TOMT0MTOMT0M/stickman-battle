@@ -1,7 +1,8 @@
 //! Outils partagés des tests d'intégration de `sb_net` (spec 002) : le générateur
 //! d'« entrées tirées ». Graine fixe, entrées différentes pour chaque joueur, touches tenues
-//! sur plusieurs pas, uniquement des entrées valides. Même loi que `long_inputs` dans
-//! `crates/sb_sim/tests/determinism.rs`, réécrite ici car les tirages de `sb_sim::Rng` sont
+//! sur plusieurs pas, uniquement des entrées valides. Loi de `long_inputs` dans
+//! `crates/sb_sim/tests/determinism.rs`, plus un tirage pour la parade (ADR 0013 : la suite
+//! des tirages n'est donc plus la même), réécrite ici car les tirages de `sb_sim::Rng` sont
 //! privés et `sb_sim` ne change pas. Aussi : la construction à la main des requêtes de GGRS, la
 //! conduite d'une session de test de synchronisation (`sync`) et celle de deux sessions pair à
 //! pair reliées en mémoire (`duel`, spec 003).
@@ -47,6 +48,7 @@ pub fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     input.jump.pressed = false;
     input.action.pressed = false;
     input.defense.pressed = false;
+    input.parry.pressed = false;
     if draw.below(20) == 0 {
         input.direction.horizontal = [
             Horizontal::None,
@@ -71,6 +73,14 @@ pub fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     }
     input.action.pressed = draw.below(50) == 0;
     input.defense.pressed = draw.below(60) == 0;
+    // Parry (ADR 0013): read by no rule yet, carried like the other buttons.
+    if draw.below(45) == 0 {
+        let down = !input.parry.held;
+        input.parry = Button {
+            pressed: down,
+            held: down,
+        };
+    }
     input
 }
 

@@ -42,12 +42,14 @@ impl Draw {
 }
 
 /// Next input of a player who keeps a direction for a while, holds jump, and taps the buttons
-/// now and then: the law of `draw_input` in `crates/sb_sim/tests/determinism.rs`.
+/// now and then: the law of `draw_input` in `crates/sb_sim/tests/determinism.rs`, plus a draw
+/// for the parry (so the sequence of draws is no longer the same).
 fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     let mut input = last;
     input.jump.pressed = false;
     input.action.pressed = false;
     input.defense.pressed = false;
+    input.parry.pressed = false;
     if draw.below(20) == 0 {
         input.direction.horizontal = [
             Horizontal::None,
@@ -72,6 +74,14 @@ fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     }
     input.action.pressed = draw.below(50) == 0;
     input.defense.pressed = draw.below(60) == 0;
+    // Parry (ADR 0013): read by no rule yet, carried like the other buttons.
+    if draw.below(45) == 0 {
+        let down = !input.parry.held;
+        input.parry = Button {
+            pressed: down,
+            held: down,
+        };
+    }
     input
 }
 
@@ -216,7 +226,15 @@ fn recorded_replays_play_back_identical() {
             );
             assert!(replay.steps().eq(inputs.iter().map(Vec::as_slice)));
 
+            let parries = inputs.iter().flatten().filter(|i| i.parry.pressed).count();
+            assert!(parries >= 10 * players, "the drawn inputs parry (ADR 0013)");
+
             let read = through_bytes(&replay);
+            // Every button, the parry included, comes back from the bytes.
+            assert!(
+                read.steps().eq(inputs.iter().map(Vec::as_slice)),
+                "{context}"
+            );
             assert_eq!(play_back(&read), Ok(Verdict::Identical), "{context}");
 
             // Step by step: the current game is the recorded one at every step, and every
