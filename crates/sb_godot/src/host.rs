@@ -89,6 +89,14 @@ impl Shown for Game {
     }
 }
 
+/// Dernier numéro de pas joué, par signal (0 : rien encore joué dans cette partie).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SoundMarks {
+    pub refusal: u32,
+    pub hit: u32,
+    pub parry: u32,
+}
+
 #[derive(Debug, Default)]
 pub struct Host {
     /// La partie du joueur. Sans partie dedans après une panique de la simulation.
@@ -102,8 +110,9 @@ pub struct Host {
     last_start: Option<Start>,
     /// Dernière partie de bac à sable démarrée : F4 y revient, F2 en change l'arène.
     last_sandbox: Option<Start>,
-    /// Dernier numéro de pas dont le son de refus a été joué, par joueur (ADR 0006, section 3).
-    pub sound_marks: Vec<u32>,
+    /// Derniers numéros de pas dont le son a été joué, par joueur (ADR 0006 section 3, ADR 0011
+    /// section 3).
+    pub sound_marks: Vec<SoundMarks>,
     /// Change chaque fois que la partie affichée change (nouvelle partie, début ou fin d'une
     /// relecture) : Godot relit alors le cadre et les solides (ADR 0006, section 4).
     epoch: u32,
@@ -144,7 +153,7 @@ impl Host {
             self.last_sandbox = Some(start);
         }
         self.failure = None;
-        self.sound_marks = vec![0; start.players];
+        self.sound_marks = vec![SoundMarks::default(); start.players];
         self.epoch = self.epoch.wrapping_add(1);
         true
     }
@@ -185,7 +194,7 @@ impl Host {
             return Err(refusal);
         }
         let players = online.game().map_or(0, Shown::player_count);
-        self.sound_marks = vec![0; players];
+        self.sound_marks = vec![SoundMarks::default(); players];
         self.online = Some(online);
         self.lp = None;
         self.epoch = self.epoch.wrapping_add(1);
@@ -403,6 +412,25 @@ impl Host {
         }
     }
 
+    /// Décalage de lissage du joueur `slot` à ajouter à sa position interpolée, en px : zéro hors
+    /// duel en ligne (partie locale, relecture) et sans correction récente.
+    pub fn display_offset(&self, slot: usize) -> crate::view::Px {
+        match (&self.replay, &self.online) {
+            (None, Some(online)) => online.display_offset(slot),
+            _ => crate::view::Px { x: 0.0, y: 0.0 },
+        }
+    }
+
+    /// Faut-il jouer ce signal maintenant ? En duel en ligne : la règle de l'ADR 0011 ; sinon
+    /// celle de l'ADR 0006, inchangée.
+    pub fn signal_due(&self, mark: &mut u32, number: u32) -> bool {
+        if self.replay.is_none() && self.online.is_some() {
+            crate::smoothing::online_signal_due(mark, number)
+        } else {
+            crate::view::refusal_sound_due(mark, number)
+        }
+    }
+
     /// Avancement dans le pas affiché, 0 sans partie.
     pub fn alpha(&self) -> f64 {
         match &self.replay {
@@ -476,7 +504,7 @@ impl Host {
             .ok_or_else(|| "Aucun replay à rejouer : enregistrez une partie avec F5.".to_owned())?;
         let session = PlaybackSession::open(&path)?;
         let message = format!("Relecture de {}.", session.file());
-        self.sound_marks = vec![0; session.players()];
+        self.sound_marks = vec![SoundMarks::default(); session.players()];
         self.replay = Some(session);
         self.epoch = self.epoch.wrapping_add(1);
         Ok(message)

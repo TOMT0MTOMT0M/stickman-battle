@@ -13,9 +13,11 @@ use sb_net::{DuelSession, DuelSettings, PeerId};
 use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header};
 use sb_sim::Sabre;
 
-use crate::host::Host;
+use crate::host::{Host, Shown};
 use crate::online_loop::OnlineLoop;
 use crate::recording::Recording;
+use crate::smoothing::Track;
+use crate::view::vec_to_px;
 
 /// Graine du duel en ligne : fixe, la même aux deux bouts (H, critère 45). Le Sabre n'a pas de
 /// hasard de jeu à ce stade ; quand il en aura, la graine devra être échangée ou dérivée.
@@ -120,7 +122,9 @@ pub fn launch_udp(args: UdpArgs) -> Result<OnlineLoop<Game>, String> {
     // L'enregistrement part avec la session, au pas 0 : il reçoit les pas confirmés dès le pas 1
     // (tâche 13), même celui d'avant une panique ou une erreur.
     let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
-    Ok(OnlineLoop::new(session).with_recording(recording))
+    Ok(OnlineLoop::new(session)
+        .with_recording(recording)
+        .with_smoothing(game_tracks))
 }
 
 /// Tout le lancement : lit les arguments, lie le socket, crée la session, puis seulement
@@ -137,6 +141,19 @@ pub fn start_udp(host: &mut Host, slot: &str, local: &str, peer: &str) -> Result
         "Duel en ligne (UDP) : emplacement {}, {} vers {}. Synchronisation en cours.",
         args.slot, args.local, args.peer
     ))
+}
+
+/// Où sont les joueurs du jeu affiché, pour le lissage (affichage seulement).
+pub fn game_tracks(game: &Game) -> Vec<Track> {
+    (0..game.player_count())
+        .map(|slot| {
+            let v = game.view(slot);
+            Track {
+                prev: vec_to_px(v.prev_pos),
+                pos: vec_to_px(v.pos),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

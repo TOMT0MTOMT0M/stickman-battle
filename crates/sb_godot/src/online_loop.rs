@@ -42,7 +42,8 @@ use sb_sim::{Button, MiniGame, StepInput};
 use crate::game_loop::{StepError, panic_message};
 use crate::online_texts;
 use crate::recording::Recording;
-use crate::view::StepClock;
+use crate::smoothing::{Smoothing, Track, display_time};
+use crate::view::{Px, StepClock};
 
 /// Où en est la partie en ligne, sans type de GGRS.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,6 +119,10 @@ pub struct OnlineLoop<G: MiniGame + 'static> {
     confirmed: Vec<ConfirmedStep>,
     replayed_total: u64,
     last_frame: OnlineFrame,
+    /// Lit où sont les joueurs (affichage seulement) ; sans lui, aucun lissage.
+    probe: Option<fn(&G) -> Vec<Track>>,
+    /// Décalage d'affichage après les corrections (ADR 0011, section 2).
+    smoothing: Smoothing,
     /// Entrées données à `advance` et dites prises ou non (tests de fidélité des entrées).
     #[cfg(test)]
     pub offered: Vec<(StepInput, bool)>,
@@ -150,6 +155,8 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             confirmed: Vec::new(),
             replayed_total: 0,
             last_frame: OnlineFrame::default(),
+            probe: None,
+            smoothing: Smoothing::default(),
             #[cfg(test)]
             offered: Vec::new(),
         }
@@ -162,6 +169,25 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     }
 
     /// L'enregistrement du duel, s'il y en a un.
+    /// Active le lissage des corrections : `probe` lit la position de chaque joueur dans le jeu.
+    /// Sans lui l'affichage ne reçoit jamais de décalage.
+    pub fn with_smoothing(mut self, probe: fn(&G) -> Vec<Track>) -> Self {
+        self.probe = Some(probe);
+        self
+    }
+
+    /// Décalage d'affichage du joueur `slot`, en px, à ajouter à sa position interpolée (zéro
+    /// sans correction, sans sonde, ou sans jeu). Lecture seule : ne touche ni le jeu ni la
+    /// session.
+    pub fn display_offset(&self, slot: usize) -> Px {
+        match self.game() {
+            Some(game) => self
+                .smoothing
+                .offset(slot, display_time(game.step(), self.alpha())),
+            None => Px { x: 0.0, y: 0.0 },
+        }
+    }
+
     pub fn recording(&self) -> Option<&Recording> {
         self.recording.as_ref()
     }
@@ -287,6 +313,7 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                 Some(old) => merge(old, fresh),
                 None => fresh,
             };
+            let before = self.tracks();
             let (advance, confirmed, skip) = self.guarded(|session| {
                 let advance = session.advance(input);
                 // Après chaque `advance`, même sans enregistrement : sinon le journal grossit.
@@ -306,6 +333,9 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                     frame.replayed += advance.replayed;
                     self.replayed_total += advance.replayed as u64;
                     self.blocked = !advance.new_step;
+                    if advance.replayed > 0 {
+                        self.smooth(before, advance.new_step);
+                    }
                     self.refresh(None)?;
                     // Sans pas nouveau (fenêtre pleine, ou fin), un autre appel serait la même
                     // image : le retard est abandonné, comme en boucle locale.
@@ -330,6 +360,25 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         frame.waiting = self.waiting;
         self.last_frame = frame.clone();
         Ok(frame)
+    }
+
+    /// Où sont les joueurs, avec le pas de l'état lu (`None` sans sonde ni jeu).
+    fn tracks(&self) -> Option<(u32, Vec<Track>)> {
+        let (probe, game) = (self.probe?, self.game()?);
+        Some((game.step(), probe(game)))
+    }
+
+    /// Un appel a rejoué des pas : l'écart avec ce qu'on montrait devient un décalage (ADR 0011).
+    /// Rien n'est changé dans le jeu : le décalage ne sert qu'au dessin.
+    fn smooth(&mut self, before: Option<(u32, Vec<Track>)>, new_step: bool) {
+        let (Some((step, before)), Some((now, after))) = (before, self.tracks()) else {
+            return;
+        };
+        // Un pas nouveau par appel : sans cela l'état ne se compare pas au pas montré.
+        if now != step + u32::from(new_step) {
+            return;
+        }
+        self.smoothing.correct(step, new_step, &before, &after);
     }
 
     /// Donne les pas confirmés pris à l'enregistrement (ils sont jetés s'il n'y en a pas), et
@@ -464,6 +513,7 @@ mod tests {
     use super::*;
     use crate::host::Host;
     use crate::input::{Control, InputAccumulator, binding};
+    use crate::smoothing::SMOOTHING_MAX_PX;
     use sb_net::transport::memory::{Cut, LinkSettings, MemoryLink};
     use sb_net::{DuelSettings, INPUT_DELAY, PeerId};
     use sb_replay::{
@@ -1402,5 +1452,217 @@ mod tests {
         let own = pair.loops[0].recording().unwrap().replay().unwrap();
         let report = check_replay_bytes("duel", &own.to_bytes());
         assert_eq!(report.status, CheckStatus::Identical, "{}", report.text);
+    }
+
+    // --- Tâche 14 : lissage des corrections et signaux sous rollback (ADR 0011) ---
+
+    fn smoothed_pair(link: LinkSettings) -> Pair<Game> {
+        let mut pair = sabre_pair(link, DuelSettings::default());
+        let [a, b] = pair.loops;
+        pair.loops = [a, b].map(|l| l.with_smoothing(crate::duel::game_tracks));
+        pair
+    }
+
+    fn lagging() -> LinkSettings {
+        LinkSettings {
+            delay_tours: 3,
+            jitter_tours: 2,
+            loss_percent: 5,
+        }
+    }
+
+    fn shown(online: &OnlineLoop<Game>, slot: usize) -> (Px, Px) {
+        use crate::host::Shown;
+        let game = online.game().unwrap();
+        let v = game.view(slot);
+        let sim = crate::view::interpolated_pos(&v, online.alpha());
+        let off = online.display_offset(slot);
+        (sim, off)
+    }
+
+    #[test]
+    fn smoothing_follows_real_rollbacks_and_converges_without_touching_the_game() {
+        let mut pair = smoothed_pair(lagging());
+        let mut corrected = 0;
+        let mut biggest: f64 = 0.0;
+        let mut quiet = [0u32; 2];
+        for t in 0..600 {
+            script(&mut pair, t);
+            let before = [pair.replayed[0], pair.replayed[1]];
+            pair.tour([true; 2]);
+            for host in 0..2 {
+                if pair.replayed[host] > before[host] {
+                    quiet[host] = 0;
+                } else {
+                    quiet[host] += 1;
+                }
+                for slot in 0..2 {
+                    let (_, off) = shown(&pair.loops[host], slot);
+                    let len = off.x.hypot(off.y);
+                    biggest = biggest.max(len);
+                    assert!(len <= SMOOTHING_MAX_PX + 1.0, "bounded: {len}");
+                    corrected += usize::from(len > 0.0);
+                    // Sans correction depuis 7 pas : décalage exactement nul, pas de retard.
+                    if quiet[host] >= 7 {
+                        assert_eq!(off, Px { x: 0.0, y: 0.0 }, "host {host} slot {slot}");
+                    }
+                }
+            }
+        }
+        assert!(corrected > 0, "real rollbacks moved something");
+        assert!(biggest > 0.0);
+        // Le jeu n'a pas été touché : mêmes pas confirmés que la partie d'une traite.
+        assert_straight_game(&pair.confirmed[0]);
+        assert_straight_game(&pair.confirmed[1]);
+        assert_eq!(
+            pair.confirmed[0][..200],
+            pair.confirmed[1][..200],
+            "both machines confirmed the same"
+        );
+    }
+
+    #[test]
+    fn smoothing_does_not_change_what_the_game_or_the_recording_sees() {
+        let run = |smooth: bool| {
+            let mut pair = if smooth {
+                smoothed_pair(lagging())
+            } else {
+                sabre_pair(lagging(), DuelSettings::default())
+            };
+            for t in 0..300 {
+                script(&mut pair, t);
+                pair.tour([true; 2]);
+            }
+            (
+                pair.confirmed.clone(),
+                pair.loops[0].game().unwrap().checksum(),
+                pair.loops[0].replayed_total(),
+            )
+        };
+        assert_eq!(run(true), run(false));
+    }
+
+    #[test]
+    fn an_online_loop_without_smoothing_never_offsets_even_under_rollback() {
+        let mut pair = sabre_pair(lagging(), DuelSettings::default());
+        for t in 0..300 {
+            script(&mut pair, t);
+            pair.tour([true; 2]);
+            for online in &pair.loops {
+                for slot in 0..2 {
+                    assert_eq!(shown(online, slot).1, Px { x: 0.0, y: 0.0 });
+                }
+            }
+        }
+        assert!(pair.replayed.iter().sum::<usize>() > 0);
+    }
+
+    #[test]
+    fn a_perfect_link_needs_no_smoothing() {
+        let mut pair = smoothed_pair(LinkSettings::default());
+        for t in 0..300 {
+            script(&mut pair, t);
+            pair.tour([true; 2]);
+            for online in &pair.loops {
+                for slot in 0..2 {
+                    assert_eq!(shown(online, slot).1, Px { x: 0.0, y: 0.0 });
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn local_play_and_playback_have_no_display_offset() {
+        let mut host = Host::default();
+        assert!(host.start(crate::host::Start::sabre()));
+        for _ in 0..30 {
+            host.update(STEP, StepInput::default).unwrap();
+            for slot in 0..2 {
+                assert_eq!(host.display_offset(slot), Px { x: 0.0, y: 0.0 });
+            }
+        }
+    }
+
+    /// Les numéros de pas d'un signal vus à chaque image par un hôte, et ce que valent la règle
+    /// de l'ADR 0006 (hors ligne) et celle de l'ADR 0011 (en ligne) sur cette suite.
+    /// Deux combattants qui s'approchent, frappent et parent à des rythmes différents.
+    fn fight_script(pair: &mut Pair<Game>, t: usize) {
+        use crate::host::Shown;
+        let game = pair.loops[0].game().unwrap();
+        let x = [game.view(0).pos.x / 256, game.view(1).pos.x / 256];
+        for (slot, acc) in pair.acc.iter_mut().enumerate() {
+            let (me, other) = (x[slot], x[1 - slot]);
+            let gap = (other - me).abs();
+            let toward = if other > me {
+                Control::Right
+            } else {
+                Control::Left
+            };
+            let away = if other > me {
+                Control::Left
+            } else {
+                Control::Right
+            };
+            let approach = gap > 100 + 20 * slot as i32;
+            acc.set(toward, binding::DIRECTION_KEYS, approach);
+            acc.set(away, binding::DIRECTION_KEYS, false);
+            acc.set(
+                Control::Action,
+                binding::MOUSE_LEFT,
+                !approach && (slot == 0 || (t / 150) % 2 == 1) && (t + 5 * slot) % 17 < 2,
+            );
+            acc.set(
+                Control::Defense,
+                binding::MOUSE_RIGHT,
+                !approach && slot == 1 && (t / 150).is_multiple_of(2) && t % 20 < 1,
+            );
+        }
+    }
+
+    /// Ce qu'une suite de numéros vus image par image donne avec la règle hors ligne (ADR 0006)
+    /// et en ligne (ADR 0011), et les événements réels : numéros distincts du jeu confirmé d'une
+    /// traite, pour l'hôte 0 et le joueur 0.
+    fn signal_plays(slot: usize, number: fn(&sb_sim::FighterView) -> u32) -> [usize; 3] {
+        let mut pair = smoothed_pair(lagging());
+        let (mut offline_mark, mut online_mark) = (0u32, 0u32);
+        let (mut offline, mut online) = (0, 0);
+        for t in 0..1500 {
+            fight_script(&mut pair, t);
+            pair.tour([true; 2]);
+            let game = pair.loops[0].game().unwrap();
+            let n = number(&game.as_sabre().unwrap().fighter_view(slot));
+            offline += usize::from(crate::view::refusal_sound_due(&mut offline_mark, n));
+            online += usize::from(crate::smoothing::online_signal_due(&mut online_mark, n));
+        }
+        assert!(pair.replayed[0] > 0, "real rollbacks");
+        let mut real = std::collections::BTreeSet::new();
+        let mut game = Game::Sabre(Sabre::new(2, 1));
+        for step in &pair.confirmed[0] {
+            game.advance(&step.inputs);
+            let n = number(&game.as_sabre().unwrap().fighter_view(slot));
+            if n != 0 {
+                real.insert(n);
+            }
+        }
+        [offline, online, real.len()]
+    }
+
+    #[test]
+    fn hit_signal_plays_once_per_real_event_under_rollback() {
+        let [offline, online, real] = signal_plays(0, |f| f.hit_at);
+        assert!(real >= 3, "the script gets the fighter hit: {real}");
+        assert_eq!(
+            online, real,
+            "one sound per real hit, none twice, none lost"
+        );
+        assert!(online <= offline, "never more sounds than the old rule");
+    }
+
+    #[test]
+    fn parry_signal_plays_once_per_real_event_under_rollback() {
+        let [offline, online, real] = signal_plays(1, |f| f.parried_at);
+        assert!(real >= 1, "the script gets a parry: {real}");
+        assert_eq!(online, real, "one sound per real parry");
+        assert!(online <= offline, "never more sounds than the old rule");
     }
 }

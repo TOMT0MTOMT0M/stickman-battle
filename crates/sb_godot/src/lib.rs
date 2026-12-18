@@ -9,6 +9,7 @@ mod online_loop;
 mod online_texts;
 mod recording;
 mod replaying;
+mod smoothing;
 
 use godot::prelude::*;
 

@@ -29,6 +29,7 @@ const GRID := Color("#394058")
 const GRID_STEP_PX := 200.0
 const StickmanDraw := preload("res://stickman_draw.gd")
 const RefusalSound := preload("res://refusal_sound.gd")
+const SabreSounds := preload("res://sabre_sounds.gd")
 const SabreHud := preload("res://sabre_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
 
@@ -48,6 +49,11 @@ var _crashed := false
 ## Nombre de sons de refus de dash lancés (lu par les tests).
 var _refusal_sounds_played := 0
 var _sound_player := AudioStreamPlayer.new()
+var _hit_player := AudioStreamPlayer.new()
+var _parry_player := AudioStreamPlayer.new()
+## Nombre de sons de touche et de parade lancés (lu par les tests).
+var _hit_sounds_played := 0
+var _parry_sounds_played := 0
 ## Scores, chrono et textes du Sabre, sur le calque d'interface (sabre_hud.gd).
 var _sabre_hud: Node2D
 ## Ping et textes d'état du duel en ligne (online_hud.gd), vides hors d'un duel.
@@ -85,6 +91,10 @@ var _view_epoch := -1
 func _ready() -> void:
 	_sound_player.stream = RefusalSound.make()
 	add_child(_sound_player)
+	_hit_player.stream = SabreSounds.make_hit()
+	add_child(_hit_player)
+	_parry_player.stream = SabreSounds.make_parry()
+	add_child(_parry_player)
 	var hud := CanvasLayer.new()
 	hud.layer = 15
 	add_child(hud)
@@ -212,6 +222,13 @@ func _process(delta: float) -> void:
 		if _sim.take_dash_refused_sound(slot):
 			_refusal_sounds_played += 1
 			_sound_player.play()
+		# Touche et parade : le pont applique la même règle (une fois par événement, ADR 0011).
+		if _sim.take_hit_sound(slot):
+			_hit_sounds_played += 1
+			_hit_player.play()
+		if _sim.take_parry_sound(slot):
+			_parry_sounds_played += 1
+			_parry_player.play()
 	# Même image, même alpha : la caméra est placée après la mise à jour et avant le dessin, et
 	# force_update_scroll() l'applique tout de suite (sinon elle serait dessinée avec une image
 	# de retard). Le stickman est lu avec le même alpha dans _draw().
