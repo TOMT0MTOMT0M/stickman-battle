@@ -36,8 +36,12 @@ pub const STROKE: f64 = 0.045 * HEIGHT;
 pub const HEAD_RADIUS: f64 = 0.09 * HEIGHT;
 /// Cou : 6 %, un vrai trait entre la tête et les épaules.
 pub const NECK_LENGTH: f64 = 0.06 * HEIGHT;
-/// Torse : 37 %, un seul trait droit.
-pub const TORSO_LENGTH: f64 = 0.37 * HEIGHT;
+/// Torse avant la spec 005 : 37 %, un seul trait droit.
+const OLD_TORSO_LENGTH: f64 = 0.37 * HEIGHT;
+/// Torse : 15 % plus court qu'avant (spec 005, critère 3 bis), un seul trait droit.
+pub const TORSO_LENGTH: f64 = 0.85 * OLD_TORSO_LENGTH;
+/// Ce que le torse a perdu : les jambes l'ajoutent, la hauteur totale ne change pas.
+pub const TORSO_LOSS: f64 = OLD_TORSO_LENGTH - TORSO_LENGTH;
 /// Bras : 33 % de l'épaule à la main, coude marqué.
 pub const ARM_LENGTH: f64 = 0.33 * HEIGHT;
 /// Pied : petit trait vers l'avant.
@@ -335,8 +339,14 @@ fn upward(lean: f64) -> Px {
 }
 
 /// Hanche placée de façon que les jambes aient la longueur voulue au-dessus des chevilles.
+/// `leg_drop` est écrit pour les anciennes jambes : on le multiplie par le rapport des longueurs,
+/// pour que chaque pose garde le même pli de genou, la même forme (les jambes plus longues, plus
+/// pliées, sortiraient de la boîte). Les poses debout gardent ainsi l'épaule où elle était.
 fn hip_at(x: f64, leg_drop: f64) -> Px {
-    p(x, ANKLE_Y - leg_drop)
+    p(
+        x,
+        ANKLE_Y - leg_drop * LEG_LENGTH / (LEG_LENGTH - TORSO_LOSS),
+    )
 }
 
 /// Rig sans mains ni pieds : à compléter. Mains le long du corps, pieds côte à côte.
@@ -372,7 +382,7 @@ pub(crate) fn pose_rig(a: &Anim, shape: &Shape) -> Rig {
         }
         Pose::Run => {
             let phi = phase(a.age, RUN_CYCLE_STEPS);
-            let mut r = rig(hip_at(-5.0, 32.4), 0.2);
+            let mut r = rig(hip_at(-6.0, 32.4), 0.2);
             let s = r.shoulder();
             for k in 0..2 {
                 let th = phi + std::f64::consts::PI * k as f64;
@@ -415,15 +425,15 @@ pub(crate) fn pose_rig(a: &Anim, shape: &Shape) -> Rig {
         Pose::Fall => {
             // Bras écartés en l'air, jambes pendantes de part et d'autre.
             let mut r = rig(hip_at(0.0, 33.5), -0.08);
-            r.feet = [p(-5.0, ANKLE_Y - 3.0), p(3.0, ANKLE_Y - 5.0)];
+            r.feet = [p(-5.0, ANKLE_Y - 1.0), p(3.0, ANKLE_Y - 2.0)];
             let s = r.shoulder();
             r.hands = [p(s.x - 13.5, s.y - 8.0), p(s.x + 15.0, s.y - 12.0)];
             r
         }
         Pose::Land => {
             // Accroupi, les mains vers le sol.
-            let mut r = rig(hip_at(-6.0, 20.0), 0.2);
-            r.feet = [p(-3.0, ANKLE_Y), p(5.0, ANKLE_Y)];
+            let mut r = rig(hip_at(-8.0, 20.0), 0.2);
+            r.feet = [p(-4.0, ANKLE_Y), p(3.0, ANKLE_Y)];
             let s = r.shoulder();
             r.hands = [p(s.x + 8.0, s.y + 30.0), p(s.x + 14.0, s.y + 30.0)];
             r
@@ -443,7 +453,7 @@ pub(crate) fn pose_rig(a: &Anim, shape: &Shape) -> Rig {
         Pose::WallSlide => {
             // De côté, le mur à droite (+14), une main contre lui, l'autre bras pend.
             let mut r = rig(hip_at(-1.0, 33.5), 0.0);
-            r.feet = [p(-5.0, ANKLE_Y - 2.0), p(4.0, ANKLE_Y - 5.0)];
+            r.feet = [p(-5.0, ANKLE_Y - 1.0), p(2.0, ANKLE_Y - 3.0)];
             let s = r.shoulder();
             r.hands = [p(s.x - 2.0, s.y + 28.0), p(14.0, s.y - 12.0)];
             r
@@ -451,8 +461,8 @@ pub(crate) fn pose_rig(a: &Anim, shape: &Shape) -> Rig {
         Pose::WallJump => {
             // Poussée franche hors du mur (à gauche, -14) : une jambe tendue vers le mur.
             let settled = {
-                let mut r = rig(hip_at(-6.5, 32.5), 0.22);
-                r.feet = [p(-11.0, ANKLE_Y - 9.0), p(0.0, ANKLE_Y - 18.0)];
+                let mut r = rig(hip_at(-8.0, 32.5), 0.22);
+                r.feet = [p(-11.0, ANKLE_Y - 9.0), p(-4.0, ANKLE_Y - 10.0)];
                 let s = r.shoulder();
                 r.hands = [p(s.x + 8.0, s.y - 26.0), p(s.x + 14.0, s.y - 22.0)];
                 r
@@ -501,8 +511,8 @@ fn dash_rig(a: &Anim) -> Rig {
     let spread = if dx == 0.0 { 9.0 } else { 3.0 };
     // (P) Bras ramenés quand le dash va vers l'avant (horizontal ou en diagonale), pour que les mains restent à 6 px au plus de
     // la boîte (kits d'animation, spec 004). La fiche donne 24,5 px ; mesuré sur ce squelette, il
-    // faut 21,5 px (l'épaule est déjà à 2 px en avant).
-    let trail_len = if dx != 0.0 { 21.5 } else { 29.0 };
+    // faut 21,5 px avec l'ancien torse ; 20,4 px avec le torse raccourci de 15 % (spec 005), l'épaule est alors à 1 px en avant.
+    let trail_len = if dx != 0.0 { 20.4 } else { 29.0 };
     let side = p(-trail.y, trail.x);
     for k in 0..2 {
         let sign = if k == 0 { -1.0 } else { 1.0 };

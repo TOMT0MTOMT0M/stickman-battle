@@ -75,7 +75,7 @@ fn blend(a: &Grip, b: &Grip, t: f64) -> Grip {
     }
 }
 
-const FREE_HAND: Px = Px { x: 8.0, y: 14.0 };
+const FREE_HAND: Px = Px { x: 4.0, y: 18.0 };
 
 fn grip(near: Px, degrees: f64) -> Grip {
     Grip {
@@ -86,22 +86,25 @@ fn grip(near: Px, degrees: f64) -> Grip {
     }
 }
 
-/// Garde haute : lame à l'horizontale juste au-dessus de la tête. Garde basse : lame en biais
+/// Garde (spec 005, critères 1 et 2) : main vers la hanche, sous l'épaule, lame en oblique devant
+/// le corps, pointe vers le haut et vers l'adversaire (-50 degrés). Tenue naturellement, pas en
+/// l'air. La garde basse (qui va disparaître de la simulation) garde son dessin : lame en biais
 /// devant les tibias.
 fn guard_grip(guard: Guard) -> Grip {
     match guard {
-        Guard::High => grip(p(14.0, -28.0), 0.0),
+        Guard::High => grip(p(16.0, 14.0), -50.0),
         Guard::Low => grip(p(20.0, 18.0), 55.0),
     }
 }
 
-/// Préparation : lame tirée en arrière. Haute : par-dessus l'épaule, pointe en l'air. Basse :
+/// Préparation : lame tirée en arrière. Haute : main près de l'épaule, lame par-dessus, pointe en
+/// l'air et en arrière (elle part de la garde et recule sans croiser le corps). Basse :
 /// derrière la hanche, pointe vers l'arrière.
 fn preparation_grip(level: Guard) -> Grip {
     match level {
         Guard::High => Grip {
             far: p(12.0, -6.0),
-            ..grip(p(-14.0, -26.0), 215.0)
+            ..grip(p(-8.0, 0.0), 235.0)
         },
         Guard::Low => Grip {
             far: p(12.0, -2.0),
@@ -127,14 +130,14 @@ fn active_grip(level: Guard) -> Grip {
 /// Récupération : la lame retombe devant, sortie du coup.
 fn recovery_grip(level: Guard) -> Grip {
     match level {
-        Guard::High => grip(p(24.0, 2.0), 55.0),
+        Guard::High => grip(p(22.0, 8.0), 25.0),
         Guard::Low => grip(p(22.0, 26.0), 75.0),
     }
 }
 
 /// Parade : lame verticale devant le corps.
 fn parry_grip() -> Grip {
-    grip(p(24.0, 4.0), -90.0)
+    grip(p(22.0, 6.0), -90.0)
 }
 
 /// Parade ratée : déséquilibre, la lame part vers le sol devant, l'autre bras se jette en arrière.
