@@ -150,6 +150,31 @@ fn move_axis(
     true
 }
 
+/// Imposed horizontal move of `d` units in one go (a recoil, ADR 0009 point 5): the body sweeps
+/// the solids and stops against the first one it meets, with the collision rule of ADR 0002
+/// (position at the contact, speed at 0); the rest of the move is lost. Either way the x
+/// remainder goes back to 0, and the contacts are read again for the next step. Returns true
+/// when a solid stopped the move.
+pub(crate) fn push_x(player: &mut PlayerState, obstacles: &Obstacles, d: i32) -> bool {
+    let gap = if d == 0 {
+        None
+    } else {
+        sweep(obstacles, &player.body_box(), Axis::X, d)
+    };
+    let blocked = match gap {
+        None => {
+            player.place_x(player.pos.x + d);
+            false
+        }
+        Some(gap) => {
+            block(player, Axis::X, player.pos.x + gap * d.signum());
+            true
+        }
+    };
+    detect_surfaces(player, obstacles);
+    blocked
+}
+
 fn set_axis(player: &mut PlayerState, axis: Axis, pos: i32, rem: u8) {
     match axis {
         Axis::X => (player.pos.x, player.rem_x) = (pos, rem),
