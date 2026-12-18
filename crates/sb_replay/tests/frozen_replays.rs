@@ -363,7 +363,10 @@ fn scene_inputs(scene: Scene, offset: u32, game: &Sabre) -> Option<[StepInput; 2
                 return Some(idle);
             }
             let gap = game.player_view(1).pos.x - game.player_view(0).pos.x;
-            assert!(gap > 0, "the fighters crossed while closing in");
+            assert!(
+                gap > 0,
+                "the fighters crossed while closing in: a rule of the sabre changed. {PROCEDURE}"
+            );
             if gap > CLOSE_GAP_PX * UNITS_PER_PIXEL {
                 let mut inputs = idle;
                 inputs[0].direction.horizontal = Horizontal::Right;
@@ -438,7 +441,8 @@ fn sabre_recording() -> Replay {
     while let Some(inputs) = script.inputs(&game) {
         assert!(
             game.step() < SABRE_MAX_STEPS,
-            "the script of {SABRE_FILE} is stuck in scene {} ({:?}): adjust the script",
+            "the script of {SABRE_FILE} is stuck in scene {} ({:?}): a rule of the sabre \
+             changed. If it changed on purpose, adjust the script. {PROCEDURE}",
             script.scene,
             SABRE_SCRIPT[script.scene]
         );
