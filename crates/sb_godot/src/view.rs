@@ -149,6 +149,37 @@ impl StepClock {
     }
 }
 
+/// Durée du signal de dash refusé ou pressé trop tôt, en pas (H, tâche 11) : le trait de
+/// recharge clignote en gris pendant ce temps, à partir du pas du signal.
+pub const DASH_FLASH_STEPS: u32 = 18;
+/// Longueur d'une phase du clignotement, en pas (H, tâche 11) : grise, normale, grise... soit
+/// trois allumages gris dans `DASH_FLASH_STEPS`.
+pub const DASH_FLASH_PERIOD: u32 = 3;
+
+/// Le trait de recharge doit-il être gris à ce pas ? `refused_at` et `early_at` sont les numéros de
+/// pas de `PlayerView` (0 = jamais, toujours testé avant de calculer un âge, ADR 0006). Le plus
+/// récent des deux signaux commande ; au pas du signal, le trait est déjà gris (âge 0).
+pub fn dash_flash_gray(step: u32, refused_at: u32, early_at: u32) -> bool {
+    let since = refused_at.max(early_at);
+    if since == 0 || step < since {
+        return false;
+    }
+    let age = step - since;
+    age < DASH_FLASH_STEPS && (age / DASH_FLASH_PERIOD).is_multiple_of(2)
+}
+
+/// Faut-il jouer le son du refus faute de place ? Vrai une seule fois par numéro de pas : `mark`
+/// est le dernier numéro joué (0 au lancement d'une partie). Plusieurs pas dans une image, ou
+/// plusieurs images pour un pas : le numéro ne change pas, le son ne repart pas (ADR 0006).
+pub fn refusal_sound_due(mark: &mut u32, refused_at: u32) -> bool {
+    if refused_at > *mark {
+        *mark = refused_at;
+        true
+    } else {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -485,5 +516,52 @@ mod tests {
             camera_center(&near_end, 0.5, frame, visible).x,
             4000.0 - visible.x / 2.0
         );
+    }
+
+    #[test]
+    fn flash_blinks_gray_for_the_chosen_duration_then_stops() {
+        // Refus au pas 100 : gris aux âges 0-2, normal 3-5, gris 6-8, ... fini à l'âge 18.
+        let at = |age: u32| dash_flash_gray(100 + age, 100, 0);
+        assert!(!dash_flash_gray(99, 100, 0), "not before the signal");
+        assert!(at(0) && at(2) && !at(3) && !at(5) && at(6) && !at(9) && at(12) && !at(15));
+        assert!(!at(DASH_FLASH_STEPS - 1), "last phase is normal");
+        assert!(!at(DASH_FLASH_STEPS) && !at(500));
+        assert_eq!(
+            (0..DASH_FLASH_STEPS).filter(|a| at(*a)).count() as u32,
+            DASH_FLASH_STEPS / 2
+        );
+    }
+
+    #[test]
+    fn flash_never_starts_without_a_signal_and_follows_the_latest_one() {
+        for step in [0, 1, 5, 1000] {
+            assert!(!dash_flash_gray(step, 0, 0), "step {step}");
+        }
+        // Un signal au pas 1 : à l'âge 0 il est gris (le 0 ne sert que de « jamais »).
+        assert!(dash_flash_gray(1, 1, 0));
+        // Deux signaux : le plus récent recommence le clignotement.
+        assert!(!dash_flash_gray(103, 100, 0));
+        assert!(dash_flash_gray(103, 100, 103));
+        assert!(dash_flash_gray(103, 103, 100));
+    }
+
+    #[test]
+    fn refusal_sound_plays_once_per_step_number() {
+        let mut mark = 0;
+        assert!(!refusal_sound_due(&mut mark, 0), "never refused");
+        assert!(refusal_sound_due(&mut mark, 50));
+        assert!(
+            !refusal_sound_due(&mut mark, 50),
+            "same number, no second sound"
+        );
+        assert!(!refusal_sound_due(&mut mark, 50));
+        assert!(refusal_sound_due(&mut mark, 70), "a new refusal");
+        // Deux refus dans la même image : seul le dernier numéro est vu, un seul son.
+        mark = 70;
+        assert!(refusal_sound_due(&mut mark, 75));
+        assert!(!refusal_sound_due(&mut mark, 75));
+        // Nouvelle partie : repère remis à 0.
+        mark = 0;
+        assert!(refusal_sound_due(&mut mark, 3));
     }
 }

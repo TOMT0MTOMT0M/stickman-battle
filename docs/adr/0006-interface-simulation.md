@@ -309,7 +309,7 @@ Les tests 10 et 13 ont été adaptés aux vraies arènes à la tâche 4.
 |---|---|---|
 | 8 | `src/view.rs` | Conversion en px et interpolation, en fonctions pures testables sans Godot |
 | 10 | `src/input.rs` | Accumulateur d'entrées. Il rend un `StepInput` par pas et remet `pressed` à faux |
-| 11 | `src/lib.rs` | Boucle. Le pont sort la partie de son `Option`, l'avance, puis la remet : après une panique il n'a plus de partie, donc jamais d'état à moitié calculé |
+| 11 | `src/game_loop.rs`, `src/display.rs` | Boucle. Le pont sort la partie de son `Option`, l'avance, puis la remet : après une panique il n'a plus de partie, donc jamais d'état à moitié calculé |
 
 Les noms des méthodes exposées à GDScript appartiennent à `godot-dev`.
 
