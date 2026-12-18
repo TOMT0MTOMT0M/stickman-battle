@@ -19,3 +19,4 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 22 | 18 décembre 2026 | docs | Cette liste, et la ligne de `CLAUDE.md` qui fait de Tom le seul relecteur jusqu'au 21 décembre. |
 | 23 | 18 décembre 2026 | docs | Spec 002 du jalon 2 (simulation fiable), ADR 0007 (branchement de GGRS) et ADR 0008 (format des replays) au statut « Proposé », `docs/decisions-jour.md`. |
 | 24 | 18 décembre 2026 | outillage | Crates `sb_net` et `sb_replay`, `ggrs` 0.13.0 dans `sb_net`, étape de CI pour leurs tests en release (spec 002, tâche 1). |
+| 26 | 18 décembre 2026 | replays | Format binaire des replays dans `sb_replay` : écriture, lecture, un refus par cas (spec 002, tâche 5a). |
