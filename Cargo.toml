@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/sb_sim", "crates/sb_godot"]
+members = ["crates/sb_sim", "crates/sb_net", "crates/sb_replay", "crates/sb_godot"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,8 @@ publish = false
 # Versions figées (ADR 0002) : ne pas les monter sans accord de l'équipe.
 [workspace.dependencies]
 godot = { version = "=0.5.6", features = ["api-4-7"] }
+# Rollback (ADR 0007). Aucune feature : `sync-send` attend le jalon 3.
+ggrs = "=0.13.0"
 sb_sim = { path = "crates/sb_sim" }
 
 [profile.release]

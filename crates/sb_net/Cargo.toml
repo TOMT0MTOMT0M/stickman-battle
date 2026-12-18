@@ -1,0 +1,13 @@
+[package]
+name = "sb_net"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+ggrs.workspace = true
+sb_sim.workspace = true
