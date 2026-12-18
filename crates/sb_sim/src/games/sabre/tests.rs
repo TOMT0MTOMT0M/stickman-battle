@@ -1,5 +1,5 @@
-//! Tests de la tâche 1b de la spec 003 (critères 4 à 9 et cas limites de la simulation). Numéros
-//! de pas de la convention : neutre aux pas 1 à 24, combat à partir du pas 25 ; dash déclenché au
+//! Tests des tâches 1b (critères 4 à 9) et 2 (critères 11 à 19) de la spec 003, et des cas
+//! limites de la simulation qu'elles couvrent. Numéros de pas de la convention : neutre aux pas 1 à 24, combat à partir du pas 25 ; dash déclenché au
 //! pas 100, dash aux pas 100 à 108, temps mort aux pas 109 à 114 ; dash-saut qui finit le dash au
 //! pas 104, temps mort aux pas 105 à 110.
 
@@ -600,7 +600,9 @@ fn every_field_changes_the_checksum() {
         guard: _,
         action: _,
         action_since: _,
+        action_end: _,
         attack_level: _,
+        attack_landed: _,
         touches_left: _,
         rounds_won: _,
         hit_at: _,
@@ -656,7 +658,9 @@ fn every_field_changes_the_checksum() {
         ("guard", |f| f.guard = Guard::Low),
         ("action", |f| f.action = FighterAction::Disarmed),
         ("action_since", |f| f.action_since += 1),
+        ("action_end", |f| f.action_end += 1),
         ("attack_level", |f| f.attack_level = Guard::Low),
+        ("attack_landed", |f| f.attack_landed = !f.attack_landed),
         ("touches_left", |f| f.touches_left -= 1),
         ("rounds_won", |f| f.rounds_won += 1),
         ("hit_at", |f| f.hit_at += 1),
@@ -756,7 +760,9 @@ fn checksum_follows_the_order_of_adr_0002() {
             sum.write_u8(byte);
         }
         sum.write_u32(f.action_since);
+        sum.write_u32(f.action_end);
         sum.write_u8(f.attack_level as u8);
+        sum.write_u8(u8::from(f.attack_landed));
         sum.write_u8(f.touches_left);
         sum.write_u8(f.rounds_won);
         for at in [f.hit_at, f.blocked_at, f.parried_at, f.clashed_at] {
@@ -909,4 +915,993 @@ fn leaving_the_bounds_brings_back_to_the_start_of_the_slot() {
             assert_eq!(game.fighters[other], expected);
         }
     }
+}
+
+// =============================================================================================
+// Tâche 2 (critères 11 à 19). Numéros de pas de la convention : attaque pressée au pas 100,
+// préparation aux pas 100 à 108, coup actif aux pas 109 à 111, récupération aux pas 112 à 126,
+// neutre au pas 127 ; feinte au pas 104, préparation jusqu'au pas 114, actif aux pas 115 à 117 ;
+// touche au pas 100, arrêt sur image aux pas 101 à 104, replacement et neutre aux pas 105 à
+// 128, combat au pas 129.
+
+const FLOOR: i32 = 616 * PX;
+const MID: i32 = 656 * PX;
+/// A gap at which every hit lands: 60 px.
+const NEAR: i32 = 60 * PX;
+
+fn with_action(input: StepInput) -> StepInput {
+    StepInput {
+        action: PRESS,
+        ..input
+    }
+}
+
+fn attack() -> StepInput {
+    with_action(idle())
+}
+
+fn low() -> StepInput {
+    go(N, Vertical::Down)
+}
+
+/// +1 when slot `a` faces right at the start (slot 0), -1 when it faces left (slot 1).
+fn ahead(a: usize) -> i32 {
+    if a == 0 { 1 } else { -1 }
+}
+
+/// The inputs of one step: `att` for slot `a`, `def` for the other one.
+fn pair(a: usize, att: StepInput, def: StepInput) -> [StepInput; 2] {
+    let mut inputs = [def; 2];
+    inputs[a] = att;
+    inputs
+}
+
+/// Places the attacker `a` in the middle of the floor and the defender `gap` units ahead of
+/// it (towards the facing of the attacker at the start), between two steps.
+fn close_in(game: &mut Sabre, a: usize, gap: i32) {
+    game.place(a, Vec2 { x: MID, y: FLOOR });
+    game.place(
+        1 - a,
+        Vec2 {
+            x: MID + ahead(a) * gap,
+            y: FLOOR,
+        },
+    );
+}
+
+/// A fighting game whose next step is `next`: the attacker `a` stands in the middle of the
+/// floor, facing the defender, which stands `gap` units ahead of it, facing it.
+fn duel(a: usize, next: u32, gap: i32) -> Sabre {
+    let mut game = fighting_at(next);
+    close_in(&mut game, a, gap);
+    game
+}
+
+/// Plays `inputs` until `next` is the next step to play.
+fn hold_until(game: &mut Sabre, next: u32, inputs: [StepInput; 2]) {
+    while game.step() + 1 < next {
+        game.advance(&inputs);
+    }
+    assert_eq!(game.step() + 1, next);
+}
+
+fn action_of(game: &Sabre, slot: usize) -> (FighterAction, u32) {
+    let v = game.fighter_view(slot);
+    (v.action, v.action_since)
+}
+
+/// What the convention expects, after step `t`, of an attack pressed at step 100 whose
+/// preparation ends at step `prep_end` (108 without a feint); `since_prep` is the step of the
+/// last feint (100 without one).
+fn expected_attack(t: u32, since_prep: u32, prep_end: u32) -> (FighterAction, u32) {
+    let active = prep_end + 1;
+    let recovery = active + 3;
+    let neutral = recovery + 15;
+    if t <= prep_end {
+        (FighterAction::Preparation, since_prep)
+    } else if t < recovery {
+        (FighterAction::Active, active)
+    } else if t < neutral {
+        (FighterAction::Recovery, recovery)
+    } else {
+        (FighterAction::Neutral, neutral)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Critère 11 : garde basse tant que Bas est tenu, haute sinon (H), changement immédiat.
+
+#[test]
+fn guard_is_low_exactly_while_down_is_held() {
+    for slot in 0..2 {
+        for h in [N, L, R] {
+            let mut game = fighting_at(100);
+            for (v, guard) in [
+                (Vertical::Down, Guard::Low),
+                (Vertical::None, Guard::High),
+                (Vertical::Down, Guard::Low),
+                (Vertical::Up, Guard::High),
+            ] {
+                let mut inputs = [idle(); 2];
+                inputs[slot] = go(h, v);
+                game.advance(&inputs);
+                assert_eq!(game.fighter_view(slot).guard, guard, "{slot} {h:?} {v:?}");
+                assert_eq!(game.fighter_view(1 - slot).guard, Guard::High);
+            }
+        }
+    }
+}
+
+// Hors du combat, les entrées sont ignorées : la garde ne bouge pas.
+#[test]
+fn guard_does_not_move_outside_fighting() {
+    let mut game = Sabre::new(2, 0);
+    for _ in 1..=24 {
+        game.advance(&[low(); 2]);
+        assert_eq!(game.fighter_view(0).guard, Guard::High);
+    }
+    game.advance(&[low(); 2]);
+    assert_eq!(game.fighter_view(0).guard, Guard::Low);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Critère 12 : attaque, numéros de pas de la convention, au sol et en l'air, déplacement libre.
+
+#[test]
+fn attack_follows_the_convention() {
+    for a in 0..2 {
+        let mut game = fighting_at(100);
+        game.advance(&pair(a, attack(), idle()));
+        assert_eq!(action_of(&game, a), (FighterAction::Preparation, 100));
+        assert_eq!(game.fighter_view(a).attack_level, Guard::High);
+        for t in 101..=130 {
+            game.advance(&[idle(); 2]);
+            assert_eq!(
+                action_of(&game, a),
+                expected_attack(t, 100, 108),
+                "{a} step {t}"
+            );
+            assert_eq!(action_of(&game, 1 - a), (FighterAction::Neutral, 0));
+        }
+        // Too far apart (400 px): nothing touched.
+        for slot in 0..2 {
+            let v = game.fighter_view(slot);
+            assert_eq!((v.hit_at, v.blocked_at, v.touches_left), (0, 0, 3));
+        }
+    }
+    // Last image of each part and the next one.
+    for (t, action, since) in [
+        (108, FighterAction::Preparation, 100),
+        (109, FighterAction::Active, 109),
+        (111, FighterAction::Active, 109),
+        (112, FighterAction::Recovery, 112),
+        (126, FighterAction::Recovery, 112),
+        (127, FighterAction::Neutral, 127),
+    ] {
+        assert_eq!(expected_attack(t, 100, 108), (action, since));
+    }
+}
+
+#[test]
+fn attack_starts_in_the_air() {
+    for a in 0..2 {
+        let mut game = fighting_at(98);
+        game.advance(&pair(a, with_jump(N, PRESS), idle()));
+        game.advance(&pair(a, with_jump(N, HOLD), idle()));
+        assert!(!body(&game, a).on_ground);
+        game.advance(&pair(a, with_action(with_jump(N, HOLD)), idle()));
+        assert!(!body(&game, a).on_ground);
+        assert_eq!(action_of(&game, a), (FighterAction::Preparation, 100));
+    }
+}
+
+// (H) Le déplacement reste libre pendant l'attaque : le corps fait exactement ce qu'il ferait
+// sans elle.
+#[test]
+fn moves_stay_free_during_an_attack() {
+    for (a, h) in [(0, R), (0, L), (1, R), (1, L)] {
+        let mut with = fighting_at(100);
+        let mut without = with.clone();
+        for t in 100..=127 {
+            let run = if t == 105 {
+                with_jump(h, PRESS)
+            } else {
+                go(h, Vertical::None)
+            };
+            let pressed = if t == 100 { with_action(run) } else { run };
+            with.advance(&pair(a, pressed, idle()));
+            without.advance(&pair(a, run, idle()));
+            assert_eq!(body(&with, a), body(&without, a), "{a} {h:?} step {t}");
+        }
+        assert_eq!(action_of(&with, a), (FighterAction::Neutral, 127));
+    }
+}
+
+// (H) Action pressée dans un autre état est ignorée, sans mémoire.
+#[test]
+fn action_outside_the_neutral_state_is_ignored_without_memory() {
+    for a in 0..2 {
+        let mut once = fighting_at(100);
+        let mut mashed = once.clone();
+        once.advance(&pair(a, attack(), idle()));
+        mashed.advance(&pair(a, attack(), idle()));
+        for t in 101..=126 {
+            once.advance(&[idle(); 2]);
+            mashed.advance(&pair(a, attack(), idle()));
+            assert_eq!(once, mashed, "{a} step {t}");
+        }
+        // Step 127: neutral, the press of step 126 is not kept.
+        let mut late = mashed.clone();
+        mashed.advance(&[idle(); 2]);
+        assert_eq!(action_of(&mashed, a), (FighterAction::Neutral, 127));
+        // Pressed at step 127, it starts.
+        late.advance(&pair(a, attack(), idle()));
+        assert_eq!(action_of(&late, a), (FighterAction::Preparation, 127));
+    }
+}
+
+// Critère 8 : pas d'attaque pendant le temps mort (pas 109 à 114 pour un dash au pas 100).
+#[test]
+fn no_attack_during_the_rest_after_a_dash() {
+    for a in 0..2 {
+        for h in [L, R] {
+            let mut game = fighting_at(100);
+            game.advance(&pair(a, defense(h, Vertical::None), idle()));
+            hold_until(&mut game, 114, [idle(); 2]);
+            let mut later = game.clone();
+            game.advance(&pair(a, attack(), idle()));
+            assert_eq!(
+                action_of(&game, a),
+                (FighterAction::Neutral, 0),
+                "{a} {h:?}"
+            );
+            later.advance(&[idle(); 2]);
+            later.advance(&pair(a, attack(), idle()));
+            assert_eq!(action_of(&later, a), (FighterAction::Preparation, 115));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Critère 13 : feinte, exemple de la convention.
+
+#[test]
+fn a_feint_at_step_104_follows_the_convention() {
+    for a in 0..2 {
+        // From the high guard to the low one, and the other way round.
+        for (before, after, level) in [(idle(), low(), Guard::Low), (low(), idle(), Guard::High)] {
+            let mut game = fighting_at(99);
+            game.advance(&pair(a, before, idle()));
+            game.advance(&pair(a, with_action(before), idle()));
+            for t in 101..=103 {
+                game.advance(&pair(a, before, idle()));
+                assert_eq!(
+                    action_of(&game, a),
+                    (FighterAction::Preparation, 100),
+                    "{t}"
+                );
+            }
+            for t in 104..=140 {
+                game.advance(&pair(a, after, idle()));
+                assert_eq!(action_of(&game, a), expected_attack(t, 104, 114), "{a} {t}");
+                assert_eq!(game.fighter_view(a).attack_level, level, "{a} {t}");
+            }
+        }
+    }
+    // Last images: preparation at 114, active from 115 to 117, recovery from 118.
+    assert_eq!(
+        expected_attack(114, 104, 114),
+        (FighterAction::Preparation, 104)
+    );
+    assert_eq!(expected_attack(115, 104, 114), (FighterAction::Active, 115));
+    assert_eq!(expected_attack(117, 104, 114), (FighterAction::Active, 115));
+    assert_eq!(
+        expected_attack(118, 104, 114),
+        (FighterAction::Recovery, 118)
+    );
+}
+
+// (H) Chaque changement de garde ajoute 6 images ; pas de limite au nombre de feintes.
+#[test]
+fn each_feint_adds_6_images() {
+    for a in 0..2 {
+        let mut game = fighting_at(100);
+        game.advance(&pair(a, attack(), idle()));
+        hold_until(&mut game, 104, [idle(); 2]);
+        game.advance(&pair(a, low(), idle()));
+        game.advance(&pair(a, low(), idle()));
+        // Back to high at step 106: the preparation ends at 108 + 6 + 6 = 120.
+        for t in 106..=140 {
+            game.advance(&[idle(); 2]);
+            assert_eq!(action_of(&game, a), expected_attack(t, 106, 120), "{a} {t}");
+        }
+        // Ten feints in a row, one per step from 101: 108 + 60 = 168.
+        let mut game = fighting_at(100);
+        game.advance(&pair(a, attack(), idle()));
+        for t in 101..=110 {
+            let input = if t % 2 == 1 { low() } else { idle() };
+            game.advance(&pair(a, input, idle()));
+            assert_eq!(action_of(&game, a), (FighterAction::Preparation, t));
+        }
+        assert_eq!(game.fighters[a].action_end, 168);
+        hold_until(&mut game, 168, [idle(); 2]);
+        game.advance(&[idle(); 2]);
+        assert_eq!(action_of(&game, a), (FighterAction::Preparation, 110));
+        game.advance(&[idle(); 2]);
+        assert_eq!(action_of(&game, a), (FighterAction::Active, 169));
+    }
+}
+
+// Une garde changée au pas de l'appui vient avant l'attaque : ce n'est pas une feinte (H).
+// Changée au dernier pas de préparation (108) : feinte. Au premier pas actif (109) : non.
+#[test]
+fn feint_window_is_the_preparation() {
+    for a in 0..2 {
+        let mut game = fighting_at(100);
+        game.advance(&pair(a, with_action(low()), idle()));
+        for t in 101..=127 {
+            game.advance(&pair(a, low(), idle()));
+            assert_eq!(action_of(&game, a), expected_attack(t, 100, 108), "{a} {t}");
+        }
+
+        let mut game = fighting_at(100);
+        game.advance(&pair(a, attack(), idle()));
+        hold_until(&mut game, 108, [idle(); 2]);
+        let mut at_109 = game.clone();
+        game.advance(&pair(a, low(), idle()));
+        assert_eq!(action_of(&game, a), (FighterAction::Preparation, 108));
+        for t in 109..=130 {
+            game.advance(&pair(a, low(), idle()));
+            assert_eq!(action_of(&game, a), expected_attack(t, 108, 114), "{a} {t}");
+        }
+
+        at_109.advance(&[idle(); 2]);
+        at_109.advance(&pair(a, low(), idle()));
+        assert_eq!(action_of(&at_109, a), (FighterAction::Active, 109));
+        assert_eq!(at_109.fighter_view(a).attack_level, Guard::Low);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Critère 14 : niveau du coup, celui de la garde au premier pas actif, gardé 3 pas (H).
+
+#[test]
+fn level_is_the_guard_of_the_first_active_step() {
+    for a in 0..2 {
+        for (before, first, then, level) in [
+            (idle(), low(), idle(), Guard::Low),
+            (low(), idle(), low(), Guard::High),
+        ] {
+            let mut game = fighting_at(100);
+            game.advance(&pair(a, with_action(before), idle()));
+            hold_until(&mut game, 109, pair(a, before, idle()));
+            game.advance(&pair(a, first, idle()));
+            assert_eq!(action_of(&game, a), (FighterAction::Active, 109));
+            assert_eq!(game.fighter_view(a).attack_level, level);
+            for t in 110..=126 {
+                game.advance(&pair(a, then, idle()));
+                let v = game.fighter_view(a);
+                assert_eq!(v.attack_level, level, "{a} {t}");
+                assert_ne!(v.guard, level);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Critère 15 : zone de coup. La géométrie est vérifiée sur des combattants placés à la main ;
+// la fenêtre des pas actifs, en jouant les pas.
+
+/// Makes the fighter of `a` give an active hit of `level`, without its contact yet.
+fn arm(game: &mut Sabre, a: usize, level: Guard) {
+    let f = &mut game.fighters[a];
+    f.action = FighterAction::Active;
+    f.attack_level = level;
+    f.attack_landed = false;
+}
+
+fn contact(game: &Sabre, a: usize) -> bool {
+    game.fighters[a].gives_contact(&game.fighters[1 - a])
+}
+
+/// The attacker `a` in the middle of the floor, the defender `dx` units ahead of it (along its
+/// facing) and `dy` units higher.
+fn geometry(a: usize, level: Guard, dx: i32, dy: i32) -> Sabre {
+    let mut game = fighting_at(100);
+    game.place(a, Vec2 { x: MID, y: FLOOR });
+    game.place(
+        1 - a,
+        Vec2 {
+            x: MID + ahead(a) * dx,
+            y: FLOOR - dy,
+        },
+    );
+    arm(&mut game, a, level);
+    game
+}
+
+#[test]
+fn hit_zone_is_110_px_ahead_of_the_middle_of_the_body() {
+    for a in 0..2 {
+        for level in [Guard::High, Guard::Low] {
+            // Body 28 px wide: the zone reaches a defender whose middle is up to 124 px ahead,
+            // and one whose middle is less than 14 px behind.
+            for (dx, touches) in [
+                (124 * PX - 1, true),
+                (124 * PX, false),
+                (0, true),
+                (-14 * PX + 1, true),
+                (-14 * PX, false),
+                (-60 * PX, false),
+            ] {
+                let game = geometry(a, level, dx, 0);
+                assert_eq!(contact(&game, a), touches, "{a} {level:?} dx {dx}");
+            }
+        }
+        // The facing of the kit sets the side (H): turned the other way, the defender ahead is
+        // out of the zone and one behind is in it.
+        let mut game = geometry(a, Guard::High, NEAR, 0);
+        game.player_mut(a).facing = START_FACING[1 - a];
+        assert!(!contact(&game, a));
+        let mut game = geometry(a, Guard::High, -NEAR, 0);
+        game.player_mut(a).facing = START_FACING[1 - a];
+        assert!(contact(&game, a));
+    }
+}
+
+#[test]
+fn hit_zone_height_follows_the_level_from_the_feet_of_the_attacker() {
+    for a in 0..2 {
+        // A low hit passes under a defender whose feet are 48 px or more above those of the
+        // attacker; a high hit reaches one up to 96 px above (a fighter in the air).
+        for (level, dy, touches) in [
+            (Guard::Low, 48 * PX - 1, true),
+            (Guard::Low, 48 * PX, false),
+            (Guard::High, 48 * PX, true),
+            (Guard::High, 96 * PX - 1, true),
+            (Guard::High, 96 * PX, false),
+            // Defender lower than the attacker: the zone follows the attacker in the air.
+            (Guard::Low, -96 * PX + 1, true),
+            (Guard::Low, -96 * PX, false),
+            (Guard::High, -48 * PX + 1, true),
+            (Guard::High, -48 * PX, false),
+        ] {
+            let game = geometry(a, level, NEAR, dy);
+            assert_eq!(contact(&game, a), touches, "{a} {level:?} dy {dy}");
+        }
+        // A sliding defender (28 × 48): the high hit passes over it, the low one touches it.
+        for (level, touches) in [(Guard::High, false), (Guard::Low, true)] {
+            let mut game = geometry(a, level, NEAR, 0);
+            game.player_mut(1 - a).low_box = true;
+            assert_eq!(contact(&game, a), touches, "{a} {level:?} sliding");
+        }
+        // The level of the attack counts, not the guard of the moment.
+        let mut game = geometry(a, Guard::High, NEAR, 0);
+        game.fighters[a].guard = Guard::Low;
+        game.player_mut(1 - a).low_box = true;
+        assert!(!contact(&game, a));
+        // Only an active hit that has not landed gives a contact.
+        for action in [
+            FighterAction::Neutral,
+            FighterAction::Preparation,
+            FighterAction::Recovery,
+        ] {
+            let mut game = geometry(a, Guard::High, NEAR, 0);
+            game.fighters[a].action = action;
+            assert!(!contact(&game, a), "{action:?}");
+        }
+        let mut game = geometry(a, Guard::High, NEAR, 0);
+        game.fighters[a].attack_landed = true;
+        assert!(!contact(&game, a));
+    }
+}
+
+// Une attaque lancée en l'air suit l'attaquant (attaque plongeante) : en jouant les pas, le coup
+// bas d'un attaquant qui tombe de 60 px touche un défenseur au sol ; lancé de 200 px, il ne
+// l'atteint pas pendant ses pas actifs.
+#[test]
+fn an_attack_from_the_air_follows_the_attacker() {
+    for a in 0..2 {
+        for (above_px, touched) in [(60, true), (200, false)] {
+            let mut game = duel(a, 100, NEAR);
+            game.place(
+                a,
+                Vec2 {
+                    x: MID,
+                    y: FLOOR - above_px * PX,
+                },
+            );
+            game.advance(&pair(a, with_action(low()), idle()));
+            assert!(!body(&game, a).on_ground);
+            assert_eq!(action_of(&game, a), (FighterAction::Preparation, 100));
+            hold_until(&mut game, 109, pair(a, low(), idle()));
+            game.advance(&pair(a, low(), idle()));
+            assert!(
+                !body(&game, a).on_ground,
+                "{a} {above_px}: in the air at 109"
+            );
+            hold_until(&mut game, 112, pair(a, low(), idle()));
+            let v = game.fighter_view(1 - a);
+            let expected = if touched { 109 } else { 0 };
+            assert_eq!(v.hit_at, expected, "{a} {above_px}");
+        }
+    }
+}
+
+// Fenêtre des pas actifs : un défenseur à portée au pas 108 n'est pas touché ; aux pas 109 et
+// 111, il l'est ; au pas 112, plus.
+#[test]
+fn the_hit_lands_only_during_steps_109_to_111() {
+    for a in 0..2 {
+        for (t, touched) in [(108, false), (109, true), (111, true), (112, false)] {
+            let mut game = fighting_at(100);
+            game.advance(&pair(a, attack(), low()));
+            hold_until(&mut game, t, pair(a, idle(), low()));
+            close_in(&mut game, a, NEAR);
+            game.advance(&pair(a, idle(), low()));
+            let v = game.fighter_view(1 - a);
+            assert_eq!(v.hit_at == t, touched, "{a} step {t}");
+            assert_eq!(v.hit_at == 0, !touched, "{a} step {t}");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Critère 16 : un coup ne donne qu'un contact.
+
+#[test]
+fn a_hit_gives_one_contact_only() {
+    for a in 0..2 {
+        let mut game = duel(a, 100, NEAR);
+        game.advance(&pair(a, attack(), idle()));
+        hold_until(&mut game, 110, [idle(); 2]);
+        assert_eq!(game.fighter_view(1 - a).blocked_at, 109);
+        // Back in reach at step 110, guard at the level: no second block.
+        close_in(&mut game, a, NEAR);
+        game.advance(&[idle(); 2]);
+        assert_eq!(game.fighter_view(1 - a).blocked_at, 109);
+        assert_eq!(body(&game, 1 - a).pos.x, MID + ahead(a) * NEAR);
+        // At step 111, guard at the other level: no touch either.
+        game.advance(&pair(a, idle(), low()));
+        let v = game.fighter_view(1 - a);
+        assert_eq!((v.blocked_at, v.hit_at, v.touches_left), (109, 0, 3));
+        assert_eq!(game.match_view().phase, MatchPhase::Fighting);
+        assert_eq!(action_of(&game, a), (FighterAction::Active, 109));
+        // A new attack gives a new contact.
+        hold_until(&mut game, 127, [idle(); 2]);
+        game.advance(&pair(a, attack(), idle()));
+        hold_until(&mut game, 136, [idle(); 2]);
+        close_in(&mut game, a, NEAR);
+        game.advance(&[idle(); 2]);
+        assert_eq!(game.fighter_view(1 - a).blocked_at, 136);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Critère 17 : bloc, recul de 120 px par les collisions.
+
+#[test]
+fn a_block_pushes_the_defender_120_px_towards_the_facing_of_the_attacker() {
+    for a in 0..2 {
+        for (def, level) in [(idle(), Guard::High), (low(), Guard::Low)] {
+            let d = 1 - a;
+            let mut game = duel(a, 100, NEAR);
+            game.advance(&pair(a, with_action(def), def));
+            hold_until(&mut game, 109, pair(a, def, def));
+            let mut without = game.clone();
+            without.fighters[a].action = FighterAction::Recovery;
+            game.advance(&pair(a, def, def));
+            without.advance(&pair(a, def, def));
+            let v = game.fighter_view(d);
+            assert_eq!(game.fighter_view(a).attack_level, level);
+            assert_eq!((v.blocked_at, v.hit_at, v.touches_left), (109, 0, 3), "{a}");
+            assert_eq!(game.match_view().phase, MatchPhase::Fighting);
+            // Exactly the body it would have without the hit, 120 px further, x remainder at 0.
+            let mut expected = body(&without, d).clone();
+            expected.place_x(expected.pos.x + ahead(a) * 120 * PX);
+            assert_eq!(body(&game, d), &expected, "{a} {level:?}");
+            assert!(body(&game, d).on_ground);
+            // The attacker goes on with its attack.
+            assert_eq!(action_of(&game, a), (FighterAction::Active, 109));
+            assert_eq!(body(&game, a), body(&without, a));
+        }
+    }
+}
+
+// Le reste de l'axe x est remis à 0, la vitesse est gardée, les contacts sont relus.
+#[test]
+fn a_block_resets_the_x_remainder_and_keeps_the_speed() {
+    for a in 0..2 {
+        let d = 1 - a;
+        let towards = if a == 0 { L } else { R };
+        let mut game = duel(a, 100, NEAR + 20 * PX);
+        game.advance(&pair(a, attack(), idle()));
+        hold_until(&mut game, 108, [idle(); 2]);
+        // The defender walks towards the attacker at steps 108 and 109.
+        game.advance(&pair(a, idle(), go(towards, Vertical::None)));
+        // A remainder left by an earlier move.
+        game.player_mut(d).rem_x = 50;
+        let mut without = game.clone();
+        without.fighters[a].action = FighterAction::Recovery;
+        game.advance(&pair(a, idle(), go(towards, Vertical::None)));
+        without.advance(&pair(a, idle(), go(towards, Vertical::None)));
+        let free = body(&without, d);
+        assert_ne!(free.rem_x, 0, "the walk leaves a remainder");
+        assert_ne!(free.vel.x, 0);
+        let p = body(&game, d);
+        assert_eq!(game.fighter_view(d).blocked_at, 109);
+        assert_eq!(p.pos.x, free.pos.x + ahead(a) * 120 * PX);
+        assert_eq!((p.rem_x, p.rem_y), (0, free.rem_y));
+        assert_eq!(p.vel, free.vel);
+        assert!(p.on_ground && !p.wall_left && !p.wall_right);
+    }
+}
+
+// (H) Le bloc ne dépend pas du sens où regarde le défenseur.
+#[test]
+fn a_block_does_not_depend_on_the_facing_of_the_defender() {
+    for a in 0..2 {
+        for facing in [Facing::Left, Facing::Right] {
+            let mut game = duel(a, 100, NEAR);
+            game.player_mut(1 - a).facing = facing;
+            game.advance(&pair(a, attack(), idle()));
+            hold_until(&mut game, 110, [idle(); 2]);
+            assert_eq!(game.fighter_view(1 - a).blocked_at, 109, "{a} {facing:?}");
+            assert_eq!(body(&game, 1 - a).facing, facing);
+        }
+    }
+}
+
+// Une garde à l'autre niveau ne bloque pas : touche.
+#[test]
+fn a_guard_at_the_other_level_does_not_block() {
+    for a in 0..2 {
+        for (att, def) in [(idle(), low()), (low(), idle())] {
+            let mut game = duel(a, 100, NEAR);
+            game.advance(&pair(a, with_action(att), def));
+            hold_until(&mut game, 110, pair(a, att, def));
+            let v = game.fighter_view(1 - a);
+            assert_eq!((v.blocked_at, v.hit_at, v.touches_left), (0, 109, 2), "{a}");
+        }
+    }
+}
+
+// (H) Un défenseur en préparation, en coup actif, en récupération, désarmé ou en parade ratée ne
+// bloque pas.
+#[test]
+fn only_a_neutral_defender_blocks() {
+    for a in 0..2 {
+        for action in [
+            FighterAction::Preparation,
+            FighterAction::Active,
+            FighterAction::Recovery,
+            FighterAction::Disarmed,
+            FighterAction::ParryMissed,
+        ] {
+            let mut game = duel(a, 100, NEAR);
+            game.advance(&pair(a, attack(), idle()));
+            hold_until(&mut game, 109, [idle(); 2]);
+            let f = &mut game.fighters[1 - a];
+            (f.action, f.action_since, f.action_end) = (action, 108, 200);
+            // Its own hit, if any, has already landed.
+            f.attack_landed = true;
+            game.advance(&[idle(); 2]);
+            let v = game.fighter_view(1 - a);
+            assert_eq!((v.blocked_at, v.hit_at), (0, 109), "{a} {action:?}");
+        }
+    }
+}
+
+// Fenêtres de bloc en jouant les pas : récupération du défenseur jusqu'au pas 126, neutre au
+// pas 127 ; temps mort jusqu'au pas 114, bloc au pas 115.
+#[test]
+fn block_windows_after_a_recovery_and_after_a_rest() {
+    for a in 0..2 {
+        let d = 1 - a;
+        let away = if a == 0 { R } else { L };
+        // The defender attacks at step 100 (far away): recovery until 126, neutral at 127.
+        // The defender dashes at step 100: rest from 109 to 114.
+        for (own, t, blocked) in [
+            (attack(), 126, false),
+            (attack(), 127, true),
+            (defense(away, Vertical::None), 114, false),
+            (defense(away, Vertical::None), 115, true),
+        ] {
+            let mut game = fighting_at(100);
+            game.advance(&pair(a, idle(), own));
+            hold_until(&mut game, t - 9, [idle(); 2]);
+            game.advance(&pair(a, attack(), idle()));
+            hold_until(&mut game, t, [idle(); 2]);
+            close_in(&mut game, a, NEAR);
+            game.advance(&[idle(); 2]);
+            let v = game.fighter_view(d);
+            assert_eq!(
+                (v.blocked_at == t, v.hit_at == t),
+                (blocked, !blocked),
+                "{a} step {t}"
+            );
+        }
+    }
+}
+
+// Cas limite : bloc contre un mur, le déplacement s'arrête au contact, le reste est perdu.
+#[test]
+fn a_block_against_a_wall_stops_at_the_wall() {
+    // Slot 0 faces right: the defender goes to the right wall (inner face at 1 296 px); slot 1
+    // faces left: to the left wall (inner face at 16 px). The defender stands 50 px from it.
+    for (a, defender_px, wall_px) in [(0, 1296 - 14 - 50, 1296 - 14), (1, 16 + 14 + 50, 16 + 14)] {
+        let d = 1 - a;
+        let mut game = fighting_at(100);
+        game.place(
+            d,
+            Vec2 {
+                x: defender_px * PX,
+                y: FLOOR,
+            },
+        );
+        game.place(
+            a,
+            Vec2 {
+                x: (defender_px - ahead(a) * 60) * PX,
+                y: FLOOR,
+            },
+        );
+        game.advance(&pair(a, attack(), idle()));
+        hold_until(&mut game, 110, [idle(); 2]);
+        let p = body(&game, d);
+        assert_eq!(game.fighter_view(d).blocked_at, 109, "{a}");
+        assert_eq!((p.pos.x, p.rem_x, p.vel.x), (wall_px * PX, 0, 0), "{a}");
+        assert_eq!((p.wall_left, p.wall_right), (a == 1, a == 0));
+        assert!(p.on_ground);
+    }
+}
+
+// Cas limite : les deux joueurs au même x. Le sens du recul vient du regard de l'attaquant,
+// jamais des positions.
+#[test]
+fn at_the_same_x_the_push_follows_the_facing_of_the_attacker() {
+    for a in 0..2 {
+        for (facing, s) in [(Facing::Right, 1), (Facing::Left, -1)] {
+            let mut game = duel(a, 100, 0);
+            game.player_mut(a).facing = facing;
+            game.advance(&pair(a, attack(), idle()));
+            hold_until(&mut game, 110, [idle(); 2]);
+            assert_eq!(game.fighter_view(1 - a).blocked_at, 109);
+            assert_eq!(
+                body(&game, 1 - a).pos.x,
+                MID + s * 120 * PX,
+                "{a} {facing:?}"
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Critère 18 : repoussé contre un mur par un bloc, saut mural au pas suivant.
+
+#[test]
+fn a_fighter_blocked_against_a_wall_can_wall_jump_at_the_next_step() {
+    for (a, defender_px) in [(0, 1296 - 14 - 50), (1, 16 + 14 + 50)] {
+        let d = 1 - a;
+        let mut game = fighting_at(100);
+        game.place(
+            a,
+            Vec2 {
+                x: (defender_px - ahead(a) * 60) * PX,
+                y: FLOOR,
+            },
+        );
+        game.advance(&pair(a, attack(), idle()));
+        hold_until(&mut game, 109, [idle(); 2]);
+        // In the air, 30 px above the floor, as at the apex of a jump.
+        game.place(
+            d,
+            Vec2 {
+                x: defender_px * PX,
+                y: FLOOR - 30 * PX,
+            },
+        );
+        game.advance(&[idle(); 2]);
+        assert_eq!(game.fighter_view(d).blocked_at, 109, "{a}");
+        let p = body(&game, d);
+        assert!(!p.on_ground && (p.wall_left || p.wall_right), "{a}");
+        game.advance(&pair(a, idle(), with_jump(N, PRESS)));
+        let p = body(&game, d);
+        assert_eq!((p.pose, p.pose_since), (Pose::WallJump, 110), "{a}");
+        assert_eq!(p.vel.x.signum(), -ahead(a));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Critère 19 : touche, arrêt sur image, replacement et neutre de la convention.
+
+/// A duel where the attacker `a` touches the defender at step 100: the attack is pressed at
+/// step 91 and the defender, in its own preparation from step 95, does not block. Returns the
+/// game after step 100.
+fn touch_at_100(a: usize) -> Sabre {
+    let mut game = duel(a, 91, NEAR);
+    game.advance(&pair(a, attack(), idle()));
+    hold_until(&mut game, 95, [idle(); 2]);
+    game.advance(&pair(a, idle(), attack()));
+    hold_until(&mut game, 101, [idle(); 2]);
+    game
+}
+
+#[test]
+fn a_touch_follows_the_convention() {
+    for a in 0..2 {
+        let d = 1 - a;
+        let mut game = touch_at_100(a);
+        let v = game.fighter_view(d);
+        assert_eq!((v.hit_at, v.touches_left, v.blocked_at), (100, 2, 0), "{a}");
+        assert_eq!(game.fighter_view(a).touches_left, 3);
+        // The attacks in progress are cancelled: the attacker's and the defender's own.
+        assert_eq!(action_of(&game, a), (FighterAction::Neutral, 100));
+        assert_eq!(action_of(&game, d), (FighterAction::Neutral, 100));
+        let m = game.match_view();
+        assert_eq!((m.phase, m.phase_since), (MatchPhase::HitStop, 101));
+        let touched_at = [body(&game, 0).pos, body(&game, 1).pos];
+
+        // Hit stop at steps 101 to 104: inputs ignored, nothing moves.
+        for t in 101..=104 {
+            let mut quiet = game.clone();
+            quiet.advance(&[idle(); 2]);
+            game.advance(&[wild(R), wild(L)]);
+            assert_eq!(game, quiet, "{a} step {t}");
+            let m = game.match_view();
+            assert_eq!((m.phase, m.phase_since), (MatchPhase::HitStop, 101), "{t}");
+            for (slot, at) in touched_at.into_iter().enumerate() {
+                let p = body(&game, slot);
+                assert_eq!((p.pos, p.prev_pos), (at, at));
+            }
+        }
+        // A rest in progress goes back to 0 at the replacement.
+        game.fighters[a].dash_rest_left = 3;
+        // Step 105: both back at their starts, fresh bodies, neutral phase.
+        game.advance(&[wild(R), wild(L)]);
+        let m = game.match_view();
+        assert_eq!((m.phase, m.phase_since), (MatchPhase::Neutral, 105));
+        for slot in 0..2 {
+            assert_eq!(body(&game, slot), &start_body(slot, 105), "{a} slot {slot}");
+            assert_eq!(game.fighter_view(slot).dash_rest_left, 0);
+        }
+        assert_eq!(
+            game.player_view(1).pos.x - game.player_view(0).pos.x,
+            400 * PX
+        );
+        // Neutral until 128: inputs ignored.
+        for t in 106..=128 {
+            let mut quiet = game.clone();
+            quiet.advance(&[idle(); 2]);
+            game.advance(&[wild(R), wild(L)]);
+            assert_eq!(game, quiet, "{a} step {t}");
+            assert_eq!(game.match_view().phase, MatchPhase::Neutral);
+        }
+        // Fighting at 129: an attack starts.
+        game.advance(&pair(a, attack(), idle()));
+        let m = game.match_view();
+        assert_eq!((m.phase, m.phase_since), (MatchPhase::Fighting, 129));
+        assert_eq!(action_of(&game, a), (FighterAction::Preparation, 129));
+        let v = game.fighter_view(d);
+        assert_eq!((v.hit_at, v.touches_left), (100, 2));
+    }
+}
+
+// task 4 : une touche qui amène les touches à 0 ne finit pas encore la manche ; elles ne
+// descendent pas sous 0 et le combat reprend.
+#[test]
+fn touches_stop_at_0_until_task_4() {
+    for a in 0..2 {
+        let d = 1 - a;
+        let mut game = duel(a, 91, NEAR);
+        game.fighters[d].touches_left = 1;
+        game.advance(&pair(a, attack(), low()));
+        hold_until(&mut game, 101, pair(a, idle(), low()));
+        assert_eq!(game.fighter_view(d).touches_left, 0);
+        hold_until(&mut game, 130, [idle(); 2]);
+        assert_eq!(game.match_view().phase, MatchPhase::Fighting);
+        // Touched again: still 0, and the fight goes on after the neutral phase.
+        close_in(&mut game, a, NEAR);
+        game.advance(&pair(a, attack(), low()));
+        hold_until(&mut game, 139, pair(a, idle(), low()));
+        game.advance(&pair(a, idle(), low()));
+        let v = game.fighter_view(d);
+        assert_eq!((v.hit_at, v.touches_left), (139, 0));
+        hold_until(&mut game, 168, [idle(); 2]);
+        game.advance(&[idle(); 2]);
+        assert_eq!(game.match_view().phase, MatchPhase::Fighting);
+    }
+}
+
+// Deux coups actifs au même pas : pour l'instant, chacun est résolu à part (le choc arrive à la
+// tâche 3). Les deux sont touchés, et le résultat ne dépend pas de l'ordre des emplacements.
+#[test]
+fn two_hits_at_the_same_step_are_resolved_each_on_its_own() {
+    for (in0, in1) in [(idle(), low()), (low(), idle()), (idle(), idle())] {
+        let mut game = duel(0, 91, NEAR);
+        game.advance(&[with_action(in0), with_action(in1)]);
+        hold_until(&mut game, 101, [in0, in1]);
+        for slot in 0..2 {
+            let v = game.fighter_view(slot);
+            assert_eq!((v.hit_at, v.touches_left, v.blocked_at), (100, 2, 0));
+        }
+        assert_eq!(game.match_view().phase, MatchPhase::HitStop);
+
+        // Swapped slots: states, positions and inputs exchanged give the exchanged result.
+        let mut swapped = duel(0, 91, NEAR);
+        swapped.fighters.swap(0, 1);
+        swapped.advance(&[with_action(in1), with_action(in0)]);
+        hold_until(&mut swapped, 101, [in1, in0]);
+        let mut expected = game.clone();
+        expected.fighters.swap(0, 1);
+        assert_eq!(swapped, expected);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cas limites de la simulation.
+
+// Action et Défense pressées au même pas, en état neutre : l'attaque part, la parade est
+// ignorée (H).
+#[test]
+fn action_and_defense_at_the_same_step_attack() {
+    for a in 0..2 {
+        for v in VERTICALS {
+            let mut game = fighting_at(100);
+            game.advance(&pair(a, with_action(defense(N, v)), idle()));
+            assert_eq!(action_of(&game, a), (FighterAction::Preparation, 100));
+            assert_eq!(game.fighter_view(a).parried_at, 0);
+            assert_eq!(body(&game, a).dash_cooldown, 0);
+        }
+    }
+}
+
+// Dash pendant une attaque : l'attaque continue pendant le dash et le temps mort (H).
+#[test]
+fn an_attack_goes_on_during_a_dash_and_its_rest() {
+    for a in 0..2 {
+        for h in [L, R] {
+            let mut game = fighting_at(100);
+            game.advance(&pair(a, attack(), idle()));
+            hold_until(&mut game, 103, [idle(); 2]);
+            game.advance(&pair(a, defense(h, Vertical::None), idle()));
+            let p = body(&game, a);
+            assert_eq!((p.pose, p.pose_since), (Pose::Dash, 103));
+            let mut rest_in_recovery = 0;
+            for t in 104..=130 {
+                game.advance(&[idle(); 2]);
+                assert_eq!(action_of(&game, a), expected_attack(t, 100, 108), "{a} {t}");
+                let v = game.fighter_view(a);
+                rest_in_recovery +=
+                    u32::from(v.dash_rest_left > 0 && v.action == FighterAction::Recovery);
+            }
+            // Dash at steps 103 to 111; the counter is above 0 at the end of steps 111 to 116,
+            // 5 of them in the recovery (112 to 116).
+            assert_eq!(rest_in_recovery, 5, "{a} {h:?}");
+        }
+    }
+}
+
+// Déterminisme : les entrées tirées déclenchent des attaques, des blocs et des touches ; les
+// tests de déterminisme plus haut couvrent donc ces règles.
+#[test]
+fn drawn_runs_attack_block_and_touch() {
+    let mut game = Sabre::new(2, 5);
+    let mut rng = Rng::from_seed(77);
+    let mut last = [StepInput::default(); 2];
+    let (mut attacks, mut blocks, mut touches) = (0, 0, 0);
+    for _ in 0..3600 {
+        drawn_run(&mut game, &mut rng, &mut last, 1);
+        let step = game.step();
+        for slot in 0..2 {
+            let v = game.fighter_view(slot);
+            attacks += u32::from(v.action == FighterAction::Preparation && v.action_since == step);
+            blocks += u32::from(v.blocked_at == step);
+            touches += u32::from(v.hit_at == step);
+        }
+    }
+    std::println!("{attacks} attacks, {blocks} blocks, {touches} touches");
+    assert!(attacks >= 20, "only {attacks} attacks");
+    assert!(blocks >= 1, "no block");
+    assert!(touches >= 1, "no touch");
 }
