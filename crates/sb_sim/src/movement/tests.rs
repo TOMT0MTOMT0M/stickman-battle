@@ -611,7 +611,7 @@ fn coyote_time_beats_a_foreseen_ground() {
     };
     let run = |p: &mut PlayerState, input: StepInput, n: u32| {
         p.prev_pos = p.pos;
-        step(p, &input, &obstacles, n);
+        step(p, &input, &obstacles, n, SHEET_TUNING);
     };
     // Standing on the upper step, walking right until the ground is lost at step `lost`.
     let mut start = PlayerState::spawned(
@@ -1158,3 +1158,6 @@ mod task7b;
 
 /// Slide pose kept in the air after a slide jump, Down held (asked by Tom on 18 December 2026).
 mod slide_pose;
+
+/// Tests of task 1a of spec 003: kit values set by each game, kit in the arena of the sabre.
+mod sabre_kit;

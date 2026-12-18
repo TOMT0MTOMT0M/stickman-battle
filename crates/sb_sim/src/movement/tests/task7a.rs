@@ -158,7 +158,7 @@ pub(super) fn play_among(
     let mut rec = vec![p.clone()];
     for t in 1..=last {
         let input = script(t, &p);
-        move_player(&mut p, &input, t, &obstacles);
+        move_player(&mut p, &input, t, &obstacles, SHEET_TUNING);
         for r in solids {
             assert!(!p.body_box().overlaps(r), "step {t}: {p:?} in {r:?}");
         }
@@ -910,13 +910,13 @@ fn a_cramped_slide_stopped_by_a_wall_restarts_at_378() {
         let mut t = 200;
         for input in [down(N), down(N), run(N), down(towards(s)), run(towards(s))] {
             t += 1;
-            move_player(&mut p, &input, t, &obstacles);
+            move_player(&mut p, &input, t, &obstacles, SHEET_TUNING);
             assert_sliding(&p, &format!("{s} {input:?}"));
             assert_eq!((p.pos.x, p.vel.x), (s * wall_side, 0), "{s} {input:?}");
             assert!(touch(&p));
         }
         let before = p.clone();
-        move_player(&mut p, &down(towards(-s)), t + 1, &obstacles);
+        move_player(&mut p, &down(towards(-s)), t + 1, &obstacles, SHEET_TUNING);
         assert_sliding(&p, &format!("{s}"));
         assert_eq!(p.vel.x, -s * LOW_SLIDE_SPEED);
         let moved = integrate_axis(before.pos.x, before.rem_x, -s * LOW_SLIDE_SPEED, p.vel.x);

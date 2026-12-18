@@ -128,6 +128,21 @@ pub(crate) const HANG_SPEED: i32 = 380 * PX;
 /// recharges them (criterion 23, J5, J17).
 pub(crate) const HANG_STEPS: u8 = 60;
 
+/// Kit values set by each game (ADR 0009 point 3, criterion 1 of spec 003). The kit knows
+/// nothing of the games: each one passes its values to `step`. They are constants of the game,
+/// not part of the state, so the checksum does not read them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct KitTuning {
+    /// Dash cooldown in steps, set at the step of a dash (criterion 12 of spec 001).
+    pub(crate) dash_cooldown: u8,
+}
+
+/// The values of the prototype sheets, those of the sandbox: a dash cooldown of 90 images
+/// (1.5 s).
+pub(crate) const SHEET_TUNING: KitTuning = KitTuning {
+    dash_cooldown: DASH_COOLDOWN_STEPS,
+};
+
 /// What the jump phase of a step did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Jump {
@@ -177,8 +192,15 @@ fn wall_sliding(player: &PlayerState, input: &StepInput) -> bool {
 
 /// Movement of one player for one step, from the dash to the pose (criterion 24). The caller
 /// has already copied `pos` into `prev_pos` and updated `facing` (unless the 8 images of a wall
-/// jump froze it); it then handles the cooldowns, the 8 images and the bounds.
-pub(crate) fn step(player: &mut PlayerState, input: &StepInput, obstacles: &Obstacles, step: u32) {
+/// jump froze it); it then handles the cooldowns, the 8 images and the bounds. `tuning` holds
+/// the values that the game sets (ADR 0009 point 3).
+pub(crate) fn step(
+    player: &mut PlayerState,
+    input: &StepInput,
+    obstacles: &Obstacles,
+    step: u32,
+    tuning: KitTuning,
+) {
     // Read before anything changes: contacts of the end of the previous step, and the vertical
     // speed the step begins with (criterion 8).
     let was_on_ground = player.on_ground;
@@ -194,7 +216,7 @@ pub(crate) fn step(player: &mut PlayerState, input: &StepInput, obstacles: &Obst
 
     // Dash: started, pressed during the cooldown, or refused for lack of room. It ends the 8
     // images of a wall jump and, below, the hang and the wall slide.
-    let dash_started = dash(player, input, room, step);
+    let dash_started = dash(player, input, room, step, tuning);
 
     // Ground slide: ends, standing up, start, and its speed under a low obstacle.
     let cramped = slide(player, input, room);
@@ -326,8 +348,15 @@ pub(crate) fn step(player: &mut PlayerState, input: &StepInput, obstacles: &Obst
 /// during the cooldown, it is refused and `dash_early_at` takes the step (J19). Where the
 /// standing box does not fit (`room` false), it is refused, the cooldown is not used and
 /// `dash_refused_at` takes the step; (H) the cooldown is checked first. An accepted dash ends
-/// the slide and stands the box up (criterion 11). Returns true when a dash starts.
-fn dash(player: &mut PlayerState, input: &StepInput, room: bool, step: u32) -> bool {
+/// the slide and stands the box up (criterion 11). The cooldown comes from `tuning`. Returns
+/// true when a dash starts.
+fn dash(
+    player: &mut PlayerState,
+    input: &StepInput,
+    room: bool,
+    step: u32,
+    tuning: KitTuning,
+) -> bool {
     if !input.defense.pressed {
         return false;
     }
@@ -360,7 +389,7 @@ fn dash(player: &mut PlayerState, input: &StepInput, room: bool, step: u32) -> b
         input.direction
     };
     player.dash_dir = dir;
-    player.dash_cooldown = DASH_COOLDOWN_STEPS;
+    player.dash_cooldown = tuning.dash_cooldown;
     player.dash_left = DASH_STEPS;
     // The speed of the dash replaces the previous one, an excess above 540 px/s included (J15).
     player.vel = dash_velocity(dir);

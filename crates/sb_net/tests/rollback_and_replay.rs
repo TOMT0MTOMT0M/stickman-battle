@@ -162,6 +162,7 @@ fn every_player_reaches_the_poses_of_the_kit() {
         let expected: BTreeSet<u8> = match reference.arena {
             ArenaId::TestArena => (0..=10).collect(),
             ArenaId::TestTrack => (0..=6).collect(),
+            ArenaId::Sabre => unreachable!("no reference replay in the arena of the sabre"),
         };
         let mut game = reference.new_game();
         let mut poses = vec![BTreeSet::new(); MAX_PLAYERS];

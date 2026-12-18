@@ -13,7 +13,7 @@ use crate::collision::{Obstacles, detect_surfaces};
 #[cfg(test)]
 use crate::geom::Vec2;
 use crate::input::StepInput;
-use crate::movement;
+use crate::movement::{self, KitTuning, SHEET_TUNING};
 use crate::player::{PlayerState, PlayerView};
 use crate::rng::Rng;
 use crate::{MAX_PLAYERS, MiniGame};
@@ -152,7 +152,8 @@ fn out_of_bounds(player: &PlayerState, arena: &Arena) -> bool {
 
 /// One step of one player, in the order of criterion 24.
 fn player_step(player: &mut PlayerState, input: &StepInput, step: u32, arena: &Arena) {
-    move_player(player, input, step, &solids_of(arena));
+    // The sandbox plays the kit of the sheets (ADR 0009 point 3).
+    move_player(player, input, step, &solids_of(arena), SHEET_TUNING);
 
     // Last of all: out of the bounds, back to the start, exactly as at the first step, whatever
     // the inputs of this step.
@@ -161,13 +162,14 @@ fn player_step(player: &mut PlayerState, input: &StepInput, step: u32, arena: &A
     }
 }
 
-/// One step of one player among `obstacles`, without the bounds: everything but the respawn.
-/// Tests also use it with solids made to measure.
+/// One step of one player among `obstacles`, with the kit values of `tuning`, without the
+/// bounds: everything but the respawn. Tests also use it with solids made to measure.
 pub(crate) fn move_player(
     player: &mut PlayerState,
     input: &StepInput,
     step: u32,
     obstacles: &Obstacles,
+    tuning: KitTuning,
 ) {
     // Interpolation start.
     player.prev_pos = player.pos;
@@ -179,10 +181,11 @@ pub(crate) fn move_player(
     }
 
     // Dash, slide, jumps, hang, gravity and speed, collisions, surfaces, pose.
-    movement::step(player, input, obstacles, step);
+    movement::step(player, input, obstacles, step, tuning);
 
     // Dash cooldown, this step included (ADR 0006 section 3): set to 90 at a dash at step 300,
-    // 1 at the end of step 388, 0 at the end of step 389. The slide cooldown counts the same
+    // 1 at the end of step 388, 0 at the end of step 389 (with 60: 0 at the end of step 359,
+    // dash accepted at step 360). The slide cooldown counts the same
     // way: set to 24 at the end of a slide at step 400, 0 at the end of step 423.
     player.dash_cooldown = player.dash_cooldown.saturating_sub(1);
     player.slide_cooldown = player.slide_cooldown.saturating_sub(1);
