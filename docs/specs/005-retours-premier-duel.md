@@ -55,7 +55,7 @@ Précisions données ensuite par Tom, le même soir :
 **Tenue du sabre (affichage seulement)**
 
 1. En garde, neutre et à l'arrêt, la main de la lame est sous la hauteur de l'épaule et la lame monte en oblique devant le corps, pointe vers l'adversaire (P : forme exacte, à juger sur captures).
-2. Les poses d'action (préparation, coup, récupération, parade, parade ratée, étourdi, coup plongeant) partent de cette garde sans saut de la lame.
+2. La préparation part de cette garde sans saut de la lame (fondu de 3 pas, comme avant). Les autres poses d'action (coup, récupération, parade, parade ratée, étourdi, coup plongeant) et le retour à la garde changent d'un pas au suivant, comme avant cette spec : la lame est toujours celle de la pose clé (spec 004), pour ne jamais cacher le moment exact d'une action. (Corrigé à la tâche 1 : la première rédaction demandait « sans saut » pour toutes les poses, ce que la vue du jeu ne permet pas sans mémoriser l'historique côté affichage. Question 7 pour Hugo.)
 3. Cette tâche ne change pas l'état du jeu : le replay figé du Sabre et les tests de `sb_sim` passent sans modification. La lame reste identique sous les trois kits d'animation (test de la spec 004).
 
 **Silhouette (affichage seulement)**
@@ -138,6 +138,7 @@ Les tâches 2 à 5 et 8 touchent aux règles ou au format des entrées : relectu
 4. **Invincible.** Peut-il attaquer et parer pendant ses 30 pas ? L'arrêt sur image de 4 pas reste-t-il ?
 5. **Manette.** Parade sur B et dash sur la gâchette droite : d'accord ?
 6. **Coup plongeant.** Il reste tel quel ?
+7. **Lame entre deux poses.** Aujourd'hui la lame saute d'une pose à l'autre (sauf au début de la préparation), pour montrer le moment exact de chaque action. Veux-tu un fondu de la lame sur les retours à la garde, au risque de brouiller la lecture du timing ?
 
 ## Questions pour Tom
 
