@@ -78,13 +78,58 @@ pub fn apply_requests<G: MiniGame + 'static>(
     players: usize,
     requests: Vec<Request<G>>,
 ) -> Result<(), RollbackError> {
+    run_requests(game, players, requests, |_, _| {})
+}
+
+/// [`apply_requests`], which tells `observer` about every step simulated (ADR 0007, point 4;
+/// ADR 0010, `take_confirmed`): `observer(step, inputs, checksum)` once per advance, in the
+/// order of the requests, with `game.step()` after the advance, the converted inputs (one per
+/// player) and the checksum of the state after the advance.
+///
+/// The observer only hears about steps the game keeps: it is called once every request has
+/// run without error. On error the game is put back as before the call, and the observer is not
+/// called at all, even for the advances that ran before the faulty request.
+pub fn apply_requests_observed<G, F>(
+    game: &mut G,
+    players: usize,
+    requests: Vec<Request<G>>,
+    mut observer: F,
+) -> Result<(), RollbackError>
+where
+    G: MiniGame + 'static,
+    F: FnMut(u32, &[StepInput], u64),
+{
+    let mut steps: Vec<(u32, [StepInput; MAX_PLAYERS], u64)> = Vec::new();
+    run_requests(game, players, requests, |game, inputs| {
+        let mut kept = [StepInput::default(); MAX_PLAYERS];
+        kept[..inputs.len()].copy_from_slice(inputs);
+        steps.push((game.step(), kept, game.checksum()));
+    })?;
+    for (step, inputs, checksum) in &steps {
+        observer(*step, &inputs[..players], *checksum);
+    }
+    Ok(())
+}
+
+/// Runs `requests` as [`apply_requests`] says, and calls `advanced(game, inputs)` after each
+/// advance, with the inputs given to `game.advance`.
+fn run_requests<G, F>(
+    game: &mut G,
+    players: usize,
+    requests: Vec<Request<G>>,
+    mut advanced: F,
+) -> Result<(), RollbackError>
+where
+    G: MiniGame + 'static,
+    F: FnMut(&G, &[StepInput]),
+{
     if players == 0 || players > MAX_PLAYERS {
         return Err(RollbackError::PlayerCount { players });
     }
     // The game before its first change by this call, to put back on error.
     let mut original: Option<G> = None;
     for request in requests {
-        if let Err(error) = apply(game, players, request, &mut original) {
+        if let Err(error) = apply(game, players, request, &mut original, &mut advanced) {
             if let Some(original) = original {
                 *game = original;
             }
@@ -95,12 +140,13 @@ pub fn apply_requests<G: MiniGame + 'static>(
 }
 
 /// Runs one request. Checks everything before changing `game`; stores in `original` the game
-/// as it was before the first change.
+/// as it was before the first change. Calls `advanced` after an advance.
 fn apply<G: MiniGame + 'static>(
     game: &mut G,
     players: usize,
     request: Request<G>,
     original: &mut Option<G>,
+    advanced: &mut impl FnMut(&G, &[StepInput]),
 ) -> Result<(), RollbackError> {
     match request {
         GgrsRequest::SaveGameState { cell, frame } => {
@@ -139,6 +185,7 @@ fn apply<G: MiniGame + 'static>(
                 *original = Some(game.clone());
             }
             game.advance(&step_inputs[..players]);
+            advanced(game, &step_inputs[..players]);
         }
     }
     Ok(())
@@ -466,5 +513,157 @@ mod tests {
             assert_eq!(apply_requests(&mut game, 2, requests), Err(error));
             assert_eq!(game, before);
         }
+    }
+
+    /// What an observer heard: `(step, inputs, checksum)` per call.
+    type Heard = Vec<(u32, Vec<StepInput>, u64)>;
+
+    fn observed<G: MiniGame + 'static>(
+        game: &mut G,
+        players: usize,
+        requests: Vec<Request<G>>,
+    ) -> (Result<(), RollbackError>, Heard) {
+        let mut heard = Vec::new();
+        let result = apply_requests_observed(game, players, requests, |step, inputs, sum| {
+            heard.push((step, inputs.to_vec(), sum));
+        });
+        (result, heard)
+    }
+
+    // ADR 0010 : l'observateur entend chaque avance, dans l'ordre des requêtes, avec le pas
+    // atteint, les entrées converties et la somme après le pas ; un rejeu après un chargement
+    // redonne les pas rejoués. Le jeu et les cellules sont ceux qu'`apply_requests` donne.
+    #[test]
+    fn the_observer_hears_every_advance_in_order() {
+        let mut game = Tally::new(2);
+        let mut plain = Tally::new(2);
+        let cells: Vec<GameStateCell<Tally>> = (0..3).map(|_| GameStateCell::default()).collect();
+        let plain_cells: Vec<GameStateCell<Tally>> =
+            (0..3).map(|_| GameStateCell::default()).collect();
+        let calls = |cells: &[GameStateCell<Tally>]| {
+            vec![
+                vec![
+                    save(&cells[0], 0),
+                    advance(&[jump(), right()]),
+                    save(&cells[1], 1),
+                    GgrsRequest::AdvanceFrame {
+                        inputs: vec![
+                            (NetInput::from(right()), InputStatus::Predicted),
+                            (NetInput::from(jump()), InputStatus::Disconnected),
+                        ],
+                    },
+                ],
+                vec![
+                    load(&cells[1], 1),
+                    GgrsRequest::AdvanceFrame {
+                        inputs: vec![
+                            (NetInput(u16::MAX), InputStatus::Confirmed),
+                            (NetInput::from(jump()), InputStatus::Confirmed),
+                        ],
+                    },
+                    save(&cells[2], 2),
+                    advance(&[right(), right()]),
+                ],
+            ]
+        };
+        let mut heard = Vec::new();
+        for requests in calls(&cells) {
+            let (result, call) = observed(&mut game, 2, requests);
+            result.unwrap();
+            heard.push(call);
+        }
+        for requests in calls(&plain_cells) {
+            apply_requests(&mut plain, 2, requests).unwrap();
+        }
+        assert_eq!(game, plain, "same game as without an observer");
+        for (cell, plain_cell) in cells.iter().zip(&plain_cells) {
+            assert_eq!(cell.load(), plain_cell.load());
+            assert_eq!(saved_checksum(cell), saved_checksum(plain_cell));
+        }
+
+        // The checksums of the game after each step, recomputed by hand.
+        let sum_after = |received: &[Vec<StepInput>]| {
+            let mut tally = Tally::new(2);
+            for inputs in received {
+                tally.advance(inputs);
+            }
+            tally.checksum()
+        };
+        let empty = StepInput::default();
+        let first = [vec![jump(), right()], vec![right(), empty]];
+        let second = [
+            vec![jump(), right()],
+            vec![empty, jump()],
+            vec![right(), right()],
+        ];
+        assert_eq!(
+            heard,
+            vec![
+                vec![
+                    (1, first[0].clone(), sum_after(&first[..1])),
+                    (2, first[1].clone(), sum_after(&first[..2])),
+                ],
+                vec![
+                    (2, second[1].clone(), sum_after(&second[..2])),
+                    (3, second[2].clone(), sum_after(&second[..3])),
+                ],
+            ]
+        );
+        assert_eq!(heard[1][1].2, game.checksum());
+    }
+
+    // ADR 0010 : l'observateur n'entend que les pas que le jeu garde. En cas d'erreur, le jeu
+    // redevient celui d'avant l'appel, et l'observateur n'est pas appelé du tout, même pour les
+    // avances passées avant la requête fautive. Mêmes listes que le test précédent sur les
+    // erreurs, et l'erreur avant toute requête.
+    #[test]
+    fn on_error_the_observer_hears_nothing() {
+        let mut game = Tally::new(2);
+        apply_requests(&mut game, 2, vec![advance(&[jump(), jump()])]).unwrap();
+        let before = game.clone();
+        let cell = GameStateCell::default();
+        let empty = GameStateCell::default();
+        let failing: [(Vec<Request<Tally>>, RollbackError); 3] = [
+            (
+                vec![advance(&[right(), right()]), advance(&[right()])],
+                RollbackError::InputCount {
+                    expected: 2,
+                    got: 1,
+                },
+            ),
+            (
+                vec![
+                    save(&cell, 1),
+                    advance(&[right(), right()]),
+                    advance(&[jump(), right()]),
+                    load(&empty, 1),
+                ],
+                RollbackError::EmptyCell { frame: 1 },
+            ),
+            (
+                vec![
+                    save(&cell, 1),
+                    advance(&[right(), right()]),
+                    load(&cell, 1),
+                    advance(&[jump(), jump()]),
+                    save(&cell, 3),
+                ],
+                RollbackError::SaveFrame { frame: 3, step: 2 },
+            ),
+        ];
+        for (requests, error) in failing {
+            let (result, heard) = observed(&mut game, 2, requests);
+            assert_eq!(result, Err(error));
+            assert_eq!(game, before);
+            assert_eq!(heard, Heard::new(), "{error}");
+        }
+        let (result, heard) = observed(&mut game, 0, vec![advance(&[])]);
+        assert_eq!(result, Err(RollbackError::PlayerCount { players: 0 }));
+        assert!(heard.is_empty());
+
+        // After the errors, the observer hears the next call as usual.
+        let (result, heard) = observed(&mut game, 2, vec![advance(&[right(), jump()])]);
+        result.unwrap();
+        assert_eq!(heard, vec![(2, vec![right(), jump()], game.checksum())]);
     }
 }

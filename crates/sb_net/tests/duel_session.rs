@@ -1,4 +1,4 @@
-//! Deux `DuelSession` reliées par le transport en mémoire (spec 003, critères 30 à 33), sur le
+//! Deux `DuelSession` reliées par le transport en mémoire (spec 003, critères 30 à 34), sur le
 //! bac à sable à 2 joueurs, avec les entrées tirées et les réglages de l'ADR 0010 (délai
 //! d'entrée de 2 images, 8 images de prédiction). Conduite : `common/duel.rs`.
 //!
@@ -12,7 +12,14 @@
 //! - critère 31, retard de 3 tours ou plus : chaque bout a rechargé et rejoué au moins une fois,
 //!   et au moins une somme de premier passage diffère de la somme confirmée du même pas ;
 //! - critère 33, à chaque appel : au plus une entrée prise d'avance sur les pas simulés, et les
-//!   entrées reçues sont exactement les entrées tirées, donc aucun appui perdu ni doublé.
+//!   entrées reçues sont exactement les entrées tirées, donc aucun appui perdu ni doublé ;
+//! - critère 34 : à chaque appel, les pas de `take_confirmed` suivent les précédents et vont
+//!   exactement jusqu'où GGRS les dit confirmés (`common/duel.rs`). À la fin, les suites
+//!   (entrées, somme) des deux bouts sont égales entre elles sur leur partie commune et à la
+//!   partie jouée d'une traite ; enregistrées par `sb_replay` jusqu'au même pas, elles donnent
+//!   deux fichiers égaux octet pour octet, qui se rejouent à l'identique. Avec un retard de
+//!   3 tours ou plus, l'enregistrement du premier passage du même match (entrées et sommes au
+//!   moment où chaque pas a été simulé pour la première fois) ne se rejoue pas à l'identique.
 //!
 //! La perte n'est mise qu'une fois les deux bouts synchronisés : pendant la poignée de main,
 //! GGRS ne relance une demande perdue qu'après 200 ms d'horloge réelle, ce qui rendrait le test
@@ -28,6 +35,9 @@ use common::sync::{delayed, straight_sums};
 use common::{DRAWN_SEED, DRAWN_STEPS, drawn_inputs};
 use sb_net::transport::memory::LinkSettings;
 use sb_net::{INPUT_DELAY, MAX_PREDICTION};
+use sb_replay::{
+    DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Recorder, Replay, Verdict, play_back,
+};
 use sb_sim::{ArenaId, Sandbox, StepInput};
 
 const GAME_SEED: u64 = 0x5eed_0006;
@@ -60,9 +70,106 @@ fn inputs() -> Vec<Vec<StepInput>> {
 
 /// Inputs and checksums of the checked steps, from a game played straight through.
 fn truth(arena: ArenaId, inputs: &[Vec<StepInput>]) -> (Vec<Vec<StepInput>>, Vec<u64>) {
-    let expected = delayed(inputs, INPUT_DELAY)[..CHECKED_STEPS].to_vec();
+    let (mut expected, mut sums) = whole_truth(arena, inputs);
+    expected.truncate(CHECKED_STEPS);
+    sums.truncate(CHECKED_STEPS);
+    (expected, sums)
+}
+
+/// Inputs and checksums of every step the drawn inputs reach, from a game played straight
+/// through: beyond any step a side simulates.
+fn whole_truth(arena: ArenaId, inputs: &[Vec<StepInput>]) -> (Vec<Vec<StepInput>>, Vec<u64>) {
+    let expected = delayed(inputs, INPUT_DELAY);
     let sums = straight_sums(&mut sandbox(arena), &expected);
     (expected, sums)
+}
+
+/// The replay of `steps`, `(inputs, checksum)` of steps 1, 2… in order, for the game of this
+/// file in `arena`.
+fn record<'a>(arena: ArenaId, steps: impl IntoIterator<Item = (&'a [StepInput], u64)>) -> Replay {
+    let header = Header {
+        game: GameSetup::Sandbox { arena },
+        players: 2,
+        seed: GAME_SEED,
+        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+    };
+    let mut recorder = Recorder::new(header).unwrap();
+    for (index, (inputs, sum)) in steps.into_iter().enumerate() {
+        let step = u32::try_from(index + 1).unwrap();
+        recorder.record(step, inputs, sum).unwrap();
+    }
+    recorder.finish()
+}
+
+/// Critère 34, after a combination: the confirmed steps of both sides against each other and
+/// against the truth, their replays, and, if `mispredicted`, the replay of the first pass.
+fn assert_confirmed_replays(
+    duel: &Duel<Sandbox>,
+    arena: ArenaId,
+    mispredicted: bool,
+    context: &str,
+) {
+    let (expected, sums) = whole_truth(arena, &duel.inputs);
+    let confirmed = [&duel.sides[0].confirmed, &duel.sides[1].confirmed];
+    let common = confirmed[0].len().min(confirmed[1].len());
+    assert!(
+        common >= CHECKED_STEPS,
+        "{context}: {common} steps in common"
+    );
+    for (slot, steps) in confirmed.iter().enumerate() {
+        for (index, step) in steps.iter().enumerate() {
+            assert_eq!(step.step as usize, index + 1, "{context}: side {slot}");
+            assert_eq!(
+                (&step.inputs, step.checksum),
+                (&expected[index], sums[index]),
+                "{context}: side {slot}, step {} against the game played straight through",
+                step.step
+            );
+        }
+    }
+    assert_eq!(confirmed[0][..common], confirmed[1][..common], "{context}");
+
+    // Recorded up to the same step: two equal files, which play back identically.
+    let files = confirmed.map(|steps| {
+        record(
+            arena,
+            steps[..common]
+                .iter()
+                .map(|step| (step.inputs.as_slice(), step.checksum)),
+        )
+        .to_bytes()
+    });
+    assert!(files[0] == files[1], "{context}: the two files differ");
+    let replay = Replay::from_bytes(&files[0]).unwrap();
+    assert_eq!(replay.step_count() as usize, common, "{context}");
+    assert_eq!(play_back(&replay), Ok(Verdict::Identical), "{context}");
+
+    // Contre-preuve : le premier passage du même match, enregistré jusqu'au même pas, ne se
+    // rejoue pas à l'identique. Ses entrées sont en partie des prédictions, et ses sommes
+    // celles des états prédits du moment.
+    if mispredicted {
+        for (slot, side) in duel.sides.iter().enumerate() {
+            let log = side.log.borrow();
+            let first = &log.first[..common];
+            assert!(
+                first
+                    .iter()
+                    .zip(&expected)
+                    .any(|((inputs, _), want)| inputs != want),
+                "{context}: side {slot} predicted every input right"
+            );
+            let replay = record(
+                arena,
+                first.iter().map(|(inputs, sum)| (inputs.as_slice(), *sum)),
+            );
+            let replay = Replay::from_bytes(&replay.to_bytes()).unwrap();
+            assert!(
+                matches!(play_back(&replay), Ok(Verdict::Diverged(_))),
+                "{context}: side {slot}, the first pass plays back {:?}",
+                play_back(&replay)
+            );
+        }
+    }
 }
 
 /// Synchronizes and plays one combination, then checks criteria 31 to 33.
@@ -86,6 +193,7 @@ fn play_combination(arena: ArenaId, delay_tours: u32, loss_percent: u8) {
     duel.play_until(TARGET_STEPS, DEADLINE, |_| [Behaviour::Play; 2]);
 
     duel.assert_confirmed_steps(&expected, &sums, &context);
+    assert_confirmed_replays(&duel, arena, delay_tours >= 3, &context);
     let divergent = [0, 1].map(|slot| duel.divergent_steps(slot, &sums));
     let stats = duel.link.stats();
     eprintln!(
@@ -123,7 +231,7 @@ fn play_combination(arena: ArenaId, delay_tours: u32, loss_percent: u8) {
     }
 }
 
-// Critères 30 à 33 : retard de 0, 3 et 6 tours sans perte, dans l'arène et sur la piste.
+// Critères 30 à 34 : retard de 0, 3 et 6 tours sans perte, dans l'arène et sur la piste.
 #[test]
 fn no_delay_in_the_arena() {
     play_combination(ArenaId::TestArena, 0, 0);
@@ -154,7 +262,7 @@ fn delay_of_6_tours_on_the_track() {
     play_combination(ArenaId::TestTrack, 6, 0);
 }
 
-// Critères 30 à 33 : retard de 3 tours et 10 % de perte, dans l'arène.
+// Critères 30 à 34 : retard de 3 tours et 10 % de perte, dans l'arène.
 #[test]
 fn delay_of_3_tours_and_10_percent_loss_in_the_arena() {
     play_combination(ArenaId::TestArena, 3, 10);
@@ -281,4 +389,85 @@ fn advance_reports_new_steps_and_replays_consistently() {
         );
         assert!(side.stats.replayed > 0, "side {slot}");
     }
+}
+
+// Critère 34 : l'image confirmée n'est retenue qu'à un `advance`, jamais pendant un `poll`
+// (ADR 0010). Tous les 150 pas, le bout 1 se fige 6 tours, pendant lesquels le bout 0 joue en
+// prédisant ses entrées ; puis le bout 0 ne fait que `poll` pendant 30 tours, pendant que le
+// bout 1 joue jusqu'à remplir sa fenêtre. À la fin de la pause, toutes les entrées du bout 1
+// jusqu'à l'image courante du bout 0 sont arrivées : GGRS les compte comme confirmées, mais
+// les pas du bout 0 qui les avaient prédites n'ont pas encore été rejoués. `take_confirmed` n'en
+// rend aucun ; au moins une fois sur l'ensemble des pauses, l'un d'eux porte encore une
+// prédiction fausse, ce qu'une lecture pendant le `poll` aurait enregistré. Au `advance`
+// suivant, le bout 0 rejoue et rend ces pas, conformes à la partie jouée d'une traite.
+#[test]
+fn confirmed_steps_are_never_taken_at_a_poll() {
+    let arena = ArenaId::TestArena;
+    let inputs = inputs();
+    let (expected, sums) = whole_truth(arena, &inputs);
+    let settings = LinkSettings {
+        delay_tours: 3,
+        ..LinkSettings::default()
+    };
+    let mut duel = Duel::new(sandbox(arena), inputs, settings, LINK_SEED);
+    duel.synchronize(SYNC_TOURS);
+
+    let mut pauses = 0;
+    let mut wrong_at_a_pause = 0;
+    while duel.sides[0].step() < 3000 {
+        duel.play_until(duel.sides[0].step() + 150, DEADLINE, |_| {
+            [Behaviour::Play; 2]
+        });
+        for _ in 0..6 {
+            duel.tour([Behaviour::Play, Behaviour::Idle]);
+        }
+        // `tour` checks that no step comes out of a poll.
+        for _ in 0..30 {
+            duel.tour([Behaviour::Poll, Behaviour::Play]);
+        }
+        // Le bout 1 a rattrapé le bout 0 puis rempli sa fenêtre bien avant la fin de la pause :
+        // ses entrées jusqu'à l'image courante du bout 0 sont parties plus de 3 tours avant, donc
+        // arrivées. Pas de contrôle sur `in_flight` : GGRS envoie aussi des messages au rythme
+        // de l'horloge réelle (maintien de la liaison, qualité), qui peuvent être en route.
+        let side = &duel.sides[0];
+        let step = side.step() as usize;
+        assert!(
+            duel.sides[1].step() as usize >= step + MAX_PREDICTION - INPUT_DELAY,
+            "side 1 caught up and filled its window: steps {} and {step}",
+            duel.sides[1].step()
+        );
+        let taken = side.confirmed.len();
+        assert!(
+            taken < step,
+            "steps {} to {step} still to confirm",
+            taken + 1
+        );
+        let log = side.log.borrow();
+        let pending = &log.last[taken..step];
+        let wrong = pending
+            .iter()
+            .zip(&expected[taken..step])
+            .zip(&sums[taken..step])
+            .any(|(((inputs, sum), want), want_sum)| inputs != want || sum != want_sum);
+        drop(log);
+        pauses += 1;
+        wrong_at_a_pause += usize::from(wrong);
+
+        duel.tour([Behaviour::Play, Behaviour::Poll]);
+        let side = &duel.sides[0];
+        assert!(
+            side.confirmed.len() >= step,
+            "the next advance confirms up to step {step}: {} taken",
+            side.confirmed.len()
+        );
+    }
+    duel.play_until(TARGET_STEPS, DEADLINE, |_| [Behaviour::Play; 2]);
+    eprintln!("poll pauses: {pauses}, {wrong_at_a_pause} with a wrong step pending");
+    assert!(
+        wrong_at_a_pause > 0,
+        "no pause left a wrong prediction pending, the test proves nothing"
+    );
+    let (checked, checked_sums) = truth(arena, &duel.inputs);
+    duel.assert_confirmed_steps(&checked, &checked_sums, "poll pauses");
+    assert_confirmed_replays(&duel, arena, true, "poll pauses");
 }
