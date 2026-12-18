@@ -88,14 +88,16 @@ fn without_parry(inputs: &[Vec<StepInput>]) -> Vec<Vec<StepInput>> {
         .collect()
 }
 
-fn run<G: MiniGame>(mut game: G, inputs: &[Vec<StepInput>]) -> Vec<u64> {
-    inputs
+/// Checksum of every step, and the final state: a field left out of the checksum is compared too.
+fn run<G: MiniGame>(mut game: G, inputs: &[Vec<StepInput>]) -> (Vec<u64>, G) {
+    let sums = inputs
         .iter()
         .map(|step| {
             game.advance(step);
             game.checksum()
         })
-        .collect()
+        .collect();
+    (sums, game)
 }
 
 fn parries(inputs: &[Vec<StepInput>]) -> usize {

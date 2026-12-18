@@ -42,7 +42,8 @@ impl Draw {
 }
 
 /// Next input of a player who keeps a direction for a while, holds jump, and taps the buttons
-/// now and then: the law of `draw_input` in `crates/sb_sim/tests/determinism.rs`.
+/// now and then: the law of `draw_input` in `crates/sb_sim/tests/determinism.rs`, plus a draw
+/// for the parry (so the sequence of draws is no longer the same).
 fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     let mut input = last;
     input.jump.pressed = false;
