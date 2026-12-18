@@ -6,6 +6,8 @@
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
 
+[node name="InputReader" type="InputReader" parent="."]
+
 [node name="Camera" type="Camera2D" parent="."]
 
 [node name="BandsLayer" type="CanvasLayer" parent="."]
@@ -13,3 +15,17 @@ layer = 10
 
 [node name="Bands" type="Node2D" parent="BandsLayer"]
 script = ExtResource("2_bands")
+
+[node name="ErrorLayer" type="CanvasLayer" parent="."]
+layer = 20
+
+[node name="ErrorLabel" type="Label" parent="ErrorLayer"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_colors/font_color = Color(0.95, 0.95, 0.95, 1)
+theme_override_font_sizes/font_size = 36
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3

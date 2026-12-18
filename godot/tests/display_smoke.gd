@@ -1,5 +1,6 @@
 extends SceneTree
-## Vérifie la bascule de la boîte par F1 et celle de l'arène par F2 (événements réels, écho
+## Les déplacements viennent de l'entrée imposée des tests (SimDisplay.test_set_input), jamais d'un
+## trajet par défaut. Vérifie la bascule de la boîte par F1 et celle de l'arène par F2 (événements réels, écho
 ## ignoré), la caméra de la piste (critère 33) et les refus de SimDisplay.start. Les refus ne doivent écrire ni ERROR ni WARNING (le script de CI échoue sinon).
 
 var _failed := false
@@ -98,6 +99,8 @@ func _run_f2(main: Node) -> void:
 	# main ne se met plus à jour seul : le temps est piloté ici, l'alpha est donc connu.
 	main.set_process(false)
 	var sim: SimDisplay = main._sim
+	# Entrée réservée aux tests : droite tenue, comme un joueur qui court jusqu'au bout.
+	sim.test_set_input(1, 0, 0, 0)
 	var center_y := track_frame.get_center().y
 	await _frame(main, 0.0)
 	var shown: Vector2 = _camera_center_shown(main)
@@ -128,8 +131,9 @@ func _run_f2(main: Node) -> void:
 		if feet.x > track_frame.end.x - 20.0:
 			seen_right = true
 			_check(absf(cam.x - (track_frame.end.x - half)) < 0.05, "camera blocked at the right end")
-	_check(seen_middle, "scripted run crosses the middle of the track")
-	_check(seen_right, "scripted run reaches the right end")
+	_check(seen_middle, "the run crosses the middle of the track")
+	_check(seen_right, "the run reaches the right end")
+	sim.test_clear_input()
 	_check(mid_alpha_samples >= 20,
 			"at least 20 samples with alpha strictly between two steps (got %d)" % mid_alpha_samples)
 

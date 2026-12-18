@@ -110,6 +110,26 @@ Les chiffres du guide de style (proportions, 18 % de tête, 4,5 % de trait, 30 %
 - Glissade murale : peut se lire comme « grimper » (une main contre le mur, corps debout).
 - Trait de recharge : cyan peu lisible sur le sol clair `#F2F2F2`, car il est posé dans le sol.
 
+## Tâche 11 : branchement du vrai état, boucle à 60 pas, dash refusé, mesures
+
+Tout est en constantes nommées ; les valeurs de ressenti sont marquées (H).
+
+| Décision | Où la changer | Alternative |
+|---|---|---|
+| (H) Le signal d'un dash refusé ou pressé trop tôt dure 18 pas (0,3 s) | `DASH_FLASH_STEPS`, `crates/sb_godot/src/view.rs` | Plus court (12) ou plus long (30) |
+| (H) Le clignotement alterne gris et couleur du joueur par phases de 3 pas, donc trois allumages gris dans les 18 pas, le premier au pas du signal | `DASH_FLASH_PERIOD`, `view.rs` | Gris fixe pendant toute la durée ; phases de 2 ou 4 pas |
+| (H) Gris du clignotement `#8A90A0` (le gris d'interface de la boîte de debug), partie vide du trait en `#505668` ; tout le trait passe en gris, partie pleine comprise. Ni rouge-orangé (danger) ni jaune (objectif) | `FLASH_GRAY`, `FLASH_GRAY_EMPTY`, `godot/main.gd` | Un gris plus clair ; ne griser que la partie pleine |
+| Le plus récent des deux signaux (`dash_refused_at`, `dash_early_at`) pilote le clignotement : un second appui pendant un clignotement le relance | `dash_flash_gray`, `view.rs` | Ignorer un signal tant que le précédent clignote |
+| (H) Son du refus : bourdonnement carré de 0,12 s qui descend de 220 à 110 Hz et s'éteint, volume 0,3, fabriqué par le code (`AudioStreamWAV`, aucun fichier audio). Un seul son par numéro de pas (`refusal_sound_due`) ; aucun son pour l'appui pendant la recharge | `START_HZ`, `END_HZ`, `DURATION`, `VOLUME`, `godot/refusal_sound.gd` | Un fichier audio de Hugo plus tard ; un son plus aigu |
+| Seul le joueur 0 reçoit les entrées du clavier et de la manette ; les autres joueurs d'une partie à plusieurs n'ont rien d'enfoncé. Le jeu se lance à 1 joueur | `FrameLoop::run_frame`, `crates/sb_godot/src/game_loop.rs` | Donner la même entrée à tous les joueurs (comme l'ancien trajet scripté) |
+| Fenêtre sans focus : la simulation continue d'avancer avec toutes les entrées relâchées (c'est la lettre de la spec). Pas de pause | `InputReader`, `crates/sb_godot/src/input_reader.rs` ; `_process`, `godot/main.gd` | Mettre la partie en pause tant que la fenêtre n'a pas le focus |
+| Après une panique, la boucle s'arrête pour de bon : message à l'écran (texte du message de Rust, en anglais, sous un titre en français) et dans la sortie, F2 ne relance rien. Il faut relancer le jeu | `_stop_on_crash`, `_input`, `godot/main.gd` ; `SimDisplay::update` | F2 ou une touche qui relance une partie neuve |
+| Entrées de test : `SimDisplay.test_set_input` (entrée imposée du joueur 0, appuis valables pour un pas) et `debug_provoke_panic`, jamais utilisées par défaut ; le drapeau `--provoke-panic` (arguments après `--`) fait paniquer le premier pas pour voir l'écran d'erreur | `display.rs`, `main.gd` | Un pont de test séparé, compilé seulement pour les tests |
+| Le filtre de `godot-smoke.sh` (ERROR ou WARNING fait échouer) reste en place ; seul le script de panique passe par `run_expecting_panic`, qui tolère les deux lignes ERROR attendues (crochet de gdext et message du pont) et échoue sur toute autre | `run_expecting_panic`, `scripts/ci/godot-smoke.sh` | Désactiver le filtre pour ce script (refusé) |
+| Mesures : outil `godot/tools/measure.tscn`. La latence va de l'injection de l'appui (remis tout de suite à Godot) à `frame_post_draw` de la première image qui dessine la pose attendue ; la borne est un pas plus le 95e centile de la durée d'image | `godot/tools/measure.gd` | Chrono sur le temps d'affichage réel de l'écran (caméra rapide) |
+
+À juger sur les captures (Hugo) : voir le rapport de la tâche 11 (dash et saut mural lisibles mais petits, boule du double saut peu visible à son premier pas).
+
 ## Effets à connaître avant les essais
 
 - **Contre un mur, un appui est un saut mural**, vers l'extérieur : on ne grimpe plus sur place à coups de double saut. Deux exceptions : pendant un dash, c'est un dash-saut (avec le double saut en l'air, à la vitesse du dash) ; et un double saut gardé en réserve par le buffer part en double saut même contre un mur. Mais on grimpe encore un mur seul : saut mural, retour vers le mur une fois les 8 images passées, nouveau saut mural au contact. Chaque cycle de 26 images gagne environ 155 px (test `what_remains_possible_against_a_single_wall`), sans jamais utiliser le double saut, qui reste en réserve. Entre les deux murs proches de l'arène, chaque traversée gagne environ 158 px : quatre sauts muraux mènent au-dessus du mur proche.

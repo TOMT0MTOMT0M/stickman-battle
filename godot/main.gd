@@ -1,7 +1,8 @@
 extends Node2D
-## Affiche l'arène, le squelette des joueurs et leur trait de recharge (boîte avec F1). Godot ne
-## décide rien : tout vient du pont (SimDisplay),
-## en px de simulation. La caméra applique le zoom et suit le joueur 0 à l'horizontale (calcul dans
+## Affiche l'arène, le squelette des joueurs et leur trait de recharge (boîte avec F1), et fait
+## tourner la partie à 60 pas par seconde avec les entrées réelles de l'InputReader. Godot ne
+## décide rien : tout vient du pont (SimDisplay), en px de simulation. Si la simulation panique,
+## la boucle s'arrête et le message d'erreur reste à l'écran. La caméra applique le zoom et suit le joueur 0 à l'horizontale (calcul dans
 ## le pont, `camera_center_px`). Les bandes autour de la zone de jeu sont dessinées par bands.gd
 ## (étirement `canvas_items` + `expand`, project.godot) : voir ce fichier pour la raison.
 
@@ -11,7 +12,13 @@ const BACKGROUND := Color("#1E2230")
 const SOLID := Color("#F2F2F2")
 ## Boîte de debug : gris d'interface, ni danger, ni objectif, ni couleur de joueur.
 const BODY_BOX := Color("#8A90A0")
+## Clignotement du trait de recharge quand le dash est refusé ou pressé trop tôt : gris d'interface
+## (ni rouge-orangé, qui est le danger, ni jaune, qui est l'objectif). Durée et rythme : view.rs
+## (DASH_FLASH_STEPS, DASH_FLASH_PERIOD). La partie vide est plus sombre pour rester lisible.
+const FLASH_GRAY := Color("#8A90A0")
+const FLASH_GRAY_EMPTY := Color("#505668")
 const StickmanDraw := preload("res://stickman_draw.gd")
+const RefusalSound := preload("res://refusal_sound.gd")
 
 var _sim := SimDisplay.new()
 var _zoom: float = SimDisplay.display_zoom()
@@ -24,19 +31,30 @@ var _solids: Array[Rect2] = []
 ## Pose lue (SimDisplay.player_pose) pour chaque stickman au dernier dessin : skeleton_test.gd
 ## vérifie que le dessin lit bien la pose exposée.
 var _drawn_pose: Array[int] = []
+## Vrai après une panique de la simulation : plus rien n'avance, plus rien ne repart.
+var _crashed := false
+## Nombre de sons de refus de dash lancés (lu par les tests).
+var _refusal_sounds_played := 0
+var _sound_player := AudioStreamPlayer.new()
 
 @onready var _camera: Camera2D = $Camera
 @onready var _bands: Node2D = $BandsLayer/Bands
+@onready var _reader: Node = $InputReader
+@onready var _error_label: Label = $ErrorLayer/ErrorLabel
 
 
 func _ready() -> void:
-	# Arène factice aux dimensions maximales, un joueur. Provisoire jusqu'à la tâche 11.
+	_sound_player.stream = RefusalSound.make()
+	add_child(_sound_player)
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_bands.color = BACKGROUND
 	_start_game(0)
 	_show_box = "--box" in OS.get_cmdline_user_args()
 	if "--track" in OS.get_cmdline_user_args():
 		_start_game(1)
+	# Pour voir l'écran d'erreur : la simulation panique exprès au premier pas.
+	if "--provoke-panic" in OS.get_cmdline_user_args():
+		_sim.debug_provoke_panic()
 
 
 ## Nouvelle partie sur `arena`. Cadre et solides ne sont relus qu'ici (ADR 0006, section 4).
@@ -51,11 +69,29 @@ func _start_game(arena: int) -> void:
 
 
 func _process(delta: float) -> void:
-	_sim.update(delta)
+	if _crashed:
+		return
+	if not _sim.update(delta, _reader):
+		_stop_on_crash()
+		return
+	for slot in _sim.player_count():
+		if _sim.take_dash_refused_sound(slot):
+			_refusal_sounds_played += 1
+			_sound_player.play()
 	# Même image, même alpha : la caméra est placée après la mise à jour et avant le dessin, et
 	# force_update_scroll() l'applique tout de suite (sinon elle serait dessinée avec une image
 	# de retard). Le stickman est lu avec le même alpha dans _draw().
 	_update_camera()
+	queue_redraw()
+
+
+## La simulation a paniqué (SimDisplay a déjà écrit l'erreur dans la sortie) : la boucle s'arrête
+## pour de bon et le message reste à l'écran. Il n'y a plus de partie à dessiner.
+func _stop_on_crash() -> void:
+	_crashed = true
+	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelancez le jeu." \
+			% _sim.failure_message()
+	_error_label.visible = true
 	queue_redraw()
 
 
@@ -71,7 +107,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F1:
 			_show_box = not _show_box
-		elif event.physical_keycode == KEY_F2:
+		elif event.physical_keycode == KEY_F2 and not _crashed:
 			_start_game(1 - _arena)
 
 
@@ -86,14 +122,15 @@ func _draw() -> void:
 		_drawn_pose[slot] = _sim.player_pose(slot)
 		StickmanDraw.draw_skeleton(self, _sim.player_skeleton(slot), _sim.slot_color(slot),
 				_sim.slot_far_color(slot))
+		var flashing := _sim.player_dash_flash_gray(slot)
 		StickmanDraw.draw_recharge_bar(self, _sim.player_recharge_bar_px(slot),
-				_sim.player_recharge_fill(slot), SimDisplay.stroke_px(), _bar_color(slot),
-				_sim.slot_far_color(slot))
+				_sim.player_recharge_fill(slot), SimDisplay.stroke_px(), _bar_color(slot, flashing),
+				FLASH_GRAY_EMPTY if flashing else _sim.slot_far_color(slot))
 		if _show_box:
 			draw_rect(_sim.player_box_px(slot), BODY_BOX, false, 2.0 / _zoom)
 
 
-## Couleur du trait de recharge du dash (critère 37) : celle du joueur. Un seul endroit à changer
-## pour le clignotement gris du dash refusé (tâche 11, d'après dash_refused_at / dash_early_at).
-func _bar_color(slot: int) -> Color:
-	return _sim.slot_color(slot)
+## Couleur du trait de recharge du dash (critère 37) : celle du joueur, ou le gris du clignotement
+## d'un dash refusé (cas limites « Dash »).
+func _bar_color(slot: int, flashing: bool) -> Color:
+	return FLASH_GRAY if flashing else _sim.slot_color(slot)

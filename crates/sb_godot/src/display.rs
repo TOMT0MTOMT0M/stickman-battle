@@ -4,8 +4,10 @@
 use godot::prelude::*;
 use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, Sandbox, StepInput, Vertical};
 
+use crate::game_loop::{FrameLoop, StepError};
+use crate::input_reader::InputReader;
 use crate::skeleton;
-use crate::view::{self, Px, PxRect, StepClock};
+use crate::view::{self, Px, PxRect};
 
 fn vector(p: Px) -> Vector2 {
     Vector2::new(p.x as f32, p.y as f32)
@@ -15,14 +17,19 @@ fn rect2(r: PxRect) -> Rect2 {
     Rect2::new(vector(r.pos), vector(r.size))
 }
 
-/// Partie affichée par la scène principale. Provisoire (tâche 8) : la boucle à 60 pas et le
-/// vrai branchement des entrées sont les tâches 10 et 11.
+/// Partie affichée par la scène principale : la boucle à 60 pas (`game_loop.rs`), lue par
+/// Godot pour dessiner. Godot ne décide rien (ADR 0001).
 #[derive(GodotClass)]
 #[class(init, base = RefCounted)]
 struct SimDisplay {
-    game: Option<Sandbox>,
-    arena: Option<ArenaId>,
-    clock: StepClock,
+    /// Reste après une panique, mais sans partie dedans : la boucle est arrêtée.
+    lp: Option<FrameLoop<Sandbox>>,
+    /// Dernier numéro de pas dont le son de refus a été joué, par joueur (ADR 0006, section 3).
+    sound_marks: Vec<u32>,
+    /// Entrée imposée, réservée aux tests (`test_set_input`) : jamais utilisée par défaut.
+    test_input: Option<StepInput>,
+    /// Test seulement : le prochain `update` fait paniquer la partie (`debug_provoke_panic`).
+    provoke_panic: bool,
     base: Base<RefCounted>,
 }
 
@@ -49,32 +56,125 @@ impl SimDisplay {
         if !(1..=sb_sim::MAX_PLAYERS).contains(&players) {
             return false;
         }
-        self.game = Some(Sandbox::new(players, seed as u64, id));
-        self.arena = Some(id);
-        self.clock = StepClock::default();
+        self.lp = Some(FrameLoop::new(
+            Sandbox::new(players, seed as u64, id),
+            players,
+        ));
+        self.sound_marks = vec![0; players];
+        self.provoke_panic = false;
         true
     }
 
-    /// Avance l'horloge de `delta` secondes et simule les pas dus. PROVISOIRE : les entrées sont
-    /// scriptées (droite, puis gauche, puis un saut ; 120 pas par sens sur l'arène, 480 sur la piste), pour montrer
-    /// l'interpolation. La vraie boucle et les vraies entrées arrivent aux tâches 10 et 11.
+    /// Traite une image affichée de `delta` secondes : simule les pas dus (au plus 5, le retard
+    /// au-delà est abandonné) en prenant à chaque pas l'entrée réelle de `reader`
+    /// (`InputReader.take_step_input`). Une image sans pas ne lit rien : les appuis restent en
+    /// attente chez le lecteur. Rend faux quand il n'y a plus de partie : après une panique de la
+    /// simulation, la boucle est arrêtée, l'erreur est écrite dans la sortie (une seule fois) et
+    /// `failure_message` la donne à l'affichage. Rien ne repart sur un état à moitié calculé.
     #[func]
-    fn update(&mut self, delta: f64) {
-        let steps = self.clock.push(delta);
-        let (Some(game), Some(arena)) = (self.game.as_mut(), self.arena) else {
-            return;
+    fn update(&mut self, delta: f64, reader: Option<Gd<InputReader>>) -> bool {
+        let Some(lp) = self.lp.as_mut() else {
+            return false;
         };
-        for _ in 0..steps {
-            let input = scripted_input(game.step(), arena);
-            let inputs = vec![input; game.player_count()];
-            game.advance(&inputs);
+        let mut reader = reader;
+        let test_input = &mut self.test_input;
+        let result = if std::mem::take(&mut self.provoke_panic) {
+            // Même chemin gardé que les vrais pas : un nombre d'entrées faux fait paniquer la partie.
+            lp.session.advance(&[]).map(|()| 0)
+        } else {
+            lp.run_frame(delta, || next_input(test_input, reader.as_mut()))
+        };
+        match result {
+            Ok(_) => true,
+            Err(StepError::Panicked(message)) => {
+                godot_error!("sb_godot: the simulation panicked, the game is stopped: {message}");
+                false
+            }
+            Err(StepError::Stopped) => false,
         }
+    }
+
+    /// Message de la panique qui a arrêté la partie, vide tant que tout va bien.
+    #[func]
+    fn failure_message(&self) -> GString {
+        self.lp
+            .as_ref()
+            .and_then(|lp| lp.session.failure())
+            .map_or(GString::new(), GString::from)
+    }
+
+    /// RÉSERVÉ AUX TESTS : le prochain `update` fait paniquer la partie, par le chemin gardé
+    /// normal, pour vérifier que la boucle s'arrête. Aucun usage en jeu.
+    #[func]
+    fn debug_provoke_panic(&mut self) {
+        self.provoke_panic = true;
+    }
+
+    /// RÉSERVÉ AUX TESTS : impose l'entrée du joueur 0 à la place du lecteur. `h` : -1 gauche,
+    /// 1 droite ; `v` : -1 haut, 1 bas ; `jump` et `defense` : 0 relâché, 1 tenu, 2 tenu avec un
+    /// appui, vu par le premier pas qui suit seulement. `test_clear_input` rend la main au lecteur.
+    #[func]
+    fn test_set_input(&mut self, h: i64, v: i64, jump: i64, defense: i64) {
+        let button = |mode: i64| Button {
+            pressed: mode == 2,
+            held: mode >= 1,
+        };
+        self.test_input = Some(StepInput {
+            direction: Direction {
+                horizontal: match h.signum() {
+                    -1 => Horizontal::Left,
+                    1 => Horizontal::Right,
+                    _ => Horizontal::None,
+                },
+                vertical: match v.signum() {
+                    -1 => Vertical::Up,
+                    1 => Vertical::Down,
+                    _ => Vertical::None,
+                },
+            },
+            jump: button(jump),
+            action: Button::default(),
+            defense: button(defense),
+        });
+    }
+
+    #[func]
+    fn test_clear_input(&mut self) {
+        self.test_input = None;
+    }
+
+    /// Le trait de recharge du joueur `slot` doit-il être gris à ce pas ? Vrai pendant le
+    /// clignotement qui suit un dash refusé (faute de place) ou pressé pendant la recharge
+    /// (`dash_refused_at`, `dash_early_at`). Durée et rythme : `DASH_FLASH_STEPS`,
+    /// `DASH_FLASH_PERIOD` dans `view.rs`.
+    #[func]
+    fn player_dash_flash_gray(&self, slot: i64) -> bool {
+        let (Some(game), Some(v)) = (self.game(), self.view_of(slot)) else {
+            return false;
+        };
+        view::dash_flash_gray(game.step(), v.dash_refused_at, v.dash_early_at)
+    }
+
+    /// Vrai une seule fois par dash refusé faute de place (jamais pour un appui pendant la
+    /// recharge, qui n'a pas de son) : le son doit partir maintenant. Lu une fois par image.
+    #[func]
+    fn take_dash_refused_sound(&mut self, slot: i64) -> bool {
+        let Some(v) = self.view_of(slot) else {
+            return false;
+        };
+        let Some(mark) = usize::try_from(slot)
+            .ok()
+            .and_then(|i| self.sound_marks.get_mut(i))
+        else {
+            return false;
+        };
+        view::refusal_sound_due(mark, v.dash_refused_at)
     }
 
     /// Cadre de l'arène (zone que la caméra peut montrer), en px de simulation.
     #[func]
     fn frame_px(&self) -> Rect2 {
-        self.game.as_ref().map_or(Rect2::default(), |g| {
+        self.game().map_or(Rect2::default(), |g| {
             rect2(view::rect_to_px(g.arena().frame))
         })
     }
@@ -83,7 +183,7 @@ impl SimDisplay {
     /// pour les tests d'affichage).
     #[func]
     fn display_alpha(&self) -> f64 {
-        self.clock.alpha()
+        self.alpha()
     }
 
     /// Centre de la caméra, en px de simulation (critère 33). `visible` : taille de la zone
@@ -92,7 +192,7 @@ impl SimDisplay {
     /// du cadre ; verticalement, elle reste au milieu du cadre. Calcul dans `view.rs`.
     #[func]
     fn camera_center_px(&self, visible: Vector2) -> Vector2 {
-        let Some(game) = self.game.as_ref() else {
+        let Some(game) = self.game() else {
             return Vector2::ZERO;
         };
         let Some(v) = self.view_of(0) else {
@@ -103,14 +203,14 @@ impl SimDisplay {
             x: f64::from(visible.x),
             y: f64::from(visible.y),
         };
-        vector(view::camera_center(&v, self.clock.alpha(), frame, visible))
+        vector(view::camera_center(&v, self.alpha(), frame, visible))
     }
 
     /// Solides de l'arène, en px de simulation.
     #[func]
     fn solids_px(&self) -> Array<Rect2> {
         let mut out = Array::new();
-        if let Some(game) = &self.game {
+        if let Some(game) = self.game() {
             for solid in game.arena().solids {
                 out.push(rect2(view::rect_to_px(*solid)));
             }
@@ -120,14 +220,14 @@ impl SimDisplay {
 
     #[func]
     fn player_count(&self) -> i64 {
-        self.game.as_ref().map_or(0, |g| g.player_count() as i64)
+        self.game().map_or(0, |g| g.player_count() as i64)
     }
 
     /// Milieu des pieds affiché (interpolé), en px de simulation.
     #[func]
     fn player_feet_px(&self, slot: i64) -> Vector2 {
         self.view_of(slot).map_or(Vector2::ZERO, |v| {
-            vector(view::interpolated_pos(&v, self.clock.alpha()))
+            vector(view::interpolated_pos(&v, self.alpha()))
         })
     }
 
@@ -135,7 +235,7 @@ impl SimDisplay {
     #[func]
     fn player_box_px(&self, slot: i64) -> Rect2 {
         self.view_of(slot).map_or(Rect2::default(), |v| {
-            rect2(view::body_box(&v, self.clock.alpha()))
+            rect2(view::body_box(&v, self.alpha()))
         })
     }
 
@@ -148,7 +248,7 @@ impl SimDisplay {
     /// Numéro du dernier pas simulé (0 avant le premier).
     #[func]
     fn step_count(&self) -> i64 {
-        self.game.as_ref().map_or(0, |g| i64::from(g.step()))
+        self.game().map_or(0, |g| i64::from(g.step()))
     }
 
     /// Pose du dernier pas : index de `Pose` (0 arrêt, 1 course, 2 saut, 3 double saut, 4 chute,
@@ -233,8 +333,8 @@ impl SimDisplay {
             .map_or(1.0, |v| skeleton::recharge_fill(v.dash_cooldown))
     }
 
-    /// Numéro du pas du dernier dash refusé faute de place (0 = jamais). Le clignotement gris du
-    /// trait et le son sont à la tâche 11 (ADR 0006, section 3).
+    /// Numéro du pas du dernier dash refusé faute de place (0 = jamais). Le clignotement gris est
+    /// `player_dash_flash_gray`, le son `take_dash_refused_sound` (ADR 0006, section 3).
     #[func]
     fn player_dash_refused_at(&self, slot: i64) -> i64 {
         self.view_of(slot)
@@ -252,7 +352,7 @@ impl SimDisplay {
     #[func]
     fn player_recharge_bar_px(&self, slot: i64) -> PackedVector2Array {
         self.view_of(slot).map_or(PackedVector2Array::new(), |v| {
-            let feet = view::interpolated_pos(&v, self.clock.alpha());
+            let feet = view::interpolated_pos(&v, self.alpha());
             let [a, b] = skeleton::recharge_bar(feet);
             PackedVector2Array::from([vector(a), vector(b)].as_slice())
         })
@@ -289,7 +389,7 @@ impl SimDisplay {
         let (Some(v), Some(a)) = (self.view_of(slot), self.anim_of(slot)) else {
             return VarDictionary::new();
         };
-        let feet = view::interpolated_pos(&v, self.clock.alpha());
+        let feet = view::interpolated_pos(&v, self.alpha());
         skeleton_to_dict(&skeleton::skeleton(&a), feet)
     }
 
@@ -339,15 +439,25 @@ impl SimDisplay {
 }
 
 impl SimDisplay {
+    /// La partie, tant qu'elle existe (plus aucune après une panique).
+    fn game(&self) -> Option<&Sandbox> {
+        self.lp.as_ref()?.session.game()
+    }
+
+    /// Avancement dans le pas courant, 0 sans partie.
+    fn alpha(&self) -> f64 {
+        self.lp.as_ref().map_or(0.0, |lp| lp.clock.alpha())
+    }
+
     fn view_of(&self, slot: i64) -> Option<sb_sim::PlayerView> {
-        let game = self.game.as_ref()?;
+        let game = self.game()?;
         let slot = usize::try_from(slot).ok()?;
         (slot < game.player_count()).then(|| game.view(slot))
     }
 
     /// Ce qu'il faut pour dessiner `slot`, lu sur le dernier pas.
     fn anim_of(&self, slot: i64) -> Option<skeleton::Anim> {
-        let game = self.game.as_ref()?;
+        let game = self.game()?;
         Some(skeleton::anim_of(&self.view_of(slot)?, game.step()))
     }
 }
@@ -393,32 +503,15 @@ fn skeleton_to_dict(sk: &skeleton::Skeleton, origin: Px) -> VarDictionary {
     d
 }
 
-/// Entrée scriptée provisoire, en fonction du numéro de pas déjà simulé (tâche 11 : à remplacer
-/// par les vraies entrées). Elle va à droite, puis à gauche, puis saute. Sur la
-/// piste, chaque trajet dure 480 pas (4 320 px à 9 px par pas) : assez pour traverser les 4 000 px
-/// et atteindre chaque bout, où la caméra se bloque. Depuis la tâche 5, le stickman sort alors des
-/// limites et revient au départ.
-fn scripted_input(step: u32, arena: ArenaId) -> StepInput {
-    let leg = match arena {
-        ArenaId::TestArena => 120,
-        ArenaId::TestTrack => 480,
-    };
-    let phase = step % (2 * leg);
-    let horizontal = if phase < leg {
-        Horizontal::Right
-    } else {
-        Horizontal::Left
-    };
-    let respawn = step > 0 && phase == 0;
-    StepInput {
-        direction: Direction {
-            horizontal,
-            vertical: Vertical::None,
-        },
-        jump: Button {
-            pressed: respawn,
-            held: respawn,
-        },
-        ..StepInput::default()
+/// Entrée du prochain pas : l'entrée imposée des tests si elle existe (ses appuis ne valent que
+/// pour un pas), sinon celle du lecteur, sinon rien d'enfoncé.
+fn next_input(test: &mut Option<StepInput>, reader: Option<&mut Gd<InputReader>>) -> StepInput {
+    if let Some(input) = test {
+        let out = *input;
+        input.jump.pressed = false;
+        input.action.pressed = false;
+        input.defense.pressed = false;
+        return out;
     }
+    reader.map_or(StepInput::default(), |r| r.bind_mut().take_step_input())
 }

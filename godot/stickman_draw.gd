@@ -33,8 +33,8 @@ static func draw_skeleton(canvas: CanvasItem, skeleton: Dictionary, color: Color
 
 ## Trait de recharge du dash : `bar` = [début, fin] (SimDisplay.player_recharge_bar_px), `fill`
 ## dans [0, 1]. Le trait est plein quand le dash est prêt ; sinon la partie vide reste visible
-## dans la teinte sombre. `color` est un paramètre pour que la tâche 11 puisse le faire
-## clignoter en gris (dash refusé).
+## dans `empty_color`. `color` et `empty_color` sont des paramètres : main.gd les passe en gris
+## pendant le clignotement d'un dash refusé.
 static func draw_recharge_bar(canvas: CanvasItem, bar: PackedVector2Array, fill: float, width: float,
 		color: Color, empty_color: Color) -> void:
 	if bar.size() != 2:

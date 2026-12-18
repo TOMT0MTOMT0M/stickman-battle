@@ -77,6 +77,11 @@ func _run() -> void:
 	# est celui du pont pour cette pose, aux pieds affichés (interpolés).
 	var seen := {}
 	for i in 400:
+		# Entrée imposée (réservée aux tests) : on court à droite, on saute toutes les 40 images
+		# (bouton tenu 18 images) et on dashe de temps en temps.
+		var phase := i % 40
+		sim.test_set_input(1, 0, 2 if phase == 10 else (1 if phase < 28 else 0),
+				2 if i % 97 == 50 else 0)
 		await _frame(main, 1.5 / 60.0)
 		var pose := sim.player_pose(0)
 		_check(main._drawn_pose.size() == 1 and main._drawn_pose[0] == pose,
@@ -92,7 +97,7 @@ func _run() -> void:
 		var bar := sim.player_recharge_bar_px(0)
 		_check(is_equal_approx((bar[0] + bar[1]).x / 2.0, feet.x), "bar centered under the feet")
 		_check(bar[0].y > feet.y, "bar under the feet")
-	_check(seen.size() >= 2, "the scripted run shows at least two poses (saw %s)" % [seen.keys()])
+	_check(seen.size() >= 4, "the driven run shows at least four poses (saw %s)" % [seen.keys()])
 
 	if _failed:
 		quit(1)
