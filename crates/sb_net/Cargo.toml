@@ -15,5 +15,6 @@ serde.workspace = true
 
 [dev-dependencies]
 bincode.workspace = true
-# Rollback et replay ensemble (spec 002, critère 20). Jamais en dépendance normale (ADR 0008).
+# Rollback et replay ensemble (spec 002, critère 20). En dépendance de test seulement pour l'instant : l'ADR 0008
+# permet une dépendance normale, dont le jalon 2 n'a pas besoin.
 sb_replay = { path = "../sb_replay" }

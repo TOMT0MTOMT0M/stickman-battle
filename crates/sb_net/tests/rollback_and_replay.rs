@@ -5,7 +5,8 @@
 //! place dans `sb_sim` (`crates/sb_sim/tests/reference_replay/{arena,track}.txt`, sans copie) :
 //! le joueur d'emplacement `k` reçoit l'entrée vide pendant `k` pas, puis les entrées de
 //! référence, puis l'entrée vide. Avec `longueur + 7` pas, le dernier joueur finit sa
-//! référence au dernier pas. Elles utilisent tout le kit, fenêtres en images comprises.
+//! référence au dernier pas. Elles utilisent tout le kit, fenêtres en images comprises : un test
+//! vérifie que chaque joueur vit la partie de référence de la spec 001, seulement plus tard.
 //!
 //! Réglages des deux critères : 8 joueurs, `check_distance` de 7, délai d'entrée de 2 images.
 //! `run_sync_test` ne joue qu'un pas par entrée donnée ; avec le délai, les 2 dernières entrées
@@ -17,7 +18,9 @@
 //!   reçues. Chaque joueur passe par les poses du kit.
 //! - Critère 20 : les entrées reçues par `AdvanceFrame` au premier passage de chaque image
 //!   (toutes confirmées dans un test de synchronisation), avec la somme de l'état après ce pas,
-//!   sont données à `sb_replay::Recorder`. Le replay obtenu, écrit en octets puis relu, se
+//!   sont données à `sb_replay::Recorder`, après la session (aucun enregistreur n'est branché
+//!   dans la boucle de requêtes : en P2P, au jalon 3, il faudra enregistrer les images
+//!   confirmées, pas le premier passage, qui y sera prédit). Le replay obtenu, écrit en octets puis relu, se
 //!   rejoue à l'identique ; la somme de son dernier pas est celle du jeu de la session ; et dans
 //!   l'autre sens, la relecture redonne pas par pas les sommes du premier passage.
 //!   Contre-épreuves : le même replay avec les entrées données (sans le délai) ou avec un saut
@@ -33,7 +36,7 @@ use sb_replay::{
     DEFAULT_CHECKPOINT_INTERVAL, Game, Header, Playback, Recorder, Replay, TextReplay, Verdict,
     play_back, shifted_reference_inputs,
 };
-use sb_sim::{ArenaId, Button, MAX_PLAYERS, MiniGame, Sandbox, StepInput};
+use sb_sim::{ArenaId, Button, MAX_PLAYERS, MiniGame, PlayerView, Sandbox, StepInput};
 
 /// Settings of criteria 9 and 20.
 const SETTINGS: SyncSettings = SyncSettings {
@@ -171,6 +174,67 @@ fn every_player_reaches_the_poses_of_the_kit() {
         for (slot, seen) in poses.iter().enumerate() {
             assert_eq!(*seen, expected, "{:?}, slot {slot}", reference.arena);
         }
+    }
+}
+
+// Les fenêtres en images (coyote time, buffer de saut, bunnyhop) passent-elles par le rollback
+// pour chaque joueur ? La couverture de la spec 001 est prouvée pour un joueur seul qui joue la
+// référence dès le pas 1. Ici, le joueur d'emplacement `k` la joue `k + 2` pas plus tard
+// (décalage, puis délai). Ce test vérifie qu'il vit exactement la même partie : à chaque pas,
+// sa vue est celle du joueur seul `k + 2` pas plus tôt, aux numéros de pas près. La couverture
+// de la spec 001, fenêtres comprises, vaut donc pour chacun des 8 joueurs de la session.
+#[test]
+fn every_player_lives_the_reference_game_of_spec_001() {
+    for reference in Reference::all() {
+        let single: Vec<StepInput> = reference.text.player_inputs(0).unwrap().collect();
+        let mut solo = Sandbox::new(1, reference.text.seed(), reference.arena);
+        let mut solo_views = vec![solo.view(0)];
+        for &input in &single {
+            solo.advance(&[input]);
+            solo_views.push(solo.view(0));
+        }
+
+        let mut game = reference.new_game();
+        let mut compared = 0;
+        for (index, inputs) in delayed(&reference.given, SETTINGS.input_delay)
+            .iter()
+            .enumerate()
+        {
+            game.advance(inputs);
+            let step = index + 1;
+            for slot in 0..MAX_PLAYERS {
+                let late = slot + SETTINGS.input_delay;
+                let Some(view) = step.checked_sub(late).and_then(|at| solo_views.get(at)) else {
+                    continue;
+                };
+                // Steps recorded in the view are `late` steps later; 0 means "never".
+                let later = |at: u32| match at {
+                    0 => 0,
+                    at => at + u32::try_from(late).unwrap(),
+                };
+                let expected = PlayerView {
+                    pose_since: later(view.pose_since),
+                    landed_at: later(view.landed_at),
+                    dash_refused_at: later(view.dash_refused_at),
+                    dash_early_at: later(view.dash_early_at),
+                    ..*view
+                };
+                assert_eq!(
+                    game.view(slot),
+                    expected,
+                    "{:?}, slot {slot}, step {step}",
+                    reference.arena
+                );
+                compared += 1;
+            }
+        }
+        // Every player was compared over the whole reference, step 0 included.
+        assert_eq!(
+            compared,
+            MAX_PLAYERS * (single.len() + 1),
+            "{:?}",
+            reference.arena
+        );
     }
 }
 
