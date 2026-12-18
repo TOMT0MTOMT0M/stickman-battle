@@ -1,16 +1,23 @@
 //! Rollback de Stickman Battle : GGRS branché sur le contrat `MiniGame` de `sb_sim` (ADR 0007,
-//! spec 002). Le transport Steam arrive au jalon 3 : cette crate sera la seule à initialiser
-//! Steam, et n'en dépend pas encore.
+//! spec 002), et session pair à pair (ADR 0010, spec 003). Le transport Steam arrive plus tard
+//! dans le jalon 3 : cette crate sera la seule à initialiser Steam, et n'en dépend pas encore.
 //!
 //! - `input` : l'entrée envoyée par GGRS (`NetInput`) et son prédicteur (`HeldPredictor`).
 //! - `rollback` : la configuration de GGRS (`SbConfig`) et la seule fonction qui exécute ses
 //!   requêtes sur un jeu (`apply_requests`).
+//! - `session` : `DuelSession`, le jeu sous une session P2P de GGRS, sans type de GGRS dans son
+//!   API.
+//! - `transport` : les `NonBlockingSocket<PeerId>` donnés à une session (en mémoire pour
+//!   l'instant).
 
 mod input;
 mod rollback;
+mod session;
+pub mod transport;
 
 pub use input::{HeldPredictor, NetInput};
 pub use rollback::{PeerId, Request, RollbackError, SbConfig, apply_requests};
+pub use session::{Advance, DuelSession, DuelSettings, FPS, INPUT_DELAY, NetError, SessionStatus};
 
 use sb_sim::MiniGame;
 
