@@ -344,6 +344,7 @@ name = "sb_godot"
 version = "0.1.0"
 dependencies = [
  "godot",
+ "sb_net",
  "sb_replay",
  "sb_sim",
 ]
