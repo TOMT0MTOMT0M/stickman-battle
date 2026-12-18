@@ -1,8 +1,10 @@
 //! Conduite de deux `DuelSession` reliées par le transport en mémoire (spec 003, critères 30 à
-//! 34), sur n'importe quel `MiniGame`.
+//! 34), ou par tout autre transport (`Network` ; l'UDP du critère 39), sur n'importe quel
+//! `MiniGame`.
 //!
 //! - Un **tour** est un appel de chaque session, le bout 0 puis le bout 1, puis
-//!   `MemoryLink::next_tour`.
+//!   `Network::next_tour` (`MemoryLink::next_tour` ; rien pour un transport réel, dont les
+//!   messages arrivent d'eux-mêmes).
 //! - Chaque bout joue un emplacement : le bout 0 l'emplacement 0, le bout 1 l'emplacement 1. Il
 //!   n'avance son rang `cursor` dans les entrées tirées que si `advance` dit l'entrée prise
 //!   (`Advance::input_taken`), et note chaque entrée dite prise (`Side::taken`) : c'est ce que
@@ -44,6 +46,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use ggrs::NonBlockingSocket;
 use sb_net::transport::memory::{LinkSettings, MemoryLink};
 use sb_net::{
     Advance, ConfirmedStep, DuelSession, DuelSettings, INPUT_DELAY, MAX_PREDICTION, PeerId,
@@ -217,9 +220,28 @@ impl<G: MiniGame + 'static> Side<G> {
     }
 }
 
-/// Two sessions of the same game, slot 0 and slot 1, linked in memory.
-pub struct Duel<G: MiniGame + 'static> {
-    pub link: MemoryLink,
+/// What links the two sessions, as the driver sees it.
+pub trait Network {
+    /// Ends a tour.
+    fn next_tour(&self);
+    /// Messages known to be on their way; 0 when the transport cannot tell.
+    fn in_flight(&self) -> usize;
+}
+
+impl Network for MemoryLink {
+    fn next_tour(&self) {
+        MemoryLink::next_tour(self);
+    }
+
+    fn in_flight(&self) -> usize {
+        MemoryLink::in_flight(self)
+    }
+}
+
+/// Two sessions of the same game, slot 0 and slot 1, linked in memory unless `N` says
+/// otherwise.
+pub struct Duel<G: MiniGame + 'static, N: Network = MemoryLink> {
+    pub link: N,
     pub sides: [Side<G>; 2],
     /// `inputs[i][slot]`: drawn input number `i` of `slot`, as `drawn_inputs` gives them.
     pub inputs: Vec<Vec<StepInput>>,
@@ -227,7 +249,7 @@ pub struct Duel<G: MiniGame + 'static> {
     pub max_lead: u32,
 }
 
-impl<G: MiniGame + 'static> Duel<G> {
+impl<G: MiniGame + 'static> Duel<G, MemoryLink> {
     /// Two sessions over two copies of `game` (2 players, never advanced), with the settings of
     /// ADR 0010, linked by a memory link of `settings` drawn from `seed`.
     pub fn new(game: G, inputs: Vec<Vec<StepInput>>, settings: LinkSettings, seed: u64) -> Self {
@@ -243,8 +265,25 @@ impl<G: MiniGame + 'static> Duel<G> {
         seed: u64,
         duel: DuelSettings,
     ) -> Self {
-        let ids = [PeerId(0), PeerId(1)];
-        let (link, socket_0, socket_1) = MemoryLink::new(ids, settings, seed);
+        let (link, socket_0, socket_1) = MemoryLink::new(IDS, settings, seed);
+        Self::from_sockets(game, inputs, link, [socket_0, socket_1], duel)
+    }
+}
+
+/// Identifiers of the two machines: side `i` is `IDS[i]`, and its socket sends to the other.
+pub const IDS: [PeerId; 2] = [PeerId(0), PeerId(1)];
+
+impl<G: MiniGame + 'static, N: Network> Duel<G, N> {
+    /// Two sessions over two copies of `game` (2 players, never advanced), with the session
+    /// settings `duel`, side `i` on `sockets[i]`, which reaches the other side as `IDS[1 - i]`.
+    pub fn from_sockets<S: NonBlockingSocket<PeerId> + 'static>(
+        game: G,
+        inputs: Vec<Vec<StepInput>>,
+        link: N,
+        sockets: [S; 2],
+        duel: DuelSettings,
+    ) -> Self {
+        let ids = IDS;
         let side = |slot: usize, socket| {
             let (logged, log) = Logged::new(game.clone());
             let session =
@@ -261,6 +300,7 @@ impl<G: MiniGame + 'static> Duel<G> {
                 stats: SideStats::default(),
             }
         };
+        let [socket_0, socket_1] = sockets;
         let sides = [side(0, socket_0), side(1, socket_1)];
         Duel {
             link,

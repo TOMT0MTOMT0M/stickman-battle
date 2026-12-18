@@ -8,8 +8,8 @@
 //!   `apply_requests_observed`, sur la même fonction interne).
 //! - `session` : `DuelSession`, le jeu sous une session P2P de GGRS, sans type de GGRS dans son
 //!   API.
-//! - `transport` : les `NonBlockingSocket<PeerId>` donnés à une session (en mémoire pour
-//!   l'instant).
+//! - `transport` : les `NonBlockingSocket<PeerId>` donnés à une session (en mémoire
+//!   et en UDP).
 
 mod input;
 mod rollback;
