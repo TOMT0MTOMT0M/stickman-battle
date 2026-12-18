@@ -51,7 +51,18 @@ const NOTICE_MS := 8000
 ## Dossier des replays (critère 22), et résultat du dernier F5 (dictionnaire de
 ## SimDisplay.save_recording, lu par les tests).
 const REPLAY_DIR := "user://replays"
+## Dossier réel des replays (F5 y écrit, F6 y lit). Les tests le changent pour ne rien laisser
+## dans le dossier de l'utilisateur.
+var replay_dir := ProjectSettings.globalize_path(REPLAY_DIR)
 var _last_save := {}
+## Résultat du dernier F6 (dictionnaire de SimDisplay.toggle_playback, lu par les tests).
+var _last_playback := {}
+## Texte de la relecture, en haut sous la vitesse : permanent tant qu'elle dure (fabriqué par le
+## pont). Gris d'interface, comme F3 et F5 : ni danger, ni objectif.
+var _banner_label := Label.new()
+## Dernier SimDisplay.view_epoch() vu : quand il change, la partie affichée a changé (début ou
+## fin d'une relecture) et le cadre et les solides sont relus.
+var _view_epoch := -1
 
 @onready var _camera: Camera2D = $Camera
 @onready var _bands: Node2D = $BandsLayer/Bands
@@ -76,6 +87,13 @@ func _ready() -> void:
 	_notice_label.add_theme_font_size_override("font_size", 28)
 	_notice_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_notice_label)
+	_banner_label.visible = false
+	_banner_label.position = Vector2(32, 72)
+	_banner_label.custom_minimum_size = Vector2(1856, 0)
+	_banner_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_banner_label.add_theme_font_size_override("font_size", 28)
+	_banner_label.add_theme_color_override("font_color", BODY_BOX)
+	hud.add_child(_banner_label)
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_bands.color = BACKGROUND
 	_start_game(0)
@@ -93,9 +111,16 @@ func _start_game(arena: int) -> void:
 		push_error("SimDisplay.start refused its parameters")
 		return
 	_arena = arena
+	_read_arena()
+	_update_camera()
+
+
+## Cadre et solides de la partie affichée (celle du joueur, ou la relecture), relus seulement
+## quand elle change (ADR 0006, section 4).
+func _read_arena() -> void:
 	_frame = _sim.frame_px()
 	_solids = _sim.solids_px()
-	_update_camera()
+	_view_epoch = _sim.view_epoch()
 
 
 func _process(delta: float) -> void:
@@ -106,6 +131,14 @@ func _process(delta: float) -> void:
 	if not _sim.update(delta, _reader):
 		_stop_on_crash()
 		return
+	# Début ou fin d'une relecture : une autre arène peut être affichée.
+	if _sim.view_epoch() != _view_epoch:
+		_read_arena()
+	var event := _sim.take_event()
+	if not event.is_empty():
+		_show_notice(event)
+	_banner_label.text = _sim.playback_banner()
+	_banner_label.visible = not _banner_label.text.is_empty()
 	for slot in _sim.player_count():
 		if _sim.take_dash_refused_sound(slot):
 			_refusal_sounds_played += 1
@@ -122,6 +155,8 @@ func _process(delta: float) -> void:
 ## pour de bon et le message reste à l'écran. Il n'y a plus de partie à dessiner.
 func _stop_on_crash() -> void:
 	_crashed = true
+	# Si la panique arrive pendant une relecture, son texte ne reste pas à l'écran.
+	_banner_label.visible = false
 	# Jamais de message vide : sans partie ni panique (départ refusé), on le dit.
 	var message := _sim.failure_message()
 	if message.is_empty():
@@ -145,11 +180,17 @@ func _input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_F1:
 			_show_box = not _show_box
 		elif event.physical_keycode == KEY_F2 and not _crashed:
-			_start_game(1 - _arena)
+			# Pendant une relecture, F2 est ignoré : F6 d'abord, puis F2.
+			if _sim.is_playing_back():
+				_show_notice("F2 est ignoré pendant une relecture : F6 d'abord.")
+			else:
+				_start_game(1 - _arena)
 		elif event.physical_keycode == KEY_F3:
 			_speed_label.visible = not _speed_label.visible
 		elif event.physical_keycode == KEY_F5:
 			_save_recording()
+		elif event.physical_keycode == KEY_F6:
+			_toggle_playback()
 		elif event.physical_keycode == KEY_F11:
 			# Plein écran fenêtré (réglage de project.godot) ou fenêtre.
 			var window := get_window()
@@ -160,11 +201,32 @@ func _input(event: InputEvent) -> void:
 ## F5 : le pont écrit la partie en cours, depuis son début, dans le dossier des replays (toute la
 ## logique est dans sb_godot) ; ici on ne fait qu'afficher son message.
 func _save_recording() -> void:
-	_last_save = _sim.save_recording(ProjectSettings.globalize_path(REPLAY_DIR))
-	_notice_label.text = _last_save["message"]
+	_last_save = _sim.save_recording(replay_dir)
+	_show_notice(_last_save["message"])
+	print(_last_save["message"])
+
+
+## F6 : le pont rejoue le dernier replay du dossier (choix du fichier, relecture, fin : tout est
+## dans sb_godot), ou arrête la relecture en cours. Ici on affiche seulement son message.
+func _toggle_playback() -> void:
+	if _crashed:
+		_show_notice("Rien ne repart : la simulation est arrêtée, relancez le jeu.")
+		return
+	_last_playback = _sim.toggle_playback(replay_dir)
+	_show_notice(_last_playback["message"])
+	print(_last_playback["message"])
+	# Le cadre de l'arène de la relecture (ou de la partie neuve) est relu tout de suite.
+	if _sim.view_epoch() != _view_epoch:
+		_read_arena()
+		_update_camera()
+	_banner_label.text = _sim.playback_banner()
+	_banner_label.visible = not _banner_label.text.is_empty()
+
+
+func _show_notice(text: String) -> void:
+	_notice_label.text = text
 	_notice_label.visible = true
 	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS
-	print(_last_save["message"])
 
 
 func _draw() -> void:

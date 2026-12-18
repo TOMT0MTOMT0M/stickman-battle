@@ -1,9 +1,11 @@
 //! Pont gdext : expose la simulation à Godot. Aucune règle de jeu ici (ADR 0001).
 
 mod game_loop;
+mod host;
 mod input;
 mod input_reader;
 mod recording;
+mod replaying;
 
 use godot::prelude::*;
 
