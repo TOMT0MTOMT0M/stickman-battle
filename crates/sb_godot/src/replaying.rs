@@ -83,6 +83,12 @@ impl PlaybackSession {
         self.playback.step()
     }
 
+    /// Tests seulement : comme si le dernier pas avait paniqué.
+    #[cfg(test)]
+    pub(crate) fn fail_for_test(&mut self, text: &str) {
+        self.state = PlayState::Panicked(text.to_owned());
+    }
+
     pub fn total_steps(&self) -> u32 {
         self.playback.replay().step_count()
     }
@@ -110,7 +116,7 @@ impl PlaybackSession {
         let due = self.clock.push(dt);
         let mut played = 0;
         for _ in 0..due {
-            // Le pas est gardé comme ceux de la partie : une panique perd la relecture seule.
+            // Le pas est gardé comme ceux de la partie : après une panique, l'hôte arrête tout.
             let result = catch_unwind(AssertUnwindSafe(|| self.playback.advance()));
             match result {
                 Ok(Advance::Played { .. } | Advance::Checked { .. }) => played += 1,
@@ -158,7 +164,7 @@ impl PlaybackSession {
         }
     }
 
-    /// Message d'une relecture qui se termine d'elle-même (finie ou perdue), vide sinon.
+    /// Message d'une relecture qui se termine d'elle-même, vide sinon.
     pub fn end_message(&self) -> String {
         match &self.state {
             PlayState::Finished => format!(
@@ -166,11 +172,8 @@ impl PlaybackSession {
                  Nouvelle partie.",
                 self.file
             ),
-            PlayState::Panicked(text) => format!(
-                "La relecture de {} a échoué sur une erreur ({text}). Nouvelle partie.",
-                self.file
-            ),
-            PlayState::Running | PlayState::Diverged(_) => String::new(),
+            // Après une panique, l'hôte arrête tout et affiche l'erreur de la simulation.
+            PlayState::Running | PlayState::Diverged(_) | PlayState::Panicked(_) => String::new(),
         }
     }
 }

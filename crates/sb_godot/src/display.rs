@@ -71,7 +71,8 @@ impl SimDisplay {
     /// Traite une image affichée de `delta` secondes : simule les pas dus (au plus 5, le retard
     /// au-delà est abandonné) en prenant à chaque pas l'entrée réelle de `reader`
     /// (`InputReader.take_step_input`). Une image sans pas ne lit rien : les appuis restent en
-    /// attente chez le lecteur. Rend faux quand il n'y a plus de partie : après une panique de la
+    /// attente chez le lecteur (pendant une relecture, les contrôles sont lus et jetés à chaque
+    /// image). Rend faux quand il n'y a plus de partie : après une panique de la
     /// simulation, la boucle est arrêtée, l'erreur est écrite dans la sortie (une seule fois) et
     /// `failure_message` la donne à l'affichage. Rien ne repart sur un état à moitié calculé.
     #[func]
@@ -229,10 +230,7 @@ impl SimDisplay {
     /// Message de la panique qui a arrêté la partie, vide tant que tout va bien.
     #[func]
     fn failure_message(&self) -> GString {
-        self.host
-            .lp()
-            .and_then(|lp| lp.session.failure())
-            .map_or(GString::new(), GString::from)
+        self.host.failure().map_or(GString::new(), GString::from)
     }
 
     /// RÉSERVÉ AUX TESTS : le prochain `update` fait paniquer la partie, par le chemin gardé

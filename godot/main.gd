@@ -155,6 +155,8 @@ func _process(delta: float) -> void:
 ## pour de bon et le message reste à l'écran. Il n'y a plus de partie à dessiner.
 func _stop_on_crash() -> void:
 	_crashed = true
+	# Si la panique arrive pendant une relecture, son texte ne reste pas à l'écran.
+	_banner_label.visible = false
 	# Jamais de message vide : sans partie ni panique (départ refusé), on le dit.
 	var message := _sim.failure_message()
 	if message.is_empty():

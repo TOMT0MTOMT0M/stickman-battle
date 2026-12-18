@@ -37,6 +37,8 @@ pub struct Host {
     epoch: u32,
     /// Message d'un événement que Godot n'a pas encore lu (fin d'une relecture).
     event: String,
+    /// Message de la panique qui a arrêté une relecture, et tout le reste avec elle.
+    failure: Option<String>,
 }
 
 impl Host {
@@ -60,6 +62,7 @@ impl Host {
         self.lp = Some(lp);
         self.replay = None;
         self.last_start = Some(start);
+        self.failure = None;
         self.sound_marks = vec![0; start.players];
         self.epoch = self.epoch.wrapping_add(1);
         true
@@ -67,6 +70,13 @@ impl Host {
 
     pub fn epoch(&self) -> u32 {
         self.epoch
+    }
+
+    /// Message de la panique qui a tout arrêté, en partie ou en relecture.
+    pub fn failure(&self) -> Option<&str> {
+        self.failure
+            .as_deref()
+            .or_else(|| self.lp.as_ref()?.session.failure())
     }
 
     pub fn is_replaying(&self) -> bool {
@@ -103,6 +113,7 @@ impl Host {
     /// fichier ; `next_input` n'est appelée qu'une fois par image, pour vider les appuis
     /// accumulés (ils ne doivent pas partir sur la partie neuve), et son résultat est jeté.
     /// Quand la relecture se termine, une partie neuve repart (`take_event` en donne le texte).
+    /// Si la simulation panique pendant la relecture, tout s'arrête et l'appel rend `Panicked`.
     pub fn update(
         &mut self,
         dt: f64,
@@ -111,9 +122,22 @@ impl Host {
         if let Some(replay) = self.replay.as_mut() {
             let _ = next_input();
             replay.run_frame(dt);
-            if matches!(replay.state(), PlayState::Finished | PlayState::Panicked(_)) {
-                self.event = replay.end_message();
-                self.restart();
+            match replay.state() {
+                PlayState::Finished => {
+                    self.event = replay.end_message();
+                    self.restart();
+                }
+                // Une panique de la simulation arrête tout, comme en partie (ADR 0002) : ni
+                // relecture ni partie, rien ne repart, il faut relancer le jeu.
+                PlayState::Panicked(text) => {
+                    let text = text.clone();
+                    self.replay = None;
+                    self.lp = None;
+                    self.failure = Some(text.clone());
+                    self.epoch = self.epoch.wrapping_add(1);
+                    return Err(StepError::Panicked(text));
+                }
+                PlayState::Running | PlayState::Diverged(_) => {}
             }
             return Ok(());
         }
@@ -382,6 +406,65 @@ mod tests {
         assert_eq!(host.take_event(), "");
         assert!(host.end_playback());
         assert!(!host.is_replaying() && host.game().unwrap().step() == 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_panic_during_a_playback_stops_everything() {
+        let dir = temp_dir("replay-panic");
+        let mut host = Host::default();
+        host.start(start(ArenaId::TestArena));
+        play_and_save(&mut host, &dir, 50, 1);
+        host.begin_playback(&dir).unwrap();
+        host.update(STEP, StepInput::default).unwrap();
+        host.replay.as_mut().unwrap().fail_for_test("boom");
+        assert_eq!(
+            host.update(STEP, StepInput::default),
+            Err(StepError::Panicked("boom".to_owned()))
+        );
+        // Ni relecture ni partie neuve : comme après une panique en partie.
+        assert!(!host.is_replaying() && host.game().is_none());
+        assert_eq!(host.failure(), Some("boom"));
+        assert_eq!(host.take_event(), "");
+        assert_eq!(
+            host.update(STEP, StepInput::default),
+            Err(StepError::Stopped)
+        );
+        let error = host.begin_playback(&dir).unwrap_err();
+        assert!(error.contains("relancez le jeu"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_controls_are_read_and_dropped_once_per_frame_of_a_playback() {
+        // Les appuis faits pendant la relecture sont vidés à chaque image, même quand elle est
+        // figée sur un écart : aucun ne peut partir sur la partie neuve.
+        let dir = temp_dir("drained");
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = make_replay(ArenaId::TestArena, 200);
+        let mut checkpoints: Vec<Checkpoint> = good.checkpoints().to_vec();
+        checkpoints[1].state ^= 7;
+        let bad = Replay::new(*good.header(), good.steps(), checkpoints).unwrap();
+        std::fs::write(dir.join("replay-20300101-000000.sbr"), bad.to_bytes()).unwrap();
+        let mut host = Host::default();
+        host.start(start(ArenaId::TestArena));
+        host.begin_playback(&dir).unwrap();
+        let mut reads = 0;
+        for frame in 1..=300 {
+            // Images de durées variées : une lecture par image, pas par pas.
+            let dt = if frame % 3 == 0 {
+                STEP * 2.5
+            } else {
+                STEP / 2.0
+            };
+            host.update(dt, || {
+                reads += 1;
+                input_at(1)
+            })
+            .unwrap();
+            assert_eq!(reads, frame);
+        }
+        assert!(host.is_replaying() && host.banner().contains("ARRÊTÉE"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
