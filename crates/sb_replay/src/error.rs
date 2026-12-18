@@ -44,6 +44,8 @@ pub enum ReplayError {
     UnknownArena(u8),
     /// Player count outside 1 to 8.
     PlayerCount(u8),
+    /// Player count from 1 to 8, but not the one the game requires (the sabre duel: 2).
+    GamePlayerCount { game: u8, expected: u8, got: u8 },
     /// Input bits that `StepInput::from_bits` refuses; `step` is the first step of the run.
     InvalidInputBits { step: u32, slot: u8, bits: u16 },
 }
@@ -104,6 +106,11 @@ impl fmt::Display for ReplayError {
                     sb_sim::MAX_PLAYERS
                 )
             }
+            ReplayError::GamePlayerCount {
+                game,
+                expected,
+                got,
+            } => write!(f, "{got} players for game {game}, which takes {expected}"),
             ReplayError::InvalidInputBits { step, slot, bits } => write!(
                 f,
                 "invalid input bits {bits:#06x} for slot {slot} at step {step}"
@@ -119,6 +126,8 @@ impl std::error::Error for ReplayError {}
 pub enum BuildError {
     /// Player count outside 1 to 8.
     PlayerCount(u8),
+    /// Player count from 1 to 8, but not the one the game requires.
+    GamePlayerCount { game: u8, expected: u8, got: u8 },
     /// A step (from 1) without one input per player.
     InputCount { step: u32, expected: u8, got: usize },
     /// More than `u32::MAX` steps.
@@ -143,6 +152,11 @@ impl fmt::Display for BuildError {
                     sb_sim::MAX_PLAYERS
                 )
             }
+            BuildError::GamePlayerCount {
+                game,
+                expected,
+                got,
+            } => write!(f, "{got} players for game {game}, which takes {expected}"),
             BuildError::InputCount {
                 step,
                 expected,
@@ -172,6 +186,8 @@ impl std::error::Error for BuildError {}
 pub enum RecordError {
     /// Player count of the header outside 1 to 8.
     PlayerCount(u8),
+    /// Player count of the header from 1 to 8, but not the one the game requires.
+    GamePlayerCount { game: u8, expected: u8, got: u8 },
     /// `step` is already recorded (or is 0, the state before the first step); `expected` is
     /// the next step to record.
     StepRepeated { step: u32, expected: u32 },
@@ -191,6 +207,11 @@ impl fmt::Display for RecordError {
                     sb_sim::MAX_PLAYERS
                 )
             }
+            RecordError::GamePlayerCount {
+                game,
+                expected,
+                got,
+            } => write!(f, "{got} players for game {game}, which takes {expected}"),
             RecordError::StepRepeated { step, expected } => write!(
                 f,
                 "step {step} is already recorded, the next step to record is {expected}"
@@ -216,6 +237,9 @@ impl std::error::Error for RecordError {}
 pub enum PlaybackError {
     /// Player count of the header outside 1 to 8: the game cannot be created.
     PlayerCount(u8),
+    /// Player count of the header from 1 to 8, but not the one the game requires: the game
+    /// cannot be created either.
+    GamePlayerCount { game: u8, expected: u8, got: u8 },
     /// More steps than [`crate::MAX_PLAYBACK_STEPS`]. A short and valid file can announce
     /// billions of steps (runs of 65 535 steps): the playback refuses it, the format does not.
     TooManySteps { steps: u32, max: u32 },
@@ -233,6 +257,11 @@ impl fmt::Display for PlaybackError {
                     sb_sim::MAX_PLAYERS
                 )
             }
+            PlaybackError::GamePlayerCount {
+                game,
+                expected,
+                got,
+            } => write!(f, "{got} players for game {game}, which takes {expected}"),
             PlaybackError::TooManySteps { steps, max } => write!(
                 f,
                 "replay of {steps} steps, the playback stops at {max} steps (24 hours)"

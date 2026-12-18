@@ -1,0 +1,3 @@
+//! Mini-jeux à règles (ADR 0009 point 1). Le bac à sable reste à sa place (`sandbox.rs`).
+
+pub(crate) mod sabre;

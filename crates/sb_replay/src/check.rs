@@ -154,6 +154,10 @@ fn describe_header(text: &mut String, replay: &Replay) {
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }
+        GameSetup::Sabre => {
+            writeln!(text, "Jeu : duel au sabre").unwrap();
+            writeln!(text, "Arène : arène du sabre").unwrap();
+        }
     }
     writeln!(text, "Joueurs : {}", header.players).unwrap();
     writeln!(text, "Pas : {}", replay.step_count()).unwrap();
@@ -206,6 +210,11 @@ fn describe_replay_error(error: &ReplayError) -> String {
         ReplayError::PlayerCount(players) => {
             format!("{players} joueurs, attendu de 1 à {}", sb_sim::MAX_PLAYERS)
         }
+        ReplayError::GamePlayerCount {
+            game,
+            expected,
+            got,
+        } => format!("{got} joueurs pour le jeu {game}, qui en demande {expected}"),
         ReplayError::InvalidInputBits { step, slot, bits } => {
             format!("entrée invalide {bits:#06x} pour le joueur {slot} au pas {step}")
         }
@@ -217,6 +226,11 @@ fn describe_playback_error(error: &PlaybackError) -> String {
         PlaybackError::PlayerCount(players) => {
             format!("{players} joueurs, attendu de 1 à {}", sb_sim::MAX_PLAYERS)
         }
+        PlaybackError::GamePlayerCount {
+            game,
+            expected,
+            got,
+        } => format!("{got} joueurs pour le jeu {game}, qui en demande {expected}"),
         PlaybackError::TooManySteps { steps, max } => {
             format!("replay de {steps} pas, la relecture s'arrête à {max} pas (24 heures)")
         }
@@ -272,6 +286,11 @@ mod tests {
             ReplayError::UnexpectedOptionsLength { game: 0, length: 2 },
             ReplayError::UnknownArena(5),
             ReplayError::PlayerCount(9),
+            ReplayError::GamePlayerCount {
+                game: 1,
+                expected: 2,
+                got: 3,
+            },
             ReplayError::InvalidInputBits {
                 step: 3,
                 slot: 1,
@@ -297,6 +316,11 @@ mod tests {
         );
         for error in [
             PlaybackError::PlayerCount(0),
+            PlaybackError::GamePlayerCount {
+                game: 1,
+                expected: 2,
+                got: 3,
+            },
             PlaybackError::TooManySteps { steps: 9, max: 8 },
             PlaybackError::GameNotAtStart { step: 4 },
         ] {

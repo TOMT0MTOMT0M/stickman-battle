@@ -25,7 +25,7 @@ pub use format::{
     Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, Header, InputRun, MAGIC, MAX_RUN_LENGTH, Replay,
     checkpoint_steps,
 };
-pub use game::{Game, GameSetup, SANDBOX_GAME_ID, arena_from_number, arena_number};
+pub use game::{Game, GameSetup, SABRE_GAME_ID, SANDBOX_GAME_ID, arena_from_number, arena_number};
 pub use playback::{
     Advance, Divergence, MAX_PLAYBACK_STEPS, Playback, Verdict, play_back, play_back_with,
 };

@@ -111,7 +111,9 @@ struct Recording {
 
 /// Plays `inputs` on the sandbox of `header` and records every step, as a game would.
 fn record(header: Header, inputs: &[Vec<StepInput>]) -> Recording {
-    let GameSetup::Sandbox { arena } = header.game;
+    let GameSetup::Sandbox { arena } = header.game else {
+        panic!("these tests record the sandbox");
+    };
     let mut game = Sandbox::new(usize::from(header.players), header.seed, arena);
     let mut recorder = Recorder::new(header).unwrap();
     let mut sums = Vec::with_capacity(inputs.len());
