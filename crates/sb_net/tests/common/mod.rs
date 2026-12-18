@@ -2,10 +2,13 @@
 //! d'« entrées tirées ». Graine fixe, entrées différentes pour chaque joueur, touches tenues
 //! sur plusieurs pas, uniquement des entrées valides. Même loi que `long_inputs` dans
 //! `crates/sb_sim/tests/determinism.rs`, réécrite ici car les tirages de `sb_sim::Rng` sont
-//! privés et `sb_sim` ne change pas. Aussi : la construction à la main des requêtes de GGRS.
+//! privés et `sb_sim` ne change pas. Aussi : la construction à la main des requêtes de GGRS, et
+//! la conduite d'une session de test de synchronisation (`sync`).
 
 // Chaque fichier de test n'utilise qu'une partie de ce module.
 #![allow(dead_code)]
+
+pub mod sync;
 
 use ggrs::{Frame, GameStateCell, GgrsRequest, InputStatus};
 use sb_net::{NetInput, Request};
@@ -36,7 +39,7 @@ impl Draw {
 }
 
 /// Next input of a player who keeps a direction for a while, holds jump, and taps the buttons
-/// now and then, so that every move of the kit happens.
+/// now and then. Which poses they reach is checked in `sync_test.rs`.
 pub fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     let mut input = last;
     input.jump.pressed = false;

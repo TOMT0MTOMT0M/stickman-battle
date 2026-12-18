@@ -21,3 +21,4 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 24 | 18 décembre 2026 | outillage | Crates `sb_net` et `sb_replay`, `ggrs` 0.13.0 dans `sb_net`, étape de CI pour leurs tests en release (spec 002, tâche 1). |
 | 26 | 18 décembre 2026 | replays | Format binaire des replays dans `sb_replay` : écriture, lecture, un refus par cas (spec 002, tâche 5a). |
 | 25 | 18 décembre 2026 | rollback | `NetInput`, `HeldPredictor`, `SbConfig` et `apply_requests` dans `sb_net` : GGRS branché sur le contrat des mini-jeux, sans session ni réseau (spec 002, tâche 2). Relue par 3 relecteurs. |
+| 27 | 18 décembre 2026 | rollback | Test de synchronisation GGRS sur le kit de mouvement, 16 combinaisons, et preuve qu'il mord sur deux jeux fautifs (spec 002, tâche 3). Tests seulement. Relue par 3 relecteurs. |
