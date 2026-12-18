@@ -244,11 +244,20 @@ La somme change à chaque tâche qui ajoute un champ. C'est sans conséquence ju
 **Depuis la tâche 4**, le déplacement du point 2 passe par les collisions de l'ADR 0002, et les points s'exécutent dans cet ordre : 1, regard du point 2, 4, déplacement du point 2, détection des surfaces, 3, 5, 6.
 
 - Contre un solide, le stickman s'arrête au contact : sur l'axe bloqué, vitesse et reste à 0.
-- Les bords de `frame` agissent comme des murs, ce qui remplace « la boîte reste dans `frame` ». La vitesse tombe donc à 0 contre un bord, et ce bord compte comme sol, mur ou plafond dans `on_ground`, `wall_left`, `wall_right` et `on_ceiling`. Le bord du haut laisse la place de la hauteur debout.
-- La sortie de `bounds` renvoie au départ, mais ces murs empêchent de l'atteindre tant que le pas factice existe : elle n'est testée qu'à l'intérieur de la crate.
-- Le changement de pose du point 3 peut agrandir la boîte de 48 à 96 px dans un solide. Le balayage ignore un solide déjà chevauché, donc la boîte peut alors le traverser. Ce défaut disparaît avec le point 3.
+- Jusqu'à la tâche 5, les bords de `frame` agissaient comme des murs, et la sortie de `bounds` n'était donc pas atteignable en jeu.
 
-Chaque bouton a ainsi un effet visible pour les tâches 8 à 10. Ce comportement est un échafaudage : la tâche 4 a remplacé les arènes factices, la 5 retire les points 2, 3 et 6 ainsi que les murs aux bords de `frame`, la 6 retire le point 4 (le vrai refus arrive à la 7a). Pour les captures de poses, `godot-dev` peut aussi construire un `PlayerView` à la main, tous ses champs sont publics.
+**Depuis la tâche 5**, le vrai mouvement remplace les points 2, 3 et 6 (`movement.rs`) : course, contrôle en l'air, gravité, saut, double saut, coyote time, buffer et sa prévision, gravité réduite au sommet.
+
+- Les poses `Idle`, `Run`, `Jump`, `DoubleJump`, `Fall` et `Land` sont choisies par la simulation. Action n'a plus d'effet.
+- Les murs aux bords de `frame` ont disparu : on tombe dans le vide, et la sortie de `bounds` renvoie au départ. Ce contrôle se fait en dernier dans le pas : après une réapparition, l'état est exactement celui du premier pas, quelles que soient les entrées.
+- Au bout de la piste, le sol s'arrête avec `bounds` : la boîte en sort par le côté, sans chute.
+- Ordre d'un pas : `prev_pos`, regard, point 4, sauts, gravité et vitesse, collisions, détection des surfaces, pose, point 5, limites.
+- Restent factices jusqu'à la tâche 6 : le point 4 (dash sans déplacement) et le point 5 (recharge).
+- `PlayerState` fait 56 octets, soit 488 octets d'état à 8 joueurs.
+
+Les choix faits faute de source sont marqués (H) dans le code et listés dans `docs/decisions-nuit.md`.
+
+Chaque bouton a ainsi un effet visible pour les tâches 8 à 10. Ce comportement est un échafaudage : la tâche 4 a remplacé les arènes factices, la 5 a retiré les points 2, 3 et 6 ainsi que les murs aux bords de `frame`, la 6 retire le point 4 (le vrai refus arrive à la 7a). Pour les captures de poses, `godot-dev` peut aussi construire un `PlayerView` à la main, tous ses champs sont publics.
 
 **Tests attendus à la tâche 2 :**
 
