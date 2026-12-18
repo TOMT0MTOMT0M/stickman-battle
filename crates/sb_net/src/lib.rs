@@ -16,8 +16,12 @@ mod session;
 pub mod transport;
 
 pub use input::{HeldPredictor, NetInput};
-pub use rollback::{PeerId, Request, RollbackError, SbConfig, apply_requests};
-pub use session::{Advance, DuelSession, DuelSettings, FPS, INPUT_DELAY, NetError, SessionStatus};
+pub use rollback::{
+    PeerId, Request, RollbackError, SbConfig, apply_requests, apply_requests_observed,
+};
+pub use session::{
+    Advance, ConfirmedStep, DuelSession, DuelSettings, FPS, INPUT_DELAY, NetError, SessionStatus,
+};
 
 use sb_sim::MiniGame;
 

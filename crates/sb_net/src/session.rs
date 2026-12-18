@@ -1,8 +1,8 @@
-//! Session pair à pair d'un mini-jeu (ADR 0010, point 2 ; spec 003, critères 30 à 33).
+//! Session pair à pair d'un mini-jeu (ADR 0010, point 2 ; spec 003, critères 30 à 34).
 //! `DuelSession` possède le jeu et la session P2P de GGRS. Le pont ne manipule aucun type de
 //! GGRS : seul le socket donné à `new` doit suivre un trait de GGRS (`NonBlockingSocket`), et le
 //! pont le reçoit tout fait de `sb_net::transport`. Toutes les requêtes passent par
-//! `apply_requests` (ADR 0007).
+//! `apply_requests_observed` (ADR 0007), dont l'observateur tient le journal de `take_confirmed`.
 //!
 //! Lu dans le code de `ggrs` 0.13.0 (`src/sessions/p2p_session.rs`, `src/input_queue.rs`) :
 //!
@@ -18,7 +18,24 @@
 //!   par image, la première : tant que l'image est bloquée, les entrées données ensuite sont
 //!   jetées sans erreur. L'entrée locale est donc prise au premier appel en jeu pour une image,
 //!   et à lui seul. Avec un délai d'entrée de `d`, l'entrée prise à l'image `f` joue à l'image
-//!   `f + d` ; les `d` premières images reçoivent l'entrée vide.
+//!   `f + d` ; les `d` premières images reçoivent l'entrée vide ;
+//! - l'avance de l'image `f` à `f + 1` (`AdvanceFrame`) joue les entrées de l'image `f`
+//!   (`synchronized_inputs` à l'image courante, puis `advance_frame` de la couche de
+//!   synchronisation) : c'est le pas `f + 1` du jeu ;
+//! - `confirmed_frame()` est le minimum, sur les joueurs non déconnectés, de la dernière image
+//!   dont on a l'entrée (`local_connect_status[..].last_frame`). Pour un joueur distant, elle
+//!   n'avance qu'à la réception (`poll_remote_clients`, appelé aussi au début d'`advance_frame`),
+//!   image par image et dans l'ordre (GGRS le vérifie) ; pour le joueur local, à la prise de son
+//!   entrée, datée de l'image courante plus le délai, après le rollback du même appel. Chaque
+//!   entrée reçue est comparée à sa prédiction dès sa réception, mais le chargement et le rejeu
+//!   qu'elle demande n'ont lieu qu'au prochain `advance_frame`. Lue juste après les requêtes
+//!   d'un `advance`, l'image confirmée `c` dit donc que les pas 1 à `c + 1` déjà simulés l'ont
+//!   été avec les entrées de tous les joueurs. Lue après un `poll`, elle peut couvrir des pas
+//!   simulés avec une prédiction que la réception vient de démentir, et pas encore rejoués ;
+//! - après chaque appel en jeu, l'image courante a au plus `max_prediction` images d'avance sur
+//!   l'image confirmée, exactement `max_prediction` quand la fenêtre est pleine. Exception :
+//!   tant qu'aucune entrée distante n'est arrivée (image confirmée `NULL_FRAME`, soit -1), GGRS
+//!   compte l'avance depuis l'image 0.
 
 use std::fmt;
 use std::time::Duration;
@@ -31,7 +48,7 @@ use sb_sim::{MAX_PLAYERS, MiniGame, StepInput};
 
 use crate::MAX_PREDICTION;
 use crate::input::NetInput;
-use crate::rollback::{PeerId, RollbackError, SbConfig, apply_requests};
+use crate::rollback::{PeerId, RollbackError, SbConfig, apply_requests_observed};
 
 /// Frames by which local inputs are delayed (ADR 0010, point 3; fiche du Sabre).
 pub const INPUT_DELAY: usize = 2;
@@ -98,6 +115,18 @@ pub struct Advance {
     pub input_taken: bool,
 }
 
+/// A step whose inputs every machine has: what `DuelSession::take_confirmed` gives, what an
+/// online replay records (ADR 0008).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfirmedStep {
+    /// Step number, from 1.
+    pub step: u32,
+    /// Inputs of this step, one per player, as the game received them.
+    pub inputs: Vec<StepInput>,
+    /// Checksum of the state after this step.
+    pub checksum: u64,
+}
+
 /// Why a duel session cannot go on. The messages come from GGRS, its types stay inside `sb_net`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NetError {
@@ -140,6 +169,13 @@ pub struct DuelSession<G: MiniGame + 'static> {
     offered_frame: Option<Frame>,
     /// The error that stopped the session: every later `advance` gives it back.
     failure: Option<NetError>,
+    /// Steps simulated after the last one `take_confirmed` gave, in order and without a gap,
+    /// each as last simulated: a replay after a load replaces the steps it replays.
+    journal: Vec<ConfirmedStep>,
+    /// Last step given by `take_confirmed`, 0 before the first.
+    taken: u32,
+    /// Last confirmed step, read right after the requests of the last successful `advance`.
+    confirmed: u32,
 }
 
 impl<G: MiniGame + 'static> DuelSession<G> {
@@ -190,6 +226,9 @@ impl<G: MiniGame + 'static> DuelSession<G> {
             session,
             offered_frame: None,
             failure: None,
+            journal: Vec::new(),
+            taken: 0,
+            confirmed: 0,
         })
     }
 
@@ -227,13 +266,44 @@ impl<G: MiniGame + 'static> DuelSession<G> {
             .iter()
             .filter(|request| matches!(request, GgrsRequest::AdvanceFrame { .. }))
             .count();
-        apply_requests(&mut self.game, self.players, requests)
-            .map_err(|error| self.fail(error.into()))?;
+        let taken = self.taken;
+        let journal = &mut self.journal;
+        let applied = apply_requests_observed(
+            &mut self.game,
+            self.players,
+            requests,
+            |step, inputs, checksum| note_step(journal, taken, step, inputs, checksum),
+        );
+        applied.map_err(|error| self.fail(error.into()))?;
+        // Image confirmée lue juste après les requêtes, sans réception entre les deux : chaque
+        // entrée reçue a été vérifiée, et rejouée si elle démentait une prédiction. Les entrées
+        // de l'image `c` font le pas `c + 1`.
+        let through = u32::try_from(self.session.confirmed_frame().saturating_add(1)).unwrap_or(0);
+        self.confirmed = self.confirmed.max(through.min(self.game.step()));
         Ok(Advance {
             new_step,
             replayed: advances - usize::from(new_step),
             input_taken,
         })
+    }
+
+    /// The steps confirmed since the last call, each with its inputs and the checksum after it:
+    /// every confirmed step comes out once, in order, without a gap, from step 1 on. A step is
+    /// confirmed when GGRS had the inputs of every player for it at the end of an `advance`
+    /// (never at a `poll`). The steps simulated beyond wait for a later call, as last
+    /// simulated. The only source of an online replay (ADR 0008, ADR 0010).
+    ///
+    /// Call it after each `advance`: the steps not taken stay in memory, one entry per step.
+    /// After a failure, it still gives the steps confirmed before it.
+    pub fn take_confirmed(&mut self) -> Vec<ConfirmedStep> {
+        let count = usize::try_from(self.confirmed.saturating_sub(self.taken))
+            .unwrap_or(usize::MAX)
+            .min(self.journal.len());
+        let steps: Vec<ConfirmedStep> = self.journal.drain(..count).collect();
+        if let Some(last) = steps.last() {
+            self.taken = last.step;
+        }
+        steps
     }
 
     /// The game, after the last step simulated (predicted inputs included).
@@ -260,6 +330,35 @@ impl<G: MiniGame + 'static> DuelSession<G> {
         self.failure = Some(error.clone());
         error
     }
+}
+
+/// Writes step `step` into `journal`, which holds the steps after `taken`: a new step goes at
+/// the end, a replayed step replaces its entry and drops the ones after it, which the replay
+/// simulates again. GGRS never replays a confirmed step (it reloads at most at the first frame
+/// whose received input contradicts a prediction, beyond the confirmed frame), so a step at or
+/// before `taken` does not occur; it would be ignored, as a step beyond the end of the journal.
+fn note_step(
+    journal: &mut Vec<ConfirmedStep>,
+    taken: u32,
+    step: u32,
+    inputs: &[StepInput],
+    checksum: u64,
+) {
+    if step <= taken {
+        return;
+    }
+    let Ok(index) = usize::try_from(step - taken - 1) else {
+        return;
+    };
+    if index > journal.len() {
+        return;
+    }
+    journal.truncate(index);
+    journal.push(ConfirmedStep {
+        step,
+        inputs: inputs.to_vec(),
+        checksum,
+    });
 }
 
 /// `players` from 1 to `MAX_PLAYERS`, `local` among them, one peer for every other slot.
@@ -349,7 +448,8 @@ mod tests {
 
     // Échec définitif : la première erreur de `apply_requests` arrête la session. Le jeu reste
     // celui d'avant l'appel fautif, chaque appel suivant rend la même erreur, l'état passe à
-    // `Failed`, `poll` ne fait plus rien et le jeu n'avance plus.
+    // `Failed`, `poll` ne fait plus rien et le jeu n'avance plus. `take_confirmed` rend encore
+    // les pas confirmés avant l'échec, une fois chacun, puis plus rien.
     #[test]
     fn a_rollback_error_stops_the_session_for_good() {
         let (link, socket_0, socket_1) = sockets();
@@ -371,10 +471,11 @@ mod tests {
         };
         let mut sessions = [new(0, socket_0), new(1, socket_1)];
         let mut error = None;
+        let mut confirmed = Vec::new();
         for _ in 0..200 {
             let before = sessions[0].game().clone();
             match sessions[0].advance(StepInput::default()) {
-                Ok(_) => {}
+                Ok(_) => confirmed.extend(sessions[0].take_confirmed()),
                 Err(failure) => {
                     assert_eq!(sessions[0].game(), &before, "game put back");
                     error = Some(failure);
@@ -394,6 +495,16 @@ mod tests {
         );
         assert_eq!(sessions[0].status(), SessionStatus::Failed);
         assert_eq!(sessions[1].status(), SessionStatus::Running);
+        confirmed.extend(sessions[0].take_confirmed());
+        let steps: Vec<u32> = confirmed.iter().map(|confirmed| confirmed.step).collect();
+        assert!(
+            steps.iter().copied().eq(1..=steps.len() as u32),
+            "confirmed steps {steps:?}"
+        );
+        assert!(
+            steps.len() <= STUCK_AT as usize,
+            "confirmed steps {steps:?}"
+        );
 
         let game = sessions[0].game().clone();
         for _ in 0..20 {
@@ -404,9 +515,69 @@ mod tests {
             );
             assert_eq!(sessions[0].status(), SessionStatus::Failed);
             assert_eq!(sessions[0].game(), &game, "nothing advances any more");
+            assert_eq!(sessions[0].take_confirmed(), Vec::new());
             let _ = sessions[1].advance(StepInput::default());
             link.next_tour();
         }
+    }
+
+    // Le journal ne grossit pas sans borne : appelé après chaque `advance`, `take_confirmed`
+    // n'y laisse que les pas au-delà de l'image confirmée, jamais plus de `MAX_PREDICTION`,
+    // y compris quand l'autre bout se fige (fenêtre pleine) et pendant un rattrapage. Retard de
+    // 3 tours, pour que des pas soient prédits puis rejoués.
+    #[test]
+    fn the_journal_stays_within_the_prediction_window() {
+        let settings = LinkSettings {
+            delay_tours: 3,
+            ..LinkSettings::default()
+        };
+        let (link, socket_0, socket_1) = MemoryLink::new([PeerId(0), PeerId(1)], settings, 7);
+        let new = |slot: usize, socket| {
+            let peer = (1 - slot, PeerId(1 - slot as u64));
+            DuelSession::new(sandbox(), 2, slot, &[peer], socket, DuelSettings::default()).unwrap()
+        };
+        let mut sessions = [new(0, socket_0), new(1, socket_1)];
+        let mut taken = [0_u32; 2];
+        let mut longest = 0;
+        let mut replayed = [0; 2];
+        for tour in 0..600 {
+            let frozen = (200..260).contains(&tour);
+            for (slot, session) in sessions.iter_mut().enumerate() {
+                if slot == 1 && frozen {
+                    continue;
+                }
+                // Un saut tous les 7 tours : la prédiction (appuis remis à 0) se trompe.
+                let mut input = StepInput::default();
+                input.jump.pressed = tour % 7 == slot;
+                input.jump.held = input.jump.pressed;
+                replayed[slot] += session.advance(input).unwrap().replayed;
+                for step in session.take_confirmed() {
+                    taken[slot] += 1;
+                    assert_eq!(step.step, taken[slot], "side {slot}");
+                }
+                assert!(
+                    session.journal.len() <= MAX_PREDICTION,
+                    "side {slot}, tour {tour}: {} steps in the journal",
+                    session.journal.len()
+                );
+                assert_eq!(
+                    session.journal.len(),
+                    (session.game().step() - taken[slot]) as usize
+                );
+                longest = longest.max(session.journal.len());
+            }
+            link.next_tour();
+        }
+        assert!(sessions.iter().all(|s| s.game().step() > 400));
+        assert!(
+            replayed.iter().all(|&count| count > 0),
+            "replays {replayed:?}"
+        );
+        assert_eq!(
+            longest,
+            MAX_PREDICTION - 1,
+            "the window filled during the freeze"
+        );
     }
 
     /// `(slot, peer)` of every remote player.

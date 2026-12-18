@@ -28,6 +28,7 @@ Lu dans le code de `ggrs` 0.13.0 le 18 décembre 2026 :
    - Avance : nombre d'entrées comparé à `players`, entrées converties, puis `game.advance`. Un joueur `Disconnected` reçoit l'entrée vide.
    - Toute incohérence rend une erreur, et le jeu redevient celui d'avant l'appel, même si des requêtes du même appel avaient déjà tourné. Prix : un clone de plus par appel qui avance sans avoir chargé, donc à chaque image sans rollback. Ce coût est mesuré avec le reste (spec 002, critère 13).
    - Toute incohérence rend une erreur. L'appelant arrête la partie, comme pour une panique (ADR 0002) : jamais de reprise sur un état douteux.
+   - Variante avec observateur (précisée par l'ADR 0010 pour `take_confirmed`) : `apply_requests_observed(game, players, requests, observer)` fait exactement la même chose, et appelle `observer(pas, entrées, somme)` une fois par avance, dans l'ordre des requêtes, avec `game.step()` après l'avance, les entrées converties (une par joueur) et la somme de l'état après l'avance. L'observateur n'entend que les pas que le jeu garde : il est appelé une fois toutes les requêtes passées sans erreur. En cas d'erreur, le jeu redevient celui d'avant l'appel et l'observateur n'est pas appelé du tout.
 
 Réglages : `max_prediction` de 8 images (défaut de GGRS, valeur de `docs/recherches-2026-12.md`). Le test de synchronisation tourne avec `check_distance` de 2 et de 7, et un délai d'entrée de 0 et de 2 images.
 
