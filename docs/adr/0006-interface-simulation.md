@@ -226,7 +226,7 @@ Chaque type de l'état a une méthode `pub(crate) fn write_to(&self, sum: &mut C
 
 La somme change à chaque tâche qui ajoute un champ. C'est sans conséquence jusqu'au replay de référence (tâche 12).
 
-### 6. État factice : tâche 2, puis tâches 4 à 7a
+### 6. État factice : tâche 2, remplacé aux tâches 4 à 7b
 
 **Entre dans la tâche 2** : tous les types et signatures ci-dessus, sauf `to_bits`/`from_bits` (tâche 12) et `bounds` (tâche 4) ; la somme de contrôle complète ; `Rng::from_seed`, qui garde la graine. SplitMix64 et ses fonctions de tirage attendent la tâche 3.
 
@@ -270,11 +270,20 @@ La somme change à chaque tâche qui ajoute un champ. C'est sans conséquence ju
 - Pose `Slide` tant que la boîte est basse, en l'air compris : `body_size` vaut 28 × 48 exactement quand la pose est `Slide`, comme le prévoyait l'état factice. `body_size` se lit désormais dans l'état (`low_box`), plus dans la pose.
 - Champs ajoutés, comme prévu au tableau : `sliding`, `low_box`, `slide_left`, `slide_cooldown` (4 octets). `PlayerState` fait 60 octets, soit 520 octets d'état à 8 joueurs.
 - Ordre d'un pas : `prev_pos`, regard, dash, glissade, sauts, gravité et vitesse, collisions horizontales puis verticales suivies de la détection des surfaces, fin du dash, effets des nouveaux contacts, pose, recharges du dash et de la glissade, limites.
-- **Reste à faire, tâche 7b** : glissade murale, saut mural, accroche au plafond. Les poses `WallSlide`, `WallJump` et `Ceiling` ne sont pas encore produites, et le contact d'un mur recharge encore le double saut sans saut mural.
+
+**Depuis la tâche 7b**, la glissade murale, le saut mural et l'accroche au plafond s'ajoutent. **Plus rien n'est factice dans le mouvement** : les onze poses sont choisies par la simulation, et chaque champ de `PlayerView` vient du vrai kit.
+
+- Glissade murale : en l'air, boîte debout, en poussant vers un mur touché (écart de 0), la chute est limitée à 260 px/s, d'un coup (H). Pose `WallSlide` quand le stickman pousse contre un mur détecté à la fin du pas, en l'air, hors de la montée d'un saut : `facing` est alors tourné vers le mur.
+- Saut mural : appui en l'air contre un mur touché, sans pousser. 600 px/s vers l'extérieur, 1 050 px/s vers le haut, double saut rechargé, gravité réduite au sommet comme les autres sauts. Priorité : sol ou coyote time, puis mur, puis buffer, puis double saut ; pendant un dash, un appui est toujours un dash-saut (critère 14), jamais un saut mural. Pendant 8 images (`wall_jump_left`, 8 au pas du saut, baissé à la fin de chaque pas), les directions horizontales sont ignorées, la vitesse vers l'extérieur reste à 600 px/s et `facing`, tourné vers l'extérieur, ne bouge pas. Une collision horizontale (axe x bloqué pendant le pas, ce que rend `move_and_collide`, ou contact détecté du côté extérieur à la fin du pas), une accroche, un dash ou un autre saut mural y mettent fin ; un double saut, non. La pose `WallJump` dure jusqu'au sommet, comme `Jump` et `DoubleJump` (H, réponse provisoire à la question restée ouverte plus bas), puis `Fall` ou `WallSlide`.
+- Accroche : saut tenu (`held`) contre un plafond, en l'air, boîte debout, hors dash. Gravité coupée, vitesse ramenée à 380 px/s au plus, course à 380 px/s avec les accélérations de l'air, pas de gravité réduite ensuite. 60 images partagées entre toutes les accroches (`hang_left`), rechargées par tout contact de sol ou de mur (H). Pose `Ceiling` exactement pendant une accroche (`hanging`). En lâchant, la vitesse horizontale est gardée, puis les règles de l'air s'appliquent (H). Correction de coin d'abord : une tête pile au contact d'un coin corrigeable n'accroche pas si le déplacement vertical du pas monterait réellement (H) ; le coin la décale.
+- Boîte qui se relève au début d'un pas (fin de glissade, dash) : les contacts sont relus pour la boîte debout avant les sauts, pour que le saut mural, l'accroche et la glissade murale ne se fient jamais à ceux de la boîte basse.
+- Champs ajoutés, comme prévu au tableau : `wall_jump_left`, `hanging`, `hang_left` (3 octets). `PlayerState` fait 64 octets avec l'alignement, soit 552 octets d'état à 8 joueurs avec `Sandbox`.
+- Ordre d'un pas : `prev_pos`, regard (figé pendant les 8 images du saut mural), dash, glissade, relecture des contacts si la boîte s'est relevée, sauts (saut mural compris), accroche, gravité et vitesse, collisions horizontales puis verticales suivies de la détection des surfaces, fin des 8 images sur une collision, fin du dash, effets des nouveaux contacts (coyote time, double saut et accroche rechargés, atterrissage), pose, recharges du dash et de la glissade, baisse de `wall_jump_left`, limites.
+- À la création et à la réapparition : accroche rechargée (60), aucune des 8 images en cours, pas d'accroche.
 
 Les choix faits faute de source sont marqués (H) dans le code et listés dans `docs/decisions-nuit.md`.
 
-Chaque bouton a ainsi un effet visible pour les tâches 8 à 10. Ce comportement est un échafaudage : la tâche 4 a remplacé les arènes factices, la 5 a retiré les points 2, 3 et 6 ainsi que les murs aux bords de `frame`, la 6 retire le point 4, la 7a apporte le vrai refus faute de place. Pour les captures de poses, `godot-dev` peut aussi construire un `PlayerView` à la main, tous ses champs sont publics.
+Chaque bouton avait ainsi un effet visible pour les tâches 8 à 10. Ce comportement était un échafaudage : la tâche 4 a remplacé les arènes factices, la 5 a retiré les points 2, 3 et 6 ainsi que les murs aux bords de `frame`, la 6 le point 4, la 7a a apporté le vrai refus faute de place, et la 7b les murs et le plafond. Il n'en reste rien dans le mouvement. Pour les captures de poses, `godot-dev` peut aussi construire un `PlayerView` à la main, tous ses champs sont publics.
 
 **Tests attendus à la tâche 2 :**
 

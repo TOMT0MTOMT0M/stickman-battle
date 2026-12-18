@@ -1,10 +1,9 @@
 //! Bac à sable du jalon 1, de 1 à 8 joueurs (ADR 0006).
 //!
-//! Le pas suit l'ordre du critère 24 : entrées, dash, glissade, sauts, gravité et vitesse,
-//! collisions horizontales puis verticales, détection des surfaces pour le pas suivant. Depuis
-//! la tâche 7a, la course, les sauts, la gravité, le dash, le bunnyhop, la glissade au sol et
-//! le refus du dash faute de place sont les vrais (`movement.rs`). Les murs et le plafond
-//! arrivent à la tâche 7b (ADR 0006 section 6).
+//! Le pas suit l'ordre du critère 24 : entrées, dash, glissade, sauts, accroche, gravité et
+//! vitesse, collisions horizontales puis verticales, détection des surfaces pour le pas suivant.
+//! Depuis la tâche 7b, tout le kit de mouvement est le vrai (`movement.rs`) : plus rien n'est
+//! factice (ADR 0006 section 6).
 
 use alloc::vec::Vec;
 
@@ -13,9 +12,9 @@ use crate::checksum::Checksum;
 use crate::collision::{Obstacles, detect_surfaces};
 #[cfg(test)]
 use crate::geom::Vec2;
-use crate::input::{Horizontal, StepInput};
+use crate::input::StepInput;
 use crate::movement;
-use crate::player::{Facing, PlayerState, PlayerView};
+use crate::player::{PlayerState, PlayerView};
 use crate::rng::Rng;
 use crate::{MAX_PLAYERS, MiniGame};
 
@@ -173,15 +172,13 @@ pub(crate) fn move_player(
     // Interpolation start.
     player.prev_pos = player.pos;
 
-    // Inputs: facing follows the last horizontal direction.
-    let dir = input.direction;
-    match dir.horizontal {
-        Horizontal::None => {}
-        Horizontal::Left => player.facing = Facing::Left,
-        Horizontal::Right => player.facing = Facing::Right,
+    // Inputs: facing follows the last horizontal direction, except during the 8 images of a
+    // wall jump, when it stays turned away from the wall (spec, edge cases).
+    if player.wall_jump_left == 0 {
+        movement::face(player, input);
     }
 
-    // Dash, slide, jumps, gravity and speed, collisions, surfaces, pose.
+    // Dash, slide, jumps, hang, gravity and speed, collisions, surfaces, pose.
     movement::step(player, input, obstacles, step);
 
     // Dash cooldown, this step included (ADR 0006 section 3): set to 90 at a dash at step 300,
@@ -189,6 +186,9 @@ pub(crate) fn move_player(
     // way: set to 24 at the end of a slide at step 400, 0 at the end of step 423.
     player.dash_cooldown = player.dash_cooldown.saturating_sub(1);
     player.slide_cooldown = player.slide_cooldown.saturating_sub(1);
+    // The 8 images of a wall jump count the same way: 8 at a wall jump at step 500, 0 at the
+    // end of step 507, directions back at step 508.
+    player.wall_jump_left = player.wall_jump_left.saturating_sub(1);
 }
 
 #[cfg(test)]
@@ -201,10 +201,10 @@ mod tests {
 
     use crate::arena::VOID_PX;
     use crate::geom::Vec2;
-    use crate::input::{Direction, Vertical};
+    use crate::input::{Direction, Horizontal, Vertical};
 
     use super::*;
-    use crate::player::{BODY_HEIGHT, BODY_WIDTH, Pose};
+    use crate::player::{BODY_HEIGHT, BODY_WIDTH, Facing, Pose};
 
     /// Field name and the edit that changes only this field.
     type Change<T> = (&'static str, fn(&mut T));
@@ -276,9 +276,12 @@ mod tests {
         p.low_box = false;
         p.slide_left = 30;
         p.slide_cooldown = 24;
+        p.wall_jump_left = 8;
+        p.hanging = true;
+        p.hang_left = 59;
 
         #[rustfmt::skip]
-        let bytes: [u8; 77] = [
+        let bytes: [u8; 80] = [
             0x44, 0x33, 0x22, 0x11,                         // step
             0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, // rng
             0x01, 0x00, 0x00, 0x00,                         // players.len()
@@ -305,6 +308,9 @@ mod tests {
             0x00,                                           // low_box
             0x1e,                                           // slide_left
             0x18,                                           // slide_cooldown
+            0x08,                                           // wall_jump_left
+            0x01,                                           // hanging
+            0x3b,                                           // hang_left
             0x01,                                           // arena
         ];
         assert_eq!(checksum(&game), fnv1a(&bytes));
@@ -351,6 +357,9 @@ mod tests {
             low_box: _,
             slide_left: _,
             slide_cooldown: _,
+            wall_jump_left: _,
+            hanging: _,
+            hang_left: _,
         } = &base.players[0];
 
         let game_changes: Vec<Change<Sandbox>> = vec![
@@ -397,6 +406,9 @@ mod tests {
             ("low_box", |p| p.low_box = !p.low_box),
             ("slide_left", |p| p.slide_left += 1),
             ("slide_cooldown", |p| p.slide_cooldown += 1),
+            ("wall_jump_left", |p| p.wall_jump_left += 1),
+            ("hanging", |p| p.hanging = !p.hanging),
+            ("hang_left", |p| p.hang_left -= 1),
         ];
 
         for (name, change) in game_changes {

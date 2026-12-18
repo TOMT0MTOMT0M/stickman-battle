@@ -21,7 +21,7 @@ use crate::sandbox::move_player;
 
 const NO_V: Vertical = Vertical::None;
 const DOWN: Vertical = Vertical::Down;
-const HALF: i32 = BODY_WIDTH / 2;
+pub(super) const HALF: i32 = BODY_WIDTH / 2;
 const LOW: Vec2 = Vec2 {
     x: BODY_WIDTH,
     y: SLIDE_HEIGHT,
@@ -31,7 +31,12 @@ const TALL: Vec2 = Vec2 {
     y: BODY_HEIGHT,
 };
 
-fn act(horizontal: Horizontal, vertical: Vertical, jump: Button, dash: bool) -> StepInput {
+pub(super) fn act(
+    horizontal: Horizontal,
+    vertical: Vertical,
+    jump: Button,
+    dash: bool,
+) -> StepInput {
     StepInput {
         direction: Direction {
             horizontal,
@@ -85,12 +90,12 @@ fn sliding_at(arena: ArenaId, step: u32, x: i32, vx: i32) -> Sandbox {
 }
 
 /// The x move of step `s` used `v0`, then `vel.x` at the end of the step (ADR 0002).
-fn left_at(rec: &[PlayerState], s: usize, v0: i32) -> bool {
+pub(super) fn left_at(rec: &[PlayerState], s: usize, v0: i32) -> bool {
     let (before, after) = (&rec[s - 1], &rec[s]);
     integrate_axis(before.pos.x, before.rem_x, v0, after.vel.x) == (after.pos.x, after.rem_x)
 }
 
-fn px_rect(x0: i32, y0: i32, x1: i32, y1: i32) -> Rect {
+pub(super) fn px_rect(x0: i32, y0: i32, x1: i32, y1: i32) -> Rect {
     Rect {
         min: Vec2 {
             x: x0 * PX,
@@ -119,7 +124,7 @@ fn mirror(r: Rect) -> Rect {
 }
 
 /// `solids` as given (`s` = 1), or mirrored (`s` = -1).
-fn oriented(solids: &[Rect], s: i32) -> Vec<Rect> {
+pub(super) fn oriented(solids: &[Rect], s: i32) -> Vec<Rect> {
     solids
         .iter()
         .map(|&r| if s > 0 { r } else { mirror(r) })
@@ -127,7 +132,7 @@ fn oriented(solids: &[Rect], s: i32) -> Vec<Rect> {
 }
 
 /// Player standing still at (`x`, `feet`) units among `solids`, contacts detected.
-fn among(solids: &[Rect], x: i32, feet: i32) -> PlayerState {
+pub(super) fn among(solids: &[Rect], x: i32, feet: i32) -> PlayerState {
     let mut p = PlayerState::spawned(Vec2 { x, y: feet }, 0);
     detect_surfaces(&mut p, &Obstacles { solids });
     p
@@ -136,7 +141,7 @@ fn among(solids: &[Rect], x: i32, feet: i32) -> PlayerState {
 /// Plays `script(step, state before the step)` among `solids`, from step 1 to `last`. `rec[t]`
 /// is the state at the end of step `t`, `rec[0]` the state before. Checks at every step that
 /// the box never overlaps a solid.
-fn play_among(
+pub(super) fn play_among(
     start: PlayerState,
     solids: &[Rect],
     last: u32,

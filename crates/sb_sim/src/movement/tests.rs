@@ -299,28 +299,35 @@ fn double_jump_is_spent_then_recharged_on_the_ground() {
 }
 
 // Critère 5 : rechargé au contact d'un mur, en l'air, sans pousser une fois touché. Mur
-// à gauche (bord de l'arène) et à droite (mur isolé).
+// à gauche (bord de l'arène) et à droite (mur isolé). Depuis la tâche 7b, un appui contre le
+// mur est un saut mural (critère 22) : le stickman s'en écarte d'abord (pas 15 à 17), puis
+// l'appui du pas 18, loin de tout mur, est le double saut rechargé.
 #[test]
 fn double_jump_is_recharged_by_a_wall() {
     for (x, s) in [(80, -1), (1140, 1)] {
         for reach_wall in [true, false] {
             let mut game = standing(ArenaId::TestArena, x);
-            let h = if reach_wall { towards(s) } else { N };
-            let rec = play(&mut game, 15, |step| match step {
+            let (h, away) = if reach_wall {
+                (towards(s), towards(-s))
+            } else {
+                (N, N)
+            };
+            let rec = play(&mut game, 17, |step| match step {
                 1 | 2 => inp(N, TAP),
                 3..=14 => inp(h, NONE),
-                _ => idle(),
+                _ => inp(away, NONE),
             });
             assert!(!rec[2].double_jump_ready);
-            assert!(rec[1..=15].iter().all(|p| !p.on_ground));
+            assert!(rec[1..=17].iter().all(|p| !p.on_ground));
             let touched = rec[3..=14]
                 .iter()
                 .any(|p| if s < 0 { p.wall_left } else { p.wall_right });
             assert_eq!(touched, reach_wall, "{x}");
-            assert_eq!(rec[15].double_jump_ready, reach_wall, "{x}");
+            assert_eq!(rec[17].double_jump_ready, reach_wall, "{x}");
+            assert!(!rec[17].wall_left && !rec[17].wall_right, "{x}");
             // Still rising after the double jump of step 2: a press is a double jump, if any.
-            assert!(rec[15].vel.y < 0);
-            assert_eq!((rec[15].pose, rec[15].pose_since), (Pose::DoubleJump, 2));
+            assert!(rec[17].vel.y < 0);
+            assert_eq!((rec[17].pose, rec[17].pose_since), (Pose::DoubleJump, 2));
             let p = adv(&mut game, inp(N, TAP));
             if reach_wall {
                 assert_eq!(
@@ -328,9 +335,9 @@ fn double_jump_is_recharged_by_a_wall() {
                     (Pose::DoubleJump, -DOUBLE_JUMP_SPEED + GRAVITY)
                 );
                 // ADR 0006 section 3: the same pose starting again restarts `pose_since`.
-                assert_eq!(p.pose_since, 16, "{x}");
+                assert_eq!(p.pose_since, 18, "{x}");
             } else {
-                assert_eq!(p.vel.y, rec[15].vel.y + GRAVITY);
+                assert_eq!(p.vel.y, rec[17].vel.y + GRAVITY);
             }
         }
     }
@@ -750,14 +757,34 @@ fn reduced_gravity_once_per_jump_double_jump_included() {
 }
 
 // Critère 8 : « vitesse verticale nulle » compte. La tête heurte le plafond de l'arène : la
-// vitesse tombe à 0, et le pas suivant, qui débute à 0, est réduit.
+// vitesse tombe à 0, et le pas suivant, qui débute à 0, est réduit. Depuis la tâche 7b, le
+// bouton tenu contre le plafond accroche (critère 23) : la gravité au sommet ne démarre que
+// si les 60 images d'accroche sont déjà dépensées. Sinon, l'accroche coupe la gravité, et
+// aucune gravité réduite ne suit (critère 8, « pas après une accroche au plafond »).
 #[test]
 fn reduced_gravity_after_a_head_bump_starts_at_zero_speed() {
-    let mut game = standing(ArenaId::TestArena, 830);
-    let rec = play(&mut game, 40, |s| inp(N, if s == 1 { PRESS } else { HOLD }));
-    let bump = (1..rec.len()).find(|&s| rec[s].vel.y == 0).unwrap();
-    assert!(rec[bump].on_ceiling);
-    assert_eq!(gravity_at(&rec, bump + 1), APEX_GRAVITY);
+    for spent in [true, false] {
+        let mut game = standing(ArenaId::TestArena, 830);
+        if spent {
+            game.player_mut(0).hang_left = 0;
+        }
+        let rec = play(&mut game, 100, |s| {
+            inp(N, if s == 1 { PRESS } else { HOLD })
+        });
+        let bump = (1..rec.len()).find(|&s| rec[s].vel.y == 0).unwrap();
+        assert!(rec[bump].on_ceiling);
+        if spent {
+            assert_eq!(gravity_at(&rec, bump + 1), APEX_GRAVITY);
+            assert_eq!(rec[bump + 1].pose, Pose::Fall);
+        } else {
+            assert_eq!(gravity_at(&rec, bump + 1), 0);
+            assert_eq!(rec[bump + 1].pose, Pose::Ceiling);
+            let fall = bump + 1 + usize::from(HANG_STEPS);
+            assert_eq!(rec[fall - 1].pose, Pose::Ceiling);
+            let landing = (fall..).find(|&s| rec[s].on_ground).unwrap();
+            assert!((fall..landing).all(|s| gravity_at(&rec, s) == GRAVITY));
+        }
+    }
 }
 
 // ADR 0002 : un déplacement qui finit pile au contact garde sa vitesse un pas. Le contact
@@ -855,7 +882,11 @@ fn poses_of_running_and_jumping() {
     assert!(rec[fall - 1].vel.y < 0 && rec[fall].vel.y >= 0);
     assert_eq!(rec[fall].pose, Pose::Fall);
 
-    // Landing with a direction held: Run at once, landed_at set (J20).
+    // Landing with a direction held: Run at once, landed_at set (J20). On the track, which has
+    // no wall: in the arena, the jump to the left now meets the inner close wall and slides
+    // along it (criterion 21), pushing against it, until after the end of this run.
+    let mut game = standing(ArenaId::TestTrack, 2000);
+    idle_to(&mut game, 200);
     let at = game.step() + 1;
     let rec = play(&mut game, at + 60, |s| {
         if s == at { inp(N, TAP) } else { inp(L, NONE) }
@@ -922,14 +953,21 @@ fn random_run(
         for input in inputs.iter_mut() {
             *input = draw_input(rng, *input);
         }
+        let before: Vec<PlayerState> = (0..game.player_count())
+            .map(|slot| game.player(slot).clone())
+            .collect();
         game.advance(inputs);
         sums.push(game.checksum());
         for slot in 0..game.player_count() {
             let p = game.player(slot);
-            // The box never enters a solid; the pose is Slide exactly when the box is low.
+            let (prev, input) = (&before[slot], &inputs[slot]);
+            // The box never enters a solid; the pose is Slide exactly when the box is low, and
+            // Ceiling exactly when hanging.
             assert!(solids.iter().all(|r| !p.body_box().overlaps(r)), "{p:?}");
             assert_eq!(p.pose == Pose::Slide, p.low_box, "{p:?}");
             assert!(!p.sliding || p.low_box, "{p:?}");
+            assert_eq!(p.pose == Pose::Ceiling, p.hanging, "{p:?}");
+            assert!(p.wall_jump_left < WALL_JUMP_STEPS && p.hang_left <= HANG_STEPS);
             seen[p.pose as usize] += 1;
             seen[11] += u32::from(p.coyote_left == COYOTE_STEPS);
             seen[12] += u32::from(p.buffer_left == BUFFER_STEPS);
@@ -953,24 +991,37 @@ fn random_run(
             seen[21] +=
                 u32::from(p.low_box && !crate::collision::fits(&obstacles, &p.standing_box()));
             seen[22] += u32::from(p.dash_refused_at == game.step());
-            // A slide jump: a jump that ended a slide at this step.
+            // A slide jump: a jump from a slide still going at the jump phase (sliding on the
+            // ground and moving at the end of the previous step, Down held, no dash pressed).
+            // A plain jump pressed at the step where Down is let go is not one.
             seen[23] += u32::from(
-                started && p.pose == Pose::Jump && p.slide_cooldown == SLIDE_COOLDOWN_STEPS - 1,
+                started
+                    && p.pose == Pose::Jump
+                    && prev.sliding
+                    && prev.on_ground
+                    && prev.vel.x != 0
+                    && input.direction.vertical == Vertical::Down
+                    && !input.defense.pressed,
             );
+            // Wall jumps and hangs started, wall slides at their limit of 260 px/s.
+            seen[24] += u32::from(started && p.pose == Pose::WallJump);
+            seen[25] += u32::from(p.hanging && !prev.hanging);
+            seen[26] += u32::from(p.pose == Pose::WallSlide && p.vel.y == WALL_SLIDE_MAX_FALL);
         }
     }
     sums
 }
 
-/// Counters of `random_run`: steps in each pose (0 to 10), then events (11 to 23).
-const SEEN: usize = 24;
+/// Counters of `random_run`: steps in each pose (0 to 10), then events (11 to 26).
+const SEEN: usize = 27;
 
 // Déterminisme : 8 joueurs, dans l'arène et sur la piste, entrées tirées à graine fixe.
 // Deux exécutions de 3 600 pas, mêmes sommes à chaque pas ; clone au pas 1 800, suite et
-// reprise depuis le clone, mêmes sommes et même état. Tout le kit des tâches 5, 6 et 7a y
-// passe : glissades et sauts de glissade partout, passages bas et dashes refusés faute de place
-// dans l'arène (la piste n'a pas d'obstacle bas). À chaque pas, aucune boîte dans un solide, et
-// la pose `Slide` exactement quand la boîte est basse.
+// reprise depuis le clone, mêmes sommes et même état. Tout le kit des tâches 5 à 7b y passe :
+// glissades et sauts de glissade partout ; passages bas, dashes refusés faute de place,
+// glissades murales, sauts muraux et accroches dans l'arène (la piste n'a ni obstacle bas, ni
+// mur, ni plafond). À chaque pas, aucune boîte dans un solide, la pose `Slide` exactement quand
+// la boîte est basse, et `Ceiling` exactement pendant une accroche.
 #[test]
 fn movement_is_deterministic_with_eight_players() {
     use crate::MAX_PLAYERS;
@@ -985,10 +1036,11 @@ fn movement_is_deterministic_with_eight_players() {
         };
         let (mut a, mut rng_a, mut in_a) = fresh();
         let (mut b, mut rng_b, mut in_b) = fresh();
-        // Steps seen in each pose of tasks 5 to 7a (numbers 0 to 7), then coyote time opened,
-        // buffer filled, reduced gravity in use, double jumps, respawns (11 to 15), dashes,
-        // dash-jumps, speeds above 540 px/s and bunnyhops (16 to 19), slides, steps in a low
-        // passage, dashes refused for lack of room and slide jumps (20 to 23).
+        // Steps seen in each pose (numbers 0 to 10), then coyote time opened, buffer filled,
+        // reduced gravity in use, double jumps, respawns (11 to 15), dashes, dash-jumps, speeds
+        // above 540 px/s and bunnyhops (16 to 19), slides, steps in a low passage, dashes
+        // refused for lack of room and slide jumps (20 to 23), wall jumps, hangs and wall
+        // slides at 260 px/s (24 to 26).
         let mut seen = [0; SEEN];
         let first_a = random_run(&mut a, &mut rng_a, &mut in_a, 1800, &mut seen);
         let first_b = random_run(&mut b, &mut rng_b, &mut in_b, 1800, &mut [0; SEEN]);
@@ -1005,13 +1057,12 @@ fn movement_is_deterministic_with_eight_players() {
         assert_eq!(a, c);
 
         std::println!("{id:?}: poses and events = {seen:?}");
-        assert!(seen[..8].iter().all(|&n| n > 0), "{id:?}: {seen:?}");
-        assert!(seen[8..11].iter().all(|&n| n == 0), "{id:?}: {seen:?}");
-        // On the track the floor ends with the bounds: no ledge, so no coyote time; and there
-        // is no low obstacle, so no low passage and no dash refused for lack of room.
+        // On the track the floor ends with the bounds: no ledge, so no coyote time; there is no
+        // low obstacle, so no low passage and no dash refused for lack of room; and no wall nor
+        // ceiling, so no wall slide, wall jump nor hang.
         let track = id == ArenaId::TestTrack;
-        for (i, &n) in seen.iter().enumerate().skip(11) {
-            let impossible = track && matches!(i, 11 | 21 | 22);
+        for (i, &n) in seen.iter().enumerate() {
+            let impossible = track && matches!(i, 8..=11 | 21 | 22 | 24..=26);
             assert_eq!(n == 0, impossible, "{id:?} {i}: {seen:?}");
         }
     }
@@ -1062,3 +1113,6 @@ mod task6;
 
 /// Tests of task 7a: ground slide, low passage, dash refused for lack of room.
 mod task7a;
+
+/// Tests of task 7b: wall slide, wall jump, hanging from the ceiling.
+mod task7b;

@@ -4,6 +4,7 @@ use crate::UNITS_PER_PIXEL;
 use crate::checksum::Checksum;
 use crate::geom::{Rect, Vec2};
 use crate::input::{Direction, Horizontal};
+use crate::movement::HANG_STEPS;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +114,16 @@ pub struct PlayerState {
     /// Slide cooldown (criterion 19): 24 at the end of a slide, lowered by 1 at the end of each
     /// step, this one included; a new slide needs 0.
     pub(crate) slide_cooldown: u8,
+    /// Wall jump (criterion 22): images left during which the horizontal directions are ignored,
+    /// the outward speed kept and the facing fixed; 8 at the wall jump, lowered by 1 at the end of
+    /// each step, this one included. A horizontal collision, a hang, a dash or another wall jump
+    /// ends them; 0 = none.
+    pub(crate) wall_jump_left: u8,
+    /// Hanging from a ceiling during this step (criterion 23): the pose is `Ceiling` exactly then.
+    pub(crate) hanging: bool,
+    /// Images of hanging left (criterion 23), shared between all the hangs: 60 at the start,
+    /// lowered by 1 at each hanging step, back to 60 on a ground or wall contact.
+    pub(crate) hang_left: u8,
 }
 
 impl Facing {
@@ -136,7 +147,7 @@ impl Pose {
 
 impl PlayerState {
     /// Player standing still at `spawn`, at creation (`step` = 0) or at a respawn, as at the
-    /// first step: dash ready, double jump recharged, coyote time and buffer empty.
+    /// first step: dash ready, double jump and hanging recharged, coyote time and buffer empty.
     /// `prev_pos` equals `pos`: there is nothing to interpolate. No contact yet: the caller
     /// detects the surfaces of its arena (`collision::detect_surfaces`).
     pub(crate) fn spawned(spawn: Vec2, step: u32) -> Self {
@@ -167,6 +178,9 @@ impl PlayerState {
             low_box: false,
             slide_left: 0,
             slide_cooldown: 0,
+            wall_jump_left: 0,
+            hanging: false,
+            hang_left: HANG_STEPS,
         }
     }
 
@@ -257,6 +271,9 @@ impl PlayerState {
             low_box,
             slide_left,
             slide_cooldown,
+            wall_jump_left,
+            hanging,
+            hang_left,
         } = self;
         prev_pos.write_to(sum);
         pos.write_to(sum);
@@ -284,6 +301,9 @@ impl PlayerState {
         sum.write_bool(*low_box);
         sum.write_u8(*slide_left);
         sum.write_u8(*slide_cooldown);
+        sum.write_u8(*wall_jump_left);
+        sum.write_bool(*hanging);
+        sum.write_u8(*hang_left);
     }
 }
 

@@ -1,11 +1,18 @@
-//! Kit de mouvement des tâches 5, 6 et 7a (spec 001, critères 1 à 20) : course, contrôle en
-//! l'air, saut, double saut, coyote time, buffer de saut et sa prévision, gravité réduite au
-//! sommet, dash, dash-saut, vitesses au-dessus de 540 px/s, bunnyhop, glissade au sol, passage
-//! bas et dash refusé faute de place, et les poses qui en découlent (ADR 0006 section 3).
+//! Kit de mouvement des tâches 5 à 7b (spec 001, critères 1 à 23) : course, contrôle en l'air,
+//! saut, double saut, coyote time, buffer de saut et sa prévision, gravité réduite au sommet,
+//! dash, dash-saut, vitesses au-dessus de 540 px/s, bunnyhop, glissade au sol, passage bas, dash
+//! refusé faute de place, glissade murale, saut mural, accroche au plafond, et les poses qui en
+//! découlent (ADR 0006 section 3).
 //!
-//! Un pas suit l'ordre du critère 24 : le dash, puis la glissade, puis les sauts, puis la
-//! gravité et la vitesse, puis les collisions horizontales et verticales, puis la détection des
-//! surfaces, qui sert au pas suivant. Les murs et le plafond (7b) s'y ajouteront.
+//! Un pas suit l'ordre du critère 24 : le dash, puis la glissade, puis les sauts (le saut mural
+//! compris), puis l'accroche au plafond, la gravité et la vitesse, puis les collisions
+//! horizontales et verticales, puis la détection des surfaces, qui sert au pas suivant.
+//!
+//! Saut mural : déclenché au pas W (image 1), `wall_jump_left` vaut 8 et baisse de 1 à la fin de
+//! chaque pas, celui-ci compris. Les images 1 à 8 sont les pas W à W + 7 : vitesse vers
+//! l'extérieur gardée, directions horizontales ignorées, regard figé. Au pas W + 8, les
+//! directions reprennent. Accroche : `hang_left` vaut 60 et baisse de 1 à chaque pas accroché ;
+//! accroche détectée à la fin du pas H - 1, images 1 à 60 aux pas H à H + 59, chute au pas H + 60.
 //!
 //! Glissade : elle commence au pas où Bas est tenu au sol à 378 px/s ou plus (image 1). Sa fin
 //! se décide dans la phase de glissade, au début du pas, d'après les entrées du pas et l'état de
@@ -25,11 +32,11 @@
 //! `landed_at` = 200, fenêtre aux pas 201 à 205.
 
 use crate::UNITS_PER_PIXEL;
-use crate::collision::{Obstacles, fits, move_and_collide};
+use crate::collision::{Obstacles, corner_clears, detect_surfaces, fits, move_and_collide};
 use crate::geom::Vec2;
 use crate::input::{Direction, Horizontal, StepInput, Vertical};
-use crate::math::{accel_per_step, approach, percent};
-use crate::player::{DASH_COOLDOWN_STEPS, PlayerState, Pose};
+use crate::math::{accel_per_step, approach, integrate_axis, percent};
+use crate::player::{DASH_COOLDOWN_STEPS, Facing, PlayerState, Pose};
 use crate::trig::{ANGLE_TURN, cos, project, sin};
 
 const PX: i32 = UNITS_PER_PIXEL;
@@ -103,63 +110,164 @@ pub(crate) const SLIDE_JUMP_CAP: i32 = BUNNYHOP_CAP;
 /// the free direction is pressed after a wall stopped it (spec, edge cases).
 pub(crate) const LOW_SLIDE_SPEED: i32 = SLIDE_MIN_SPEED;
 
+/// Wall slide: pushing towards a wall in the air, the fall is limited to 260 px/s (criterion
+/// 21). (H) The limit applies at once, as the fall cap does: no gradual braking.
+pub(crate) const WALL_SLIDE_MAX_FALL: i32 = 260 * PX;
+/// Wall jump: 600 px/s away from the wall (criterion 22)...
+pub(crate) const WALL_JUMP_OUT_SPEED: i32 = 600 * PX;
+/// ...and 1 050 px/s upwards (criterion 22).
+pub(crate) const WALL_JUMP_SPEED: i32 = 1050 * PX;
+/// The horizontal directions are ignored during 8 images of the wall jump, its step included,
+/// and the outward speed stays at 600 px/s (criterion 22, spec edge cases).
+pub(crate) const WALL_JUMP_STEPS: u8 = 8;
+/// Hanging from a ceiling: run at 380 px/s, with the air accelerations (criterion 23). Arriving
+/// faster, the stickman is brought back to 380 px/s (spec, edge cases).
+pub(crate) const HANG_SPEED: i32 = 380 * PX;
+/// (H) 60 images of hanging, shared between all the hangs until a ground or wall contact
+/// recharges them (criterion 23, J5, J17).
+pub(crate) const HANG_STEPS: u8 = 60;
+
 /// What the jump phase of a step did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Jump {
     None,
     /// From the ground, during the coyote time or out of the buffer.
     Ground,
+    /// Off a wall touched with a gap of 0 (criterion 22).
+    Wall,
     Double,
 }
 
+/// Facing follows the last horizontal direction received (spec, edge cases), except during the
+/// 8 images of a wall jump, when it stays turned away from the wall.
+pub(crate) fn face(player: &mut PlayerState, input: &StepInput) {
+    match input.direction.horizontal {
+        Horizontal::None => {}
+        Horizontal::Left => player.facing = Facing::Left,
+        Horizontal::Right => player.facing = Facing::Right,
+    }
+}
+
+/// Horizontal direction that the movement obeys: none during the 8 images of a wall jump
+/// (criterion 22), the one received otherwise.
+fn steering(player: &PlayerState, input: &StepInput) -> Horizontal {
+    if player.wall_jump_left > 0 {
+        Horizontal::None
+    } else {
+        input.direction.horizontal
+    }
+}
+
+/// The stickman pushes towards a wall that it touches (gap of 0): contacts as they stand in
+/// `player`, direction as `steering` gives it.
+fn pushes_against_wall(player: &PlayerState, input: &StepInput) -> bool {
+    match steering(player, input) {
+        Horizontal::None => false,
+        Horizontal::Left => player.wall_left,
+        Horizontal::Right => player.wall_right,
+    }
+}
+
+/// Wall slide (criterion 21): in the air, standing box, pushing towards a wall it touches. The
+/// low box never starts one (a slide off a ledge stands up first).
+fn wall_sliding(player: &PlayerState, input: &StepInput) -> bool {
+    !player.on_ground && !player.low_box && pushes_against_wall(player, input)
+}
+
 /// Movement of one player for one step, from the dash to the pose (criterion 24). The caller
-/// has already copied `pos` into `prev_pos` and updated `facing`; it then handles the cooldown
-/// and the bounds.
+/// has already copied `pos` into `prev_pos` and updated `facing` (unless the 8 images of a wall
+/// jump froze it); it then handles the cooldowns, the 8 images and the bounds.
 pub(crate) fn step(player: &mut PlayerState, input: &StepInput, obstacles: &Obstacles, step: u32) {
     // Read before anything changes: contacts of the end of the previous step, and the vertical
     // speed the step begins with (criterion 8).
     let was_on_ground = player.on_ground;
+    let was_low = player.low_box;
     let start_vy = player.vel.y;
     // The standing box fits where the stickman is: always when it already stands, otherwise
     // by the exact check. The position does not change before the collisions, so this holds
     // for the dash, the slide and the jumps.
     let room = !player.low_box || fits(obstacles, &player.standing_box());
 
-    // Dash: started, pressed during the cooldown, or refused for lack of room.
+    // Dash: started, pressed during the cooldown, or refused for lack of room. It ends the 8
+    // images of a wall jump and, below, the hang and the wall slide.
     let dash_started = dash(player, input, room, step);
 
     // Ground slide: ends, standing up, start, and its speed under a low obstacle.
     let cramped = slide(player, input, room);
 
-    // Jumps. A jump during the dash is a dash-jump, which ends the dash (criterion 14). v0 is
-    // the speed after them (ADR 0002).
+    // The box has just stood up (dash, or end of a slide): the contacts read so far were those
+    // of the low box. Those of the standing box, at the same place, take over, so that the wall
+    // jump, the hang and the wall slide never rely on the low box.
+    if was_low && !player.low_box {
+        detect_surfaces(player, obstacles);
+    }
+
+    // Jumps, the wall jump included. A jump during the dash is a dash-jump, which ends the dash
+    // (criterion 14).
     let jump = jumps(player, input, obstacles, room, step);
     if jump != Jump::None {
         player.dash_left = 0;
     }
     let dashing = player.dash_left > 0;
+
+    // Hanging from the ceiling (criterion 23): gravity cut, speed brought back to 380 px/s.
+    hang(player, input, obstacles, jump, dashing);
+    // v0 is the speed after the dash, the jumps and the hang (ADR 0002).
     let v0 = player.vel;
 
     // Gravity and speed: v1. The dash cuts gravity and keeps its speed (criterion 10). The
     // slide has its own horizontal speed, where the direction has no effect (criterion 18).
     let v1 = if dashing {
         v0
+    } else if player.hanging {
+        // Run at 380 px/s with the air accelerations, no gravity (criterion 23).
+        player.hang_left -= 1;
+        let target = match input.direction.horizontal {
+            Horizontal::None => 0,
+            Horizontal::Left => -HANG_SPEED,
+            Horizontal::Right => HANG_SPEED,
+        };
+        Vec2 {
+            x: approach(v0.x, target, AIR_ACCEL),
+            y: 0,
+        }
     } else {
         let x = if player.sliding {
             slide_speed(player, cramped)
         } else {
             horizontal_speed(player, input, jump, step)
         };
+        // Wall slide: the contacts of the end of the previous step, the direction of this one.
+        let cap = if wall_sliding(player, input) {
+            WALL_SLIDE_MAX_FALL
+        } else {
+            MAX_FALL
+        };
         Vec2 {
             x,
-            y: vertical_speed(player, input, start_vy, jump),
+            y: vertical_speed(player, input, start_vy, jump, cap),
         }
     };
 
     // Collisions, horizontal then vertical, and the contacts for the next step. Against a
     // surface, the blocked component of the dash goes to 0 (spec, edge cases) and (H) stays
     // there, the obstacle passed included: the next steps of the dash move with `vel`.
-    move_and_collide(player, obstacles, v0, v1);
+    let x_blocked = move_and_collide(player, obstacles, v0, v1);
+
+    // A horizontal collision ends the 8 images of a wall jump (spec, edge cases): the x move
+    // blocked during this step, even when the rise then passes the top of a short wall and no
+    // contact is left at the end of the step; or a contact detected on the outward side, where
+    // the stickman faces, which also covers a move that ends exactly in contact and keeps its
+    // speed for one step (ADR 0002). Never deduced from the speed.
+    if player.wall_jump_left > 0 {
+        let outward = match player.facing {
+            Facing::Left => player.wall_left,
+            Facing::Right => player.wall_right,
+        };
+        if x_blocked || outward {
+            player.wall_jump_left = 0;
+        }
+    }
 
     // End of the dash without a jump, after its 9th move (criterion 13).
     if dashing {
@@ -178,8 +286,11 @@ pub(crate) fn step(player: &mut PlayerState, input: &StepInput, obstacles: &Obst
         player.coyote_left = 0;
         player.apex_left = 0;
     }
+    // A ground or wall contact recharges the double jump (criterion 5) and the 60 images of
+    // hanging (criterion 23, (H) a wall touched while hanging included).
     if player.on_ground || player.wall_left || player.wall_right {
         player.double_jump_ready = true;
+        player.hang_left = HANG_STEPS;
     }
     // No coyote time after a jump, nor after a dash upwards, diagonals included (criterion 6).
     // (H) A dash sideways or downwards off a ledge opens it, like a walk.
@@ -216,6 +327,13 @@ fn dash(player: &mut PlayerState, input: &StepInput, room: bool, step: u32) -> b
     }
     if player.sliding {
         end_slide(player);
+    }
+    // The dash ends the 8 images of a wall jump (spec, edge cases): (H) the facing follows the
+    // direction of this step at once. It also ends a hang and a wall slide: `hang` and
+    // `wall_sliding` are not reached while dashing.
+    if player.wall_jump_left > 0 {
+        player.wall_jump_left = 0;
+        face(player, input);
     }
     // The standing box fits: checked by `room`.
     player.low_box = false;
@@ -364,11 +482,17 @@ fn slide_jump(v: i32) -> i32 {
     boosted(v, SLIDE_JUMP_PERCENT, SLIDE_JUMP_CAP)
 }
 
-/// Jump phase. Priority (spec, edge cases): ground or coyote time, then wall (task 7b), then
-/// the buffer if the ground is coming, then the double jump. Jumps start on `pressed`. During
-/// a dash, a press is a dash-jump: from the ground or the coyote time, otherwise with the
-/// double jump, never kept in memory (the dash has emptied the buffer). It keeps the speed of
-/// the dash on x (criterion 14).
+/// Jump phase. Priority (spec, edge cases): ground or coyote time, then wall, then the buffer
+/// if the ground is coming, then the double jump. Jumps start on `pressed`. During a dash, a
+/// press is always a dash-jump (criterion 14, spec edge cases): from the ground or the coyote
+/// time, otherwise with the double jump, never kept in memory (the dash has emptied the
+/// buffer), and never a wall jump: the rule of the dash comes before the priority of the wall.
+/// It keeps the speed of the dash on x.
+///
+/// Wall jump (criterion 22): a wall touched with a gap of 0, without pushing. 600 px/s away
+/// from it, 1 050 px/s upwards, the double jump recharged, the facing turned away from the
+/// wall, and 8 images during which the horizontal directions are ignored. (H) Touching a wall
+/// on each side (a shaft exactly 28 px wide), it leaves towards the right.
 ///
 /// Where the standing box does not fit (`room` false), no jump at all: the press is dropped,
 /// not kept in memory (spec, edge cases). A jump from a slide ends it, stands the box up and
@@ -396,6 +520,8 @@ fn jumps(
 
     let jump = if (player.on_ground && (pressed || buffered)) || (pressed && coyote) {
         Jump::Ground
+    } else if pressed && !dashing && (player.wall_left || player.wall_right) {
+        Jump::Wall
     } else if pressed {
         // (H) "En descente" read strictly: a vertical speed of 0 is not a descent.
         if !dashing && player.vel.y > 0 && ground_within_buffer(player, obstacles) {
@@ -430,6 +556,20 @@ fn jumps(
                 player.vel.x = bunnyhop(player.vel.x);
             }
         }
+        Jump::Wall => {
+            let (out, facing) = if player.wall_left {
+                (WALL_JUMP_OUT_SPEED, Facing::Right)
+            } else {
+                (-WALL_JUMP_OUT_SPEED, Facing::Left)
+            };
+            player.vel = Vec2 {
+                x: out,
+                y: -WALL_JUMP_SPEED,
+            };
+            player.facing = facing;
+            player.wall_jump_left = WALL_JUMP_STEPS;
+            player.double_jump_ready = true;
+        }
         Jump::Double => {
             player.vel.y = -DOUBLE_JUMP_SPEED;
             player.double_jump_ready = false;
@@ -441,6 +581,61 @@ fn jumps(
     player.buffer_left = 0;
     player.apex_left = APEX_STEPS;
     jump
+}
+
+/// Hang phase, after the jumps (criterion 23). The stickman hangs during this step when the
+/// jump is held against a ceiling (contact detected at the end of the previous step, standing
+/// box, in the air), with images left, no jump in this step and no dash. A press always ends a
+/// hang: it means the button was let go (ADR 0006 section 2); it is then an ordinary jump.
+///
+/// - Corner first (spec, edge cases): when the move of this step would rise (`rises_without_hanging`),
+///   with a head that touches only a corner which the correction clears (a rise that ended
+///   exactly in contact), the stickman does not hang: the rise goes on and the corner
+///   correction shifts it. A step that would not rise hangs, as with a speed of 0.
+/// - Each hanging step: vertical speed at 0, horizontal speed brought back to 380 px/s at most
+///   (spec, edge cases), no reduced gravity afterwards (criterion 8), and the 8 images of a wall
+///   jump are over (spec, edge cases).
+/// - (H) Letting go keeps the horizontal speed as it is (criterion 23): the air rules apply
+///   from that step on, as after any jump (towards 540 px/s with a direction, braking
+///   without).
+fn hang(
+    player: &mut PlayerState,
+    input: &StepInput,
+    obstacles: &Obstacles,
+    jump: Jump,
+    dashing: bool,
+) {
+    player.hanging = jump == Jump::None
+        && !dashing
+        && input.jump.held
+        && player.on_ceiling
+        && !player.on_ground
+        && !player.low_box
+        && player.hang_left > 0
+        && !(rises_without_hanging(player) && corner_clears(obstacles, &player.body_box()));
+    if player.hanging {
+        player.vel = Vec2 {
+            x: player.vel.x.clamp(-HANG_SPEED, HANG_SPEED),
+            y: 0,
+        };
+        player.apex_left = 0;
+        // (H) As for the dash, the facing follows the direction of this step at once.
+        if player.wall_jump_left > 0 {
+            player.wall_jump_left = 0;
+            face(player, input);
+        }
+    }
+}
+
+/// (H) The vertical move of this step, if the stickman did not hang, goes up by one unit at
+/// least: the real move, not the sign of the speed (a speed of -5 000 with gravity moves down).
+/// Called only when no jump and no dash happen in this step, so the speed is the one the step
+/// began with: if it rises, the plain gravity applies (the reduced one needs a speed of 0 or
+/// downwards), and the fall caps only limit a descent.
+fn rises_without_hanging(player: &PlayerState) -> bool {
+    let v0 = player.vel.y;
+    let (y, _) = integrate_axis(player.pos.y, player.rem_y, v0, v0 + GRAVITY);
+    y < player.pos.y
 }
 
 /// Buffer forecast (spec, edge cases): the step of the press and the 5 next ones, with a
@@ -478,8 +673,14 @@ fn ground_within_buffer(player: &PlayerState, obstacles: &Obstacles) -> bool {
 /// - no direction: the normal braking, but none on the ground during the bunnyhop window
 ///   (H: above 540 px/s only, as the edge case says);
 /// - opposite direction: the normal braking, the bunnyhop window included.
+///
+/// During the 8 images of a wall jump, the speed is kept: 600 px/s away from the wall (spec,
+/// edge cases), a double jump included.
 fn horizontal_speed(player: &PlayerState, input: &StepInput, jump: Jump, step: u32) -> i32 {
     let v = player.vel.x;
+    if player.wall_jump_left > 0 {
+        return v;
+    }
     let sign = match input.direction.horizontal {
         Horizontal::None => 0,
         Horizontal::Left => -1,
@@ -510,9 +711,16 @@ fn horizontal_speed(player: &PlayerState, input: &StepInput, jump: Jump, step: u
     }
 }
 
-/// Vertical speed after gravity (criteria 3 and 8). The reduced gravity needs the button held,
-/// a step that begins with a vertical speed of 0 or downwards, and no jump in this step.
-fn vertical_speed(player: &mut PlayerState, input: &StepInput, start_vy: i32, jump: Jump) -> i32 {
+/// Vertical speed after gravity (criteria 3 and 8), the fall limited to `cap`: 1 500 px/s, or
+/// 260 px/s in a wall slide (criterion 21). The reduced gravity needs the button held, a step
+/// that begins with a vertical speed of 0 or downwards, and no jump in this step.
+fn vertical_speed(
+    player: &mut PlayerState,
+    input: &StepInput,
+    start_vy: i32,
+    jump: Jump,
+    cap: i32,
+) -> i32 {
     if !input.jump.held {
         player.apex_left = 0;
     }
@@ -522,7 +730,7 @@ fn vertical_speed(player: &mut PlayerState, input: &StepInput, start_vy: i32, ju
     } else {
         GRAVITY
     };
-    (player.vel.y + gravity).min(MAX_FALL)
+    (player.vel.y + gravity).min(cap)
 }
 
 /// Pose at the end of the step, after the contacts (ADR 0006 section 3). `pose_since` starts
@@ -536,10 +744,12 @@ fn choose_pose(
     landed: bool,
     step: u32,
 ) {
-    // (H) Run follows the held direction, not the speed: the pose changes at the press.
-    let running = input.direction.horizontal != Horizontal::None;
+    // (H) Run follows the held direction, not the speed: the pose changes at the press. The
+    // directions ignored after a wall jump do not count.
+    let running = steering(player, input) != Horizontal::None;
     let pose = match jump {
         Jump::Ground => Pose::Jump,
+        Jump::Wall => Pose::WallJump,
         // A dash-jump in the air uses the double jump and shows its pose (J21).
         Jump::Double => Pose::DoubleJump,
         // (H) Every step that the dash moves, the 9th included, whose end already brings the
@@ -548,6 +758,7 @@ fn choose_pose(
         // (H) Slide as long as the box is low, in the air too: the drawing matches the box
         // (ADR 0006: 28 × 48 for Slide, 28 × 96 otherwise).
         Jump::None if player.low_box => Pose::Slide,
+        Jump::None if player.hanging => Pose::Ceiling,
         Jump::None if player.on_ground => {
             if running {
                 // J20: with a direction, Run at once, the squash is drawn from `landed_at`.
@@ -560,10 +771,17 @@ fn choose_pose(
                 Pose::Idle
             }
         }
-        // Jump and DoubleJump last until the apex (J21), then Fall.
-        Jump::None if player.vel.y < 0 && matches!(player.pose, Pose::Jump | Pose::DoubleJump) => {
+        // Jump and DoubleJump last until the apex (J21), then Fall. (H) WallJump too, the
+        // simplest answer to the question left open by ADR 0006.
+        Jump::None
+            if player.vel.y < 0
+                && matches!(player.pose, Pose::Jump | Pose::DoubleJump | Pose::WallJump) =>
+        {
             player.pose
         }
+        // Pushing against a wall touched at the end of this step, in the air, not rising in a
+        // jump pose: the stickman faces the wall.
+        Jump::None if pushes_against_wall(player, input) => Pose::WallSlide,
         Jump::None => Pose::Fall,
     };
     if pose != player.pose || jump != Jump::None || dash_started {
