@@ -105,10 +105,6 @@ const QUARTER_SINE: [i16; 1025] = [
 ];
 
 /// Sine of `angle` (4 096 steps per turn, any sign), scaled so that 1 = `SINE_ONE`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "diagonal dash arrives at task 6")
-)]
 pub(crate) fn sin(angle: i32) -> i32 {
     let angle = angle.rem_euclid(ANGLE_TURN);
     let quadrant = angle / ANGLE_QUARTER;
@@ -123,20 +119,12 @@ pub(crate) fn sin(angle: i32) -> i32 {
 }
 
 /// Cosine of `angle` (4 096 steps per turn, any sign), scaled so that 1 = `SINE_ONE`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "diagonal dash arrives at task 6")
-)]
 pub(crate) fn cos(angle: i32) -> i32 {
     sin(angle.rem_euclid(ANGLE_TURN) + ANGLE_QUARTER)
 }
 
 /// `v` times a sine or cosine `s` (scale `SINE_ONE`), rounded to the nearest, halves upwards
 /// (ADR 0002). The product goes through an `i64`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "diagonal dash arrives at task 6")
-)]
 pub(crate) fn project(v: i32, s: i32) -> i32 {
     let scaled =
         (i64::from(v) * i64::from(s) + i64::from(SINE_ONE / 2)).div_euclid(i64::from(SINE_ONE));

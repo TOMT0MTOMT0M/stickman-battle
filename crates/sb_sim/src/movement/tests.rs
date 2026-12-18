@@ -913,7 +913,7 @@ fn random_run(
     rng: &mut crate::rng::Rng,
     inputs: &mut [StepInput],
     last: u32,
-    seen: &mut [u32; 16],
+    seen: &mut [u32; SEEN],
 ) -> Vec<u64> {
     let mut sums = Vec::new();
     while game.step() < last {
@@ -930,14 +930,29 @@ fn random_run(
             seen[13] += u32::from(p.apex_left > 0 && p.apex_left < APEX_STEPS);
             seen[14] += u32::from(p.pose == Pose::DoubleJump && p.pose_since == game.step());
             seen[15] += u32::from(*p == game.spawned_state(game.step()));
+            let started = p.pose_since == game.step();
+            seen[16] += u32::from(started && p.pose == Pose::Dash);
+            // A dash-jump: a jump less than 9 steps after the start of a dash.
+            seen[17] += u32::from(
+                started
+                    && matches!(p.pose, Pose::Jump | Pose::DoubleJump)
+                    && p.dash_cooldown >= DASH_COOLDOWN_STEPS - DASH_STEPS,
+            );
+            seen[18] += u32::from(p.vel.x.abs() > RUN_SPEED);
+            seen[19] += u32::from(
+                started && p.pose == Pose::Jump && landed_within(p, game.step(), BUNNYHOP_STEPS),
+            );
         }
     }
     sums
 }
 
+/// Counters of `random_run`: steps in each pose (0 to 10), then events (11 to 19).
+const SEEN: usize = 20;
+
 // Déterminisme : 8 joueurs, dans l'arène et sur la piste, entrées tirées à graine fixe.
 // Deux exécutions de 3 600 pas, mêmes sommes à chaque pas ; clone au pas 1 800, suite et
-// reprise depuis le clone, mêmes sommes et même état. Tout le kit de la tâche 5 y passe.
+// reprise depuis le clone, mêmes sommes et même état. Tout le kit des tâches 5 et 6 y passe.
 #[test]
 fn movement_is_deterministic_with_eight_players() {
     use crate::MAX_PLAYERS;
@@ -952,26 +967,27 @@ fn movement_is_deterministic_with_eight_players() {
         };
         let (mut a, mut rng_a, mut in_a) = fresh();
         let (mut b, mut rng_b, mut in_b) = fresh();
-        // Steps seen in each pose of task 5 (numbers 0 to 5), then coyote time opened, buffer
-        // filled, reduced gravity in use, double jumps and respawns (11 to 15).
-        let mut seen = [0; 16];
+        // Steps seen in each pose of tasks 5 and 6 (numbers 0 to 6), then coyote time opened,
+        // buffer filled, reduced gravity in use, double jumps, respawns (11 to 15), dashes,
+        // dash-jumps, speeds above 540 px/s and bunnyhops (16 to 19).
+        let mut seen = [0; SEEN];
         let first_a = random_run(&mut a, &mut rng_a, &mut in_a, 1800, &mut seen);
-        let first_b = random_run(&mut b, &mut rng_b, &mut in_b, 1800, &mut [0; 16]);
+        let first_b = random_run(&mut b, &mut rng_b, &mut in_b, 1800, &mut [0; SEEN]);
         assert_eq!(first_a, first_b, "{id:?}");
         assert_eq!(a, b);
 
         let saved = (a.clone(), rng_a.clone(), in_a.clone());
         let tail_a = random_run(&mut a, &mut rng_a, &mut in_a, 3600, &mut seen);
-        let tail_b = random_run(&mut b, &mut rng_b, &mut in_b, 3600, &mut [0; 16]);
+        let tail_b = random_run(&mut b, &mut rng_b, &mut in_b, 3600, &mut [0; SEEN]);
         let (mut c, mut rng_c, mut in_c) = saved;
-        let tail_c = random_run(&mut c, &mut rng_c, &mut in_c, 3600, &mut [0; 16]);
+        let tail_c = random_run(&mut c, &mut rng_c, &mut in_c, 3600, &mut [0; SEEN]);
         assert_eq!(tail_a, tail_b, "{id:?}");
         assert_eq!(tail_a, tail_c, "{id:?}");
         assert_eq!(a, c);
 
         std::println!("{id:?}: poses and events = {seen:?}");
-        assert!(seen[..6].iter().all(|&n| n > 0), "{id:?}: {seen:?}");
-        assert!(seen[6..11].iter().all(|&n| n == 0), "{id:?}: {seen:?}");
+        assert!(seen[..7].iter().all(|&n| n > 0), "{id:?}: {seen:?}");
+        assert!(seen[7..11].iter().all(|&n| n == 0), "{id:?}: {seen:?}");
         // On the track the floor ends with the bounds: no ledge, so no coyote time.
         let coyote = usize::from(id == ArenaId::TestTrack);
         assert!(
@@ -1020,3 +1036,6 @@ fn buffer_forecast_uses_the_fall_cap_to_the_unit() {
         }
     }
 }
+
+/// Tests of task 6: dash, dash-jump, speeds above 540 px/s, bunnyhop.
+mod task6;

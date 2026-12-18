@@ -28,6 +28,36 @@ pub struct Arena {
     pub bounds: Rect,
 }
 
+/// (H) Leaving the bounds through the top sends back to the start, like the other sides
+/// (decision of Tom before task 6: keep the behaviour, make it a setting). With `false`, the
+/// bounds have no top: one only dies through the sides and the bottom. One constant for both
+/// arenas.
+pub(crate) const TOP_EXIT_RESPAWNS: bool = true;
+
+impl Arena {
+    /// The box `body` has left the death limits of the arena (spec, edge cases).
+    pub(crate) fn is_out(&self, body: &Rect) -> bool {
+        out_of_bounds(&self.bounds, body, TOP_EXIT_RESPAWNS)
+    }
+}
+
+/// `body` no longer overlaps `bounds`. With `top_exit_respawns` at false, `bounds` reaches up
+/// without end: above the top is still inside.
+pub(crate) fn out_of_bounds(bounds: &Rect, body: &Rect, top_exit_respawns: bool) -> bool {
+    let limits = if top_exit_respawns {
+        *bounds
+    } else {
+        Rect {
+            min: Vec2 {
+                x: bounds.min.x,
+                y: i32::MIN,
+            },
+            max: bounds.max,
+        }
+    };
+    !body.overlaps(&limits)
+}
+
 impl ArenaId {
     pub fn data(self) -> &'static Arena {
         match self {
@@ -387,6 +417,63 @@ mod tests {
                     y: CORNER.max.y + BODY_HEIGHT
                 }
             );
+        }
+    }
+
+    // Réglage de la sortie par le haut (`TOP_EXIT_RESPAWNS`), les deux valeurs, à 1 unité
+    // près : au-dessus du haut, dehors avec vrai, dedans avec faux ; les côtés et le bas
+    // restent des limites de mort dans les deux cas. Les arènes utilisent la constante.
+    #[test]
+    fn top_exit_setting_both_values() {
+        let bounds = TEST_ARENA.bounds;
+        let body = |x: i32, feet: i32| {
+            Rect::body(
+                Vec2 { x, y: feet },
+                Vec2 {
+                    x: BODY_WIDTH,
+                    y: BODY_HEIGHT,
+                },
+            )
+        };
+        let mid = px(700);
+        let air = px(400);
+        for top_respawns in [true, false] {
+            // Top: feet on the top edge (box entirely above), then one unit lower.
+            assert_eq!(
+                out_of_bounds(&bounds, &body(mid, bounds.min.y), top_respawns),
+                top_respawns
+            );
+            assert!(!out_of_bounds(
+                &bounds,
+                &body(mid, bounds.min.y + 1),
+                top_respawns
+            ));
+            // Far above, still beside or between the sides.
+            assert_eq!(
+                out_of_bounds(&bounds, &body(mid, -px(5000)), top_respawns),
+                top_respawns
+            );
+            // Sides and bottom, out and one unit in.
+            let half = BODY_WIDTH / 2;
+            for (x, feet, out) in [
+                (bounds.min.x - half, air, true),
+                (bounds.min.x - half + 1, air, false),
+                (bounds.max.x + half, air, true),
+                (bounds.max.x + half - 1, air, false),
+                (mid, bounds.max.y + BODY_HEIGHT, true),
+                (mid, bounds.max.y + BODY_HEIGHT - 1, false),
+                (bounds.min.x - half, -px(5000), true),
+            ] {
+                assert_eq!(
+                    out_of_bounds(&bounds, &body(x, feet), top_respawns),
+                    out,
+                    "{top_respawns} {x} {feet}"
+                );
+            }
+        }
+        for arena in [&TEST_ARENA, &TEST_TRACK] {
+            let above = body(mid, arena.bounds.min.y);
+            assert_eq!(arena.is_out(&above), TOP_EXIT_RESPAWNS);
         }
     }
 

@@ -97,6 +97,10 @@ pub struct PlayerState {
     pub(crate) apex_left: u8,
     /// The double jump is available: recharged by a ground or wall contact (criterion 5).
     pub(crate) double_jump_ready: bool,
+    /// Dash (criterion 10): steps of dash movement left, 9 at the start, 0 = not dashing. A
+    /// dash-jump or the end of the 9th step brings it to 0. The bunnyhop window is read from
+    /// `landed_at`.
+    pub(crate) dash_left: u8,
 }
 
 impl Facing {
@@ -146,6 +150,7 @@ impl PlayerState {
             buffer_left: 0,
             apex_left: 0,
             double_jump_ready: true,
+            dash_left: 0,
         }
     }
 
@@ -218,6 +223,7 @@ impl PlayerState {
             buffer_left,
             apex_left,
             double_jump_ready,
+            dash_left,
         } = self;
         prev_pos.write_to(sum);
         pos.write_to(sum);
@@ -240,6 +246,7 @@ impl PlayerState {
         sum.write_u8(*buffer_left);
         sum.write_u8(*apex_left);
         sum.write_bool(*double_jump_ready);
+        sum.write_u8(*dash_left);
     }
 }
 
