@@ -48,3 +48,4 @@ run --script res://tests/game_loop_test.gd || exit 1
 run_expecting_panic --script res://tests/panic_test.gd || exit 1
 run_expecting_panic --script res://tests/recording_test.gd || exit 1
 run --script res://tests/playback_test.gd || exit 1
+run --script res://tests/sabre_local_test.gd || exit 1

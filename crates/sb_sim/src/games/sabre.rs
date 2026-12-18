@@ -2,29 +2,38 @@
 //!
 //! Tâche 1b : deux combattants qui bougent avec le kit complet (recharge du dash de 60 pas),
 //! les entrées filtrées avant le kit, le temps mort du dash, le début du match, l'état et les vues
-//! complets, la somme de contrôle. La garde, l'attaque, le bloc, la touche, la parade, le choc,
-//! les manches et le chrono arrivent aux tâches 2 à 4 : leurs champs existent déjà dans l'état et
-//! dans la somme, à leurs valeurs neutres (garde haute, état neutre, 3 touches, chrono à 2 700,
-//! manche 1, aucun gagnant, classement vide).
+//! complets, la somme de contrôle. Tâche 2 : la garde, l'attaque et la feinte, la zone de coup,
+//! le bloc et son recul, la touche, l'arrêt sur image et le replacement. La parade, le choc, les
+//! manches et le chrono arrivent aux tâches 3 et 4 : leurs champs existent déjà dans l'état et
+//! dans la somme, à leurs valeurs neutres (3 touches au début, chrono à 2 700, manche 1, aucun
+//! gagnant, classement vide).
 //!
-//! Ordre d'un pas (ADR 0009 point 5) : `step += 1` ; changement de phase dû à ce pas ; hors de
-//! `Fighting`, le kit ne tourne pas et chaque joueur reçoit `prev_pos = pos` ; en combat, pour
-//! chaque combattant dans l'ordre des emplacements, entrées filtrées puis kit, puis temps mort du
-//! dash, puis retour à la place de départ s'il a quitté les limites.
+//! Ordre d'un pas (ADR 0009 point 5) : `step += 1` ; changements de phase dus à ce pas (fin de
+//! l'arrêt sur image et replacement, fin du neutre) ; hors de `Fighting`, le kit ne tourne pas et
+//! chaque joueur reçoit `prev_pos = pos` ; en combat, pour chaque combattant dans l'ordre des
+//! emplacements, entrées filtrées puis kit, puis temps mort du dash, puis retour à la place de
+//! départ s'il a quitté les limites ; puis, les deux déplacés, les actions du Sabre de chacun
+//! (garde, fin des actions minutées, feinte, attaque) ; enfin la résolution des coups pour les
+//! deux en même temps : les contacts et leur issue sont tous lus avant le moindre effet, donc le
+//! résultat ne dépend pas de l'ordre des emplacements.
 //!
 //! Compter les images (convention de la spec 003) : dash déclenché au pas 100, dash aux pas 100
 //! à 108, temps mort aux pas 109 à 114 ; un dash-saut qui met fin au dash au pas 104 donne un
 //! temps mort aux pas 105 à 110. `dash_rest_left` vaut 6 à la fin du dernier pas de dash, et
 //! baisse de 1 à la fin de chaque pas de temps mort. Début du match : neutre aux pas 1 à 24,
-//! combat à partir du pas 25.
+//! combat à partir du pas 25. Attaque pressée au pas 100 : préparation aux pas 100 à 108, coup
+//! actif aux pas 109 à 111, récupération aux pas 112 à 126, neutre au pas 127 ; une garde changée
+//! au pas 104 la prolonge jusqu'au pas 114 (actif aux pas 115 à 117, `action_since` = 104).
+//! Touche au pas 100 : arrêt sur image aux pas 101 à 104, replacement au pas 105, neutre aux pas
+//! 105 à 128, combat au pas 129.
 
 use crate::arena::{Arena, ArenaId, SABRE_FLOOR_TOP_PX};
 use crate::checksum::Checksum;
-use crate::collision::{Obstacles, detect_surfaces};
-use crate::geom::Vec2;
-use crate::input::{Button, Horizontal, StepInput};
+use crate::collision::{Obstacles, detect_surfaces, push_x};
+use crate::geom::{Rect, Vec2};
+use crate::input::{Button, Horizontal, StepInput, Vertical};
 use crate::movement::KitTuning;
-use crate::player::{Facing, PlayerState, PlayerView};
+use crate::player::{BODY_HEIGHT, Facing, PlayerState, PlayerView};
 use crate::rng::Rng;
 use crate::sandbox::move_player;
 use crate::{MiniGame, UNITS_PER_PIXEL};
@@ -46,6 +55,25 @@ const ROUND_STEPS: u16 = 2700;
 
 /// Touches of each fighter at the start of a round (criterion 19).
 const TOUCHES: u8 = 3;
+
+/// Attack (criterion 12, convention): 9 images of preparation, 3 of active hit, 15 of recovery.
+const PREPARATION_STEPS: u32 = 9;
+const ACTIVE_STEPS: u32 = 3;
+const RECOVERY_STEPS: u32 = 15;
+
+/// (H) Feint (criterion 13): each guard change during the preparation adds 6 images to what is
+/// left of it, with no limit on the number of feints.
+const FEINT_STEPS: u32 = 6;
+
+/// (H) Width of the hit zone, from the middle of the body towards the facing (criterion 15).
+const HIT_REACH: i32 = 110 * UNITS_PER_PIXEL;
+
+/// (H) Recoil of a blocking fighter, in one go, towards the facing of the attacker
+/// (criterion 17).
+const BLOCK_PUSH: i32 = 120 * UNITS_PER_PIXEL;
+
+/// Hit stop after a touch: steps 101 to 104 for a touch at step 100 (criterion 19, convention).
+const HIT_STOP_STEPS: u32 = 4;
 
 /// `last_round_winner` before the first round won, or after a drawn round.
 const NO_SLOT: u8 = 255;
@@ -140,7 +168,13 @@ struct Fighter {
     guard: Guard,
     action: FighterAction,
     action_since: u32,
+    /// Last step of the current timed action (`Preparation`, `Active`, `Recovery`): the next
+    /// step starts the following one. 0 in `Neutral`. A feint pushes it back by 6.
+    action_end: u32,
     attack_level: Guard,
+    /// The current attack already gave its contact: its remaining active steps do nothing
+    /// (criterion 16). Back to false at each new attack.
+    attack_landed: bool,
     touches_left: u8,
     rounds_won: u8,
     hit_at: u32,
@@ -150,6 +184,14 @@ struct Fighter {
     /// Rest after a dash (criterion 8): 6 at the end of the last step of a dash, lowered by 1 at
     /// the end of each step of rest; the kit gets the empty input while it is not 0.
     dash_rest_left: u8,
+}
+
+/// What a contact does to the defender (criterion 24 order: parry, clash, block, touch; the
+/// parry and the clash arrive at task 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    Block,
+    Touch,
 }
 
 /// The sabre duel. Its state is a few hundred bytes, no heap (criterion 9).
@@ -207,7 +249,9 @@ impl Sabre {
             guard,
             action,
             action_since,
+            action_end: _,
             attack_level,
+            attack_landed: _,
             touches_left,
             rounds_won,
             hit_at,
@@ -269,6 +313,88 @@ impl Sabre {
         sum.write_bool(*sudden_death);
         sum.write_u8(*last_round_winner);
     }
+
+    /// Resolution of the hits of a fighting step, for both fighters at once (ADR 0009 point 5):
+    /// every contact and its outcome are read from the state left by both moves and both
+    /// actions, before any effect, so the result does not depend on the slot order. `resting`:
+    /// each fighter rests after a dash during this step.
+    ///
+    /// Two attacks active at the same step are, for now, each resolved on its own (task 3 adds
+    /// the clash). A defender who gives a contact is itself in its active hit, so it never
+    /// blocks: two contacts at once are two touches.
+    fn resolve_hits(&mut self, resting: [bool; 2], step: u32) {
+        let outcomes: [Option<Outcome>; 2] = core::array::from_fn(|attacker| {
+            let defender = 1 - attacker;
+            let (a, d) = (&self.fighters[attacker], &self.fighters[defender]);
+            if !a.gives_contact(d) {
+                return None;
+            }
+            // Criterion 24 order. Task 3: the parry, then the clash, come here, before the
+            // block.
+            Some(if d.blocks(a.attack_level, resting[defender]) {
+                Outcome::Block
+            } else {
+                Outcome::Touch
+            })
+        });
+
+        let mut touched = false;
+        for (attacker, outcome) in outcomes.into_iter().enumerate() {
+            let Some(outcome) = outcome else { continue };
+            let defender = 1 - attacker;
+            // One contact per attack (criterion 16).
+            self.fighters[attacker].attack_landed = true;
+            match outcome {
+                Outcome::Block => {
+                    // (H) Pushed towards the facing of the attacker, whatever the positions, in
+                    // one go, stopped by a wall (criterion 17).
+                    let push = match self.fighters[attacker].body.facing {
+                        Facing::Right => BLOCK_PUSH,
+                        Facing::Left => -BLOCK_PUSH,
+                    };
+                    let d = &mut self.fighters[defender];
+                    push_x(&mut d.body, &obstacles(), push);
+                    d.blocked_at = step;
+                }
+                Outcome::Touch => {
+                    let d = &mut self.fighters[defender];
+                    // task 4: a touch that brings `touches_left` to 0 ends the round. Until
+                    // then, the touches stop at 0 and the fight goes on.
+                    d.touches_left = d.touches_left.saturating_sub(1);
+                    d.hit_at = step;
+                    touched = true;
+                }
+            }
+        }
+
+        if touched {
+            // The attacks in progress are cancelled (criterion 19); the hit stop covers the 4
+            // next steps. (H) `phase_since` is the first step of the phase, as at the start of
+            // the match.
+            for fighter in &mut self.fighters {
+                fighter.set_neutral(step);
+            }
+            self.phase = MatchPhase::HitStop;
+            self.phase_since = step + 1;
+        }
+    }
+}
+
+#[cfg(test)]
+impl Sabre {
+    pub(crate) fn player_mut(&mut self, slot: usize) -> &mut PlayerState {
+        &mut self.fighters[slot].body
+    }
+
+    /// Puts the fighter of `slot` at `pos`, still, remainders at 0, its contacts detected:
+    /// standing on the floor, or at rest in the air as at the apex of a jump. The facing is
+    /// kept.
+    pub(crate) fn place(&mut self, slot: usize, pos: Vec2) {
+        let p = &mut self.fighters[slot].body;
+        (p.pos, p.prev_pos, p.vel) = (pos, pos, Vec2::default());
+        (p.rem_x, p.rem_y) = (0, 0);
+        detect_surfaces(p, &obstacles());
+    }
 }
 
 impl MiniGame for Sabre {
@@ -281,7 +407,16 @@ impl MiniGame for Sabre {
         self.step += 1;
         let step = self.step;
 
-        // Phase change due at this step: the neutral phase lasts 24 images.
+        // Phase changes due at this step. The hit stop lasts 4 images, then both fighters go
+        // back to their starts (H: the sheet says "pushed 400 px apart") and the neutral phase
+        // begins; it lasts 24 images.
+        if self.phase == MatchPhase::HitStop && step - self.phase_since >= HIT_STOP_STEPS {
+            for (slot, fighter) in self.fighters.iter_mut().enumerate() {
+                fighter.replace(slot, step);
+            }
+            self.phase = MatchPhase::Neutral;
+            self.phase_since = step;
+        }
         if self.phase == MatchPhase::Neutral && step - self.phase_since >= NEUTRAL_STEPS {
             self.phase = MatchPhase::Fighting;
             self.phase_since = step;
@@ -296,10 +431,18 @@ impl MiniGame for Sabre {
         }
 
         // Each fighter moves, in slot order (ADR 0002).
+        let mut resting = [false; 2];
         for (slot, (fighter, input)) in self.fighters.iter_mut().zip(inputs).enumerate() {
-            fighter.step(slot, input, step);
+            resting[slot] = fighter.step(slot, input, step);
         }
-        // Tasks 2 to 4: guard, attack, parry, the hits resolved for both at once, the clock.
+        // Then the actions of the sabre, once both have moved; their order does not matter, each
+        // one only reads its own fighter.
+        for ((fighter, input), resting) in self.fighters.iter_mut().zip(inputs).zip(resting) {
+            fighter.act(input, resting, step);
+        }
+        // The hits, resolved for both at once.
+        self.resolve_hits(resting, step);
+        // Task 4: the clock of the round.
     }
 
     fn step(&self) -> u32 {
@@ -326,7 +469,9 @@ impl Fighter {
             guard: Guard::High,
             action: FighterAction::Neutral,
             action_since: 0,
+            action_end: 0,
             attack_level: Guard::High,
+            attack_landed: false,
             touches_left: TOUCHES,
             rounds_won: 0,
             hit_at: 0,
@@ -339,8 +484,9 @@ impl Fighter {
 
     /// One fighting step of the fighter of `slot`: inputs filtered, kit, rest after a dash,
     /// bounds. The whole kit applies (criterion 6), the ground slide included (H); the kit only
-    /// knows the solids of the arena, so the two stickmen run through each other (H).
-    fn step(&mut self, slot: usize, input: &StepInput, step: u32) {
+    /// knows the solids of the arena, so the two stickmen run through each other (H). Returns
+    /// true when this step is a step of rest after a dash.
+    fn step(&mut self, slot: usize, input: &StepInput, step: u32) -> bool {
         let resting = self.dash_rest_left > 0;
         // During the rest, the kit gets the empty input (criterion 8).
         let kit_input = if resting {
@@ -352,10 +498,7 @@ impl Fighter {
         // Read before the kit: a dash in progress, or one that may start at this step.
         let dash_left_before = self.body.dash_left;
         let cooldown_before = self.body.dash_cooldown;
-        let obstacles = Obstacles {
-            solids: ArenaId::Sabre.data().solids,
-        };
-        move_player(&mut self.body, &kit_input, step, &obstacles, SABRE_TUNING);
+        move_player(&mut self.body, &kit_input, step, &obstacles(), SABRE_TUNING);
 
         if resting {
             self.dash_rest_left -= 1;
@@ -375,6 +518,120 @@ impl Fighter {
             self.body = start_body(slot, step);
             self.dash_rest_left = 0;
         }
+        resting
+    }
+
+    /// The actions of the sabre in a fighting step, once both fighters have moved: guard, end of
+    /// a timed action, feint, new attack (ADR 0009 point 5). `resting`: this step is a step of
+    /// rest after a dash.
+    fn act(&mut self, input: &StepInput, resting: bool, step: u32) {
+        // (H) Low guard while Down is held, high otherwise; the change is immediate
+        // (criterion 11).
+        let guard = if input.direction.vertical == Vertical::Down {
+            Guard::Low
+        } else {
+            Guard::High
+        };
+        let guard_changed = guard != self.guard;
+        self.guard = guard;
+
+        // The step after the last one of a timed action starts the next one (convention).
+        if step > self.action_end {
+            match self.action {
+                FighterAction::Preparation => {
+                    // (H) The level of the hit is the guard of its first active step, kept for
+                    // its 3 steps (criterion 14).
+                    self.begin(FighterAction::Active, step, ACTIVE_STEPS);
+                    self.attack_level = guard;
+                }
+                FighterAction::Active => self.begin(FighterAction::Recovery, step, RECOVERY_STEPS),
+                FighterAction::Recovery => self.set_neutral(step),
+                // Task 3: the parry window, the missed parry and the disarmed state end here.
+                _ => {}
+            }
+        }
+
+        if self.action == FighterAction::Preparation {
+            // A preparation started at an earlier step: a guard change is a feint (criterion
+            // 13). A guard changed at the step of the press comes before the attack (ADR 0009
+            // order: guard, then attack), so it is not a feint (H).
+            if guard_changed {
+                self.action_end = self.action_end.saturating_add(FEINT_STEPS);
+                self.action_since = step;
+            }
+            // (H) During the preparation, the level shown is that of the guard: the one the hit
+            // would have if it went now.
+            self.attack_level = guard;
+        }
+
+        // Attack (criterion 12): Action pressed in the neutral state, out of the rest, on the
+        // ground or in the air; the moves stay free (H). Pressed in any other state, it is
+        // ignored, with no memory (H).
+        if self.action == FighterAction::Neutral && !resting && input.action.pressed {
+            self.begin(FighterAction::Preparation, step, PREPARATION_STEPS);
+            self.attack_level = guard;
+            self.attack_landed = false;
+        }
+        // Task 3: the parry (Defense without a horizontal direction, in the neutral state) comes
+        // here, after the attack, so that Action and Defense at the same step attack (H).
+    }
+
+    /// Starts `action` at `step`, for `steps` images.
+    fn begin(&mut self, action: FighterAction, step: u32, steps: u32) {
+        self.action = action;
+        self.action_since = step;
+        self.action_end = step + steps - 1;
+    }
+
+    /// Back to the neutral state at `step`.
+    fn set_neutral(&mut self, step: u32) {
+        self.action = FighterAction::Neutral;
+        self.action_since = step;
+        self.action_end = 0;
+    }
+
+    /// Replacement at `step` (after a touch): a fresh body at the start of `slot`. (H) The rest
+    /// after a dash goes back to 0 with the other cooldowns; the guard, the score and the
+    /// signals are kept, and the action is already neutral since the touch.
+    fn replace(&mut self, slot: usize, step: u32) {
+        self.body = start_body(slot, step);
+        self.dash_rest_left = 0;
+    }
+
+    /// Hit zone of the attack of this fighter (criterion 15, H): 110 px wide from the middle of
+    /// the body, on the side of the facing of the kit; the upper half of the standing box for a
+    /// high hit, the lower half for a low one, measured from the feet of the attacker.
+    fn hit_zone(&self) -> Rect {
+        let Vec2 { x, y } = self.body.pos;
+        let (x0, x1) = match self.body.facing {
+            Facing::Right => (x, x + HIT_REACH),
+            Facing::Left => (x - HIT_REACH, x),
+        };
+        let half = BODY_HEIGHT / 2;
+        let (y0, y1) = match self.attack_level {
+            Guard::High => (y - BODY_HEIGHT, y - half),
+            Guard::Low => (y - half, y),
+        };
+        Rect {
+            min: Vec2 { x: x0, y: y0 },
+            max: Vec2 { x: x1, y: y1 },
+        }
+    }
+
+    /// The attack of this fighter touches the body of `defender` at this step (criteria 15
+    /// and 16): an active hit that has not given its contact yet, whose zone overlaps the box
+    /// of the defender (28 × 96, or 28 × 48 in a slide).
+    fn gives_contact(&self, defender: &Fighter) -> bool {
+        self.action == FighterAction::Active
+            && !self.attack_landed
+            && self.hit_zone().overlaps(&defender.body.body_box())
+    }
+
+    /// This fighter blocks a hit of `level` (criterion 17): neutral, out of the rest, its guard
+    /// at the level of the hit, (H) whatever its facing. (H) In preparation, active hit,
+    /// recovery, disarmed, missed parry or rest, it does not block.
+    fn blocks(&self, level: Guard, resting: bool) -> bool {
+        self.action == FighterAction::Neutral && !resting && self.guard == level
     }
 
     fn write_to(&self, sum: &mut Checksum) {
@@ -383,7 +640,9 @@ impl Fighter {
             guard,
             action,
             action_since,
+            action_end,
             attack_level,
+            attack_landed,
             touches_left,
             rounds_won,
             hit_at,
@@ -396,7 +655,9 @@ impl Fighter {
         guard.write_to(sum);
         action.write_to(sum);
         sum.write_u32(*action_since);
+        sum.write_u32(*action_end);
         attack_level.write_to(sum);
+        sum.write_bool(*attack_landed);
         sum.write_u8(*touches_left);
         sum.write_u8(*rounds_won);
         sum.write_u32(*hit_at);
@@ -438,13 +699,15 @@ fn start_pos(slot: usize) -> Vec2 {
 fn start_body(slot: usize, step: u32) -> PlayerState {
     let mut body = PlayerState::spawned(start_pos(slot), step);
     body.facing = START_FACING[slot];
-    detect_surfaces(
-        &mut body,
-        &Obstacles {
-            solids: ArenaId::Sabre.data().solids,
-        },
-    );
+    detect_surfaces(&mut body, &obstacles());
     body
+}
+
+/// The solids of the arena of the sabre duel.
+fn obstacles() -> Obstacles<'static> {
+    Obstacles {
+        solids: ArenaId::Sabre.data().solids,
+    }
 }
 
 /// The input given to the kit in a fighting step, out of the rest (criterion 7): Defense with a

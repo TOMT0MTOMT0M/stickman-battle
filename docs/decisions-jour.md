@@ -57,7 +57,18 @@ Tom a demandé d'enchaîner le jalon 3 sans attendre. La fiche du Sabre ne tranc
 | Pause entre deux manches | 24 images de neutre, comme après une touche | Plus long, avec la pose du gagnant |
 | Double touche qui finit la manche pour les deux, ou double touche en mort subite | Manche nulle, rejouée | Les deux marquent ; la manche continue |
 | Sortie des limites de l'arène (impossible en jeu, arène fermée) | Corps neuf à la place de départ de l'emplacement, temps mort du dash remis à zéro, le reste de l'état du Sabre gardé | Compter une touche |
+| Garde changée au pas même de l'appui d'attaque | Ce n'est pas une feinte : la garde passe avant l'attaque dans l'ordre d'un pas (ADR 0009), le coup part avec la nouvelle garde | Feinte dès le pas de l'appui |
+| Garde changée au premier pas actif | Ce n'est pas une feinte : elle fixe le niveau du coup | Niveau figé à la fin de la préparation |
+| `attack_level` pendant la préparation | Suit la garde du moment (le niveau qu'aurait le coup s'il partait maintenant) | Niveau figé à l'appui |
+| `phase_since` de l'arrêt sur image | Premier pas de la phase (101 pour une touche au pas 100), comme `phase_since` = 1 au début du match ; il peut donc dépasser le pas affiché d'une unité | Pas de la touche |
+| Vitesse du défenseur après le recul d'un bloc | Gardée s'il est libre ; vitesse x à 0 s'il est arrêté par un mur | Vitesse remise à 0 dans tous les cas |
+| Replacement après une touche | Le temps mort du dash revient aussi à 0, comme les recharges ; garde, score et signaux gardés | Temps mort gardé |
+| Saut mural au pas suivant un bloc contre un mur | Vaut en l'air et hors dash : au sol le kit donne un saut normal, et pendant un dash le kit refuse le saut mural (règles du kit, non modifiées) | Changer le kit pour le Sabre |
 | Après la fin du match | La simulation ne fait plus qu'avancer son compteur | — |
+| Affichage du Sabre : poses du corps | Le corps garde la pose du kit ; seuls les bras et la lame changent. Le guide de style demande une garde basse accroupie, un corps armé, un recul à la parade et un buste en arrière au désarmé : rien de cela n'est dessiné | Poses du corps du Sabre, à faire avec le kit d'animation que Tom choisira |
+| Texte « MANCHE n » | Montré en phase neutre seulement quand les deux joueurs ont toutes leurs touches (le neutre suit aussi chaque touche) | Montré à chaque neutre, ou déclenché par un signal de la simulation |
+| Couleur de la lame | Gris acier pour les deux joueurs ; le corps garde la couleur du joueur | Lame à la couleur du joueur |
+| Flash blanc de la touche | Un pas de simulation, au pas de la touche (`hit_at` = pas affiché) | Une image affichée exacte, ou quelques pas |
 
 ## Joueur déconnecté (question ouverte depuis le jalon 2)
 

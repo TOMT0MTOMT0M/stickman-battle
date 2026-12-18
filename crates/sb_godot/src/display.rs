@@ -2,12 +2,14 @@
 //! simulation. Aucune valeur d'arène n'est recopiée côté Godot, aucune règle non plus (ADR 0001).
 
 use godot::prelude::*;
-use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, Sandbox, StepInput, Vertical};
+use sb_replay::Game;
+use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, StepInput, Vertical};
 
 use crate::game_loop::StepError;
-use crate::host::{Host, Start};
+use crate::host::{Host, Shown, Start};
 use crate::input_reader::InputReader;
 use crate::recording;
+use crate::sabre_display;
 use crate::skeleton;
 use crate::view::{self, Px, PxRect};
 
@@ -36,6 +38,89 @@ struct SimDisplay {
 
 #[godot_api]
 impl SimDisplay {
+    /// F2 : l'autre arène du bac à sable, partie neuve. Dictionnaire : `ok` et `message` (vide si
+    /// `ok`). Refusé pendant une relecture et au Sabre, avec un message ; rien n'est touché.
+    #[func]
+    fn switch_arena(&mut self) -> VarDictionary {
+        let result = self.host.switch_arena().map(|()| String::new());
+        self.provoke_panic &= result.is_err();
+        outcome(result)
+    }
+
+    /// F4 : lance un Sabre local (joueur 1 aux commandes, joueur 2 sans entrée), ou revient au
+    /// bac à sable si le Sabre est affiché. Dictionnaire : `ok` et `message` (le texte à
+    /// afficher). Refusé pendant une relecture.
+    #[func]
+    fn toggle_sabre(&mut self) -> VarDictionary {
+        let result = self.host.toggle_sabre();
+        self.provoke_panic &= result.is_err();
+        outcome(result)
+    }
+
+    /// Jeu affiché : 0 bac à sable, 1 Sabre (numéros de l'en-tête des replays), -1 sans partie.
+    #[func]
+    fn game_id(&self) -> i64 {
+        self.host.game_id().map_or(-1, i64::from)
+    }
+
+    /// Arène du dernier bac à sable démarré : 0 arène de test, 1 piste de test (celle que F2
+    /// change, et où F4 revient).
+    #[func]
+    fn sandbox_arena(&self) -> i64 {
+        i64::from(self.host.sandbox_arena())
+    }
+
+    /// Ce qu'un combattant du Sabre porte en plus de son corps (`FighterView`, ADR 0009), en
+    /// entiers : `guard` (0 haute, 1 basse), `action` (0 neutre, 1 préparation, 2 active,
+    /// 3 récupération, 4 parade, 5 parade ratée, 6 désarmé), `action_since`, `attack_level`
+    /// (comme `guard`), `touches_left`, `rounds_won`, `hit_at`, `blocked_at`, `parried_at`,
+    /// `clashed_at`, `dash_rest_left`, `dash_cooldown_max`. Vide hors du Sabre ou pour un joueur
+    /// inconnu. Lecture seule ; le dessin (sabre, barre, flash, textes) lit `player_skeleton`,
+    /// `player_touch_bar`, `player_hit_flash` et `sabre_hud`.
+    #[func]
+    fn fighter_view(&self, slot: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let (Some(sabre), Ok(slot)) = (self.host.sabre(), usize::try_from(slot)) else {
+            return d;
+        };
+        if slot >= sb_sim::Sabre::PLAYERS {
+            return d;
+        }
+        let f = sabre.fighter_view(slot);
+        d.set("guard", f.guard as u8 as i64);
+        d.set("action", f.action as u8 as i64);
+        d.set("action_since", i64::from(f.action_since));
+        d.set("attack_level", f.attack_level as u8 as i64);
+        d.set("touches_left", i64::from(f.touches_left));
+        d.set("rounds_won", i64::from(f.rounds_won));
+        d.set("hit_at", i64::from(f.hit_at));
+        d.set("blocked_at", i64::from(f.blocked_at));
+        d.set("parried_at", i64::from(f.parried_at));
+        d.set("clashed_at", i64::from(f.clashed_at));
+        d.set("dash_rest_left", i64::from(f.dash_rest_left));
+        d.set("dash_cooldown_max", i64::from(f.dash_cooldown_max));
+        d
+    }
+
+    /// L'état du match du Sabre (`MatchView`, ADR 0009), en entiers : `phase` (0 combat,
+    /// 1 arrêt sur image, 2 neutre, 3 fini), `phase_since`, `round`, `round_steps_left`,
+    /// `sudden_death` (bool), `last_round_winner` (255 = personne). Vide hors du Sabre.
+    #[func]
+    fn match_view(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(sabre) = self.host.sabre() else {
+            return d;
+        };
+        let m = sabre.match_view();
+        d.set("phase", m.phase as u8 as i64);
+        d.set("phase_since", i64::from(m.phase_since));
+        d.set("round", i64::from(m.round));
+        d.set("round_steps_left", i64::from(m.round_steps_left));
+        d.set("sudden_death", m.sudden_death);
+        d.set("last_round_winner", i64::from(m.last_round_winner));
+        d
+    }
+
     /// Zoom d'affichage (130/96), constante unique de `view.rs`.
     #[func]
     fn display_zoom() -> f64 {
@@ -57,11 +142,7 @@ impl SimDisplay {
         if !(1..=sb_sim::MAX_PLAYERS).contains(&players) {
             return false;
         }
-        if !self.host.start(Start {
-            players,
-            seed: seed as u64,
-            arena: id,
-        }) {
+        if !self.host.start(Start::sandbox(players, seed as u64, id)) {
             return false;
         }
         self.provoke_panic = false;
@@ -471,8 +552,12 @@ impl SimDisplay {
     /// inconnu, rend 1.0 comme un joueur prêt : l'appelant vérifie `player_count` d'abord.
     #[func]
     fn player_recharge_fill(&self, slot: i64) -> f64 {
-        self.view_of(slot)
-            .map_or(1.0, |v| skeleton::recharge_fill(v.dash_cooldown))
+        self.view_of(slot).map_or(1.0, |v| {
+            let max = self
+                .host
+                .dash_cooldown_max(usize::try_from(slot).unwrap_or(0));
+            skeleton::recharge_fill_of(v.dash_cooldown, max)
+        })
     }
 
     /// Numéro du pas du dernier dash refusé faute de place (0 = jamais). Le clignotement gris est
@@ -532,7 +617,75 @@ impl SimDisplay {
             return VarDictionary::new();
         };
         let feet = view::interpolated_pos(&v, self.alpha());
-        skeleton_to_dict(&skeleton::skeleton(&a), feet)
+        let mut sk = skeleton::skeleton(&a);
+        // Au Sabre, les bras tiennent la lame (`sabre_display.rs`) : le corps reste celui du kit.
+        let blade = self.fighter_of(slot).map(|f| {
+            let step = self.game().map_or(0, |g| g.step());
+            sabre_display::arm_sabre(&mut sk, a.right, &f, sabre_display::airborne(v.pose), step)
+        });
+        let mut d = skeleton_to_dict(&sk, feet);
+        if let Some(b) = blade {
+            d.set("blade", &polyline(&[b.hilt, b.tip], feet).to_variant());
+            d.set("crossguard", &polyline(&b.crossguard, feet).to_variant());
+            d.set("blade_width", sabre_display::BLADE_WIDTH);
+        }
+        d
+    }
+
+    /// Flash blanc d'une image sur le joueur touché (critère 43) : vrai au pas où la touche est
+    /// reçue (`FighterView::hit_at`). Faux hors du Sabre.
+    #[func]
+    fn player_hit_flash(&self, slot: i64) -> bool {
+        let step = self.game().map_or(0, |g| g.step());
+        self.fighter_of(slot)
+            .is_some_and(|f| sabre_display::hit_flash(&f, step))
+    }
+
+    /// Barre de touches du joueur `slot`, aux coordonnées AFFICHÉES : `filled` et `empty` (listes
+    /// de `PackedVector2Array` à deux points) et `width`. Vide hors du Sabre.
+    #[func]
+    fn player_touch_bar(&self, slot: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let (Some(v), Some(f)) = (self.view_of(slot), self.fighter_of(slot)) else {
+            return d;
+        };
+        let feet = view::interpolated_pos(&v, self.alpha());
+        let (mut filled, mut empty) = (VarArray::new(), VarArray::new());
+        for s in sabre_display::touch_bar(f.touches_left) {
+            let line = polyline(&[s.a, s.b], feet).to_variant();
+            if s.filled {
+                filled.push(&line);
+            } else {
+                empty.push(&line);
+            }
+        }
+        d.set("filled", &filled.to_variant());
+        d.set("empty", &empty.to_variant());
+        d.set("width", skeleton::STROKE);
+        d
+    }
+
+    /// Textes du match (critère 43), vides hors du Sabre : `score_0`, `score_1` (manches
+    /// gagnées), `round_text`, `clock` (chrono, ou « MORT SUBITE »), `banner` (grand texte au
+    /// milieu, vide le plus souvent) et `banner_slot` (joueur dont la couleur teinte le texte,
+    /// -1 sinon). Lu dans `MatchView` et `FighterView`, rien d'autre.
+    #[func]
+    fn sabre_hud(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(sabre) = self.host.sabre() else {
+            return d;
+        };
+        let h = sabre_display::hud(
+            &sabre.match_view(),
+            &[sabre.fighter_view(0), sabre.fighter_view(1)],
+        );
+        d.set("score_0", i64::from(h.score[0]));
+        d.set("score_1", i64::from(h.score[1]));
+        d.set("round_text", &GString::from(&h.round_text).to_variant());
+        d.set("clock", &GString::from(&h.clock).to_variant());
+        d.set("banner", &GString::from(&h.banner).to_variant());
+        d.set("banner_slot", h.banner_slot.map_or(-1, |s| s as i64));
+        d
     }
 
     /// Squelette d'une pose donnée, relatif au milieu des pieds (même code que
@@ -582,7 +735,7 @@ impl SimDisplay {
 
 impl SimDisplay {
     /// La partie, tant qu'elle existe (plus aucune après une panique).
-    fn game(&self) -> Option<&Sandbox> {
+    fn game(&self) -> Option<&Game> {
         self.host.game()
     }
 
@@ -595,6 +748,13 @@ impl SimDisplay {
         let game = self.game()?;
         let slot = usize::try_from(slot).ok()?;
         (slot < game.player_count()).then(|| game.view(slot))
+    }
+
+    /// La vue du combattant `slot`, au Sabre seulement.
+    fn fighter_of(&self, slot: i64) -> Option<sb_sim::FighterView> {
+        let sabre = self.host.sabre()?;
+        let slot = usize::try_from(slot).ok()?;
+        (slot < sb_sim::Sabre::PLAYERS).then(|| sabre.fighter_view(slot))
     }
 
     /// Ce qu'il faut pour dessiner `slot`, lu sur le dernier pas.
@@ -610,6 +770,18 @@ fn unix_seconds() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+/// `ok` et `message` pour GDScript, d'après le résultat d'une touche de fonction.
+fn outcome(result: Result<String, String>) -> VarDictionary {
+    let (ok, message) = match result {
+        Ok(message) => (true, message),
+        Err(message) => (false, message),
+    };
+    let mut d = VarDictionary::new();
+    d.set("ok", ok);
+    d.set("message", &GString::from(&message).to_variant());
+    d
 }
 
 fn rgb(c: [u8; 3]) -> Color {

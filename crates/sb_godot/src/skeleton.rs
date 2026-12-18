@@ -155,7 +155,7 @@ pub fn squash(a: &Anim) -> f64 {
 
 // ---------------------------------------------------------------- géométrie
 
-fn p(x: f64, y: f64) -> Px {
+pub(crate) fn p(x: f64, y: f64) -> Px {
     Px { x, y }
 }
 
@@ -234,7 +234,7 @@ impl Skeleton {
 /// Coude ou genou d'un membre à deux os égaux de `length / 2`, de `root` vers `target`. La cible
 /// est ramenée à la portée du membre. `side` : +1 ou -1, de quel côté de l'axe le membre plie.
 /// Rend (milieu, extrémité).
-fn two_bone(root: Px, target: Px, length: f64, side: f64) -> (Px, Px) {
+pub(crate) fn two_bone(root: Px, target: Px, length: f64, side: f64) -> (Px, Px) {
     let (dx, dy) = (target.x - root.x, target.y - root.y);
     let dist = (dx * dx + dy * dy).sqrt().max(1e-6);
     let (ux, uy) = (dx / dist, dy / dist);
@@ -518,8 +518,17 @@ pub const BAR_OFFSET: f64 = 8.0;
 /// Remplissage du trait dans [0, 1] : plein (1) quand le dash est prêt (`dash_cooldown` = 0),
 /// proportionnel sinon (ADR 0006 : `(90 - dash_cooldown) / 90`).
 pub fn recharge_fill(dash_cooldown: u8) -> f64 {
-    let total = f64::from(DASH_COOLDOWN_STEPS);
-    (total - f64::from(dash_cooldown.min(DASH_COOLDOWN_STEPS))) / total
+    recharge_fill_of(dash_cooldown, DASH_COOLDOWN_STEPS)
+}
+
+/// Même remplissage pour une recharge totale de `max` pas (`dash_cooldown_max` de la vue du
+/// combattant au Sabre : 60). Un `max` nul rend 1 (rien à attendre).
+pub fn recharge_fill_of(dash_cooldown: u8, max: u8) -> f64 {
+    if max == 0 {
+        return 1.0;
+    }
+    let total = f64::from(max);
+    (total - f64::from(dash_cooldown.min(max))) / total
 }
 
 /// Extrémités du trait de recharge pour un stickman dont les pieds sont en `feet`.

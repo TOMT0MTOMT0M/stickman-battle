@@ -3,33 +3,98 @@
 //! joueur ou une relecture) est ici, donc testable avec `cargo test`.
 //!
 //! Pendant une relecture la partie du joueur est mise de côté, intacte, et rien n'est enregistré.
-//! La relecture se termine par une partie neuve, dans l'arène de la partie mise de côté.
+//! La relecture se termine par une partie neuve, du même jeu que la dernière partie démarrée.
+//!
+//! L'hôte fait tourner un `sb_replay::Game` : le bac à sable ou le Sabre (spec 003, critère 42).
+//! Ce qui change d'un jeu à l'autre pour l'affichage (joueurs, arène, vue d'un joueur) passe par
+//! [`Shown`] ; le reste (boucle, enregistrement, relecture) ne connaît que `MiniGame`.
 
 use std::path::Path;
 
-use sb_replay::{GameSetup, Header};
-use sb_sim::{ArenaId, Sandbox, StepInput};
+use sb_replay::{Game, GameSetup, Header};
+use sb_sim::{Arena, ArenaId, PlayerView, Sabre, StepInput};
 
 use crate::game_loop::{FrameLoop, StepError};
 use crate::recording::Recording;
 use crate::replaying::{self, PlayState, PlaybackSession};
+
+/// Refus de tout départ après une panique (ou sans partie) : il faut relancer le jeu.
+const STOPPED: &str = "Rien ne repart : la simulation est arrêtée, relancez le jeu.";
+
+/// Graine du Sabre local (F4) : fixe, écrite ici (H). Le Sabre n'a pas de hasard de jeu à ce
+/// stade, la graine ne sert qu'à nommer le replay.
+pub const LOCAL_SABRE_SEED: u64 = 1;
 
 /// Ce qu'il faut pour recréer la partie.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Start {
     pub players: usize,
     pub seed: u64,
-    pub arena: ArenaId,
+    pub game: GameSetup,
+}
+
+impl Start {
+    /// Bac à sable de `players` joueurs dans `arena`.
+    pub fn sandbox(players: usize, seed: u64, arena: ArenaId) -> Self {
+        Self {
+            players,
+            seed,
+            game: GameSetup::Sandbox { arena },
+        }
+    }
+
+    /// Duel au sabre local : 2 joueurs, graine fixe.
+    pub fn sabre() -> Self {
+        Self {
+            players: Sabre::PLAYERS,
+            seed: LOCAL_SABRE_SEED,
+            game: GameSetup::Sabre,
+        }
+    }
+}
+
+/// Ce que l'affichage lit dans n'importe quel jeu de l'hôte : le nombre de joueurs, l'arène et la
+/// vue d'un joueur. Rien n'est décidé ici, les valeurs viennent du jeu.
+pub trait Shown {
+    fn player_count(&self) -> usize;
+    fn arena(&self) -> &'static Arena;
+    /// Panique si `slot` n'est pas un joueur de la partie (l'appelant vérifie `player_count`).
+    fn view(&self, slot: usize) -> PlayerView;
+}
+
+impl Shown for Game {
+    fn player_count(&self) -> usize {
+        match self {
+            Game::Sandbox(sandbox) => sandbox.player_count(),
+            Game::Sabre(_) => Sabre::PLAYERS,
+        }
+    }
+
+    fn arena(&self) -> &'static Arena {
+        match self {
+            Game::Sandbox(sandbox) => sandbox.arena(),
+            Game::Sabre(sabre) => sabre.arena(),
+        }
+    }
+
+    fn view(&self, slot: usize) -> PlayerView {
+        match self {
+            Game::Sandbox(sandbox) => sandbox.view(slot),
+            Game::Sabre(sabre) => sabre.player_view(slot),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct Host {
     /// La partie du joueur. Sans partie dedans après une panique de la simulation.
-    lp: Option<FrameLoop<Sandbox>>,
+    lp: Option<FrameLoop<Game>>,
     /// La relecture en cours, s'il y en a une : c'est elle qu'on affiche.
     replay: Option<PlaybackSession>,
     /// Dernière partie démarrée : celle que la fin d'une relecture recrée.
     last_start: Option<Start>,
+    /// Dernière partie de bac à sable démarrée : F4 y revient, F2 en change l'arène.
+    last_sandbox: Option<Start>,
     /// Dernier numéro de pas dont le son de refus a été joué, par joueur (ADR 0006, section 3).
     pub sound_marks: Vec<u32>,
     /// Change chaque fois que la partie affichée change (nouvelle partie, début ou fin d'une
@@ -47,21 +112,25 @@ impl Host {
         if !(1..=sb_sim::MAX_PLAYERS).contains(&start.players) {
             return false;
         }
-        let mut lp = FrameLoop::new(
-            Sandbox::new(start.players, start.seed, start.arena),
-            start.players,
-        );
         let header = Header {
-            game: GameSetup::Sandbox { arena: start.arena },
+            game: start.game,
             players: start.players as u8,
             seed: start.seed,
             checkpoint_interval: sb_replay::DEFAULT_CHECKPOINT_INTERVAL,
         };
+        // Refuse (sans paniquer) un nombre de joueurs que le jeu n'accepte pas : 2 pour le Sabre.
+        let Ok(game) = Game::from_header(&header) else {
+            return false;
+        };
+        let mut lp = FrameLoop::new(game, start.players);
         let recording = Recording::new(header).is_ok_and(|r| lp.start_recording(r));
         debug_assert!(recording, "a new game is at step 0 and 1 to 8 players");
         self.lp = Some(lp);
         self.replay = None;
         self.last_start = Some(start);
+        if matches!(start.game, GameSetup::Sandbox { .. }) {
+            self.last_sandbox = Some(start);
+        }
         self.failure = None;
         self.sound_marks = vec![0; start.players];
         self.epoch = self.epoch.wrapping_add(1);
@@ -84,19 +153,112 @@ impl Host {
     }
 
     /// La boucle de la partie du joueur (mise de côté pendant une relecture).
-    pub fn lp(&self) -> Option<&FrameLoop<Sandbox>> {
+    pub fn lp(&self) -> Option<&FrameLoop<Game>> {
         self.lp.as_ref()
     }
 
-    pub fn lp_mut(&mut self) -> Option<&mut FrameLoop<Sandbox>> {
+    pub fn lp_mut(&mut self) -> Option<&mut FrameLoop<Game>> {
         self.lp.as_mut()
     }
 
     /// Le jeu affiché : la relecture si elle est en cours, sinon la partie du joueur.
-    pub fn game(&self) -> Option<&Sandbox> {
+    pub fn game(&self) -> Option<&Game> {
         match &self.replay {
-            Some(replay) => replay.sandbox(),
+            Some(replay) => Some(replay.game()),
             None => self.lp.as_ref()?.session.game(),
+        }
+    }
+
+    /// Le Sabre affiché, si le jeu affiché en est un (ses vues : ADR 0009).
+    pub fn sabre(&self) -> Option<&Sabre> {
+        self.game()?.as_sabre()
+    }
+
+    /// Le jeu affiché : numéro du jeu de l'en-tête (0 bac à sable, 1 Sabre), `None` sans partie.
+    pub fn game_id(&self) -> Option<u8> {
+        Some(match self.game()? {
+            Game::Sandbox(_) => sb_replay::SANDBOX_GAME_ID,
+            Game::Sabre(_) => sb_replay::SABRE_GAME_ID,
+        })
+    }
+
+    /// Numéro de l'arène du bac à sable de la dernière partie de bac à sable (0 sans partie).
+    pub fn sandbox_arena(&self) -> u8 {
+        match self.last_sandbox.map(|s| s.game) {
+            Some(GameSetup::Sandbox { arena }) => sb_replay::arena_number(arena),
+            _ => 0,
+        }
+    }
+
+    /// Pas de recharge du dash qui remplissent le trait : `dash_cooldown_max` de la vue du
+    /// combattant au Sabre, la recharge du kit au bac à sable.
+    pub fn dash_cooldown_max(&self, slot: usize) -> u8 {
+        match self.sabre() {
+            Some(sabre) if slot < Sabre::PLAYERS => sabre.fighter_view(slot).dash_cooldown_max,
+            _ => sb_sim::DASH_COOLDOWN_STEPS,
+        }
+    }
+
+    /// La simulation a-t-elle paniqué ? Alors rien ne repart : ni F2, ni F4, ni F6 (ADR 0002).
+    /// Un hôte neuf, sans partie, n'est pas arrêté : F2 et F4 peuvent le démarrer.
+    fn is_stopped(&self) -> bool {
+        self.failure().is_some()
+    }
+
+    /// F2 : l'autre arène du bac à sable, partie neuve. Refusé (message) pendant une relecture et
+    /// au Sabre, qui n'a qu'une arène ; la partie n'est pas touchée.
+    pub fn switch_arena(&mut self) -> Result<(), String> {
+        if self.is_stopped() {
+            return Err(STOPPED.to_owned());
+        }
+        if self.replay.is_some() {
+            return Err("F2 est ignoré pendant une relecture : F6 d'abord.".to_owned());
+        }
+        if self.sabre().is_some() {
+            return Err("F2 est refusé au Sabre : F4 revient au bac à sable.".to_owned());
+        }
+        let current = self
+            .last_sandbox
+            .unwrap_or_else(|| Start::sandbox(1, 1, ArenaId::TestArena));
+        let next = match current.game {
+            GameSetup::Sandbox {
+                arena: ArenaId::TestArena,
+            } => ArenaId::TestTrack,
+            _ => ArenaId::TestArena,
+        };
+        let start = Start::sandbox(current.players, current.seed, next);
+        if self.start(start) {
+            Ok(())
+        } else {
+            Err("F2 : la partie n'a pas pu démarrer.".to_owned())
+        }
+    }
+
+    /// F4 : au bac à sable, lance un Sabre local (joueur 1 aux commandes, joueur 2 sans entrée) ;
+    /// au Sabre, revient au dernier bac à sable. Partie neuve dans les deux cas. Refusé pendant
+    /// une relecture. `Ok` : le texte à afficher.
+    pub fn toggle_sabre(&mut self) -> Result<String, String> {
+        if self.is_stopped() {
+            return Err(STOPPED.to_owned());
+        }
+        if self.replay.is_some() {
+            return Err("F4 est ignoré pendant une relecture : F6 d'abord.".to_owned());
+        }
+        let (start, message) = if self.sabre().is_some() {
+            let back = self
+                .last_sandbox
+                .unwrap_or_else(|| Start::sandbox(1, 1, ArenaId::TestArena));
+            (back, "Retour au bac à sable.")
+        } else {
+            (
+                Start::sabre(),
+                "Sabre local : le joueur 1 est aux commandes, le joueur 2 reste immobile.",
+            )
+        };
+        if self.start(start) {
+            Ok(message.to_owned())
+        } else {
+            Err("F4 : la partie n'a pas pu démarrer.".to_owned())
         }
     }
 
@@ -158,7 +320,7 @@ impl Host {
             .as_ref()
             .is_none_or(|lp| lp.session.game().is_none())
         {
-            return Err("Rien ne repart : la simulation est arrêtée, relancez le jeu.".to_owned());
+            return Err(STOPPED.to_owned());
         }
         let path = replaying::latest_replay(dir)?
             .ok_or_else(|| "Aucun replay à rejouer : enregistrez une partie avec F5.".to_owned())?;
@@ -212,16 +374,12 @@ mod tests {
     use crate::recording::save;
     use crate::replaying::tests::{input_at, make_replay};
     use sb_replay::{Checkpoint, Replay};
-    use sb_sim::MiniGame;
+    use sb_sim::{MiniGame, Sandbox};
 
     const STEP: f64 = 1.0 / 60.0;
 
     fn start(arena: ArenaId) -> Start {
-        Start {
-            players: 1,
-            seed: 3,
-            arena,
-        }
+        Start::sandbox(1, 3, arena)
     }
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
@@ -480,6 +638,16 @@ mod tests {
         let error = host.begin_playback(&dir).unwrap_err();
         assert!(error.contains("relancez le jeu"), "{error}");
         assert!(!host.is_replaying());
+        // F2 et F4 refusent eux-mêmes : aucune partie neuve ne repart.
+        let epoch = host.epoch();
+        for error in [
+            host.switch_arena().unwrap_err(),
+            host.toggle_sabre().unwrap_err(),
+        ] {
+            assert!(error.contains("relancez le jeu"), "{error}");
+        }
+        assert!(host.game().is_none() && host.lp().is_some_and(|lp| lp.session.game().is_none()));
+        assert_eq!(host.epoch(), epoch);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -494,5 +662,210 @@ mod tests {
         assert!(!host.is_replaying());
         assert_eq!(host.game().unwrap().step(), 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---------------------------------------------------------------- Sabre local (critère 42)
+
+    #[test]
+    fn the_host_runs_both_games_and_records_each_with_its_header() {
+        let mut host = Host::default();
+        assert!(host.start(start(ArenaId::TestArena)));
+        assert_eq!(host.game_id(), Some(sb_replay::SANDBOX_GAME_ID));
+        assert!(host.sabre().is_none());
+        play(&mut host, 0, 30);
+        let header = *host
+            .lp()
+            .unwrap()
+            .recording()
+            .unwrap()
+            .replay()
+            .unwrap()
+            .header();
+        assert_eq!(
+            header.game,
+            GameSetup::Sandbox {
+                arena: ArenaId::TestArena
+            }
+        );
+
+        assert!(host.start(Start::sabre()));
+        assert_eq!(host.game_id(), Some(sb_replay::SABRE_GAME_ID));
+        assert!(host.sabre().is_some());
+        assert_eq!(host.game().unwrap().player_count(), 2);
+        play(&mut host, 0, 30);
+        let header = *host
+            .lp()
+            .unwrap()
+            .recording()
+            .unwrap()
+            .replay()
+            .unwrap()
+            .header();
+        assert_eq!(header.game, GameSetup::Sabre);
+        assert_eq!(header.players, 2);
+        // Les deux combattants sont dans l'arène du Sabre, lue dans le jeu.
+        let arena = host.game().unwrap().arena();
+        assert_eq!(arena.frame, ArenaId::Sabre.data().frame);
+        assert_ne!(
+            host.game().unwrap().view(0).pos,
+            host.game().unwrap().view(1).pos
+        );
+    }
+
+    #[test]
+    fn the_bridge_refuses_a_sabre_that_is_not_for_two() {
+        let mut host = Host::default();
+        assert!(host.start(start(ArenaId::TestArena)));
+        let bad = Start {
+            players: 3,
+            ..Start::sabre()
+        };
+        assert!(!host.start(bad));
+        // La partie d'avant est intacte.
+        assert_eq!(host.game_id(), Some(sb_replay::SANDBOX_GAME_ID));
+    }
+
+    #[test]
+    fn f4_goes_to_a_local_sabre_and_back_to_the_same_sandbox() {
+        let mut host = Host::default();
+        host.start(Start::sandbox(1, 1, ArenaId::TestTrack));
+        play(&mut host, 0, 10);
+        let epoch = host.epoch();
+        let message = host.toggle_sabre().unwrap();
+        assert!(message.contains("Sabre"), "{message}");
+        assert!(host.sabre().is_some() && host.epoch() != epoch);
+        assert_eq!(host.game().unwrap().step(), 0);
+        assert_eq!(host.lp().unwrap().recording().unwrap().step_count(), 0);
+        assert_eq!(host.sound_marks.len(), 2);
+        let epoch = host.epoch();
+        let message = host.toggle_sabre().unwrap();
+        assert!(message.contains("bac à sable"), "{message}");
+        assert!(host.sabre().is_none() && host.epoch() != epoch);
+        // Le bac à sable est celui d'avant (la piste), à son pas 0.
+        assert_eq!(host.sandbox_arena(), 1);
+        assert_eq!(
+            host.game().unwrap().arena().frame,
+            ArenaId::TestTrack.data().frame
+        );
+        assert_eq!(host.game().unwrap().step(), 0);
+    }
+
+    #[test]
+    fn f4_works_from_nothing_and_not_during_a_playback() {
+        let dir = temp_dir("f4-playback");
+        let mut host = Host::default();
+        host.start(start(ArenaId::TestArena));
+        play_and_save(&mut host, &dir, 30, 1);
+        host.begin_playback(&dir).unwrap();
+        let error = host.toggle_sabre().unwrap_err();
+        assert!(error.contains("relecture"), "{error}");
+        assert!(host.is_replaying());
+        assert!(host.end_playback());
+        // Sans partie jamais démarrée : F4 lance le Sabre, F4 revient à l'arène de test.
+        let mut empty = Host::default();
+        empty.toggle_sabre().unwrap();
+        assert!(empty.sabre().is_some());
+        empty.toggle_sabre().unwrap();
+        assert_eq!(empty.game_id(), Some(sb_replay::SANDBOX_GAME_ID));
+        assert_eq!(empty.sandbox_arena(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn f2_switches_the_sandbox_arena_and_is_refused_at_the_sabre() {
+        let mut host = Host::default();
+        host.start(start(ArenaId::TestArena));
+        host.switch_arena().unwrap();
+        assert_eq!(host.sandbox_arena(), 1);
+        host.switch_arena().unwrap();
+        assert_eq!(host.sandbox_arena(), 0);
+        host.toggle_sabre().unwrap();
+        play(&mut host, 0, 5);
+        let epoch = host.epoch();
+        let error = host.switch_arena().unwrap_err();
+        assert!(error.contains("F2") && error.contains("F4"), "{error}");
+        // Rien n'a bougé : même partie, même pas, même époque.
+        assert!(host.sabre().is_some() && host.epoch() == epoch);
+        assert_eq!(host.game().unwrap().step(), 5);
+    }
+
+    #[test]
+    fn only_player_one_gets_the_controls_at_the_sabre() {
+        let mut host = Host::default();
+        host.toggle_sabre().unwrap();
+        let held = StepInput {
+            direction: sb_sim::Direction {
+                horizontal: sb_sim::Horizontal::Right,
+                vertical: sb_sim::Vertical::None,
+            },
+            ..StepInput::default()
+        };
+        let start_x = host.game().unwrap().view(0).pos.x;
+        let other_x = host.game().unwrap().view(1).pos.x;
+        // Les 24 premiers pas sont neutres (entrées ignorées) : on joue plus long.
+        for _ in 0..120 {
+            host.update(STEP, || held).unwrap();
+        }
+        let game = host.game().unwrap();
+        let (a, b) = (game.view(0), game.view(1));
+        assert!(a.pos.x > start_x, "player 1 moves: {a:?}");
+        assert_eq!(b.pos.x, other_x, "player 2 gets the empty input");
+        let recorded = host.lp().unwrap().recording().unwrap().replay().unwrap();
+        assert!(
+            recorded
+                .steps()
+                .all(|inputs| inputs.len() == 2 && inputs[1] == StepInput::default())
+        );
+    }
+
+    #[test]
+    fn a_local_sabre_is_recorded_then_played_back_identically() {
+        let dir = temp_dir("sabre-e2e");
+        let mut host = Host::default();
+        host.start(start(ArenaId::TestArena));
+        host.toggle_sabre().unwrap();
+        let course = play_and_save(&mut host, &dir, 300, 1000);
+        let file = replaying::latest_replay(&dir).unwrap().unwrap();
+        let report = sb_replay::check_replay_bytes("sabre", &std::fs::read(file).unwrap());
+        assert_eq!(
+            report.status,
+            sb_replay::CheckStatus::Identical,
+            "{}",
+            report.text
+        );
+
+        let message = host.begin_playback(&dir).unwrap();
+        assert!(message.contains("replay-"), "{message}");
+        assert!(host.is_replaying() && host.sabre().is_some());
+        assert_eq!(host.sound_marks.len(), 2);
+        let mut redone = Vec::new();
+        for _ in 0..300 {
+            host.update(STEP, StepInput::default).unwrap();
+            let pos = host.game().unwrap().view(0).pos;
+            redone.push((pos.x, pos.y));
+        }
+        assert_eq!(redone[..299], course[..299]);
+        // La fin : partie neuve, du même jeu (le Sabre), pas 0.
+        assert!(!host.is_replaying());
+        assert!(host.sabre().is_some() && host.game().unwrap().step() == 0);
+        assert!(host.take_event().contains("terminée"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_dash_bar_of_the_sabre_fills_from_its_own_maximum() {
+        let mut host = Host::default();
+        host.start(start(ArenaId::TestArena));
+        assert_eq!(host.dash_cooldown_max(0), sb_sim::DASH_COOLDOWN_STEPS);
+        host.toggle_sabre().unwrap();
+        for slot in 0..2 {
+            let max = host.sabre().unwrap().fighter_view(slot).dash_cooldown_max;
+            assert_eq!(host.dash_cooldown_max(slot), max);
+            assert_ne!(max, sb_sim::DASH_COOLDOWN_STEPS);
+        }
+        let max = host.dash_cooldown_max(0);
+        assert_eq!(crate::skeleton::recharge_fill_of(max, max), 0.0);
+        assert_eq!(crate::skeleton::recharge_fill_of(max / 2, max), 0.5);
+        assert_eq!(crate::skeleton::recharge_fill_of(0, max), 1.0);
     }
 }
