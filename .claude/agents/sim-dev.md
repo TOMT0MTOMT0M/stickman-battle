@@ -17,3 +17,4 @@ Méthode :
 5. Commit sur ta branche de worktree avec un message clair. Ne fusionne rien dans `main`.
 
 Rends un résumé : fichiers touchés, tests ajoutés, écarts éventuels avec la spec.
+Si une commande est bloquée ou qu'un test te paraît faux, arrête-toi et dis ce qui bloque au lieu de le contourner. Messages de commit en anglais, terminés par la ligne `Co-Authored-By` de ta consigne, recopiée telle quelle.

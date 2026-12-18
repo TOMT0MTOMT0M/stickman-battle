@@ -14,3 +14,4 @@ Repères :
 - Toute session doit pouvoir tourner en test de synchronisation GGRS sans réseau : c'est le test principal.
 
 Méthode : spec d'abord, tests ensuite, code enfin. Commit sur ta branche, ne fusionne rien. Rends un résumé avec ce qui a été testé en local et ce qui demande un test entre deux machines.
+Si une commande est bloquée ou qu'un test te paraît faux, arrête-toi et dis ce qui bloque au lieu de le contourner. Messages de commit en anglais, terminés par la ligne `Co-Authored-By` de ta consigne, recopiée telle quelle.
