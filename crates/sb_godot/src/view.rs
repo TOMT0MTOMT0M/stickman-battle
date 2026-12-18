@@ -33,7 +33,7 @@ pub fn units_to_px(units: i32) -> f64 {
     f64::from(units) / f64::from(UNITS_PER_PIXEL)
 }
 
-fn vec_to_px(v: Vec2) -> Px {
+pub(crate) fn vec_to_px(v: Vec2) -> Px {
     Px {
         x: units_to_px(v.x),
         y: units_to_px(v.y),
@@ -101,10 +101,10 @@ pub fn camera_center_x(
 /// Centre complet de la caméra (critère 33), en px de simulation : horizontalement la position
 /// AFFICHÉE du joueur (`prev_pos` + (`pos` - `prev_pos`) × `alpha`, celle que dessine le stickman)
 /// passée à [`camera_center_x`], verticalement le milieu du cadre. `visible` : zone montrée.
-pub fn camera_center(view: &PlayerView, alpha: f64, frame: PxRect, visible: Px) -> Px {
+pub fn camera_center(view: &PlayerView, alpha: f64, offset: Px, frame: PxRect, visible: Px) -> Px {
     Px {
         x: camera_center_x(
-            interpolated_pos(view, alpha).x,
+            interpolated_pos(view, alpha).x + offset.x,
             frame.pos.x,
             frame.size.x,
             visible.x,
@@ -184,6 +184,8 @@ pub fn refusal_sound_due(mark: &mut u32, refused_at: u32) -> bool {
 mod tests {
     use super::*;
     use sb_sim::{ArenaId, BODY_HEIGHT, BODY_WIDTH, Direction, Facing, Pose, SLIDE_HEIGHT};
+
+    const NO_OFFSET: Px = Px { x: 0.0, y: 0.0 };
 
     fn px(v: i32) -> i32 {
         v * UNITS_PER_PIXEL
@@ -459,7 +461,7 @@ mod tests {
             step += clock.push(dt) as i32;
             let v = constant_speed_view(step + 60);
             let shown = interpolated_pos(&v, clock.alpha()).x;
-            let cam = camera_center(&v, clock.alpha(), frame, visible).x;
+            let cam = camera_center(&v, clock.alpha(), NO_OFFSET, frame, visible).x;
             if cam > vw / 2.0 && cam < 4000.0 - vw / 2.0 && step > 0 {
                 offsets.push(shown - cam);
             }
@@ -502,18 +504,18 @@ mod tests {
         };
         // prev_pos et pos diffèrent, alpha = 0,5 : la caméra vaut le milieu, pas pos.
         let v = view((px(2000), px(757)), (px(2009), px(757)), BODY_HEIGHT);
-        let cam = camera_center(&v, 0.5, frame, visible);
+        let cam = camera_center(&v, 0.5, NO_OFFSET, frame, visible);
         assert_eq!(cam.x, 2004.5);
         assert_ne!(cam.x, units_to_px(v.pos.x));
         assert_eq!(cam.x, interpolated_pos(&v, 0.5).x);
-        assert_eq!(camera_center(&v, 0.0, frame, visible).x, 2000.0);
-        assert_eq!(camera_center(&v, 1.0, frame, visible).x, 2009.0);
+        assert_eq!(camera_center(&v, 0.0, NO_OFFSET, frame, visible).x, 2000.0);
+        assert_eq!(camera_center(&v, 1.0, NO_OFFSET, frame, visible).x, 2009.0);
         // Verticalement : milieu du cadre.
         assert_eq!(cam.y, 398.5);
         // Aux bouts, la valeur interpolée est elle aussi bloquée.
         let near_end = view((px(3990), px(757)), (px(3999), px(757)), BODY_HEIGHT);
         assert_eq!(
-            camera_center(&near_end, 0.5, frame, visible).x,
+            camera_center(&near_end, 0.5, NO_OFFSET, frame, visible).x,
             4000.0 - visible.x / 2.0
         );
     }
