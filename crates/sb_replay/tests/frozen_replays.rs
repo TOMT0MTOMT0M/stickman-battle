@@ -24,8 +24,10 @@
 //! est définie. Les fichiers sont binaires (`*.sbr binary` dans `.gitattributes`) : relire leur
 //! taille et la sortie de `replay-check` plutôt qu'un diff.
 //!
-//! Si les règles changent SANS montée de `SIM_VERSION`, ce test échoue : la relecture diverge,
-//! ou le fichier n'est plus celui d'un nouvel enregistrement. Le message rappelle la procédure.
+//! Si les règles changent sans régénérer ces fichiers, ce test échoue : la relecture diverge, ou
+//! le fichier n'est plus celui d'un nouvel enregistrement. Le message rappelle la procédure.
+//! Limite, la même que pour le replay de référence de `sb_sim` (ADR 0002) : régénérer sans
+//! monter `SIM_VERSION` repasse le test. C'est la relecture de la PR qui doit le voir.
 
 mod common;
 

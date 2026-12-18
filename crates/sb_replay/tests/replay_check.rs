@@ -115,7 +115,7 @@ fn a_divergent_replay_gives_the_first_checkpoint_that_differs() {
     assert!(
         report
             .text
-            .contains("Résultat : écart au point de contrôle 0 (pas 60)\n"),
+            .contains("Résultat : écart au point de contrôle 1 (pas 60)\n"),
         "{}",
         report.text
     );
@@ -211,7 +211,7 @@ fn the_binary_reports_a_divergence() {
     let output = run(&[path.as_os_str()]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
-        text(&output.stdout).contains("Résultat : écart au point de contrôle 0 (pas 60)"),
+        text(&output.stdout).contains("Résultat : écart au point de contrôle 1 (pas 60)"),
         "{output:?}"
     );
 }

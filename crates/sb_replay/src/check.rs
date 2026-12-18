@@ -116,7 +116,7 @@ pub fn check_replay_bytes(name: &str, bytes: &[u8]) -> CheckReport {
             writeln!(
                 text,
                 "Résultat : écart au point de contrôle {} (pas {})",
-                divergence.index,
+                divergence.index + 1,
                 divergence.step()
             )
             .unwrap();
@@ -285,11 +285,14 @@ mod tests {
             seen.push(message);
         }
         assert!(
-            describe_replay_error(&ReplayError::SimVersion {
-                recorded: 1,
-                expected: 2
-            })
-            .contains('1')
+            // Both versions are in the message (spec 002, cas limites).
+            {
+                let message = describe_replay_error(&ReplayError::SimVersion {
+                    recorded: 41,
+                    expected: 73,
+                });
+                message.contains("41") && message.contains("73")
+            }
         );
         for error in [
             PlaybackError::PlayerCount(0),
