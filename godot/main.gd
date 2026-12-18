@@ -30,6 +30,7 @@ const GRID_STEP_PX := 200.0
 const StickmanDraw := preload("res://stickman_draw.gd")
 const RefusalSound := preload("res://refusal_sound.gd")
 const SabreHud := preload("res://sabre_hud.gd")
+const OnlineHud := preload("res://online_hud.gd")
 
 var _sim := SimDisplay.new()
 var _zoom: float = SimDisplay.display_zoom()
@@ -49,6 +50,8 @@ var _refusal_sounds_played := 0
 var _sound_player := AudioStreamPlayer.new()
 ## Scores, chrono et textes du Sabre, sur le calque d'interface (sabre_hud.gd).
 var _sabre_hud: Node2D
+## Ping et textes d'état du duel en ligne (online_hud.gd), vides hors d'un duel.
+var _online_hud: Node2D
 ## Vitesse horizontale du joueur 0 en px/s, en haut à gauche (F3). Outil de mise au point.
 var _speed_label := Label.new()
 ## Message de F5 (chemin du fichier, ou pourquoi rien n'est écrit), en bas à gauche. Gris
@@ -106,6 +109,9 @@ func _ready() -> void:
 	_sabre_hud = SabreHud.new()
 	_sabre_hud.sim = _sim
 	hud.add_child(_sabre_hud)
+	_online_hud = OnlineHud.new()
+	_online_hud.sim = _sim
+	hud.add_child(_online_hud)
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_bands.color = BACKGROUND
 	_start_game(0)
@@ -211,6 +217,7 @@ func _process(delta: float) -> void:
 	# de retard). Le stickman est lu avec le même alpha dans _draw().
 	_update_camera()
 	_sabre_hud.queue_redraw()
+	_online_hud.queue_redraw()
 	_speed_label.text = "%d px/s" % roundi(absf(_sim.player_velocity_px(0).x))
 	queue_redraw()
 
