@@ -384,8 +384,10 @@ fn long_run_is_deterministic_and_frozen() {
     let actual = (end.game.checksum(), digest(&sums), end.played);
     assert_eq!(
         actual, FROZEN_SABRE_RUN,
-        "the long run of the sabre duel changed. If the simulation changed on purpose \
-         (SIM_VERSION bumped), copy into FROZEN_SABRE_RUN: (0x{:016x}, 0x{:016x}, {})",
+        "the long run of the sabre duel changed. These sums also depend on the test \
+         harness of this file (draw_input, Reader, AFTER_OVER, MATCH_SEED): if only the \
+         harness changed, copy the new sums without bumping SIM_VERSION. If the simulation \
+         changed on purpose (SIM_VERSION bumped), copy into FROZEN_SABRE_RUN: (0x{:016x}, 0x{:016x}, {})",
         actual.0, actual.1, actual.2
     );
 }
