@@ -351,8 +351,10 @@ dependencies = [
 name = "sb_net"
 version = "0.1.0"
 dependencies = [
+ "bincode",
  "ggrs",
  "sb_sim",
+ "serde",
 ]
 
 [[package]]

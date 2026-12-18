@@ -26,13 +26,14 @@ Lu dans le code de `ggrs` 0.13.0 le 18 décembre 2026 :
    - Sauvegarde : clone du jeu, avec `checksum() as u128`. L'image GGRS `f` est l'état après `f` pas : la fonction vérifie `frame == game.step()`.
    - Chargement : le jeu est remplacé par le clone sauvegardé. Une cellule vide est une erreur, un état dont `step()` n'est pas l'image demandée aussi.
    - Avance : nombre d'entrées comparé à `players`, entrées converties, puis `game.advance`. Un joueur `Disconnected` reçoit l'entrée vide.
+   - Toute incohérence rend une erreur, et le jeu redevient celui d'avant l'appel, même si des requêtes du même appel avaient déjà tourné. Prix : un clone de plus par appel qui avance sans avoir chargé, donc à chaque image sans rollback. Ce coût est mesuré avec le reste (spec 002, critère 13).
    - Toute incohérence rend une erreur. L'appelant arrête la partie, comme pour une panique (ADR 0002) : jamais de reprise sur un état douteux.
 
 Réglages : `max_prediction` de 8 images (défaut de GGRS, valeur de `docs/recherches-2026-12.md`). Le test de synchronisation tourne avec `check_distance` de 2 et de 7, et un délai d'entrée de 0 et de 2 images.
 
 Comme `SyncTestSession` n'exerce pas le prédicteur, un second test, sans GGRS dans la boucle, prouve la correction après une prédiction fausse : avancer avec des entrées prédites, recharger, rejouer avec les vraies entrées, et retrouver les sommes d'une partie jouée d'une traite.
 
-Dépendances ajoutées à `sb_net` seulement : `ggrs = "=0.13.0"` sans feature, et `serde` (déjà tiré par `ggrs`) avec `derive`. `sb_sim` reste sans dépendance. `steamworks` n'est pas ajoutée.
+Dépendances ajoutées à `sb_net` seulement : `ggrs = "=0.13.0"` sans feature, et `serde` (déjà tiré par `ggrs`) avec `derive`. Les tests de `sb_net` ajoutent `bincode = "=1.3.3"`, la version que `ggrs` verrouille déjà : c'est le format dans lequel GGRS envoie les entrées, et un test vérifie que `NetInput` y fait toujours 2 octets. `sb_sim` reste sans dépendance. `steamworks` n'est pas ajoutée.
 
 ## Alternatives écartées
 
