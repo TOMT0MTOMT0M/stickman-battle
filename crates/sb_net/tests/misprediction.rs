@@ -11,21 +11,26 @@
 //!   `ggrs` 0.13.0 (`src/input_queue.rs`) : `predict` est appelé une fois sur la dernière entrée
 //!   reçue, puis la même valeur est répétée ; sans entrée reçue (pas 0), c'est l'entrée vide,
 //!   sans appeler le prédicteur ;
-//! - correction : les vraies entrées arrivent. Comme une session P2P, un seul appel charge
-//!   l'image `c`, puis rejoue les mêmes pas avec les vraies entrées, une sauvegarde avant chaque
-//!   pas sauf le premier. Le pas confirmé devient `c + k`.
+//! - correction : les vraies entrées arrivent. Comme une session P2P (`adjust_gamestate`,
+//!   `src/sessions/p2p_session.rs`), un seul appel charge la première image fausse `f`, celle
+//!   d'avant le premier pas mal prédit, puis rejoue de là avec les vraies entrées, une
+//!   sauvegarde avant chaque pas sauf le premier. Quand `f` est après `c`, l'état chargé a été
+//!   sauvegardé pendant la branche prédite, après des pas prédits justes. Sans prédiction
+//!   fausse, rien n'est chargé. Le pas confirmé devient `c + k`.
 //!
 //! Tout passe par `apply_requests` avec de vraies `GameStateCell`, dans un anneau de
-//! `MAX_PREDICTION + 1` cellules comme celui de GGRS. Le chargement se fait toujours à `c`, même
-//! si la première prédiction fausse est plus loin : GGRS charge la première image fausse, ce test
-//! rejoue un peu plus, ce qui ne change pas ce qu'il prouve.
+//! `MAX_PREDICTION + 1` cellules. Ce test simplifie une session P2P sur trois points : les
+//! joueurs distants ont tous reçu les mêmes pas, le rejeu a toujours toutes les vraies entrées
+//! (jamais de seconde prédiction), et la sauvegarde de l'image courante au seuil de prédiction
+//! n'est pas modélisée (une branche n'utilise que 8 des 9 cellules). Une vraie session P2P
+//! attend le jalon 3.
 //!
 //! - La ligne vraie redonne, à chaque pas, les sommes d'une partie jouée d'une traite, et le
 //!   même état final.
 //! - Le test ne passe pas à vide : il compte les prédictions fausses et les pas où la branche
 //!   prédite a une autre somme que la ligne vraie, et exige qu'ils soient nombreux.
-//! - Contre-épreuve : sans le chargement, on garde la branche prédite, et les sommes ne sont plus
-//!   celles d'une partie jouée d'une traite.
+//! - Contre-épreuve : sans la correction (ni chargement ni rejeu), on garde la branche prédite,
+//!   et les sommes ne sont plus celles d'une partie jouée d'une traite.
 //! - Une prédiction juste (touches tenues, aucun nouvel appui) ne change rien.
 
 mod common;
@@ -60,6 +65,14 @@ struct Online {
     mispredictions: usize,
     /// Images, each with its predicted branch (and its correction, if turned on).
     images: usize,
+    /// Shortest and longest predicted branch, in steps.
+    shortest: usize,
+    longest: usize,
+    /// Corrections: images with a wrong prediction, which loaded and replayed.
+    loads: usize,
+    /// Corrections that loaded a state saved during the predicted branch, after predicted
+    /// steps that were right.
+    late_loads: usize,
 }
 
 impl Online {
@@ -98,6 +111,10 @@ fn play_online<G: MiniGame + 'static>(
         predictions: 0,
         mispredictions: 0,
         images: 0,
+        shortest: usize::MAX,
+        longest: 0,
+        loads: 0,
+        late_loads: 0,
     };
     let mut confirmed = game.step() as usize;
     while confirmed < inputs.len() {
@@ -114,6 +131,8 @@ fn play_online<G: MiniGame + 'static>(
             None => vec![NetInput::default(); players],
         };
         let branch = confirmed..confirmed + steps;
+        // First step of the branch with a wrong prediction: GGRS loads the frame before it.
+        let mut first_wrong = None;
         for (step, truth) in branch.clone().zip(&inputs[branch]) {
             let step_inputs: Vec<(NetInput, InputStatus)> = (0..players)
                 .map(|slot| {
@@ -123,6 +142,7 @@ fn play_online<G: MiniGame + 'static>(
                     online.predictions += 1;
                     if StepInput::from(guess[slot]) != truth[slot] {
                         online.mispredictions += 1;
+                        first_wrong.get_or_insert(step);
                     }
                     (guess[slot], InputStatus::Predicted)
                 })
@@ -137,27 +157,40 @@ fn play_online<G: MiniGame + 'static>(
             online.predicted_sums.push(game.checksum());
         }
 
-        if correct {
-            // The true inputs arrived: one call loads the confirmed image and replays.
-            let mut requests = vec![load(cell(confirmed), frame(confirmed))];
-            let branch = confirmed..confirmed + steps;
-            for (step, truth) in branch.clone().zip(&inputs[branch]) {
-                if step > confirmed {
-                    requests.push(save(cell(step), frame(step)));
+        let branch_sums = &online.predicted_sums[online.predicted_sums.len() - steps..];
+        match first_wrong {
+            Some(wrong) if correct => {
+                // The true inputs arrived: one call loads the first incorrect frame, saved
+                // before the first wrong step, and replays from there. The steps before it
+                // were predicted right: their checksums are already the true ones.
+                online
+                    .sums
+                    .extend_from_slice(&branch_sums[..wrong - confirmed]);
+                let mut requests = vec![load(cell(wrong), frame(wrong))];
+                let replay = wrong..confirmed + steps;
+                for (step, truth) in replay.clone().zip(&inputs[replay]) {
+                    if step > wrong {
+                        requests.push(save(cell(step), frame(step)));
+                    }
+                    requests.push(advance(truth));
                 }
-                requests.push(advance(truth));
+                apply_requests(game, players, requests).unwrap();
+                for step in wrong + 1..confirmed + steps {
+                    let saved = cell(step).load().expect("saved during the replay");
+                    assert_eq!(saved.step() as usize, step);
+                    online.sums.push(saved.checksum());
+                }
+                online.sums.push(game.checksum());
+                online.loads += 1;
+                if wrong > confirmed {
+                    online.late_loads += 1;
+                }
             }
-            apply_requests(game, players, requests).unwrap();
-            for step in confirmed + 1..confirmed + steps {
-                let saved = cell(step).load().expect("saved during the replay");
-                assert_eq!(saved.step() as usize, step);
-                online.sums.push(saved.checksum());
-            }
-            online.sums.push(game.checksum());
-        } else {
-            let kept = &online.predicted_sums[online.predicted_sums.len() - steps..];
-            online.sums.extend_from_slice(kept);
+            // No wrong prediction, or no correction: the game keeps its predicted branch.
+            _ => online.sums.extend_from_slice(branch_sums),
         }
+        online.shortest = online.shortest.min(steps);
+        online.longest = online.longest.max(steps);
         confirmed += steps;
         online.images += 1;
         assert_eq!(game.step() as usize, confirmed);
@@ -181,8 +214,13 @@ fn load_and_replay_correct_every_wrong_prediction() {
         println!(
             "misprediction: {arena:?}, {MAX_PLAYERS} players, {DRAWN_STEPS} steps, {} images: \
              {} wrong predictions out of {}, {divergent} steps where the predicted branch had \
-             another checksum",
-            online.images, online.mispredictions, online.predictions
+             another checksum, {} corrections of which {} loaded a state saved during the \
+             predicted branch",
+            online.images,
+            online.mispredictions,
+            online.predictions,
+            online.loads,
+            online.late_loads
         );
 
         let first_wrong = online
@@ -203,6 +241,22 @@ fn load_and_replay_correct_every_wrong_prediction() {
             online.images
         );
         assert_eq!(online.predictions, DRAWN_STEPS * (MAX_PLAYERS - 1));
+        assert_eq!(
+            (online.shortest, online.longest),
+            (1, MAX_PREDICTION),
+            "{arena:?}"
+        );
+        // Most images had a wrong prediction, and some loaded a state saved after predicted
+        // steps that were right, as GGRS does.
+        assert!(
+            online.loads * 2 > online.images,
+            "{arena:?}: {} loads",
+            online.loads
+        );
+        assert!(
+            online.late_loads > 0,
+            "{arena:?}: no load during a predicted branch"
+        );
         assert!(
             online.mispredictions * 10 > online.predictions,
             "{arena:?}: {} wrong predictions out of {}",
@@ -216,7 +270,7 @@ fn load_and_replay_correct_every_wrong_prediction() {
     }
 }
 
-// Critère 12, contre-épreuve : la même boucle sans le chargement garde la branche prédite, et
+// Critère 12, contre-épreuve : la même boucle sans la correction garde la branche prédite, et
 // ne redonne pas la partie jouée d'une traite.
 #[test]
 fn without_the_load_the_predicted_branch_stays_wrong() {
@@ -230,7 +284,7 @@ fn without_the_load_the_predicted_branch_stays_wrong() {
         assert_eq!(online.sums, online.predicted_sums);
         let wrong = online.divergent_steps(&reference_sums);
         println!(
-            "misprediction: {arena:?}, without the load: {wrong} of {DRAWN_STEPS} steps with \
+            "misprediction: {arena:?}, without the correction: {wrong} of {DRAWN_STEPS} steps with \
              another checksum than the game played straight through"
         );
         assert!(wrong * 2 > DRAWN_STEPS, "{arena:?}: {wrong} wrong steps");

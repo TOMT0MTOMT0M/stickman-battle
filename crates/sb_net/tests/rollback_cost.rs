@@ -2,7 +2,9 @@
 //! vraies `GameStateCell`, sur un jeu déjà en mouvement (10 s d'entrées tirées) :
 //!
 //! - un rollback complet, comme GGRS l'envoie avec `max_prediction` de 8 : 1 chargement, puis
-//!   9 pas, avec une sauvegarde avant chacun sauf le premier (8 sauvegardes) ;
+//!   9 pas, avec une sauvegarde avant chacun sauf le premier (8 sauvegardes). C'est le pire cas
+//!   de GGRS en début de session ; ensuite, il rejoue 8 pas au plus : la mesure est un majorant,
+//!   prise sur un état et des entrées toujours les mêmes, donc avec des caches chauds ;
 //! - une image sans rollback : 1 sauvegarde et 1 pas. C'est le chemin où `apply_requests` clone
 //!   le jeu une fois de plus pour pouvoir le remettre en cas d'erreur (ADR 0007).
 //!
