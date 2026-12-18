@@ -16,3 +16,4 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 19 | 18 décembre 2026 | docs | Bilan de la nuit dans `docs/rapport-nuit.md`. |
 | 20 | 18 décembre 2026 | affichage | Plein écran fenêtré (F11), repères verticaux au fond, vitesse en px/s (F3). |
 | 21 | 18 décembre 2026 | règles | En bunnyhop avec Bas tenu, la pose de glissade est gardée en l'air ; le mouvement ne change pas. `SIM_VERSION` passe à 2. À reporter dans les fiches du prototype. |
+| 22 | 18 décembre 2026 | docs | Cette liste, et la ligne de `CLAUDE.md` qui fait de Tom le seul relecteur jusqu'au 21 décembre. |
