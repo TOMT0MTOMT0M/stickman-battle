@@ -4,9 +4,10 @@
 use godot::prelude::*;
 use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, Sandbox, StepInput, Vertical};
 
-use crate::game_loop::{FrameLoop, StepError};
+use crate::game_loop::StepError;
+use crate::host::{Host, Start};
 use crate::input_reader::InputReader;
-use crate::recording::{self, Recording};
+use crate::recording;
 use crate::skeleton;
 use crate::view::{self, Px, PxRect};
 
@@ -23,10 +24,9 @@ fn rect2(r: PxRect) -> Rect2 {
 #[derive(GodotClass)]
 #[class(init, base = RefCounted)]
 struct SimDisplay {
-    /// Reste après une panique, mais sans partie dedans : la boucle est arrêtée.
-    lp: Option<FrameLoop<Sandbox>>,
-    /// Dernier numéro de pas dont le son de refus a été joué, par joueur (ADR 0006, section 3).
-    sound_marks: Vec<u32>,
+    /// La partie du joueur et la relecture éventuelle (`host.rs`). La partie reste après une
+    /// panique, mais sans jeu dedans : la boucle est arrêtée.
+    host: Host,
     /// Entrée imposée, réservée aux tests (`test_set_input`) : jamais utilisée par défaut.
     test_input: Option<StepInput>,
     /// Test seulement : le prochain `update` fait paniquer la partie (`debug_provoke_panic`).
@@ -57,18 +57,13 @@ impl SimDisplay {
         if !(1..=sb_sim::MAX_PLAYERS).contains(&players) {
             return false;
         }
-        let mut lp = FrameLoop::new(Sandbox::new(players, seed as u64, id), players);
-        // L'enregistrement repart de zéro avec chaque nouvelle partie (critère 22).
-        let header = sb_replay::Header {
-            game: sb_replay::GameSetup::Sandbox { arena: id },
-            players: players as u8,
+        if !self.host.start(Start {
+            players,
             seed: seed as u64,
-            checkpoint_interval: sb_replay::DEFAULT_CHECKPOINT_INTERVAL,
-        };
-        let recording = Recording::new(header).is_ok_and(|r| lp.start_recording(r));
-        debug_assert!(recording, "a new game is at step 0 and 1 to 8 players");
-        self.lp = Some(lp);
-        self.sound_marks = vec![0; players];
+            arena: id,
+        }) {
+            return false;
+        }
         self.provoke_panic = false;
         true
     }
@@ -81,16 +76,15 @@ impl SimDisplay {
     /// `failure_message` la donne à l'affichage. Rien ne repart sur un état à moitié calculé.
     #[func]
     fn update(&mut self, delta: f64, reader: Option<Gd<InputReader>>) -> bool {
-        let Some(lp) = self.lp.as_mut() else {
-            return false;
-        };
         let mut reader = reader;
         let test_input = &mut self.test_input;
-        let result = if std::mem::take(&mut self.provoke_panic) {
+        let result = match self.host.lp_mut() {
+            None => return false,
             // Même chemin gardé que les vrais pas : un nombre d'entrées faux fait paniquer la partie.
-            lp.session.advance(&[]).map(|()| 0)
-        } else {
-            lp.run_frame(delta, || next_input(test_input, reader.as_mut()))
+            Some(lp) if std::mem::take(&mut self.provoke_panic) => lp.session.advance(&[]),
+            Some(_) => self
+                .host
+                .update(delta, || next_input(test_input, reader.as_mut())),
         };
         match result {
             Ok(_) => true,
@@ -102,12 +96,62 @@ impl SimDisplay {
         }
     }
 
+    /// F6 : rejoue le dernier replay du dossier `dir` (chemin du système) : le dernier nom dans
+    /// l'ordre des octets. Pendant une relecture, F6 l'arrête et une partie neuve repart.
+    /// Dictionnaire : `ok` (bool : la relecture a démarré, ou s'est arrêtée) et `message` (texte à
+    /// afficher). Un dossier vide, un fichier refusé ou une simulation arrêtée donnent `ok` faux
+    /// et un message ; la partie en cours n'est pas touchée.
+    #[func]
+    fn toggle_playback(&mut self, dir: GString) -> VarDictionary {
+        let (ok, message) = if self.host.is_replaying() {
+            self.host.end_playback();
+            (true, self.host.take_event())
+        } else {
+            match self
+                .host
+                .begin_playback(std::path::Path::new(&dir.to_string()))
+            {
+                Ok(message) => (true, message),
+                Err(message) => (false, message),
+            }
+        };
+        let mut d = VarDictionary::new();
+        d.set("ok", ok);
+        d.set("message", &GString::from(&message).to_variant());
+        d
+    }
+
+    /// Une relecture est-elle en cours (ou arrêtée sur un écart, en attente de F6) ?
+    #[func]
+    fn is_playing_back(&self) -> bool {
+        self.host.is_replaying()
+    }
+
+    /// Texte permanent de la relecture (contrôles ignorés, ou écart trouvé), vide sinon.
+    #[func]
+    fn playback_banner(&self) -> GString {
+        GString::from(&self.host.banner())
+    }
+
+    /// Message d'une relecture qui vient de se terminer d'elle-même, une seule fois ; vide sinon.
+    #[func]
+    fn take_event(&mut self) -> GString {
+        GString::from(&self.host.take_event())
+    }
+
+    /// Change chaque fois que la partie affichée change (nouvelle partie, début ou fin d'une
+    /// relecture) : Godot relit alors le cadre et les solides.
+    #[func]
+    fn view_epoch(&self) -> i64 {
+        i64::from(self.host.epoch())
+    }
+
     /// Pas enregistrés depuis le début de la partie (0 sans enregistrement).
     #[func]
     fn recorded_steps(&self) -> i64 {
-        self.lp
-            .as_ref()
-            .and_then(FrameLoop::recording)
+        self.host
+            .lp()
+            .and_then(|lp| lp.recording())
             .map_or(0, |r| i64::from(r.step_count()))
     }
 
@@ -117,7 +161,10 @@ impl SimDisplay {
     /// (chemin du fichier, vide en cas d'échec). Une erreur ne fait jamais paniquer le jeu.
     #[func]
     fn save_recording(&self, dir: GString) -> VarDictionary {
-        let outcome = match self.lp.as_ref() {
+        let outcome = match self.host.lp() {
+            _ if self.host.is_replaying() => {
+                Err("Rien n'est écrit : une relecture est en cours.".to_owned())
+            }
             Some(lp) if lp.session.game().is_some() => lp.recording().map_or_else(
                 || Err("Rien n'est écrit : cette partie n'est pas enregistrée.".to_owned()),
                 |rec| {
@@ -166,9 +213,9 @@ impl SimDisplay {
     #[func]
     fn file_matches_recording(&self, path: GString) -> bool {
         let Some(replay) = self
-            .lp
-            .as_ref()
-            .and_then(FrameLoop::recording)
+            .host
+            .lp()
+            .and_then(|lp| lp.recording())
             .and_then(|r| r.replay().ok())
         else {
             return false;
@@ -182,8 +229,8 @@ impl SimDisplay {
     /// Message de la panique qui a arrêté la partie, vide tant que tout va bien.
     #[func]
     fn failure_message(&self) -> GString {
-        self.lp
-            .as_ref()
+        self.host
+            .lp()
             .and_then(|lp| lp.session.failure())
             .map_or(GString::new(), GString::from)
     }
@@ -249,7 +296,7 @@ impl SimDisplay {
         };
         let Some(mark) = usize::try_from(slot)
             .ok()
-            .and_then(|i| self.sound_marks.get_mut(i))
+            .and_then(|i| self.host.sound_marks.get_mut(i))
         else {
             return false;
         };
@@ -538,12 +585,12 @@ impl SimDisplay {
 impl SimDisplay {
     /// La partie, tant qu'elle existe (plus aucune après une panique).
     fn game(&self) -> Option<&Sandbox> {
-        self.lp.as_ref()?.session.game()
+        self.host.game()
     }
 
     /// Avancement dans le pas courant, 0 sans partie.
     fn alpha(&self) -> f64 {
-        self.lp.as_ref().map_or(0.0, |lp| lp.clock.alpha())
+        self.host.alpha()
     }
 
     fn view_of(&self, slot: i64) -> Option<sb_sim::PlayerView> {
