@@ -20,7 +20,12 @@
 //! puis fait toutes les vérifications habituelles sur ces fichiers. Seule la valeur `1` enregistre,
 //! et jamais quand la variable `CI` est définie. Monter `sb_sim::SIM_VERSION` avant (ADR 0002),
 //! recopier aussi les valeurs figées du test long (`FROZEN_LONG_RUN`, `determinism.rs`), et
-//! relire le diff : les entrées changent peu, les sommes changent toutes.
+//! relire le diff : les entrées changent peu, les sommes changent toutes. Puis régénérer les
+//! replays figés de `sb_replay`, tirés de ces fichiers (`SB_REPLAY_RECORD=1 cargo test -p
+//! sb_replay --test frozen_replays`).
+//!
+//! `sb_replay` lit aussi ces fichiers (`TextReplay`, spec 002 tâche 6) : changer leur format
+//! demande de changer sa lecture.
 //!
 //! Format d'un fichier, ligne par ligne (`#` : commentaire) :
 //!

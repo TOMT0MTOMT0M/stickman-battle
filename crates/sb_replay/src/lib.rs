@@ -5,14 +5,20 @@
 //! Tâche 5a : le type [`Replay`], son écriture en octets et sa lecture avec refus.
 //! Tâche 5b : l'enregistreur ([`Recorder`]), la création du jeu d'après l'en-tête ([`Game`]) et
 //! la relecture qui fait tourner la simulation ([`Playback`], [`play_back`]).
+//! Tâche 6 : la lecture du format texte du replay de référence de la spec 001 ([`TextReplay`]),
+//! les entrées de référence décalées ([`shifted_reference_inputs`]) et l'outil `replay-check`
+//! ([`replay_check`], binaire `src/bin/replay-check.rs`).
 
+mod check;
 mod error;
 mod fnv;
 mod format;
 mod game;
 mod playback;
 mod recorder;
+mod text;
 
+pub use check::{CheckReport, CheckStatus, USAGE, check_replay_bytes, replay_check};
 pub use error::{BuildError, PlaybackError, RecordError, ReplayError};
 pub use fnv::Fnv1a64;
 pub use format::{
@@ -24,6 +30,7 @@ pub use playback::{
     Advance, Divergence, MAX_PLAYBACK_STEPS, Playback, Verdict, play_back, play_back_with,
 };
 pub use recorder::Recorder;
+pub use text::{REFERENCE_TEXT_INTERVAL, TextError, TextReplay, shifted_reference_inputs};
 
 /// Version of the replay file format (ADR 0008).
 pub const FORMAT_VERSION: u16 = 1;
