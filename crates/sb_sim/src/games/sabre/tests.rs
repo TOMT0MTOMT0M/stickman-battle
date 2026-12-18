@@ -2626,7 +2626,8 @@ fn resolution_order_is_parry_clash_block_touch() {
                 Guard::High => Guard::Low,
                 Guard::Low => Guard::High,
             };
-            // Parry before block: a parrying defender, guard at the level, resting or not (H).
+            // Parry before block: a parrying defender, guard at the level. (H) In a rest after a
+            // dash, the window does not parry: a touch.
             for resting in [false, true] {
                 let mut game = geometry(a, level, NEAR, 0);
                 let f = &mut game.fighters[d];
@@ -2634,7 +2635,11 @@ fn resolution_order_is_parry_clash_block_touch() {
                 let mut rest = [false; 2];
                 rest[d] = resting;
                 let r = resolve_both_ways(&game, rest);
-                assert_eq!(signals(&r, d), (0, 0, 100, 0, 3), "{a} {level:?} {resting}");
+                if resting {
+                    assert_eq!(signals(&r, d), (100, 0, 0, 0, 2), "{a} {level:?} resting");
+                    continue;
+                }
+                assert_eq!(signals(&r, d), (0, 0, 100, 0, 3), "{a} {level:?}");
                 assert_eq!(action_of(&r, a), (FighterAction::Disarmed, 101));
                 assert_eq!(action_of(&r, d), (FighterAction::Neutral, 101));
             }
@@ -2706,4 +2711,173 @@ fn drawn_runs_parry_disarm_and_clash() {
     assert_eq!(disarmed, parried);
     // A clash counts once per fighter.
     assert!(clashes >= 2, "no clash");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Relecture de la tâche 3 : première image de la fenêtre, parade et temps mort, désarmé en
+// plein dash.
+
+// Première image de la fenêtre : un coup qui porte au pas même de l'appui de parade (100) est
+// paré ; un coup qui porte au pas 99 ne l'est pas (bloqué ici, garde au niveau du coup).
+#[test]
+fn the_parry_window_starts_at_the_step_of_the_press() {
+    for a in 0..2 {
+        let d = 1 - a;
+        for (press, t, parried) in [(91, 100, true), (90, 99, false)] {
+            let start = duel(a, 90, NEAR);
+            let game = assert_swap(
+                &start,
+                101,
+                [idle(); 2],
+                &[
+                    (press, pair(a, attack(), idle())),
+                    (100, pair(a, idle(), parry(HIGH))),
+                ],
+            );
+            if parried {
+                assert_eq!(signals(&game, d), (0, 0, 100, 0, 3), "{a} step {t}");
+                assert_eq!(action_of(&game, a), (FighterAction::Disarmed, 101));
+            } else {
+                assert_eq!(signals(&game, d), (0, 99, 0, 0, 3), "{a} step {t}");
+                assert_eq!(action_of(&game, d), (FighterAction::Parry, 100));
+            }
+        }
+    }
+}
+
+/// Towards the attacker `a`, for the defender (the facing of the attacker turned around).
+fn towards_attacker(a: usize) -> Horizontal {
+    if a == 0 { L } else { R }
+}
+
+// (H) Une fenêtre ouverte avant le temps mort ne pare pas pendant le temps mort (critère 8) : dash
+// au pas 92 (temps mort aux pas 101 à 106), parade pressée au pas 100, coup qui porte au pas 102 :
+// touche. Sans le dash, le même coup est paré.
+#[test]
+fn a_parry_window_does_not_parry_during_a_rest() {
+    for a in 0..2 {
+        let d = 1 - a;
+        for dashed in [true, false] {
+            let mut game = duel(a, 92, NEAR);
+            let first = if dashed {
+                pair(a, idle(), defense(towards_attacker(a), Vertical::None))
+            } else {
+                [idle(); 2]
+            };
+            script(
+                &mut game,
+                102,
+                [idle(); 2],
+                &[
+                    (92, first),
+                    (93, pair(a, attack(), idle())),
+                    (100, pair(a, idle(), parry(HIGH))),
+                ],
+            );
+            assert_eq!(action_of(&game, d), (FighterAction::Parry, 100));
+            assert_eq!(game.fighter_view(d).dash_rest_left > 0, dashed);
+            // Back in reach, still (the dash took it away).
+            close_in(&mut game, a, NEAR);
+            let game = assert_swap(&game, 103, [idle(); 2], &[]);
+            let expected = if dashed {
+                (102, 0, 0, 0, 2)
+            } else {
+                (0, 0, 102, 0, 3)
+            };
+            assert_eq!(signals(&game, d), expected, "{a} dashed {dashed}");
+        }
+    }
+}
+
+// (H) Une parade réussie au dernier pas d'un dash remet le temps mort du défenseur à 0 : le contre
+// pressé au pas suivant part et touche avant la fin du désarmement (critère 21). Dash au pas 95
+// (dernier pas 103), parade pressée au pas 100, coup paré au pas 103, contre pressé au pas 104,
+// touche au pas 113.
+#[test]
+fn a_parry_at_the_last_step_of_a_dash_still_gives_the_counter() {
+    for a in 0..2 {
+        let d = 1 - a;
+        let mut game = duel(a, 94, NEAR);
+        script(
+            &mut game,
+            103,
+            [idle(); 2],
+            &[
+                (94, pair(a, attack(), idle())),
+                (
+                    95,
+                    pair(a, idle(), defense(towards_attacker(a), Vertical::None)),
+                ),
+                (100, pair(a, idle(), parry(HIGH))),
+            ],
+        );
+        // Back in reach, standing: the last step of the dash does not move it.
+        close_in(&mut game, a, NEAR);
+        assert_eq!(body(&game, d).dash_left, 1);
+        assert_eq!(action_of(&game, d), (FighterAction::Parry, 100));
+        game.advance(&[idle(); 2]);
+        assert_eq!(signals(&game, d), (0, 0, 103, 0, 3), "{a}");
+        assert_eq!(body(&game, d).dash_left, 0);
+        assert_eq!(game.fighter_view(d).dash_rest_left, 0);
+        let start = game.clone();
+        let game = assert_swap(
+            &start,
+            114,
+            [idle(); 2],
+            &[(104, pair(d, attack(), idle()))],
+        );
+        assert_eq!(signals(&game, a), (113, 0, 0, 0, 2), "{a}");
+    }
+}
+
+// (H) Désarmé en plein dash : le dash s'arrête net, le désarmé ne bouge plus et reste à portée
+// du contre. Attaque pressée au pas 94, dash vers le défenseur au pas 99 depuis 100 px derrière,
+// coup paré au pas 103 (dash jusqu'au pas 107 sinon), contre pressé au pas 104, touche au pas 113.
+#[test]
+fn a_dash_stops_dead_when_disarmed() {
+    for a in 0..2 {
+        let d = 1 - a;
+        let towards_defender = if a == 0 { R } else { L };
+        let mut game = duel(a, 94, NEAR);
+        script(
+            &mut game,
+            99,
+            [idle(); 2],
+            &[(94, pair(a, attack(), idle()))],
+        );
+        game.place(
+            a,
+            Vec2 {
+                x: MID - ahead(a) * 100 * PX,
+                y: FLOOR,
+            },
+        );
+        script(
+            &mut game,
+            104,
+            [idle(); 2],
+            &[
+                (
+                    99,
+                    pair(a, defense(towards_defender, Vertical::None), idle()),
+                ),
+                (100, pair(a, idle(), parry(HIGH))),
+            ],
+        );
+        assert_eq!(signals(&game, d), (0, 0, 103, 0, 3), "{a}");
+        let p = body(&game, a).clone();
+        assert_eq!((p.dash_left, p.vel), (0, Vec2::default()), "{a}");
+        assert_eq!(game.fighter_view(a).dash_rest_left, 0);
+        // Still in front of the defender.
+        assert_eq!((body(&game, d).pos.x - p.pos.x).signum(), ahead(a));
+        let start = game.clone();
+        let game = assert_swap(
+            &start,
+            114,
+            [idle(); 2],
+            &[(104, pair(d, attack(), idle()))],
+        );
+        assert_eq!(signals(&game, a), (113, 0, 0, 0, 2), "{a}");
+        assert_eq!(body(&game, a).pos, p.pos, "{a}: it did not move by itself");
+    }
 }

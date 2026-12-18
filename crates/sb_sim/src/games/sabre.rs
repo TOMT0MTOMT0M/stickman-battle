@@ -354,9 +354,10 @@ impl Sabre {
             if !a.gives_contact(d) {
                 return None;
             }
-            Some(if d.action == FighterAction::Parry {
-                // (H) The window parries both levels (criterion 20). (H) A window opened during
-                // a dash keeps parrying in the rest that follows, as an attack goes on.
+            Some(if d.action == FighterAction::Parry && !resting[defender] {
+                // (H) The window parries both levels (criterion 20). (H) It does not parry during
+                // a rest after a dash (criterion 8: no parry in the rest), even when opened
+                // before: the contact is then a touch, as on any defender that is not neutral.
                 Outcome::Parry
             } else if d.hit_is_live() && d.attack_level == a.attack_level {
                 Outcome::Clash
@@ -386,14 +387,13 @@ impl Sabre {
                 Outcome::Parry => {
                     // The attacker is disarmed for the 24 next steps; the defender is neutral
                     // from the next step (criteria 20 and 21, convention).
-                    self.fighters[attacker].begin(
-                        FighterAction::Disarmed,
-                        step + 1,
-                        DISARMED_STEPS,
-                    );
+                    self.fighters[attacker].disarm(step);
                     let d = &mut self.fighters[defender];
                     d.parried_at = step;
                     d.set_neutral(step + 1);
+                    // (H) The rest after a dash of the defender goes back to 0, so that the
+                    // counter pressed at the next step always starts (criterion 21).
+                    d.dash_rest_left = 0;
                 }
                 Outcome::Clash => unreachable!("a clash is resolved for both at once"),
                 Outcome::Block => {
@@ -644,6 +644,18 @@ impl Fighter {
             && input.direction.horizontal == Horizontal::None
         {
             self.begin(FighterAction::Parry, step, PARRY_STEPS);
+        }
+    }
+
+    /// Disarmed by a parry at `step` (criterion 21), from the next step for 24 images. (H) A dash
+    /// in progress stops dead (its count and its speed back to 0), with no rest after it (the
+    /// disarmed state lasts longer): the fighter does not move by itself, and stays in reach of
+    /// the counter. The kit's values do not change.
+    fn disarm(&mut self, step: u32) {
+        self.begin(FighterAction::Disarmed, step + 1, DISARMED_STEPS);
+        if self.body.dash_left > 0 {
+            self.body.dash_left = 0;
+            self.body.vel = Vec2::default();
         }
     }
 
