@@ -75,6 +75,21 @@ impl InputRun {
     pub fn inputs(&self) -> &[StepInput] {
         &self.inputs
     }
+
+    /// Adds one step at the end of `runs`: to the last run if it has the same inputs and room
+    /// left, to a new run otherwise. The only grouping rule, shared by [`Replay::new`] and the
+    /// recorder, so that both give the same runs.
+    pub(crate) fn push_step(runs: &mut Vec<InputRun>, inputs: &[StepInput]) {
+        match runs.last_mut() {
+            Some(run) if run.duration < MAX_RUN_LENGTH && run.inputs == inputs => {
+                run.duration += 1;
+            }
+            _ => runs.push(InputRun {
+                duration: 1,
+                inputs: inputs.to_vec(),
+            }),
+        }
+    }
 }
 
 /// A replay: header, inputs of each step grouped in runs, checkpoints.
@@ -130,15 +145,7 @@ impl Replay {
                     got: inputs.len(),
                 });
             }
-            match runs.last_mut() {
-                Some(run) if run.duration < MAX_RUN_LENGTH && run.inputs == inputs => {
-                    run.duration += 1;
-                }
-                _ => runs.push(InputRun {
-                    duration: 1,
-                    inputs: inputs.to_vec(),
-                }),
-            }
+            InputRun::push_step(&mut runs, inputs);
         }
         let expected = step_count.div_ceil(u32::from(header.checkpoint_interval.get()));
         if usize::try_from(expected).ok() != Some(checkpoints.len()) {
@@ -163,6 +170,32 @@ impl Replay {
             runs,
             checkpoints,
         })
+    }
+
+    /// Replay from parts already consistent: 1 to 8 players, runs of `header.players` inputs
+    /// whose durations add up to `step_count`, checkpoints at the steps of
+    /// [`checkpoint_steps`]. Used by the recorder, which keeps these invariants step by step.
+    pub(crate) fn from_parts(
+        header: Header,
+        step_count: u32,
+        runs: Vec<InputRun>,
+        checkpoints: Vec<Checkpoint>,
+    ) -> Self {
+        debug_assert!(
+            runs.iter().map(|run| u64::from(run.duration)).sum::<u64>() == u64::from(step_count)
+        );
+        debug_assert!(
+            checkpoints
+                .iter()
+                .map(|checkpoint| checkpoint.step)
+                .eq(checkpoint_steps(step_count, header.checkpoint_interval))
+        );
+        Replay {
+            header,
+            step_count,
+            runs,
+            checkpoints,
+        }
     }
 
     pub fn header(&self) -> &Header {

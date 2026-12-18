@@ -2,21 +2,28 @@
 //! déterministe rejoue à l'identique (ADR 0008, spec 002). Les fantômes arrivent au jalon 5.
 //! Dépend de `sb_sim` seulement.
 //!
-//! Tâche 5a : le type [`Replay`], son écriture en octets et sa lecture avec refus. L'enregistreur
-//! pas à pas et la relecture qui fait tourner la simulation arrivent à la tâche 5b.
+//! Tâche 5a : le type [`Replay`], son écriture en octets et sa lecture avec refus.
+//! Tâche 5b : l'enregistreur ([`Recorder`]), la création du jeu d'après l'en-tête ([`Game`]) et
+//! la relecture qui fait tourner la simulation ([`Playback`], [`play_back`]).
 
 mod error;
 mod fnv;
 mod format;
 mod game;
+mod playback;
+mod recorder;
 
-pub use error::{BuildError, ReplayError};
+pub use error::{BuildError, PlaybackError, RecordError, ReplayError};
 pub use fnv::Fnv1a64;
 pub use format::{
     Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, Header, InputRun, MAGIC, MAX_RUN_LENGTH, Replay,
     checkpoint_steps,
 };
-pub use game::{GameSetup, SANDBOX_GAME_ID, arena_from_number, arena_number};
+pub use game::{Game, GameSetup, SANDBOX_GAME_ID, arena_from_number, arena_number};
+pub use playback::{
+    Advance, Divergence, MAX_PLAYBACK_STEPS, Playback, Verdict, play_back, play_back_with,
+};
+pub use recorder::Recorder;
 
 /// Version of the replay file format (ADR 0008).
 pub const FORMAT_VERSION: u16 = 1;

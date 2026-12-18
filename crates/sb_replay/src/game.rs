@@ -2,10 +2,15 @@
 //! (ADR 0008). Le jeu 0 est le bac à sable ; ses options font 1 octet, le numéro de l'arène.
 //! Les numéros écrits ici ne changent plus : un nouveau jeu ou une nouvelle arène prend le
 //! numéro suivant.
+//!
+//! [`Game`] crée le jeu d'après l'en-tête et le fait tourner par le contrat `MiniGame`.
+//! Ajouter un jeu : une variante à [`GameSetup`] et à [`Game`], puis les branches que le
+//! compilateur réclame (numéro, options, lecture, création, délégation du contrat). Rien
+//! d'autre ne change : l'enregistreur et la relecture ne connaissent que `MiniGame`.
 
-use sb_sim::ArenaId;
+use sb_sim::{ArenaId, MAX_PLAYERS, MiniGame, Sandbox, StepInput};
 
-use crate::ReplayError;
+use crate::{Header, PlaybackError, ReplayError};
 
 /// Game number of the sandbox in the header.
 pub const SANDBOX_GAME_ID: u8 = 0;
@@ -47,6 +52,61 @@ impl GameSetup {
                 Ok(GameSetup::Sandbox { arena })
             }
             _ => Err(ReplayError::UnknownGame(game)),
+        }
+    }
+}
+
+/// A game created from a replay header, played through the `MiniGame` contract.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Game {
+    Sandbox(Sandbox),
+}
+
+impl Game {
+    /// The game of `header`, at step 0, with its players and its seed. Refuses a player count
+    /// outside 1 to 8 instead of panicking (a `Header` can be built by hand).
+    pub fn from_header(header: &Header) -> Result<Self, PlaybackError> {
+        let players = usize::from(header.players);
+        if !(1..=MAX_PLAYERS).contains(&players) {
+            return Err(PlaybackError::PlayerCount(header.players));
+        }
+        Ok(match header.game {
+            GameSetup::Sandbox { arena } => {
+                Game::Sandbox(Sandbox::new(players, header.seed, arena))
+            }
+        })
+    }
+
+    /// The sandbox, if this is the sandbox, for the display.
+    pub fn as_sandbox(&self) -> Option<&Sandbox> {
+        match self {
+            Game::Sandbox(sandbox) => Some(sandbox),
+        }
+    }
+}
+
+impl MiniGame for Game {
+    fn advance(&mut self, inputs: &[StepInput]) {
+        match self {
+            Game::Sandbox(sandbox) => sandbox.advance(inputs),
+        }
+    }
+
+    fn step(&self) -> u32 {
+        match self {
+            Game::Sandbox(sandbox) => sandbox.step(),
+        }
+    }
+
+    fn checksum(&self) -> u64 {
+        match self {
+            Game::Sandbox(sandbox) => sandbox.checksum(),
+        }
+    }
+
+    fn ranking(&self) -> Vec<u8> {
+        match self {
+            Game::Sandbox(sandbox) => sandbox.ranking(),
         }
     }
 }
