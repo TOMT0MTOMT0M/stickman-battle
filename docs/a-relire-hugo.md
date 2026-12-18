@@ -1,0 +1,19 @@
+# PR fusionnées sans la relecture de Hugo
+
+Hugo n'est pas disponible jusqu'au lundi 21 décembre 2026. D'ici là, Tom est le seul relecteur. Cette liste se complète à chaque fusion, une ligne par PR. Les PR 12 à 18 ont été fusionnées pendant la nuit du 17 au 18 décembre, sans relecture humaine.
+
+Les PR marquées « règles » changent le comportement du jeu : ce sont celles à relire en premier. Les choix faits sans source sont dans `docs/decisions-nuit.md`, avec leur alternative.
+
+| PR | Fusionnée le | Type | Ce qu'elle change |
+|---|---|---|---|
+| 12 | 18 décembre 2026 | règles | Course, saut, double saut, coyote time, buffer de saut, gravité réduite au sommet (tâche 5). |
+| 13 | 18 décembre 2026 | règles | Dash dans 8 directions, dash-saut, bunnyhop jusqu'à 864 px/s (tâche 6). |
+| 14 | 18 décembre 2026 | règles | Glissade au sol, passage bas sous la dalle, dash refusé quand la place manque (tâche 7a). |
+| 15 | 18 décembre 2026 | règles | Glissade murale, saut mural, accroche au plafond (tâche 7b). |
+| 16 | 18 décembre 2026 | affichage | Squelette du stickman, onze poses, étirement, trait de recharge du dash (tâche 9). |
+| 17 | 18 décembre 2026 | affichage | Vrais contrôles clavier et manette, boucle à 60 pas, écran d'erreur sur panique, son et clignotement du dash refusé (tâche 11). |
+| 18 | 18 décembre 2026 | tests | Format compact des entrées, test de déterminisme long à 8 joueurs, replay de référence, `SIM_VERSION` (tâche 12). |
+| 19 | 18 décembre 2026 | docs | Bilan de la nuit dans `docs/rapport-nuit.md`. |
+| 20 | 18 décembre 2026 | affichage | Plein écran fenêtré (F11), repères verticaux au fond, vitesse en px/s (F3). |
+| 21 | 18 décembre 2026 | règles | En bunnyhop avec Bas tenu, la pose de glissade est gardée en l'air ; le mouvement ne change pas. `SIM_VERSION` passe à 2. À reporter dans les fiches du prototype. |
+| 22 | 18 décembre 2026 | docs | Cette liste, et la ligne de `CLAUDE.md` qui fait de Tom le seul relecteur jusqu'au 21 décembre. |
