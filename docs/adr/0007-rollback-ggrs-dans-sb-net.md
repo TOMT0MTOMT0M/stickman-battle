@@ -22,7 +22,7 @@ Lu dans le code de `ggrs` 0.13.0 le 18 décembre 2026 :
 1. **`NetInput(u16)`** : le format compact de `StepInput::to_bits`, avec `serde`. `NetInput::default()` vaut 0, soit `StepInput::default()`. À la lecture, des bits refusés par `StepInput::from_bits` donnent l'entrée vide : toutes les machines reçoivent les mêmes bits et appliquent la même règle, donc elles restent synchronisées.
 2. **`HeldPredictor`** : répète la dernière entrée en remettant à 0 les trois bits `pressed` (4, 6 et 8). Directions et `held` sont gardés.
 3. **`SbConfig<G>`** : `Input = NetInput`, `InputPredictor = HeldPredictor`, `State = G` (le jeu entier, cloné), `Address = PeerId(u64)`. `PeerId` est provisoire : le jalon 3 dira si c'est l'identifiant Steam.
-4. **`apply_requests(game, players, requests) -> Result<(), RollbackError>`** : la seule fonction qui exécute les requêtes. L'appelant donne le nombre de joueurs : le trait `MiniGame` ne l'expose pas, et il ne change pas.
+4. **`apply_requests(game, players, requests) -> Result<(), RollbackError>`** et sa variante observée `apply_requests_observed` (plus bas) : les seules fonctions qui exécutent les requêtes, toutes deux sur la même fonction interne. L'appelant donne le nombre de joueurs : le trait `MiniGame` ne l'expose pas, et il ne change pas.
    - Sauvegarde : clone du jeu, avec `checksum() as u128`. L'image GGRS `f` est l'état après `f` pas : la fonction vérifie `frame == game.step()`.
    - Chargement : le jeu est remplacé par le clone sauvegardé. Une cellule vide est une erreur, un état dont `step()` n'est pas l'image demandée aussi.
    - Avance : nombre d'entrées comparé à `players`, entrées converties, puis `game.advance`. Un joueur `Disconnected` reçoit l'entrée vide.

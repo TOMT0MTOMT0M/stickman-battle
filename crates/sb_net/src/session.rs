@@ -137,6 +137,13 @@ pub enum NetError {
     /// The requests of GGRS do not fit the game (ADR 0007): the game stops, as for a panic of
     /// the simulation (ADR 0002).
     Rollback(RollbackError),
+    /// Step `step` was simulated again although steps up to `confirmed` were confirmed: a step
+    /// given or to be given by `take_confirmed` would not be the one played. The game stops
+    /// (ADR 0002).
+    ConfirmedStepReplayed { step: u32, confirmed: u32 },
+    /// Step `step` was simulated right after a step that leaves `expected` as the next one: the
+    /// journal of `take_confirmed` would have a gap. The game stops (ADR 0002).
+    StepSkipped { step: u32, expected: u32 },
 }
 
 impl fmt::Display for NetError {
@@ -145,6 +152,13 @@ impl fmt::Display for NetError {
             Self::Setup(info) => write!(f, "session refused: {info}"),
             Self::Session(info) => write!(f, "session error: {info}"),
             Self::Rollback(error) => write!(f, "rollback error: {error}"),
+            Self::ConfirmedStepReplayed { step, confirmed } => write!(
+                f,
+                "step {step} simulated again, steps up to {confirmed} were confirmed"
+            ),
+            Self::StepSkipped { step, expected } => {
+                write!(f, "step {step} simulated, step {expected} expected")
+            }
         }
     }
 }
@@ -243,8 +257,9 @@ impl<G: MiniGame + 'static> DuelSession<G> {
 
     /// Gives the local input of the current frame and runs what GGRS asks: rollback, replay,
     /// new step. Not synchronized yet, or prediction window full: `Ok`, without a new step.
-    /// An error stops the session for good: the game stays as it was before the call, and every
-    /// later call gives the same error.
+    /// An error stops the session for good, and every later call gives the same error. The game
+    /// stays as it was before the call, except after `ConfirmedStepReplayed` or `StepSkipped`:
+    /// those are seen once the requests have run, and the game stays as the call simulated it.
     pub fn advance(&mut self, local: StepInput) -> Result<Advance, NetError> {
         if let Some(failure) = &self.failure {
             return Err(failure.clone());
@@ -266,18 +281,29 @@ impl<G: MiniGame + 'static> DuelSession<G> {
             .iter()
             .filter(|request| matches!(request, GgrsRequest::AdvanceFrame { .. }))
             .count();
-        let taken = self.taken;
+        let (taken, confirmed) = (self.taken, self.confirmed);
         let journal = &mut self.journal;
+        let mut refused = None;
         let applied = apply_requests_observed(
             &mut self.game,
             self.players,
             requests,
-            |step, inputs, checksum| note_step(journal, taken, step, inputs, checksum),
+            |step, inputs, checksum| {
+                if refused.is_none() {
+                    let noted = note_step(journal, taken, confirmed, step, inputs, checksum);
+                    refused = noted.err();
+                }
+            },
         );
         applied.map_err(|error| self.fail(error.into()))?;
+        if let Some(error) = refused {
+            return Err(self.fail(error));
+        }
         // Image confirmée lue juste après les requêtes, sans réception entre les deux : chaque
         // entrée reçue a été vérifiée, et rejouée si elle démentait une prédiction. Les entrées
         // de l'image `c` font le pas `c + 1`.
+        // task 7b: a disconnected player leaves `confirmed_frame()`, and a desync is not read
+        // yet (see `take_confirmed`).
         let through = u32::try_from(self.session.confirmed_frame().saturating_add(1)).unwrap_or(0);
         self.confirmed = self.confirmed.max(through.min(self.game.step()));
         Ok(Advance {
@@ -293,8 +319,18 @@ impl<G: MiniGame + 'static> DuelSession<G> {
     /// (never at a `poll`). The steps simulated beyond wait for a later call, as last
     /// simulated. The only source of an online replay (ADR 0008, ADR 0010).
     ///
-    /// Call it after each `advance`: the steps not taken stay in memory, one entry per step.
-    /// After a failure, it still gives the steps confirmed before it.
+    /// Call it after each `advance`, even without a recording: the steps not taken stay in
+    /// memory, one entry per step. After a failure, it still gives the steps confirmed before
+    /// it. A step confirmed and then simulated again, or a gap in the steps simulated, stops the
+    /// session (`ConfirmedStepReplayed`, `StepSkipped`): the steps confirmed are never changed.
+    ///
+    /// Not guaranteed yet (task 7b, which reads the events of GGRS):
+    ///
+    /// - after a disconnection, `confirmed_frame()` leaves out the disconnected player: the
+    ///   steps given would hold its empty input from a frame that depends on the real-time
+    ///   clock of each machine, so the two ends would give different steps;
+    /// - after a desync, steps given before its detection may already differ between the
+    ///   machines.
     pub fn take_confirmed(&mut self) -> Vec<ConfirmedStep> {
         let count = usize::try_from(self.confirmed.saturating_sub(self.taken))
             .unwrap_or(usize::MAX)
@@ -334,31 +370,47 @@ impl<G: MiniGame + 'static> DuelSession<G> {
 
 /// Writes step `step` into `journal`, which holds the steps after `taken`: a new step goes at
 /// the end, a replayed step replaces its entry and drops the ones after it, which the replay
-/// simulates again. GGRS never replays a confirmed step (it reloads at most at the first frame
-/// whose received input contradicts a prediction, beyond the confirmed frame), so a step at or
-/// before `taken` does not occur; it would be ignored, as a step beyond the end of the journal.
+/// simulates again.
+///
+/// Refused, without changing `journal`: a step at or before `confirmed`, and a step beyond the
+/// one after the end of `journal`. With 2 players, GGRS 0.13.0 does neither: a received input
+/// that contradicts a prediction is beyond the confirmed frame, and steps follow each other.
+/// With 3 players or more, a peer can report a disconnection older than the one this machine
+/// saw (`update_player_disconnects`), and GGRS then replays from that older frame, possibly
+/// before the confirmed one. Never resume on a doubtful state (ADR 0002): the session stops.
 fn note_step(
     journal: &mut Vec<ConfirmedStep>,
     taken: u32,
+    confirmed: u32,
     step: u32,
     inputs: &[StepInput],
     checksum: u64,
-) {
-    if step <= taken {
-        return;
+) -> Result<(), NetError> {
+    if step <= confirmed.max(taken) {
+        return Err(NetError::ConfirmedStepReplayed {
+            step,
+            confirmed: confirmed.max(taken),
+        });
     }
-    let Ok(index) = usize::try_from(step - taken - 1) else {
-        return;
-    };
-    if index > journal.len() {
-        return;
+    let next = u32::try_from(journal.len())
+        .ok()
+        .and_then(|len| taken.checked_add(len)?.checked_add(1));
+    let index = usize::try_from(step - taken - 1).ok();
+    match (next, index) {
+        (Some(next), Some(index)) if step <= next => journal.truncate(index),
+        (next, _) => {
+            return Err(NetError::StepSkipped {
+                step,
+                expected: next.unwrap_or(u32::MAX),
+            });
+        }
     }
-    journal.truncate(index);
     journal.push(ConfirmedStep {
         step,
         inputs: inputs.to_vec(),
         checksum,
     });
+    Ok(())
 }
 
 /// `players` from 1 to `MAX_PLAYERS`, `local` among them, one peer for every other slot.
@@ -482,7 +534,11 @@ mod tests {
                     break;
                 }
             }
-            let _ = sessions[1].advance(StepInput::default());
+            // Le bout 1 se synchronise mais ne donne aucune entrée : rien n'est confirmé au
+            // bout 0, dont le journal accepte le pas 3 simulé de nouveau. Sinon, le pas 3 une
+            // fois confirmé, c'est le journal qui arrêterait la session
+            // (`a_confirmed_step_simulated_again_stops_the_session`).
+            sessions[1].poll();
             link.next_tour();
         }
         let error = error.expect("the faulty game fails");
@@ -519,6 +575,121 @@ mod tests {
             let _ = sessions[1].advance(StepInput::default());
             link.next_tour();
         }
+    }
+
+    /// A faulty game whose step count jumps from `from - 1` to `to` instead of `from`: forward,
+    /// a gap in the steps; backward, a step simulated again.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Erratic {
+        step: u32,
+        from: u32,
+        to: u32,
+    }
+
+    impl MiniGame for Erratic {
+        fn advance(&mut self, inputs: &[StepInput]) {
+            assert_eq!(inputs.len(), 2);
+            self.step += 1;
+            if self.step == self.from {
+                self.step = self.to;
+            }
+        }
+
+        fn step(&self) -> u32 {
+            self.step
+        }
+
+        fn checksum(&self) -> u64 {
+            u64::from(self.step)
+        }
+
+        fn ranking(&self) -> Vec<u8> {
+            Vec::new()
+        }
+    }
+
+    /// Plays two sessions over `game` until side 0 fails, taking its confirmed steps after
+    /// each call. Returns the error, the steps taken before it and the step confirmed then.
+    fn play_until_failure(game: Erratic) -> (NetError, Vec<ConfirmedStep>, u32) {
+        let (link, socket_0, socket_1) = sockets();
+        let new = |slot: usize, socket| {
+            let peer = (1 - slot, PeerId(1 - slot as u64));
+            DuelSession::new(
+                game.clone(),
+                2,
+                slot,
+                &[peer],
+                socket,
+                DuelSettings::default(),
+            )
+            .unwrap()
+        };
+        let mut sessions = [new(0, socket_0), new(1, socket_1)];
+        let mut taken = Vec::new();
+        for _ in 0..200 {
+            let confirmed = sessions[0].confirmed;
+            match sessions[0].advance(StepInput::default()) {
+                Ok(_) => taken.extend(sessions[0].take_confirmed()),
+                Err(error) => {
+                    assert_eq!(sessions[0].status(), SessionStatus::Failed);
+                    assert_eq!(sessions[0].confirmed, confirmed, "nothing more confirmed");
+                    // Les pas confirmés avant l'échec sortent encore, inchangés.
+                    taken.extend(sessions[0].take_confirmed());
+                    assert_eq!(taken.len() as u32, confirmed);
+                    for (index, step) in taken.iter().enumerate() {
+                        assert_eq!(step.step as usize, index + 1);
+                        assert_eq!(step.checksum, u64::from(step.step));
+                    }
+                    for _ in 0..5 {
+                        sessions[0].poll();
+                        assert_eq!(
+                            sessions[0].advance(StepInput::default()),
+                            Err(error.clone())
+                        );
+                        assert_eq!(sessions[0].take_confirmed(), Vec::new());
+                    }
+                    return (error, taken, confirmed);
+                }
+            }
+            let _ = sessions[1].advance(StepInput::default());
+            link.next_tour();
+        }
+        panic!("the erratic game never failed");
+    }
+
+    // Revue de la tâche 7a : un trou dans les pas simulés arrête la session, au lieu d'être
+    // ignoré par le journal.
+    #[test]
+    fn a_gap_in_the_steps_stops_the_session() {
+        let (error, _, _) = play_until_failure(Erratic {
+            step: 0,
+            from: 6,
+            to: 8,
+        });
+        assert_eq!(
+            error,
+            NetError::StepSkipped {
+                step: 8,
+                expected: 6
+            }
+        );
+    }
+
+    // Revue de la tâche 7a : un pas confirmé simulé de nouveau (possible à 3 joueurs ou plus,
+    // voir `note_step`) arrête la session, au lieu d'être ignoré par le journal.
+    #[test]
+    fn a_confirmed_step_simulated_again_stops_the_session() {
+        let (error, taken, confirmed) = play_until_failure(Erratic {
+            step: 0,
+            from: 30,
+            to: 2,
+        });
+        assert!(confirmed >= 2, "{confirmed} steps confirmed");
+        assert_eq!(
+            error,
+            NetError::ConfirmedStepReplayed { step: 2, confirmed }
+        );
+        assert!(!taken.is_empty());
     }
 
     // Le journal ne grossit pas sans borne : appelé après chaque `advance`, `take_confirmed`

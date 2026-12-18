@@ -3,8 +3,9 @@
 //! dans le jalon 3 : cette crate sera la seule à initialiser Steam, et n'en dépend pas encore.
 //!
 //! - `input` : l'entrée envoyée par GGRS (`NetInput`) et son prédicteur (`HeldPredictor`).
-//! - `rollback` : la configuration de GGRS (`SbConfig`) et la seule fonction qui exécute ses
-//!   requêtes sur un jeu (`apply_requests`).
+//! - `rollback` : la configuration de GGRS (`SbConfig`) et les seules fonctions qui exécutent
+//!   ses requêtes sur un jeu (`apply_requests` et sa variante observée
+//!   `apply_requests_observed`, sur la même fonction interne).
 //! - `session` : `DuelSession`, le jeu sous une session P2P de GGRS, sans type de GGRS dans son
 //!   API.
 //! - `transport` : les `NonBlockingSocket<PeerId>` donnés à une session (en mémoire pour

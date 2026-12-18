@@ -425,10 +425,17 @@ fn confirmed_steps_are_never_taken_at_a_poll() {
         for _ in 0..30 {
             duel.tour([Behaviour::Poll, Behaviour::Play]);
         }
-        assert_eq!(duel.link.in_flight(), 0);
+        // Le bout 1 a rattrapé le bout 0 puis rempli sa fenêtre bien avant la fin de la pause :
+        // ses entrées jusqu'à l'image courante du bout 0 sont parties plus de 3 tours avant, donc
+        // arrivées. Pas de contrôle sur `in_flight` : GGRS envoie aussi des messages au rythme
+        // de l'horloge réelle (maintien de la liaison, qualité), qui peuvent être en route.
         let side = &duel.sides[0];
         let step = side.step() as usize;
-        assert!(duel.sides[1].step() as usize >= step, "side 1 caught up");
+        assert!(
+            duel.sides[1].step() as usize >= step + MAX_PREDICTION - INPUT_DELAY,
+            "side 1 caught up and filled its window: steps {} and {step}",
+            duel.sides[1].step()
+        );
         let taken = side.confirmed.len();
         assert!(
             taken < step,
