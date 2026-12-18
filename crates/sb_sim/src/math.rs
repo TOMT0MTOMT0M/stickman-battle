@@ -10,20 +10,12 @@ const INTEGRATION_DIVISOR: i32 = 2 * STEPS_PER_SECOND;
 
 /// Speed change per step, in units per second, for an acceleration in px/s².
 /// Always positive: the caller applies the sign. Rounded to the nearest (ADR 0002).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first accelerations arrive at task 5")
-)]
 pub(crate) const fn accel_per_step(px_per_s2: i32) -> i32 {
     assert!(px_per_s2 >= 0, "an acceleration constant is positive");
     (px_per_s2 * UNITS_PER_PIXEL + STEPS_PER_SECOND / 2).div_euclid(STEPS_PER_SECOND)
 }
 
 /// Moves `v` towards `target` by `delta` (>= 0), stopping exactly on `target`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "run and air control arrive at task 5")
-)]
 pub(crate) fn approach(v: i32, target: i32, delta: i32) -> i32 {
     assert!(delta >= 0, "delta is a magnitude");
     if v < target {

@@ -86,6 +86,17 @@ pub struct PlayerState {
     pub(crate) wall_left: bool,
     pub(crate) wall_right: bool,
     pub(crate) on_ceiling: bool,
+    /// Coyote time (criterion 6): steps left during which a jump still counts as a jump from
+    /// the ground, 5 when the ground is lost without a jump, 0 = closed.
+    pub(crate) coyote_left: u8,
+    /// Jump buffer (criterion 7): steps left during which a press kept in memory jumps as soon as
+    /// the ground is detected, 6 at the press, 0 = empty.
+    pub(crate) buffer_left: u8,
+    /// Reduced gravity at the apex (criterion 8): steps left for the current jump, 6 at each
+    /// jump, 0 once used up or once the button is let go.
+    pub(crate) apex_left: u8,
+    /// The double jump is available: recharged by a ground or wall contact (criterion 5).
+    pub(crate) double_jump_ready: bool,
 }
 
 impl Facing {
@@ -102,30 +113,14 @@ impl Facing {
 }
 
 impl Pose {
-    /// Next pose in numbering order, back to `Idle` after the last one (dummy step).
-    pub(crate) fn next(self) -> Self {
-        match self {
-            Pose::Idle => Pose::Run,
-            Pose::Run => Pose::Jump,
-            Pose::Jump => Pose::DoubleJump,
-            Pose::DoubleJump => Pose::Fall,
-            Pose::Fall => Pose::Land,
-            Pose::Land => Pose::Dash,
-            Pose::Dash => Pose::Slide,
-            Pose::Slide => Pose::WallSlide,
-            Pose::WallSlide => Pose::WallJump,
-            Pose::WallJump => Pose::Ceiling,
-            Pose::Ceiling => Pose::Idle,
-        }
-    }
-
     pub(crate) fn write_to(&self, sum: &mut Checksum) {
         sum.write_u8(*self as u8);
     }
 }
 
 impl PlayerState {
-    /// Player standing still at `spawn`, at creation (`step` = 0) or at a respawn.
+    /// Player standing still at `spawn`, at creation (`step` = 0) or at a respawn, as at the
+    /// first step: dash ready, double jump recharged, coyote time and buffer empty.
     /// `prev_pos` equals `pos`: there is nothing to interpolate. No contact yet: the caller
     /// detects the surfaces of its arena (`collision::detect_surfaces`).
     pub(crate) fn spawned(spawn: Vec2, step: u32) -> Self {
@@ -147,6 +142,10 @@ impl PlayerState {
             wall_left: false,
             wall_right: false,
             on_ceiling: false,
+            coyote_left: 0,
+            buffer_left: 0,
+            apex_left: 0,
+            double_jump_ready: true,
         }
     }
 
@@ -215,6 +214,10 @@ impl PlayerState {
             wall_left,
             wall_right,
             on_ceiling,
+            coyote_left,
+            buffer_left,
+            apex_left,
+            double_jump_ready,
         } = self;
         prev_pos.write_to(sum);
         pos.write_to(sum);
@@ -233,6 +236,10 @@ impl PlayerState {
         sum.write_bool(*wall_left);
         sum.write_bool(*wall_right);
         sum.write_bool(*on_ceiling);
+        sum.write_u8(*coyote_left);
+        sum.write_u8(*buffer_left);
+        sum.write_u8(*apex_left);
+        sum.write_bool(*double_jump_ready);
     }
 }
 
@@ -258,10 +265,7 @@ mod tests {
                 x: v0.x + draw(rng) / 32,
                 y: v0.y + 13_653,
             };
-            let nothing = Obstacles {
-                solids: &[],
-                enclosure: None,
-            };
+            let nothing = Obstacles { solids: &[] };
             move_and_collide(player, &nothing, v0, v1);
             let mut sum = Checksum::new();
             player.write_to(&mut sum);

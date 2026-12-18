@@ -55,7 +55,7 @@ impl SimDisplay {
     }
 
     /// Avance l'horloge de `delta` secondes et simule les pas dus. PROVISOIRE : les entrées sont
-    /// scriptées (droite, puis gauche, puis réapparition ; 120 pas par sens sur l'arène, 480 sur la piste), pour montrer
+    /// scriptées (droite, puis gauche, puis un saut ; 120 pas par sens sur l'arène, 480 sur la piste), pour montrer
     /// l'interpolation. La vraie boucle et les vraies entrées arrivent aux tâches 10 et 11.
     #[func]
     fn update(&mut self, delta: f64) {
@@ -148,9 +148,10 @@ impl SimDisplay {
 }
 
 /// Entrée scriptée provisoire, en fonction du numéro de pas déjà simulé (tâche 11 : à remplacer
-/// par les vraies entrées). Elle va à droite, puis à gauche, puis réapparaît au départ. Sur la
+/// par les vraies entrées). Elle va à droite, puis à gauche, puis saute. Sur la
 /// piste, chaque trajet dure 480 pas (4 320 px à 9 px par pas) : assez pour traverser les 4 000 px
-/// et rester un moment contre chaque bout, sans quoi on ne verrait jamais la caméra bloquée.
+/// et atteindre chaque bout, où la caméra se bloque. Depuis la tâche 5, le stickman sort alors des
+/// limites et revient au départ.
 fn scripted_input(step: u32, arena: ArenaId) -> StepInput {
     let leg = match arena {
         ArenaId::TestArena => 120,

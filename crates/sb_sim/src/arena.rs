@@ -64,12 +64,12 @@ const HEIGHT_PX: i32 = 797;
 const THICKNESS_PX: i32 = 16;
 /// Top of the floor, which lies along the bottom of the frame: under the void there is
 /// nothing left to draw.
-const FLOOR_TOP_PX: i32 = HEIGHT_PX - THICKNESS_PX;
+pub(crate) const FLOOR_TOP_PX: i32 = HEIGHT_PX - THICKNESS_PX;
 
 // Test arena, 1 417 × 797 px (criterion 30). Each element of criterion 31 has its own name.
 const ARENA_WIDTH_PX: i32 = 1417;
 /// Void: a gap in the floor, 80 px wide, nothing below it.
-const VOID_PX: (i32, i32) = (1260, 1340);
+pub(crate) const VOID_PX: (i32, i32) = (1260, 1340);
 /// Long floor, from the left edge to the void, and its short end on the other side.
 const FLOOR: Rect = px_rect(0, FLOOR_TOP_PX, VOID_PX.0, HEIGHT_PX);
 const FLOOR_END: Rect = px_rect(VOID_PX.1, FLOOR_TOP_PX, ARENA_WIDTH_PX, HEIGHT_PX);
@@ -149,7 +149,6 @@ mod tests {
     fn obstacles(arena: &Arena) -> Obstacles<'_> {
         Obstacles {
             solids: arena.solids,
-            enclosure: None,
         }
     }
 
@@ -170,7 +169,7 @@ mod tests {
     }
 
     /// Highest point reached by a jump from the floor at `x`, with plain gravity, through
-    /// the collisions of the arena (gravity is imposed here: it arrives at task 5).
+    /// the collisions of the arena only (the full step is tested in `movement`).
     fn jump_from(x: i32) -> PlayerState {
         let gravity = 13_653;
         let mut p = standing(x);
