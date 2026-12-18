@@ -185,6 +185,11 @@ fn dash(player: &mut PlayerState, input: &StepInput, step: u32) -> bool {
     player.vel = dash_velocity(dir);
     // No reduced gravity after a dash alone (criterion 8).
     player.apex_left = 0;
+    // (H) A dash upwards, diagonals included, closes a coyote time already open, as a jump
+    // does: it never gives one more jump than the same dash from the ground (criterion 6).
+    if dir.vertical == Vertical::Up {
+        player.coyote_left = 0;
+    }
     // (H) A jump kept in memory is dropped: a jump during the dash is always a dash-jump, never
     // kept in memory (spec, edge cases).
     player.buffer_left = 0;
@@ -271,7 +276,8 @@ fn jumps(player: &mut PlayerState, input: &StepInput, obstacles: &Obstacles, ste
         Jump::Ground => {
             player.vel.y = -JUMP_SPEED;
             // Bunnyhop: a jump from the ground in the 5 images after the landing, the buffer
-            // included (criterion 16).
+            // included (criterion 16). (H) The bonus applies to the speed of the moment, not
+            // to the landing speed: below 540 px/s, the run may have sped up since the landing.
             if landed_within(player, step, BUNNYHOP_STEPS) {
                 player.vel.x = bunnyhop(player.vel.x);
             }

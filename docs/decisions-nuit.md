@@ -38,6 +38,8 @@ Ces décisions datent d'avant la nuit, elles sont reprises ici pour avoir une se
 | Composante du dash bloquée par une surface : elle reste nulle jusqu'à la fin du dash, même une fois l'obstacle dépassé (le dash avance avec sa vitesse du moment) | `step`, `movement.rs` (`v1 = v0` pendant le dash) | Recalculer la vitesse depuis `dash_dir` à chaque pas : le stickman repartirait de côté après le haut d'un mur |
 | Atterrissage pendant un dash : `landed_at` est noté (la fenêtre de bunnyhop s'ouvre), la pose reste `Dash` | `step` et `choose_pose`, `movement.rs` | Ne pas noter l'atterrissage pendant le dash |
 | Un dash horizontal ou vers le bas qui quitte un rebord ouvre le coyote time ; seul le dash vers le haut ne l'ouvre pas (critère 6) | Condition `dash_up`, `movement.rs` | Ne jamais ouvrir le coyote time pendant un dash |
+| Un dash vers le haut, diagonales comprises, ferme un coyote time déjà ouvert, comme un saut : il ne donne jamais un saut de plus que le même dash depuis le sol | `dash`, `movement.rs` | Garder la fenêtre ouverte : sol perdu, dash vers le haut, puis saut du sol avec le double saut en réserve |
+| Bunnyhop sous 540 px/s : les 8 % portent sur la vitesse du moment, pas sur celle de l'atterrissage. Atterrissage à 300 px/s, direction tenue, saut à l'image 3 : départ à 583 px/s (540 + 8 %) | Phase des sauts, `jumps`, `movement.rs` | Partir de la vitesse d'atterrissage (324 px/s ici), avec un champ d'état en plus pour la retenir |
 
 ## Effets à connaître avant les essais
 

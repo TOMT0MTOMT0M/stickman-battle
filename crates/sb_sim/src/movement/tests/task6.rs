@@ -357,7 +357,8 @@ fn dash_jump_has_the_reduced_gravity_at_the_apex() {
 }
 
 // Cas limite « dash-saut en l'air » : il utilise le double saut ; impossible s'il est déjà
-// dépensé, et l'appui n'est pas gardé : le dash continue, et rien ne part ensuite.
+// dépensé : l'appui est sans effet, le dash continue, et aucun saut ne part ensuite. (Que
+// l'appui ne soit jamais gardé en mémoire est prouvé par le test suivant, en descente.)
 #[test]
 fn dash_jump_in_the_air_needs_the_double_jump() {
     for s in [1, -1] {
@@ -369,7 +370,7 @@ fn dash_jump_in_the_air_needs_the_double_jump() {
             act(h, NO_V, jump, step == 300)
         });
         let p = &rec[303];
-        assert_eq!((p.pose, p.dash_left, p.buffer_left), (Pose::Dash, 5, 0));
+        assert_eq!((p.pose, p.dash_left), (Pose::Dash, 5));
         assert_eq!(
             p.vel,
             Vec2 {
@@ -839,5 +840,109 @@ fn no_reduced_gravity_after_a_dash_alone() {
     assert_eq!(rec[313].vel.y, 0);
     for step in 314..=320 {
         assert_eq!(gravity_at(&rec, step), GRAVITY, "{step}");
+    }
+}
+
+// Critère 6, coyote time déjà ouvert : sol perdu à la fin du pas 100 en marchant, dash vers le
+// haut (diagonales comprises) au pas 101, appui au pas 102 : double saut, comme après le même
+// dash depuis le sol (H). Contre-épreuve : un dash horizontal au pas 101 garde le coyote
+// time, l'appui au pas 102 est un saut du sol. Aux deux bords du vide.
+#[test]
+fn an_upward_dash_closes_the_coyote_time() {
+    for (x, h) in [(1240, R), (1360, L)] {
+        let back = if h == R { L } else { R };
+        for (dash_h, dash_v, pose, speed) in [
+            (N, UP, Pose::DoubleJump, DOUBLE_JUMP_SPEED),
+            (h, UP, Pose::DoubleJump, DOUBLE_JUMP_SPEED),
+            (back, UP, Pose::DoubleJump, DOUBLE_JUMP_SPEED),
+            (h, NO_V, Pose::Jump, JUMP_SPEED),
+        ] {
+            let mut game = walk_off(x, h, 100);
+            let p = adv(&mut game, dash_to(dash_h, dash_v));
+            assert_eq!(p.pose, Pose::Dash);
+            let expected_coyote = if dash_v == UP { 0 } else { COYOTE_STEPS - 1 };
+            assert_eq!(
+                p.coyote_left, expected_coyote,
+                "{h:?} {dash_h:?} {dash_v:?}"
+            );
+            let p = adv(&mut game, inp(N, TAP));
+            assert_eq!(
+                (p.pose, p.vel.y),
+                (pose, -speed + GRAVITY),
+                "{h:?} {dash_h:?} {dash_v:?}"
+            );
+            assert_eq!(p.double_jump_ready, pose == Pose::Jump);
+        }
+    }
+}
+
+// Cas limite « saut pressé pendant un dash », buffer déjà rempli : appui en descente au pas
+// 300 (le sol est prévu), dash vers le bas au pas 301, qui vide le buffer (H). Le sol est
+// atteint au pas 302 et aucun saut ne part, alors que le buffer seul aurait fait sauter.
+#[test]
+fn a_dash_empties_the_jump_buffer() {
+    for h in [N, L, R] {
+        let mut game = at(ArenaId::TestTrack, 299, 2000, FLOOR_TOP_PX - 60);
+        game.player_mut(0).vel.y = MAX_FALL;
+        let rec = play(&mut game, 312, |step| match step {
+            300 => inp(N, TAP),
+            301 => dash_to(h, DOWN),
+            _ => idle(),
+        });
+        assert_eq!(rec[300].buffer_left, BUFFER_STEPS, "{h:?}");
+        assert_eq!((rec[301].pose, rec[301].buffer_left), (Pose::Dash, 0));
+        assert!(rec[302].on_ground && rec[302].landed_at == 302);
+        assert!(
+            rec[301..]
+                .iter()
+                .all(|p| !matches!(p.pose, Pose::Jump | Pose::DoubleJump)),
+            "{h:?}"
+        );
+    }
+}
+
+// Cas limite « direction inverse au-dessus de 540 px/s », en l'air : le freinage normal de
+// 135 px/s par image (34 560 unités), sans la règle de l'excès. À droite et à gauche.
+#[test]
+fn opposite_direction_above_540_in_the_air() {
+    for s in [1, -1] {
+        for (start, expected) in [
+            (864 * PX, [186_624, 152_064, 117_504, 82_944]),
+            (DASH_SPEED, [375_040, 340_480, 305_920, 271_360]),
+        ] {
+            let mut game = at(ArenaId::TestTrack, 0, 2000, 300);
+            game.player_mut(0).vel.x = s * start;
+            let rec = play(&mut game, 4, |_| inp(towards(-s), NONE));
+            let vx: Vec<i32> = rec[1..].iter().map(|p| p.vel.x).collect();
+            assert_eq!(vx, expected.map(|v| s * v), "{s} {start}");
+            assert!(rec[1..].iter().all(|p| !p.on_ground));
+        }
+    }
+}
+
+// Critère 16 sous 540 px/s (H) : le bonus porte sur la vitesse du moment, pas sur celle de
+// l'atterrissage. Atterrissage à 300 px/s, direction tenue : un saut à l'image 1 part à 324
+// (300 + 8 %), un saut à l'image 3, après deux images de course (480, puis 540), part à 583.
+#[test]
+fn bunnyhop_below_540_uses_the_speed_of_the_moment() {
+    for s in [1, -1] {
+        for (image, take_off) in [(1, 82_944), (3, 149_299)] {
+            let mut game = at(ArenaId::TestTrack, 299, 2000, FLOOR_TOP_PX);
+            (game.player_mut(0).vel.x, game.player_mut(0).landed_at) = (s * 300 * PX, 299);
+            let press = 299 + image;
+            let rec = play(&mut game, press, |step| {
+                inp(towards(s), if step == press { TAP } else { NONE })
+            });
+            let at = usize::try_from(press).unwrap();
+            if image == 3 {
+                assert_eq!(
+                    (rec[300].vel.x, rec[301].vel.x),
+                    (s * 480 * PX, s * RUN_SPEED)
+                );
+            }
+            assert_eq!(rec[at].pose, Pose::Jump);
+            assert!(left_at_speed(&rec, at, s * take_off), "{s} {image}");
+            assert_eq!(take_off / PX, if image == 1 { 324 } else { 583 });
+        }
     }
 }

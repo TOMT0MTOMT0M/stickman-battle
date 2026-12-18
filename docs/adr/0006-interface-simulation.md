@@ -259,7 +259,7 @@ La somme change à chaque tâche qui ajoute un champ. C'est sans conséquence ju
 
 - Le point 5 est devenu la vraie recharge : elle baisse de 1 à la fin de chaque pas, celui du dash compris.
 - Champ ajouté : `dash_left` (`u8`, comme prévu au tableau). `PlayerState` fait toujours 56 octets (l'alignement absorbe l'octet), soit 488 octets à 8 joueurs.
-- Ordre d'un pas : `prev_pos`, regard, dash, sauts, gravité et vitesse, collisions, fin du dash, détection des surfaces, pose, recharge, limites.
+- Ordre d'un pas : `prev_pos`, regard, dash, sauts, gravité et vitesse, collisions horizontales puis verticales suivies de la détection des surfaces, fin du dash, effets des nouveaux contacts (coyote time, double saut, atterrissage), pose, recharge, limites.
 - **Reste factice jusqu'à la tâche 7a** : le refus faute de place. Le refus factice « avec Bas » a disparu, `dash_refused_at` reste donc à 0. En attendant, un dash vers le bas au sol est bloqué par le sol : le stickman ne bouge pas, montre la pose `Dash` 9 images et consomme la recharge ; en l'air, il descend de 240 px ou jusqu'au sol, puis finit sa durée sur place. En diagonale vers le bas au sol, seule la composante horizontale reste.
 - Les poses `Slide`, `WallSlide`, `WallJump` et `Ceiling` ne sont pas encore produites (tâches 7a et 7b).
 
