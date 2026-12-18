@@ -42,6 +42,16 @@ var _refusal_sounds_played := 0
 var _sound_player := AudioStreamPlayer.new()
 ## Vitesse horizontale du joueur 0 en px/s, en haut à gauche (F3). Outil de mise au point.
 var _speed_label := Label.new()
+## Message de F5 (chemin du fichier, ou pourquoi rien n'est écrit), en bas à gauche. Gris
+## d'interface, comme F3 : ni danger, ni objectif.
+var _notice_label := Label.new()
+## Instant (ms, Time.get_ticks_msec) où le message disparaît. Affichage seulement.
+var _notice_until_ms := 0
+const NOTICE_MS := 8000
+## Dossier des replays (critère 22), et résultat du dernier F5 (dictionnaire de
+## SimDisplay.save_recording, lu par les tests).
+const REPLAY_DIR := "user://replays"
+var _last_save := {}
 
 @onready var _camera: Camera2D = $Camera
 @onready var _bands: Node2D = $BandsLayer/Bands
@@ -59,6 +69,13 @@ func _ready() -> void:
 	_speed_label.add_theme_font_size_override("font_size", 36)
 	_speed_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_speed_label)
+	_notice_label.visible = false
+	_notice_label.position = Vector2(32, 940)
+	_notice_label.custom_minimum_size = Vector2(1856, 0)
+	_notice_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_notice_label.add_theme_font_size_override("font_size", 28)
+	_notice_label.add_theme_color_override("font_color", BODY_BOX)
+	hud.add_child(_notice_label)
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_bands.color = BACKGROUND
 	_start_game(0)
@@ -82,6 +99,8 @@ func _start_game(arena: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if _notice_label.visible and Time.get_ticks_msec() >= _notice_until_ms:
+		_notice_label.visible = false
 	if _crashed:
 		return
 	if not _sim.update(delta, _reader):
@@ -129,11 +148,23 @@ func _input(event: InputEvent) -> void:
 			_start_game(1 - _arena)
 		elif event.physical_keycode == KEY_F3:
 			_speed_label.visible = not _speed_label.visible
+		elif event.physical_keycode == KEY_F5:
+			_save_recording()
 		elif event.physical_keycode == KEY_F11:
 			# Plein écran fenêtré (réglage de project.godot) ou fenêtre.
 			var window := get_window()
 			var full := window.mode == Window.MODE_FULLSCREEN
 			window.mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
+
+
+## F5 : le pont écrit la partie en cours, depuis son début, dans le dossier des replays (toute la
+## logique est dans sb_godot) ; ici on ne fait qu'afficher son message.
+func _save_recording() -> void:
+	_last_save = _sim.save_recording(ProjectSettings.globalize_path(REPLAY_DIR))
+	_notice_label.text = _last_save["message"]
+	_notice_label.visible = true
+	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS
+	print(_last_save["message"])
 
 
 func _draw() -> void:

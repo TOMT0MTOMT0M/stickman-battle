@@ -3,6 +3,7 @@
 mod game_loop;
 mod input;
 mod input_reader;
+mod recording;
 
 use godot::prelude::*;
 
