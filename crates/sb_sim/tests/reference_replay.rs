@@ -17,8 +17,10 @@
 //! Ce n'est pas un test désactivé : avec la variable, le même test fait d'abord rejouer le
 //! parcours au pilote (`reference_replay/pilot.rs`, qui vise des positions et s'adapte aux
 //! nouvelles valeurs), réécrit les fichiers `reference_replay/*.txt` avec les nouvelles sommes,
-//! puis fait toutes les vérifications habituelles sur ces fichiers. Monter `sb_sim::SIM_VERSION`
-//! avant (ADR 0002), et relire le diff : les entrées changent peu, les sommes changent toutes.
+//! puis fait toutes les vérifications habituelles sur ces fichiers. Seule la valeur `1` enregistre,
+//! et jamais quand la variable `CI` est définie. Monter `sb_sim::SIM_VERSION` avant (ADR 0002),
+//! recopier aussi les valeurs figées du test long (`FROZEN_LONG_RUN`, `determinism.rs`), et
+//! relire le diff : les entrées changent peu, les sommes changent toutes.
 //!
 //! Format d'un fichier, ligne par ligne (`#` : commentaire) :
 //!
@@ -41,8 +43,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use sb_sim::{
-    ArenaId, Direction, MiniGame, PlayerView, Pose, Rect, SIM_VERSION, SLIDE_HEIGHT, Sandbox,
-    StepInput, UNITS_PER_PIXEL, Vec2,
+    ArenaId, BODY_HEIGHT, Direction, MiniGame, PlayerView, Pose, Rect, SIM_VERSION, SLIDE_HEIGHT,
+    Sandbox, StepInput, UNITS_PER_PIXEL, Vec2,
 };
 
 /// Environment variable that records the replay again before checking it.
@@ -69,6 +71,8 @@ const PX: i32 = UNITS_PER_PIXEL;
 const APEX_GRAVITY_STEP: i32 = (1600 * PX + 30) / 60;
 /// Wall slide fall limit, 260 px/s (criterion 21).
 const WALL_SLIDE_SPEED: i32 = 260 * PX;
+/// Running speed, 540 px/s: a dash that ends without a jump comes back to it (criteria 1, 13).
+const RUN_SPEED: i32 = 540 * PX;
 /// Bunnyhop cap, 864 px/s (criterion 16).
 const BUNNYHOP_CAP: i32 = 864 * PX;
 /// Bunnyhop window, 5 images after the landing (criterion 16).
@@ -362,7 +366,7 @@ fn standing_box(view: &PlayerView) -> Rect {
     Rect {
         min: Vec2 {
             x: view.pos.x - half,
-            y: view.pos.y - 96 * PX,
+            y: view.pos.y - BODY_HEIGHT,
         },
         max: Vec2 {
             x: view.pos.x + half,
@@ -454,25 +458,27 @@ impl Coverage {
                     self.dash_directions.push(bits);
                 }
             }
-            self.add(
-                "dash-jump on the ground",
-                started && v.pose == Pose::Jump && prev.pose == Pose::Dash,
-            );
+            // A dash-jump keeps the speed of the dash: above 540 px/s, which rules out a plain
+            // jump at the step after the last image of a dash (the pose is still `Dash` there,
+            // but the end of the dash has brought the speed back to 540 px/s).
+            let dash_jump = jump_started
+                && prev.pose == Pose::Dash
+                && input.jump.pressed
+                && v.vel.x.abs() > RUN_SPEED;
+            self.add("dash-jump on the ground", dash_jump && v.pose == Pose::Jump);
             self.add(
                 "dash-jump in the air",
-                started && v.pose == Pose::DoubleJump && prev.pose == Pose::Dash,
+                dash_jump && v.pose == Pose::DoubleJump,
             );
+            let bunnyhop = started
+                && v.pose == Pose::Jump
+                && v.landed_at != 0
+                && step - v.landed_at <= BUNNYHOP_STEPS
+                && v.vel.x.abs() > prev.vel.x.abs();
+            self.add("bunnyhop jump", bunnyhop);
             self.add(
-                "bunnyhop jump",
-                started
-                    && v.pose == Pose::Jump
-                    && v.landed_at != 0
-                    && step - v.landed_at <= BUNNYHOP_STEPS
-                    && v.vel.x.abs() > prev.vel.x.abs(),
-            );
-            self.add(
-                "bunnyhop at 864 px/s on the track",
-                replay.arena == ArenaId::TestTrack && v.vel.x.abs() == BUNNYHOP_CAP,
+                "bunnyhop jump leaving at 864 px/s on the track",
+                bunnyhop && replay.arena == ArenaId::TestTrack && v.vel.x.abs() == BUNNYHOP_CAP,
             );
             self.add("slide started", started && v.pose == Pose::Slide);
             self.add(
@@ -590,7 +596,13 @@ fn pose_name(pose: Pose) -> &'static str {
 
 #[test]
 fn reference_replay_matches_its_frozen_checksums() {
-    let record = std::env::var_os(RECORD_VAR).is_some();
+    // Records only for the exact value 1, and never in CI: there, the frozen values would be
+    // rewritten, then compared with themselves.
+    let record = std::env::var(RECORD_VAR).is_ok_and(|value| value == "1");
+    assert!(
+        !(record && std::env::var_os("CI").is_some()),
+        "{RECORD_VAR}=1 rewrites the frozen checksums: it is refused when CI is set"
+    );
     let mut coverage = Coverage::default();
     for (arena, file) in SESSIONS {
         let path = replay_dir().join(file);

@@ -18,6 +18,8 @@ L'état complet reste privé à `sb_sim`. Godot ne lit qu'une copie réduite, `P
 
 ```rust
 pub const MAX_PLAYERS: usize = 8;
+/// Version of the simulation rules (ADR 0002), added at task 12.
+pub const SIM_VERSION: u32 = 1;
 
 pub trait MiniGame: Clone {
     /// One simulation step. `inputs[slot]` ; panics if the length is not the player count.

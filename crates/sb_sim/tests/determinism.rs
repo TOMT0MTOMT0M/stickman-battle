@@ -2,7 +2,8 @@
 //! l'interface publique seule.
 
 use sb_sim::{
-    ArenaId, Button, Direction, Horizontal, MAX_PLAYERS, MiniGame, Sandbox, StepInput, Vertical,
+    ArenaId, Button, Direction, Horizontal, MAX_PLAYERS, MiniGame, SIM_VERSION, Sandbox, StepInput,
+    Vertical,
 };
 
 const SEED: u64 = 0x5eed_0001;
@@ -167,13 +168,44 @@ fn replay(game: &mut Sandbox, inputs: &[Vec<StepInput>], last: u32) -> Vec<u64> 
     sums
 }
 
+/// FNV-1a 64 of the checksums of a run, little-endian bytes, one after the other.
+fn digest(sums: &[u64]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in sums.iter().flat_map(|sum| sum.to_le_bytes()) {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Frozen values of the long run, for `SIM_VERSION` 1: checksum of the state after step
+/// 3 600, and `digest` of the 3 600 checksums, one per step. The same on Windows and Linux,
+/// in debug and in release (criterion 26), with 8 players, as the CI checks.
+///
+/// After a change of the simulation (a rule, a value, a rounding: bump `SIM_VERSION`, ADR
+/// 0002), the failure message of `long_run_with_eight_players_is_deterministic` prints the
+/// new values to copy here, with the new version in the `assert_eq!` next to them.
+const FROZEN_LONG_RUN: [(ArenaId, u64, u64); 2] = [
+    (
+        ArenaId::TestArena,
+        0xe8e3_a935_6533_5d65,
+        0xe722_002d_5137_7d67,
+    ),
+    (
+        ArenaId::TestTrack,
+        0xdbd2_625f_3c13_ad3d,
+        0xf791_4027_3864_767d,
+    ),
+];
+
 // Spec 001, tests attendus, et ADR 0002 : 8 joueurs, dans l'arène et sur la piste, 3 600 pas
 // d'entrées tirées à graine fixe (une minute de jeu). Deux exécutions identiques, même somme à
 // chaque pas et même état ; puis sauvegarde au pas 1 800, suite de la partie, restauration et
-// reprise : mêmes sommes, même état. Enfin, comme le ferait un rollback, la sauvegarde est
-// reprise après une suite jouée avec d'autres entrées : la reprise ne garde aucune trace de la
-// branche abandonnée. Les entrées passent par le format compact (`to_bits`, `from_bits`),
-// comme dans un replay ou sur le réseau.
+// reprise : mêmes sommes, même état. Puis un rollback : une partie sauvegardée au pas 1 800
+// joue elle-même 120 pas d'une autre branche, est écrasée par la sauvegarde (`clone_from`) et
+// reprend avec les vraies entrées : mêmes sommes, même état, et la sauvegarde n'a pas bougé.
+// Enfin, la somme de l'état au dernier pas et l'empreinte des 3 600 sommes sont figées, pour
+// que la CI compare Windows et Linux à 8 joueurs. Les entrées passent par le format compact
+// (`to_bits`, `from_bits`), comme dans un replay ou sur le réseau.
 #[test]
 fn long_run_with_eight_players_is_deterministic() {
     let inputs: Vec<Vec<StepInput>> = long_inputs(LONG_SEED)
@@ -186,24 +218,11 @@ fn long_run_with_eight_players_is_deterministic() {
         .collect();
     let other = long_inputs(LONG_SEED + 1);
     let middle = LONG_STEPS / 2;
+    let mut actual = Vec::new();
     for arena in [ArenaId::TestArena, ArenaId::TestTrack] {
         let mut a = Sandbox::new(MAX_PLAYERS, SEED, arena);
         let mut b = Sandbox::new(MAX_PLAYERS, SEED, arena);
-        let mut poses = [0_u32; 11];
-        let mut respawns = 0;
-        let mut first_a = Vec::new();
-        while a.step() < middle {
-            let before: Vec<_> = (0..MAX_PLAYERS).map(|slot| a.view(slot)).collect();
-            a.advance(&inputs[a.step() as usize]);
-            first_a.push(a.checksum());
-            for (slot, was) in before.iter().enumerate() {
-                let view = a.view(slot);
-                poses[view.pose as usize] += 1;
-                respawns += u32::from(
-                    view.pos == a.arena().spawn && view.prev_pos == view.pos && was.pos != view.pos,
-                );
-            }
-        }
+        let first_a = replay(&mut a, &inputs, middle);
         let first_b = replay(&mut b, &inputs, middle);
         assert_eq!(first_a.len(), middle as usize);
         assert_eq!(first_a, first_b, "{arena:?}");
@@ -224,24 +243,75 @@ fn long_run_with_eight_players_is_deterministic() {
         );
         assert_eq!(restored, a, "{arena:?}");
 
-        // Another branch from the save, then back to the save and the real inputs.
-        let mut branch = saved.clone();
-        let branch_sums = replay(&mut branch, &other, middle + 120);
+        // Rollback: the live game plays another branch, then the save is loaded into it.
+        let mut live = Sandbox::new(MAX_PLAYERS, SEED, arena);
+        replay(&mut live, &inputs, middle);
+        let save = live.clone();
+        let branch_sums = replay(&mut live, &other, middle + 120);
         assert_ne!(
             branch_sums,
             tail_a[..120],
             "{arena:?}: the branch must differ"
         );
-        let mut rolled_back = saved;
-        assert_eq!(
-            replay(&mut rolled_back, &inputs, LONG_STEPS),
-            tail_a,
-            "{arena:?}"
-        );
-        assert_eq!(rolled_back, a, "{arena:?}");
+        assert_eq!(save, saved, "{arena:?}: the branch moved the save");
+        live.clone_from(&save);
+        assert_eq!(live.step(), middle);
+        assert_eq!(replay(&mut live, &inputs, LONG_STEPS), tail_a, "{arena:?}");
+        assert_eq!(live, a, "{arena:?}");
 
-        // The run is not idle: every pose possible in this arena is reached in the first
-        // half, and players leave the bounds and come back to the start.
+        let all: Vec<u64> = first_a.iter().chain(&tail_a).copied().collect();
+        assert_eq!(all.len(), LONG_STEPS as usize);
+        actual.push((arena, a.checksum(), digest(&all)));
+    }
+
+    // Frozen values, the same on every platform and in every build.
+    assert_eq!(
+        SIM_VERSION, 1,
+        "new simulation version: freeze the new values below"
+    );
+    let new_values: String = actual
+        .iter()
+        .map(|(arena, state, digest)| {
+            format!("    (ArenaId::{arena:?}, 0x{state:016x}, 0x{digest:016x}),\n")
+        })
+        .collect();
+    assert_eq!(
+        actual, FROZEN_LONG_RUN,
+        "the long run changed. If the simulation changed on purpose (SIM_VERSION bumped), \
+         copy into FROZEN_LONG_RUN:\n{new_values}"
+    );
+}
+
+/// Seeds of `long_runs_reach_every_pose`: one run of 3 600 steps per seed and per arena.
+const COVERAGE_SEEDS: u64 = 5;
+
+// Le test long n'est pas à vide : sur `COVERAGE_SEEDS` tirages de 3 600 pas à 8 joueurs
+// (graines 2026 à 2030, celle du test long comprise), chaque pose possible dans l'arène est
+// vue et des joueurs sortent des limites et reviennent au départ. Les compteurs sont cumulés
+// sur plusieurs tirages, comme dans le test du mouvement de la crate : un changement de règle
+// sans défaut ne peut pas faire tomber un compteur à 0 par le hasard d'un seul tirage.
+#[test]
+fn long_runs_reach_every_pose() {
+    for arena in [ArenaId::TestArena, ArenaId::TestTrack] {
+        let mut poses = [0_u32; 11];
+        let mut respawns = 0;
+        for seed in LONG_SEED..LONG_SEED + COVERAGE_SEEDS {
+            let inputs = long_inputs(seed);
+            let mut game = Sandbox::new(MAX_PLAYERS, SEED, arena);
+            for step in &inputs {
+                let before: Vec<_> = (0..MAX_PLAYERS).map(|slot| game.view(slot)).collect();
+                game.advance(step);
+                for (slot, was) in before.iter().enumerate() {
+                    let view = game.view(slot);
+                    poses[view.pose as usize] += 1;
+                    respawns += u32::from(
+                        view.pos == game.arena().spawn
+                            && view.prev_pos == view.pos
+                            && was.pos != view.pos,
+                    );
+                }
+            }
+        }
         println!("{arena:?}: steps per pose {poses:?}, respawns {respawns}");
         let track = arena == ArenaId::TestTrack;
         for (pose, &n) in poses.iter().enumerate() {

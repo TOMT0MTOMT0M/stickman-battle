@@ -252,6 +252,17 @@ impl Pilot {
         self.settle();
     }
 
+    /// Right after a dash is triggered: jump while the pose is still `Dash`, at dash speed,
+    /// keeping `input` (a dash-jump, criterion 14).
+    fn jump_while_dashing(&mut self, input: StepInput) {
+        let v = self.view();
+        assert!(
+            v.pose == Pose::Dash && v.vel.x.abs() > RUN_SPEED,
+            "pilot: no dash to jump from: {v:?}"
+        );
+        self.step(with_jump(input, TAP));
+    }
+
     fn wait_respawn(&mut self, mut input: impl FnMut(&PlayerView) -> StepInput) {
         let spawn = self.game.arena().spawn;
         let mut away = false;
@@ -448,8 +459,7 @@ fn track_tour(p: &mut Pilot) {
 
     p.note("dash right on the ground, jump during the dash: dash-jump");
     p.step(with_dash(go(H::Right, V::None)));
-    p.repeat(3, go(H::Right, V::None));
-    p.step(with_jump(go(H::Right, V::None), TAP));
+    p.jump_while_dashing(go(H::Right, V::None));
     p.settle();
 
     p.note("air dash down-right");
@@ -459,8 +469,7 @@ fn track_tour(p: &mut Pilot) {
     p.note("dash up-right from the ground, jump during the dash: dash-jump in the air");
     p.wait_dash_ready();
     p.step(with_dash(go(H::Right, V::Up)));
-    p.repeat(3, go(H::Right, V::Up));
-    p.step(with_jump(idle(), TAP));
+    p.jump_while_dashing(go(H::Right, V::Up));
     p.settle();
 
     p.note("air dash down");
