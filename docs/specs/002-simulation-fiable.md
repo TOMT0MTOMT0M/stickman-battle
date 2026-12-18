@@ -45,7 +45,7 @@ Vocabulaire :
 10. À la fin d'une session de test de synchronisation sans délai d'entrée, la somme du jeu est celle d'une partie jouée d'une traite avec les mêmes entrées, pas par pas.
 11. Le test mord : un jeu fautif écrit exprès dans les tests fait échouer la session avec `MismatchedChecksum`. Deux fautes au moins : un compteur gardé hors de l'état sauvegardé (il compte dans la somme mais n'est pas restauré), et un jeu dont le clone oublie un champ.
 12. Prédiction fausse, sans GGRS dans la boucle : sur 3 600 pas d'entrées tirées à 8 joueurs, à chaque image on sauvegarde, on avance de 1 à 8 pas avec les entrées prédites par `HeldPredictor` pour les joueurs distants, on recharge, puis on rejoue avec les vraies entrées. Tout passe par `apply_requests`. Les sommes à chaque pas sont celles d'une partie jouée d'une traite. Le test vérifie aussi qu'au moins une prédiction était fausse et qu'elle a changé une somme avant la correction, sinon il ne prouve rien.
-13. Coût du rollback, en release : pour 8 joueurs, 1 chargement, 8 sauvegardes et 9 pas, exécutés par `apply_requests` avec de vraies `GameStateCell`, prennent moins de 2 ms (H) en médiane sur 1 000 répétitions, soit un huitième d'une image de 16,7 ms. Le test affiche la mesure ; elle est notée dans la PR, sous Windows et Linux. En debug, le test mesure et affiche sans limite.
+13. Coût du rollback, en release : pour 8 joueurs, 1 chargement, 8 sauvegardes et 9 pas, exécutés par `apply_requests` avec de vraies `GameStateCell`, prennent moins de 2 ms (H) en médiane sur 1 000 répétitions, soit un huitième d'une image de 16,7 ms. Le même test mesure aussi une image sans rollback (1 sauvegarde et 1 pas), qui clone le jeu une fois de plus pour pouvoir le remettre en cas d'erreur (ADR 0007) : même limite. Le test affiche les mesures ; elles sont notées dans la PR, sous Windows et Linux. En debug, le test mesure et affiche sans limite.
 
 ### Replays (`sb_replay`, ADR 0008)
 
@@ -74,7 +74,7 @@ Vocabulaire :
 | Avance avec un nombre d'entrées différent de `players` | Erreur, sans appeler `advance` (qui paniquerait) |
 | Entrée au statut `Disconnected` | Entrée vide pour ce joueur. Ce que devient le stickman d'un joueur parti est une question de design du jalon 3 |
 | Délai d'entrée de 2 images | Les deux premiers pas reçoivent l'entrée vide ; la session reste cohérente |
-| Entrée prédite sans entrée précédente | GGRS prend l'entrée vide, le prédicteur n'est pas appelé |
+| Entrée prédite sans entrée précédente | GGRS prend l'entrée vide, le prédicteur n'est pas appelé. Lu dans le code de `ggrs` 0.13.0 ; ici, seul « l'entrée par défaut est l'entrée vide » est testé (critère 4). Le test de bout en bout demande une session P2P, donc le jalon 3 |
 | `pressed` vrai et `held` faux (appui court), prédit | `pressed` et `held` à faux : rien n'est inventé |
 | Replay de 0 pas | Valide : en-tête, aucune plage, aucun point de contrôle, empreinte du fichier |
 | Plage de plus de 65 535 pas identiques | Coupée en plusieurs plages |
