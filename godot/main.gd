@@ -1,5 +1,6 @@
 extends Node2D
-## Affiche l'arène et la boîte des joueurs. Godot ne décide rien : tout vient du pont (SimDisplay),
+## Affiche l'arène, le squelette des joueurs et leur trait de recharge (boîte avec F1). Godot ne
+## décide rien : tout vient du pont (SimDisplay),
 ## en px de simulation. La caméra applique le zoom et suit le joueur 0 à l'horizontale (calcul dans
 ## le pont, `camera_center_px`). Les bandes autour de la zone de jeu sont dessinées par bands.gd
 ## (étirement `canvas_items` + `expand`, project.godot) : voir ce fichier pour la raison.
@@ -10,8 +11,7 @@ const BACKGROUND := Color("#1E2230")
 const SOLID := Color("#F2F2F2")
 ## Boîte de debug : gris d'interface, ni danger, ni objectif, ni couleur de joueur.
 const BODY_BOX := Color("#8A90A0")
-## Repère provisoire des pieds (cyan J1, ADR 0005) en attendant le squelette (tâche 9).
-const FEET_MARK := Color("#22D3EE")
+const StickmanDraw := preload("res://stickman_draw.gd")
 
 var _sim := SimDisplay.new()
 var _zoom: float = SimDisplay.display_zoom()
@@ -21,6 +21,9 @@ var _arena := 0
 ## Lus une seule fois au lancement (ADR 0006, section 4), puis seulement dessinés.
 var _frame := Rect2()
 var _solids: Array[Rect2] = []
+## Pose lue (SimDisplay.player_pose) pour chaque stickman au dernier dessin : display_smoke.gd
+## vérifie que le dessin lit bien la pose exposée.
+var _drawn_pose: Array[int] = []
 
 @onready var _camera: Camera2D = $Camera
 @onready var _bands: Node2D = $BandsLayer/Bands
@@ -76,7 +79,21 @@ func _draw() -> void:
 	draw_rect(_frame, BACKGROUND)
 	for solid in _solids:
 		draw_rect(solid, SOLID)
+	_drawn_pose.resize(_sim.player_count())
 	for slot in _sim.player_count():
-		draw_circle(_sim.player_feet_px(slot), 5.0 / _zoom, FEET_MARK)
+		# Pose et taille de boîte du dernier pas, position interpolée (critère 38) : tout est lu
+		# dans le pont, rien n'est décidé ici.
+		_drawn_pose[slot] = _sim.player_pose(slot)
+		StickmanDraw.draw_skeleton(self, _sim.player_skeleton(slot), _sim.slot_color(slot),
+				_sim.slot_far_color(slot))
+		StickmanDraw.draw_recharge_bar(self, _sim.player_recharge_bar_px(slot),
+				_sim.player_recharge_fill(slot), SimDisplay.stroke_px(), _bar_color(slot),
+				_sim.slot_far_color(slot))
 		if _show_box:
 			draw_rect(_sim.player_box_px(slot), BODY_BOX, false, 2.0 / _zoom)
+
+
+## Couleur du trait de recharge du dash (critère 37) : celle du joueur. Un seul endroit à changer
+## pour le clignotement gris du dash refusé (tâche 11, d'après dash_refused_at / dash_early_at).
+func _bar_color(slot: int) -> Color:
+	return _sim.slot_color(slot)

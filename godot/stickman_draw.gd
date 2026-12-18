@@ -1,0 +1,45 @@
+extends RefCounted
+## Trace le stickman à partir de ce que le pont lui donne (SimDisplay.player_skeleton, ou
+## preview_skeleton pour les planches). Aucune règle ici : les points, les épaisseurs et les
+## couleurs viennent de Rust (crates/sb_godot/src/skeleton.rs) ; ce fichier ne fait que tracer
+## des traits à bouts ronds et un disque. Tout est opaque (guide de style : jamais de
+## transparence pour les membres éloignés).
+
+
+## Une polyligne épaisse à bouts et jointures arrondis, en coordonnées de simulation. Segment par
+## segment, avec un disque à chaque point : draw_polyline fait des pointes (jointure en onglet)
+## aux angles aigus des genoux et des coudes.
+static func stroke(canvas: CanvasItem, points: PackedVector2Array, width: float, color: Color) -> void:
+	for i in range(points.size() - 1):
+		canvas.draw_line(points[i], points[i + 1], color, width, true)
+	for point in points:
+		canvas.draw_circle(point, width / 2.0, color)
+
+
+## Membres éloignés d'abord, dans la teinte sombre ; puis cou, torse et tête ; puis les membres
+## proches (jambe, bras). `skeleton` : le dictionnaire de SimDisplay.
+static func draw_skeleton(canvas: CanvasItem, skeleton: Dictionary, color: Color, far_color: Color) -> void:
+	if skeleton.is_empty():
+		return
+	var width: float = skeleton["stroke"]
+	for line: PackedVector2Array in skeleton["far"]:
+		stroke(canvas, line, width, far_color)
+	for line: PackedVector2Array in skeleton["body"]:
+		stroke(canvas, line, width, color)
+	canvas.draw_circle(skeleton["head"], skeleton["head_radius"], color)
+	for line: PackedVector2Array in skeleton["near"]:
+		stroke(canvas, line, width, color)
+
+
+## Trait de recharge du dash : `bar` = [début, fin] (SimDisplay.player_recharge_bar_px), `fill`
+## dans [0, 1]. Le trait est plein quand le dash est prêt ; sinon la partie vide reste visible
+## dans la teinte sombre. `color` est un paramètre pour que la tâche 11 puisse le faire
+## clignoter en gris (dash refusé).
+static func draw_recharge_bar(canvas: CanvasItem, bar: PackedVector2Array, fill: float, width: float,
+		color: Color, empty_color: Color) -> void:
+	if bar.size() != 2:
+		return
+	if fill < 1.0:
+		stroke(canvas, bar, width, empty_color)
+	if fill > 0.0:
+		stroke(canvas, PackedVector2Array([bar[0], bar[0].lerp(bar[1], fill)]), width, color)
