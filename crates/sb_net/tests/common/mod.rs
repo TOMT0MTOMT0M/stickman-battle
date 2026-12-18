@@ -2,10 +2,13 @@
 //! d'« entrées tirées ». Graine fixe, entrées différentes pour chaque joueur, touches tenues
 //! sur plusieurs pas, uniquement des entrées valides. Même loi que `long_inputs` dans
 //! `crates/sb_sim/tests/determinism.rs`, réécrite ici car les tirages de `sb_sim::Rng` sont
-//! privés et `sb_sim` ne change pas. Aussi : la construction à la main des requêtes de GGRS.
+//! privés et `sb_sim` ne change pas. Aussi : la construction à la main des requêtes de GGRS, et
+//! la conduite d'une session de test de synchronisation (`sync`).
 
 // Chaque fichier de test n'utilise qu'une partie de ce module.
 #![allow(dead_code)]
+
+pub mod sync;
 
 use ggrs::{Frame, GameStateCell, GgrsRequest, InputStatus};
 use sb_net::{NetInput, Request};
