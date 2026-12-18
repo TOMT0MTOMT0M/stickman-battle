@@ -51,6 +51,8 @@ jobs:
         run: cargo test --locked --workspace
       - name: Test the simulation (release)
         run: cargo test --locked -p sb_sim --release
+      - name: Test the rollback and the replays (release)
+        run: cargo test --locked -p sb_net -p sb_replay --release
       - name: Install Godot
         run: |
           zip="Godot_v${GODOT_VERSION}_${{ matrix.godot }}.zip"

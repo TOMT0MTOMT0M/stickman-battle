@@ -68,7 +68,7 @@ Gauche + droite : la dernière pressée gagne. C'est résolu à la lecture des e
 | Godot | 4.7.2 | Passage à 4.8 uniquement par un nouvel ADR, quand godot-rust la prendra en charge |
 | `godot` | 0.5.6 | Feature `api-4-7` |
 | Rust | 1.100.1 dans `rust-toolchain.toml` | `rust-version = "1.94"` dans le workspace, minimum demandé par `godot` |
-| `ggrs` | 0.13.0 | Ajoutée au jalon 2 |
+| `ggrs` | 0.13.0 | Ajoutée au jalon 2 (spec 002, tâche 1), dans `sb_net` seulement, sans feature |
 | `steamworks` | 0.13.1 | Ajoutée au jalon 3 |
 
 `Cargo.lock` est versionné.

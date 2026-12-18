@@ -32,6 +32,7 @@ GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier
 ## Commandes
 
 - Tests de la simulation : `cargo test -p sb_sim`
+- Test de synchronisation GGRS et replays : `cargo test -p sb_net -p sb_replay` (la CI les lance aussi avec `--release`)
 - Lint : `cargo clippy --workspace --all-targets -- -D warnings`
 - Formatage : `cargo fmt --all`
 - Garde-fous de `sb_sim` (flottants, `HashMap`) : `bash scripts/ci/check-no-floats.sh`, et `bash scripts/ci/test-guards.sh` pour vérifier qu'ils mordent
