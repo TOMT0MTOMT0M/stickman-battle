@@ -6,6 +6,7 @@ extends Node
 ## vrai clavier). Chaque image écrit une ligne « CAPTURE » (numéro, pose, position) pour retrouver
 ## les images utiles parmi celles du Movie Maker, à 60 images par seconde (un pas par image) :
 ##   godot --path godot --write-movie <dossier>/run.png --fixed-fps 60 res://tools/capture_run.tscn
+## Avec `-- --double-jump` : seulement un saut et un double saut (`--face-left` : regard à gauche).
 ## Le script quitte seul à la fin. Les images sont des PNG de 1920 x 1080.
 
 var _main: Node
@@ -24,6 +25,13 @@ func _ready() -> void:
 	_sim = _main._sim
 	_reader = _main.get_node("InputReader")
 	_reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	# --double-jump : seulement un saut et un double saut au départ (pour relire la boule).
+	if "--double-jump" in OS.get_cmdline_user_args():
+		_next(12)
+	# --face-left : le stickman regarde à gauche avant le saut (une pression de Q un instant).
+	if "--face-left" in OS.get_cmdline_user_args():
+		_key(KEY_A, true)
+		get_tree().create_timer(0.05).timeout.connect(func() -> void: _key(KEY_A, false))
 
 
 func _key(code: Key, down: bool) -> void:

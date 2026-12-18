@@ -72,6 +72,16 @@ func _run() -> void:
 	_check(main._arena == 0, "F2 does not restart a game after a crash")
 	_check(main._error_label.visible, "the message stays")
 
+	# Départ refusé : pas de partie, l'écran d'erreur ne reste pas vide.
+	var bare: Node = load("res://main.tscn").instantiate()
+	root.add_child(bare)
+	await process_frame
+	bare.set_process(false)
+	bare._sim = SimDisplay.new()
+	await _frame(bare)
+	_check(bare._crashed and bare._error_label.visible, "no game: the loop is stopped")
+	_check(bare._error_label.text.contains("no game is running"), "the message is never empty: %s" % bare._error_label.text)
+
 	if _failed:
 		quit(1)
 	else:

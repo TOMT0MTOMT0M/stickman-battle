@@ -17,7 +17,11 @@ extends Node
 ##   nouvelle pose (main.gd garde la pose lue dans _drawn_pose). C'est le moment où Godot a fini
 ##   d'envoyer l'image, pas celui où l'écran l'affiche : le temps de l'écran n'est pas compté.
 ## - La borne de la spec : un pas (16,7 ms) plus une image affichée. L'outil la calcule avec le
-##   95e centile de la durée d'image mesurée pendant la phase de latence, et donne aussi la pire.
+##   95e centile de la durée d'image mesurée pendant les 12 images de chauffe de chaque essai, et
+##   donne aussi la pire.
+## - Portée : sans VSync, à plus de 1 000 images par seconde, la mesure confirme surtout l'horloge
+##   à pas fixes (la latence est l'attente du prochain pas). Rien n'est mesuré avec VSync, ni avec
+##   un vrai clavier ou une vraie manette.
 ## - Phase de la boucle à 60 pas tirée au hasard à chaque essai.
 ## - Écran verrouillé ou fenêtre sans focus : les chiffres sont faux ou la mesure échoue. L'outil
 ##   avertit s'il voit une fenêtre sans focus.

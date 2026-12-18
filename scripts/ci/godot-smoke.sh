@@ -24,17 +24,19 @@ run() {
 }
 
 # La panique provoquée exprès écrit deux lignes ERROR attendues : celle du crochet de gdext
-# (« ERROR: [panic fichier:ligne] ») et le message du pont (« the simulation panicked »). Elles
-# seules sont tolérées, pour ce script seulement. Toute autre ligne ERROR ou WARNING fait échouer,
-# et le message du pont doit bien être là.
+# (« ERROR: [panic fichier:ligne] », qui doit venir de sandbox.rs, le contrôle du nombre d'entrées)
+# et le message du pont (« the simulation panicked »). Exactement une de chaque : une seconde
+# panique sans rapport échoue. Toute autre ligne ERROR ou WARNING échoue aussi. Pour ce script
+# seulement : `run` reste inchangé.
 run_expecting_panic() {
   local out status
   out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
   status=$?
   printf '%s\n' "$out"
   [ "$status" -eq 0 ] || return 1
-  grep -q 'the simulation panicked' <<< "$out" || return 1
-  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE 'the simulation panicked|^ERROR: \[panic '
+  [ "$(grep -cE '^ERROR: \[panic .*sandbox\.rs' <<< "$out")" -eq 1 ] || return 1
+  [ "$(grep -c 'the simulation panicked' <<< "$out")" -eq 1 ] || return 1
+  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE 'the simulation panicked|^ERROR: \[panic .*sandbox\.rs'
 }
 
 run --script res://tests/bridge_smoke.gd || exit 1

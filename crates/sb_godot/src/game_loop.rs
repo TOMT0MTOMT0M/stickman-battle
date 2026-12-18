@@ -47,6 +47,17 @@ impl<G: MiniGame> Session<G> {
         self.failure.as_deref()
     }
 
+    /// Arrête la partie sans pas : la lecture des entrées a paniqué avant le pas. Même résultat
+    /// qu'une panique du pas : plus de partie, un message jamais vide.
+    pub fn abort(&mut self, message: String) -> StepError {
+        let message = non_empty(message);
+        self.game = None;
+        if self.failure.is_none() {
+            self.failure = Some(message.clone());
+        }
+        StepError::Panicked(message)
+    }
+
     /// Un pas. Sans partie, ne fait rien et rend `Stopped` : l'appelant le sait.
     pub fn advance(&mut self, inputs: &[StepInput]) -> Result<(), StepError> {
         let Some(mut game) = self.game.take() else {
@@ -72,12 +83,22 @@ impl<G: MiniGame> Session<G> {
 }
 
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    if let Some(s) = payload.downcast_ref::<&str>() {
+    let message = if let Some(s) = payload.downcast_ref::<&str>() {
         (*s).to_owned()
     } else if let Some(s) = payload.downcast_ref::<String>() {
         s.clone()
     } else {
+        String::new()
+    };
+    non_empty(message)
+}
+
+/// L'écran d'erreur ne montre jamais un message vide.
+fn non_empty(message: String) -> String {
+    if message.trim().is_empty() {
         "panic without a message".to_owned()
+    } else {
+        message
     }
 }
 
@@ -121,7 +142,11 @@ impl<G: MiniGame> FrameLoop<G> {
         let steps = self.clock.push(dt);
         for _ in 0..steps {
             let mut inputs = [StepInput::default(); MAX_PLAYERS];
-            inputs[0] = next_input();
+            // La lecture des entrées est gardée comme le pas : une panique y arrête la partie.
+            inputs[0] = match catch_unwind(AssertUnwindSafe(&mut next_input)) {
+                Ok(input) => input,
+                Err(payload) => return Err(self.session.abort(panic_message(payload.as_ref()))),
+            };
             self.session.advance(&inputs[..self.players])?;
         }
         Ok(steps)
@@ -216,6 +241,41 @@ mod tests {
         let err = session.advance(&[StepInput::default()]).unwrap_err();
         assert!(matches!(err, StepError::Panicked(_)), "{err:?}");
         assert!(session.game().is_none());
+    }
+
+    #[test]
+    fn a_panic_while_reading_the_input_stops_the_game_cleanly() {
+        let mut lp = bomb(u32::MAX);
+        assert_eq!(lp.run_frame(STEP, StepInput::default), Ok(1));
+        let err = lp
+            .run_frame(3.0 * STEP, || panic!("input reader broke"))
+            .unwrap_err();
+        assert_eq!(err, StepError::Panicked("input reader broke".into()));
+        assert!(lp.session.game().is_none());
+        assert_eq!(lp.session.failure(), Some("input reader broke"));
+        assert_eq!(
+            lp.run_frame(STEP, StepInput::default),
+            Err(StepError::Stopped)
+        );
+    }
+
+    #[test]
+    fn the_failure_message_is_never_empty() {
+        let mut lp = bomb(u32::MAX);
+        let err = lp
+            .run_frame(STEP, || std::panic::panic_any(7_u32))
+            .unwrap_err();
+        assert_eq!(err, StepError::Panicked("panic without a message".into()));
+        let mut session = Session::new(Bomb {
+            step: 0,
+            explode_at: u32::MAX,
+            seen: Vec::new(),
+        });
+        assert!(!matches!(session.abort(String::new()), StepError::Panicked(m) if m.is_empty()));
+        assert_eq!(session.failure(), Some("panic without a message"));
+        let mut empty = bomb(1);
+        let e = empty.run_frame(STEP, || panic!("")).unwrap_err();
+        assert_eq!(e, StepError::Panicked("panic without a message".into()));
     }
 
     #[test]

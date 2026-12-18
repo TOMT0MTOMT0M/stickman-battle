@@ -281,8 +281,52 @@ func _dash_signals() -> void:
 	_check(_main._refusal_sounds_played == 0, "still no sound")
 	_key(KEY_D, false)
 
-	# Plusieurs pas dans une image : un seul son, même avec un refus qui reste dans la fenêtre.
 	_check(RefusalSound().data.size() > 1000, "the sound is made by the code")
+	await _sound_rules()
+
+
+## Glissade sous la dalle, puis un dash refusé dans une image de `press_delta` secondes. Rend le
+## numéro du pas du refus. La partie doit venir d'être lancée.
+func _refuse_under_slab(press_delta: float) -> int:
+	_key(KEY_D, true)
+	await _frames(4)
+	_key(KEY_S, true)
+	var guard := 0
+	while _sim.player_feet_px(0).x < 480.0 and guard < 100:
+		guard += 1
+		await _frame()
+	_key(KEY_SHIFT, true)
+	_key(KEY_SHIFT, false)
+	await _frame(press_delta)
+	var refused_at := _sim.player_dash_refused_at(0)
+	_key(KEY_S, false)
+	_key(KEY_D, false)
+	return refused_at
+
+
+func _sound_rules() -> void:
+	# Plusieurs pas dans une image : l'appui n'est vu que par le premier, un seul son.
+	await _fresh(0)
+	var at := await _refuse_under_slab(3.0 * STEP)
+	_check(at > 0 and _sim.step_count() == at + 2, "the refusal is on the first of 3 steps of the frame")
+	_check(_main._refusal_sounds_played == 1, "3 steps in one frame, one sound")
+	# Plusieurs images pour un pas : le numéro ne change pas, le son ne repart pas.
+	await _frame(0.0)
+	await _frame(STEP / 4.0)
+	_check(_sim.player_dash_refused_at(0) == at and _main._refusal_sounds_played == 1,
+			"several frames for one step, no second sound")
+	# Nouvelle partie (F2 aller-retour) : le repère du son est remis à 0, le même numéro de pas
+	# refait du bruit.
+	await _release_everything()
+	_key(KEY_F2, true)
+	_key(KEY_F2, false)
+	_key(KEY_F2, true)
+	_key(KEY_F2, false)
+	_check(_main._arena == 0 and _sim.step_count() == 0, "back on a new arena game")
+	await _frame(0.0)
+	var again := await _refuse_under_slab(3.0 * STEP)
+	_check(again == at, "same inputs, same refusal step (%d vs %d)" % [again, at])
+	_check(_main._refusal_sounds_played == 2, "after a new game the same step number plays again: %d" % _main._refusal_sounds_played)
 
 
 func RefusalSound() -> AudioStreamWAV:

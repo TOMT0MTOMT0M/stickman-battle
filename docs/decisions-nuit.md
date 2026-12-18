@@ -128,6 +128,10 @@ Tout est en constantes nommées ; les valeurs de ressenti sont marquées (H).
 | Le filtre de `godot-smoke.sh` (ERROR ou WARNING fait échouer) reste en place ; seul le script de panique passe par `run_expecting_panic`, qui tolère les deux lignes ERROR attendues (crochet de gdext et message du pont) et échoue sur toute autre | `run_expecting_panic`, `scripts/ci/godot-smoke.sh` | Désactiver le filtre pour ce script (refusé) |
 | Mesures : outil `godot/tools/measure.tscn`. La latence va de l'injection de l'appui (remis tout de suite à Godot) à `frame_post_draw` de la première image qui dessine la pose attendue ; la borne est un pas plus le 95e centile de la durée d'image | `godot/tools/measure.gd` | Chrono sur le temps d'affichage réel de l'écran (caméra rapide) |
 
+| Une touche ou un stick tenus pendant la perte de focus restent sans effet au retour tant qu'on ne les presse pas de nouveau (c'est `release_all` de l'ADR 0006) | `InputAccumulator::release_all`, `input.rs` ; `on_notification`, `input_reader.rs` | Relire l'état réel des touches au retour du focus |
+| Les entrées de test (`--provoke-panic`, `debug_provoke_panic`, `test_set_input`, `test_clear_input`) sont dans le jeu livré, actives seulement sur appel explicite | `display.rs`, `godot/main.gd` | Les réserver à `OS.is_debug_build()` |
+| La lecture des entrées est gardée comme le pas : une panique dedans arrête la partie de la même façon, et le message d'erreur n'est jamais vide (« panic without a message », ou « no game is running » si le départ a été refusé) | `FrameLoop::run_frame`, `non_empty`, `game_loop.rs` ; `_stop_on_crash`, `main.gd` | Laisser la panique de la lecture remonter à gdext |
+
 À juger sur les captures (Hugo) : voir le rapport de la tâche 11 (dash et saut mural lisibles mais petits, boule du double saut peu visible à son premier pas).
 
 ## Effets à connaître avant les essais

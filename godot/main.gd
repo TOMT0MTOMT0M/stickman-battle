@@ -89,8 +89,12 @@ func _process(delta: float) -> void:
 ## pour de bon et le message reste à l'écran. Il n'y a plus de partie à dessiner.
 func _stop_on_crash() -> void:
 	_crashed = true
+	# Jamais de message vide : sans partie ni panique (départ refusé), on le dit.
+	var message := _sim.failure_message()
+	if message.is_empty():
+		message = "no game is running (SimDisplay.start refused its parameters)"
 	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelancez le jeu." \
-			% _sim.failure_message()
+			% message
 	_error_label.visible = true
 	queue_redraw()
 
