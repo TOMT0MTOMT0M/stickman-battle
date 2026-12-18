@@ -60,11 +60,17 @@ mod tests {
 
     #[test]
     fn arena_numbers_round_trip_and_match_arena_id() {
-        for arena in [sb_sim::ArenaId::TestArena, sb_sim::ArenaId::TestTrack] {
+        for arena in [
+            sb_sim::ArenaId::TestArena,
+            sb_sim::ArenaId::TestTrack,
+            sb_sim::ArenaId::Sabre,
+        ] {
             assert_eq!(arena_number(arena), arena as u8);
             assert_eq!(arena_from_number(arena_number(arena)), Some(arena));
         }
-        for number in 2..=u8::MAX {
+        // Spec 003, criterion 2: the arena of the sabre is number 2.
+        assert_eq!(arena_number(sb_sim::ArenaId::Sabre), 2);
+        for number in 3..=u8::MAX {
             assert_eq!(arena_from_number(number), None);
         }
     }

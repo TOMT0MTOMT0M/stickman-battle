@@ -318,7 +318,7 @@ fn landing_without_a_slide_to_come_shows_the_normal_pose() {
                 assert_air_slide(&p, "in the air");
                 p.slide_cooldown = 3;
             }
-            crate::sandbox::move_player(&mut p, &input, t, &obstacles);
+            crate::sandbox::move_player(&mut p, &input, t, &obstacles, SHEET_TUNING);
             if t > 2 && p.on_ground {
                 landed = Some(p.clone());
             }

@@ -784,7 +784,8 @@ fn refuses_an_unexpected_options_length() {
 
 #[test]
 fn refuses_an_unknown_arena() {
-    for arena in [2, 3, u8::MAX] {
+    // Number 2 is the arena of the sabre since spec 003 (criterion 2): 3 is the first unknown.
+    for arena in [3, 4, u8::MAX] {
         let raw = Raw {
             options: vec![arena],
             ..Raw::valid()
@@ -792,11 +793,11 @@ fn refuses_an_unknown_arena() {
         assert_eq!(raw.read(), Err(ReplayError::UnknownArena(arena)));
     }
     let mut bytes = drawn_replay(41, ArenaId::TestArena, 8, 200, 60).to_bytes();
-    bytes[ARENA_AT] = 2;
+    bytes[ARENA_AT] = 3;
     rehash(&mut bytes);
-    assert_eq!(read(&bytes), Err(ReplayError::UnknownArena(2)));
-    // Both known numbers read back as their arena.
-    for arena in [ArenaId::TestArena, ArenaId::TestTrack] {
+    assert_eq!(read(&bytes), Err(ReplayError::UnknownArena(3)));
+    // The three known numbers read back as their arena.
+    for arena in [ArenaId::TestArena, ArenaId::TestTrack, ArenaId::Sabre] {
         let replay = drawn_replay(42, arena, 2, 10, 60);
         let back = read(&replay.to_bytes()).unwrap();
         assert_eq!(back.header().game, GameSetup::Sandbox { arena });

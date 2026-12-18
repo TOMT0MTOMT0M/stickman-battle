@@ -93,6 +93,7 @@ fn arena_name(arena: ArenaId) -> &'static str {
     match arena {
         ArenaId::TestArena => "TestArena",
         ArenaId::TestTrack => "TestTrack",
+        ArenaId::Sabre => "Sabre",
     }
 }
 
@@ -562,6 +563,7 @@ impl Coverage {
             match replay.arena {
                 ArenaId::TestArena => "session in the arena",
                 ArenaId::TestTrack => "session on the track",
+                ArenaId::Sabre => unreachable!("no reference session in the arena of the sabre"),
             },
             true,
         );
