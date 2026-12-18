@@ -97,7 +97,7 @@ pub struct StepInput {
 - `sb_godot` accumule `pressed` entre deux pas et le remet à faux une fois le pas simulé. Si plusieurs pas sont rattrapés dans une image, seul le premier reçoit `pressed`, tous reçoivent `held`. Perte du focus ou manette débranchée : tout repasse à faux, appui en attente compris.
 - Une direction pressée puis relâchée entre deux pas est gardée de la même façon : `direction` la contient pour le pas suivant, puis l'état réel des touches reprend. La dernière pressée gagne toujours.
 
-**Format compact**, pour le replay de référence, les fantômes et le réseau. Fixé ici, écrit à la tâche 12 :
+**Format compact**, pour le replay de référence, les fantômes et le réseau. Fixé ici, écrit à la tâche 12 (`input.rs`, tests dans `crates/sb_sim/tests/compact_input.rs`) :
 
 ```rust
 impl StepInput {

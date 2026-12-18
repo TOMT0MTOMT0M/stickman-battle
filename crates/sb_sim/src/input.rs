@@ -42,6 +42,77 @@ pub struct StepInput {
     pub defense: Button,
 }
 
+/// Bits 10 to 15 of the compact format, always 0.
+const UNUSED_BITS: u16 = 0xfc00;
+
+impl StepInput {
+    /// Compact format (ADR 0006 section 2), for the reference replay, ghosts and the network.
+    /// Bits 0-1: horizontal; 2-3: vertical; 4: `jump.pressed`; 5: `jump.held`; 6-7: `action`;
+    /// 8-9: `defense`, in the same order. Bits 10 to 15 stay at 0. Plain integer arithmetic:
+    /// the value is the same on every platform, whatever its byte order.
+    pub fn to_bits(self) -> u16 {
+        let StepInput {
+            direction,
+            jump,
+            action,
+            defense,
+        } = self;
+        let Direction {
+            horizontal,
+            vertical,
+        } = direction;
+        u16::from(horizontal as u8)
+            | u16::from(vertical as u8) << 2
+            | jump.to_bits() << 4
+            | action.to_bits() << 6
+            | defense.to_bits() << 8
+    }
+
+    /// Inverse of [`StepInput::to_bits`]. `None` if an axis is 3 or a bit 10 to 15 is set.
+    pub fn from_bits(bits: u16) -> Option<Self> {
+        if bits & UNUSED_BITS != 0 {
+            return None;
+        }
+        let horizontal = match bits & 0b11 {
+            0 => Horizontal::None,
+            1 => Horizontal::Left,
+            2 => Horizontal::Right,
+            _ => return None,
+        };
+        let vertical = match (bits >> 2) & 0b11 {
+            0 => Vertical::None,
+            1 => Vertical::Up,
+            2 => Vertical::Down,
+            _ => return None,
+        };
+        Some(StepInput {
+            direction: Direction {
+                horizontal,
+                vertical,
+            },
+            jump: Button::from_bits(bits >> 4),
+            action: Button::from_bits(bits >> 6),
+            defense: Button::from_bits(bits >> 8),
+        })
+    }
+}
+
+impl Button {
+    /// Bit 0: `pressed`, bit 1: `held`.
+    fn to_bits(self) -> u16 {
+        let Button { pressed, held } = self;
+        u16::from(pressed) | u16::from(held) << 1
+    }
+
+    /// Reads bits 0 and 1 of `bits`, ignores the others.
+    fn from_bits(bits: u16) -> Self {
+        Button {
+            pressed: bits & 1 != 0,
+            held: bits & 0b10 != 0,
+        }
+    }
+}
+
 impl Horizontal {
     pub(crate) fn write_to(&self, sum: &mut Checksum) {
         sum.write_u8(*self as u8);

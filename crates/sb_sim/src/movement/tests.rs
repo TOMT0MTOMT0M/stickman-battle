@@ -1022,18 +1022,29 @@ const SEEN: usize = 27;
 // glissades murales, sauts muraux et accroches dans l'arène (la piste n'a ni obstacle bas, ni
 // mur, ni plafond). À chaque pas, aucune boîte dans un solide, la pose `Slide` exactement quand
 // la boîte est basse, et `Ceiling` exactement pendant une accroche.
+//
+// Certains événements sont rares avec ces entrées : un dash refusé sous la dalle n'arrive que
+// dans un peu plus d'un tirage sur trois (mesuré à la tâche 12 sur les graines 2000 à 2059 :
+// aucun dans 37 tirages sur 60, un seul avec la graine 2026). Un changement de règle sans
+// défaut déplace toutes les trajectoires et pourrait faire tomber ce compteur à 0 par hasard.
+// Les compteurs sont donc cumulés sur `COVERAGE_SEEDS` tirages (graines 2026 à 2045 : 10 dashes
+// refusés), chacun vérifié à chaque pas par `random_run`. Le risque d'un 0 par hasard passe
+// d'environ 0,6 à environ 0,6^20, soit moins de 1 sur 10 000.
 #[test]
 fn movement_is_deterministic_with_eight_players() {
     use crate::MAX_PLAYERS;
     use crate::rng::Rng;
+    const FIRST_SEED: u64 = 2026;
+    const COVERAGE_SEEDS: u64 = 20;
     for id in [ArenaId::TestArena, ArenaId::TestTrack] {
-        let fresh = || {
+        let fresh_with = |seed| {
             (
                 Sandbox::new(MAX_PLAYERS, 77, id),
-                Rng::from_seed(2026),
+                Rng::from_seed(seed),
                 alloc::vec![StepInput::default(); MAX_PLAYERS],
             )
         };
+        let fresh = || fresh_with(FIRST_SEED);
         let (mut a, mut rng_a, mut in_a) = fresh();
         let (mut b, mut rng_b, mut in_b) = fresh();
         // Steps seen in each pose (numbers 0 to 10), then coyote time opened, buffer filled,
@@ -1055,6 +1066,11 @@ fn movement_is_deterministic_with_eight_players() {
         assert_eq!(tail_a, tail_b, "{id:?}");
         assert_eq!(tail_a, tail_c, "{id:?}");
         assert_eq!(a, c);
+
+        for seed in FIRST_SEED + 1..FIRST_SEED + COVERAGE_SEEDS {
+            let (mut game, mut rng, mut inputs) = fresh_with(seed);
+            random_run(&mut game, &mut rng, &mut inputs, 3600, &mut seen);
+        }
 
         std::println!("{id:?}: poses and events = {seen:?}");
         // On the track the floor ends with the bounds: no ledge, so no coyote time; there is no
