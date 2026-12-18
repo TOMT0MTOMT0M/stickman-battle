@@ -5,6 +5,7 @@ use godot::prelude::*;
 use sb_replay::Game;
 use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, StepInput, Vertical};
 
+use crate::anim_kit::{self, Animator, Kit};
 use crate::duel;
 use crate::duel_steam;
 use crate::game_loop::StepError;
@@ -37,6 +38,17 @@ struct SimDisplay {
     test_input: Option<StepInput>,
     /// Test seulement : le prochain `update` fait paniquer la partie (`debug_provoke_panic`).
     provoke_panic: bool,
+    /// Kit d'animation de transition (spec 004), choix local de cette machine : il ne touche ni la
+    /// simulation, ni les sommes, ni les replays, ni ce que l'autre joueur voit. Souple par
+    /// défaut ; jamais enregistré.
+    anim_kit: Kit,
+    /// Temps d'affichage, en pas (fractionnaires), avancé par `update`. Sert d'horloge aux
+    /// transitions : ni le numéro de pas ni l'heure du système.
+    anim_clock: f64,
+    /// Un animateur par emplacement : la pose affichée et d'où part la transition en cours.
+    animators: Vec<Animator>,
+    /// Partie, époque et pas vus au dernier `update` : un changement remet les animateurs à zéro.
+    anim_seen: (i64, u32, u32),
     base: Base<RefCounted>,
 }
 
@@ -185,7 +197,10 @@ impl SimDisplay {
                 );
                 false
             }
-            Ok(_) => true,
+            Ok(_) => {
+                self.advance_animators(delta);
+                true
+            }
             Err(StepError::Panicked(message)) => {
                 godot_error!("sb_godot: the simulation panicked, the game is stopped: {message}");
                 false
@@ -801,6 +816,33 @@ impl SimDisplay {
         rgb(skeleton::far_tint(skeleton::PLAYER_COLORS[i]))
     }
 
+    /// Nom du kit d'animation en cours (« souple », « sec » ou « lourd »).
+    #[func]
+    fn anim_kit_name(&self) -> GString {
+        GString::from(self.anim_kit.name())
+    }
+
+    /// Choisit le kit d'animation par son nom. Faux si le nom est inconnu (rien ne change).
+    /// Réglage de debug local : affichage seulement, jamais enregistré. Changer de kit en cours
+    /// de transition fait repartir la transition de la pose à l'écran.
+    #[func]
+    fn set_anim_kit(&mut self, name: GString) -> bool {
+        match Kit::from_name(&name.to_string()) {
+            Some(kit) => {
+                self.anim_kit = kit;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Passe au kit suivant (souple, sec, lourd, souple) et rend son nom.
+    #[func]
+    fn next_anim_kit(&mut self) -> GString {
+        self.anim_kit = self.anim_kit.next();
+        self.anim_kit_name()
+    }
+
     /// Squelette du joueur `slot`, aux coordonnées AFFICHÉES (position interpolée, pose du dernier
     /// pas), en px de simulation. Dictionnaire :
     /// `head` (Vector2), `head_radius` (float), `stroke` (float), puis trois listes de polylignes
@@ -813,12 +855,22 @@ impl SimDisplay {
             return VarDictionary::new();
         };
         let feet = self.shown_feet(slot, &v);
-        let mut sk = skeleton::skeleton(&a);
-        // Au Sabre, les bras tiennent la lame (`sabre_display.rs`) : le corps reste celui du kit.
-        let blade = self.fighter_of(slot).map(|f| {
-            let step = self.game().map_or(0, |g| g.step());
-            sabre_display::arm_sabre(&mut sk, a.right, &f, sabre_display::airborne(v.pose), step)
-        });
+        let step = self.game().map_or(0, |g| g.step());
+        let animator = usize::try_from(slot)
+            .ok()
+            .and_then(|i| self.animators.get(i));
+        // La pose affichée vient de l'animateur (transition du kit) ; sans lui, la pose clé. La
+        // lame est toujours celle de la pose clé (`anim_kit::compose`).
+        let fighter = self.fighter_of(slot);
+        let (sk, blade) = anim_kit::compose(
+            self.anim_kit,
+            animator.and_then(|an| an.shown().copied()),
+            animator.and_then(Animator::free_hand),
+            &a,
+            fighter.as_ref(),
+            sabre_display::airborne(v.pose),
+            step,
+        );
         let mut d = skeleton_to_dict(&sk, feet);
         if let Some(b) = blade {
             d.set("blade", &polyline(&[b.hilt, b.tip], feet).to_variant());
@@ -911,6 +963,69 @@ impl SimDisplay {
         skeleton_to_dict(&skeleton::skeleton(&a), Px { x: 0.0, y: 0.0 })
     }
 
+    /// Pose clé d'un combattant du Sabre, sans kit, relative au milieu des pieds (planches de
+    /// capture : les états que le jeu local ne montre pas, comme le désarmé). `action` : 0 neutre,
+    /// 1 préparation, 2 coup, 3 récupération, 4 parade, 5 parade ratée, 6 désarmé ; `guard` et
+    /// `level` : 0 haut, 1 bas ; `airborne` : corps en saut (coup plongeant si l'action est une
+    /// attaque). Même dictionnaire que `player_skeleton`, lame comprise.
+    #[func]
+    fn preview_sabre_skeleton(
+        action: i64,
+        guard: i64,
+        level: i64,
+        airborne: bool,
+        right: bool,
+    ) -> VarDictionary {
+        use sb_sim::{FighterAction as A, FighterView, Guard};
+        let g = |i: i64| if i == 0 { Guard::High } else { Guard::Low };
+        let action = match action {
+            0 => A::Neutral,
+            1 => A::Preparation,
+            2 => A::Active,
+            3 => A::Recovery,
+            4 => A::Parry,
+            5 => A::ParryMissed,
+            6 => A::Disarmed,
+            _ => return VarDictionary::new(),
+        };
+        let f = FighterView {
+            guard: g(guard),
+            action,
+            action_since: 100,
+            attack_level: g(level),
+            touches_left: 3,
+            rounds_won: 0,
+            hit_at: 0,
+            blocked_at: 0,
+            parried_at: 0,
+            clashed_at: 0,
+            dash_rest_left: 0,
+            dash_cooldown_max: 60,
+        };
+        let a = skeleton::Anim {
+            pose: if airborne {
+                sb_sim::Pose::Jump
+            } else {
+                sb_sim::Pose::Idle
+            },
+            right,
+            age: 30,
+            land_age: None,
+            dash_forward: false,
+            dash_vertical: 0,
+        };
+        let (sk, blade) =
+            anim_kit::compose(Kit::default(), None, None, &a, Some(&f), airborne, 300);
+        let origin = Px { x: 0.0, y: 0.0 };
+        let mut d = skeleton_to_dict(&sk, origin);
+        if let Some(b) = blade {
+            d.set("blade", &polyline(&[b.hilt, b.tip], origin).to_variant());
+            d.set("crossguard", &polyline(&b.crossguard, origin).to_variant());
+            d.set("blade_width", sabre_display::BLADE_WIDTH);
+        }
+        d
+    }
+
     /// Remplissage du trait pour une recharge restante de `cooldown` pas (planches de capture et
     /// tests ; même calcul que `player_recharge_fill`).
     #[func]
@@ -951,6 +1066,55 @@ impl SimDisplay {
         let sabre = self.host.sabre()?;
         let slot = usize::try_from(slot).ok()?;
         (slot < sb_sim::Sabre::PLAYERS).then(|| sabre.fighter_view(slot))
+    }
+
+    /// Avance les animateurs de `delta` secondes d'affichage, après les pas simulés de l'image.
+    /// Tout vient des vues du pont (état affiché) et de l'horloge d'affichage : une action annulée
+    /// par un rollback change la vue, et la transition repart de la pose à l'écran.
+    fn advance_animators(&mut self, delta: f64) {
+        let Some(game) = self.game() else {
+            self.animators.clear();
+            return;
+        };
+        let (step, count) = (game.step(), game.player_count());
+        let seen = (
+            self.host.game_id().map_or(-1, i64::from),
+            self.host.epoch(),
+            step,
+        );
+        // Autre partie, autre relecture, ou retour de plusieurs pas en arrière (partie neuve) :
+        // on repart des poses clés. Un rollback reste de quelques pas, sans effet ici.
+        let new_game = seen.0 != self.anim_seen.0
+            || seen.1 != self.anim_seen.1
+            || seen.2.saturating_add(30) < self.anim_seen.2;
+        self.anim_seen = seen;
+        if new_game || self.animators.len() != count {
+            self.animators = vec![Animator::default(); count];
+        }
+        self.anim_clock += anim_kit::clock_advance(delta);
+        let (now, kit) = (self.anim_clock, self.anim_kit);
+        let inputs: Vec<_> = (0..count as i64)
+            .filter_map(|slot| {
+                let v = self.view_of(slot)?;
+                let a = skeleton::anim_of(&v, step);
+                let air = sabre_display::airborne(v.pose);
+                Some((
+                    slot as usize,
+                    a,
+                    view::interpolated_pos(&v, 1.0),
+                    self.fighter_of(slot),
+                    air,
+                ))
+            })
+            .collect();
+        for (slot, a, feet, fighter, air) in inputs {
+            let animator = &mut self.animators[slot];
+            animator.advance(now, kit, &a, step, feet);
+            match fighter {
+                Some(f) => anim_kit::advance_sabre(animator, now, kit, &f, air, step),
+                None => animator.clear_free_hand(),
+            }
+        }
     }
 
     /// Lit le numéro de pas d'un signal du combattant `slot` et dit s'il faut jouer le son.

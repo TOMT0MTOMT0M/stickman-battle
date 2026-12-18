@@ -209,23 +209,53 @@ pub struct Blade {
     pub crossguard: [Px; 2],
 }
 
+/// Pose clé de la main libre (relative à l'épaule, tournée vers la droite) et vrai pour la
+/// prise à deux mains du coup plongeant. C'est la cible du kit d'animation pour le bras libre ;
+/// la main de la lame et la lame restent à leur pose clé (rôle « exact », spec 004).
+pub fn free_hand_key(f: &FighterView, airborne: bool, step: u32) -> (Px, bool) {
+    let plunge = airborne && attacking(f.action);
+    (grip_of(f, airborne, step).far, plunge)
+}
+
 /// Remplace les bras de `sk` par ceux du sabre et rend la lame. `right` : dessiné tourné vers la
-/// droite (`Anim::right`) ; `airborne` : voir [`airborne`] ; `step` : numéro du pas affiché.
+/// droite (`Anim::right`) ; `airborne` : voir [`airborne`] ; `step` : numéro du pas affiché ;
+/// `free_hand` : où est la main libre à cet instant (kit d'animation), `None` pour la pose clé.
+///
+/// `key` : le squelette de la pose clé (sans kit). La main qui tient la lame (et les deux mains du
+/// coup plongeant) se pose à « épaule de la pose clé + décalage » : la lame et sa main sont donc
+/// exactement celles du jeu sans kit, quoi que fasse le corps animé. Le bras se raccorde à
+/// l'épaule animée ; si la main est hors de portée de cette épaule (quelques pixels, quelques
+/// pas), l'avant-bras s'allonge d'autant plutôt que de déplacer la lame. La main libre, elle,
+/// suit l'épaule animée.
 pub fn arm_sabre(
     sk: &mut Skeleton,
+    key: &Skeleton,
     right: bool,
     f: &FighterView,
     airborne: bool,
     step: u32,
+    free_hand: Option<Px>,
 ) -> Blade {
     let sign = if right { 1.0 } else { -1.0 };
-    let g = grip_of(f, airborne, step);
+    let mut g = grip_of(f, airborne, step);
+    let two_handed = g.near == g.far;
+    if let Some(h) = free_hand {
+        g.far = h;
+    }
     // On travaille tourné vers la droite, puis on remet en miroir.
     let mut hands = [p(0.0, 0.0); 2];
     for (k, offset) in [g.far, g.near].into_iter().enumerate() {
         let shoulder = p(sk.arms[k][0].x * sign, sk.arms[k][0].y);
-        let target = p(shoulder.x + offset.x, shoulder.y + offset.y);
-        let (elbow, hand) = two_bone(shoulder, target, ARM_LENGTH, 1.0);
+        let (elbow, hand) = if k == 1 || two_handed {
+            // La main de la lame : celle de la pose clé, au bit près.
+            let key_shoulder = p(key.arms[k][0].x * sign, key.arms[k][0].y);
+            let key_target = p(key_shoulder.x + offset.x, key_shoulder.y + offset.y);
+            let (_, hand) = two_bone(key_shoulder, key_target, ARM_LENGTH, 1.0);
+            (two_bone(shoulder, hand, ARM_LENGTH, 1.0).0, hand)
+        } else {
+            let target = p(shoulder.x + offset.x, shoulder.y + offset.y);
+            two_bone(shoulder, target, ARM_LENGTH, 1.0)
+        };
         sk.arms[k] = [
             p(shoulder.x * sign, shoulder.y),
             p(elbow.x * sign, elbow.y),

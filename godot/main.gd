@@ -65,7 +65,12 @@ var _speed_label := Label.new()
 var _notice_label := Label.new()
 ## Instant (ms, Time.get_ticks_msec) où le message disparaît. Affichage seulement.
 var _notice_until_ms := 0
+## Nom du kit d'animation (F7), à part : il n'écrase pas le message de F5 ou F6 encore affiché.
+var _kit_label := Label.new()
+var _kit_until_ms := 0
 const NOTICE_MS := 8000
+## Le nom du kit d'animation (F7) ne reste qu'un instant.
+const KIT_NOTICE_MS := 2000
 ## Dossier des replays (critère 22), et résultat du dernier F5 (dictionnaire de
 ## SimDisplay.save_recording, lu par les tests).
 const REPLAY_DIR := "user://replays"
@@ -112,6 +117,11 @@ func _ready() -> void:
 	_notice_label.add_theme_font_size_override("font_size", 28)
 	_notice_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_notice_label)
+	_kit_label.visible = false
+	_kit_label.position = Vector2(32, 890)
+	_kit_label.add_theme_font_size_override("font_size", 28)
+	_kit_label.add_theme_color_override("font_color", BODY_BOX)
+	hud.add_child(_kit_label)
 	_banner_label.visible = false
 	_banner_label.position = Vector2(32, 72)
 	_banner_label.custom_minimum_size = Vector2(1856, 0)
@@ -140,6 +150,7 @@ func _ready() -> void:
 	if "--track" in OS.get_cmdline_user_args():
 		_start_game(1)
 	_start_duel_from_arguments(OS.get_cmdline_user_args())
+	_choose_anim_kit_from_arguments(OS.get_cmdline_user_args())
 	# Pour voir l'écran d'erreur : la simulation panique exprès au premier pas.
 	if "--provoke-panic" in OS.get_cmdline_user_args():
 		_sim.debug_provoke_panic()
@@ -203,6 +214,30 @@ func _duel_refused(message: String) -> void:
 	printerr(text)
 
 
+## Kit d'animation (spec 004) : `--anim-kit=souple|sec|lourd` après `--`, pour les tests et les
+## captures. Sans l'argument, le kit souple. Un nom inconnu est refusé avec un message : le kit
+## reste le souple. Réglage local, jamais enregistré.
+func _choose_anim_kit_from_arguments(args: PackedStringArray) -> void:
+	var name := _argument(args, "anim-kit")
+	if name.is_empty():
+		for arg in args:
+			if arg == "--anim-kit" or arg == "--anim-kit=":
+				name = "?"
+		if name.is_empty():
+			return
+	if not _sim.set_anim_kit(name):
+		var text := "--anim-kit=%s : kit inconnu (souple, sec ou lourd), kit %s gardé" \
+				% [name, _sim.anim_kit_name()]
+		_show_notice(text)
+		printerr(text)
+
+
+## F7 : kit d'animation suivant (souple, sec, lourd, souple), son nom en gris d'interface un instant.
+## Affichage seulement : la simulation ne le sait pas.
+func _next_anim_kit() -> void:
+	_show_kit("Kit d'animation : %s" % _sim.next_anim_kit())
+
+
 ## Valeur de `--nom=valeur` dans `args`, chaîne vide si l'argument manque.
 func _argument(args: PackedStringArray, name: String) -> String:
 	var prefix := "--%s=" % name
@@ -241,6 +276,8 @@ func _read_arena() -> void:
 func _process(delta: float) -> void:
 	if _notice_label.visible and Time.get_ticks_msec() >= _notice_until_ms:
 		_notice_label.visible = false
+	if _kit_label.visible and Time.get_ticks_msec() >= _kit_until_ms:
+		_kit_label.visible = false
 	if _crashed:
 		return
 	if not _sim.update(delta, _reader):
@@ -322,6 +359,8 @@ func _input(event: InputEvent) -> void:
 			_save_recording()
 		elif event.physical_keycode == KEY_F6:
 			_toggle_playback()
+		elif event.physical_keycode == KEY_F7:
+			_next_anim_kit()
 		elif event.physical_keycode == KEY_F11:
 			# Plein écran fenêtré (réglage de project.godot) ou fenêtre.
 			var window := get_window()
@@ -358,6 +397,13 @@ func _show_notice(text: String) -> void:
 	_notice_label.text = text
 	_notice_label.visible = true
 	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS
+
+
+## Le nom du kit d'animation, un instant, au-dessus du texte d'information.
+func _show_kit(text: String) -> void:
+	_kit_label.text = text
+	_kit_label.visible = true
+	_kit_until_ms = Time.get_ticks_msec() + KIT_NOTICE_MS
 
 
 func _draw() -> void:

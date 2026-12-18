@@ -92,8 +92,18 @@ func _run() -> void:
 		var right := sim.player_draw_dir(0) > 0
 		var preview := SimDisplay.preview_skeleton(pose, right, sim.player_pose_age(0),
 				sim.player_landed_age(0), sim.player_dash_dir(0))
-		_check((drawn["head"] - feet - preview["head"]).length() < 0.01,
-				"frame %d: drawn head follows the exposed state (pose %d)" % [i, pose])
+		# Le dessin passe par le kit d'animation (souple par défaut) : une fois la transition finie
+		# (12 pas dans la pose, ni étirement ni écrasement), il est exactement la pose clé du
+		# pont ; pendant la transition, il reste près d'elle (au plus 40 px, jamais loin).
+		var gap: float = (drawn["head"] - feet - preview["head"]).length()
+		var landed := sim.player_landed_age(0)
+		var settled := sim.player_pose_age(0) >= 12 and (landed < 0 or landed >= 7)
+		if settled:
+			_check(gap < 0.01, "frame %d: drawn head follows the exposed state (pose %d), gap %f"
+					% [i, pose, gap])
+		else:
+			_check(gap < 40.0, "frame %d: drawn head stays near the key pose (pose %d), gap %f"
+					% [i, pose, gap])
 		var bar := sim.player_recharge_bar_px(0)
 		_check(is_equal_approx((bar[0] + bar[1]).x / 2.0, feet.x), "bar centered under the feet")
 		_check(bar[0].y > feet.y, "bar under the feet")

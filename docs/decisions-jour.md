@@ -114,3 +114,21 @@ La fiche du Sabre répond pour les duels : pause automatique, forfait après 60 
 | Bibliothèque Steam copiée par un script à côté du pont de `target/debug/` (Godot lancé depuis le dépôt charge le pont de debug) ; deux scripts, PowerShell en ASCII pur (Windows PowerShell 5.1 lit un script sans BOM dans la page de code locale) et Bash | `scripts/steam/` | Copie faite par un `build.rs` de `sb_godot` (écrirait hors de `OUT_DIR`) ; export du jeu |
 | Lissage (tâche 14) : l'écart est mesuré à chaque `advance` qui rejoue des pas, décalage en cours compris, seuil de 96 px sur ce total ; retour linéaire en 6 pas de simulation sur l'instant d'affichage ; appliqué dans le pont à l'origine du squelette, de la lame, des barres et de la caméra, pas à la boîte de F1. Sons de touche et de parade provisoires générés par le code (`sabre_sounds.gd`), mêmes règles que le refus de dash | ADR 0011 ; spec 003, critères 50 et 51 | Retour exponentiel ; sons en fichiers audio |
 | Limites connues du lissage et des signaux (tâche 14), non corrigées : une rafale de vrais signaux espacés de 8 pas ou moins ne fait qu'un son en ligne ; le flash de touche d'un pas peut manquer (touche découverte par un rollback, image à plusieurs pas) alors que son son part ; la caméra suit le joueur 0, donc l'adversaire sur le PC de l'emplacement 1 ; des écarts répétés dans le même sens s'empilent jusqu'à 96 px puis la vraie position est montrée d'un coup | ADR 0011 | Caméra sur le joueur local ; flash de plusieurs pas |
+
+# Kits d'animation de transition (spec 004), 18 décembre 2026
+
+Tom a demandé les animations souples de base, et un réglage de debug pour choisir entre les trois kits de la PR 42. Aucune règle de jeu n'est touchée ; ce qui suit est de l'affichage, provisoire, et reste à trancher par Hugo ou Tom.
+
+| Choix provisoire | Où le changer | Alternative |
+|---|---|---|
+| Kit souple par défaut ; F7 passe au kit suivant, `--anim-kit=souple\|sec\|lourd` choisit au lancement ; jamais enregistré | `godot/main.gd`, `crates/sb_godot/src/anim_kit.rs` (`Kit`) | Un vrai réglage dans le menu, au jalon 6 |
+| Pas d'historique des vues dans le pont : une seule pose mémorisée par joueur (celle à l'écran), la transition repart d'elle. Sans accents ni inertie des extrémités | `Animator`, `crates/sb_godot/src/anim_kit.rs` | Anneau de 24 vues par joueur : un ADR |
+| Horloge d'animation = temps d'affichage en pas fractionnaires (6 pas au plus par image), pas le numéro de pas | `advance_animators`, `crates/sb_godot/src/display.rs` | Accrocher aux pas de simulation |
+| Les poses du Sabre restent celles de `sabre_display.rs` (lame de 48 px, pas 44) ; seuls la main libre, le corps et la hanche passent par le kit, la lame et sa main restent exactes | `sabre_display.rs`, `anim_kit.rs` (`free_arm_role`) | Poses du Sabre de la fiche, quand Hugo les aura tranchées |
+| Quatre retouches de bras dans les poses clés : saut montant (mains à 26,5 px de l'épaule), chute (main éloignée à 13,5 px), saut mural (26 et 25 px), dash avant (21,5 px, la fiche donne 24,5 px qui ne tient pas sur ce squelette) | `pose_rig`, `crates/sb_godot/src/skeleton.rs` | Autres silhouettes, ou limite de bras plus large |
+| Bras libres à 6 px de la boîte au plus, y compris au Sabre : la parade ratée et le désarmement jetaient la main jusqu'à 9,5 px plus loin | `ARM_OVERSHOOT`, `fit_in_box`, `anim_kit.rs` | Limite plus large pour ces deux états |
+| Recul au bloc et au choc : buste 0,10 rad, tête 0,06 rad, hanche 1,5 px, courbe du kit | `REACTION_*`, `anim_kit.rs` | Pas de recul |
+| Demi-tour sans changement de pose : l'image à l'écran est conservée (miroir), puis transition courte | `Animator::advance`, `anim_kit.rs` | Retournement immédiat |
+| Garde-fou de la boîte : un point qui sortirait est ramené au bord (jamais une pose clé) | `fit_in_box`, `anim_kit.rs` | Décaler et tasser le corps comme les fiches |
+| Laissés de côté : accents (poussée, réception, fente), inertie des extrémités, buste et hanche propres au Sabre (les fiches les décrivent pour des poses que le dépôt n'a pas) | spec 004, « Hors périmètre » | À reprendre avec l'anneau d'historique et les poses du Sabre de Hugo |
+
