@@ -1,0 +1,145 @@
+# 005 — Retours du premier duel sur le Sabre
+
+## But
+
+Corriger le Sabre d'après le premier duel en ligne de Tom et Hugo (`docs/playtests/2026-12-18-premier-duel.md`) : un sabre tenu naturellement, une seule défense qui demande du timing (la parade, sur sa propre touche, possible en mouvement, jamais de dos), un attaquant paré étourdi une demi-seconde, et plus aucun replacement après une touche : le joueur touché est invincible une demi-seconde et la partie continue.
+
+Sources : le compte rendu du playtest, la fiche du Sabre (`docs/gdd/Fiches du prototype.pdf`), la spec 003 (critères 11 à 27 et 43), les ADR 0002, 0006 et 0009. Vocabulaire : celui de la spec 003. (H) marque un choix à confirmer par Hugo, (T) par Tom.
+
+**Fiche du Sabre.** `CLAUDE.md` : toute nouvelle règle de jeu va d'abord dans le GDD ou les fiches, puis dans le code. Ces règles s'écartent de la fiche. D'après Tom, Hugo les a validées au playtest : le code part, et Hugo met la fiche à jour ensuite (`docs/gdd/` est en lecture seule pour les agents).
+
+## Ce que le jeu fait aujourd'hui
+
+| Retour | Aujourd'hui | Où |
+|---|---|---|
+| 1. Sabre tenu en l'air | En garde haute, la main est au-dessus de l'épaule et la lame part à l'horizontale à hauteur de tête. Affichage seulement. | `crates/sb_godot/src/sabre_display.rs` |
+| 2. Zones de coup bizarres | La zone d'un coup fait 110 px de large à partir du milieu du corps, du côté où regarde l'attaquant, sur la moitié haute ou basse de la boîte selon la garde. La lame dessinée fait 48 px : la zone va bien plus loin que la lame. Elle n'est active que 3 pas. | `sabre.rs`, `hit_zone`, `HIT_REACH` ; spec 003 critère 15 (H) |
+| 3. Taper dans le dos pousse | Un défenseur neutre dont la garde est au niveau du coup bloque **quel que soit le sens où il regarde**, puis recule de 120 px. Un coup dans le dos au bon niveau est donc bloqué. | `sabre.rs`, `blocks`, `BLOCK_PUSH` ; spec 003 critère 17 (H) |
+| 4. Parade en mouvement | Défense **sans** direction horizontale ouvre la parade ; **avec** une direction, c'est un dash. Un joueur qui se déplace ne peut pas parer. Le format des entrées a trois boutons (saut, action, défense). | `sabre.rs`, `kit_input` ; spec 003 critère 20 ; ADR 0006 |
+| 5. Replacement à chaque vie | Après une touche : arrêt sur image de 4 pas, puis les **deux** joueurs repartent de leur place de départ, 24 pas de neutre. | `sabre.rs`, `restart`, `replace` ; spec 003 critère 19 (H) |
+
+## Réponses de Tom après le playtest (18 décembre 2026)
+
+Données par Tom à la suite du duel joué avec Hugo, en réponse à la première version de cette spec.
+
+| Sujet | Décision |
+|---|---|
+| Tenue du sabre | Oui : sabre tenu naturellement. |
+| Défense | « Une seule parade » : aujourd'hui on pare à chaque coup sans le vouloir. La défense doit être une affaire d'adresse et de bon moment, pas de direction. |
+| Attaquant paré | Étourdi 0,5 s, avec une animation. |
+| Zones de coup | On les laisse comme elles sont : c'est sûrement la défense automatique qui cassait la sensation. |
+| Parade de dos | Impossible. |
+| Commande de la parade | Clic droit. |
+| Silhouette | Tronc des personnages raccourci de 15 % (demande ajoutée pendant la rédaction). |
+| Après une touche | Aucune réapparition, aucun replacement : 0,5 s d'invincibilité pour le joueur touché, le temps de se replacer, et la partie continue. |
+
+Précisions données ensuite par Tom, le même soir :
+
+- **Une seule garde** : plus de garde haute ni basse, plus de feinte. Une garde, une attaque, une parade au bon moment. Le bloc automatique disparaît.
+- **Hugo valide ces règles** (il était au playtest) : le code part sans attendre la fiche, que Hugo mettra à jour ensuite. Exception écrite à la règle « la fiche d'abord » de `CLAUDE.md`, pour cette spec seulement.
+- **Tronc raccourci** : même hauteur totale, les jambes s'allongent d'autant.
+
+## Hors périmètre
+
+- Toute valeur du kit de mouvement (fiches du prototype).
+- La zone de coup (110 px, 3 pas actifs) : inchangée.
+- Les durées de l'attaque et de la fenêtre de parade, le nombre de touches et de manches, le chrono.
+- Le réseau, le rollback, le transport Steam, le lanceur.
+- Un menu de réglages des touches.
+- Les autres mini-jeux.
+
+## Critères de réussite
+
+(P) marque un choix provisoire pris faute de réponse, le plus simple, à confirmer.
+
+**Tenue du sabre (affichage seulement)**
+
+1. En garde, neutre et à l'arrêt, la main de la lame est sous la hauteur de l'épaule et la lame monte en oblique devant le corps, pointe vers l'adversaire (P : forme exacte, à juger sur captures).
+2. Les poses d'action (préparation, coup, récupération, parade, parade ratée, étourdi, coup plongeant) partent de cette garde sans saut de la lame.
+3. Cette tâche ne change pas l'état du jeu : le replay figé du Sabre et les tests de `sb_sim` passent sans modification. La lame reste identique sous les trois kits d'animation (test de la spec 004).
+
+**Silhouette (affichage seulement)**
+
+3 bis. Le tronc dessiné (de la hanche à l'épaule) est 15 % plus court qu'aujourd'hui, dans toutes les poses, au bac à sable comme au Sabre. La hauteur totale du personnage ne change pas : les jambes s'allongent d'autant, pour que le dessin reste calé sur la boîte de collision. La boîte, les zones de coup et l'état du jeu ne changent pas ; la lame reste accrochée comme le veut la spec 004.
+
+**Une seule défense : la parade**
+
+4. Une seule garde : la garde basse, le niveau d'une attaque et la feinte disparaissent (critères 11 à 14 de la spec 003). La direction verticale ne fait plus rien au Sabre. La zone de coup est celle de l'ancienne garde haute, la moitié haute de la boîte (P : ou toute la hauteur, question 1).
+4 bis. Le bloc automatique disparaît (critère 17 de la spec 003) : un coup qui donne un contact hors d'une parade touche. Le recul de 120 px du bloc disparaît avec lui.
+5. La parade pare un coup qui donne un contact pendant sa fenêtre de 7 pas.
+6. La parade ne pare pas de dos : si le défenseur regarde dans le même sens que l'attaquant au pas du contact, le coup touche, même pendant la fenêtre.
+7. Une parade ratée laisse vulnérable 18 pas, comme aujourd'hui.
+
+**Attaquant paré : étourdi**
+
+8. Un attaquant paré est étourdi 30 pas (0,5 s) au lieu de 24 : il ne peut ni attaquer, ni parer, ni dasher (P : il peut se déplacer et sauter, comme le désarmé d'aujourd'hui).
+9. L'étourdissement a sa pose, distincte de toutes les autres, lue dans la vue du jeu.
+
+**Parade sur sa propre commande**
+
+10. Le format des entrées gagne un quatrième bouton, la parade (ADR à écrire, bits libres de l'ADR 0006). Les replays existants du bac à sable restent lisibles.
+11. La parade s'ouvre que le joueur tienne une direction ou non, au sol comme en l'air, en état neutre et hors temps mort du dash.
+12. Commandes : parade sur clic droit et, à la manette, B ; dash sur Maj et gâchette droite (P : la manette n'a pas été précisée). Le dash garde ses règles (recharge de 60 pas, temps mort de 6 pas).
+13. Parade et dash pressés au même pas : la parade l'emporte (P).
+
+**Après une touche**
+
+14. Après une touche qui ne finit pas la manche, aucun joueur n'est déplacé : positions et sens gardés. Le neutre de 24 pas disparaît.
+15. L'arrêt sur image de 4 pas est gardé (P : règle de game feel du GDD), puis le combat reprend aussitôt. Les attaques en cours sont annulées, comme aujourd'hui.
+16. Le joueur touché est invincible 30 pas (0,5 s) à la reprise : aucun coup ne le touche. (P : il peut se déplacer, attaquer et parer pendant ce temps.)
+17. L'invincibilité se voit : le joueur clignote pendant ces 30 pas (P : forme), sans rouge-orangé (danger) ni jaune (objectifs).
+18. Au début d'une manche, les deux joueurs partent toujours de leurs places de départ, avec le neutre de 24 pas, sans invincibilité.
+
+**Simulation fiable**
+
+19. `SIM_VERSION` passe à 3 : les règles du Sabre changent. Le replay figé du Sabre est régénéré selon la procédure de l'ADR 0002, et l'ancien est refusé avec un message lisible.
+20. Le test de synchronisation de GGRS et le match entier en pair à pair (spec 003, critère 40) passent avec les nouvelles règles, y compris un rollback qui traverse une touche et son invincibilité.
+
+## Cas limites
+
+- Touche pendant l'invincibilité de l'attaquant : la touche compte.
+- Deux touches au même pas (coups croisés) : les deux joueurs perdent une touche et sont tous deux invincibles 30 pas.
+- Coup sur un joueur invincible : aucun effet, ni touche ni recul ; l'attaque continue jusqu'à sa récupération.
+- Touche en mort subite ou dernière touche d'une manche : la manche finit, comme aujourd'hui ; pas d'invincibilité.
+- Rollback qui annule une touche : l'invincibilité est annulée avec elle (elle fait partie de l'état).
+- Parade ouverte pendant un dash en cours ou son temps mort : refusée, comme aujourd'hui pendant le temps mort.
+- Les deux joueurs dos à dos : aucune parade possible, tout coup qui donne un contact touche.
+- Choc de deux coups (critère 23 de la spec 003) : inchangé.
+
+## Tests attendus
+
+- `sb_sim` : un test par critère de règles (4 à 8, 11, 13 à 16, 18), le test de déterminisme long du Sabre mis à jour.
+- `sb_sim` et `sb_replay` : le quatrième bouton dans le format compact, anciens replays du bac à sable relus sans changement (critère 10) ; replay figé du Sabre régénéré, ancien refusé (critère 19).
+- `sb_net` : synchronisation et match entier (critère 20).
+- `sb_godot` : pose de garde et pose d'étourdi (critères 1, 2, 9), clignotement lu dans la vue (critère 17), lecture de la parade et du dash au clavier-souris et à la manette (critère 12).
+- À la main, à deux : la tenue du sabre, la parade en mouvement, la sensation sans bloc automatique, l'invincibilité.
+
+## Découpage
+
+| # | Tâche | Agent | Dépend de | Taille (≤ 1/2 journée) | Vérification |
+|---|---|---|---|---|---|
+| 1 | Nouvelle pose de garde et poses d'action raccordées | `godot-dev` | — | 1/2 j | critères 1 à 3 |
+| 1 bis | Tronc raccourci de 15 % dans le squelette dessiné | `godot-dev` | — | 1/4 j | critère 3 bis |
+| 2 | ADR du quatrième bouton, format des entrées, anciens replays lisibles | `architecte`, `sim-dev` | — | 1/2 j | critère 10 |
+| 3 | Parade sur son bouton, en mouvement ; jamais de dos ; étourdi 30 pas | `sim-dev` | 2 | 1/2 j | critères 5 à 8, 11, 13 |
+| 4 | Une seule garde : garde basse, feinte et bloc automatique supprimés | `sim-dev`, puis `godot-dev` pour l'affichage | 3 | 1/2 j | critères 4 et 4 bis |
+| 5 | Après une touche : plus de replacement, invincibilité de 30 pas | `sim-dev` | — | 1/2 j | critères 14 à 16, 18 |
+| 6 | Lecture clavier-souris et manette de la parade et du dash | `godot-dev` | 2 | 1/4 j | critère 12 |
+| 7 | Pose d'étourdi, clignotement d'invincibilité | `godot-dev` | 3, 5 | 1/2 j | critères 9, 17 |
+| 8 | `SIM_VERSION` à 3, replay figé régénéré, synchronisation GGRS | `sim-dev`, `net-dev` | 3, 4, 5 | 1/2 j | critères 19 et 20 |
+
+Les tâches 2 à 5 et 8 touchent aux règles ou au format des entrées : relecture par l'autre membre de l'équipe. Les tâches 2 et 8 touchent au réseau et au rollback : relecture à 3 relecteurs.
+
+## Questions pour Hugo
+
+1. **Zone de coup avec une seule garde.** La moitié haute de la boîte, comme l'ancienne garde haute, ou toute la hauteur du corps ? Un coup passe-t-il au-dessus d'un adversaire qui glisse ?
+2. **Fiche du Sabre.** À mettre à jour avec ces règles : une garde, pas de bloc, parade sur sa touche, étourdi 0,5 s, pas de replacement, invincibilité 0,5 s.
+3. **Étourdi.** Peut-il se déplacer et sauter pendant ses 30 pas, ou est-il figé sur place ?
+4. **Invincible.** Peut-il attaquer et parer pendant ses 30 pas ? L'arrêt sur image de 4 pas reste-t-il ?
+5. **Manette.** Parade sur B et dash sur la gâchette droite : d'accord ?
+6. **Coup plongeant.** Il reste tel quel ?
+
+## Questions pour Tom
+
+1. `SIM_VERSION` passe à 3 et le replay figé du Sabre est régénéré : d'accord ?
+2. L'ADR du quatrième bouton sera au statut « Proposé » : à toi de l'accepter.
