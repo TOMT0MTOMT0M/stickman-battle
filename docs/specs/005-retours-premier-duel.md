@@ -6,7 +6,7 @@ Corriger le Sabre d'après le premier duel en ligne de Tom et Hugo (`docs/playte
 
 Sources : le compte rendu du playtest, la fiche du Sabre (`docs/gdd/Fiches du prototype.pdf`), la spec 003 (critères 11 à 27 et 43), les ADR 0002, 0006 et 0009. Vocabulaire : celui de la spec 003. (H) marque un choix à confirmer par Hugo, (T) par Tom.
 
-**Préalable.** `CLAUDE.md` : toute nouvelle règle de jeu va d'abord dans le GDD ou les fiches, puis dans le code. Les points 3, 4 et 5 changent des règles du Sabre. `docs/gdd/` est en lecture seule pour les agents : Hugo met la fiche du Sabre à jour, ou écrit ici qu'il valide ces règles en attendant, avant la première tâche de règles.
+**Fiche du Sabre.** `CLAUDE.md` : toute nouvelle règle de jeu va d'abord dans le GDD ou les fiches, puis dans le code. Ces règles s'écartent de la fiche. D'après Tom, Hugo les a validées au playtest : le code part, et Hugo met la fiche à jour ensuite (`docs/gdd/` est en lecture seule pour les agents).
 
 ## Ce que le jeu fait aujourd'hui
 
@@ -33,7 +33,11 @@ Données par Tom à la suite du duel joué avec Hugo, en réponse à la premièr
 | Silhouette | Tronc des personnages raccourci de 15 % (demande ajoutée pendant la rédaction). |
 | Après une touche | Aucune réapparition, aucun replacement : 0,5 s d'invincibilité pour le joueur touché, le temps de se replacer, et la partie continue. |
 
-Reste à confirmer (question 1 pour Hugo et Tom) : ce que « une seule parade » supprime exactement.
+Précisions données ensuite par Tom, le même soir :
+
+- **Une seule garde** : plus de garde haute ni basse, plus de feinte. Une garde, une attaque, une parade au bon moment. Le bloc automatique disparaît.
+- **Hugo valide ces règles** (il était au playtest) : le code part sans attendre la fiche, que Hugo mettra à jour ensuite. Exception écrite à la règle « la fiche d'abord » de `CLAUDE.md`, pour cette spec seulement.
+- **Tronc raccourci** : même hauteur totale, les jambes s'allongent d'autant.
 
 ## Hors périmètre
 
@@ -56,12 +60,13 @@ Reste à confirmer (question 1 pour Hugo et Tom) : ce que « une seule parade »
 
 **Silhouette (affichage seulement)**
 
-3 bis. Le tronc dessiné (de la hanche à l'épaule) est 15 % plus court qu'aujourd'hui, dans toutes les poses, au bac à sable comme au Sabre. (P) La hauteur totale du personnage ne change pas : les jambes s'allongent d'autant, pour que le dessin reste calé sur la boîte de collision. La boîte, les zones de coup et l'état du jeu ne changent pas ; la lame reste accrochée comme le veut la spec 004.
+3 bis. Le tronc dessiné (de la hanche à l'épaule) est 15 % plus court qu'aujourd'hui, dans toutes les poses, au bac à sable comme au Sabre. La hauteur totale du personnage ne change pas : les jambes s'allongent d'autant, pour que le dessin reste calé sur la boîte de collision. La boîte, les zones de coup et l'état du jeu ne changent pas ; la lame reste accrochée comme le veut la spec 004.
 
 **Une seule défense : la parade**
 
-4. Le bloc automatique disparaît (critère 17 de la spec 003) : un défenseur neutre dont la garde est au niveau du coup ne bloque plus, le coup touche. Le recul de 120 px du bloc disparaît avec lui. (À confirmer, question 1.)
-5. La parade pare un coup quel que soit son niveau, comme aujourd'hui, si le coup donne un contact pendant sa fenêtre de 7 pas.
+4. Une seule garde : la garde basse, le niveau d'une attaque et la feinte disparaissent (critères 11 à 14 de la spec 003). La direction verticale ne fait plus rien au Sabre. La zone de coup est celle de l'ancienne garde haute, la moitié haute de la boîte (P : ou toute la hauteur, question 1).
+4 bis. Le bloc automatique disparaît (critère 17 de la spec 003) : un coup qui donne un contact hors d'une parade touche. Le recul de 120 px du bloc disparaît avec lui.
+5. La parade pare un coup qui donne un contact pendant sa fenêtre de 7 pas.
 6. La parade ne pare pas de dos : si le défenseur regarde dans le même sens que l'attaquant au pas du contact, le coup touche, même pendant la fenêtre.
 7. Une parade ratée laisse vulnérable 18 pas, comme aujourd'hui.
 
@@ -113,11 +118,11 @@ Reste à confirmer (question 1 pour Hugo et Tom) : ce que « une seule parade »
 
 | # | Tâche | Agent | Dépend de | Taille (≤ 1/2 journée) | Vérification |
 |---|---|---|---|---|---|
-| 1 | Nouvelle pose de garde et poses d'action raccordées | `godot-dev` | question 1 (une ou deux gardes) | 1/2 j | critères 1 à 3 |
+| 1 | Nouvelle pose de garde et poses d'action raccordées | `godot-dev` | — | 1/2 j | critères 1 à 3 |
 | 1 bis | Tronc raccourci de 15 % dans le squelette dessiné | `godot-dev` | — | 1/4 j | critère 3 bis |
 | 2 | ADR du quatrième bouton, format des entrées, anciens replays lisibles | `architecte`, `sim-dev` | — | 1/2 j | critère 10 |
 | 3 | Parade sur son bouton, en mouvement ; jamais de dos ; étourdi 30 pas | `sim-dev` | 2 | 1/2 j | critères 5 à 8, 11, 13 |
-| 4 | Bloc automatique supprimé | `sim-dev` | question 1 | 1/4 j | critère 4 |
+| 4 | Une seule garde : garde basse, feinte et bloc automatique supprimés | `sim-dev`, puis `godot-dev` pour l'affichage | 3 | 1/2 j | critères 4 et 4 bis |
 | 5 | Après une touche : plus de replacement, invincibilité de 30 pas | `sim-dev` | — | 1/2 j | critères 14 à 16, 18 |
 | 6 | Lecture clavier-souris et manette de la parade et du dash | `godot-dev` | 2 | 1/4 j | critère 12 |
 | 7 | Pose d'étourdi, clignotement d'invincibilité | `godot-dev` | 3, 5 | 1/2 j | critères 9, 17 |
@@ -127,12 +132,12 @@ Les tâches 2 à 5 et 8 touchent aux règles ou au format des entrées : relectu
 
 ## Questions pour Hugo
 
-1. **« Une seule parade ».** Aujourd'hui il y a deux défenses : le bloc automatique (garde au niveau du coup) et la parade au bon moment. Cette spec supprime le bloc. Que deviennent les gardes haute et basse : (a) elles restent, pour choisir le niveau de son attaque et pour la feinte, sans plus rien bloquer ; (b) elles disparaissent aussi, avec la feinte : une seule garde, une seule attaque ?
-2. **Fiche du Sabre.** Ces règles s'écartent de la fiche (bloc, replacement à 400 px). `CLAUDE.md` demande que la fiche passe d'abord : la mets-tu à jour, ou valides-tu ici en attendant ?
+1. **Zone de coup avec une seule garde.** La moitié haute de la boîte, comme l'ancienne garde haute, ou toute la hauteur du corps ? Un coup passe-t-il au-dessus d'un adversaire qui glisse ?
+2. **Fiche du Sabre.** À mettre à jour avec ces règles : une garde, pas de bloc, parade sur sa touche, étourdi 0,5 s, pas de replacement, invincibilité 0,5 s.
 3. **Étourdi.** Peut-il se déplacer et sauter pendant ses 30 pas, ou est-il figé sur place ?
 4. **Invincible.** Peut-il attaquer et parer pendant ses 30 pas ? L'arrêt sur image de 4 pas reste-t-il ?
-5. **Tronc raccourci.** On garde la hauteur totale (jambes plus longues), ou le personnage devient plus petit ? La boîte de collision reste-t-elle la même ?
-6. **Manette.** Parade sur B et dash sur la gâchette droite : d'accord ?
+5. **Manette.** Parade sur B et dash sur la gâchette droite : d'accord ?
+6. **Coup plongeant.** Il reste tel quel ?
 
 ## Questions pour Tom
 
