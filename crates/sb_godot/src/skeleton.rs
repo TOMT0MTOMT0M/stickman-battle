@@ -1,0 +1,569 @@
+//! Squelette du stickman : points de chaque pose, étirement, écrasement, trait de recharge
+//! (spec 001, critères 34 à 37 ; guide de style, « Le stickman »).
+//!
+//! Fonctions pures, sans Godot : testables avec `cargo test`. Godot ne fait que tracer les traits
+//! rendus ici (ADR 0001). Rien n'est décidé ici : la pose, son âge, le regard, l'atterrissage et
+//! la recharge viennent de `PlayerView` (ADR 0006, section 3) ; l'animation interne à une pose
+//! se calcule seulement à partir de ces nombres de pas, jamais d'une horloge, pour qu'une même
+//! partie donne les mêmes images.
+//!
+//! Repère : px de simulation, origine au milieu des pieds, y vers le bas. Les poses sont écrites
+//! tournées vers la droite (+x), puis retournées en miroir pour la gauche. Les flottants sont
+//! permis dans cette crate (seule `sb_sim` les interdit).
+//!
+//! Le signe **(H)** marque un choix provisoire de Claude (voir `docs/decisions-nuit.md`, « Tâche
+//! 9 ») : valeur nommée, facile à changer.
+
+use sb_sim::{DASH_COOLDOWN_STEPS, Facing, Horizontal, PlayerView, Pose, Vertical};
+
+use crate::view::Px;
+
+// ---------------------------------------------------------------- guide de style
+
+/// Hauteur de la boîte debout, 96 px de simulation (ADR 0003). Tout le guide s'exprime en
+/// fraction de cette hauteur.
+pub const HEIGHT: f64 = 96.0;
+/// Largeur de la boîte, 28 px.
+pub const BOX_WIDTH: f64 = 28.0;
+/// Hauteur de la boîte en glissade, 48 px.
+#[cfg(test)]
+pub const SLIDE_BOX_HEIGHT: f64 = 48.0;
+
+/// Trait : 4,5 % de la hauteur, soit 4,32 px de simulation = 5,85 px en 1080p (critère 34 : 4 à
+/// 6 px). Épaisseur constante, extrémités arrondies.
+pub const STROKE: f64 = 0.045 * HEIGHT;
+/// Tête : disque plein de 18 % de la hauteur de diamètre, identique dans toutes les poses.
+pub const HEAD_RADIUS: f64 = 0.09 * HEIGHT;
+/// Cou : 6 %, un vrai trait entre la tête et les épaules.
+pub const NECK_LENGTH: f64 = 0.06 * HEIGHT;
+/// Torse : 37 %, un seul trait droit.
+pub const TORSO_LENGTH: f64 = 0.37 * HEIGHT;
+/// Bras : 33 % de l'épaule à la main, coude marqué.
+pub const ARM_LENGTH: f64 = 0.33 * HEIGHT;
+/// Pied : petit trait vers l'avant.
+pub const TOE_LENGTH: f64 = 5.0;
+/// Cheville : le bas du trait (capuchon rond compris) touche le bas de la boîte.
+pub const ANKLE_Y: f64 = -STROKE / 2.0;
+/// (H) Jambes : 39 % dans le guide, ramenées à ce qui reste des 96 px une fois la tête, le cou, le
+/// torse et le demi-trait du pied comptés, pour que tout le dessin tienne dans la boîte.
+pub const LEG_LENGTH: f64 = HEIGHT - 2.0 * HEAD_RADIUS - NECK_LENGTH - TORSO_LENGTH + ANKLE_Y;
+/// Membres du côté éloigné : même teinte assombrie de 30 %, opaque.
+pub const FAR_DARKEN: f64 = 0.30;
+
+/// Palette des joueurs, ADR 0005 : J1 cyan en premier.
+pub const PLAYER_COLORS: [[u8; 3]; 8] = [
+    [0x22, 0xD3, 0xEE],
+    [0x3B, 0x82, 0xF6],
+    [0x8B, 0x5C, 0xF6],
+    [0xEC, 0x48, 0x99],
+    [0x22, 0xC5, 0x5E],
+    [0x0E, 0xA5, 0xA4],
+    [0xF9, 0x8B, 0xC2],
+    [0xC4, 0xB5, 0xFD],
+];
+
+/// Teinte des membres éloignés : la couleur du joueur, assombrie de [`FAR_DARKEN`].
+pub fn far_tint(rgb: [u8; 3]) -> [u8; 3] {
+    rgb.map(|c| (f64::from(c) * (1.0 - FAR_DARKEN)).round() as u8)
+}
+
+// ---------------------------------------------------------------- animation interne
+
+/// (H) Étirement au saut : 5 images (critère 35 : 4 à 6), à partir de l'image où le saut
+/// commence (`pose_since`), du plus étiré au repos.
+pub const STRETCH_STEPS: u32 = 5;
+/// (H) Écrasement à l'atterrissage : 6 images (critère 35 : 4 à 6), comme la pose `Land` de la
+/// simulation (`LAND_POSE_STEPS`), à partir de `landed_at`.
+pub const SQUASH_STEPS: u32 = 6;
+/// (H) Facteur de hauteur du corps à l'écrasement maximal. La tête reste ronde et le trait ne
+/// change pas : seuls les points se rapprochent du sol.
+pub const SQUASH_MIN_HEIGHT: f64 = 0.78;
+/// (H) Cycle de course complet (deux foulées) : 24 pas, soit 2,5 cycles par seconde.
+pub const RUN_CYCLE_STEPS: u32 = 24;
+/// (H) Cycle de l'accroche au plafond, main sur main : 40 pas.
+pub const HANG_CYCLE_STEPS: u32 = 40;
+
+/// Ce qu'il faut savoir d'un stickman pour le dessiner. Tout vient de `PlayerView` et du numéro
+/// de pas courant (voir [`anim_of`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Anim {
+    pub pose: Pose,
+    /// Dessiné tourné vers la droite.
+    pub right: bool,
+    /// Âge de la pose en pas : `step - pose_since`, 0 à la première image.
+    pub age: u32,
+    /// Pas écoulés depuis le dernier atterrissage (`step - landed_at`), `None` si jamais.
+    pub land_age: Option<u32>,
+    /// Dash : vers l'avant du dessin (sinon à la verticale).
+    pub dash_forward: bool,
+    /// Dash : -1 vers le haut, 0 à l'horizontale, +1 vers le bas (y vers le bas, comme l'écran).
+    pub dash_vertical: i8,
+}
+
+/// Lit `PlayerView` à la fin du pas `step`. Pas d'interpolation : la pose vient du dernier pas
+/// (critère 38).
+pub fn anim_of(view: &PlayerView, step: u32) -> Anim {
+    let facing_right = view.facing == Facing::Right;
+    let dash_h = view.dash_dir.horizontal;
+    let right = match view.pose {
+        // J22 : la glissade est dessinée dans le sens du mouvement, du regard si la vitesse est nulle.
+        Pose::Slide if view.vel.x != 0 => view.vel.x > 0,
+        // Le dash est dessiné dans le sens du dash, du regard sans direction horizontale.
+        Pose::Dash if dash_h != Horizontal::None => dash_h == Horizontal::Right,
+        // (H) Le saut mural est dessiné selon le signe de `vel.x` (le regard si elle est nulle) : le
+        // regard n'est figé que 8 images, la pose dure jusqu'au sommet.
+        Pose::WallJump if view.vel.x != 0 => view.vel.x > 0,
+        _ => facing_right,
+    };
+    Anim {
+        pose: view.pose,
+        right,
+        age: step.saturating_sub(view.pose_since),
+        land_age: (view.landed_at != 0).then(|| step.saturating_sub(view.landed_at)),
+        dash_forward: dash_h != Horizontal::None,
+        dash_vertical: match view.dash_dir.vertical {
+            Vertical::Up => -1,
+            Vertical::None => 0,
+            Vertical::Down => 1,
+        },
+    }
+}
+
+/// Étirement dans [0, 1] : 1 à la première image du saut, 0 à partir de [`STRETCH_STEPS`].
+/// Seuls le saut du sol et le saut mural s'étirent ; le double saut est une boule.
+pub fn stretch(a: &Anim) -> f64 {
+    if matches!(a.pose, Pose::Jump | Pose::WallJump) && a.age < STRETCH_STEPS {
+        f64::from(STRETCH_STEPS - a.age) / f64::from(STRETCH_STEPS)
+    } else {
+        0.0
+    }
+}
+
+/// Écrasement dans [0, 1] : 1 à l'image de l'atterrissage, 0 à partir de [`SQUASH_STEPS`].
+/// (H) Dessiné sur les poses au sol (arrêt, course, atterrissage) : une course immédiate
+/// garde donc son écrasement (J20). Un dash, une glissade ou une accroche ne s'écrasent pas.
+pub fn squash(a: &Anim) -> f64 {
+    match a.land_age {
+        Some(age)
+            if age < SQUASH_STEPS && matches!(a.pose, Pose::Idle | Pose::Run | Pose::Land) =>
+        {
+            f64::from(SQUASH_STEPS - age) / f64::from(SQUASH_STEPS)
+        }
+        _ => 0.0,
+    }
+}
+
+// ---------------------------------------------------------------- géométrie
+
+fn p(x: f64, y: f64) -> Px {
+    Px { x, y }
+}
+
+fn add(a: Px, b: Px) -> Px {
+    p(a.x + b.x, a.y + b.y)
+}
+
+fn scale(a: Px, k: f64) -> Px {
+    p(a.x * k, a.y * k)
+}
+
+fn lerp(a: f64, b: f64, t: f64) -> f64 {
+    a + (b - a) * t
+}
+
+fn lerp_px(a: Px, b: Px, t: f64) -> Px {
+    p(lerp(a.x, b.x, t), lerp(a.y, b.y, t))
+}
+
+/// Squelette d'un stickman, en px de simulation, relatif au milieu des pieds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Skeleton {
+    pub head: Px,
+    /// Du bas de la tête aux épaules.
+    pub neck: [Px; 2],
+    /// De la hanche à l'épaule.
+    pub torso: [Px; 2],
+    /// `[0]` éloigné, `[1]` proche : épaule, coude, main.
+    pub arms: [[Px; 3]; 2],
+    /// `[0]` éloignée, `[1]` proche : hanche, genou, cheville, bout du pied.
+    pub legs: [[Px; 4]; 2],
+}
+
+impl Skeleton {
+    fn map(&self, f: impl Fn(Px) -> Px) -> Self {
+        Self {
+            head: f(self.head),
+            neck: self.neck.map(&f),
+            torso: self.torso.map(&f),
+            arms: self.arms.map(|l| l.map(&f)),
+            legs: self.legs.map(|l| l.map(&f)),
+        }
+    }
+
+    /// Tous les points, bras compris, dans l'ordre du dessin (utile aux tests de différence).
+    #[cfg(test)]
+    pub fn points(&self) -> Vec<Px> {
+        let mut out = vec![self.head];
+        out.extend(self.neck);
+        out.extend(self.torso);
+        out.extend(self.arms.iter().flatten());
+        out.extend(self.legs.iter().flatten());
+        out
+    }
+
+    /// Le dessin sans les bras est-il dans la boîte (critère 36) ? Tête (disque), cou, torse et
+    /// jambes, épaisseur du trait comprise. `box_height` : 96 debout, 48 en glissade.
+    #[cfg(test)]
+    pub fn body_inside_box(&self, box_height: f64) -> bool {
+        const EPS: f64 = 1e-6;
+        let half = BOX_WIDTH / 2.0;
+        let inside = |pt: Px, margin: f64| {
+            pt.x - margin >= -half - EPS
+                && pt.x + margin <= half + EPS
+                && pt.y - margin >= -box_height - EPS
+                && pt.y + margin <= EPS
+        };
+        let stroke_half = STROKE / 2.0;
+        inside(self.head, HEAD_RADIUS)
+            && self.neck.iter().all(|&q| inside(q, stroke_half))
+            && self.torso.iter().all(|&q| inside(q, stroke_half))
+            && self.legs.iter().flatten().all(|&q| inside(q, stroke_half))
+    }
+}
+
+/// Coude ou genou d'un membre à deux os égaux de `length / 2`, de `root` vers `target`. La cible
+/// est ramenée à la portée du membre. `side` : +1 ou -1, de quel côté de l'axe le membre plie.
+/// Rend (milieu, extrémité).
+fn two_bone(root: Px, target: Px, length: f64, side: f64) -> (Px, Px) {
+    let (dx, dy) = (target.x - root.x, target.y - root.y);
+    let dist = (dx * dx + dy * dy).sqrt().max(1e-6);
+    let (ux, uy) = (dx / dist, dy / dist);
+    let reach = dist.min(length);
+    let half = length / 2.0;
+    let along = reach / 2.0;
+    let out = (half * half - along * along).max(0.0).sqrt();
+    let mid = p(
+        root.x + ux * along - uy * out * side,
+        root.y + uy * along + ux * out * side,
+    );
+    (mid, p(root.x + ux * reach, root.y + uy * reach))
+}
+
+/// Pose à reconstruire : tout ce qui varie, la pose tournée vers la droite.
+#[derive(Clone, Copy)]
+struct Rig {
+    hip: Px,
+    /// Inclinaison du torse, en radians, positive vers l'avant (+x).
+    lean: f64,
+    /// Inclinaison de plus du cou et de la tête.
+    head_lean: f64,
+    /// Raccourcis du torse et du cou : pose ramassée (boule, glissade).
+    torso_scale: f64,
+    neck_scale: f64,
+    /// Mains et chevilles visées, `[0]` éloigné, `[1]` proche.
+    hands: [Px; 2],
+    feet: [Px; 2],
+}
+
+impl Rig {
+    fn shoulder(&self) -> Px {
+        add(
+            self.hip,
+            scale(upward(self.lean), TORSO_LENGTH * self.torso_scale),
+        )
+    }
+
+    fn lerp(a: &Rig, b: &Rig, t: f64) -> Rig {
+        Rig {
+            hip: lerp_px(a.hip, b.hip, t),
+            lean: lerp(a.lean, b.lean, t),
+            head_lean: lerp(a.head_lean, b.head_lean, t),
+            torso_scale: lerp(a.torso_scale, b.torso_scale, t),
+            neck_scale: lerp(a.neck_scale, b.neck_scale, t),
+            hands: [
+                lerp_px(a.hands[0], b.hands[0], t),
+                lerp_px(a.hands[1], b.hands[1], t),
+            ],
+            feet: [
+                lerp_px(a.feet[0], b.feet[0], t),
+                lerp_px(a.feet[1], b.feet[1], t),
+            ],
+        }
+    }
+}
+
+/// Vecteur unitaire « vers le haut du corps » pour une inclinaison (0 = vertical, + = vers +x).
+fn upward(lean: f64) -> Px {
+    p(lean.sin(), -lean.cos())
+}
+
+/// Hanche placée de façon que les jambes aient la longueur voulue au-dessus des chevilles.
+fn hip_at(x: f64, leg_drop: f64) -> Px {
+    p(x, ANKLE_Y - leg_drop)
+}
+
+/// Rig sans mains ni pieds : à compléter. Mains le long du corps, pieds côte à côte.
+fn rig(hip: Px, lean: f64) -> Rig {
+    let mut r = Rig {
+        hip,
+        lean,
+        head_lean: 0.0,
+        torso_scale: 1.0,
+        neck_scale: 1.0,
+        hands: [Px { x: 0.0, y: 0.0 }; 2],
+        feet: [p(-3.0, ANKLE_Y), p(3.0, ANKLE_Y)],
+    };
+    let s = r.shoulder();
+    r.hands = [p(s.x - 2.0, s.y + 30.2), p(s.x + 3.0, s.y + 30.2)];
+    r
+}
+
+fn phase(age: u32, cycle: u32) -> f64 {
+    std::f64::consts::TAU * f64::from(age % cycle) / f64::from(cycle)
+}
+
+/// (H) Chaque pose, tournée vers la droite. Les angles et les longueurs sont des choix de dessin
+/// ; seules les proportions du guide et la boîte les contraignent.
+#[allow(clippy::needless_range_loop)] // deux membres, `k` donne aussi la phase
+fn pose_rig(a: &Anim) -> Rig {
+    match a.pose {
+        Pose::Idle => {
+            let mut r = rig(hip_at(0.0, 34.7), 0.04);
+            r.feet = [p(-4.0, ANKLE_Y), p(4.0, ANKLE_Y)];
+            r
+        }
+        Pose::Run => {
+            let phi = phase(a.age, RUN_CYCLE_STEPS);
+            let mut r = rig(hip_at(-5.0, 32.4), 0.2);
+            let s = r.shoulder();
+            for k in 0..2 {
+                let th = phi + std::f64::consts::PI * k as f64;
+                r.feet[k] = p(-2.5 + 8.5 * th.sin(), ANKLE_Y - 10.0 * th.cos().max(0.0));
+                let arm = th + std::f64::consts::PI;
+                r.hands[k] = p(
+                    s.x + 13.0 * arm.sin(),
+                    s.y + 16.0 - 5.0 * arm.cos().max(0.0),
+                );
+            }
+            r
+        }
+        Pose::Jump => {
+            let settled = {
+                let mut r = rig(hip_at(0.0, 33.0), 0.0);
+                r.feet = [p(-3.5, ANKLE_Y - 6.0), p(3.0, ANKLE_Y - 2.0)];
+                let s = r.shoulder();
+                r.hands = [p(s.x + 9.0, s.y - 27.0), p(s.x + 16.0, s.y - 24.0)];
+                r
+            };
+            let stretched = {
+                let mut r = rig(hip_at(0.0, 35.2), 0.0);
+                r.feet = [p(-0.8, ANKLE_Y), p(0.8, ANKLE_Y)];
+                let s = r.shoulder();
+                r.hands = [p(s.x + 1.0, s.y - 31.0), p(s.x + 4.5, s.y - 31.0)];
+                r
+            };
+            Rig::lerp(&settled, &stretched, stretch(a))
+        }
+        Pose::DoubleJump => {
+            // Boule : genoux contre la poitrine, torse et cou ramassés, bras autour des genoux.
+            let mut r = rig(p(-6.0, -40.0), 0.25);
+            r.head_lean = 0.2;
+            r.torso_scale = 0.6;
+            r.neck_scale = 0.5;
+            r.feet = [p(-4.0, -38.0), p(-3.0, -36.0)];
+            r.hands = [p(8.0, -53.0), p(11.0, -49.0)];
+            r
+        }
+        Pose::Fall => {
+            // Bras écartés en l'air, jambes pendantes de part et d'autre.
+            let mut r = rig(hip_at(0.0, 33.5), -0.08);
+            r.feet = [p(-5.0, ANKLE_Y - 3.0), p(3.0, ANKLE_Y - 5.0)];
+            let s = r.shoulder();
+            r.hands = [p(s.x - 15.0, s.y - 8.0), p(s.x + 15.0, s.y - 12.0)];
+            r
+        }
+        Pose::Land => {
+            // Accroupi, les mains vers le sol.
+            let mut r = rig(hip_at(-6.0, 20.0), 0.2);
+            r.feet = [p(-3.0, ANKLE_Y), p(5.0, ANKLE_Y)];
+            let s = r.shoulder();
+            r.hands = [p(s.x + 8.0, s.y + 30.0), p(s.x + 14.0, s.y + 30.0)];
+            r
+        }
+        Pose::Dash => dash_rig(a),
+        Pose::Slide => {
+            // Accroupi très bas, compact, pieds devant : pas plus large qu'un stickman debout.
+            let mut r = rig(p(-6.0, -9.0), 0.1);
+            r.torso_scale = 0.4;
+            r.neck_scale = 1.0;
+            r.head_lean = 0.2;
+            r.feet = [p(4.5, ANKLE_Y), p(6.0, ANKLE_Y)];
+            let s = r.shoulder();
+            r.hands = [p(s.x + 16.0, s.y + 14.0), p(s.x + 20.0, s.y + 10.0)];
+            r
+        }
+        Pose::WallSlide => {
+            // De côté, le mur à droite (+14), une main contre lui, l'autre bras pend.
+            let mut r = rig(hip_at(-1.0, 33.5), 0.0);
+            r.feet = [p(-5.0, ANKLE_Y - 2.0), p(4.0, ANKLE_Y - 5.0)];
+            let s = r.shoulder();
+            r.hands = [p(s.x - 2.0, s.y + 28.0), p(14.0, s.y - 12.0)];
+            r
+        }
+        Pose::WallJump => {
+            // Poussée franche hors du mur (à gauche, -14) : une jambe tendue vers le mur.
+            let settled = {
+                let mut r = rig(hip_at(-6.5, 32.5), 0.22);
+                r.feet = [p(-11.0, ANKLE_Y - 9.0), p(0.0, ANKLE_Y - 18.0)];
+                let s = r.shoulder();
+                r.hands = [p(s.x + 8.0, s.y - 26.0), p(s.x + 14.0, s.y - 22.0)];
+                r
+            };
+            let stretched = {
+                let mut r = rig(hip_at(-4.0, 35.0), 0.12);
+                r.feet = [p(-9.0, ANKLE_Y - 1.0), p(-7.0, ANKLE_Y)];
+                let s = r.shoulder();
+                r.hands = [p(s.x + 5.0, s.y - 30.0), p(s.x + 8.0, s.y - 29.0)];
+                r
+            };
+            Rig::lerp(&settled, &stretched, stretch(a))
+        }
+        Pose::Ceiling => {
+            // Suspendu par les mains au plafond (haut de la boîte, y = -96), main sur main.
+            let phi = phase(a.age, HANG_CYCLE_STEPS);
+            let mut r = rig(p(-1.5, -HEIGHT + 30.0 + TORSO_LENGTH), 0.03 * phi.sin());
+            let s = r.shoulder();
+            r.hands = [
+                p(s.x + 12.0 + 5.0 * phi.sin(), -HEIGHT),
+                p(s.x + 12.0 - 5.0 * phi.sin(), -HEIGHT),
+            ];
+            r.feet = [p(-9.0, ANKLE_Y - 2.0), p(-5.0, ANKLE_Y - 6.0)];
+            r
+        }
+    }
+}
+
+/// (H) Dash : corps tendu en une ligne, penché vers l'avant au plus de 0,2 rad pour rester dans la
+/// boîte (guide de style : « l'inclinaison du dessin est limitée »), bras en arrière (ils ont
+/// le droit de sortir), jambes serrées.
+#[allow(clippy::needless_range_loop)]
+fn dash_rig(a: &Anim) -> Rig {
+    let dx = if a.dash_forward { 1.0 } else { 0.0 };
+    let dy = f64::from(a.dash_vertical);
+    let mut r = rig(hip_at(-5.0 * dx, 35.0), 0.2 * dx);
+    r.feet = [
+        p(r.hip.x - 2.0 * dx - 0.6, ANKLE_Y - dx),
+        p(r.hip.x - 2.0 * dx + 0.6, ANKLE_Y),
+    ];
+    let s = r.shoulder();
+    // Sens du mouvement, normalisé ; les bras vont à l'opposé.
+    let norm = (dx * dx + dy * dy).sqrt().max(1e-6);
+    let trail = p(-dx / norm, -dy / norm);
+    // Bras en V derrière le corps quand le dash est vertical, presque parallèles sinon.
+    let spread = if dx == 0.0 { 9.0 } else { 3.0 };
+    let side = p(-trail.y, trail.x);
+    for k in 0..2 {
+        let sign = if k == 0 { -1.0 } else { 1.0 };
+        r.hands[k] = add(add(s, scale(trail, 29.0)), scale(side, sign * spread));
+    }
+    r
+}
+
+/// Construit le squelette de `a`, tourné vers la droite ou la gauche, écrasement compris.
+#[allow(clippy::needless_range_loop)]
+pub fn skeleton(a: &Anim) -> Skeleton {
+    let r = pose_rig(a);
+    let up = upward(r.lean);
+    let shoulder = add(r.hip, scale(up, TORSO_LENGTH * r.torso_scale));
+    let head_up = upward(r.lean + r.head_lean);
+    let neck_top = add(shoulder, scale(head_up, NECK_LENGTH * r.neck_scale));
+    let head = add(neck_top, scale(head_up, HEAD_RADIUS));
+
+    let mut arms = [[Px { x: 0.0, y: 0.0 }; 3]; 2];
+    let mut legs = [[Px { x: 0.0, y: 0.0 }; 4]; 2];
+    for k in 0..2 {
+        // Coude vers l'arrière, genou vers l'avant.
+        let (elbow, hand) = two_bone(shoulder, r.hands[k], ARM_LENGTH, 1.0);
+        arms[k] = [shoulder, elbow, hand];
+        let (knee, ankle) = two_bone(r.hip, r.feet[k], LEG_LENGTH, -1.0);
+        legs[k] = [r.hip, knee, ankle, p(ankle.x + TOE_LENGTH, ankle.y)];
+    }
+    let mut sk = Skeleton {
+        head,
+        neck: [neck_top, shoulder],
+        torso: [r.hip, shoulder],
+        arms,
+        legs,
+    };
+
+    let sq = squash(a);
+    if sq > 0.0 {
+        let k = 1.0 - (1.0 - SQUASH_MIN_HEIGHT) * sq;
+        sk = sk.map(|q| p(q.x, ANKLE_Y + (q.y - ANKLE_Y) * k));
+    }
+    if !a.right {
+        sk = sk.map(|q| p(-q.x, q.y));
+    }
+    sk
+}
+
+// ---------------------------------------------------------------- trait de recharge
+
+/// (H) Trait de recharge du dash (critère 37) : aussi long que la boîte, sous les pieds.
+pub const BAR_LENGTH: f64 = BOX_WIDTH;
+/// (H) Distance entre les pieds et le milieu du trait : sous le sol, assez près pour se lire avec
+/// le stickman.
+pub const BAR_OFFSET: f64 = 8.0;
+
+/// Remplissage du trait dans [0, 1] : plein (1) quand le dash est prêt (`dash_cooldown` = 0),
+/// proportionnel sinon (ADR 0006 : `(90 - dash_cooldown) / 90`).
+pub fn recharge_fill(dash_cooldown: u8) -> f64 {
+    let total = f64::from(DASH_COOLDOWN_STEPS);
+    (total - f64::from(dash_cooldown.min(DASH_COOLDOWN_STEPS))) / total
+}
+
+/// Extrémités du trait de recharge pour un stickman dont les pieds sont en `feet`.
+pub fn recharge_bar(feet: Px) -> [Px; 2] {
+    let y = feet.y + BAR_OFFSET;
+    [
+        p(feet.x - BAR_LENGTH / 2.0, y),
+        p(feet.x + BAR_LENGTH / 2.0, y),
+    ]
+}
+
+/// Index de pose (`Pose as u8`) vers la pose, `None` hors de 0 à 10.
+pub fn pose_from_index(i: i64) -> Option<Pose> {
+    Some(match i {
+        0 => Pose::Idle,
+        1 => Pose::Run,
+        2 => Pose::Jump,
+        3 => Pose::DoubleJump,
+        4 => Pose::Fall,
+        5 => Pose::Land,
+        6 => Pose::Dash,
+        7 => Pose::Slide,
+        8 => Pose::WallSlide,
+        9 => Pose::WallJump,
+        10 => Pose::Ceiling,
+        _ => return None,
+    })
+}
+
+/// Les onze poses, dans l'ordre de `Pose as u8` (tests).
+#[cfg(test)]
+pub const ALL_POSES: [Pose; 11] = [
+    Pose::Idle,
+    Pose::Run,
+    Pose::Jump,
+    Pose::DoubleJump,
+    Pose::Fall,
+    Pose::Land,
+    Pose::Dash,
+    Pose::Slide,
+    Pose::WallSlide,
+    Pose::WallJump,
+    Pose::Ceiling,
+];
+
+#[cfg(test)]
+mod tests;

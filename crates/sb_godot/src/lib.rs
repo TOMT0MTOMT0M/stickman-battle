@@ -6,6 +6,7 @@ mod input_reader;
 use godot::prelude::*;
 
 mod display;
+mod skeleton;
 mod view;
 
 struct StickmanBattleExtension;

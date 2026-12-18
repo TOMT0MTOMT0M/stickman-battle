@@ -75,6 +75,41 @@ Ces décisions datent d'avant la nuit, elles sont reprises ici pour avoir une se
 | Boîte qui se relève au début d'un pas (fin de glissade, dash) : les contacts sont relus pour la boîte debout avant les sauts. Un mur ou un plafond qui ne touche que la boîte debout sert dès ce pas | `step`, `movement.rs` | Interdire saut mural et accroche au pas où la boîte se relève |
 | Double saut gardé en réserve (sol prévu, pas atteint) : au pas qui suit les 6 images, il part en double saut même si le stickman touche un mur à ce pas | Phase des sauts, branche `buffered && buffer_left == 0`, `jumps`, `movement.rs` | Un saut mural quand un mur est touché à ce pas |
 
+## Tâche 9 : squelette, poses, étirement, trait de recharge
+
+Les chiffres du guide de style (proportions, 18 % de tête, 4,5 % de trait, 30 % d'assombrissement) sont repris tels quels. Ce qui suit est ce que le guide et la spec ne tranchent pas. Tout est dans `crates/sb_godot/src/skeleton.rs` sauf mention contraire, en constantes nommées.
+
+| Décision | Où la changer | Alternative |
+|---|---|---|
+| Étirement au saut : 5 images à partir de `pose_since`, sur `Jump` et `WallJump` seulement (pas sur le double saut, qui est une boule) | `STRETCH_STEPS`, `stretch` | 4 ou 6 images ; étirer aussi le double saut |
+| L'étirement est un fondu entre une pose de saut au repos (genoux pliés, bras ouverts) et une pose tendue (jambes serrées, bras vers le haut), et non un agrandissement : le stickman debout remplit déjà les 96 px, et tête, torse et jambes doivent rester dans la boîte (critère 36) | `pose_rig` (`Pose::Jump`, `Pose::WallJump`) | Agrandir le dessin de 10 % en hauteur et rétrécir la pose debout à 87 px, contre le guide (130 px à l'écran) |
+| Écrasement à l'atterrissage : 6 images à partir de `landed_at`, comme la pose `Land` de la simulation ; dessiné sur les poses au sol (arrêt, course, atterrissage), pas sur le dash, la glissade ni l'accroche | `SQUASH_STEPS`, `squash` | 4 ou 5 images ; écraser aussi les autres poses |
+| Écrasement = hauteur du corps ramenée à 78 % (tête toujours ronde, trait inchangé), sans élargissement : la boîte fait 28 px et la course est déjà presque à ses bords | `SQUASH_MIN_HEIGHT`, `skeleton` | Élargir le corps aussi, avec une pose de course plus étroite |
+| Jambes de 39 % moins le demi-trait du pied (35,3 px au lieu de 37,4) : le bas du trait arrondi touche le bas de la boîte, pour que le dessin tienne dans la boîte, trait compris | `LEG_LENGTH` | Jambes de 39 % et pieds qui dépassent de 2 px sous la boîte ; ou test de boîte sans l'épaisseur du trait |
+| Le test « dans la boîte » compte l'épaisseur du trait et le rayon de la tête (plus strict que les seuls points) | `Skeleton::body_inside_box` | Tester les seuls points du squelette |
+| Cycle de course de 24 pas (deux foulées), calculé sur l'âge de la pose ; cycle de l'accroche, main sur main, de 40 pas | `RUN_CYCLE_STEPS`, `HANG_CYCLE_STEPS` | Cycle lié à la vitesse horizontale, ou plus rapide |
+| La course s'anime tant que la pose `Run` dure, même arrêté contre un mur (la pose suit la direction tenue, décision de la tâche 5) ; l'accroche s'anime même à l'arrêt sous le plafond | `pose_rig` (`Pose::Run`, `Pose::Ceiling`) | Figer le cycle quand `vel.x` vaut 0 |
+| Dash : corps penché de 0,2 rad au plus vers l'avant, jambes serrées, bras en arrière (en V derrière le corps quand le dash est vertical). Le guide demande une inclinaison limitée pour rester dans la boîte de 28 px. Dessiné dans le sens horizontal de `dash_dir`, du regard sans direction horizontale | `dash_rig`, `anim_of` | Corps plus couché (la boîte l'interdit tant qu'elle ne change pas) |
+| Double saut : boule rendue par un torse et un cou raccourcis (60 % et 50 %), corps décollé du sol, genoux montés contre la poitrine (au-dessus des hanches, sous les épaules, dans la boîte), bras autour des genoux. La boîte de 28 px n'est pas ce qui limite : c'est le torse raccourci qui garde la tête dans la boîte | `Pose::DoubleJump` dans `pose_rig` (cibles des pieds et des mains) | Torse à pleine longueur, donc tête hors de la boîte |
+| Glissade : torse raccourci à 40 %, cou à pleine longueur (5,8 px, visible au-delà des bouts arrondis), tête posée presque sur les genoux, pieds devant, pour tenir dans 28 × 48 avec une tête de 17 px | `Pose::Slide` dans `pose_rig` | Torse plus long, donc boîte basse plus haute ; ou cou plus court |
+| Saut mural dessiné selon le signe de `vel.x` (le regard si elle est nulle), pas selon le regard : la pose dure jusqu'au sommet, le regard n'est figé que 8 images. Revers : si la vitesse horizontale change de signe en montant, le dessin se retourne à ce moment | `anim_of`, `skeleton.rs` | Dessiner selon le regard (le dessin se retourne dès qu'on repart vers le mur) ; ou figer le sens à la pose, ce qui demande un champ de plus dans l'état |
+| Plafond : mains au haut de la boîte (y = −96), bras tendus, jambes repliées derrière ; les bras ont le droit de sortir de la boîte | `Pose::Ceiling` dans `pose_rig` | Mains un peu sous le plafond |
+| Les bras sont exemptés du test de boîte, comme le dit le critère 36 | `body_inside_box` | Les inclure : bras plus courts ou collés au corps |
+| Trait de recharge : aussi long que la boîte (28 px), 8 px sous les pieds (donc dans le sol quand le stickman est posé), même épaisseur que le stickman ; la partie vide est dans la teinte sombre du joueur | `BAR_LENGTH`, `BAR_OFFSET` (`skeleton.rs`), `draw_recharge_bar` (`godot/stickman_draw.gd`) | Trait plus court, ou plus bas, ou partie vide invisible |
+| Couleur du trait : une seule fonction, `_bar_color(slot)` dans `godot/main.gd`, rend la couleur du joueur. La tâche 11 y mettra le gris du dash refusé | `_bar_color`, `godot/main.gd` | Un paramètre d'état passé par le pont |
+| Couleur du joueur = couleur de la palette (ADR 0005) de même rang que le numéro de joueur, jusqu'au choix de couleur au lobby | `PLAYER_COLORS`, `skeleton.rs` | Couleur choisie au lobby, lue dans l'état de la partie |
+| Teinte sombre des membres éloignés : chaque canal × 0,70, arrondi (cyan : `#1894A7`) | `FAR_DARKEN`, `far_tint` | Assombrir en luminosité (HSV) plutôt qu'en RGB |
+| Poses de la planche et du jeu : la boîte (96 ou 48) est déduite de la pose pour le dessin ; un test de simulation vérifie que le dessin tient dans la boîte exposée sur 24 000 pas aux entrées aléatoires | `skeleton.rs`, test `real_poses_fit_the_box_the_simulation_reports` | Passer la hauteur de la boîte du dernier pas à `skeleton()` |
+
+À juger sur les captures (Hugo) :
+
+- Dash presque debout : la boîte de 28 px interdit de le coucher, il se lit « penché, bras en arrière ».
+- Dash vers le haut : proche de l'arrêt, avec les bras en V derrière le corps.
+- Poses bras levés (saut, plafond, saut mural) : distinguées surtout par le décor (sol, plafond, mur).
+- Étirement : un redressement (de genoux pliés à jambes serrées), pas un allongement.
+- Glissade murale : peut se lire comme « grimper » (une main contre le mur, corps debout).
+- Trait de recharge : cyan peu lisible sur le sol clair `#F2F2F2`, car il est posé dans le sol.
+
 ## Effets à connaître avant les essais
 
 - **Contre un mur, un appui est un saut mural**, vers l'extérieur : on ne grimpe plus sur place à coups de double saut. Deux exceptions : pendant un dash, c'est un dash-saut (avec le double saut en l'air, à la vitesse du dash) ; et un double saut gardé en réserve par le buffer part en double saut même contre un mur. Mais on grimpe encore un mur seul : saut mural, retour vers le mur une fois les 8 images passées, nouveau saut mural au contact. Chaque cycle de 26 images gagne environ 155 px (test `what_remains_possible_against_a_single_wall`), sans jamais utiliser le double saut, qui reste en réserve. Entre les deux murs proches de l'arène, chaque traversée gagne environ 158 px : quatre sauts muraux mènent au-dessus du mur proche.
