@@ -2,7 +2,8 @@
 
 use sb_sim::{
     ArenaId, BODY_HEIGHT, BODY_WIDTH, Button, DASH_COOLDOWN_STEPS, Direction, Facing, Horizontal,
-    MAX_PLAYERS, MiniGame, Pose, SLIDE_HEIGHT, Sandbox, StepInput, UNITS_PER_PIXEL, Vec2, Vertical,
+    MAX_PLAYERS, MiniGame, PlayerView, Pose, Rect, SLIDE_HEIGHT, Sandbox, StepInput,
+    UNITS_PER_PIXEL, Vec2, Vertical,
 };
 
 const PRESS: Button = Button {
@@ -184,7 +185,8 @@ fn constant_speed_moves_2304_units_per_step() {
         (dir(Horizontal::None, Vertical::Up), 0, -2304, Facing::Right),
     ];
     for (direction, dx, dy, facing) in cases {
-        let mut g = game(2);
+        // On the track, nothing stands in the way for 20 steps.
+        let mut g = Sandbox::new(2, 7, ArenaId::TestTrack);
         let held = StepInput {
             direction,
             ..StepInput::default()
@@ -256,14 +258,34 @@ fn respawn_leaves_nothing_to_interpolate() {
     assert_eq!(v.dash_dir, Direction::default());
 }
 
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y
+}
+
+fn body(v: &PlayerView) -> Rect {
+    Rect {
+        min: Vec2 {
+            x: v.pos.x - v.body_size.x / 2,
+            y: v.pos.y - v.body_size.y,
+        },
+        max: Vec2 {
+            x: v.pos.x + v.body_size.x / 2,
+            y: v.pos.y,
+        },
+    }
+}
+
+// Pas factice de la tâche 4 : la boîte reste dans le cadre et n'entre jamais dans un solide.
 #[test]
-fn box_stays_inside_frame() {
+fn box_stays_inside_frame_and_out_of_solids() {
     for arena in [ArenaId::TestArena, ArenaId::TestTrack] {
         let mut g = Sandbox::new(1, 7, arena);
         let frame = g.arena().frame;
         let corners = [
             dir(Horizontal::Left, Vertical::Up),
             dir(Horizontal::Right, Vertical::Down),
+            dir(Horizontal::Left, Vertical::Down),
+            dir(Horizontal::Right, Vertical::Up),
         ];
         for direction in corners {
             for _ in 0..1000 {
@@ -275,22 +297,39 @@ fn box_stays_inside_frame() {
                     },
                 );
                 let v = g.view(0);
-                assert!(v.pos.x - v.body_size.x / 2 >= frame.min.x);
-                assert!(v.pos.x + v.body_size.x / 2 <= frame.max.x);
-                assert!(v.pos.y - v.body_size.y >= frame.min.y);
-                assert!(v.pos.y <= frame.max.y);
+                let b = body(&v);
+                assert!(b.min.x >= frame.min.x && b.max.x <= frame.max.x);
+                assert!(b.min.y >= frame.min.y && b.max.y <= frame.max.y);
+                for solid in g.arena().solids {
+                    assert!(!overlaps(b, *solid), "{arena:?}: {b:?} in {solid:?}");
+                }
             }
         }
-        // Pressed against the top-left corner, then the bottom-right one.
-        let v = g.view(0);
-        assert_eq!(
-            v.pos,
-            Vec2 {
-                x: frame.max.x - BODY_WIDTH / 2,
-                y: frame.max.y
-            }
-        );
     }
+    // On the track, pressed against the top right corner, then onto the floor at the right end.
+    let mut g = Sandbox::new(1, 7, ArenaId::TestTrack);
+    let frame = g.arena().frame;
+    for direction in [
+        dir(Horizontal::Right, Vertical::Up),
+        dir(Horizontal::None, Vertical::Down),
+    ] {
+        for _ in 0..1000 {
+            advance(
+                &mut g,
+                StepInput {
+                    direction,
+                    ..StepInput::default()
+                },
+            );
+        }
+    }
+    assert_eq!(
+        g.view(0).pos,
+        Vec2 {
+            x: frame.max.x - BODY_WIDTH / 2,
+            y: g.arena().spawn.y
+        }
+    );
 }
 
 #[test]
@@ -431,9 +470,10 @@ fn refusal_steps_persist_and_resimulate_identically() {
     assert_eq!(again.checksum(), g.checksum());
 }
 
-// Test 13 : dimensions des deux arènes, boîte de départ entière dans frame.
+// Test 13, critères 30 et 32 : dimensions des deux arènes, boîte de départ libre, posée
+// sur un solide et entière dans frame, limites de mort autour du cadre.
 #[test]
-fn arenas_have_the_dummy_dimensions() {
+fn arenas_have_their_dimensions() {
     for (id, width) in [(ArenaId::TestArena, 1417), (ArenaId::TestTrack, 4000)] {
         let arena = id.data();
         let frame = arena.frame;
@@ -445,33 +485,37 @@ fn arenas_have_the_dummy_dimensions() {
                 y: px(797)
             }
         );
+        assert_eq!(arena.bounds, frame);
 
-        // Ground: 40 px over the whole width, then one platform.
-        assert_eq!(arena.solids.len(), 2);
-        let ground = arena.solids[0];
-        assert_eq!(ground.min, Vec2 { x: 0, y: px(757) });
-        assert_eq!(ground.max, frame.max);
         for solid in arena.solids {
             assert!(solid.min.x >= frame.min.x && solid.max.x <= frame.max.x);
             assert!(solid.min.y >= frame.min.y && solid.max.y <= frame.max.y);
             assert!(solid.min.x < solid.max.x && solid.min.y < solid.max.y);
         }
 
-        // Spawn at x = 200 px, feet on the ground, standing box inside the frame.
         let spawn = arena.spawn;
-        assert_eq!(
-            spawn,
-            Vec2 {
-                x: px(200),
-                y: ground.min.y
-            }
+        let start = Rect {
+            min: Vec2 {
+                x: spawn.x - BODY_WIDTH / 2,
+                y: spawn.y - BODY_HEIGHT,
+            },
+            max: Vec2 {
+                x: spawn.x + BODY_WIDTH / 2,
+                y: spawn.y,
+            },
+        };
+        assert!(start.min.x >= frame.min.x && start.max.x <= frame.max.x);
+        assert!(start.min.y >= frame.min.y && start.max.y <= frame.max.y);
+        assert!(arena.solids.iter().all(|s| !overlaps(start, *s)));
+        assert!(
+            arena
+                .solids
+                .iter()
+                .any(|s| s.min.y == spawn.y && s.min.x < start.max.x && start.min.x < s.max.x)
         );
-        assert!(spawn.x - BODY_WIDTH / 2 >= frame.min.x);
-        assert!(spawn.x + BODY_WIDTH / 2 <= frame.max.x);
-        assert!(spawn.y - BODY_HEIGHT >= frame.min.y);
-        assert!(spawn.y <= frame.max.y);
 
         let g = Sandbox::new(1, 0, id);
         assert!(std::ptr::eq(g.arena(), arena));
     }
+    assert_eq!(ArenaId::TestTrack.data().spawn.x, px(200));
 }

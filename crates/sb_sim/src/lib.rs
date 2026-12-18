@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 
 mod arena;
 mod checksum;
+mod collision;
 mod geom;
 mod input;
 mod math;

@@ -2,9 +2,8 @@
 
 use crate::UNITS_PER_PIXEL;
 use crate::checksum::Checksum;
-use crate::geom::Vec2;
+use crate::geom::{Rect, Vec2};
 use crate::input::{Direction, Horizontal};
-use crate::math::integrate_axis;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +80,12 @@ pub struct PlayerState {
     /// remainder of the moved axis.
     pub(crate) rem_x: u8,
     pub(crate) rem_y: u8,
+    /// Contacts found at the end of the step and used by the next one (criterion 24): a solid
+    /// touching the feet, the left side, the right side or the head, with a gap of 0.
+    pub(crate) on_ground: bool,
+    pub(crate) wall_left: bool,
+    pub(crate) wall_right: bool,
+    pub(crate) on_ceiling: bool,
 }
 
 impl Facing {
@@ -121,7 +126,8 @@ impl Pose {
 
 impl PlayerState {
     /// Player standing still at `spawn`, at creation (`step` = 0) or at a respawn.
-    /// `prev_pos` equals `pos`: there is nothing to interpolate.
+    /// `prev_pos` equals `pos`: there is nothing to interpolate. No contact yet: the caller
+    /// detects the surfaces of its arena (`collision::detect_surfaces`).
     pub(crate) fn spawned(spawn: Vec2, step: u32) -> Self {
         Self {
             prev_pos: spawn,
@@ -137,14 +143,11 @@ impl PlayerState {
             dash_cooldown: 0,
             rem_x: 0,
             rem_y: 0,
+            on_ground: false,
+            wall_left: false,
+            wall_right: false,
+            on_ceiling: false,
         }
-    }
-
-    /// Moves both axes for this step (ADR 0002). `v0`: speed after dash and jumps,
-    /// `v1`: speed after gravity and accelerations, in units per second.
-    pub(crate) fn integrate(&mut self, v0: Vec2, v1: Vec2) {
-        (self.pos.x, self.rem_x) = integrate_axis(self.pos.x, self.rem_x, v0.x, v1.x);
-        (self.pos.y, self.rem_y) = integrate_axis(self.pos.y, self.rem_y, v0.y, v1.y);
     }
 
     /// Imposed position on x: the x remainder goes back to 0, speeds are kept.
@@ -169,6 +172,11 @@ impl PlayerState {
             x: BODY_WIDTH,
             y: height,
         }
+    }
+
+    /// Collision box, from the position and the current body size.
+    pub(crate) fn body_box(&self) -> Rect {
+        Rect::body(self.pos, self.body_size())
     }
 
     pub(crate) fn view(&self) -> PlayerView {
@@ -203,6 +211,10 @@ impl PlayerState {
             dash_cooldown,
             rem_x,
             rem_y,
+            on_ground,
+            wall_left,
+            wall_right,
+            on_ceiling,
         } = self;
         prev_pos.write_to(sum);
         pos.write_to(sum);
@@ -217,6 +229,10 @@ impl PlayerState {
         sum.write_u8(*dash_cooldown);
         sum.write_u8(*rem_x);
         sum.write_u8(*rem_y);
+        sum.write_bool(*on_ground);
+        sum.write_bool(*wall_left);
+        sum.write_bool(*wall_right);
+        sum.write_bool(*on_ceiling);
     }
 }
 
@@ -225,6 +241,7 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::*;
+    use crate::collision::{Obstacles, move_and_collide};
     use crate::rng::Rng;
 
     /// Integrates one player with speeds drawn from `seed`, both signs, and returns the
@@ -241,8 +258,11 @@ mod tests {
                 x: v0.x + draw(rng) / 32,
                 y: v0.y + 13_653,
             };
-            player.integrate(v0, v1);
-            player.vel = v1;
+            let nothing = Obstacles {
+                solids: &[],
+                enclosure: None,
+            };
+            move_and_collide(player, &nothing, v0, v1);
             let mut sum = Checksum::new();
             player.write_to(&mut sum);
             sums.push(sum.finish());
