@@ -115,6 +115,14 @@ func _start_game(arena: int) -> void:
 	_update_camera()
 
 
+## Après une partie neuve décidée par le pont (F2, F4) : arène du bac à sable, cadre, solides,
+## caméra. `_arena` ne suit que le bac à sable (0 arène de test, 1 piste).
+func _after_new_game() -> void:
+	_arena = _sim.sandbox_arena()
+	_read_arena()
+	_update_camera()
+
+
 ## Cadre et solides de la partie affichée (celle du joueur, ou la relecture), relus seulement
 ## quand elle change (ADR 0006, section 4).
 func _read_arena() -> void:
@@ -180,11 +188,18 @@ func _input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_F1:
 			_show_box = not _show_box
 		elif event.physical_keycode == KEY_F2 and not _crashed:
-			# Pendant une relecture, F2 est ignoré : F6 d'abord, puis F2.
-			if _sim.is_playing_back():
-				_show_notice("F2 est ignoré pendant une relecture : F6 d'abord.")
+			# Le pont décide : F2 est ignoré pendant une relecture et refusé au Sabre (message).
+			var result := _sim.switch_arena()
+			if result["ok"]:
+				_after_new_game()
 			else:
-				_start_game(1 - _arena)
+				_show_notice(result["message"])
+		elif event.physical_keycode == KEY_F4 and not _crashed:
+			# Sabre local, ou retour au bac à sable : le pont décide, ici on relit et on affiche.
+			var result := _sim.toggle_sabre()
+			_show_notice(result["message"])
+			if result["ok"]:
+				_after_new_game()
 		elif event.physical_keycode == KEY_F3:
 			_speed_label.visible = not _speed_label.visible
 		elif event.physical_keycode == KEY_F5:
