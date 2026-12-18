@@ -133,6 +133,13 @@ impl Replay {
         if !(1..=MAX_PLAYERS).contains(&players) {
             return Err(BuildError::PlayerCount(header.players));
         }
+        if let Some(expected) = header.game.wrong_player_count(header.players) {
+            return Err(BuildError::GamePlayerCount {
+                game: header.game.game_id(),
+                expected,
+                got: header.players,
+            });
+        }
         let mut runs: Vec<InputRun> = Vec::new();
         let mut step_count: u32 = 0;
         for inputs in steps {
@@ -403,6 +410,13 @@ impl<'a> RawReplay<'a> {
         let game = GameSetup::decode(self.game, self.options)?;
         if !(1..=MAX_PLAYERS).contains(&usize::from(self.players)) {
             return Err(ReplayError::PlayerCount(self.players));
+        }
+        if let Some(expected) = game.wrong_player_count(self.players) {
+            return Err(ReplayError::GamePlayerCount {
+                game: self.game,
+                expected,
+                got: self.players,
+            });
         }
         let mut runs = Vec::with_capacity(self.runs.len());
         let mut step: u32 = 1;

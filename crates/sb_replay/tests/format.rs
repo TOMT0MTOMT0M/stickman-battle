@@ -758,7 +758,8 @@ fn refuses_another_simulation_version_and_names_both() {
 
 #[test]
 fn refuses_an_unknown_game() {
-    for game in [1, 2, u8::MAX] {
+    // Number 1 is the sabre duel since spec 003 (criterion 10): 2 is the first unknown.
+    for game in [2, 3, u8::MAX] {
         let raw = Raw {
             game,
             ..Raw::valid()
@@ -1054,4 +1055,130 @@ fn damaged_replays_never_panic() {
     // The damage reached every stage, so the test proves something.
     assert!(accepted > 0);
     assert!(content_errors > 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Spec 003, criterion 10: the sabre duel is game 1, options empty, exactly 2 players.
+
+/// A valid file of the sabre duel: game 1, no options, 2 players.
+fn raw_sabre() -> Raw {
+    Raw {
+        game: 1,
+        options: vec![],
+        ..Raw::valid()
+    }
+}
+
+#[test]
+fn a_sabre_file_reads_as_game_1() {
+    let replay = raw_sabre().read().unwrap();
+    assert_eq!(replay.header().game, GameSetup::Sabre);
+    assert_eq!(replay.header().players, 2);
+    assert_eq!(GameSetup::Sabre.game_id(), 1);
+    assert_eq!(GameSetup::Sabre.required_players(), Some(2));
+    for arena in [ArenaId::TestArena, ArenaId::TestTrack, ArenaId::Sabre] {
+        assert_eq!(GameSetup::Sandbox { arena }.required_players(), None);
+    }
+    // Header bytes: game 1, players 2, options length 0, nothing between it and the step count.
+    let bytes = replay.to_bytes();
+    assert_eq!(bytes, raw_sabre().bytes());
+    assert_eq!((bytes[10], bytes[11]), (1, 2));
+    assert_eq!(&bytes[20..22], &[0, 0]);
+    assert_eq!(&bytes[22..26], &5_u32.to_le_bytes());
+}
+
+// Options non vides pour le Sabre : erreur existante de longueur d'options.
+#[test]
+fn refuses_options_for_the_sabre() {
+    for options in [vec![0], vec![2], vec![0, 0], vec![1; 300]] {
+        let length = u16::try_from(options.len()).unwrap();
+        let raw = Raw {
+            options,
+            ..raw_sabre()
+        };
+        assert_eq!(
+            raw.read(),
+            Err(ReplayError::UnexpectedOptionsLength { game: 1, length })
+        );
+    }
+}
+
+// Nombre de joueurs qui n'est pas celui du jeu : nouvelle erreur, avec le jeu, le nombre attendu
+// et le nombre lu.
+#[test]
+fn refuses_a_player_count_other_than_the_one_of_the_game() {
+    for players in [1_u8, 3, 8] {
+        let raw = Raw {
+            players,
+            runs: vec![(5, vec![0; usize::from(players)])],
+            ..raw_sabre()
+        };
+        assert_eq!(
+            raw.read(),
+            Err(ReplayError::GamePlayerCount {
+                game: 1,
+                expected: 2,
+                got: players
+            })
+        );
+        // The file hash comes first.
+        assert!(matches!(
+            raw.read_with_bad_hash(),
+            Err(ReplayError::FileHashMismatch { .. })
+        ));
+    }
+    // The sandbox takes any count from 1 to 8.
+    for players in 1..=8_u8 {
+        let raw = Raw {
+            players,
+            runs: vec![(5, vec![0; usize::from(players)])],
+            ..Raw::valid()
+        };
+        assert!(raw.read().is_ok(), "{players} players");
+    }
+}
+
+// Ordre des refus : longueur d'options, puis joueurs hors de 1 à 8, puis joueurs du jeu, puis
+// bits d'entrée.
+#[test]
+fn the_player_count_of_the_game_is_checked_after_1_to_8_and_before_the_inputs() {
+    let players = |n: u8, raw: Raw| Raw {
+        players: n,
+        runs: vec![(5, vec![0xffff; usize::from(n)])],
+        ..raw
+    };
+    let options = |raw: Raw| Raw {
+        options: vec![0],
+        ..raw
+    };
+    assert_eq!(
+        options(players(9, raw_sabre())).read(),
+        Err(ReplayError::UnexpectedOptionsLength { game: 1, length: 1 })
+    );
+    assert_eq!(
+        options(players(3, raw_sabre())).read(),
+        Err(ReplayError::UnexpectedOptionsLength { game: 1, length: 1 })
+    );
+    for n in [0, 9] {
+        assert_eq!(
+            players(n, raw_sabre()).read(),
+            Err(ReplayError::PlayerCount(n))
+        );
+    }
+    assert_eq!(
+        players(3, raw_sabre()).read(),
+        Err(ReplayError::GamePlayerCount {
+            game: 1,
+            expected: 2,
+            got: 3
+        })
+    );
+    assert_eq!(
+        players(2, raw_sabre()).read(),
+        Err(ReplayError::InvalidInputBits {
+            step: 1,
+            slot: 0,
+            bits: 0xffff
+        })
+    );
 }

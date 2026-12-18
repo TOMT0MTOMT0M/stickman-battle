@@ -27,10 +27,18 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    /// An empty recording of the game of `header`. Refuses a player count outside 1 to 8.
+    /// An empty recording of the game of `header`. Refuses a player count outside 1 to 8, then
+    /// one that is not the count of the game.
     pub fn new(header: Header) -> Result<Self, RecordError> {
         if !(1..=MAX_PLAYERS).contains(&usize::from(header.players)) {
             return Err(RecordError::PlayerCount(header.players));
+        }
+        if let Some(expected) = header.game.wrong_player_count(header.players) {
+            return Err(RecordError::GamePlayerCount {
+                game: header.game.game_id(),
+                expected,
+                got: header.players,
+            });
         }
         Ok(Recorder {
             header,
