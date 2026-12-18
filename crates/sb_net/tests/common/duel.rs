@@ -1,0 +1,408 @@
+//! Conduite de deux `DuelSession` reliées par le transport en mémoire (spec 003, critères 30 à
+//! 33), sur n'importe quel `MiniGame`.
+//!
+//! - Un **tour** est un appel de chaque session, le bout 0 puis le bout 1, puis
+//!   `MemoryLink::next_tour`.
+//! - Chaque bout joue un emplacement : le bout 0 l'emplacement 0, le bout 1 l'emplacement 1. Il
+//!   n'avance son rang `cursor` dans les entrées tirées que si `advance` dit l'entrée prise
+//!   (`Advance::input_taken`), et note chaque entrée dite prise (`Side::taken`) : c'est ce que
+//!   fait un appelant qui garde ses appuis tant qu'ils ne sont pas pris.
+//! - Entrée **piège** (critère 33) : quand l'image courante a déjà été servie (un appel en jeu a
+//!   déjà eu lieu à ce même pas, ce que le conducteur voit au pas du jeu, sans lire
+//!   `input_taken`), le bout donne une entrée qui n'est pas la suivante : tous les appuis et
+//!   d'autres directions. GGRS doit l'ignorer et `advance` doit la dire refusée. Si GGRS en
+//!   prenait une, le jeu la recevrait et le contrôle du critère 32 échouerait ; si `advance` en
+//!   disait une prise, elle entrerait dans `Side::taken`, qui doit rester égale aux entrées
+//!   tirées et à ce que le jeu a reçu.
+//! - Le jeu est enveloppé dans `Logged`, qui note, à chaque pas simulé, les entrées reçues et la
+//!   somme, au premier passage et au dernier. Le journal est partagé par tous les clones du jeu,
+//!   y compris ceux que GGRS garde dans ses cellules : un rejeu après un chargement réécrit les
+//!   pas rejoués. C'est ce qui donne, sans `take_confirmed` (tâche 7a), la somme de chaque pas
+//!   rejoué.
+//!
+//! Pas confirmés : lu dans `ggrs` 0.13.0, une session n'avance de l'image `F - 1` à `F` que si
+//! la dernière image confirmée est au moins `F - max_prediction`, et elle a alors vérifié les
+//! entrées reçues jusqu'à cette image, rechargé et rejoué si l'une démentait une prédiction.
+//! Arrivé au pas `F`, le journal d'un bout est donc définitif jusqu'au pas
+//! `F - max_prediction + 1` au moins.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use sb_net::transport::memory::{LinkSettings, MemoryLink};
+use sb_net::{Advance, DuelSession, DuelSettings, INPUT_DELAY, PeerId, SessionStatus};
+use sb_sim::{Button, Direction, Horizontal, MiniGame, StepInput, Vertical};
+
+/// What a game under a session computed, step by step.
+#[derive(Clone, Debug, Default)]
+pub struct StepLog {
+    /// `first[i]`: checksum after step `i + 1` the first time it was simulated.
+    pub first: Vec<u64>,
+    /// `last[i]`: inputs and checksum of step `i + 1` the last time it was simulated.
+    pub last: Vec<(Vec<StepInput>, u64)>,
+    /// Steps simulated, first passes and replays.
+    pub simulated: usize,
+}
+
+/// A mini-game that writes every step it simulates into a log shared by all its clones.
+#[derive(Clone, Debug)]
+pub struct Logged<G> {
+    pub game: G,
+    log: Rc<RefCell<StepLog>>,
+}
+
+impl<G: MiniGame> Logged<G> {
+    pub fn new(game: G) -> (Self, Rc<RefCell<StepLog>>) {
+        let log = Rc::new(RefCell::new(StepLog::default()));
+        let logged = Logged {
+            game,
+            log: Rc::clone(&log),
+        };
+        (logged, log)
+    }
+}
+
+impl<G: MiniGame> MiniGame for Logged<G> {
+    fn advance(&mut self, inputs: &[StepInput]) {
+        self.game.advance(inputs);
+        let index = self.game.step() as usize - 1;
+        let sum = self.game.checksum();
+        let mut log = self.log.borrow_mut();
+        log.simulated += 1;
+        assert!(
+            index <= log.last.len(),
+            "step {} simulated before the one before",
+            index + 1
+        );
+        if index == log.last.len() {
+            log.first.push(sum);
+            log.last.push((inputs.to_vec(), sum));
+        } else {
+            log.last[index] = (inputs.to_vec(), sum);
+        }
+    }
+
+    fn step(&self) -> u32 {
+        self.game.step()
+    }
+
+    fn checksum(&self) -> u64 {
+        self.game.checksum()
+    }
+
+    fn ranking(&self) -> Vec<u8> {
+        self.game.ranking()
+    }
+}
+
+/// What a side lived, counted from the `Advance` of its calls.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SideStats {
+    /// Calls to `advance`.
+    pub calls: usize,
+    /// Calls that simulated a new step.
+    pub new_steps: usize,
+    /// Calls that loaded a saved state and replayed steps: the rollbacks.
+    pub rollbacks: usize,
+    /// Steps replayed, over every call.
+    pub replayed: usize,
+    /// Rollbacks without a new step. With 2 players, GGRS 0.13.0 practically never does one:
+    /// a remote input received in order moves the confirmed frame by one, which reopens a full
+    /// window in the same call (`advance_rollback_frame`). Counted, never required.
+    pub replays_without_new_step: usize,
+    /// Calls while synchronized that took no local input: the frame was blocked and its input
+    /// already taken.
+    pub inputs_refused: usize,
+    /// Calls while synchronized without a new step: the prediction window was full.
+    pub blocked: usize,
+}
+
+/// What a side does during a tour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Behaviour {
+    /// `advance` with its next input.
+    Play,
+    /// `poll` only: the machine answers the network but its game waits.
+    Poll,
+    /// Nothing at all: the machine is frozen.
+    Idle,
+}
+
+pub struct Side<G: MiniGame + 'static> {
+    pub session: DuelSession<Logged<G>>,
+    pub log: Rc<RefCell<StepLog>>,
+    /// Drawn inputs `advance` said taken so far.
+    pub cursor: usize,
+    /// Inputs `advance` said taken, in order: traps included, if it ever said one taken.
+    pub taken: Vec<StepInput>,
+    /// Step at which a call already ran while synchronized: its frame has been served.
+    pub served: Option<u32>,
+    /// Traps given: calls on a frame already served.
+    pub traps: usize,
+    pub stats: SideStats,
+}
+
+/// An input that is never the next drawn one: every button pressed and held, other directions.
+pub fn trap(input: StepInput) -> StepInput {
+    let pressed = Button {
+        pressed: true,
+        held: true,
+    };
+    let horizontal = match input.direction.horizontal {
+        Horizontal::Left => Horizontal::Right,
+        Horizontal::None | Horizontal::Right => Horizontal::Left,
+    };
+    let vertical = match input.direction.vertical {
+        Vertical::Up => Vertical::Down,
+        Vertical::None | Vertical::Down => Vertical::Up,
+    };
+    StepInput {
+        direction: Direction {
+            horizontal,
+            vertical,
+        },
+        jump: pressed,
+        action: pressed,
+        defense: pressed,
+    }
+}
+
+impl<G: MiniGame + 'static> Side<G> {
+    pub fn step(&self) -> u32 {
+        self.session.game().step()
+    }
+}
+
+/// Two sessions of the same game, slot 0 and slot 1, linked in memory.
+pub struct Duel<G: MiniGame + 'static> {
+    pub link: MemoryLink,
+    pub sides: [Side<G>; 2],
+    /// `inputs[i][slot]`: drawn input number `i` of `slot`, as `drawn_inputs` gives them.
+    pub inputs: Vec<Vec<StepInput>>,
+    /// Longest lead of one side over the other, in steps, after a call.
+    pub max_lead: u32,
+}
+
+impl<G: MiniGame + 'static> Duel<G> {
+    /// Two sessions over two copies of `game` (2 players, never advanced), with the settings of
+    /// ADR 0010, linked by a memory link of `settings` drawn from `seed`.
+    pub fn new(game: G, inputs: Vec<Vec<StepInput>>, settings: LinkSettings, seed: u64) -> Self {
+        let ids = [PeerId(0), PeerId(1)];
+        let (link, socket_0, socket_1) = MemoryLink::new(ids, settings, seed);
+        let side = |slot: usize, socket| {
+            let (logged, log) = Logged::new(game.clone());
+            let session = DuelSession::new(
+                logged,
+                2,
+                slot,
+                &[(1 - slot, ids[1 - slot])],
+                socket,
+                DuelSettings::default(),
+            )
+            .expect("valid session");
+            Side {
+                session,
+                log,
+                cursor: 0,
+                taken: Vec::new(),
+                served: None,
+                traps: 0,
+                stats: SideStats::default(),
+            }
+        };
+        let sides = [side(0, socket_0), side(1, socket_1)];
+        Duel {
+            link,
+            sides,
+            inputs,
+            max_lead: 0,
+        }
+    }
+
+    /// One tour. Returns whether a side simulated a new step.
+    pub fn tour(&mut self, behaviours: [Behaviour; 2]) -> bool {
+        let mut progress = false;
+        for slot in 0..2 {
+            match behaviours[slot] {
+                Behaviour::Idle => {}
+                Behaviour::Poll => self.sides[slot].session.poll(),
+                Behaviour::Play => {
+                    let advance = self.play(slot);
+                    progress |= advance.new_step;
+                }
+            }
+        }
+        self.link.next_tour();
+        progress
+    }
+
+    fn play(&mut self, slot: usize) -> Advance {
+        let side = &mut self.sides[slot];
+        let next = self
+            .inputs
+            .get(side.cursor)
+            .unwrap_or_else(|| panic!("side {slot} has used all {} inputs", self.inputs.len()))
+            [slot];
+        let running = side.session.status() == SessionStatus::Running;
+        let step = side.step();
+        let served = side.served == Some(step);
+        let input = if served { trap(next) } else { next };
+        side.traps += usize::from(served);
+        let advance = side
+            .session
+            .advance(input)
+            .unwrap_or_else(|error| panic!("side {slot}, step {step}: {error}"));
+        let stats = &mut side.stats;
+        stats.calls += 1;
+        stats.new_steps += usize::from(advance.new_step);
+        stats.replayed += advance.replayed;
+        if advance.replayed > 0 {
+            stats.rollbacks += 1;
+            stats.replays_without_new_step += usize::from(!advance.new_step);
+        }
+        if side.session.status() == SessionStatus::Running {
+            // GGRS has registered an input for the frame of `step` during this call.
+            side.served = Some(step);
+            if running {
+                stats.inputs_refused += usize::from(!advance.input_taken);
+                stats.blocked += usize::from(!advance.new_step);
+            }
+        }
+        if advance.input_taken {
+            side.taken.push(input);
+            side.cursor += 1;
+        }
+        // Critère 33 : une entrée prise par image, la première ; l'image courante a pris la
+        // sienne ou non, d'où au plus une entrée d'avance sur les pas simulés.
+        let step = side.step() as usize;
+        assert!(
+            side.cursor == step || side.cursor == step + 1,
+            "side {slot}: {} inputs taken for {step} steps",
+            side.cursor
+        );
+        let steps = [self.sides[0].step(), self.sides[1].step()];
+        self.max_lead = self.max_lead.max(steps[0].abs_diff(steps[1]));
+        advance
+    }
+
+    /// Tours with both sides playing until both are synchronized. Returns the number of tours.
+    pub fn synchronize(&mut self, max_tours: usize) -> usize {
+        for tours in 0..max_tours {
+            if self
+                .sides
+                .iter()
+                .all(|side| side.session.status() == SessionStatus::Running)
+            {
+                return tours;
+            }
+            self.tour([Behaviour::Play; 2]);
+        }
+        panic!("not synchronized after {max_tours} tours");
+    }
+
+    /// Tours until both sides have simulated `target` steps. `behaviours(tour)` says what each
+    /// side does at tour `tour` (counted from this call); a side that reached `target` only
+    /// polls. When a tour simulates nothing and nothing is on its way, GGRS waits for its
+    /// resend timer (200 ms of real time): the loop then sleeps 1 ms per tour. Panics after
+    /// `deadline` of real time.
+    pub fn play_until(
+        &mut self,
+        target: u32,
+        deadline: Duration,
+        mut behaviours: impl FnMut(usize) -> [Behaviour; 2],
+    ) {
+        let start = Instant::now();
+        let mut tour = 0;
+        while self.sides.iter().any(|side| side.step() < target) {
+            let mut wanted = behaviours(tour);
+            for (slot, behaviour) in wanted.iter_mut().enumerate() {
+                if self.sides[slot].step() >= target && *behaviour == Behaviour::Play {
+                    *behaviour = Behaviour::Poll;
+                }
+            }
+            let progress = self.tour(wanted);
+            if !progress && self.link.in_flight() == 0 {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(
+                start.elapsed() < deadline,
+                "steps {} and {} after {tour} tours and {:?}",
+                self.sides[0].step(),
+                self.sides[1].step(),
+                start.elapsed()
+            );
+            tour += 1;
+        }
+    }
+
+    /// Steps whose checksum at the first pass differs from `truth` (the checksum at the
+    /// confirmed pass), among the first `truth.len()` steps of side `slot`.
+    pub fn divergent_steps(&self, slot: usize, truth: &[u64]) -> usize {
+        let log = self.sides[slot].log.borrow();
+        log.first
+            .iter()
+            .zip(truth)
+            .filter(|(first, truth)| first != truth)
+            .count()
+    }
+
+    /// Critère 32 : on the first `expected.len()` steps, both sides received `expected` and
+    /// have the checksums `sums` of a game played straight through with them. Each side must
+    /// have simulated enough steps beyond for those to be confirmed (module doc).
+    pub fn assert_confirmed_steps(&self, expected: &[Vec<StepInput>], sums: &[u64], context: &str) {
+        assert_eq!(expected.len(), sums.len());
+        for (slot, side) in self.sides.iter().enumerate() {
+            let log = side.log.borrow();
+            let confirmed = (side.step() as usize + 1).saturating_sub(sb_net::MAX_PREDICTION);
+            assert!(
+                confirmed >= expected.len(),
+                "{context}: side {slot} has {confirmed} confirmed steps, {} checked",
+                expected.len()
+            );
+            for (index, ((inputs, sum), (want_inputs, want_sum))) in
+                log.last.iter().zip(expected.iter().zip(sums)).enumerate()
+            {
+                assert_eq!(
+                    inputs,
+                    want_inputs,
+                    "{context}: side {slot}, inputs of step {}",
+                    index + 1
+                );
+                assert_eq!(
+                    sum,
+                    want_sum,
+                    "{context}: side {slot}, sum of step {}",
+                    index + 1
+                );
+            }
+            // Ce que `advance` a dit pris : les entrées tirées, jamais un piège, et exactement ce
+            // que le jeu a reçu pour l'emplacement de ce bout.
+            let taken = side.taken.len();
+            assert!(
+                side.taken[..]
+                    .iter()
+                    .eq(self.inputs[..taken].iter().map(|inputs| &inputs[slot])),
+                "{context}: side {slot} was told a trap was taken"
+            );
+            let received = log.last.iter().skip(INPUT_DELAY).map(|(i, _)| &i[slot]);
+            let checked = taken.min(log.last.len() - INPUT_DELAY);
+            assert!(
+                received.take(checked).eq(side.taken[..checked].iter()),
+                "{context}: side {slot}, the game did not receive the inputs said taken"
+            );
+            let step = side.step() as usize;
+            assert_eq!(
+                log.last[step - 1].1,
+                side.session.game().checksum(),
+                "{context}: side {slot}, the log follows the game"
+            );
+        }
+        let logs = [self.sides[0].log.borrow(), self.sides[1].log.borrow()];
+        assert_eq!(
+            logs[0].last[..expected.len()],
+            logs[1].last[..expected.len()],
+            "{context}: both sides"
+        );
+    }
+}

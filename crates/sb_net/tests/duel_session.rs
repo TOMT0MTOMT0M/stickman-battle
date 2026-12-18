@@ -1,0 +1,284 @@
+//! Deux `DuelSession` reliées par le transport en mémoire (spec 003, critères 30 à 33), sur le
+//! bac à sable à 2 joueurs, avec les entrées tirées et les réglages de l'ADR 0010 (délai
+//! d'entrée de 2 images, 8 images de prédiction). Conduite : `common/duel.rs`.
+//!
+//! Chaque combinaison synchronise les deux sessions, puis joue jusqu'à ce que chaque bout ait
+//! simulé `CHECKED_STEPS + MAX_PREDICTION` pas, pour que ses `CHECKED_STEPS` premiers pas soient
+//! confirmés. Puis :
+//!
+//! - critère 32 : sur ces pas, les deux bouts ont reçu les entrées tirées décalées de 2 images
+//!   (l'entrée vide aux pas 1 et 2) et ont les sommes d'une partie jouée d'une traite avec
+//!   elles ;
+//! - critère 31, retard de 3 tours ou plus : chaque bout a rechargé et rejoué au moins une fois,
+//!   et au moins une somme de premier passage diffère de la somme confirmée du même pas ;
+//! - critère 33, à chaque appel : au plus une entrée prise d'avance sur les pas simulés, et les
+//!   entrées reçues sont exactement les entrées tirées, donc aucun appui perdu ni doublé.
+//!
+//! La perte n'est mise qu'une fois les deux bouts synchronisés : pendant la poignée de main,
+//! GGRS ne relance une demande perdue qu'après 200 ms d'horloge réelle, ce qui rendrait le test
+//! lent. En jeu, une perte est presque toujours couverte par le message suivant (GGRS renvoie
+//! toutes les entrées non acquittées) ; sinon la conduite attend la relance de GGRS.
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::duel::{Behaviour, Duel};
+use common::sync::{delayed, straight_sums};
+use common::{DRAWN_SEED, DRAWN_STEPS, drawn_inputs};
+use sb_net::transport::memory::LinkSettings;
+use sb_net::{INPUT_DELAY, MAX_PREDICTION};
+use sb_sim::{ArenaId, Sandbox, StepInput};
+
+const GAME_SEED: u64 = 0x5eed_0006;
+
+/// Seed of the losses and jitter of the memory link.
+const LINK_SEED: u64 = 0x0003_0006;
+
+/// Steps checked against a game played straight through: one minute of play.
+const CHECKED_STEPS: usize = DRAWN_STEPS;
+
+/// Steps each side simulates, so that the checked ones are confirmed (`common/duel.rs`).
+const TARGET_STEPS: u32 = (CHECKED_STEPS + MAX_PREDICTION) as u32;
+
+/// Real time after which a combination is declared stuck.
+const DEADLINE: Duration = Duration::from_secs(120);
+
+/// Most tours allowed for the handshake. GGRS needs 5 round trips, each of `2 × (delay + 1)`
+/// tours at most here: 70 tours with a delay of 6, well under this ceiling.
+const SYNC_TOURS: usize = 200;
+
+fn sandbox(arena: ArenaId) -> Sandbox {
+    Sandbox::new(2, GAME_SEED, arena)
+}
+
+/// Enough drawn inputs for each side: one per frame, a side being at most one frame ahead of
+/// its steps and stopping at `TARGET_STEPS`.
+fn inputs() -> Vec<Vec<StepInput>> {
+    drawn_inputs(DRAWN_SEED, 2, TARGET_STEPS as usize + 1)
+}
+
+/// Inputs and checksums of the checked steps, from a game played straight through.
+fn truth(arena: ArenaId, inputs: &[Vec<StepInput>]) -> (Vec<Vec<StepInput>>, Vec<u64>) {
+    let expected = delayed(inputs, INPUT_DELAY)[..CHECKED_STEPS].to_vec();
+    let sums = straight_sums(&mut sandbox(arena), &expected);
+    (expected, sums)
+}
+
+/// Synchronizes and plays one combination, then checks criteria 31 to 33.
+fn play_combination(arena: ArenaId, delay_tours: u32, loss_percent: u8) {
+    let context = format!("{arena:?}, delay {delay_tours} tours, loss {loss_percent} %");
+    let started = Instant::now();
+    let inputs = inputs();
+    let (expected, sums) = truth(arena, &inputs);
+    let settings = LinkSettings {
+        delay_tours,
+        ..LinkSettings::default()
+    };
+    let mut duel = Duel::new(sandbox(arena), inputs, settings, LINK_SEED);
+
+    let sync_tours = duel.synchronize(SYNC_TOURS);
+    let sent_at_sync = duel.link.stats().sent;
+    duel.link.set_settings(LinkSettings {
+        loss_percent,
+        ..settings
+    });
+    duel.play_until(TARGET_STEPS, DEADLINE, |_| [Behaviour::Play; 2]);
+
+    duel.assert_confirmed_steps(&expected, &sums, &context);
+    let divergent = [0, 1].map(|slot| duel.divergent_steps(slot, &sums));
+    let stats = duel.link.stats();
+    eprintln!(
+        "{context}: synchronized in {sync_tours} tours, {} tours in all, {:?}; \
+         side 0 {:?}, {} divergent steps; side 1 {:?}, {} divergent steps; link {stats:?}",
+        duel.link.tour(),
+        started.elapsed(),
+        duel.sides[0].stats,
+        divergent[0],
+        duel.sides[1].stats,
+        divergent[1],
+    );
+
+    if delay_tours >= 3 {
+        for (slot, side) in duel.sides.iter().enumerate() {
+            assert!(
+                side.stats.rollbacks > 0,
+                "{context}: side {slot} never rolled back"
+            );
+            assert!(side.stats.replayed >= side.stats.rollbacks);
+            assert!(
+                divergent[slot] > 0,
+                "{context}: side {slot} never had a wrong first pass, the test proves nothing"
+            );
+        }
+    }
+    if loss_percent > 0 {
+        let sent = stats.sent - sent_at_sync;
+        let lost = stats.lost;
+        assert!(
+            lost * 100 >= sent * u64::from(loss_percent) / 2
+                && lost * 100 <= sent * u64::from(loss_percent) * 2,
+            "{context}: {lost} lost out of {sent} sent in game"
+        );
+    }
+}
+
+// Critères 30 à 33 : retard de 0, 3 et 6 tours sans perte, dans l'arène et sur la piste.
+#[test]
+fn no_delay_in_the_arena() {
+    play_combination(ArenaId::TestArena, 0, 0);
+}
+
+#[test]
+fn no_delay_on_the_track() {
+    play_combination(ArenaId::TestTrack, 0, 0);
+}
+
+#[test]
+fn delay_of_3_tours_in_the_arena() {
+    play_combination(ArenaId::TestArena, 3, 0);
+}
+
+#[test]
+fn delay_of_3_tours_on_the_track() {
+    play_combination(ArenaId::TestTrack, 3, 0);
+}
+
+#[test]
+fn delay_of_6_tours_in_the_arena() {
+    play_combination(ArenaId::TestArena, 6, 0);
+}
+
+#[test]
+fn delay_of_6_tours_on_the_track() {
+    play_combination(ArenaId::TestTrack, 6, 0);
+}
+
+// Critères 30 à 33 : retard de 3 tours et 10 % de perte, dans l'arène.
+#[test]
+fn delay_of_3_tours_and_10_percent_loss_in_the_arena() {
+    play_combination(ArenaId::TestArena, 3, 10);
+}
+
+// Critère 33 : fenêtre de prédiction pleine. Le bout 1 se fige (aucun appel) deux fois 40 tours ;
+// le bout 0 continue d'appeler `advance`. Il remplit sa fenêtre : ses appels rendent `Ok` sans
+// nouveau pas, GGRS ne prend que la première entrée de l'image bloquée et ignore les suivantes,
+// et il n'a jamais plus de `MAX_PREDICTION + INPUT_DELAY` pas d'avance. Puis le bout 1 repart,
+// rattrape, et les vérifications du critère 32 passent : aucun appui perdu ni doublé.
+#[test]
+fn a_full_prediction_window_takes_each_local_input_once() {
+    let arena = ArenaId::TestArena;
+    let inputs = inputs();
+    let (expected, sums) = truth(arena, &inputs);
+    let settings = LinkSettings {
+        delay_tours: 3,
+        ..LinkSettings::default()
+    };
+    let mut duel = Duel::new(sandbox(arena), inputs.clone(), settings, LINK_SEED);
+    duel.synchronize(SYNC_TOURS);
+
+    let frozen = |tour: usize| (300..340).contains(&tour) || (1500..1540).contains(&tour);
+    duel.play_until(TARGET_STEPS, DEADLINE, |tour| {
+        if frozen(tour) {
+            [Behaviour::Play, Behaviour::Idle]
+        } else {
+            [Behaviour::Play; 2]
+        }
+    });
+
+    let [side_0, side_1] = [&duel.sides[0].stats, &duel.sides[1].stats];
+    eprintln!(
+        "full window: side 0 {side_0:?}; side 1 {side_1:?}; max lead {} steps",
+        duel.max_lead
+    );
+    assert!(
+        side_0.blocked >= 2 * 20,
+        "side 0 blocked {} times, expected its window full during both freezes",
+        side_0.blocked
+    );
+    assert!(side_0.inputs_refused > 0);
+    assert!(
+        side_0.inputs_refused <= side_0.blocked,
+        "an input is refused only on a blocked frame"
+    );
+    let lead = (MAX_PREDICTION + INPUT_DELAY) as u32;
+    assert!(
+        duel.max_lead <= lead,
+        "lead of {} steps, beyond the prediction window",
+        duel.max_lead
+    );
+    assert!(
+        duel.max_lead >= MAX_PREDICTION as u32,
+        "the window never filled"
+    );
+    assert!(
+        side_1.rollbacks > 0,
+        "side 1 corrected its predictions when it came back"
+    );
+
+    duel.assert_confirmed_steps(&expected, &sums, "full window");
+    for (slot, side) in duel.sides.iter().enumerate() {
+        let simulated = side.log.borrow().simulated;
+        assert_eq!(
+            simulated,
+            side.stats.new_steps + side.stats.replayed,
+            "side {slot}: every simulated step is a new one or a replayed one"
+        );
+    }
+    let traps = duel.sides[0].traps;
+    assert!(
+        traps >= side_0.blocked,
+        "side 0 got {traps} traps while blocked"
+    );
+    // Aucun appui perdu ni doublé, compté bouton par bouton pour l'emplacement de chaque bout.
+    for (slot, side) in duel.sides.iter().enumerate() {
+        let log = side.log.borrow();
+        let presses = |inputs: &mut dyn Iterator<Item = StepInput>| {
+            inputs.fold([0; 3], |count, input| {
+                [
+                    count[0] + usize::from(input.jump.pressed),
+                    count[1] + usize::from(input.action.pressed),
+                    count[2] + usize::from(input.defense.pressed),
+                ]
+            })
+        };
+        let received = presses(&mut log.last[..CHECKED_STEPS].iter().map(|(i, _)| i[slot]));
+        let given = presses(
+            &mut inputs[..CHECKED_STEPS - INPUT_DELAY]
+                .iter()
+                .map(|i| i[slot]),
+        );
+        assert_eq!(received, given, "side {slot}: presses received and given");
+        assert!(given.iter().all(|&count| count > 0));
+    }
+}
+
+// Critère 33 : `advance` rend le compte exact de ce qu'il a simulé. Chaque pas simulé par le
+// jeu est soit un nouveau pas, soit un pas rejoué, et il y a un nouveau pas par pas atteint. Sur
+// la piste, avec un retard de 4 tours et du désordre (critère 29), 300 pas.
+#[test]
+fn advance_reports_new_steps_and_replays_consistently() {
+    let inputs = drawn_inputs(DRAWN_SEED ^ 1, 2, 400);
+    let settings = LinkSettings {
+        delay_tours: 4,
+        jitter_tours: 2,
+        ..LinkSettings::default()
+    };
+    let mut duel = Duel::new(sandbox(ArenaId::TestTrack), inputs, settings, LINK_SEED);
+    duel.synchronize(SYNC_TOURS);
+    duel.play_until(300, DEADLINE, |_| [Behaviour::Play; 2]);
+    for (slot, side) in duel.sides.iter().enumerate() {
+        let log = side.log.borrow();
+        assert_eq!(
+            side.stats.new_steps,
+            side.step() as usize,
+            "side {slot}: one new step per step"
+        );
+        assert_eq!(
+            log.simulated,
+            side.stats.new_steps + side.stats.replayed,
+            "side {slot}: every simulated step is a new one or a replayed one"
+        );
+        assert!(side.stats.replayed > 0, "side {slot}");
+    }
+}
