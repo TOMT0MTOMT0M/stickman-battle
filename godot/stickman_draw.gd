@@ -43,3 +43,25 @@ static func draw_recharge_bar(canvas: CanvasItem, bar: PackedVector2Array, fill:
 		stroke(canvas, bar, width, empty_color)
 	if fill > 0.0:
 		stroke(canvas, PackedVector2Array([bar[0], bar[0].lerp(bar[1], fill)]), width, color)
+
+
+## Lame du Sabre (SimDisplay.player_skeleton : `blade`, `crossguard`, `blade_width`), absente hors
+## du Sabre. Dessinée après les membres proches, pour rester visible devant le corps.
+static func draw_blade(canvas: CanvasItem, skeleton: Dictionary, color: Color) -> void:
+	if not skeleton.has("blade"):
+		return
+	var width: float = skeleton["blade_width"]
+	stroke(canvas, skeleton["blade"], width, color)
+	stroke(canvas, skeleton["crossguard"], width, color)
+
+
+## Barre de touches (SimDisplay.player_touch_bar) : segments pleins dans `color`, segments perdus
+## dans `empty_color`.
+static func draw_touch_bar(canvas: CanvasItem, bar: Dictionary, color: Color, empty_color: Color) -> void:
+	if bar.is_empty():
+		return
+	var width: float = bar["width"]
+	for line: PackedVector2Array in bar["empty"]:
+		stroke(canvas, line, width, empty_color)
+	for line: PackedVector2Array in bar["filled"]:
+		stroke(canvas, line, width, color)

@@ -18,6 +18,9 @@ use crate::game_loop::{FrameLoop, StepError};
 use crate::recording::Recording;
 use crate::replaying::{self, PlayState, PlaybackSession};
 
+/// Refus de tout départ après une panique (ou sans partie) : il faut relancer le jeu.
+const STOPPED: &str = "Rien ne repart : la simulation est arrêtée, relancez le jeu.";
+
 /// Graine du Sabre local (F4) : fixe, écrite ici (H). Le Sabre n'a pas de hasard de jeu à ce
 /// stade, la graine ne sert qu'à nommer le replay.
 pub const LOCAL_SABRE_SEED: u64 = 1;
@@ -196,9 +199,18 @@ impl Host {
         }
     }
 
+    /// La simulation a-t-elle paniqué ? Alors rien ne repart : ni F2, ni F4, ni F6 (ADR 0002).
+    /// Un hôte neuf, sans partie, n'est pas arrêté : F2 et F4 peuvent le démarrer.
+    fn is_stopped(&self) -> bool {
+        self.failure().is_some()
+    }
+
     /// F2 : l'autre arène du bac à sable, partie neuve. Refusé (message) pendant une relecture et
     /// au Sabre, qui n'a qu'une arène ; la partie n'est pas touchée.
     pub fn switch_arena(&mut self) -> Result<(), String> {
+        if self.is_stopped() {
+            return Err(STOPPED.to_owned());
+        }
         if self.replay.is_some() {
             return Err("F2 est ignoré pendant une relecture : F6 d'abord.".to_owned());
         }
@@ -226,6 +238,9 @@ impl Host {
     /// au Sabre, revient au dernier bac à sable. Partie neuve dans les deux cas. Refusé pendant
     /// une relecture. `Ok` : le texte à afficher.
     pub fn toggle_sabre(&mut self) -> Result<String, String> {
+        if self.is_stopped() {
+            return Err(STOPPED.to_owned());
+        }
         if self.replay.is_some() {
             return Err("F4 est ignoré pendant une relecture : F6 d'abord.".to_owned());
         }
@@ -305,7 +320,7 @@ impl Host {
             .as_ref()
             .is_none_or(|lp| lp.session.game().is_none())
         {
-            return Err("Rien ne repart : la simulation est arrêtée, relancez le jeu.".to_owned());
+            return Err(STOPPED.to_owned());
         }
         let path = replaying::latest_replay(dir)?
             .ok_or_else(|| "Aucun replay à rejouer : enregistrez une partie avec F5.".to_owned())?;
@@ -623,6 +638,16 @@ mod tests {
         let error = host.begin_playback(&dir).unwrap_err();
         assert!(error.contains("relancez le jeu"), "{error}");
         assert!(!host.is_replaying());
+        // F2 et F4 refusent eux-mêmes : aucune partie neuve ne repart.
+        let epoch = host.epoch();
+        for error in [
+            host.switch_arena().unwrap_err(),
+            host.toggle_sabre().unwrap_err(),
+        ] {
+            assert!(error.contains("relancez le jeu"), "{error}");
+        }
+        assert!(host.game().is_none() && host.lp().is_some_and(|lp| lp.session.game().is_none()));
+        assert_eq!(host.epoch(), epoch);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

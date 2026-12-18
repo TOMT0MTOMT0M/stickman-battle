@@ -1,5 +1,5 @@
 //! Conduite de deux `DuelSession` reliées par le transport en mémoire (spec 003, critères 30 à
-//! 33), sur n'importe quel `MiniGame`.
+//! 34), sur n'importe quel `MiniGame`.
 //!
 //! - Un **tour** est un appel de chaque session, le bout 0 puis le bout 1, puis
 //!   `MemoryLink::next_tour`.
@@ -17,28 +17,42 @@
 //! - Le jeu est enveloppé dans `Logged`, qui note, à chaque pas simulé, les entrées reçues et la
 //!   somme, au premier passage et au dernier. Le journal est partagé par tous les clones du jeu,
 //!   y compris ceux que GGRS garde dans ses cellules : un rejeu après un chargement réécrit les
-//!   pas rejoués. C'est ce qui donne, sans `take_confirmed` (tâche 7a), la somme de chaque pas
-//!   rejoué.
+//!   pas rejoués. C'est la vérité de chaque bout, indépendante de `take_confirmed`.
+//! - Après chaque `advance`, le bout prend ses pas confirmés (`take_confirmed`) et vérifie qu'ils
+//!   suivent les précédents, sans trou ni double (critère 34). Après un `poll`, il n'y en a
+//!   jamais de nouveau : l'image confirmée n'est retenue qu'à un `advance` (ADR 0010).
 //!
 //! Pas confirmés : lu dans `ggrs` 0.13.0, une session n'avance de l'image `F - 1` à `F` que si
 //! la dernière image confirmée est au moins `F - max_prediction`, et elle a alors vérifié les
 //! entrées reçues jusqu'à cette image, rechargé et rejoué si l'une démentait une prédiction.
 //! Arrivé au pas `F`, le journal d'un bout est donc définitif jusqu'au pas
 //! `F - max_prediction + 1` au moins.
+//!
+//! Décalage d'un pas (ADR 0010) : avec l'image confirmée `c`, les pas 1 à `c + 1` sont
+//! confirmés. Après chaque appel en jeu, l'image courante `F` a au plus `max_prediction` images
+//! d'avance sur `c`, exactement `max_prediction` quand la fenêtre est pleine (appel sans nouveau
+//! pas). Les pas pris par `take_confirmed` vont donc au moins jusqu'à `F - max_prediction + 1`,
+//! et exactement jusque-là à chaque appel bloqué : c'est ce que `play` vérifie, et ce qui
+//! distingue `c + 1` de `c` ou de `c + 2`. Seule exception, tant qu'aucune entrée distante
+//! n'est arrivée (`c` = -1, GGRS compte alors l'avance depuis l'image 0) : aucun pas pris, au
+//! pas `max_prediction` au plus.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use sb_net::transport::memory::{LinkSettings, MemoryLink};
-use sb_net::{Advance, DuelSession, DuelSettings, INPUT_DELAY, PeerId, SessionStatus};
+use sb_net::{
+    Advance, ConfirmedStep, DuelSession, DuelSettings, INPUT_DELAY, MAX_PREDICTION, PeerId,
+    SessionStatus,
+};
 use sb_sim::{Button, Direction, Horizontal, MiniGame, StepInput, Vertical};
 
 /// What a game under a session computed, step by step.
 #[derive(Clone, Debug, Default)]
 pub struct StepLog {
-    /// `first[i]`: checksum after step `i + 1` the first time it was simulated.
-    pub first: Vec<u64>,
+    /// `first[i]`: inputs and checksum of step `i + 1` the first time it was simulated.
+    pub first: Vec<(Vec<StepInput>, u64)>,
     /// `last[i]`: inputs and checksum of step `i + 1` the last time it was simulated.
     pub last: Vec<(Vec<StepInput>, u64)>,
     /// Steps simulated, first passes and replays.
@@ -76,7 +90,7 @@ impl<G: MiniGame> MiniGame for Logged<G> {
             index + 1
         );
         if index == log.last.len() {
-            log.first.push(sum);
+            log.first.push((inputs.to_vec(), sum));
             log.last.push((inputs.to_vec(), sum));
         } else {
             log.last[index] = (inputs.to_vec(), sum);
@@ -140,6 +154,8 @@ pub struct Side<G: MiniGame + 'static> {
     pub served: Option<u32>,
     /// Traps given: calls on a frame already served.
     pub traps: usize,
+    /// Every step `take_confirmed` gave, in order: `confirmed[i]` is step `i + 1`.
+    pub confirmed: Vec<ConfirmedStep>,
     pub stats: SideStats,
 }
 
@@ -171,6 +187,21 @@ pub fn trap(input: StepInput) -> StepInput {
 impl<G: MiniGame + 'static> Side<G> {
     pub fn step(&self) -> u32 {
         self.session.game().step()
+    }
+
+    /// Takes the confirmed steps and checks they follow the ones taken before. Returns how many
+    /// came.
+    pub fn take_confirmed(&mut self, slot: usize) -> usize {
+        let steps = self.session.take_confirmed();
+        for step in &steps {
+            assert_eq!(
+                step.step as usize,
+                self.confirmed.len() + 1,
+                "side {slot}: confirmed steps out of order"
+            );
+            self.confirmed.push(step.clone());
+        }
+        steps.len()
     }
 }
 
@@ -208,6 +239,7 @@ impl<G: MiniGame + 'static> Duel<G> {
                 taken: Vec::new(),
                 served: None,
                 traps: 0,
+                confirmed: Vec::new(),
                 stats: SideStats::default(),
             }
         };
@@ -226,7 +258,15 @@ impl<G: MiniGame + 'static> Duel<G> {
         for slot in 0..2 {
             match behaviours[slot] {
                 Behaviour::Idle => {}
-                Behaviour::Poll => self.sides[slot].session.poll(),
+                Behaviour::Poll => {
+                    let side = &mut self.sides[slot];
+                    side.session.poll();
+                    assert_eq!(
+                        side.take_confirmed(slot),
+                        0,
+                        "side {slot}: steps confirmed by a poll"
+                    );
+                }
                 Behaviour::Play => {
                     let advance = self.play(slot);
                     progress |= advance.new_step;
@@ -272,6 +312,29 @@ impl<G: MiniGame + 'static> Duel<G> {
         if advance.input_taken {
             side.taken.push(input);
             side.cursor += 1;
+        }
+        // Critère 34 : les pas confirmés suivent les précédents, et l'image confirmée retenue
+        // est celle de GGRS décalée d'un pas (doc du module).
+        side.take_confirmed(slot);
+        let step = side.step() as usize;
+        let confirmed = side.confirmed.len();
+        assert!(
+            confirmed <= step,
+            "side {slot}: {confirmed} steps confirmed of {step}"
+        );
+        if running && side.session.status() == SessionStatus::Running {
+            let before_any_input = confirmed == 0 && step <= MAX_PREDICTION;
+            assert!(
+                confirmed + MAX_PREDICTION > step || before_any_input,
+                "side {slot}: {confirmed} steps confirmed at step {step}"
+            );
+            if !advance.new_step {
+                assert!(
+                    confirmed + MAX_PREDICTION == step + 1
+                        || (before_any_input && step == MAX_PREDICTION),
+                    "side {slot}, window full: {confirmed} steps confirmed at step {step}"
+                );
+            }
         }
         // Critère 33 : une entrée prise par image, la première ; l'image courante a pris la
         // sienne ou non, d'où au plus une entrée d'avance sur les pas simulés.
@@ -343,13 +406,16 @@ impl<G: MiniGame + 'static> Duel<G> {
         log.first
             .iter()
             .zip(truth)
-            .filter(|(first, truth)| first != truth)
+            .filter(|((_, first), truth)| first != *truth)
             .count()
     }
 
     /// Critère 32 : on the first `expected.len()` steps, both sides received `expected` and
     /// have the checksums `sums` of a game played straight through with them. Each side must
     /// have simulated enough steps beyond for those to be confirmed (module doc).
+    ///
+    /// Critère 34 : the steps `take_confirmed` gave each side cover those steps at least, and
+    /// are, inputs and checksum, the steps of its log as last simulated.
     pub fn assert_confirmed_steps(&self, expected: &[Vec<StepInput>], sums: &[u64], context: &str) {
         assert_eq!(expected.len(), sums.len());
         for (slot, side) in self.sides.iter().enumerate() {
@@ -397,6 +463,19 @@ impl<G: MiniGame + 'static> Duel<G> {
                 side.session.game().checksum(),
                 "{context}: side {slot}, the log follows the game"
             );
+            assert!(
+                side.confirmed.len() >= confirmed,
+                "{context}: side {slot}, {} steps taken, {confirmed} confirmed",
+                side.confirmed.len()
+            );
+            for (taken, (inputs, sum)) in side.confirmed.iter().zip(log.last.iter()) {
+                assert_eq!(
+                    (&taken.inputs, taken.checksum),
+                    (inputs, *sum),
+                    "{context}: side {slot}, step {} taken",
+                    taken.step
+                );
+            }
         }
         let logs = [self.sides[0].log.borrow(), self.sides[1].log.borrow()];
         assert_eq!(

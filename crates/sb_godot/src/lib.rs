@@ -10,6 +10,7 @@ mod replaying;
 use godot::prelude::*;
 
 mod display;
+mod sabre_display;
 mod skeleton;
 mod view;
 
