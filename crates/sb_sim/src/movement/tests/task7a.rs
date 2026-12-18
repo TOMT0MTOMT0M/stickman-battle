@@ -65,8 +65,14 @@ fn assert_sliding(p: &PlayerState, ctx: &str) {
 }
 
 fn assert_standing(p: &PlayerState, ctx: &str) {
-    assert!(!p.sliding && !p.low_box, "{ctx}: {p:?}");
+    assert_standing_box(p, ctx);
     assert_ne!(p.pose, Pose::Slide, "{ctx}");
+}
+
+/// Standing box and no slide, whatever the pose: after a slide jump with Down held, the pose
+/// stays `Slide` (asked by Tom on 18 December 2026), the box does not.
+fn assert_standing_box(p: &PlayerState, ctx: &str) {
+    assert!(!p.sliding && !p.low_box, "{ctx}: {p:?}");
     assert_eq!(p.view().body_size, TALL, "{ctx}");
 }
 
@@ -366,8 +372,9 @@ fn a_jump_ends_the_slide_with_15_percent_more_speed() {
         });
         assert_sliding(&rec[404], &format!("{s}"));
         let p = &rec[405];
-        assert_standing(p, &format!("{s}"));
-        assert_eq!((p.pose, p.pose_since), (Pose::Jump, 405));
+        assert_standing_box(p, &format!("{s}"));
+        // Down held: shown as a slide (asked by Tom on 18 December 2026).
+        assert_eq!((p.pose, p.pose_since), (Pose::Slide, 405));
         assert_eq!(
             p.vel,
             Vec2 {
@@ -405,7 +412,9 @@ fn slide_jump_is_capped_at_864_without_losing_speed() {
                 act(towards(s), DOWN, if t == 401 { PRESS } else { NONE }, false)
             });
             assert_sliding(&rec[400], &format!("{s} {v}"));
-            assert_eq!(rec[401].pose, Pose::Jump, "{s} {v}");
+            assert_standing_box(&rec[401], &format!("{s} {v}"));
+            // Down held: shown as a slide (asked by Tom on 18 December 2026).
+            assert_eq!(rec[401].pose, Pose::Slide, "{s} {v}");
             assert!(left_at(&rec, 401, s * take_off), "{s} {v}: {:?}", rec[401]);
         }
     }
@@ -435,7 +444,13 @@ fn slide_jump_does_not_stack_with_the_bunnyhop() {
             let landing = rec.len() - 1;
             rec.push(adv(&mut game, act(towards(s), vertical, PRESS, false)));
             let p = &rec[landing + 1];
-            assert_eq!(p.pose, Pose::Jump, "{s} {vertical:?}");
+            // Down held: a slide jump, shown as a slide (asked by Tom on 18 December 2026).
+            let pose = if vertical == DOWN {
+                Pose::Slide
+            } else {
+                Pose::Jump
+            };
+            assert_eq!(p.pose, pose, "{s} {vertical:?}");
             assert!(!p.sliding && !p.low_box);
             assert!(left_at(&rec, landing + 1, s * take_off), "{s} {vertical:?}");
             assert_eq!(
@@ -730,10 +745,12 @@ fn standing_room_is_checked_to_the_unit_at_the_slab() {
                         assert_eq!((p.dash_refused_at, p.dash_cooldown), (refused, 0), "{ctx}");
                         continue;
                     }
-                    assert_standing(&p, &ctx);
+                    assert_standing_box(&p, &ctx);
+                    // A jump with Down held is a slide jump, shown as a slide (asked by Tom on
+                    // 18 December 2026).
                     let pose = match what {
                         "release" => Pose::Run,
-                        "jump" => Pose::Jump,
+                        "jump" => Pose::Slide,
                         _ => Pose::Dash,
                     };
                     assert_eq!((p.pose, p.dash_refused_at), (pose, 0), "{ctx}");
@@ -933,8 +950,10 @@ fn holding_down_while_bunnyhopping_gives_slide_jumps() {
             let on_ground = game.player(0).on_ground;
             let jump = if on_ground { PRESS } else { NONE };
             let p = adv(&mut game, act(towards(s), DOWN, jump, false));
-            if p.pose == Pose::Jump && p.pose_since == game.step() {
+            if on_ground && !p.on_ground {
                 assert_eq!(p.slide_cooldown, SLIDE_COOLDOWN_STEPS - 1, "a slide jump");
+                // Down held: shown as a slide (asked by Tom on 18 December 2026).
+                assert_eq!((p.pose, p.pose_since), (Pose::Slide, game.step()));
                 take_offs.push(p.vel.x * s);
             }
             assert!(game.step() < 400);

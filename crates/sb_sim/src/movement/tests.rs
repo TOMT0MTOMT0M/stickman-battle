@@ -961,10 +961,27 @@ fn random_run(
         for slot in 0..game.player_count() {
             let p = game.player(slot);
             let (prev, input) = (&before[slot], &inputs[slot]);
-            // The box never enters a solid; the pose is Slide exactly when the box is low, and
+            // The box never enters a solid; a low box always shows Slide, and the standing box
+            // shows Slide only when kept after a slide jump, Down held and no ground slide
+            // (asked by Tom on 18 December 2026): either this step is a slide jump (a jump, the
+            // pose restarted, from a ground slide), or the previous step already showed Slide.
+            // A Slide coming back after Down was let go (Jump or Fall in between) fails here.
+            // The slide may have started at this very step, before the jump: the slide jump is
+            // then seen by its cooldown, started at this step (24, lowered by 1 at its end).
             // Ceiling exactly when hanging.
             assert!(solids.iter().all(|r| !p.body_box().overlaps(r)), "{p:?}");
-            assert_eq!(p.pose == Pose::Slide, p.low_box, "{p:?}");
+            assert!(!p.low_box || p.pose == Pose::Slide, "{p:?}");
+            if p.pose == Pose::Slide && !p.low_box {
+                let slide_jump = prev.on_ground
+                    && p.pose_since == game.step()
+                    && p.slide_cooldown == SLIDE_COOLDOWN_STEPS - 1;
+                assert!(
+                    input.direction.vertical == Vertical::Down
+                        && !p.sliding
+                        && (slide_jump || prev.pose == Pose::Slide),
+                    "{prev:?} -> {p:?}"
+                );
+            }
             assert!(!p.sliding || p.low_box, "{p:?}");
             assert_eq!(p.pose == Pose::Ceiling, p.hanging, "{p:?}");
             assert!(p.wall_jump_left < WALL_JUMP_STEPS && p.hang_left <= HANG_STEPS);
@@ -993,10 +1010,12 @@ fn random_run(
             seen[22] += u32::from(p.dash_refused_at == game.step());
             // A slide jump: a jump from a slide still going at the jump phase (sliding on the
             // ground and moving at the end of the previous step, Down held, no dash pressed).
-            // A plain jump pressed at the step where Down is let go is not one.
+            // A plain jump pressed at the step where Down is let go is not one. Down held, it is
+            // shown as a slide, with the standing box (asked by Tom on 18 December 2026).
             seen[23] += u32::from(
                 started
-                    && p.pose == Pose::Jump
+                    && p.pose == Pose::Slide
+                    && !p.low_box
                     && prev.sliding
                     && prev.on_ground
                     && prev.vel.x != 0
@@ -1007,21 +1026,24 @@ fn random_run(
             seen[24] += u32::from(started && p.pose == Pose::WallJump);
             seen[25] += u32::from(p.hanging && !prev.hanging);
             seen[26] += u32::from(p.pose == Pose::WallSlide && p.vel.y == WALL_SLIDE_MAX_FALL);
+            // Slide pose kept in the air after a slide jump.
+            seen[27] += u32::from(p.pose == Pose::Slide && !p.low_box && !p.on_ground);
         }
     }
     sums
 }
 
-/// Counters of `random_run`: steps in each pose (0 to 10), then events (11 to 26).
-const SEEN: usize = 27;
+/// Counters of `random_run`: steps in each pose (0 to 10), then events (11 to 27).
+const SEEN: usize = 28;
 
 // Déterminisme : 8 joueurs, dans l'arène et sur la piste, entrées tirées à graine fixe.
 // Deux exécutions de 3 600 pas, mêmes sommes à chaque pas ; clone au pas 1 800, suite et
 // reprise depuis le clone, mêmes sommes et même état. Tout le kit des tâches 5 à 7b y passe :
 // glissades et sauts de glissade partout ; passages bas, dashes refusés faute de place,
 // glissades murales, sauts muraux et accroches dans l'arène (la piste n'a ni obstacle bas, ni
-// mur, ni plafond). À chaque pas, aucune boîte dans un solide, la pose `Slide` exactement quand
-// la boîte est basse, et `Ceiling` exactement pendant une accroche.
+// mur, ni plafond). À chaque pas, aucune boîte dans un solide, la pose `Slide` dès que la boîte
+// est basse, et avec la boîte debout seulement quand elle est gardée après un saut de glissade,
+// Bas tenu ; `Ceiling` exactement pendant une accroche.
 //
 // Certains événements sont rares avec ces entrées : un dash refusé sous la dalle n'arrive que
 // dans un peu plus d'un tirage sur trois (mesuré à la tâche 12 sur les graines 2000 à 2059 :
@@ -1051,7 +1073,8 @@ fn movement_is_deterministic_with_eight_players() {
         // reduced gravity in use, double jumps, respawns (11 to 15), dashes, dash-jumps, speeds
         // above 540 px/s and bunnyhops (16 to 19), slides, steps in a low passage, dashes
         // refused for lack of room and slide jumps (20 to 23), wall jumps, hangs and wall
-        // slides at 260 px/s (24 to 26).
+        // slides at 260 px/s (24 to 26), steps in the air with the slide pose kept after a
+        // slide jump (27).
         let mut seen = [0; SEEN];
         let first_a = random_run(&mut a, &mut rng_a, &mut in_a, 1800, &mut seen);
         let first_b = random_run(&mut b, &mut rng_b, &mut in_b, 1800, &mut [0; SEEN]);
@@ -1132,3 +1155,6 @@ mod task7a;
 
 /// Tests of task 7b: wall slide, wall jump, hanging from the ceiling.
 mod task7b;
+
+/// Slide pose kept in the air after a slide jump, Down held (asked by Tom on 18 December 2026).
+mod slide_pose;

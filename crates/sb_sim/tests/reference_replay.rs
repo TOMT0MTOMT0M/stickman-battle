@@ -379,11 +379,18 @@ fn overlaps(a: &Rect, b: &Rect) -> bool {
     a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y
 }
 
-fn airborne(pose: Pose) -> bool {
+/// In the air at the end of `step`: a pose of the air, or the slide pose kept after a slide
+/// jump, Down held (asked by Tom on 18 December 2026). The kept pose comes with the standing
+/// box; on the ground, that pair is only shown at the landing step, when the ground slide
+/// starts again at the next step, and `landed_at` names that step (read from the contacts, not
+/// from the speed: a move that ends exactly in contact keeps its speed one step, ADR 0002).
+/// Limit: a slide jump whose rise is blocked at once by a ceiling touching the head would stay
+/// on the ground with this pair, without landing; no arena has such a spot.
+fn airborne(v: &PlayerView, step: u32) -> bool {
     matches!(
-        pose,
+        v.pose,
         Pose::Jump | Pose::DoubleJump | Pose::Fall | Pose::WallJump
-    )
+    ) || (v.pose == Pose::Slide && v.body_size.y == BODY_HEIGHT && v.landed_at != step)
 }
 
 impl Coverage {
@@ -442,7 +449,7 @@ impl Coverage {
             );
             self.add(
                 "reduced gravity at the apex",
-                airborne(v.pose) && prev.vel.y >= 0 && v.vel.y - prev.vel.y == APEX_GRAVITY_STEP,
+                airborne(v, step) && prev.vel.y >= 0 && v.vel.y - prev.vel.y == APEX_GRAVITY_STEP,
             );
             self.add(
                 "double jump",
@@ -480,10 +487,26 @@ impl Coverage {
                 "bunnyhop jump leaving at 864 px/s on the track",
                 bunnyhop && replay.arena == ArenaId::TestTrack && v.vel.x.abs() == BUNNYHOP_CAP,
             );
-            self.add("slide started", started && v.pose == Pose::Slide);
+            // A ground slide starts where the box goes from standing to low: only a slide
+            // lowers it. Not read from the age of the pose, which a slide jump with Down held
+            // restarts without a new slide, and which a ground slide after a landing with the
+            // kept slide pose does not restart.
+            self.add(
+                "slide started",
+                prev.body_size.y == BODY_HEIGHT && v.body_size.y == SLIDE_HEIGHT,
+            );
+            // A slide jump leaves a ground slide (low box at the end of the previous step) with
+            // jump pressed. Down held, it keeps the pose `Slide`, with the standing box, and
+            // restarts its age (asked by Tom on 18 December 2026).
             self.add(
                 "slide jump",
-                jump_started && prev.pose == Pose::Slide && input.jump.pressed,
+                started
+                    && input.jump.pressed
+                    && prev.pose == Pose::Slide
+                    && prev.body_size.y == SLIDE_HEIGHT
+                    && v.pose == Pose::Slide
+                    && v.body_size.y == BODY_HEIGHT
+                    && v.vel.y < 0,
             );
             self.add(
                 "low passage (standing box would not fit)",
@@ -513,7 +536,7 @@ impl Coverage {
 
             // Hang worn out: the 60 images shared by at least two hangs, without touching
             // the ground or a wall in between, and the last one ends while jump is held.
-            let refill = !airborne(v.pose) && v.pose != Pose::Ceiling;
+            let refill = !airborne(v, step) && v.pose != Pose::Ceiling;
             if refill || v.pose == Pose::WallJump {
                 (hangs, hang_steps) = (0, 0);
             }

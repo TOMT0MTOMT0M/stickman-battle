@@ -196,8 +196,9 @@ impl PlayerState {
         self.rem_y = 0;
     }
 
-    /// 28 × 48 px while the box is low (slide), 28 × 96 px otherwise. The pose is `Slide`
-    /// exactly when the box is low (`movement::choose_pose`).
+    /// 28 × 48 px while the box is low (slide), 28 × 96 px otherwise. A low box always shows
+    /// `Slide`; the standing box shows it only when kept in the air after a slide jump, Down
+    /// held (`movement::choose_pose`).
     pub(crate) fn body_size(&self) -> Vec2 {
         let height = if self.low_box {
             SLIDE_HEIGHT
