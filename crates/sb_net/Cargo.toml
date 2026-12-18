@@ -14,6 +14,13 @@ bincode.workspace = true
 ggrs.workspace = true
 sb_sim.workspace = true
 serde.workspace = true
+# Transport Steam (ADR 0012) : version exacte, sans feature, derrière la feature `steam` de
+# `sb_net`. Seule cette crate initialise Steam (CLAUDE.md).
+steamworks = { version = "=0.13.1", optional = true, default-features = false }
+
+[features]
+# Transport Steam (ADR 0012). Sans elle, rien de Steam n'est compilé ni lié.
+steam = ["dep:steamworks"]
 
 [dev-dependencies]
 # Rollback et replay ensemble (spec 002, critère 20). En dépendance de test seulement pour l'instant : l'ADR 0008

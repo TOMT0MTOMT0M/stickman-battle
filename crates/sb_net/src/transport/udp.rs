@@ -19,10 +19,9 @@
 //! verrait un pair IPv4 sous une adresse IPv6 mappée et ne le reconnaîtrait jamais. Les
 //! adresses se comparent par adresse IP et port seulement (ni `flowinfo` ni `scope_id`).
 //!
-//! - **Format** : chaque message de GGRS est un paquet, sérialisé par `bincode` 1.3.3 avec les
-//!   options de `bincode::serialize` (entiers de taille fixe, petit-boutiste), plus une limite de
-//!   `MAX_PACKET` octets et le refus des octets en trop. Un message qui dépasse la limite n'est
-//!   pas envoyé (compté) : les messages de GGRS font quelques dizaines d'octets.
+//! - **Format, limites et compteurs** : ceux du module `wire`, communs avec le transport Steam.
+//!   Chaque message de GGRS est un paquet ; un message de plus de `MAX_PACKET` octets n'est pas
+//!   envoyé (compté).
 //! - **Envoi** : vers l'adresse du pair ; un identifiant absent de la table est jeté (compté).
 //!   Une erreur d'envoi est comptée et ignorée, comme un paquet perdu : GGRS relance.
 //! - **Réception** : tous les paquets en attente, au plus `MAX_PACKETS_PER_RECEIVE` par appel
@@ -33,51 +32,20 @@
 //!   parti renvoie une erreur de connexion refusée à la réception qui suit un envoi vers lui, et
 //!   un datagramme plus long que le tampon rend une erreur (il est jeté par le système, compté
 //!   dans `receive_failed`) là où Linux le tronque (compté dans `unreadable`).
-//! - **Mémoire** : le tampon est fixe et le nombre de paquets lus par appel borné. La
-//!   désérialisation ne lit jamais au-delà du paquet ; une longueur de vecteur mensongère ne fait
-//!   réserver à `serde` qu'1 Mio au plus, rendu aussitôt, puis le paquet est jeté.
+//! - **Mémoire** : le tampon est fixe et le nombre de paquets lus par appel borné ; la lecture
+//!   d'un paquet suit le module `wire`.
 
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 
-use bincode::Options;
 use ggrs::{Message, NonBlockingSocket};
 
+pub use super::wire::{MAX_PACKET, MAX_PACKETS_PER_RECEIVE};
+use super::wire::{TransportStats, decode, encode};
 use crate::PeerId;
 
-/// Longest packet sent or read, in bytes: the receive buffer of the `UdpNonBlockingSocket` of
-/// GGRS. A GGRS message of a duel is a few tens of bytes.
-pub const MAX_PACKET: usize = 4096;
-
-/// Most packets read by one `receive_all_messages`, dropped ones included: bounds the work and
-/// the memory of one call, even under a flood. GGRS sends a handful of messages per frame.
-/// The excess waits for the next call: 64 per frame at 60 frames per second is far above what
-/// a peer sends.
-pub const MAX_PACKETS_PER_RECEIVE: usize = 64;
-
-/// What a UDP socket did since it was created.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct UdpStats {
-    /// Packets handed to the system for a peer of the table.
-    pub sent: u64,
-    /// Messages for an identifier absent from the table: dropped.
-    pub unknown_peer: u64,
-    /// Messages longer than `MAX_PACKET` once serialized: not sent.
-    pub too_large: u64,
-    /// Sends the system refused: ignored, as a lost packet.
-    pub send_failed: u64,
-    /// Packets read and handed to the session.
-    pub received: u64,
-    /// Packets from an address absent from the table: dropped.
-    pub unknown_source: u64,
-    /// Packets from a peer that are not one whole GGRS message, or longer than `MAX_PACKET`
-    /// but no longer than the buffer: dropped. A datagram longer than the buffer lands here on
-    /// Linux (truncated), in `receive_failed` on Windows.
-    pub unreadable: u64,
-    /// Receive errors other than "nothing waiting": counted, reading goes on. On Windows, also
-    /// a datagram longer than the buffer, which the system drops.
-    pub receive_failed: u64,
-}
+/// What a UDP socket did since it was created: the counters shared by every transport.
+pub type UdpStats = TransportStats;
 
 /// A non-blocking UDP socket whose addresses are `PeerId`s, given to a `DuelSession`.
 pub struct UdpPeerSocket {
@@ -164,23 +132,13 @@ fn same_endpoint(a: SocketAddr, b: SocketAddr) -> bool {
     (a.ip(), a.port()) == (b.ip(), b.port())
 }
 
-/// `bincode::serialize` options (fixed-size integers, little endian), bounded to `MAX_PACKET`
-/// bytes, refusing trailing bytes.
-fn wire() -> impl Options {
-    bincode::DefaultOptions::new()
-        .with_fixint_encoding()
-        .with_limit(MAX_PACKET as u64)
-        .reject_trailing_bytes()
-}
-
 impl NonBlockingSocket<PeerId> for UdpPeerSocket {
     fn send_to(&mut self, msg: &Message, addr: &PeerId) {
         let Some(address) = self.address_of(*addr) else {
             self.stats.unknown_peer += 1;
             return;
         };
-        self.out.clear();
-        if wire().serialize_into(&mut self.out, msg).is_err() {
+        if !encode(msg, &mut self.out) {
             self.stats.too_large += 1;
             return;
         }
@@ -205,12 +163,9 @@ impl NonBlockingSocket<PeerId> for UdpPeerSocket {
                 self.stats.unknown_source += 1;
                 continue;
             };
-            let message = match self.buffer.get(..length) {
-                Some(packet) if length <= MAX_PACKET => wire().deserialize::<Message>(packet).ok(),
-                // Longer than `MAX_PACKET`, up to the buffer: on Linux, longer datagrams are
-                // truncated to it and land here too (on Windows, a receive error above).
-                _ => None,
-            };
+            // Longer than `MAX_PACKET`, up to the buffer: unreadable. On Linux, longer datagrams
+            // are truncated to the buffer and land here too (on Windows, a receive error above).
+            let message = self.buffer.get(..length).and_then(decode);
             match message {
                 Some(message) => {
                     self.stats.received += 1;
@@ -226,6 +181,7 @@ impl NonBlockingSocket<PeerId> for UdpPeerSocket {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transport::wire::tests::{bad_packets, input_bytes, message};
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddrV6};
     use std::time::{Duration, Instant};
 
@@ -238,13 +194,6 @@ mod tests {
 
     fn loopback(port: u16) -> SocketAddr {
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port)
-    }
-
-    /// A GGRS message told apart by its header: `Message` has no public constructor, so it is
-    /// read from its `bincode` form (`u16` header, then the `KeepAlive` variant, number 7).
-    fn message(tag: u16) -> Message {
-        let [low, high] = tag.to_le_bytes();
-        bincode::deserialize(&[low, high, 7, 0, 0, 0]).expect("a KeepAlive message")
     }
 
     fn tag(message: &Message) -> u16 {
@@ -342,25 +291,6 @@ mod tests {
         assert_eq!(got, vec![(A, input)]);
     }
 
-    /// `bincode` form of an `Input` message (variant 2) with `statuses` connection statuses
-    /// claimed, none written unless `statuses` is small, and `bytes` as its inputs.
-    fn input_bytes(statuses: u64, bytes: &[u8]) -> Vec<u8> {
-        let mut out = vec![1, 0, 2, 0, 0, 0];
-        out.extend_from_slice(&statuses.to_le_bytes());
-        if statuses <= 8 {
-            for _ in 0..statuses {
-                out.push(0); // disconnected
-                out.extend_from_slice(&(-1i32).to_le_bytes()); // last_frame
-            }
-            out.push(0); // disconnect_requested
-            out.extend_from_slice(&0i32.to_le_bytes()); // start_frame
-            out.extend_from_slice(&(-1i32).to_le_bytes()); // ack_frame
-            out.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
-            out.extend_from_slice(bytes);
-        }
-        out
-    }
-
     // Critère 39 : un paquet d'une adresse absente de la table est jeté, sans panique ; ceux du
     // pair passent toujours.
     #[test]
@@ -392,21 +322,7 @@ mod tests {
         let mut a = socket(&[(B, peer.local_addr().unwrap())]);
         let to_a = a.local_addr().unwrap();
         let valid = bincode::serialize(&message(6)).unwrap();
-        let input = input_bytes(2, &[1, 2, 3, 4]);
-        assert!(bincode::deserialize::<Message>(&input).is_ok());
-        let mut trailing = valid.clone();
-        trailing.push(0);
-        let bad: Vec<Vec<u8>> = vec![
-            b"not a GGRS message at all".to_vec(),
-            valid[..valid.len() - 1].to_vec(),
-            input[..input.len() - 2].to_vec(),
-            trailing,
-            vec![1, 0, 99, 0, 0, 0],
-            Vec::new(),
-            vec![0; MAX_PACKET + 1],
-            input_bytes(u64::MAX, &[]),
-            input_bytes(1 << 40, &[]),
-        ];
+        let bad = bad_packets();
         for packet in &bad {
             peer.send_to(packet, to_a).unwrap();
         }
