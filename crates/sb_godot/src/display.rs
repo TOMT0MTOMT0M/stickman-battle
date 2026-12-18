@@ -523,6 +523,7 @@ impl SimDisplay {
             jump: button(jump),
             action: Button::default(),
             defense: button(defense),
+            parry: Button::default(),
         });
     }
 
@@ -1224,6 +1225,7 @@ fn next_input(test: &mut Option<StepInput>, reader: Option<&mut Gd<InputReader>>
         input.jump.pressed = false;
         input.action.pressed = false;
         input.defense.pressed = false;
+        input.parry.pressed = false;
         return out;
     }
     reader.map_or(StepInput::default(), |r| r.bind_mut().take_step_input())

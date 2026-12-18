@@ -39,9 +39,10 @@ impl Gen {
         self.next().to_le_bytes()[0]
     }
 
-    /// A valid input: each axis 0 to 2, each button any of its 4 states.
+    /// A valid input: each axis 0 to 2, each button (the parry of ADR 0013 included) any of
+    /// its 4 states.
     fn input(&mut self) -> StepInput {
-        let bits = self.below(3) | self.below(3) << 2 | self.below(64) << 4;
+        let bits = self.below(3) | self.below(3) << 2 | self.below(256) << 4;
         StepInput::from_bits(u16::try_from(bits).unwrap()).unwrap()
     }
 }
@@ -834,7 +835,7 @@ fn refuses_zero_or_nine_players() {
 
 #[test]
 fn refuses_invalid_input_bits() {
-    for bits in [0b11, 0b1100, 1 << 10, 1 << 15, 0xffff] {
+    for bits in [0b11, 0b1100, 1 << 12, 1 << 15, 0xffff] {
         let raw = Raw {
             runs: vec![(3, vec![0, 0]), (2, vec![0, bits])],
             ..Raw::valid()

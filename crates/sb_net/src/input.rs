@@ -21,18 +21,19 @@ impl From<StepInput> for NetInput {
 }
 
 impl From<NetInput> for StepInput {
-    /// Invalid bits (an axis at 3, a bit 10 to 15 set) give `StepInput::default()`.
+    /// Invalid bits (an axis at 3, a bit 12 to 15 set) give `StepInput::default()`.
     fn from(input: NetInput) -> Self {
         StepInput::from_bits(input.0).unwrap_or_default()
     }
 }
 
-/// The three `pressed` bits of the compact format: `jump`, `action`, `defense`.
-const PRESSED_BITS: u16 = 1 << 4 | 1 << 6 | 1 << 8;
+/// The four `pressed` bits of the compact format: `jump`, `action`, `defense`, `parry`
+/// (ADR 0013).
+const PRESSED_BITS: u16 = 1 << 4 | 1 << 6 | 1 << 8 | 1 << 10;
 
-/// Predicts the input of a player whose input has not arrived: the last one, with the three
+/// Predicts the input of a player whose input has not arrived: the last one, with the four
 /// `pressed` bits cleared. Directions and `held` buttons are kept, so a held jump keeps its
-/// height, but no jump, dash or action is ever invented (ADR 0006, ADR 0007).
+/// height, but no jump, dash, action or parry is ever invented (ADR 0006, ADR 0007).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HeldPredictor;
 
@@ -67,7 +68,7 @@ mod tests {
         },
     ];
 
-    /// The 576 valid inputs: 3 × 3 directions, 4 states for each of the 3 buttons.
+    /// The 2 304 valid inputs: 3 × 3 directions, 4 states for each of the 4 buttons.
     fn all_valid_inputs() -> Vec<StepInput> {
         let mut inputs = Vec::new();
         for horizontal in [Horizontal::None, Horizontal::Left, Horizontal::Right] {
@@ -75,15 +76,18 @@ mod tests {
                 for jump in BUTTONS {
                     for action in BUTTONS {
                         for defense in BUTTONS {
-                            inputs.push(StepInput {
-                                direction: Direction {
-                                    horizontal,
-                                    vertical,
-                                },
-                                jump,
-                                action,
-                                defense,
-                            });
+                            for parry in BUTTONS {
+                                inputs.push(StepInput {
+                                    direction: Direction {
+                                        horizontal,
+                                        vertical,
+                                    },
+                                    jump,
+                                    action,
+                                    defense,
+                                    parry,
+                                });
+                            }
                         }
                     }
                 }
@@ -92,11 +96,12 @@ mod tests {
         inputs
     }
 
-    // Critère 4 : aller-retour des 576 entrées valides, et entrée par défaut.
+    // Critère 4 : aller-retour des 2 304 entrées valides (parade comprise, ADR 0013), et entrée
+    // par défaut.
     #[test]
     fn every_valid_input_round_trips() {
         let inputs = all_valid_inputs();
-        assert_eq!(inputs.len(), 576);
+        assert_eq!(inputs.len(), 2304);
         let mut all_bits: Vec<u16> = Vec::new();
         for input in inputs {
             let net = NetInput::from(input);
@@ -106,7 +111,7 @@ mod tests {
         }
         all_bits.sort_unstable();
         all_bits.dedup();
-        assert_eq!(all_bits.len(), 576, "two inputs share the same bits");
+        assert_eq!(all_bits.len(), 2304, "two inputs share the same bits");
     }
 
     #[test]
@@ -122,7 +127,7 @@ mod tests {
     fn serde_round_trips_with_the_format_of_ggrs() {
         let default_size = bincode::serialized_size(&NetInput::default()).unwrap();
         assert_eq!(default_size, 2);
-        let invalid = [NetInput(0b11), NetInput(1 << 10), NetInput(u16::MAX)];
+        let invalid = [NetInput(0b11), NetInput(1 << 12), NetInput(u16::MAX)];
         for net in all_valid_inputs()
             .into_iter()
             .map(NetInput::from)
@@ -145,7 +150,7 @@ mod tests {
                 "{bits:#b}"
             );
         }
-        for bit in 10..16 {
+        for bit in 12..16 {
             let bits = 1 << bit | 0b10;
             assert_eq!(
                 StepInput::from(NetInput(bits)),
@@ -164,7 +169,30 @@ mod tests {
                 None => assert_eq!(input, StepInput::default(), "{bits:#b}"),
             }
         }
-        assert_eq!(valid, 576);
+        assert_eq!(valid, 2304);
+    }
+
+    // ADR 0013 : une entrée envoyée par une version d'avant la parade (bits 10 et 11 à 0) se
+    // lit parade relâchée ; une parade envoyée se lit telle quelle.
+    #[test]
+    fn the_parry_bits_are_read() {
+        let old = NetInput(0b11_10_10_01);
+        assert_eq!(StepInput::from(old).parry, Button::default());
+        for (bits, parry) in [
+            (1 << 10, (true, false)),
+            (2 << 10, (false, true)),
+            (3 << 10, (true, true)),
+        ] {
+            let read = StepInput::from(NetInput(bits));
+            assert_eq!((read.parry.pressed, read.parry.held), parry, "{bits:#b}");
+            assert_eq!(
+                StepInput {
+                    parry: Button::default(),
+                    ..read
+                },
+                StepInput::default()
+            );
+        }
     }
 
     // Critère 6 : directions et `held` gardés, `pressed` à faux, prédiction idempotente.
@@ -177,6 +205,7 @@ mod tests {
                 (predicted.jump, input.jump),
                 (predicted.action, input.action),
                 (predicted.defense, input.defense),
+                (predicted.parry, input.parry),
             ] {
                 assert_eq!(
                     got,
@@ -203,6 +232,7 @@ mod tests {
             jump: tap,
             action: tap,
             defense: tap,
+            parry: tap,
             ..StepInput::default()
         };
         let predicted = HeldPredictor::predict(NetInput::from(input));

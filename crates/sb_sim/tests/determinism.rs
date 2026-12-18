@@ -41,6 +41,7 @@ fn input(step: u32, slot: usize) -> StepInput {
         jump: button(h >> 12, 97),
         action: button(h >> 24, 7),
         defense: button(h >> 36, 5),
+        parry: button(h >> 48, 11),
     }
 }
 

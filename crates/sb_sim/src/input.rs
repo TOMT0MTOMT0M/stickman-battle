@@ -40,22 +40,27 @@ pub struct StepInput {
     pub jump: Button,
     pub action: Button,
     pub defense: Button,
+    /// Parry on its own control (spec 005, ADR 0013). Carried everywhere, read by no rule yet.
+    pub parry: Button,
 }
 
-/// Bits 10 to 15 of the compact format, always 0.
-const UNUSED_BITS: u16 = 0xfc00;
+/// Bits 12 to 15 of the compact format, always 0.
+const UNUSED_BITS: u16 = 0xf000;
 
 impl StepInput {
     /// Compact format (ADR 0006 section 2), for the reference replay, ghosts and the network.
     /// Bits 0-1: horizontal; 2-3: vertical; 4: `jump.pressed`; 5: `jump.held`; 6-7: `action`;
-    /// 8-9: `defense`, in the same order. Bits 10 to 15 stay at 0. Plain integer arithmetic:
-    /// the value is the same on every platform, whatever its byte order.
+    /// 8-9: `defense`; 10-11: `parry` (ADR 0013), in the same order. Bits 12 to 15 stay at 0.
+    /// An input written before the parry has bits 10 and 11 at 0: it reads back with the parry
+    /// released. Plain integer arithmetic: the value is the same on every platform, whatever its
+    /// byte order.
     pub fn to_bits(self) -> u16 {
         let StepInput {
             direction,
             jump,
             action,
             defense,
+            parry,
         } = self;
         let Direction {
             horizontal,
@@ -66,9 +71,10 @@ impl StepInput {
             | jump.to_bits() << 4
             | action.to_bits() << 6
             | defense.to_bits() << 8
+            | parry.to_bits() << 10
     }
 
-    /// Inverse of [`StepInput::to_bits`]. `None` if an axis is 3 or a bit 10 to 15 is set.
+    /// Inverse of [`StepInput::to_bits`]. `None` if an axis is 3 or a bit 12 to 15 is set.
     pub fn from_bits(bits: u16) -> Option<Self> {
         if bits & UNUSED_BITS != 0 {
             return None;
@@ -93,6 +99,7 @@ impl StepInput {
             jump: Button::from_bits(bits >> 4),
             action: Button::from_bits(bits >> 6),
             defense: Button::from_bits(bits >> 8),
+            parry: Button::from_bits(bits >> 10),
         })
     }
 }

@@ -72,6 +72,7 @@ fn wild(h: Horizontal) -> StepInput {
         jump: PRESS,
         action: PRESS,
         defense: PRESS,
+        parry: PRESS,
     }
 }
 

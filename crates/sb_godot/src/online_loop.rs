@@ -515,6 +515,7 @@ fn merge(old: StepInput, new: StepInput) -> StepInput {
         jump: button(old.jump, new.jump),
         action: button(old.action, new.action),
         defense: button(old.defense, new.defense),
+        parry: button(old.parry, new.parry),
     }
 }
 

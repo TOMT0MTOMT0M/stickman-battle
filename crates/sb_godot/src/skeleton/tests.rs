@@ -403,6 +403,7 @@ fn random_inputs(seed: u64, steps: usize) -> Vec<StepInput> {
                 jump: press(jump, jump && i == 0),
                 action: Button::default(),
                 defense: press(dash, dash && i == 0),
+                parry: Button::default(),
             };
             out.push(current);
         }

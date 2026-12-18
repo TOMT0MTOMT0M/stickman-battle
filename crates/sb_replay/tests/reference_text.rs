@@ -306,11 +306,11 @@ fn every_refusal_of_the_text_names_its_line() {
             TextError::ZeroLengthRun { line: 7 },
         ),
         (
-            small_with(7, "2 000 400"),
+            small_with(7, "2 000 1000"),
             TextError::InvalidInputBits {
                 line: 7,
                 slot: 1,
-                bits: 0x400,
+                bits: 0x1000,
             },
         ),
         (

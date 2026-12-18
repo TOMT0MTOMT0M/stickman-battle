@@ -309,6 +309,8 @@ impl InputAccumulator {
             jump: self.button(Control::Jump),
             action: self.button(Control::Action),
             defense: self.button(Control::Defense),
+            // No control reads the parry yet (spec 005, task 6): always released.
+            parry: Button::default(),
         };
         self.pending = [0; CONTROLS];
         step
@@ -1031,6 +1033,7 @@ mod tests {
             jump,
             action,
             defense,
+            parry: Button::default(),
         }
     }
 

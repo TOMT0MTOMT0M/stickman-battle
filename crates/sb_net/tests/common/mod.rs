@@ -47,6 +47,7 @@ pub fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     input.jump.pressed = false;
     input.action.pressed = false;
     input.defense.pressed = false;
+    input.parry.pressed = false;
     if draw.below(20) == 0 {
         input.direction.horizontal = [
             Horizontal::None,
@@ -71,6 +72,14 @@ pub fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     }
     input.action.pressed = draw.below(50) == 0;
     input.defense.pressed = draw.below(60) == 0;
+    // Parry (ADR 0013): read by no rule yet, carried like the other buttons.
+    if draw.below(45) == 0 {
+        let down = !input.parry.held;
+        input.parry = Button {
+            pressed: down,
+            held: down,
+        };
+    }
     input
 }
 

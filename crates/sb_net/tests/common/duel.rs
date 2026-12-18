@@ -203,6 +203,7 @@ pub fn trap(input: StepInput) -> StepInput {
         jump: pressed,
         action: pressed,
         defense: pressed,
+        parry: pressed,
     }
 }
 
