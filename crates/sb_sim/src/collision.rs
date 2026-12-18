@@ -192,6 +192,13 @@ fn corner_shift(obstacles: &Obstacles, body: &Rect, d: i32, gap: i32) -> Option<
     })
 }
 
+/// The head of `body` touches (gap of 0) a ceiling that is only a corner which the correction
+/// clears on the next rise (criterion 9): what `move_axis` would do for any rise from there.
+/// With a gap of 0, the move length does not matter, so -1 stands for every rise.
+pub(crate) fn corner_clears(obstacles: &Obstacles, body: &Rect) -> bool {
+    corner_shift(obstacles, body, -1, 0).is_some_and(|shift| shift != 0)
+}
+
 /// Exact room check: `body` shares no unit of area with any solid. Touching is allowed. The
 /// sweep ignores a solid that already overlaps the box, so a box that grows (48 to 96 px) must
 /// pass this check first, or it would go through the solid.
