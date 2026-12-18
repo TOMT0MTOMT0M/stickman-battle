@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 use super::*;
 use crate::MiniGame;
 use crate::arena::{ArenaId, FLOOR_TOP_PX, VOID_PX};
+use crate::geom::Rect;
 use crate::input::{Button, Direction, Vertical};
 use crate::player::Facing;
 use crate::sandbox::Sandbox;
@@ -319,12 +320,15 @@ fn double_jump_is_recharged_by_a_wall() {
             assert_eq!(rec[15].double_jump_ready, reach_wall, "{x}");
             // Still rising after the double jump of step 2: a press is a double jump, if any.
             assert!(rec[15].vel.y < 0);
+            assert_eq!((rec[15].pose, rec[15].pose_since), (Pose::DoubleJump, 2));
             let p = adv(&mut game, inp(N, TAP));
             if reach_wall {
                 assert_eq!(
                     (p.pose, p.vel.y),
                     (Pose::DoubleJump, -DOUBLE_JUMP_SPEED + GRAVITY)
                 );
+                // ADR 0006 section 3: the same pose starting again restarts `pose_since`.
+                assert_eq!(p.pose_since, 16, "{x}");
             } else {
                 assert_eq!(p.vel.y, rec[15].vel.y + GRAVITY);
             }
@@ -523,10 +527,14 @@ fn foreseen_ground_not_reached_releases_the_double_jump() {
     }
 }
 
-// Cas limite « plusieurs sauts possibles » : un appui en montée, même juste avant le
-// sommet, ne passe pas par la prévision : double saut tout de suite.
+// Cas limite « prévision du buffer » : en descente seulement. Un appui en montée ne passe
+// pas par la prévision, même si le sol serait atteint dans les 6 pas : double saut tout de
+// suite. Haut d'un saut (sol loin) et 1 px au-dessus du sol avec une petite vitesse vers le
+// haut (sol atteint au 2e pas prévu). (H) Une vitesse verticale de 0 n'est pas une descente :
+// même résultat à 0. Juste en dessous de 0 près du sol, une vitesse de 1 vers le bas, elle,
+// passe par la prévision et attend le sol.
 #[test]
-fn a_press_while_rising_is_a_double_jump() {
+fn only_a_press_while_descending_is_forecast() {
     let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
     let rec = play(&mut game, 21, |s| inp(N, if s == 1 { TAP } else { NONE }));
     assert!(rec[21].vel.y < 0, "still rising at the start of step 22");
@@ -535,6 +543,113 @@ fn a_press_while_rising_is_a_double_jump() {
         (p.pose, p.vel.y),
         (Pose::DoubleJump, -DOUBLE_JUMP_SPEED + GRAVITY)
     );
+
+    for (vy, buffered) in [(-1000, false), (0, false), (1, true)] {
+        let mut game = standing(ArenaId::TestArena, 300);
+        let above = Vec2 {
+            x: 300 * PX,
+            y: FLOOR_Y - PX,
+        };
+        game.place(0, above);
+        game.player_mut(0).vel.y = vy;
+        let p = game.player(0);
+        assert!(!p.on_ground && p.double_jump_ready);
+        // The forecast itself sees the ground in every case.
+        assert!(ground_within_buffer(
+            p,
+            &Obstacles {
+                solids: game.arena().solids
+            }
+        ));
+        let p = adv(&mut game, inp(N, TAP));
+        if buffered {
+            assert_eq!((p.buffer_left, p.pose), (BUFFER_STEPS, Pose::Fall), "{vy}");
+            assert!(p.double_jump_ready);
+        } else {
+            assert_eq!(p.buffer_left, 0, "{vy}");
+            assert_eq!(
+                (p.pose, p.vel.y),
+                (Pose::DoubleJump, -DOUBLE_JUMP_SPEED + GRAVITY),
+                "{vy}"
+            );
+        }
+    }
+}
+
+// Cas limite « plusieurs sauts possibles » : le coyote time passe avant le buffer. Marche
+// descendante sur mesure : une marche haute, puis un sol 20 px plus bas, atteint pendant le
+// 6e pas après la perte du sol. Pendant le coyote time, la prévision verrait donc le sol,
+// mais c'est le saut du sol qui part. Au pas suivant la fenêtre, l'appui attend le sol.
+#[test]
+fn coyote_time_beats_a_foreseen_ground() {
+    const UPPER: Rect = Rect {
+        min: Vec2 { x: 0, y: 500 * PX },
+        max: Vec2 {
+            x: 1000 * PX,
+            y: 600 * PX,
+        },
+    };
+    const LOWER: Rect = Rect {
+        min: Vec2 {
+            x: 1000 * PX,
+            y: 520 * PX,
+        },
+        max: Vec2 {
+            x: 3000 * PX,
+            y: 620 * PX,
+        },
+    };
+    let obstacles = Obstacles {
+        solids: &[UPPER, LOWER],
+    };
+    let run = |p: &mut PlayerState, input: StepInput, n: u32| {
+        p.prev_pos = p.pos;
+        step(p, &input, &obstacles, n);
+    };
+    // Standing on the upper step, walking right until the ground is lost at step `lost`.
+    let mut start = PlayerState::spawned(
+        Vec2 {
+            x: 950 * PX,
+            y: UPPER.min.y,
+        },
+        0,
+    );
+    crate::collision::detect_surfaces(&mut start, &obstacles);
+    assert!(start.on_ground);
+    let mut walker = start.clone();
+    let mut lost = 0;
+    while walker.on_ground {
+        lost += 1;
+        run(&mut walker, inp(R, NONE), lost);
+    }
+    assert_eq!(walker.coyote_left, COYOTE_STEPS);
+
+    for press in lost + 1..=lost + 6 {
+        let mut p = walker.clone();
+        for n in lost + 1..press {
+            run(&mut p, idle(), n);
+        }
+        assert!(!p.on_ground && p.vel.y > 0, "{press}");
+        assert!(
+            ground_within_buffer(&p, &obstacles),
+            "{press}: ground foreseen"
+        );
+        run(&mut p, inp(N, TAP), press);
+        if press <= lost + 5 {
+            assert_eq!(
+                (p.pose, p.vel.y, p.buffer_left),
+                (Pose::Jump, -JUMP_SPEED + GRAVITY, 0),
+                "{press}"
+            );
+            assert!(p.double_jump_ready);
+        } else {
+            // Coyote time over: the press waits for the ground, landed during this step.
+            assert_eq!(p.buffer_left, BUFFER_STEPS, "{press}");
+            assert!(p.on_ground && p.landed_at == press);
+            run(&mut p, idle(), press + 1);
+            assert_eq!((p.pose, p.vel.y), (Pose::Jump, -JUMP_SPEED + GRAVITY));
+        }
+    }
 }
 
 /// First step of `rec` after `from` that begins with a vertical speed of 0 or downwards.
