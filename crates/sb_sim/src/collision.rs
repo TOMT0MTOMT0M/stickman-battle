@@ -4,7 +4,8 @@
 //! Chaque axe est balayé sur tout son déplacement du pas : le stickman s'arrête contre le
 //! premier solide rencontré, quelles que soient sa vitesse et l'épaisseur du solide. Rien ne
 //! peut donc être traversé. Un solide qui chevauche déjà la boîte est ignoré, pour qu'elle
-//! puisse en sortir.
+//! puisse en sortir. C'est pourquoi la boîte basse de la glissade ne redevient debout qu'après
+//! une vérification exacte de la place (`fits`).
 
 use crate::UNITS_PER_PIXEL;
 use crate::geom::{Rect, Vec2};
@@ -189,6 +190,13 @@ fn corner_shift(obstacles: &Obstacles, body: &Rect, d: i32, gap: i32) -> Option<
         };
         sweep(obstacles, &shifted, Axis::Y, d).is_none_or(|g| g > gap)
     })
+}
+
+/// Exact room check: `body` shares no unit of area with any solid. Touching is allowed. The
+/// sweep ignores a solid that already overlaps the box, so a box that grows (48 to 96 px) must
+/// pass this check first, or it would go through the solid.
+pub(crate) fn fits(obstacles: &Obstacles, body: &Rect) -> bool {
+    obstacles.rects().all(|r| !r.overlaps(body))
 }
 
 /// Contacts for the next step: a solid touching the feet, the head, the left or the right

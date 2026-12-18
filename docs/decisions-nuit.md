@@ -41,9 +41,26 @@ Ces décisions datent d'avant la nuit, elles sont reprises ici pour avoir une se
 | Un dash vers le haut, diagonales comprises, ferme un coyote time déjà ouvert, comme un saut : il ne donne jamais un saut de plus que le même dash depuis le sol | `dash`, `movement.rs` | Garder la fenêtre ouverte : sol perdu, dash vers le haut, puis saut du sol avec le double saut en réserve |
 | Bunnyhop sous 540 px/s : les 8 % portent sur la vitesse du moment, pas sur celle de l'atterrissage. Atterrissage à 300 px/s, direction tenue, saut à l'image 3 : départ à 583 px/s (540 + 8 %) | Phase des sauts, `jumps`, `movement.rs` | Partir de la vitesse d'atterrissage (324 px/s ici), avec un champ d'état en plus pour la retenir |
 
+## Tâche 7a : glissade au sol, passage bas, dash refusé
+
+| Décision | Où la changer | Alternative |
+|---|---|---|
+| Recharge de la glissade comptée comme celle du dash : 24 au pas de la fin, baissée à la fin de chaque pas, celui-ci compris. Fin au pas 400 : refusée au pas 423, acceptée au pas 424 | `SLIDE_COOLDOWN_STEPS`, `crates/sb_sim/src/movement.rs`, et la baisse dans `move_player`, `sandbox.rs` | Compter à partir du pas qui suit la fin (acceptée au pas 425) |
+| Fin de la glissade décidée au début du pas, dans la phase de glissade : Bas relâché au pas E, fin au pas E ; arrêt complet (vitesse nulle) ou sol perdu à la fin du pas N, fin au pas N + 1, comme tout contact détecté | `slide`, `movement.rs` | Finir dès la fin du pas N, après les collisions |
+| Une glissade et un saut au même pas comptent comme un saut de glissade (ordre du critère 24 : glissade puis sauts). Bas tenu à l'atterrissage, le saut gardé en mémoire ou pressé dans la fenêtre de bunnyhop part donc à + 15 % au lieu de + 8 % | `slide` puis `jumps`, `movement.rs` | Exiger au moins un pas de glissade avant le saut de glissade |
+| La pose `Slide` dure tant que la boîte est basse, en l'air compris, pour que le dessin reste dans la boîte (ADR 0006 : 28 × 48 pour `Slide`) | `choose_pose`, `movement.rs` | Pose de l'air normale avec une boîte basse |
+| Boîte basse posée au sol sans glissade (glissade sortie d'un rebord sous un plafond bas, retombée toujours sans place ; impossible dans les arènes actuelles) : course normale, saut et dash refusés, relevé dès que la boîte debout passe | `slide`, `movement.rs` | Relancer une glissade forcée à 378 px/s au moins |
+| Sous un obstacle bas, arrêté par un mur : presser la direction du mur met aussi 378 px/s, que la collision annule aussitôt ; seule la direction libre fait repartir | `slide`, `movement.rs` | Ignorer la direction du mur |
+| Dash pressé pendant la recharge là où la boîte debout ne passe pas : dash pressé trop tôt (`dash_early_at`, clignotement sans son), la recharge est vérifiée avant la place | `dash`, `movement.rs` | Vérifier la place d'abord : `dash_refused_at`, avec le son |
+| Dash vers le bas au sol : toujours bloqué par le sol (cas limite « dash contre une surface »), pas refusé, car la boîte debout passe. Le stickman reste sur place 9 images et la recharge est consommée | `dash`, `movement.rs` | Le refuser comme un dash sans place, sans consommer la recharge |
+| Glissade qui quitte le sol : « garde sa vitesse » se lit sans perte au moment de se relever ; les règles de l'air s'appliquent ensuite (freinage de 135 px/s par image sans direction). Le coyote time s'ouvre comme pour une course, et le saut qui en profite n'a pas le bonus de glissade, la glissade étant finie | `slide` et `horizontal_speed`, `movement.rs` | Garder la vitesse de glissade sans freinage jusqu'à l'atterrissage, ou donner le bonus pendant le coyote time |
+
 ## Effets à connaître avant les essais
 
 - **Double saut sans fin contre un mur** : toucher un mur recharge le double saut (critère 5), donc on peut grimper en appuyant sans arrêt. Le saut mural de la tâche 7b passera avant le double saut.
 - **Flanc du sol au bord du vide** : il compte comme un mur et recharge aussi le double saut.
-- **Dash vers le bas au sol** : en attendant le refus de la tâche 7a, le sol bloque le dash. Le stickman reste sur place 9 images, en pose `Dash`, et la recharge est consommée.
+- **Dash vers le bas au sol** : le sol bloque le dash, ce n'est pas un refus (la boîte debout passe). Le stickman reste sur place 9 images, en pose `Dash`, et la recharge est consommée. En diagonale vers le bas, Bas tenu, le dash glisse sur le sol puis enchaîne une glissade à 540 px/s.
+- **Bas tenu en bunnyhop** : chaque saut part en saut de glissade, + 15 % au lieu de + 8 %. On atteint 864 px/s en 4 sauts au lieu de 7 (540, 621, 714, 821, 864).
+- **Saut de glissade sans direction** : comme tout saut sans direction, il perd 180 px/s au pas du saut, puis 135 par image en l'air. Il faut tenir la direction du mouvement pour garder les + 15 %.
+- **Dash refusé sous la dalle basse** : `dash_refused_at` est enfin rempli par la simulation (son et clignotement gris côté Godot). La recharge n'est pas consommée : le dash part dès que la boîte debout passe.
 - **Sortie par le haut** : on y arrive en grimpant contre un mur (double saut sans fin) ou par un dash vers le haut près du plafond de l'écran.

@@ -159,10 +159,11 @@ fn dash_moves_240_px_in_9_images_in_8_directions() {
     }
 }
 
-// Critère 10 au sol, et dash vers le bas en attendant la tâche 7a : à droite et à gauche,
-// 240 px sur le sol ; vers le bas, le sol bloque la composante verticale, le stickman ne bouge
-// pas mais dashe 9 images et consomme la recharge ; en diagonale vers le bas, seule la
-// composante horizontale reste. Aucun refus (`dash_refused_at` à 0).
+// Critère 10 au sol, et dash vers le bas : à droite et à gauche, 240 px sur le sol ; vers le
+// bas, le sol bloque la composante verticale (cas limite « dash contre une surface »), le
+// stickman ne bouge pas mais dashe 9 images et consomme la recharge ; en diagonale vers le bas,
+// seule la composante horizontale reste. Ce n'est pas un refus faute de place : la boîte debout
+// passe (`dash_refused_at` à 0, tâche 7a).
 #[test]
 fn dash_on_the_ground() {
     for (h, v, vel) in EIGHT.into_iter().filter(|(_, v, _)| *v != UP) {
