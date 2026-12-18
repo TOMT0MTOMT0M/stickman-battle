@@ -22,6 +22,9 @@ use crate::replaying::{self, PlayState, PlaybackSession};
 /// Refus de tout départ après une panique (ou sans partie) : il faut relancer le jeu.
 const STOPPED: &str = "Rien ne repart : la simulation est arrêtée, relancez le jeu.";
 
+/// Refus d'une touche pendant un duel en ligne.
+const ONLINE_REFUSAL: &str = "{key} est indisponible pendant un duel en ligne.";
+
 /// Graine du Sabre local (F4) : fixe, écrite ici (H). Le Sabre n'a pas de hasard de jeu à ce
 /// stade, la graine ne sert qu'à nommer le replay.
 pub const LOCAL_SABRE_SEED: u64 = 1;
@@ -113,6 +116,10 @@ pub struct Host {
 impl Host {
     /// Nouvelle partie, enregistrée depuis son pas 0 (critère 22). Met fin à une relecture.
     pub fn start(&mut self, start: Start) -> bool {
+        // Un duel en ligne qui n'est pas fini ne se remplace pas (F2, F4 et `start` de Godot).
+        if self.online_active() {
+            return false;
+        }
         if !(1..=sb_sim::MAX_PLAYERS).contains(&start.players) {
             return false;
         }
@@ -180,6 +187,42 @@ impl Host {
 
     pub fn is_online(&self) -> bool {
         self.online.is_some()
+    }
+
+    /// Un duel en ligne est en cours : pas dans un état final.
+    pub fn online_active(&self) -> bool {
+        self.online
+            .as_ref()
+            .is_some_and(|online| !online.status().is_final())
+    }
+
+    /// La boucle en ligne attend-elle (synchronisation, fenêtre pleine, conseil d'attente) ?
+    pub fn online_waiting(&self) -> bool {
+        self.online.as_ref().is_some_and(OnlineLoop::waiting)
+    }
+
+    /// Les pas confirmés de la partie en ligne pris depuis le dernier appel (tâche 13).
+    #[allow(dead_code)] // pris par l'enregistrement de la tâche 13 ; testé
+    pub fn take_confirmed(&mut self) -> Vec<sb_net::ConfirmedStep> {
+        self.online
+            .as_mut()
+            .map(OnlineLoop::take_confirmed)
+            .unwrap_or_default()
+    }
+
+    /// Pourquoi F5 n'écrit rien en ligne, `None` hors ligne.
+    pub fn recording_refusal(&self) -> Option<&'static str> {
+        self.online.as_ref().map(|_| {
+            "Rien n'est écrit : l'enregistrement d'un duel en ligne n'est pas encore disponible."
+        })
+    }
+
+    /// RÉSERVÉ AUX TESTS : fait paniquer la partie en ligne par le chemin gardé normal.
+    pub fn provoke_online_panic(&mut self) -> Result<(), StepError> {
+        let Some(online) = self.online.as_mut() else {
+            return Err(StepError::Stopped);
+        };
+        Err(online.provoke_panic())
     }
 
     /// État de la partie en ligne, `None` hors ligne.
@@ -250,6 +293,9 @@ impl Host {
     /// F2 : l'autre arène du bac à sable, partie neuve. Refusé (message) pendant une relecture et
     /// au Sabre, qui n'a qu'une arène ; la partie n'est pas touchée.
     pub fn switch_arena(&mut self) -> Result<(), String> {
+        if self.online_active() {
+            return Err(ONLINE_REFUSAL.replace("{key}", "F2"));
+        }
         if self.is_stopped() {
             return Err(STOPPED.to_owned());
         }
@@ -280,6 +326,9 @@ impl Host {
     /// au Sabre, revient au dernier bac à sable. Partie neuve dans les deux cas. Refusé pendant
     /// une relecture. `Ok` : le texte à afficher.
     pub fn toggle_sabre(&mut self) -> Result<String, String> {
+        if self.online_active() {
+            return Err(ONLINE_REFUSAL.replace("{key}", "F4"));
+        }
         if self.is_stopped() {
             return Err(STOPPED.to_owned());
         }
@@ -309,7 +358,7 @@ impl Host {
         match &self.replay {
             Some(replay) => replay.alpha(),
             None => match &self.online {
-                Some(online) => online.clock.alpha(),
+                Some(online) => online.alpha(),
                 None => self.lp.as_ref().map_or(0.0, |lp| lp.clock.alpha()),
             },
         }
@@ -362,6 +411,9 @@ impl Host {
     pub fn begin_playback(&mut self, dir: &Path) -> Result<String, String> {
         if self.replay.is_some() {
             return Err("Une relecture est déjà en cours.".to_owned());
+        }
+        if self.online.is_some() {
+            return Err(ONLINE_REFUSAL.replace("{key}", "F6"));
         }
         if self
             .lp

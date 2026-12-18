@@ -166,6 +166,9 @@ impl SimDisplay {
             None if !online => return false,
             // Même chemin gardé que les vrais pas : un nombre d'entrées faux fait paniquer la partie.
             Some(lp) if std::mem::take(&mut self.provoke_panic) => lp.session.advance(&[]),
+            None if online && std::mem::take(&mut self.provoke_panic) => {
+                self.host.provoke_online_panic()
+            }
             _ => self
                 .host
                 .update(delta, || next_input(test_input, reader.as_mut())),
@@ -246,6 +249,9 @@ impl SimDisplay {
     #[func]
     fn save_recording(&self, dir: GString) -> VarDictionary {
         let outcome = match self.host.lp() {
+            _ if self.host.recording_refusal().is_some() => {
+                Err(self.host.recording_refusal().unwrap_or_default().to_owned())
+            }
             _ if self.host.is_replaying() => {
                 Err("Rien n'est écrit : une relecture est en cours.".to_owned())
             }
@@ -321,10 +327,17 @@ impl SimDisplay {
             Some(OnlineStatus::Running) => "running",
             Some(OnlineStatus::Interrupted { .. }) => "interrupted",
             Some(OnlineStatus::Disconnected { .. }) => "disconnected",
-            Some(OnlineStatus::Desynchronized) => "desynchronized",
+            Some(OnlineStatus::Desynchronized { .. }) => "desynchronized",
             Some(OnlineStatus::Failed(_)) => "failed",
         };
         GString::from(name)
+    }
+
+    /// La boucle en ligne attend-elle : synchronisation, fenêtre de prédiction pleine ou conseil
+    /// d'attente de GGRS ? Faux hors ligne et dans un état final. L'interpolation est alors figée.
+    #[func]
+    fn online_waiting(&self) -> bool {
+        self.host.online_waiting()
     }
 
     /// Emplacement du joueur local dans le duel en ligne, -1 hors ligne.
