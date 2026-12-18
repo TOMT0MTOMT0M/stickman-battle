@@ -117,6 +117,7 @@ pub fn arena_number(arena: ArenaId) -> u8 {
     match arena {
         ArenaId::TestArena => 0,
         ArenaId::TestTrack => 1,
+        ArenaId::Sabre => 2,
     }
 }
 
@@ -125,6 +126,7 @@ pub fn arena_from_number(number: u8) -> Option<ArenaId> {
     match number {
         0 => Some(ArenaId::TestArena),
         1 => Some(ArenaId::TestTrack),
+        2 => Some(ArenaId::Sabre),
         _ => None,
     }
 }

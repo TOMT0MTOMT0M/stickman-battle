@@ -14,6 +14,8 @@ use crate::geom::{Rect, Vec2};
 pub enum ArenaId {
     TestArena = 0,
     TestTrack = 1,
+    /// Arena of the sabre duel (spec 003, criterion 2).
+    Sabre = 2,
 }
 
 #[derive(Debug)]
@@ -63,6 +65,7 @@ impl ArenaId {
         match self {
             ArenaId::TestArena => &TEST_ARENA,
             ArenaId::TestTrack => &TEST_TRACK,
+            ArenaId::Sabre => &SABRE_ARENA,
         }
     }
 
@@ -166,6 +169,41 @@ static TEST_TRACK: Arena = Arena {
     bounds: px_rect(0, 0, TRACK_WIDTH_PX, HEIGHT_PX),
 };
 
+// Arena of the sabre duel (spec 003, criterion 2, ADR 0009 point 7): a closed box, 1 312 ×
+// 632 px, solids 16 px thick along each side, an inside of 1 280 × 600 px. Each solid covers
+// the whole length of its side, so the walls and the ceiling overlap in the corners. The two
+// starting places of the duel are constants of its module; `spawn` is the middle of the floor.
+const SABRE_WIDTH_PX: i32 = 1312;
+const SABRE_HEIGHT_PX: i32 = 632;
+/// Top of the floor of the sabre arena, 600 px under the underside of the ceiling.
+pub(crate) const SABRE_FLOOR_TOP_PX: i32 = SABRE_HEIGHT_PX - THICKNESS_PX;
+const SABRE_LEFT_WALL: Rect = px_rect(0, 0, THICKNESS_PX, SABRE_HEIGHT_PX);
+const SABRE_RIGHT_WALL: Rect = px_rect(
+    SABRE_WIDTH_PX - THICKNESS_PX,
+    0,
+    SABRE_WIDTH_PX,
+    SABRE_HEIGHT_PX,
+);
+const SABRE_CEILING: Rect = px_rect(0, 0, SABRE_WIDTH_PX, THICKNESS_PX);
+const SABRE_FLOOR: Rect = px_rect(0, SABRE_FLOOR_TOP_PX, SABRE_WIDTH_PX, SABRE_HEIGHT_PX);
+
+static SABRE_SOLIDS: [Rect; 4] = [
+    SABRE_LEFT_WALL,
+    SABRE_RIGHT_WALL,
+    SABRE_CEILING,
+    SABRE_FLOOR,
+];
+
+static SABRE_ARENA: Arena = Arena {
+    frame: px_rect(0, 0, SABRE_WIDTH_PX, SABRE_HEIGHT_PX),
+    solids: &SABRE_SOLIDS,
+    spawn: Vec2 {
+        x: px(SABRE_WIDTH_PX / 2),
+        y: px(SABRE_FLOOR_TOP_PX),
+    },
+    bounds: px_rect(0, 0, SABRE_WIDTH_PX, SABRE_HEIGHT_PX),
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,7 +284,7 @@ mod tests {
     // Départ : debout sur le sol, boîte libre et dans le cadre, contact du sol détecté.
     #[test]
     fn spawns_stand_on_the_floor() {
-        for arena in [&TEST_ARENA, &TEST_TRACK] {
+        for arena in [&TEST_ARENA, &TEST_TRACK, &SABRE_ARENA] {
             let mut p = PlayerState::spawned(arena.spawn, 0);
             let body = p.body_box();
             assert!(free(arena, &body));
@@ -255,6 +293,109 @@ mod tests {
             assert!(body.overlaps(&arena.bounds));
             detect_surfaces(&mut p, &obstacles(arena));
             assert!(p.on_ground && !p.wall_left && !p.wall_right && !p.on_ceiling);
+        }
+    }
+
+    // Spec 003, critère 2 : arène du Sabre, numéro 2, valeur par valeur. Solides de 16 px :
+    // murs de x = 0 à 16 et de 1 296 à 1 312, plafond de y = 0 à 16, sol de 616 à 632, chacun
+    // sur toute la longueur de son côté ; intérieur de 1 280 × 600 px ; `frame` et `bounds`
+    // de (0, 0) à (1 312, 632) ; `spawn` au milieu du sol, (656, 616).
+    #[test]
+    fn sabre_arena_has_the_geometry_of_criterion_2() {
+        assert_eq!(ArenaId::Sabre as u8, 2);
+        let arena = ArenaId::Sabre.data();
+        assert!(core::ptr::eq(arena, &SABRE_ARENA));
+        assert_eq!(arena.solids.len(), 4);
+        let (left, right, ceiling, floor) = (
+            arena.solids[0],
+            arena.solids[1],
+            arena.solids[2],
+            arena.solids[3],
+        );
+        let rect = |x0: i32, y0: i32, x1: i32, y1: i32| Rect {
+            min: Vec2 {
+                x: x0 * UNITS_PER_PIXEL,
+                y: y0 * UNITS_PER_PIXEL,
+            },
+            max: Vec2 {
+                x: x1 * UNITS_PER_PIXEL,
+                y: y1 * UNITS_PER_PIXEL,
+            },
+        };
+        assert_eq!(left, rect(0, 0, 16, 632));
+        assert_eq!(right, rect(1296, 0, 1312, 632));
+        assert_eq!(ceiling, rect(0, 0, 1312, 16));
+        assert_eq!(floor, rect(0, 616, 1312, 632));
+        assert_eq!(arena.frame, rect(0, 0, 1312, 632));
+        assert_eq!(arena.bounds, rect(0, 0, 1312, 632));
+        assert_eq!(
+            arena.spawn,
+            Vec2 {
+                x: 656 * UNITS_PER_PIXEL,
+                y: 616 * UNITS_PER_PIXEL
+            }
+        );
+        assert_eq!(SABRE_FLOOR_TOP_PX, 616);
+        // Inside: 1 280 × 600 px between the faces.
+        assert_eq!(right.min.x - left.max.x, px(1280));
+        assert_eq!(floor.min.y - ceiling.max.y, px(600));
+        // Closed: a box as wide as the inside, one unit too wide or too tall, touches a solid.
+        let inside = Rect {
+            min: Vec2 {
+                x: left.max.x,
+                y: ceiling.max.y,
+            },
+            max: Vec2 {
+                x: right.min.x,
+                y: floor.min.y,
+            },
+        };
+        assert!(free(arena, &inside));
+        for grown in [
+            Rect {
+                min: Vec2 {
+                    x: inside.min.x - 1,
+                    ..inside.min
+                },
+                ..inside
+            },
+            Rect {
+                max: Vec2 {
+                    x: inside.max.x + 1,
+                    ..inside.max
+                },
+                ..inside
+            },
+            Rect {
+                min: Vec2 {
+                    y: inside.min.y - 1,
+                    ..inside.min
+                },
+                ..inside
+            },
+            Rect {
+                max: Vec2 {
+                    y: inside.max.y + 1,
+                    ..inside.max
+                },
+                ..inside
+            },
+        ] {
+            assert!(!free(arena, &grown), "{grown:?}");
+        }
+        // Standing on the floor at either wall: wall and floor contacts, inside the bounds.
+        for (x, wall_left) in [(left.max.x + HALF, true), (right.min.x - HALF, false)] {
+            let mut p = PlayerState::spawned(
+                Vec2 {
+                    x,
+                    y: arena.spawn.y,
+                },
+                0,
+            );
+            detect_surfaces(&mut p, &obstacles(arena));
+            assert!(p.on_ground && !p.on_ceiling);
+            assert_eq!((p.wall_left, p.wall_right), (wall_left, !wall_left));
+            assert!(!arena.is_out(&p.body_box()));
         }
     }
 
