@@ -27,3 +27,19 @@ Chaque gif est une capture du canvas de la page de démonstration, telle que son
 ## Points laissés ouverts par les auteurs
 
 Les fichiers du projet ne donnent pas les poses du Sabre ni la longueur de la lame : chaque agent en propose une version (lame de 80 px pour A, 42 px pour B, 60 px pour C). Les états joués dans les démos sont imités en JavaScript à partir des valeurs des ADR et de la spec 003, pas produits par `sb_sim`. Chaque `.md` liste ses hypothèses.
+
+## Deuxième passe (v2) : sobriété et fluidité
+
+La première passe ci-dessus a été refusée par Tom : trop de particules, de traînées et d'effets, illisible à plusieurs. Ses 9 kits restent ici comme contre-exemples. La deuxième passe, dans `v2/`, n'utilise que le corps du stickman : aucune particule, aucune traînée, rien de dessiné autour du personnage. Les poses clés de chaque état sont les mêmes dans les trois kits ; seul le chemin entre deux poses change. Chaque kit couvre 91 transitions (56 du kit de mouvement, 35 du Sabre). Limite tenue par les trois : tête, torse et jambes à 0 px hors de la boîte, bras libres à 6 px au plus.
+
+| Kit | Caractère | Fiche | Démo | Gif des transitions | Gif à 8 joueurs |
+|---|---|---|---|---|---|
+| sec | Un corps de boxeur : 90 % de ce qui porte l'état est fait au pas 1, tout est en place en 4 pas au plus, sans dépassement. | [md](v2/sec.md) | [html](v2/sec.html) | [gif](gifs/v2-sec-transitions.gif) | [gif](gifs/v2-sec-8-joueurs.gif) |
+| souple | Un corps de danseur : le geste va du centre vers les bouts, en arcs, les mains et la tête gardent une part de l'élan précédent (9 pas au plus). | [md](v2/souple.md) | [html](v2/souple.html) | [gif](gifs/v2-souple-transitions.gif) | [gif](gifs/v2-souple-8-joueurs.gif) |
+| lourd | Un corps de lutteur : les appuis sont plantés en 3 pas, le haut du corps suit avec sa masse sur un ressort amorti (10 pas au plus). | [md](v2/lourd.md) | [html](v2/lourd.html) | [gif](gifs/v2-lourd-transitions.gif) | [gif](gifs/v2-lourd-8-joueurs.gif) |
+
+Les pages de la v2 ont un bouton par transition, un mode « 8 joueurs », un mode « avant / après » et l'affichage de la boîte de collision.
+
+Gifs de la v2 : capture du canvas pas à pas par l'objet `window.demo` de chaque page. Le gif des transitions joue les 91 boucles en entier (44 à 48 pas chacune), un pas par image à 30 ms, soit environ la moitié de la vitesse du jeu. Le gif à 8 joueurs joue les 360 pas de la boucle à 20 ms par pas, soit 83 % de la vitesse réelle (un gif ne descend pas à 16,7 ms).
+
+Valeurs supposées par l'auteur, faute de les trouver dans le dépôt : toutes les poses du Sabre et la lame (44 px), quatre retouches des bras dans les poses du kit de mouvement pour tenir la limite de 6 px, et tous les paramètres des kits. Les trajectoires des démos viennent d'un petit intégrateur réglé sur les vitesses de `movement.rs`, pas de `sb_sim`.

@@ -1,0 +1,1412 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Kit Sec — transitions du stickman (v2)</title>
+<style>
+  :root { --bg: #1E2230; --fg: #E6E8EE; --dim: #9AA3B2; --line: #343A4C; --sel: #FFFFFF; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 14px 20px 6px; }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  header p, header li { color: var(--dim); margin: 2px 0; }
+  header ol { margin: 6px 0 0; padding-left: 20px; }
+  .wrap { display: grid; grid-template-columns: minmax(0, 1280px) 340px; gap: 14px; padding: 8px 20px 20px; align-items: start; }
+  .stage { min-width: 0; }
+  .labels { display: flex; justify-content: space-around; color: var(--dim); height: 20px; }
+  .labels span { flex: 1; text-align: center; }
+  canvas { display: block; width: 100%; height: auto; background: var(--bg); border: 1px solid var(--line); }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+  button, select { background: #2A3042; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 4px 9px; font: inherit; cursor: pointer; }
+  button.on { background: #3A4258; border-color: #8A93A6; color: var(--sel); font-weight: 600; }
+  label { color: var(--dim); }
+  #info { color: var(--fg); min-height: 22px; font-variant-numeric: tabular-nums; }
+  #detail { color: var(--dim); font-size: 13px; margin-top: 6px; }
+  #detail b { color: var(--fg); }
+  #detail ul { margin: 4px 0; padding-left: 18px; }
+  aside { max-height: calc(100vh - 40px); overflow: auto; border-left: 1px solid var(--line); padding-left: 12px; position: sticky; top: 10px; }
+  aside h2 { font-size: 14px; margin: 10px 0 4px; color: var(--dim); }
+  aside button { display: block; width: 100%; text-align: left; margin: 2px 0; padding: 3px 7px; font-size: 12.5px; }
+  #verif { font-size: 12.5px; color: var(--dim); margin-top: 10px; }
+  #verif table { border-collapse: collapse; }
+  #verif td { padding: 1px 6px 1px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kit « Sec » — sec et nerveux</h1>
+  <ol id="principe"></ol>
+  <p>Limite : le corps (tête, cou, torse, jambes) ne sort jamais de la boîte de collision (0 px) ; les bras libres n'en sortent jamais de plus de 6 px de simulation (8 px à l'écran en 1080p). Le bras qui tient le sabre et la lame dessinent la portée du coup et ne sont pas bornés par la boîte.</p>
+</header>
+<div class="wrap">
+  <div class="stage">
+    <div class="bar" id="modes">
+      <button data-mode="transition" class="on">Transition</button>
+      <button data-mode="avant-apres">Avant / après</button>
+      <button data-mode="huit">8 joueurs</button>
+      <span style="width:12px"></span>
+      <label><input type="checkbox" id="box"> boîte de collision</label>
+      <select id="speed"><option value="auto">lente (×¼) puis réelle</option><option value="1">vitesse réelle</option><option value="0.25">lente (×¼)</option><option value="0.1">très lente (×⅒)</option></select>
+      <button id="play">Pause</button>
+      <button id="next">Pas suivant</button>
+    </div>
+    <div class="labels" id="labels"></div>
+    <canvas id="cv" width="1280" height="720"></canvas>
+    <div id="info"></div>
+    <div id="detail"></div>
+  </div>
+  <aside>
+    <div id="list"></div>
+    <div id="verif"></div>
+  </aside>
+</div>
+<script>
+// ---- engine.js
+'use strict';
+// ============================================================================================
+// Moteur commun aux trois kits. Affichage pur : lit une suite de vues (une par pas), ne change
+// rien. Le dessin d'un pas ne dépend que de (vues de l'historique, numéro de pas, kit).
+// Repère : px de simulation, origine au milieu des pieds, y vers le bas (skeleton.rs).
+// ============================================================================================
+
+// ---------------------------------------------------------------- valeurs du projet
+// crates/sb_godot/src/skeleton.rs, ADR 0003, ADR 0006
+const H = 96, BOX_W = 28, SLIDE_H = 48;
+const STROKE = 0.045 * H, HEAD_R = 0.09 * H, NECK = 0.06 * H, TORSO = 0.37 * H, ARM = 0.33 * H;
+const TOE = 5, ANKLE_Y = -STROKE / 2;
+const LEG = H - 2 * HEAD_R - NECK - TORSO + ANKLE_Y;
+const FAR_DARKEN = 0.30;
+const RUN_CYCLE = 24, HANG_CYCLE = 40;
+const PROJ_STRETCH = 5, PROJ_SQUASH = 6, PROJ_SQUASH_MIN = 0.78; // skeleton.rs (H)
+const COLORS = ['#22D3EE', '#3B82F6', '#8B5CF6', '#EC4899', '#22C55E', '#0EA5A4', '#F98BC2', '#C4B5FD'];
+// kit de mouvement (crates/sb_sim/src/movement.rs), en px par pas
+const G = 3200 / 3600, JUMP_V = 1131 / 60, DJUMP_V = 1012 / 60, RUN_V = 540 / 60, GACC = 180 / 60;
+const AACC = 135 / 60, DASH_V = 1600 / 60, MAXF = 1500 / 60, WS_V = 260 / 60, WJ_X = 600 / 60;
+const WJ_Y = 1050 / 60, HANG_V = 380 / 60, SLIDE_DEC = 2000 / 3600, APEX_G = 1600 / 3600;
+// ---------------------------------------------------------------- valeurs supposées (S)
+const BLADE_LEN = 44;      // (S) longueur de la lame
+const BLADE_W = 3;         // (S) épaisseur de la lame
+const BLADE_COLOR = '#D3D8E0'; // (S) gris clair, ni rouge-orangé ni jaune
+const ARM_LIMIT = 6;       // limite de dépassement des bras hors de la boîte, px de simulation
+const HIST = 24;           // profondeur de l'historique lu (pas)
+const DEPTH = 4;           // profondeur de reprise d'une transition interrompue
+const LEAN_COMP = 45;      // px de hanche par radian d'accent de buste (la tête reste au-dessus des pieds)
+
+// ---------------------------------------------------------------- outils
+const p = (x, y) => ({ x, y });
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a <= -Math.PI) a += 2 * Math.PI; return a; };
+const lerpAng = (a, b, t) => a + wrap(b - a) * t;
+const up = l => p(Math.sin(l), -Math.cos(l));
+
+function twoBone(root, target, length, side) {
+  const dx = target.x - root.x, dy = target.y - root.y;
+  const dist = Math.max(Math.hypot(dx, dy), 1e-6);
+  const ux = dx / dist, uy = dy / dist;
+  const reach = Math.min(dist, length), half = length / 2, along = reach / 2;
+  const out = Math.sqrt(Math.max(half * half - along * along, 0));
+  return [p(root.x + ux * along - uy * out * side, root.y + uy * along + ux * out * side),
+    p(root.x + ux * reach, root.y + uy * reach)];
+}
+
+// ---------------------------------------------------------------- courbes
+// Une courbe = part faite au pas 1 (w0), puis une queue sur les pas suivants. x va de 0 (pas 1)
+// à 1 (dernier pas de la transition) ; n = nombre de pas de la queue.
+const SHAPES = {
+  lin: x => x,
+  outCubic: x => 1 - Math.pow(1 - x, 3),
+  outQuart: x => 1 - Math.pow(1 - x, 4),
+  outQuint: x => 1 - Math.pow(1 - x, 5),
+  inOutSine: x => 0.5 - 0.5 * Math.cos(Math.PI * x),
+  // sortie avec léger dépassement (suivi) : environ 4 % du reste du chemin
+  outBack: x => { const s = 1.2, v = x - 1; return 1 + (s + 1) * v * v * v + s * v * v; },
+  // ressort sous-amorti (zêta 0,55), départ sans vitesse : la masse se met en route, dépasse un peu
+  // (≈ 12 % du reste du chemin, soit 5 à 6 % du geste) et revient
+  spring: (x, n) => {
+    const z = 0.55, w = 4.6 / (z * n), t = x * n, wd = w * Math.sqrt(1 - z * z);
+    return 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + z / Math.sqrt(1 - z * z) * Math.sin(wd * t));
+  },
+};
+const SHAPE_NOM = {
+  lin: 'linéaire', outCubic: 'sortie cubique', outQuart: 'sortie quartique', outQuint: 'sortie quintique (très tendue)',
+  inOutSine: 'entrée-sortie sinus (liée)', outBack: 'sortie avec léger dépassement', spring: 'ressort amorti (zêta 0,55)',
+};
+// gardé pour l'écrasement : courbe simple de 0 à 1
+const CURVES = { lin: u => u, inOutSine: u => 0.5 - 0.5 * Math.cos(Math.PI * u), outQuad: u => 1 - (1 - u) * (1 - u) };
+
+// ---------------------------------------------------------------- états
+const MOVE = {
+  ID: 'debout', CO: 'course', SA: 'saut montant', DS: 'double saut', CH: 'chute', AT: 'atterrissage',
+  DA: 'dash', GS: 'glissade au sol', GM: 'glissade murale', SM: 'saut mural', AC: 'accroche au plafond',
+};
+const POSE_RS = { ID: 'Idle', CO: 'Run', SA: 'Jump', DS: 'DoubleJump', CH: 'Fall', AT: 'Land', DA: 'Dash', GS: 'Slide', GM: 'WallSlide', SM: 'WallJump', AC: 'Ceiling' };
+const SABRE = {
+  GH: 'garde haute', GB: 'garde basse', PH: 'préparation haute', PB: 'préparation basse',
+  FH: 'coup haut', FB: 'coup bas', FP: 'coup plongeant (bas, en l\u2019air)', RH: 'récupération haute',
+  RB: 'récupération basse', PA: 'parade', PR: 'parade ratée', DE: 'désarmé',
+};
+const AIR = { SA: 1, DS: 1, CH: 1, SM: 1, GM: 1, AC: 1 };
+const GROUND = { ID: 1, CO: 1, AT: 1 };
+
+// ---------------------------------------------------------------- poses clés : mouvement
+// Écrites tournées vers la droite, comme skeleton.rs. Différences avec skeleton.rs (bras du dash,
+// bras levés de l'étirement, bras de la chute) : notées (P) dans les fiches, pour tenir la limite.
+function hipAt(x, drop) { return p(x, ANKLE_Y - drop); }
+function baseRig(hip, lean) {
+  const r = { hip, lean, hl: 0, ts: 1, ns: 1, hands: [p(0, 0), p(0, 0)], feet: [p(-3, ANKLE_Y), p(3, ANKLE_Y)] };
+  const s = shoulderOf(r);
+  r.hands = [p(s.x - 2, s.y + 30.2), p(s.x + 3, s.y + 30.2)];
+  return r;
+}
+function shoulderOf(r) { const u = up(r.lean); return p(r.hip.x + u.x * TORSO * r.ts, r.hip.y + u.y * TORSO * r.ts); }
+function lerpRig(a, b, t) {
+  return {
+    hip: p(lerp(a.hip.x, b.hip.x, t), lerp(a.hip.y, b.hip.y, t)), lean: lerp(a.lean, b.lean, t), hl: lerp(a.hl, b.hl, t),
+    ts: lerp(a.ts, b.ts, t), ns: lerp(a.ns, b.ns, t),
+    hands: [0, 1].map(k => p(lerp(a.hands[k].x, b.hands[k].x, t), lerp(a.hands[k].y, b.hands[k].y, t))),
+    feet: [0, 1].map(k => p(lerp(a.feet[k].x, b.feet[k].x, t), lerp(a.feet[k].y, b.feet[k].y, t))),
+  };
+}
+const phase = (age, cycle) => 2 * Math.PI * (((age % cycle) + cycle) % cycle) / cycle;
+
+// stretchSteps : durée de l'étirement (kit) ; 0 = étirement du projet
+function keyMoveLocal(v, step, stretchSteps) {
+  const age = step - v.poseSince;
+  const S = stretchSteps || PROJ_STRETCH;
+  const stretch = age < S ? (S - age) / S : 0;
+  let r;
+  switch (v.pose) {
+    case 'ID': r = baseRig(hipAt(0, 34.7), 0.04); r.feet = [p(-4, ANKLE_Y), p(4, ANKLE_Y)]; return r;
+    case 'CO': {
+      const phi = phase(age, RUN_CYCLE);
+      r = baseRig(hipAt(-5, 32.4), 0.2); const s = shoulderOf(r);
+      for (let k = 0; k < 2; k++) {
+        const th = phi + Math.PI * k;
+        r.feet[k] = p(-2.5 + 8.5 * Math.sin(th), ANKLE_Y - 10 * Math.max(Math.cos(th), 0));
+        const arm = th + Math.PI;
+        r.hands[k] = p(s.x + 13 * Math.sin(arm), s.y + 16 - 5 * Math.max(Math.cos(arm), 0));
+      }
+      return r;
+    }
+    case 'SA': {
+      const a = baseRig(hipAt(0, 33), 0); a.feet = [p(-3.5, ANKLE_Y - 6), p(3, ANKLE_Y - 2)];
+      let s = shoulderOf(a); a.hands = [p(s.x + 9, s.y - 27), p(s.x + 15, s.y - 24)];
+      const b = baseRig(hipAt(0, 35.2), 0); b.feet = [p(-0.8, ANKLE_Y), p(0.8, ANKLE_Y)];
+      s = shoulderOf(b); b.hands = [p(s.x + 1, s.y - 26.5), p(s.x + 4.5, s.y - 26.5)]; // (P) 31 -> 26,5
+      return lerpRig(a, b, stretch);
+    }
+    case 'DS':
+      r = baseRig(p(-6, -40), 0.25); r.hl = 0.2; r.ts = 0.6; r.ns = 0.5;
+      r.feet = [p(-4, -38), p(-3, -36)]; r.hands = [p(8, -53), p(11, -49)]; return r;
+    case 'CH': {
+      r = baseRig(hipAt(0, 33.5), -0.08); r.feet = [p(-5, ANKLE_Y - 3), p(3, ANKLE_Y - 5)];
+      const s = shoulderOf(r); r.hands = [p(s.x - 13.5, s.y - 8), p(s.x + 15, s.y - 12)]; return r; // (P) -15 -> -13,5
+    }
+    case 'AT': {
+      r = baseRig(hipAt(-6, 20), 0.2); r.feet = [p(-3, ANKLE_Y), p(5, ANKLE_Y)];
+      const s = shoulderOf(r); r.hands = [p(s.x + 8, s.y + 30), p(s.x + 14, s.y + 30)]; return r;
+    }
+    case 'DA': {
+      const dx = v.dashH ? 1 : 0, dy = v.dashV || 0;
+      r = baseRig(hipAt(-5 * dx, 35), 0.2 * dx);
+      r.feet = [p(r.hip.x - 2 * dx - 0.6, ANKLE_Y - dx), p(r.hip.x - 2 * dx + 0.6, ANKLE_Y)];
+      const s = shoulderOf(r);
+      // (P) bras en arrière, mais rabattus vers le bas à l'horizontale pour tenir la limite des bras
+      let tx = -dx, ty = -dy; if (dy === 0 && dx) { tx = -1; ty = 0.85; }
+      const n = Math.hypot(tx, ty) || 1; tx /= n; ty /= n;
+      const len = 24.5, spread = dx === 0 ? 9 : 2;
+      for (let k = 0; k < 2; k++) {
+        const sg = k === 0 ? -1 : 1;
+        r.hands[k] = p(s.x + tx * len - ty * sg * spread, s.y + ty * len + tx * sg * spread);
+      }
+      return r;
+    }
+    case 'GS': {
+      r = baseRig(p(-6, -9), 0.1); r.ts = 0.4; r.ns = 1; r.hl = 0.2;
+      r.feet = [p(4.5, ANKLE_Y), p(6, ANKLE_Y)];
+      const s = shoulderOf(r); r.hands = [p(s.x + 16, s.y + 14), p(s.x + 18, s.y + 10)]; return r;
+    }
+    case 'GM': {
+      r = baseRig(hipAt(-1, 33.5), 0); r.feet = [p(-5, ANKLE_Y - 2), p(4, ANKLE_Y - 5)];
+      const s = shoulderOf(r); r.hands = [p(s.x - 2, s.y + 28), p(14, s.y - 12)]; return r;
+    }
+    case 'SM': {
+      const a = baseRig(hipAt(-6.5, 32.5), 0.22); a.feet = [p(-11, ANKLE_Y - 9), p(0, ANKLE_Y - 18)];
+      let s = shoulderOf(a); a.hands = [p(s.x + 8, s.y - 26), p(s.x + 14, s.y - 22)];
+      const b = baseRig(hipAt(-4, 35), 0.12); b.feet = [p(-9, ANKLE_Y - 1), p(-7, ANKLE_Y)];
+      s = shoulderOf(b); b.hands = [p(s.x + 5, s.y - 26), p(s.x + 8, s.y - 25)]; // (P) 30 -> 26
+      return lerpRig(a, b, stretch);
+    }
+    case 'AC': {
+      const phi = phase(age, HANG_CYCLE);
+      r = baseRig(p(-1.5, -H + 30 + TORSO), 0.03 * Math.sin(phi)); const s = shoulderOf(r);
+      r.hands = [p(s.x + 12 + 5 * Math.sin(phi), -H), p(s.x + 12 - 5 * Math.sin(phi), -H)];
+      r.feet = [p(-9, ANKLE_Y - 2), p(-5, ANKLE_Y - 6)]; return r;
+    }
+  }
+  throw new Error('pose inconnue ' + v.pose);
+}
+
+// ---------------------------------------------------------------- paramètres mélangeables
+// Couche de mouvement : groupes Hn (hanche), B (buste), T (tête), Me/Mp (main éloignée/proche),
+// Je/Jp (pied éloigné/proche). Mains et pieds en polaire autour de l'épaule et de la hanche :
+// le mélange suit des arcs, jamais des lignes droites qui raccourciraient un membre.
+const MGROUPS = { hx: 'B', hy: 'Hn', ts: 'Hn', sy: 'Hn', gk: 'Hn', lean: 'B', hl: 'T', ns: 'T', h0a: 'Me', h0r: 'Me', h1a: 'Mp', h1r: 'Mp', f0a: 'Je', f0r: 'Je', f1a: 'Jp', f1r: 'Jp' };
+const ANGLES = { h0a: 1, h1a: 1, f0a: 1, f1a: 1, na: 1, fa: 1, bl: 1 };
+const DIR_SIGNED = { hx: 1, lean: 1, hl: 1, la: 1, ha: 1, hs: 1, fo0: 1, fo1: 1 };
+
+function rigToParams(r, dir, sy, gk) {
+  const m = x => x * dir;
+  const hip = p(m(r.hip.x), r.hip.y), lean = m(r.lean);
+  const u = up(lean), s = p(hip.x + u.x * TORSO * r.ts, hip.y + u.y * TORSO * r.ts);
+  const P = { hx: hip.x, hy: hip.y, ts: r.ts, sy, gk, lean, hl: m(r.hl), ns: r.ns };
+  for (let k = 0; k < 2; k++) {
+    const h = p(m(r.hands[k].x) - s.x, r.hands[k].y - s.y), f = p(m(r.feet[k].x), r.feet[k].y - hip.y); // pieds : pivot sous la hanche, ancré au milieu des pieds
+    P['h' + k + 'a'] = Math.atan2(h.y, h.x); P['h' + k + 'r'] = Math.hypot(h.x, h.y);
+    P['f' + k + 'a'] = Math.atan2(f.y, f.x); P['f' + k + 'r'] = Math.hypot(f.x, f.y);
+  }
+  return P;
+}
+
+// ---------------------------------------------------------------- poses clés : Sabre (S)
+// Calque posé sur la couche de mouvement : main proche et lame (L), main libre (Me2), buste (Bs),
+// hanche et appuis (Hs). Décalages depuis l'épaule, tournés vers la droite. Toutes supposées (S).
+const SGROUPS = { na: 'L', nr: 'L', bl: 'L', tw: 'L', fa: 'Me2', fr: 'Me2', fw: 'Me2', la: 'Bs', ha: 'Bs', hd: 'Hs', hs: 'Hs', fo0: 'Hs', fo1: 'Hs' };
+const SABRE_KEYS = {
+  GH: { near: [3, -27], bl: 0, far: null, la: 0, ha: 0, hd: 0, hs: 0, fo: [0, 0] },
+  GB: { near: [12, 21], bl: 0.55, far: null, la: 0.04, ha: 0.05, hd: 12, hs: -5, fo: [-2, 2] },
+  PH: { near: [-7, -20], bl: 2.45, far: [13, -2], la: -0.07, ha: 0.06, hd: 3, hs: 2, fo: [-3, 2] },
+  PB: { near: [-12, 23], bl: 2.95, far: [13, 9], la: 0.1, ha: 0, hd: 9, hs: -5, fo: [-3, 2] },
+  FH: { near: [27, -10], bl: -0.04, far: [-12, 12], la: 0.15, ha: 0, hd: 2, hs: -5, fo: [-6, 2] },
+  FB: { near: [24, 27], bl: 0.3, far: [-11, -6], la: 0.22, ha: 0, hd: 11, hs: -8, fo: [-6, 2] },
+  FP: { near: [7, 24], bl: 1.35, far: null, tw: 1, la: 0.06, ha: 0.12, hd: 0, hs: -1, fo: [0, 0] },
+  RH: { near: [20, 18], bl: 1.05, far: [-12, 14], la: 0.14, ha: 0.04, hd: 3, hs: -5, fo: [-5, 2] },
+  RB: { near: [23, 29], bl: 0.15, far: [-10, -9], la: 0.22, ha: 0, hd: 10, hs: -8, fo: [-6, 2] },
+  PA: { near: [11, 3], bl: -1.45, far: [5, 25], la: -0.1, ha: -0.04, hd: 2, hs: 4, fo: [-4, -1] },
+  PR: { near: [15, 15], bl: 1.0, far: [-14, -2], la: -0.14, ha: -0.1, hd: 1, hs: 5, fo: [-6, 1] },
+  DE: { near: [-9, 25], bl: 2.2, far: [12, -18], la: -0.18, ha: -0.12, hd: 2, hs: 6, fo: [-7, -3] },
+};
+function sabreParams(sub, dir) {
+  const k = SABRE_KEYS[sub];
+  const mirA = a => (dir > 0 ? a : Math.PI - a);
+  const Q = { na: mirA(Math.atan2(k.near[1], k.near[0])), nr: Math.hypot(k.near[0], k.near[1]), bl: mirA(k.bl), tw: k.tw || 0 };
+  if (k.far) { Q.fa = mirA(Math.atan2(k.far[1], k.far[0])); Q.fr = Math.hypot(k.far[0], k.far[1]); Q.fw = 1; }
+  else { Q.fa = mirA(Math.PI / 2); Q.fr = 28; Q.fw = 0; }
+  Q.la = k.la * dir; Q.ha = k.ha * dir; Q.hd = k.hd; Q.hs = k.hs * dir; Q.fo0 = k.fo[0] * dir; Q.fo1 = k.fo[1] * dir;
+  return Q;
+}
+function subOf(v) {
+  const s = v.sabre; if (!s) return null;
+  switch (s.a) {
+    case 'N': return 'G' + s.g;
+    case 'P': return 'P' + s.g;
+    case 'A': return s.lvl === 'B' && AIR[v.pose] ? 'FP' : 'F' + s.lvl;
+    case 'R': return 'R' + s.lvl;
+    default: return s.a;
+  }
+}
+
+// ---------------------------------------------------------------- rôles des groupes
+// C : information de combat, exacte au pas 1. P : porteur de la silhouette d'arrivée.
+// S : secondaire. X : extrémité (suit, avec inertie dans les kits qui en ont).
+const ROLE_MOVE = {
+  ID: { Je: 'P', Jp: 'P', Hn: 'P', B: 'S', T: 'X', Me: 'X', Mp: 'X' },
+  CO: { Je: 'P', Jp: 'P', B: 'P', Hn: 'S', T: 'X', Me: 'S', Mp: 'S' },
+  SA: { Me: 'P', Mp: 'P', Hn: 'P', Je: 'S', Jp: 'S', B: 'S', T: 'X' },
+  DS: { Je: 'P', Jp: 'P', Hn: 'P', B: 'P', T: 'S', Me: 'S', Mp: 'S' },
+  CH: { Me: 'P', Mp: 'P', Je: 'S', Jp: 'S', Hn: 'S', B: 'S', T: 'X' },
+  AT: { Hn: 'P', Me: 'P', Mp: 'P', Je: 'P', Jp: 'P', B: 'S', T: 'X' },
+  DA: { B: 'P', Hn: 'P', Je: 'P', Jp: 'P', Me: 'P', Mp: 'P', T: 'S' },
+  GS: { Hn: 'P', Je: 'P', Jp: 'P', B: 'P', T: 'P', Me: 'S', Mp: 'S' },
+  GM: { Mp: 'P', Je: 'S', Jp: 'S', Hn: 'S', B: 'S', Me: 'S', T: 'X' },
+  SM: { Je: 'P', Jp: 'P', Me: 'P', Mp: 'P', B: 'S', Hn: 'S', T: 'X' },
+  AC: { Me: 'P', Mp: 'P', Hn: 'P', B: 'S', Je: 'X', Jp: 'X', T: 'X' },
+};
+const ROLE_TURN = { Je: 'P', Jp: 'P', Hn: 'P', B: 'S', T: 'X', Me: 'X', Mp: 'X' };
+const ROLE_SABRE = {
+  GH: { L: 'C', Me2: 'S', Bs: 'P', Hs: 'S' },
+  GB: { L: 'C', Hs: 'C', Bs: 'P', Me2: 'X' },
+  PH: { L: 'C', Bs: 'P', Me2: 'S', Hs: 'S' },
+  PB: { L: 'C', Hs: 'P', Bs: 'P', Me2: 'S' },
+  FH: { L: 'C', Bs: 'P', Hs: 'S', Me2: 'X' },
+  FB: { L: 'C', Bs: 'P', Hs: 'P', Me2: 'X' },
+  FP: { L: 'C', Bs: 'P', Hs: 'S', Me2: 'C' },
+  RH: { L: 'C', Bs: 'S', Hs: 'S', Me2: 'X' },
+  RB: { L: 'C', Bs: 'S', Hs: 'S', Me2: 'X' },
+  PA: { L: 'C', Bs: 'C', Hs: 'S', Me2: 'S' },
+  PR: { L: 'C', Bs: 'P', Hs: 'S', Me2: 'S' },
+  DE: { L: 'C', Bs: 'P', Hs: 'P', Me2: 'S' },
+};
+const ROLE_SABRE_TURN = { L: 'C', Me2: 'S', Bs: 'S', Hs: 'S' };
+
+// ---------------------------------------------------------------- accents (micro-anticipation,
+// compression, poussée) : ajoutés à la pose visée pendant les premiers pas du nouvel état
+// seulement, avec le profil du kit. Valeurs tournées vers la droite.
+function moveAccents(from, to) {
+  const ground = f => !!GROUND[f] || f === 'GS';
+  if (to === 'SA' && from && (ground(from) || from === 'DA')) return { nom: 'poussée', d: { lean: 0.09, f0a: 0.18, f1a: 0.12, f0r: 3, f1r: 3, hy: -1 } };
+  if (to === 'SM') return { nom: 'poussée murale', d: { lean: 0.05, f1r: 2 } };
+  if ((to === 'AT' || to === 'CO' || to === 'ID') && from && (AIR[from] || from === 'DA' && false)) return { nom: 'réception', d: { lean: 0.07, hl: 0.12, hy: 2 } };
+  if (to === 'CO' && (from === 'ID' || from === 'AT' || from === 'GS')) return { nom: 'départ', d: { lean: 0.07 } };
+  if (to === 'ID' && (from === 'CO' || from === 'GS')) return { nom: 'arrêt', d: { lean: -0.06, hy: 1.5 } };
+  if ((to === 'ID' || to === 'CO') && from === 'DA') return { nom: 'freinage', d: { lean: -0.07, hy: 2.5 } };
+  if (to === 'DS') return { nom: 'coup de reins', d: { ts: -0.06, hl: 0.1 } };
+  if (to === 'AC') return { nom: 'prise', d: { lean: 0.1, hy: -1.5 } };
+  if (to === 'GS') return { nom: 'plongée', d: { hy: 2, hl: 0.1 } };
+  if (to === 'DA') return { nom: 'élan', d: { hl: 0.08 } };
+  if (to === 'CH' && (from === 'SA' || from === 'DS' || from === 'SM')) return null;
+  return null;
+}
+function sabreAccents(from, to) {
+  if (to === 'FH' || to === 'FB') return { nom: 'fente', d: { la: 0.05, hd: 1 } };
+  if (to === 'PH' || to === 'PB') return { nom: 'armé', d: { la: -0.04 } };
+  if (to === 'DE') return { nom: 'choc du désarmement', d: { la: -0.05, ha: -0.06 } };
+  if (to === 'PA') return { nom: 'recul', d: { la: -0.04 } };
+  return null;
+}
+// réactions ponctuelles lues dans les vues (numéros de pas) : bloc encaissé, choc
+const EVENT_ACCENT = { bloc: { la: -0.08, ha: -0.08, hd: 3 }, choc: { la: -0.1, ha: -0.1, hd: 3 } };
+
+// ---------------------------------------------------------------- timelines (démos)
+// Petit intégrateur de démonstration, avec les vitesses du kit (movement.rs). Ce n'est pas
+// sb_sim : il fabrique une suite de vues plausibles pour montrer les transitions.
+function buildTimeline(sc) {
+  const views = [];
+  const W = sc.walls || [], C = sc.ceil;
+  let x = sc.x0 || 0, y = sc.y0 || 0, vx = sc.vx0 || 0, vy = sc.vy0 || 0, dir = sc.dir0 || 1;
+  let landedAt = -1000, poseSince = 0, prevPose = null, prevSince = 0, keepSince = false;
+  const segStarts = [];
+  let step = 0;
+  // reculs imposés par le Sabre (bloc, choc) : appliqués au déplacement, arrêtés par les murs
+  const reculs = new Map();
+  if (sc.sabre) { let t = 0; for (const q of sc.sabre) { if (q.recul) reculs.set(t, q.recul); t += q.n; } }
+  const plats = sc.plats || [];
+  const floorAt = (xx) => { let f = 0; for (const q of plats) if (xx >= q.x0 && xx <= q.x1) f = Math.min(f, q.y); return f; };
+  let floorY = floorAt(x);
+  const onFloor = () => y >= floorAt(x) - 1e-6;
+  function collide(prevY) {
+    let wall = 0, ceil = false;
+    floorY = floorAt(x);
+    if (y > floorY && prevY <= floorY + 1e-6) { y = floorY; if (vy > 0) vy = 0; }
+    else if (y > 0) { y = 0; if (vy > 0) vy = 0; }
+    for (const w of W) {
+      if (w.side < 0 && x - BOX_W / 2 < w.x) { x = w.x + BOX_W / 2; if (vx < 0) vx = 0; wall = -1; }
+      if (w.side > 0 && x + BOX_W / 2 > w.x) { x = w.x - BOX_W / 2; if (vx > 0) vx = 0; wall = 1; }
+      if (w.side < 0 && Math.abs(x - BOX_W / 2 - w.x) < 0.01) wall = -1;
+      if (w.side > 0 && Math.abs(x + BOX_W / 2 - w.x) < 0.01) wall = 1;
+    }
+    if (C != null && y - H < C.y && x > C.x0 && x < C.x1) { y = C.y + H; if (vy < 0) vy = 0; ceil = true; }
+    return { wall, ceil };
+  }
+  for (let si = 0; si < sc.segs.length; si++) {
+    const seg = sc.segs[si];
+    const start = step; segStarts.push(start);
+    if (seg.dir) dir = seg.dir;
+    if (seg.tp) { x = seg.tp[0]; y = seg.tp[1]; vx = 0; vy = 0; }
+    // entrée dans l'état
+    const P = seg.p, PH = seg.phys || P;
+    const restart = seg.restart || P !== prevPose;
+    if (restart && !seg.keepAge) poseSince = start;
+    if (PH === 'SA' && !seg.keepAge) vy = -JUMP_V * (seg.boost || 1);
+    if (P === 'DS') vy = -DJUMP_V;
+    if (P === 'SM') { vx = -seg.wall * WJ_X; vy = -WJ_Y; dir = -seg.wall; }
+    if (P === 'DA') { const dx = seg.dx || 0, dy = seg.dy || 0, n = Math.hypot(dx, dy) || 1; vx = dx / n * DASH_V; vy = dy / n * DASH_V; if (dx) dir = Math.sign(dx); }
+    if (P === 'AT' || seg.land) landedAt = start;
+    if (P === 'AC') { vy = 0; }
+    if (seg.vx != null) vx = seg.vx;
+    let n = 0;
+    for (;;) {
+      if (reculs.has(step)) x += -dir * reculs.get(step);
+      const prevY = y;
+      switch (PH) {
+        case 'ID': case 'AT': vx = Math.sign(vx) * Math.max(Math.abs(vx) - GACC, 0); vy = 0; break;
+        case 'CO': vx = vx + clamp(dir * RUN_V - vx, -GACC, GACC); vy = 0; break;
+        case 'GS': if (n >= 30) vx = Math.sign(vx) * Math.max(Math.abs(vx) - SLIDE_DEC, 0); vy = 0; break;
+        case 'SA': case 'DS': case 'CH': case 'SM': {
+          const ctrl = !(P === 'SM' && n < 8) && seg.ctrl !== false;
+          if (ctrl && seg.hold) vx = vx + clamp(dir * RUN_V - vx, -AACC, AACC);
+          const g = Math.abs(vy) < 2.5 ? APEX_G : G;
+          vy = Math.min(vy + g, MAXF); break;
+        }
+        case 'DA': if (n === 8) { const s = Math.hypot(vx, vy); if (s > RUN_V) { vx *= RUN_V / s; vy *= RUN_V / s; } } break;
+        case 'GM': vy = Math.min(vy + G, WS_V); vx = seg.wall * 2; break;
+        case 'AC': vy = 0; vx = vx + clamp((seg.hold ? dir * HANG_V : 0) - vx, -AACC, AACC); break;
+      }
+      x += vx; y += vy;
+      if (PH === 'AC' && C) y = C.y + H;
+      if (PH === 'ID' || PH === 'CO' || PH === 'AT' || PH === 'GS') y = floorAt(x);
+      const c = collide(prevY);
+      let drawDir = dir;
+      if (P === 'GS' && Math.abs(vx) > 0.01) drawDir = Math.sign(vx);
+      if (P === 'SM' && Math.abs(vx) > 0.01) drawDir = Math.sign(vx);
+      if (P === 'GM') drawDir = seg.wall;
+      if (P === 'DA' && seg.dx) drawDir = Math.sign(seg.dx);
+      const v = {
+        pose: P, dir: drawDir, poseSince, landedAt, x, y, reset: !!(seg.reset && n === 0),
+        boxH: P === 'GS' && onFloor() ? SLIDE_H : H, dashH: P === 'DA' ? (seg.dx ? 1 : 0) : 0, dashV: P === 'DA' ? Math.sign(seg.dy || 0) : 0,
+        sabre: null, seg: si,
+      };
+      views.push(v);
+      step++; n++;
+      if (seg.n != null && n >= seg.n) break;
+      if (seg.until === 'sol' && onFloor() && vy >= 0) break;
+      if (seg.until === 'sommet' && vy >= 0) break;
+      if (seg.until === 'mur' && c.wall) break;
+      if (seg.until === 'plafond' && c.ceil) break;
+      if (seg.until === 'x' && Math.abs(x - seg.x) <= RUN_V) break;
+      if (n > 400) break;
+    }
+    prevPose = P;
+  }
+  // couche du Sabre, en parallèle
+  if (sc.sabre) {
+    let s = 0, actionSince = 0, prevA = null, blockedAt = -1000, clashedAt = -1000, g = 'H', lvl = 'H';
+    for (const seg of sc.sabre) {
+      const start = s;
+      if (seg.a !== prevA || seg.a === 'P') actionSince = start;
+      if (seg.g) g = seg.g;
+      if (seg.lvl) lvl = seg.lvl;
+      if (seg.ev === 'bloc') blockedAt = start;
+      if (seg.ev === 'choc') clashedAt = start;
+      for (let n = 0; n < seg.n && s < views.length; n++, s++) {
+        views[s].sabre = { a: seg.a, g, lvl, actionSince, blockedAt, clashedAt };
+        if (seg.dir) views[s].dir = seg.dir;
+      }
+      prevA = seg.a;
+    }
+    for (; s < views.length; s++) views[s].sabre = Object.assign({}, views[s - 1].sabre);
+  }
+  return { views, segStarts };
+}
+
+// ---------------------------------------------------------------- historique et transitions
+// Début de la transition en cours : premier pas de la suite de vues identiques (pose, sens du
+// dessin, pose_since), lu dans l'historique (HIST pas au plus). Réapparition : pas de transition.
+function moveStart(views, step) {
+  const v = views[step];
+  let s = step;
+  for (let i = 0; i < HIST; i++) {
+    if (views[s].reset) return { s0: s, prev: null };
+    const q = views[s - 1];
+    if (!q) return { s0: s, prev: null };
+    if (q.pose !== v.pose || q.dir !== v.dir || q.poseSince !== v.poseSince) return { s0: s, prev: q };
+    s--;
+  }
+  return { s0: s, prev: null };
+}
+function sabreStart(views, step) {
+  const v = views[step], sub = subOf(v);
+  let s = step;
+  for (let i = 0; i < HIST; i++) {
+    if (views[s].reset) return { s0: s, prev: null };
+    const q = views[s - 1];
+    if (!q || !q.sabre) return { s0: s, prev: null };
+    if (subOf(q) !== sub || q.dir !== v.dir || q.sabre.actionSince !== v.sabre.actionSince) return { s0: s, prev: q };
+    s--;
+  }
+  return { s0: s, prev: null };
+}
+
+// ---------------------------------------------------------------- kit : poids des groupes
+function roleOf(kit, role, g) {
+  return (kit.rolesByGroup && kit.rolesByGroup[g] && kit.rolesByGroup[g][role]) || kit.roles[role];
+}
+function groupDur(kit, role, g) {
+  if (role === 'C') return 1;
+  const base = roleOf(kit, role, g).dur;
+  const d = role === 'P' ? 0 : (kit.groupDelta[g] || 0);
+  return Math.max(2, base + d);
+}
+function groupW(kit, role, g, age) {
+  if (role === 'C') return 1;
+  const dur = groupDur(kit, role, g);
+  if (age + 1 >= dur) return 1;
+  const c = roleOf(kit, role, g);
+  if (age <= 0) return c.w0;
+  const n = dur - 1;
+  return c.w0 + (1 - c.w0) * SHAPES[c.c](age / n, n);
+}
+function accentA(kit, age) { return age < kit.accent.length ? kit.accent[age] : 0; }
+
+function transDur(kit, roles, accent, inertiaGroups) {
+  let m = 1;
+  for (const g in roles) m = Math.max(m, groupDur(kit, roles[g], g));
+  if (accent) m = Math.max(m, kit.accent.length);
+  return m;
+}
+
+// ---------------------------------------------------------------- évaluation (avec mémo)
+function makeEvaluator(views, kit) {
+  const memoM = new Map(), memoS = new Map();
+  const sec = kit === null; // « avant » : changement de pose sec (affichage actuel du projet)
+  function keyM(step) {
+    const v = views[step];
+    const r = keyMoveLocal(v, step, sec ? PROJ_STRETCH : kit.stretchSteps);
+    // écrasement à l'atterrissage, sur les poses au sol (skeleton.rs), courbe et ampleur du kit
+    let sy = 1;
+    const la = step - v.landedAt;
+    const N = sec ? PROJ_SQUASH : kit.squash.steps, mn = sec ? PROJ_SQUASH_MIN : kit.squash.min;
+    if (la >= 0 && la < N && (v.pose === 'ID' || v.pose === 'CO' || v.pose === 'AT')) {
+      const u = la / N; // 0 à l'atterrissage
+      const sq = sec ? 1 - u : CURVES[kit.squash.c](1 - u, N);
+      sy = 1 - (1 - mn) * sq;
+    }
+    return rigToParams(r, v.dir, sy, GROUND[v.pose] ? 1 : 0);
+  }
+  function drawnM(step, depth) {
+    const key = step * 8 + depth;
+    if (memoM.has(key)) return memoM.get(key);
+    let out;
+    const target = keyM(step);
+    if (sec || depth <= 0 || step <= 0) out = target;
+    else {
+      const v = views[step];
+      const st = moveStart(views, step);
+      const age = step - st.s0;
+      if (!st.prev) out = target;
+      else {
+        const turn = st.prev.pose === v.pose && st.prev.poseSince === v.poseSince;
+        const roles = turn ? ROLE_TURN : ROLE_MOVE[v.pose];
+        const acc = turn ? null : moveAccents(st.prev.pose, v.pose);
+        const dur = transDur(kit, roles, acc);
+        if (age >= dur && age >= kit.inertia.settle) out = target;
+        else {
+          const D1 = drawnM(st.s0 - 1, depth - 1);
+          const D2 = st.s0 - 2 >= 0 ? drawnM(st.s0 - 2, depth - 1) : D1;
+          out = {};
+          const aA = accentA(kit, age);
+          for (const k in target) {
+            const g = MGROUPS[k];
+            const role = roles[g];
+            const w = groupW(kit, role, g, age);
+            let dep = D1[k];
+            if (kit.inertia.k && kit.inertia.groups.indexOf(g) >= 0) {
+              let vel = ANGLES[k] ? wrap(D1[k] - D2[k]) : D1[k] - D2[k];
+              const lim = ANGLES[k] ? 0.35 : (k === 'lean' || k === 'hl' ? 0.08 : 4);
+              vel = clamp(vel, -lim, lim);
+              const tau = kit.inertia.tau;
+              dep = D1[k] + vel * kit.inertia.k * tau * (1 - Math.exp(-(age + 1) / tau));
+            }
+            let tg = target[k];
+            if (acc && acc.d[k] != null) tg += acc.d[k] * (DIR_SIGNED[k] || ANGLES[k] ? v.dir : 1) * aA;
+            if (acc && k === 'hx' && acc.d.lean) tg -= LEAN_COMP * acc.d.lean * v.dir * aA; // la hanche recule quand le buste plonge
+            out[k] = ANGLES[k] ? lerpAng(dep, tg, w) : lerp(dep, tg, w);
+          }
+        }
+      }
+    }
+    memoM.set(key, out);
+    return out;
+  }
+  function drawnS(step, depth) {
+    const v = views[step];
+    if (!v.sabre) return null;
+    const key = step * 8 + depth;
+    if (memoS.has(key)) return memoS.get(key);
+    const sub = subOf(v);
+    let target = sabreParams(sub, v.dir);
+    let out;
+    if (sec || depth <= 0 || step <= 0) out = target;
+    else {
+      const st = sabreStart(views, step);
+      const age = step - st.s0;
+      if (!st.prev || !st.prev.sabre) out = target;
+      else {
+        const psub = subOf(st.prev);
+        const turn = psub === sub;
+        const roles = turn ? ROLE_SABRE_TURN : ROLE_SABRE[sub];
+        const acc = turn ? null : sabreAccents(psub, sub);
+        const dur = transDur(kit, roles, acc);
+        if (age >= dur && age >= kit.inertia.settle) out = target;
+        else {
+          const D1 = drawnS(st.s0 - 1, depth - 1) || target;
+          out = {};
+          const aA = accentA(kit, age);
+          for (const k in target) {
+            const g = SGROUPS[k];
+            const w = groupW(kit, roles[g], g, age);
+            let tg = target[k];
+            if (acc && acc.d[k] != null) tg += acc.d[k] * (DIR_SIGNED[k] ? v.dir : 1) * aA;
+            if (acc && k === 'hs' && acc.d.la) tg -= LEAN_COMP * acc.d.la * v.dir * aA;
+            out[k] = ANGLES[k] ? lerpAng(D1[k], tg, w) : lerp(D1[k], tg, w);
+          }
+        }
+      }
+    }
+    // réactions ponctuelles (bloc encaissé, choc) : âge lu dans la vue
+    if (!sec) {
+      for (const ev of ['bloc', 'choc']) {
+        const at = ev === 'bloc' ? v.sabre.blockedAt : v.sabre.clashedAt;
+        const a = step - at;
+        if (a >= 0 && a < kit.ev.length) {
+          out = Object.assign({}, out);
+          const d = EVENT_ACCENT[ev];
+          for (const k in d) out[k] += d[k] * (DIR_SIGNED[k] ? v.dir : 1) * kit.ev[a];
+          out.hs -= LEAN_COMP * d.la * v.dir * kit.ev[a];
+        }
+      }
+    }
+    memoS.set(key, out);
+    return out;
+  }
+  return { drawnM: s => drawnM(s, DEPTH), drawnS: s => drawnS(s, DEPTH), keyM };
+}
+
+// ---------------------------------------------------------------- squelette
+// Construit les points (relatifs aux pieds) d'après les paramètres, applique la limite.
+function buildSkeleton(P, Q, v, stats) {
+  const dir = v.dir;
+  const boxH = v.boxH;
+  const r = STROKE / 2, L = ARM_LIMIT, hw = BOX_W / 2;
+  let lean = P.lean, hl = P.hl, hx = P.hx, hy = P.hy;
+  const gk = clamp(P.gk, 0, 1);
+  if (Q) { lean += Q.la; hl += Q.ha; hy += Q.hd * gk; hx += Q.hs * gk + Q.hs * (1 - gk) * 0.5; }
+  const pol = (o, a, rr) => p(o.x + Math.cos(a) * rr, o.y + Math.sin(a) * rr);
+  // 1. corps : hanche, épaule, tête, jambes
+  let hip = p(hx, hy);
+  const u = up(lean);
+  let sh = p(hip.x + u.x * TORSO * P.ts, hip.y + u.y * TORSO * P.ts);
+  const hu = up(lean + hl);
+  let neckTop = p(sh.x + hu.x * NECK * P.ns, sh.y + hu.y * NECK * P.ns);
+  let head = p(neckTop.x + hu.x * HEAD_R, neckTop.y + hu.y * HEAD_R);
+  const pivot = p(0, P.hy);
+  let feet = [pol(pivot, P.f0a, P.f0r), pol(pivot, P.f1a, P.f1r)];
+  if (Q) { feet[0].x += Q.fo0 * gk; feet[1].x += Q.fo1 * gk; }
+  feet = feet.map(f => p(f.x, Math.min(f.y, ANKLE_Y)));
+  const sideA = dir, sideL = -dir;
+  const legsAt = hp => feet.map(f => { const [kn, an] = twoBone(hp, f, LEG, sideL); return [hp, kn, an, p(an.x + TOE * dir, an.y)]; });
+  let legs = legsAt(hip);
+  // genoux : s'ils sortent de la boîte, la hanche (et le haut du corps) recule d'autant, pieds en place
+  for (let it = 0; it < 3; it++) {
+    let e = 0;
+    for (const l of legs) { const k = l[1]; e = Math.max(e, k.x + r - hw) || e; if (-hw - (k.x - r) > 0) e = Math.min(e, -(-hw - (k.x - r))); }
+    let ex = 0; for (const l of legs) { const k = l[1]; if (k.x + r > hw) ex = Math.max(ex, k.x + r - hw); if (k.x - r < -hw) ex = Math.min(ex, k.x - r + hw); }
+    if (Math.abs(ex) < 1e-6) break;
+    const d = -ex * 1.05;
+    hip = p(hip.x + d, hip.y); sh = p(sh.x + d, sh.y); neckTop = p(neckTop.x + d, neckTop.y); head = p(head.x + d, head.y);
+    legs = legsAt(hip);
+    if (stats) stats.knee = Math.max(stats.knee || 0, Math.abs(d));
+  }
+  // cibles des mains (avant écrasement)
+  let hands = [pol(sh, P.h0a, P.h0r), pol(sh, P.h1a, P.h1r)];
+  if (Q) {
+    const nh = pol(sh, Q.na, Q.nr), fh = pol(sh, Q.fa, Q.fr), fw = clamp(Q.fw, 0, 1);
+    let far = p(lerp(hands[0].x, fh.x, fw), lerp(hands[0].y, fh.y, fw));
+    if (Q.tw > 0) { const grip = pol(nh, Q.bl, 5); far = p(lerp(far.x, grip.x, Q.tw), lerp(far.y, grip.y, Q.tw)); }
+    hands = [far, nh];
+  }
+  // 2. écrasement (sy) vers la ligne des chevilles, comme skeleton.rs
+  let F = q => (Math.abs(P.sy - 1) > 1e-9 ? p(q.x, ANKLE_Y + (q.y - ANKLE_Y) * P.sy) : q);
+  const apply = f => { hip = f(hip); sh = f(sh); neckTop = f(neckTop); head = f(head); legs = legs.map(l => l.map(f)); hands = hands.map(f); };
+  apply(F);
+  // 3. garde-fou : tête, cou, torse et jambes restent dans la boîte (compression légère)
+  const bodyPts = () => [[head, HEAD_R], [neckTop, r], [sh, r], [hip, r]].concat([].concat(...legs.map(l => l.map(q => [q, r]))));
+  let minY = Infinity, minX = Infinity, maxX = -Infinity;
+  for (const [q, m] of bodyPts()) { minY = Math.min(minY, q.y - m); minX = Math.min(minX, q.x - m); maxX = Math.max(maxX, q.x + m); }
+  let clampAmt = 0;
+  if (stats && stats.noClamp) { minY = 0; minX = 0; maxX = 0; }
+  if (minY < -boxH - 1e-6) {
+    let k = 1;
+    for (const [q, m] of bodyPts()) if (q.y - m < -boxH) k = Math.min(k, (-boxH + m - ANKLE_Y) / (q.y - ANKLE_Y));
+    clampAmt = Math.max(clampAmt, -boxH - minY);
+    apply(q => p(q.x, ANKLE_Y + (q.y - ANKLE_Y) * k));
+  }
+  if (minX < -hw - 1e-6 || maxX > hw + 1e-6) {
+    // d'abord le haut du corps seul (hanche, torse, tête), pieds en place, jambes recalculées
+    const up4 = [[head, HEAD_R], [neckTop, r], [sh, r], [hip, r]].concat(legs.map(l => [l[1], r]));
+    let lo = Infinity, hi = -Infinity;
+    for (const [q, m] of up4) { lo = Math.min(lo, q.x - m); hi = Math.max(hi, q.x + m); }
+    let shift = lo < -hw ? -hw - lo : (hi > hw ? hw - hi : 0);
+    if (shift) {
+      const sq = P.sy;
+      const fx = legs.map(l => l[2]);
+      hip = p(hip.x + shift, hip.y); sh = p(sh.x + shift, sh.y); neckTop = p(neckTop.x + shift, neckTop.y); head = p(head.x + shift, head.y);
+      legs = fx.map(an => { const [kn, a2] = twoBone(hip, an, LEG, sideL); return [hip, kn, a2, p(a2.x + TOE * dir, a2.y)]; });
+      hands = hands.map(h => p(h.x + shift, h.y));
+      clampAmt = Math.max(clampAmt, Math.abs(shift));
+    }
+    // en dernier recours (pieds eux-mêmes hors de la boîte) : tout le corps
+    const ext = () => { let a = Infinity, b = -Infinity; for (const [q, m] of bodyPts()) { a = Math.min(a, q.x - m); b = Math.max(b, q.x + m); } return [a, b]; };
+    for (let it = 0; it < 4; it++) {
+      [lo, hi] = ext();
+      if (hi - lo > 2 * hw) { // plus large que la boîte : compression horizontale légère autour du centre
+        const c = (lo + hi) / 2, k = (2 * hw - 2 * HEAD_R - 0.01) / (hi - lo - 2 * HEAD_R);
+        clampAmt = Math.max(clampAmt, (hi - lo - 2 * hw) / 2);
+        apply(q => p(c + (q.x - c) * k, q.y)); [lo, hi] = ext();
+      }
+      shift = lo < -hw - 1e-9 ? -hw - lo : (hi > hw + 1e-9 ? hw - hi : 0);
+      if (!shift) break;
+      clampAmt = Math.max(clampAmt, Math.abs(shift)); apply(q => p(q.x + shift, q.y));
+    }
+  }
+  if (stats) stats.clamp = Math.max(stats.clamp || 0, clampAmt);
+  // 4. bras : la main libre (et la main proche hors Sabre) reste à ARM_LIMIT de la boîte
+  const lim = h => p(clamp(h.x, -hw - L + r, hw + L - r), clamp(h.y, -boxH - L + r, L - r));
+  hands[0] = lim(hands[0]);
+  if (!Q) hands[1] = lim(hands[1]);
+  const ov = q => Math.max(0, -hw - (q.x - r), (q.x + r) - hw, -boxH - (q.y - r), (q.y + r));
+  const arms = hands.map((h, k) => {
+    let [e, w] = twoBone(sh, h, ARM, sideA);
+    if ((k === 0 || !Q) && ov(e) > L) {
+      const [e2, w2] = twoBone(sh, h, ARM, -sideA);
+      if (ov(e2) < ov(e)) { e = e2; w = w2; }
+      for (let i = 0; i < 12 && ov(e) > L; i++) {
+        h = p(lerp(h.x, sh.x, 0.15), lerp(h.y, sh.y, 0.15));
+        [e, w] = twoBone(sh, h, ARM, sideA);
+        const [e3, w3] = twoBone(sh, h, ARM, -sideA);
+        if (ov(e3) < ov(e)) { e = e3; w = w3; }
+      }
+    }
+    return [sh, e, w];
+  });
+  // 5. lame, rigide, tenue par la main proche
+  let blade = null;
+  if (Q) { const h = arms[1][2]; blade = [p(h.x, h.y), pol(h, Q.bl, BLADE_LEN)]; }
+  return { head, neck: [neckTop, sh], torso: [hip, sh], arms, legs, blade };
+}
+
+// dépassements mesurés (px de simulation) : corps, bras (hors bras du sabre), bras du sabre, lame
+function overflow(sk, boxH) {
+  const r = STROKE / 2, hw = BOX_W / 2;
+  const o = (q, m) => Math.max(0, -hw - (q.x - m), (q.x + m) - hw, -boxH - (q.y - m), (q.y + m) - 0);
+  let body = o(sk.head, HEAD_R);
+  for (const q of sk.neck.concat(sk.torso)) body = Math.max(body, o(q, r));
+  for (const l of sk.legs) for (const q of l) body = Math.max(body, o(q, r));
+  let arms = 0, sword = 0, blade = 0;
+  for (const q of sk.arms[0]) arms = Math.max(arms, o(q, r));
+  for (const q of sk.arms[1]) { if (sk.blade) sword = Math.max(sword, o(q, r)); else arms = Math.max(arms, o(q, r)); }
+  if (sk.blade) blade = o(sk.blade[1], BLADE_W / 2);
+  return { body, arms, sword, blade };
+}
+
+// ---------------------------------------------------------------- dessin (canvas 2D)
+function shade(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.round(v * (1 - k)));
+  return 'rgb(' + c.join(',') + ')';
+}
+function drawStick(ctx, sk, ox, oy, sc, color, showBox, boxH) {
+  const T = q => [ox + q.x * sc, oy + q.y * sc];
+  const line = (pts, w, col) => {
+    ctx.strokeStyle = col; ctx.lineWidth = w * sc; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); pts.forEach((q, i) => { const [x, y] = T(q); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.stroke();
+  };
+  const far = shade(color, FAR_DARKEN);
+  line(sk.arms[0], STROKE, far);
+  line(sk.legs[0], STROKE, far);
+  line(sk.torso, STROKE, color);
+  line(sk.neck, STROKE, color);
+  const [hx, hy] = T(sk.head);
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(hx, hy, HEAD_R * sc, 0, 2 * Math.PI); ctx.fill();
+  line(sk.legs[1], STROKE, color);
+  line(sk.arms[1], STROKE, color);
+  if (sk.blade) line(sk.blade, BLADE_W, BLADE_COLOR);
+  if (showBox) {
+    ctx.strokeStyle = '#8A93A6'; ctx.lineWidth = 1; ctx.lineCap = 'butt';
+    ctx.strokeRect(Math.round(ox - BOX_W / 2 * sc) + 0.5, Math.round(oy - boxH * sc) + 0.5, Math.round(BOX_W * sc), Math.round(boxH * sc));
+  }
+}
+
+
+// ---- catalog.js
+'use strict';
+// ============================================================================================
+// Catalogue des transitions (commun aux trois kits) : scènes de démonstration et descriptions.
+// ============================================================================================
+const WALL_R = { x: 60, side: 1 };
+const WALL_L = { x: -70, side: -1 };
+const WALL_R2 = { x: 70, side: 1 };
+const CEIL = y => ({ y, x0: -2000, x1: 2000 });
+const LEDGE = { x0: -2000, x1: 0, y: -60 };
+
+// préfixes : ce qui amène l'état de départ ; suites : l'état d'arrivée et la suite naturelle
+function pre(from) {
+  switch (from) {
+    case 'ID': return { x0: -40, segs: [{ p: 'ID', n: 16, dir: 1 }] };
+    case 'CO': return { x0: -150, vx0: RUN_V, segs: [{ p: 'CO', n: 16, dir: 1 }] };
+    case 'SA': return { x0: -40, segs: [{ p: 'ID', n: 6, dir: 1 }, { p: 'SA', n: 9 }] };
+    case 'DS': return { x0: -40, segs: [{ p: 'ID', n: 4, dir: 1 }, { p: 'SA', n: 7 }, { p: 'DS', n: 9 }] };
+    case 'CH': return { x0: -40, y0: -190, segs: [{ p: 'CH', n: 14, dir: 1 }] };
+    case 'AT': return { x0: -40, y0: -70, segs: [{ p: 'CH', until: 'sol', dir: 1 }, { p: 'AT', n: 4 }] };
+    case 'DA': return { x0: -150, segs: [{ p: 'ID', n: 8, dir: 1 }, { p: 'DA', n: 9, dx: 1 }] };
+    case 'GS': return { x0: -230, vx0: RUN_V, segs: [{ p: 'CO', n: 8, dir: 1 }, { p: 'GS', n: 14 }] };
+    case 'GM': return { x0: 46, y0: -200, vy0: WS_V, walls: [WALL_R], segs: [{ p: 'GM', n: 16, wall: 1, dir: 1 }] };
+    case 'SM': return { x0: 46, y0: -170, vy0: WS_V, walls: [WALL_R], segs: [{ p: 'GM', n: 8, wall: 1, dir: 1 }, { p: 'SM', n: 9, wall: 1 }] };
+    case 'AC': return { x0: -80, y0: -130, ceil: CEIL(-226), segs: [{ p: 'AC', n: 16, dir: 1, hold: true }] };
+  }
+}
+const LAND_TAIL = [{ p: 'CH', until: 'sol' }, { p: 'AT', n: 6, land: true }, { p: 'ID', n: 20 }];
+function post(to, opt) {
+  opt = opt || {};
+  switch (to) {
+    case 'ID': return [{ p: 'ID', n: 34, land: opt.land }];
+    case 'CO': return [{ p: 'CO', n: 34, dir: opt.dir || 1, land: opt.land }];
+    case 'SA': return [{ p: 'SA', until: 'sommet', hold: opt.hold, boost: opt.boost }].concat(LAND_TAIL);
+    case 'DS': return [{ p: 'DS', until: 'sommet' }].concat(LAND_TAIL);
+    case 'CH': return LAND_TAIL;
+    case 'AT': return [{ p: 'AT', n: 6, land: true }, { p: 'ID', n: 30 }];
+    case 'DA': return [{ p: 'DA', n: 9, dx: opt.dx == null ? 1 : opt.dx, dy: opt.dy || 0 }].concat(opt.air ? LAND_TAIL : [{ p: 'ID', n: 26 }]);
+    case 'GS': return [{ p: 'GS', n: 34, land: opt.land }];
+    case 'GM': return [{ p: 'GM', n: 34, wall: opt.wall || 1 }];
+    case 'SM': return [{ p: 'SM', n: 14, wall: opt.wall || 1 }].concat(LAND_TAIL);
+    case 'AC': return [{ p: 'AC', n: 34, hold: true }];
+  }
+}
+function mv(id, from, to, nom, o) {
+  o = o || {};
+  const a = o.pre || pre(from);
+  const sc = Object.assign({}, a, o.scene || {});
+  const segs = a.segs.concat(o.mid || []);
+  const focus = segs.length;
+  sc.segs = segs.concat(o.post || post(to, o.opt));
+  return { id, type: 'M', de: from, vers: to, nom: nom || (MOVE[from] + ' → ' + MOVE[to]), sc, focus, layer: 'M', note: o.note || '', interrupt: o.interrupt || '' };
+}
+
+const SEQ_ATT = g => [{ a: 'N', g, n: 14 }, { a: 'P', g, n: 9 }, { a: 'A', lvl: g, g, n: 3 }, { a: 'R', lvl: g, n: 15 }, { a: 'N', g, n: 40 }];
+function sb(id, from, to, nom, sabre, focus, o) {
+  o = o || {};
+  const sc = Object.assign({ x0: 0, segs: o.segs || [{ p: 'ID', n: 200, dir: 1 }], sabre }, o.scene || {});
+  return { id, type: 'S', de: from, vers: to, nom: nom || (SABRE[from] + ' → ' + SABRE[to]), sc, focus, layer: o.layer || 'S', note: o.note || '', interrupt: o.interrupt || '' };
+}
+
+const TRANSITIONS = [
+  // ------------------------------------------------------------------ kit de mouvement
+  mv('M01', 'ID', 'CO'),
+  mv('M02', 'ID', 'SA'),
+  mv('M03', 'ID', 'DA'),
+  mv('M04', 'CO', 'ID'),
+  mv('M05', 'CO', 'SA', null, { opt: { hold: true } }),
+  mv('M06', 'CO', 'CH', 'course → chute (quitte le bord)', { pre: { x0: -150, y0: -60, vx0: RUN_V, plats: [LEDGE], segs: [{ p: 'CO', until: 'x', x: 0, dir: 1 }] }, post: [{ p: 'CH', until: 'sol', hold: true }, { p: 'CO', n: 4, land: true }, { p: 'ID', n: 24 }] }),
+  mv('M07', 'CO', 'DA'),
+  mv('M08', 'CO', 'GS'),
+  mv('M09', 'CO', 'CO', 'course → course, demi-tour', { post: [{ p: 'CO', n: 34, dir: -1 }], note: 'même pose, sens du dessin changé' }),
+  mv('M10', 'ID', 'ID', 'debout → debout, demi-tour', { post: [{ p: 'ID', n: 34, dir: -1 }], note: 'même pose, sens du dessin changé' }),
+  mv('M11', 'SA', 'CH', 'saut montant → chute (sommet)', { pre: { x0: -40, segs: [{ p: 'ID', n: 6, dir: 1 }, { p: 'SA', until: 'sommet' }] } }),
+  mv('M12', 'SA', 'DS'),
+  mv('M13', 'SA', 'DA', null, { opt: { air: true } }),
+  mv('M14', 'SA', 'AC', null, { pre: { x0: -40, ceil: CEIL(-246), segs: [{ p: 'ID', n: 6, dir: 1 }, { p: 'SA', until: 'plafond' }] } }),
+  mv('M15', 'SA', 'SM', 'saut montant → saut mural (mur touché en montée)', { pre: { x0: 46, walls: [WALL_R], segs: [{ p: 'ID', n: 6, dir: 1 }, { p: 'SA', n: 8 }] } }),
+  mv('M16', 'DS', 'CH', 'double saut → chute (sommet)', { pre: { x0: -40, segs: [{ p: 'ID', n: 4, dir: 1 }, { p: 'SA', n: 7 }, { p: 'DS', until: 'sommet' }] } }),
+  mv('M17', 'DS', 'DA', null, { opt: { air: true } }),
+  mv('M18', 'DS', 'AC', null, { pre: { x0: -40, ceil: CEIL(-300), segs: [{ p: 'ID', n: 4, dir: 1 }, { p: 'SA', n: 7 }, { p: 'DS', until: 'plafond' }] } }),
+  mv('M19', 'DS', 'SM', null, { pre: { x0: 46, walls: [WALL_R], segs: [{ p: 'ID', n: 4, dir: 1 }, { p: 'SA', n: 7 }, { p: 'DS', n: 8 }] } }),
+  mv('M20', 'CH', 'AT', 'chute → atterrissage', { pre: { x0: -40, y0: -190, segs: [{ p: 'CH', until: 'sol', dir: 1 }] } }),
+  mv('M21', 'CH', 'CO', 'chute → course (atterrissage avec direction)', { pre: { x0: -120, y0: -190, vx0: RUN_V, segs: [{ p: 'CH', until: 'sol', dir: 1, hold: true }] }, opt: { land: true } }),
+  mv('M22', 'CH', 'SA', 'chute → saut (saut tamponné à l\u2019atterrissage)', { pre: { x0: -40, y0: -190, segs: [{ p: 'CH', until: 'sol', dir: 1 }] } }),
+  mv('M23', 'CH', 'DS'),
+  mv('M24', 'CH', 'DA', null, { opt: { air: true } }),
+  mv('M25', 'CH', 'GM', null, { pre: { x0: 46, y0: -220, walls: [WALL_R], segs: [{ p: 'CH', n: 10, dir: 1 }] } }),
+  mv('M26', 'CH', 'SM', 'chute → saut mural', { pre: { x0: 46, y0: -220, walls: [WALL_R], segs: [{ p: 'CH', n: 10, dir: 1 }] } }),
+  mv('M27', 'CH', 'GS', 'chute → glissade au sol (Bas tenu, en vitesse)', { pre: { x0: -200, y0: -120, vx0: RUN_V, segs: [{ p: 'CH', until: 'sol', dir: 1, hold: true }] }, opt: { land: true } }),
+  mv('M28', 'AT', 'ID'),
+  mv('M29', 'AT', 'CO'),
+  mv('M30', 'AT', 'SA', 'atterrissage → saut (bunnyhop)', { pre: { x0: -40, y0: -70, segs: [{ p: 'CH', until: 'sol', dir: 1 }, { p: 'AT', n: 3 }] } }),
+  mv('M31', 'AT', 'DA'),
+  mv('M32', 'DA', 'CH', 'dash → chute (fin du dash en l\u2019air)', { pre: { x0: -150, segs: [{ p: 'ID', n: 6, dir: 1 }, { p: 'SA', n: 6 }, { p: 'DA', n: 9, dx: 1 }] } }),
+  mv('M33', 'DA', 'ID', 'dash → debout (fin du dash au sol)'),
+  mv('M34', 'DA', 'CO', 'dash → course (fin du dash au sol, direction tenue)'),
+  mv('M35', 'DA', 'SA', 'dash → saut (dash-saut au sol)', { pre: { x0: -150, segs: [{ p: 'ID', n: 8, dir: 1 }, { p: 'DA', n: 4, dx: 1 }] }, opt: { hold: true } }),
+  mv('M36', 'DA', 'DS', 'dash → double saut (dash-saut en l\u2019air)', { pre: { x0: -150, segs: [{ p: 'ID', n: 6, dir: 1 }, { p: 'SA', n: 6 }, { p: 'DA', n: 4, dx: 1 }] } }),
+  mv('M37', 'DA', 'GM', 'dash → glissade murale', { pre: { x0: -140, walls: [WALL_R], segs: [{ p: 'ID', n: 6, dir: 1 }, { p: 'SA', n: 8 }, { p: 'DA', until: 'mur', dx: 1 }] } }),
+  mv('M38', 'DA', 'GS', 'dash → glissade au sol'),
+  mv('M39', 'GS', 'ID'),
+  mv('M40', 'GS', 'CO'),
+  mv('M41', 'GS', 'SA', 'glissade au sol → saut (saut de glissade)', { opt: { boost: 1.15, hold: true } }),
+  mv('M42', 'GS', 'CH', 'glissade au sol → chute (quitte le bord)', { pre: { x0: -230, y0: -60, vx0: RUN_V, plats: [LEDGE], segs: [{ p: 'CO', n: 8, dir: 1 }, { p: 'GS', until: 'x', x: 0 }] }, post: [{ p: 'CH', until: 'sol', hold: true }, { p: 'CO', n: 4, land: true }, { p: 'ID', n: 24 }] }),
+  mv('M43', 'GS', 'DA'),
+  mv('M44', 'GM', 'SM'),
+  mv('M45', 'GM', 'CH', 'glissade murale → chute (lâche le mur)'),
+  mv('M46', 'GM', 'CO', 'glissade murale → course (arrive au sol en poussant le mur)', { pre: { x0: 46, y0: -60, vy0: WS_V, walls: [WALL_R], segs: [{ p: 'GM', until: 'sol', wall: 1, dir: 1 }] }, opt: { land: true }, note: 'pose choisie par la simulation : supposée Run quand la direction reste tenue (ADR 0006, atterrissage)' }),
+  mv('M47', 'GM', 'DA', 'glissade murale → dash (hors du mur)', { opt: { dx: -1, air: true } }),
+  mv('M48', 'SM', 'CH', 'saut mural → chute (sommet)', { pre: { x0: 46, y0: -150, vy0: WS_V, walls: [WALL_R], segs: [{ p: 'GM', n: 8, wall: 1, dir: 1 }, { p: 'SM', until: 'sommet', wall: 1 }] } }),
+  mv('M49', 'SM', 'DS'),
+  mv('M50', 'SM', 'GM', 'saut mural → glissade murale (autre mur)', { pre: { x0: 56, y0: -150, vy0: WS_V, walls: [WALL_L, WALL_R2], segs: [{ p: 'GM', n: 8, wall: 1, dir: 1 }, { p: 'SM', until: 'mur', wall: 1 }] }, post: [{ p: 'GM', n: 34, wall: -1 }] }),
+  mv('M51', 'SM', 'SM', 'saut mural → saut mural (enchaîné, la pose repart)', { pre: { x0: 56, y0: -150, vy0: WS_V, walls: [WALL_L, WALL_R2], segs: [{ p: 'GM', n: 8, wall: 1, dir: 1 }, { p: 'SM', until: 'mur', wall: 1 }] }, post: [{ p: 'SM', n: 14, wall: -1, restart: true }].concat(LAND_TAIL) }),
+  mv('M52', 'SM', 'DA', null, { opt: { dx: -1, air: true } }),
+  mv('M53', 'SM', 'AC', null, { pre: { x0: 46, y0: -120, vy0: WS_V, walls: [WALL_R], ceil: CEIL(-300), segs: [{ p: 'GM', n: 6, wall: 1, dir: 1 }, { p: 'SM', until: 'plafond', wall: 1 }] }, opt: {}, post: [{ p: 'AC', n: 34, hold: true, dir: -1 }] }),
+  mv('M54', 'AC', 'CH', 'accroche → chute (lâche ou fin des 60 images)'),
+  mv('M55', 'AC', 'DA', null, { opt: { air: true } }),
+  mv('M56', 'GS', 'SA', 'glissade gardée en l\u2019air → saut (Bas relâché en montée)', { pre: { x0: -230, vx0: RUN_V, segs: [{ p: 'CO', n: 8, dir: 1 }, { p: 'GS', n: 8 }, { p: 'GS', n: 6, phys: 'SA', restart: true }] }, post: [{ p: 'SA', until: 'sommet', keepAge: true, phys: 'SA' }].concat(LAND_TAIL), note: 'pose_since garde l\u2019âge du saut de glissade (ADR 0006) : le début se lit dans l\u2019historique' }),
+  // ------------------------------------------------------------------ Sabre
+  sb('S01', 'GH', 'GB', null, [{ a: 'N', g: 'H', n: 16 }, { a: 'N', g: 'B', n: 40 }], 1, { note: 'pas de champ « depuis » pour la garde : début lu dans l\u2019historique' }),
+  sb('S02', 'GB', 'GH', null, [{ a: 'N', g: 'B', n: 16 }, { a: 'N', g: 'H', n: 40 }], 1),
+  sb('S03', 'GH', 'PH', 'garde haute → préparation haute (attaque lancée)', SEQ_ATT('H'), 1),
+  sb('S04', 'GB', 'PB', 'garde basse → préparation basse (attaque lancée)', SEQ_ATT('B'), 1),
+  sb('S05', 'PH', 'PB', 'préparation haute → préparation basse (feinte)', [{ a: 'N', g: 'H', n: 14 }, { a: 'P', g: 'H', n: 5 }, { a: 'P', g: 'B', n: 11 }, { a: 'A', lvl: 'B', n: 3 }, { a: 'R', lvl: 'B', n: 15 }, { a: 'N', g: 'B', n: 30 }], 2),
+  sb('S06', 'PB', 'PH', 'préparation basse → préparation haute (feinte)', [{ a: 'N', g: 'B', n: 14 }, { a: 'P', g: 'B', n: 5 }, { a: 'P', g: 'H', n: 11 }, { a: 'A', lvl: 'H', n: 3 }, { a: 'R', lvl: 'H', n: 15 }, { a: 'N', g: 'H', n: 30 }], 2),
+  sb('S07', 'PH', 'FH', 'préparation haute → coup haut (premier pas actif)', SEQ_ATT('H'), 2),
+  sb('S08', 'PB', 'FB', 'préparation basse → coup bas (premier pas actif)', SEQ_ATT('B'), 2),
+  sb('S09', 'PH', 'FB', 'préparation haute → coup bas (garde changée au premier pas actif)', [{ a: 'N', g: 'H', n: 14 }, { a: 'P', g: 'H', n: 9 }, { a: 'A', lvl: 'B', g: 'B', n: 3 }, { a: 'R', lvl: 'B', n: 15 }, { a: 'N', g: 'B', n: 30 }], 2),
+  sb('S10', 'PB', 'FH', 'préparation basse → coup haut (garde changée au premier pas actif)', [{ a: 'N', g: 'B', n: 14 }, { a: 'P', g: 'B', n: 9 }, { a: 'A', lvl: 'H', g: 'H', n: 3 }, { a: 'R', lvl: 'H', n: 15 }, { a: 'N', g: 'H', n: 30 }], 2),
+  sb('S11', 'FH', 'RH', null, SEQ_ATT('H'), 3),
+  sb('S12', 'FB', 'RB', null, SEQ_ATT('B'), 3),
+  sb('S13', 'RH', 'GH', null, SEQ_ATT('H'), 4),
+  sb('S14', 'RH', 'GB', 'récupération haute → garde basse (Bas tenu)', [{ a: 'N', g: 'H', n: 14 }, { a: 'P', g: 'H', n: 9 }, { a: 'A', lvl: 'H', n: 3 }, { a: 'R', lvl: 'H', n: 15 }, { a: 'N', g: 'B', n: 40 }], 4),
+  sb('S15', 'RB', 'GB', null, SEQ_ATT('B'), 4),
+  sb('S16', 'RB', 'GH', 'récupération basse → garde haute (Bas relâché)', [{ a: 'N', g: 'B', n: 14 }, { a: 'P', g: 'B', n: 9 }, { a: 'A', lvl: 'B', n: 3 }, { a: 'R', lvl: 'B', n: 15 }, { a: 'N', g: 'H', n: 40 }], 4),
+  sb('S17', 'GH', 'PA', 'garde haute → parade (fenêtre ouverte)', [{ a: 'N', g: 'H', n: 14 }, { a: 'PA', n: 7 }, { a: 'PR', n: 18 }, { a: 'N', g: 'H', n: 30 }], 1),
+  sb('S18', 'GB', 'PA', 'garde basse → parade (fenêtre ouverte)', [{ a: 'N', g: 'B', n: 14 }, { a: 'PA', n: 7 }, { a: 'PR', n: 18 }, { a: 'N', g: 'B', n: 30 }], 1),
+  sb('S19', 'PA', 'GH', 'parade réussie → garde haute (neutre au pas suivant)', [{ a: 'N', g: 'H', n: 14 }, { a: 'PA', n: 3 }, { a: 'N', g: 'H', n: 40 }], 2),
+  sb('S20', 'PA', 'GB', 'parade réussie → garde basse (Bas tenu)', [{ a: 'N', g: 'B', n: 14 }, { a: 'PA', n: 3 }, { a: 'N', g: 'B', n: 40 }], 2),
+  sb('S21', 'PA', 'PR', 'parade → parade ratée (fenêtre fermée)', [{ a: 'N', g: 'H', n: 14 }, { a: 'PA', n: 7 }, { a: 'PR', n: 18 }, { a: 'N', g: 'H', n: 30 }], 2),
+  sb('S22', 'PR', 'GH', null, [{ a: 'N', g: 'H', n: 14 }, { a: 'PA', n: 7 }, { a: 'PR', n: 18 }, { a: 'N', g: 'H', n: 30 }], 3),
+  sb('S23', 'PR', 'GB', null, [{ a: 'N', g: 'B', n: 14 }, { a: 'PA', n: 7 }, { a: 'PR', n: 18 }, { a: 'N', g: 'B', n: 30 }], 3),
+  sb('S24', 'FH', 'DE', 'coup haut paré → désarmé', [{ a: 'N', g: 'H', n: 14 }, { a: 'P', g: 'H', n: 9 }, { a: 'A', lvl: 'H', n: 1 }, { a: 'DE', n: 24 }, { a: 'N', g: 'H', n: 30 }], 3),
+  sb('S25', 'FB', 'DE', 'coup bas paré → désarmé', [{ a: 'N', g: 'B', n: 14 }, { a: 'P', g: 'B', n: 9 }, { a: 'A', lvl: 'B', n: 1 }, { a: 'DE', n: 24 }, { a: 'N', g: 'B', n: 30 }], 3),
+  sb('S26', 'DE', 'GH', null, [{ a: 'N', g: 'H', n: 14 }, { a: 'P', g: 'H', n: 9 }, { a: 'A', lvl: 'H', n: 1 }, { a: 'DE', n: 24 }, { a: 'N', g: 'H', n: 30 }], 4),
+  sb('S27', 'DE', 'GB', null, [{ a: 'N', g: 'B', n: 14 }, { a: 'P', g: 'B', n: 9 }, { a: 'A', lvl: 'B', n: 1 }, { a: 'DE', n: 24 }, { a: 'N', g: 'B', n: 30 }], 4),
+  sb('S28', 'FH', 'RH', 'coup haut → récupération après un choc (recul 150 px)', [{ a: 'N', g: 'H', n: 14 }, { a: 'P', g: 'H', n: 9 }, { a: 'A', lvl: 'H', n: 1 }, { a: 'R', lvl: 'H', n: 15, ev: 'choc', recul: 150 }, { a: 'N', g: 'H', n: 30 }], 3, { note: 'réaction lue dans clashed_at' }),
+  sb('S29', 'GH', 'GH', 'garde haute : bloc encaissé (recul 120 px)', [{ a: 'N', g: 'H', n: 16 }, { a: 'N', g: 'H', n: 40, ev: 'bloc', recul: 120 }], 1, { note: 'réaction lue dans blocked_at, la garde ne bouge pas' }),
+  sb('S30', 'GB', 'GB', 'garde basse : bloc encaissé (recul 120 px)', [{ a: 'N', g: 'B', n: 16 }, { a: 'N', g: 'B', n: 40, ev: 'bloc', recul: 120 }], 1, { note: 'réaction lue dans blocked_at, la garde ne bouge pas' }),
+  sb('S31', 'GH', 'GH', 'garde haute : demi-tour', [{ a: 'N', g: 'H', n: 16, dir: 1 }, { a: 'N', g: 'H', n: 40, dir: -1 }], 1, { note: 'le côté de la lame suit le regard dès le pas 1 (zone de coup)' }),
+  sb('S32', 'PB', 'FP', 'préparation basse en l\u2019air → coup plongeant', [{ a: 'N', g: 'B', n: 9 }, { a: 'P', g: 'B', n: 9 }, { a: 'A', lvl: 'B', n: 3 }, { a: 'R', lvl: 'B', n: 15 }, { a: 'N', g: 'B', n: 40 }], 2, { segs: [{ p: 'ID', n: 6, dir: 1 }, { p: 'SA', until: 'sommet' }, { p: 'CH', until: 'sol' }, { p: 'AT', n: 6, land: true }, { p: 'ID', n: 60 }] }),
+  sb('S33', 'FP', 'RB', 'coup plongeant → récupération basse (en l\u2019air)', [{ a: 'N', g: 'B', n: 9 }, { a: 'P', g: 'B', n: 9 }, { a: 'A', lvl: 'B', n: 3 }, { a: 'R', lvl: 'B', n: 15 }, { a: 'N', g: 'B', n: 40 }], 3, { segs: [{ p: 'ID', n: 6, dir: 1 }, { p: 'SA', until: 'sommet' }, { p: 'CH', until: 'sol' }, { p: 'AT', n: 6, land: true }, { p: 'ID', n: 60 }] }),
+  sb('S34', 'PH', 'GH', 'replacement après une touche (aucune transition)', [{ a: 'N', g: 'H', n: 6 }, { a: 'P', g: 'H', n: 10 }, { a: 'N', g: 'H', n: 40 }], 2, { segs: [{ p: 'ID', n: 16, dir: 1 }, { p: 'ID', n: 40, tp: [160, 0], reset: true }], note: 'réapparition : la pose clé tout de suite (comme ADR 0011 au-delà de 96 px)' }),
+  sb('S35', 'GH', 'GH', 'garde haute : debout → saut (composition des deux couches)', [{ a: 'N', g: 'H', n: 200 }], 0, { layer: 'M', focusSeg: 1, segs: [{ p: 'ID', n: 14, dir: 1 }, { p: 'SA', until: 'sommet' }, { p: 'CH', until: 'sol' }, { p: 'AT', n: 6, land: true }, { p: 'ID', n: 30 }], note: 'la couche de mouvement fait M02, la main du sabre reste au calque' }),
+];
+
+// ------------------------------------------------------------------ fenêtres de boucle
+function prepareTransition(t) {
+  const tl = buildTimeline(t.sc);
+  let fs;
+  if (t.type === 'M') fs = tl.segStarts[t.focus];
+  else if (t.layer === 'M' && t.id === 'S35') fs = tl.segStarts[1];
+  else { fs = 0; for (let i = 0; i < t.focus; i++) fs += t.sc.sabre[i].n; }
+  const pre = Math.min(14, fs);
+  const start = fs - pre;
+  const end = Math.min(tl.views.length, fs + 34);
+  return { tl, fs, start, len: end - start };
+}
+
+// ------------------------------------------------------------------ descriptions
+const GNOM = { Hn: 'hanche', B: 'buste', T: 'tête', Me: 'bras éloigné', Mp: 'bras proche', Je: 'jambe éloignée', Jp: 'jambe proche', L: 'lame et bras du sabre', Me2: 'bras libre', Bs: 'buste', Hs: 'hanche et appuis' };
+const DESC_M = {
+  ID: { Hn: 'remonte à hauteur debout', B: 'se redresse', T: 'revient dans l\u2019axe', Me: 'retombe le long du corps', Mp: 'retombe le long du corps', Je: 'se pose sous la hanche', Jp: 'se pose sous la hanche' },
+  CO: { Hn: 'recule et descend un peu', B: 's\u2019incline vers l\u2019avant', T: 'suit le buste', Me: 'entre dans le balancier, opposé à la jambe', Mp: 'entre dans le balancier', Je: 'prend la foulée à sa phase', Jp: 'prend la foulée à sa phase' },
+  SA: { Hn: 'monte, corps tendu (étirement)', B: 'se met à la verticale', T: 'reste dans l\u2019axe, un temps après', Me: 'monte en arc par l\u2019avant au-dessus de la tête', Mp: 'monte en arc par l\u2019avant', Je: 'pousse tendue vers le bas puis se replie', Jp: 'pousse tendue vers le bas puis se replie' },
+  DS: { Hn: 'torse ramassé (boule)', B: 'se penche en avant', T: 'rentre', Me: 'vient autour des genoux', Mp: 'vient autour des genoux', Je: 'genou contre la poitrine', Jp: 'genou contre la poitrine' },
+  CH: { Hn: 'à hauteur normale', B: 'part légèrement en arrière', T: 'suit', Me: 's\u2019écarte vers le haut', Mp: 's\u2019écarte vers le haut', Je: 'pend', Jp: 'pend, un peu repliée' },
+  AT: { Hn: 'descend (accroupi) et s\u2019écrase vers le sol', B: 'se penche en avant', T: 'suit le buste', Me: 'main vers le sol', Mp: 'main vers le sol', Je: 'pied posé, écarté', Jp: 'pied posé, écarté' },
+  DA: { Hn: 'recule sous le buste', B: 'en ligne, penché dans la direction', T: 'dans l\u2019axe', Me: 'part en arrière', Mp: 'part en arrière', Je: 'serrée', Jp: 'serrée' },
+  GS: { Hn: 'tout en bas', B: 'ramassé', T: 'rentrée, dans la boîte basse', Me: 'devant', Mp: 'devant', Je: 'pied devant', Jp: 'pied devant' },
+  GM: { Hn: 'contre le mur', B: 'de côté, vertical', T: 'suit', Me: 'pend', Mp: 'main contre le mur', Je: 'pend', Jp: 'pied contre le mur' },
+  SM: { Hn: 'part à l\u2019opposé du mur', B: 'penché hors du mur', T: 'suit', Me: 'monte', Mp: 'monte', Je: 'tendue vers le mur (poussée)', Jp: 'pousse puis se replie' },
+  AC: { Hn: 'pend sous les mains', B: 'léger balancier puis aplomb', T: 'suit', Me: 'main au plafond', Mp: 'main au plafond', Je: 'pend', Jp: 'pend' },
+  TURN: { Hn: 'passe de l\u2019autre côté', B: 'passe par la verticale', T: 'suit le buste', Me: 'croise devant le corps', Mp: 'croise devant le corps', Je: 'appui retourné', Jp: 'appui retourné' },
+};
+const DESC_S = {
+  GH: { L: 'lame à l\u2019horizontale au-dessus de la tête', Me2: 'rendu au mouvement', Bs: 'droit', Hs: 'jambes tendues' },
+  GB: { L: 'lame en biais devant les tibias', Me2: 'rendu au mouvement', Bs: 'un peu penché', Hs: 'accroupi' },
+  PH: { L: 'lame tirée loin en arrière par-dessus l\u2019épaule', Me2: 'tendu devant (équilibre)', Bs: 'armé en arrière', Hs: 'léger fléchi' },
+  PB: { L: 'lame tirée en arrière derrière la hanche', Me2: 'main devant, basse', Bs: 'penché, épaule avant', Hs: 'fléchi' },
+  FH: { L: 'bras tendu, lame à hauteur de tête', Me2: 'part en arrière', Bs: 'fente vers l\u2019avant', Hs: 'pied proche devant' },
+  FB: { L: 'balayage à hauteur de genoux', Me2: 'part en arrière, haut', Bs: 'très penché', Hs: 'accroupi, pied proche devant' },
+  FP: { L: 'lame à deux mains vers le bas, sous les pieds', Me2: 'rejoint la poignée', Bs: 'au-dessus de la lame', Hs: '—' },
+  RH: { L: 'la lame finit sa course vers le bas', Me2: 'en arrière', Bs: 'penché, entraîné', Hs: 'pied proche devant' },
+  RB: { L: 'lame à plat près du sol', Me2: 'en arrière, haut', Bs: 'penché', Hs: 'accroupi' },
+  PA: { L: 'lame verticale devant le corps', Me2: 'bas, devant', Bs: 'léger recul', Hs: 'pied proche recule' },
+  PR: { L: 'lame qui tombe vers l\u2019avant', Me2: 'écarté en arrière pour se rattraper', Bs: 'part en arrière (déséquilibre)', Hs: 'pied en arrière' },
+  DE: { L: 'lame vers l\u2019arrière et vers le bas', Me2: 'part vers l\u2019avant et le haut', Bs: 'en arrière', Hs: 'un pas en arrière' },
+  TURN: { L: 'lame de l\u2019autre côté dès le pas 1', Me2: 'croise', Bs: 'passe par la verticale', Hs: '—' },
+};
+
+
+// ---- kits.js
+'use strict';
+// Les trois kits ne diffèrent que par le chemin entre les poses : part faite au pas 1, durée,
+// forme de la queue, ordre d'arrivée des groupes, inertie des extrémités, accents, écrasement.
+// Règle commune : au pas 1, l'information de combat est exacte (C), ce qui porte la silhouette
+// d'arrivée est fait à 80 % au moins (P), et tout le reste à 50 % au moins (S, X).
+const KITS = {
+  sec: {
+    id: 'sec', nom: 'Sec', caractere: 'sec et nerveux',
+    principe: [
+      'Tout arrive vite : au pas 1, ce qui porte l\u2019état est fait à 90 %, le reste du corps à 60 à 75 % ; tout est en place au pas 2, 3 ou 4.',
+      'Aucun dépassement, aucun rebond : les queues sont des sorties quintiques ou cubiques, qui se posent net.',
+      'Le chevauchement tient en un pas : appuis et hanche d\u2019abord, buste avec eux, tête et mains un pas plus tard.',
+      'Les accents (poussée, réception, arrêt, fente) ne durent que 2 pas ; l\u2019écrasement d\u2019atterrissage dure 4 pas, jusqu\u2019à 0,84 de la hauteur.',
+      'Le caractère : un corps de boxeur, qui claque dans sa pose puis s\u2019y pose net, sans jamais flotter.',
+    ],
+    roles: { C: { w0: 1, dur: 1, c: 'lin' }, P: { w0: 0.9, dur: 2, c: 'outQuint' }, S: { w0: 0.75, dur: 3, c: 'outCubic' }, X: { w0: 0.6, dur: 4, c: 'outCubic' } },
+    groupDelta: {},
+    inertia: { k: 0, tau: 1, groups: [], settle: 0 },
+    accent: [1, 0.4],
+    stretchSteps: 4,
+    squash: { min: 0.84, steps: 4, c: 'lin' },
+    ev: [1, 0.5, 0.15],
+  },
+  souple: {
+    id: 'souple', nom: 'Souple', caractere: 'souple et lié',
+    principe: [
+      'Le geste se propage du centre vers les bouts : hanche, puis buste, puis tête, puis mains, chaque maillon arrivant un pas après le précédent (3 à 9 pas).',
+      'Au pas 1, ce qui porte l\u2019état est fait à 80 %, le reste à 50 à 55 % ; la suite coule en entrée-sortie sinus, en arcs (mains et pieds tournent autour de l\u2019épaule et de la hanche).',
+      'Les mains et la tête gardent une part de l\u2019élan du geste précédent (inertie amortie, 60 %) et finissent par un léger dépassement, environ 4 % du reste du chemin.',
+      'Les accents durent 4 pas et s\u2019éteignent en douceur ; l\u2019écrasement d\u2019atterrissage dure 6 pas, jusqu\u2019à 0,80, en courbe sinus.',
+      'Le caractère : un corps de danseur, où aucune pose n\u2019est tenue seule, chacune coule dans la suivante.',
+    ],
+    roles: { C: { w0: 1, dur: 1, c: 'lin' }, P: { w0: 0.8, dur: 3, c: 'outCubic' }, S: { w0: 0.55, dur: 5, c: 'inOutSine' }, X: { w0: 0.5, dur: 6, c: 'outBack' } },
+    groupDelta: { Je: 1, B: 1, T: 2, Mp: 2, Me: 3, Me2: 2, Bs: 1 },
+    inertia: { k: 0.6, tau: 2.5, groups: ['Mp', 'Me', 'T'], settle: 0 },
+    accent: [1, 0.7, 0.4, 0.15],
+    stretchSteps: 5,
+    squash: { min: 0.80, steps: 6, c: 'inOutSine' },
+    ev: [1, 0.8, 0.5, 0.25, 0.08],
+  },
+  lourd: {
+    id: 'lourd', nom: 'Lourd', caractere: 'lourd et ancré',
+    principe: [
+      'Les appuis d\u2019abord : pieds et hanche sont faits à 85 % au pas 1 et plantés au pas 3 ; le haut du corps vient ensuite, avec sa masse.',
+      'Buste, tête et bras font la moitié du chemin au pas 1, puis finissent sur un ressort amorti qui repart lentement, dépasse un peu et revient (8 à 10 pas).',
+      'L\u2019élan du geste précédent est gardé en entier par le buste, la tête et les mains (inertie), puis absorbé par le ressort.',
+      'Les réceptions écrasent plus (0,76) et restent basses avant de se relever, sur 6 pas ; les accents durent 5 pas.',
+      'Le caractère : un corps de lutteur, bas sur ses jambes, qui pèse dans chaque changement de direction.',
+    ],
+    roles: { C: { w0: 1, dur: 1, c: 'lin' }, P: { w0: 0.8, dur: 3, c: 'outQuart' }, S: { w0: 0.55, dur: 8, c: 'spring' }, X: { w0: 0.5, dur: 9, c: 'spring' } },
+    rolesByGroup: {
+      Je: { S: { w0: 0.85, dur: 3, c: 'outQuart' }, X: { w0: 0.8, dur: 3, c: 'outQuart' } },
+      Jp: { S: { w0: 0.85, dur: 3, c: 'outQuart' }, X: { w0: 0.8, dur: 3, c: 'outQuart' } },
+      Hn: { S: { w0: 0.85, dur: 3, c: 'outQuart' } },
+      Hs: { S: { w0: 0.85, dur: 3, c: 'outQuart' } },
+    },
+    groupDelta: { T: 1, Me: 1, Me2: 1 },
+    inertia: { k: 1.0, tau: 3, groups: ['Mp', 'Me', 'T', 'B'], settle: 0 },
+    accent: [1, 0.85, 0.6, 0.35, 0.15],
+    stretchSteps: 6,
+    squash: { min: 0.76, steps: 6, c: 'outQuad' },
+    ev: [1, 0.9, 0.7, 0.45, 0.25, 0.1],
+  },
+};
+
+// ---- huit.js
+'use strict';
+// Mode 8 joueurs : arène de démonstration à la taille de l'écran du jeu (1 417 × 797 px de
+// simulation, ADR 0003), sol à y = 0, murs de 16 px, une dalle de plafond pour l'accroche.
+const HUIT_L = 360;
+const HUIT_ARENA = { x0: 0, x1: 1417, top: -781, walls: [{ x: 16, side: -1 }, { x: 1401, side: 1 }], ceil: { y: -246, x0: 560, x1: 860 } };
+const REST = n => ({ p: 'ID', n });
+const HUIT = [
+  { // J1 cyan : course, saut, réception, retour
+    x0: 300, segs: [REST(16), { p: 'CO', n: 16, dir: 1 }, { p: 'SA', until: 'sommet', hold: true }, { p: 'CH', until: 'sol', hold: true }, { p: 'CO', n: 4, land: true }, { p: 'ID', n: 14 },
+      { p: 'CO', n: 4, dir: -1 }, { p: 'SA', until: 'sommet', hold: true }, { p: 'DS', until: 'sommet', hold: true }, { p: 'CH', until: 'sol', hold: true }, { p: 'AT', n: 6, land: true }, { p: 'ID', n: 12 },
+      { p: 'CO', until: 'x', x: 300, dir: -1 }, { p: 'ID', n: 6, dir: -1 }, { p: 'ID', n: 400, dir: 1 }] },
+  { // J2 bleu : mur de gauche, glissade murale, saut mural
+    x0: 150, segs: [REST(10), { p: 'CO', until: 'mur', dir: -1 }, { p: 'SA', until: 'sommet', hold: true }, { p: 'GM', n: 22, wall: -1 }, { p: 'SM', n: 12, wall: -1 },
+      { p: 'CH', until: 'sol', hold: true }, { p: 'AT', n: 6, land: true }, { p: 'ID', n: 20 }, { p: 'CO', until: 'x', x: 150, dir: -1 }, { p: 'ID', n: 8, dir: -1 }, { p: 'ID', n: 400, dir: 1 }] },
+  { // J3 violet : accroche à la dalle, chute, réception
+    x0: 640, segs: [REST(18), { p: 'SA', until: 'plafond', dir: 1 }, { p: 'AC', n: 36, hold: true, dir: 1 }, { p: 'CH', until: 'sol' }, { p: 'AT', n: 6, land: true }, { p: 'ID', n: 10 },
+      { p: 'CO', until: 'x', x: 640, dir: -1 }, { p: 'ID', n: 8, dir: -1 }, { p: 'ID', n: 400, dir: 1 }] },
+  { // J4 magenta : dash, course, glissade au sol, demi-tour
+    x0: 460, segs: [REST(24), { p: 'DA', n: 9, dx: 1 }, { p: 'CO', n: 6, dir: 1 }, { p: 'GS', n: 30 }, { p: 'ID', n: 16 }, { p: 'CO', n: 10, dir: -1 }, { p: 'DA', n: 9, dx: -1 },
+      { p: 'ID', n: 20 }, { p: 'CO', until: 'x', x: 460, dir: -1 }, { p: 'ID', n: 6, dir: -1 }, { p: 'ID', n: 400, dir: 1 }] },
+  { // J5 vert, Sabre contre J6 : coup bloqué, feinte, parade réussie puis contre, choc, parade ratée
+    x0: 930, segs: [REST(255), { p: 'CO', until: 'x', x: 930, dir: 1 }, { p: 'ID', n: 20 }, { p: 'ID', n: 10, dir: -1 }, { p: 'ID', n: 400, dir: 1 }],
+    sabre: [{ a: 'N', g: 'H', n: 20 }, { a: 'P', g: 'H', n: 9 }, { a: 'A', lvl: 'H', n: 3 }, { a: 'R', lvl: 'H', n: 15 }, { a: 'N', g: 'H', n: 18 }, { a: 'N', g: 'B', n: 16 },
+      { a: 'P', g: 'B', n: 5 }, { a: 'P', g: 'H', n: 11 }, { a: 'A', lvl: 'H', n: 3 }, { a: 'R', lvl: 'H', n: 15 }, { a: 'N', g: 'H', n: 41 }, { a: 'PA', n: 4 }, { a: 'N', g: 'H', n: 1 },
+      { a: 'P', g: 'H', n: 9 }, { a: 'A', lvl: 'H', n: 3 }, { a: 'R', lvl: 'H', n: 15 }, { a: 'N', g: 'H', n: 8 }, { a: 'N', g: 'B', n: 16 }, { a: 'N', g: 'H', n: 18 },
+      { a: 'P', g: 'H', n: 9 }, { a: 'A', lvl: 'H', n: 1 }, { a: 'R', lvl: 'H', n: 15, ev: 'choc', recul: 150 }, { a: 'N', g: 'H', n: 24 }, { a: 'PA', n: 7 }, { a: 'PR', n: 18 }, { a: 'N', g: 'H', n: 100 }] },
+  { // J6 turquoise : bloc encaissé, coup plongeant, désarmé, choc
+    x0: 1040, dir0: -1, segs: [{ p: 'ID', n: 50, dir: -1 }, { p: 'CO', until: 'x', x: 1040, dir: -1 }, { p: 'ID', n: 26, dir: -1 }, { p: 'SA', until: 'sommet', dir: -1 }, { p: 'CH', until: 'sol' }, { p: 'AT', n: 6, land: true },
+      { p: 'ID', n: 20, dir: -1 }, { p: 'ID', n: 152, dir: -1 }, { p: 'CO', until: 'x', x: 1040, dir: -1 }, { p: 'ID', n: 400, dir: -1 }],
+    sabre: [{ a: 'N', g: 'H', n: 29 }, { a: 'N', g: 'H', n: 63, ev: 'bloc', recul: 120 }, { a: 'N', g: 'B', n: 8 }, { a: 'P', g: 'B', n: 9 }, { a: 'A', lvl: 'B', n: 3 }, { a: 'R', lvl: 'B', n: 15 },
+      { a: 'N', g: 'H', n: 23 }, { a: 'P', g: 'H', n: 9 }, { a: 'A', lvl: 'H', n: 1 }, { a: 'DE', n: 24 }, { a: 'N', g: 'H', n: 46 }, { a: 'P', g: 'H', n: 9 }, { a: 'A', lvl: 'H', n: 1 },
+      { a: 'R', lvl: 'H', n: 15, ev: 'choc', recul: 150 }, { a: 'N', g: 'H', n: 200 }] },
+  { // J7 rose, Sabre contre J8 : coup bas bloqué, bloc encaissé, coup plongeant, dash arrière
+    x0: 1180, segs: [{ p: 'ID', n: 151, dir: 1 }, { p: 'CO', until: 'x', x: 1180, dir: 1 }, { p: 'ID', n: 4, dir: 1 }, { p: 'SA', until: 'sommet', dir: 1 }, { p: 'CH', until: 'sol' },
+      { p: 'AT', n: 6, land: true }, { p: 'ID', n: 14, dir: 1 }, { p: 'DA', n: 9, dx: -1 }, { p: 'ID', n: 14, dir: -1 }, { p: 'CO', until: 'x', x: 1180, dir: 1 }, { p: 'ID', n: 400, dir: 1 }],
+    sabre: [{ a: 'N', g: 'B', n: 31 }, { a: 'P', g: 'B', n: 9 }, { a: 'A', lvl: 'B', n: 3 }, { a: 'R', lvl: 'B', n: 15 }, { a: 'N', g: 'H', n: 81 }, { a: 'N', g: 'H', n: 30, ev: 'bloc', recul: 120 },
+      { a: 'N', g: 'B', n: 4 }, { a: 'P', g: 'B', n: 9 }, { a: 'A', lvl: 'B', n: 3 }, { a: 'R', lvl: 'B', n: 15 }, { a: 'N', g: 'H', n: 300 }] },
+  { // J8 lavande : bloc encaissé contre le mur, gardes, coup haut, parade ratée, glissade, demi-tour
+    x0: 1290, dir0: -1, segs: [{ p: 'ID', n: 58, dir: -1 }, { p: 'CO', until: 'x', x: 1290, dir: -1 }, { p: 'ID', n: 185, dir: -1 }, { p: 'CO', n: 10, dir: -1 }, { p: 'GS', n: 24 }, { p: 'ID', n: 8, dir: -1 }, { p: 'ID', n: 8, dir: 1 },
+      { p: 'CO', until: 'x', x: 1290, dir: 1 }, { p: 'ID', n: 6, dir: 1 }, { p: 'ID', n: 400, dir: -1 }],
+    sabre: [{ a: 'N', g: 'B', n: 40 }, { a: 'N', g: 'B', n: 40, ev: 'bloc', recul: 120 }, { a: 'N', g: 'H', n: 20 }, { a: 'N', g: 'B', n: 10 }, { a: 'N', g: 'H', n: 20 },
+      { a: 'P', g: 'H', n: 9 }, { a: 'A', lvl: 'H', n: 3 }, { a: 'R', lvl: 'H', n: 15 }, { a: 'N', g: 'H', n: 43 }, { a: 'PA', n: 7 }, { a: 'PR', n: 18 }, { a: 'N', g: 'H', n: 300 }] },
+];
+function buildHuit() {
+  return HUIT.map(sc => buildTimeline(Object.assign({ walls: HUIT_ARENA.walls, ceil: HUIT_ARENA.ceil }, sc)));
+}
+
+// ---- desc.js
+'use strict';
+// Description d'une transition pour un kit : même calcul que le moteur (rôles, durées, courbes).
+const ROLE_NOM = { C: 'exact', P: 'porteur', S: 'secondaire', X: 'extrémité' };
+const MORDER = ['Je', 'Jp', 'Hn', 'B', 'T', 'Mp', 'Me'];
+const SORDER = ['L', 'Hs', 'Bs', 'Me2'];
+function fmtPct(x) { return Math.round(x * 100) + ' %'; }
+function describeTransition(t, kit) {
+  const isS = t.type === 'S' && t.layer !== 'M';
+  const turn = t.de === t.vers && /demi-tour/.test(t.nom);
+  const reset = /replacement/.test(t.nom);
+  const event = /bloc encaissé/.test(t.nom) ? 'bloc' : /choc/.test(t.nom) ? 'choc' : null;
+  let roles, acc, desc, order;
+  if (isS) {
+    roles = turn ? ROLE_SABRE_TURN : ROLE_SABRE[t.vers];
+    acc = turn ? null : sabreAccents(t.de, t.vers);
+    desc = turn ? DESC_S.TURN : DESC_S[t.vers];
+    order = SORDER;
+  } else if (t.layer === 'M' && t.type === 'S') { // composition : la couche de mouvement fait debout → saut
+    roles = ROLE_MOVE.SA; acc = moveAccents('ID', 'SA'); desc = DESC_M.SA; order = MORDER;
+  } else {
+    roles = turn ? ROLE_TURN : ROLE_MOVE[t.vers];
+    acc = turn ? null : moveAccents(t.de, t.vers);
+    desc = turn ? DESC_M.TURN : DESC_M[t.vers];
+    order = MORDER;
+  }
+  const rows = [];
+  let dur = 1;
+  if (event && t.de === t.vers) { // réaction seule : la pose ne change pas
+    rows.push({ g: 'Bs', nom: 'buste et tête', role: 'R', texte: 'reculent d\u2019un coup puis reviennent (réaction additive, lue dans ' + (event === 'bloc' ? 'blocked_at' : 'clashed_at') + ')', dur: kit.ev.length });
+    rows.push({ g: 'L', nom: GNOM.L, role: 'C', texte: 'garde inchangée', dur: 1 });
+    return { rows, acc: null, dur: kit.ev.length, turn: false, reset: false, event, isS: true };
+  }
+  for (const g of order) {
+    const role = roles[g];
+    if (!role) continue;
+    const d = groupDur(kit, role, g);
+    const c = role === 'C' ? null : roleOf(kit, role, g);
+    dur = Math.max(dur, d);
+    const inert = kit.inertia.k && kit.inertia.groups.indexOf(g) >= 0;
+    rows.push({ g, nom: GNOM[g], role, w0: role === 'C' ? 1 : c.w0, dur: d, shape: c ? c.c : null, texte: desc[g] || '', inert });
+  }
+  if (acc) dur = Math.max(dur, kit.accent.length);
+  if (event) dur = Math.max(dur, kit.ev.length);
+  if (reset) dur = 1;
+  return { rows, acc, dur, turn, reset, event, isS };
+}
+function rowText(r) {
+  if (r.role === 'R') return '<b>' + r.nom + '</b> : ' + r.texte + ' — ' + r.dur + ' pas';
+  if (r.role === 'C') return '<b>' + r.nom + '</b> : ' + r.texte + ' — exact au pas 1';
+  const timing = r.dur <= 1 ? 'au pas 1' : fmtPct(r.w0) + ' au pas 1, en place au pas ' + r.dur;
+  return (r.role === 'P' ? '<b>' + r.nom + '</b>' : r.nom) + ' : ' + r.texte + ' — ' + timing + (r.inert ? ', avec l\u2019élan d\u2019avant' : '');
+}
+function curvesText(D, kit) {
+  const used = {};
+  for (const r of D.rows) if (r.role !== 'C' && r.role !== 'R') used[r.role + '|' + r.shape] = r;
+  const parts = Object.values(used).map(r => ROLE_NOM[r.role] + ' : ' + SHAPE_NOM[r.shape]);
+  if (D.rows.some(r => r.role === 'C')) parts.unshift('exact : immédiat');
+  if (D.acc) parts.push('accent « ' + D.acc.nom + ' » ' + kit.accent.length + ' pas (' + kit.accent.map(a => Math.round(a * 100)).join('/') + ' %)');
+  if (D.event) parts.push('réaction ' + kit.ev.length + ' pas (' + kit.ev.map(a => Math.round(a * 100)).join('/') + ' %)');
+  return parts.join(' ; ');
+}
+
+</script>
+<script>
+'use strict';
+(function () {
+  const KIT = KITS['sec'];
+  const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  const W = cv.width, HC = cv.height, BG = '#1E2230', SOLID = '#F2F2F2', TH = 16;
+  document.getElementById('principe').innerHTML = KIT.principe.map(l => '<li>' + l + '</li>').join('');
+
+  // ------------------------------------------------------------ préparation
+  function viewFor(w, sc) {
+    const vs = w.tl.views.slice(w.start, w.start + w.len);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity;
+    for (const v of vs) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); }
+    x0 -= 75; x1 += 75; y0 -= 125; let y1 = 34;
+    if (sc.ceil && sc.ceil.y > y0 - 90) y0 = Math.min(y0, sc.ceil.y - 34);
+    return { x0, x1, y0, y1 };
+  }
+  const PREP = TRANSITIONS.map(t => {
+    const w = prepareTransition(t);
+    return { t, w, evK: makeEvaluator(w.tl.views, KIT), evS: makeEvaluator(w.tl.views, null), vb: viewFor(w, t.sc), D: describeTransition(t, KIT) };
+  });
+  const HUIT_TL = buildHuit();
+  const HUIT_EV = HUIT_TL.map(tl => makeEvaluator(tl.views, KIT));
+
+  // ------------------------------------------------------------ dessin
+  function fit(vb, vw, vh) {
+    const s = Math.min(3.2, (vw - 30) / (vb.x1 - vb.x0), (vh - 30) / (vb.y1 - vb.y0));
+    return { s, ox: vw / 2 - s * (vb.x0 + vb.x1) / 2, oy: vh / 2 - s * (vb.y0 + vb.y1) / 2 };
+  }
+  function drawScene(sc, f, left, width) {
+    ctx.fillStyle = SOLID;
+    const X = x => f.ox + x * f.s, Y = y => f.oy + y * f.s;
+    ctx.fillRect(left, Y(0), width, TH * f.s);
+    for (const q of (sc.plats || [])) {
+      const xa = Math.max(X(q.x0), left), xb = Math.min(X(q.x1), left + width);
+      if (xb > xa) ctx.fillRect(xa, Y(q.y), xb - xa, TH * f.s);
+    }
+    for (const w of (sc.walls || [])) {
+      const xa = w.side < 0 ? X(w.x - TH) : X(w.x);
+      ctx.fillRect(xa, 0, TH * f.s, Y(0));
+    }
+    if (sc.ceil) {
+      const xa = Math.max(X(sc.ceil.x0), left), xb = Math.min(X(sc.ceil.x1), left + width);
+      ctx.fillRect(xa, Y(sc.ceil.y - TH), xb - xa, TH * f.s);
+    }
+  }
+  function drawPlayer(ev, views, s, f, color, showBox) {
+    const v = views[s];
+    const sk = buildSkeleton(ev.drawnM(s), ev.drawnS(s), v, null);
+    drawStick(ctx, sk, f.ox + v.x * f.s, f.oy + v.y * f.s, f.s, color, showBox, v.boxH);
+  }
+  function drawTransition(i, pas, split) {
+    const P = PREP[i], L = P.w.len, k = ((pas % L) + L) % L, s = P.w.start + k;
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, W, HC);
+    const box = document.getElementById('box').checked;
+    if (!split) {
+      const f = fit(P.vb, W, HC);
+      drawScene(P.t.sc, f, 0, W);
+      drawPlayer(P.evK, P.w.tl.views, s, f, COLORS[0], box);
+    } else {
+      const half = W / 2, gap = 10;
+      for (const side of [0, 1]) {
+        const left = side * half;
+        const f = fit(P.vb, half - gap, HC);
+        f.ox += left + (side ? gap : 0);
+        ctx.save(); ctx.beginPath(); ctx.rect(left + (side ? gap : 0), 0, half - gap, HC); ctx.clip();
+        drawScene(P.t.sc, f, left + (side ? gap : 0), half - gap);
+        drawPlayer(side ? P.evK : P.evS, P.w.tl.views, s, f, COLORS[0], box);
+        ctx.restore();
+      }
+    }
+    return k;
+  }
+  function drawHuit(pas) {
+    const k = ((pas % HUIT_L) + HUIT_L) % HUIT_L;
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, W, HC);
+    const s = W / (HUIT_ARENA.x1 - HUIT_ARENA.x0), f = { s, ox: -HUIT_ARENA.x0 * s, oy: HC - TH * s };
+    ctx.fillStyle = SOLID;
+    ctx.fillRect(0, f.oy, W, TH * s);
+    ctx.fillRect(0, 0, TH * s, f.oy); ctx.fillRect(W - TH * s, 0, TH * s, f.oy);
+    const c = HUIT_ARENA.ceil; ctx.fillRect(f.ox + c.x0 * s, f.oy + (c.y - TH) * s, (c.x1 - c.x0) * s, TH * s);
+    const box = document.getElementById('box').checked;
+    HUIT_TL.forEach((tl, j) => drawPlayer(HUIT_EV[j], tl.views, k, f, COLORS[j], box));
+    return k;
+  }
+
+  // ------------------------------------------------------------ état de la page
+  let mode = 'transition', cur = 0, playing = true, stepF = 0, slowDone = false, last = null;
+  function loopLen() { return mode === 'huit' ? HUIT_L : PREP[cur].w.len; }
+  function speedNow() {
+    const v = document.getElementById('speed').value;
+    if (mode === 'huit') return v === 'auto' ? 1 : +v;
+    if (v === 'auto') return slowDone ? 1 : 0.25;
+    return +v;
+  }
+  function render() {
+    const pas = Math.floor(stepF);
+    let k;
+    if (mode === 'huit') k = drawHuit(pas); else k = drawTransition(cur, pas, mode === 'avant-apres');
+    const info = document.getElementById('info');
+    const sp = speedNow(), spTxt = sp === 1 ? 'vitesse réelle (60 pas/s)' : 'ralenti ×' + (sp === 0.25 ? '¼' : sp === 0.1 ? '⅒' : sp);
+    if (mode === 'huit') info.textContent = 'Pas ' + (k + 1) + ' / ' + HUIT_L + ' — ' + spTxt + ' — 8 joueurs, palette de l\u2019ADR 0005, échelle du jeu (stickman = 1/8,3 de la hauteur de l\u2019écran).';
+    else {
+      const P = PREP[cur], rel = P.w.start + k - P.w.fs;
+      info.textContent = P.t.id + ' ' + P.t.nom + ' — pas ' + (k + 1) + ' / ' + P.w.len + ' de la boucle — ' +
+        (rel < 0 ? 'état de départ (' + (-rel) + ' pas avant)' : 'pas ' + (rel + 1) + ' de l\u2019état d\u2019arrivée' + (rel < P.D.dur ? ' (transition : ' + P.D.dur + ' pas)' : '')) + ' — ' + spTxt;
+    }
+  }
+  function frame(ts) {
+    if (playing && last != null) {
+      const dt = Math.min(0.1, (ts - last) / 1000);
+      stepF += dt * 60 * speedNow();
+      const L = loopLen();
+      while (stepF >= L) { stepF -= L; if (mode !== 'huit') { if (!slowDone) slowDone = true; else if (++loopsReal >= 2) { slowDone = false; loopsReal = 0; } } }
+    }
+    last = ts;
+    if (playing) render();
+    requestAnimationFrame(frame);
+  }
+  let loopsReal = 0;
+  function setDetail() {
+    const d = document.getElementById('detail');
+    if (mode === 'huit') { d.innerHTML = 'J1 cyan : course, saut, double saut, réception. J2 bleu : mur de gauche, glissade murale, saut mural. J3 violet : accroche à la dalle. J4 magenta : dash, glissade au sol. J5 vert contre J6 turquoise, J7 rose contre J8 lavande : gardes, préparations, feinte, coups, blocs (recul de 120 px), parades, désarmement, choc (recul de 150 px), coup plongeant. Les positions viennent d\u2019un petit intégrateur de démonstration (vitesses du kit de mouvement), pas de sb_sim.'; return; }
+    const P = PREP[cur], D = P.D;
+    let h = '<b>' + P.t.id + ' — ' + P.t.nom + '</b>' + (P.t.note ? ' (' + P.t.note + ')' : '') + '. ';
+    if (mode === 'avant-apres') h += 'À gauche : changement de pose sec (pose clé de l\u2019état, étirement et écrasement actuels de skeleton.rs). À droite : le kit. ';
+    if (D.reset) h += 'Réapparition : aucune transition, la pose clé tout de suite.';
+    else h += 'Durée : ' + D.dur + ' pas. Courbes : ' + curvesText(D, KIT) + '.<ul>' + D.rows.map(r => '<li>' + rowText(r) + '</li>').join('') + '</ul>';
+    d.innerHTML = h;
+  }
+  function select(i) {
+    cur = i; stepF = 0; slowDone = false; loopsReal = 0;
+    document.querySelectorAll('#list button').forEach((b, j) => b.classList.toggle('on', j === i));
+    setDetail(); render();
+  }
+  function setMode(m) {
+    mode = m; stepF = 0; slowDone = false; loopsReal = 0;
+    document.querySelectorAll('#modes [data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+    document.getElementById('labels').innerHTML = m === 'avant-apres' ? '<span>avant : changement de pose sec</span><span>après : kit « ' + KIT.nom + ' »</span>' : '';
+    setDetail(); render();
+  }
+  // liste des transitions
+  const list = document.getElementById('list');
+  let html = '', lastType = '';
+  PREP.forEach((P, i) => {
+    if (P.t.type !== lastType) { html += '<h2>' + (P.t.type === 'M' ? 'Kit de mouvement' : 'Sabre') + '</h2>'; lastType = P.t.type; }
+    html += '<button data-i="' + i + '">' + P.t.id + ' · ' + P.t.nom + '</button>';
+  });
+  list.innerHTML = html;
+  list.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (mode === 'huit') setMode('transition'); playing = true; document.getElementById('play').textContent = 'Pause'; select(+b.dataset.i); });
+  document.querySelectorAll('#modes [data-mode]').forEach(b => b.addEventListener('click', () => { playing = true; document.getElementById('play').textContent = 'Pause'; setMode(b.dataset.mode); }));
+  document.getElementById('play').addEventListener('click', e => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Lecture'; });
+  document.getElementById('next').addEventListener('click', () => { playing = false; document.getElementById('play').textContent = 'Lecture'; stepF = (Math.floor(stepF) + 1) % loopLen(); render(); });
+  document.getElementById('box').addEventListener('change', render);
+  document.getElementById('speed').addEventListener('change', () => { slowDone = false; loopsReal = 0; render(); });
+
+  // ------------------------------------------------------------ vérification (mêmes fonctions que le dessin)
+  function pts(sk) { return [sk.head].concat(sk.neck, sk.torso, ...sk.arms, ...sk.legs); }
+  function dist(a, b) { const pa = pts(a), pb = pts(b); let d = 0; for (let i = 0; i < pa.length; i++) d += Math.hypot(pa[i].x - pb[i].x, pa[i].y - pb[i].y); return d / pa.length; }
+  function verifier() {
+    const r = { corps: 0, bras: 0, sabreKit: 0, sabreSec: 0, sabreEcart: 0, gardeFou: 0, lisibleMin: 1, lisibleMinId: '', lameAngle: 0, transitions: PREP.length, huitCorps: 0, huitBras: 0 };
+    for (const P of PREP) {
+      const views = P.w.tl.views;
+      let mk = 0, ms = 0;
+      for (let k = 0; k < P.w.len; k++) {
+        const s = P.w.start + k, v = views[s], st = {};
+        const o = overflow(buildSkeleton(P.evK.drawnM(s), P.evK.drawnS(s), v, st), v.boxH);
+        const o2 = overflow(buildSkeleton(P.evS.drawnM(s), P.evS.drawnS(s), v, {}), v.boxH);
+        r.corps = Math.max(r.corps, o.body); r.bras = Math.max(r.bras, o.arms); r.gardeFou = Math.max(r.gardeFou, st.clamp || 0);
+        mk = Math.max(mk, o.sword, o.blade); ms = Math.max(ms, o2.sword, o2.blade);
+      }
+      r.sabreKit = Math.max(r.sabreKit, mk); r.sabreSec = Math.max(r.sabreSec, ms); r.sabreEcart = Math.max(r.sabreEcart, mk - ms);
+      if (!P.D.reset && !P.D.event) {
+        const s1 = P.w.fs, v1 = views[s1];
+        const before = buildSkeleton(P.evK.drawnM(s1 - 1), P.evK.drawnS(s1 - 1), views[s1 - 1], {});
+        const at = buildSkeleton(P.evK.drawnM(s1), P.evK.drawnS(s1), v1, {});
+        const key = buildSkeleton(P.evS.drawnM(s1), P.evS.drawnS(s1), v1, {});
+        const dO = dist(at, before), dN = dist(at, key), lis = dO + dN > 0.01 ? dO / (dO + dN) : 1;
+        if (lis < r.lisibleMin) { r.lisibleMin = lis; r.lisibleMinId = P.t.id; }
+        const qk = P.evK.drawnS(s1), qs = P.evS.drawnS(s1);
+        if (qk && P.D.rows.some(x => x.g === 'L' && x.role === 'C')) r.lameAngle = Math.max(r.lameAngle, Math.abs(wrap(qk.bl - qs.bl)));
+      }
+    }
+    HUIT_TL.forEach((tl, j) => { for (let s = 0; s < HUIT_L; s++) { const v = tl.views[s]; const o = overflow(buildSkeleton(HUIT_EV[j].drawnM(s), HUIT_EV[j].drawnS(s), v, null), v.boxH); r.huitCorps = Math.max(r.huitCorps, o.body); r.huitBras = Math.max(r.huitBras, o.arms); } });
+    return r;
+  }
+  function showVerif() {
+    const r = verifier(), f = x => x.toFixed(2);
+    document.getElementById('verif').innerHTML = '<h2>Mesures de la page (px de simulation)</h2><table>' +
+      '<tr><td>Transitions</td><td>' + r.transitions + '</td></tr>' +
+      '<tr><td>Corps hors boîte, max</td><td>' + f(r.corps) + '</td></tr>' +
+      '<tr><td>Bras libres hors boîte, max</td><td>' + f(r.bras) + ' (limite 6)</td></tr>' +
+      '<tr><td>Bras du sabre et lame : kit / sec</td><td>' + f(r.sabreKit) + ' / ' + f(r.sabreSec) + '</td></tr>' +
+      '<tr><td>Écart d\u2019angle de lame au pas 1</td><td>' + r.lameAngle.toFixed(4) + ' rad</td></tr>' +
+      '<tr><td>Garde-fou du corps, max</td><td>' + f(r.gardeFou) + '</td></tr>' +
+      '<tr><td>Part du chemin faite au pas 1, min</td><td>' + Math.round(r.lisibleMin * 100) + ' % (' + r.lisibleMinId + ')</td></tr>' +
+      '<tr><td>8 joueurs : corps / bras, max</td><td>' + f(r.huitCorps) + ' / ' + f(r.huitBras) + '</td></tr></table>';
+    return r;
+  }
+
+  // ------------------------------------------------------------ pilotage pour les captures
+  window.demo = {
+    transitions: PREP.map(P => ({ id: P.t.id, nom: P.t.nom, pas: P.w.len })),
+    pasHuit: HUIT_L,
+    montrer(m, id, pas) {
+      playing = false; document.getElementById('play').textContent = 'Lecture';
+      if (m !== mode) setMode(m);
+      if (m !== 'huit') { const i = PREP.findIndex(P => P.t.id === id); if (i < 0) throw new Error('transition inconnue : ' + id); if (i !== cur) select(i); }
+      stepF = pas; render();
+    },
+    verifier,
+  };
+  select(0);
+  setMode('transition');
+  showVerif();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
