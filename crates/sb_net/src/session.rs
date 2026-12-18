@@ -1,4 +1,4 @@
-//! Session pair à pair d'un mini-jeu (ADR 0010, point 2 ; spec 003, critères 30 à 34).
+//! Session pair à pair d'un mini-jeu (ADR 0010, points 2 et 3 ; spec 003, critères 30 à 38).
 //! `DuelSession` possède le jeu et la session P2P de GGRS. Le pont ne manipule aucun type de
 //! GGRS : seul le socket donné à `new` doit suivre un trait de GGRS (`NonBlockingSocket`), et le
 //! pont le reçoit tout fait de `sb_net::transport`. Toutes les requêtes passent par
@@ -36,19 +36,48 @@
 //!   l'image confirmée, exactement `max_prediction` quand la fenêtre est pleine. Exception :
 //!   tant qu'aucune entrée distante n'est arrivée (image confirmée `NULL_FRAME`, soit -1), GGRS
 //!   compte l'avance depuis l'image 0.
+//!
+//! Événements (tâche 7b), lus dans le même code :
+//!
+//! - `events()` vide la file, qui garde les 100 derniers. Ils naissent pendant la réception
+//!   (`poll_remote_clients`, donc aussi au début d'`advance_frame`), sauf la désynchronisation et
+//!   le conseil d'attente, qui ne naissent que dans `advance_frame` ;
+//! - interruption et déconnexion se mesurent en temps réel depuis le dernier message reçu, une
+//!   fois synchronisé seulement. `NetworkInterrupted` donne le temps restant avant la
+//!   déconnexion ; tout message reçu ensuite donne `NetworkResumed`. Quand le jeu est bloqué,
+//!   GGRS n'envoie qu'un message de maintien toutes les 200 ms : le délai d'interruption doit
+//!   rester bien au-dessus ;
+//! - `Disconnected` suit toujours la déconnexion du joueur dans `confirmed_frame()`, sauf dans
+//!   `update_player_disconnects`, qui ne déconnecte sans événement qu'un joueur signalé par un
+//!   troisième pair : jamais à 2 joueurs ;
+//! - `DesyncDetected` compare la somme d'une image sur `desync_interval`, une fois cette image
+//!   confirmée des deux côtés : la détection arrive après la faute. Le rapport de somme est mis
+//!   en file au début d'`advance_frame`, et ne part qu'avec une entrée locale ou au passage
+//!   suivant au réseau ;
+//! - `WaitRecommendation` arrive au plus une fois toutes les 60 images, quand l'avance estimée
+//!   sur l'autre bout (moyenne sur les 30 dernières entrées envoyées) atteint 3 images ;
+//! - `network_stats` rend `NotEnoughData` pendant la première seconde depuis la création de la
+//!   session, puis `Ok` même pendant la poignée de main, avec l'aller-retour à 0 tant qu'aucune
+//!   mesure n'a eu lieu : les rapports de qualité ne partent qu'en jeu, toutes les 200 ms. Rien
+//!   ne distingue « pas encore mesuré » d'une mesure de 0 ms. `NotSynchronized` une fois le pair
+//!   déconnecté ;
+//! - coupure d'un seul sens : le bout qui reçoit encore (rapports de qualité, maintien, renvois
+//!   d'entrées) ne voit jamais d'interruption, seulement sa fenêtre pleine, et ne déclare la
+//!   déconnexion que quand l'autre bout, déconnecté de son côté, se tait : vers deux fois le
+//!   délai. D'où le blocage compté par `DuelSession` (ADR 0010, point 3).
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ggrs::{
-    Frame, GgrsError, GgrsRequest, NonBlockingSocket, P2PSession, PlayerType, SessionBuilder,
-    SessionState,
+    DesyncDetection, Frame, GgrsError, GgrsEvent, GgrsRequest, InputStatus, NonBlockingSocket,
+    P2PSession, PlayerType, SessionBuilder, SessionState,
 };
 use sb_sim::{MAX_PLAYERS, MiniGame, StepInput};
 
 use crate::MAX_PREDICTION;
 use crate::input::NetInput;
-use crate::rollback::{PeerId, RollbackError, SbConfig, apply_requests_observed};
+use crate::rollback::{PeerId, Request, RollbackError, SbConfig, apply_requests_observed};
 
 /// Frames by which local inputs are delayed (ADR 0010, point 3; fiche du Sabre).
 pub const INPUT_DELAY: usize = 2;
@@ -64,15 +93,24 @@ pub const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(60);
 /// (ADR 0010, point 3).
 pub const DISCONNECT_NOTIFY_DELAY: Duration = Duration::from_secs(1);
 
+/// Frames between two checksum comparisons with the other machines (ADR 0010, point 3).
+pub const DESYNC_INTERVAL: u32 = 10;
+
 /// Settings of a duel session. `Default` gives those of ADR 0010: input delay of 2 frames,
-/// 8 frames of prediction, 60 frames per second, disconnection after 60 s of silence with an
-/// interruption signalled after 1 s. The events of GGRS (interruption, disconnection) are read
-/// at task 7b; the desync detection settings come with them.
+/// 8 frames of prediction, 60 frames per second, checksums compared every 10 frames,
+/// disconnection after 60 s of silence with an interruption signalled after 1 s. Tests pass
+/// shorter delays; the interruption delay must stay well above 200 ms (module doc).
+///
+/// Every machine of a session must have the same settings. GGRS does not check it: with the
+/// desync detection on one side and off on the other, it panics in debug builds when the
+/// checksum reports arrive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DuelSettings {
     pub input_delay: usize,
     pub max_prediction: usize,
     pub fps: usize,
+    /// Frames between two checksum comparisons; 0 turns the desync detection off.
+    pub desync_interval: u32,
     pub disconnect_timeout: Duration,
     pub disconnect_notify_delay: Duration,
 }
@@ -83,19 +121,37 @@ impl Default for DuelSettings {
             input_delay: INPUT_DELAY,
             max_prediction: MAX_PREDICTION,
             fps: FPS,
+            desync_interval: DESYNC_INTERVAL,
             disconnect_timeout: DISCONNECT_TIMEOUT,
             disconnect_notify_delay: DISCONNECT_NOTIFY_DELAY,
         }
     }
 }
 
-/// Where a duel session stands.
+/// Where a duel session stands. The states change at `poll` and `advance`, except
+/// `Interrupted`, whose remaining time follows the clock, and which a session blocked with a
+/// full prediction window reaches by the clock alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionStatus {
     /// Handshake with the other machines: nothing advances, no local input is taken.
     Synchronizing,
     /// Synchronized: the game advances.
     Running,
+    /// Synchronized, but nothing came from the machine of `slot` for the interruption delay,
+    /// or the game has been blocked that long with a full prediction window, waiting for its
+    /// inputs (a link cut one way only: messages still come, inputs do not). The game goes on
+    /// until the window is full, then waits (the pause of the fiche). Back to `Running` at its
+    /// next message, or at the next new step; declared disconnected after `remaining` more.
+    /// With several causes or silent machines, the one closest to it.
+    Interrupted { slot: usize, remaining: Duration },
+    /// The machine of `slot` was declared disconnected, by GGRS (silence) or by the session
+    /// (blocked for the disconnection delay): the session is over, without an error, a game
+    /// outcome and not a fault. Nothing advances any more and nothing is received or sent;
+    /// `advance` gives `Ok` without a step. The bridge announces the forfeit. Final.
+    Disconnected { slot: usize },
+    /// The machines computed different states: stopped for good, as `Failed`, and `advance`
+    /// gives back `NetError::Desync`.
+    Desynchronized,
     /// Stopped for good by an error, which `advance` gives back: nothing advances any more,
     /// nothing is received or sent.
     Failed,
@@ -144,6 +200,15 @@ pub enum NetError {
     /// Step `step` was simulated right after a step that leaves `expected` as the next one: the
     /// journal of `take_confirmed` would have a gap. The game stops (ADR 0002).
     StepSkipped { step: u32, expected: u32 },
+    /// The checksum of the state after step `step` differs between this machine and another:
+    /// the first step checked found different. Steps since the previous check may differ too.
+    /// The game stops (ADR 0002).
+    Desync { step: u32 },
+    /// GGRS gave a step with the input of a disconnected player although no disconnection was
+    /// read: possible with 3 players or more (`update_player_disconnects`), when a peer reports
+    /// a disconnection this machine has not seen. Such a step would be confirmed with an input
+    /// that depends on the clock of each machine: the game stops instead.
+    UnreadDisconnection,
 }
 
 impl fmt::Display for NetError {
@@ -158,6 +223,18 @@ impl fmt::Display for NetError {
             ),
             Self::StepSkipped { step, expected } => {
                 write!(f, "step {step} simulated, step {expected} expected")
+            }
+            Self::Desync { step } => {
+                write!(
+                    f,
+                    "desync: another machine has another state after step {step}"
+                )
+            }
+            Self::UnreadDisconnection => {
+                write!(
+                    f,
+                    "input of a disconnected player without a disconnection read"
+                )
             }
         }
     }
@@ -178,6 +255,19 @@ pub struct DuelSession<G: MiniGame + 'static> {
     players: usize,
     local: usize,
     session: P2PSession<SbConfig<G>>,
+    /// `(slot, peer)` of every remote player.
+    peers: Vec<(usize, PeerId)>,
+    /// Silent machines: slot, instant GGRS signalled it, time left then before disconnection.
+    interrupted: Vec<(usize, Instant, Duration)>,
+    /// Slot of the first machine declared disconnected: the session is over.
+    disconnected: Option<usize>,
+    /// Since when the calls in game give no new step (prediction window full).
+    blocked_since: Option<Instant>,
+    /// Interruption and disconnection delays of the settings, for the blocking.
+    notify_delay: Duration,
+    disconnect_timeout: Duration,
+    /// Wait advice of GGRS not read yet, in frames.
+    skip: u32,
     /// GGRS frame of the last call that ran while synchronized: GGRS took the local input of
     /// that call if it was the first one for its frame.
     offered_frame: Option<Frame>,
@@ -223,6 +313,10 @@ impl<G: MiniGame + 'static> DuelSession<G> {
             .with_max_prediction_window(settings.max_prediction)
             .with_disconnect_timeout(settings.disconnect_timeout)
             .with_disconnect_notify_delay(settings.disconnect_notify_delay)
+            .with_desync_detection_mode(match settings.desync_interval {
+                0 => DesyncDetection::Off,
+                interval => DesyncDetection::On { interval },
+            })
             .with_fps(settings.fps)
             .map_err(setup)?
             .add_player(PlayerType::Local, local)
@@ -238,6 +332,13 @@ impl<G: MiniGame + 'static> DuelSession<G> {
             players,
             local,
             session,
+            peers: peers.to_vec(),
+            interrupted: Vec::new(),
+            disconnected: None,
+            blocked_since: None,
+            notify_delay: settings.disconnect_notify_delay,
+            disconnect_timeout: settings.disconnect_timeout,
+            skip: 0,
             offered_frame: None,
             failure: None,
             journal: Vec::new(),
@@ -246,13 +347,17 @@ impl<G: MiniGame + 'static> DuelSession<G> {
         })
     }
 
-    /// Receives and handles the messages of the other machines, and sends the pending ones.
-    /// `advance` does it too; `poll` serves while the game does not advance. Does nothing once
-    /// the session has failed.
+    /// Receives and handles the messages of the other machines, sends the pending ones, and
+    /// reads what GGRS signals (interruption, resumption, disconnection). `advance` does it too;
+    /// `poll` serves while the game does not advance. Does nothing once the session has failed
+    /// or a machine was declared disconnected.
     pub fn poll(&mut self) {
-        if self.failure.is_none() {
-            self.session.poll_remote_clients();
+        if self.is_over() {
+            return;
         }
+        self.session.poll_remote_clients();
+        self.read_events();
+        self.check_blocking();
     }
 
     /// Gives the local input of the current frame and runs what GGRS asks: rollback, replay,
@@ -260,16 +365,35 @@ impl<G: MiniGame + 'static> DuelSession<G> {
     /// An error stops the session for good, and every later call gives the same error. The game
     /// stays as it was before the call, except after `ConfirmedStepReplayed` or `StepSkipped`:
     /// those are seen once the requests have run, and the game stays as the call simulated it.
+    ///
+    /// A desync or a disconnection read during the call stops the session before the requests
+    /// run: the game stays as before the call, and the confirmed steps stay where the previous
+    /// call left them. Desync: `Err(NetError::Desync)`, now and later. Disconnection, read from
+    /// GGRS or declared after a blocking (see `Interrupted`): `Ok` without a step, now and
+    /// later; a game outcome, not a fault.
     pub fn advance(&mut self, local: StepInput) -> Result<Advance, NetError> {
         if let Some(failure) = &self.failure {
             return Err(failure.clone());
         }
+        self.check_blocking();
+        if self.disconnected.is_some() {
+            return Ok(Advance::default());
+        }
         let frame = self.session.current_frame();
-        let requests = match self
+        let result = self
             .session
             .add_local_input(self.local, NetInput::from(local))
-            .and_then(|()| self.session.advance_frame())
-        {
+            .and_then(|()| self.session.advance_frame());
+        // Événements d'abord : une désynchronisation ou une déconnexion lue ici arrête la
+        // session avant les requêtes, et l'image confirmée retenue ne bouge plus (ADR 0010).
+        self.read_events();
+        if let Some(failure) = &self.failure {
+            return Err(failure.clone());
+        }
+        if self.disconnected.is_some() {
+            return Ok(Advance::default());
+        }
+        let requests = match result {
             Ok(requests) => requests,
             Err(GgrsError::NotSynchronized) => return Ok(Advance::default()),
             Err(error) => return Err(self.fail(NetError::Session(error.to_string()))),
@@ -277,6 +401,9 @@ impl<G: MiniGame + 'static> DuelSession<G> {
         let input_taken = self.offered_frame != Some(frame);
         self.offered_frame = Some(frame);
         let new_step = self.session.current_frame() > frame;
+        if has_disconnected_input(&requests) {
+            return Err(self.fail(NetError::UnreadDisconnection));
+        }
         let advances = requests
             .iter()
             .filter(|request| matches!(request, GgrsRequest::AdvanceFrame { .. }))
@@ -301,11 +428,15 @@ impl<G: MiniGame + 'static> DuelSession<G> {
         }
         // Image confirmée lue juste après les requêtes, sans réception entre les deux : chaque
         // entrée reçue a été vérifiée, et rejouée si elle démentait une prédiction. Les entrées
-        // de l'image `c` font le pas `c + 1`.
-        // task 7b: a disconnected player leaves `confirmed_frame()`, and a desync is not read
-        // yet (see `take_confirmed`).
+        // de l'image `c` font le pas `c + 1`. Aucun joueur n'est déconnecté ici : sinon l'appel
+        // se serait arrêté plus haut, et `confirmed_frame()` l'ignorerait.
         let through = u32::try_from(self.session.confirmed_frame().saturating_add(1)).unwrap_or(0);
         self.confirmed = self.confirmed.max(through.min(self.game.step()));
+        if new_step {
+            self.blocked_since = None;
+        } else {
+            self.blocked_since.get_or_insert_with(Instant::now);
+        }
         Ok(Advance {
             new_step,
             replayed: advances - usize::from(new_step),
@@ -324,13 +455,14 @@ impl<G: MiniGame + 'static> DuelSession<G> {
     /// it. A step confirmed and then simulated again, or a gap in the steps simulated, stops the
     /// session (`ConfirmedStepReplayed`, `StepSkipped`): the steps confirmed are never changed.
     ///
-    /// Not guaranteed yet (task 7b, which reads the events of GGRS):
+    /// Disconnection: the steps confirmed before it was read, then nothing. GGRS leaves the
+    /// disconnected player out of its confirmed frame, and would confirm steps played with its
+    /// empty input from a frame that depends on the clock of each machine: none is given.
     ///
-    /// - after a disconnection, `confirmed_frame()` leaves out the disconnected player: the
-    ///   steps given would hold its empty input from a frame that depends on the real-time
-    ///   clock of each machine, so the two ends would give different steps;
-    /// - after a desync, steps given before its detection may already differ between the
-    ///   machines.
+    /// Desync: the steps confirmed before it was read, then nothing. GGRS sees a desync late
+    /// (checksums compared every `desync_interval` frames, once confirmed on both sides): the
+    /// last steps given before it, at least those after the previous check, may already differ
+    /// from those of the other machine. Each machine keeps what it computed.
     pub fn take_confirmed(&mut self) -> Vec<ConfirmedStep> {
         let count = usize::try_from(self.confirmed.saturating_sub(self.taken))
             .unwrap_or(usize::MAX)
@@ -348,8 +480,30 @@ impl<G: MiniGame + 'static> DuelSession<G> {
     }
 
     pub fn status(&self) -> SessionStatus {
-        if self.failure.is_some() {
-            return SessionStatus::Failed;
+        match self.failure {
+            Some(NetError::Desync { .. }) => return SessionStatus::Desynchronized,
+            Some(_) => return SessionStatus::Failed,
+            None => {}
+        }
+        if let Some(slot) = self.disconnected {
+            return SessionStatus::Disconnected { slot };
+        }
+        let blocked = self
+            .blocked_since
+            .map(|since| since.elapsed())
+            .filter(|&blocked| blocked >= self.notify_delay)
+            .map(|blocked| {
+                let left = self.disconnect_timeout.saturating_sub(blocked);
+                (left, self.blocking_slot())
+            });
+        let closest = self
+            .interrupted
+            .iter()
+            .map(|&(slot, at, left)| (left.saturating_sub(at.elapsed()), slot))
+            .chain(blocked)
+            .min();
+        if let Some((remaining, slot)) = closest {
+            return SessionStatus::Interrupted { slot, remaining };
         }
         match self.session.current_state() {
             SessionState::Synchronizing => SessionStatus::Synchronizing,
@@ -357,9 +511,113 @@ impl<G: MiniGame + 'static> DuelSession<G> {
         }
     }
 
+    /// Round trip to the other machine measured by GGRS, in milliseconds; with several, the
+    /// longest. Only in game (`Running` or `Interrupted`): `None` during the handshake, during
+    /// the first second of the session, and once it is over (failure, desync, disconnection).
+    ///
+    /// Known limit: GGRS measures the first round trip only once in game (a quality report every
+    /// 200 ms), and gives 0 until then; this method cannot tell that 0 from a measured one. It
+    /// lasts one round trip after the start of the game, or after the first second if the
+    /// handshake took less.
+    pub fn ping_ms(&self) -> Option<u32> {
+        if self.is_over() || self.session.current_state() != SessionState::Running {
+            return None;
+        }
+        self.peers
+            .iter()
+            .filter_map(|&(slot, _)| self.session.network_stats(slot).ok())
+            .map(|stats| u32::try_from(stats.ping).unwrap_or(u32::MAX))
+            .max()
+    }
+
+    /// The largest wait advice of GGRS not read yet, then 0 until the next one: this machine
+    /// runs ahead of the others, and should let that many frames pass without calling `advance`
+    /// (still calling `poll`) so that they catch up. 0 without advice.
+    pub fn skip_frames(&mut self) -> u32 {
+        std::mem::take(&mut self.skip)
+    }
+
     /// Slot of the local player.
     pub fn local_slot(&self) -> usize {
         self.local
+    }
+
+    fn is_over(&self) -> bool {
+        self.failure.is_some() || self.disconnected.is_some()
+    }
+
+    /// Declares the disconnection of the machine waited for once the calls in game have given
+    /// no new step for the disconnection delay (ADR 0010, point 3). Same stop as a disconnection
+    /// read from GGRS: the confirmed frame no longer moves, GGRS is no longer called.
+    fn check_blocking(&mut self) {
+        let blocked = self.blocked_since.map(|since| since.elapsed());
+        if self.disconnected.is_none()
+            && blocked.is_some_and(|blocked| blocked >= self.disconnect_timeout)
+        {
+            self.disconnected = Some(self.blocking_slot());
+        }
+    }
+
+    /// The machine a blocked game waits for. GGRS does not say which one: with 2 players, the
+    /// other one; with more, the first remote slot (to see again at milestone 4).
+    fn blocking_slot(&self) -> usize {
+        self.peers.first().map_or(self.local, |&(slot, _)| slot)
+    }
+
+    /// Empties the event queue of GGRS into the state of the session. Called after every
+    /// passage through the network, and only then.
+    fn read_events(&mut self) {
+        let events: Vec<GgrsEvent<SbConfig<G>>> = self.session.events().collect();
+        let mut desync: Option<Frame> = None;
+        for event in events {
+            match event {
+                GgrsEvent::NetworkInterrupted {
+                    addr,
+                    disconnect_timeout,
+                } => {
+                    let slot = self.slot_of(addr);
+                    let left = Duration::from_millis(
+                        u64::try_from(disconnect_timeout).unwrap_or(u64::MAX),
+                    );
+                    self.interrupted.retain(|&(other, ..)| other != slot);
+                    self.interrupted.push((slot, Instant::now(), left));
+                }
+                GgrsEvent::NetworkResumed { addr } => {
+                    let slot = self.slot_of(addr);
+                    self.interrupted.retain(|&(other, ..)| other != slot);
+                }
+                GgrsEvent::Disconnected { addr } => {
+                    let slot = self.slot_of(addr);
+                    self.disconnected.get_or_insert(slot);
+                }
+                GgrsEvent::WaitRecommendation { skip_frames } => {
+                    self.skip = self.skip.max(skip_frames);
+                }
+                GgrsEvent::DesyncDetected { frame, .. } => {
+                    desync = Some(desync.map_or(frame, |first| first.min(frame)));
+                }
+                GgrsEvent::Synchronizing { .. } | GgrsEvent::Synchronized { .. } => {}
+            }
+        }
+        if let Some(frame) = desync {
+            // Dernier passage au réseau : le rapport de somme de cette machine, mis en file au
+            // début d'`advance_frame`, part pour que l'autre bout voie aussi la
+            // désynchronisation. Rien de ce qui arrive n'est plus lu.
+            self.session.poll_remote_clients();
+            drop(self.session.events());
+            let step = u32::try_from(frame).unwrap_or(0);
+            self.fail(NetError::Desync { step });
+        }
+    }
+
+    /// Slot played from the machine `peer`. GGRS only names the peers given to `new`; with
+    /// another, the first remote slot, so that an event is never lost.
+    fn slot_of(&self, peer: PeerId) -> usize {
+        self.peers
+            .iter()
+            .find(|&&(_, known)| known == peer)
+            .or(self.peers.first())
+            .map_or(self.local, |&(slot, _)| slot)
     }
 
     fn fail(&mut self, error: NetError) -> NetError {
@@ -413,6 +671,18 @@ fn note_step(
     Ok(())
 }
 
+/// Some advance of `requests` holds the input of a disconnected player. Never after a
+/// disconnection the session has read, since it then runs no request; with 2 players, GGRS
+/// never disconnects a player without the event (module doc).
+fn has_disconnected_input<G: MiniGame + 'static>(requests: &[Request<G>]) -> bool {
+    requests.iter().any(|request| match request {
+        GgrsRequest::AdvanceFrame { inputs } => inputs
+            .iter()
+            .any(|&(_, status)| status == InputStatus::Disconnected),
+        GgrsRequest::SaveGameState { .. } | GgrsRequest::LoadGameState { .. } => false,
+    })
+}
+
 /// `players` from 1 to `MAX_PLAYERS`, `local` among them, one peer for every other slot.
 fn check_players(players: usize, local: usize, peers: &[(usize, PeerId)]) -> Result<(), NetError> {
     let refuse = |info: String| Err(NetError::Setup(info));
@@ -462,6 +732,7 @@ mod tests {
                 input_delay: 2,
                 max_prediction: 8,
                 fps: 60,
+                desync_interval: 10,
                 disconnect_timeout: Duration::from_secs(60),
                 disconnect_notify_delay: Duration::from_secs(1),
             }
@@ -808,6 +1079,97 @@ mod tests {
         };
         let result = DuelSession::new(sandbox(), 2, 0, &[(1, PeerId(1))], socket, settings);
         assert!(matches!(result, Err(NetError::Setup(_))));
+    }
+
+    // Un intervalle de 0 coupe la détection de désynchronisation, au lieu d'être refusé par
+    // GGRS (`DesyncDetection::On { interval: 0 }`).
+    #[test]
+    fn a_desync_interval_of_0_turns_the_detection_off() {
+        let (_link, socket, _) = sockets();
+        let settings = DuelSettings {
+            desync_interval: 0,
+            ..DuelSettings::default()
+        };
+        let session = DuelSession::new(sandbox(), 2, 0, &[(1, PeerId(1))], socket, settings);
+        assert!(session.is_ok());
+    }
+
+    // Garde-fou à 3 joueurs ou plus : une avance qui porte l'entrée d'un joueur déconnecté est
+    // repérée. Elle n'est atteignable dans une session qu'avec un troisième pair qui signale une
+    // déconnexion (`update_player_disconnects`), que le transport en mémoire, à deux bouts, ne
+    // permet pas : la fonction est testée seule, et `advance` arrête la session sur
+    // `UnreadDisconnection` avant d'exécuter les requêtes.
+    #[test]
+    fn an_advance_with_a_disconnected_input_is_spotted() {
+        let advance = |statuses: [InputStatus; 2]| -> Request<Sandbox> {
+            GgrsRequest::AdvanceFrame {
+                inputs: statuses
+                    .iter()
+                    .map(|&status| (NetInput::default(), status))
+                    .collect(),
+            }
+        };
+        let (confirmed, predicted, disconnected) = (
+            InputStatus::Confirmed,
+            InputStatus::Predicted,
+            InputStatus::Disconnected,
+        );
+        assert!(!has_disconnected_input::<Sandbox>(&[]));
+        assert!(!has_disconnected_input(&[
+            advance([confirmed, predicted]),
+            advance([confirmed, confirmed]),
+        ]));
+        assert!(has_disconnected_input(&[
+            advance([confirmed, confirmed]),
+            advance([confirmed, disconnected]),
+        ]));
+    }
+
+    // Critère 38 : une session seule, restée plus d'une seconde en synchronisation, n'a pas de
+    // ping. GGRS répond déjà `Ok` avec un aller-retour de 0, jamais mesuré.
+    #[test]
+    fn a_session_still_synchronizing_has_no_ping_after_one_second() {
+        let (link, socket, _other) = sockets();
+        let created = Instant::now();
+        let mut session = DuelSession::new(
+            sandbox(),
+            2,
+            0,
+            &[(1, PeerId(1))],
+            socket,
+            DuelSettings::default(),
+        )
+        .unwrap();
+        while created.elapsed() < Duration::from_millis(1200) {
+            session.poll();
+            link.next_tour();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            session.session.network_stats(1).is_ok(),
+            "GGRS answers after one second"
+        );
+        assert_eq!(session.status(), SessionStatus::Synchronizing);
+        assert_eq!(session.ping_ms(), None);
+    }
+
+    // Une session neuve : pas de ping (GGRS n'a pas de mesure pendant la première seconde), pas
+    // de conseil d'attente.
+    #[test]
+    fn a_new_session_has_neither_ping_nor_wait_advice() {
+        let (_link, socket, _) = sockets();
+        let mut session = DuelSession::new(
+            sandbox(),
+            2,
+            0,
+            &[(1, PeerId(1))],
+            socket,
+            DuelSettings::default(),
+        )
+        .unwrap();
+        assert_eq!(session.ping_ms(), None);
+        assert_eq!(session.skip_frames(), 0);
+        assert_eq!(session.status(), SessionStatus::Synchronizing);
     }
 
     // Sans l'autre bout, la session reste en synchronisation : rien n'avance, aucune entrée
