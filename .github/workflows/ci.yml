@@ -71,3 +71,10 @@ jobs:
         run: |
           cargo build --locked --workspace
           bash scripts/ci/godot-smoke.sh
+      - name: Steam transport builds and passes Clippy (never run)
+        # Spec 003, criterion 53, and ADR 0012: sb_net with its `steam` feature is checked by
+        # Clippy and built with its tests, linked to the Steam library, but nothing is run: no
+        # Steam client on the runner. Task 16 adds sb_godot with its feature here.
+        run: |
+          cargo clippy --locked -p sb_net --all-targets --features steam -- -D warnings
+          cargo build --locked -p sb_net --all-targets --features steam
