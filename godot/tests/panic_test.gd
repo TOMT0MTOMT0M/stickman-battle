@@ -70,6 +70,15 @@ func _run() -> void:
 		await _frame(main, 0.5)
 	_check(sim.player_count() == 0 and sim.step_count() == 0, "still no game after 30 more frames")
 	_check(main._arena == 0, "F2 does not restart a game after a crash")
+	# F4 non plus, ni les appels du pont eux-mêmes (le refus vient de Host, pas du script).
+	_key(KEY_F4, true)
+	_key(KEY_F4, false)
+	await _frame(main)
+	_check(sim.player_count() == 0 and sim.game_id() == -1, "F4 does not start a sabre after a crash")
+	var refused_f2 := sim.switch_arena()
+	var refused_f4 := sim.toggle_sabre()
+	_check(not refused_f2["ok"] and not refused_f4["ok"], "the bridge refuses F2 and F4 itself")
+	_check("relancez" in refused_f4["message"] and sim.player_count() == 0, "with a message, and no game")
 	_check(main._error_label.visible, "the message stays")
 
 	# Départ refusé : pas de partie, l'écran d'erreur ne reste pas vide.

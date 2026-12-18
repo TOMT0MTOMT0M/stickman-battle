@@ -155,7 +155,7 @@ pub fn squash(a: &Anim) -> f64 {
 
 // ---------------------------------------------------------------- géométrie
 
-fn p(x: f64, y: f64) -> Px {
+pub(crate) fn p(x: f64, y: f64) -> Px {
     Px { x, y }
 }
 
@@ -234,7 +234,7 @@ impl Skeleton {
 /// Coude ou genou d'un membre à deux os égaux de `length / 2`, de `root` vers `target`. La cible
 /// est ramenée à la portée du membre. `side` : +1 ou -1, de quel côté de l'axe le membre plie.
 /// Rend (milieu, extrémité).
-fn two_bone(root: Px, target: Px, length: f64, side: f64) -> (Px, Px) {
+pub(crate) fn two_bone(root: Px, target: Px, length: f64, side: f64) -> (Px, Px) {
     let (dx, dy) = (target.x - root.x, target.y - root.y);
     let dist = (dx * dx + dy * dy).sqrt().max(1e-6);
     let (ux, uy) = (dx / dist, dy / dist);
