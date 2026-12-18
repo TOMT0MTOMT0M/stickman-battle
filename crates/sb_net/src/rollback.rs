@@ -423,28 +423,47 @@ mod tests {
         let before = game.clone();
         let cell = GameStateCell::default();
         let empty = GameStateCell::default();
-        let failing: [Vec<Request<Tally>>; 4] = [
-            vec![advance(&[right(), right()]), advance(&[right()])],
-            vec![
-                save(&cell, 1),
-                advance(&[right(), right()]),
-                load(&empty, 1),
-            ],
-            vec![
-                save(&cell, 1),
-                advance(&[right(), right()]),
-                load(&cell, 1),
-                advance(&[jump(), jump()]),
-                save(&cell, 3),
-            ],
-            vec![
-                load(&cell, 1),
-                advance(&[right(), right()]),
-                advance(&[right(), right(), right()]),
-            ],
+        let failing: [(Vec<Request<Tally>>, RollbackError); 4] = [
+            (
+                vec![advance(&[right(), right()]), advance(&[right()])],
+                RollbackError::InputCount {
+                    expected: 2,
+                    got: 1,
+                },
+            ),
+            (
+                vec![
+                    save(&cell, 1),
+                    advance(&[right(), right()]),
+                    load(&empty, 1),
+                ],
+                RollbackError::EmptyCell { frame: 1 },
+            ),
+            (
+                vec![
+                    save(&cell, 1),
+                    advance(&[right(), right()]),
+                    load(&cell, 1),
+                    advance(&[jump(), jump()]),
+                    save(&cell, 3),
+                ],
+                RollbackError::SaveFrame { frame: 3, step: 2 },
+            ),
+            (
+                vec![
+                    load(&cell, 1),
+                    advance(&[right(), right()]),
+                    advance(&[right(), right(), right()]),
+                ],
+                RollbackError::InputCount {
+                    expected: 2,
+                    got: 3,
+                },
+            ),
         ];
-        for requests in failing {
-            assert!(apply_requests(&mut game, 2, requests).is_err());
+        // Each list fails at its last request, after earlier ones changed the game.
+        for (requests, error) in failing {
+            assert_eq!(apply_requests(&mut game, 2, requests), Err(error));
             assert_eq!(game, before);
         }
     }
