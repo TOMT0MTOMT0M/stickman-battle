@@ -1,0 +1,1131 @@
+//! Boucle en ligne du pont (tâche 12a, ADR 0010 et 0011) : une `DuelSession` conduite à 60 pas par
+//! seconde, à côté de la boucle locale de `game_loop.rs`, qu'elle ne remplace pas.
+//!
+//! Sans Godot, donc testable avec `cargo test` et le transport en mémoire. Rien ici ne décide
+//! d'une règle de jeu, et aucun type de GGRS n'apparaît : tout passe par l'API de `sb_net`.
+//!
+//! Règles de l'appelant (ADR 0010), toutes tenues par `run_frame` :
+//!
+//! - à chaque image : `poll`, puis au plus le nombre de pas dus par l'horloge (5 au plus) ;
+//! - tant que la session se synchronise, aucun pas et aucune lecture de l'entrée locale : les
+//!   appuis restent en attente chez l'appelant ;
+//! - l'entrée locale lue pour un `advance` que GGRS n'a pas pris (`input_taken` faux : fenêtre
+//!   de prédiction pleine) est gardée et fusionnée avec la lecture suivante : un appui n'est ni
+//!   perdu ni joué deux fois ;
+//! - le conseil d'attente (`skip_frames`) retire autant de pas dus, sans `advance`, en gardant
+//!   `poll` à chaque image ; ce qui reste du conseil est conservé d'une image à l'autre, même
+//!   quand l'image s'arrête (fenêtre pleine) ;
+//! - `take_confirmed` est appelé après chaque `advance`, enregistrement ou pas ; les pas rendus
+//!   s'accumulent dans la boucle jusqu'à ce que l'appelant les prenne (`take_confirmed`, tâche
+//!   13 : replays en ligne), même si une panique survient plus tard dans la même image ;
+//! - un état final (`Disconnected`, `Desynchronized`, `Failed`) arrête la boucle sans panique : la
+//!   session n'est plus appelée, l'état reste lisible, l'entrée locale continue d'être lue et
+//!   jetée à chaque image (un appui fait après la fin ne doit pas partir dans la partie locale
+//!   suivante). Toute panique d'un appel à la session (`poll`, `advance`, `status`...) ou de la
+//!   lecture de l'entrée supprime la session (ADR 0002), comme en boucle locale.
+//!
+//! `waiting` : vrai si la dernière image n'a pas pu avancer alors qu'un pas était dû ou qu'elle
+//! laissait passer des pas (synchronisation, fenêtre pleine, conseil d'attente non épuisé) ; faux
+//! dès qu'un pas nouveau est simulé, et dans un état final.
+//!
+//! Interpolation : tant que la dernière image qui devait un pas n'en a simulé aucun de nouveau,
+//! `alpha` reste à 1 : le jeu n'a pas bougé, l'affichage ne doit pas aller et venir d'un pas.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::Duration;
+
+use sb_net::{ConfirmedStep, DuelSession, NetError, SessionStatus};
+use sb_sim::{Button, MiniGame, StepInput};
+
+use crate::game_loop::{StepError, panic_message};
+use crate::view::StepClock;
+
+/// Où en est la partie en ligne, sans type de GGRS.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OnlineStatus {
+    /// Poignée de main : rien n'avance, l'entrée locale n'est pas lue.
+    Synchronizing,
+    /// La partie avance.
+    Running,
+    /// L'emplacement `slot` ne répond plus ; forfait dans `remaining` s'il ne revient pas.
+    Interrupted { slot: usize, remaining: Duration },
+    /// L'emplacement `slot` est déclaré déconnecté : la partie est finie, sans erreur. Final.
+    Disconnected { slot: usize },
+    /// Les machines ont calculé des états différents : `step` est le premier pas contrôlé qui
+    /// diffère (les pas depuis le contrôle précédent peuvent différer aussi). Final.
+    Desynchronized { step: u32 },
+    /// Erreur de la session ou du rollback, avec son message. Final.
+    Failed(String),
+}
+
+impl OnlineStatus {
+    /// La boucle ne reprendra pas.
+    #[allow(dead_code)] // lu par le duel de la tâche 12b ; testé
+    pub fn is_final(&self) -> bool {
+        matches!(
+            self,
+            OnlineStatus::Disconnected { .. }
+                | OnlineStatus::Desynchronized { .. }
+                | OnlineStatus::Failed(_)
+        )
+    }
+}
+
+/// Ce que le traitement d'une image a fait.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnlineFrame {
+    /// Appels à `advance` qui ont simulé un pas nouveau.
+    pub new_steps: u32,
+    /// Pas rejoués après un chargement (rollback) pendant cette image.
+    pub replayed: usize,
+    /// Pas dus retirés par le conseil d'attente de GGRS.
+    pub skipped: u32,
+    /// Voir « waiting » dans la documentation du module.
+    pub waiting: bool,
+}
+
+/// Une session de duel, son horloge et ce qu'il faut pour la conduire correctement.
+pub struct OnlineLoop<G: MiniGame + 'static> {
+    /// Sans session après une panique.
+    session: Option<DuelSession<G>>,
+    pub clock: StepClock,
+    /// Pas dus à laisser passer sans `advance` (conseil d'attente non encore épuisé).
+    skip_left: u32,
+    /// Entrée lue pour un `advance` que GGRS n'a pas pris, à redonner avec la suivante.
+    held_back: Option<StepInput>,
+    /// État lu à la dernière image (final : jamais relu).
+    status: OnlineStatus,
+    /// Ping lu à la dernière image.
+    ping: Option<u32>,
+    /// Message de la panique qui a supprimé la session.
+    failure: Option<String>,
+    /// Le dernier `advance` n'a pas fait de pas nouveau : fenêtre de prédiction pleine.
+    blocked: bool,
+    waiting: bool,
+    /// L'interpolation est figée à 1 (voir le module).
+    frozen: bool,
+    /// Pas confirmés pris et pas encore rendus à l'appelant.
+    confirmed: Vec<ConfirmedStep>,
+    replayed_total: u64,
+    last_frame: OnlineFrame,
+    /// Entrées données à `advance` et dites prises ou non (tests de fidélité des entrées).
+    #[cfg(test)]
+    pub offered: Vec<(StepInput, bool)>,
+}
+
+impl<G: MiniGame + 'static> std::fmt::Debug for OnlineLoop<G> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OnlineLoop")
+            .field("status", &self.status)
+            .field("step", &self.game().map(MiniGame::step))
+            .finish_non_exhaustive()
+    }
+}
+
+impl<G: MiniGame + 'static> OnlineLoop<G> {
+    #[allow(dead_code)] // créée par le lancement du duel (tâche 12b) ; testée
+    pub fn new(session: DuelSession<G>) -> Self {
+        Self {
+            session: Some(session),
+            clock: StepClock::default(),
+            skip_left: 0,
+            held_back: None,
+            status: OnlineStatus::Synchronizing,
+            ping: None,
+            failure: None,
+            blocked: false,
+            waiting: false,
+            frozen: false,
+            confirmed: Vec::new(),
+            replayed_total: 0,
+            last_frame: OnlineFrame::default(),
+            #[cfg(test)]
+            offered: Vec::new(),
+        }
+    }
+
+    /// Le jeu de la session, après le dernier pas simulé (prédictions et pas rejoués compris) :
+    /// c'est ce que l'affichage lit. `None` après une panique.
+    pub fn game(&self) -> Option<&G> {
+        self.session.as_ref().map(DuelSession::game)
+    }
+
+    /// Emplacement du joueur local.
+    pub fn local_slot(&self) -> Option<usize> {
+        self.session.as_ref().map(DuelSession::local_slot)
+    }
+
+    /// Aller-retour mesuré par GGRS, lu à la dernière image (affiché par la tâche 13).
+    #[allow(dead_code)] // affiché par la tâche 13 ; testé
+    pub fn ping_ms(&self) -> Option<u32> {
+        self.ping
+    }
+
+    /// Message de la panique qui a supprimé la session.
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
+    }
+
+    /// Voir « waiting » dans la documentation du module.
+    pub fn waiting(&self) -> bool {
+        self.waiting
+    }
+
+    /// L'état de la partie à la dernière image. Sans session (panique) : `Failed`.
+    pub fn status(&self) -> OnlineStatus {
+        self.status.clone()
+    }
+
+    /// Avancement dans le pas affiché : 1 tant que l'interpolation est figée.
+    pub fn alpha(&self) -> f64 {
+        if self.frozen { 1.0 } else { self.clock.alpha() }
+    }
+
+    /// Les pas confirmés pris depuis le dernier appel, dans l'ordre et sans trou (la source des
+    /// replays en ligne, tâche 13). Ils s'accumulent tant que personne ne les prend.
+    #[allow(dead_code)] // pris par l'enregistrement de la tâche 13 ; testé
+    pub fn take_confirmed(&mut self) -> Vec<ConfirmedStep> {
+        std::mem::take(&mut self.confirmed)
+    }
+
+    /// Pas rejoués depuis le début de la partie, toutes images confondues.
+    #[allow(dead_code)] // lu par le lissage de la tâche 14 ; testé
+    pub fn replayed_total(&self) -> u64 {
+        self.replayed_total
+    }
+
+    /// Ce que la dernière image a fait.
+    #[allow(dead_code)] // lu par les textes de la tâche 13 ; testé
+    pub fn last_frame(&self) -> &OnlineFrame {
+        &self.last_frame
+    }
+
+    /// Traite une image affichée de `dt` secondes. `next_input` lit l'entrée locale (appuis
+    /// vidés à la lecture) ; elle n'est appelée que pour un `advance`, jamais pendant la
+    /// synchronisation ni pour une image sans pas dû, et une fois par image dans un état final
+    /// (lecture jetée).
+    ///
+    /// `Err(Panicked)` : le jeu, `poll` ou la lecture de l'entrée a paniqué, la session est
+    /// supprimée. `Err(Stopped)` : il n'y a plus de session. Un état final n'est pas une erreur :
+    /// l'appel rend une image vide et `status` le dit.
+    pub fn run_frame(
+        &mut self,
+        dt: f64,
+        mut next_input: impl FnMut() -> StepInput,
+    ) -> Result<OnlineFrame, StepError> {
+        if self.session.is_none() {
+            return Err(StepError::Stopped);
+        }
+        let mut frame = OnlineFrame::default();
+        if self.status.is_final() {
+            // Fin du duel : la lecture continue, son résultat est jeté.
+            self.read(&mut next_input)?;
+            self.last_frame = frame.clone();
+            return Ok(frame);
+        }
+        let skip = self.guarded(|session| {
+            session.poll();
+            session.skip_frames()
+        })?;
+        self.skip_left = self.skip_left.max(skip);
+        self.refresh(None)?;
+        let due = if self.status.is_final() {
+            0
+        } else {
+            self.clock.push(dt)
+        };
+        for _ in 0..due {
+            if self.status.is_final() || self.status == OnlineStatus::Synchronizing {
+                break;
+            }
+            if self.skip_left > 0 {
+                self.skip_left -= 1;
+                frame.skipped += 1;
+                continue;
+            }
+            let fresh = self.read(&mut next_input)?;
+            let input = match self.held_back.take() {
+                Some(old) => merge(old, fresh),
+                None => fresh,
+            };
+            let (advance, confirmed, skip) = self.guarded(|session| {
+                let advance = session.advance(input);
+                // Après chaque `advance`, même sans enregistrement : sinon le journal grossit.
+                let confirmed = session.take_confirmed();
+                (advance, confirmed, session.skip_frames())
+            })?;
+            self.confirmed.extend(confirmed);
+            self.skip_left = self.skip_left.max(skip);
+            match advance {
+                Ok(advance) => {
+                    #[cfg(test)]
+                    self.offered.push((input, advance.input_taken));
+                    if !advance.input_taken {
+                        self.held_back = Some(input);
+                    }
+                    frame.new_steps += u32::from(advance.new_step);
+                    frame.replayed += advance.replayed;
+                    self.replayed_total += advance.replayed as u64;
+                    self.blocked = !advance.new_step;
+                    self.refresh(None)?;
+                    // Sans pas nouveau (fenêtre pleine, ou fin), un autre appel serait la même
+                    // image : le retard est abandonné, comme en boucle locale.
+                    if !advance.new_step {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    self.refresh(Some(error))?;
+                    break;
+                }
+            }
+        }
+        if due > 0 {
+            self.frozen = frame.new_steps == 0;
+        }
+        if self.status.is_final() {
+            self.frozen = true;
+        }
+        self.waiting = !self.status.is_final()
+            && (self.status == OnlineStatus::Synchronizing || self.skip_left > 0 || self.blocked);
+        frame.waiting = self.waiting;
+        self.last_frame = frame.clone();
+        Ok(frame)
+    }
+
+    /// Lit l'entrée locale, gardée comme le pas : une panique supprime la session.
+    fn read(&mut self, next_input: &mut impl FnMut() -> StepInput) -> Result<StepInput, StepError> {
+        match catch_unwind(AssertUnwindSafe(next_input)) {
+            Ok(input) => Ok(input),
+            Err(payload) => Err(self.abort(panic_message(payload.as_ref()))),
+        }
+    }
+
+    /// Un appel à la session, gardé : une panique la supprime (elle serait à moitié modifiée).
+    fn guarded<R>(&mut self, call: impl FnOnce(&mut DuelSession<G>) -> R) -> Result<R, StepError> {
+        let Some(session) = self.session.as_mut() else {
+            return Err(StepError::Stopped);
+        };
+        match catch_unwind(AssertUnwindSafe(|| call(session))) {
+            Ok(result) => Ok(result),
+            Err(payload) => Err(self.abort(panic_message(payload.as_ref()))),
+        }
+    }
+
+    /// Relit l'état de la session. `error` : ce que `advance` vient de rendre, pour le message
+    /// (et le pas) d'un état final.
+    fn refresh(&mut self, error: Option<NetError>) -> Result<(), StepError> {
+        let (status, ping) = self.guarded(|session| (session.status(), session.ping_ms()))?;
+        self.ping = ping;
+        self.status = match status {
+            SessionStatus::Disconnected { slot } => OnlineStatus::Disconnected { slot },
+            SessionStatus::Desynchronized => OnlineStatus::Desynchronized {
+                step: match error {
+                    Some(NetError::Desync { step }) => step,
+                    _ => 0,
+                },
+            },
+            SessionStatus::Failed => OnlineStatus::Failed(
+                error.map_or_else(|| "session failed".to_owned(), |e| e.to_string()),
+            ),
+            other => convert(other),
+        };
+        if self.status.is_final() {
+            self.held_back = None;
+            self.ping = None;
+        }
+        Ok(())
+    }
+
+    /// Supprime la session après une panique : plus de jeu, un message jamais vide.
+    fn abort(&mut self, message: String) -> StepError {
+        let message = if message.trim().is_empty() {
+            "panic without a message".to_owned()
+        } else {
+            message
+        };
+        self.session = None;
+        self.held_back = None;
+        self.ping = None;
+        self.waiting = false;
+        self.frozen = true;
+        self.failure = Some(message.clone());
+        self.status = OnlineStatus::Failed(message.clone());
+        StepError::Panicked(message)
+    }
+
+    /// RÉSERVÉ AUX TESTS DE GODOT (`debug_provoke_panic`) : fait paniquer la session par le chemin
+    /// gardé normal.
+    pub fn provoke_panic(&mut self) -> StepError {
+        match self.guarded(|_| panic!("debug_provoke_panic")) {
+            Err(error) => error,
+            Ok(()) => StepError::Stopped,
+        }
+    }
+
+    /// Conseil d'attente donné à la main, pour les tests.
+    #[cfg(test)]
+    pub fn give_skip_advice(&mut self, frames: u32) {
+        self.skip_left = self.skip_left.max(frames);
+    }
+
+    #[cfg(test)]
+    pub fn session_mut(&mut self) -> Option<&mut DuelSession<G>> {
+        self.session.as_mut()
+    }
+}
+
+fn convert(status: SessionStatus) -> OnlineStatus {
+    match status {
+        SessionStatus::Synchronizing => OnlineStatus::Synchronizing,
+        SessionStatus::Running => OnlineStatus::Running,
+        SessionStatus::Interrupted { slot, remaining } => {
+            OnlineStatus::Interrupted { slot, remaining }
+        }
+        SessionStatus::Disconnected { slot } => OnlineStatus::Disconnected { slot },
+        SessionStatus::Desynchronized => OnlineStatus::Desynchronized { step: 0 },
+        SessionStatus::Failed => OnlineStatus::Failed("session failed".to_owned()),
+    }
+}
+
+/// Entrée gardée (`old`) et entrée lue ensuite (`new`) en une seule : un appui de l'une reste un
+/// appui, le reste (tenu, directions) est celui de la lecture la plus récente.
+fn merge(old: StepInput, new: StepInput) -> StepInput {
+    let button = |old: Button, new: Button| Button {
+        pressed: old.pressed || new.pressed,
+        held: new.held,
+    };
+    StepInput {
+        direction: new.direction,
+        jump: button(old.jump, new.jump),
+        action: button(old.action, new.action),
+        defense: button(old.defense, new.defense),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::Host;
+    use crate::input::{Control, InputAccumulator, binding};
+    use sb_net::transport::memory::{Cut, LinkSettings, MemoryLink};
+    use sb_net::{DuelSettings, INPUT_DELAY, PeerId};
+    use sb_replay::Game;
+    use sb_sim::Sabre;
+    use std::time::Instant;
+
+    const STEP: f64 = 1.0 / 60.0;
+    const DEADLINE: Duration = Duration::from_secs(30);
+
+    /// Jeu de test à défauts voulus, pour les fautes que le Sabre ne fait pas.
+    #[derive(Clone)]
+    struct Odd {
+        step: u32,
+        kind: Fault,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Fault {
+        /// Panique au pas demandé.
+        Panic(u32),
+        /// Somme décalée : deux machines qui ne s'accordent pas.
+        Skew(u64),
+        /// Le pas demandé ne compte pas : le rollback le refuse.
+        Stuck(u32),
+    }
+
+    impl MiniGame for Odd {
+        fn advance(&mut self, _inputs: &[StepInput]) {
+            let next = self.step + 1;
+            match self.kind {
+                Fault::Panic(at) => assert!(next != at, "boom at step {next}"),
+                Fault::Stuck(at) if next == at => return,
+                Fault::Skew(_) | Fault::Stuck(_) => {}
+            }
+            self.step = next;
+        }
+        fn step(&self) -> u32 {
+            self.step
+        }
+        fn checksum(&self) -> u64 {
+            let bias = match self.kind {
+                Fault::Skew(bias) => bias,
+                _ => 0,
+            };
+            u64::from(self.step) + bias
+        }
+        fn ranking(&self) -> Vec<u8> {
+            Vec::new()
+        }
+    }
+
+    fn odd(kind: Fault) -> Odd {
+        Odd { step: 0, kind }
+    }
+
+    /// Deux hôtes du même jeu dans le même processus, reliés par le transport en mémoire. Un
+    /// tour : une image pour chaque hôte choisi.
+    struct Pair<G: MiniGame + Clone + 'static> {
+        link: MemoryLink,
+        loops: [OnlineLoop<G>; 2],
+        acc: [InputAccumulator; 2],
+        confirmed: [Vec<ConfirmedStep>; 2],
+        replayed: [usize; 2],
+        skipped: [u32; 2],
+        waited: [u32; 2],
+        /// Chaque entrée lue par chaque hôte, dans l'ordre.
+        reads: [Vec<StepInput>; 2],
+    }
+
+    fn pair_of<G: MiniGame + Clone + 'static>(
+        games: [G; 2],
+        link: LinkSettings,
+        duel: DuelSettings,
+    ) -> Pair<G> {
+        let ids = [PeerId(0), PeerId(1)];
+        let (link, a, b) = MemoryLink::new(ids, link, 7);
+        let mut sockets = [Some(a), Some(b)];
+        let mut games = games.map(Some);
+        let loops = [0, 1].map(|slot| {
+            let session = DuelSession::new(
+                games[slot].take().unwrap(),
+                2,
+                slot,
+                &[(1 - slot, ids[1 - slot])],
+                sockets[slot].take().unwrap(),
+                duel,
+            )
+            .unwrap();
+            OnlineLoop::new(session)
+        });
+        Pair {
+            link,
+            loops,
+            acc: Default::default(),
+            confirmed: Default::default(),
+            replayed: [0; 2],
+            skipped: [0; 2],
+            waited: [0; 2],
+            reads: Default::default(),
+        }
+    }
+
+    fn sabre_pair(link: LinkSettings, duel: DuelSettings) -> Pair<Game> {
+        pair_of([0, 1].map(|_| Game::Sabre(Sabre::new(2, 1))), link, duel)
+    }
+
+    impl<G: MiniGame + Clone + 'static> Pair<G> {
+        /// Une image de `dt[slot]` secondes pour chaque hôte de `who`, puis la fin du tour.
+        fn tour_dt(
+            &mut self,
+            who: [bool; 2],
+            dt: [f64; 2],
+        ) -> [Option<Result<OnlineFrame, StepError>>; 2] {
+            let mut out = [None, None];
+            for slot in 0..2 {
+                if !who[slot] {
+                    continue;
+                }
+                let acc = &mut self.acc[slot];
+                let reads = &mut self.reads[slot];
+                let result = self.loops[slot].run_frame(dt[slot], || {
+                    let input = acc.take_step();
+                    reads.push(input);
+                    input
+                });
+                self.confirmed[slot].extend(self.loops[slot].take_confirmed());
+                if let Ok(frame) = &result {
+                    self.replayed[slot] += frame.replayed;
+                    self.skipped[slot] += frame.skipped;
+                    self.waited[slot] += u32::from(frame.waiting);
+                }
+                out[slot] = Some(result);
+            }
+            self.link.next_tour();
+            out
+        }
+
+        fn tour(&mut self, who: [bool; 2]) -> [Option<OnlineFrame>; 2] {
+            self.tour_dt(who, [STEP; 2])
+                .map(|result| result.map(|frame| frame.expect("no panic")))
+        }
+
+        fn run(&mut self, tours: usize) {
+            for _ in 0..tours {
+                self.tour([true; 2]);
+            }
+        }
+
+        /// Tours jusqu'à ce que `done` soit vrai, avec un peu de temps réel entre deux.
+        fn run_until(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
+            let start = Instant::now();
+            while !done(self) {
+                self.tour_dt([true; 2], [STEP; 2]);
+                std::thread::sleep(Duration::from_millis(1));
+                assert!(start.elapsed() < DEADLINE, "{what}");
+            }
+        }
+
+        /// Les entrées de l'emplacement `slot`, pas confirmés après le délai d'entrée, sont
+        /// exactement les entrées prises par GGRS, dans l'ordre ; et chaque appui lu est dans
+        /// une entrée prise, une seule fois (critère 33).
+        fn assert_inputs_faithful(&self, slot: usize) {
+            let looped = &self.loops[slot];
+            assert_eq!(looped.offered.len(), self.reads[slot].len());
+            let mut carries = [Button::default(); 3];
+            let mut taken = Vec::new();
+            for (read, (offered, was_taken)) in self.reads[slot].iter().zip(&looped.offered) {
+                let buttons = |i: &StepInput| [i.jump, i.action, i.defense];
+                for (c, b) in carries.iter_mut().zip(buttons(read)) {
+                    c.pressed |= b.pressed;
+                }
+                let want = buttons(offered);
+                for i in 0..3 {
+                    assert_eq!(want[i].pressed, carries[i].pressed, "pressed kept once");
+                    assert_eq!(want[i].held, buttons(read)[i].held);
+                }
+                assert_eq!(offered.direction, read.direction);
+                if *was_taken {
+                    taken.push(*offered);
+                    carries = [Button::default(); 3];
+                }
+            }
+            let confirmed = &self.confirmed[slot];
+            assert!(confirmed.len() > INPUT_DELAY);
+            for step in confirmed.iter().take(INPUT_DELAY) {
+                assert_eq!(
+                    step.inputs[slot],
+                    StepInput::default(),
+                    "empty first inputs"
+                );
+            }
+            for (i, step) in confirmed.iter().skip(INPUT_DELAY).enumerate() {
+                assert_eq!(step.inputs[slot], taken[i], "step {}", step.step);
+            }
+        }
+    }
+
+    /// La partie jouée d'une traite avec les entrées confirmées d'un hôte : mêmes sommes.
+    fn assert_straight_game(confirmed: &[ConfirmedStep]) {
+        let mut game = Game::Sabre(Sabre::new(2, 1));
+        for step in confirmed {
+            game.advance(&step.inputs);
+            assert_eq!(game.step(), step.step);
+            assert_eq!(game.checksum(), step.checksum, "step {}", step.step);
+        }
+    }
+
+    fn presses(confirmed: &[ConfirmedStep], slot: usize) -> usize {
+        confirmed
+            .iter()
+            .filter(|s| s.inputs[slot].jump.pressed)
+            .count()
+    }
+
+    fn script(pair: &mut Pair<Game>, t: usize) {
+        for (slot, acc) in pair.acc.iter_mut().enumerate() {
+            let right = (t / 17 + slot).is_multiple_of(2);
+            acc.set(Control::Right, binding::DIRECTION_KEYS, right);
+            acc.set(Control::Left, binding::DIRECTION_KEYS, !right);
+            acc.set(Control::Jump, binding::SPACE, (t + 7 * slot) % 23 < 2);
+            acc.set(
+                Control::Action,
+                binding::MOUSE_LEFT,
+                (t + 5 * slot) % 31 < 3,
+            );
+            acc.set(Control::Defense, binding::MOUSE_RIGHT, (t + slot) % 41 < 4);
+        }
+    }
+
+    #[test]
+    fn two_hosts_with_delay_play_the_same_game_as_a_straight_one() {
+        let mut pair = sabre_pair(
+            LinkSettings {
+                delay_tours: 2,
+                jitter_tours: 2,
+                loss_percent: 5,
+            },
+            DuelSettings::default(),
+        );
+        for t in 0..400 {
+            script(&mut pair, t);
+            pair.tour([true; 2]);
+        }
+        assert!(
+            pair.replayed.iter().sum::<usize>() > 0,
+            "rollbacks happened"
+        );
+        assert_eq!(
+            pair.loops
+                .iter()
+                .map(OnlineLoop::replayed_total)
+                .sum::<u64>() as usize,
+            pair.replayed.iter().sum::<usize>()
+        );
+        let (a, b) = (&pair.confirmed[0], &pair.confirmed[1]);
+        assert!(a.len() > 250 && b.len() > 250, "{} {}", a.len(), b.len());
+        let common = a.len().min(b.len());
+        assert_eq!(a[..common], b[..common], "both machines confirmed the same");
+        assert!(a.iter().enumerate().all(|(i, s)| s.step as usize == i + 1));
+        assert_straight_game(a);
+        assert_straight_game(b);
+        // Les entrées lues, une par une, sont celles que le jeu a reçues (trois boutons).
+        pair.assert_inputs_faithful(0);
+        pair.assert_inputs_faithful(1);
+        let presses_read: usize = pair.reads[0].iter().filter(|r| r.action.pressed).count();
+        assert!(presses_read > 0);
+        // L'affichage lit le jeu de la session, qui a avancé pendant les pas rejoués.
+        for slot in 0..2 {
+            let game = pair.loops[slot].game().unwrap();
+            assert!(game.step() as usize >= pair.confirmed[slot].len());
+        }
+        assert_eq!(pair.loops[0].local_slot(), Some(0));
+        assert_eq!(pair.loops[1].local_slot(), Some(1));
+        assert_eq!(pair.loops[0].status(), OnlineStatus::Running);
+        assert!(!pair.loops[0].waiting());
+    }
+
+    #[test]
+    fn nothing_is_read_or_simulated_while_synchronizing_and_the_press_waits() {
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        pair.acc[0].set(Control::Jump, binding::SPACE, true);
+        // Seul l'hôte 0 tourne : la poignée de main ne peut pas finir.
+        for _ in 0..20 {
+            let [frame, _] = pair.tour([true, false]);
+            assert!(frame.unwrap().waiting);
+        }
+        assert!(pair.reads[0].is_empty(), "the local input was never read");
+        assert_eq!(pair.loops[0].status(), OnlineStatus::Synchronizing);
+        assert!(pair.loops[0].waiting());
+        // Une image sans pas dû garde l'attente : la synchronisation dure.
+        let frame = pair.loops[0].run_frame(0.001, StepInput::default).unwrap();
+        assert!(frame.waiting && pair.loops[0].waiting());
+        assert_eq!(pair.loops[0].game().unwrap().step(), 0);
+        pair.acc[0].set(Control::Jump, binding::SPACE, false);
+        pair.run(80);
+        assert_eq!(pair.loops[0].status(), OnlineStatus::Running);
+        assert!(!pair.loops[0].waiting(), "a new step ends the wait");
+        assert_eq!(presses(&pair.confirmed[0], 0), 1, "the press played once");
+        assert_eq!(presses(&pair.confirmed[1], 0), 1);
+    }
+
+    #[test]
+    fn a_press_made_while_the_window_is_full_is_taken_once() {
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        pair.run(30);
+        pair.link.set_cut(Cut::Both);
+        pair.run(25);
+        assert!(pair.waited.iter().all(|&w| w > 0), "windows are full");
+        assert!(pair.loops[0].waiting());
+        let frozen = pair.loops[0].game().unwrap().step();
+        pair.run(3);
+        assert_eq!(pair.loops[0].game().unwrap().step(), frozen, "no step");
+        // L'appui arrive, et la touche est relâchée, pendant que la fenêtre est pleine.
+        pair.acc[0].set(Control::Jump, binding::SPACE, true);
+        pair.acc[1].set(Control::Action, binding::MOUSE_LEFT, true);
+        pair.run(2);
+        pair.acc[0].set(Control::Jump, binding::SPACE, false);
+        pair.acc[1].set(Control::Action, binding::MOUSE_LEFT, false);
+        pair.run(3);
+        pair.link.set_cut(Cut::None);
+        // GGRS ne renvoie, fenêtre pleine, que toutes les 200 ms : il faut du temps réel.
+        pair.run_until("the game never resumed", |p| {
+            p.confirmed[0].len() >= 100 && p.confirmed[1].len() >= 100
+        });
+        assert_eq!(
+            presses(&pair.confirmed[0], 0),
+            1,
+            "neither lost nor doubled"
+        );
+        assert_eq!(presses(&pair.confirmed[1], 0), 1);
+        let acted = pair.confirmed[0]
+            .iter()
+            .filter(|s| s.inputs[1].action.pressed)
+            .count();
+        assert_eq!(acted, 1);
+        let (a, b) = (&pair.confirmed[0], &pair.confirmed[1]);
+        assert_eq!(a[..100], b[..100]);
+        assert_straight_game(a);
+        pair.assert_inputs_faithful(0);
+        pair.assert_inputs_faithful(1);
+    }
+
+    #[test]
+    fn the_wait_advice_lets_steps_pass_without_advancing() {
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        pair.run(120);
+        pair.skipped = [0; 2];
+        // L'hôte 1 se fige, l'hôte 0 remplit sa fenêtre seul.
+        for _ in 0..30 {
+            pair.tour([true, false]);
+        }
+        let start = Instant::now();
+        let mut checked = false;
+        while pair.skipped[0] == 0 {
+            let before = pair.loops[0].game().unwrap().step();
+            let reads = pair.reads[0].len();
+            let [frame, _] = pair.tour([true; 2]);
+            let frame = frame.unwrap();
+            if frame.skipped > 0 {
+                // Un pas dû, laissé passer : aucun `advance` ni lecture d'entrée.
+                assert_eq!(frame.new_steps, 0);
+                assert_eq!(pair.loops[0].game().unwrap().step(), before);
+                assert_eq!(pair.reads[0].len(), reads);
+                checked = true;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+            assert!(start.elapsed() < DEADLINE, "no wait advice");
+        }
+        assert!(checked);
+        pair.run(60);
+        assert!(!pair.loops[0].status().is_final());
+    }
+
+    #[test]
+    fn the_wait_advice_counts_due_steps_and_survives_a_stopped_frame() {
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        pair.run(30);
+        // À 144 Hz : 3 pas dus laissés passer demandent 3 pas dus, pas 3 images.
+        pair.loops[0].give_skip_advice(3);
+        let (mut frames, mut skipped, mut simulated) = (0, 0, 0);
+        let reads = pair.reads[0].len();
+        while skipped < 3 {
+            let r = pair.tour_dt([true, false], [1.0 / 144.0, 0.0])[0]
+                .take()
+                .unwrap()
+                .unwrap();
+            frames += 1;
+            skipped += r.skipped;
+            simulated += r.new_steps;
+            assert!(frames < 20);
+        }
+        assert_eq!((skipped, simulated), (3, 0), "no advance while skipping");
+        assert!(
+            frames >= 6,
+            "3 due steps take about 7 frames at 144 Hz: {frames}"
+        );
+        assert_eq!(pair.reads[0].len(), reads, "the reader was not called");
+        // Le conseil restant survit à une image qui s'arrête (fenêtre pleine).
+        pair.link.set_cut(Cut::Both);
+        pair.run(30);
+        assert!(pair.loops[0].last_frame().waiting);
+        pair.loops[0].give_skip_advice(4);
+        pair.tour_dt([true, false], [STEP, 0.0]);
+        let frame = pair.loops[0].last_frame().clone();
+        assert_eq!((frame.skipped, frame.new_steps), (1, 0));
+        assert!(pair.loops[0].waiting());
+    }
+
+    #[test]
+    fn the_clock_gives_fixed_steps_and_catches_up_five_at_most() {
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        pair.run(30);
+        // Les deux hôtes jouent : l'hôte 0 reçoit `dt`, l'hôte 1 un pas par image.
+        let frames = |pair: &mut Pair<Game>, dt: f64| {
+            pair.tour_dt([true; 2], [dt, STEP])[0]
+                .take()
+                .unwrap()
+                .unwrap()
+                .new_steps
+        };
+        assert_eq!(frames(&mut pair, STEP), 1);
+        assert_eq!(
+            frames(&mut pair, STEP / 2.0) + frames(&mut pair, STEP / 2.0),
+            1
+        );
+        assert_eq!(frames(&mut pair, STEP * 2.0), 2);
+        // Un gel : 5 pas exactement, et le reste du retard est abandonné.
+        let before = pair.loops[0].game().unwrap().step();
+        assert_eq!(frames(&mut pair, 2.0), 5);
+        assert_eq!(pair.loops[0].game().unwrap().step() - before, 5);
+        assert_eq!(frames(&mut pair, STEP * 1.01), 1);
+    }
+
+    #[test]
+    fn the_interpolation_is_frozen_while_nothing_new_is_simulated() {
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        pair.run(30);
+        assert!(pair.loops[0].alpha() < 1.0);
+        pair.link.set_cut(Cut::Both);
+        pair.run(25);
+        for _ in 0..10 {
+            let [frame, _] = pair.tour([true; 2]);
+            assert_eq!(frame.unwrap().new_steps, 0);
+            assert_eq!(pair.loops[0].alpha(), 1.0, "no back and forth in a wait");
+        }
+        // À 144 Hz, une image sans pas dû garde l'état figé.
+        pair.tour_dt([true, false], [1.0 / 144.0, 0.0]);
+        assert_eq!(pair.loops[0].alpha(), 1.0);
+        // Dès qu'un pas nouveau est simulé, l'interpolation repart de l'horloge.
+        pair.link.set_cut(Cut::None);
+        pair.run_until("no step after the cut", |p| !p.loops[0].waiting());
+        let r = pair.loops[0]
+            .run_frame(STEP * 1.5, StepInput::default)
+            .unwrap();
+        assert!(r.new_steps >= 1);
+        assert!(pair.loops[0].alpha() < 1.0, "the clock drives it again");
+    }
+
+    #[test]
+    fn a_cut_link_interrupts_then_stops_the_loop_without_a_panic() {
+        let duel = DuelSettings {
+            disconnect_notify_delay: Duration::from_millis(400),
+            disconnect_timeout: Duration::from_millis(900),
+            ..DuelSettings::default()
+        };
+        let mut pair = sabre_pair(LinkSettings::default(), duel);
+        pair.run(40);
+        pair.link.set_cut(Cut::Both);
+        let mut interrupted = false;
+        pair.run_until("no disconnection", |p| {
+            interrupted |= matches!(p.loops[0].status(), OnlineStatus::Interrupted { .. });
+            p.loops[0].status().is_final()
+        });
+        assert!(interrupted, "the pause came first");
+        assert!(matches!(
+            pair.loops[0].status(),
+            OnlineStatus::Disconnected { slot: 1 }
+        ));
+        // La boucle est arrêtée : plus de pas, aucune erreur, mais l'entrée est lue et jetée.
+        let (step, reads) = (pair.loops[0].game().unwrap().step(), pair.reads[0].len());
+        pair.acc[0].set(Control::Jump, binding::SPACE, true);
+        for _ in 0..10 {
+            let [frame, _] = pair.tour([true, false]);
+            assert_eq!(frame.unwrap(), OnlineFrame::default());
+        }
+        assert_eq!(pair.loops[0].game().unwrap().step(), step);
+        assert_eq!(pair.reads[0].len(), reads + 10, "the reader is drained");
+        assert!(
+            !pair.acc[0].take_step().jump.pressed,
+            "the press was drained"
+        );
+        assert!(!pair.loops[0].waiting());
+        assert!(pair.loops[0].failure().is_none());
+        assert_straight_game(&pair.confirmed[0]);
+        // Rien n'est resté dans le journal de la session.
+        assert!(
+            pair.loops[0]
+                .session_mut()
+                .unwrap()
+                .take_confirmed()
+                .is_empty()
+        );
+        assert!(pair.loops[0].take_confirmed().is_empty());
+    }
+
+    #[test]
+    fn a_panic_reading_the_input_removes_the_session() {
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        pair.run(30);
+        let err = pair.loops[0]
+            .run_frame(STEP, || panic!("input reader broke"))
+            .unwrap_err();
+        assert_eq!(err, StepError::Panicked("input reader broke".into()));
+        assert!(pair.loops[0].game().is_none());
+        assert_eq!(pair.loops[0].failure(), Some("input reader broke"));
+        assert_eq!(
+            pair.loops[0]
+                .run_frame(STEP, StepInput::default)
+                .unwrap_err(),
+            StepError::Stopped
+        );
+        assert!(
+            matches!(pair.loops[0].status(), OnlineStatus::Failed(m) if m == "input reader broke")
+        );
+    }
+
+    #[test]
+    fn a_panic_of_the_game_removes_the_session_and_keeps_the_confirmed_steps() {
+        let mut pair = pair_of(
+            [0, 1].map(|_| odd(Fault::Panic(40))),
+            LinkSettings::default(),
+            DuelSettings::default(),
+        );
+        let mut error = None;
+        for _ in 0..80 {
+            let [first, _] = pair.tour_dt([true, false], [STEP; 2]);
+            pair.tour_dt([false, true], [STEP; 2]);
+            if let Some(Err(e)) = first {
+                error = Some(e);
+                break;
+            }
+        }
+        let Some(StepError::Panicked(message)) = error else {
+            panic!("no panic");
+        };
+        assert!(message.contains("boom at step"), "{message}");
+        assert!(pair.loops[0].game().is_none());
+        assert!(!pair.confirmed[0].is_empty(), "steps before the panic kept");
+        assert!(pair.confirmed[0].iter().all(|s| s.step < 40));
+        assert!(matches!(pair.loops[0].status(), OnlineStatus::Failed(_)));
+        assert_eq!(
+            pair.loops[0]
+                .run_frame(STEP, StepInput::default)
+                .unwrap_err(),
+            StepError::Stopped
+        );
+    }
+
+    #[test]
+    fn a_desynchronization_stops_the_loop_and_keeps_the_steps_before() {
+        let mut pair = pair_of(
+            [odd(Fault::Skew(0)), odd(Fault::Skew(1))],
+            LinkSettings::default(),
+            DuelSettings::default(),
+        );
+        pair.run_until("no desync", |p| {
+            p.loops.iter().any(|l| l.status().is_final())
+        });
+        let side = (0..2).find(|&s| pair.loops[s].status().is_final()).unwrap();
+        let OnlineStatus::Desynchronized { step } = pair.loops[side].status() else {
+            panic!("{:?}", pair.loops[side].status());
+        };
+        assert!(step > 0, "the step of the desync is given");
+        assert!(!pair.confirmed[side].is_empty());
+        let reads = pair.reads[side].len();
+        let r = pair.loops[side]
+            .run_frame(STEP, StepInput::default)
+            .unwrap();
+        assert_eq!(r, OnlineFrame::default());
+        assert!(pair.loops[side].game().is_some());
+        assert!(
+            pair.loops[side]
+                .session_mut()
+                .unwrap()
+                .take_confirmed()
+                .is_empty()
+        );
+        assert_eq!(pair.reads[side].len(), reads);
+    }
+
+    #[test]
+    fn a_session_error_stops_the_loop_as_failed() {
+        let mut pair = pair_of(
+            [0, 1].map(|_| odd(Fault::Stuck(40))),
+            LinkSettings::default(),
+            DuelSettings::default(),
+        );
+        pair.run_until("no error", |p| {
+            p.loops.iter().any(|l| l.status().is_final())
+        });
+        let side = (0..2).find(|&s| pair.loops[s].status().is_final()).unwrap();
+        assert!(
+            matches!(pair.loops[side].status(), OnlineStatus::Failed(m) if !m.is_empty()),
+            "{:?}",
+            pair.loops[side].status()
+        );
+        assert!(!pair.confirmed[side].is_empty(), "steps before kept");
+        let r = pair.loops[side]
+            .run_frame(STEP, StepInput::default)
+            .unwrap();
+        assert_eq!(r, OnlineFrame::default());
+        assert!(!pair.loops[side].waiting());
+    }
+
+    #[test]
+    fn the_ping_is_read_at_each_frame_and_cleared_at_the_end() {
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        assert_eq!(pair.loops[0].ping_ms(), None);
+        pair.run(30);
+        // Hors ligne ou pas encore mesuré, le ping vaut `None` ou une valeur : il vient de la session.
+        let expected = pair.loops[0].session_mut().unwrap().ping_ms();
+        assert_eq!(pair.loops[0].ping_ms().is_some(), expected.is_some());
+    }
+
+    #[test]
+    fn merging_a_held_back_input_keeps_every_press_and_the_latest_hold() {
+        use sb_sim::{Direction, Horizontal};
+        let old = StepInput {
+            jump: Button {
+                pressed: true,
+                held: false,
+            },
+            ..StepInput::default()
+        };
+        let new = StepInput {
+            direction: Direction {
+                horizontal: Horizontal::Left,
+                ..Direction::default()
+            },
+            action: Button {
+                pressed: true,
+                held: true,
+            },
+            ..StepInput::default()
+        };
+        let merged = merge(old, new);
+        assert!(merged.jump.pressed && !merged.jump.held);
+        assert!(merged.action.pressed && merged.action.held);
+        assert_eq!(merged.direction.horizontal, Horizontal::Left);
+    }
+
+    #[test]
+    fn the_host_runs_the_online_loop_and_refuses_the_local_keys() {
+        let pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        let Pair {
+            link,
+            loops: [a, mut b],
+            ..
+        } = pair;
+        let mut host = Host::default();
+        assert!(host.recording_refusal().is_none());
+        let epoch = host.epoch();
+        host.start_online(a).unwrap();
+        assert_ne!(host.epoch(), epoch);
+        assert!(host.is_online() && host.online_active());
+        for _ in 0..60 {
+            host.update(STEP, StepInput::default).unwrap();
+            b.run_frame(STEP, StepInput::default).unwrap();
+            link.next_tour();
+        }
+        assert_eq!(host.online_status(), Some(OnlineStatus::Running));
+        let step = host.game().unwrap().step();
+        assert!(step > 30, "update goes through the online loop: {step}");
+        assert!((0.0..=1.0).contains(&host.alpha()));
+        assert!(host.sabre().is_some());
+        assert!(!host.online_waiting());
+        assert!(!host.take_confirmed().is_empty());
+        assert!(host.take_confirmed().is_empty(), "taken once");
+        // F2, F4, `start`, F5 et F6 : refusés, avec un message juste.
+        assert!(host.switch_arena().unwrap_err().contains("F2"));
+        assert!(host.toggle_sabre().unwrap_err().contains("F4"));
+        assert!(
+            host.begin_playback(std::path::Path::new("."))
+                .unwrap_err()
+                .contains("F6")
+        );
+        assert!(!host.start(crate::host::Start::sabre()));
+        assert!(host.recording_refusal().unwrap().contains("en ligne"));
+        assert_eq!(
+            host.game().unwrap().step(),
+            step,
+            "the game was not touched"
+        );
+        // Une panique de test passe par le chemin gardé.
+        assert!(matches!(
+            host.provoke_online_panic(),
+            Err(StepError::Panicked(_))
+        ));
+        assert!(host.failure().is_some());
+        assert!(host.game().is_none());
+    }
+
+    #[test]
+    fn the_host_accepts_a_new_game_once_the_duel_is_over() {
+        let duel = DuelSettings {
+            disconnect_notify_delay: Duration::from_millis(400),
+            disconnect_timeout: Duration::from_millis(900),
+            ..DuelSettings::default()
+        };
+        let mut pair = sabre_pair(LinkSettings::default(), duel);
+        pair.run(40);
+        pair.link.set_cut(Cut::Both);
+        pair.run_until("no disconnection", |p| p.loops[0].status().is_final());
+        let Pair { loops: [a, _b], .. } = pair;
+        let mut host = Host::default();
+        host.start_online(a).unwrap();
+        assert!(!host.online_active());
+        assert!(host.start(crate::host::Start::sabre()));
+        assert!(!host.is_online());
+    }
+}

@@ -8,6 +8,7 @@ use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, StepInput, Vertic
 use crate::game_loop::StepError;
 use crate::host::{Host, Shown, Start};
 use crate::input_reader::InputReader;
+use crate::online_loop::OnlineStatus;
 use crate::recording;
 use crate::sabre_display;
 use crate::skeleton;
@@ -160,11 +161,15 @@ impl SimDisplay {
     fn update(&mut self, delta: f64, reader: Option<Gd<InputReader>>) -> bool {
         let mut reader = reader;
         let test_input = &mut self.test_input;
+        let online = self.host.is_online();
         let result = match self.host.lp_mut() {
-            None => return false,
+            None if !online => return false,
             // Même chemin gardé que les vrais pas : un nombre d'entrées faux fait paniquer la partie.
             Some(lp) if std::mem::take(&mut self.provoke_panic) => lp.session.advance(&[]),
-            Some(_) => self
+            None if online && std::mem::take(&mut self.provoke_panic) => {
+                self.host.provoke_online_panic()
+            }
+            _ => self
                 .host
                 .update(delta, || next_input(test_input, reader.as_mut())),
         };
@@ -244,6 +249,9 @@ impl SimDisplay {
     #[func]
     fn save_recording(&self, dir: GString) -> VarDictionary {
         let outcome = match self.host.lp() {
+            _ if self.host.recording_refusal().is_some() => {
+                Err(self.host.recording_refusal().unwrap_or_default().to_owned())
+            }
             _ if self.host.is_replaying() => {
                 Err("Rien n'est écrit : une relecture est en cours.".to_owned())
             }
@@ -306,6 +314,39 @@ impl SimDisplay {
             .ok()
             .and_then(|bytes| sb_replay::Replay::from_bytes(&bytes).ok())
             .is_some_and(|read| read == replay)
+    }
+
+    /// État de la partie en ligne : `offline` (pas de duel), `synchronizing`, `running`,
+    /// `interrupted`, `disconnected`, `desynchronized` ou `failed`. Les trois derniers sont
+    /// finals : la boucle ne reprend pas. Les textes viennent de la tâche 13.
+    #[func]
+    fn online_status(&self) -> GString {
+        let name = match self.host.online_status() {
+            None => "offline",
+            Some(OnlineStatus::Synchronizing) => "synchronizing",
+            Some(OnlineStatus::Running) => "running",
+            Some(OnlineStatus::Interrupted { .. }) => "interrupted",
+            Some(OnlineStatus::Disconnected { .. }) => "disconnected",
+            Some(OnlineStatus::Desynchronized { .. }) => "desynchronized",
+            Some(OnlineStatus::Failed(_)) => "failed",
+        };
+        GString::from(name)
+    }
+
+    /// La boucle en ligne attend-elle : synchronisation, fenêtre de prédiction pleine ou conseil
+    /// d'attente de GGRS ? Faux hors ligne et dans un état final. L'interpolation est alors figée.
+    #[func]
+    fn online_waiting(&self) -> bool {
+        self.host.online_waiting()
+    }
+
+    /// Emplacement du joueur local dans le duel en ligne, -1 hors ligne.
+    #[func]
+    fn online_local_slot(&self) -> i64 {
+        self.host
+            .online()
+            .and_then(|online| online.local_slot())
+            .map_or(-1, |slot| slot as i64)
     }
 
     /// Message de la panique qui a arrêté la partie, vide tant que tout va bien.
