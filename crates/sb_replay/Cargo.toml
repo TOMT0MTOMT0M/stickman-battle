@@ -8,5 +8,8 @@ publish.workspace = true
 [lints.rust]
 unsafe_code = "forbid"
 
+[lints.clippy]
+float_arithmetic = "forbid"
+
 [dependencies]
 sb_sim.workspace = true
