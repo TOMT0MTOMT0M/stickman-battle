@@ -3,10 +3,10 @@
 //! Deux sessions reliées par le transport en mémoire ; conduite : `common/duel.rs`.
 //!
 //! Les délais de GGRS se mesurent en temps réel. Les tests passent des délais courts par
-//! `DuelSettings` (interruption après 400 ms, déconnexion après 2 s quand le test l'attend) et
+//! `DuelSettings` (interruption après 400 ms, déconnexion après 3 s quand le test l'attend) et
 //! attendent chaque état sans durée fixe, jusqu'à une échéance large : aucun test ne dépend
 //! d'une marge serrée. 400 ms, c'est le double de l'écart entre deux messages de maintien de
-//! GGRS quand le jeu est bloqué ; 1,6 s séparent l'interruption de la déconnexion, pour qu'une
+//! GGRS quand le jeu est bloqué ; 2,6 s séparent l'interruption de la déconnexion, pour qu'une
 //! machine lente voie la première avant la seconde.
 
 mod common;
@@ -37,8 +37,8 @@ const DEADLINE: Duration = Duration::from_secs(60);
 /// Silence after which GGRS signals an interruption, in these tests.
 const NOTIFY: Duration = Duration::from_millis(400);
 
-/// Silence after which GGRS declares a disconnection, in the tests that wait for it.
-const SHORT_TIMEOUT: Duration = Duration::from_secs(2);
+/// Silence (or blocking) after which a disconnection is declared, in the tests that wait for it.
+const SHORT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Steps played before a cut.
 const BEFORE_CUT: u32 = 200;
@@ -197,12 +197,12 @@ fn the_game_resumes_after_a_cut_both_ways() {
     the_game_resumes_after(Cut::Both, &[0, 1]);
 }
 
-// Critère 35 : le bout 1 cesse de recevoir (l'autre sens reste ouvert), il est interrompu, puis
-// la partie reprend. Rien n'est vérifié sur l'état du bout 0 pendant la coupure : il reçoit
-// toujours, mais une machine lente peut laisser passer 400 ms entre deux messages.
+// Critère 35 : le bout 1 cesse de recevoir (l'autre sens reste ouvert). Il est interrompu par
+// le silence ; le bout 0, qui reçoit toujours, par le blocage de sa fenêtre pleine. Puis la
+// partie reprend.
 #[test]
 fn the_game_resumes_after_a_side_stopped_receiving() {
-    the_game_resumes_after(Cut::Toward(PeerId(1)), &[1]);
+    the_game_resumes_after(Cut::Toward(PeerId(1)), &[0, 1]);
 }
 
 /// What a side was seen in, in order, without repeats: `Interrupted` counted once whatever its
@@ -214,35 +214,58 @@ enum Seen {
     Disconnected,
 }
 
-// Critère 36 : coupure dans les deux sens. Chaque bout passe à « interrompu », avec un temps
-// restant d'au plus 1,6 s, puis à « déconnecté » de l'autre emplacement. Ensuite le jeu
-// n'avance plus : `advance` rend `Ok` sans pas ni entrée prise, plus aucun pas confirmé, plus
-// de ping. Les pas rendus avant sont ceux de la partie jouée d'une traite.
-#[test]
-fn a_silent_peer_is_interrupted_then_disconnected_and_the_game_stops() {
+/// Critère 36, after a cut of `cut`. Each side goes from `Running` to `Interrupted` then to
+/// `Disconnected` of the other slot. The remaining time is above 0 at its first reading, at most
+/// 2.6 s, and goes down with time. Then the game no longer advances: `advance` gives `Ok`
+/// without a step nor an input taken, no step is confirmed any more, no ping. The steps given
+/// before are those of the game played straight through. If `still_receiving` names a side, it
+/// is interrupted while the other side is still in game: by its own blocking, not because the
+/// other side fell silent after declaring its disconnection.
+fn a_peer_cut_off_is_interrupted_then_disconnected(cut: Cut, still_receiving: Option<usize>) {
+    let context = format!("{cut:?}");
     let mut duel = duel(settings(SHORT_TIMEOUT), INPUTS);
     duel.play_until(BEFORE_CUT, DEADLINE, |_| [Behaviour::Play; 2]);
 
-    duel.link.set_cut(Cut::Both);
+    duel.link.set_cut(cut);
     let mut seen = [vec![Seen::Running], vec![Seen::Running]];
-    let mut shortest = [Duration::MAX; 2];
+    let mut first_remaining: [Option<Duration>; 2] = [None; 2];
+    let mut decreasing = [false; 2];
+    let mut other_in_game = [false; 2];
     tour_until(&mut duel, [Behaviour::Play; 2], "disconnection", |duel| {
         for (slot, side) in duel.sides.iter().enumerate() {
+            let other_playing = in_game(duel.sides[1 - slot].session.status());
             let now = match side.session.status() {
                 SessionStatus::Running => Seen::Running,
                 SessionStatus::Interrupted {
                     slot: other,
                     remaining,
                 } => {
-                    assert_eq!(other, 1 - slot);
-                    shortest[slot] = shortest[slot].min(remaining);
+                    assert_eq!(other, 1 - slot, "{context}");
+                    if first_remaining[slot].is_none() {
+                        assert!(remaining > Duration::ZERO, "{context}: side {slot}");
+                        assert!(
+                            remaining <= SHORT_TIMEOUT - NOTIFY,
+                            "{context}: side {slot}, {remaining:?} left"
+                        );
+                        first_remaining[slot] = Some(remaining);
+                        other_in_game[slot] = other_playing;
+                        // Le temps restant suit l'horloge, sans appel à la session.
+                        std::thread::sleep(Duration::from_millis(100));
+                        let SessionStatus::Interrupted {
+                            remaining: later, ..
+                        } = side.session.status()
+                        else {
+                            panic!("{context}: side {slot} left the interruption without a call")
+                        };
+                        decreasing[slot] = later < remaining;
+                    }
                     Seen::Interrupted
                 }
                 SessionStatus::Disconnected { slot: other } => {
-                    assert_eq!(other, 1 - slot);
+                    assert_eq!(other, 1 - slot, "{context}");
                     Seen::Disconnected
                 }
-                status => panic!("side {slot}: {status:?}"),
+                status => panic!("{context}: side {slot}, {status:?}"),
             };
             if seen[slot].last() != Some(&now) {
                 seen[slot].push(now);
@@ -255,17 +278,19 @@ fn a_silent_peer_is_interrupted_then_disconnected_and_the_game_stops() {
         assert_eq!(
             seen[slot],
             [Seen::Running, Seen::Interrupted, Seen::Disconnected],
-            "side {slot}"
+            "{context}: side {slot}"
         );
+        assert!(decreasing[slot], "{context}: side {slot}");
+    }
+    if let Some(slot) = still_receiving {
         assert!(
-            shortest[slot] <= SHORT_TIMEOUT - NOTIFY,
-            "side {slot}: {:?} left",
-            shortest[slot]
+            other_in_game[slot],
+            "{context}: side {slot} was interrupted only once the other side stopped"
         );
     }
 
     let steps = [duel.sides[0].step(), duel.sides[1].step()];
-    let taken = assert_taken_steps_are_the_truth(&duel, "disconnected");
+    let taken = assert_taken_steps_are_the_truth(&duel, &context);
     duel.link.set_cut(Cut::None);
     for _ in 0..20 {
         for (slot, side) in duel.sides.iter_mut().enumerate() {
@@ -284,28 +309,55 @@ fn a_silent_peer_is_interrupted_then_disconnected_and_the_game_stops() {
         duel.link.next_tour();
     }
     assert_eq!(steps, [duel.sides[0].step(), duel.sides[1].step()]);
-    assert_eq!(taken, assert_taken_steps_are_the_truth(&duel, "after"));
+    assert_eq!(taken, assert_taken_steps_are_the_truth(&duel, &context));
     assert!(taken.iter().all(|&count| count as u32 >= BEFORE_CUT - 1));
+}
+
+// Critère 36 : coupure dans les deux sens, chaque bout cesse de recevoir.
+#[test]
+fn a_silent_peer_is_interrupted_then_disconnected_and_the_game_stops() {
+    a_peer_cut_off_is_interrupted_then_disconnected(Cut::Both, None);
+}
+
+// Critère 36, coupure d'un seul sens : le bout 0 reçoit toujours (maintien, qualité, renvois),
+// GGRS ne lui signale rien ; c'est le blocage de sa fenêtre pleine qui le fait passer à
+// « interrompu » puis à « déconnecté » dans les mêmes délais (ADR 0010, point 3). Le bout 1,
+// qui ne reçoit plus, passe par GGRS.
+#[test]
+fn a_side_that_still_receives_is_interrupted_then_disconnected_when_blocked() {
+    a_peer_cut_off_is_interrupted_then_disconnected(Cut::Toward(PeerId(1)), Some(0));
 }
 
 /// Revue de la tâche 7a : le bout 0 cesse de recevoir et finit par déclarer le bout 1
 /// déconnecté, en le lisant pendant un `advance` (`side_0` joue) ou pendant un `poll` (`side_0`
 /// ne fait que recevoir). GGRS retire alors le bout 1 de son image confirmée ; la session
-/// n'en rend aucun pas de plus. Les pas rendus par les deux bouts restent ceux de la partie
-/// jouée d'une traite, donc égaux sur leur partie commune, avant comme après : le bout 1, qui
-/// reçoit toujours, n'est pas encore déclaré déconnecté.
+/// n'en rend aucun pas de plus, et le jeu ne bouge pas pendant l'appel qui lit la déconnexion.
+/// Les pas rendus par les deux bouts restent ceux de la partie jouée d'une traite, donc égaux
+/// sur leur partie commune, avant comme après.
 fn taken_steps_agree_when_side_0_disconnects(side_0: Behaviour) {
     let context = format!("side 0 {side_0:?}");
     let mut duel = duel(settings(SHORT_TIMEOUT), INPUTS);
     duel.play_until(BEFORE_CUT, DEADLINE, |_| [Behaviour::Play; 2]);
 
     duel.link.set_cut(Cut::Toward(PeerId(0)));
-    tour_until(
-        &mut duel,
-        [side_0, Behaviour::Play],
-        "disconnection",
-        |duel| duel.sides[0].session.status() == (SessionStatus::Disconnected { slot: 1 }),
-    );
+    let start = Instant::now();
+    loop {
+        // Seuls les appels du bout 0 changent son état : l'appel qui lit la déconnexion est le
+        // sien dans ce tour.
+        let side = &duel.sides[0];
+        let before = (side.step(), side.session.game().checksum());
+        let progress = duel.tour([side_0, Behaviour::Play]);
+        let side = &duel.sides[0];
+        if side.session.status() == (SessionStatus::Disconnected { slot: 1 }) {
+            let after = (side.step(), side.session.game().checksum());
+            assert_eq!(after, before, "{context}: the game moved during that call");
+            break;
+        }
+        if !progress {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(start.elapsed() < DEADLINE, "{context}: no disconnection");
+    }
     let step = duel.sides[0].step();
     let taken = assert_taken_steps_are_the_truth(&duel, &context);
     // Le bout 0 joue encore : rien n'avance, rien n'est confirmé de plus.
@@ -434,11 +486,11 @@ fn a_desync_stops_both_sessions_for_good() {
         taken[0].len(),
         taken[1].len()
     );
+    // Premier pas vérifié à partir de la faute : 100 avec l'intervalle de 10.
+    let checked = DRIFT_AT.div_ceil(DESYNC_INTERVAL) * DESYNC_INTERVAL;
+    assert_eq!(checked, 100);
+    assert_eq!(steps, [checked; 2]);
     for (slot, &step) in steps.iter().enumerate() {
-        assert!(
-            (DRIFT_AT..DRIFT_AT + 3 * DESYNC_INTERVAL).contains(&step),
-            "side {slot}: desync at step {step}"
-        );
         assert!(
             taken[slot].len() >= step as usize,
             "side {slot}: {} steps taken, desync at step {step}",
@@ -475,40 +527,48 @@ fn a_desync_stops_both_sessions_for_good() {
     }
 }
 
-// Critère 38 : pas de ping pendant la première seconde (GGRS n'a pas encore de mesure), puis
-// une valeur, sous 50 ms avec le transport en mémoire sans retard. Les deux bouts ne font que
-// recevoir pendant l'attente, sans pause entre les tours : l'aller-retour ne dure que deux
-// tours.
+// Critère 38 : pas de ping au premier appel (synchronisation), ni pendant la première seconde ;
+// puis une valeur, sous 50 ms avec le transport en mémoire sans retard (les deux bouts ne font
+// que recevoir, sans pause entre les tours : l'aller-retour ne dure que deux tours, souvent
+// moins d'une milliseconde). Puis un retard de 3 tours, avec une pause de 1 ms par tour :
+// l'aller-retour dure au moins 8 tours, donc au moins 8 ms, et une mesure au-dessus de 0
+// prouve que la valeur rendue est bien mesurée.
 #[test]
-fn the_ping_comes_after_one_second_and_is_short_in_memory() {
-    let created = Instant::now();
+fn the_ping_comes_after_one_second_and_is_measured() {
     let inputs = drawn_inputs(DRAWN_SEED, 2, INPUTS);
     let mut duel = Duel::new(sandbox(), inputs, LinkSettings::default(), LINK_SEED);
     let after_creation = Instant::now();
     for side in &duel.sides {
-        assert_eq!(side.session.ping_ms(), None, "right after creation");
+        assert_eq!(side.session.ping_ms(), None, "first call");
     }
     duel.synchronize(SYNC_TOURS);
-    // GGRS compte la seconde depuis la création, entre `created` et `after_creation`.
-    if created.elapsed() < Duration::from_millis(900) {
-        for side in &duel.sides {
-            assert_eq!(
-                side.session.ping_ms(),
-                None,
-                "synchronized, within one second"
-            );
-        }
-    }
+    // GGRS compte la seconde depuis la création, avant `after_creation`.
     while after_creation.elapsed() < Duration::from_millis(1200) {
         duel.tour([Behaviour::Poll; 2]);
         std::thread::yield_now();
     }
     let pings = [0, 1].map(|slot| duel.sides[slot].session.ping_ms());
-    eprintln!("pings {pings:?} after {:?}", created.elapsed());
     for (slot, ping) in pings.iter().enumerate() {
         let ping = ping.unwrap_or_else(|| panic!("side {slot}: no ping after one second"));
         assert!(ping < 50, "side {slot}: ping of {ping} ms");
     }
+
+    duel.link.set_settings(LinkSettings {
+        delay_tours: 3,
+        ..LinkSettings::default()
+    });
+    let start = Instant::now();
+    while duel
+        .sides
+        .iter()
+        .any(|side| side.session.ping_ms().unwrap_or(0) == 0)
+    {
+        duel.tour([Behaviour::Poll; 2]);
+        std::thread::sleep(Duration::from_millis(1));
+        assert!(start.elapsed() < DEADLINE, "no ping measured");
+    }
+    let delayed = [0, 1].map(|slot| duel.sides[slot].session.ping_ms());
+    eprintln!("pings {pings:?} without delay, {delayed:?} with 3 tours of delay");
 }
 
 // Critère 38 : le bout 1 se fige 30 tours, le bout 0 avance seul jusqu'à remplir sa fenêtre ;
