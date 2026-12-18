@@ -17,6 +17,10 @@ const BODY_BOX := Color("#8A90A0")
 ## (DASH_FLASH_STEPS, DASH_FLASH_PERIOD). La partie vide est plus sombre pour rester lisible.
 const FLASH_GRAY := Color("#8A90A0")
 const FLASH_GRAY_EMPTY := Color("#505668")
+## Repères du fond, tous les GRID_STEP_PX px de simulation : sans eux, sur la piste plate, la
+## caméra suit le stickman et rien ne montre qu'il avance. Gris sombre d'interface, sans sens de jeu.
+const GRID := Color("#394058")
+const GRID_STEP_PX := 200.0
 const StickmanDraw := preload("res://stickman_draw.gd")
 const RefusalSound := preload("res://refusal_sound.gd")
 
@@ -36,6 +40,8 @@ var _crashed := false
 ## Nombre de sons de refus de dash lancés (lu par les tests).
 var _refusal_sounds_played := 0
 var _sound_player := AudioStreamPlayer.new()
+## Vitesse horizontale du joueur 0 en px/s, en haut à gauche (F3). Outil de mise au point.
+var _speed_label := Label.new()
 
 @onready var _camera: Camera2D = $Camera
 @onready var _bands: Node2D = $BandsLayer/Bands
@@ -46,6 +52,13 @@ var _sound_player := AudioStreamPlayer.new()
 func _ready() -> void:
 	_sound_player.stream = RefusalSound.make()
 	add_child(_sound_player)
+	var hud := CanvasLayer.new()
+	hud.layer = 15
+	add_child(hud)
+	_speed_label.position = Vector2(32, 24)
+	_speed_label.add_theme_font_size_override("font_size", 36)
+	_speed_label.add_theme_color_override("font_color", BODY_BOX)
+	hud.add_child(_speed_label)
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_bands.color = BACKGROUND
 	_start_game(0)
@@ -82,6 +95,7 @@ func _process(delta: float) -> void:
 	# force_update_scroll() l'applique tout de suite (sinon elle serait dessinée avec une image
 	# de retard). Le stickman est lu avec le même alpha dans _draw().
 	_update_camera()
+	_speed_label.text = "%d px/s" % roundi(absf(_sim.player_velocity_px(0).x))
 	queue_redraw()
 
 
@@ -113,6 +127,8 @@ func _input(event: InputEvent) -> void:
 			_show_box = not _show_box
 		elif event.physical_keycode == KEY_F2 and not _crashed:
 			_start_game(1 - _arena)
+		elif event.physical_keycode == KEY_F3:
+			_speed_label.visible = not _speed_label.visible
 		elif event.physical_keycode == KEY_F11:
 			# Plein écran fenêtré (réglage de project.godot) ou fenêtre.
 			var window := get_window()
@@ -122,6 +138,10 @@ func _input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	draw_rect(_frame, BACKGROUND)
+	var x := _frame.position.x + GRID_STEP_PX
+	while x < _frame.end.x:
+		draw_line(Vector2(x, _frame.position.y), Vector2(x, _frame.end.y), GRID, 2.0 / _zoom)
+		x += GRID_STEP_PX
 	for solid in _solids:
 		draw_rect(solid, SOLID)
 	_drawn_pose.resize(_sim.player_count())

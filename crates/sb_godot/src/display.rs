@@ -231,6 +231,18 @@ impl SimDisplay {
         })
     }
 
+    /// Vitesse du dernier pas, en px de simulation par seconde (affichage de mise au point).
+    #[func]
+    fn player_velocity_px(&self, slot: i64) -> Vector2 {
+        self.view_of(slot).map_or(Vector2::ZERO, |v| {
+            let units = f64::from(sb_sim::UNITS_PER_PIXEL);
+            Vector2::new(
+                (f64::from(v.vel.x) / units) as f32,
+                (f64::from(v.vel.y) / units) as f32,
+            )
+        })
+    }
+
     /// Boîte du corps affichée : position interpolée, taille du dernier pas.
     #[func]
     fn player_box_px(&self, slot: i64) -> Rect2 {
