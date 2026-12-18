@@ -113,6 +113,11 @@ func _input(event: InputEvent) -> void:
 			_show_box = not _show_box
 		elif event.physical_keycode == KEY_F2 and not _crashed:
 			_start_game(1 - _arena)
+		elif event.physical_keycode == KEY_F11:
+			# Plein écran fenêtré (réglage de project.godot) ou fenêtre.
+			var window := get_window()
+			var full := window.mode == Window.MODE_FULLSCREEN
+			window.mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
 
 
 func _draw() -> void:
