@@ -4,6 +4,10 @@
 //! - `memory` : deux bouts dans un même processus, pour les tests de `sb_net` et du pont.
 //! - `udp` : un socket UDP non bloquant et une table `PeerId` → adresse, pour le duel sur la
 //!   boucle locale et ses tests.
+//! - `steam` : le relais Steam (ADR 0012). Sa partie Steam n'existe qu'avec la feature `steam`.
+//! - `wire` : format, limites, compteurs et filtrage par pair, communs à l'UDP et à Steam.
 
 pub mod memory;
+pub mod steam;
 pub mod udp;
+pub mod wire;
