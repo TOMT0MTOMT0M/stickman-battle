@@ -6,6 +6,11 @@
 //! L'enregistrement démarre avec la partie, à son pas 0 (`SimDisplay.start`), et tourne tant que
 //! la partie tourne : F5 écrit ce qui a été enregistré depuis le début. Une nouvelle partie (F2)
 //! repart d'un enregistrement vide. L'enregistrement continue après F5.
+//!
+//! Coût : une somme de l'état par pas, et une mémoire qui grandit avec la partie, sans borne
+//! (une plage par changement d'entrée, un point de contrôle par seconde : quelques dizaines de Mo
+//! par jour de jeu). F5 copie et écrit tout sur le fil principal : après une très longue partie,
+//! l'image peut sauter. Acceptable pour un outil de mise au point ; à revoir avant les joueurs.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -77,8 +82,8 @@ impl Saved {
         let mut text = format!("Replay enregistré : {}", self.path.display());
         if self.too_long_to_play_back() {
             text.push_str(&format!(
-                "\nAttention : {} pas, la relecture s'arrête à {MAX_PLAYBACK_STEPS} pas (24 h) \
-                 et refusera ce fichier.",
+                "\nAttention : {} pas, la relecture refuse les parties de plus de \
+                 {MAX_PLAYBACK_STEPS} pas (24 h) : ce fichier ne pourra pas être rejoué.",
                 self.steps
             ));
         }
@@ -150,8 +155,10 @@ pub fn save(recording: &Recording, dir: &Path, unix_seconds: u64) -> Result<Save
     )))
 }
 
-/// `replay-AAAAMMJJ-HHMMSS.sbr`, puis `replay-AAAAMMJJ-HHMMSS-2.sbr`, `-3`... si la seconde est
-/// déjà prise. Le tri alphabétique est le tri chronologique (le dernier replay, tâche 8b).
+/// `replay-AAAAMMJJ-HHMMSS.sbr` (UTC), puis `replay-AAAAMMJJ-HHMMSS_0002.sbr`, `_0003`... si la
+/// seconde est déjà prise. Le tri des noms par octets est l'ordre d'écriture, y compris dans la
+/// même seconde (`.` est avant `_`, et le numéro a une largeur fixe) : le dernier replay de la
+/// tâche 8b est le dernier nom.
 pub fn file_name(unix_seconds: u64, attempt: u32) -> String {
     let days = unix_seconds / 86_400;
     let secs = unix_seconds % 86_400;
@@ -165,7 +172,7 @@ pub fn file_name(unix_seconds: u64, attempt: u32) -> String {
     if attempt == 0 {
         format!("{stem}.sbr")
     } else {
-        format!("{stem}-{}.sbr", attempt + 1)
+        format!("{stem}_{:04}.sbr", attempt + 1)
     }
 }
 
@@ -237,8 +244,11 @@ mod tests {
         assert_eq!(file_name(1_709_164_800, 0), "replay-20240229-000000.sbr");
         assert_eq!(file_name(1_709_251_199, 0), "replay-20240229-235959.sbr");
         assert_eq!(file_name(1_709_251_200, 0), "replay-20240301-000000.sbr");
-        assert_eq!(file_name(5, 1), "replay-19700101-000005-2.sbr");
+        assert_eq!(file_name(5, 1), "replay-19700101-000005_0002.sbr");
         assert!(file_name(100, 0) < file_name(101, 0));
+        // Within one second too, up to the last attempt, and before the next second.
+        let names: Vec<String> = (0..MAX_NAME_ATTEMPTS).map(|n| file_name(100, n)).collect();
+        assert!(names.is_sorted() && names.last().unwrap() < &file_name(101, 0));
     }
 
     #[test]
@@ -288,7 +298,7 @@ mod tests {
         assert_ne!(first.path, second.path);
         assert_eq!(
             second.path.file_name().unwrap(),
-            "replay-19700101-000042-2.sbr"
+            "replay-19700101-000042_0002.sbr"
         );
         assert_eq!((first.steps, second.steps), (30, 31));
         // Le premier fichier n'a pas été touché.

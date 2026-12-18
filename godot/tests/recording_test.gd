@@ -97,6 +97,16 @@ func _run() -> void:
 	for i in 30:
 		await _frame(main)
 	_check(sim.recorded_steps() == 30, "the new recording counts from 0: %d" % sim.recorded_steps())
+	# F5 dans la nouvelle partie : le fichier est bien celui de la nouvelle arène, et il se
+	# rejoue à l'identique (un en-tête resté sur l'ancienne arène divergerait).
+	_key(KEY_F5, true)
+	_key(KEY_F5, false)
+	var third: String = main._last_save.get("path", "")
+	_check(third != "" and third != second, "a file for the new game: %s" % third)
+	_check(sim.file_matches_recording(third), "the file holds the new game's recording")
+	var third_check: Dictionary = sim.check_replay_file(third)
+	_check(third_check["identical"], "the new game's file passes the check: %s" % third_check)
+	_check("piste de test" in third_check["text"], "the new game's file names the track: %s" % third_check)
 
 	# Écriture refusée (le « dossier » est un fichier) : un message, le jeu continue.
 	var blocker := dir.path_join("not_a_folder")
@@ -120,7 +130,7 @@ func _run() -> void:
 	_check(DirAccess.get_files_at(dir).size() == before, "no file after a panic")
 
 	# Ménage : on ne laisse rien dans le dossier de l'utilisateur.
-	for file in [path, second, blocker]:
+	for file in [path, second, third, blocker]:
 		DirAccess.remove_absolute(file)
 	DirAccess.remove_absolute(dir)
 
