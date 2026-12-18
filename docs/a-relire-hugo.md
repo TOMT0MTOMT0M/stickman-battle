@@ -28,3 +28,4 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 31 | 18 décembre 2026 | rollback, replays | Entrées de référence dans le test de synchronisation à 8 joueurs, et replay enregistré sous rollback puis rejoué à l'identique (spec 002, tâche 7). Tests seulement. Relue par 3 relecteurs. |
 | 32 | 18 décembre 2026 | Godot, replays | F5 enregistre la partie en cours dans `user://replays/` (spec 002, tâche 8a). Aucune règle de jeu côté Godot. Non regardé à l'écran. |
 | 33 | 18 décembre 2026 | Godot, replays | F6 rejoue le dernier replay enregistré, contrôles ignorés (spec 002, tâche 8b). Le code de `SimDisplay` passe dans `host.rs`. Aucune règle de jeu côté Godot. Non regardé à l'écran. |
+| 34 | 18 décembre 2026 | docs | Rapport du jour : jalon 2, PR fusionnées, décisions, vérifications à la main (`docs/rapport-jour.md`). |
