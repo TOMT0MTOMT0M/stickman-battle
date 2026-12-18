@@ -562,13 +562,29 @@ impl SimDisplay {
         let Some(v) = self.view_of(slot) else {
             return false;
         };
-        let Some(mark) = usize::try_from(slot)
-            .ok()
-            .and_then(|i| self.host.sound_marks.get_mut(i))
-        else {
+        let Some(i) = usize::try_from(slot).ok() else {
             return false;
         };
-        view::refusal_sound_due(mark, v.dash_refused_at)
+        let Some(mut mark) = self.host.sound_marks.get(i).map(|m| m.refusal) else {
+            return false;
+        };
+        let due = self.host.signal_due(&mut mark, v.dash_refused_at);
+        self.host.sound_marks[i].refusal = mark;
+        due
+    }
+
+    /// Vrai une seule fois par touche reçue par le joueur `slot` (`hit_at`, Sabre) : le son de
+    /// touche doit partir maintenant. Même règle que le dash refusé (ADR 0006, ADR 0011).
+    #[func]
+    fn take_hit_sound(&mut self, slot: i64) -> bool {
+        self.take_fighter_sound(slot, |f| f.hit_at, |m| &mut m.hit)
+    }
+
+    /// Vrai une seule fois par parade réussie du joueur `slot` (`parried_at`, Sabre) : le son de
+    /// parade doit partir maintenant. Même règle que le dash refusé.
+    #[func]
+    fn take_parry_sound(&mut self, slot: i64) -> bool {
+        self.take_fighter_sound(slot, |f| f.parried_at, |m| &mut m.parry)
     }
 
     /// Cadre de l'arène (zone que la caméra peut montrer), en px de simulation.
@@ -603,7 +619,14 @@ impl SimDisplay {
             x: f64::from(visible.x),
             y: f64::from(visible.y),
         };
-        vector(view::camera_center(&v, self.alpha(), frame, visible))
+        let offset = self.host.display_offset(0);
+        vector(view::camera_center(
+            &v,
+            self.alpha(),
+            offset,
+            frame,
+            visible,
+        ))
     }
 
     /// Solides de l'arène, en px de simulation.
@@ -626,9 +649,8 @@ impl SimDisplay {
     /// Milieu des pieds affiché (interpolé), en px de simulation.
     #[func]
     fn player_feet_px(&self, slot: i64) -> Vector2 {
-        self.view_of(slot).map_or(Vector2::ZERO, |v| {
-            vector(view::interpolated_pos(&v, self.alpha()))
-        })
+        self.view_of(slot)
+            .map_or(Vector2::ZERO, |v| vector(self.shown_feet(slot, &v)))
     }
 
     /// Vitesse du dernier pas, en px de simulation par seconde (affichage de mise au point).
@@ -768,7 +790,7 @@ impl SimDisplay {
     #[func]
     fn player_recharge_bar_px(&self, slot: i64) -> PackedVector2Array {
         self.view_of(slot).map_or(PackedVector2Array::new(), |v| {
-            let feet = view::interpolated_pos(&v, self.alpha());
+            let feet = self.shown_feet(slot, &v);
             let [a, b] = skeleton::recharge_bar(feet);
             PackedVector2Array::from([vector(a), vector(b)].as_slice())
         })
@@ -832,7 +854,7 @@ impl SimDisplay {
         let (Some(v), Some(a)) = (self.view_of(slot), self.anim_of(slot)) else {
             return VarDictionary::new();
         };
-        let feet = view::interpolated_pos(&v, self.alpha());
+        let feet = self.shown_feet(slot, &v);
         let step = self.game().map_or(0, |g| g.step());
         let animator = usize::try_from(slot)
             .ok()
@@ -875,7 +897,7 @@ impl SimDisplay {
         let (Some(v), Some(f)) = (self.view_of(slot), self.fighter_of(slot)) else {
             return d;
         };
-        let feet = view::interpolated_pos(&v, self.alpha());
+        let feet = self.shown_feet(slot, &v);
         let (mut filled, mut empty) = (VarArray::new(), VarArray::new());
         for s in sabre_display::touch_bar(f.touches_left) {
             let line = polyline(&[s.a, s.b], feet).to_variant();
@@ -1092,6 +1114,37 @@ impl SimDisplay {
                 Some(f) => anim_kit::advance_sabre(animator, now, kit, &f, air, step),
                 None => animator.clear_free_hand(),
             }
+        }
+    }
+
+    /// Lit le numéro de pas d'un signal du combattant `slot` et dit s'il faut jouer le son.
+    fn take_fighter_sound(
+        &mut self,
+        slot: i64,
+        number: impl Fn(&sb_sim::FighterView) -> u32,
+        mark: impl Fn(&mut crate::host::SoundMarks) -> &mut u32,
+    ) -> bool {
+        let (Some(f), Ok(i)) = (self.fighter_of(slot), usize::try_from(slot)) else {
+            return false;
+        };
+        let Some(marks) = self.host.sound_marks.get(i) else {
+            return false;
+        };
+        let mut marks = *marks;
+        let due = self.host.signal_due(mark(&mut marks), number(&f));
+        self.host.sound_marks[i] = marks;
+        due
+    }
+
+    /// Position affichée du joueur : interpolée, plus le décalage de lissage (ADR 0011). Le
+    /// décalage est nul hors duel en ligne, donc l'affichage local est exactement l'interpolation.
+    fn shown_feet(&self, slot: i64, v: &sb_sim::PlayerView) -> Px {
+        let feet = view::interpolated_pos(v, self.alpha());
+        let offset =
+            usize::try_from(slot).map_or(Px { x: 0.0, y: 0.0 }, |i| self.host.display_offset(i));
+        Px {
+            x: feet.x + offset.x,
+            y: feet.y + offset.y,
         }
     }
 
