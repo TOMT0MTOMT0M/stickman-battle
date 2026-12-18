@@ -1,104 +1,118 @@
-# Rapport du jour, vendredi 18 décembre 2026
+# Rapport du jour, vendredi 18 décembre 2026 (jalon 3)
 
-Le jalon 2 de Hugo, « Simulation fiable », est atteint au sens de la spec 002 : le test de synchronisation de GGRS passe sur le kit de mouvement, et les replays se rejouent à l'identique. Les dix tâches de la spec sont fusionnées dans `main`, chacune avec la CI verte sous Windows et Linux.
+Le jalon 3 de Hugo, « Premier duel en ligne », est **codé en entier mais pas atteint** : les 19 tâches de la spec 003 sont dans `main`, et le duel entre deux PC par Steam **n'a jamais été joué**. Il reste à le faire à la main, avec la marche à suivre ci-dessous.
 
-Trois réserves avant de dire le jalon « fini » :
+Ce qui a été prouvé sans deux PC :
 
-- **Tu n'as pas validé la spec 002** avant le découpage (tu avais demandé d'enchaîner). Elle a été relue par le `reviewer` contre les ADR 0002 et 0006.
-- **Les ADR 0007 et 0008 sont au statut « Proposé »** : c'est toi qui les acceptes ou les corriges.
-- **Rien n'a été regardé à l'écran.** F5 et F6 sont testés sans affichage seulement.
+- Le Sabre complet dans `sb_sim`, d'après sa fiche, avec un replay figé.
+- Deux sessions P2P de GGRS qui jouent un match de Sabre entier avec de vraies prédictions fausses, en mémoire et en UDP sur la boucle locale, et qui confirment les mêmes pas.
+- Le jeu lancé par Godot qui joue un duel UDP entre deux hôtes (test sans affichage : 600 pas confirmés égaux, plus de 500 pas rejoués).
+- Les replays d'un duel écrits à partir des pas confirmés : deux hôtes écrivent deux fichiers égaux octet pour octet.
+- Avec ton autorisation de 17 h, sur ton PC seul, Steam lancé : l'initialisation sous l'app 480, ton identifiant affiché dans le jeu, un duel contre un identifiant inventé qui reste en synchronisation sans planter, les refus.
 
-Rien ne touche à Steam ni au réseau réel. Aucune version de crate ni de Godot n'a été montée. Une crate est entrée : `ggrs` 0.13.0, avec ses dépendances. `serde` et `bincode`, qu'elle amène, sont déclarées directement aux versions qu'elle avait verrouillées. Aucune valeur du kit n'a changé, `SIM_VERSION` reste à 2.
+Quatre réserves :
+
+- **Tu n'as pas validé la spec 003** avant le découpage (tu avais demandé l'autonomie). Elle a été relue par le `reviewer` contre les ADR 0002, 0006, 0007 et 0008.
+- **Les ADR 0009 à 0012 sont au statut « Proposé »** : c'est toi qui les acceptes ou les corriges.
+- **Rien n'a été regardé en mouvement ni écouté** : ping, textes du duel, lissage, sons, kits d'animation. Seules des planches d'images fixes ont été regardées.
+- **Aucun duel entre deux comptes Steam.**
+
+Aucune version de crate ni de Godot n'a été montée. Une crate est entrée : `steamworks` =0.13.1, dans `sb_net` seulement, derrière la feature `steam` (ADR 0012). Seul l'identifiant d'application 480 est utilisé. Aucun compte créé, aucun force-push, aucune étape de CI retirée ni assouplie (deux étapes ajoutées).
 
 ## PR fusionnées
 
 | PR | Tâche | Contenu | Relecture |
 |---|---|---|---|
-| 23 | Spec | Spec 002 (24 critères, 10 tâches), ADR 0007 et 0008 | `reviewer` |
-| 24 | 1 | Crates `sb_net` et `sb_replay`, `ggrs` 0.13.0, une étape de CI ajoutée (tests en release) | `reviewer` |
-| 25 | 2 | `NetInput`, `HeldPredictor`, `SbConfig`, `apply_requests` | 3 relecteurs |
-| 26 | 5a | Format des fichiers de replay `.sbr` | `reviewer` |
-| 27 | 3 | Test de synchronisation de GGRS sur le kit, 2 et 8 joueurs | 3 relecteurs |
-| 28 | 5b | Enregistreur et relecture des replays | `reviewer` |
-| 29 | 4 | Prédiction fausse puis correction ; coût du rollback ; une étape de CI qui affiche ce coût | 3 relecteurs |
-| 30 | 6 | Lecture du replay de référence de la spec 001, replays figés à 8 joueurs, outil `replay-check` | `reviewer` |
-| 31 | 7 | Entrées de référence dans le test de synchronisation ; rollback et replay ensemble | 3 relecteurs |
-| 32 | 8a | F5 enregistre la partie dans `user://replays/` | `reviewer` |
-| 33 | 8b | F6 rejoue le dernier replay | `reviewer` |
+| 35 | Spec | Spec 003 (19 tâches), ADR 0009 à 0012 | `reviewer` |
+| 36 | 1a | `KitTuning` : le kit prend ses valeurs d'un jeu de réglages, sans effet sur le bac à sable | `reviewer` |
+| 37 | 6 | Transport en mémoire et `DuelSession`, vraies prédictions fausses | 3 relecteurs |
+| 38 | 1b | Squelette du Sabre dans `sb_sim` | `reviewer` |
+| 39 | 10 | Pont générique, Sabre local (F4) | `reviewer` |
+| 40 | 7a | `take_confirmed` : les pas confirmés sortent de la session | 3 relecteurs |
+| 41 | 2 | Garde, attaque, feinte, bloc, touche, arrêt sur image | `reviewer` |
+| 43 | 11 | Affichage du Sabre | `reviewer` |
+| 44 | 3 | Parade, désarmement, choc, ordre de résolution | `reviewer` |
+| 45 | 7b | États de la session, interruption, forfait à 60 s, ping | 3 relecteurs |
+| 46 | docs | Correction d'une ligne de `docs/a-relire-hugo.md` | aucune |
+| 48 | 4 | Manches, chrono de 45 s, mort subite, fin de match | `reviewer` |
+| 49 | 12a | Boucle en ligne du pont | 3 relecteurs |
+| 50 | 8 | Transport UDP local | 3 relecteurs |
+| 51 | 5 | Replay figé du Sabre (`sabre.sbr`) | `reviewer` |
+| 52 | 9 | Sabre sous GGRS : synchronisation, match entier, coût | 3 relecteurs |
+| 53 | 12b | Duel UDP lancé depuis Godot | 3 relecteurs |
+| 54 | 15 | Transport Steam derrière la feature `steam` | 3 relecteurs |
+| 55 | 13 | Replays des pas confirmés, ping, textes du duel | 3 relecteurs |
+| 56 | 16 | Duel par Steam dans le jeu, script de copie, guide | 3 relecteurs |
+| 58 | 14 | Corrections de rollback lissées, signaux joués une seule fois en ligne, sons provisoires de touche et de parade | 3 relecteurs, puis contre-relecture des corrections |
+| 57 | Spec 004 | Kits d'animation de transition dans le jeu : souple par défaut, F7 passe au kit suivant | `reviewer` |
 
-Toutes sont dans `docs/a-relire-hugo.md`.
+La PR 57 vient d'une demande de Tom en cours de journée (spec 004), hors jalon 3. Toutes sont dans `docs/a-relire-hugo.md`. Chaque fusion a attendu la CI verte sous Linux et Windows.
 
 ## PR ouvertes
 
-Aucune. Aucune tâche n'a échoué.
-
-## Ce que prouvent les tests
-
-- **Synchronisation** : avec GGRS qui revient 7 images en arrière à chaque image, la partie donne les mêmes sommes qu'une partie jouée d'une traite. Vérifié avec 3 600 pas d'entrées tirées (2 et 8 joueurs, arène et piste) et avec le replay de référence de la spec 001 joué par 8 joueurs décalés. Chaque joueur y vit exactement la partie de référence, donc coyote time, buffer de saut et bunnyhop passent par le rollback.
-- **Prédiction fausse** : sur 25 200 entrées prédites, 10 672 sont fausses ; après chargement et rejeu, les sommes sont celles de la partie jouée d'une traite. Sans la correction, 3 599 pas sur 3 600 sont faux.
-- **Coût d'un rollback complet à 8 joueurs** (1 chargement, 8 sauvegardes, 9 pas), médiane sur 1 000, en release :
-
-| Machine | Arène | Piste |
+| PR | Contenu | Pourquoi elle reste ouverte |
 |---|---|---|
-| CI Linux | 15,8 µs | 14,7 µs |
-| CI Windows | 12,8 µs | 8,6 µs |
-| Ton PC | 13,6 µs | 9,0 µs |
+| 42 | Neuf kits d'animation proposés par trois agents, puis la passe « v2 » sans particules (`docs/animations/`) | Documents de travail à regarder : à toi de dire ce qui reste. |
+| 47 | Changements du workflow après l'article de bonnes pratiques (`CLAUDE.md`, `SWARM.md`, agents) | Elle change tes règles de travail : à toi de la valider. |
 
-  La limite du test est 2 ms. Une image sans rollback coûte moins de 2 µs.
-- **Replays** : les deux fichiers figés à 8 joueurs se rejouent à l'identique en debug et en release, sous Windows et Linux. Un replay enregistré pendant une partie sous rollback se rejoue à l'identique.
+Aucune tâche n'a échoué trois fois.
 
-## Ce qu'on peut vérifier à la main
+## Mesures
 
-1. **Les tests du jalon** :
-
-```
-cargo test -p sb_net -p sb_replay
-```
-
-2. **Le coût du rollback sur ta machine** :
-
-```
-cargo test -p sb_net --release --test rollback_cost -- --nocapture
-```
-
-3. **L'outil de vérification d'un replay**, qui doit finir par « Résultat : identique » :
-
-```
-cargo run -p sb_replay --bin replay-check -- crates/sb_replay/tests/data/arena.sbr
-```
-
-4. **Qu'un changement de règle est vu.** Change une valeur du kit dans `crates/sb_sim` sans monter `SIM_VERSION`, lance `cargo test -p sb_replay --test frozen_replays` : le test doit échouer en donnant la procédure. Annule ensuite le changement.
-5. **F5 et F6 dans le jeu, jamais vus à l'écran.** Lance le jeu (`cargo build`, puis Godot sur `godot/`), joue quelques secondes, puis :
-   - F5 : un message en bas à gauche donne le chemin du fichier. À regarder : place, taille, lisibilité.
-   - F6 : le stickman refait le parcours, un texte en haut dit que les contrôles sont ignorés. Appuie sur des touches : rien ne doit changer. À la fin, une partie neuve repart.
-   - F6 pendant la relecture : elle s'arrête, partie neuve.
-   - F2 puis F5 puis F6 depuis l'autre arène : la relecture doit afficher l'arène du replay.
-   - Le fichier écrit par F5 passe `replay-check`.
+- Coût d'un rollback complet en release sous Windows (médiane) : Sabre 3,5 µs, arène 13,6 µs, piste 8,8 µs. Une image à 60 pas/s dure 16 667 µs.
+- Duel UDP sur la boucle locale depuis Godot : 600 pas confirmés égaux des deux côtés, 532 pas rejoués par l'hôte qui prédit.
+- Dernière série de tests du workspace : voir la PR la plus récente (plus de 700 tests, 0 échec).
 
 ## Décisions prises
 
-Le détail est dans `docs/decisions-jour.md`. À valider ou corriger :
+Toutes sont détaillées dans `docs/decisions-jour.md` avec leur alternative. Les principales :
 
-- **ADR 0007** (GGRS branché dans `sb_net` par `apply_requests`, prédiction « touches tenues, aucun nouvel appui ») et **ADR 0008** (format `.sbr`), au statut « Proposé ».
-- **Limite de 2 ms** pour le coût du rollback : elle est 125 fois au-dessus de la pire mesure. Tu peux la serrer.
-- **Son du dash refusé joué deux fois et lissage des corrections** : l'ADR 0006 les prévoyait au jalon 2, la spec 002 les repousse au jalon 3, car ils ne se voient qu'avec de vraies prédictions fausses dans le jeu. C'est un écart avec un ADR accepté.
-- **F5** : la partie est enregistrée en continu depuis son début, F5 écrit sans rien arrêter. Le nom du fichier est en heure UTC. Une partie de plus de 24 h est écrite, mais la relecture la refuse.
-- **F6** : sur un écart, la relecture reste figée jusqu'à F6 ; F2 et F5 sont refusés pendant une relecture ; une panique de la simulation pendant une relecture arrête le jeu.
-- **CI** : deux étapes ajoutées (tests de `sb_net` et `sb_replay` en release, affichage du coût du rollback). Aucune étape existante n'a été modifiée.
+**Game design, provisoires, pour Hugo**
 
-Question de game design laissée à Hugo, non tranchée : que devient le stickman d'un joueur déconnecté ? Aujourd'hui il reçoit l'entrée vide.
+- Fiche du Sabre ambiguë : les choix les plus simples, marqués (H) dans la spec 003 (meneur au dernier pas du chrono, mort subite, ordre de résolution).
+- Joueur déconnecté : pause, puis forfait après 60 s ; le forfait est un texte, pas un résultat de jeu.
+- Avertissement de ping au-dessus de 150 ms : en jeu seulement, faute de lobby. GGRS ne mesure rien pendant la synchronisation.
+- Deux sons provisoires (touche, parade), générés par le code.
 
-## Limites connues
+**Technique, provisoires, pour Tom**
 
-- **Aucune session P2P.** Tout tourne dans un seul processus. Le test de prédiction fausse imite à la main ce qu'envoie une session P2P ; la preuve avec GGRS dans la boucle attend le jalon 3.
-- **Enregistrer en ligne** : au jalon 3, il faudra enregistrer les images confirmées, pas le premier passage, qui sera prédit. Les tests d'aujourd'hui ne couvrent pas ce cas.
-- **Le jeu lancé par Godot n'a pas de rollback** : la boucle de `sb_godot` reste celle du jalon 1.
-- **Régénérer les replays figés sans monter `SIM_VERSION`** fait repasser le test : c'est la relecture de la PR qui doit le voir, comme pour le replay de référence.
-- **Sur la piste**, le replay de référence ne passe que par 7 poses (ni glissade, ni mur, ni plafond). L'arène couvre les 11.
-- **F5** : la mémoire de l'enregistrement grandit avec la partie (quelques dizaines de Mo par jour de jeu), et l'écriture se fait sur le fil principal.
-- **F6** : le dernier pas d'un replay est joué mais pas affiché. L'ADR 0006 dit que Godot relit l'arène « au lancement et à F2 » ; c'est maintenant aussi au début et à la fin d'une relecture, et l'ADR n'a pas été mis à jour.
+- Délai d'entrée de 2 pas, fenêtre de prédiction de 8 pas.
+- Duel UDP limité à la boucle locale : pas de plan B entre deux PC sans Steam.
+- Graine du duel Steam tirée des deux identifiants : même tirage à chaque revanche (sans effet au Sabre, à revoir avec le lobby du jalon 6).
+- Forme de l'identifiant Steam vérifiée au lancement ; un code ami est refusé.
+- Lissage : retour en 6 pas, aucun lissage au-delà de 96 px ; un signal sonore est rejoué s'il se déplace de plus de 8 pas. À régler au premier duel réel.
+- Kits d'animation : kit souple par défaut, F7 passe au kit suivant, `--anim-kit=` au lancement (pas encore de menu de réglages).
+- Relecture à 3 : le relecteur de conformité tourne sur Sonnet, les deux autres sur Opus.
 
-## Ménage
+## Risques connus, non traités
 
-- `.claude/worktrees/` ne contient plus que `_nuit`.
-- Les branches locales `worktree-agent-*` et les branches distantes des PR fusionnées n'ont pas été supprimées.
+- **Message d'entrées hostile** : un adversaire malveillant peut faire paniquer le décodage des entrées de GGRS (`bitfield-rle` 0.2.1). Le jeu affiche un écran d'erreur au lieu de planter. À traiter avant toute sortie publique (ADR 0010 et 0012).
+- **`steamworks`** : `init_app` écrit dans l'environnement du processus (sans risque sous Windows, non traité sous Linux) ; un `unreachable!` de la crate sur un code d'erreur inconnu.
+- **Versions différentes** : rien ne compare les versions des deux jeux au lancement. Deux commits différents donnent au mieux une désynchronisation détectée en cours de partie.
+- **`--peer` écrit avec une espace** au lieu du signe égal : l'identifiant n'est pas lu et le jeu affiche seulement le sien, sans erreur.
+- **Flash de touche** d'un seul pas : il peut manquer quand la touche est découverte par un rollback.
+- **Caméra** : elle suit le joueur de l'emplacement 0, donc l'adversaire sur l'autre PC.
+
+## Marche à suivre pour le duel entre deux PC
+
+Le guide complet, avec les textes attendus à chaque étape et la liste de contrôle, est `docs/duel-a-la-main.md`. En résumé, sur chaque PC (Windows, PowerShell, depuis le dossier du dépôt) :
+
+1. Installer Git, Rust par `rustup` (avec les outils C++ proposés) et Godot 4.7.2 stable. Steam lancé et connecté, un compte différent par PC. Le dépôt est privé : Hugo doit y avoir accès.
+2. Se mettre sur le même commit que l'autre et comparer `git log -1 --oneline`.
+3. Compiler avec Steam : `cargo build -p sb_godot --features steam`. Un `cargo build` sans la feature écrase ce résultat.
+4. Copier la bibliothèque Steam : `powershell -ExecutionPolicy Bypass -File scripts\steam\copy-steam-lib.ps1`, puis importer le projet : `& $godot --headless --path godot --import`.
+5. Seul : le test `a_la_main_steam_lance_donne_l_identifiant_du_joueur` donne son identifiant Steam (17 chiffres). L'échanger en privé, ne jamais l'écrire dans le dépôt.
+6. À deux, sans affichage : le test `a_la_main_duel_steam_entre_deux_pc` avec `$env:SB_STEAM_PEER` à l'identifiant de l'autre. Attendu : emplacements 0 et 1, même graine, **même somme du pas 600**. S'il échoue, le jeu échouera aussi.
+7. Le duel : `& $godot --path godot -- --duel=steam --peer=<identifiant de l'autre>`, avec le signe égal.
+8. Cocher la liste de contrôle du guide (synchronisation, emplacements, ping, match complet, F5 et `replay-check`, coupure et forfait) et noter chaque résultat.
+
+En cas de désynchronisation : noter le pas affiché, appuyer sur F5 sur les deux PC et garder les deux fichiers `.sbr` avec la sortie de PowerShell.
+
+Plan B sans Steam, sur un seul PC : deux fenêtres du jeu en UDP sur la boucle locale (`--duel=udp --slot=<0|1> --local=<adresse:port> --peer=<adresse:port>`, adresses en `127.0.0.1`).
+
+## Ensuite
+
+- Passer les ADR 0009 à 0012 en « Accepté », ou les corriger.
+- Régler à la main, après le premier duel : délai d'entrée, lissage, fenêtre des signaux.
+- Décider des PR 42 et 47.
+- Hugo relit `docs/a-relire-hugo.md` à son retour, le lundi 21 décembre 2026.
