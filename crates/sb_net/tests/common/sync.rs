@@ -128,6 +128,30 @@ pub fn run_sync_test<G: MiniGame + 'static>(
     Ok(run)
 }
 
+/// The session of `steps` steps really rolled back and compared: one load per image past
+/// `check_distance`, `check_distance` resimulated steps per load, every save with a checksum,
+/// no prediction.
+pub fn assert_not_idle(run: &SyncRun, settings: SyncSettings, steps: usize, context: &str) {
+    let distance = settings.check_distance;
+    let loads = steps - 1 - distance;
+    assert_eq!(run.loads, loads, "{context}: loads");
+    assert_eq!(
+        run.resimulated,
+        loads * distance,
+        "{context}: resimulated steps"
+    );
+    assert_eq!(
+        run.saves,
+        steps + loads * (distance - 1),
+        "{context}: saves"
+    );
+    assert_eq!(
+        run.missing_checksums, 0,
+        "{context}: saves without checksum"
+    );
+    assert_eq!(run.unconfirmed, 0, "{context}: a sync test never predicts");
+}
+
 /// Checksums of a game played straight through with `inputs`: `sums[i]` after `i + 1` steps.
 pub fn straight_sums<G: MiniGame>(game: &mut G, inputs: &[Vec<StepInput>]) -> Vec<u64> {
     inputs
