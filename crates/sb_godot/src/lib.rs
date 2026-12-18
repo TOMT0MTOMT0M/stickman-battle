@@ -4,6 +4,7 @@ mod game_loop;
 mod host;
 mod input;
 mod input_reader;
+mod online_loop;
 mod recording;
 mod replaying;
 

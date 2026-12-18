@@ -15,6 +15,7 @@ use sb_replay::{Game, GameSetup, Header};
 use sb_sim::{Arena, ArenaId, PlayerView, Sabre, StepInput};
 
 use crate::game_loop::{FrameLoop, StepError};
+use crate::online_loop::{OnlineLoop, OnlineStatus};
 use crate::recording::Recording;
 use crate::replaying::{self, PlayState, PlaybackSession};
 
@@ -89,6 +90,9 @@ impl Shown for Game {
 pub struct Host {
     /// La partie du joueur. Sans partie dedans après une panique de la simulation.
     lp: Option<FrameLoop<Game>>,
+    /// La partie en ligne, s'il y en a une (tâche 12a) : elle remplace la partie du joueur, qui
+    /// est alors absente. C'est son jeu qu'on affiche, pas à pas rejoués compris.
+    online: Option<OnlineLoop<Game>>,
     /// La relecture en cours, s'il y en a une : c'est elle qu'on affiche.
     replay: Option<PlaybackSession>,
     /// Dernière partie démarrée : celle que la fin d'une relecture recrée.
@@ -126,6 +130,7 @@ impl Host {
         let recording = Recording::new(header).is_ok_and(|r| lp.start_recording(r));
         debug_assert!(recording, "a new game is at step 0 and 1 to 8 players");
         self.lp = Some(lp);
+        self.online = None;
         self.replay = None;
         self.last_start = Some(start);
         if matches!(start.game, GameSetup::Sandbox { .. }) {
@@ -141,11 +146,45 @@ impl Host {
         self.epoch
     }
 
-    /// Message de la panique qui a tout arrêté, en partie ou en relecture.
+    /// Message de la panique qui a tout arrêté, en partie, en ligne ou en relecture.
     pub fn failure(&self) -> Option<&str> {
         self.failure
             .as_deref()
             .or_else(|| self.lp.as_ref()?.session.failure())
+            .or_else(|| self.online.as_ref()?.failure())
+    }
+
+    /// Met une partie en ligne à la place de la partie du joueur (la boucle locale est
+    /// supprimée). Refusé, avec un message, pendant une relecture ou après une panique. La
+    /// session est déjà créée : l'hôte ne choisit ni le transport ni les joueurs (tâche 12b).
+    #[allow(dead_code)] // appelé par le lancement du duel (tâche 12b)
+    pub fn start_online(&mut self, online: OnlineLoop<Game>) -> Result<(), String> {
+        if self.is_stopped() {
+            return Err(STOPPED.to_owned());
+        }
+        if self.replay.is_some() {
+            return Err("Pas de duel pendant une relecture : F6 d'abord.".to_owned());
+        }
+        let players = online.game().map_or(0, Shown::player_count);
+        self.sound_marks = vec![0; players];
+        self.online = Some(online);
+        self.lp = None;
+        self.epoch = self.epoch.wrapping_add(1);
+        Ok(())
+    }
+
+    /// La partie en ligne, s'il y en a une.
+    pub fn online(&self) -> Option<&OnlineLoop<Game>> {
+        self.online.as_ref()
+    }
+
+    pub fn is_online(&self) -> bool {
+        self.online.is_some()
+    }
+
+    /// État de la partie en ligne, `None` hors ligne.
+    pub fn online_status(&self) -> Option<OnlineStatus> {
+        self.online.as_ref().map(OnlineLoop::status)
     }
 
     pub fn is_replaying(&self) -> bool {
@@ -165,7 +204,10 @@ impl Host {
     pub fn game(&self) -> Option<&Game> {
         match &self.replay {
             Some(replay) => Some(replay.game()),
-            None => self.lp.as_ref()?.session.game(),
+            None => match &self.online {
+                Some(online) => online.game(),
+                None => self.lp.as_ref()?.session.game(),
+            },
         }
     }
 
@@ -266,7 +308,10 @@ impl Host {
     pub fn alpha(&self) -> f64 {
         match &self.replay {
             Some(replay) => replay.alpha(),
-            None => self.lp.as_ref().map_or(0.0, |lp| lp.clock.alpha()),
+            None => match &self.online {
+                Some(online) => online.clock.alpha(),
+                None => self.lp.as_ref().map_or(0.0, |lp| lp.clock.alpha()),
+            },
         }
     }
 
@@ -302,6 +347,9 @@ impl Host {
                 PlayState::Running | PlayState::Diverged(_) => {}
             }
             return Ok(());
+        }
+        if let Some(online) = self.online.as_mut() {
+            return online.run_frame(dt, next_input).map(|_| ());
         }
         let Some(lp) = self.lp.as_mut() else {
             return Err(StepError::Stopped);

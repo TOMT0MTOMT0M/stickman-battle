@@ -17,6 +17,13 @@ Jusqu'au jalon 2, la boucle de `sb_godot` avance un `Sandbox` sans réseau. Le j
    - Le décalage ne touche que le dessin : la boîte affichée par F1 reste la vraie.
 3. **Signaux ponctuels sous rollback.** La règle de l'ADR 0006 (« jouer si le numéro de pas est supérieur au dernier joué ») rejoue un son quand une correction déplace l'événement d'un pas. Nouvelle règle, **en ligne seulement**, pour tout signal porté par un numéro de pas : jouer si aucun numéro n'a encore été joué dans cette partie, ou si le numéro est supérieur au dernier joué **de plus de 8 pas** (la fenêtre de prédiction) ; sinon retenir le nouveau numéro sans rejouer. Un signal qui disparaît après correction n'est pas rattrapé : le son est déjà parti. Hors ligne, il n'y a pas de correction : la règle de l'ADR 0006 s'applique telle quelle.
 4. **Les sons et les flashs partent à la prédiction**, pas à la confirmation : attendre l'image confirmée ajouterait le ping à chaque retour.
+5. **Boucle en ligne du pont** (`online_loop.rs`, tâche 12a), choix que la spec ne tranche pas :
+   - À chaque image : `poll`, puis au plus 5 pas dus par l'horloge existante (`StepClock`). Un `advance` sans pas nouveau (fenêtre de prédiction pleine) arrête l'image : le retard est abandonné, comme en boucle locale. Pendant la synchronisation, l'entrée locale n'est pas lue : les appuis restent chez le lecteur.
+   - L'entrée lue pour un `advance` que GGRS n'a pas pris (`input_taken` faux) est gardée, puis fusionnée avec la lecture suivante : tout appui (`pressed`) est conservé, le reste (tenu, directions) vient de la lecture la plus récente. Un appui fait fenêtre pleine part une fois, ni perdu ni doublé.
+   - Le conseil d'attente (`skip_frames`) est compté en **pas dus**, pas en images affichées : à 144 Hz, 3 images ne font pas 3 pas. Chaque pas dû ainsi laissé passer ne simule rien ; `poll` continue à chaque image.
+   - `take_confirmed` suit chaque `advance`. Les pas rendus sont donnés à l'appelant dans `OnlineFrame::confirmed` et jamais gardés par la boucle (la tâche 13 y branche le replay).
+   - Un état final (`Disconnected`, `Desynchronized`, `Failed`) arrête la boucle : plus d'appel à la session, plus de lecture d'entrée, ni panique ni erreur ; `OnlineLoop::status` le dit. Une panique du jeu ou de la lecture de l'entrée supprime la session (`catch_unwind`, ADR 0002) : l'hôte n'a plus de jeu.
+   - L'hôte (`Host::start_online`) remplace la partie locale par la boucle en ligne ; le jeu affiché est celui de la session, prédictions et pas rejoués compris. `SimDisplay` expose seulement `online_status()` et `online_local_slot()` ; le lancement (arguments, UDP) est la tâche 12b.
 
 Cet ADR précise l'ADR 0006 sur ces deux points sans le remplacer.
 
