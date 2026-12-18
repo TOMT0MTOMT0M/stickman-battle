@@ -21,6 +21,10 @@ impl Checksum {
         self.write_u8(u8::from(v));
     }
 
+    pub(crate) fn write_u16(&mut self, v: u16) {
+        self.write_bytes(&v.to_le_bytes());
+    }
+
     pub(crate) fn write_u32(&mut self, v: u32) {
         self.write_bytes(&v.to_le_bytes());
     }
@@ -69,6 +73,10 @@ mod tests {
         let mut sum = Checksum::new();
         sum.write_u32(0x6463_6261);
         assert_eq!(sum.finish(), of_bytes(b"abcd"));
+
+        let mut sum = Checksum::new();
+        sum.write_u16(0x6261);
+        assert_eq!(sum.finish(), of_bytes(b"ab"));
 
         let mut sum = Checksum::new();
         sum.write_i32(-2);

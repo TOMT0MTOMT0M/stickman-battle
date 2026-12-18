@@ -56,6 +56,7 @@ Tom a demandé d'enchaîner le jalon 3 sans attendre. La fiche du Sabre ne tranc
 | Chrono de 45 s | Décompté seulement en phase de combat | Décompté tout le temps |
 | Pause entre deux manches | 24 images de neutre, comme après une touche | Plus long, avec la pose du gagnant |
 | Double touche qui finit la manche pour les deux, ou double touche en mort subite | Manche nulle, rejouée | Les deux marquent ; la manche continue |
+| Sortie des limites de l'arène (impossible en jeu, arène fermée) | Corps neuf à la place de départ de l'emplacement, temps mort du dash remis à zéro, le reste de l'état du Sabre gardé | Compter une touche |
 | Après la fin du match | La simulation ne fait plus qu'avancer son compteur | — |
 
 ## Joueur déconnecté (question ouverte depuis le jalon 2)
