@@ -89,20 +89,30 @@ fn sweep(obstacles: &Obstacles, body: &Rect, axis: Axis, d: i32) -> Option<i32> 
 /// Moves the player for one step, horizontal axis then vertical axis, then detects the
 /// surfaces for the next step (criterion 24). `v0`: speed after dash and jumps, `v1`: speed
 /// after gravity and accelerations. `vel` ends at `v1`, or at 0 on a blocked axis, whose
-/// position goes to the contact and whose remainder goes to 0 (ADR 0002).
+/// position goes to the contact and whose remainder goes to 0 (ADR 0002). Returns true when
+/// the horizontal move was blocked, even if the vertical move then leaves the contact.
 pub(crate) fn move_and_collide(
     player: &mut PlayerState,
     obstacles: &Obstacles,
     v0: Vec2,
     v1: Vec2,
-) {
+) -> bool {
     player.vel = v1;
-    move_axis(player, obstacles, Axis::X, v0.x, v1.x);
+    let x_blocked = move_axis(player, obstacles, Axis::X, v0.x, v1.x);
     move_axis(player, obstacles, Axis::Y, v0.y, v1.y);
     detect_surfaces(player, obstacles);
+    x_blocked
 }
 
-fn move_axis(player: &mut PlayerState, obstacles: &Obstacles, axis: Axis, v0: i32, v1: i32) {
+/// Moves one axis; returns true when a solid blocked it. A move that ends exactly in contact is
+/// not blocked.
+fn move_axis(
+    player: &mut PlayerState,
+    obstacles: &Obstacles,
+    axis: Axis,
+    v0: i32,
+    v1: i32,
+) -> bool {
     let (pos, rem) = match axis {
         Axis::X => (player.pos.x, player.rem_x),
         Axis::Y => (player.pos.y, player.rem_y),
@@ -111,12 +121,12 @@ fn move_axis(player: &mut PlayerState, obstacles: &Obstacles, axis: Axis, v0: i3
     let d = target - pos;
     if d == 0 {
         set_axis(player, axis, target, target_rem);
-        return;
+        return false;
     }
     let body = player.body_box();
     let Some(gap) = sweep(obstacles, &body, axis, d) else {
         set_axis(player, axis, target, target_rem);
-        return;
+        return false;
     };
     // Rising: the corner correction comes first (criterion 9).
     if axis == Axis::Y
@@ -125,13 +135,19 @@ fn move_axis(player: &mut PlayerState, obstacles: &Obstacles, axis: Axis, v0: i3
     {
         // Imposed position on x: its remainder goes to 0, speeds are kept (ADR 0002).
         player.place_x(player.pos.x + shift);
-        match sweep(obstacles, &player.body_box(), axis, d) {
-            None => set_axis(player, axis, target, target_rem),
-            Some(gap) => block(player, axis, pos - gap),
-        }
-        return;
+        return match sweep(obstacles, &player.body_box(), axis, d) {
+            None => {
+                set_axis(player, axis, target, target_rem);
+                false
+            }
+            Some(gap) => {
+                block(player, axis, pos - gap);
+                true
+            }
+        };
     }
     block(player, axis, pos + gap * d.signum());
+    true
 }
 
 fn set_axis(player: &mut PlayerState, axis: Axis, pos: i32, rem: u8) {

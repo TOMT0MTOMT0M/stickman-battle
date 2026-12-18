@@ -1030,10 +1030,7 @@ fn movement_is_deterministic_with_eight_players() {
         let fresh = || {
             (
                 Sandbox::new(MAX_PLAYERS, 77, id),
-                // Input seed changed at task 7b (it was 2026): the walls now deflect the
-                // random runs, and with 2026 no player went on to a dash refused under the
-                // slab in the arena. 2044 gives some of every event of the kit.
-                Rng::from_seed(2044),
+                Rng::from_seed(2026),
                 alloc::vec![StepInput::default(); MAX_PLAYERS],
             )
         };

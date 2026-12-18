@@ -471,11 +471,13 @@ fn touching_ground(s: i32, solids: &[Rect]) -> PlayerState {
     p
 }
 
-// Cas limite « saut pressé pendant un dash » contre un mur (H) : dash vers le haut le long du
-// mur, appui au pas 3 : c'est un saut mural, aux vitesses du saut mural, qui met fin au dash
-// (priorité du mur sur le double saut).
+// Cas limites « saut pressé pendant un dash » et « dash et saut au même pas » contre un mur :
+// toujours un dash-saut, jamais un saut mural (la règle du dash passe avant la priorité du
+// mur, critère 14). En l'air, il utilise le double saut et garde la vitesse horizontale du
+// dash. Dash vers le haut le long du mur, appui au pas 3 : vitesse horizontale du dash (0) ;
+// dash horizontal vers l'extérieur et saut au même pas : départ à 1 600 px/s.
 #[test]
-fn a_jump_during_a_dash_along_a_wall_is_a_wall_jump() {
+fn a_jump_during_a_dash_against_a_wall_is_a_dash_jump() {
     for s in [1, -1] {
         let solids = world(&[WALL, FLOOR], s);
         let rec = play_among(touching(s, 900, &solids), &solids, 3, |t, _| match t {
@@ -484,16 +486,30 @@ fn a_jump_during_a_dash_along_a_wall_is_a_wall_jump() {
             _ => idle(),
         });
         assert_eq!((rec[2].pose, rec[2].dash_left), (Pose::Dash, 7));
-        assert!(touches_wall(&rec[2]));
+        assert!(touches_wall(&rec[2]) && rec[2].double_jump_ready);
         let p = &rec[3];
-        assert_eq!((p.pose, p.dash_left), (Pose::WallJump, 0), "{s}");
+        assert_eq!((p.pose, p.dash_left), (Pose::DoubleJump, 0), "{s}");
         assert_eq!(
             p.vel,
             Vec2 {
-                x: s * WALL_JUMP_OUT_SPEED,
-                y: -WALL_JUMP_SPEED + GRAVITY
+                x: 0,
+                y: -DOUBLE_JUMP_SPEED + GRAVITY
             }
         );
+        // Spent by the dash-jump, recharged at once by the wall still touched at the end.
+        assert!(p.double_jump_ready && touches_wall(p) && p.wall_jump_left == 0);
+
+        // Dash outwards and jump at the same step, in the air against the wall.
+        let rec = play_among(touching(s, 900, &solids), &solids, 1, |_, _| {
+            act(towards(s), NO_V, TAP, true)
+        });
+        let p = &rec[1];
+        assert_eq!((p.pose, p.dash_left), (Pose::DoubleJump, 0), "{s}");
+        assert!(left_at(&rec, 1, s * DASH_SPEED), "{s}");
+        assert_eq!(p.vel.y, -DOUBLE_JUMP_SPEED + GRAVITY);
+        assert_eq!(p.dash_cooldown, DASH_COOLDOWN_STEPS - 1);
+        assert!(!p.double_jump_ready && p.wall_jump_left == 0);
+        assert_eq!(p.facing, facing_of(s));
     }
 }
 
@@ -945,21 +961,26 @@ fn hanging_under_the_arena_ceiling_for_60_images() {
 }
 
 // Cas limite « sortie des limites » : retour au départ avec le plafond rechargé et les 8
-// images du saut mural vidées, comme au premier pas.
+// images du saut mural vidées, comme au premier pas. Le stickman sort au pas 1, avec encore
+// des images de saut mural en cours et presque plus d'accroche juste avant.
 #[test]
 fn leaving_the_bounds_recharges_the_hang() {
     let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
     let x = (VOID_PX.0 + VOID_PX.1) / 2 * PX;
-    game.place(0, Vec2 { x, y: 700 * PX });
+    // Box from 796 to 892 px: one pixel still inside the bounds (bottom at 797 px).
+    game.place(0, Vec2 { x, y: 892 * PX });
     let p = game.player_mut(0);
     (p.hang_left, p.wall_jump_left, p.vel.y) = (3, 5, MAX_FALL);
-    let spawn = game.arena().spawn;
-    while game.player(0).pos != spawn {
-        adv(&mut game, idle());
-        assert!(game.step() < 30);
-    }
-    let p = game.player(0);
-    assert_eq!(*p, game.spawned_state(game.step()));
+    let mut still = game.clone();
+    still.player_mut(0).vel.y = 0;
+    let after = adv(&mut still, idle());
+    assert_eq!(
+        (after.wall_jump_left, after.hang_left),
+        (4, 3),
+        "kept without the respawn"
+    );
+    let p = adv(&mut game, idle());
+    assert_eq!(p, game.spawned_state(1));
     assert_eq!(
         (p.hang_left, p.wall_jump_left, p.hanging),
         (HANG_STEPS, 0, false)
@@ -979,5 +1000,163 @@ fn the_side_of_the_floor_at_the_void_is_a_wall() {
         let p = adv(&mut game, inp(N, TAP));
         assert_eq!(p.pose, Pose::WallJump);
         assert_eq!(p.vel.x, out * WALL_JUMP_OUT_SPEED);
+    }
+}
+
+// Cas limite « 8 images du saut mural » : une collision horizontale y met fin même si la
+// montée du même pas passe le haut du mur court et ne laisse aucun contact à la fin du pas
+// (l'axe x est résolu avant l'axe y). Dans l'arène : contre la face gauche du mur isolé, pieds
+// à 630 px, saut mural vers la gauche au pas 1. Au pas 4, la boîte bute contre le flanc droit
+// du bloc du coin (x = 1 120 px, y de 569 à 585) et la montée met les pieds au-dessus de 569 :
+// plus de contact, mais les 8 images sont finies, et la direction tenue répond au pas 5.
+#[test]
+fn a_collision_without_a_contact_left_ends_the_8_images_in_the_arena() {
+    let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
+    game.place(
+        0,
+        Vec2 {
+            x: 1166 * PX,
+            y: 630 * PX,
+        },
+    );
+    assert!(game.player(0).wall_right);
+    let rec = play(&mut game, 5, |t| inp(R, if t == 1 { TAP } else { NONE }));
+    assert_eq!(rec[1].pose, Pose::WallJump);
+    assert_eq!(rec[3].vel.x, -WALL_JUMP_OUT_SPEED);
+    let p = &rec[4];
+    assert_eq!(
+        (p.pos.x, p.vel.x),
+        ((1120 + 14) * PX, 0),
+        "blocked by the corner block"
+    );
+    assert!(p.pos.y < 569 * PX && !p.wall_left, "no contact left");
+    assert_eq!(p.wall_jump_left, 0);
+    assert_eq!(rec[5].vel.x, AIR_ACCEL);
+    assert_eq!(rec[5].facing, Facing::Right);
+}
+
+// La même chose contre un mur court sur mesure, des deux côtés : mur de 8 px de haut à 3 pas de
+// saut mural, que la boîte quitte par le haut au pas même où x bute.
+#[test]
+fn a_collision_without_a_contact_left_ends_the_8_images() {
+    for s in [1, -1] {
+        // Outward face 3 steps of wall jump away from the box; the short wall stands from 594 to
+        // 602 px, so that the box (feet near 597 px at step 3) overlaps it before rising.
+        let face = WALL.2 * PX + 2 * HALF + 3 * WALL_JUMP_STEP - 100;
+        let short = Rect {
+            min: Vec2 {
+                x: face,
+                y: 594 * PX,
+            },
+            max: Vec2 {
+                x: face + 16 * PX,
+                y: 602 * PX,
+            },
+        };
+        let solids = oriented(&[r(WALL), r(FLOOR), short], s);
+        let rec = play_among(touching(s, 630, &solids), &solids, 4, |t, _| {
+            inp(towards(-s), if t == 1 { TAP } else { NONE })
+        });
+        let p = &rec[3];
+        assert_eq!(p.pos.x, s * (face - HALF), "{s}: blocked at step 3");
+        assert_eq!(p.vel.x, 0);
+        assert!(
+            p.pos.y <= 594 * PX && !touches_wall(p),
+            "{s}: no contact left"
+        );
+        assert_eq!(p.wall_jump_left, 0, "{s}");
+        assert_eq!(rec[4].vel.x, -s * AIR_ACCEL, "{s}");
+        assert_eq!(rec[4].facing, facing_of(-s));
+    }
+}
+
+// Cas limite « coin et plafond touchés ensemble » (H) : c'est le déplacement vertical réel du
+// pas qui décide, pas le signe de la vitesse. Tête pile au contact d'un coin de 512 unités, bouton
+// tenu : à -6 827 unités/s, le pas monte d'une unité (2 × -6 827 + 13 653 = -1) et le coin le
+// décale ; à -6 826, le pas ne monte pas, et le stickman s'accroche, comme à 0 ou à -5 000.
+#[test]
+fn a_rise_too_slow_to_move_up_hangs_at_a_corner() {
+    let platform = px_rect(100, 84, 200, 100);
+    let contact = 100 * PX + BODY_HEIGHT;
+    for s in [1, -1] {
+        let solids = oriented(&[platform], s);
+        let x = s * (200 * PX - 512 + HALF);
+        for (vy, corrected) in [
+            (-JUMP_SPEED, true),
+            (-6827, true),
+            (-6826, false),
+            (-5000, false),
+            (0, false),
+        ] {
+            let mut start = among(&solids, x, contact);
+            assert!(start.on_ceiling);
+            start.vel.y = vy;
+            let rec = play_among(start, &solids, 1, |_, _| inp(N, HOLD));
+            let p = &rec[1];
+            if corrected {
+                assert_eq!(p.pos.x, x + s * 512, "{s} {vy}");
+                assert!(p.pos.y < contact && !p.hanging);
+            } else {
+                assert_eq!((p.pos.x, p.pos.y), (x, contact), "{s} {vy}");
+                assert_eq!((p.pose, p.vel.y), (Pose::Ceiling, 0), "{s} {vy}");
+            }
+        }
+    }
+}
+
+// Double saut gardé en réserve contre un mur (H, comportement fixé) : appui en descente à une
+// unité du mur au pas 1, le sol est prévu à l'image 6. Le stickman pousse vers le mur, le touche,
+// et la glissade murale ralentit la chute : le sol n'est pas atteint. Au pas 7, contre le mur,
+// c'est le double saut gardé qui part, pas un saut mural.
+#[test]
+fn the_double_jump_kept_in_reserve_goes_off_against_a_wall() {
+    for s in [1, -1] {
+        let solids = world(&[WALL, FLOOR], s);
+        let mut start = among(&solids, at_wall(s) + s, FLOOR.1 * PX - 6 * 6400);
+        start.vel.y = MAX_FALL;
+        let rec = play_among(start, &solids, 7, |t, _| {
+            inp(towards(-s), if t == 1 { TAP } else { NONE })
+        });
+        assert_eq!(rec[1].buffer_left, BUFFER_STEPS, "{s}");
+        assert!(touches_wall(&rec[1]));
+        assert!(rec[1..=6].iter().all(|p| !p.on_ground));
+        assert!(touches_wall(&rec[6]));
+        assert_eq!(rec[7].pose, Pose::DoubleJump, "{s}");
+        assert_eq!(rec[7].vel.y, -DOUBLE_JUMP_SPEED + GRAVITY);
+    }
+}
+
+// Critère 23 à l'unité : tête à une unité du plafond, bouton tenu, pas d'accroche.
+#[test]
+fn no_hang_one_unit_below_the_ceiling() {
+    for s in [1, -1] {
+        let solids = world(&[CEILING, FLOOR], s);
+        let start = among(&solids, 0, CEILING_FEET * PX + 1);
+        assert!(!start.on_ceiling);
+        let rec = play_among(start, &solids, 1, |_, _| inp(N, HOLD));
+        assert!(!rec[1].hanging);
+        assert_eq!((rec[1].pose, rec[1].vel.y), (Pose::Fall, GRAVITY));
+    }
+}
+
+// Critère 21 : la limite ne vaut qu'en descente. Saut du sol contre le mur, en poussant vers
+// lui : la montée garde la gravité ordinaire, pose `Jump` jusqu'au sommet ; puis la glissade
+// murale limite la chute à 260 px/s.
+#[test]
+fn no_wall_slide_limit_while_rising() {
+    for s in [1, -1] {
+        let solids = world(&[WALL, FLOOR], s);
+        let rec = play_among(touching_ground(s, &solids), &solids, 40, |t, _| {
+            inp(towards(-s), if t == 1 { TAP } else { NONE })
+        });
+        let apex = (1..=40).find(|&t| rec[t].vel.y >= 0).unwrap();
+        for t in 1..apex {
+            let expected = -JUMP_SPEED + i32::try_from(t).unwrap() * GRAVITY;
+            assert_eq!(rec[t].vel.y, expected, "{s} {t}");
+            assert_eq!(rec[t].pose, Pose::Jump);
+            assert!(touches_wall(&rec[t]));
+        }
+        assert_eq!(rec[apex].pose, Pose::WallSlide);
+        assert_eq!(rec[40].vel.y, WALL_SLIDE_MAX_FALL, "{s}");
     }
 }

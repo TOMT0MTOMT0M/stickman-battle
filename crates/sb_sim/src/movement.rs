@@ -35,7 +35,7 @@ use crate::UNITS_PER_PIXEL;
 use crate::collision::{Obstacles, corner_clears, detect_surfaces, fits, move_and_collide};
 use crate::geom::Vec2;
 use crate::input::{Direction, Horizontal, StepInput, Vertical};
-use crate::math::{accel_per_step, approach, percent};
+use crate::math::{accel_per_step, approach, integrate_axis, percent};
 use crate::player::{DASH_COOLDOWN_STEPS, Facing, PlayerState, Pose};
 use crate::trig::{ANGLE_TURN, cos, project, sin};
 
@@ -252,17 +252,19 @@ pub(crate) fn step(player: &mut PlayerState, input: &StepInput, obstacles: &Obst
     // Collisions, horizontal then vertical, and the contacts for the next step. Against a
     // surface, the blocked component of the dash goes to 0 (spec, edge cases) and (H) stays
     // there, the obstacle passed included: the next steps of the dash move with `vel`.
-    move_and_collide(player, obstacles, v0, v1);
+    let x_blocked = move_and_collide(player, obstacles, v0, v1);
 
-    // A horizontal collision ends the 8 images of a wall jump (spec, edge cases): the contact
-    // detected on the outward side, where the stickman faces. Read from the contact, never from
-    // the speed: a move that ends exactly in contact keeps its speed for one step (ADR 0002).
+    // A horizontal collision ends the 8 images of a wall jump (spec, edge cases): the x move
+    // blocked during this step, even when the rise then passes the top of a short wall and no
+    // contact is left at the end of the step; or a contact detected on the outward side, where
+    // the stickman faces, which also covers a move that ends exactly in contact and keeps its
+    // speed for one step (ADR 0002). Never deduced from the speed.
     if player.wall_jump_left > 0 {
         let outward = match player.facing {
             Facing::Left => player.wall_left,
             Facing::Right => player.wall_right,
         };
-        if outward {
+        if x_blocked || outward {
             player.wall_jump_left = 0;
         }
     }
@@ -482,10 +484,10 @@ fn slide_jump(v: i32) -> i32 {
 
 /// Jump phase. Priority (spec, edge cases): ground or coyote time, then wall, then the buffer
 /// if the ground is coming, then the double jump. Jumps start on `pressed`. During a dash, a
-/// press is a dash-jump: from the ground or the coyote time, (H) off a wall touched with the
-/// speeds of the wall jump, otherwise with the double jump, never kept in memory (the dash has
-/// emptied the buffer). A dash-jump from the ground or with the double jump keeps the speed of
-/// the dash on x (criterion 14).
+/// press is always a dash-jump (criterion 14, spec edge cases): from the ground or the coyote
+/// time, otherwise with the double jump, never kept in memory (the dash has emptied the
+/// buffer), and never a wall jump: the rule of the dash comes before the priority of the wall.
+/// It keeps the speed of the dash on x.
 ///
 /// Wall jump (criterion 22): a wall touched with a gap of 0, without pushing. 600 px/s away
 /// from it, 1 050 px/s upwards, the double jump recharged, the facing turned away from the
@@ -518,7 +520,7 @@ fn jumps(
 
     let jump = if (player.on_ground && (pressed || buffered)) || (pressed && coyote) {
         Jump::Ground
-    } else if pressed && (player.wall_left || player.wall_right) {
+    } else if pressed && !dashing && (player.wall_left || player.wall_right) {
         Jump::Wall
     } else if pressed {
         // (H) "En descente" read strictly: a vertical speed of 0 is not a descent.
@@ -586,9 +588,10 @@ fn jumps(
 /// box, in the air), with images left, no jump in this step and no dash. A press always ends a
 /// hang: it means the button was let go (ADR 0006 section 2); it is then an ordinary jump.
 ///
-/// - Corner first (spec, edge cases): rising, with a head that touches only a corner which the
-///   correction clears (a rise that ended exactly in contact), the stickman does not hang: the
-///   rise goes on and the corner correction shifts it.
+/// - Corner first (spec, edge cases): when the move of this step would rise (`rises_without_hanging`),
+///   with a head that touches only a corner which the correction clears (a rise that ended
+///   exactly in contact), the stickman does not hang: the rise goes on and the corner
+///   correction shifts it. A step that would not rise hangs, as with a speed of 0.
 /// - Each hanging step: vertical speed at 0, horizontal speed brought back to 380 px/s at most
 ///   (spec, edge cases), no reduced gravity afterwards (criterion 8), and the 8 images of a wall
 ///   jump are over (spec, edge cases).
@@ -609,7 +612,7 @@ fn hang(
         && !player.on_ground
         && !player.low_box
         && player.hang_left > 0
-        && !(player.vel.y < 0 && corner_clears(obstacles, &player.body_box()));
+        && !(rises_without_hanging(player) && corner_clears(obstacles, &player.body_box()));
     if player.hanging {
         player.vel = Vec2 {
             x: player.vel.x.clamp(-HANG_SPEED, HANG_SPEED),
@@ -622,6 +625,17 @@ fn hang(
             face(player, input);
         }
     }
+}
+
+/// (H) The vertical move of this step, if the stickman did not hang, goes up by one unit at
+/// least: the real move, not the sign of the speed (a speed of -5 000 with gravity moves down).
+/// Called only when no jump and no dash happen in this step, so the speed is the one the step
+/// began with: if it rises, the plain gravity applies (the reduced one needs a speed of 0 or
+/// downwards), and the fall caps only limit a descent.
+fn rises_without_hanging(player: &PlayerState) -> bool {
+    let v0 = player.vel.y;
+    let (y, _) = integrate_axis(player.pos.y, player.rem_y, v0, v0 + GRAVITY);
+    y < player.pos.y
 }
 
 /// Buffer forecast (spec, edge cases): the step of the press and the 5 next ones, with a
