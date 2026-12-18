@@ -43,7 +43,7 @@ pub const MAX_PLAYERS: usize = 8;
 /// with, and copy the new frozen values of the long run (`FROZEN_LONG_RUN`,
 /// `crates/sb_sim/tests/determinism.rs`). Recording without bumping it still passes the tests:
 /// the review has to see it.
-pub const SIM_VERSION: u32 = 1;
+pub const SIM_VERSION: u32 = 2;
 
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.

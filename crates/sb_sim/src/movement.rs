@@ -2,7 +2,8 @@
 //! saut, double saut, coyote time, buffer de saut et sa prévision, gravité réduite au sommet,
 //! dash, dash-saut, vitesses au-dessus de 540 px/s, bunnyhop, glissade au sol, passage bas, dash
 //! refusé faute de place, glissade murale, saut mural, accroche au plafond, et les poses qui en
-//! découlent (ADR 0006 section 3).
+//! découlent (ADR 0006 section 3), dont la pose de glissade gardée en l'air après un saut de
+//! glissade, Bas tenu (demande de Tom du 18 décembre 2026, `choose_pose`).
 //!
 //! Un pas suit l'ordre du critère 24 : le dash, puis la glissade, puis les sauts (le saut mural
 //! compris), puis l'accroche au plafond, la gravité et la vitesse, puis les collisions
@@ -183,6 +184,9 @@ pub(crate) fn step(player: &mut PlayerState, input: &StepInput, obstacles: &Obst
     let was_on_ground = player.on_ground;
     let was_low = player.low_box;
     let start_vy = player.vel.y;
+    // Slide pose kept after a slide jump, Down held since (`choose_pose`): the pose is `Slide`
+    // with the standing box, a pair that nothing else gives (a low box always shows `Slide`).
+    let slide_pose_kept = player.pose == Pose::Slide && !was_low;
     // The standing box fits where the stickman is: always when it already stands, otherwise
     // by the exact check. The position does not change before the collisions, so this holds
     // for the dash, the slide and the jumps.
@@ -203,8 +207,10 @@ pub(crate) fn step(player: &mut PlayerState, input: &StepInput, obstacles: &Obst
     }
 
     // Jumps, the wall jump included. A jump during the dash is a dash-jump, which ends the dash
-    // (criterion 14).
+    // (criterion 14). A jump from the ground while sliding is a slide jump (criterion 20).
+    let was_sliding = player.sliding;
     let jump = jumps(player, input, obstacles, room, step);
+    let slide_jump = jump == Jump::Ground && was_sliding;
     if jump != Jump::None {
         player.dash_left = 0;
     }
@@ -304,7 +310,15 @@ pub(crate) fn step(player: &mut PlayerState, input: &StepInput, obstacles: &Obst
         player.landed_at = step;
     }
 
-    choose_pose(player, input, jump, dashing, dash_started, landed, step);
+    let events = StepEvents {
+        jump,
+        dashed: dashing,
+        dash_started,
+        landed,
+        slide_jump,
+        slide_pose_kept,
+    };
+    choose_pose(player, input, &events, step);
 }
 
 /// Dash phase (criteria 10 and 12, spec edge cases). Defense pressed with the cooldown at 0
@@ -392,13 +406,7 @@ fn slide(player: &mut PlayerState, input: &StepInput, room: bool) -> bool {
     if !player.sliding && player.low_box && room {
         player.low_box = false;
     }
-    if !player.sliding
-        && player.dash_left == 0
-        && player.on_ground
-        && down
-        && player.vel.x.abs() >= SLIDE_MIN_SPEED
-        && player.slide_cooldown == 0
-    {
+    if slide_can_start(player, down, player.slide_cooldown) {
         player.sliding = true;
         player.low_box = true;
         player.slide_left = SLIDE_KEEP_STEPS;
@@ -416,6 +424,17 @@ fn slide(player: &mut PlayerState, input: &StepInput, room: bool) -> bool {
         }
     }
     cramped
+}
+
+/// A ground slide starts (criterion 18): not sliding yet, not dashing, on the ground, Down held,
+/// at 378 px/s or more, with `cooldown` (the slide cooldown) over.
+fn slide_can_start(player: &PlayerState, down: bool, cooldown: u8) -> bool {
+    !player.sliding
+        && player.dash_left == 0
+        && player.on_ground
+        && down
+        && player.vel.x.abs() >= SLIDE_MIN_SPEED
+        && cooldown == 0
 }
 
 /// Horizontal speed of a slide (criterion 18): kept during the first 30 images, then braked
@@ -733,21 +752,53 @@ fn vertical_speed(
     (player.vel.y + gravity).min(cap)
 }
 
+/// What happened during a step, for the pose.
+struct StepEvents {
+    jump: Jump,
+    /// The dash moved the stickman during this step.
+    dashed: bool,
+    /// A dash started at this step.
+    dash_started: bool,
+    /// Ground lost at the end of the previous step, found at the end of this one.
+    landed: bool,
+    /// The jump of this step left from a ground slide (criterion 20).
+    slide_jump: bool,
+    /// At the start of this step, the slide pose was kept after a slide jump.
+    slide_pose_kept: bool,
+}
+
 /// Pose at the end of the step, after the contacts (ADR 0006 section 3). `pose_since` starts
 /// again on a new pose, on every jump and on every dash.
-fn choose_pose(
-    player: &mut PlayerState,
-    input: &StepInput,
-    jump: Jump,
-    dashed: bool,
-    dash_started: bool,
-    landed: bool,
-    step: u32,
-) {
+///
+/// (H, asked by Tom on 18 December 2026) Slide pose kept in the air: a slide jump shows `Slide`
+/// instead of `Jump`, and the next steps show `Slide` instead of `Jump` or `Fall` as long as
+/// Down stays held. Letting go of Down, or any other pose (double jump, dash, wall slide, wall
+/// jump, ceiling), ends it until the next ground slide. On landing with Down held, `Slide` stays
+/// if the ground slide starts again at the next step (Down still held), so that no image of
+/// `Land` or `Run` comes in between; otherwise the landing shows its normal pose. Only the pose
+/// changes: the box stays standing in the air.
+fn choose_pose(player: &mut PlayerState, input: &StepInput, events: &StepEvents, step: u32) {
+    let StepEvents {
+        jump,
+        dashed,
+        dash_started,
+        landed,
+        slide_jump,
+        slide_pose_kept,
+    } = *events;
+    let down = input.direction.vertical == Vertical::Down;
     // (H) Run follows the held direction, not the speed: the pose changes at the press. The
     // directions ignored after a wall jump do not count.
     let running = steering(player, input) != Horizontal::None;
+    // The kept slide pose stands for the jump that it replaces: let go while rising, the pose
+    // goes back to `Jump`, as if it had been `Jump` all along.
+    let previous = if slide_pose_kept {
+        Pose::Jump
+    } else {
+        player.pose
+    };
     let pose = match jump {
+        Jump::Ground if slide_jump && down => Pose::Slide,
         Jump::Ground => Pose::Jump,
         Jump::Wall => Pose::WallJump,
         // A dash-jump in the air uses the double jump and shows its pose (J21).
@@ -755,8 +806,8 @@ fn choose_pose(
         // (H) Every step that the dash moves, the 9th included, whose end already brings the
         // speed back to 540 px/s.
         Jump::None if dashed => Pose::Dash,
-        // (H) Slide as long as the box is low, in the air too: the drawing matches the box
-        // (ADR 0006: 28 × 48 for Slide, 28 × 96 otherwise).
+        // (H) Slide as long as the box is low, in the air too (ADR 0006). The standing box shows
+        // Slide only when kept after a slide jump, below.
         Jump::None if player.low_box => Pose::Slide,
         Jump::None if player.hanging => Pose::Ceiling,
         Jump::None if player.on_ground => {
@@ -775,16 +826,32 @@ fn choose_pose(
         // simplest answer to the question left open by ADR 0006.
         Jump::None
             if player.vel.y < 0
-                && matches!(player.pose, Pose::Jump | Pose::DoubleJump | Pose::WallJump) =>
+                && matches!(previous, Pose::Jump | Pose::DoubleJump | Pose::WallJump) =>
         {
-            player.pose
+            previous
         }
         // Pushing against a wall touched at the end of this step, in the air, not rising in a
         // jump pose: the stickman faces the wall.
         Jump::None if pushes_against_wall(player, input) => Pose::WallSlide,
         Jump::None => Pose::Fall,
     };
-    if pose != player.pose || jump != Jump::None || dash_started {
+    // The kept slide pose replaces only `Jump` and `Fall` in the air, and the normal pose of a
+    // landing after which the ground slide starts again (cooldown as the next step sees it).
+    let keep_slide = jump == Jump::None
+        && slide_pose_kept
+        && down
+        && match pose {
+            Pose::Jump | Pose::Fall => true,
+            Pose::Land | Pose::Run => {
+                landed && slide_can_start(player, down, player.slide_cooldown.saturating_sub(1))
+            }
+            _ => false,
+        };
+    let pose = if keep_slide { Pose::Slide } else { pose };
+    // Down let go while rising: the `Jump` that the slide pose stood for goes on, with the age
+    // of the jump (its stretch is not drawn a second time).
+    let same = pose == player.pose || (slide_pose_kept && pose == Pose::Jump);
+    if !same || jump != Jump::None || dash_started {
         player.pose_since = step;
     }
     player.pose = pose;

@@ -7,7 +7,7 @@
 # Checkpoints: "sum <step> <state> <digest>", every 10 steps and after the last one:
 #   checksum of the state after <step>, FNV-1a 64 of the checksums of each step since the
 #   previous line (little-endian bytes), <step> included.
-sim_version 1
+sim_version 2
 arena TestArena
 players 1
 seed 12
@@ -175,7 +175,7 @@ sum 520 2615306191752599 b7b1d7e80c956210
 sum 530 45412fc3ec56bed2 cbd15d27af9ebd92
 sum 540 d13b46dd174124a3 7a4f1cd5442a99a6
 sum 550 43eff4a1174a7d63 d0487eae6318720b
-sum 560 511811a444803eb2 ba5d7c04b5fe97db
+sum 560 511811a444803eb2 c8f307dfa9d25164
 sum 570 356333eb88144a88 3edce8bb6e21d5d5
 sum 580 ecda6ce2c131b1a9 9927a4a0caa7b9a6
 sum 590 e8c928cfa181381b bc73c5d6ac1c89e6

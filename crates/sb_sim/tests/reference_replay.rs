@@ -379,11 +379,14 @@ fn overlaps(a: &Rect, b: &Rect) -> bool {
     a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y
 }
 
-fn airborne(pose: Pose) -> bool {
+/// In the air: a pose of the air, or the slide pose kept after a slide jump, Down held (the
+/// standing box with the pose `Slide`, still moving up or down; asked by Tom on 18 December
+/// 2026).
+fn airborne(v: &PlayerView) -> bool {
     matches!(
-        pose,
+        v.pose,
         Pose::Jump | Pose::DoubleJump | Pose::Fall | Pose::WallJump
-    )
+    ) || (v.pose == Pose::Slide && v.body_size.y == BODY_HEIGHT && v.vel.y != 0)
 }
 
 impl Coverage {
@@ -442,7 +445,7 @@ impl Coverage {
             );
             self.add(
                 "reduced gravity at the apex",
-                airborne(v.pose) && prev.vel.y >= 0 && v.vel.y - prev.vel.y == APEX_GRAVITY_STEP,
+                airborne(v) && prev.vel.y >= 0 && v.vel.y - prev.vel.y == APEX_GRAVITY_STEP,
             );
             self.add(
                 "double jump",
@@ -481,9 +484,18 @@ impl Coverage {
                 bunnyhop && replay.arena == ArenaId::TestTrack && v.vel.x.abs() == BUNNYHOP_CAP,
             );
             self.add("slide started", started && v.pose == Pose::Slide);
+            // A slide jump leaves a ground slide (low box at the end of the previous step) with
+            // jump pressed. Down held, it keeps the pose `Slide`, with the standing box, and
+            // restarts its age (asked by Tom on 18 December 2026).
             self.add(
                 "slide jump",
-                jump_started && prev.pose == Pose::Slide && input.jump.pressed,
+                started
+                    && input.jump.pressed
+                    && prev.pose == Pose::Slide
+                    && prev.body_size.y == SLIDE_HEIGHT
+                    && v.pose == Pose::Slide
+                    && v.body_size.y == BODY_HEIGHT
+                    && v.vel.y < 0,
             );
             self.add(
                 "low passage (standing box would not fit)",
@@ -513,7 +525,7 @@ impl Coverage {
 
             // Hang worn out: the 60 images shared by at least two hangs, without touching
             // the ground or a wall in between, and the last one ends while jump is held.
-            let refill = !airborne(v.pose) && v.pose != Pose::Ceiling;
+            let refill = !airborne(v) && v.pose != Pose::Ceiling;
             if refill || v.pose == Pose::WallJump {
                 (hangs, hang_steps) = (0, 0);
             }

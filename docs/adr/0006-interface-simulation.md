@@ -19,7 +19,7 @@ L'état complet reste privé à `sb_sim`. Godot ne lit qu'une copie réduite, `P
 ```rust
 pub const MAX_PLAYERS: usize = 8;
 /// Version of the simulation rules (ADR 0002), added at task 12.
-pub const SIM_VERSION: u32 = 1;
+pub const SIM_VERSION: u32 = 2;
 
 pub trait MiniGame: Clone {
     /// One simulation step. `inputs[slot]` ; panics if the length is not the player count.
@@ -269,7 +269,7 @@ La somme change à chaque tâche qui ajoute un champ. C'est sans conséquence ju
 - Glissade : Bas tenu au sol à 378 px/s ou plus, hors dash, recharge finie. Boîte de 28 × 48, vitesse gardée 30 images puis freinée de 2 000 px/s², direction sans effet. Fin quand on relâche Bas, à l'arrêt complet, au saut, au dash ou en quittant le sol. Sauf en quittant le sol, la fin exige la place de la boîte debout ; sans place, la boîte reste basse ; recharge de 24 images à partir de la fin. Saut de glissade à + 15 %, plafonné à 864 px/s sans perte, sans cumul avec le bunnyhop.
 - Passage bas : la boîte ne redevient debout qu'après une vérification exacte de la place (la boîte debout ne chevauche aucun solide), car le balayage ignore un solide déjà chevauché. Sous un obstacle bas, la glissade garde au moins 378 px/s, la direction opposée l'inverse d'un coup, et elle repart à 378 px/s contre un mur dès qu'on presse la direction libre.
 - `dash_refused_at` : un dash pressé là où la boîte debout ne passe pas est refusé, sans consommer la recharge. La recharge est vérifiée avant la place : pendant la recharge, c'est `dash_early_at`.
-- Pose `Slide` tant que la boîte est basse, en l'air compris : `body_size` vaut 28 × 48 exactement quand la pose est `Slide`, comme le prévoyait l'état factice. `body_size` se lit désormais dans l'état (`low_box`), plus dans la pose.
+- Pose `Slide` tant que la boîte est basse, en l'air compris : `body_size` vaut 28 × 48 exactement quand la pose est `Slide`, comme le prévoyait l'état factice. `body_size` se lit désormais dans l'état (`low_box`), plus dans la pose. **Depuis le 18 décembre 2026** (demande de Tom après essai, spec 001, cas limites) : après un saut de glissade, Bas tenu, la pose reste `Slide` en l'air avec la boîte debout. `body_size` vaut toujours 28 × 48 quand la boîte est basse (la pose est alors `Slide`), mais `Slide` n'implique plus la boîte basse : Godot lit la taille dans `body_size`, jamais dans la pose.
 - Champs ajoutés, comme prévu au tableau : `sliding`, `low_box`, `slide_left`, `slide_cooldown` (4 octets). `PlayerState` fait 60 octets, soit 520 octets d'état à 8 joueurs.
 - Ordre d'un pas : `prev_pos`, regard, dash, glissade, sauts, gravité et vitesse, collisions horizontales puis verticales suivies de la détection des surfaces, fin du dash, effets des nouveaux contacts, pose, recharges du dash et de la glissade, limites.
 

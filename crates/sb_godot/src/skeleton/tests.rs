@@ -565,3 +565,74 @@ fn slide_neck_is_visible() {
     assert!(len > STROKE, "neck of {len} px");
     assert!(sk.body_inside_box(SLIDE_BOX_HEIGHT));
 }
+
+/// Bas et droite tenus, saut au choix.
+fn down_right(jump: bool) -> StepInput {
+    StepInput {
+        direction: Direction {
+            horizontal: sb_sim::Horizontal::Right,
+            vertical: Vertical::Down,
+        },
+        jump: Button {
+            pressed: jump,
+            held: jump,
+        },
+        ..StepInput::default()
+    }
+}
+
+#[test]
+fn slide_pose_kept_in_the_air_is_drawn_on_the_feet() {
+    // Saut de glissade Bas tenu (demandé par Tom le 18 décembre 2026) : la pose reste `Slide`
+    // en l'air, avec la boîte debout (28 × 96). Le dessin ne lit pas la boîte : c'est
+    // exactement celui de la glissade au sol, posé sur le milieu des pieds, chevilles au bas de
+    // la boîte, sans flotter ni s'étirer vers le haut de la boîte debout.
+    let mut game = Sandbox::new(1, 7, ArenaId::TestTrack);
+    let run = StepInput {
+        direction: Direction {
+            horizontal: sb_sim::Horizontal::Right,
+            vertical: Vertical::None,
+        },
+        ..StepInput::default()
+    };
+    for _ in 0..6 {
+        game.advance(&[run]);
+    }
+    game.advance(&[down_right(false)]);
+    let ground = game.view(0);
+    assert_eq!(
+        (ground.pose, ground.body_size.y),
+        (Pose::Slide, SLIDE_HEIGHT)
+    );
+    let on_ground = skeleton(&anim_of(&ground, game.step()));
+    assert!(on_ground.body_inside_box(SLIDE_BOX_HEIGHT));
+
+    game.advance(&[down_right(true)]);
+    let mut air_steps = 0;
+    loop {
+        let view = game.view(0);
+        if view.vel.y == 0 {
+            break;
+        }
+        air_steps += 1;
+        assert_eq!((view.pose, view.body_size.y), (Pose::Slide, BODY_HEIGHT));
+        let a = anim_of(&view, game.step());
+        assert!(a.right);
+        let sk = skeleton(&a);
+        assert_eq!(
+            max_gap(&sk, &on_ground),
+            0.0,
+            "same drawing as on the ground"
+        );
+        assert!(sk.body_inside_box(units_to_px(view.body_size.y)));
+        assert!(
+            sk.body_inside_box(SLIDE_BOX_HEIGHT),
+            "not stretched to the standing box"
+        );
+        for leg in &sk.legs {
+            assert_eq!(leg[2].y, ANKLE_Y, "ankles on the bottom of the box");
+        }
+        game.advance(&[down_right(false)]);
+    }
+    assert!(air_steps > 30, "{air_steps} steps in the air");
+}
