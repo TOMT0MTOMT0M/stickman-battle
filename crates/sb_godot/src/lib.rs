@@ -11,6 +11,7 @@ mod replaying;
 
 use godot::prelude::*;
 
+mod anim_kit;
 mod display;
 mod sabre_display;
 mod skeleton;

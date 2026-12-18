@@ -41,7 +41,7 @@ fn body(right: bool) -> Skeleton {
 
 /// Lame d'un combattant tourné vers la droite, sol, au pas `step`.
 fn blade_of(f: &FighterView, step: u32) -> Blade {
-    arm_sabre(&mut body(true), true, f, false, step)
+    arm_sabre(&mut body(true), true, f, false, step, None)
 }
 
 fn direction(b: &Blade) -> Px {
@@ -83,7 +83,7 @@ fn every_action_and_level_gives_a_blade_the_hand_can_hold() {
                         };
                         let mut sk = body(right);
                         let shoulders = [sk.arms[0][0], sk.arms[1][0]];
-                        let b = arm_sabre(&mut sk, right, &f, air, 200);
+                        let b = arm_sabre(&mut sk, right, &f, air, 200, None);
                         // Les épaules ne bougent pas ; les mains sont à portée du bras ; la lame
                         // part de la main proche.
                         for k in 0..2 {
@@ -110,8 +110,8 @@ fn the_left_side_is_the_mirror_of_the_right_side() {
         FighterAction::Disarmed,
     ] {
         let f = doing(action, Guard::Low);
-        let r = arm_sabre(&mut body(true), true, &f, false, 200);
-        let l = arm_sabre(&mut body(false), false, &f, false, 200);
+        let r = arm_sabre(&mut body(true), true, &f, false, 200, None);
+        let l = arm_sabre(&mut body(false), false, &f, false, 200, None);
         assert!((r.tip.x + l.tip.x).abs() < 1e-9 && (r.tip.y - l.tip.y).abs() < 1e-9);
         assert!((r.hilt.x + l.hilt.x).abs() < 1e-9);
     }
@@ -218,6 +218,7 @@ fn a_disarmed_fighter_never_looks_like_a_high_preparation() {
         &doing(FighterAction::Disarmed, Guard::High),
         false,
         0,
+        None,
     );
     assert!(sk.arms[0][2].x < sk.arms[0][0].x - 10.0);
 }
@@ -238,7 +239,7 @@ fn a_plunging_attack_holds_the_blade_down_with_both_hands_below_the_feet() {
         FighterAction::Recovery,
     ] {
         let mut sk = body(true);
-        let b = arm_sabre(&mut sk, true, &doing(action, Guard::Low), true, 200);
+        let b = arm_sabre(&mut sk, true, &doing(action, Guard::Low), true, 200, None);
         assert_eq!(sk.arms[0][2], sk.arms[1][2], "two hands on the hilt");
         assert!((b.tip.x - b.hilt.x).abs() < 1e-9 && b.tip.y > b.hilt.y);
         assert!(b.tip.y > 0.0, "below the feet: {}", b.tip.y);
@@ -251,7 +252,7 @@ fn a_plunging_attack_holds_the_blade_down_with_both_hands_below_the_feet() {
         (FighterAction::Active, false),
     ] {
         let mut sk = body(true);
-        arm_sabre(&mut sk, true, &doing(action, Guard::High), air, 200);
+        arm_sabre(&mut sk, true, &doing(action, Guard::High), air, 200, None);
         assert_ne!(sk.arms[0][2], sk.arms[1][2], "{action:?} air={air}");
     }
 }

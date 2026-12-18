@@ -102,3 +102,20 @@ La fiche du Sabre répond pour les duels : pause automatique, forfait après 60 
 | Duel en UDP refusé hors de la boucle locale (`--local` et `--peer` en 127.0.0.0/8 ou `[::1]`) ; le duel entre deux PC passe par Steam | Spec 003, critère 45 ; ADR 0010 point 4 ; `crates/sb_godot/src/duel.rs` | Accepter un réseau local de confiance, avec un avertissement |
 | Touche F4 pour le Sabre local ; avertissement de ping au-dessus de 150 ms affiché en jeu faute de lobby | Spec 003, critères 42 et 48 | Un menu, au jalon 6 |
 | Partie longue à sommes figées du Sabre (critère 9) : 10 800 pas, matchs enchaînés (un match neuf, graine suivante, 60 pas après `Over`), entrées tirées en lisant la partie ; graine du tirage choisie parmi celles qui traversent touches, blocs, parades réussies, chocs, manches aux touches et au chrono, mort subite et fins de match. La manche nulle, trop rare au tirage, n'est vérifiée que par les tests unitaires. À recopier (`FROZEN_SABRE_RUN`) à chaque montée de `SIM_VERSION` : la procédure de la constante a été complétée à la tâche 5 | `crates/sb_sim/tests/sabre.rs` | 3 600 pas d'un seul match ; tirage qui force une manche nulle |
+
+# Kits d'animation de transition (spec 004), 18 décembre 2026
+
+Tom a demandé les animations souples de base, et un réglage de debug pour choisir entre les trois kits de la PR 42. Aucune règle de jeu n'est touchée ; ce qui suit est de l'affichage, provisoire, et reste à trancher par Hugo ou Tom.
+
+| Choix provisoire | Où le changer | Alternative |
+|---|---|---|
+| Kit souple par défaut ; F7 passe au kit suivant, `--anim-kit=souple\|sec\|lourd` choisit au lancement ; jamais enregistré | `godot/main.gd`, `crates/sb_godot/src/anim_kit.rs` (`Kit`) | Un vrai réglage dans le menu, au jalon 6 |
+| Pas d'historique des vues dans le pont : une seule pose mémorisée par joueur (celle à l'écran), la transition repart d'elle. Sans accents ni inertie des extrémités | `Animator`, `crates/sb_godot/src/anim_kit.rs` | Anneau de 24 vues par joueur : un ADR |
+| Horloge d'animation = temps d'affichage en pas fractionnaires (6 pas au plus par image), pas le numéro de pas | `advance_animators`, `crates/sb_godot/src/display.rs` | Accrocher aux pas de simulation |
+| Les poses du Sabre restent celles de `sabre_display.rs` (lame de 48 px, pas 44) ; seuls la main libre, le corps et la hanche passent par le kit, la lame et sa main restent exactes | `sabre_display.rs`, `anim_kit.rs` (`free_arm_role`) | Poses du Sabre de la fiche, quand Hugo les aura tranchées |
+| Quatre retouches de bras dans les poses clés : saut montant (mains à 26,5 px de l'épaule), chute (main éloignée à 13,5 px), saut mural (26 et 25 px), dash avant (21,5 px, la fiche donne 24,5 px qui ne tient pas sur ce squelette) | `pose_rig`, `crates/sb_godot/src/skeleton.rs` | Autres silhouettes, ou limite de bras plus large |
+| Bras libres à 6 px de la boîte au plus, y compris au Sabre : la parade ratée et le désarmement jetaient la main jusqu'à 9,5 px plus loin | `ARM_OVERSHOOT`, `fit_in_box`, `anim_kit.rs` | Limite plus large pour ces deux états |
+| Recul au bloc et au choc : buste 0,10 rad, tête 0,06 rad, hanche 1,5 px, courbe du kit | `REACTION_*`, `anim_kit.rs` | Pas de recul |
+| Demi-tour sans changement de pose : l'image à l'écran est conservée (miroir), puis transition courte | `Animator::advance`, `anim_kit.rs` | Retournement immédiat |
+| Garde-fou de la boîte : un point qui sortirait est ramené au bord (jamais une pose clé) | `fit_in_box`, `anim_kit.rs` | Décaler et tasser le corps comme les fiches |
+| Laissés de côté : accents (poussée, réception, fente), inertie des extrémités, buste et hanche propres au Sabre (les fiches les décrivent pour des poses que le dépôt n'a pas) | spec 004, « Hors périmètre » | À reprendre avec l'anneau d'historique et les poses du Sabre de Hugo |

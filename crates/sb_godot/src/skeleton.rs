@@ -83,6 +83,27 @@ pub const RUN_CYCLE_STEPS: u32 = 24;
 /// (H) Cycle de l'accroche au plafond, main sur main : 40 pas.
 pub const HANG_CYCLE_STEPS: u32 = 40;
 
+/// Durées et ampleur de l'étirement et de l'écrasement : ce que les kits d'animation font varier
+/// (`anim_kit.rs`). `Shape::DEFAULT` : les valeurs ci-dessus, utilisées par les planches et les
+/// tests de poses clés.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    pub stretch_steps: u32,
+    pub squash_steps: u32,
+    pub squash_min: f64,
+    /// Courbe de l'écrasement : 0 linéaire, 1 entrée-sortie sinus, 2 sortie quadratique.
+    pub squash_curve: u8,
+}
+
+impl Shape {
+    pub const DEFAULT: Shape = Shape {
+        stretch_steps: STRETCH_STEPS,
+        squash_steps: SQUASH_STEPS,
+        squash_min: SQUASH_MIN_HEIGHT,
+        squash_curve: 0,
+    };
+}
+
 /// Ce qu'il faut savoir d'un stickman pour le dessiner. Tout vient de `PlayerView` et du numéro
 /// de pas courant (voir [`anim_of`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,9 +152,16 @@ pub fn anim_of(view: &PlayerView, step: u32) -> Anim {
 
 /// Étirement dans [0, 1] : 1 à la première image du saut, 0 à partir de [`STRETCH_STEPS`].
 /// Seuls le saut du sol et le saut mural s'étirent ; le double saut est une boule.
+#[cfg(test)]
 pub fn stretch(a: &Anim) -> f64 {
-    if matches!(a.pose, Pose::Jump | Pose::WallJump) && a.age < STRETCH_STEPS {
-        f64::from(STRETCH_STEPS - a.age) / f64::from(STRETCH_STEPS)
+    stretch_with(a, &Shape::DEFAULT)
+}
+
+/// [`stretch`] avec la durée d'un kit.
+pub fn stretch_with(a: &Anim, shape: &Shape) -> f64 {
+    let n = shape.stretch_steps;
+    if matches!(a.pose, Pose::Jump | Pose::WallJump) && a.age < n {
+        f64::from(n - a.age) / f64::from(n)
     } else {
         0.0
     }
@@ -143,11 +171,20 @@ pub fn stretch(a: &Anim) -> f64 {
 /// (H) Dessiné sur les poses au sol (arrêt, course, atterrissage) : une course immédiate
 /// garde donc son écrasement (J20). Un dash, une glissade ou une accroche ne s'écrasent pas.
 pub fn squash(a: &Anim) -> f64 {
+    squash_with(a, &Shape::DEFAULT)
+}
+
+/// [`squash`] avec la durée et la courbe d'un kit : 1 à l'atterrissage, 0 après `squash_steps`.
+pub fn squash_with(a: &Anim, shape: &Shape) -> f64 {
+    let n = shape.squash_steps;
     match a.land_age {
-        Some(age)
-            if age < SQUASH_STEPS && matches!(a.pose, Pose::Idle | Pose::Run | Pose::Land) =>
-        {
-            f64::from(SQUASH_STEPS - age) / f64::from(SQUASH_STEPS)
+        Some(age) if age < n && matches!(a.pose, Pose::Idle | Pose::Run | Pose::Land) => {
+            let x = f64::from(n - age) / f64::from(n);
+            match shape.squash_curve {
+                1 => 0.5 - 0.5 * (std::f64::consts::PI * x).cos(),
+                2 => 1.0 - (1.0 - x) * (1.0 - x),
+                _ => x,
+            }
         }
         _ => 0.0,
     }
@@ -250,30 +287,30 @@ pub(crate) fn two_bone(root: Px, target: Px, length: f64, side: f64) -> (Px, Px)
 }
 
 /// Pose à reconstruire : tout ce qui varie, la pose tournée vers la droite.
-#[derive(Clone, Copy)]
-struct Rig {
-    hip: Px,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Rig {
+    pub(crate) hip: Px,
     /// Inclinaison du torse, en radians, positive vers l'avant (+x).
-    lean: f64,
+    pub(crate) lean: f64,
     /// Inclinaison de plus du cou et de la tête.
-    head_lean: f64,
+    pub(crate) head_lean: f64,
     /// Raccourcis du torse et du cou : pose ramassée (boule, glissade).
-    torso_scale: f64,
-    neck_scale: f64,
+    pub(crate) torso_scale: f64,
+    pub(crate) neck_scale: f64,
     /// Mains et chevilles visées, `[0]` éloigné, `[1]` proche.
-    hands: [Px; 2],
-    feet: [Px; 2],
+    pub(crate) hands: [Px; 2],
+    pub(crate) feet: [Px; 2],
 }
 
 impl Rig {
-    fn shoulder(&self) -> Px {
+    pub(crate) fn shoulder(&self) -> Px {
         add(
             self.hip,
             scale(upward(self.lean), TORSO_LENGTH * self.torso_scale),
         )
     }
 
-    fn lerp(a: &Rig, b: &Rig, t: f64) -> Rig {
+    pub(crate) fn lerp(a: &Rig, b: &Rig, t: f64) -> Rig {
         Rig {
             hip: lerp_px(a.hip, b.hip, t),
             lean: lerp(a.lean, b.lean, t),
@@ -325,7 +362,8 @@ fn phase(age: u32, cycle: u32) -> f64 {
 /// (H) Chaque pose, tournée vers la droite. Les angles et les longueurs sont des choix de dessin
 /// ; seules les proportions du guide et la boîte les contraignent.
 #[allow(clippy::needless_range_loop)] // deux membres, `k` donne aussi la phase
-fn pose_rig(a: &Anim) -> Rig {
+pub(crate) fn pose_rig(a: &Anim, shape: &Shape) -> Rig {
+    let stretch = stretch_with(a, shape);
     match a.pose {
         Pose::Idle => {
             let mut r = rig(hip_at(0.0, 34.7), 0.04);
@@ -359,10 +397,10 @@ fn pose_rig(a: &Anim) -> Rig {
                 let mut r = rig(hip_at(0.0, 35.2), 0.0);
                 r.feet = [p(-0.8, ANKLE_Y), p(0.8, ANKLE_Y)];
                 let s = r.shoulder();
-                r.hands = [p(s.x + 1.0, s.y - 31.0), p(s.x + 4.5, s.y - 31.0)];
+                r.hands = [p(s.x + 1.0, s.y - 26.5), p(s.x + 4.5, s.y - 26.5)];
                 r
             };
-            Rig::lerp(&settled, &stretched, stretch(a))
+            Rig::lerp(&settled, &stretched, stretch)
         }
         Pose::DoubleJump => {
             // Boule : genoux contre la poitrine, torse et cou ramassés, bras autour des genoux.
@@ -379,7 +417,7 @@ fn pose_rig(a: &Anim) -> Rig {
             let mut r = rig(hip_at(0.0, 33.5), -0.08);
             r.feet = [p(-5.0, ANKLE_Y - 3.0), p(3.0, ANKLE_Y - 5.0)];
             let s = r.shoulder();
-            r.hands = [p(s.x - 15.0, s.y - 8.0), p(s.x + 15.0, s.y - 12.0)];
+            r.hands = [p(s.x - 13.5, s.y - 8.0), p(s.x + 15.0, s.y - 12.0)];
             r
         }
         Pose::Land => {
@@ -423,10 +461,10 @@ fn pose_rig(a: &Anim) -> Rig {
                 let mut r = rig(hip_at(-4.0, 35.0), 0.12);
                 r.feet = [p(-9.0, ANKLE_Y - 1.0), p(-7.0, ANKLE_Y)];
                 let s = r.shoulder();
-                r.hands = [p(s.x + 5.0, s.y - 30.0), p(s.x + 8.0, s.y - 29.0)];
+                r.hands = [p(s.x + 5.0, s.y - 26.0), p(s.x + 8.0, s.y - 25.0)];
                 r
             };
-            Rig::lerp(&settled, &stretched, stretch(a))
+            Rig::lerp(&settled, &stretched, stretch)
         }
         Pose::Ceiling => {
             // Suspendu par les mains au plafond (haut de la boîte, y = -96), main sur main.
@@ -461,18 +499,33 @@ fn dash_rig(a: &Anim) -> Rig {
     let trail = p(-dx / norm, -dy / norm);
     // Bras en V derrière le corps quand le dash est vertical, presque parallèles sinon.
     let spread = if dx == 0.0 { 9.0 } else { 3.0 };
+    // (P) Bras ramenés quand le dash va vers l'avant (horizontal ou en diagonale), pour que les mains restent à 6 px au plus de
+    // la boîte (kits d'animation, spec 004). La fiche donne 24,5 px ; mesuré sur ce squelette, il
+    // faut 21,5 px (l'épaule est déjà à 2 px en avant).
+    let trail_len = if dx != 0.0 { 21.5 } else { 29.0 };
     let side = p(-trail.y, trail.x);
     for k in 0..2 {
         let sign = if k == 0 { -1.0 } else { 1.0 };
-        r.hands[k] = add(add(s, scale(trail, 29.0)), scale(side, sign * spread));
+        r.hands[k] = add(add(s, scale(trail, trail_len)), scale(side, sign * spread));
     }
     r
 }
 
-/// Construit le squelette de `a`, tourné vers la droite ou la gauche, écrasement compris.
-#[allow(clippy::needless_range_loop)]
+/// Construit le squelette de `a`, tourné vers la droite ou la gauche, écrasement compris. Poses
+/// clés, sans kit d'animation (planches, tests).
 pub fn skeleton(a: &Anim) -> Skeleton {
-    let r = pose_rig(a);
+    skeleton_of_rig(
+        &pose_rig(a, &Shape::DEFAULT),
+        a.right,
+        squash(a),
+        SQUASH_MIN_HEIGHT,
+    )
+}
+
+/// Le squelette d'une `Rig` : os, cou, tête, écrasement (`squash` dans [0, 1], jusqu'à la hauteur
+/// `squash_min`), puis miroir si le dessin est tourné vers la gauche.
+#[allow(clippy::needless_range_loop)]
+pub(crate) fn skeleton_of_rig(r: &Rig, right: bool, squash: f64, squash_min: f64) -> Skeleton {
     let up = upward(r.lean);
     let shoulder = add(r.hip, scale(up, TORSO_LENGTH * r.torso_scale));
     let head_up = upward(r.lean + r.head_lean);
@@ -496,12 +549,11 @@ pub fn skeleton(a: &Anim) -> Skeleton {
         legs,
     };
 
-    let sq = squash(a);
-    if sq > 0.0 {
-        let k = 1.0 - (1.0 - SQUASH_MIN_HEIGHT) * sq;
+    if squash > 0.0 {
+        let k = 1.0 - (1.0 - squash_min) * squash;
         sk = sk.map(|q| p(q.x, ANKLE_Y + (q.y - ANKLE_Y) * k));
     }
-    if !a.right {
+    if !right {
         sk = sk.map(|q| p(-q.x, q.y));
     }
     sk

@@ -1,0 +1,576 @@
+use super::*;
+use crate::skeleton::{ALL_POSES, SLIDE_BOX_HEIGHT, skeleton_of_rig};
+use sb_sim::FighterAction;
+
+fn anim(pose: Pose, right: bool) -> Anim {
+    Anim {
+        pose,
+        right,
+        age: 30,
+        land_age: None,
+        dash_forward: true,
+        dash_vertical: 0,
+    }
+}
+
+fn fighter(action: FighterAction, guard: Guard, since: u32) -> FighterView {
+    FighterView {
+        guard,
+        action,
+        action_since: since,
+        attack_level: guard,
+        touches_left: 3,
+        rounds_won: 0,
+        hit_at: 0,
+        blocked_at: 0,
+        parried_at: 0,
+        clashed_at: 0,
+        dash_rest_left: 0,
+        dash_cooldown_max: 60,
+    }
+}
+
+fn finite(r: &Rig) -> bool {
+    [
+        r.hip.x,
+        r.hip.y,
+        r.lean,
+        r.head_lean,
+        r.torso_scale,
+        r.neck_scale,
+        r.hands[0].x,
+        r.hands[0].y,
+        r.hands[1].x,
+        r.hands[1].y,
+        r.feet[0].x,
+        r.feet[0].y,
+        r.feet[1].x,
+        r.feet[1].y,
+    ]
+    .iter()
+    .all(|v| v.is_finite())
+}
+
+fn key_rig(a: &Anim, kit: Kit) -> Rig {
+    skeleton::pose_rig(a, &kit.body_shape())
+}
+
+#[test]
+fn kits_are_named_and_cycle_in_order() {
+    assert_eq!(Kit::default(), Kit::Souple);
+    assert_eq!(Kit::Souple.next(), Kit::Sec);
+    assert_eq!(Kit::Sec.next(), Kit::Lourd);
+    assert_eq!(Kit::Lourd.next(), Kit::Souple);
+    for k in Kit::ALL {
+        assert_eq!(Kit::from_name(k.name()), Some(k));
+    }
+    assert_eq!(Kit::from_name("rapide"), None);
+    assert_eq!(Kit::from_name(""), None);
+}
+
+#[test]
+fn the_three_kits_share_their_key_poses() {
+    // Passé l'étirement et l'écrasement, la pose clé ne dépend pas du kit.
+    for pose in ALL_POSES {
+        for right in [true, false] {
+            let a = anim(pose, right);
+            assert_eq!(key_rig(&a, Kit::Souple), key_rig(&a, Kit::Sec), "{pose:?}");
+            assert_eq!(
+                key_rig(&a, Kit::Souple),
+                key_rig(&a, Kit::Lourd),
+                "{pose:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn weights_follow_the_sheets() {
+    let groups = GROUPS;
+    for kit in Kit::ALL {
+        for role in [Role::P, Role::S, Role::X] {
+            for g in groups {
+                let w0 = weight(kit, role, g, 0.0);
+                // Au premier pas : porteur 80 % au moins, le reste 50 % au moins.
+                let min = if role == Role::P { 0.8 } else { 0.5 };
+                assert!(w0 >= min - 1e-12, "{kit:?} {role:?} {g:?}: {w0}");
+                // Rôle exact : tout de suite.
+                assert_eq!(weight(kit, Role::C, g, 0.0), 1.0);
+                // Exactement 1 à la durée annoncée, et après.
+                let steps = group_steps(kit, role, g);
+                assert_eq!(weight(kit, role, g, f64::from(steps - 1)), 1.0);
+                assert_eq!(weight(kit, role, g, f64::from(steps) + 5.0), 1.0);
+                // Jamais NaN, jamais très loin de [0, 1.2] (dépassement léger).
+                for i in 0..=80 {
+                    let w = weight(kit, role, g, f64::from(i) * 0.15);
+                    assert!((0.0..=1.25).contains(&w), "{kit:?} {role:?} {g:?} {w}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn transition_lengths_match_the_sheets() {
+    let longest = |kit: Kit| {
+        ALL_POSES
+            .iter()
+            .map(|&p| transition_steps(kit, &move_roles(p)))
+            .max()
+            .unwrap()
+    };
+    assert_eq!(longest(Kit::Sec), 4);
+    assert_eq!(longest(Kit::Souple), 9);
+    assert_eq!(longest(Kit::Lourd), 10);
+    // Les transitions les plus courtes : 2 pas au moins pour un groupe qui bouge.
+    for kit in Kit::ALL {
+        assert!(transition_steps(kit, &TURN_ROLES) >= 2);
+    }
+}
+
+#[test]
+fn a_blend_starts_between_the_poses_and_ends_exactly_on_the_target() {
+    for kit in Kit::ALL {
+        for from in ALL_POSES {
+            for to in ALL_POSES {
+                let (a, b) = (
+                    key_rig(&anim(from, true), kit),
+                    key_rig(&anim(to, true), kit),
+                );
+                let roles = move_roles(to);
+                let steps = transition_steps(kit, &roles);
+                // Après la durée annoncée : la pose d'arrivée, au bit près.
+                let end = blend_rig(kit, &a, &b, &roles, f64::from(steps - 1));
+                assert_eq!(end, b, "{kit:?} {from:?} -> {to:?}");
+                let later = blend_rig(kit, &a, &b, &roles, f64::from(steps) + 40.0);
+                assert_eq!(later, b);
+                // Pendant : fini, et le buste (rôle porteur ou non) fait la part prévue au pas 1.
+                for i in 0..=(steps * 4) {
+                    let r = blend_rig(kit, &a, &b, &roles, f64::from(i) * 0.25);
+                    assert!(finite(&r), "{kit:?} {from:?} -> {to:?} {i}");
+                }
+                let first = blend_rig(kit, &a, &b, &roles, 0.0);
+                let w = weight(kit, roles[Group::Hip as usize], Group::Hip, 0.0);
+                let expect = a.hip.x + (b.hip.x - a.hip.x) * w;
+                assert!((first.hip.x - expect).abs() < 1e-9);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_blend_never_moves_a_group_the_other_way_before_the_first_step() {
+    // Le premier pas n'est jamais en retard : au moins la moitié du chemin pour la hanche.
+    for kit in Kit::ALL {
+        let (a, b) = (
+            key_rig(&anim(Pose::Idle, true), kit),
+            key_rig(&anim(Pose::Land, true), kit),
+        );
+        let r = blend_rig(kit, &a, &b, &move_roles(Pose::Land), 0.0);
+        let done = (r.hip.y - a.hip.y) / (b.hip.y - a.hip.y);
+        assert!(done >= 0.5, "{kit:?} {done}");
+    }
+}
+
+/// Toutes les images d'une transition de `from` vers `to`, dessinées comme le jeu les dessine.
+fn drawn_frames(kit: Kit, from: &Anim, to: &Anim) -> Vec<(Skeleton, f64)> {
+    let (a, b) = (key_rig(from, kit), key_rig(to, kit));
+    let roles = move_roles(to.pose);
+    let shape = kit.body_shape();
+    let mut out = Vec::new();
+    for i in 0..=48 {
+        let age = f64::from(i) * 0.25;
+        let r = blend_rig(kit, &a, &b, &roles, age);
+        let mut sk = skeleton_of_rig(
+            &r,
+            to.right,
+            skeleton::squash_with(to, &shape),
+            shape.squash_min,
+        );
+        let h = box_height(to.pose);
+        fit_in_box(&mut sk, h, None);
+        out.push((sk, h));
+    }
+    out
+}
+
+fn arms_within_limit(sk: &Skeleton, box_h: f64) -> bool {
+    let half = BOX_WIDTH / 2.0 + ARM_OVERSHOOT + 1e-6;
+    sk.arms.iter().flatten().all(|q| {
+        q.x.abs() <= half && q.y >= -box_h - ARM_OVERSHOOT - 1e-6 && q.y <= ARM_OVERSHOOT + 1e-6
+    })
+}
+
+#[test]
+fn key_poses_keep_their_arms_within_six_pixels_and_need_no_guard() {
+    for kit in Kit::ALL {
+        for pose in ALL_POSES {
+            for right in [true, false] {
+                for (fwd, v) in [(true, 0), (true, -1), (true, 1), (false, -1), (false, 1)] {
+                    for age in [0u32, 1, 2, 3, 5, 20, 30] {
+                        let a = Anim {
+                            dash_forward: fwd,
+                            dash_vertical: v,
+                            age,
+                            ..anim(pose, right)
+                        };
+                        let r = key_rig(&a, kit);
+                        let sk = skeleton_of_rig(
+                            &r,
+                            right,
+                            skeleton::squash_with(&a, &kit.body_shape()),
+                            kit.body_shape().squash_min,
+                        );
+                        let h = box_height(pose);
+                        assert!(sk.body_inside_box(h), "{pose:?} {a:?}");
+                        assert!(arms_within_limit(&sk, h), "{pose:?} {a:?}: {:?}", sk.arms);
+                        // Le garde-fou ne change rien à une pose clé.
+                        let mut fitted = sk;
+                        fit_in_box(&mut fitted, h, None);
+                        assert_eq!(fitted, sk, "{pose:?} {a:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_transition_stays_in_the_box() {
+    for kit in Kit::ALL {
+        for from in ALL_POSES {
+            for to in ALL_POSES {
+                for right in [true, false] {
+                    let (fa, ta) = (anim(from, right), anim(to, right));
+                    for (sk, h) in drawn_frames(kit, &fa, &ta) {
+                        assert!(sk.body_inside_box(h), "{kit:?} {from:?} -> {to:?}");
+                        assert!(arms_within_limit(&sk, h), "{kit:?} {from:?} -> {to:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_guard_bites_and_spares_the_blade_arm() {
+    let a = anim(Pose::Idle, true);
+    let mut sk = skeleton_of_rig(&key_rig(&a, Kit::Souple), true, 0.0, 1.0);
+    sk.head.x = 40.0;
+    sk.arms[0][2] = p(60.0, -150.0);
+    sk.arms[1][2] = p(60.0, -150.0);
+    let mut fitted = sk;
+    fit_in_box(&mut fitted, HEIGHT, Some(1));
+    assert!(fitted.head.x <= BOX_WIDTH / 2.0 - HEAD_RADIUS + 1e-9);
+    assert!(arms_within_limit(
+        &Skeleton {
+            arms: [fitted.arms[0], fitted.arms[0]],
+            ..fitted
+        },
+        HEIGHT
+    ));
+    assert_eq!(fitted.arms[1], sk.arms[1], "the blade arm is exempt");
+    let mut low = skeleton_of_rig(&key_rig(&a, Kit::Souple), true, 0.0, 1.0);
+    fit_in_box(&mut low, SLIDE_BOX_HEIGHT, None);
+    assert!(low.body_inside_box(SLIDE_BOX_HEIGHT));
+}
+
+fn run_animator(an: &mut Animator, kit: Kit, a: &Anim, since: u32, from: f64, to: f64) -> Rig {
+    let mut now = from;
+    let mut out = None;
+    while now <= to {
+        out = Some(an.advance(now, kit, a, since + a.age, p(0.0, 0.0)));
+        now += 0.25;
+    }
+    out.unwrap()
+}
+
+#[test]
+fn the_animator_starts_on_the_key_pose_and_lands_on_the_next_one() {
+    for kit in Kit::ALL {
+        let mut an = Animator::default();
+        let idle = Anim {
+            age: 40,
+            ..anim(Pose::Idle, true)
+        };
+        // Premier dessin : la pose clé, sans transition.
+        let first = an.advance(0.0, kit, &idle, 100, p(0.0, 0.0));
+        assert_eq!(first, key_rig(&idle, kit));
+        // Un saut commence au pas 150 : la silhouette bouge dès le premier dessin (au moins 50 %).
+        let jump = Anim {
+            age: 0,
+            ..anim(Pose::Jump, true)
+        };
+        let r0 = an.advance(10.0, kit, &jump, 150, p(0.0, 0.0));
+        let (a, b) = (first, key_rig(&jump, kit));
+        let done = (r0.hip.y - a.hip.y) / (b.hip.y - a.hip.y);
+        assert!(done >= 0.5, "{kit:?} {done}");
+        // Plus tard (étirement fini, transition finie) : exactement la pose clé du saut.
+        let settled = Anim { age: 30, ..jump };
+        let end = run_animator(&mut an, kit, &settled, 150, 10.25, 30.0);
+        assert_eq!(end, key_rig(&settled, kit));
+    }
+}
+
+#[test]
+fn a_cancelled_action_does_not_leave_a_stuck_pose() {
+    // Rollback : le pas affiché passe de la course au saut, puis la correction annule le saut. La
+    // transition repart de ce qui est à l'écran et finit sur la course, dans la durée annoncée.
+    for kit in Kit::ALL {
+        let mut an = Animator::default();
+        let run = Anim {
+            age: 10,
+            ..anim(Pose::Run, true)
+        };
+        an.advance(0.0, kit, &run, 100, p(0.0, 0.0));
+        let jump = Anim {
+            age: 0,
+            ..anim(Pose::Jump, true)
+        };
+        let mid = an.advance(5.0, kit, &jump, 110, p(0.0, 0.0));
+        assert!(finite(&mid));
+        // Annulé un demi-pas plus tard : la course reprend (même `pose_since`, mais vue corrigée).
+        let back = Anim {
+            age: 11,
+            ..anim(Pose::Run, true)
+        };
+        let shown_before = an.advance(5.5, kit, &back, 100 + 11, p(0.0, 0.0));
+        assert!(finite(&shown_before));
+        let steps = transition_steps(kit, &move_roles(Pose::Run));
+        let end = an.advance(
+            5.5 + f64::from(steps) + 0.5,
+            kit,
+            &back,
+            100 + 11,
+            p(0.0, 0.0),
+        );
+        // La pose clé de la course suit son cycle : on compare à la pose clé de l'âge courant.
+        assert_eq!(end, key_rig(&back, kit));
+    }
+}
+
+#[test]
+fn switching_kit_mid_transition_breaks_nothing() {
+    let mut an = Animator::default();
+    let idle = Anim {
+        age: 40,
+        ..anim(Pose::Idle, true)
+    };
+    an.advance(0.0, Kit::Souple, &idle, 100, p(0.0, 0.0));
+    let dash = Anim {
+        age: 0,
+        dash_forward: true,
+        ..anim(Pose::Dash, true)
+    };
+    let mut kit = Kit::Souple;
+    let mut now = 3.0;
+    for i in 0..30u32 {
+        if i % 2 == 0 {
+            kit = kit.next();
+        }
+        let d = Anim { age: i, ..dash };
+        let r = an.advance(now, kit, &d, 150 + i, p(0.0, 0.0));
+        assert!(finite(&r), "{kit:?} {i}");
+        now += 0.5;
+    }
+    // Une fois le kit fixé, la pose finit sur la pose clé de ce kit.
+    let settled = Anim { age: 60, ..dash };
+    let end = run_animator(&mut an, kit, &settled, 150, now, now + 15.0);
+    assert_eq!(end, key_rig(&settled, kit));
+}
+
+#[test]
+fn a_turn_keeps_the_image_on_screen_and_a_teleport_snaps() {
+    let kit = Kit::Souple;
+    let mut an = Animator::default();
+    let run_r = Anim {
+        age: 10,
+        ..anim(Pose::Run, true)
+    };
+    let before = an.advance(0.0, kit, &run_r, 100, p(0.0, 0.0));
+    // Même pose, autre sens : transition de changement de sens (la hanche reste proche de l'écran).
+    let run_l = Anim {
+        right: false,
+        ..run_r
+    };
+    let r = an.advance(1.0, kit, &run_l, 100, p(0.0, 0.0));
+    assert!(finite(&r));
+    assert!((r.hip.x - before.hip.x).abs() < 12.0);
+    // Téléportation : la pose clé tout de suite.
+    let idle = Anim {
+        age: 0,
+        ..anim(Pose::Idle, true)
+    };
+    let snapped = an.advance(2.0, kit, &idle, 130, p(500.0, 0.0));
+    assert_eq!(snapped, key_rig(&idle, kit));
+}
+
+#[test]
+fn the_free_hand_follows_the_kit_and_lands_on_the_key() {
+    for kit in Kit::ALL {
+        let mut an = Animator::default();
+        let guard = FreeKey {
+            action: FighterAction::Neutral,
+            level: Guard::High,
+            since: 0,
+            plunge: false,
+        };
+        let (a, b) = (p(8.0, 14.0), p(-22.0, -14.0));
+        let h0 = an.advance_free_hand(0.0, kit, guard, Role::S, a);
+        assert_eq!(h0, a);
+        let missed = FreeKey {
+            action: FighterAction::ParryMissed,
+            since: 50,
+            ..guard
+        };
+        let first = an.advance_free_hand(1.0, kit, missed, Role::S, b);
+        assert!(first.x < a.x, "{kit:?}");
+        let end = an.advance_free_hand(1.0 + 20.0, kit, missed, Role::S, b);
+        assert_eq!(end, b);
+        // Exact (coup plongeant) : tout de suite.
+        let plunge = FreeKey {
+            plunge: true,
+            since: 60,
+            ..missed
+        };
+        let c = p(4.0, 26.0);
+        assert_eq!(an.advance_free_hand(30.0, kit, plunge, Role::C, c), c);
+    }
+}
+
+#[test]
+fn free_arm_roles_follow_the_sheets() {
+    let f = |a, g| fighter(a, g, 10);
+    assert_eq!(
+        free_arm_role(&f(FighterAction::Neutral, Guard::High), false),
+        Role::S
+    );
+    assert_eq!(
+        free_arm_role(&f(FighterAction::Neutral, Guard::Low), false),
+        Role::X
+    );
+    assert_eq!(
+        free_arm_role(&f(FighterAction::Active, Guard::High), false),
+        Role::X
+    );
+    assert_eq!(
+        free_arm_role(&f(FighterAction::Parry, Guard::High), false),
+        Role::S
+    );
+    assert_eq!(
+        free_arm_role(&f(FighterAction::Active, Guard::High), true),
+        Role::C
+    );
+}
+
+#[test]
+fn reactions_read_the_step_numbers_and_fade() {
+    for kit in Kit::ALL {
+        let mut f = fighter(FighterAction::Neutral, Guard::High, 0);
+        assert_eq!(reaction(kit, &f, 100), 0.0);
+        f.blocked_at = 100;
+        assert_eq!(reaction(kit, &f, 99), 0.0, "before the block");
+        assert_eq!(reaction(kit, &f, 100), 1.0);
+        assert!(reaction(kit, &f, 101) < 1.0);
+        assert_eq!(
+            reaction(kit, &f, 100 + kit.reaction_curve().len() as u32),
+            0.0
+        );
+        f.clashed_at = 102;
+        assert!(reaction(kit, &f, 102) == 1.0);
+    }
+    let r = key_rig(&anim(Pose::Idle, true), Kit::Souple);
+    let pushed = with_reaction(&r, 1.0);
+    assert!(pushed.lean < r.lean && pushed.head_lean < r.head_lean);
+    assert_eq!(with_reaction(&r, 0.0), r);
+    // Dans la boîte, même au pire du recul.
+    let mut sk = skeleton_of_rig(&pushed, true, 0.0, 1.0);
+    fit_in_box(&mut sk, HEIGHT, None);
+    assert!(sk.body_inside_box(HEIGHT));
+}
+
+#[test]
+fn squash_and_stretch_follow_the_kit() {
+    let land = |age| Anim {
+        land_age: Some(age),
+        ..anim(Pose::Land, true)
+    };
+    for kit in Kit::ALL {
+        let shape = kit.body_shape();
+        assert_eq!(skeleton::squash_with(&land(0), &shape), 1.0);
+        assert_eq!(
+            skeleton::squash_with(&land(shape.squash_steps), &shape),
+            0.0
+        );
+        let mut last = 2.0;
+        for age in 0..shape.squash_steps {
+            let v = skeleton::squash_with(&land(age), &shape);
+            assert!(v > 0.0 && v <= last, "{kit:?} {age} {v}");
+            last = v;
+        }
+    }
+    assert!(Kit::Lourd.body_shape().squash_min < Kit::Souple.body_shape().squash_min);
+    assert!(Kit::Souple.body_shape().squash_min < Kit::Sec.body_shape().squash_min);
+}
+
+#[test]
+fn the_sabre_free_arm_is_limited_and_the_blade_never_depends_on_the_kit() {
+    use crate::sabre_display::{airborne, arm_sabre, free_hand_key};
+    let actions = [
+        FighterAction::Neutral,
+        FighterAction::Preparation,
+        FighterAction::Active,
+        FighterAction::Recovery,
+        FighterAction::Parry,
+        FighterAction::ParryMissed,
+        FighterAction::Disarmed,
+    ];
+    let mut worst_key_overshoot: f64 = 0.0;
+    for kit in Kit::ALL {
+        for pose in [Pose::Idle, Pose::Jump, Pose::Fall] {
+            for &from in &actions {
+                for &to in &actions {
+                    for level in [Guard::High, Guard::Low] {
+                        let (f0, f1) = (fighter(from, level, 10), fighter(to, level, 50));
+                        let a = anim(pose, true);
+                        let air = airborne(pose);
+                        let (k0, _) = free_hand_key(&f0, air, 300);
+                        let (k1, plunge) = free_hand_key(&f1, air, 300);
+                        let role = free_arm_role(&f1, plunge);
+                        for i in 0..=40 {
+                            let h = blend_free_hand(kit, k0, k1, role, f64::from(i) * 0.25);
+                            let mut sk = skeleton_of_rig(&key_rig(&a, kit), true, 0.0, 1.0);
+                            let mut plain = sk;
+                            let blade = arm_sabre(&mut sk, true, &f1, air, 300, Some(h));
+                            let key_blade = arm_sabre(&mut plain, true, &f1, air, 300, None);
+                            // La lame et la main qui la tient : la pose clé, quel que soit le kit.
+                            assert_eq!(blade, key_blade);
+                            assert_eq!(sk.arms[1], plain.arms[1]);
+                            fit_in_box(&mut sk, HEIGHT, Some(1));
+                            assert!(sk.body_inside_box(HEIGHT));
+                            assert!(
+                                arms_within_limit(
+                                    &Skeleton {
+                                        arms: [sk.arms[0]; 2],
+                                        ..sk
+                                    },
+                                    HEIGHT
+                                ),
+                                "{kit:?} {from:?}->{to:?}"
+                            );
+                        }
+                        // Les poses clés du bras libre : combien dépassent sans le garde-fou ?
+                        let mut sk = skeleton_of_rig(&key_rig(&a, kit), true, 0.0, 1.0);
+                        arm_sabre(&mut sk, true, &f1, air, 300, None);
+                        let over = sk.arms[0]
+                            .iter()
+                            .map(|q| (q.x.abs() - (BOX_WIDTH / 2.0 + ARM_OVERSHOOT)).max(0.0))
+                            .fold(0.0, f64::max);
+                        worst_key_overshoot = worst_key_overshoot.max(over);
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("worst free-arm key overshoot beyond 6 px: {worst_key_overshoot}");
+}

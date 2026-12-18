@@ -5,6 +5,7 @@ use godot::prelude::*;
 use sb_replay::Game;
 use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, StepInput, Vertical};
 
+use crate::anim_kit::{self, Animator, FreeKey, Kit};
 use crate::duel;
 use crate::game_loop::StepError;
 use crate::host::{Host, Shown, Start};
@@ -35,6 +36,17 @@ struct SimDisplay {
     test_input: Option<StepInput>,
     /// Test seulement : le prochain `update` fait paniquer la partie (`debug_provoke_panic`).
     provoke_panic: bool,
+    /// Kit d'animation de transition (spec 004), choix local de cette machine : il ne touche ni la
+    /// simulation, ni les sommes, ni les replays, ni ce que l'autre joueur voit. Souple par
+    /// défaut ; jamais enregistré.
+    anim_kit: Kit,
+    /// Temps d'affichage, en pas (fractionnaires), avancé par `update`. Sert d'horloge aux
+    /// transitions : ni le numéro de pas ni l'heure du système.
+    anim_clock: f64,
+    /// Un animateur par emplacement : la pose affichée et d'où part la transition en cours.
+    animators: Vec<Animator>,
+    /// Partie, époque et pas vus au dernier `update` : un changement remet les animateurs à zéro.
+    anim_seen: (i64, u32, u32),
     base: Base<RefCounted>,
 }
 
@@ -175,7 +187,10 @@ impl SimDisplay {
                 .update(delta, || next_input(test_input, reader.as_mut())),
         };
         match result {
-            Ok(_) => true,
+            Ok(_) => {
+                self.advance_animators(delta);
+                true
+            }
             Err(StepError::Panicked(message)) => {
                 godot_error!("sb_godot: the simulation panicked, the game is stopped: {message}");
                 false
@@ -702,6 +717,33 @@ impl SimDisplay {
         rgb(skeleton::far_tint(skeleton::PLAYER_COLORS[i]))
     }
 
+    /// Nom du kit d'animation en cours (« souple », « sec » ou « lourd »).
+    #[func]
+    fn anim_kit_name(&self) -> GString {
+        GString::from(self.anim_kit.name())
+    }
+
+    /// Choisit le kit d'animation par son nom. Faux si le nom est inconnu (rien ne change).
+    /// Réglage de debug local : affichage seulement, jamais enregistré. Changer de kit en cours
+    /// de transition fait repartir la transition de la pose à l'écran.
+    #[func]
+    fn set_anim_kit(&mut self, name: GString) -> bool {
+        match Kit::from_name(&name.to_string()) {
+            Some(kit) => {
+                self.anim_kit = kit;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Passe au kit suivant (souple, sec, lourd, souple) et rend son nom.
+    #[func]
+    fn next_anim_kit(&mut self) -> GString {
+        self.anim_kit = self.anim_kit.next();
+        self.anim_kit_name()
+    }
+
     /// Squelette du joueur `slot`, aux coordonnées AFFICHÉES (position interpolée, pose du dernier
     /// pas), en px de simulation. Dictionnaire :
     /// `head` (Vector2), `head_radius` (float), `stroke` (float), puis trois listes de polylignes
@@ -714,12 +756,44 @@ impl SimDisplay {
             return VarDictionary::new();
         };
         let feet = view::interpolated_pos(&v, self.alpha());
-        let mut sk = skeleton::skeleton(&a);
+        let step = self.game().map_or(0, |g| g.step());
+        let kit = self.anim_kit;
+        let shape = kit.body_shape();
+        let animator = usize::try_from(slot)
+            .ok()
+            .and_then(|i| self.animators.get(i));
+        // La pose affichée vient de l'animateur (transition du kit) ; sans lui, la pose clé.
+        let fighter = self.fighter_of(slot);
+        let mut rig = animator
+            .and_then(|an| an.shown().copied())
+            .unwrap_or_else(|| skeleton::pose_rig(&a, &shape));
+        if let Some(f) = &fighter {
+            rig = anim_kit::with_reaction(&rig, anim_kit::reaction(kit, f, step));
+        }
+        let mut sk = skeleton::skeleton_of_rig(
+            &rig,
+            a.right,
+            skeleton::squash_with(&a, &shape),
+            shape.squash_min,
+        );
         // Au Sabre, les bras tiennent la lame (`sabre_display.rs`) : le corps reste celui du kit.
-        let blade = self.fighter_of(slot).map(|f| {
-            let step = self.game().map_or(0, |g| g.step());
-            sabre_display::arm_sabre(&mut sk, a.right, &f, sabre_display::airborne(v.pose), step)
+        let blade = fighter.map(|f| {
+            let free = animator.and_then(Animator::free_hand);
+            sabre_display::arm_sabre(
+                &mut sk,
+                a.right,
+                &f,
+                sabre_display::airborne(v.pose),
+                step,
+                free,
+            )
         });
+        // Garde-fou : tête, torse et jambes dans la boîte, bras libres à 6 px au plus dehors.
+        anim_kit::fit_in_box(
+            &mut sk,
+            anim_kit::box_height(v.pose),
+            blade.is_some().then_some(1),
+        );
         let mut d = skeleton_to_dict(&sk, feet);
         if let Some(b) = blade {
             d.set("blade", &polyline(&[b.hilt, b.tip], feet).to_variant());
@@ -852,6 +926,71 @@ impl SimDisplay {
         let sabre = self.host.sabre()?;
         let slot = usize::try_from(slot).ok()?;
         (slot < sb_sim::Sabre::PLAYERS).then(|| sabre.fighter_view(slot))
+    }
+
+    /// Avance les animateurs de `delta` secondes d'affichage, après les pas simulés de l'image.
+    /// Tout vient des vues du pont (état affiché) et de l'horloge d'affichage : une action annulée
+    /// par un rollback change la vue, et la transition repart de la pose à l'écran.
+    fn advance_animators(&mut self, delta: f64) {
+        let Some(game) = self.game() else {
+            self.animators.clear();
+            return;
+        };
+        let (step, count) = (game.step(), game.player_count());
+        let seen = (
+            self.host.game_id().map_or(-1, i64::from),
+            self.host.epoch(),
+            step,
+        );
+        // Autre partie, autre relecture, ou retour de plusieurs pas en arrière (partie neuve) :
+        // on repart des poses clés. Un rollback reste de quelques pas, sans effet ici.
+        let new_game = seen.0 != self.anim_seen.0
+            || seen.1 != self.anim_seen.1
+            || seen.2.saturating_add(30) < self.anim_seen.2;
+        self.anim_seen = seen;
+        if new_game || self.animators.len() != count {
+            self.animators = vec![Animator::default(); count];
+        }
+        let steps_per_second = f64::from(sb_sim::STEPS_PER_SECOND);
+        self.anim_clock += (delta * steps_per_second).clamp(0.0, 6.0);
+        let (now, kit) = (self.anim_clock, self.anim_kit);
+        let inputs: Vec<_> = (0..count as i64)
+            .filter_map(|slot| {
+                let v = self.view_of(slot)?;
+                let a = skeleton::anim_of(&v, step);
+                let sabre = self.fighter_of(slot).map(|f| {
+                    let air = sabre_display::airborne(v.pose);
+                    (f, sabre_display::free_hand_key(&f, air, step))
+                });
+                Some((slot as usize, a, view::interpolated_pos(&v, 1.0), sabre))
+            })
+            .collect();
+        for (slot, a, feet, sabre) in inputs {
+            let animator = &mut self.animators[slot];
+            animator.advance(now, kit, &a, step, feet);
+            match sabre {
+                Some((f, (target, plunge))) => {
+                    let key = FreeKey {
+                        action: f.action,
+                        level: if f.action == sb_sim::FighterAction::Neutral {
+                            f.guard
+                        } else {
+                            f.attack_level
+                        },
+                        since: f.action_since,
+                        plunge,
+                    };
+                    animator.advance_free_hand(
+                        now,
+                        kit,
+                        key,
+                        anim_kit::free_arm_role(&f, plunge),
+                        target,
+                    );
+                }
+                None => animator.clear_free_hand(),
+            }
+        }
     }
 
     /// Ce qu'il faut pour dessiner `slot`, lu sur le dernier pas.
