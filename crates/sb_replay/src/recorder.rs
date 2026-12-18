@@ -61,9 +61,10 @@ impl Recorder {
         state: u64,
     ) -> Result<(), RecordError> {
         if step <= self.step_count {
+            // Saturating: after `u32::MAX` steps no step can follow, and nothing overflows.
             return Err(RecordError::StepRepeated {
                 step,
-                expected: self.step_count + 1,
+                expected: self.step_count.saturating_add(1),
             });
         }
         // `step > step_count`: no overflow.
