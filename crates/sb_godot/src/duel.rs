@@ -1,0 +1,256 @@
+//! Lancement d'un duel en UDP depuis les arguments de la ligne de commande (spec 003, critère
+//! 45, tâche 12b). Godot lit `--duel=udp --slot=<0|1> --local=<adresse:port> --peer=<adresse:port>`
+//! et passe les textes tels quels : tout ce qui décide (validité, graine, réglages, jeu) est
+//! ici, et rien n'est modifié tant que tout n'est pas valide (pas de duel à moitié lancé).
+//!
+//! Les deux bouts doivent avoir les mêmes réglages de session et la même graine (GGRS ne le
+//! vérifie pas) : ils sont écrits ici, dans le pont, pas dans les arguments.
+
+use std::net::SocketAddr;
+
+use sb_net::transport::udp::UdpPeerSocket;
+use sb_net::{DuelSession, DuelSettings, PeerId};
+use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header};
+use sb_sim::Sabre;
+
+use crate::host::Host;
+use crate::online_loop::OnlineLoop;
+
+/// Graine du duel en ligne : fixe, la même aux deux bouts (H, critère 45). Le Sabre n'a pas de
+/// hasard de jeu à ce stade ; quand il en aura, la graine devra être échangée ou dérivée.
+pub const DUEL_SEED: u64 = 0x5ab2_e003;
+
+/// Réglages de session des deux bouts : ceux de l'ADR 0010, sans variante.
+pub fn duel_settings() -> DuelSettings {
+    DuelSettings::default()
+}
+
+/// Arguments d'un duel en UDP, lus et vérifiés.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UdpArgs {
+    pub slot: usize,
+    pub local: SocketAddr,
+    pub peer: SocketAddr,
+}
+
+impl UdpArgs {
+    /// Lit les trois textes. Chaque refus dit quel argument est en cause.
+    pub fn parse(slot: &str, local: &str, peer: &str) -> Result<Self, String> {
+        let slot = match slot.trim() {
+            "0" => 0,
+            "1" => 1,
+            "" => return Err("--slot manque : 0 ou 1 est attendu".to_owned()),
+            other => return Err(format!("--slot={other} : 0 ou 1 est attendu")),
+        };
+        let local = address("--local", local)?;
+        let peer = address("--peer", peer)?;
+        if local.is_ipv4() != peer.is_ipv4() {
+            return Err(format!(
+                "--local={local} et --peer={peer} ne sont pas de la même famille d'adresses \
+                 (IPv4 ou IPv6)"
+            ));
+        }
+        if local == peer {
+            return Err(format!(
+                "--local et --peer sont la même adresse ({local}) : chaque bout a la sienne"
+            ));
+        }
+        Ok(Self { slot, local, peer })
+    }
+}
+
+/// Une adresse `ip:port` avec un port fixe : le port 0 (choisi par le système) ne pourrait pas
+/// être donné à l'autre bout.
+fn address(name: &str, text: &str) -> Result<SocketAddr, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(format!("{name} manque : une adresse ip:port est attendue"));
+    }
+    let address: SocketAddr = text.parse().map_err(|_| {
+        format!(
+            "{name}={text} : adresse illisible, ip:port est attendu (par exemple 127.0.0.1:7000)"
+        )
+    })?;
+    if address.port() == 0 {
+        return Err(format!("{name}={text} : le port doit être fixe, pas 0"));
+    }
+    // Spec 003, critère 45 et ADR 0010 point 4 : l'UDP sert aux deux fenêtres d'un PC, jamais
+    // hors de la boucle locale. Cela ferme aussi `--local=0.0.0.0:p --peer=127.0.0.1:p`.
+    if !address.ip().is_loopback() {
+        return Err(format!(
+            "{name}={text} : seule la boucle locale (127.0.0.1 ou [::1]) est acceptée en UDP ; \
+             le duel entre deux PC passe par Steam (--duel=steam)"
+        ));
+    }
+    Ok(address)
+}
+
+/// Le Sabre à 2 joueurs sous une session UDP, prêt à être confié à l'hôte. Le socket est lié ici :
+/// un port pris donne une erreur et rien n'est gardé. La poignée de main commence au premier
+/// appel de la boucle.
+pub fn launch_udp(args: UdpArgs) -> Result<OnlineLoop<Game>, String> {
+    let header = Header {
+        game: GameSetup::Sabre,
+        players: Sabre::PLAYERS as u8,
+        seed: DUEL_SEED,
+        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+    };
+    let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
+    let mut socket = UdpPeerSocket::bind(args.local).map_err(|error| {
+        format!(
+            "impossible de lier {} (port déjà pris, ou adresse absente de cette machine) : {error}",
+            args.local
+        )
+    })?;
+    let remote_slot = 1 - args.slot;
+    let peer = PeerId(remote_slot as u64);
+    socket
+        .add_peer(peer, args.peer)
+        .map_err(|error| format!("adresse de l'adversaire refusée : {error}"))?;
+    let session = DuelSession::new(
+        game,
+        Sabre::PLAYERS,
+        args.slot,
+        &[(remote_slot, peer)],
+        socket,
+        duel_settings(),
+    )
+    .map_err(|error| format!("duel refusé : {error}"))?;
+    Ok(OnlineLoop::new(session))
+}
+
+/// Tout le lancement : lit les arguments, lie le socket, crée la session, puis seulement
+/// confie le duel à l'hôte. Le message rendu est celui à afficher, succès ou refus ; en cas de
+/// refus l'hôte n'a pas bougé (la partie locale continue) et aucun socket ne reste ouvert.
+pub fn start_udp(host: &mut Host, slot: &str, local: &str, peer: &str) -> Result<String, String> {
+    let args = UdpArgs::parse(slot, local, peer)?;
+    if let Some(refusal) = host.online_refusal() {
+        return Err(refusal);
+    }
+    let online = launch_udp(args)?;
+    host.start_online(online)?;
+    Ok(format!(
+        "Duel en ligne (UDP) : emplacement {}, {} vers {}. Synchronisation en cours.",
+        args.slot, args.local, args.peer
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOCAL: &str = "127.0.0.1:47001";
+    const PEER: &str = "127.0.0.1:47002";
+
+    fn refused(slot: &str, local: &str, peer: &str) -> String {
+        UdpArgs::parse(slot, local, peer).expect_err("these arguments are invalid")
+    }
+
+    #[test]
+    fn valid_arguments_are_read() {
+        let args = UdpArgs::parse("1", LOCAL, PEER).unwrap();
+        assert_eq!(args.slot, 1);
+        assert_eq!(args.local, LOCAL.parse().unwrap());
+        assert_eq!(args.peer, PEER.parse().unwrap());
+        assert!(UdpArgs::parse("0", "[::1]:47001", "[::1]:47002").is_ok());
+    }
+
+    #[test]
+    fn a_missing_or_invalid_argument_names_itself() {
+        assert!(refused("", LOCAL, PEER).contains("--slot"));
+        assert!(refused("2", LOCAL, PEER).contains("--slot=2"));
+        assert!(refused("-1", LOCAL, PEER).contains("--slot"));
+        assert!(refused("a", LOCAL, PEER).contains("--slot"));
+        assert!(refused("0", "", PEER).contains("--local"));
+        assert!(refused("0", "localhost", PEER).contains("--local=localhost"));
+        assert!(refused("0", "127.0.0.1", PEER).contains("--local"));
+        assert!(refused("0", "127.0.0.1:99999", PEER).contains("--local"));
+        assert!(refused("0", LOCAL, "").contains("--peer"));
+        assert!(refused("0", LOCAL, "nope:1").contains("--peer"));
+    }
+
+    #[test]
+    fn port_zero_and_mixed_families_and_the_same_address_are_refused() {
+        assert!(refused("0", "127.0.0.1:0", PEER).contains("port"));
+        assert!(refused("0", LOCAL, "127.0.0.1:0").contains("port"));
+        assert!(refused("0", LOCAL, "[::1]:47002").contains("famille"));
+        assert!(refused("0", "[::1]:47001", PEER).contains("famille"));
+        assert!(refused("0", LOCAL, LOCAL).contains("même adresse"));
+    }
+
+    #[test]
+    fn addresses_off_the_loopback_are_refused() {
+        assert!(refused("0", "0.0.0.0:47001", PEER).contains("--local=0.0.0.0:47001"));
+        assert!(refused("0", "192.168.1.5:47001", PEER).contains("Steam"));
+        assert!(refused("0", LOCAL, "192.168.1.6:47002").contains("--peer=192.168.1.6:47002"));
+        assert!(refused("0", LOCAL, "10.0.0.2:47002").contains("Steam"));
+        assert!(refused("0", "[::]:47001", "[::1]:47002").contains("--local"));
+        assert!(refused("0", "[::1]:47001", "[fe80::1]:47002").contains("--peer"));
+        assert!(UdpArgs::parse("0", "127.0.0.2:47001", "127.1.2.3:47002").is_ok());
+    }
+
+    #[test]
+    fn a_taken_port_is_an_error_not_a_panic() {
+        let taken = UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let local = taken.local_addr().unwrap();
+        let args = UdpArgs {
+            slot: 0,
+            local,
+            peer: free_addr().parse().unwrap(),
+        };
+        let error = launch_udp(args).expect_err("the port is taken");
+        assert!(error.contains("lier"), "{error}");
+        assert!(error.contains(&local.to_string()), "{error}");
+    }
+
+    /// Une adresse de la boucle locale libre au moment de l'appel, donnée par le système.
+    fn free_addr() -> String {
+        let socket = UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        socket.local_addr().unwrap().to_string()
+    }
+
+    #[test]
+    fn a_refused_launch_leaves_the_local_game_and_no_socket() {
+        let mut host = Host::default();
+        assert!(host.start(crate::host::Start::sabre()));
+        let taken = UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let local = taken.local_addr().unwrap().to_string();
+        let (mine, peer) = (free_addr(), free_addr());
+        let epoch = host.epoch();
+        for (slot, local, peer) in [
+            ("2", mine.as_str(), peer.as_str()),
+            ("0", "x", peer.as_str()),
+            ("0", mine.as_str(), "[::1]:1"),
+            ("0", "192.168.1.5:47001", peer.as_str()),
+            ("0", local.as_str(), peer.as_str()),
+        ] {
+            assert!(start_udp(&mut host, slot, local, peer).is_err());
+            assert!(!host.is_online());
+            assert!(host.lp().is_some());
+            assert_eq!(host.epoch(), epoch);
+        }
+        // Le port refusé est libre dès que le refus est rendu : rien n'est resté lié.
+        drop(taken);
+        let message = start_udp(&mut host, "0", &local, &peer).unwrap();
+        assert!(message.contains("emplacement 0"), "{message}");
+        assert!(host.is_online() && host.lp().is_none());
+        // Pas de second duel pendant le premier, et pas de socket lié pour rien.
+        let error = start_udp(&mut host, "1", &mine, &peer).unwrap_err();
+        assert!(error.contains("déjà"), "{error}");
+        assert!(UdpPeerSocket::bind(mine.parse().unwrap()).is_ok());
+    }
+
+    #[test]
+    fn a_valid_launch_gives_a_synchronizing_sabre_in_the_asked_slot() {
+        for slot in [0, 1] {
+            let args = UdpArgs {
+                slot,
+                local: free_addr().parse().unwrap(),
+                peer: free_addr().parse().unwrap(),
+            };
+            let online = launch_udp(args).unwrap();
+            assert_eq!(online.local_slot(), Some(slot));
+            assert!(online.game().and_then(Game::as_sabre).is_some());
+        }
+    }
+}
