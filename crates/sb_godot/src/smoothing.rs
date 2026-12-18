@@ -12,9 +12,9 @@ use crate::view::Px;
 pub const SMOOTHING_STEPS: f64 = 6.0;
 /// Au-delà de cet écart (un corps, H), on ne lisse pas : réapparition ou replacement.
 pub const SMOOTHING_MAX_PX: f64 = 96.0;
-/// Fenêtre de prédiction de GGRS, en pas : un signal dont le numéro avance de 8 pas ou moins
+/// Fenêtre de prédiction de GGRS (`sb_net::MAX_PREDICTION`, liée à elle), en pas : un signal dont le numéro avance de 8 pas ou moins
 /// est le même événement revu après une correction (H, ADR 0011).
-pub const SIGNAL_WINDOW_STEPS: u32 = 8;
+pub const SIGNAL_WINDOW_STEPS: u32 = sb_net::MAX_PREDICTION as u32;
 
 const ZERO: Px = Px { x: 0.0, y: 0.0 };
 
@@ -105,6 +105,11 @@ impl Smoothing {
         let at = f64::from(step);
         for (slot, (old, new)) in before.iter().zip(after).enumerate() {
             let corrected = if new_step { new.prev } else { new.pos };
+            // Aucun nouvel écart (égalité exacte : les positions viennent d'entiers) : le retour
+            // en cours continue, sans repartir de zéro à chaque rollback.
+            if old.pos == corrected {
+                continue;
+            }
             let current = self.offset(slot, at);
             self.slots[slot] = Slot {
                 initial: initial_offset(current, old.pos, corrected),
@@ -215,6 +220,53 @@ mod tests {
         // À l'instant 13 il reste 3 ; une nouvelle correction de 2 s'y ajoute.
         s.correct(13, true, &[track(0.0, 120.0)], &[track(118.0, 125.0)]);
         assert_eq!(s.offset(0, 13.0), px(5.0, 0.0));
+    }
+
+    #[test]
+    fn a_correction_without_a_gap_does_not_rearm_the_return() {
+        let mut s = Smoothing::default();
+        s.correct(10, true, &[track(100.0, 110.0)], &[track(104.0, 112.0)]);
+        // Rollbacks suivants sans nouvel écart : le retour en cours continue.
+        for step in 11..16 {
+            let pos = 100.0 + f64::from(step);
+            s.correct(
+                step,
+                true,
+                &[track(pos - 1.0, pos)],
+                &[track(pos, pos + 1.0)],
+            );
+        }
+        assert_eq!(
+            s.offset(0, 16.0),
+            ZERO,
+            "exactly zero 6 steps after the first"
+        );
+        assert_eq!(
+            s.offset(0, 13.0),
+            px(3.0, 0.0),
+            "same slope as without them"
+        );
+    }
+
+    #[test]
+    fn repeated_gaps_in_the_same_direction_stack_but_never_past_96_px() {
+        // Chaque rollback ajoute 4 px sans que le retour finisse : l'empilement monte, puis dès
+        // que le total dépasse 96 px la vraie position est montrée d'un coup (zéro).
+        let mut s = Smoothing::default();
+        let mut peak: f64 = 0.0;
+        for step in 0..200u32 {
+            let pos = f64::from(step) * 5.0;
+            s.correct(
+                step,
+                true,
+                &[track(pos - 5.0, pos)],
+                &[track(pos - 9.0, pos)],
+            );
+            let now = s.offset(0, f64::from(step)).x;
+            assert!(now <= SMOOTHING_MAX_PX, "bounded: {now}");
+            peak = peak.max(now);
+        }
+        assert!(peak > 20.0, "it does stack: {peak}");
     }
 
     #[test]

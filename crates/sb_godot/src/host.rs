@@ -591,6 +591,28 @@ mod tests {
     }
 
     #[test]
+    fn playback_uses_the_old_signal_rule_and_no_display_offset() {
+        let dir = temp_dir("signals");
+        let mut host = Host::default();
+        assert!(host.start(start(ArenaId::TestTrack)));
+        play_and_save(&mut host, &dir, 60, 2000);
+        assert_eq!(host.display_offset(0), crate::view::Px { x: 0.0, y: 0.0 });
+        host.begin_playback(&dir).unwrap();
+        assert!(host.is_replaying());
+        let mut mark = 100;
+        assert!(host.signal_due(&mut mark, 101), "ADR 0006 rule in playback");
+        for _ in 0..30 {
+            host.update(STEP, StepInput::default).unwrap();
+            for slot in 0..host.game().unwrap().player_count() {
+                assert_eq!(
+                    host.display_offset(slot),
+                    crate::view::Px { x: 0.0, y: 0.0 }
+                );
+            }
+        }
+    }
+
+    #[test]
     fn f6_replays_the_course_ignores_the_controls_and_starts_a_new_game_at_the_end() {
         let dir = temp_dir("e2e");
         let mut host = Host::default();
