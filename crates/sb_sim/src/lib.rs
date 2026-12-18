@@ -42,11 +42,14 @@ pub const MAX_PLAYERS: usize = 8;
 /// rounding, the order of a step, the draw or the checksum makes the replays and ghosts of the
 /// previous version invalid. Bump it with any such change, record the reference replay again
 /// (`crates/sb_sim/tests/reference_replay.rs`), which stores the version it was recorded
-/// with, copy the new frozen values of the long run (`FROZEN_LONG_RUN`,
-/// `crates/sb_sim/tests/determinism.rs`), then record the frozen replays of `sb_replay` again
-/// from the new reference replay (`SB_REPLAY_RECORD=1 cargo test -p sb_replay --test
-/// frozen_replays`). Recording without bumping it still passes the tests: the review has to
-/// see it.
+/// with, copy the new frozen values of the long runs (`FROZEN_LONG_RUN`,
+/// `crates/sb_sim/tests/determinism.rs`, and `FROZEN_SABRE_RUN`, `crates/sb_sim/tests/sabre.rs`,
+/// which their failure messages print), then record the frozen replays of `sb_replay` again
+/// (`SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays`): those of the sandbox
+/// from the new reference replay, and that of the sabre duel (`sabre.sbr`) from its script.
+/// Recording without bumping it still passes the tests: the review has to see it. Since the
+/// frozen replay of the sabre duel (spec 003, task 5), this holds for its rules too (ADR 0009
+/// point 9).
 pub const SIM_VERSION: u32 = 2;
 
 /// Common contract of the mini-games. Creation stays outside the trait:

@@ -1,7 +1,7 @@
 //! Outil `replay-check` (spec 002, tâche 6, critère 21) : la logique, appelée sans processus,
-//! puis le binaire lancé pour de vrai (`CARGO_BIN_EXE_replay-check`), sur un fichier figé
-//! (identique), un fichier abîmé (refusé), un replay valide mais divergent (écart) et sans
-//! argument (mode d'emploi).
+//! puis le binaire lancé pour de vrai (`CARGO_BIN_EXE_replay-check`), sur les fichiers figés du
+//! bac à sable et du Sabre (identiques ; spec 003, critère 28 pour le Sabre), un fichier abîmé
+//! (refusé), un replay valide mais divergent (écart) et sans argument (mode d'emploi).
 
 mod common;
 
@@ -71,6 +71,29 @@ fn a_frozen_replay_is_identical() {
     let report = check_replay_bytes("track.sbr", &track);
     assert_eq!(report.status, CheckStatus::Identical, "{}", report.text);
     assert!(report.text.contains("Arène : piste de test\n"));
+}
+
+// Critère 28 : le replay figé du Sabre passe `replay-check`, qui affiche le jeu.
+#[test]
+fn the_frozen_sabre_replay_is_identical() {
+    let bytes = std::fs::read(frozen_path("sabre.sbr")).unwrap();
+    let replay = Replay::from_bytes(&bytes).unwrap();
+    let steps = replay.step_count();
+    let report = check_replay_bytes("sabre.sbr", &bytes);
+    assert_eq!(report.status, CheckStatus::Identical, "{}", report.text);
+    assert_eq!(
+        report.text,
+        format!(
+            "Fichier : sabre.sbr\n\
+             Jeu : duel au sabre\n\
+             Arène : arène du sabre\n\
+             Joueurs : 2\n\
+             Pas : {steps}\n\
+             Points de contrôle : {}, tous les 60 pas\n\
+             Résultat : identique\n",
+            steps.div_ceil(60)
+        )
+    );
 }
 
 #[test]
@@ -190,6 +213,18 @@ fn the_binary_says_identical_for_a_frozen_replay() {
     let stdout = text(&output.stdout);
     assert!(stdout.ends_with("Résultat : identique\n"), "{stdout}");
     assert!(stdout.contains("Joueurs : 8\n"), "{stdout}");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn the_binary_says_identical_for_the_frozen_sabre_replay() {
+    let path = frozen_path("sabre.sbr");
+    let output = run(&[path.as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = text(&output.stdout);
+    assert!(stdout.ends_with("Résultat : identique\n"), "{stdout}");
+    assert!(stdout.contains("Jeu : duel au sabre\n"), "{stdout}");
+    assert!(stdout.contains("Joueurs : 2\n"), "{stdout}");
     assert!(output.stderr.is_empty());
 }
 
