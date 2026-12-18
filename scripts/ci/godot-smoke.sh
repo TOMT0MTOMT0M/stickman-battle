@@ -49,3 +49,11 @@ run_expecting_panic --script res://tests/panic_test.gd || exit 1
 run_expecting_panic --script res://tests/recording_test.gd || exit 1
 run --script res://tests/playback_test.gd || exit 1
 run --script res://tests/sabre_local_test.gd || exit 1
+# Duel en UDP entre deux hôtes d'un même processus (critères 45 et 46). Le test se borne lui-même
+# (images et temps réel) ; `timeout` est la ceinture : le script ne reste jamais bloqué. Les ports
+# viennent du système, rien n'est lié hors de 127.0.0.1.
+export -f run
+timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/duel_udp_test.gd || {
+  echo "duel_udp_test.gd failed or timed out" >&2
+  exit 1
+}

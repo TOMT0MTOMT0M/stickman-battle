@@ -35,9 +35,7 @@ use common::sync::{delayed, straight_sums};
 use common::{DRAWN_SEED, DRAWN_STEPS, drawn_inputs};
 use sb_net::transport::memory::LinkSettings;
 use sb_net::{INPUT_DELAY, MAX_PREDICTION};
-use sb_replay::{
-    DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Recorder, Replay, Verdict, play_back,
-};
+use sb_replay::GameSetup;
 use sb_sim::{ArenaId, Sandbox, StepInput};
 
 const GAME_SEED: u64 = 0x5eed_0006;
@@ -84,25 +82,9 @@ fn whole_truth(arena: ArenaId, inputs: &[Vec<StepInput>]) -> (Vec<Vec<StepInput>
     (expected, sums)
 }
 
-/// The replay of `steps`, `(inputs, checksum)` of steps 1, 2… in order, for the game of this
-/// file in `arena`.
-fn record<'a>(arena: ArenaId, steps: impl IntoIterator<Item = (&'a [StepInput], u64)>) -> Replay {
-    let header = Header {
-        game: GameSetup::Sandbox { arena },
-        players: 2,
-        seed: GAME_SEED,
-        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
-    };
-    let mut recorder = Recorder::new(header).unwrap();
-    for (index, (inputs, sum)) in steps.into_iter().enumerate() {
-        let step = u32::try_from(index + 1).unwrap();
-        recorder.record(step, inputs, sum).unwrap();
-    }
-    recorder.finish()
-}
-
 /// Critère 34, after a combination: the confirmed steps of both sides against each other and
-/// against the truth, their replays, and, if `mispredicted`, the replay of the first pass.
+/// against the truth, their replays, and, if `mispredicted`, the replay of the first pass
+/// (`common/duel.rs`).
 fn assert_confirmed_replays(
     duel: &Duel<Sandbox>,
     arena: ArenaId,
@@ -110,66 +92,15 @@ fn assert_confirmed_replays(
     context: &str,
 ) {
     let (expected, sums) = whole_truth(arena, &duel.inputs);
-    let confirmed = [&duel.sides[0].confirmed, &duel.sides[1].confirmed];
-    let common = confirmed[0].len().min(confirmed[1].len());
-    assert!(
-        common >= CHECKED_STEPS,
-        "{context}: {common} steps in common"
+    let setup = GameSetup::Sandbox { arena };
+    duel.assert_confirmed_replays(
+        setup,
+        GAME_SEED,
+        (&expected, &sums),
+        CHECKED_STEPS,
+        mispredicted,
+        context,
     );
-    for (slot, steps) in confirmed.iter().enumerate() {
-        for (index, step) in steps.iter().enumerate() {
-            assert_eq!(step.step as usize, index + 1, "{context}: side {slot}");
-            assert_eq!(
-                (&step.inputs, step.checksum),
-                (&expected[index], sums[index]),
-                "{context}: side {slot}, step {} against the game played straight through",
-                step.step
-            );
-        }
-    }
-    assert_eq!(confirmed[0][..common], confirmed[1][..common], "{context}");
-
-    // Recorded up to the same step: two equal files, which play back identically.
-    let files = confirmed.map(|steps| {
-        record(
-            arena,
-            steps[..common]
-                .iter()
-                .map(|step| (step.inputs.as_slice(), step.checksum)),
-        )
-        .to_bytes()
-    });
-    assert!(files[0] == files[1], "{context}: the two files differ");
-    let replay = Replay::from_bytes(&files[0]).unwrap();
-    assert_eq!(replay.step_count() as usize, common, "{context}");
-    assert_eq!(play_back(&replay), Ok(Verdict::Identical), "{context}");
-
-    // Contre-preuve : le premier passage du même match, enregistré jusqu'au même pas, ne se
-    // rejoue pas à l'identique. Ses entrées sont en partie des prédictions, et ses sommes
-    // celles des états prédits du moment.
-    if mispredicted {
-        for (slot, side) in duel.sides.iter().enumerate() {
-            let log = side.log.borrow();
-            let first = &log.first[..common];
-            assert!(
-                first
-                    .iter()
-                    .zip(&expected)
-                    .any(|((inputs, _), want)| inputs != want),
-                "{context}: side {slot} predicted every input right"
-            );
-            let replay = record(
-                arena,
-                first.iter().map(|(inputs, sum)| (inputs.as_slice(), *sum)),
-            );
-            let replay = Replay::from_bytes(&replay.to_bytes()).unwrap();
-            assert!(
-                matches!(play_back(&replay), Ok(Verdict::Diverged(_))),
-                "{context}: side {slot}, the first pass plays back {:?}",
-                play_back(&replay)
-            );
-        }
-    }
 }
 
 /// Synchronizes and plays one combination, then checks criteria 31 to 33.

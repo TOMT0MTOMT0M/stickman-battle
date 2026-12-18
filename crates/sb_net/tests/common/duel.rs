@@ -24,6 +24,10 @@
 //!   suivent les précédents, sans trou ni double (critère 34). Après un `poll`, il n'y en a
 //!   jamais de nouveau : l'image confirmée n'est retenue qu'à un `advance` (ADR 0010).
 //!
+//! - À la fin d'une combinaison, `assert_confirmed_replays` compare les pas confirmés des deux
+//!   bouts entre eux et à la partie jouée d'une traite, et les enregistre par `sb_replay`
+//!   (critère 34), pour n'importe quel jeu de `sb_replay::GameSetup`.
+//!
 //! - « En jeu » (`in_game`) : `Running` ou `Interrupted` (spec 003, critère 35) ; GGRS est
 //!   synchronisé dans les deux cas, les contrôles d'un appel en jeu valent pour les deux.
 //!
@@ -51,6 +55,9 @@ use sb_net::transport::memory::{LinkSettings, MemoryLink};
 use sb_net::{
     Advance, ConfirmedStep, DuelSession, DuelSettings, INPUT_DELAY, MAX_PREDICTION, PeerId,
     SessionStatus,
+};
+use sb_replay::{
+    DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Recorder, Replay, Verdict, play_back,
 };
 use sb_sim::{Button, Direction, Horizontal, MiniGame, StepInput, Vertical};
 
@@ -236,6 +243,27 @@ impl Network for MemoryLink {
     fn in_flight(&self) -> usize {
         MemoryLink::in_flight(self)
     }
+}
+
+/// The replay of `steps`, `(inputs, checksum)` of steps 1, 2… in order, for the game `setup`
+/// with 2 players and the seed `seed`.
+pub fn record<'a>(
+    setup: GameSetup,
+    seed: u64,
+    steps: impl IntoIterator<Item = (&'a [StepInput], u64)>,
+) -> Replay {
+    let header = Header {
+        game: setup,
+        players: 2,
+        seed,
+        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+    };
+    let mut recorder = Recorder::new(header).unwrap();
+    for (index, (inputs, sum)) in steps.into_iter().enumerate() {
+        let step = u32::try_from(index + 1).unwrap();
+        recorder.record(step, inputs, sum).unwrap();
+    }
+    recorder.finish()
 }
 
 /// Two sessions of the same game, slot 0 and slot 1, linked in memory unless `N` says
@@ -537,5 +565,82 @@ impl<G: MiniGame + 'static, N: Network> Duel<G, N> {
             logs[1].last[..expected.len()],
             "{context}: both sides"
         );
+    }
+
+    /// Critère 34, after a combination played with the game `setup` and the seed `seed`: the
+    /// steps `take_confirmed` gave both sides, at least `checked` in common, against each other
+    /// and against `truth`, the inputs and checksums of a game played straight through, over
+    /// every step a side simulated. Recorded by `sb_replay` up to the same step, they give two
+    /// equal files, which play back identically. If `mispredicted`, the first pass of each side,
+    /// recorded up to the same step, does not play back identically.
+    pub fn assert_confirmed_replays(
+        &self,
+        setup: GameSetup,
+        seed: u64,
+        truth: (&[Vec<StepInput>], &[u64]),
+        checked: usize,
+        mispredicted: bool,
+        context: &str,
+    ) {
+        let (expected, sums) = truth;
+        let confirmed = [&self.sides[0].confirmed, &self.sides[1].confirmed];
+        let common = confirmed[0].len().min(confirmed[1].len());
+        assert!(common >= checked, "{context}: {common} steps in common");
+        for (slot, steps) in confirmed.iter().enumerate() {
+            for (index, step) in steps.iter().enumerate() {
+                assert_eq!(step.step as usize, index + 1, "{context}: side {slot}");
+                assert_eq!(
+                    (&step.inputs, step.checksum),
+                    (&expected[index], sums[index]),
+                    "{context}: side {slot}, step {} against the game played straight through",
+                    step.step
+                );
+            }
+        }
+        assert_eq!(confirmed[0][..common], confirmed[1][..common], "{context}");
+
+        // Recorded up to the same step: two equal files, which play back identically.
+        let files = confirmed.map(|steps| {
+            record(
+                setup,
+                seed,
+                steps[..common]
+                    .iter()
+                    .map(|step| (step.inputs.as_slice(), step.checksum)),
+            )
+            .to_bytes()
+        });
+        assert!(files[0] == files[1], "{context}: the two files differ");
+        let replay = Replay::from_bytes(&files[0]).unwrap();
+        assert_eq!(replay.step_count() as usize, common, "{context}");
+        assert_eq!(play_back(&replay), Ok(Verdict::Identical), "{context}");
+
+        // Contre-preuve : le premier passage du même match, enregistré jusqu'au même pas, ne se
+        // rejoue pas à l'identique. Ses entrées sont en partie des prédictions, et ses sommes
+        // celles des états prédits du moment.
+        if mispredicted {
+            for (slot, side) in self.sides.iter().enumerate() {
+                let log = side.log.borrow();
+                let first = &log.first[..common];
+                assert!(
+                    first
+                        .iter()
+                        .zip(expected)
+                        .any(|((inputs, _), want)| inputs != want),
+                    "{context}: side {slot} predicted every input right"
+                );
+                let replay = record(
+                    setup,
+                    seed,
+                    first.iter().map(|(inputs, sum)| (inputs.as_slice(), *sum)),
+                );
+                let replay = Replay::from_bytes(&replay.to_bytes()).unwrap();
+                assert!(
+                    matches!(play_back(&replay), Ok(Verdict::Diverged(_))),
+                    "{context}: side {slot}, the first pass plays back {:?}",
+                    play_back(&replay)
+                );
+            }
+        }
     }
 }
