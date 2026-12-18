@@ -11,3 +11,7 @@ unsafe_code = "forbid"
 [dependencies]
 ggrs.workspace = true
 sb_sim.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+bincode.workspace = true
