@@ -18,7 +18,9 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use common::sync::{SyncFailure, SyncRun, SyncSettings, delayed, run_sync_test, straight_sums};
+use common::sync::{
+    SyncFailure, SyncSettings, assert_not_idle, delayed, run_sync_test, straight_sums,
+};
 use common::{DRAWN_SEED, DRAWN_STEPS, drawn_inputs};
 use ggrs::GgrsError;
 use sb_sim::{ArenaId, Button, Horizontal, MAX_PLAYERS, MiniGame, Sandbox, StepInput};
@@ -45,7 +47,7 @@ fn sync_test_passes(arena: ArenaId, players: usize) {
             let run = run_sync_test(&mut game, settings, &inputs)
                 .unwrap_or_else(|failure| panic!("{context}: {failure:?}"));
             assert_eq!(game.step() as usize, DRAWN_STEPS, "{context}");
-            assert_not_idle(&run, settings, &context);
+            assert_not_idle(&run, settings, DRAWN_STEPS, &context);
 
             // Inputs received at the first pass: those given, delayed by `input_delay`. The
             // empty first steps are also checked on their own, with a key held from the first
@@ -66,29 +68,6 @@ fn sync_test_passes(arena: ArenaId, players: usize) {
             assert_eq!(game, reference, "{context}");
         }
     }
-}
-
-/// The session really rolled back and compared: one load per image past `check_distance`,
-/// `check_distance` resimulated steps per load, every save with a checksum, no prediction.
-fn assert_not_idle(run: &SyncRun, settings: SyncSettings, context: &str) {
-    let distance = settings.check_distance;
-    let loads = DRAWN_STEPS - 1 - distance;
-    assert_eq!(run.loads, loads, "{context}: loads");
-    assert_eq!(
-        run.resimulated,
-        loads * distance,
-        "{context}: resimulated steps"
-    );
-    assert_eq!(
-        run.saves,
-        DRAWN_STEPS + loads * (distance - 1),
-        "{context}: saves"
-    );
-    assert_eq!(
-        run.missing_checksums, 0,
-        "{context}: saves without checksum"
-    );
-    assert_eq!(run.unconfirmed, 0, "{context}: a sync test never predicts");
 }
 
 #[test]
