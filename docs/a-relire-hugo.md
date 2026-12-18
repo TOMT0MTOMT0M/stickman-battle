@@ -25,3 +25,4 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 28 | 18 décembre 2026 | replays | Enregistreur de replays, relecture pas à pas avec localisation du premier écart, création du jeu d'après l'en-tête (spec 002, tâche 5b). |
 | 29 | 18 décembre 2026 | rollback | Test de prédiction fausse corrigée par chargement et rejeu, mesure du coût du rollback, étape de CI qui affiche cette mesure (spec 002, tâche 4). Tests seulement. Relue par 3 relecteurs. |
 | 30 | 18 décembre 2026 | replays | Lecture du format texte du replay de référence, replays figés à 8 joueurs rejoués par la CI, outil `replay-check`, étape ajoutée à la procédure de `SIM_VERSION` (spec 002, tâche 6). Dans `sb_sim`, des commentaires seulement. |
+| 31 | 18 décembre 2026 | rollback, replays | Entrées de référence dans le test de synchronisation à 8 joueurs, et replay enregistré sous rollback puis rejoué à l'identique (spec 002, tâche 7). Tests seulement. Relue par 3 relecteurs. |
