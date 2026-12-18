@@ -9,12 +9,13 @@ publish.workspace = true
 unsafe_code = "forbid"
 
 [dependencies]
+# Sérialisation des messages de GGRS du transport UDP (ADR 0010, point 4).
+bincode.workspace = true
 ggrs.workspace = true
 sb_sim.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
-bincode.workspace = true
 # Rollback et replay ensemble (spec 002, critère 20). En dépendance de test seulement pour l'instant : l'ADR 0008
 # permet une dépendance normale, dont le jalon 2 n'a pas besoin.
 sb_replay = { path = "../sb_replay" }
