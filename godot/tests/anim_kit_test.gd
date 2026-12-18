@@ -92,7 +92,7 @@ func _run() -> void:
 	_check(sim.anim_kit_name() == "sec", "--anim-kit=sec")
 	# F7 n'écrase pas un message de F5 ou F6 encore affiché.
 	main._show_notice("Replay enregistré : test")
-	main._next_anim_kit()
+	_key(KEY_F7)
 	await process_frame
 	_check(main._notice_label.visible and main._notice_label.text == "Replay enregistré : test",
 			"F7 keeps the F5/F6 message")
@@ -103,19 +103,16 @@ func _run() -> void:
 	_check(sim.anim_kit_name() == "sec" and main._notice_label.text.contains("rapide"),
 			"a bad name keeps the kit and says so")
 	sim.set_anim_kit("souple")
-	# La scène des touches est retirée avant les parties comparées : rien d'elle ne doit les toucher.
-	main.queue_free()
-	for i in 3:
-		await process_frame
-	Input.flush_buffered_events()
 
 	# Même simulation sous chaque kit, même en changeant de kit toutes les 7 images.
 	var results := []
 	for kit in ["souple", "sec", "lourd", "switching"]:
 		var run: Node = load("res://main.tscn").instantiate()
 		root.add_child(run)
-		await process_frame
+		# Arrêtée avant son premier dessin (_ready la relance) : sinon une image réelle, de durée
+		# quelconque, ferait avancer la partie d'un nombre de pas qui dépend de la machine.
 		run.set_process(false)
+		await process_frame
 		var run_sim: SimDisplay = run._sim
 		run_sim.set_anim_kit("souple" if kit == "switching" else kit)
 		results.append(await _drive(run, 400, 7 if kit == "switching" else 0))
