@@ -1,5 +1,6 @@
 //! Tests des tâches 1b (critères 4 à 9), 2 (critères 11 à 19) et 3 (critères 20 à 24) de la spec
-//! 003, et des cas limites de la simulation qu'elles couvrent. Numéros de pas de la convention :
+//! 003, et des cas limites de la simulation qu'elles couvrent ; ceux de la tâche 4 (critères 25 à
+//! 27) sont dans le module `rounds`. Numéros de pas de la convention :
 //! neutre aux pas 1 à 24, combat à partir du pas 25 ; dash déclenché au
 //! pas 100, dash aux pas 100 à 108, temps mort aux pas 109 à 114 ; dash-saut qui finit le dash au
 //! pas 104, temps mort aux pas 105 à 110.
@@ -269,8 +270,8 @@ fn the_match_starts_with_24_neutral_images() {
             assert_eq!(p.dash_cooldown, 59, "{h:?} slot {slot}: a dash started");
             assert_ne!(p, body(&quiet, slot));
         }
-        // Nothing else moved: neutral values of the tasks to come.
-        assert_eq!(m.round_steps_left, 2700);
+        // The clock ran for the first fighting step only (criterion 26).
+        assert_eq!(m.round_steps_left, 2699);
         assert!(busy.ranking().is_empty());
     }
 }
@@ -1843,32 +1844,6 @@ fn a_touch_follows_the_convention() {
     }
 }
 
-// task 4 : une touche qui amène les touches à 0 ne finit pas encore la manche ; elles ne
-// descendent pas sous 0 et le combat reprend.
-#[test]
-fn touches_stop_at_0_until_task_4() {
-    for a in 0..2 {
-        let d = 1 - a;
-        let mut game = duel(a, 91, NEAR);
-        game.fighters[d].touches_left = 1;
-        game.advance(&pair(a, attack(), low()));
-        hold_until(&mut game, 101, pair(a, idle(), low()));
-        assert_eq!(game.fighter_view(d).touches_left, 0);
-        hold_until(&mut game, 130, [idle(); 2]);
-        assert_eq!(game.match_view().phase, MatchPhase::Fighting);
-        // Touched again: still 0, and the fight goes on after the neutral phase.
-        close_in(&mut game, a, NEAR);
-        game.advance(&pair(a, attack(), low()));
-        hold_until(&mut game, 139, pair(a, idle(), low()));
-        game.advance(&pair(a, idle(), low()));
-        let v = game.fighter_view(d);
-        assert_eq!((v.hit_at, v.touches_left), (139, 0));
-        hold_until(&mut game, 168, [idle(); 2]);
-        game.advance(&[idle(); 2]);
-        assert_eq!(game.match_view().phase, MatchPhase::Fighting);
-    }
-}
-
 // Deux coups actifs au même pas, à des niveaux différents, tous deux à portée : chacun est
 // résolu à part, les deux sont touchés (critère 23), et le résultat ne dépend pas de l'ordre des
 // emplacements. Au même niveau, c'est un choc : voir le critère 23 plus bas.
@@ -2881,3 +2856,5 @@ fn a_dash_stops_dead_when_disarmed() {
         assert_eq!(body(&game, a).pos, p.pos, "{a}: it did not move by itself");
     }
 }
+
+mod rounds;

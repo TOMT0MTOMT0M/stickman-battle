@@ -76,6 +76,11 @@ Tom a demandé d'enchaîner le jalon 3 sans attendre. La fiche du Sabre ne tranc
 | Texte « MANCHE n » | Montré en phase neutre seulement quand les deux joueurs ont toutes leurs touches (le neutre suit aussi chaque touche) | Montré à chaque neutre, ou déclenché par un signal de la simulation |
 | Couleur de la lame | Gris acier pour les deux joueurs ; le corps garde la couleur du joueur | Lame à la couleur du joueur |
 | Flash blanc de la touche | Un pas de simulation, au pas de la touche (`hit_at` = pas affiché) | Une image affichée exacte, ou quelques pas |
+| Égalité à la fin du chrono (provisoire) | Mort subite dès la fin du pas où le chrono passe à 0 : ni pause, ni replacement, le combat continue, les touches restent ce qu'elles sont, le chrono reste à 0 | Une pause de 24 images et un replacement avant la mort subite ; touches remises à 3 |
+| Touche au dernier pas du chrono qui laisse un meneur (provisoire) | La touche compte, puis le chrono est jugé à la fin de l'arrêt sur image : la manche est comptée au pas 105, pas au pas 101 de la convention « fin du chrono » | Manche comptée au pas 101, sans arrêt sur image |
+| Touche au dernier pas du chrono qui laisse les deux à égalité (provisoire) | La touche compte, puis le chrono est jugé à la fin de l'arrêt sur image : mort subite à partir du replacement (pas 105), touches gardées | Manche nulle ; touches remises à 3 |
+| Manche finie au chrono pendant une attaque (provisoire) | Les attaques et actions en cours sont annulées au pas où la manche est comptée (neutre depuis ce pas), comme par une touche | Actions gelées dans leur état |
+| Valeurs en phase `Over` (provisoire) | `last_round_winner` vaut le gagnant de la dernière manche, donc du match (une manche nulle ne finit jamais le match) ; touches, `round`, chrono, `sudden_death`, actions et positions restent ceux de la fin de la dernière manche, personne n'est replacé. L'affichage lit le gagnant dans `rounds_won`, comme le classement | `last_round_winner` à 255 ; replacement et remise à neuf |
 
 ## Joueur déconnecté (question ouverte depuis le jalon 2)
 
@@ -95,3 +100,4 @@ La fiche du Sabre répond pour les duels : pause automatique, forfait après 60 
 | `SIM_VERSION` reste à 2 pendant l'écriture du Sabre (exception écrite à l'ADR 0002, jusqu'au replay figé) | Spec 003, hors périmètre ; ADR 0009 | Une version par jeu |
 | Graine fixe pour le duel en UDP local ; le bac à sable accepte l'arène du Sabre | Spec 003, critères 45 et 2 | Graine échangée ; arène réservée au Sabre |
 | Touche F4 pour le Sabre local ; avertissement de ping au-dessus de 150 ms affiché en jeu faute de lobby | Spec 003, critères 42 et 48 | Un menu, au jalon 6 |
+| Partie longue à sommes figées du Sabre (critère 9) : 10 800 pas, matchs enchaînés (un match neuf, graine suivante, 60 pas après `Over`), entrées tirées en lisant la partie ; graine du tirage choisie parmi celles qui traversent touches, blocs, parades réussies, chocs, manches aux touches et au chrono, mort subite et fins de match. La manche nulle, trop rare au tirage, n'est vérifiée que par les tests unitaires. À recopier (`FROZEN_SABRE_RUN`) à chaque montée de `SIM_VERSION` : la procédure de la constante sera complétée à la tâche 5 | `crates/sb_sim/tests/sabre.rs` | 3 600 pas d'un seul match ; tirage qui force une manche nulle |

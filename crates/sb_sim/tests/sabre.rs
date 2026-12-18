@@ -1,10 +1,10 @@
-//! Déterminisme du Duel au sabre (spec 003, critère 9), par l'interface publique seule. Les
-//! sommes ne sont pas encore figées : elles bougent aux tâches 2 à 4 (spec 003, hors périmètre),
-//! le test long à sommes figées arrive à la tâche 4.
+//! Déterminisme du Duel au sabre (spec 003, critère 9), par l'interface publique seule : mêmes
+//! graine et entrées, mêmes sommes ; clone au milieu puis reprise ; rollback ; et une partie
+//! longue à sommes figées (tâche 4), la même sous Windows et Linux, en debug et en release.
 
 use sb_sim::{
-    Button, FighterView, Horizontal, MatchPhase, MiniGame, PlayerView, Pose, Sabre, StepInput,
-    Vertical,
+    Button, FighterAction, FighterView, Guard, Horizontal, MatchPhase, MiniGame, PlayerView, Pose,
+    SIM_VERSION, Sabre, StepInput, Vertical,
 };
 
 const STEPS: u32 = 3600;
@@ -122,16 +122,360 @@ fn same_seed_and_inputs_give_same_checksums() {
 fn drawn_inputs_dash_and_rest() {
     let inputs = drawn_inputs(2026);
     let mut game = Sabre::new(2, 0x5eed_0003);
-    let (mut dashes, mut rests) = (0, 0);
+    let (mut dashes, mut rests, mut fighting) = (0, 0, 0);
     for step in 1..=STEPS {
         game.advance(&inputs[step as usize - 1]);
+        fighting += u32::from(game.match_view().phase == MatchPhase::Fighting);
         for slot in 0..2 {
             let p = game.player_view(slot);
             dashes += u32::from(p.pose == Pose::Dash && p.pose_since == step);
             rests += u32::from(game.fighter_view(slot).dash_rest_left > 0);
         }
     }
-    assert_eq!(game.match_view().phase, MatchPhase::Fighting);
+    assert!(fighting >= STEPS / 2, "only {fighting} fighting steps");
     assert!(dashes >= 20, "only {dashes} dashes");
     assert!(rests >= 100, "only {rests} steps of rest");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Partie longue à sommes figées (tâche 4, critère 9). Le tirage ci-dessus donne peu de parades
+// réussies et de chocs : celui-ci lit la partie (poursuite de l'adversaire, réactions aux
+// préparations, attaques simultanées), et donne à chaque reprise du combat, de temps en temps, un
+// combat passif (personne n'attaque) pour que le chrono aille au bout. Après la fin d'un match,
+// `advance` ne fait plus qu'augmenter le pas (critère 25) : la partie longue enchaîne donc des
+// matchs, chacun avec sa graine, et regarde chaque fin de match pendant `AFTER_OVER` pas.
+
+/// Steps of the long run: 3 minutes of play, several matches.
+const LONG_STEPS: u32 = 10_800;
+
+/// Seed of the drawn inputs of the long run.
+const LONG_DRAW_SEED: u64 = 2041;
+
+/// Seed of the first match of the long run; the next ones take the following seeds.
+const MATCH_SEED: u64 = 0x5eed_0004;
+
+/// Steps played in the `Over` phase before the next match starts.
+const AFTER_OVER: u32 = 60;
+
+/// Odds, one in so many steps, of the drawn inputs: Action pressed, a parry pressed, a turn
+/// towards the other fighter, both attacking at once, a reaction to an attack in preparation
+/// (a parry or a guard at its level, each with these odds); and one in so many fights, a
+/// passive fight, with no attack, until the next phase.
+const ACTION_ODDS: u32 = 35;
+const PARRY_ODDS: u32 = 60;
+const CHASE_ODDS: u32 = 6;
+const BOTH_ODDS: u32 = 40;
+const REACT_ODDS: u32 = 8;
+const PASSIVE_ODDS: u32 = 12;
+
+/// Odds of an attack at each step when the other fighter is within `CLOSE_PX`, out of a
+/// passive fight.
+const CLOSE_ODDS: u32 = 6;
+const CLOSE_PX: i32 = 140;
+
+/// Matches played one after the other: `AFTER_OVER` steps after the end of a match, the next
+/// one starts, with the next seed. Compared and cloned as a whole, as a rollback would.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Matches {
+    game: Sabre,
+    /// Matches over before the current one.
+    played: u64,
+    /// Steps played by all the matches.
+    steps: u32,
+}
+
+impl Matches {
+    fn new() -> Self {
+        Self {
+            game: Sabre::new(2, MATCH_SEED),
+            played: 0,
+            steps: 0,
+        }
+    }
+
+    fn advance(&mut self, inputs: &[StepInput; 2]) {
+        let m = self.game.match_view();
+        if m.phase == MatchPhase::Over && self.game.step() + 1 >= m.phase_since + AFTER_OVER {
+            self.played += 1;
+            self.game = Sabre::new(2, MATCH_SEED + self.played);
+        }
+        self.game.advance(inputs);
+        self.steps += 1;
+    }
+}
+
+/// The drawn inputs of the long run, which read the game.
+struct Reader {
+    draw: Draw,
+    last: [StepInput; 2],
+    /// `phase_since` of the phase the temper was drawn for.
+    segment: u32,
+    passive: bool,
+}
+
+impl Reader {
+    fn new(seed: u64) -> Self {
+        Self {
+            draw: Draw(seed),
+            last: [StepInput::default(); 2],
+            segment: u32::MAX,
+            passive: false,
+        }
+    }
+
+    /// The inputs of the next step of `game`.
+    fn inputs(&mut self, game: &Sabre) -> [StepInput; 2] {
+        let m = game.match_view();
+        if m.phase_since != self.segment {
+            self.segment = m.phase_since;
+            self.passive = self.draw.below(PASSIVE_ODDS) == 0;
+        }
+        // The sudden death is fought.
+        if m.sudden_death {
+            self.passive = false;
+        }
+        for slot in 0..2 {
+            let mut input = draw_input(&mut self.draw, self.last[slot]);
+            input.action.pressed = !self.passive && self.draw.below(ACTION_ODDS) == 0;
+            if self.draw.below(PARRY_ODDS) == 0 {
+                input.direction.horizontal = Horizontal::None;
+                input.defense.pressed = true;
+            }
+            let me = game.player_view(slot).pos.x;
+            let other = game.player_view(1 - slot).pos.x;
+            // Close to the other one, out of a passive fight: now and then, stand and attack.
+            if !self.passive && (other - me).abs() < CLOSE_PX * 256 {
+                if self.draw.below(2) == 0 {
+                    input.direction.horizontal = Horizontal::None;
+                }
+                input.action.pressed |= self.draw.below(CLOSE_ODDS) == 0;
+            }
+            if !self.passive && self.draw.below(CHASE_ODDS) == 0 {
+                input.direction.horizontal = match other.cmp(&me) {
+                    std::cmp::Ordering::Greater => Horizontal::Right,
+                    std::cmp::Ordering::Less => Horizontal::Left,
+                    std::cmp::Ordering::Equal => Horizontal::None,
+                };
+            }
+            // Now and then, against an attack in preparation, a parry or a guard at its level.
+            let other = game.fighter_view(1 - slot);
+            if other.action == FighterAction::Preparation {
+                match self.draw.below(REACT_ODDS) {
+                    0 => {
+                        input.direction.horizontal = Horizontal::None;
+                        input.defense.pressed = true;
+                    }
+                    1 => {
+                        input.direction.vertical = match other.attack_level {
+                            Guard::High => Vertical::None,
+                            Guard::Low => Vertical::Down,
+                        };
+                    }
+                    _ => {}
+                }
+            }
+            self.last[slot] = input;
+        }
+        // Now and then, both attack at the same step, with the same guard.
+        if !self.passive && self.draw.below(BOTH_ODDS) == 0 {
+            let vertical = self.last[0].direction.vertical;
+            for input in &mut self.last {
+                input.action.pressed = true;
+                input.direction.vertical = vertical;
+            }
+        }
+        self.last
+    }
+}
+
+/// The long run drawn from `seed`: its inputs, the checksum after each step, and the end.
+fn long_run(seed: u64) -> (Vec<[StepInput; 2]>, Vec<u64>, Matches) {
+    let mut reader = Reader::new(seed);
+    let mut matches = Matches::new();
+    let mut inputs = Vec::new();
+    let mut sums = Vec::new();
+    for _ in 0..LONG_STEPS {
+        let step = reader.inputs(&matches.game);
+        matches.advance(&step);
+        inputs.push(step);
+        sums.push(matches.game.checksum());
+    }
+    (inputs, sums, matches)
+}
+
+/// Plays `inputs` from the step of `matches` to `last` included; checksum after each step.
+fn replay(matches: &mut Matches, inputs: &[[StepInput; 2]], last: u32) -> Vec<u64> {
+    let mut sums = Vec::new();
+    while matches.steps < last {
+        matches.advance(&inputs[matches.steps as usize]);
+        sums.push(matches.game.checksum());
+    }
+    sums
+}
+
+/// FNV-1a 64 of the checksums of a run, little-endian bytes, one after the other (as in
+/// `determinism.rs`).
+fn digest(sums: &[u64]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in sums.iter().flat_map(|sum| sum.to_le_bytes()) {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Frozen values of the long run, for `SIM_VERSION` 2: checksum of the state after the last
+/// step, `digest` of the checksums, one per step, and the matches over. The same on Windows and
+/// Linux, in debug and in release (criterion 9).
+///
+/// After a change of the rules of the sabre duel (bump `SIM_VERSION`, ADR 0002 and ADR 0009
+/// point 9), the failure message of `long_run_is_deterministic_and_frozen` prints the new
+/// values to copy here.
+const FROZEN_SABRE_RUN: (u64, u64, u64) = (0x4e72_2fe9_6bb4_2b59, 0x91f5_6c59_0409_f9b5, 2);
+
+// Critère 9 et tests attendus : deux exécutions identiques de la partie longue (entrées tirées
+// en lisant la partie, mêmes entrées, mêmes sommes, même état) ; les mêmes entrées, passées par
+// le format compact (`to_bits`, `from_bits`) et rejouées seules, redonnent les mêmes sommes ;
+// clone au milieu, suite, restauration et reprise ; rollback : une partie sauvegardée au milieu
+// joue 120 pas d'une autre branche, est écrasée par la sauvegarde et reprend à l'identique. Enfin
+// la somme du dernier état, l'empreinte des sommes et le nombre de matchs finis sont figés.
+#[test]
+fn long_run_is_deterministic_and_frozen() {
+    let (inputs, sums, end) = long_run(LONG_DRAW_SEED);
+    let (inputs_b, sums_b, end_b) = long_run(LONG_DRAW_SEED);
+    assert_eq!(sums.len(), LONG_STEPS as usize);
+    assert_eq!(inputs, inputs_b);
+    assert_eq!(sums, sums_b);
+    assert_eq!(end, end_b);
+
+    let inputs: Vec<[StepInput; 2]> = inputs
+        .iter()
+        .map(|step| step.map(|input| StepInput::from_bits(input.to_bits()).unwrap()))
+        .collect();
+    let mut game = Matches::new();
+    assert_eq!(replay(&mut game, &inputs, LONG_STEPS), sums);
+    assert_eq!(game, end);
+
+    let middle = LONG_STEPS / 2;
+    let mut game = Matches::new();
+    let head = replay(&mut game, &inputs, middle);
+    let saved = game.clone();
+    let tail = replay(&mut game, &inputs, LONG_STEPS);
+    assert_eq!([&head[..], &tail[..]].concat(), sums);
+    let mut restored = saved.clone();
+    assert_eq!(replay(&mut restored, &inputs, LONG_STEPS), tail);
+    assert_eq!(restored, end);
+
+    // Rollback: the live game plays another branch, then the save is loaded into it.
+    let (other, _, _) = long_run(LONG_DRAW_SEED + 1);
+    let mut live = Matches::new();
+    replay(&mut live, &inputs, middle);
+    let save = live.clone();
+    let branch = replay(&mut live, &other, middle + 120);
+    assert_ne!(branch, tail[..120], "the branch must differ");
+    assert_eq!(save, saved, "the branch moved the save");
+    live.clone_from(&save);
+    assert_eq!(replay(&mut live, &inputs, LONG_STEPS), tail);
+    assert_eq!(live, end);
+
+    assert_eq!(
+        SIM_VERSION, 2,
+        "new simulation version: freeze the new values below"
+    );
+    let actual = (end.game.checksum(), digest(&sums), end.played);
+    assert_eq!(
+        actual, FROZEN_SABRE_RUN,
+        "the long run of the sabre duel changed. These sums also depend on the test \
+         harness of this file (draw_input, Reader, AFTER_OVER, MATCH_SEED): if only the \
+         harness changed, copy the new sums without bumping SIM_VERSION. If the simulation \
+         changed on purpose (SIM_VERSION bumped), copy into FROZEN_SABRE_RUN: (0x{:016x}, 0x{:016x}, {})",
+        actual.0, actual.1, actual.2
+    );
+}
+
+/// What the long run goes through, counted from the views.
+#[derive(Debug, Default)]
+struct Seen {
+    touches: u32,
+    blocks: u32,
+    parried: u32,
+    missed_parries: u32,
+    /// Counted once per fighter.
+    clashes: u32,
+    rounds_on_touch: u32,
+    rounds_on_clock: u32,
+    drawn_rounds: u32,
+    sudden_deaths: u32,
+    matches_over: u32,
+}
+
+// La partie longue n'est pas à vide : elle traverse des touches, des blocs, des parades
+// réussies et ratées, des chocs, des manches gagnées par les touches et au chrono, une mort
+// subite et des fins de match. Les compteurs sont lus dans les vues, pas après pas. La manche
+// nulle (deux touches au même pas) est trop rare au tirage pour être exigée ici : elle est
+// couverte par les tests unitaires (`games/sabre/tests/rounds.rs`). La graine du tirage
+// (`LONG_DRAW_SEED`) a été choisie parmi celles qui traversent tout le reste.
+#[test]
+fn long_run_goes_through_every_rule() {
+    let (inputs, _, _) = long_run(LONG_DRAW_SEED);
+    let mut matches = Matches::new();
+    let mut seen = Seen::default();
+    for step in &inputs {
+        let played = matches.played;
+        let before_match = matches.game.match_view();
+        let before: Vec<FighterView> = (0..2).map(|s| matches.game.fighter_view(s)).collect();
+        matches.advance(step);
+        let game = &matches.game;
+        let t = game.step();
+        let m = game.match_view();
+        let after: Vec<FighterView> = (0..2).map(|s| game.fighter_view(s)).collect();
+        for v in &after {
+            seen.touches += u32::from(v.hit_at == t);
+            seen.blocks += u32::from(v.blocked_at == t);
+            seen.parried += u32::from(v.parried_at == t);
+            seen.clashes += u32::from(v.clashed_at == t);
+            seen.missed_parries +=
+                u32::from(v.action == FighterAction::ParryMissed && v.action_since == t);
+        }
+        if matches.played != played {
+            continue;
+        }
+        let won = |views: &[FighterView]| views.iter().map(|v| u32::from(v.rounds_won)).sum();
+        let (won_before, won_after): (u32, u32) = (won(&before), won(&after));
+        match before_match.phase {
+            MatchPhase::HitStop if won_after > won_before => seen.rounds_on_touch += 1,
+            MatchPhase::HitStop
+                if m.phase != MatchPhase::HitStop
+                    && (before_match.sudden_death
+                        || before.iter().any(|v| v.touches_left == 0)) =>
+            {
+                seen.drawn_rounds += 1;
+            }
+            MatchPhase::Fighting if won_after > won_before => seen.rounds_on_clock += 1,
+            _ => {}
+        }
+        seen.sudden_deaths += u32::from(m.sudden_death && !before_match.sudden_death);
+        seen.matches_over +=
+            u32::from(m.phase == MatchPhase::Over && before_match.phase != MatchPhase::Over);
+        if m.phase == MatchPhase::Over {
+            let ranking = game.ranking();
+            assert!(ranking == [1, 2] || ranking == [2, 1], "{ranking:?}");
+        } else {
+            assert!(game.ranking().is_empty());
+        }
+    }
+    println!("{seen:?}, {} matches over", matches.played);
+    assert!(seen.touches >= 20, "{seen:?}");
+    assert!(seen.blocks >= 2, "{seen:?}");
+    assert!(seen.parried >= 2, "{seen:?}");
+    assert!(seen.missed_parries >= 10, "{seen:?}");
+    assert!(seen.clashes >= 2, "{seen:?}");
+    assert!(seen.rounds_on_touch >= 3, "{seen:?}");
+    assert!(seen.rounds_on_clock >= 1, "{seen:?}");
+    assert!(seen.sudden_deaths >= 1, "{seen:?}");
+    assert!(seen.matches_over >= 2, "{seen:?}");
+    let last_over = matches.game.match_view().phase == MatchPhase::Over;
+    assert_eq!(
+        u64::from(seen.matches_over),
+        matches.played + u64::from(last_over)
+    );
 }
