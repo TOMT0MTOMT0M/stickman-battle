@@ -1,11 +1,16 @@
 //! Pont gdext : expose la simulation à Godot. Aucune règle de jeu ici (ADR 0001).
 
 mod duel;
+// Sans la feature `steam`, le cœur du lancement par Steam ne sert qu'aux tests (transport en
+// mémoire) : le binaire refuse `--duel=steam` avant lui.
+#[cfg_attr(not(feature = "steam"), allow(dead_code))]
+mod duel_steam;
 mod game_loop;
 mod host;
 mod input;
 mod input_reader;
 mod online_loop;
+mod online_texts;
 mod recording;
 mod replaying;
 

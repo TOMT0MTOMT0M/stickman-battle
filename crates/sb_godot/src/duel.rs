@@ -15,6 +15,7 @@ use sb_sim::Sabre;
 
 use crate::host::Host;
 use crate::online_loop::OnlineLoop;
+use crate::recording::Recording;
 
 /// Graine du duel en ligne : fixe, la même aux deux bouts (H, critère 45). Le Sabre n'a pas de
 /// hasard de jeu à ce stade ; quand il en aura, la graine devra être échangée ou dérivée.
@@ -23,6 +24,17 @@ pub const DUEL_SEED: u64 = 0x5ab2_e003;
 /// Réglages de session des deux bouts : ceux de l'ADR 0010, sans variante.
 pub fn duel_settings() -> DuelSettings {
     DuelSettings::default()
+}
+
+/// En-tête du Sabre à 2 joueurs d'un duel en ligne, avec la graine `seed` : le même pour l'UDP
+/// et Steam, seule la graine change (ADR 0012, point 4).
+pub fn sabre_header(seed: u64) -> Header {
+    Header {
+        game: GameSetup::Sabre,
+        players: Sabre::PLAYERS as u8,
+        seed,
+        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+    }
 }
 
 /// Arguments d'un duel en UDP, lus et vérifiés.
@@ -89,12 +101,7 @@ fn address(name: &str, text: &str) -> Result<SocketAddr, String> {
 /// un port pris donne une erreur et rien n'est gardé. La poignée de main commence au premier
 /// appel de la boucle.
 pub fn launch_udp(args: UdpArgs) -> Result<OnlineLoop<Game>, String> {
-    let header = Header {
-        game: GameSetup::Sabre,
-        players: Sabre::PLAYERS as u8,
-        seed: DUEL_SEED,
-        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
-    };
+    let header = sabre_header(DUEL_SEED);
     let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
     let mut socket = UdpPeerSocket::bind(args.local).map_err(|error| {
         format!(
@@ -116,7 +123,10 @@ pub fn launch_udp(args: UdpArgs) -> Result<OnlineLoop<Game>, String> {
         duel_settings(),
     )
     .map_err(|error| format!("duel refusé : {error}"))?;
-    Ok(OnlineLoop::new(session))
+    // L'enregistrement part avec la session, au pas 0 : il reçoit les pas confirmés dès le pas 1
+    // (tâche 13), même celui d'avant une panique ou une erreur.
+    let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
+    Ok(OnlineLoop::new(session).with_recording(recording))
 }
 
 /// Tout le lancement : lit les arguments, lie le socket, crée la session, puis seulement

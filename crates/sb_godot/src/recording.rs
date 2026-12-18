@@ -3,7 +3,8 @@
 //! simulation a reçues à chaque pas et la somme de l'état après ce pas (`sb_replay::Recorder`),
 //! puis on écrit le fichier (ADR 0008).
 //!
-//! L'enregistrement démarre avec la partie, à son pas 0 (`SimDisplay.start`), et tourne tant que
+//! L'enregistrement démarre avec la partie, à son pas 0 (`SimDisplay.start`, ou `duel.rs` pour un
+//! duel en ligne, où la boucle en ligne le nourrit des seuls pas confirmés), et tourne tant que
 //! la partie tourne : F5 écrit ce qui a été enregistré depuis le début. Une nouvelle partie (F2)
 //! repart d'un enregistrement vide. L'enregistrement continue après F5.
 //!
@@ -27,6 +28,8 @@ const MAX_NAME_ATTEMPTS: u32 = 1000;
 pub struct Recording {
     recorder: Recorder,
     error: Option<RecordError>,
+    /// Pas après lequel plus rien n'est noté, s'il y en a un (`stop_after`).
+    limit: Option<u32>,
 }
 
 impl Recording {
@@ -35,6 +38,7 @@ impl Recording {
         Ok(Self {
             recorder: Recorder::new(header)?,
             error: None,
+            limit: None,
         })
     }
 
@@ -46,12 +50,19 @@ impl Recording {
     /// Note le pas `step` (à partir de 1) : les entrées reçues par la simulation et la somme de
     /// l'état après lui. Après une erreur, plus rien n'est noté.
     pub fn record(&mut self, step: u32, inputs: &[StepInput], state: u64) {
-        if self.error.is_some() {
+        if self.error.is_some() || self.limit.is_some_and(|limit| step > limit) {
             return;
         }
         if let Err(error) = self.recorder.record(step, inputs, state) {
             self.error = Some(error);
         }
+    }
+
+    /// Arrête l'enregistrement après le pas `step` : les pas suivants sont ignorés. Sert à deux
+    /// hôtes qui doivent s'arrêter au même pas pour que leurs fichiers soient comparables (tests).
+    /// Sans effet sur les pas déjà notés.
+    pub fn stop_after(&mut self, step: u32) {
+        self.limit = Some(step.max(self.recorder.step_count()));
     }
 
     /// Le replay de ce qui est enregistré ; l'enregistrement continue.

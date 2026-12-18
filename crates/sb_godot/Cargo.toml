@@ -13,3 +13,10 @@ godot.workspace = true
 sb_sim.workspace = true
 sb_net = { path = "../sb_net" }
 sb_replay = { path = "../sb_replay" }
+
+[features]
+# Duel par Steam (spec 003, critère 55 ; ADR 0012, point 1) : n'active que la feature `steam` de
+# `sb_net`, seule crate qui initialise Steam. Désactivée par défaut : `cargo build`, les tests et
+# la CI ne lient pas Steam. Avec elle, `steam_api64.dll` (ou `libsteam_api.so`) doit être copiée à
+# côté du pont avant de lancer Godot : `scripts/steam/`.
+steam = ["sb_net/steam"]

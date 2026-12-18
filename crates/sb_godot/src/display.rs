@@ -7,10 +7,12 @@ use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, StepInput, Vertic
 
 use crate::anim_kit::{self, Animator, Kit};
 use crate::duel;
+use crate::duel_steam;
 use crate::game_loop::StepError;
 use crate::host::{Host, Shown, Start};
 use crate::input_reader::InputReader;
 use crate::online_loop::OnlineStatus;
+use crate::online_texts;
 use crate::recording;
 use crate::sabre_display;
 use crate::skeleton;
@@ -187,6 +189,14 @@ impl SimDisplay {
                 .update(delta, || next_input(test_input, reader.as_mut())),
         };
         match result {
+            // Désynchronisation ou erreur de session : l'écran d'erreur, comme pour une panique.
+            Ok(_) if self.host.is_online() && self.host.failure().is_some() => {
+                godot_error!(
+                    "sb_godot: the online duel stopped: {}",
+                    self.host.failure().unwrap_or_default()
+                );
+                false
+            }
             Ok(_) => {
                 self.advance_animators(delta);
                 true
@@ -253,13 +263,14 @@ impl SimDisplay {
     #[func]
     fn recorded_steps(&self) -> i64 {
         self.host
-            .lp()
-            .and_then(|lp| lp.recording())
+            .recording()
             .map_or(0, |r| i64::from(r.step_count()))
     }
 
     /// F5 : écrit dans le dossier `dir` (chemin du système, créé au besoin) l'enregistrement de la
-    /// partie, depuis son pas 0. L'enregistrement continue ensuite. Dictionnaire : `ok` (bool),
+    /// partie, depuis son pas 0. L'enregistrement continue ensuite. En duel en ligne, ce sont les
+    /// pas confirmés seulement (tâche 13) : pendant la synchronisation rien n'est écrit, et le
+    /// message le dit. Dictionnaire : `ok` (bool),
     /// `message` (texte à afficher : le chemin du fichier, ou pourquoi rien n'est écrit) et `path`
     /// (chemin du fichier, vide en cas d'échec). Une erreur ne fait jamais paniquer le jeu.
     #[func]
@@ -271,6 +282,15 @@ impl SimDisplay {
             _ if self.host.is_replaying() => {
                 Err("Rien n'est écrit : une relecture est en cours.".to_owned())
             }
+            // Duel en ligne : l'enregistrement est celui de la boucle, même après une erreur.
+            None if self.host.is_online() => self.host.recording().map_or_else(
+                || Err("Rien n'est écrit : ce duel n'est pas enregistré.".to_owned()),
+                |rec| {
+                    let dir = dir.to_string();
+                    recording::save(rec, std::path::Path::new(&dir), unix_seconds())
+                        .map_err(|e| e.message())
+                },
+            ),
             Some(lp) if lp.session.game().is_some() => lp.recording().map_or_else(
                 || Err("Rien n'est écrit : cette partie n'est pas enregistrée.".to_owned()),
                 |rec| {
@@ -318,12 +338,7 @@ impl SimDisplay {
     /// jusqu'ici (même en-tête, mêmes entrées, mêmes points de contrôle). Pour les tests.
     #[func]
     fn file_matches_recording(&self, path: GString) -> bool {
-        let Some(replay) = self
-            .host
-            .lp()
-            .and_then(|lp| lp.recording())
-            .and_then(|r| r.replay().ok())
-        else {
+        let Some(replay) = self.host.recording().and_then(|r| r.replay().ok()) else {
             return false;
         };
         std::fs::read(path.to_string())
@@ -334,7 +349,7 @@ impl SimDisplay {
 
     /// État de la partie en ligne : `offline` (pas de duel), `synchronizing`, `running`,
     /// `interrupted`, `disconnected`, `desynchronized` ou `failed`. Les trois derniers sont
-    /// finals : la boucle ne reprend pas. Les textes viennent de la tâche 13.
+    /// finals : la boucle ne reprend pas. Les textes affichés sont ceux de `online_hud`.
     #[func]
     fn online_status(&self) -> GString {
         let name = match self.host.online_status() {
@@ -385,6 +400,30 @@ impl SimDisplay {
         outcome(result)
     }
 
+    /// Lance un duel au Sabre par Steam (`--duel=steam --peer=<identifiant>`, spec 003 critère
+    /// 55, `duel_steam.rs`), ou, `peer` vide, initialise Steam pour donner l'identifiant du
+    /// joueur local. Dictionnaire : `ok`, `message`, `duel` (vrai si la partie locale est
+    /// remplacée) et `steam_id` (texte, vide sans Steam). Un refus ne touche à rien.
+    #[func]
+    fn start_duel_steam(&mut self, peer: GString) -> VarDictionary {
+        let result = duel_steam::start_steam(&mut self.host, &peer.to_string());
+        let started = result.as_ref().ok().cloned();
+        if started.as_ref().is_some_and(|s| s.duel) {
+            self.provoke_panic = false;
+        }
+        let mut d = outcome(result.map(|s| s.message));
+        d.set("duel", started.as_ref().is_some_and(|s| s.duel));
+        let id = started.map_or(String::new(), |s| s.local_id.0.to_string());
+        d.set("steam_id", &GString::from(&id).to_variant());
+        d
+    }
+
+    /// Vrai si ce binaire est compilé avec la feature `steam`.
+    #[func]
+    fn steam_build() -> bool {
+        duel_steam::steam_build()
+    }
+
     /// Pas rejoués depuis le début du duel (rollbacks), 0 hors ligne. Lu par le test à deux hôtes.
     #[func]
     fn online_replayed_total(&self) -> i64 {
@@ -393,11 +432,25 @@ impl SimDisplay {
             .map_or(0, |online| online.replayed_total() as i64)
     }
 
-    /// RÉSERVÉ AUX TESTS : les pas confirmés du duel qui n'ont pas été pris, sous la forme
-    /// `[pas, somme, pas, somme, ...]` (la somme est celle de l'état après le pas, lue comme un
-    /// entier signé de 64 bits). Lecture seule : elle ne prend rien, donc l'enregistrement en
-    /// ligne (tâche 13) trouvera tous les pas. Tant que personne ne les prend, ils s'accumulent
-    /// sans borne.
+    /// RÉSERVÉ AUX TESTS : demande à la boucle en ligne de garder aussi une copie des pas
+    /// confirmés (sans borne), à appeler juste après le lancement du duel. Sans cet appel, la
+    /// boucle ne garde rien d'autre que l'enregistrement (tâche 13, ADR 0011).
+    #[func]
+    fn test_keep_confirmed(&mut self) {
+        self.host.keep_confirmed(true);
+    }
+
+    /// RÉSERVÉ AUX TESTS : arrête l'enregistrement du duel après le pas `step`, pour que deux
+    /// hôtes écrivent des fichiers du même nombre de pas.
+    #[func]
+    fn test_stop_recording_after(&mut self, step: i64) {
+        self.host
+            .stop_recording_after(u32::try_from(step).unwrap_or(0));
+    }
+
+    /// RÉSERVÉ AUX TESTS : les pas confirmés du duel gardés par `test_keep_confirmed`, sous la
+    /// forme `[pas, somme, pas, somme, ...]` (la somme est celle de l'état après le pas, lue
+    /// comme un entier signé de 64 bits). Lecture seule : elle ne prend rien.
     #[func]
     fn test_confirmed_sums(&self) -> PackedInt64Array {
         let mut out = PackedInt64Array::new();
@@ -406,6 +459,30 @@ impl SimDisplay {
             out.push(step.checksum as i64);
         }
         out
+    }
+
+    /// Ce que le duel en ligne affiche en plus du jeu (tâche 13, critères 48 et 49), vide hors
+    /// ligne : `online` (bool), `ping` (texte, « Ping : — » sans mesure), `ping_warning` (bool :
+    /// plus de 150 ms) et `ping_warning_text` (vide sans avertissement), `banner` (synchronisation, pause avant forfait,
+    /// victoire par forfait ; vide en jeu) et `banner_slot` (joueur dont la couleur teinte le
+    /// texte, -1 sinon). Les erreurs ont leur écran : `failure_message`.
+    #[func]
+    fn online_hud(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let (Some(status), Some(online)) = (self.host.online_status(), self.host.online()) else {
+            return d;
+        };
+        let hud = online_texts::hud(&status, online.local_slot(), online.ping_ms());
+        d.set("online", true);
+        d.set("ping", &GString::from(&hud.ping).to_variant());
+        d.set("ping_warning", hud.warning.is_some());
+        d.set(
+            "ping_warning_text",
+            &GString::from(hud.warning.as_deref().unwrap_or_default()).to_variant(),
+        );
+        d.set("banner", &GString::from(&hud.banner.text).to_variant());
+        d.set("banner_slot", hud.banner.slot.map_or(-1, |s| s as i64));
+        d
     }
 
     /// Message de la panique qui a arrêté la partie, vide tant que tout va bien.
