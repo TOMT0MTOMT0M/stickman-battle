@@ -3,8 +3,9 @@
 //! Tâche 1b : deux combattants qui bougent avec le kit complet (recharge du dash de 60 pas),
 //! les entrées filtrées avant le kit, le temps mort du dash, le début du match, l'état et les vues
 //! complets, la somme de contrôle. Tâche 2 : la garde, l'attaque et la feinte, la zone de coup,
-//! le bloc et son recul, la touche, l'arrêt sur image et le replacement. La parade, le choc, les
-//! manches et le chrono arrivent aux tâches 3 et 4 : leurs champs existent déjà dans l'état et
+//! le bloc et son recul, la touche, l'arrêt sur image et le replacement. Tâche 3 : la parade, le
+//! désarmement, la parade ratée, le choc et l'ordre de résolution « parade, choc, bloc, touche ».
+//! Les manches et le chrono arrivent à la tâche 4 : leurs champs existent déjà dans l'état et
 //! dans la somme, à leurs valeurs neutres (3 touches au début, chrono à 2 700, manche 1, aucun
 //! gagnant, classement vide).
 //!
@@ -25,7 +26,14 @@
 //! actif aux pas 109 à 111, récupération aux pas 112 à 126, neutre au pas 127 ; une garde changée
 //! au pas 104 la prolonge jusqu'au pas 114 (actif aux pas 115 à 117, `action_since` = 104).
 //! Touche au pas 100 : arrêt sur image aux pas 101 à 104, replacement au pas 105, neutre aux pas
-//! 105 à 128, combat au pas 129.
+//! 105 à 128, combat au pas 129. Parade pressée au pas 100 : fenêtre aux pas 100 à 106 ; ratée,
+//! vulnérable aux pas 107 à 124, neutre au pas 125 ; réussie au pas 103, défenseur neutre au pas
+//! 104, attaquant désarmé aux pas 104 à 127, neutre au pas 128. Choc au pas 100 : les deux en
+//! récupération aux pas 101 à 115, neutres au pas 116.
+//!
+//! (H) Une parade réussie ou un choc au pas 100 écrit les actions suivantes dès la résolution du
+//! pas 100, avec `action_since` = 101, leur premier pas (comme `phase_since` pour l'arrêt sur
+//! image) : `action_since` peut donc dépasser le pas affiché d'une unité.
 
 use crate::arena::{Arena, ArenaId, SABRE_FLOOR_TOP_PX};
 use crate::checksum::Checksum;
@@ -71,6 +79,19 @@ const HIT_REACH: i32 = 110 * UNITS_PER_PIXEL;
 /// (H) Recoil of a blocking fighter, in one go, towards the facing of the attacker
 /// (criterion 17).
 const BLOCK_PUSH: i32 = 120 * UNITS_PER_PIXEL;
+
+/// Parry window (criterion 20, convention): steps 100 to 106 for a parry pressed at step 100.
+const PARRY_STEPS: u32 = 7;
+
+/// Missed parry (criterion 22, convention): vulnerable at steps 107 to 124.
+const PARRY_MISSED_STEPS: u32 = 18;
+
+/// Disarmed after a parried hit (criterion 21, convention): steps 104 to 127 for a parry at
+/// step 103.
+const DISARMED_STEPS: u32 = 24;
+
+/// (H) Recoil of each fighter in a clash, in one go, opposite to its own facing (criterion 23).
+const CLASH_PUSH: i32 = 150 * UNITS_PER_PIXEL;
 
 /// Hit stop after a touch: steps 101 to 104 for a touch at step 100 (criterion 19, convention).
 const HIT_STOP_STEPS: u32 = 4;
@@ -186,10 +207,11 @@ struct Fighter {
     dash_rest_left: u8,
 }
 
-/// What a contact does to the defender (criterion 24 order: parry, clash, block, touch; the
-/// parry and the clash arrive at task 3).
+/// What a contact does, in the order of criterion 24: parry, clash, block, touch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outcome {
+    Parry,
+    Clash,
     Block,
     Touch,
 }
@@ -319,9 +341,12 @@ impl Sabre {
     /// actions, before any effect, so the result does not depend on the slot order. `resting`:
     /// each fighter rests after a dash during this step.
     ///
-    /// Two attacks active at the same step are, for now, each resolved on its own (task 3 adds
-    /// the clash). A defender who gives a contact is itself in its active hit, so it never
-    /// blocks: two contacts at once are two touches.
+    /// Each contact is resolved in the order of criterion 24: parry, clash, block, touch. A
+    /// parrying fighter has no hit, so a parry and a clash never meet; a fighter in its active
+    /// hit is not neutral, so it never blocks. Two live hits at the same level, one of them
+    /// giving a contact, are one clash for both (criterion 23); at different levels, each one is
+    /// resolved on its own: the one that gives a contact touches, and two contacts at once are
+    /// two touches.
     fn resolve_hits(&mut self, resting: [bool; 2], step: u32) {
         let outcomes: [Option<Outcome>; 2] = core::array::from_fn(|attacker| {
             let defender = 1 - attacker;
@@ -329,14 +354,27 @@ impl Sabre {
             if !a.gives_contact(d) {
                 return None;
             }
-            // Criterion 24 order. Task 3: the parry, then the clash, come here, before the
-            // block.
-            Some(if d.blocks(a.attack_level, resting[defender]) {
+            Some(if d.action == FighterAction::Parry {
+                // (H) The window parries both levels (criterion 20). (H) A window opened during
+                // a dash keeps parrying in the rest that follows, as an attack goes on.
+                Outcome::Parry
+            } else if d.hit_is_live() && d.attack_level == a.attack_level {
+                Outcome::Clash
+            } else if d.blocks(a.attack_level, resting[defender]) {
                 Outcome::Block
             } else {
                 Outcome::Touch
             })
         });
+
+        // A clash seen from one side is a clash for both: the other side gives no contact or
+        // sees the same clash.
+        if outcomes.contains(&Some(Outcome::Clash)) {
+            for fighter in &mut self.fighters {
+                fighter.clash(step);
+            }
+            return;
+        }
 
         let mut touched = false;
         for (attacker, outcome) in outcomes.into_iter().enumerate() {
@@ -345,6 +383,19 @@ impl Sabre {
             // One contact per attack (criterion 16).
             self.fighters[attacker].attack_landed = true;
             match outcome {
+                Outcome::Parry => {
+                    // The attacker is disarmed for the 24 next steps; the defender is neutral
+                    // from the next step (criteria 20 and 21, convention).
+                    self.fighters[attacker].begin(
+                        FighterAction::Disarmed,
+                        step + 1,
+                        DISARMED_STEPS,
+                    );
+                    let d = &mut self.fighters[defender];
+                    d.parried_at = step;
+                    d.set_neutral(step + 1);
+                }
+                Outcome::Clash => unreachable!("a clash is resolved for both at once"),
                 Outcome::Block => {
                     // (H) Pushed towards the facing of the attacker, whatever the positions, in
                     // one go, stopped by a wall (criterion 17).
@@ -488,8 +539,13 @@ impl Fighter {
     /// true when this step is a step of rest after a dash.
     fn step(&mut self, slot: usize, input: &StepInput, step: u32) -> bool {
         let resting = self.dash_rest_left > 0;
-        // During the rest, the kit gets the empty input (criterion 8).
-        let kit_input = if resting {
+        // The disarmed state ends in `act`, after the moves: at its last step + 1 the fighter
+        // moves again (neutral at step 128 for a parry at step 103).
+        let disarmed = self.action == FighterAction::Disarmed && step <= self.action_end;
+        // During the rest (criterion 8) and while disarmed (criterion 21, H: it does not move
+        // by itself), the kit gets the empty input. (H) In the parry window and the missed
+        // parry, the moves stay free, dash included (ADR 0009 point 4).
+        let kit_input = if resting || disarmed {
             StepInput::default()
         } else {
             kit_input(input)
@@ -545,9 +601,14 @@ impl Fighter {
                     self.attack_level = guard;
                 }
                 FighterAction::Active => self.begin(FighterAction::Recovery, step, RECOVERY_STEPS),
-                FighterAction::Recovery => self.set_neutral(step),
-                // Task 3: the parry window, the missed parry and the disarmed state end here.
-                _ => {}
+                FighterAction::Recovery | FighterAction::ParryMissed | FighterAction::Disarmed => {
+                    self.set_neutral(step)
+                }
+                // The window closed without parrying: vulnerable for 18 images (criterion 22).
+                FighterAction::Parry => {
+                    self.begin(FighterAction::ParryMissed, step, PARRY_MISSED_STEPS);
+                }
+                FighterAction::Neutral => {}
             }
         }
 
@@ -572,8 +633,32 @@ impl Fighter {
             self.attack_level = guard;
             self.attack_landed = false;
         }
-        // Task 3: the parry (Defense without a horizontal direction, in the neutral state) comes
-        // here, after the attack, so that Action and Defense at the same step attack (H).
+        // Parry (criterion 20): Defense pressed without a horizontal direction, in the neutral
+        // state, out of the rest, on the ground or in the air (H). (H) Also during a dash, which
+        // is not a rest, as an attack. After the attack, so that Action and Defense at the same
+        // step attack (H). (H) The guard keeps following Down in every action, disarmed
+        // included: it only sets the level of a hit or of a block.
+        if self.action == FighterAction::Neutral
+            && !resting
+            && input.defense.pressed
+            && input.direction.horizontal == Horizontal::None
+        {
+            self.begin(FighterAction::Parry, step, PARRY_STEPS);
+        }
+    }
+
+    /// Clash at `step` (criterion 23): (H) pushed 150 px opposite to its own facing, in one go,
+    /// stopped by a wall, as by a block; (H) then in recovery from the next step, as after a
+    /// hit (steps 101 to 115 for a clash at step 100). Its hit gives no other contact.
+    fn clash(&mut self, step: u32) {
+        let push = match self.body.facing {
+            Facing::Right => -CLASH_PUSH,
+            Facing::Left => CLASH_PUSH,
+        };
+        push_x(&mut self.body, &obstacles(), push);
+        self.clashed_at = step;
+        self.attack_landed = true;
+        self.begin(FighterAction::Recovery, step + 1, RECOVERY_STEPS);
     }
 
     /// Starts `action` at `step`, for `steps` images.
@@ -622,9 +707,13 @@ impl Fighter {
     /// and 16): an active hit that has not given its contact yet, whose zone overlaps the box
     /// of the defender (28 × 96, or 28 × 48 in a slide).
     fn gives_contact(&self, defender: &Fighter) -> bool {
-        self.action == FighterAction::Active
-            && !self.attack_landed
-            && self.hit_zone().overlaps(&defender.body.body_box())
+        self.hit_is_live() && self.hit_zone().overlaps(&defender.body.body_box())
+    }
+
+    /// An active hit that has not given its contact yet (criterion 16): only such a hit can
+    /// clash (criterion 23).
+    fn hit_is_live(&self) -> bool {
+        self.action == FighterAction::Active && !self.attack_landed
     }
 
     /// This fighter blocks a hit of `level` (criterion 17): neutral, out of the rest, its guard
@@ -712,7 +801,7 @@ fn obstacles() -> Obstacles<'static> {
 
 /// The input given to the kit in a fighting step, out of the rest (criterion 7): Defense with a
 /// horizontal direction, diagonals included (H), is a dash of the kit; Defense without one is
-/// never given to the kit (a parry, task 3).
+/// never given to the kit (a parry).
 fn kit_input(input: &StepInput) -> StepInput {
     let mut kit = *input;
     if input.direction.horizontal == Horizontal::None {

@@ -65,6 +65,10 @@ Tom a demandé d'enchaîner le jalon 3 sans attendre. La fiche du Sabre ne tranc
 | Replacement après une touche | Le temps mort du dash revient aussi à 0, comme les recharges ; garde, score et signaux gardés | Temps mort gardé |
 | Saut mural au pas suivant un bloc contre un mur | Vaut en l'air et hors dash : au sol le kit donne un saut normal, et pendant un dash le kit refuse le saut mural (règles du kit, non modifiées) | Changer le kit pour le Sabre |
 | Après la fin du match | La simulation ne fait plus qu'avancer son compteur | — |
+| Actions écrites par une parade réussie ou un choc (provisoire) | Écrites dès la résolution du pas de la parade ou du choc, avec `action_since` = pas suivant, leur premier pas (comme `phase_since`) : à la fin du pas 103, l'attaquant paré est déjà `Disarmed` depuis 104 et le défenseur `Neutral` depuis 104 | Coup actif et parade gardés jusqu'à la fin du pas 103, changement au pas 104 (un champ de plus dans l'état) |
+| Déplacement pendant la fenêtre de parade (provisoire) | Libre, dash compris, comme pendant la parade ratée : le kit ne reçoit l'entrée vide que pendant le temps mort et le désarmement (ADR 0009) | Immobile pendant la fenêtre, ou sans dash |
+| Parade pendant un dash (provisoire) | Permise : un dash n'est pas un temps mort (comme l'attaque). Une fenêtre qui déborde sur le temps mort qui suit pare jusqu'au bout | Pas de parade pendant un dash ; fenêtre fermée par le temps mort |
+| Garde pendant une action (provisoire) | Suit toujours Bas, désarmé compris : elle ne sert qu'au niveau d'un coup ou d'un bloc | Garde figée pendant le désarmement ou la parade |
 
 ## Joueur déconnecté (question ouverte depuis le jalon 2)
 
