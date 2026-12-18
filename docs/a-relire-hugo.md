@@ -29,3 +29,4 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 32 | 18 décembre 2026 | Godot, replays | F5 enregistre la partie en cours dans `user://replays/` (spec 002, tâche 8a). Aucune règle de jeu côté Godot. Non regardé à l'écran. |
 | 33 | 18 décembre 2026 | Godot, replays | F6 rejoue le dernier replay enregistré, contrôles ignorés (spec 002, tâche 8b). Le code de `SimDisplay` passe dans `host.rs`. Aucune règle de jeu côté Godot. Non regardé à l'écran. |
 | 34 | 18 décembre 2026 | docs | Rapport du jour : jalon 2, PR fusionnées, décisions, vérifications à la main (`docs/rapport-jour.md`). |
+| 35 | 18 décembre 2026 | docs | Spec 003 du jalon 3 (premier duel en ligne), ADR 0009 (Sabre dans `sb_sim`), 0010 (session pair à pair et transports), 0011 (affichage sous rollback) et 0012 (transport Steam) au statut « Proposé », choix provisoires du Sabre dans `docs/decisions-jour.md`. |
