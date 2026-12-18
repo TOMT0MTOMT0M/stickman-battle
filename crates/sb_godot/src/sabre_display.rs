@@ -315,9 +315,12 @@ pub fn hud(m: &MatchView, fighters: &[FighterView; 2]) -> Hud {
         clock_text(m.round_steps_left)
     };
     let (banner, banner_slot) = match m.phase {
-        MatchPhase::Over => match usize::from(m.last_round_winner) {
-            w @ 0..=1 => (format!("JOUEUR {} GAGNE LE MATCH", w + 1), Some(w)),
-            _ => ("FIN DU MATCH".to_owned(), None),
+        // Le gagnant : celui qui a gagné le plus de manches (`last_round_winner` n'est pas défini
+        // à la fin du match par l'ADR 0009). Égalité : pas de gagnant.
+        MatchPhase::Over => match fighters[0].rounds_won.cmp(&fighters[1].rounds_won) {
+            std::cmp::Ordering::Greater => ("JOUEUR 1 GAGNE LE MATCH".to_owned(), Some(0)),
+            std::cmp::Ordering::Less => ("JOUEUR 2 GAGNE LE MATCH".to_owned(), Some(1)),
+            std::cmp::Ordering::Equal => ("FIN DU MATCH".to_owned(), None),
         },
         // (H) Le neutre suit aussi chaque touche : le texte de manche ne se montre qu'au début
         // d'une manche, quand les deux joueurs ont leurs touches pleines.

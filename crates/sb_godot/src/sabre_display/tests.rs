@@ -360,19 +360,44 @@ fn the_round_banner_shows_only_at_the_start_of_a_round() {
 }
 
 #[test]
-fn the_end_of_the_match_names_the_winner_in_their_colour() {
-    for winner in [0u8, 1] {
-        let m = MatchView {
-            last_round_winner: winner,
-            ..match_view(MatchPhase::Over)
-        };
-        let h = hud(&m, &[fighter(); 2]);
-        assert_eq!(h.banner, format!("JOUEUR {} GAGNE LE MATCH", winner + 1));
-        assert_eq!(h.banner_slot, Some(usize::from(winner)));
+fn the_end_of_the_match_names_the_winner_from_the_rounds_won() {
+    for (won, winner) in [([3u8, 1], 0usize), ([0, 3], 1), ([2, 1], 0)] {
+        // `last_round_winner` n'entre pas dans le résultat, quelle que soit sa valeur.
+        for last in [0u8, 1, 255] {
+            let m = MatchView {
+                last_round_winner: last,
+                ..match_view(MatchPhase::Over)
+            };
+            let fighters = [
+                FighterView {
+                    rounds_won: won[0],
+                    ..fighter()
+                },
+                FighterView {
+                    rounds_won: won[1],
+                    ..fighter()
+                },
+            ];
+            let h = hud(&m, &fighters);
+            assert_eq!(h.banner, format!("JOUEUR {} GAGNE LE MATCH", winner + 1));
+            assert_eq!(h.banner_slot, Some(winner));
+        }
     }
-    let none = hud(&match_view(MatchPhase::Over), &[fighter(); 2]);
-    assert_eq!(none.banner, "FIN DU MATCH");
-    assert_eq!(none.banner_slot, None);
+    let tie = hud(&match_view(MatchPhase::Over), &[fighter(); 2]);
+    assert_eq!(tie.banner, "FIN DU MATCH");
+    assert_eq!(tie.banner_slot, None);
+}
+
+#[test]
+fn the_touch_bar_has_as_many_segments_as_a_new_round_has_touches() {
+    // Si la simulation change le nombre de touches d'une manche, ce test échoue.
+    let sabre = sb_sim::Sabre::new(sb_sim::Sabre::PLAYERS, 1);
+    for slot in 0..sb_sim::Sabre::PLAYERS {
+        assert_eq!(
+            usize::from(sabre.fighter_view(slot).touches_left),
+            TOUCH_SEGMENTS
+        );
+    }
 }
 
 #[test]

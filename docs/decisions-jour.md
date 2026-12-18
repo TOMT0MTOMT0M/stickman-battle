@@ -58,6 +58,10 @@ Tom a demandé d'enchaîner le jalon 3 sans attendre. La fiche du Sabre ne tranc
 | Double touche qui finit la manche pour les deux, ou double touche en mort subite | Manche nulle, rejouée | Les deux marquent ; la manche continue |
 | Sortie des limites de l'arène (impossible en jeu, arène fermée) | Corps neuf à la place de départ de l'emplacement, temps mort du dash remis à zéro, le reste de l'état du Sabre gardé | Compter une touche |
 | Après la fin du match | La simulation ne fait plus qu'avancer son compteur | — |
+| Affichage du Sabre : poses du corps | Le corps garde la pose du kit ; seuls les bras et la lame changent. Le guide de style demande une garde basse accroupie, un corps armé, un recul à la parade et un buste en arrière au désarmé : rien de cela n'est dessiné | Poses du corps du Sabre, à faire avec le kit d'animation que Tom choisira |
+| Texte « MANCHE n » | Montré en phase neutre seulement quand les deux joueurs ont toutes leurs touches (le neutre suit aussi chaque touche) | Montré à chaque neutre, ou déclenché par un signal de la simulation |
+| Couleur de la lame | Gris acier pour les deux joueurs ; le corps garde la couleur du joueur | Lame à la couleur du joueur |
+| Flash blanc de la touche | Un pas de simulation, au pas de la touche (`hit_at` = pas affiché) | Une image affichée exacte, ou quelques pas |
 
 ## Joueur déconnecté (question ouverte depuis le jalon 2)
 
