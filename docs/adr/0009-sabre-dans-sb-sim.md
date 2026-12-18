@@ -1,0 +1,81 @@
+# 0009 — Le Sabre dans `sb_sim` : état, vues et réglage du kit
+
+- Statut : Proposé (écrit en autonomie le 18 décembre 2026, à valider par Tom)
+- Date : 2026-12-18
+- Décideurs : Tom (tech lead), Hugo pour les règles marquées (H) dans la spec 003
+
+## Contexte
+
+Le jalon 3 demande le premier mini-jeu à règles : le Duel au sabre (fiche du prototype, pages 4 à 6). L'ADR 0006 fixe le contrat `MiniGame`, `StepInput` et `PlayerView`, et demande l'accord de Tom pour les changer. Le Sabre réutilise le kit de mouvement avec une valeur ajustée (recharge du dash de 1 s au lieu de 1,5 s) et une touche détournée (Défense sans direction horizontale pare au lieu de dasher). `sim-dev` et `godot-dev` doivent pouvoir avancer en parallèle : il faut fixer ce que le Sabre expose avant le code.
+
+## Décision
+
+1. **Module** `crates/sb_sim/src/games/sabre.rs` (dossier `games/`, comme le prévoit le skill `new-minigame`). Le bac à sable ne bouge pas de place.
+2. **Ni `StepInput`, ni `PlayerView`, ni `Pose`, ni le trait `MiniGame` ne changent.** Tout ce qui est propre au Sabre passe par deux vues à côté de `PlayerView` :
+
+```rust
+pub struct Sabre { /* privé : step, rng, deux combattants, manche, chronos */ }
+
+impl Sabre {
+    pub const PLAYERS: usize = 2;
+    pub fn new(players: usize, seed: u64) -> Self;   // panics unless players == 2
+    pub fn arena(&self) -> &'static Arena;            // ArenaId::Sabre = 2
+    pub fn player_view(&self, slot: usize) -> PlayerView;
+    pub fn fighter_view(&self, slot: usize) -> FighterView;
+    pub fn match_view(&self) -> MatchView;
+}
+
+#[repr(u8)] pub enum Guard { High = 0, Low = 1 }
+#[repr(u8)] pub enum FighterAction {
+    Neutral = 0, Preparation = 1, Active = 2, Recovery = 3,
+    Parry = 4, ParryMissed = 5, Disarmed = 6,
+}
+#[repr(u8)] pub enum MatchPhase { Fighting = 0, HitStop = 1, Neutral = 2, Over = 3 }
+
+pub struct FighterView {
+    pub guard: Guard,
+    pub action: FighterAction,
+    pub action_since: u32,   // step at which the action started (restarts on a feint)
+    pub attack_level: Guard, // level of the current attack, meaningful from Preparation to Recovery
+    pub touches_left: u8,    // 3 at the start of a round
+    pub rounds_won: u8,
+    pub hit_at: u32,         // step of the last touch received, 0 = never
+    pub blocked_at: u32,     // step of the last block made, 0 = never
+    pub parried_at: u32,     // step of the last successful parry made, 0 = never
+    pub clashed_at: u32,     // step of the last clash, 0 = never
+    pub dash_rest_left: u8,  // steps left of the rest after a dash, 0 = none; runs beside `action`
+    pub dash_cooldown_max: u8, // 60 in the Sabre: Godot fills the dash bar with it
+}
+
+pub struct MatchView {
+    pub phase: MatchPhase,
+    pub phase_since: u32,
+    pub round: u8,              // 1 for the first round
+    pub round_steps_left: u16,  // 2 700 at the start of a round
+    pub sudden_death: bool,
+    pub last_round_winner: u8,  // slot, 255 = none yet or drawn round
+}
+```
+
+   Les signaux ponctuels restent des **numéros de pas** (ADR 0006) : une resimulation retombe sur le même numéro. Les numéros d'énumération ne changent plus une fois écrits.
+3. **Réglage du kit par jeu** : `movement::step` reçoit un `KitTuning` (pour l'instant un seul champ, la recharge du dash en pas). Le bac à sable passe la valeur des fiches (90) : ses sommes ne bougent pas, `SIM_VERSION` reste à 2, et les replays figés le prouvent. Le Sabre passe 60. Aucune constante du kit ne change.
+4. **Entrées filtrées avant le kit** : en phase de combat, le Sabre retire Défense de l'entrée donnée au kit quand aucune direction horizontale n'est tenue (c'est une parade), et donne l'entrée vide au kit pendant le temps mort du dash et le désarmement. Le temps mort est un compteur à part (`dash_rest_left`), car il peut courir pendant une attaque. Le kit ne sait rien du Sabre.
+5. **Ordre d'un pas** : `step += 1` ; si la phase n'est pas `Fighting`, le kit ne tourne pas, seul le chrono de la phase avance et chaque joueur reçoit `prev_pos = pos` (rien à interpoler, ADR 0006) ; sinon, pour chaque combattant dans l'ordre des emplacements, entrées filtrées puis kit (ordre de l'ADR 0002) ; puis, une fois les deux déplacés, les actions du Sabre (garde, attaque, parade), la résolution des coups pour les deux en même temps, puis le chrono de la manche. La résolution lit les positions d'après le déplacement et ne dépend pas de l'ordre des emplacements. Un replacement (après une touche, entre deux manches) repart d'un `PlayerState` neuf à la place de départ de l'emplacement, avec `prev_pos = pos`. Un recul imposé (bloc, choc) passe par les collisions, remet à 0 le reste de l'axe déplacé et relit les contacts (ADR 0002).
+6. **Somme de contrôle** : mêmes règles que l'ADR 0002 (tout l'état, déstructuré sans `..`). État de 4 Ko au plus, vérifié par un test.
+7. **Arène** : `ArenaId::Sabre = 2`. `Arena` ne change pas ; son `spawn` unique vaut le milieu du sol, et les deux places de départ sont des constantes du module du Sabre.
+8. **Replays** (ADR 0008) : numéro de jeu 1, options vides (longueur 0), 2 joueurs exactement, avec une erreur de contenu nouvelle pour un nombre de joueurs qui n'est pas celui du jeu. La version du format ne change pas.
+9. **`SIM_VERSION`** : elle reste à 2 tant que le Sabre n'a pas de replay figé (spec 003, tâches 1b à 4) : c'est une exception écrite à la règle de l'ADR 0002, qui ne vaut que pour un jeu en cours d'écriture. Dès le replay figé (tâche 5), toute règle du Sabre qui change une somme monte la version et suit la procédure de l'ADR 0002, avec `sabre.sbr` dans la liste.
+10. **Classement** : `ranking()` est vide jusqu'à la fin du match, puis `[1, 2]` ou `[2, 1]`.
+
+## Alternatives écartées
+
+- **Ajouter les poses du Sabre à `Pose` et ses champs à `PlayerView`** : on perd une seule vue à lire. Écartée, car `PlayerView` grossirait à chaque jeu, et les changer demande l'accord de Tom (ADR 0006).
+- **Recopier le kit dans le Sabre pour changer la recharge** : on perd l'indépendance des deux. Écartée, car toute correction du kit serait à faire deux fois.
+- **Rabaisser la recharge après coup dans le Sabre, sans paramètre** : on perd zéro ligne touchée dans le kit. Écartée, car le Sabre écrirait dans un champ dont le kit est propriétaire.
+- **Un trait `MiniGame` qui expose les vues** : on perd un pont générique. Écartée, car chaque jeu a ses propres vues ; le pont connaît déjà la liste des jeux (`sb_replay::Game`).
+
+## Conséquences
+
+- Facile : `godot-dev` dessine le Sabre à partir de trois vues fixées dès la première tâche, pendant que `sim-dev` écrit les règles. Le prochain jeu ajoute ses vues sans toucher aux autres.
+- Difficile : la signature de `movement::step` change (un paramètre), donc tous ses appels et tests. Le pont doit distinguer les jeux pour lire leurs vues.
+- Risque accepté : les règles que la fiche ne tranche pas sont codées au plus simple et marquées (H) (spec 003, « Questions pour Hugo »). Les changer modifiera les sommes du Sabre : il faudra monter `SIM_VERSION` et réenregistrer tous les fichiers figés, ceux du bac à sable compris (leurs sommes ne bougent pas, mais ils portent la version). Une version par jeu éviterait ce coût ; c'est une question posée à Tom dans la spec 003.

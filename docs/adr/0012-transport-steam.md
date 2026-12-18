@@ -1,0 +1,39 @@
+# 0012 — Transport Steam (`steamworks` 0.13.1, app id 480)
+
+- Statut : Proposé (écrit en autonomie le 18 décembre 2026, à valider par Tom)
+- Date : 2026-12-18
+- Décideurs : Tom (tech lead)
+
+## Contexte
+
+Le jalon 3 est fini quand deux PC jouent au Sabre via Steam avec l'identifiant de test 480. L'ADR 0001 retient la crate `steamworks`, l'ADR 0002 la fige en 0.13.1 et prévoit son ajout à ce jalon, et `CLAUDE.md` réserve l'initialisation de Steam à `sb_net`. Les lobbies à code sont le jalon 6.
+
+Lu dans le code de `steamworks` 0.13.1 et de `steamworks-sys` 0.13.0 le 18 décembre 2026, dans les archives de crates.io ouvertes hors du dépôt (la crate n'est pas encore dans le registre local : la tâche qui l'ajoute relit ces points et note tout écart) :
+
+- `Client::init_app(480)` initialise sans fichier `steam_appid.txt` ; il échoue si Steam n'est pas lancé. `Client` est `Send + Sync` ; `run_callbacks()` doit être appelé régulièrement.
+- `networking_messages()` (interface `ISteamNetworkingMessages`) : `send_message_to_user(identité, SendFlags, octets, canal)`, `receive_messages_on_channel(canal, lot)`, `session_request_callback` (à accepter ou refuser), `session_failed_callback`, `get_session_connection_info` (état et ping de Steam).
+- `steamworks-sys` lie la bibliothèque `steam_api64.dll` / `libsteam_api.so` fournie dans la crate et la copie dans son dossier de build seulement. Tout exécutable ou bibliothèque qui en dépend ne se charge pas sans elle à côté.
+
+## Décision
+
+1. **`steamworks = "=0.13.1"`**, sans feature, dépendance **optionnelle de `sb_net` seulement**, activée par la feature `steam` de `sb_net`. `sb_godot` a une feature `steam` qui ne fait qu'activer celle de `sb_net`. Le build par défaut, les tests et la CI existante ne lient pas Steam : rien ne change pour eux.
+2. **Transport** (`crates/sb_net/src/transport/steam.rs`) : un `NonBlockingSocket<PeerId>` au-dessus de `ISteamNetworkingMessages`, envoi **non fiable sans attente** (`UNRELIABLE_NO_NAGLE`) avec relance automatique d'une session cassée (`AUTO_RESTART_BROKEN_SESSION`), canal 0. `PeerId` est l'identifiant Steam 64 bits. Les demandes de session ne sont acceptées que de l'adversaire attendu ; toute autre est refusée. `run_callbacks()` est appelé à chaque `poll`. Le relais Steam est demandé au lancement (`init_relay_network_access`).
+3. **Identifiant 480 seulement**, écrit dans une constante de `sb_net`. Aucun autre identifiant, aucun compte, aucune page Steam avant la démo.
+4. **Mise en relation sans lobby** (provisoire, jusqu'au jalon 6) : chaque joueur lance le jeu avec l'identifiant Steam 64 bits de l'autre. L'emplacement 0 va au plus petit des deux identifiants ; la graine du match est une empreinte FNV-1a des deux identifiants dans l'ordre croissant. Les deux machines calculent donc la même chose sans rien échanger.
+5. **Ping affiché** : celui de GGRS (ADR 0010), le même pour tous les transports. Le ping de Steam n'est pas lu.
+6. **Bibliothèque Steam à l'exécution** : un script du dépôt (`scripts/steam/`) copie `steam_api64.dll` ou `libsteam_api.so` du dossier de build à côté de la bibliothèque du pont. Elle n'est pas versionnée.
+7. **CI** : une étape ajoutée compile et passe Clippy avec `--features steam`, sans exécuter. Tout test qui demande Steam lancé est marqué `#[ignore]` avec la mention « à la main », et n'est jamais compté comme vérifié.
+
+## Alternatives écartées
+
+- **Dépendance non optionnelle** : on perd une feature à gérer. Écartée, car le pont ne se chargerait plus dans Godot sans la bibliothèque Steam à côté, y compris en CI, et il aurait fallu modifier la CI existante pour qu'elle passe.
+- **`ISteamNetworkingSockets` (connexions)** : on perd un contrôle plus fin des connexions. Écartée, car GGRS veut de l'UDP sans connexion, et Steam conseille l'autre interface pour ce cas (`docs/recherches-2026-12.md`).
+- **Lobby Steam dès ce jalon** : on perd une mise en relation sans copier un numéro. Écartée, car le lobby à code est le jalon 6, et sous l'identifiant 480 les lobbies sont partagés avec tous les testeurs de Spacewar.
+- **Fichier `steam_appid.txt`** : inutile avec `init_app`, et un fichier de plus à poser à côté de Godot.
+
+## Conséquences
+
+- Facile : le duel Steam réutilise toute la session de l'ADR 0010 ; seul le transport change. Sans Steam, tout se teste en mémoire et en UDP.
+- Difficile : deux builds (avec et sans Steam), et une étape manuelle de copie de bibliothèque avant un duel. Le code Steam n'est exécuté par aucun test automatique : seule la compilation est vérifiée.
+- Risque accepté : sous l'identifiant 480, n'importe quel testeur de Spacewar qui connaît un identifiant Steam peut envoyer une demande de session ; elle est refusée s'il n'est pas l'adversaire attendu. À revoir avec le vrai identifiant, à la démo.
+- `steamworks` amène `steamworks-sys`, `bitflags`, `paste` et `thiserror` dans `Cargo.lock` : des ajouts seulement. `bitflags` est déjà verrouillé en 2.13.2, ce qui satisfait la demande de `steamworks` (2.9) ; si une entrée existante devait quand même changer de version, la tâche s'arrête.

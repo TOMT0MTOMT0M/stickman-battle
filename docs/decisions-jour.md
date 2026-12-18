@@ -20,3 +20,57 @@ Tom a demandé un travail en autonomie sur le jalon 2 (spec 002). Aucune questio
 | Nom des replays : `replay-AAAAMMJJ-HHMMSS.sbr`, heure UTC (une heure de moins qu'à Paris en hiver), puis `_0002`, `_0003` dans la même seconde. Un fichier existant n'est jamais écrasé | `file_name`, `crates/sb_godot/src/recording.rs` | L'heure locale |
 | Une partie de plus de 24 h est écrite quand même par F5, avec un avertissement : la relecture et `replay-check` refuseront ce fichier | `Saved::message`, `crates/sb_godot/src/recording.rs` | Refuser d'écrire, ou couper à 24 h |
 | F6 rejoue le dernier replay (dernier nom `.sbr` de `user://replays/` dans l'ordre des octets) au rythme du jeu. Sur un écart, la relecture s'arrête sur son image avec un texte (point, pas, sommes) jusqu'à F6 ; à la fin ou sur F6, partie neuve (pas 0, enregistrement neuf) dans l'arène d'avant la relecture. F5 et F2 sont refusés pendant la relecture (message). La partie du joueur est mise de côté, intacte, si la relecture ne démarre pas. Une panique de la simulation pendant une relecture arrête tout, comme en partie (ADR 0002) : il faut relancer le jeu. Le dernier pas d'un replay est joué mais pas affiché : la partie neuve le remplace dans la même image | `crates/sb_godot/src/host.rs`, `replaying.rs`, `godot/main.gd` | Garder l'image finale quelques secondes ; reprendre la partie mise de côté au lieu d'une partie neuve |
+
+# Jalon 3 (spec 003), même journée, en autonomie
+
+Tom a demandé d'enchaîner le jalon 3 sans attendre. La fiche du Sabre ne tranche pas tout : chaque point ci-dessous est codé au plus simple, marqué (H) dans la spec 003 et dans le code, et reste à trancher par Hugo. Rien ici n'est une décision de game design.
+
+## Sabre : choix provisoires, à trancher par Hugo
+
+| Point que la fiche ne tranche pas | Choix provisoire (le plus simple) | Alternative |
+|---|---|---|
+| Les deux stickmen se bloquent-ils ? | Ils se traversent, comme dans le bac à sable | Collision entre joueurs |
+| Places de départ | À 400 px l'un de l'autre, à égale distance du centre, tournés l'un vers l'autre | — |
+| Comment choisit-on la garde ? | Basse tant que Bas est tenu, haute sinon | Haut et Bas basculent une garde qui reste |
+| Glissade au sol (Bas en courant) | Gardée : le kit n'est pas coupé | Coupée au Sabre |
+| Dash avec une diagonale | C'est un dash (toute direction horizontale), dans la direction tenue | Dash horizontal seulement ; diagonale = parade |
+| Temps mort de 6 images après le dash | Ni attaque, ni parade, ni dash, ni bloc ; le kit reçoit l'entrée vide | Seul le dash suivant est bloqué |
+| Feinte « + 6 images » | Chaque changement de garde ajoute 6 images au reste de la préparation ; nombre de feintes illimité | La préparation repart ; une feinte par attaque |
+| Niveau du coup | Garde au premier pas actif, gardée 3 pas | Garde relue à chaque pas actif |
+| Zone de coup | 110 px devant le milieu du corps ; moitié haute ou basse de la boîte debout, depuis les pieds de l'attaquant | Autres mesures |
+| Se déplacer pendant une attaque ou après une parade ratée | Libre | Immobile |
+| Joueur désarmé | Immobile de lui-même (le kit reçoit l'entrée vide), pour que le contre soit garanti comme le dit la fiche | Libre de bouger, sans dash |
+| « Devant soi » | La zone de coup suit le regard du kit : reculer retourne le joueur | Regard verrouillé sur l'adversaire |
+| Sens des reculs | Bloc : dans le sens où regarde l'attaquant. Choc : chacun à l'opposé de son regard | D'après les positions |
+| Choc : faut-il qu'un coup porte ? | Oui, au moins un des deux coups doit donner un contact | Choc dès que deux coups sont actifs |
+| Coups actifs à des niveaux différents | Chaque coup est résolu à part : celui qui porte touche | Les deux sont touchés même hors de portée |
+| Début du match | 24 images de neutre | Compte à rebours |
+| Action pressée hors de l'état neutre | Ignorée, sans mémoire | Gardée en mémoire |
+| Bloc : faut-il faire face ? | Non | Oui |
+| Qui bloque ? | Seulement un défenseur en état neutre | Aussi pendant sa préparation |
+| Reculs de 120 px (bloc) et 150 px (choc) | Déplacement immédiat, arrêté par un mur | Vitesse donnée, recul sur plusieurs images |
+| Après un choc | Les deux passent en récupération | Retour au neutre |
+| Parade | Pare les deux niveaux, au sol et en l'air | Niveau à choisir ; au sol seulement |
+| Action et Défense au même pas | L'attaque part | La parade part |
+| Après une touche | Les deux reviennent aux places de départ, à l'arrêt, recharges à zéro | Écartés de 400 px autour de l'endroit de la touche |
+| Chrono de 45 s | Décompté seulement en phase de combat | Décompté tout le temps |
+| Pause entre deux manches | 24 images de neutre, comme après une touche | Plus long, avec la pose du gagnant |
+| Double touche qui finit la manche pour les deux, ou double touche en mort subite | Manche nulle, rejouée | Les deux marquent ; la manche continue |
+| Après la fin du match | La simulation ne fait plus qu'avancer son compteur | — |
+
+## Joueur déconnecté (question ouverte depuis le jalon 2)
+
+La fiche du Sabre répond pour les duels : pause automatique, forfait après 60 s. Choix provisoire, le plus simple : quand l'adversaire ne répond plus, la fenêtre de prédiction de GGRS se remplit et la partie s'arrête d'elle-même des deux côtés (c'est la pause) ; si les messages reviennent avant 60 s, elle reprend ; à 60 s, GGRS déclare la déconnexion et le jeu affiche la victoire par forfait. Pas de retour possible après 60 s ni en relançant le jeu, et le forfait est annoncé par le pont à chaque joueur resté en ligne, pas par le classement de la simulation. Pour les jeux à 8 (bot, vote de pause), la question reste entière : jalon 4.
+
+## Choix techniques provisoires du jalon 3
+
+| Choix | Où le changer | Alternative |
+|---|---|---|
+| ADR 0009 à 0012 écrits sans Tom, statut « Proposé » | `docs/adr/` | Tom les corrige ; le code suit |
+| Steam derrière une feature de compilation `steam` (ADR 0012) | `crates/sb_net/Cargo.toml`, `crates/sb_godot/Cargo.toml` | Dépendance toujours active, bibliothèque Steam copiée à chaque build |
+| Mise en relation sans lobby : identifiant de l'adversaire donné au lancement (`--duel=steam --peer=…`, ou `--duel=udp …` sur la boucle locale) | Spec 003, critères 45 et 55 | Lobby Steam, au jalon 6 |
+| Désynchronisation vérifiée toutes les 10 images ; interruption signalée après 1 s | ADR 0010 | Autres valeurs après mesure |
+| Lissage des corrections en 6 images, pas de lissage au-delà de 96 px ; un son n'est pas rejoué si son pas avance de 8 pas ou moins | ADR 0011 | À régler au premier duel réel |
+| `SIM_VERSION` reste à 2 pendant l'écriture du Sabre (exception écrite à l'ADR 0002, jusqu'au replay figé) | Spec 003, hors périmètre ; ADR 0009 | Une version par jeu |
+| Graine fixe pour le duel en UDP local ; le bac à sable accepte l'arène du Sabre | Spec 003, critères 45 et 2 | Graine échangée ; arène réservée au Sabre |
+| Touche F4 pour le Sabre local ; avertissement de ping au-dessus de 150 ms affiché en jeu faute de lobby | Spec 003, critères 42 et 48 | Un menu, au jalon 6 |
