@@ -275,11 +275,21 @@ func _run_duel() -> void:
 	# Les entrées attaquent : la partie comparée a au moins une touche (d'après la vue du match de A).
 	_check(touched, "at least one touch happened in the compared game")
 	_check(a.failure_message() == "" and b.failure_message() == "", "no failure on either host")
-	# Pendant la partie : plus de texte de synchronisation, le ping a un texte.
+	# GGRS ne rend aucun ping pendant la première seconde de jeu : on laisse passer le temps réel
+	# (au plus 3 s, la partie continue de tourner) jusqu'à une mesure sur les deux hôtes.
+	var ping_wait := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - ping_wait < 3000 \
+			and not ("ms" in a.online_hud()["ping"] and "ms" in b.online_hud()["ping"]):
+		main_a._process(STEP)
+		b.update(STEP, null)
+		await process_frame
+		OS.delay_msec(5)
+	# Pendant la partie : plus de texte de synchronisation, un vrai ping en millisecondes.
 	for sim: SimDisplay in [a, b]:
 		var hud := sim.online_hud()
-		_check(hud["banner"] == "" and str(hud["ping"]).begins_with("Ping : "),
-				"in game: no banner, a ping text (%s)" % hud["ping"])
+		_check(hud["banner"] == "" and str(hud["ping"]).begins_with("Ping : ")
+				and "ms" in hud["ping"], "in game: no banner, a measured ping (%s)" % hud["ping"])
+		_check(not hud["ping_warning"], "no ping warning on the loopback (%s)" % hud["ping"])
 	# Les prédictions fausses de A ont été rejouées : sans rollback, le test ne prouve pas ce que
 	# demande le critère 46.
 	_check(a.online_replayed_total() >= 1, "host A replayed steps (rollback): %d" % a.online_replayed_total())

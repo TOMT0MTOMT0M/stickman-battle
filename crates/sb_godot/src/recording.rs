@@ -3,7 +3,8 @@
 //! simulation a reçues à chaque pas et la somme de l'état après ce pas (`sb_replay::Recorder`),
 //! puis on écrit le fichier (ADR 0008).
 //!
-//! L'enregistrement démarre avec la partie, à son pas 0 (`SimDisplay.start`), et tourne tant que
+//! L'enregistrement démarre avec la partie, à son pas 0 (`SimDisplay.start`, ou `duel.rs` pour un
+//! duel en ligne, où la boucle en ligne le nourrit des seuls pas confirmés), et tourne tant que
 //! la partie tourne : F5 écrit ce qui a été enregistré depuis le début. Une nouvelle partie (F2)
 //! repart d'un enregistrement vide. L'enregistrement continue après F5.
 //!
