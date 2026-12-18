@@ -112,9 +112,50 @@ func _ready() -> void:
 	_show_box = "--box" in OS.get_cmdline_user_args()
 	if "--track" in OS.get_cmdline_user_args():
 		_start_game(1)
+	_start_duel_from_arguments(OS.get_cmdline_user_args())
 	# Pour voir l'écran d'erreur : la simulation panique exprès au premier pas.
 	if "--provoke-panic" in OS.get_cmdline_user_args():
 		_sim.debug_provoke_panic()
+
+
+## Duel en ligne (critère 45) : `--duel=udp --slot=<0|1> --local=<ip:port> --peer=<ip:port>` après
+## `--`. Ce script ne fait que lire les arguments et les passer au pont, qui vérifie tout et
+## décide. Sans `--duel`, rien ne change. Un refus laisse le jeu local, avec son message à l'écran
+## et dans la sortie.
+func _start_duel_from_arguments(args: PackedStringArray) -> void:
+	var mode := _argument(args, "duel")
+	if mode.is_empty():
+		# `--duel` sans valeur : un oubli, pas l'absence de duel.
+		for arg in args:
+			if arg == "--duel" or arg == "--duel=":
+				_duel_refused("--duel sans valeur : seul --duel=udp est disponible")
+		return
+	if mode != "udp":
+		_duel_refused("--duel=%s : seul --duel=udp est disponible" % mode)
+		return
+	var result := _sim.start_duel_udp(_argument(args, "slot"), _argument(args, "local"),
+			_argument(args, "peer"))
+	if not result["ok"]:
+		_duel_refused(result["message"])
+		return
+	_show_notice(result["message"])
+	print(result["message"])
+	_after_new_game()
+
+
+func _duel_refused(message: String) -> void:
+	var text := "Duel refusé, jeu local : %s" % message
+	_show_notice(text)
+	printerr(text)
+
+
+## Valeur de `--nom=valeur` dans `args`, chaîne vide si l'argument manque.
+func _argument(args: PackedStringArray, name: String) -> String:
+	var prefix := "--%s=" % name
+	for arg in args:
+		if arg.begins_with(prefix):
+			return arg.substr(prefix.length())
+	return ""
 
 
 ## Nouvelle partie sur `arena`. Cadre et solides ne sont relus qu'ici (ADR 0006, section 4).

@@ -161,16 +161,28 @@ impl Host {
             .or_else(|| self.online.as_ref()?.failure())
     }
 
-    /// Met une partie en ligne à la place de la partie du joueur (la boucle locale est
-    /// supprimée). Refusé, avec un message, pendant une relecture ou après une panique. La
-    /// session est déjà créée : l'hôte ne choisit ni le transport ni les joueurs (tâche 12b).
-    #[allow(dead_code)] // appelé par le lancement du duel (tâche 12b)
-    pub fn start_online(&mut self, online: OnlineLoop<Game>) -> Result<(), String> {
+    /// Pourquoi un duel ne peut pas démarrer maintenant, `None` s'il le peut. Lu avant de lier
+    /// un socket : un refus ne doit rien laisser derrière lui.
+    pub fn online_refusal(&self) -> Option<String> {
         if self.is_stopped() {
-            return Err(STOPPED.to_owned());
+            return Some(STOPPED.to_owned());
         }
         if self.replay.is_some() {
-            return Err("Pas de duel pendant une relecture : F6 d'abord.".to_owned());
+            return Some("Pas de duel pendant une relecture : F6 d'abord.".to_owned());
+        }
+        if self.online_active() {
+            return Some("Un duel est déjà en cours.".to_owned());
+        }
+        None
+    }
+
+    /// Met une partie en ligne à la place de la partie du joueur (la boucle locale est
+    /// supprimée). Refusé, avec un message (`online_refusal`), pendant une relecture, un autre
+    /// duel ou après une panique. La session est déjà créée : l'hôte ne choisit ni le transport
+    /// ni les joueurs (`duel.rs`).
+    pub fn start_online(&mut self, online: OnlineLoop<Game>) -> Result<(), String> {
+        if let Some(refusal) = self.online_refusal() {
+            return Err(refusal);
         }
         let players = online.game().map_or(0, Shown::player_count);
         self.sound_marks = vec![0; players];
@@ -202,7 +214,6 @@ impl Host {
     }
 
     /// Les pas confirmés de la partie en ligne pris depuis le dernier appel (tâche 13).
-    #[allow(dead_code)] // pris par l'enregistrement de la tâche 13 ; testé
     pub fn take_confirmed(&mut self) -> Vec<sb_net::ConfirmedStep> {
         self.online
             .as_mut()

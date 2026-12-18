@@ -5,6 +5,7 @@ use godot::prelude::*;
 use sb_replay::Game;
 use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, StepInput, Vertical};
 
+use crate::duel;
 use crate::game_loop::StepError;
 use crate::host::{Host, Shown, Start};
 use crate::input_reader::InputReader;
@@ -347,6 +348,48 @@ impl SimDisplay {
             .online()
             .and_then(|online| online.local_slot())
             .map_or(-1, |slot| slot as i64)
+    }
+
+    /// Lance un duel au Sabre en UDP (`--duel=udp --slot --local --peer`, spec 003 critère 45) :
+    /// les trois textes de la ligne de commande, tels quels. Le pont vérifie tout, lie le socket,
+    /// crée la session avec la graine et les réglages du pont (les mêmes aux deux bouts), puis
+    /// remplace la partie locale. Dictionnaire : `ok` et `message` (le texte à afficher). Un
+    /// refus (argument manquant ou invalide, port pris, relecture en cours) ne touche à rien : la
+    /// partie locale continue.
+    #[func]
+    fn start_duel_udp(&mut self, slot: GString, local: GString, peer: GString) -> VarDictionary {
+        let result = duel::start_udp(
+            &mut self.host,
+            &slot.to_string(),
+            &local.to_string(),
+            &peer.to_string(),
+        );
+        if result.is_ok() {
+            self.provoke_panic = false;
+        }
+        outcome(result)
+    }
+
+    /// Pas rejoués depuis le début du duel (rollbacks), 0 hors ligne. Lu par le test à deux hôtes.
+    #[func]
+    fn online_replayed_total(&self) -> i64 {
+        self.host
+            .online()
+            .map_or(0, |online| online.replayed_total() as i64)
+    }
+
+    /// RÉSERVÉ AUX TESTS : prend les pas confirmés du duel depuis le dernier appel, sous la forme
+    /// `[pas, somme, pas, somme, ...]` (la somme est celle de l'état après le pas, lue comme un
+    /// entier signé de 64 bits). L'enregistrement en ligne (tâche 13) prend ces mêmes pas : il
+    /// n'est pas branché, rien d'autre ne les prend.
+    #[func]
+    fn test_take_confirmed_sums(&mut self) -> PackedInt64Array {
+        let mut out = PackedInt64Array::new();
+        for step in self.host.take_confirmed() {
+            out.push(i64::from(step.step));
+            out.push(step.checksum as i64);
+        }
+        out
     }
 
     /// Message de la panique qui a arrêté la partie, vide tant que tout va bien.

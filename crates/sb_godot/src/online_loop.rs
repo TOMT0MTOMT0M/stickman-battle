@@ -123,7 +123,6 @@ impl<G: MiniGame + 'static> std::fmt::Debug for OnlineLoop<G> {
 }
 
 impl<G: MiniGame + 'static> OnlineLoop<G> {
-    #[allow(dead_code)] // créée par le lancement du duel (tâche 12b) ; testée
     pub fn new(session: DuelSession<G>) -> Self {
         Self {
             session: Some(session),
@@ -189,7 +188,6 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     }
 
     /// Pas rejoués depuis le début de la partie, toutes images confondues.
-    #[allow(dead_code)] // lu par le lissage de la tâche 14 ; testé
     pub fn replayed_total(&self) -> u64 {
         self.replayed_total
     }
