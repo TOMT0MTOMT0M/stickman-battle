@@ -213,8 +213,9 @@ impl Host {
         self.online.as_ref().is_some_and(OnlineLoop::waiting)
     }
 
-    /// Les pas confirmés de la partie en ligne pris depuis le dernier appel (tâche 13).
-    #[allow(dead_code)] // pris par l'enregistrement de la tâche 13 ; testé
+    /// RÉSERVÉ AUX TESTS : les pas confirmés de la partie en ligne gardés en copie
+    /// (`OnlineLoop::keep_confirmed`), pris depuis le dernier appel.
+    #[allow(dead_code)] // lu par les tests
     pub fn take_confirmed(&mut self) -> Vec<sb_net::ConfirmedStep> {
         self.online
             .as_mut()
@@ -227,11 +228,43 @@ impl Host {
         self.online.as_ref().map_or(&[], OnlineLoop::peek_confirmed)
     }
 
-    /// Pourquoi F5 n'écrit rien en ligne, `None` hors ligne.
+    /// L'enregistrement de la partie affichée : celui du duel s'il y en a un (pas confirmés
+    /// seulement), sinon celui de la partie locale.
+    pub fn recording(&self) -> Option<&Recording> {
+        match &self.online {
+            Some(online) => online.recording(),
+            None => self.lp.as_ref()?.recording(),
+        }
+    }
+
+    /// Pourquoi F5 n'écrit rien en ligne, `None` hors ligne et quand il y a de quoi écrire :
+    /// pendant la synchronisation, ou avant le premier pas confirmé, il n'y a rien.
     pub fn recording_refusal(&self) -> Option<&'static str> {
-        self.online.as_ref().map(|_| {
-            "Rien n'est écrit : l'enregistrement d'un duel en ligne n'est pas encore disponible."
-        })
+        let online = self.online.as_ref()?;
+        if online.status() == OnlineStatus::Synchronizing {
+            return Some(
+                "Rien n'est écrit : le duel se synchronise, aucun pas n'est encore confirmé.",
+            );
+        }
+        match online.recording() {
+            Some(recording) if recording.step_count() > 0 => None,
+            Some(_) => Some("Rien n'est écrit : aucun pas du duel n'est encore confirmé."),
+            None => Some("Rien n'est écrit : ce duel n'est pas enregistré."),
+        }
+    }
+
+    /// RÉSERVÉ AUX TESTS : la boucle en ligne garde une copie des pas confirmés.
+    pub fn keep_confirmed(&mut self, keep: bool) {
+        if let Some(online) = self.online.as_mut() {
+            online.keep_confirmed(keep);
+        }
+    }
+
+    /// RÉSERVÉ AUX TESTS : arrête l'enregistrement du duel après le pas `step`.
+    pub fn stop_recording_after(&mut self, step: u32) {
+        if let Some(online) = self.online.as_mut() {
+            online.stop_recording_after(step);
+        }
     }
 
     /// RÉSERVÉ AUX TESTS : fait paniquer la partie en ligne par le chemin gardé normal.

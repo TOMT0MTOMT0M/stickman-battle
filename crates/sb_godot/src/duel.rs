@@ -15,6 +15,7 @@ use sb_sim::Sabre;
 
 use crate::host::Host;
 use crate::online_loop::OnlineLoop;
+use crate::recording::Recording;
 
 /// Graine du duel en ligne : fixe, la même aux deux bouts (H, critère 45). Le Sabre n'a pas de
 /// hasard de jeu à ce stade ; quand il en aura, la graine devra être échangée ou dérivée.
@@ -116,7 +117,10 @@ pub fn launch_udp(args: UdpArgs) -> Result<OnlineLoop<Game>, String> {
         duel_settings(),
     )
     .map_err(|error| format!("duel refusé : {error}"))?;
-    Ok(OnlineLoop::new(session))
+    // L'enregistrement part avec la session, au pas 0 : il reçoit les pas confirmés dès le pas 1
+    // (tâche 13), même celui d'avant une panique ou une erreur.
+    let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
+    Ok(OnlineLoop::new(session).with_recording(recording))
 }
 
 /// Tout le lancement : lit les arguments, lie le socket, crée la session, puis seulement
