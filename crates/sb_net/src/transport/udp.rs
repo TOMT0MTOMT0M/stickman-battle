@@ -1,0 +1,492 @@
+//! Transport UDP (spec 003, critère 39 ; ADR 0010, point 4) : un `std::net::UdpSocket` non
+//! bloquant, lié à une adresse locale, et une table `PeerId` → adresse. Sert au duel sur la
+//! boucle locale (deux fenêtres sur un PC) et aux tests ; aucune garantie hors d'un réseau de
+//! confiance (ni chiffrement, ni contrôle de l'expéditeur au-delà de son adresse).
+//!
+//! Le `UdpNonBlockingSocket` de GGRS n'est pas repris : son adresse est une `SocketAddr`, alors
+//! que `DuelSession` prend un `NonBlockingSocket<PeerId>` pour tous ses transports (ADR 0010).
+//!
+//! La table se remplit par `add_peer`, avant de donner le socket à la session.
+//!
+//! - **Format** : chaque message de GGRS est un paquet, sérialisé par `bincode` 1.3.3 avec les
+//!   options de `bincode::serialize` (entiers de taille fixe, petit-boutiste), plus une limite de
+//!   `MAX_PACKET` octets et le refus des octets en trop. Un message qui dépasse la limite n'est
+//!   pas envoyé (compté) : les messages de GGRS font quelques dizaines d'octets.
+//! - **Envoi** : vers l'adresse du pair ; un identifiant absent de la table est jeté (compté).
+//!   Une erreur d'envoi est comptée et ignorée, comme un paquet perdu : GGRS relance.
+//! - **Réception** : tous les paquets en attente, au plus `MAX_PACKETS_PER_RECEIVE` par appel
+//!   (les suivants attendent l'appel d'après), dans un tampon fixe de `MAX_PACKET + 1` octets.
+//!   Un paquet d'une adresse absente de la table, plus long que `MAX_PACKET` ou illisible est
+//!   jeté et compté, sans panique ni erreur. Une erreur de réception autre que « rien en
+//!   attente » est comptée et la lecture continue : sous Windows, un pair pas encore lancé ou
+//!   parti renvoie une erreur de connexion refusée à la réception qui suit un envoi vers lui.
+//! - **Mémoire** : le tampon est fixe et le nombre de paquets lus par appel borné. La
+//!   désérialisation ne lit jamais au-delà du paquet ; une longueur de vecteur mensongère ne fait
+//!   réserver à `serde` qu'1 Mio au plus, rendu aussitôt, puis le paquet est jeté.
+
+use std::io;
+use std::net::{SocketAddr, UdpSocket};
+
+use bincode::Options;
+use ggrs::{Message, NonBlockingSocket};
+
+use crate::PeerId;
+
+/// Longest packet sent or read, in bytes: the receive buffer of the `UdpNonBlockingSocket` of
+/// GGRS. A GGRS message of a duel is a few tens of bytes.
+pub const MAX_PACKET: usize = 4096;
+
+/// Most packets read by one `receive_all_messages`, dropped ones included: bounds the work and
+/// the memory of one call, even under a flood. GGRS sends a handful of messages per frame.
+/// The excess waits for the next call: 64 per frame at 60 frames per second is far above what
+/// a peer sends.
+pub const MAX_PACKETS_PER_RECEIVE: usize = 64;
+
+/// What a UDP socket did since it was created.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UdpStats {
+    /// Packets handed to the system for a peer of the table.
+    pub sent: u64,
+    /// Messages for an identifier absent from the table: dropped.
+    pub unknown_peer: u64,
+    /// Messages longer than `MAX_PACKET` once serialized: not sent.
+    pub too_large: u64,
+    /// Sends the system refused: ignored, as a lost packet.
+    pub send_failed: u64,
+    /// Packets read and handed to the session.
+    pub received: u64,
+    /// Packets from an address absent from the table: dropped.
+    pub unknown_source: u64,
+    /// Packets from a peer that are not one whole GGRS message, or too long: dropped.
+    pub unreadable: u64,
+    /// Receive errors other than "nothing waiting": counted, reading goes on.
+    pub receive_failed: u64,
+}
+
+/// A non-blocking UDP socket whose addresses are `PeerId`s, given to a `DuelSession`.
+pub struct UdpPeerSocket {
+    socket: UdpSocket,
+    /// `(peer, address)` of every peer, in the order given.
+    peers: Vec<(PeerId, SocketAddr)>,
+    /// One byte more than `MAX_PACKET`, to tell a packet too long (truncated by some systems)
+    /// from one of exactly `MAX_PACKET` bytes.
+    buffer: Box<[u8]>,
+    /// Reused serialization buffer.
+    out: Vec<u8>,
+    stats: UdpStats,
+}
+
+impl UdpPeerSocket {
+    /// Binds a non-blocking UDP socket to `local` (port 0: a free port chosen by the system,
+    /// read back by `local_addr`), without any peer yet: it sends to and receives from the
+    /// peers `add_peer` gives only. Errors: the address cannot be bound (port already taken,
+    /// address not on this machine), or the socket cannot be made non-blocking.
+    pub fn bind(local: SocketAddr) -> io::Result<Self> {
+        let socket = UdpSocket::bind(local)?;
+        socket.set_nonblocking(true)?;
+        Ok(UdpPeerSocket {
+            socket,
+            peers: Vec::new(),
+            buffer: vec![0; MAX_PACKET + 1].into_boxed_slice(),
+            out: Vec::with_capacity(MAX_PACKET),
+            stats: UdpStats::default(),
+        })
+    }
+
+    /// Adds `peer`, reached at `address`, to the table. Error (`InvalidInput`): the table
+    /// already has this identifier or this address.
+    pub fn add_peer(&mut self, peer: PeerId, address: SocketAddr) -> io::Result<()> {
+        if let Some(&(other, _)) = self
+            .peers
+            .iter()
+            .find(|&&(known, known_address)| known == peer || known_address == address)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{peer:?} at {address}: {other:?} has this identifier or address"),
+            ));
+        }
+        self.peers.push((peer, address));
+        Ok(())
+    }
+
+    /// Address the socket is bound to, with the port the system chose for port 0.
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.socket.local_addr()
+    }
+
+    pub fn stats(&self) -> UdpStats {
+        self.stats
+    }
+
+    fn address_of(&self, peer: PeerId) -> Option<SocketAddr> {
+        self.peers
+            .iter()
+            .find(|&&(known, _)| known == peer)
+            .map(|&(_, address)| address)
+    }
+
+    fn peer_at(&self, address: SocketAddr) -> Option<PeerId> {
+        self.peers
+            .iter()
+            .find(|&&(_, known)| known == address)
+            .map(|&(peer, _)| peer)
+    }
+}
+
+/// `bincode::serialize` options (fixed-size integers, little endian), bounded to `MAX_PACKET`
+/// bytes, refusing trailing bytes.
+fn wire() -> impl Options {
+    bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .with_limit(MAX_PACKET as u64)
+        .reject_trailing_bytes()
+}
+
+impl NonBlockingSocket<PeerId> for UdpPeerSocket {
+    fn send_to(&mut self, msg: &Message, addr: &PeerId) {
+        let Some(address) = self.address_of(*addr) else {
+            self.stats.unknown_peer += 1;
+            return;
+        };
+        self.out.clear();
+        if wire().serialize_into(&mut self.out, msg).is_err() {
+            self.stats.too_large += 1;
+            return;
+        }
+        match self.socket.send_to(&self.out, address) {
+            Ok(_) => self.stats.sent += 1,
+            Err(_) => self.stats.send_failed += 1,
+        }
+    }
+
+    fn receive_all_messages(&mut self) -> Vec<(PeerId, Message)> {
+        let mut received = Vec::new();
+        for _ in 0..MAX_PACKETS_PER_RECEIVE {
+            let (length, source) = match self.socket.recv_from(&mut self.buffer) {
+                Ok(packet) => packet,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(_) => {
+                    self.stats.receive_failed += 1;
+                    continue;
+                }
+            };
+            let Some(peer) = self.peer_at(source) else {
+                self.stats.unknown_source += 1;
+                continue;
+            };
+            let message = match self.buffer.get(..length) {
+                Some(packet) if length <= MAX_PACKET => wire().deserialize::<Message>(packet).ok(),
+                // Too long: truncated to the buffer by the system, or would have been.
+                _ => None,
+            };
+            match message {
+                Some(message) => {
+                    self.stats.received += 1;
+                    received.push((peer, message));
+                }
+                None => self.stats.unreadable += 1,
+            }
+        }
+        received
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, Ipv4Addr};
+    use std::time::{Duration, Instant};
+
+    const A: PeerId = PeerId(10);
+    const B: PeerId = PeerId(20);
+    const C: PeerId = PeerId(30);
+
+    /// Generous: loopback packets arrive in microseconds, a loaded CI machine may take longer.
+    const DEADLINE: Duration = Duration::from_secs(10);
+
+    fn loopback(port: u16) -> SocketAddr {
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port)
+    }
+
+    /// A GGRS message told apart by its header: `Message` has no public constructor, so it is
+    /// read from its `bincode` form (`u16` header, then the `KeepAlive` variant, number 7).
+    fn message(tag: u16) -> Message {
+        let [low, high] = tag.to_le_bytes();
+        bincode::deserialize(&[low, high, 7, 0, 0, 0]).expect("a KeepAlive message")
+    }
+
+    fn tag(message: &Message) -> u16 {
+        let bytes = bincode::serialize(message).expect("a GGRS message serializes");
+        u16::from_le_bytes([bytes[0], bytes[1]])
+    }
+
+    /// A plain socket on the loopback, to play a peer or a stranger byte by byte.
+    fn raw() -> UdpSocket {
+        UdpSocket::bind(loopback(0)).expect("a free loopback port")
+    }
+
+    /// Receives on `socket` until `done(messages so far, stats)` or the deadline.
+    fn receive_until(
+        socket: &mut UdpPeerSocket,
+        mut done: impl FnMut(&[(PeerId, Message)], UdpStats) -> bool,
+    ) -> Vec<(PeerId, Message)> {
+        let start = Instant::now();
+        let mut all = Vec::new();
+        loop {
+            all.extend(socket.receive_all_messages());
+            if done(&all, socket.stats()) {
+                return all;
+            }
+            assert!(
+                start.elapsed() < DEADLINE,
+                "after {:?}: {} messages, {:?}",
+                start.elapsed(),
+                all.len(),
+                socket.stats()
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// A socket on a free loopback port that knows `peers`.
+    fn socket(peers: &[(PeerId, SocketAddr)]) -> UdpPeerSocket {
+        let mut socket = UdpPeerSocket::bind(loopback(0)).expect("a free loopback port");
+        for &(peer, address) in peers {
+            socket.add_peer(peer, address).unwrap();
+        }
+        socket
+    }
+
+    /// Two sockets on the loopback that know each other: `A` and `B`.
+    fn pair() -> (UdpPeerSocket, UdpPeerSocket) {
+        let mut a = socket(&[]);
+        let b = socket(&[(A, a.local_addr().unwrap())]);
+        a.add_peer(B, b.local_addr().unwrap()).unwrap();
+        (a, b)
+    }
+
+    #[test]
+    fn port_0_gets_a_real_port() {
+        let address = socket(&[]).local_addr().unwrap();
+        assert_eq!(address.ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
+        assert_ne!(address.port(), 0);
+    }
+
+    // Critère 39 : un message va et revient, avec l'identifiant de son expéditeur.
+    #[test]
+    fn a_message_goes_and_comes_back() {
+        let (mut a, mut b) = pair();
+        for sent in [1, 2, 3] {
+            a.send_to(&message(sent), &B);
+        }
+        let got = receive_until(&mut b, |got, _| got.len() >= 3);
+        let mut tags: Vec<u16> = got
+            .iter()
+            .map(|(from, message)| {
+                assert_eq!(*from, A);
+                tag(message)
+            })
+            .collect();
+        tags.sort_unstable();
+        assert_eq!(tags, [1, 2, 3]);
+
+        b.send_to(&message(9), &A);
+        let back = receive_until(&mut a, |got, _| !got.is_empty());
+        assert_eq!(back, vec![(B, message(9))]);
+        assert_eq!(a.stats().sent, 3);
+        assert_eq!(a.stats().received, 1);
+        assert_eq!(b.stats().received, 3);
+        assert!(b.receive_all_messages().is_empty(), "each message once");
+    }
+
+    // Un message GGRS réel (non construit à la main) garde tout son contenu : on relit les
+    // octets du `bincode` de GGRS, une entrée avec des vecteurs.
+    #[test]
+    fn an_input_message_keeps_its_content() {
+        let (mut a, mut b) = pair();
+        let input: Message = bincode::deserialize(&input_bytes(2, &[5, 6, 7])).unwrap();
+        a.send_to(&input, &B);
+        let got = receive_until(&mut b, |got, _| !got.is_empty());
+        assert_eq!(got, vec![(A, input)]);
+    }
+
+    /// `bincode` form of an `Input` message (variant 2) with `statuses` connection statuses
+    /// claimed, none written unless `statuses` is small, and `bytes` as its inputs.
+    fn input_bytes(statuses: u64, bytes: &[u8]) -> Vec<u8> {
+        let mut out = vec![1, 0, 2, 0, 0, 0];
+        out.extend_from_slice(&statuses.to_le_bytes());
+        if statuses <= 8 {
+            for _ in 0..statuses {
+                out.push(0); // disconnected
+                out.extend_from_slice(&(-1i32).to_le_bytes()); // last_frame
+            }
+            out.push(0); // disconnect_requested
+            out.extend_from_slice(&0i32.to_le_bytes()); // start_frame
+            out.extend_from_slice(&(-1i32).to_le_bytes()); // ack_frame
+            out.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+            out.extend_from_slice(bytes);
+        }
+        out
+    }
+
+    // Critère 39 : un paquet d'une adresse absente de la table est jeté, sans panique ; ceux du
+    // pair passent toujours.
+    #[test]
+    fn a_packet_from_an_unknown_source_is_dropped() {
+        let stranger = raw();
+        let peer = raw();
+        let mut a = socket(&[(B, peer.local_addr().unwrap())]);
+        let to_a = a.local_addr().unwrap();
+        let valid = bincode::serialize(&message(4)).unwrap();
+        stranger.send_to(&valid, to_a).unwrap();
+        stranger.send_to(b"garbage", to_a).unwrap();
+        peer.send_to(&valid, to_a).unwrap();
+        let got = receive_until(&mut a, |got, stats| {
+            !got.is_empty() && stats.unknown_source >= 2
+        });
+        assert_eq!(got, vec![(B, message(4))]);
+        assert_eq!(a.stats().unknown_source, 2);
+        assert_eq!(a.stats().unreadable, 0);
+    }
+
+    // Critère 39 : un paquet du pair illisible (octets quelconques, message tronqué, octets en
+    // trop, variante inconnue, vide, plus long que la limite, longueur de vecteur mentieuse)
+    // est jeté, sans panique ; le message lisible qui suit passe.
+    #[test]
+    fn a_corrupt_or_truncated_packet_is_dropped() {
+        let peer = raw();
+        let mut a = socket(&[(B, peer.local_addr().unwrap())]);
+        let to_a = a.local_addr().unwrap();
+        let valid = bincode::serialize(&message(6)).unwrap();
+        let input = input_bytes(2, &[1, 2, 3, 4]);
+        assert!(bincode::deserialize::<Message>(&input).is_ok());
+        let mut trailing = valid.clone();
+        trailing.push(0);
+        let bad: Vec<Vec<u8>> = vec![
+            b"not a GGRS message at all".to_vec(),
+            valid[..valid.len() - 1].to_vec(),
+            input[..input.len() - 2].to_vec(),
+            trailing,
+            vec![1, 0, 99, 0, 0, 0],
+            Vec::new(),
+            vec![0; MAX_PACKET + 1],
+            input_bytes(u64::MAX, &[]),
+            input_bytes(1 << 40, &[]),
+        ];
+        for packet in &bad {
+            peer.send_to(packet, to_a).unwrap();
+        }
+        peer.send_to(&valid, to_a).unwrap();
+        let got = receive_until(&mut a, |got, stats| {
+            !got.is_empty() && stats.unreadable >= bad.len() as u64
+        });
+        assert_eq!(got, vec![(B, message(6))]);
+        assert_eq!(a.stats().unreadable, bad.len() as u64);
+        assert_eq!(a.stats().received, 1);
+    }
+
+    // Un message adressé à un identifiant absent de la table n'est pas envoyé.
+    #[test]
+    fn a_message_to_an_unknown_peer_is_dropped() {
+        let (mut a, mut b) = pair();
+        a.send_to(&message(1), &C);
+        a.send_to(&message(2), &A);
+        a.send_to(&message(3), &B);
+        let got = receive_until(&mut b, |got, _| !got.is_empty());
+        assert_eq!(got, vec![(A, message(3))]);
+        assert_eq!(a.stats().unknown_peer, 2);
+        assert_eq!(a.stats().sent, 1);
+    }
+
+    // Critère 39 : un port déjà pris rend une erreur à la création, sans panique.
+    #[test]
+    fn a_port_already_taken_is_an_error() {
+        let first = socket(&[]);
+        let taken = first.local_addr().unwrap();
+        let error = UdpPeerSocket::bind(taken)
+            .err()
+            .expect("binding a taken port fails");
+        assert_eq!(error.kind(), io::ErrorKind::AddrInUse, "{error}");
+    }
+
+    #[test]
+    fn two_peers_with_the_same_identifier_or_address_are_an_error() {
+        let one = loopback(40_001);
+        let two = loopback(40_002);
+        let mut a = socket(&[(B, one)]);
+        for (peer, address) in [(B, two), (C, one)] {
+            let error = a.add_peer(peer, address).expect_err("refused");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{error}");
+        }
+        a.add_peer(C, two).unwrap();
+        assert_eq!(a.peers, [(B, one), (C, two)]);
+    }
+
+    // Un pair parti (port fermé) ne casse ni l'envoi ni la réception : sous Windows, l'envoi
+    // vers lui fait échouer la réception suivante, qui continue.
+    #[test]
+    fn a_peer_that_is_gone_does_not_stop_the_others() {
+        let gone = raw().local_addr().unwrap();
+        let alive = raw();
+        let mut a = socket(&[(B, gone), (C, alive.local_addr().unwrap())]);
+        for sent in 0..3 {
+            a.send_to(&message(sent), &B);
+            std::thread::sleep(Duration::from_millis(5));
+            assert!(a.receive_all_messages().is_empty());
+        }
+        alive
+            .send_to(
+                &bincode::serialize(&message(8)).unwrap(),
+                a.local_addr().unwrap(),
+            )
+            .unwrap();
+        let got = receive_until(&mut a, |got, _| !got.is_empty());
+        assert_eq!(got, vec![(C, message(8))]);
+    }
+
+    // Réception bornée : au plus `MAX_PACKETS_PER_RECEIVE` paquets par appel ; le reste attend
+    // l'appel suivant. Les paquets jetés comptent dans la borne. Sur la boucle locale, un paquet
+    // est en file dès la fin de son envoi ; la pause avant la première lecture n'est qu'une
+    // marge large.
+    #[test]
+    fn one_reception_reads_a_bounded_number_of_packets() {
+        let peer = raw();
+        let mut a = socket(&[(B, peer.local_addr().unwrap())]);
+        let to_a = a.local_addr().unwrap();
+        let count = MAX_PACKETS_PER_RECEIVE + 20;
+        for sent in 0..count {
+            let packet = if sent < 10 {
+                b"garbage".to_vec()
+            } else {
+                bincode::serialize(&message(u16::try_from(sent).unwrap())).unwrap()
+            };
+            peer.send_to(&packet, to_a).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let first = a.receive_all_messages();
+        assert_eq!(
+            first.len() as u64 + a.stats().unreadable,
+            MAX_PACKETS_PER_RECEIVE as u64,
+            "the first call reads exactly the bound: {:?}",
+            a.stats()
+        );
+        let start = Instant::now();
+        let mut calls = vec![first.len()];
+        let mut total = MAX_PACKETS_PER_RECEIVE as u64;
+        while total < count as u64 {
+            std::thread::sleep(Duration::from_millis(1));
+            let got = a.receive_all_messages();
+            calls.push(got.len());
+            total = a.stats().received + a.stats().unreadable;
+            assert!(
+                start.elapsed() < DEADLINE,
+                "{total} of {count}: {:?}",
+                a.stats()
+            );
+        }
+        assert!(calls.iter().all(|&got| got <= MAX_PACKETS_PER_RECEIVE));
+        assert_eq!(a.stats().unreadable, 10);
+        assert_eq!(a.stats().received, count as u64 - 10);
+    }
+}
