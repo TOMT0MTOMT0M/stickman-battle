@@ -1,0 +1,214 @@
+# Reference replay of the movement kit (spec 001, task 12).
+# Recorded by crates/sb_sim/tests/reference_replay/pilot.rs, do not edit by hand:
+# SB_SIM_RECORD_REPLAY=1 cargo test -p sb_sim --test reference_replay
+# Inputs: "<steps> <bits>", the same StepInput::to_bits (hex) for <steps> steps.
+#   bits: 1 left, 2 right, 4 up, 8 down, 10 jump pressed, 20 jump held, 40 action pressed,
+#   80 action held, 100 dash (defense) pressed, 200 dash held (ADR 0006).
+# Checkpoints: "sum <step> <state> <digest>", every 10 steps and after the last one:
+#   checksum of the state after <step>, FNV-1a 64 of the checksums of each step since the
+#   previous line (little-endian bytes), <step> included.
+sim_version 1
+arena TestArena
+players 1
+seed 12
+# 918 steps
+# step 1: stand still
+10 000
+# step 11: jump in place, held past the apex (reduced gravity), fall
+1 030
+31 020
+# step 43: jump pressed just before landing: buffered, it leaves on landing; land
+11 000
+1 010
+51 000
+# step 106: double jump at the apex, land
+1 030
+21 000
+1 030
+53 000
+# step 182: dash up from the ground, dash pressed again during the cooldown
+1 304
+15 000
+1 300
+22 000
+# step 221: jump onto the low slab
+8 002
+3 000
+1 002
+1 000
+1 002
+1 000
+1 030
+6 020
+13 002
+4 000
+1 002
+19 000
+# step 280: walk off the left edge, jump two steps later: coyote time
+13 001
+1 011
+7 001
+45 000
+# step 346: dash left under the inner wall, into the gap between the close walls
+1 301
+20 001
+1 000
+# step 368: jump against the outer wall, wall slide, wall jump
+1 031
+21 020
+8 001
+1 031
+8 021
+# step 407: push against the inner wall, wall slide, wall jump back
+18 002
+1 032
+8 022
+51 000
+# step 485: slide under the low slab, dash refused under it, slide jump past it
+26 002
+3 000
+1 002
+1 000
+7 002
+8 00a
+1 30a
+20 00a
+1 01a
+48 000
+# step 601: hang from the ceiling for 20 steps, let go, double jump back to it
+20 002
+3 000
+1 002
+1 000
+1 002
+1 000
+1 030
+34 020
+4 000
+# step 667: hang until the 60 steps shared by both hangs run out, jump still held
+1 030
+61 020
+6 000
+# step 735: jump with the head 2 px under the corner: corner correction
+23 002
+3 000
+1 002
+1 000
+1 002
+1 000
+1 002
+1 000
+1 002
+1 000
+1 030
+21 020
+27 000
+# step 818: jump and double jump over the lone wall, fall into the void, respawn
+10 002
+3 000
+1 002
+1 000
+1 002
+1 000
+1 030
+21 020
+1 030
+10 020
+17 002
+4 000
+1 002
+19 000
+# step 909: stand still
+10 000
+sum 10 984fbffa08645f21 088b084a02b9ab34
+sum 20 018b5134f8dc5c2a 3f750a0323874220
+sum 30 dd29404719f59a40 12caa1a6060986d0
+sum 40 3812a7bfd84e8d4d 01309e052907761e
+sum 50 c180ca2e7d96aa30 e9fa2acbd33a29ae
+sum 60 83261554b54fe649 e4bc3b4366d55d34
+sum 70 0688fbcc15c8a896 93c62b5fa4ba76e5
+sum 80 d099e65ce78269ba 99e9a746f0379038
+sum 90 871abbbc6f2cf016 3f67db78e8d6ddb7
+sum 100 22a0bdb2554a7b78 34754fe2a651e16c
+sum 110 4af1fcc5d108f678 bc10d3ef8b524f99
+sum 120 2b770179419d4fd6 b8c1d3240f0eb103
+sum 130 8e8f8f19e768436f 8b042fece1dfe11a
+sum 140 c22318be201dcc3f f6a3bb5f4d150242
+sum 150 dcc8372fd0e8e2a7 041a350b77659cb6
+sum 160 1c61264f5790a9c1 3bc269fc178bdaf4
+sum 170 436c7fd4490d2380 d214a60e4ccf7aff
+sum 180 c471edeb052e21e8 b3741cea2bb7c2b5
+sum 190 be9a670cfb72d99b 5aea9dafc4eaf498
+sum 200 f18b25719e83cef0 981a2a18371249b1
+sum 210 183825eaf1eb3eef 9dbc4cc8cb69f9bf
+sum 220 65b069e5ccf24453 be1113e5ae872ba6
+sum 230 f9ea5f87e10de5b6 edf0afd2297d3047
+sum 240 146c3653da653f59 bad00360ab1829cb
+sum 250 cf54ef12852973d8 38ba868dabd1cbc1
+sum 260 2bab7f62eedb7cf7 f78cae337153989c
+sum 270 77e6b6b7ad1b2cb3 9214f8f48f21142f
+sum 280 0df83306f58b077a c7881329a016a08a
+sum 290 c38f0e8426156aa9 40dfbe013f5198e9
+sum 300 978a01b5fc6618d4 c178b526f0b5687f
+sum 310 8bbdd5693428ff1d 59193770cb68f6f4
+sum 320 57e5529b78e3a566 2030b9d9b6dbccf6
+sum 330 e0c8bbf9475b21d5 467f5fb131104797
+sum 340 a591fc284866c10b b0041a840b628e0c
+sum 350 31bfae1a02306358 823ecd35063650cc
+sum 360 ebb77f923bd13307 fbf79ea401b7c5d9
+sum 370 411757232a945440 98d19eb8166ea216
+sum 380 9ac347cac22354a5 b2a54017596841ef
+sum 390 fa13c96a588b0879 1c42438c709586bd
+sum 400 cf6c6b5681bc869e 73e17ea14def929c
+sum 410 1d84b496ddec5ee3 be0f9fa477914fed
+sum 420 cee17e8adefb25c3 57a0bdaae770c690
+sum 430 9b44af4eeadc9537 ac0f415d3e08e993
+sum 440 d31b71728b7ffe04 8151106ff42f8969
+sum 450 9747eb105a5547ef c13e937b24a345d7
+sum 460 51203aafcd8249b9 674054168bb3a319
+sum 470 a90ee62f3c8026c9 6afedea88639e416
+sum 480 9cca29be93a877a4 f69325c1a77ed27b
+sum 490 141f9befdd020622 aab7d1018ba2cb44
+sum 500 0fcf7e882215a294 46aec77025955884
+sum 510 5dc2a2a0a496227a 9aa47a32ec92f6e0
+sum 520 2615306191752599 b7b1d7e80c956210
+sum 530 45412fc3ec56bed2 cbd15d27af9ebd92
+sum 540 d13b46dd174124a3 7a4f1cd5442a99a6
+sum 550 43eff4a1174a7d63 d0487eae6318720b
+sum 560 511811a444803eb2 ba5d7c04b5fe97db
+sum 570 356333eb88144a88 3edce8bb6e21d5d5
+sum 580 ecda6ce2c131b1a9 9927a4a0caa7b9a6
+sum 590 e8c928cfa181381b bc73c5d6ac1c89e6
+sum 600 cf4b69dddc0744d1 0d4094d233228fe8
+sum 610 f81fe79b7ce842f0 7e9621263b9fc844
+sum 620 f215f8bfb52b6602 8b058b7ebd36e23a
+sum 630 61a6b80d71523990 3795813db2ece9dd
+sum 640 6602011070849ddb c7a5c905f7e58362
+sum 650 afcc6e2a57d3835b cf997b548338e35a
+sum 660 bc9fe25d5a8e1a7f 6ccb72cb27a536b9
+sum 670 0c24e5494acbcf4c df36df97892acda0
+sum 680 3680cc7d129709b8 9457ee5a85dd6469
+sum 690 244eab0a27ea900c a884b917900683b7
+sum 700 f4f35bc9e8985df0 4b07ae76ec6ee192
+sum 710 8e12011a7084e128 b9204235c6fd1870
+sum 720 7f09db69700ebe6a 9fbb3740d3912f5f
+sum 730 b803f52478142dba e7e70d78bfaa8b31
+sum 740 1219d234927a11c6 1a5806155144f1b9
+sum 750 cf4ca60f5ef7c550 34d690c016cb39a0
+sum 760 478f142185c2e4db a4ac890032ae5ab5
+sum 770 ce4c8afa916b2e98 04eaf2e9706087e0
+sum 780 8c90ba2a052e050b 19195f38fbbb259b
+sum 790 ef3b0bfde6e3b5c3 d732c2e52850fa7e
+sum 800 2f1207a44c193189 d138a78c19323598
+sum 810 43b5676f8dec06dc 16e9ba41cf1350cc
+sum 820 d4a121458ff87735 47063b2c20da5862
+sum 830 c00a6f433f3c216b 43eb2308f75cd2e0
+sum 840 6fd45dd30992934c 6f2f0848fe727778
+sum 850 3c2928a2ca2c6d3e 80ca8042bf5f667c
+sum 860 446f42f77d8e215a d769b13d0f201226
+sum 870 805d0238b5983d15 4a0f4c9f0be4f084
+sum 880 4f6793144a2a5fa9 f29d416625d97292
+sum 890 fb8579fbe70eba42 2b36a5a742348033
+sum 900 089bb6dcdd40d288 eedf8856c0ef393d
+sum 910 0f9904a91316b609 8bb19ba84405034e
+sum 918 1ae845ba08682561 3fe30553c69051b3

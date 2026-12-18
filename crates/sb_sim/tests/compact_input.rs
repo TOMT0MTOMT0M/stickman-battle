@@ -1,0 +1,133 @@
+//! Format compact des entrées (ADR 0006 section 2) : `StepInput::to_bits` et `from_bits`.
+//! Bits 0-1 : horizontal ; 2-3 : vertical ; 4 : `jump.pressed` ; 5 : `jump.held` ; 6-7 :
+//! `action` ; 8-9 : `defense`, dans le même ordre ; bits 10 à 15 à 0.
+
+use sb_sim::{Button, Direction, Horizontal, StepInput, Vertical};
+
+const HORIZONTALS: [Horizontal; 3] = [Horizontal::None, Horizontal::Left, Horizontal::Right];
+const VERTICALS: [Vertical; 3] = [Vertical::None, Vertical::Up, Vertical::Down];
+
+fn button(bits: u8) -> Button {
+    Button {
+        pressed: bits & 1 != 0,
+        held: bits & 2 != 0,
+    }
+}
+
+/// Every value a `StepInput` can take: 3 × 3 × 4 × 4 × 4 = 576.
+fn every_input() -> Vec<StepInput> {
+    let mut all = Vec::new();
+    for horizontal in HORIZONTALS {
+        for vertical in VERTICALS {
+            for buttons in 0..64_u8 {
+                all.push(StepInput {
+                    direction: Direction {
+                        horizontal,
+                        vertical,
+                    },
+                    jump: button(buttons),
+                    action: button(buttons >> 2),
+                    defense: button(buttons >> 4),
+                });
+            }
+        }
+    }
+    all
+}
+
+// Bits figés, écrits à la main d'après l'ADR 0006 : changer le format casse les replays, les
+// fantômes et le réseau.
+#[test]
+fn bits_are_frozen() {
+    let none = Button::default();
+    let pressed = Button {
+        pressed: true,
+        held: false,
+    };
+    let held = Button {
+        pressed: false,
+        held: true,
+    };
+    let both = Button {
+        pressed: true,
+        held: true,
+    };
+    let input = |horizontal, vertical, jump, action, defense| StepInput {
+        direction: Direction {
+            horizontal,
+            vertical,
+        },
+        jump,
+        action,
+        defense,
+    };
+    use Horizontal as H;
+    use Vertical as V;
+    let cases = [
+        (StepInput::default(), 0b00_00_00_00_00),
+        (input(H::Left, V::None, none, none, none), 0b00_00_00_00_01),
+        (input(H::Right, V::None, none, none, none), 0b00_00_00_00_10),
+        (input(H::None, V::Up, none, none, none), 0b00_00_00_01_00),
+        (input(H::None, V::Down, none, none, none), 0b00_00_00_10_00),
+        (
+            input(H::None, V::None, pressed, none, none),
+            0b00_00_01_00_00,
+        ),
+        (input(H::None, V::None, held, none, none), 0b00_00_10_00_00),
+        (
+            input(H::None, V::None, none, pressed, none),
+            0b00_01_00_00_00,
+        ),
+        (input(H::None, V::None, none, held, none), 0b00_10_00_00_00),
+        (
+            input(H::None, V::None, none, none, pressed),
+            0b01_00_00_00_00,
+        ),
+        (input(H::None, V::None, none, none, held), 0b10_00_00_00_00),
+        (
+            input(H::Right, V::Down, both, held, pressed),
+            0b01_10_11_10_10,
+        ),
+        (input(H::Left, V::Up, held, both, both), 0x3e5),
+        (input(H::Right, V::Down, both, both, both), 0x3fa),
+    ];
+    for (input, bits) in cases {
+        assert_eq!(input.to_bits(), bits, "{input:?}");
+        assert_eq!(StepInput::from_bits(bits), Some(input), "{bits:#06x}");
+    }
+}
+
+#[test]
+fn every_valid_input_round_trips() {
+    let all = every_input();
+    assert_eq!(all.len(), 576);
+    let mut bits: Vec<u16> = all.iter().map(|input| input.to_bits()).collect();
+    for (input, &b) in all.iter().zip(&bits) {
+        assert!(b < 1 << 10, "{input:?} uses a bit above 9: {b:#06x}");
+        assert_eq!(StepInput::from_bits(b), Some(*input), "{b:#06x}");
+    }
+    // Two different inputs never share their bits.
+    bits.sort_unstable();
+    bits.dedup();
+    assert_eq!(bits.len(), 576);
+}
+
+// Sur les 65 536 valeurs d'un `u16`, exactement les 576 valides sont acceptées : aucune avec
+// un axe à 3 ou un bit de 10 à 15, et l'aller-retour redonne la même valeur.
+#[test]
+fn every_invalid_value_is_rejected() {
+    let mut accepted = 0;
+    for bits in 0..=u16::MAX {
+        let axis_at_3 = bits & 0b11 == 0b11 || (bits >> 2) & 0b11 == 0b11;
+        let high_bit = bits >> 10 != 0;
+        match StepInput::from_bits(bits) {
+            Some(input) => {
+                assert!(!axis_at_3 && !high_bit, "{bits:#06x} accepted");
+                assert_eq!(input.to_bits(), bits);
+                accepted += 1;
+            }
+            None => assert!(axis_at_3 || high_bit, "{bits:#06x} rejected"),
+        }
+    }
+    assert_eq!(accepted, 576);
+}

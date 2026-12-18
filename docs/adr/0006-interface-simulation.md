@@ -18,6 +18,8 @@ L'état complet reste privé à `sb_sim`. Godot ne lit qu'une copie réduite, `P
 
 ```rust
 pub const MAX_PLAYERS: usize = 8;
+/// Version of the simulation rules (ADR 0002), added at task 12.
+pub const SIM_VERSION: u32 = 1;
 
 pub trait MiniGame: Clone {
     /// One simulation step. `inputs[slot]` ; panics if the length is not the player count.
@@ -97,7 +99,7 @@ pub struct StepInput {
 - `sb_godot` accumule `pressed` entre deux pas et le remet à faux une fois le pas simulé. Si plusieurs pas sont rattrapés dans une image, seul le premier reçoit `pressed`, tous reçoivent `held`. Perte du focus ou manette débranchée : tout repasse à faux, appui en attente compris.
 - Une direction pressée puis relâchée entre deux pas est gardée de la même façon : `direction` la contient pour le pas suivant, puis l'état réel des touches reprend. La dernière pressée gagne toujours.
 
-**Format compact**, pour le replay de référence, les fantômes et le réseau. Fixé ici, écrit à la tâche 12 :
+**Format compact**, pour le replay de référence, les fantômes et le réseau. Fixé ici, écrit à la tâche 12 (`input.rs`, tests dans `crates/sb_sim/tests/compact_input.rs`) :
 
 ```rust
 impl StepInput {

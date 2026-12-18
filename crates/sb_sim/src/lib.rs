@@ -36,6 +36,15 @@ pub const UNITS_PER_PIXEL: i32 = 256;
 
 pub const MAX_PLAYERS: usize = 8;
 
+/// Version of the simulation rules (ADR 0002): changing a rule or a value of the kit, a
+/// rounding, the order of a step, the draw or the checksum makes the replays and ghosts of the
+/// previous version invalid. Bump it with any such change, record the reference replay again
+/// (`crates/sb_sim/tests/reference_replay.rs`), which stores the version it was recorded
+/// with, and copy the new frozen values of the long run (`FROZEN_LONG_RUN`,
+/// `crates/sb_sim/tests/determinism.rs`). Recording without bumping it still passes the tests:
+/// the review has to see it.
+pub const SIM_VERSION: u32 = 1;
+
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.
 pub trait MiniGame: Clone {
