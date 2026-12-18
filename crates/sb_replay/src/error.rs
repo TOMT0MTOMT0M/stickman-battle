@@ -1,5 +1,6 @@
 //! Erreurs du format : refus d'un fichier à la lecture (ADR 0008, spec 002 critère 19), et
-//! données incohérentes à la création d'un replay.
+//! données incohérentes à la création d'un replay. Puis erreurs de l'enregistreur (pas dans le
+//! désordre, en double, nombre d'entrées faux) et refus d'une relecture avant son premier pas.
 
 use std::fmt;
 
@@ -164,3 +165,84 @@ impl fmt::Display for BuildError {
 }
 
 impl std::error::Error for BuildError {}
+
+/// Why [`crate::Recorder`] refuses a step. The recorder is left as it was: under rollback,
+/// only confirmed steps are given, once each and in order (spec 002, edge cases).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordError {
+    /// Player count of the header outside 1 to 8.
+    PlayerCount(u8),
+    /// `step` is already recorded (or is 0, the state before the first step); `expected` is
+    /// the next step to record.
+    StepRepeated { step: u32, expected: u32 },
+    /// `step` comes after `expected`, the next step to record: steps are missing.
+    StepSkipped { step: u32, expected: u32 },
+    /// Not one input per player.
+    InputCount { step: u32, expected: u8, got: usize },
+}
+
+impl fmt::Display for RecordError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            RecordError::PlayerCount(players) => {
+                write!(
+                    f,
+                    "{players} players, expected 1 to {}",
+                    sb_sim::MAX_PLAYERS
+                )
+            }
+            RecordError::StepRepeated { step, expected } => write!(
+                f,
+                "step {step} is already recorded, the next step to record is {expected}"
+            ),
+            RecordError::StepSkipped { step, expected } => write!(
+                f,
+                "step {step} given before step {expected}, the next step to record"
+            ),
+            RecordError::InputCount {
+                step,
+                expected,
+                got,
+            } => write!(f, "step {step} has {got} inputs, expected {expected}"),
+        }
+    }
+}
+
+impl std::error::Error for RecordError {}
+
+/// Why a replay is refused before its first step is played back. A wrong checkpoint is not
+/// an error but the result of the playback ([`crate::Verdict::Diverged`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaybackError {
+    /// Player count of the header outside 1 to 8: the game cannot be created.
+    PlayerCount(u8),
+    /// More steps than [`crate::MAX_PLAYBACK_STEPS`]. A short and valid file can announce
+    /// billions of steps (runs of 65 535 steps): the playback refuses it, the format does not.
+    TooManySteps { steps: u32, max: u32 },
+    /// The game given to the playback has already played `step` steps.
+    GameNotAtStart { step: u32 },
+}
+
+impl fmt::Display for PlaybackError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            PlaybackError::PlayerCount(players) => {
+                write!(
+                    f,
+                    "{players} players, expected 1 to {}",
+                    sb_sim::MAX_PLAYERS
+                )
+            }
+            PlaybackError::TooManySteps { steps, max } => write!(
+                f,
+                "replay of {steps} steps, the playback stops at {max} steps (24 hours)"
+            ),
+            PlaybackError::GameNotAtStart { step } => write!(
+                f,
+                "the game has already played {step} steps, a playback starts at step 0"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PlaybackError {}
