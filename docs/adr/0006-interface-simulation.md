@@ -226,11 +226,11 @@ Chaque type de l'état a une méthode `pub(crate) fn write_to(&self, sum: &mut C
 
 La somme change à chaque tâche qui ajoute un champ. C'est sans conséquence jusqu'au replay de référence (tâche 12).
 
-### 6. État factice : tâche 2, puis tâche 4
+### 6. État factice : tâche 2, puis tâches 4 à 6
 
 **Entre dans la tâche 2** : tous les types et signatures ci-dessus, sauf `to_bits`/`from_bits` (tâche 12) et `bounds` (tâche 4) ; la somme de contrôle complète ; `Rng::from_seed`, qui garde la graine. SplitMix64 et ses fonctions de tirage attendent la tâche 3.
 
-**Arènes**, coin haut gauche en (0, 0) : `TestArena` de 1 417 × 797 px, `TestTrack` de 4 000 × 797 px. À la tâche 2, elles étaient factices : un sol de 40 px et une plateforme. Depuis la tâche 4, ce sont les vraies arènes des critères 31 et 32, écrites dans `arena.rs`, qui fait foi pour leur géométrie. Sols, murs et plateformes font 16 px d'épaisseur. Départ pieds sur le sol, à x = 300 px dans l'arène et x = 200 px sur la piste. `bounds` est égal à `frame` dans les deux. Cette géométrie et ces limites sont provisoires (H) : la sortie par le haut reste à trancher par Tom avant la tâche 6.
+**Arènes**, coin haut gauche en (0, 0) : `TestArena` de 1 417 × 797 px, `TestTrack` de 4 000 × 797 px. À la tâche 2, elles étaient factices : un sol de 40 px et une plateforme. Depuis la tâche 4, ce sont les vraies arènes des critères 31 et 32, écrites dans `arena.rs`, qui fait foi pour leur géométrie. Sols, murs et plateformes font 16 px d'épaisseur. Départ pieds sur le sol, à x = 300 px dans l'arène et x = 200 px sur la piste. `bounds` est égal à `frame` dans les deux. Cette géométrie et ces limites sont provisoires (H). Sortie par le haut : Tom a demandé de garder le comportement (retour au départ) et de le rendre réglable. Depuis la tâche 6, la constante `TOP_EXIT_RESPAWNS` de `arena.rs` en décide pour les deux arènes ; à faux, les limites n'ont plus de haut et l'on ne meurt que par les côtés et le bas. `Arena` ne change pas.
 
 **Pas factice**, pour chaque joueur. Aucune gravité. Les points sont ceux de la tâche 2 ; depuis la tâche 4, le pas heurte les solides et suit l'ordre du critère 24 (voir plus bas) :
 
@@ -252,8 +252,16 @@ La somme change à chaque tâche qui ajoute un champ. C'est sans conséquence ju
 - Les murs aux bords de `frame` ont disparu : on tombe dans le vide, et la sortie de `bounds` renvoie au départ. Ce contrôle se fait en dernier dans le pas : après une réapparition, l'état est exactement celui du premier pas, quelles que soient les entrées.
 - Au bout de la piste, le sol s'arrête avec `bounds` : la boîte en sort par le côté, sans chute.
 - Ordre d'un pas : `prev_pos`, regard, point 4, sauts, gravité et vitesse, collisions, détection des surfaces, pose, point 5, limites.
-- Restent factices jusqu'à la tâche 6 : le point 4 (dash sans déplacement) et le point 5 (recharge).
+- Restaient factices jusqu'à la tâche 6 : le point 4 (dash sans déplacement) et le point 5 (recharge).
 - `PlayerState` fait 56 octets, soit 488 octets d'état à 8 joueurs.
+
+**Depuis la tâche 6**, le vrai dash remplace le point 4, au début du pas de `movement.rs` : dash dans les 8 directions à 1 600 px/s pendant 9 images, gravité coupée, fin du dash à 540 px/s au plus, dash-saut, recharge de 90 images à partir du déclenchement, `dash_early_at` pour un appui pendant la recharge. S'y ajoutent les vitesses au-dessus de 540 px/s et le bunnyhop, dont la fenêtre se lit dans `landed_at`. La pose `Dash` est choisie par la simulation pendant les 9 images ; `dash_dir` est la direction tenue, ou le regard sans direction.
+
+- Le point 5 est devenu la vraie recharge : elle baisse de 1 à la fin de chaque pas, celui du dash compris.
+- Champ ajouté : `dash_left` (`u8`, comme prévu au tableau). `PlayerState` fait toujours 56 octets (l'alignement absorbe l'octet), soit 488 octets à 8 joueurs.
+- Ordre d'un pas : `prev_pos`, regard, dash, sauts, gravité et vitesse, collisions horizontales puis verticales suivies de la détection des surfaces, fin du dash, effets des nouveaux contacts (coyote time, double saut, atterrissage), pose, recharge, limites.
+- **Reste factice jusqu'à la tâche 7a** : le refus faute de place. Le refus factice « avec Bas » a disparu, `dash_refused_at` reste donc à 0. En attendant, un dash vers le bas au sol est bloqué par le sol : le stickman ne bouge pas, montre la pose `Dash` 9 images et consomme la recharge ; en l'air, il descend de 240 px ou jusqu'au sol, puis finit sa durée sur place. En diagonale vers le bas au sol, seule la composante horizontale reste.
+- Les poses `Slide`, `WallSlide`, `WallJump` et `Ceiling` ne sont pas encore produites (tâches 7a et 7b).
 
 Les choix faits faute de source sont marqués (H) dans le code et listés dans `docs/decisions-nuit.md`.
 

@@ -28,10 +28,6 @@ pub(crate) fn approach(v: i32, target: i32, delta: i32) -> i32 {
 /// `percent` % of `v`, computed on the absolute value, rounded down, then signed again
 /// (criterion 25): the result is the same to the left and to the right.
 /// Panics if the result does not fit in an `i32`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "bunnyhop and slide jump arrive at tasks 6 and 7a")
-)]
 pub(crate) fn percent(v: i32, percent: u32) -> i32 {
     let magnitude = i64::from(v).abs() * i64::from(percent) / 100;
     let signed = if v < 0 { -magnitude } else { magnitude };

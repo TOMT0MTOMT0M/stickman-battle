@@ -206,14 +206,16 @@ fn respawn_leaves_nothing_to_interpolate() {
     while g.view(0).landed_at == 0 {
         advance(&mut g, StepInput::default());
     }
-    // Fills every field that the respawn must clear.
+    // Fills every field that the respawn must clear: a dash, then a press during the cooldown.
+    // `dash_refused_at` cannot be filled before task 7a, which brings the refusal for lack of
+    // room.
     advance(&mut g, dash(Direction::default()));
     advance(&mut g, dash(Direction::default()));
-    advance(&mut g, dash(dir(Horizontal::None, Vertical::Down)));
     let before = g.view(0);
     assert_ne!(before.landed_at, 0);
-    assert_ne!(before.dash_refused_at, 0);
     assert_ne!(before.dash_early_at, 0);
+    assert_ne!(before.dash_cooldown, 0);
+    assert_eq!(before.pose, Pose::Dash);
 
     let run_left = StepInput {
         direction: dir(Horizontal::Left, Vertical::None),
@@ -396,8 +398,10 @@ fn dash_without_direction_follows_facing() {
     assert_eq!(g.view(0).dash_dir, dir(Horizontal::Left, Vertical::None));
 }
 
-// Test 12 : les deux numéros de refus restent aux pas suivants, et une resimulation
-// depuis un clone redonne les mêmes.
+// Test 12 : les numéros de refus restent aux pas suivants, et une resimulation depuis un
+// clone redonne les mêmes. Depuis la tâche 6, le refus factice « avec Bas » n'existe plus :
+// `dash_refused_at` reste à 0 jusqu'au vrai refus faute de place (tâche 7a), et un dash vers
+// le bas pressé pendant la recharge est un dash pressé trop tôt.
 #[test]
 fn refusal_steps_persist_and_resimulate_identically() {
     let script = |g: &mut Sandbox| {
@@ -419,11 +423,16 @@ fn refusal_steps_persist_and_resimulate_identically() {
         script(&mut g);
         let v = g.view(0);
         let step = g.step();
-        assert_eq!(v.dash_refused_at, if step >= 12 { 12 } else { 0 });
-        assert_eq!(v.dash_early_at, if step >= 20 { 20 } else { 0 });
-        // A refused dash with Down does not start the cooldown again.
-        if step == 12 {
-            assert_eq!(v.dash_cooldown, DASH_COOLDOWN_STEPS - 1 - 7);
+        assert_eq!(v.dash_refused_at, 0);
+        let early = match step {
+            0..12 => 0,
+            12..20 => 12,
+            _ => 20,
+        };
+        assert_eq!(v.dash_early_at, early);
+        // A dash pressed during the cooldown does not start it again.
+        if step == 12 || step == 20 {
+            assert_eq!(v.dash_cooldown, DASH_COOLDOWN_STEPS - 1 - (step - 5) as u8);
         }
     }
 
@@ -431,7 +440,7 @@ fn refusal_steps_persist_and_resimulate_identically() {
     while again.step() < 60 {
         script(&mut again);
     }
-    assert_eq!(again.view(0).dash_refused_at, 12);
+    assert_eq!(again.view(0).dash_refused_at, 0);
     assert_eq!(again.view(0).dash_early_at, 20);
     assert_eq!(again, g);
     assert_eq!(again.checksum(), g.checksum());
