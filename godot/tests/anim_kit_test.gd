@@ -77,11 +77,11 @@ func _run() -> void:
 		_key(KEY_F7)
 		await process_frame
 		_check(sim.anim_kit_name() == expected, "F7 gives %s, got %s" % [expected, sim.anim_kit_name()])
-		_check(main._notice_label.visible and main._notice_label.text.contains(expected),
-				"the kit name is shown: %s" % main._notice_label.text)
-		_check(main._notice_label.get_theme_color("font_color").is_equal_approx(main.BODY_BOX),
+		_check(main._kit_label.visible and main._kit_label.text.contains(expected),
+				"the kit name is shown: %s" % main._kit_label.text)
+		_check(main._kit_label.get_theme_color("font_color").is_equal_approx(main.BODY_BOX),
 				"the kit name is interface gray")
-		_check(main._notice_until_ms - Time.get_ticks_msec() <= main.KIT_NOTICE_MS,
+		_check(main._kit_until_ms - Time.get_ticks_msec() <= main.KIT_NOTICE_MS,
 				"the kit name stays only a moment")
 
 	# L'argument de lancement ; un nom inconnu est refusé, le kit reste.
@@ -90,12 +90,24 @@ func _run() -> void:
 	_check(not sim.set_anim_kit("") and sim.anim_kit_name() == "lourd", "empty kit refused")
 	main._choose_anim_kit_from_arguments(PackedStringArray(["--anim-kit=sec"]))
 	_check(sim.anim_kit_name() == "sec", "--anim-kit=sec")
+	# F7 n'écrase pas un message de F5 ou F6 encore affiché.
+	main._show_notice("Replay enregistré : test")
+	main._next_anim_kit()
+	await process_frame
+	_check(main._notice_label.visible and main._notice_label.text == "Replay enregistré : test",
+			"F7 keeps the F5/F6 message")
+	sim.set_anim_kit("sec")
 	main._choose_anim_kit_from_arguments(PackedStringArray(["--box"]))
 	_check(sim.anim_kit_name() == "sec", "no argument, no change")
 	main._choose_anim_kit_from_arguments(PackedStringArray(["--anim-kit=rapide"]))
 	_check(sim.anim_kit_name() == "sec" and main._notice_label.text.contains("rapide"),
 			"a bad name keeps the kit and says so")
 	sim.set_anim_kit("souple")
+	# La scène des touches est retirée avant les parties comparées : rien d'elle ne doit les toucher.
+	main.queue_free()
+	for i in 3:
+		await process_frame
+	Input.flush_buffered_events()
 
 	# Même simulation sous chaque kit, même en changeant de kit toutes les 7 images.
 	var results := []

@@ -56,6 +56,9 @@ var _speed_label := Label.new()
 var _notice_label := Label.new()
 ## Instant (ms, Time.get_ticks_msec) où le message disparaît. Affichage seulement.
 var _notice_until_ms := 0
+## Nom du kit d'animation (F7), à part : il n'écrase pas le message de F5 ou F6 encore affiché.
+var _kit_label := Label.new()
+var _kit_until_ms := 0
 const NOTICE_MS := 8000
 ## Le nom du kit d'animation (F7) ne reste qu'un instant.
 const KIT_NOTICE_MS := 2000
@@ -98,6 +101,11 @@ func _ready() -> void:
 	_notice_label.add_theme_font_size_override("font_size", 28)
 	_notice_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_notice_label)
+	_kit_label.visible = false
+	_kit_label.position = Vector2(32, 890)
+	_kit_label.add_theme_font_size_override("font_size", 28)
+	_kit_label.add_theme_color_override("font_color", BODY_BOX)
+	hud.add_child(_kit_label)
 	_banner_label.visible = false
 	_banner_label.position = Vector2(32, 72)
 	_banner_label.custom_minimum_size = Vector2(1856, 0)
@@ -175,7 +183,7 @@ func _choose_anim_kit_from_arguments(args: PackedStringArray) -> void:
 ## F7 : kit d'animation suivant (souple, sec, lourd, souple), son nom en gris d'interface un instant.
 ## Affichage seulement : la simulation ne le sait pas.
 func _next_anim_kit() -> void:
-	_show_notice("Kit d'animation : %s" % _sim.next_anim_kit(), KIT_NOTICE_MS)
+	_show_kit("Kit d'animation : %s" % _sim.next_anim_kit())
 
 
 ## Valeur de `--nom=valeur` dans `args`, chaîne vide si l'argument manque.
@@ -216,6 +224,8 @@ func _read_arena() -> void:
 func _process(delta: float) -> void:
 	if _notice_label.visible and Time.get_ticks_msec() >= _notice_until_ms:
 		_notice_label.visible = false
+	if _kit_label.visible and Time.get_ticks_msec() >= _kit_until_ms:
+		_kit_label.visible = false
 	if _crashed:
 		return
 	if not _sim.update(delta, _reader):
@@ -323,10 +333,17 @@ func _toggle_playback() -> void:
 	_banner_label.visible = not _banner_label.text.is_empty()
 
 
-func _show_notice(text: String, duration_ms: int = NOTICE_MS) -> void:
+func _show_notice(text: String) -> void:
 	_notice_label.text = text
 	_notice_label.visible = true
-	_notice_until_ms = Time.get_ticks_msec() + duration_ms
+	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS
+
+
+## Le nom du kit d'animation, un instant, au-dessus du texte d'information.
+func _show_kit(text: String) -> void:
+	_kit_label.text = text
+	_kit_label.visible = true
+	_kit_until_ms = Time.get_ticks_msec() + KIT_NOTICE_MS
 
 
 func _draw() -> void:

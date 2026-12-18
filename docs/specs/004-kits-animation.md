@@ -34,7 +34,7 @@ Les trois kits partagent les mêmes poses clés (vérifié : la section « Poses
 ### Choix du kit
 
 1. Le kit souple est celui du jeu au lancement, pour le bac à sable comme pour le Sabre (local et en ligne).
-2. Une touche de fonction libre, **F7**, passe au kit suivant (souple, sec, lourd, puis souple). Le nom du kit s'affiche environ 2 secondes, en gris d'interface (même teinte que F1, F3 et F5), dans le texte d'information en bas à gauche.
+2. Une touche de fonction libre, **F7**, passe au kit suivant (souple, sec, lourd, puis souple). Le nom du kit s'affiche environ 2 secondes, en gris d'interface (même teinte que F1, F3 et F5), en bas à gauche, à part : il n'écrase pas le message de F5 ou F6.
 3. L'argument de lancement `--anim-kit=souple|sec|lourd` (après `--`) choisit le kit pour les tests et les captures. Un nom inconnu, ou l'argument sans valeur, est refusé avec un message (à l'écran et dans la sortie) et le kit souple reste.
 4. Le choix n'est écrit nulle part : pas de fichier, pas de réglage du projet, pas dans l'en-tête d'un replay, pas dans le réseau. Il vaut pour cette machine, pour cette session.
 5. Changer de kit en cours de partie, même au milieu d'une transition, n'interrompt rien : la transition repart de la pose réellement à l'écran, avec les paramètres du nouveau kit.
@@ -68,6 +68,8 @@ Les trois kits partagent les mêmes poses clés (vérifié : la section « Poses
 - **Glissade** : la boîte passe à 48 px dès le premier pas ; le garde-fou ramène le corps dans la boîte basse même au premier pas.
 - **Dépassement** : le kit souple et le kit lourd peuvent dépasser un peu la pose clé (ressort) ; le garde-fou de la boîte s'applique aussi à ce dépassement.
 - **Parade ratée, désarmé** : le bras libre est ramené à 6 px de la boîte, plus près qu'aujourd'hui (voir « Questions pour Hugo »).
+- **Raccord bras-corps de la lame** : la main de la lame se pose à « épaule de la pose clé + décalage », pas sur l'épaule animée ; le bras part de l'épaule animée. Si la main est hors de portée de cette épaule, l'avant-bras s'allonge d'autant (la lame ne bouge jamais).
+- **Horloge** : un `delta` qui n'est pas un nombre fini compte pour 0.
 - **Coup plongeant** (coup en l'air) : les deux mains tiennent la lame, rôle exact, aucune transition.
 - **Premier dessin d'une partie** : la pose clé, sans transition.
 - **Pause, image très longue** : le temps d'affichage avance de 6 pas au plus par image, une transition ne saute jamais.

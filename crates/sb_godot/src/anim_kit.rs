@@ -19,7 +19,9 @@
 //!
 //! Le signe **(H)** marque un choix d'affichage que les fiches ne tranchent pas.
 
-use sb_sim::{FighterAction, FighterView, Guard, Pose};
+use sb_sim::{FighterAction, FighterView, Guard, Pose, STEPS_PER_SECOND};
+
+use crate::sabre_display::{self, Blade};
 
 use crate::skeleton::{
     self, Anim, BOX_WIDTH, HEAD_RADIUS, HEIGHT, Rig, STROKE, Shape, Skeleton, p,
@@ -487,6 +489,73 @@ pub fn fit_in_box(sk: &mut Skeleton, box_h: f64, blade_arm: Option<usize>) {
 /// Hauteur de la boîte d'après la pose : 48 px en glissade, 96 sinon (ADR 0006).
 pub fn box_height(pose: Pose) -> f64 {
     if pose == Pose::Slide { 48.0 } else { HEIGHT }
+}
+
+// ---------------------------------------------------------------- assemblage
+
+/// Pas d'animation à ajouter pour `delta` secondes d'affichage : 6 pas au plus par image, et 0
+/// pour un `delta` négatif ou qui n'est pas un nombre fini (il empoisonnerait l'horloge).
+pub fn clock_advance(delta: f64) -> f64 {
+    if delta.is_finite() {
+        (delta * f64::from(STEPS_PER_SECOND)).clamp(0.0, 6.0)
+    } else {
+        0.0
+    }
+}
+
+/// Avance le bras libre d'un combattant du Sabre (clé et rôle lus dans sa vue).
+pub fn advance_sabre(
+    an: &mut Animator,
+    now: f64,
+    kit: Kit,
+    f: &FighterView,
+    airborne: bool,
+    step: u32,
+) {
+    let (target, plunge) = sabre_display::free_hand_key(f, airborne, step);
+    let key = FreeKey {
+        action: f.action,
+        level: if f.action == FighterAction::Neutral {
+            f.guard
+        } else {
+            f.attack_level
+        },
+        since: f.action_since,
+        plunge,
+    };
+    an.advance_free_hand(now, kit, key, free_arm_role(f, plunge), target);
+}
+
+/// Le dessin d'un stickman à cet instant : la pose animée (`rig`, ou la pose clé sans animateur),
+/// le recul d'une réaction, l'écrasement du kit, puis au Sabre les bras et la lame. La lame et la
+/// main qui la tient sont celles de la pose clé sans kit, à chaque pas (spec 004, critère 8) ;
+/// le garde-fou de la boîte ne touche jamais le bras de la lame.
+pub fn compose(
+    kit: Kit,
+    rig: Option<Rig>,
+    free_hand: Option<Px>,
+    a: &Anim,
+    fighter: Option<&FighterView>,
+    airborne: bool,
+    step: u32,
+) -> (Skeleton, Option<Blade>) {
+    let shape = kit.body_shape();
+    let mut rig = rig.unwrap_or_else(|| skeleton::pose_rig(a, &shape));
+    if let Some(f) = fighter {
+        rig = with_reaction(&rig, reaction(kit, f, step));
+    }
+    let mut sk = skeleton::skeleton_of_rig(
+        &rig,
+        a.right,
+        skeleton::squash_with(a, &shape),
+        shape.squash_min,
+    );
+    let blade = fighter.map(|f| {
+        let key = skeleton::skeleton(a);
+        sabre_display::arm_sabre(&mut sk, &key, a.right, f, airborne, step, free_hand)
+    });
+    fit_in_box(&mut sk, box_height(a.pose), blade.is_some().then_some(1));
+    (sk, blade)
 }
 
 // ---------------------------------------------------------------- l'animateur

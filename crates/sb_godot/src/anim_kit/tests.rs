@@ -541,8 +541,9 @@ fn the_sabre_free_arm_is_limited_and_the_blade_never_depends_on_the_kit() {
                             let h = blend_free_hand(kit, k0, k1, role, f64::from(i) * 0.25);
                             let mut sk = skeleton_of_rig(&key_rig(&a, kit), true, 0.0, 1.0);
                             let mut plain = sk;
-                            let blade = arm_sabre(&mut sk, true, &f1, air, 300, Some(h));
-                            let key_blade = arm_sabre(&mut plain, true, &f1, air, 300, None);
+                            let blade = arm_sabre(&mut sk, &plain, true, &f1, air, 300, Some(h));
+                            let key = plain;
+                            let key_blade = arm_sabre(&mut plain, &key, true, &f1, air, 300, None);
                             // La lame et la main qui la tient : la pose clé, quel que soit le kit.
                             assert_eq!(blade, key_blade);
                             assert_eq!(sk.arms[1], plain.arms[1]);
@@ -561,7 +562,8 @@ fn the_sabre_free_arm_is_limited_and_the_blade_never_depends_on_the_kit() {
                         }
                         // Les poses clés du bras libre : combien dépassent sans le garde-fou ?
                         let mut sk = skeleton_of_rig(&key_rig(&a, kit), true, 0.0, 1.0);
-                        arm_sabre(&mut sk, true, &f1, air, 300, None);
+                        let key = sk;
+                        arm_sabre(&mut sk, &key, true, &f1, air, 300, None);
                         let over = sk.arms[0]
                             .iter()
                             .map(|q| (q.x.abs() - (BOX_WIDTH / 2.0 + ARM_OVERSHOOT)).max(0.0))
@@ -573,4 +575,135 @@ fn the_sabre_free_arm_is_limited_and_the_blade_never_depends_on_the_kit() {
         }
     }
     eprintln!("worst free-arm key overshoot beyond 6 px: {worst_key_overshoot}");
+}
+
+#[test]
+fn clock_ignores_a_delta_that_is_not_finite() {
+    assert_eq!(clock_advance(f64::NAN), 0.0);
+    assert_eq!(clock_advance(f64::INFINITY), 0.0);
+    assert_eq!(clock_advance(f64::NEG_INFINITY), 0.0);
+    assert_eq!(clock_advance(-1.0), 0.0);
+    assert_eq!(clock_advance(0.0), 0.0);
+    assert!((clock_advance(1.0 / 60.0) - 1.0).abs() < 1e-9);
+    assert_eq!(clock_advance(10.0), 6.0);
+    // Une horloge qui a reçu un NaN continue de marcher.
+    let mut clock = 5.0;
+    clock += clock_advance(f64::NAN);
+    clock += clock_advance(1.0 / 60.0);
+    assert!(clock.is_finite() && (clock - 6.0).abs() < 1e-9);
+}
+
+/// Bout en bout : un corps qui change vraiment de pose (arrêt, course, saut, chute, atterrissage),
+/// un combattant qui enchaîne garde, préparation, coup, récupération, parade, parade ratée,
+/// désarmé, avec un bloc et un choc, passés par l'animateur puis par `compose`. La lame, sa main et
+/// la garde sont exactement celles de la pose clé sans kit, à chaque pas et sous les 3 kits.
+#[test]
+fn the_blade_is_the_key_pose_blade_whatever_the_animated_body_does() {
+    use crate::sabre_display::arm_sabre;
+    let body = |s: u32| -> (Pose, u32) {
+        match s {
+            0..=9 => (Pose::Idle, 0),
+            10..=19 => (Pose::Run, 10),
+            20..=27 => (Pose::Jump, 20),
+            28..=35 => (Pose::Fall, 28),
+            36..=45 => (Pose::Land, 36),
+            _ => (Pose::Idle, 46),
+        }
+    };
+    let fight = |s: u32| -> FighterView {
+        let (action, since) = match s {
+            0..=7 => (FighterAction::Neutral, 0),
+            8..=16 => (FighterAction::Preparation, 8),
+            17..=19 => (FighterAction::Active, 17),
+            20..=30 => (FighterAction::Recovery, 20),
+            31..=36 => (FighterAction::Parry, 31),
+            37..=44 => (FighterAction::ParryMissed, 37),
+            45..=52 => (FighterAction::Disarmed, 45),
+            _ => (FighterAction::Neutral, 53),
+        };
+        let level = if s % 24 < 12 { Guard::High } else { Guard::Low };
+        FighterView {
+            attack_level: level,
+            guard: level,
+            blocked_at: if s >= 26 { 26 } else { 0 },
+            clashed_at: if s >= 33 { 33 } else { 0 },
+            ..fighter(action, level, since)
+        }
+    };
+    for kit in Kit::ALL {
+        for right in [true, false] {
+            let mut an = Animator::default();
+            let mut checked = 0;
+            for s in 0..60u32 {
+                let step = 100 + s;
+                let (pose, since) = body(s);
+                let a = Anim {
+                    pose,
+                    right,
+                    age: s - since,
+                    land_age: (s >= 36).then(|| s - 36),
+                    dash_forward: false,
+                    dash_vertical: 0,
+                };
+                let f = fight(s);
+                let air = crate::sabre_display::airborne(pose);
+                for quarter in 0..4 {
+                    let now = f64::from(s) + f64::from(quarter) * 0.25;
+                    an.advance(now, kit, &a, step, p(0.0, 0.0));
+                    advance_sabre(&mut an, now, kit, &f, air, step);
+                    let (sk, blade) = compose(
+                        kit,
+                        an.shown().copied(),
+                        an.free_hand(),
+                        &a,
+                        Some(&f),
+                        air,
+                        step,
+                    );
+                    // La référence : le jeu sans kit.
+                    let mut plain = skeleton::skeleton(&a);
+                    let key = plain;
+                    let want = arm_sabre(&mut plain, &key, right, &f, air, step, None);
+                    let got = blade.expect("a blade at the sabre");
+                    assert_eq!(got, want, "{kit:?} right={right} step {s}");
+                    // La main de la lame aussi.
+                    assert_eq!(sk.arms[1][2], plain.arms[1][2], "{kit:?} step {s}");
+                    // Corps et bras libre toujours dans les limites.
+                    assert!(sk.body_inside_box(box_height(pose)), "{kit:?} step {s}");
+                    checked += 1;
+                }
+            }
+            assert_eq!(checked, 240);
+        }
+    }
+}
+
+#[test]
+fn the_forearm_stretch_stays_small() {
+    // Raccord bras-corps : la main de la lame reste à la pose clé, l'avant-bras s'allonge si
+    // l'épaule animée est trop loin. On mesure de combien, pour la fiche de décisions.
+    let mut worst: f64 = 0.0;
+    for kit in Kit::ALL {
+        let mut an = Animator::default();
+        let f = fighter(FighterAction::Active, Guard::High, 0);
+        let idle = Anim {
+            age: 40,
+            ..anim(Pose::Idle, true)
+        };
+        an.advance(0.0, kit, &idle, 100, p(0.0, 0.0));
+        let dash = Anim {
+            age: 0,
+            ..anim(Pose::Dash, true)
+        };
+        for i in 0..24 {
+            let now = 1.0 + f64::from(i) * 0.5;
+            an.advance(now, kit, &dash, 150, p(0.0, 0.0));
+            let (sk, _) = compose(kit, an.shown().copied(), None, &dash, Some(&f), false, 150);
+            let [s, e, h] = sk.arms[1];
+            let len = (e.x - s.x).hypot(e.y - s.y) + (h.x - e.x).hypot(h.y - e.y);
+            worst = worst.max(len - skeleton::ARM_LENGTH);
+        }
+    }
+    eprintln!("worst forearm stretch: {worst:.2} px");
+    assert!(worst < 12.0, "{worst}");
 }

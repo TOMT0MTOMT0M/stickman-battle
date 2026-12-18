@@ -5,7 +5,7 @@ use godot::prelude::*;
 use sb_replay::Game;
 use sb_sim::{ArenaId, Button, Direction, Horizontal, MiniGame, StepInput, Vertical};
 
-use crate::anim_kit::{self, Animator, FreeKey, Kit};
+use crate::anim_kit::{self, Animator, Kit};
 use crate::duel;
 use crate::game_loop::StepError;
 use crate::host::{Host, Shown, Start};
@@ -757,42 +757,20 @@ impl SimDisplay {
         };
         let feet = view::interpolated_pos(&v, self.alpha());
         let step = self.game().map_or(0, |g| g.step());
-        let kit = self.anim_kit;
-        let shape = kit.body_shape();
         let animator = usize::try_from(slot)
             .ok()
             .and_then(|i| self.animators.get(i));
-        // La pose affichée vient de l'animateur (transition du kit) ; sans lui, la pose clé.
+        // La pose affichée vient de l'animateur (transition du kit) ; sans lui, la pose clé. La
+        // lame est toujours celle de la pose clé (`anim_kit::compose`).
         let fighter = self.fighter_of(slot);
-        let mut rig = animator
-            .and_then(|an| an.shown().copied())
-            .unwrap_or_else(|| skeleton::pose_rig(&a, &shape));
-        if let Some(f) = &fighter {
-            rig = anim_kit::with_reaction(&rig, anim_kit::reaction(kit, f, step));
-        }
-        let mut sk = skeleton::skeleton_of_rig(
-            &rig,
-            a.right,
-            skeleton::squash_with(&a, &shape),
-            shape.squash_min,
-        );
-        // Au Sabre, les bras tiennent la lame (`sabre_display.rs`) : le corps reste celui du kit.
-        let blade = fighter.map(|f| {
-            let free = animator.and_then(Animator::free_hand);
-            sabre_display::arm_sabre(
-                &mut sk,
-                a.right,
-                &f,
-                sabre_display::airborne(v.pose),
-                step,
-                free,
-            )
-        });
-        // Garde-fou : tête, torse et jambes dans la boîte, bras libres à 6 px au plus dehors.
-        anim_kit::fit_in_box(
-            &mut sk,
-            anim_kit::box_height(v.pose),
-            blade.is_some().then_some(1),
+        let (sk, blade) = anim_kit::compose(
+            self.anim_kit,
+            animator.and_then(|an| an.shown().copied()),
+            animator.and_then(Animator::free_hand),
+            &a,
+            fighter.as_ref(),
+            sabre_display::airborne(v.pose),
+            step,
         );
         let mut d = skeleton_to_dict(&sk, feet);
         if let Some(b) = blade {
@@ -886,6 +864,69 @@ impl SimDisplay {
         skeleton_to_dict(&skeleton::skeleton(&a), Px { x: 0.0, y: 0.0 })
     }
 
+    /// Pose clé d'un combattant du Sabre, sans kit, relative au milieu des pieds (planches de
+    /// capture : les états que le jeu local ne montre pas, comme le désarmé). `action` : 0 neutre,
+    /// 1 préparation, 2 coup, 3 récupération, 4 parade, 5 parade ratée, 6 désarmé ; `guard` et
+    /// `level` : 0 haut, 1 bas ; `airborne` : corps en saut (coup plongeant si l'action est une
+    /// attaque). Même dictionnaire que `player_skeleton`, lame comprise.
+    #[func]
+    fn preview_sabre_skeleton(
+        action: i64,
+        guard: i64,
+        level: i64,
+        airborne: bool,
+        right: bool,
+    ) -> VarDictionary {
+        use sb_sim::{FighterAction as A, FighterView, Guard};
+        let g = |i: i64| if i == 0 { Guard::High } else { Guard::Low };
+        let action = match action {
+            0 => A::Neutral,
+            1 => A::Preparation,
+            2 => A::Active,
+            3 => A::Recovery,
+            4 => A::Parry,
+            5 => A::ParryMissed,
+            6 => A::Disarmed,
+            _ => return VarDictionary::new(),
+        };
+        let f = FighterView {
+            guard: g(guard),
+            action,
+            action_since: 100,
+            attack_level: g(level),
+            touches_left: 3,
+            rounds_won: 0,
+            hit_at: 0,
+            blocked_at: 0,
+            parried_at: 0,
+            clashed_at: 0,
+            dash_rest_left: 0,
+            dash_cooldown_max: 60,
+        };
+        let a = skeleton::Anim {
+            pose: if airborne {
+                sb_sim::Pose::Jump
+            } else {
+                sb_sim::Pose::Idle
+            },
+            right,
+            age: 30,
+            land_age: None,
+            dash_forward: false,
+            dash_vertical: 0,
+        };
+        let (sk, blade) =
+            anim_kit::compose(Kit::default(), None, None, &a, Some(&f), airborne, 300);
+        let origin = Px { x: 0.0, y: 0.0 };
+        let mut d = skeleton_to_dict(&sk, origin);
+        if let Some(b) = blade {
+            d.set("blade", &polyline(&[b.hilt, b.tip], origin).to_variant());
+            d.set("crossguard", &polyline(&b.crossguard, origin).to_variant());
+            d.set("blade_width", sabre_display::BLADE_WIDTH);
+        }
+        d
+    }
+
     /// Remplissage du trait pour une recharge restante de `cooldown` pas (planches de capture et
     /// tests ; même calcul que `player_recharge_fill`).
     #[func]
@@ -951,43 +992,27 @@ impl SimDisplay {
         if new_game || self.animators.len() != count {
             self.animators = vec![Animator::default(); count];
         }
-        let steps_per_second = f64::from(sb_sim::STEPS_PER_SECOND);
-        self.anim_clock += (delta * steps_per_second).clamp(0.0, 6.0);
+        self.anim_clock += anim_kit::clock_advance(delta);
         let (now, kit) = (self.anim_clock, self.anim_kit);
         let inputs: Vec<_> = (0..count as i64)
             .filter_map(|slot| {
                 let v = self.view_of(slot)?;
                 let a = skeleton::anim_of(&v, step);
-                let sabre = self.fighter_of(slot).map(|f| {
-                    let air = sabre_display::airborne(v.pose);
-                    (f, sabre_display::free_hand_key(&f, air, step))
-                });
-                Some((slot as usize, a, view::interpolated_pos(&v, 1.0), sabre))
+                let air = sabre_display::airborne(v.pose);
+                Some((
+                    slot as usize,
+                    a,
+                    view::interpolated_pos(&v, 1.0),
+                    self.fighter_of(slot),
+                    air,
+                ))
             })
             .collect();
-        for (slot, a, feet, sabre) in inputs {
+        for (slot, a, feet, fighter, air) in inputs {
             let animator = &mut self.animators[slot];
             animator.advance(now, kit, &a, step, feet);
-            match sabre {
-                Some((f, (target, plunge))) => {
-                    let key = FreeKey {
-                        action: f.action,
-                        level: if f.action == sb_sim::FighterAction::Neutral {
-                            f.guard
-                        } else {
-                            f.attack_level
-                        },
-                        since: f.action_since,
-                        plunge,
-                    };
-                    animator.advance_free_hand(
-                        now,
-                        kit,
-                        key,
-                        anim_kit::free_arm_role(&f, plunge),
-                        target,
-                    );
-                }
+            match fighter {
+                Some(f) => anim_kit::advance_sabre(animator, now, kit, &f, air, step),
                 None => animator.clear_free_hand(),
             }
         }
