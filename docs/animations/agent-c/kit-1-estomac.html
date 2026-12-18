@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Stickman Battle — transitions</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1E2230; color: #E6E8EE; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { display: flex; gap: 16px; padding: 16px; flex-wrap: wrap; }
+  .stage { flex: 0 0 auto; }
+  canvas { display: block; width: 960px; height: 560px; border-radius: 6px; background: #1B2233; }
+  .side { flex: 1 1 320px; max-width: 460px; display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-size: 20px; margin: 0; }
+  .pitch { color: #B8BDC9; margin: 0; }
+  label { display: flex; align-items: center; gap: 8px; color: #B8BDC9; }
+  select, button { background: #2A3042; color: #F2F2F2; border: 1px solid #3A4257; border-radius: 4px; padding: 6px 8px; font: inherit; }
+  select#sel { width: 100%; }
+  button { cursor: pointer; min-width: 44px; }
+  button:hover, select:hover { border-color: #8A90A0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .note { background: #262B3A; border-left: 4px solid #F2F2F2; padding: 8px 10px; border-radius: 3px; }
+  pre { margin: 0; white-space: pre-wrap; color: #B8BDC9; font: 12px/1.4 ui-monospace, Consolas, monospace; background: #171A24; padding: 8px; border-radius: 4px; min-height: 72px; }
+  .small { color: #8A90A0; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="stage"><canvas id="cv" width="960" height="560"></canvas></div>
+  <div class="side">
+    <h1 id="kitTitle"></h1>
+    <p class="pitch" id="kitPitch"></p>
+    <label for="sel">Transition</label>
+    <select id="sel"></select>
+    <div class="note" id="note"></div>
+    <div class="row">
+      <button id="prev" title="Image précédente (flèche gauche)">&lt;</button>
+      <button id="play" title="Lecture ou pause (espace)">Pause</button>
+      <button id="next" title="Image suivante (flèche droite)">&gt;</button>
+      <label>Vitesse
+        <select id="spd">
+          <option value="1">× 1 (60 images/s)</option>
+          <option value="0.5">× 1/2</option>
+          <option value="0.25">× 1/4</option>
+          <option value="0.1">× 1/10</option>
+          <option value="0.05">× 1/20</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="box" checked> Boîte de collision (et zone de coup)</label>
+      <label><input type="checkbox" id="base"> Pose du jeu sans le kit (trait fin)</label>
+    </div>
+    <pre id="info"></pre>
+    <div class="small" id="stat"></div>
+    <div class="small" id="global"></div>
+    <div class="small">Les états sont simulés pour la démo avec les valeurs des fiches (course 540 px/s, saut 1 131 px/s, dash 9 images, etc.). La pose change au pas exact ; seule la position est interpolée entre deux pas. Le pas à pas montre ce que le jeu affiche à chaque image de simulation.</div>
+  </div>
+</div>
+<script>
+'use strict';
+/* ====================================================================================
+   Noyau commun aux trois kits (recopié tel quel dans chaque page, pour qu'elle reste autonome).
+   Faits du projet : crates/sb_godot/src/skeleton.rs, ADR 0003, 0006, 0009, spec 003.
+   Repère : px de simulation, origine au milieu des pieds, y vers le bas, pose tournée vers +x.
+   ==================================================================================== */
+const H = 96, BW = 28, SLIDE_H = 48;
+const STROKE = 0.045 * H, HR = 0.09 * H, NECK = 0.06 * H, TORSO = 0.37 * H, ARM = 0.33 * H, TOE = 5;
+const ANKLE = -STROKE / 2, LEG = H - 2 * HR - NECK - TORSO + ANKLE;
+const STRETCH_STEPS = 5, SQUASH_STEPS = 6, SQUASH_MIN = 0.78, RUN_CYCLE = 24, HANG_CYCLE = 40;
+const REACH = 110;        // zone de coup du Sabre, critère 15 de la spec 003
+const BLADE = 60;         // longueur de lame : non précisée dans les fichiers, choix de démo
+const COL = {
+  j1: '#22D3EE', j2: '#3B82F6', floor: '#F2F2F2', bgMove: '#1B2233', bgSabre: '#2A1F30',
+  blade: '#DCE1EA', grey: '#8A90A0', pale: '#C9CFDB', white: '#FFFFFF', ui: '#B8BDC9'
+};
+
+const P = (x, y) => ({ x, y });
+const add = (a, b) => P(a.x + b.x, a.y + b.y);
+const sub = (a, b) => P(a.x - b.x, a.y - b.y);
+const mul = (a, k) => P(a.x * k, a.y * k);
+const lerp = (a, b, t) => a + (b - a) * t;
+const lerpP = (a, b, t) => P(lerp(a.x, b.x, t), lerp(a.y, b.y, t));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const upward = l => P(Math.sin(l), -Math.cos(l));
+const hipAt = (x, drop) => P(x, ANKLE - drop);
+const TAU = 2 * Math.PI;
+
+/* ---------- courbes (fonctions pures de l'âge en images) ---------- */
+const E = {
+  lin: (a, d) => clamp(1 - a / d, 0, 1),
+  out2: (a, d) => { const u = clamp(1 - a / d, 0, 1); return u * u; },
+  out3: (a, d) => { const u = clamp(1 - a / d, 0, 1); return u * u * u; },
+  spring: (a, w, z) => Math.exp(-z * a) * Math.cos(w * a),
+  hold: (a, s) => Math.floor(a / s) * s,
+  bump: (a, d) => (a < 0 || a >= d) ? 0 : Math.sin(Math.PI * a / d),
+  outBack: t => { const c = 1.70158; const u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; }
+};
+
+function mixHex(a, b, t) {
+  const pa = [1, 3, 5].map(i => parseInt(a.substr(i, 2), 16));
+  const pb = [1, 3, 5].map(i => parseInt(b.substr(i, 2), 16));
+  return '#' + pa.map((v, i) => Math.round(lerp(v, pb[i], t)).toString(16).padStart(2, '0')).join('');
+}
+const farTint = hex => mixHex(hex, '#000000', 0.30);
+
+/* ---------- squelette : portage de skeleton.rs ---------- */
+function twoBone(root, target, len, side) {
+  const dx = target.x - root.x, dy = target.y - root.y;
+  const d = Math.max(Math.hypot(dx, dy), 1e-6);
+  const ux = dx / d, uy = dy / d, reach = Math.min(d, len), half = len / 2, along = reach / 2;
+  const out = Math.sqrt(Math.max(half * half - along * along, 0));
+  return [P(root.x + ux * along - uy * out * side, root.y + uy * along + ux * out * side),
+          P(root.x + ux * reach, root.y + uy * reach)];
+}
+const shoulderOf = r => add(r.hip, mul(upward(r.lean), TORSO * r.torsoScale));
+function mkRig(hip, lean) {
+  const r = { hip, lean, headLean: 0, torsoScale: 1, neckScale: 1,
+    hands: [P(0, 0), P(0, 0)], feet: [P(-3, ANKLE), P(3, ANKLE)], blade: null, twoHands: false, toe: [0, 0] };
+  const s = shoulderOf(r);
+  r.hands = [P(s.x - 2, s.y + 30.2), P(s.x + 3, s.y + 30.2)];
+  return r;
+}
+function cloneRig(r) {
+  return Object.assign({}, r, { hip: P(r.hip.x, r.hip.y), hands: r.hands.map(h => P(h.x, h.y)),
+    feet: r.feet.map(f => P(f.x, f.y)), toe: r.toe.slice() });
+}
+function lerpRig(a, b, t) {
+  const r = cloneRig(a);
+  r.hip = lerpP(a.hip, b.hip, t); r.lean = lerp(a.lean, b.lean, t); r.headLean = lerp(a.headLean, b.headLean, t);
+  r.torsoScale = lerp(a.torsoScale, b.torsoScale, t); r.neckScale = lerp(a.neckScale, b.neckScale, t);
+  r.hands = [0, 1].map(k => lerpP(a.hands[k], b.hands[k], t));
+  r.feet = [0, 1].map(k => lerpP(a.feet[k], b.feet[k], t));
+  return r;
+}
+const phaseOf = (age, cyc) => TAU * (age % cyc) / cyc;
+const stretchOf = a => ((a.pose === 'Jump' || a.pose === 'WallJump') && a.age < STRETCH_STEPS) ? (STRETCH_STEPS - a.age) / STRETCH_STEPS : 0;
+const squashOf = a => (a.landAge != null && a.landAge < SQUASH_STEPS && (a.pose === 'Idle' || a.pose === 'Run' || a.pose === 'Land')) ? (SQUASH_STEPS - a.landAge) / SQUASH_STEPS : 0;
+
+function poseRig(a) {
+  let r, s;
+  switch (a.pose) {
+    case 'Idle': r = mkRig(hipAt(0, 34.7), 0.04); r.feet = [P(-4, ANKLE), P(4, ANKLE)]; return r;
+    case 'Run': {
+      const phi = phaseOf(a.age, RUN_CYCLE);
+      r = mkRig(hipAt(-5, 32.4), 0.2); s = shoulderOf(r);
+      for (let k = 0; k < 2; k++) {
+        const th = phi + Math.PI * k;
+        r.feet[k] = P(-2.5 + 8.5 * Math.sin(th), ANKLE - 10 * Math.max(Math.cos(th), 0));
+        const arm = th + Math.PI;
+        r.hands[k] = P(s.x + 13 * Math.sin(arm), s.y + 16 - 5 * Math.max(Math.cos(arm), 0));
+      }
+      return r;
+    }
+    case 'Jump': {
+      const st = mkRig(hipAt(0, 33), 0); st.feet = [P(-3.5, ANKLE - 6), P(3, ANKLE - 2)];
+      s = shoulderOf(st); st.hands = [P(s.x + 9, s.y - 27), P(s.x + 16, s.y - 24)];
+      const sr = mkRig(hipAt(0, 35.2), 0); sr.feet = [P(-0.8, ANKLE), P(0.8, ANKLE)];
+      s = shoulderOf(sr); sr.hands = [P(s.x + 1, s.y - 31), P(s.x + 4.5, s.y - 31)];
+      return lerpRig(st, sr, stretchOf(a));
+    }
+    case 'DoubleJump':
+      r = mkRig(P(-6, -40), 0.25); r.headLean = 0.2; r.torsoScale = 0.6; r.neckScale = 0.5;
+      r.feet = [P(-4, -38), P(-3, -36)]; r.hands = [P(8, -53), P(11, -49)]; return r;
+    case 'Fall':
+      r = mkRig(hipAt(0, 33.5), -0.08); r.feet = [P(-5, ANKLE - 3), P(3, ANKLE - 5)];
+      s = shoulderOf(r); r.hands = [P(s.x - 15, s.y - 8), P(s.x + 15, s.y - 12)]; return r;
+    case 'Land':
+      r = mkRig(hipAt(-6, 20), 0.2); r.feet = [P(-3, ANKLE), P(5, ANKLE)];
+      s = shoulderOf(r); r.hands = [P(s.x + 8, s.y + 30), P(s.x + 14, s.y + 30)]; return r;
+    case 'Dash': {
+      const dx = a.dashF ? 1 : 0, dy = a.dashV || 0;
+      r = mkRig(hipAt(-5 * dx, 35), 0.2 * dx);
+      r.feet = [P(r.hip.x - 2 * dx - 0.6, ANKLE - dx), P(r.hip.x - 2 * dx + 0.6, ANKLE)];
+      s = shoulderOf(r);
+      const n = Math.max(Math.hypot(dx, dy), 1e-6), trail = P(-dx / n, -dy / n);
+      const spread = dx === 0 ? 9 : 3, side = P(-trail.y, trail.x);
+      for (let k = 0; k < 2; k++) r.hands[k] = add(add(s, mul(trail, 29)), mul(side, (k === 0 ? -1 : 1) * spread));
+      return r;
+    }
+    case 'Slide':
+      r = mkRig(P(-6, -9), 0.1); r.torsoScale = 0.4; r.neckScale = 1; r.headLean = 0.2;
+      r.feet = [P(4.5, ANKLE), P(6, ANKLE)]; s = shoulderOf(r);
+      r.hands = [P(s.x + 16, s.y + 14), P(s.x + 20, s.y + 10)]; return r;
+    case 'WallSlide':
+      r = mkRig(hipAt(-1, 33.5), 0); r.feet = [P(-5, ANKLE - 2), P(4, ANKLE - 5)];
+      s = shoulderOf(r); r.hands = [P(s.x - 2, s.y + 28), P(14, s.y - 12)]; return r;
+    case 'WallJump': {
+      const st = mkRig(hipAt(-6.5, 32.5), 0.22); st.feet = [P(-11, ANKLE - 9), P(0, ANKLE - 18)];
+      s = shoulderOf(st); st.hands = [P(s.x + 8, s.y - 26), P(s.x + 14, s.y - 22)];
+      const sr = mkRig(hipAt(-4, 35), 0.12); sr.feet = [P(-9, ANKLE - 1), P(-7, ANKLE)];
+      s = shoulderOf(sr); sr.hands = [P(s.x + 5, s.y - 30), P(s.x + 8, s.y - 29)];
+      return lerpRig(st, sr, stretchOf(a));
+    }
+    case 'Ceiling': {
+      const phi = phaseOf(a.age, HANG_CYCLE);
+      r = mkRig(P(-1.5, -H + 30 + TORSO), 0.03 * Math.sin(phi)); s = shoulderOf(r);
+      r.hands = [P(s.x + 12 + 5 * Math.sin(phi), -H), P(s.x + 12 - 5 * Math.sin(phi), -H)];
+      r.feet = [P(-9, ANKLE - 2), P(-5, ANKLE - 6)];
+      return r;
+    }
+  }
+  throw new Error('pose inconnue ' + a.pose);
+}
+
+/* ---------- poses de base du Sabre : proposition de dessin (non précisées en coordonnées dans les fichiers) ---------- */
+function stanceRig(n) {
+  let r;
+  const set = (hip, lean, f0, f1, far, near, blade) => {
+    r = mkRig(hip, lean); r.feet = [P(f0, ANKLE), P(f1, ANKLE)]; r.hands = [far, near]; r.blade = blade;
+  };
+  switch (n) {
+    case 'GH': set(hipAt(0, 33.5), 0.04, -6, 5, P(8, -58), P(-10, -99), 0); break;            // garde haute
+    case 'GL': set(hipAt(-6, 24), 0.18, -10, 6, P(-2, -44), P(8, -34), 0.49); break;           // garde basse
+    case 'PH': set(hipAt(1, 33), -0.1, -7, 5, P(18, -70), P(-12, -86), Math.PI + 0.35); break; // préparation haute
+    case 'PL': set(hipAt(-3, 27), 0.12, -9, 6, P(16, -56), P(-15, -38), Math.PI - 0.12); break;// préparation basse
+    case 'AH': set(hipAt(-8, 31), 0.26, -11.5, 6.5, P(-16, -58), P(60, -74), 0); break;          // frappe haute
+    case 'AL': set(hipAt(-8, 22), 0.24, -11.5, 6.5, P(-16, -44), P(60, -28), 0.08); break;       // frappe basse
+    case 'RH': set(hipAt(-6, 30), 0.22, -11, 6, P(-16, -56), P(28, -42), 0.9); break;          // récupération haute
+    case 'RL': set(hipAt(-6, 23), 0.2, -11, 6, P(-15, -42), P(28, -22), 0.35); break;          // récupération basse
+    case 'PA': set(hipAt(1, 33), -0.08, -8, 4, P(4, -50), P(12, -56), -Math.PI / 2); break;    // parade
+    case 'PM': set(hipAt(2, 32), -0.14, -9, 6, P(-20, -80), P(22, -40), -0.9); r.feet[1] = P(-1, ANKLE - 3); break; // parade ratée
+    case 'D':  set(hipAt(3, 32), -0.16, -11, 6, P(26, -84), P(-18, -42), Math.PI - 0.6); break; // désarmé
+    case 'IMP': set(hipAt(5, 33), -0.12, -6, 5, P(20, -80), P(-14, -50), Math.PI - 0.4); r.headLean = -0.1; break; // touché (arrêt sur image)
+    case 'PLP': r = null; return { hands: [P(-3, -100), P(2, -104)], blade: -Math.PI / 2, two: true };  // plongeante, préparation
+    case 'PLA': r = null; return { hands: [P(4, -30), P(8, -24)], blade: Math.PI / 2 - 0.2, two: true }; // plongeante, coup
+  }
+  return r;
+}
+const AIR = p => p === 'Jump' || p === 'Fall' || p === 'DoubleJump' || p === 'WallJump';
+function stanceName(S) {
+  const f = S.fv;
+  if (S.phase === 'HS' && f.hitAge != null) return 'IMP';
+  const air = AIR(S.pose);
+  switch (f.action) {
+    case 'N': return f.guard === 'H' ? 'GH' : 'GL';
+    case 'P': return air && f.guard === 'L' ? 'PLP' : (f.guard === 'H' ? 'PH' : 'PL');
+    case 'A': return air && f.level === 'L' ? 'PLA' : (f.level === 'H' ? 'AH' : 'AL');
+    case 'R': return f.level === 'H' ? 'RH' : 'RL';
+    case 'PA': return 'PA';
+    case 'PM': return 'PM';
+    case 'D': return 'D';
+  }
+  return 'GH';
+}
+/* Rig de base d'un état (sans kit). */
+function baseRig(S) {
+  const a = S;
+  let r = poseRig(a);
+  if (!S.fv) return r;
+  const n = stanceName(S), st = stanceRig(n);
+  if (st && !st.two && (S.pose === 'Idle' || S.pose === 'Land')) return st;
+  // autre pose du kit de mouvement : jambes et torse de la pose, bras du Sabre recalés sur l'épaule
+  const sh = shoulderOf(r);
+  if (st && st.two) { r.hands = st.hands.map(h => add(sh, sub(h, P(0, -71)))); r.blade = st.blade; r.twoHands = true; return r; }
+  const ss = shoulderOf(st);
+  r.hands = st.hands.map(h => add(sh, sub(h, ss)));
+  r.blade = st.blade;
+  return r;
+}
+
+/* Du rig au squelette (repère tourné vers +x), écrasement compris. */
+function solve(r, a) {
+  const up = upward(r.lean);
+  const shoulder = add(r.hip, mul(up, TORSO * r.torsoScale));
+  const hu = upward(r.lean + r.headLean);
+  const neckTop = add(shoulder, mul(hu, NECK * r.neckScale));
+  const head = add(neckTop, mul(hu, HR));
+  const arms = [], legs = [];
+  for (let k = 0; k < 2; k++) {
+    const [elbow, hand] = twoBone(shoulder, r.hands[k], ARM, 1);
+    arms.push([shoulder, elbow, hand]);
+    const [knee, ankle] = twoBone(r.hip, r.feet[k], LEG, -1);
+    const th = r.toe[k] || 0;
+    legs.push([r.hip, knee, ankle, P(ankle.x + TOE * Math.cos(th), ankle.y + TOE * Math.sin(th))]);
+  }
+  let sk = { head, neck: [neckTop, shoulder], torso: [r.hip, shoulder], arms, legs, blade: null };
+  if (r.blade != null) {
+    const g = arms[1][2];
+    sk.blade = { grip: g, dir: P(Math.cos(r.blade), Math.sin(r.blade)) };
+    if (r.twoHands) { /* la main éloignée tient aussi la poignée */ }
+  }
+  const sq = a ? squashOf(a) : 0;
+  if (sq > 0) sk = mapSk(sk, q => P(q.x, ANKLE + (q.y - ANKLE) * (1 - (1 - SQUASH_MIN) * sq)));
+  return sk;
+}
+function mapSk(sk, f) {
+  return { head: f(sk.head), neck: sk.neck.map(f), torso: sk.torso.map(f),
+    arms: sk.arms.map(l => l.map(f)), legs: sk.legs.map(l => l.map(f)),
+    blade: sk.blade ? { grip: f(sk.blade.grip), dir: sk.blade.dir } : null };
+}
+const bladeTip = sk => sk.blade ? add(sk.blade.grip, mul(sk.blade.dir, BLADE)) : null;
+function moveHead(sk, dx, dy) { sk.head = P(sk.head.x + dx, sk.head.y + dy); sk.neck[0] = P(sk.neck[0].x + dx * 0.5, sk.neck[0].y + dy * 0.5); }
+
+/* Corps (tête, cou, torse, jambes, pied compris) dans la boîte ? Même test que skeleton.rs. */
+function bodyInside(sk, h) {
+  const EPS = 1e-6, half = BW / 2, sh = STROKE / 2;
+  const ins = (q, m) => q.x - m >= -half - EPS && q.x + m <= half + EPS && q.y - m >= -h - EPS && q.y + m <= EPS;
+  return ins(sk.head, HR) && sk.neck.every(q => ins(q, sh)) && sk.torso.every(q => ins(q, sh)) && sk.legs.every(l => l.every(q => ins(q, sh)));
+}
+/* Angle maximal de la pointe du pied vers le bas pour rester dans la boîte. */
+function toeMax(ankleY) { const room = -STROKE / 2 - ankleY; return room >= TOE ? Math.PI / 2 : Math.asin(clamp(room / TOE, -1, 1)); }
+
+/* ---------- scénarios : une piste d'états par joueur, pas à pas ---------- */
+function seg(n, pose, o) { return Object.assign({ n, pose }, o || {}); }
+function buildTrack(segs, opt) {
+  const out = [];
+  let x = opt.x0 || 0, y = opt.y0 || 0, vx = 0, vy = 0, right = opt.right !== false;
+  let pose = null, poseSince = 0, landedAt = null;
+  let action = null, actSince = 0, guard = 'H', level = 'H', t = 0, dashV = 0;
+  const ev = opt.ev || {};
+  for (const sg of segs) {
+    if (sg.right !== undefined) right = sg.right;
+    if (sg.vy0 !== undefined) vy = sg.vy0;
+    if (sg.pose !== pose || sg.restart) { pose = sg.pose; poseSince = t - (sg.age0 || 0); }
+    if (sg.land) landedAt = t;
+    if (sg.dashV !== undefined) dashV = sg.dashV;
+    if (opt.sabre) {
+      const f = sg.fv || {};
+      if (f.guard) guard = f.guard;
+      if (f.action && (f.action !== action || f.restartAct)) { action = f.action; actSince = t; }
+      if (action === 'A' && f.action === 'A') level = guard;
+    }
+    const maxN = sg.n === 'ground' ? 90 : sg.n;
+    for (let k = 0; k < maxN; k++) {
+      if (sg.vx !== undefined) vx = Array.isArray(sg.vx) ? sg.vx[Math.min(k, sg.vx.length - 1)] : sg.vx;
+      if (sg.vy !== undefined) vy = sg.vy;
+      if (sg.n === 'ground' && k > 0 && y + vy / 60 >= 0) break;
+      let px = x, py = y;
+      if (k === 0 && sg.snap) { x = sg.snap[0]; y = sg.snap[1]; px = x; py = y; vx = 0; vy = 0; }
+      if (k === 0 && sg.dx) x += (right ? 1 : -1) * sg.dx;
+      if (!(k === 0 && sg.snap) && !sg.frozen) { x += vx / 60; y += vy / 60; if (sg.g) vy += sg.g / 60; }
+      if (sg.frozen) { px = x; py = y; }
+      if (y >= 0) { y = 0; if (vy > 0) vy = 0; }
+      if (opt.ceil !== undefined && y - H < opt.ceil) { y = opt.ceil + H; if (vy < 0) vy = 0; }
+      if (opt.wallR !== undefined && x + BW / 2 > opt.wallR) x = opt.wallR - BW / 2;
+      if (opt.wallL !== undefined && x - BW / 2 < opt.wallL) x = opt.wallL + BW / 2;
+      const S = { t, x, y, px, py, vx, vy, right, pose, age: t - poseSince,
+        landAge: landedAt == null ? null : t - landedAt, dashF: pose === 'Dash' ? (sg.dashF !== false) : true, dashV,
+        snapped: k === 0 && !!sg.snap, fv: null, phase: 'F', phaseAge: 999 };
+      if (opt.sabre) {
+        const ag = e => (ev[e] != null && t >= ev[e]) ? t - ev[e] : null;
+        S.fv = { guard, action, actAge: t - actSince, level: action === 'P' ? guard : level,
+          hitAge: ag('hit'), blockAge: ag('block'), parryAge: ag('parry'), clashAge: ag('clash') };
+      }
+      out.push(S); t++;
+    }
+  }
+  return out;
+}
+function buildPhases(segs, n) {
+  const out = []; let t = 0, ph = 'F', since = -999;
+  for (const s of segs) { if (s.ph !== ph) { ph = s.ph; since = t; } for (let k = 0; k < s.n; k++) { out.push({ ph, age: t - since }); t++; } }
+  while (out.length < n) { out.push({ ph, age: out.length - since }); }
+  return out;
+}
+
+/* Mémoire d'affichage (ce que Godot retient en lisant la vue à chaque pas) et transitions détectées. */
+function detect(S, m) {
+  const T = {}, p = S.pose, pp = m.prevPose, age = S.age;
+  if (p === 'Run' && pp === 'Idle') T['idle-run'] = age;
+  if (p === 'Idle' && pp === 'Run') T['run-idle'] = age;
+  if (m.turnAge != null && (p === 'Run' || p === 'Idle')) T.turn = m.turnAge;
+  if (p === 'Jump' && pp !== 'WallSlide') T['run-jump'] = age;
+  if (p === 'DoubleJump') T['jump-double'] = age;
+  if (p === 'Fall' && (pp === 'Jump' || pp === 'DoubleJump' || pp === 'WallJump')) T['apex-fall'] = age;
+  if (S.landAge != null && (p === 'Land' || p === 'Idle' || p === 'Run')) T.land = S.landAge;
+  if (p === 'Dash') T['dash-in'] = age;
+  if (pp === 'Dash' && p !== 'Dash') T['dash-out'] = age;
+  if (p === 'Slide') T['slide-in'] = age;
+  if (pp === 'Slide' && p !== 'Slide') T['slide-out'] = age;
+  if (p === 'WallSlide') T.wallslide = age;
+  if (p === 'WallJump') T.walljump = age;
+  if (p === 'Ceiling') T.hang = age;
+  if (pp === 'Ceiling' && p !== 'Ceiling') T.unhang = age;
+  if (p === 'Idle' && age >= 180 && !S.fv) T.wait = age - 180;
+  const f = S.fv;
+  if (f) {
+    const air = AIR(p);
+    if (f.action === 'N' && m.guardAge != null && m.guardWhile === 'N') T[f.guard === 'L' ? 'guard-hl' : 'guard-lh'] = m.guardAge;
+    if (f.action === 'P') { if (air && f.guard === 'L') T.plunge = f.actAge; else if (m.feint) T.feint = f.actAge; else T.prep = f.actAge; }
+    if (f.action === 'A') { if (air && f.level === 'L') T.plunge = 9 + f.actAge; else T.strike = f.actAge; }
+    if (f.action === 'R') { if (f.clashAge != null) T.clash = f.clashAge; else T.recovery = f.actAge; }
+    if (f.action === 'N' && m.prevAction === 'R') T['recov-guard'] = f.actAge;
+    if (f.action === 'PA') T.parry = f.actAge;
+    if (f.parryAge != null) T['parry-ok'] = f.parryAge;
+    if (f.action === 'PM') T['parry-miss'] = f.actAge;
+    if (f.action === 'N' && m.prevAction === 'PM') T['miss-guard'] = f.actAge;
+    if (f.action === 'D') T.disarmed = f.actAge;
+    if (f.action === 'N' && m.prevAction === 'D') T['disarm-guard'] = f.actAge;
+    if (f.blockAge != null) T.block = f.blockAge;
+    if (f.hitAge != null && S.phase === 'HS') T.hit = f.hitAge;
+    if (S.phase === 'N') T[m.replaced ? 'respawn' : 'round-wait'] = S.phaseAge;
+    if (S.phase === 'F' && m.prevPhase === 'N') T['round-start'] = S.phaseAge;
+    if (S.phase === 'O') T['round-end'] = S.phaseAge;
+  }
+  return T;
+}
+function annotate(track, phases) {
+  let curPose = null, prevPose = null, prevPoseAge = 0, last = null, turnT = null;
+  let curAct = null, prevAction = null, prevActAge = 0, guardT = null, guardWhile = null, feint = false;
+  let curPh = null, prevPhase = null, replaced = false, prevT = {}, evs = [];
+  for (const S of track) {
+    if (phases) { const q = phases[S.t]; S.phase = q.ph; S.phaseAge = q.age; }
+    if (S.pose !== curPose) { if (curPose !== null) { prevPose = curPose; prevPoseAge = last.age; } curPose = S.pose; }
+    if (last && last.right !== S.right) turnT = S.t;
+    if (S.fv) {
+      if (S.fv.action !== curAct) { if (curAct !== null) { prevAction = curAct; prevActAge = last.fv.actAge; } curAct = S.fv.action; }
+      if (last && last.fv.guard !== S.fv.guard) {
+        guardT = S.t; guardWhile = S.fv.action;
+        if (S.fv.action === 'P' && last.fv.action === 'P') feint = true;
+      }
+      if (S.fv.action !== 'P') feint = false;
+    }
+    if (S.phase !== curPh) { if (curPh !== null) prevPhase = curPh; curPh = S.phase; }
+    if (S.snapped) replaced = true;
+    if (S.phase === 'F') replaced = false;
+    const m = { prevPose, prevPoseAge, prevAction, prevActAge, guardAge: guardT == null ? null : S.t - guardT, guardWhile,
+      turnAge: turnT == null ? null : S.t - turnT, feint, prevPhase, replaced };
+    m.T = detect(S, m);
+    for (const id in m.T) if (!(id in prevT) || m.T[id] === 0) evs.push({ id, t0: S.t - m.T[id], x0: S.px, y0: S.py, vx0: last ? last.vx : S.vx, vy0: last ? last.vy : S.vy, right: S.right });
+    evs = evs.filter(e => S.t - e.t0 < 90);
+    m.ev = evs.slice();
+    prevT = m.T;
+    S.mem = m; last = S;
+  }
+  return track;
+}
+function buildScenario(def) {
+  const tracks = [];
+  const tA = buildTrack(def.A, Object.assign({ sabre: def.sabre, ev: def.evA }, def.optA || {}, def.world || {}));
+  tracks.push(tA);
+  if (def.B) tracks.push(buildTrack(def.B, Object.assign({ sabre: def.sabre, ev: def.evB, right: false }, def.optB || {}, def.world || {})));
+  const n = Math.max(...tracks.map(t => t.length));
+  for (const tr of tracks) while (tr.length < n) { const l = tr[tr.length - 1]; const c = Object.assign({}, l, { t: tr.length, age: l.age + 1, px: l.x, py: l.y, snapped: false }); if (c.fv) c.fv = Object.assign({}, l.fv, { actAge: l.fv.actAge + 1 }); if (c.landAge != null) c.landAge++; tr.push(c); }
+  const ph = def.M ? buildPhases(def.M, n) : null;
+  tracks.forEach(tr => annotate(tr, ph));
+  return { def, tracks, n };
+}
+
+/* ---------- état d'un instant passé, recalculé à partir de l'état présent (fonction pure) ---------- */
+function pastState(S, k) {
+  const m = S.mem, q = Object.assign({}, S);
+  if (S.age - k >= 0) q.age = S.age - k;
+  else { q.pose = m.prevPose || S.pose; q.age = Math.max(0, m.prevPoseAge + (S.age - k) + 1); }
+  q.landAge = S.landAge == null || S.landAge - k < 0 ? null : S.landAge - k;
+  if (S.fv) {
+    q.fv = Object.assign({}, S.fv);
+    if (S.fv.actAge - k < 0 && m.prevAction) { q.fv.action = m.prevAction; q.fv.actAge = Math.max(0, m.prevActAge + (S.fv.actAge - k) + 1); }
+    else q.fv.actAge = Math.max(0, S.fv.actAge - k);
+    for (const e of ['hitAge', 'blockAge', 'parryAge', 'clashAge']) if (q.fv[e] != null) q.fv[e] = q.fv[e] - k < 0 ? null : q.fv[e] - k;
+  }
+  if (q.phase === 'HS' && (q.fv == null || q.fv.hitAge == null)) q.phase = 'F';
+  return q;
+}
+/* Décalage local (regard vers +x) d'un point du monde. */
+function toLocal(S, wx, wy) { return P((wx - S.x) * (S.right ? 1 : -1), wy - S.y); }
+
+/* ---------- rendu d'un joueur à travers un kit ---------- */
+function computePlayer(S, kit, color) {
+  const c = { S, m: S.mem, T: S.mem.T, rig: baseRig(S), color };
+  c.boxH = S.pose === 'Slide' ? SLIDE_H : H;
+  if (kit && kit.rig) kit.rig(c);
+  c.sk = solve(c.rig, S);
+  if (kit && kit.skel) kit.skel(c);
+  c.boxH = S.pose === 'Slide' ? SLIDE_H : H;
+  c.inside = bodyInside(c.sk, c.boxH);
+  return c;
+}
+
+/* ---------- outils partagés par les kits ---------- */
+/* Décale la tête sans jamais la sortir de la boîte : le décalage est borné par la marge de cette image. */
+function nudgeHead(c, dx, dy) {
+  const h = c.boxH, s = c.sk.head;
+  const l = Math.max(0, s.x - HR + BW / 2), r = Math.max(0, BW / 2 - s.x - HR);
+  const u = Math.max(0, s.y - HR + h), d = Math.max(0, -STROKE / 2 - (s.y + HR));
+  moveHead(c.sk, clamp(dx, -l, r), clamp(dy, -u, d));
+}
+/* Écrasement vertical supplémentaire autour des chevilles (k < 1 : le corps descend, il ne monte jamais). */
+function yScale(c, k) { k = Math.min(1, k); c.sk = mapSk(c.sk, q => P(q.x, ANKLE + (q.y - ANKLE) * k)); }
+/* Squelette de base d'il y a k images, recalculé à partir de l'état présent, placé dans le repère présent. */
+function pastSk(c, k) {
+  const S = c.S, q = pastState(S, k);
+  let sk = solve(baseRig(q), q);
+  if (S.mem.turnAge != null && k > S.mem.turnAge) sk = mapSk(sk, p => P(-p.x, p.y));
+  const d = P(-S.vx * k / 60 * (S.right ? 1 : -1), -S.vy * k / 60);
+  return mapSk(sk, p => add(p, d));
+}
+/* Arc parcouru par la pointe de la lame de la préparation au coup (haut : par-dessus, bas : par-dessous). */
+function sweepOf(c) {
+  const S = c.S; if (!S.fv || !c.sk.blade) return null;
+  const q = pastState(S, S.fv.actAge + 1), prev = solve(baseRig(q), q);
+  if (!prev.blade) return null;
+  const sh = c.sk.torso[1], t0 = bladeTip(prev), t1 = bladeTip(c.sk);
+  let a0 = Math.atan2(t0.y - sh.y, t0.x - sh.x), a1 = Math.atan2(t1.y - sh.y, t1.x - sh.x);
+  if (S.fv.level === 'H') { while (a1 < a0) a1 += TAU; return { sh, r: dist(sh, t1), a0, a1, ccw: false }; }
+  while (a1 > a0) a1 -= TAU; return { sh, r: dist(sh, t1), a0, a1, ccw: true };
+}
+const tAge = (c, id, d) => (c.T[id] != null && c.T[id] >= 0 && c.T[id] < d) ? c.T[id] : null;
+const evAge = (c, e) => c.S.t - e.t0;
+
+/* ---------- les transitions jouées en boucle (états simulés pour la démo, valeurs des fiches) ---------- */
+const R540 = [180, 360, 540];
+const SLIDE_V = Array.from({ length: 44 }, (_, k) => k < 30 ? 540 : Math.max(378, 540 - 33.3 * (k - 29)));
+const N = (g, o) => ({ fv: Object.assign({ action: 'N' }, g ? { guard: g } : {}, o || {}) });
+const A_ = a => ({ fv: { action: a } });
+const DUEL = { sabre: true, zoom: 1.9 };
+const HIT_A = [seg(10, 'Idle', N('H')), seg(9, 'Idle', A_('P')), seg(1, 'Idle', A_('A')), seg(4, 'Idle', { frozen: true }),
+  seg(36, 'Idle', { snap: [-200, 0], restart: true, fv: { action: 'N', guard: 'H' } })];
+const HIT_B = [seg(19, 'Idle', N('L')), seg(1, 'Idle'), seg(4, 'Idle', { frozen: true }),
+  seg(36, 'Idle', { snap: [200, 0], restart: true, fv: { action: 'N', guard: 'H' } })];
+const PARRY = { evA: { parry: 17 }, optB: { x0: 70 },
+  A: [seg(14, 'Idle', N('H')), seg(4, 'Idle', A_('PA')), seg(34, 'Idle', A_('N'))],
+  B: [seg(8, 'Idle', N('H')), seg(9, 'Idle', A_('P')), seg(1, 'Idle', A_('A')), seg(24, 'Idle', A_('D')), seg(10, 'Idle', A_('N'))] };
+const CLASH_T = () => [seg(10, 'Idle', N('H')), seg(9, 'Idle', A_('P')), seg(1, 'Idle', { fv: { action: 'A' }, dx: -150 }), seg(15, 'Idle', A_('R')), seg(12, 'Idle', A_('N'))];
+
+const SCEN = [
+  { id: 'idle-run', g: 'Déplacement', name: 'Arrêt → course', A: [seg(20, 'Idle', { vx: 0 }), seg(40, 'Run', { vx: R540 })] },
+  { id: 'run-idle', g: 'Déplacement', name: 'Course → arrêt', A: [seg(24, 'Run', { vx: 540 }), seg(36, 'Idle', { vx: 0 })] },
+  { id: 'turn', g: 'Déplacement', name: 'Demi-tour', A: [seg(24, 'Run', { vx: 540 }), seg(40, 'Run', { right: false, vx: [360, 180, 0, -180, -360, -540] })] },
+  { id: 'run-jump', g: 'Déplacement', name: 'Course → saut', A: [seg(16, 'Run', { vx: 540 }), seg(21, 'Jump', { vy0: -1131, g: 3200 }), seg('ground', 'Fall', { g: 3200 }), seg(6, 'Land', { land: true, vx: 0 }), seg(12, 'Idle')] },
+  { id: 'jump-double', g: 'Déplacement', name: 'Saut → double saut', A: [seg(10, 'Idle', { vx: 0 }), seg(12, 'Jump', { vy0: -1131, g: 3200, vx: 300 }), seg(19, 'DoubleJump', { vy0: -1012, g: 3200 }), seg('ground', 'Fall', { g: 3200 }), seg(6, 'Land', { land: true, vx: 0 }), seg(10, 'Idle')] },
+  { id: 'apex-fall', g: 'Déplacement', name: 'Sommet → chute', A: [seg(8, 'Idle'), seg(21, 'Jump', { vy0: -1131, g: 3200 }), seg('ground', 'Fall', { g: 3200 }), seg(6, 'Land', { land: true }), seg(10, 'Idle')] },
+  { id: 'land', g: 'Déplacement', name: 'Chute → atterrissage', optA: { y0: -180 }, A: [seg('ground', 'Fall', { vy0: 0, g: 3200 }), seg(6, 'Land', { land: true }), seg(24, 'Idle')] },
+  { id: 'dash-in', g: 'Déplacement', name: 'Entrée de dash', A: [seg(16, 'Run', { vx: 540 }), seg(9, 'Dash', { vx: 1600 }), seg(24, 'Run', { vx: 540 })] },
+  { id: 'dash-out', g: 'Déplacement', name: 'Sortie de dash', optA: { y0: -120 }, A: [seg(8, 'Fall', { vx: 0, vy0: 0, g: 3200 }), seg(9, 'Dash', { vx: 1600, vy0: 0, vy: 0 }), seg('ground', 'Fall', { vx: 540, vy0: 0, g: 3200 }), seg(6, 'Land', { land: true, vx: 0 }), seg(10, 'Idle')] },
+  { id: 'slide-in', g: 'Déplacement', name: 'Entrée de glissade', A: [seg(16, 'Run', { vx: 540 }), seg(44, 'Slide', { vx: SLIDE_V })] },
+  { id: 'slide-out', g: 'Déplacement', name: 'Sortie de glissade', A: [seg(10, 'Run', { vx: 540 }), seg(26, 'Slide', { vx: 540 }), seg(30, 'Run', { vx: 540 })] },
+  { id: 'wallslide', g: 'Déplacement', name: 'Glissade murale', world: { wallR: 60 }, optA: { x0: -20, y0: -260 }, A: [seg(10, 'Fall', { vx: 400, vy0: 100, g: 3200 }), seg(40, 'WallSlide', { vx: 0, vy: 260 })] },
+  { id: 'walljump', g: 'Déplacement', name: 'Saut mural', world: { wallR: 60 }, optA: { x0: 46, y0: -200 }, A: [seg(14, 'WallSlide', { vx: 0, vy: 260 }), seg(20, 'WallJump', { right: false, vx: -600, vy0: -1050, g: 3200 }), seg('ground', 'Fall', { g: 3200, vx: -300 }), seg(6, 'Land', { land: true, vx: 0 }), seg(10, 'Idle')] },
+  { id: 'hang', g: 'Déplacement', name: 'Accroche au plafond', world: { ceil: -270 }, A: [seg(8, 'Idle'), seg(14, 'Jump', { vy0: -1131, g: 3200 }), seg(50, 'Ceiling', { vx: 380, vy0: 0, vy: 0 }), seg('ground', 'Fall', { vx: 0, vy0: 0, g: 3200 }), seg(6, 'Land', { land: true }), seg(8, 'Idle')] },
+  { id: 'unhang', g: 'Déplacement', name: 'Lâcher du plafond', world: { ceil: -270 }, optA: { y0: -174 }, A: [seg(24, 'Ceiling', { vx: 380, vy: 0 }), seg('ground', 'Fall', { vx: 0, vy0: 0, g: 3200 }), seg(6, 'Land', { land: true }), seg(10, 'Idle')] },
+
+  { id: 'guard-hl', g: 'Combat', name: 'Garde haute → basse', sabre: true, A: [seg(24, 'Idle', N('H')), seg(36, 'Idle', N('L'))] },
+  { id: 'guard-lh', g: 'Combat', name: 'Garde basse → haute', sabre: true, A: [seg(24, 'Idle', N('L')), seg(36, 'Idle', N('H'))] },
+  { id: 'prep', g: 'Combat', name: 'Garde → préparation (haute, puis basse)', sabre: true, A: [seg(16, 'Idle', N('H')), seg(9, 'Idle', A_('P')), seg(3, 'Idle', A_('A')), seg(15, 'Idle', A_('R')), seg(16, 'Idle', N('L')), seg(9, 'Idle', A_('P')), seg(3, 'Idle', A_('A')), seg(15, 'Idle', A_('R')), seg(8, 'Idle', N('H'))] },
+  { id: 'feint', g: 'Combat', name: 'Feinte (préparation haute → basse)', sabre: true, A: [seg(14, 'Idle', N('H')), seg(4, 'Idle', A_('P')), seg(11, 'Idle', { fv: { guard: 'L', action: 'P', restartAct: true } }), seg(3, 'Idle', A_('A')), seg(15, 'Idle', A_('R')), seg(14, 'Idle', N('H'))] },
+  { id: 'strike', g: 'Combat', name: 'Préparation → frappe (haute, puis basse)', sabre: true, A: [seg(8, 'Idle', N('H')), seg(9, 'Idle', A_('P')), seg(3, 'Idle', A_('A')), seg(15, 'Idle', A_('R')), seg(8, 'Idle', N('L')), seg(9, 'Idle', A_('P')), seg(3, 'Idle', A_('A')), seg(15, 'Idle', A_('R')), seg(6, 'Idle', N('H'))] },
+  { id: 'recovery', g: 'Combat', name: 'Frappe → récupération', sabre: true, A: [seg(8, 'Idle', N('L')), seg(9, 'Idle', A_('P')), seg(3, 'Idle', A_('A')), seg(15, 'Idle', A_('R')), seg(14, 'Idle', A_('N'))] },
+  { id: 'recov-guard', g: 'Combat', name: 'Récupération → garde', sabre: true, A: [seg(6, 'Idle', N('H')), seg(9, 'Idle', A_('P')), seg(3, 'Idle', A_('A')), seg(15, 'Idle', A_('R')), seg(24, 'Idle', A_('N'))] },
+  Object.assign({ id: 'parry', g: 'Combat', name: 'Parade (réussie)', focus: 'A' }, DUEL, PARRY),
+  { id: 'parry-miss', g: 'Combat', name: 'Parade ratée', sabre: true, A: [seg(12, 'Idle', N('H')), seg(7, 'Idle', A_('PA')), seg(18, 'Idle', A_('PM')), seg(15, 'Idle', A_('N'))] },
+  Object.assign({ id: 'disarmed', g: 'Combat', name: 'Désarmé (après la parade adverse)', focus: 'B' }, DUEL, PARRY),
+  Object.assign({ id: 'block', g: 'Combat', name: 'Bloc et recul', evB: { block: 19 }, optB: { x0: 80 },
+    A: [seg(10, 'Idle', N('H')), seg(9, 'Idle', A_('P')), seg(3, 'Idle', A_('A')), seg(15, 'Idle', A_('R')), seg(10, 'Idle', A_('N'))],
+    B: [seg(19, 'Idle', N('H')), seg(28, 'Idle', { dx: -120 })] }, DUEL),
+  Object.assign({ id: 'clash', g: 'Combat', name: 'Choc', evA: { clash: 19 }, evB: { clash: 19 }, optB: { x0: 100 }, A: CLASH_T(), B: CLASH_T() }, DUEL),
+  Object.assign({ id: 'hit', g: 'Combat', name: 'Touche reçue (arrêt sur image)', optA: { x0: -40 }, optB: { x0: 40 }, evB: { hit: 19 }, A: HIT_A, B: HIT_B,
+    M: [{ ph: 'F', n: 20 }, { ph: 'HS', n: 4 }, { ph: 'N', n: 24 }, { ph: 'F', n: 12 }] }, DUEL),
+  { id: 'plunge', g: 'Combat', name: 'Attaque plongeante', sabre: true, A: [seg(8, 'Idle', Object.assign({ vx: 0 }, N('L'))), seg(8, 'Jump', { vy0: -1131, g: 3200, vx: 200 }), seg(9, 'Jump', A_('P')), seg(3, 'Jump', A_('A')), seg(15, 'Fall', { fv: { action: 'R' }, g: 3200 }), seg('ground', 'Fall', { fv: { action: 'N' }, g: 3200 }), seg(6, 'Land', { land: true, vx: 0 }), seg(12, 'Idle')] },
+
+  Object.assign({ id: 'respawn', g: 'Autres', name: 'Réapparition (replacement après une touche)', optA: { x0: -40 }, optB: { x0: 40 }, evB: { hit: 19 }, A: HIT_A, B: HIT_B,
+    M: [{ ph: 'F', n: 20 }, { ph: 'HS', n: 4 }, { ph: 'N', n: 24 }, { ph: 'F', n: 12 }] }, DUEL),
+  Object.assign({ id: 'round-start', g: 'Autres', name: 'Début de manche (neutre → combat)', optA: { x0: -200 }, optB: { x0: 200 },
+    A: [seg(56, 'Idle', N('H'))], B: [seg(56, 'Idle', N('H'))], M: [{ ph: 'N', n: 24 }, { ph: 'F', n: 32 }] }, DUEL),
+  Object.assign({ id: 'round-end', g: 'Autres', name: 'Fin de match (touche finale → Over)', optA: { x0: -40 }, optB: { x0: 40 }, evB: { hit: 19 },
+    A: [seg(10, 'Idle', N('H')), seg(9, 'Idle', A_('P')), seg(1, 'Idle', A_('A')), seg(4, 'Idle', { frozen: true }), seg(44, 'Idle', { frozen: true, fv: { action: 'N' } })],
+    B: [seg(19, 'Idle', N('L')), seg(1, 'Idle'), seg(48, 'Idle', { frozen: true })],
+    M: [{ ph: 'F', n: 20 }, { ph: 'HS', n: 4 }, { ph: 'O', n: 44 }] }, DUEL),
+  { id: 'wait', g: 'Autres', name: 'Attente (arrêt prolongé)', A: [seg(300, 'Idle', { age0: 170 })] }
+];
+
+/* ====================================================================================
+   KIT 1 — ESTOMAC : le corps arrive, la tête et les viscères suivent.
+   La pose d'arrivée est posée telle quelle à l'image 1 ; le kit n'ajoute que des résidus
+   amortis (tête, bras libres, pieds), bornés par la boîte, et une « bulle d'estomac ».
+   ==================================================================================== */
+const sp = (a, w, z) => E.spring(a, w, z);
+function bub(g, c, from, to, a, d, popAt) {
+  // bulle d'estomac : anneau qui monte de `from` à `to` en `d` images puis éclate en 3 traits
+  const col = c.color;
+  if (a < d) { const p = lerpP(from, to, E.outBack(Math.min(1, a / d)) ); g.circle(p, 2.2, col, false, 0.9); return; }
+  const k = a - d; if (k >= (popAt || 4)) return;
+  const r = 3 + k * 1.6;
+  for (let i = 0; i < 3; i++) { const an = -Math.PI / 2 + (i - 1) * 0.8; const u = P(Math.cos(an), Math.sin(an)); g.line([add(to, mul(u, r)), add(to, mul(u, r + 2.5))], col, 0.9); }
+}
+const KIT = {
+  title: 'Kit 1 — Estomac',
+  pitch: 'Le corps arrive à l\'image 1 ; la tête, les bras libres et l\'estomac arrivent après, en ressorts amortis bornés par la boîte.',
+  notes: {
+    'idle-run': '10 images : la tête reste 3 px en arrière, le bras éloigné traîne de 6 px, puis rattrapent.',
+    'run-idle': '12 images : les mains partent 7 px en avant et reviennent en ressort ; la tête suit de 2,5 px.',
+    'turn': '10 images : tête et mains en retard vers l\'ancien sens, arc de pivot au sol.',
+    'run-jump': '8 images : la tête descend de 2,5 px (elle part après le corps), bulle d\'estomac qui monte.',
+    'jump-double': '10 images : le pied éloigné cherche une marche (4 px vers le bas), bulle qui éclate.',
+    'apex-fall': '12 images : l\'estomac monte dans les bras (mains 9 px plus haut), bulle.',
+    'land': '12 images : écrasement du jeu, puis rebond d\'orgueil (−6 %) ; la tête touche le sol une image après.',
+    'dash-in': '9 images : tête laissée en arrière, l\'estomac reste au point de départ et rétrécit.',
+    'dash-out': '10 images : les bras fouettent vers l\'avant (10 px), petit hochement.',
+    'slide-in': '10 images : la tête reste haute (1,5 px), mains qui flottent, traits de frottement.',
+    'slide-out': '8 images : la tête se relève une demi-seconde après le corps (2,5 px).',
+    'wallslide': '14 images : tassement de la tête, bras éloigné qui remonte, bulle lente.',
+    'walljump': '10 images : tête et bras éloigné restent côté mur, bulle qui éclate au mur.',
+    'hang': '16 images : balancier amorti du torse, les jambes suivent avec 2 images de retard.',
+    'unhang': '12 images : les mains montent encore, l\'estomac reste au plafond.',
+    'guard-hl': '10 images : la lame est basse à l\'image 1 ; la tête reste 2,5 px trop haut puis descend.',
+    'guard-lh': '10 images : lame haute à l\'image 1 ; la tête rattrape 2,5 px plus bas.',
+    'prep': '9 images : préparation posée à l\'image 1 ; tête 1,5 px en avant, estomac qui se serre.',
+    'feint': '8 images : la tête garde l\'ancien niveau (2 px), hoquet de deux bulles.',
+    'strike': '3 images : tête 2 px en arrière du coup, arc de coupe gris pâle.',
+    'recovery': '15 images : hochement de tête et bras libre qui part en arrière, amortis.',
+    'recov-guard': '8 images : garde posée à l\'image 1, petit rebond de tête.',
+    'parry': '7 images : la tête suit le recul ; à la parade réussie, 4 traits pâles au contact.',
+    'parry-miss': '18 images : bras libre qui bat l\'air, grosse bulle qui éclate au-dessus de la tête.',
+    'disarmed': '24 images : le bras libre part, dépasse et revient ; bulle qui éclate à l\'image 9.',
+    'block': '10 images : la tête reste en avant du recul ; ondes pâles au point de contact.',
+    'clash': '15 images : même retard de tête des deux côtés, 4 traits pâles au point de choc.',
+    'hit': '4 images d\'arrêt : flash blanc à l\'image de la touche, l\'estomac sort en anneau pâle.',
+    'plunge': '12 images : la tête reste haute, bulle qui file et éclate au coup.',
+    'respawn': '10 images : le corps trouve le sol une marche trop bas (−8 %), la tête arrive après.',
+    'round-start': '12 images : l\'estomac redescend de la tête au ventre, hochement.',
+    'round-end': '30 images : soupir, le corps se tasse de 4 % et y reste.',
+    'wait': 'en boucle : respiration de 120 images, faux pas du pied toutes les 300 images.'
+  },
+  rig(c) {
+    const r = c.rig, sabre = !!c.S.fv; let a;
+    // au Sabre, la main proche (qui tient la lame) ne bouge jamais
+    const hand = (k, dx, dy) => { if (sabre && k === 1) return; r.hands[k] = add(r.hands[k], P(dx, dy)); };
+    const foot = (k, dx, dy) => { r.feet[k] = add(r.feet[k], P(dx, dy)); };
+    if ((a = tAge(c, 'idle-run', 10)) != null) hand(0, -6 * sp(a, 0.5, 0.3), 0);
+    if ((a = tAge(c, 'run-idle', 12)) != null) { hand(0, 7 * sp(a, 0.55, 0.28), 0); hand(1, 7 * sp(a, 0.55, 0.28), 0); }
+    if ((a = tAge(c, 'turn', 10)) != null) { hand(0, -8 * sp(a, 0.5, 0.3), 0); if (!sabre) hand(1, -8 * sp(a, 0.5, 0.3), 0); }
+    if ((a = tAge(c, 'run-jump', 8)) != null && !sabre) hand(0, 0, 6 * E.out2(a, 8));
+    if ((a = tAge(c, 'jump-double', 10)) != null) { foot(0, 0, 4 * E.bump(a, 8)); hand(0, 3 * sp(a, 0.7, 0.35), 0); hand(1, 3 * sp(a, 0.7, 0.35), 0); }
+    if ((a = tAge(c, 'apex-fall', 12)) != null) { hand(0, 0, -9 * E.out2(a, 12)); if (!sabre) hand(1, 0, -9 * E.out2(a, 12)); }
+    if ((a = tAge(c, 'dash-out', 10)) != null) { hand(0, 10 * sp(a, 0.5, 0.3), 0); hand(1, 10 * sp(a, 0.5, 0.3), 0); }
+    if ((a = tAge(c, 'slide-in', 10)) != null) { hand(0, 0, -6 * sp(a, 0.5, 0.3)); hand(1, 0, -6 * sp(a, 0.5, 0.3)); }
+    if ((a = tAge(c, 'slide-out', 8)) != null) { hand(0, 0, 5 * E.out2(a, 8)); hand(1, 0, 5 * E.out2(a, 8)); }
+    if ((a = tAge(c, 'wallslide', 14)) != null) hand(0, 0, -6 * sp(a, 0.45, 0.25));
+    if ((a = tAge(c, 'walljump', 10)) != null) hand(0, -6 * E.out2(a, 8), 0);
+    if ((a = tAge(c, 'hang', 16)) != null) { r.lean += 0.05 * sp(a, 0.4, 0.2); const f = 2.5 * sp(Math.max(0, a - 2), 0.4, 0.2); foot(0, f, 0); foot(1, f, 0); }
+    if ((a = tAge(c, 'unhang', 12)) != null) { hand(0, 0, -8 * E.out2(a, 12)); hand(1, 0, -8 * E.out2(a, 12)); }
+    // Sabre : bras éloigné seulement
+    if ((a = tAge(c, 'guard-hl', 10)) != null) hand(0, 0, -6 * sp(a, 0.6, 0.3));
+    if ((a = tAge(c, 'guard-lh', 10)) != null) hand(0, 0, 6 * sp(a, 0.6, 0.3));
+    if ((a = tAge(c, 'prep', 9)) != null) hand(0, 5 * sp(a, 0.6, 0.3), 0);
+    if ((a = tAge(c, 'feint', 8)) != null) hand(0, 0, (c.S.fv.guard === 'L' ? -6 : 6) * E.out2(a, 8));
+    if ((a = tAge(c, 'strike', 3)) != null) hand(0, -6 * E.out2(a, 3), 0);
+    if ((a = tAge(c, 'recovery', 15)) != null) hand(0, -8 * sp(a, 0.45, 0.25), 0);
+    if ((a = tAge(c, 'recov-guard', 8)) != null) hand(0, 0, 4 * sp(a, 0.7, 0.35));
+    if ((a = tAge(c, 'parry-miss', 18)) != null) hand(0, 6 * sp(a, 0.5, 0.12), -4 * sp(a, 0.5, 0.12));
+    if ((a = tAge(c, 'disarmed', 24)) != null) hand(0, 10 * sp(a, 0.35, 0.12), -6 * sp(a, 0.35, 0.12));
+    if ((a = tAge(c, 'block', 10)) != null) hand(0, 6 * sp(a, 0.5, 0.3), 0);
+    if ((a = tAge(c, 'clash', 15)) != null) hand(0, 6 * sp(a, 0.45, 0.2), 0);
+    if ((a = tAge(c, 'wait', 1e9)) != null) { r.torsoScale *= 1 - 0.015 * (1 - Math.cos(TAU * a / 120)) / 2; foot(1, 0, -3 * E.bump((a % 300) - 240, 20)); }
+  },
+  skel(c) {
+    let a;
+    const S = c.S;
+    if ((a = tAge(c, 'idle-run', 10)) != null) nudgeHead(c, -3 * sp(a, 0.6, 0.35), 0);
+    if ((a = tAge(c, 'run-idle', 12)) != null) nudgeHead(c, 2.5 * sp(a, 0.55, 0.3), 0);
+    if ((a = tAge(c, 'turn', 10)) != null) nudgeHead(c, -2.5 * sp(a, 0.6, 0.3), 0);
+    if ((a = tAge(c, 'run-jump', 8)) != null) nudgeHead(c, 0, 2.5 * E.out2(a, 8));
+    if ((a = tAge(c, 'apex-fall', 12)) != null) nudgeHead(c, 0, -1.5 * E.out2(a, 12));
+    if ((a = tAge(c, 'land', 12)) != null && (S.pose === 'Idle' || S.pose === 'Land' || S.pose === 'Run')) {
+      if (a >= 6) yScale(c, 1 - 0.06 * E.bump(a - 6, 5));
+      nudgeHead(c, 0, 2 * E.bump(a - 1, 6));
+    }
+    if ((a = tAge(c, 'dash-in', 9)) != null) nudgeHead(c, -2.5 * E.out2(a, 6), 0);
+    if ((a = tAge(c, 'dash-out', 10)) != null) nudgeHead(c, 0, 1.5 * E.bump(a, 6));
+    if ((a = tAge(c, 'slide-in', 10)) != null) nudgeHead(c, 0, -1.5 * E.out2(a, 8));
+    if ((a = tAge(c, 'slide-out', 8)) != null) nudgeHead(c, 0, 2.5 * E.out2(a, 8));
+    if ((a = tAge(c, 'wallslide', 14)) != null) nudgeHead(c, 0, 1.5 * sp(a, 0.45, 0.25));
+    if ((a = tAge(c, 'walljump', 10)) != null) nudgeHead(c, -2.5 * E.out2(a, 8), 0);
+    if ((a = tAge(c, 'guard-hl', 10)) != null) nudgeHead(c, 0, -2.5 * E.out2(a, 8));
+    if ((a = tAge(c, 'guard-lh', 10)) != null) nudgeHead(c, 0, 2.5 * E.out2(a, 8));
+    if ((a = tAge(c, 'prep', 9)) != null) nudgeHead(c, 1.5 * E.out2(a, 9), 0);
+    if ((a = tAge(c, 'feint', 8)) != null) nudgeHead(c, 0, (S.fv.guard === 'L' ? -2 : 2) * E.out2(a, 8));
+    if ((a = tAge(c, 'strike', 3)) != null) nudgeHead(c, a < 2 ? -2 : -1, 0);
+    if ((a = tAge(c, 'recovery', 15)) != null) nudgeHead(c, 0, 2 * sp(a, 0.4, 0.2));
+    if ((a = tAge(c, 'recov-guard', 8)) != null) nudgeHead(c, 0, 1.5 * sp(a, 0.7, 0.35));
+    if ((a = tAge(c, 'parry', 7)) != null) nudgeHead(c, 2 * E.out2(a, 7), 0);
+    if ((a = tAge(c, 'parry-ok', 8)) != null) nudgeHead(c, 1.5 * E.bump(a, 8), 0);
+    if ((a = tAge(c, 'parry-miss', 18)) != null) nudgeHead(c, 1.5 * Math.abs(Math.sin(0.5 * a)) * E.lin(a, 18), 0);
+    if ((a = tAge(c, 'miss-guard', 8)) != null || (a = tAge(c, 'disarm-guard', 8)) != null) nudgeHead(c, 0, 1.5 * sp(a, 0.7, 0.35));
+    if ((a = tAge(c, 'disarmed', 24)) != null) nudgeHead(c, 2 * E.out2(a, 12), 0);
+    if ((a = tAge(c, 'block', 10)) != null) nudgeHead(c, 2 * E.out2(a, 8), 0);
+    if ((a = tAge(c, 'clash', 15)) != null) nudgeHead(c, 2 * E.out2(a, 8), 0);
+    if ((a = tAge(c, 'plunge', 12)) != null) nudgeHead(c, 0, -1.5 * E.out2(a, 8));
+    if ((a = tAge(c, 'respawn', 10)) != null) { yScale(c, 1 - 0.08 * E.bump(a, 6)); nudgeHead(c, 0, 2 * E.bump(a - 1, 6)); }
+    if ((a = tAge(c, 'round-start', 12)) != null) nudgeHead(c, 0, 1 * E.bump(a, 8));
+    if ((a = tAge(c, 'round-end', 1e9)) != null) { yScale(c, 1 - 0.04 * Math.min(1, a / 20)); nudgeHead(c, 0, 1.5 * Math.min(1, a / 20)); }
+  },
+  fx(c, g, layer) {
+    const sk = c.sk, S = c.S, hip = sk.torso[0], top = P(sk.head.x, sk.head.y - HR - 3);
+    for (const e of c.m.ev) {
+      const a = evAge(c, e);
+      const sameDir = e.right === S.right ? 1 : -1;
+      const anchor = (lx, ly) => { const o = g.local(e.x0, e.y0); return P(o.x + lx * sameDir, o.y + ly); };
+      if (layer === 'back') {
+        if (e.id === 'turn' && a < 6) g.arc(P(0, 0), 9 * (1 - a / 6) + 2, Math.PI, TAU, COL.grey, 1);
+        if (e.id === 'idle-run' && a < 5) for (let i = 0; i < 2; i++) g.line([P(-8 - i * 4 - a, -1 - i * 2), P(-11 - i * 4 - a, -1 - i * 2)], COL.grey, 1);
+        if ((e.id === 'land' || e.id === 'respawn') && a < 7) for (const s of [-1, 1]) { const x = s * (5 + a * 1.4); g.line([P(x, -0.5), P(x + s * 2, -3), P(x + s * 4, -0.5)], COL.grey, 1); }
+        if (e.id === 'dash-in' && a < 9) {
+          const o = anchor(0, -40); g.circle(o, 3 * (1 - a / 9), c.color, false, 0.9);
+          for (let i = 0; i < 3; i++) { const p = anchor(-6 - i * 7, -3 - (i % 2) * 2); g.circle(p, Math.max(0, 2.5 - a * 0.25 - i * 0.3), COL.grey, true); }
+        }
+        if (e.id === 'slide-in' && a < 10) for (let i = 0; i < 3; i++) g.line([P(-2 - i * 3, -1 - i), P(-2 - i * 3 - (6 - a * 0.6), -1 - i)], COL.grey, 1);
+        if (e.id === 'block' && a < 7) { const o = anchor(20, -99); g.arc(o, 3 + a * 1.5, 0, TAU, COL.pale, 0.8); g.arc(o, 1 + a * 1.2, 0, TAU, COL.pale, 0.6); }
+        if (e.id === 'clash' && a < 6) { const o = anchor(50, -74); for (let i = 0; i < 4; i++) { const an = i * Math.PI / 2 + Math.PI / 4; const u = P(Math.cos(an), Math.sin(an)); g.line([add(o, mul(u, 2 + a)), add(o, mul(u, 5 + a * 1.4))], COL.pale, 1); } }
+      } else {
+        if (e.id === 'run-jump' || e.id === 'apex-fall' || e.id === 'unhang') bub(g, c, P(hip.x, hip.y - 6), top, a, 12);
+        if (e.id === 'jump-double') bub(g, c, P(sk.head.x, sk.head.y), top, a, 1);
+        if (e.id === 'wallslide') bub(g, c, P(hip.x, hip.y - 6), top, a, 14);
+        if (e.id === 'walljump') bub(g, c, P(-12, -60), P(-16, -70), a, 2);
+        if (e.id === 'parry-miss') bub(g, c, P(hip.x, hip.y - 8), P(top.x, top.y - 4), a, 10, 5);
+        if (e.id === 'disarmed') bub(g, c, P(hip.x, hip.y - 8), top, a, 8);
+        if (e.id === 'plunge') bub(g, c, P(hip.x, hip.y - 6), top, a, 9);
+        if (e.id === 'feint' && a < 4) { g.circle(P(hip.x + 2, hip.y - 12 - a * 3), 1.4, c.color, false, 0.8); g.circle(P(hip.x - 1, hip.y - 8 - a * 2), 1, c.color, false, 0.8); }
+        if (e.id === 'prep' && a < 9) g.circle(P(hip.x + 1, hip.y - 12), 3 - a * 0.22, c.color, false, 0.9);
+        if (e.id === 'round-start' && a < 12) g.circle(lerpP(P(sk.head.x, sk.head.y), P(hip.x, hip.y - 8), a / 12), 2.2, c.color, false, 0.9);
+        if (e.id === 'hit' && a < 4) g.circle(P(sk.torso[1].x, sk.torso[1].y + 8), 3 + a * 3, COL.pale, false, 1);
+        if (e.id === 'parry-ok' && a < 6 && sk.blade) { const o = add(sk.blade.grip, mul(sk.blade.dir, BLADE * 0.66)); for (let i = 0; i < 4; i++) { const an = Math.PI / 6 + i * Math.PI / 2; const u = P(Math.cos(an), Math.sin(an)); g.line([add(o, mul(u, 2 + a)), add(o, mul(u, 3 + a * 1.6))], COL.pale, 1); } }
+      }
+    }
+    let a;
+    if (layer === 'back' && (a = tAge(c, 'strike', 3)) != null) { const s = sweepOf(c); if (s) g.arc(s.sh, s.r, s.a0, s.a1, COL.pale, 1.4 - a * 0.4, s.ccw); }
+  }
+};
+
+/* ---------- dessin ---------- */
+function makeG(ctx, c) {
+  // Outils de dessin dans le repère local du joueur (regard vers +x, origine aux pieds).
+  const g = {
+    ctx, c,
+    local: (wx, wy) => P((wx - c.wx) * c.dir, wy - c.wy),
+    line(pts, col, w) { if (pts.length < 2) return; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); ctx.stroke(); },
+    circle(p, r, col, fill, w) { if (r <= 0) return; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); if (fill) { ctx.fillStyle = col; ctx.fill(); } else { ctx.strokeStyle = col; ctx.lineWidth = w || 1; ctx.stroke(); } },
+    arc(p, r, a0, a1, col, w, ccw) { if (r <= 0 || w <= 0) return; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(p.x, p.y, r, a0, a1, !!ccw); ctx.stroke(); },
+    rect(x, y, w, h, col) { ctx.fillStyle = col; ctx.fillRect(x, y, w, h); },
+    stairs(pts, col, w) { // relie les points par des marches : horizontale puis verticale
+      if (pts.length < 2) return; const q = [pts[0]];
+      for (let i = 1; i < pts.length; i++) { q.push(P(pts[i].x, pts[i - 1].y)); q.push(pts[i]); }
+      g.line(q, col, w);
+    }
+  };
+  return g;
+}
+function drawSkeleton(g, sk, col, o) {
+  o = o || {};
+  const far = o.flat ? col : farTint(col), w = o.w || STROKE;
+  if (o.outline) {
+    const parts = o.noArms ? [] : sk.arms;
+    [sk.legs[0], sk.legs[1], sk.torso, sk.neck].concat(parts).forEach(l => g.line(l, col, w));
+    g.circle(sk.head, HR, col, false, w);
+    return;
+  }
+  if (!o.noArms) g.line(sk.arms[0], far, w);
+  g.line(sk.legs[0], far, w);
+  g.line(sk.torso, col, w); g.line(sk.neck, col, w);
+  g.circle(sk.head, HR, col, true);
+  g.line(sk.legs[1], col, w);
+  if (!o.noArms) g.line(sk.arms[1], col, w);
+  if (sk.blade && !o.noBlade) {
+    const b = sk.blade, tip = add(b.grip, mul(b.dir, BLADE)), pom = sub(b.grip, mul(b.dir, 6));
+    const n = P(-b.dir.y, b.dir.x);
+    g.line([pom, tip], o.flash ? col : COL.blade, 2.2);
+    g.line([add(b.grip, mul(n, 4)), sub(b.grip, mul(n, 4))], o.flash ? col : COL.blade, 2.2);
+  }
+}
+
+/* ---------- page ---------- */
+function startUI(KIT) {
+  const $ = id => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  const sel = $('sel'), spd = $('spd'), info = $('info'), stat = $('stat'), note = $('note');
+  document.title = KIT.title;
+  $('kitTitle').textContent = KIT.title;
+  $('kitPitch').textContent = KIT.pitch;
+  let group = null, og = null;
+  for (const s of SCEN) {
+    if (s.g !== group) { group = s.g; og = document.createElement('optgroup'); og.label = group; sel.appendChild(og); }
+    const o = document.createElement('option'); o.value = s.id; o.textContent = s.name; og.appendChild(o);
+  }
+  // Vérification de toutes les boucles : corps dans la boîte à chaque image, kit compris.
+  let total = 0, bad = 0; const badIds = [];
+  for (const s of SCEN) {
+    const sc = buildScenario(s);
+    for (const tr of sc.tracks) for (const S of tr) { total++; if (!computePlayer(S, KIT, COL.j1).inside) { bad++; if (!badIds.includes(s.id)) badIds.push(s.id); } }
+  }
+  $('global').textContent = 'Toutes les boucles : ' + total + ' images de joueur vérifiées, ' + bad + ' avec le corps hors de la boîte' + (bad ? ' (' + badIds.join(', ') + ')' : '') + '.';
+
+  let sc = null, head = 0, playing = true, last = 0, out = 0;
+  function load(id) {
+    const def = SCEN.find(s => s.id === id);
+    sc = buildScenario(def); head = 0; out = 0;
+    for (const tr of sc.tracks) for (const S of tr) if (!computePlayer(S, KIT, COL.j1).inside) out++;
+    note.textContent = (KIT.notes[id] || '') ;
+  }
+  sel.onchange = () => load(sel.value);
+  $('play').onclick = () => { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Lecture'; };
+  $('next').onclick = () => { playing = false; $('play').textContent = 'Lecture'; head = (Math.floor(head) + 1) % sc.n; };
+  $('prev').onclick = () => { playing = false; $('play').textContent = 'Lecture'; head = (Math.floor(head) - 1 + sc.n) % sc.n; };
+  document.addEventListener('keydown', e => {
+    if (e.target === sel) return;
+    if (e.key === ' ') { e.preventDefault(); $('play').click(); }
+    if (e.key === 'ArrowRight') $('next').click();
+    if (e.key === 'ArrowLeft') $('prev').click();
+  });
+  load(SCEN[0].id);
+
+  function tick(now) {
+    const dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now;
+    if (playing) head = (head + dt * 60 * parseFloat(spd.value)) % sc.n;
+    render();
+    requestAnimationFrame(tick);
+  }
+  function render() {
+    const def = sc.def, t = Math.floor(head), al = playing ? head - t : 0;
+    const Z = def.zoom || 2.5, W = cv.width, Hc = cv.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = def.sabre ? COL.bgSabre : COL.bgMove; ctx.fillRect(0, 0, W, Hc);
+    const A = sc.tracks[0][t];
+    const ax = lerp(A.px, A.x, al), ay = lerp(A.py, A.y, al);
+    const duel = sc.tracks.length > 1;
+    const camX = duel ? 0 : ax, camY = duel ? 0 : Math.min(0, ay + 40);
+    const ox = W / 2, oy = Hc * 0.78;
+    const SX = wx => ox + (wx - camX) * Z, SY = wy => oy + (wy - camY) * Z;
+    // décor : sol, murs, plafond (blanc cassé, fins)
+    ctx.fillStyle = COL.floor; ctx.fillRect(0, SY(0), W, 3);
+    ctx.fillStyle = '#3A4257';
+    const step = 40, x0 = Math.floor((camX - W / 2 / Z) / step) * step;
+    for (let x = x0; x < camX + W / 2 / Z + step; x += step) ctx.fillRect(SX(x), SY(0) + 8, 2, 6);
+    const w = def.world || {};
+    ctx.fillStyle = COL.floor;
+    if (w.wallR !== undefined) ctx.fillRect(SX(w.wallR), 0, 4, SY(0));
+    if (w.ceil !== undefined) ctx.fillRect(0, SY(w.ceil) - 3, W, 3);
+    const showBox = $('box').checked, showBase = $('base').checked;
+    const lines = [];
+    sc.tracks.forEach((tr, i) => {
+      const S = tr[t], col = i === 0 ? COL.j1 : COL.j2;
+      const c = computePlayer(S, KIT, col);
+      c.wx = lerp(S.px, S.x, al); c.wy = lerp(S.py, S.y, al); c.dir = S.right ? 1 : -1;
+      ctx.save(); ctx.translate(SX(c.wx), SY(c.wy)); ctx.scale(Z * c.dir, Z);
+      const g = makeG(ctx, c);
+      if (KIT.fx) KIT.fx(c, g, 'back');
+      const flash = S.fv && S.fv.hitAge === 0;
+      drawSkeleton(g, c.sk, flash ? COL.white : col, { flash, flat: flash });
+      if (KIT.fx) KIT.fx(c, g, 'front');
+      if (showBase) drawSkeleton(g, solve(baseRig(S), S), '#E6E6E6', { outline: true, w: 0.7 });
+      if (showBox) {
+        ctx.setLineDash([3, 2]); ctx.strokeStyle = c.inside ? '#FFFFFF' : '#9AA3B5'; ctx.lineWidth = c.inside ? 0.6 : 1.6;
+        ctx.strokeRect(-BW / 2, -c.boxH, BW, c.boxH);
+        if (S.fv && S.fv.action === 'A' && S.fv.actAge < 3) {
+          ctx.strokeStyle = COL.pale; const top = S.fv.level === 'H' ? -H : -H / 2;
+          ctx.strokeRect(0, top, REACH, H / 2);
+        }
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+      const f = S.fv;
+      lines.push((i === 0 ? 'J1 ' : 'J2 ') + 'pose ' + S.pose + ' âge ' + S.age + (S.landAge != null ? ', atterri il y a ' + S.landAge : '') +
+        (f ? ' | garde ' + f.guard + ', action ' + f.action + ' âge ' + f.actAge : '') +
+        ' | transitions : ' + (Object.keys(S.mem.T).map(k => k + ' ' + S.mem.T[k]).join(', ') || 'aucune') + (c.inside ? '' : ' | CORPS HORS BOÎTE'));
+    });
+    if (sc.tracks[0][t].phase && def.M) lines.push('phase ' + sc.tracks[0][t].phase + ' âge ' + sc.tracks[0][t].phaseAge);
+    info.textContent = 'image ' + (t + 1) + ' / ' + sc.n + '\n' + lines.join('\n');
+    stat.textContent = out ? out + ' image(s) de cette boucle avec le corps hors de la boîte' : 'Corps dans la boîte à toutes les images de cette boucle.';
+  }
+  requestAnimationFrame(tick);
+}
+if (typeof document !== 'undefined') window.addEventListener('DOMContentLoaded', () => startUI(KIT));
+
+</script>
+</body>
+</html>
