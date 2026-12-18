@@ -5,18 +5,34 @@
 //! complets, la somme de contrôle. Tâche 2 : la garde, l'attaque et la feinte, la zone de coup,
 //! le bloc et son recul, la touche, l'arrêt sur image et le replacement. Tâche 3 : la parade, le
 //! désarmement, la parade ratée, le choc et l'ordre de résolution « parade, choc, bloc, touche ».
-//! Les manches et le chrono arrivent à la tâche 4 : leurs champs existent déjà dans l'état et
-//! dans la somme, à leurs valeurs neutres (3 touches au début, chrono à 2 700, manche 1, aucun
-//! gagnant, classement vide).
+//! Tâche 4 : les manches, le chrono, la mort subite, la manche nulle, la fin du match et le
+//! classement (critères 25 à 27).
 //!
 //! Ordre d'un pas (ADR 0009 point 5) : `step += 1` ; changements de phase dus à ce pas (fin de
-//! l'arrêt sur image et replacement, fin du neutre) ; hors de `Fighting`, le kit ne tourne pas et
-//! chaque joueur reçoit `prev_pos = pos` ; en combat, pour chaque combattant dans l'ordre des
-//! emplacements, entrées filtrées puis kit, puis temps mort du dash, puis retour à la place de
-//! départ s'il a quitté les limites ; puis, les deux déplacés, les actions du Sabre de chacun
-//! (garde, fin des actions minutées, feinte, attaque) ; enfin la résolution des coups pour les
-//! deux en même temps : les contacts et leur issue sont tous lus avant le moindre effet, donc le
-//! résultat ne dépend pas de l'ordre des emplacements.
+//! l'arrêt sur image, avec la fin de manche ou de match qu'il annonce, puis replacement ; fin de
+//! manche au chrono ; fin du neutre) ; hors de `Fighting`, le kit ne tourne pas et chaque joueur
+//! reçoit `prev_pos = pos` ; en combat, pour chaque combattant dans l'ordre des emplacements,
+//! entrées filtrées puis kit, puis temps mort du dash, puis retour à la place de départ s'il a
+//! quitté les limites ; puis, les deux déplacés, les actions du Sabre de chacun (garde, fin des
+//! actions minutées, feinte, attaque) ; puis la résolution des coups pour les deux en même temps :
+//! les contacts et leur issue sont tous lus avant le moindre effet, donc le résultat ne dépend
+//! pas de l'ordre des emplacements ; enfin le chrono de la manche.
+//!
+//! Manches (convention de la spec 003). Une touche au pas 100 qui finit la manche (touches à 0,
+//! ou toute touche en mort subite) : arrêt sur image aux pas 101 à 104 ; au pas 105, la manche est
+//! comptée, les touches reviennent à 3, le chrono à 2 700, `round` augmente, les joueurs sont
+//! replacés ; neutre aux pas 105 à 128, combat au pas 129. Si la manche finit le match, la phase
+//! passe à `Over` au pas 105 et `ranking()` se remplit. Le chrono baisse de 1 à la fin de chaque
+//! pas de combat ; s'il passe à 0 à la fin du pas 100 (après la résolution des coups), celui qui a
+//! le plus de touches gagne la manche, sans arrêt sur image : au pas 101, la manche est comptée et
+//! les joueurs replacés, neutre aux pas 101 à 124, combat au pas 125 (ou `Over` au pas 101). À
+//! égalité, mort subite. Une touche au dernier pas du chrono compte d'abord ; le chrono est jugé
+//! à la fin de son arrêt sur image (pas 105). Manche nulle (deux touches au même pas qui mettent
+//! les deux à 0, ou deux touches au même pas en mort subite) : comme une manche finie, mais
+//! personne ne marque, `round` n'augmente pas et `last_round_winner` vaut 255.
+//!
+//! Aucun champ n'est ajouté pour les manches : une manche finie se lit dans l'état (touches à 0,
+//! mort subite, chrono à 0 hors de la mort subite), et le classement dans `rounds_won`.
 //!
 //! Compter les images (convention de la spec 003) : dash déclenché au pas 100, dash aux pas 100
 //! à 108, temps mort aux pas 109 à 114 ; un dash-saut qui met fin au dash au pas 104 donne un
@@ -46,6 +62,7 @@ use crate::rng::Rng;
 use crate::sandbox::move_player;
 use crate::{MiniGame, UNITS_PER_PIXEL};
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 
 /// Kit values of the sabre duel: a dash cooldown of 60 images, 1 s (ADR 0009 point 3,
 /// criterion 6).
@@ -95,6 +112,9 @@ const CLASH_PUSH: i32 = 150 * UNITS_PER_PIXEL;
 
 /// Hit stop after a touch: steps 101 to 104 for a touch at step 100 (criterion 19, convention).
 const HIT_STOP_STEPS: u32 = 4;
+
+/// Rounds won that win the match (criterion 25).
+const ROUNDS_TO_WIN: u8 = 3;
 
 /// `last_round_winner` before the first round won, or after a drawn round.
 const NO_SLOT: u8 = 255;
@@ -177,7 +197,8 @@ pub struct MatchView {
     /// 2 700 at the start of a round.
     pub round_steps_left: u16,
     pub sudden_death: bool,
-    /// Slot, 255 = none yet or drawn round.
+    /// Slot, 255 = none yet or drawn round. (H) In the `Over` phase, the winner of the last
+    /// round, so the winner of the match (a drawn round never ends it).
     pub last_round_winner: u8,
 }
 
@@ -409,8 +430,8 @@ impl Sabre {
                 }
                 Outcome::Touch => {
                     let d = &mut self.fighters[defender];
-                    // task 4: a touch that brings `touches_left` to 0 ends the round. Until
-                    // then, the touches stop at 0 and the fight goes on.
+                    // A touch that brings `touches_left` to 0 ends the round, at the end of the
+                    // hit stop (`end_hit_stop`). A fighter always has a touch left while fighting.
                     d.touches_left = d.touches_left.saturating_sub(1);
                     d.hit_at = step;
                     touched = true;
@@ -429,6 +450,120 @@ impl Sabre {
             self.phase_since = step + 1;
         }
     }
+
+    /// The slot with more touches left, `None` on a tie.
+    fn leader(&self) -> Option<usize> {
+        match self.fighters[0]
+            .touches_left
+            .cmp(&self.fighters[1].touches_left)
+        {
+            Ordering::Greater => Some(0),
+            Ordering::Less => Some(1),
+            Ordering::Equal => None,
+        }
+    }
+
+    /// End of the hit stop, at `step` (105 for a touch at step 100). A touch that brings a
+    /// fighter to 0, or any touch in sudden death, ends the round (criteria 25 and 26): the
+    /// fighter with more touches left wins it, and a tie is a drawn round (criterion 27, H: two
+    /// touches at the same step that bring both to 0, or two touches at the same step in sudden
+    /// death). Otherwise, after a touch at the last step of the clock, the clock is judged now
+    /// (edge case "the touch counts, then the clock is judged"): the leader wins the round, a tie
+    /// starts the sudden death. Then, unless the match is over, both go back to their starts
+    /// and the neutral phase begins.
+    fn end_hit_stop(&mut self, step: u32) {
+        let round_over = self.sudden_death || self.fighters.iter().any(|f| f.touches_left == 0);
+        if round_over || self.round_steps_left == 0 {
+            match self.leader() {
+                None if !round_over => {
+                    // (H) The sudden death starts at the replacement, with no pause of its own.
+                    self.sudden_death = true;
+                }
+                winner => {
+                    if self.count_round(winner, step) {
+                        return;
+                    }
+                }
+            }
+        }
+        self.restart(step);
+    }
+
+    /// End of the round on the clock, at `step` (101 when the clock reached 0 at the end of step
+    /// 100), with no hit stop (convention). A tie never gets here: it started the sudden death
+    /// when the clock reached 0. (H) The actions in progress are cancelled, as by a touch.
+    fn end_on_clock(&mut self, step: u32) {
+        for fighter in &mut self.fighters {
+            fighter.set_neutral(step);
+        }
+        if !self.count_round(self.leader(), step) {
+            self.restart(step);
+        }
+    }
+
+    /// Counts a round at `step`: won by `winner`, or drawn (`None`). Returns true when it ends
+    /// the match: the phase is then `Over` from `step` and `ranking()` is filled (criterion 25).
+    /// (H) In `Over`, everything else stays as at the end of the round: the touches, `round`,
+    /// the clock and `sudden_death` are not reset, nobody is replaced, and `last_round_winner`
+    /// is the winner of the match. Otherwise the next round (or the drawn round, replayed)
+    /// starts: 3 touches each, the clock at 2 700, no sudden death, and `round` goes up unless
+    /// the round was drawn (criterion 27, convention).
+    fn count_round(&mut self, winner: Option<usize>, step: u32) -> bool {
+        match winner {
+            Some(slot) => {
+                let fighter = &mut self.fighters[slot];
+                fighter.rounds_won += 1;
+                self.last_round_winner = if slot == 0 { 0 } else { 1 };
+                if fighter.rounds_won >= ROUNDS_TO_WIN {
+                    self.phase = MatchPhase::Over;
+                    self.phase_since = step;
+                    return true;
+                }
+                self.round += 1;
+            }
+            None => self.last_round_winner = NO_SLOT,
+        }
+        for fighter in &mut self.fighters {
+            fighter.touches_left = TOUCHES;
+        }
+        self.round_steps_left = ROUND_STEPS;
+        self.sudden_death = false;
+        false
+    }
+
+    /// Both fighters back at their starts at `step` (H: the sheet says "pushed 400 px apart"),
+    /// and the neutral phase of 24 images begins.
+    fn restart(&mut self, step: u32) {
+        for (slot, fighter) in self.fighters.iter_mut().enumerate() {
+            fighter.replace(slot, step);
+        }
+        self.phase = MatchPhase::Neutral;
+        self.phase_since = step;
+    }
+
+    /// The clock of the round, at the end of a fighting step, after the hits (criterion 26):
+    /// it goes down by 1, and stops in sudden death. When it reaches 0 with the fighters tied,
+    /// the sudden death starts at once, with no pause (H); with a leader, the round is counted
+    /// at the next step (`end_on_clock`). After a touch at this step, the clock is judged at the
+    /// end of the hit stop instead (`end_hit_stop`).
+    fn tick_clock(&mut self) {
+        if self.sudden_death || self.round_steps_left == 0 {
+            return;
+        }
+        self.round_steps_left -= 1;
+        if self.round_steps_left == 0
+            && self.phase == MatchPhase::Fighting
+            && self.leader().is_none()
+        {
+            self.sudden_death = true;
+        }
+    }
+}
+
+/// Steps from `since` to `step`, 0 when `since` is after `step` (`phase_since` and
+/// `action_since` may be the step after the one shown).
+fn elapsed(step: u32, since: u32) -> u32 {
+    step.saturating_sub(since)
 }
 
 #[cfg(test)]
@@ -458,23 +593,26 @@ impl MiniGame for Sabre {
         self.step += 1;
         let step = self.step;
 
-        // Phase changes due at this step. The hit stop lasts 4 images, then both fighters go
-        // back to their starts (H: the sheet says "pushed 400 px apart") and the neutral phase
-        // begins; it lasts 24 images.
-        if self.phase == MatchPhase::HitStop && step - self.phase_since >= HIT_STOP_STEPS {
-            for (slot, fighter) in self.fighters.iter_mut().enumerate() {
-                fighter.replace(slot, step);
-            }
-            self.phase = MatchPhase::Neutral;
-            self.phase_since = step;
+        // Phase changes due at this step. The hit stop lasts 4 images; at its end, the round or
+        // the match may end, then both fighters go back to their starts and the neutral phase
+        // begins; it lasts 24 images. A clock that reached 0 at the end of the last step, with a
+        // leader, ends the round now, with no hit stop.
+        if self.phase == MatchPhase::HitStop && elapsed(step, self.phase_since) >= HIT_STOP_STEPS {
+            self.end_hit_stop(step);
+        } else if self.phase == MatchPhase::Fighting
+            && self.round_steps_left == 0
+            && !self.sudden_death
+        {
+            self.end_on_clock(step);
         }
-        if self.phase == MatchPhase::Neutral && step - self.phase_since >= NEUTRAL_STEPS {
+        if self.phase == MatchPhase::Neutral && elapsed(step, self.phase_since) >= NEUTRAL_STEPS {
             self.phase = MatchPhase::Fighting;
             self.phase_since = step;
         }
 
         if self.phase != MatchPhase::Fighting {
-            // The kit does not run, the inputs are ignored, nothing to interpolate.
+            // The kit does not run, the inputs are ignored, nothing to interpolate. After the
+            // end of the match (`Over`), only the step goes on (H).
             for fighter in &mut self.fighters {
                 fighter.body.prev_pos = fighter.body.pos;
             }
@@ -493,7 +631,8 @@ impl MiniGame for Sabre {
         }
         // The hits, resolved for both at once.
         self.resolve_hits(resting, step);
-        // Task 4: the clock of the round.
+        // Then the clock of the round, after the hits of this step.
+        self.tick_clock();
     }
 
     fn step(&self) -> u32 {
@@ -506,9 +645,16 @@ impl MiniGame for Sabre {
         sum.finish()
     }
 
-    /// Empty until the end of the match (task 4).
+    /// Empty until the end of the match, then `[1, 2]` or `[2, 1]` (criterion 25, ADR 0009
+    /// point 10): read from `rounds_won`, the winner of the match has more rounds.
     fn ranking(&self) -> Vec<u8> {
-        Vec::new()
+        if self.phase != MatchPhase::Over {
+            return Vec::new();
+        }
+        let won = [self.fighters[0].rounds_won, self.fighters[1].rounds_won];
+        (0..Self::PLAYERS)
+            .map(|slot| 1 + u8::from(won[1 - slot] > won[slot]))
+            .collect()
     }
 }
 
@@ -687,9 +833,10 @@ impl Fighter {
         self.action_end = 0;
     }
 
-    /// Replacement at `step` (after a touch): a fresh body at the start of `slot`. (H) The rest
-    /// after a dash goes back to 0 with the other cooldowns; the guard, the score and the
-    /// signals are kept, and the action is already neutral since the touch.
+    /// Replacement at `step` (after a touch, or for a new round): a fresh body at the start of
+    /// `slot`. (H) The rest after a dash goes back to 0 with the other cooldowns; the guard, the
+    /// score and the signals are kept, and the action is already neutral since the touch or the
+    /// end of the round on the clock.
     fn replace(&mut self, slot: usize, step: u32) {
         self.body = start_body(slot, step);
         self.dash_rest_left = 0;

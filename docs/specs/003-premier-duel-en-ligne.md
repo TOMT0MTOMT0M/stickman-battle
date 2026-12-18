@@ -149,7 +149,7 @@ En phase `HitStop`, `Neutral` ou `Over`, le kit ne tourne pas, les entrées sont
 ## Tests attendus
 
 - **Unitaires**, `crates/sb_sim` : un test par critère de 1 à 27 et par cas limite de simulation, chaque fenêtre testée à sa dernière image valable et à la suivante avec les numéros de pas de la convention, règles horizontales testées dans les deux sens, et les tests d'échange du critère 24.
-- **Déterminisme**, `crates/sb_sim/tests/` : Sabre sur 3 600 pas d'entrées tirées, deux exécutions identiques, clone au milieu puis reprise, sommes figées à la tâche 4 ; les tests du bac à sable ne changent pas.
+- **Déterminisme**, `crates/sb_sim/tests/` : Sabre sur 3 600 pas d'entrées tirées, deux exécutions identiques, clone au milieu puis reprise ; et une partie longue de 10 800 pas qui enchaîne plusieurs matchs (il faut 2 700 pas de combat dans une manche pour une fin au chrono), dont les sommes sont figées à la tâche 4 (`FROZEN_SABRE_RUN`) et qui traverse chaque règle, compteurs à l'appui ; les tests du bac à sable ne changent pas.
 - **Replays**, `crates/sb_replay` : critères 10 et 28.
 - **Session**, `crates/sb_net/tests/` : critères 29 à 41. Ce sont les tests principaux du jalon ; la CI les lance en debug et en release.
 - **Pont**, `crates/sb_godot` : critères 44, 47, 50 et 51 et les cas limites marqués « test du pont », en fonctions pures ou avec le transport en mémoire, sans Godot.
