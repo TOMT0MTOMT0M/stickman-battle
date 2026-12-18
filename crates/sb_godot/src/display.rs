@@ -9,6 +9,7 @@ use crate::game_loop::StepError;
 use crate::host::{Host, Shown, Start};
 use crate::input_reader::InputReader;
 use crate::recording;
+use crate::sabre_display;
 use crate::skeleton;
 use crate::view::{self, Px, PxRect};
 
@@ -74,7 +75,8 @@ impl SimDisplay {
     /// 3 récupération, 4 parade, 5 parade ratée, 6 désarmé), `action_since`, `attack_level`
     /// (comme `guard`), `touches_left`, `rounds_won`, `hit_at`, `blocked_at`, `parried_at`,
     /// `clashed_at`, `dash_rest_left`, `dash_cooldown_max`. Vide hors du Sabre ou pour un joueur
-    /// inconnu. Lecture seule : le dessin du sabre, des barres et des gardes est à la tâche 11.
+    /// inconnu. Lecture seule ; le dessin (sabre, barre, flash, textes) lit `player_skeleton`,
+    /// `player_touch_bar`, `player_hit_flash` et `sabre_hud`.
     #[func]
     fn fighter_view(&self, slot: i64) -> VarDictionary {
         let mut d = VarDictionary::new();
@@ -615,7 +617,75 @@ impl SimDisplay {
             return VarDictionary::new();
         };
         let feet = view::interpolated_pos(&v, self.alpha());
-        skeleton_to_dict(&skeleton::skeleton(&a), feet)
+        let mut sk = skeleton::skeleton(&a);
+        // Au Sabre, les bras tiennent la lame (`sabre_display.rs`) : le corps reste celui du kit.
+        let blade = self.fighter_of(slot).map(|f| {
+            let step = self.game().map_or(0, |g| g.step());
+            sabre_display::arm_sabre(&mut sk, a.right, &f, sabre_display::airborne(v.pose), step)
+        });
+        let mut d = skeleton_to_dict(&sk, feet);
+        if let Some(b) = blade {
+            d.set("blade", &polyline(&[b.hilt, b.tip], feet).to_variant());
+            d.set("crossguard", &polyline(&b.crossguard, feet).to_variant());
+            d.set("blade_width", sabre_display::BLADE_WIDTH);
+        }
+        d
+    }
+
+    /// Flash blanc d'une image sur le joueur touché (critère 43) : vrai au pas où la touche est
+    /// reçue (`FighterView::hit_at`). Faux hors du Sabre.
+    #[func]
+    fn player_hit_flash(&self, slot: i64) -> bool {
+        let step = self.game().map_or(0, |g| g.step());
+        self.fighter_of(slot)
+            .is_some_and(|f| sabre_display::hit_flash(&f, step))
+    }
+
+    /// Barre de touches du joueur `slot`, aux coordonnées AFFICHÉES : `filled` et `empty` (listes
+    /// de `PackedVector2Array` à deux points) et `width`. Vide hors du Sabre.
+    #[func]
+    fn player_touch_bar(&self, slot: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let (Some(v), Some(f)) = (self.view_of(slot), self.fighter_of(slot)) else {
+            return d;
+        };
+        let feet = view::interpolated_pos(&v, self.alpha());
+        let (mut filled, mut empty) = (VarArray::new(), VarArray::new());
+        for s in sabre_display::touch_bar(f.touches_left) {
+            let line = polyline(&[s.a, s.b], feet).to_variant();
+            if s.filled {
+                filled.push(&line);
+            } else {
+                empty.push(&line);
+            }
+        }
+        d.set("filled", &filled.to_variant());
+        d.set("empty", &empty.to_variant());
+        d.set("width", skeleton::STROKE);
+        d
+    }
+
+    /// Textes du match (critère 43), vides hors du Sabre : `score_0`, `score_1` (manches
+    /// gagnées), `round_text`, `clock` (chrono, ou « MORT SUBITE »), `banner` (grand texte au
+    /// milieu, vide le plus souvent) et `banner_slot` (joueur dont la couleur teinte le texte,
+    /// -1 sinon). Lu dans `MatchView` et `FighterView`, rien d'autre.
+    #[func]
+    fn sabre_hud(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(sabre) = self.host.sabre() else {
+            return d;
+        };
+        let h = sabre_display::hud(
+            &sabre.match_view(),
+            &[sabre.fighter_view(0), sabre.fighter_view(1)],
+        );
+        d.set("score_0", i64::from(h.score[0]));
+        d.set("score_1", i64::from(h.score[1]));
+        d.set("round_text", &GString::from(&h.round_text).to_variant());
+        d.set("clock", &GString::from(&h.clock).to_variant());
+        d.set("banner", &GString::from(&h.banner).to_variant());
+        d.set("banner_slot", h.banner_slot.map_or(-1, |s| s as i64));
+        d
     }
 
     /// Squelette d'une pose donnée, relatif au milieu des pieds (même code que
@@ -678,6 +748,13 @@ impl SimDisplay {
         let game = self.game()?;
         let slot = usize::try_from(slot).ok()?;
         (slot < game.player_count()).then(|| game.view(slot))
+    }
+
+    /// La vue du combattant `slot`, au Sabre seulement.
+    fn fighter_of(&self, slot: i64) -> Option<sb_sim::FighterView> {
+        let sabre = self.host.sabre()?;
+        let slot = usize::try_from(slot).ok()?;
+        (slot < sb_sim::Sabre::PLAYERS).then(|| sabre.fighter_view(slot))
     }
 
     /// Ce qu'il faut pour dessiner `slot`, lu sur le dernier pas.

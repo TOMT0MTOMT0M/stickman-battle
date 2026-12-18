@@ -65,6 +65,10 @@ Tom a demandé d'enchaîner le jalon 3 sans attendre. La fiche du Sabre ne tranc
 | Replacement après une touche | Le temps mort du dash revient aussi à 0, comme les recharges ; garde, score et signaux gardés | Temps mort gardé |
 | Saut mural au pas suivant un bloc contre un mur | Vaut en l'air et hors dash : au sol le kit donne un saut normal, et pendant un dash le kit refuse le saut mural (règles du kit, non modifiées) | Changer le kit pour le Sabre |
 | Après la fin du match | La simulation ne fait plus qu'avancer son compteur | — |
+| Affichage du Sabre : poses du corps | Le corps garde la pose du kit ; seuls les bras et la lame changent. Le guide de style demande une garde basse accroupie, un corps armé, un recul à la parade et un buste en arrière au désarmé : rien de cela n'est dessiné | Poses du corps du Sabre, à faire avec le kit d'animation que Tom choisira |
+| Texte « MANCHE n » | Montré en phase neutre seulement quand les deux joueurs ont toutes leurs touches (le neutre suit aussi chaque touche) | Montré à chaque neutre, ou déclenché par un signal de la simulation |
+| Couleur de la lame | Gris acier pour les deux joueurs ; le corps garde la couleur du joueur | Lame à la couleur du joueur |
+| Flash blanc de la touche | Un pas de simulation, au pas de la touche (`hit_at` = pas affiché) | Une image affichée exacte, ou quelques pas |
 
 ## Joueur déconnecté (question ouverte depuis le jalon 2)
 

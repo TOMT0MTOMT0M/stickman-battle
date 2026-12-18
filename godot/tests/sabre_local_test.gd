@@ -91,6 +91,31 @@ func _run() -> void:
 	_check(m["round"] == 1 and m["round_steps_left"] > 0, "round 1 at the start: %s" % m)
 	_check(sim.player_recharge_fill(0) == 1.0, "the dash bar is full at the start")
 
+	# Affichage (critère 43) : tout vient des vues, au début d'une manche neuve.
+	var sk0 := sim.player_skeleton(0)
+	var sk1 := sim.player_skeleton(1)
+	_check(sk0.has("blade") and sk1.has("blade") and sk0["blade"].size() == 2,
+			"each fighter holds a blade")
+	_check(sk0["blade"][1].x > sk0["blade"][0].x and sk1["blade"][1].x < sk1["blade"][0].x,
+			"the blades point where the fighters look")
+	_check(sim.preview_skeleton(0, true, 0, -1, Vector2i.ZERO).get("blade") == null,
+			"no blade outside the sabre views")
+	var bar := sim.player_touch_bar(0)
+	_check(bar["filled"].size() == 3 and bar["empty"].is_empty(), "3 full touch segments")
+	_check(not sim.player_hit_flash(0) and not sim.player_hit_flash(1), "no flash before any touch")
+	var hud := sim.sabre_hud()
+	_check(hud["score_0"] == 0 and hud["score_1"] == 0 and hud["banner_slot"] == -1,
+			"score 0-0: %s" % hud)
+	_check(hud["clock"] == "0:45" and hud["round_text"] == "MANCHE 1", "round 1 clock: %s" % hud)
+	_check(main._sabre_hud != null, "the HUD node exists")
+	# Pas de rouge-orangé (danger) ni de jaune (objectif) dans les couleurs du Sabre : teinte hors
+	# de 345 à 70 degrés, ou presque grise.
+	for color: Color in [main.BLADE, main.HIT_FLASH, main.TOUCH_LOST, main._sabre_hud.TEXT,
+			main._sabre_hud.DIM, SimDisplay.slot_color(0), SimDisplay.slot_color(1)]:
+		var hue := color.h * 360.0
+		_check(color.s < 0.15 or (hue > 70.0 and hue < 345.0),
+				"color %s is not danger or objective" % color.to_html())
+
 	# Le joueur 1 reçoit l'entrée, le joueur 2 rien.
 	sim.test_set_input(1, 0, 0, 0)
 	for i in 120:

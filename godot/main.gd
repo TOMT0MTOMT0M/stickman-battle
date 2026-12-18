@@ -17,12 +17,19 @@ const BODY_BOX := Color("#8A90A0")
 ## (DASH_FLASH_STEPS, DASH_FLASH_PERIOD). La partie vide est plus sombre pour rester lisible.
 const FLASH_GRAY := Color("#8A90A0")
 const FLASH_GRAY_EMPTY := Color("#505668")
+## Sabre (critère 43). Lame : acier clair, la même pour les deux joueurs (la couleur du joueur
+## reste celle du corps). Flash de touche : blanc pur. Segment de touche perdu : gris sombre.
+## Aucun n'est rouge-orangé (danger) ni jaune (objectif).
+const BLADE := Color("#D9DEE8")
+const HIT_FLASH := Color("#FFFFFF")
+const TOUCH_LOST := Color("#505668")
 ## Repères du fond, tous les GRID_STEP_PX px de simulation : sans eux, sur la piste plate, la
 ## caméra suit le stickman et rien ne montre qu'il avance. Gris sombre d'interface, sans sens de jeu.
 const GRID := Color("#394058")
 const GRID_STEP_PX := 200.0
 const StickmanDraw := preload("res://stickman_draw.gd")
 const RefusalSound := preload("res://refusal_sound.gd")
+const SabreHud := preload("res://sabre_hud.gd")
 
 var _sim := SimDisplay.new()
 var _zoom: float = SimDisplay.display_zoom()
@@ -40,6 +47,8 @@ var _crashed := false
 ## Nombre de sons de refus de dash lancés (lu par les tests).
 var _refusal_sounds_played := 0
 var _sound_player := AudioStreamPlayer.new()
+## Scores, chrono et textes du Sabre, sur le calque d'interface (sabre_hud.gd).
+var _sabre_hud: Node2D
 ## Vitesse horizontale du joueur 0 en px/s, en haut à gauche (F3). Outil de mise au point.
 var _speed_label := Label.new()
 ## Message de F5 (chemin du fichier, ou pourquoi rien n'est écrit), en bas à gauche. Gris
@@ -94,6 +103,9 @@ func _ready() -> void:
 	_banner_label.add_theme_font_size_override("font_size", 28)
 	_banner_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_banner_label)
+	_sabre_hud = SabreHud.new()
+	_sabre_hud.sim = _sim
+	hud.add_child(_sabre_hud)
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_bands.color = BACKGROUND
 	_start_game(0)
@@ -155,6 +167,7 @@ func _process(delta: float) -> void:
 	# force_update_scroll() l'applique tout de suite (sinon elle serait dessinée avec une image
 	# de retard). Le stickman est lu avec le même alpha dans _draw().
 	_update_camera()
+	_sabre_hud.queue_redraw()
 	_speed_label.text = "%d px/s" % roundi(absf(_sim.player_velocity_px(0).x))
 	queue_redraw()
 
@@ -257,8 +270,14 @@ func _draw() -> void:
 		# Pose et taille de boîte du dernier pas, position interpolée (critère 38) : tout est lu
 		# dans le pont, rien n'est décidé ici.
 		_drawn_pose[slot] = _sim.player_pose(slot)
-		StickmanDraw.draw_skeleton(self, _sim.player_skeleton(slot), _sim.slot_color(slot),
-				_sim.slot_far_color(slot))
+		var skeleton := _sim.player_skeleton(slot)
+		# Flash blanc d'une image sur le joueur touché : tout le corps, lame comprise.
+		var hit := _sim.player_hit_flash(slot)
+		StickmanDraw.draw_skeleton(self, skeleton, HIT_FLASH if hit else _sim.slot_color(slot),
+				HIT_FLASH if hit else _sim.slot_far_color(slot))
+		StickmanDraw.draw_blade(self, skeleton, HIT_FLASH if hit else BLADE)
+		StickmanDraw.draw_touch_bar(self, _sim.player_touch_bar(slot), _sim.slot_color(slot),
+				TOUCH_LOST)
 		var flashing := _sim.player_dash_flash_gray(slot)
 		StickmanDraw.draw_recharge_bar(self, _sim.player_recharge_bar_px(slot),
 				_sim.player_recharge_fill(slot), SimDisplay.stroke_px(), _bar_color(slot, flashing),
