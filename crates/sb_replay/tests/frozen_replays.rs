@@ -1,28 +1,43 @@
-//! Replays figés de `sb_replay` (spec 002, tâche 6, critère 17) : un par arène, dans
-//! `tests/data/` (`arena.sbr`, `track.sbr`), à 8 joueurs, avec les entrées de référence
-//! décalées (le joueur `k` joue le replay de référence de la spec 001 avec `k` pas de retard),
-//! la graine du replay de référence et l'intervalle par défaut (60 pas). Leur longueur est celle
-//! de la référence plus 7 pas, pour que le dernier joueur finisse la sienne.
+//! Replays figés de `sb_replay`, dans `tests/data/`.
 //!
-//! Le test lit chaque fichier, le rejoue à l'identique (la CI le lance sous Windows et Linux, en
-//! debug et en release), vérifie que les 8 joueurs passent par les onze poses dans l'arène, puis
-//! que le fichier est octet pour octet ce que redonnerait un enregistrement des mêmes entrées
-//! avec la simulation actuelle : un fichier périmé ne passe pas en silence.
+//! **Bac à sable** (spec 002, tâche 6, critère 17) : un par arène (`arena.sbr`, `track.sbr`),
+//! à 8 joueurs, avec les entrées de référence décalées (le joueur `k` joue le replay de
+//! référence de la spec 001 avec `k` pas de retard), la graine du replay de référence et
+//! l'intervalle par défaut (60 pas). Leur longueur est celle de la référence plus 7 pas, pour
+//! que le dernier joueur finisse la sienne. Le test vérifie que les 8 joueurs passent par les
+//! onze poses dans l'arène.
+//!
+//! **Duel au sabre** (spec 003, tâche 5, critère 28) : `sabre.sbr`, un match entier à 2 joueurs,
+//! intervalle par défaut. Ses entrées viennent du script écrit plus bas (`SABRE_SCRIPT`), une
+//! suite de scènes qui lisent la partie (s'approcher, puis appuyer à des pas fixés) ; aucune
+//! n'est tirée au hasard. Le test vérifie dans les vues, pas après pas, qu'il contient
+//! exactement ce que le script met en scène : des touches, un bloc, une parade réussie suivie
+//! d'un contre, une parade ratée, un choc, une feinte, des manches gagnées aux touches et une au
+//! chrono, puis la fin du match.
+//!
+//! Pour chaque fichier, le test le lit, le rejoue à l'identique (la CI le lance sous Windows et
+//! Linux, en debug et en release ; `replay_check.rs` le passe aussi à `replay-check`), puis
+//! vérifie qu'il est octet pour octet ce que redonnerait un enregistrement des mêmes entrées avec
+//! la simulation actuelle : un fichier périmé ne passe pas en silence.
 //!
 //! **Régénérer** après un changement voulu d'une règle ou d'une valeur, dans cet ordre
 //! (procédure de `SIM_VERSION`, ADR 0002) : monter `sb_sim::SIM_VERSION`, réenregistrer le
 //! replay de référence de `sb_sim` (`SB_SIM_RECORD_REPLAY=1 cargo test -p sb_sim --test
-//! reference_replay`), puis :
+//! reference_replay`), recopier les valeurs figées des parties longues (`FROZEN_LONG_RUN` et
+//! `FROZEN_SABRE_RUN`, que leurs messages d'échec affichent), puis :
 //!
 //! ```text
 //! SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays
 //! ```
 //!
-//! Ce n'est pas un test désactivé : avec la variable, le même test réécrit les fichiers
-//! `tests/data/*.sbr` à partir du replay de référence de `sb_sim`, puis fait toutes les
-//! vérifications habituelles. Seule la valeur `1` enregistre, et jamais quand la variable `CI`
-//! est définie. Les fichiers sont binaires (`*.sbr binary` dans `.gitattributes`) : relire leur
-//! taille et la sortie de `replay-check` plutôt qu'un diff.
+//! Ce n'est pas un test désactivé : avec la variable, les mêmes tests réécrivent les fichiers
+//! `tests/data/*.sbr` (ceux du bac à sable à partir du replay de référence de `sb_sim`, celui du
+//! Sabre à partir du script), puis font toutes les vérifications habituelles. Seule la valeur
+//! `1` enregistre, et jamais quand la variable `CI` est définie. Pour ne réécrire qu'une partie,
+//! filtrer par nom de test (`… --test frozen_replays sabre`). Les fichiers sont binaires
+//! (`*.sbr binary` dans `.gitattributes`) : relire leur taille et la sortie de `replay-check`
+//! plutôt qu'un diff. Si une règle du Sabre change, le script peut ne plus mettre en scène ce
+//! qu'il annonce : le test le dit, et c'est le script qu'il faut ajuster, jamais le fichier.
 //!
 //! Si les règles changent sans régénérer ces fichiers, ce test échoue : la relecture diverge, ou
 //! le fichier n'est plus celui d'un nouvel enregistrement. Le message rappelle la procédure.
@@ -33,18 +48,54 @@ mod common;
 
 use common::{FROZEN_PLAYERS, SESSIONS, frozen_inputs, frozen_path, frozen_recording, reference};
 use sb_replay::{
-    Advance, DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Playback, Replay, ReplayError, Verdict,
+    Advance, DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Playback, Recorder, Replay,
+    ReplayError, Verdict,
 };
-use sb_sim::{ArenaId, Pose, SIM_VERSION};
+use sb_sim::{
+    ArenaId, Button, FighterAction, FighterView, Horizontal, MatchPhase, MiniGame, Pose,
+    SIM_VERSION, Sabre, StepInput, UNITS_PER_PIXEL, Vertical,
+};
 
 /// Environment variable that records the frozen replays again before checking them.
 const RECORD_VAR: &str = "SB_REPLAY_RECORD";
 
 const PROCEDURE: &str = "If the simulation changed on purpose: bump sb_sim::SIM_VERSION \
      (ADR 0002), record the reference replay of sb_sim again (SB_SIM_RECORD_REPLAY=1 cargo test \
-     -p sb_sim --test reference_replay), then the frozen replays of sb_replay \
+     -p sb_sim --test reference_replay), copy the frozen values of the long runs \
+     (FROZEN_LONG_RUN, FROZEN_SABRE_RUN), then the frozen replays of sb_replay \
      (SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays). If not, the \
      simulation changed by mistake: it is no longer deterministic or a rule moved.";
+
+/// True when the frozen replays must be recorded again: only for the exact value 1, and never
+/// in CI, where the frozen files would be rewritten, then compared with themselves.
+fn record_requested() -> bool {
+    let record = std::env::var(RECORD_VAR).is_ok_and(|value| value == "1");
+    assert!(
+        !(record && std::env::var_os("CI").is_some()),
+        "{RECORD_VAR}=1 rewrites the frozen replays: it is refused when CI is set"
+    );
+    record
+}
+
+/// Reads the frozen file `file`, after writing `fresh` there if a recording is requested.
+fn read_frozen(file: &str, fresh: &[u8]) -> (Vec<u8>, Replay) {
+    let path = frozen_path(file);
+    if record_requested() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, fresh).unwrap();
+        println!("recorded {} ({} bytes)", path.display(), fresh.len());
+    }
+    let bytes =
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}. {PROCEDURE}", path.display()));
+    let replay = match Replay::from_bytes(&bytes) {
+        Ok(replay) => replay,
+        Err(error @ ReplayError::SimVersion { .. }) => {
+            panic!("{file}: {error}. {PROCEDURE}")
+        }
+        Err(error) => panic!("{file}: refused ({error}); was it changed by hand?"),
+    };
+    (bytes, replay)
+}
 
 const POSES: [Pose; 11] = [
     Pose::Idle,
@@ -90,13 +141,6 @@ fn play_back_and_cover(file: &str, replay: &Replay) -> Vec<[bool; 11]> {
 
 #[test]
 fn the_frozen_replays_play_back_identical_and_match_a_new_recording() {
-    // Records only for the exact value 1, and never in CI: there, the frozen files would be
-    // rewritten, then compared with themselves.
-    let record = std::env::var(RECORD_VAR).is_ok_and(|value| value == "1");
-    assert!(
-        !(record && std::env::var_os("CI").is_some()),
-        "{RECORD_VAR}=1 rewrites the frozen replays: it is refused when CI is set"
-    );
     for (arena, text_file, file) in SESSIONS {
         let reference = reference(text_file);
         assert_eq!(
@@ -106,22 +150,7 @@ fn the_frozen_replays_play_back_identical_and_match_a_new_recording() {
              {PROCEDURE}"
         );
         let fresh = frozen_recording(&reference).to_bytes();
-        let path = frozen_path(file);
-        if record {
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, &fresh).unwrap();
-            println!("recorded {} ({} bytes)", path.display(), fresh.len());
-        }
-
-        let bytes =
-            std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}. {PROCEDURE}", path.display()));
-        let replay = match Replay::from_bytes(&bytes) {
-            Ok(replay) => replay,
-            Err(error @ ReplayError::SimVersion { .. }) => {
-                panic!("{file}: {error}. {PROCEDURE}")
-            }
-            Err(error) => panic!("{file}: refused ({error}); was it changed by hand?"),
-        };
+        let (bytes, replay) = read_frozen(file, &fresh);
         let header = replay.header();
         assert_eq!(header.game, GameSetup::Sandbox { arena }, "{file}");
         assert_eq!(header.players, FROZEN_PLAYERS, "{file}");
@@ -176,4 +205,389 @@ fn the_frozen_replays_play_back_identical_and_match_a_new_recording() {
             fresh.len()
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Duel au sabre (spec 003, critère 28) : un match entier, joué par un script. Chaque scène part
+// de deux combattants immobiles et neutres, à portée l'un de l'autre (`Scene::Close`), puis
+// appuie à des pas fixés, comptés depuis le début de la scène. Les pas des actions sont ceux de
+// la convention de la spec 003 : préparation de 9 pas, coup actif de 3, récupération de 15 ;
+// fenêtre de parade de 7, parade ratée de 18 ; désarmé 24 ; feinte + 6.
+
+/// The frozen replay of the sabre duel.
+const SABRE_FILE: &str = "sabre.sbr";
+
+/// Seed of the frozen sabre match.
+const SABRE_SEED: u64 = 0x5eed_5ab4_e000_0028;
+
+/// Gap between the two fighters (their `pos.x`, middles of the feet) under which they stop
+/// walking towards each other. Once stopped, a hit reaches the other one: its zone goes 110 px
+/// ahead of the middle of the body, and the other body is 28 px wide.
+const CLOSE_GAP_PX: i32 = 100;
+
+/// Steps played in the `Over` phase, where `advance` only counts the steps (criterion 25).
+const AFTER_OVER: u32 = 60;
+
+/// The script ends well before: beyond, a scene is stuck (a rule changed under it).
+const SABRE_MAX_STEPS: u32 = 6000;
+
+#[derive(Clone, Copy, Debug)]
+enum Key {
+    /// Action pressed (an attack), at one step.
+    Action,
+    /// Defense pressed without a direction (a parry), at one step.
+    Parry,
+    /// Down held (low guard), from the step of the press to `until` included.
+    Down { until: u32 },
+}
+
+/// A key of `slot`, `at` steps after the start of its scene.
+#[derive(Clone, Copy, Debug)]
+struct Press {
+    slot: usize,
+    at: u32,
+    key: Key,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Scene {
+    /// No input until the fight, then both walk towards each other until the gap is at most
+    /// `CLOSE_GAP_PX`, and stand until both are still, neutral and out of a rest.
+    Close,
+    /// `steps` steps with only these presses.
+    Timed {
+        steps: u32,
+        presses: &'static [Press],
+    },
+    /// No input until this round starts: the clock of the round runs out.
+    UntilRound(u8),
+    /// No input until the match is over, then `AFTER_OVER` steps.
+    Over,
+}
+
+const fn press(slot: usize, at: u32, key: Key) -> Press {
+    Press { slot, at, key }
+}
+
+/// Slot 0 attacks high; slot 1, neutral with its guard high, blocks at 9 (criterion 17).
+const BLOCK: Scene = Scene::Timed {
+    steps: 30,
+    presses: &[press(0, 0, Key::Action)],
+};
+
+/// Both attack high at the same step: their hits are active together from 9, a clash
+/// (criterion 23).
+const CLASH: Scene = Scene::Timed {
+    steps: 30,
+    presses: &[press(0, 0, Key::Action), press(1, 0, Key::Action)],
+};
+
+/// Slot 1 parries with nothing to parry: window from 0 to 6, missed parry from 7 to 24
+/// (criterion 22). Slot 0 attacks at 5: its hit, from 14, touches slot 1, which cannot block.
+const MISSED_PARRY: Scene = Scene::Timed {
+    steps: 20,
+    presses: &[press(1, 0, Key::Parry), press(0, 5, Key::Action)],
+};
+
+/// Slot 0 attacks high, then holds Down from 4: a feint (criterion 13), preparation up to 14,
+/// a low hit from 15 against the high guard of slot 1: a touch.
+const FEINT: Scene = Scene::Timed {
+    steps: 20,
+    presses: &[
+        press(0, 0, Key::Action),
+        press(0, 4, Key::Down { until: 19 }),
+    ],
+};
+
+/// Slot 1 attacks (hit from 9); slot 0 parries at 3 (window from 3 to 9): parried at 9, slot 1
+/// disarmed from 10 to 33. Slot 0 counters at 10: its hit, from 19, touches (criterion 21).
+const PARRY_COUNTER: Scene = Scene::Timed {
+    steps: 25,
+    presses: &[
+        press(1, 0, Key::Action),
+        press(0, 3, Key::Parry),
+        press(0, 10, Key::Action),
+    ],
+};
+
+/// Slot 1 holds its guard low; slot 0 attacks high: a touch at 9.
+const TOUCH: Scene = Scene::Timed {
+    steps: 15,
+    presses: &[
+        press(1, 0, Key::Down { until: 14 }),
+        press(0, 0, Key::Action),
+    ],
+};
+
+/// The match of the frozen replay, won 3 rounds to 0 by slot 0.
+const SABRE_SCRIPT: [Scene; 20] = [
+    // Round 1, won on touches: a block, a clash, then 3 touches on slot 1 (after a missed
+    // parry, after a feint, and the counter of a parry).
+    Scene::Close,
+    BLOCK,
+    Scene::Close,
+    CLASH,
+    Scene::Close,
+    MISSED_PARRY,
+    Scene::Close,
+    FEINT,
+    Scene::Close,
+    PARRY_COUNTER,
+    // Round 2, won on the clock: one touch, then nobody attacks until the clock runs out.
+    Scene::Close,
+    TOUCH,
+    Scene::UntilRound(3),
+    // Round 3 and the end of the match: 3 touches.
+    Scene::Close,
+    TOUCH,
+    Scene::Close,
+    TOUCH,
+    Scene::Close,
+    TOUCH,
+    Scene::Over,
+];
+
+const PRESSED: Button = Button {
+    pressed: true,
+    held: true,
+};
+
+/// The inputs of a scene, `offset` steps after its start, before the next step of `game`;
+/// `None` when the scene is over.
+fn scene_inputs(scene: Scene, offset: u32, game: &Sabre) -> Option<[StepInput; 2]> {
+    let idle = [StepInput::default(); 2];
+    let m = game.match_view();
+    match scene {
+        Scene::Close => {
+            if m.phase != MatchPhase::Fighting {
+                return Some(idle);
+            }
+            let gap = game.player_view(1).pos.x - game.player_view(0).pos.x;
+            assert!(
+                gap > 0,
+                "the fighters crossed while closing in: a rule of the sabre changed. {PROCEDURE}"
+            );
+            if gap > CLOSE_GAP_PX * UNITS_PER_PIXEL {
+                let mut inputs = idle;
+                inputs[0].direction.horizontal = Horizontal::Right;
+                inputs[1].direction.horizontal = Horizontal::Left;
+                return Some(inputs);
+            }
+            let settled = (0..2).all(|slot| {
+                let fighter = game.fighter_view(slot);
+                game.player_view(slot).vel.x == 0
+                    && fighter.action == FighterAction::Neutral
+                    && fighter.dash_rest_left == 0
+            });
+            (!settled).then_some(idle)
+        }
+        Scene::Timed { steps, presses } => (offset < steps).then(|| {
+            let mut inputs = idle;
+            for press in presses {
+                let input = &mut inputs[press.slot];
+                match press.key {
+                    Key::Action if offset == press.at => input.action = PRESSED,
+                    Key::Parry if offset == press.at => input.defense = PRESSED,
+                    Key::Down { until } if (press.at..=until).contains(&offset) => {
+                        input.direction.vertical = Vertical::Down;
+                    }
+                    _ => {}
+                }
+            }
+            inputs
+        }),
+        Scene::UntilRound(round) => (m.round < round).then_some(idle),
+        Scene::Over => (m.phase != MatchPhase::Over || game.step() < m.phase_since + AFTER_OVER)
+            .then_some(idle),
+    }
+}
+
+/// The inputs of the frozen sabre match, step by step: the script reads the game.
+struct Script {
+    scene: usize,
+    /// Step of `game` when the current scene started.
+    start: u32,
+}
+
+impl Script {
+    /// The inputs of the next step of `game`; `None` once the script is over.
+    fn inputs(&mut self, game: &Sabre) -> Option<[StepInput; 2]> {
+        loop {
+            let scene = *SABRE_SCRIPT.get(self.scene)?;
+            if let Some(inputs) = scene_inputs(scene, game.step() - self.start, game) {
+                return Some(inputs);
+            }
+            self.scene += 1;
+            self.start = game.step();
+        }
+    }
+}
+
+fn sabre_header() -> Header {
+    Header {
+        game: GameSetup::Sabre,
+        players: 2,
+        seed: SABRE_SEED,
+        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+    }
+}
+
+/// What the frozen sabre replay must be with the current simulation: the script played and
+/// recorded step by step, as a game would.
+fn sabre_recording() -> Replay {
+    let mut game = Sabre::new(2, SABRE_SEED);
+    let mut recorder = Recorder::new(sabre_header()).unwrap();
+    let mut script = Script { scene: 0, start: 0 };
+    while let Some(inputs) = script.inputs(&game) {
+        assert!(
+            game.step() < SABRE_MAX_STEPS,
+            "the script of {SABRE_FILE} is stuck in scene {} ({:?}): a rule of the sabre \
+             changed. If it changed on purpose, adjust the script. {PROCEDURE}",
+            script.scene,
+            SABRE_SCRIPT[script.scene]
+        );
+        game.advance(&inputs);
+        recorder
+            .record(game.step(), &inputs, game.checksum())
+            .unwrap();
+    }
+    recorder.finish()
+}
+
+/// What the frozen sabre match goes through, counted in the views step by step. The counts of
+/// the fighters are per fighter (a clash counts twice).
+#[derive(Debug, Default, PartialEq, Eq)]
+struct SabreSeen {
+    touches: u32,
+    blocks: u32,
+    parries: u32,
+    /// Touches on a disarmed fighter.
+    counters: u32,
+    missed_parries: u32,
+    clashes: u32,
+    feints: u32,
+    rounds_on_touches: u32,
+    rounds_on_clock: u32,
+    matches_over: u32,
+    /// Steps played in the `Over` phase, after the one where it starts.
+    steps_after_over: u32,
+}
+
+impl SabreSeen {
+    /// Counts the step from `before` to `after`.
+    fn count(&mut self, before: &Sabre, after: &Sabre) {
+        let t = after.step();
+        let (m_before, m_after) = (before.match_view(), after.match_view());
+        let fighters =
+            |game: &Sabre| -> [FighterView; 2] { [game.fighter_view(0), game.fighter_view(1)] };
+        let (f_before, f_after) = (fighters(before), fighters(after));
+        for (was, now) in f_before.iter().zip(&f_after) {
+            let touched = now.hit_at == t && was.hit_at != t;
+            self.touches += u32::from(touched);
+            self.counters += u32::from(touched && was.action == FighterAction::Disarmed);
+            self.blocks += u32::from(now.blocked_at == t && was.blocked_at != t);
+            self.parries += u32::from(now.parried_at == t && was.parried_at != t);
+            self.clashes += u32::from(now.clashed_at == t && was.clashed_at != t);
+            self.missed_parries += u32::from(
+                now.action == FighterAction::ParryMissed
+                    && was.action != FighterAction::ParryMissed,
+            );
+            self.feints += u32::from(
+                now.action == FighterAction::Preparation
+                    && was.action == FighterAction::Preparation
+                    && now.action_since != was.action_since,
+            );
+        }
+        let won = |views: &[FighterView; 2]| -> u32 {
+            views.iter().map(|v| u32::from(v.rounds_won)).sum()
+        };
+        if won(&f_after) > won(&f_before) {
+            match m_before.phase {
+                MatchPhase::HitStop => self.rounds_on_touches += 1,
+                MatchPhase::Fighting => self.rounds_on_clock += 1,
+                phase => panic!("step {t}: a round won in the {phase:?} phase"),
+            }
+        }
+        if m_after.phase == MatchPhase::Over {
+            if m_before.phase == MatchPhase::Over {
+                self.steps_after_over += 1;
+            } else {
+                self.matches_over += 1;
+            }
+        }
+    }
+}
+
+/// What the script stages, and what the frozen sabre replay must show (criterion 28).
+const SABRE_EXPECTED: SabreSeen = SabreSeen {
+    touches: 7,
+    blocks: 1,
+    parries: 1,
+    counters: 1,
+    missed_parries: 1,
+    clashes: 2,
+    feints: 1,
+    rounds_on_touches: 2,
+    rounds_on_clock: 1,
+    matches_over: 1,
+    steps_after_over: AFTER_OVER,
+};
+
+// Critère 28 : le replay figé du Sabre se rejoue à l'identique ; il contient, lu dans les vues,
+// exactement ce que le script met en scène, jusqu'à la fin du match ; il est octet pour octet
+// l'enregistrement du script avec la simulation actuelle.
+#[test]
+fn the_frozen_sabre_replay_plays_back_identical_and_goes_through_the_rules() {
+    let fresh = sabre_recording().to_bytes();
+    let (bytes, replay) = read_frozen(SABRE_FILE, &fresh);
+    assert_eq!(*replay.header(), sabre_header(), "{SABRE_FILE}");
+
+    let mut playback = Playback::from_replay(replay.clone()).unwrap();
+    let mut seen = SabreSeen::default();
+    loop {
+        let before = playback.game().as_sabre().unwrap().clone();
+        match playback.advance() {
+            Advance::Played { .. } | Advance::Checked { .. } => {}
+            Advance::Diverged(divergence) => panic!(
+                "{SABRE_FILE}: the frozen replay diverges with the current simulation: \
+                 {divergence}.\n{PROCEDURE}"
+            ),
+            Advance::Over => break,
+        }
+        let game = playback.game().as_sabre().unwrap();
+        seen.count(&before, game);
+        if game.match_view().phase == MatchPhase::Over {
+            assert_eq!(game.ranking(), [1, 2], "step {}", game.step());
+        } else {
+            assert!(game.ranking().is_empty(), "step {}", game.step());
+        }
+    }
+    assert_eq!(playback.verdict(), Some(Verdict::Identical), "{SABRE_FILE}");
+    println!(
+        "{SABRE_FILE}: {seen:?}; {} steps, {} bytes, {} checkpoints",
+        replay.step_count(),
+        bytes.len(),
+        replay.checkpoints().len()
+    );
+
+    let end = playback.game().as_sabre().unwrap();
+    let m = end.match_view();
+    assert_eq!(m.phase, MatchPhase::Over);
+    assert_eq!(m.last_round_winner, 0);
+    assert_eq!(end.fighter_view(0).rounds_won, 3);
+    assert_eq!(end.fighter_view(1).rounds_won, 0);
+    assert_eq!(
+        seen, SABRE_EXPECTED,
+        "{SABRE_FILE}: the match no longer stages what its script announces: if a rule of the \
+         sabre changed on purpose, adjust the script (never the file). {PROCEDURE}"
+    );
+
+    assert!(
+        bytes == fresh,
+        "{SABRE_FILE}: the frozen replay plays back identical, but is not the one a new \
+         recording of the script gives ({} bytes, new recording {} bytes): the script or the \
+         recording changed. {PROCEDURE}",
+        bytes.len(),
+        fresh.len()
+    );
 }
