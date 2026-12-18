@@ -13,6 +13,10 @@
 //! Les messages de GGRS sont portés tels quels, clonés, sans sérialisation. Un message adressé à
 //! un autre identifiant que celui de l'autre bout est jeté et compté.
 //!
+//! Coupure (spec 003, critères 35 et 36) : `MemoryLink::set_cut` coupe un sens ou les deux, puis
+//! rétablit le lien. Un message envoyé vers un bout coupé est jeté et compté, sans tirage : la
+//! suite des pertes tirées ne bouge pas. Les messages déjà en route arrivent quand même.
+//!
 //! La session vit dans un seul fil (feature `sync-send` de GGRS coupée, ADR 0010) : le lien est
 //! partagé par `Rc<RefCell<_>>`.
 
@@ -35,6 +39,18 @@ pub struct LinkSettings {
     pub loss_percent: u8,
 }
 
+/// Ways of a memory link that drop every message sent from the moment it is set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cut {
+    /// Both ways carry messages.
+    #[default]
+    None,
+    /// Messages sent to this end are dropped: it stops receiving, the other end does not.
+    Toward(PeerId),
+    /// Messages are dropped both ways.
+    Both,
+}
+
 /// What a memory link did since it was created.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LinkStats {
@@ -46,6 +62,8 @@ pub struct LinkStats {
     pub delivered: u64,
     /// Messages sent to an address that is not the other end: dropped.
     pub misaddressed: u64,
+    /// Messages sent while their way was cut: dropped, not counted in `sent`.
+    pub cut: u64,
 }
 
 /// The two ends of a memory link and their shared queue. The test keeps it to count tours,
@@ -63,6 +81,7 @@ pub struct MemorySocket {
 struct Link {
     ends: [PeerId; 2],
     settings: LinkSettings,
+    cut: Cut,
     draw: Draw,
     tour: u64,
     /// Order of sending, to keep it among messages due at the same tour.
@@ -93,6 +112,7 @@ impl MemoryLink {
         let shared = Rc::new(RefCell::new(Link {
             ends,
             settings,
+            cut: Cut::None,
             draw: Draw(seed),
             tour: 0,
             next_sequence: 0,
@@ -128,6 +148,23 @@ impl MemoryLink {
         self.shared.borrow().settings
     }
 
+    /// Cuts the ways `cut` names, and restores the others, for the messages sent from now on.
+    /// Panics if `cut` names an identifier that is neither end.
+    pub fn set_cut(&self, cut: Cut) {
+        let mut link = self.shared.borrow_mut();
+        if let Cut::Toward(end) = cut {
+            assert!(
+                link.ends.contains(&end),
+                "{end:?} is not an end of this link"
+            );
+        }
+        link.cut = cut;
+    }
+
+    pub fn cut(&self) -> Cut {
+        self.shared.borrow().cut
+    }
+
     pub fn stats(&self) -> LinkStats {
         self.shared.borrow().stats
     }
@@ -157,6 +194,14 @@ impl NonBlockingSocket<PeerId> for MemorySocket {
         let to = 1 - self.end;
         if *addr != link.ends[to] {
             link.stats.misaddressed += 1;
+            return;
+        }
+        if match link.cut {
+            Cut::None => false,
+            Cut::Toward(end) => end == *addr,
+            Cut::Both => true,
+        } {
+            link.stats.cut += 1;
             return;
         }
         link.stats.sent += 1;
@@ -285,7 +330,8 @@ mod tests {
                 sent: 4,
                 lost: 0,
                 delivered: 4,
-                misaddressed: 0
+                misaddressed: 0,
+                cut: 0,
             }
         );
         assert_eq!(link.in_flight(), 0);
@@ -455,6 +501,79 @@ mod tests {
             link.next_tour();
         }
         assert_eq!(tags(b.receive_all_messages(), A), vec![1]);
+    }
+
+    // Critères 35 et 36 : une coupure d'un sens jette ce qui part vers ce bout, sans tirage ni
+    // toucher à l'autre sens ; les messages déjà en route arrivent ; le lien rétabli porte de
+    // nouveau tout.
+    #[test]
+    fn a_cut_drops_the_messages_sent_its_way_until_restored() {
+        let (link, mut a, mut b) = link(LinkSettings::default(), 1);
+        a.send_to(&message(1), &B);
+        link.set_cut(Cut::Toward(B));
+        assert_eq!(link.cut(), Cut::Toward(B));
+        a.send_to(&message(2), &B);
+        b.send_to(&message(3), &A);
+        link.next_tour();
+        assert_eq!(
+            tags(b.receive_all_messages(), A),
+            vec![1],
+            "sent before the cut"
+        );
+        assert_eq!(
+            tags(a.receive_all_messages(), B),
+            vec![3],
+            "the other way is open"
+        );
+
+        link.set_cut(Cut::Both);
+        a.send_to(&message(4), &B);
+        b.send_to(&message(5), &A);
+        link.next_tour();
+        assert!(b.receive_all_messages().is_empty());
+        assert!(a.receive_all_messages().is_empty());
+
+        link.set_cut(Cut::None);
+        a.send_to(&message(6), &B);
+        b.send_to(&message(7), &A);
+        link.next_tour();
+        assert_eq!(tags(b.receive_all_messages(), A), vec![6]);
+        assert_eq!(tags(a.receive_all_messages(), B), vec![7]);
+        let stats = link.stats();
+        assert_eq!((stats.sent, stats.cut, stats.lost), (4, 3, 0));
+    }
+
+    // Une coupure ne tire rien : la même graine perd les mêmes messages, qu'une coupure ait jeté
+    // des messages entre-temps ou non.
+    #[test]
+    fn a_cut_leaves_the_draw_of_losses_alone() {
+        let settings = LinkSettings {
+            loss_percent: 30,
+            ..LinkSettings::default()
+        };
+        let run = |cut_first: bool| {
+            let (link, mut a, mut b) = link(settings, 5);
+            if cut_first {
+                link.set_cut(Cut::Both);
+                for tag in 0..50 {
+                    a.send_to(&message(tag), &B);
+                }
+                link.set_cut(Cut::None);
+            }
+            for tag in 100..300 {
+                a.send_to(&message(tag), &B);
+            }
+            link.next_tour();
+            tags(b.receive_all_messages(), A)
+        };
+        assert_eq!(run(true), run(false));
+    }
+
+    #[test]
+    #[should_panic(expected = "is not an end of this link")]
+    fn a_cut_toward_an_unknown_end_panics() {
+        let (link, _, _) = link(LinkSettings::default(), 1);
+        link.set_cut(Cut::Toward(PeerId(99)));
     }
 
     #[test]

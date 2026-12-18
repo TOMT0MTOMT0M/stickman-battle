@@ -93,6 +93,8 @@ La fiche du Sabre répond pour les duels : pause automatique, forfait après 60 
 | Steam derrière une feature de compilation `steam` (ADR 0012) | `crates/sb_net/Cargo.toml`, `crates/sb_godot/Cargo.toml` | Dépendance toujours active, bibliothèque Steam copiée à chaque build |
 | Mise en relation sans lobby : identifiant de l'adversaire donné au lancement (`--duel=steam --peer=…`, ou `--duel=udp …` sur la boucle locale) | Spec 003, critères 45 et 55 | Lobby Steam, au jalon 6 |
 | Désynchronisation vérifiée toutes les 10 images ; interruption signalée après 1 s | ADR 0010 | Autres valeurs après mesure |
+| Coupure d'un seul sens : une session bloquée fenêtre pleine passe à « interrompu » après le délai d'interruption et à « déconnecté » après le délai de déconnexion, comptés depuis le début du blocage | ADR 0010, point 3 ; `crates/sb_net/src/session.rs` | Laisser GGRS seul (déconnexion vers 120 s pour le bout qui reçoit encore) ; message de déconnexion explicite entre pairs |
+| Désynchronisation vue d'un seul côté (rapport de somme perdu) : l'autre bout finit en interruption puis déconnexion, et le pont y annonce un forfait | ADR 0010, point 2 | Message de désynchronisation renvoyé jusqu'à accusé de réception |
 | Lissage des corrections en 6 images, pas de lissage au-delà de 96 px ; un son n'est pas rejoué si son pas avance de 8 pas ou moins | ADR 0011 | À régler au premier duel réel |
 | `SIM_VERSION` reste à 2 pendant l'écriture du Sabre (exception écrite à l'ADR 0002, jusqu'au replay figé) | Spec 003, hors périmètre ; ADR 0009 | Une version par jeu |
 | Graine fixe pour le duel en UDP local ; le bac à sable accepte l'arène du Sabre | Spec 003, critères 45 et 2 | Graine échangée ; arène réservée au Sabre |
