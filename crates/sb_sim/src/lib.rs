@@ -12,6 +12,7 @@ mod collision;
 mod geom;
 mod input;
 mod math;
+mod movement;
 mod player;
 mod rng;
 mod sandbox;

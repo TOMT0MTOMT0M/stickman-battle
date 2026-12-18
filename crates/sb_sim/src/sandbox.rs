@@ -1,23 +1,22 @@
 //! Bac à sable du jalon 1, de 1 à 8 joueurs (ADR 0006).
 //!
-//! Le pas suit l'ordre du critère 24 : entrées, dash, vitesse, collisions horizontales puis
-//! verticales, détection des surfaces pour le pas suivant. Il reste en partie factice
-//! (ADR 0006 section 6) : aucune gravité, aucun saut. C'est un échafaudage pour l'affichage :
-//! la tâche 5 retire les points 2, 3 et 6 de l'ADR, la tâche 6 retire le point 4.
+//! Le pas suit l'ordre du critère 24 : entrées, dash, sauts, gravité et vitesse, collisions
+//! horizontales puis verticales, détection des surfaces pour le pas suivant. Depuis la tâche 5,
+//! la course, les sauts et la gravité sont les vrais (`movement.rs`). Le dash reste factice
+//! (ADR 0006 section 6, points 4 et 5) jusqu'à la tâche 6 : il ne déplace pas le stickman.
 
 use alloc::vec::Vec;
 
 use crate::arena::{Arena, ArenaId};
 use crate::checksum::Checksum;
-use crate::collision::{Obstacles, detect_surfaces, move_and_collide};
-use crate::geom::{Rect, Vec2};
+use crate::collision::{Obstacles, detect_surfaces};
+#[cfg(test)]
+use crate::geom::Vec2;
 use crate::input::{Direction, Horizontal, StepInput, Vertical};
-use crate::player::{BODY_HEIGHT, DASH_COOLDOWN_STEPS, Facing, PlayerState, PlayerView, Pose};
+use crate::movement;
+use crate::player::{DASH_COOLDOWN_STEPS, Facing, PlayerState, PlayerView};
 use crate::rng::Rng;
 use crate::{MAX_PLAYERS, MiniGame};
-
-/// Speed of the dummy movement, in units per second: 2 304 units per step.
-const DUMMY_SPEED: i32 = 138_240;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sandbox {
@@ -75,6 +74,32 @@ impl Sandbox {
     }
 }
 
+#[cfg(test)]
+impl Sandbox {
+    pub(crate) fn player(&self, slot: usize) -> &PlayerState {
+        &self.players[slot]
+    }
+
+    pub(crate) fn player_mut(&mut self, slot: usize) -> &mut PlayerState {
+        &mut self.players[slot]
+    }
+
+    /// Puts player `slot` at `pos`, still, remainders at 0, its contacts detected: standing on
+    /// a floor, or at rest in the air as at the apex of a jump.
+    pub(crate) fn place(&mut self, slot: usize, pos: Vec2) {
+        let obstacles = solids_of(self.arena.data());
+        let p = &mut self.players[slot];
+        (p.pos, p.prev_pos, p.vel) = (pos, pos, Vec2::default());
+        (p.rem_x, p.rem_y) = (0, 0);
+        detect_surfaces(p, &obstacles);
+    }
+
+    /// The state of a player as at the first step, `pose_since` = `step`.
+    pub(crate) fn spawned_state(&self, step: u32) -> PlayerState {
+        spawn_player(self.arena.data(), step)
+    }
+}
+
 impl MiniGame for Sandbox {
     fn advance(&mut self, inputs: &[StepInput]) {
         assert_eq!(
@@ -86,7 +111,7 @@ impl MiniGame for Sandbox {
         let step = self.step;
         let arena = self.arena.data();
         for (player, input) in self.players.iter_mut().zip(inputs) {
-            dummy_step(player, input, step, arena);
+            player_step(player, input, step, arena);
         }
     }
 
@@ -105,11 +130,10 @@ impl MiniGame for Sandbox {
     }
 }
 
-/// The solids of an arena, nothing else.
+/// The solids of an arena.
 fn solids_of(arena: &Arena) -> Obstacles<'_> {
     Obstacles {
         solids: arena.solids,
-        enclosure: None,
     }
 }
 
@@ -121,34 +145,18 @@ fn spawn_player(arena: &Arena, step: u32) -> PlayerState {
     player
 }
 
-/// End of a step after the speeds are known (criterion 24): collisions, horizontal then
-/// vertical, surfaces for the next step, then back to the start if the box has left the
-/// bounds. `enclosure` keeps the box inside a frame (dummy step only).
-fn move_player(
-    player: &mut PlayerState,
-    arena: &Arena,
-    enclosure: Option<Rect>,
-    v0: Vec2,
-    v1: Vec2,
-    step: u32,
-) {
-    let obstacles = Obstacles {
-        solids: arena.solids,
-        enclosure,
-    };
-    move_and_collide(player, &obstacles, v0, v1);
-    if !player.body_box().overlaps(&arena.bounds) {
-        *player = spawn_player(arena, step);
-    }
+/// The box no longer overlaps the death limits of the arena.
+fn out_of_bounds(player: &PlayerState, arena: &Arena) -> bool {
+    !player.body_box().overlaps(&arena.bounds)
 }
 
-/// One step of one player: the order of criterion 24, with the dummy rules of ADR 0006
-/// section 6 (numbered as there) in place of the real kit.
-fn dummy_step(player: &mut PlayerState, input: &StepInput, step: u32, arena: &Arena) {
-    // 1. Interpolation start.
+/// One step of one player, in the order of criterion 24. The dash is still the dummy of
+/// ADR 0006 section 6 (points 4 and 5, numbered as there) until task 6.
+fn player_step(player: &mut PlayerState, input: &StepInput, step: u32, arena: &Arena) {
+    // Interpolation start.
     player.prev_pos = player.pos;
 
-    // Inputs. Point 2: facing follows the last horizontal direction.
+    // Inputs: facing follows the last horizontal direction.
     let dir = input.direction;
     match dir.horizontal {
         Horizontal::None => {}
@@ -156,7 +164,8 @@ fn dummy_step(player: &mut PlayerState, input: &StepInput, step: u32, arena: &Ar
         Horizontal::Right => player.facing = Facing::Right,
     }
 
-    // Dash. Point 4: refused with Down, otherwise started or pressed too early.
+    // Dash. Point 4: refused with Down, otherwise started or pressed too early. It does not
+    // move the stickman.
     if input.defense.pressed {
         if dir.vertical == Vertical::Down {
             player.dash_refused_at = step;
@@ -175,41 +184,15 @@ fn dummy_step(player: &mut PlayerState, input: &StepInput, step: u32, arena: &Ar
         }
     }
 
-    // Speed. Point 2: free movement on each held axis, no gravity, set at once (v0 = v1).
-    let vel = Vec2 {
-        x: match dir.horizontal {
-            Horizontal::None => 0,
-            Horizontal::Left => -DUMMY_SPEED,
-            Horizontal::Right => DUMMY_SPEED,
-        },
-        y: match dir.vertical {
-            Vertical::None => 0,
-            Vertical::Up => -DUMMY_SPEED,
-            Vertical::Down => DUMMY_SPEED,
-        },
-    };
-
-    // Collisions and surfaces. Point 2: the frame edges act as walls, so the box stays in
-    // the frame and cannot reach the bounds while the dummy movement lasts. The top wall
-    // leaves room for the standing height, which a later pose change may bring back.
-    let mut enclosure = arena.frame;
-    enclosure.min.y += BODY_HEIGHT - player.body_size().y;
-    move_player(player, arena, Some(enclosure), vel, vel, step);
-
-    // Pose, chosen at the end of the step. Point 3: action pressed, next pose.
-    if input.action.pressed {
-        player.pose = player.pose.next();
-        player.pose_since = step;
-        if player.pose == Pose::Land {
-            player.landed_at = step;
-        }
-    }
+    // Jumps, gravity and speed, collisions, surfaces, pose.
+    movement::step(player, input, &solids_of(arena), step);
 
     // Point 5: cooldown, this step included.
     player.dash_cooldown = player.dash_cooldown.saturating_sub(1);
 
-    // Point 6: jump pressed, back to the start, with nothing to interpolate.
-    if input.jump.pressed {
+    // Last of all: out of the bounds, back to the start, exactly as at the first step, whatever
+    // the inputs of this step.
+    if out_of_bounds(player, arena) {
         *player = spawn_player(arena, step);
     }
 }
@@ -222,8 +205,11 @@ mod tests {
     use alloc::vec::Vec;
     use core::mem::size_of;
 
+    use crate::arena::VOID_PX;
+    use crate::geom::Vec2;
+
     use super::*;
-    use crate::player::BODY_WIDTH;
+    use crate::player::{BODY_HEIGHT, BODY_WIDTH, Pose};
 
     /// Field name and the edit that changes only this field.
     type Change<T> = (&'static str, fn(&mut T));
@@ -286,9 +272,13 @@ mod tests {
         p.wall_left = false;
         p.wall_right = true;
         p.on_ceiling = false;
+        p.coyote_left = 3;
+        p.buffer_left = 6;
+        p.apex_left = 5;
+        p.double_jump_ready = false;
 
         #[rustfmt::skip]
-        let bytes: [u8; 68] = [
+        let bytes: [u8; 72] = [
             0x44, 0x33, 0x22, 0x11,                         // step
             0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, // rng
             0x01, 0x00, 0x00, 0x00,                         // players.len()
@@ -306,6 +296,10 @@ mod tests {
             0x77,                                           // rem_x
             0x03,                                           // rem_y
             0x01, 0x00, 0x01, 0x00,                         // contacts
+            0x03,                                           // coyote_left
+            0x06,                                           // buffer_left
+            0x05,                                           // apex_left
+            0x00,                                           // double_jump_ready
             0x01,                                           // arena
         ];
         assert_eq!(checksum(&game), fnv1a(&bytes));
@@ -343,6 +337,10 @@ mod tests {
             wall_left: _,
             wall_right: _,
             on_ceiling: _,
+            coyote_left: _,
+            buffer_left: _,
+            apex_left: _,
+            double_jump_ready: _,
         } = &base.players[0];
 
         let game_changes: Vec<Change<Sandbox>> = vec![
@@ -378,6 +376,12 @@ mod tests {
             ("wall_left", |p| p.wall_left = !p.wall_left),
             ("wall_right", |p| p.wall_right = !p.wall_right),
             ("on_ceiling", |p| p.on_ceiling = !p.on_ceiling),
+            ("coyote_left", |p| p.coyote_left += 1),
+            ("buffer_left", |p| p.buffer_left += 1),
+            ("apex_left", |p| p.apex_left += 1),
+            ("double_jump_ready", |p| {
+                p.double_jump_ready = !p.double_jump_ready;
+            }),
         ];
 
         for (name, change) in game_changes {
@@ -394,314 +398,194 @@ mod tests {
         }
     }
 
-    fn held(horizontal: Horizontal, vertical: Vertical) -> StepInput {
+    const PX: i32 = crate::UNITS_PER_PIXEL;
+
+    fn walk(horizontal: Horizontal) -> StepInput {
+        StepInput {
+            direction: Direction {
+                horizontal,
+                vertical: Vertical::None,
+            },
+            ..StepInput::default()
+        }
+    }
+
+    /// Every button pressed, with `vertical`: whatever this step asks for, a respawn must
+    /// erase it.
+    fn everything(horizontal: Horizontal, vertical: Vertical) -> StepInput {
+        let press = crate::input::Button {
+            pressed: true,
+            held: true,
+        };
         StepInput {
             direction: Direction {
                 horizontal,
                 vertical,
             },
-            ..StepInput::default()
+            jump: press,
+            action: press,
+            defense: press,
         }
     }
 
-    // Tâche 3 et 4 : le bord du cadre arrête le pas factice comme un mur. Sur l'axe
-    // bloqué, position au contact, vitesse et reste à 0 ; l'autre axe garde son reste.
-    #[test]
-    fn frame_edge_resets_only_the_blocked_axis() {
-        // Left edge of the track, which has no wall there.
-        let mut game = Sandbox::new(1, 0, ArenaId::TestTrack);
-        let frame = game.arena.data().frame;
-        game.players[0].place_x(frame.min.x + BODY_WIDTH / 2 + 100);
-        game.players[0].rem_x = 50;
-        game.players[0].rem_y = 70;
-        game.advance(&[held(Horizontal::Left, Vertical::None)]);
-        let p = &game.players[0];
-        assert_eq!(p.pos.x, frame.min.x + BODY_WIDTH / 2);
-        assert_eq!((p.vel.x, p.rem_x), (0, 0));
-        assert!(p.wall_left && p.on_ground);
-        // y did not move: 0 + 0 + 70 keeps its remainder.
-        assert_eq!(p.rem_y, 70);
-
-        // Not blocked: the remainder is carried, 2 × 138 240 + 50 = 2 304 × 120 + 50.
-        let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
-        game.players[0].rem_x = 50;
-        let x = game.players[0].pos.x;
-        game.advance(&[held(Horizontal::Right, Vertical::None)]);
-        assert_eq!(game.players[0].pos.x, x + 2304);
-        assert_eq!(game.players[0].rem_x, 50);
-
-        // Bottom of the frame, in the void of the arena, on y only.
-        let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
-        game.players[0].place_x(1300 * 256);
-        game.players[0].place_y(frame.max.y);
-        game.players[0].rem_x = 9;
-        game.players[0].rem_y = 9;
-        game.advance(&[held(Horizontal::None, Vertical::Down)]);
-        let p = &game.players[0];
-        assert_eq!(p.pos.y, frame.max.y);
-        assert_eq!((p.vel.y, p.rem_y), (0, 0));
-        assert_eq!(p.rem_x, 9);
-        assert!(
-            p.on_ground,
-            "the frame edge counts as ground in the dummy step"
-        );
-    }
-
-    #[test]
-    fn respawn_resets_both_remainders() {
-        let mut game = Sandbox::new(1, 0, ArenaId::TestArena);
-        game.players[0].rem_x = 11;
-        game.players[0].rem_y = 22;
-        game.advance(&[StepInput {
-            jump: crate::input::Button {
-                pressed: true,
-                held: true,
-            },
-            ..StepInput::default()
-        }]);
-        assert_eq!(game.players[0].rem_x, 0);
-        assert_eq!(game.players[0].rem_y, 0);
-        assert_eq!(game.players[0].pos, game.arena.data().spawn);
-    }
-
-    #[test]
-    fn dummy_step_moves_2304_units_with_any_remainder() {
-        for rem in [0, 1, 60, 119] {
-            for (h, dx) in [(Horizontal::Left, -2304), (Horizontal::Right, 2304)] {
-                let mut game = Sandbox::new(1, 0, ArenaId::TestTrack);
-                game.players[0].rem_x = rem;
-                // 20 steps stay clear of the frame edges (start at x = 200 px).
-                for _ in 0..20 {
-                    let x = game.players[0].pos.x;
-                    game.advance(&[held(h, Vertical::None)]);
-                    assert_eq!(game.players[0].pos.x - x, dx);
-                    assert_eq!(game.players[0].rem_x, rem);
-                }
-            }
-        }
-    }
-
-    const PX: i32 = crate::UNITS_PER_PIXEL;
-    /// Gravity of the sheets per step (ADR 0002), imposed by these tests only: the real
-    /// gravity arrives at task 5.
-    const GRAVITY: i32 = 13_653;
-
-    /// Player of `arena` with every field away from its start value.
-    fn dirty(arena: &Arena, pos: Vec2) -> PlayerState {
-        let mut p = spawn_player(arena, 0);
-        p.prev_pos = Vec2 { x: 1, y: 2 };
-        p.pos = pos;
-        p.vel = Vec2 { x: 3, y: 4 };
-        p.pose_since = 5;
-        p.landed_at = 6;
-        p.dash_refused_at = 7;
-        p.dash_early_at = 8;
-        p.facing = Facing::Left;
-        p.pose = Pose::Fall;
-        p.dash_dir = Direction {
-            horizontal: Horizontal::Left,
-            vertical: Vertical::Down,
-        };
-        p.dash_cooldown = 40;
-        p.rem_x = 10;
-        p.rem_y = 20;
-        p.on_ground = false;
-        p.wall_left = true;
-        p.wall_right = true;
-        p.on_ceiling = true;
-        p
-    }
-
-    /// Moves by exactly `d` units this step, without the dummy enclosure.
-    fn shove(p: &mut PlayerState, arena: &Arena, d: Vec2, step: u32) {
-        let v = Vec2 {
-            x: d.x * 60,
-            y: d.y * 60,
-        };
-        p.rem_x = 0;
-        p.rem_y = 0;
-        move_player(p, arena, None, v, v, step);
-    }
-
-    // Cas limite « sortie des limites » : dès que la boîte ne chevauche plus les limites,
-    // retour au départ à l'arrêt, comme au premier pas, prev_pos compris ; une unité de
-    // chevauchement suffit pour rester. À gauche, à droite, en bas et en haut.
-    #[test]
-    fn leaving_the_bounds_respawns_at_once() {
-        for id in [ArenaId::TestArena, ArenaId::TestTrack] {
-            let arena = id.data();
-            let b = arena.bounds;
-            let half = BODY_WIDTH / 2;
-            // Feet position that leaves 1 unit of overlap, and the move that removes it.
-            let cases = [
-                (
-                    Vec2 {
-                        x: b.min.x - half + 1,
-                        y: b.max.y,
-                    },
-                    Vec2 { x: -1, y: 0 },
-                ),
-                (
-                    Vec2 {
-                        x: b.max.x + half - 1,
-                        y: b.max.y,
-                    },
-                    Vec2 { x: 1, y: 0 },
-                ),
-                (
-                    Vec2 {
-                        x: px_mid(b),
-                        y: b.max.y + BODY_HEIGHT - 1,
-                    },
-                    Vec2 { x: 0, y: 1 },
-                ),
-                (
-                    Vec2 {
-                        x: px_mid(b),
-                        y: b.min.y + 1,
-                    },
-                    Vec2 { x: 0, y: -1 },
-                ),
-            ];
-            for (pos, d) in cases {
-                let mut p = dirty(arena, pos);
-                // Still overlapping by one unit after a step that does not move.
-                shove(&mut p, arena, Vec2::default(), 300);
-                assert_eq!(p.pos, pos, "{id:?} {d:?}");
-                // One more unit out: back to the start at once.
-                shove(&mut p, arena, d, 301);
-                assert_eq!(p, spawn_player(arena, 301), "{id:?} {d:?}");
-                assert_eq!(p.prev_pos, arena.spawn);
-                assert_eq!((p.pose_since, p.dash_cooldown), (301, 0));
-                assert!(p.on_ground);
-            }
-        }
-    }
-
-    fn px_mid(r: Rect) -> i32 {
-        (r.min.x + r.max.x) / 2
-    }
-
-    /// Falls under imposed gravity from `pos`, returns the step of the respawn.
-    fn fall_from(arena: &Arena, pos: Vec2, vx: i32) -> u32 {
-        let mut p = spawn_player(arena, 0);
-        p.place_x(pos.x);
-        p.place_y(pos.y);
-        let mut vy = 0;
-        for step in 1..=200 {
-            let v0 = Vec2 { x: vx, y: vy };
-            let v1 = Vec2 {
-                x: vx,
-                y: (vy + GRAVITY).min(1500 * PX),
-            };
-            move_player(&mut p, arena, None, v0, v1, step);
-            if p.pos == arena.spawn && p.prev_pos == arena.spawn && p.vel == Vec2::default() {
-                return step;
-            }
-            vy = p.vel.y;
-        }
-        panic!("never left the bounds");
-    }
-
-    // Critère 31 : on tombe dans le vide de l'arène jusqu'à la limite de mort ; on sort au
-    // bout de la piste. Les deux renvoient au départ.
-    #[test]
-    fn falling_into_the_void_or_off_the_track_respawns() {
-        let arena = ArenaId::TestArena.data();
-        let step = fall_from(
-            arena,
-            Vec2 {
-                x: 1300 * PX,
-                y: 781 * PX,
-            },
+    /// Player standing on the floor of `id` at `x_px`. It first jumps straight up and lands,
+    /// then walks towards `h`, filling the dash signals on the way, off the floor. At the ends
+    /// of the track, the floor ends with the bounds: the box leaves them sideways. In the air
+    /// it lets go of the direction, so as not to touch the side of the floor (a wall contact
+    /// recharges the double jump), and spends its double jump once the coyote time is over: no
+    /// jump can save it any more. Returns the step at which it came back to the start, and the
+    /// game just before that step.
+    fn walk_off(id: ArenaId, x_px: i32, h: Horizontal) -> (u32, Sandbox) {
+        let mut game = Sandbox::new(1, 0, id);
+        game.place(
             0,
-        );
-        assert!(step > 5 && step < 60, "{step}");
-        let track = ArenaId::TestTrack.data();
-        let step = fall_from(
-            track,
             Vec2 {
-                x: 3990 * PX,
-                y: 781 * PX,
+                x: x_px * PX,
+                y: id.data().spawn.y,
             },
-            540 * PX,
         );
-        assert!(step > 1 && step < 60, "{step}");
-        // On the floor, the same fall does nothing.
-        let mut p = spawn_player(arena, 0);
-        let v1 = Vec2 { x: 0, y: GRAVITY };
-        move_player(&mut p, arena, None, Vec2::default(), v1, 1);
-        assert_eq!(p.pos, arena.spawn);
-        assert!(p.on_ground && p.vel.y == 0);
-    }
-
-    /// One step of every player with speeds drawn from `rng`, imposed gravity included,
-    /// without the dummy enclosure. Returns the checksum of the game.
-    fn physics_step(game: &mut Sandbox, rng: &mut Rng) -> u64 {
-        game.step += 1;
-        let step = game.step;
-        let arena = game.arena.data();
-        for p in &mut game.players {
-            p.prev_pos = p.pos;
-            let pick = rng.below(64);
-            let vx = match pick {
-                0..=3 => -540 * PX,
-                4..=7 => 540 * PX,
-                8 => 0,
-                _ => p.vel.x,
-            };
-            let vy = match pick {
-                9..=20 if p.on_ground => -1131 * PX,
-                63 => -1600 * PX,
-                _ => p.vel.y,
-            };
-            let v0 = Vec2 { x: vx, y: vy };
-            let v1 = Vec2 {
-                x: vx,
-                y: (vy + GRAVITY).min(1500 * PX),
-            };
-            move_player(p, arena, None, v0, v1, step);
+        let (mut walking, mut falling) = (0, 0);
+        loop {
+            let before = game.clone();
+            let p = &game.players[0];
+            let mut input = StepInput::default();
+            if game.step() == 0 {
+                input.jump.pressed = true;
+            } else if p.landed_at != 0 && falling == 0 {
+                walking += 1;
+                input = walk(h);
+                input.defense.pressed = walking <= 3;
+                if walking == 2 {
+                    input.direction.vertical = Vertical::Down;
+                }
+            } else if falling == 8 {
+                input.jump.pressed = true;
+            }
+            game.advance(&[input]);
+            let p = &game.players[0];
+            if walking > 0 && (falling > 0 || !p.on_ground) {
+                falling += 1;
+            }
+            if p.pos == id.data().spawn && p.prev_pos == p.pos && walking > 0 {
+                return (game.step, before);
+            }
+            assert!(game.step < 400, "never left the bounds");
         }
-        game.checksum()
     }
 
-    // Déterminisme de la tâche 4 : 8 joueurs, mêmes graine et vitesses, mêmes sommes à
-    // chaque pas sur deux exécutions, puis clone, suite et reprise. Les collisions, les
-    // contacts et les réapparitions y sont tous exercés.
+    // Cas limite « sortie des limites », par de vrais déplacements : chute dans le vide de
+    // l'arène, des deux côtés, et sortie au bout de la piste, des deux côtés, où le sol
+    // s'arrête avec les limites. Le retour au départ a lieu au pas même où la boîte quitte les
+    // limites, et l'état est exactement celui du premier pas, quelles que soient les entrées
+    // de ce pas (Saut, Action et Défense pressés compris).
     #[test]
-    fn collisions_are_deterministic_in_both_arenas() {
-        for id in [ArenaId::TestArena, ArenaId::TestTrack] {
-            let run = |game: &mut Sandbox, rng: &mut Rng, steps: u32| -> Vec<u64> {
-                (0..steps).map(|_| physics_step(game, rng)).collect()
-            };
-            let (mut a, mut rng_a) = (Sandbox::new(MAX_PLAYERS, 9, id), Rng::from_seed(9));
-            let (mut b, mut rng_b) = (Sandbox::new(MAX_PLAYERS, 9, id), Rng::from_seed(9));
-            let mut contacts = [0u32; 5];
-            let mut sums_a = Vec::new();
-            for _ in 0..1800 {
-                sums_a.push(physics_step(&mut a, &mut rng_a));
-                for p in &a.players {
-                    for (n, hit) in [p.on_ground, p.wall_left, p.wall_right, p.on_ceiling]
-                        .into_iter()
-                        .enumerate()
-                    {
-                        contacts[n] += u32::from(hit);
-                    }
-                    contacts[4] += u32::from(p.pose_since == a.step);
+    fn leaving_the_bounds_respawns_at_once_as_at_the_first_step() {
+        let cases = [
+            (ArenaId::TestArena, 1240, Horizontal::Right),
+            (ArenaId::TestArena, 1360, Horizontal::Left),
+            (ArenaId::TestTrack, 3900, Horizontal::Right),
+            (ArenaId::TestTrack, 100, Horizontal::Left),
+        ];
+        for (id, x, h) in cases {
+            let arena = id.data();
+            let (respawn, before) = walk_off(id, x, h);
+            // The state just before is still inside the bounds, its signals filled.
+            let p = &before.players[0];
+            assert!(!out_of_bounds(p, arena));
+            assert!(p.landed_at != 0 && p.dash_refused_at != 0 && p.dash_early_at != 0);
+            assert!(p.dash_cooldown != 0);
+            if id == ArenaId::TestArena {
+                // Fell below the floor, with no jump left to save it.
+                assert!(p.pos.y > arena.spawn.y && !p.on_ground);
+                assert!(!p.double_jump_ready && p.coyote_left == 0);
+            } else {
+                // Still on the end of the floor, one step from leaving the bounds sideways.
+                assert!(p.on_ground && p.vel.x.abs() == movement::RUN_SPEED);
+            }
+            assert_eq!(before.step + 1, respawn);
+            for vertical in [Vertical::None, Vertical::Down, Vertical::Up] {
+                for input in [walk(h), everything(h, vertical)] {
+                    let mut game = before.clone();
+                    game.advance(&[input]);
+                    assert_eq!(
+                        game.players[0],
+                        spawn_player(arena, respawn),
+                        "{id:?} {input:?}"
+                    );
+                    let v = game.view(0);
+                    assert_eq!((v.prev_pos, v.pos), (arena.spawn, arena.spawn));
+                    assert_eq!((v.pose, v.pose_since), (Pose::Idle, respawn));
                 }
             }
-            assert_eq!(sums_a, run(&mut b, &mut rng_b, 1800), "{id:?}");
-            assert_eq!(a, b);
-            std::println!("{id:?}: ground, left, right, ceiling, respawns = {contacts:?}");
-            assert!(contacts[0] > 0 && contacts[4] > 0, "{id:?} {contacts:?}");
-            if id == ArenaId::TestArena {
-                assert!(contacts.iter().all(|&n| n > 0), "{contacts:?}");
-            }
+        }
+    }
 
-            let (mut saved, mut saved_rng) = (a.clone(), rng_a.clone());
-            let tail = run(&mut a, &mut rng_a, 1800);
-            assert_eq!(tail, run(&mut saved, &mut saved_rng, 1800), "{id:?}");
-            assert_eq!(saved, a);
+    // Les limites à 1 unité près, des quatre côtés, avec des boîtes dans l'air libre (aucune
+    // n'est dans un solide) : une unité de chevauchement suffit pour rester.
+    #[test]
+    fn bounds_hold_to_one_unit_on_every_side() {
+        let half = BODY_WIDTH / 2;
+        let air = 400 * PX;
+        let b = ArenaId::TestTrack.data().bounds;
+        // Arena, position still inside, the same one unit further out. The sides of the track
+        // and the top have nothing around them; below the frame, the void of the arena.
+        let void_x = (VOID_PX.0 + VOID_PX.1) / 2 * PX;
+        let cases = [
+            (
+                ArenaId::TestTrack,
+                Vec2 {
+                    x: b.min.x - half + 1,
+                    y: air,
+                },
+                Vec2 {
+                    x: b.min.x - half,
+                    y: air,
+                },
+            ),
+            (
+                ArenaId::TestTrack,
+                Vec2 {
+                    x: b.max.x + half - 1,
+                    y: air,
+                },
+                Vec2 {
+                    x: b.max.x + half,
+                    y: air,
+                },
+            ),
+            (
+                ArenaId::TestTrack,
+                Vec2 {
+                    x: 2000 * PX,
+                    y: b.min.y + 1,
+                },
+                Vec2 {
+                    x: 2000 * PX,
+                    y: b.min.y,
+                },
+            ),
+            (
+                ArenaId::TestArena,
+                Vec2 {
+                    x: void_x,
+                    y: b.max.y + BODY_HEIGHT - 1,
+                },
+                Vec2 {
+                    x: void_x,
+                    y: b.max.y + BODY_HEIGHT,
+                },
+            ),
+        ];
+        for (id, inside, outside) in cases {
+            let arena = id.data();
+            assert_eq!(arena.bounds.max.y, b.max.y);
+            let mut game = Sandbox::new(1, 0, id);
+            for (pos, out) in [(inside, false), (outside, true)] {
+                game.place(0, pos);
+                let p = &game.players[0];
+                assert!(arena.solids.iter().all(|s| !p.body_box().overlaps(s)));
+                assert_eq!(out_of_bounds(p, arena), out, "{id:?} {pos:?}");
+            }
         }
     }
 }

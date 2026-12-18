@@ -15,46 +15,16 @@ use crate::player::PlayerState;
 /// (criterion 9). 1 025 units bump.
 pub(crate) const CORNER_TOLERANCE: i32 = 4 * UNITS_PER_PIXEL;
 
-/// Thickness of the walls around an enclosure, far beyond any reachable position.
-const ENCLOSURE_MARGIN: i32 = 1 << 24;
-
-/// What a body collides with: the solids of an arena and, for the dummy step only, four walls
-/// just outside `enclosure`, which keep the box inside it.
+/// What a body collides with: the solids of an arena.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Obstacles<'a> {
     pub(crate) solids: &'a [Rect],
-    pub(crate) enclosure: Option<Rect>,
 }
 
 impl Obstacles<'_> {
     fn rects(&self) -> impl Iterator<Item = Rect> + '_ {
-        self.solids
-            .iter()
-            .copied()
-            .chain(self.enclosure.into_iter().flat_map(enclosure_walls))
+        self.solids.iter().copied()
     }
-}
-
-/// Left, right, top and bottom walls touching `frame` from the outside.
-fn enclosure_walls(frame: Rect) -> [Rect; 4] {
-    let (x0, y0) = (
-        frame.min.x - ENCLOSURE_MARGIN,
-        frame.min.y - ENCLOSURE_MARGIN,
-    );
-    let (x1, y1) = (
-        frame.max.x + ENCLOSURE_MARGIN,
-        frame.max.y + ENCLOSURE_MARGIN,
-    );
-    let rect = |min_x, min_y, max_x, max_y| Rect {
-        min: Vec2 { x: min_x, y: min_y },
-        max: Vec2 { x: max_x, y: max_y },
-    };
-    [
-        rect(x0, y0, frame.min.x, y1),
-        rect(frame.max.x, y0, x1, y1),
-        rect(x0, y0, x1, frame.min.y),
-        rect(x0, frame.max.y, x1, y1),
-    ]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,10 +238,7 @@ mod tests {
     }
 
     fn world(solids: &[Rect]) -> Obstacles<'_> {
-        Obstacles {
-            solids,
-            enclosure: None,
-        }
+        Obstacles { solids }
     }
 
     fn at(x: i32, y: i32) -> PlayerState {
@@ -710,40 +677,6 @@ mod tests {
         push(&mut p, &[PLATFORM], vy(-JUMP));
         assert!(!p.on_ceiling);
         assert_eq!(p.vel.y, -JUMP);
-    }
-
-    #[test]
-    fn enclosure_acts_as_four_walls() {
-        let frame = px_rect(0, 0, 400, 300);
-        let obstacles = Obstacles {
-            solids: &[],
-            enclosure: Some(frame),
-        };
-        let mut p = at(200 * PX, 200 * PX);
-        let v = Vec2 { x: -DASH, y: -DASH };
-        for _ in 0..40 {
-            move_and_collide(&mut p, &obstacles, v, v);
-        }
-        assert_eq!(
-            p.pos,
-            Vec2 {
-                x: HALF,
-                y: BODY_HEIGHT
-            }
-        );
-        assert!(p.wall_left && p.on_ceiling && !p.wall_right && !p.on_ground);
-        let v = Vec2 { x: DASH, y: DASH };
-        for _ in 0..40 {
-            move_and_collide(&mut p, &obstacles, v, v);
-        }
-        assert_eq!(
-            p.pos,
-            Vec2 {
-                x: frame.max.x - HALF,
-                y: frame.max.y
-            }
-        );
-        assert!(p.wall_right && p.on_ground);
     }
 
     /// Several thin solids, with corners, gaps and a low passage.

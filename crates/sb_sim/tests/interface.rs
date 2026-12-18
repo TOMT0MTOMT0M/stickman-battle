@@ -1,17 +1,13 @@
-//! Interface publique de `sb_sim` et pas factice (ADR 0006, tests 7 à 13).
+//! Interface publique de `sb_sim` (ADR 0006, tests 7 à 13), adaptée au vrai mouvement de la tâche 5.
 
 use sb_sim::{
     ArenaId, BODY_HEIGHT, BODY_WIDTH, Button, DASH_COOLDOWN_STEPS, Direction, Facing, Horizontal,
-    MAX_PLAYERS, MiniGame, PlayerView, Pose, Rect, SLIDE_HEIGHT, Sandbox, StepInput,
-    UNITS_PER_PIXEL, Vec2, Vertical,
+    MAX_PLAYERS, MiniGame, PlayerView, Pose, Rect, Sandbox, StepInput, UNITS_PER_PIXEL, Vec2,
+    Vertical,
 };
 
 const PRESS: Button = Button {
     pressed: true,
-    held: true,
-};
-const HOLD: Button = Button {
-    pressed: false,
     held: true,
 };
 
@@ -165,87 +161,82 @@ fn players_start_at_spawn_standing_still() {
     }
 }
 
-// Test 10 : à vitesse constante, pos - prev_pos = 2 304 et prev_pos = pos du pas précédent ;
-// à la réapparition, prev_pos == pos.
+// Test 10, adapté à la tâche 5 : à pleine vitesse (540 px/s, atteinte à l'image 3),
+// pos - prev_pos = 2 304 et prev_pos = pos du pas précédent ; à la réapparition, prev_pos == pos.
 #[test]
 fn constant_speed_moves_2304_units_per_step() {
-    let cases = [
-        (
-            dir(Horizontal::Right, Vertical::None),
-            2304,
-            0,
-            Facing::Right,
-        ),
-        (
-            dir(Horizontal::Left, Vertical::Up),
-            -2304,
-            -2304,
-            Facing::Left,
-        ),
-        (dir(Horizontal::None, Vertical::Up), 0, -2304, Facing::Right),
-    ];
-    for (direction, dx, dy, facing) in cases {
+    for (horizontal, dx, facing) in [
+        (Horizontal::Right, 2304, Facing::Right),
+        (Horizontal::Left, -2304, Facing::Left),
+    ] {
         // On the track, nothing stands in the way for 20 steps.
         let mut g = Sandbox::new(2, 7, ArenaId::TestTrack);
         let held = StepInput {
-            direction,
+            direction: dir(horizontal, Vertical::Up),
             ..StepInput::default()
         };
-        for _ in 0..20 {
+        for step in 1..=20 {
             let before = g.view(0).pos;
             advance(&mut g, held);
             let v = g.view(0);
             assert_eq!(v.prev_pos, before);
-            assert_eq!(v.pos.x - v.prev_pos.x, dx);
-            assert_eq!(v.pos.y - v.prev_pos.y, dy);
-            assert_eq!(v.vel.x, dx * 60);
-            assert_eq!(v.vel.y, dy * 60);
-            assert_eq!(v.facing, facing);
+            assert_eq!(v.pos.y, v.prev_pos.y, "Up alone does not move");
+            if step >= 4 {
+                assert_eq!(v.pos.x - v.prev_pos.x, dx);
+                assert_eq!(v.vel, Vec2 { x: dx * 60, y: 0 });
+            }
+            assert_eq!((v.facing, v.pose), (facing, Pose::Run));
             // Slot 1 has no input and stays put.
             assert_eq!(g.view(1).pos, g.arena().spawn);
         }
     }
 }
 
+// À la réapparition, tout revient à l'état du premier pas et il n'y a rien à interpoler,
+// quelles que soient les entrées du pas. Sortie au bout gauche de la piste.
 #[test]
 fn respawn_leaves_nothing_to_interpolate() {
-    let mut g = game(1);
-    let run_left = StepInput {
-        direction: dir(Horizontal::Left, Vertical::Up),
+    let mut g = Sandbox::new(1, 7, ArenaId::TestTrack);
+    let spawn = g.arena().spawn;
+    let jump = StepInput {
+        jump: PRESS,
         ..StepInput::default()
     };
-    for _ in 0..30 {
-        advance(&mut g, run_left);
+    advance(&mut g, jump);
+    while g.view(0).landed_at == 0 {
+        advance(&mut g, StepInput::default());
     }
     // Fills every field that the respawn must clear.
     advance(&mut g, dash(Direction::default()));
     advance(&mut g, dash(Direction::default()));
     advance(&mut g, dash(dir(Horizontal::None, Vertical::Down)));
-    while g.view(0).pose != Pose::Land {
-        advance(
-            &mut g,
-            StepInput {
-                action: PRESS,
-                ..StepInput::default()
-            },
-        );
-    }
     let before = g.view(0);
-    assert_ne!(before.pos, g.arena().spawn);
     assert_ne!(before.landed_at, 0);
     assert_ne!(before.dash_refused_at, 0);
     assert_ne!(before.dash_early_at, 0);
 
-    advance(
-        &mut g,
-        StepInput {
-            direction: dir(Horizontal::Left, Vertical::None),
-            jump: PRESS,
-            ..StepInput::default()
-        },
-    );
+    let run_left = StepInput {
+        direction: dir(Horizontal::Left, Vertical::None),
+        ..StepInput::default()
+    };
+    let everything = StepInput {
+        direction: dir(Horizontal::Left, Vertical::Down),
+        jump: PRESS,
+        action: PRESS,
+        defense: PRESS,
+    };
+    loop {
+        let mut next = g.clone();
+        advance(&mut next, run_left);
+        if next.view(0).pos == spawn {
+            advance(&mut g, everything);
+            break;
+        }
+        g = next;
+        assert!(g.step() < 200, "never left the track");
+    }
     let v = g.view(0);
-    assert_eq!(v.pos, g.arena().spawn);
+    assert_eq!(v.pos, spawn);
     assert_eq!(v.prev_pos, v.pos);
     assert_eq!(v.vel, Vec2::default());
     assert_eq!(v.facing, Facing::Right);
@@ -275,113 +266,89 @@ fn body(v: &PlayerView) -> Rect {
     }
 }
 
-// Pas factice de la tâche 4 : la boîte reste dans le cadre et n'entre jamais dans un solide.
+// Course et sauts dans tous les sens : la boîte n'entre jamais dans un solide, et chaque pas
+// part de la position du pas précédent, sauf une réapparition, qui repart du départ.
 #[test]
-fn box_stays_inside_frame_and_out_of_solids() {
+fn box_never_enters_a_solid() {
     for arena in [ArenaId::TestArena, ArenaId::TestTrack] {
         let mut g = Sandbox::new(1, 7, arena);
-        let frame = g.arena().frame;
-        let corners = [
-            dir(Horizontal::Left, Vertical::Up),
-            dir(Horizontal::Right, Vertical::Down),
-            dir(Horizontal::Left, Vertical::Down),
-            dir(Horizontal::Right, Vertical::Up),
-        ];
-        for direction in corners {
-            for _ in 0..1000 {
-                advance(
-                    &mut g,
-                    StepInput {
-                        direction,
-                        ..StepInput::default()
-                    },
-                );
-                let v = g.view(0);
-                let b = body(&v);
-                assert!(b.min.x >= frame.min.x && b.max.x <= frame.max.x);
-                assert!(b.min.y >= frame.min.y && b.max.y <= frame.max.y);
-                for solid in g.arena().solids {
-                    assert!(!overlaps(b, *solid), "{arena:?}: {b:?} in {solid:?}");
-                }
-            }
-        }
-    }
-    // On the track, pressed against the top right corner, then onto the floor at the right end.
-    let mut g = Sandbox::new(1, 7, ArenaId::TestTrack);
-    let frame = g.arena().frame;
-    for direction in [
-        dir(Horizontal::Right, Vertical::Up),
-        dir(Horizontal::None, Vertical::Down),
-    ] {
-        for _ in 0..1000 {
+        let spawn = g.arena().spawn;
+        let mut respawns = 0;
+        for step in 1..=4000u32 {
+            let horizontal = match (step / 150) % 4 {
+                0 | 1 => Horizontal::Right,
+                2 => Horizontal::Left,
+                _ => Horizontal::None,
+            };
+            let jump = Button {
+                pressed: step % 23 == 0 || step % 37 == 0,
+                held: step % 23 < 10,
+            };
+            let before = g.view(0).pos;
             advance(
                 &mut g,
                 StepInput {
-                    direction,
+                    direction: dir(horizontal, Vertical::None),
+                    jump,
                     ..StepInput::default()
                 },
             );
+            let v = g.view(0);
+            if v.prev_pos != before {
+                assert_eq!((v.prev_pos, v.pos, v.pose_since), (spawn, spawn, g.step()));
+                respawns += 1;
+            }
+            for solid in g.arena().solids {
+                assert!(!overlaps(body(&v), *solid), "{arena:?}: {v:?} in {solid:?}");
+            }
         }
+        assert!(respawns > 0, "{arena:?}");
     }
-    assert_eq!(
-        g.view(0).pos,
-        Vec2 {
-            x: frame.max.x - BODY_WIDTH / 2,
-            y: g.arena().spawn.y
-        }
-    );
 }
 
+// Poses de la tâche 5, vues par Godot : arrêt, course, saut, chute, atterrissage.
 #[test]
-fn action_cycles_through_poses() {
+fn poses_follow_the_movement() {
     let mut g = game(1);
-    let action = StepInput {
-        action: PRESS,
-        ..StepInput::default()
-    };
-    let order = [
-        Pose::Run,
-        Pose::Jump,
-        Pose::DoubleJump,
-        Pose::Fall,
-        Pose::Land,
-        Pose::Dash,
-        Pose::Slide,
-        Pose::WallSlide,
-        Pose::WallJump,
-        Pose::Ceiling,
-        Pose::Idle,
-    ];
-    for expected in order {
+    assert_eq!(g.view(0).pose, Pose::Idle);
+    advance(
+        &mut g,
+        StepInput {
+            direction: dir(Horizontal::Right, Vertical::None),
+            ..StepInput::default()
+        },
+    );
+    assert_eq!((g.view(0).pose, g.view(0).pose_since), (Pose::Run, 1));
+    advance(
+        &mut g,
+        StepInput {
+            jump: Button {
+                pressed: true,
+                held: false,
+            },
+            ..StepInput::default()
+        },
+    );
+    assert_eq!((g.view(0).pose, g.view(0).pose_since), (Pose::Jump, 2));
+    let mut seen = vec![Pose::Jump];
+    while g.view(0).landed_at == 0 {
         advance(&mut g, StepInput::default());
-        advance(&mut g, action);
-        let v = g.view(0);
-        assert_eq!(v.pose, expected);
-        assert_eq!(v.pose_since, g.step());
-        let height = if expected == Pose::Slide {
-            SLIDE_HEIGHT
-        } else {
-            BODY_HEIGHT
-        };
-        assert_eq!(
-            v.body_size,
-            Vec2 {
-                x: BODY_WIDTH,
-                y: height
-            }
-        );
-        if expected == Pose::Land {
-            assert_eq!(v.landed_at, g.step());
+        let pose = g.view(0).pose;
+        if seen.last() != Some(&pose) {
+            seen.push(pose);
         }
     }
-    // Land was reached at step 10, and holding the button does nothing.
-    let held = StepInput {
-        action: HOLD,
-        ..StepInput::default()
-    };
-    advance(&mut g, held);
-    assert_eq!(g.view(0).pose, Pose::Idle);
-    assert_eq!(g.view(0).landed_at, 10);
+    assert_eq!(seen, [Pose::Jump, Pose::Fall, Pose::Land]);
+    assert_eq!(g.view(0).landed_at, g.step());
+    // Action has no effect on the pose any more.
+    advance(
+        &mut g,
+        StepInput {
+            action: PRESS,
+            ..StepInput::default()
+        },
+    );
+    assert_eq!(g.view(0).pose, Pose::Land);
 }
 
 // Test 11 : dash au pas 300, refusé au 389 (dash_early_at = 389, dash_refused_at
