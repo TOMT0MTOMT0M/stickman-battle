@@ -3,6 +3,11 @@
 //! connecté, parfois deux PC. Aucune tâche ne les déclare vérifiées : seul Tom (puis Tom et
 //! Hugo) les passe et note le résultat.
 //!
+//! Une vérification à la fois, toujours avec son filtre : lancées ensemble, elles initialiseraient
+//! Steam plusieurs fois dans le même processus et la première à finir le fermerait sous les
+//! autres. Le refus de la demande de session d'un tiers n'a pas de vérification ici (il faudrait
+//! un troisième compte).
+//!
 //! Compilées seulement avec la feature `steam`. Identifiant d'application : 480 (Spacewar),
 //! sans fichier `steam_appid.txt`. Aucun identifiant de joueur n'est écrit ici : celui du pair
 //! vient de la variable d'environnement `SB_STEAM_PEER`.

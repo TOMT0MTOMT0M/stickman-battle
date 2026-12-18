@@ -13,9 +13,10 @@
 //!   arrivent. Seule celle du pair attendu est acceptée ; toute autre est refusée et comptée.
 //!   Format, limites, compteurs et filtrage par expéditeur : `wire::OnePeer`, comme l'UDP.
 //!
-//! Rien ici n'est exécuté par un test automatique (ADR 0012, conséquences) : seuls la
-//! compilation, la correspondance des erreurs et les drapeaux d'envoi le sont. Le reste se
-//! vérifie à la main (`tests/steam_by_hand.rs`).
+//! Rien ici n'est exécuté par la CI (ADR 0012, conséquences) : elle compile seulement, avec la
+//! feature `steam`. La correspondance des erreurs et les drapeaux d'envoi ont des tests, lancés
+//! en local seulement (`cargo test -p sb_net --features steam`). Le reste, dont le refus de la
+//! demande de session d'un tiers, se vérifie à la main (`tests/steam_by_hand.rs`).
 //!
 //! Limites connues : le rappel des demandes de session est enregistré pour toute la vie du
 //! client Steam (`steamworks` oublie sa poignée) ; un nouveau socket le remplace, et un socket

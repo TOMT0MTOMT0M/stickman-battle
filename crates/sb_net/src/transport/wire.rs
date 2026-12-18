@@ -164,8 +164,8 @@ impl OnePeer {
 pub(crate) mod tests {
     use super::*;
 
-    const B: PeerId = PeerId(76_561_197_960_287_930);
-    const C: PeerId = PeerId(76_561_197_960_287_931);
+    const B: PeerId = PeerId(0x0110_0001_0000_000b);
+    const C: PeerId = PeerId(0x0110_0001_0000_000c);
 
     /// A GGRS message told apart by its header: `Message` has no public constructor, so it is
     /// read from its `bincode` form (`u16` header, then the `KeepAlive` variant, number 7).
