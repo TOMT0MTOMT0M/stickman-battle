@@ -4,10 +4,16 @@
 //! - Un **tour** est un appel de chaque session, le bout 0 puis le bout 1, puis
 //!   `MemoryLink::next_tour`.
 //! - Chaque bout joue un emplacement : le bout 0 l'emplacement 0, le bout 1 l'emplacement 1. Il
-//!   donne à chaque appel l'entrée tirée de rang `cursor` pour son emplacement, et n'avance
-//!   `cursor` que si GGRS l'a prise (`Advance::input_taken`) : c'est ce que fait un appelant qui
-//!   garde ses appuis tant qu'ils ne sont pas pris. Si GGRS prenait une entrée de trop, ou en
-//!   perdait une, les entrées reçues par le jeu ne seraient plus les entrées tirées décalées.
+//!   n'avance son rang `cursor` dans les entrées tirées que si `advance` dit l'entrée prise
+//!   (`Advance::input_taken`), et note chaque entrée dite prise (`Side::taken`) : c'est ce que
+//!   fait un appelant qui garde ses appuis tant qu'ils ne sont pas pris.
+//! - Entrée **piège** (critère 33) : quand l'image courante a déjà été servie (un appel en jeu a
+//!   déjà eu lieu à ce même pas, ce que le conducteur voit au pas du jeu, sans lire
+//!   `input_taken`), le bout donne une entrée qui n'est pas la suivante : tous les appuis et
+//!   d'autres directions. GGRS doit l'ignorer et `advance` doit la dire refusée. Si GGRS en
+//!   prenait une, le jeu la recevrait et le contrôle du critère 32 échouerait ; si `advance` en
+//!   disait une prise, elle entrerait dans `Side::taken`, qui doit rester égale aux entrées
+//!   tirées et à ce que le jeu a reçu.
 //! - Le jeu est enveloppé dans `Logged`, qui note, à chaque pas simulé, les entrées reçues et la
 //!   somme, au premier passage et au dernier. Le journal est partagé par tous les clones du jeu,
 //!   y compris ceux que GGRS garde dans ses cellules : un rejeu après un chargement réécrit les
@@ -25,8 +31,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use sb_net::transport::memory::{LinkSettings, MemoryLink};
-use sb_net::{Advance, DuelSession, DuelSettings, PeerId, SessionStatus};
-use sb_sim::{MiniGame, StepInput};
+use sb_net::{Advance, DuelSession, DuelSettings, INPUT_DELAY, PeerId, SessionStatus};
+use sb_sim::{Button, Direction, Horizontal, MiniGame, StepInput, Vertical};
 
 /// What a game under a session computed, step by step.
 #[derive(Clone, Debug, Default)]
@@ -101,7 +107,9 @@ pub struct SideStats {
     pub rollbacks: usize,
     /// Steps replayed, over every call.
     pub replayed: usize,
-    /// Rollbacks without a new step.
+    /// Rollbacks without a new step. With 2 players, GGRS 0.13.0 practically never does one:
+    /// a remote input received in order moves the confirmed frame by one, which reopens a full
+    /// window in the same call (`advance_rollback_frame`). Counted, never required.
     pub replays_without_new_step: usize,
     /// Calls while synchronized that took no local input: the frame was blocked and its input
     /// already taken.
@@ -124,9 +132,40 @@ pub enum Behaviour {
 pub struct Side<G: MiniGame + 'static> {
     pub session: DuelSession<Logged<G>>,
     pub log: Rc<RefCell<StepLog>>,
-    /// Drawn inputs taken by GGRS so far.
+    /// Drawn inputs `advance` said taken so far.
     pub cursor: usize,
+    /// Inputs `advance` said taken, in order: traps included, if it ever said one taken.
+    pub taken: Vec<StepInput>,
+    /// Step at which a call already ran while synchronized: its frame has been served.
+    pub served: Option<u32>,
+    /// Traps given: calls on a frame already served.
+    pub traps: usize,
     pub stats: SideStats,
+}
+
+/// An input that is never the next drawn one: every button pressed and held, other directions.
+pub fn trap(input: StepInput) -> StepInput {
+    let pressed = Button {
+        pressed: true,
+        held: true,
+    };
+    let horizontal = match input.direction.horizontal {
+        Horizontal::Left => Horizontal::Right,
+        Horizontal::None | Horizontal::Right => Horizontal::Left,
+    };
+    let vertical = match input.direction.vertical {
+        Vertical::Up => Vertical::Down,
+        Vertical::None | Vertical::Down => Vertical::Up,
+    };
+    StepInput {
+        direction: Direction {
+            horizontal,
+            vertical,
+        },
+        jump: pressed,
+        action: pressed,
+        defense: pressed,
+    }
 }
 
 impl<G: MiniGame + 'static> Side<G> {
@@ -166,6 +205,9 @@ impl<G: MiniGame + 'static> Duel<G> {
                 session,
                 log,
                 cursor: 0,
+                taken: Vec::new(),
+                served: None,
+                traps: 0,
                 stats: SideStats::default(),
             }
         };
@@ -197,13 +239,16 @@ impl<G: MiniGame + 'static> Duel<G> {
 
     fn play(&mut self, slot: usize) -> Advance {
         let side = &mut self.sides[slot];
-        let input = self
+        let next = self
             .inputs
             .get(side.cursor)
             .unwrap_or_else(|| panic!("side {slot} has used all {} inputs", self.inputs.len()))
             [slot];
         let running = side.session.status() == SessionStatus::Running;
         let step = side.step();
+        let served = side.served == Some(step);
+        let input = if served { trap(next) } else { next };
+        side.traps += usize::from(served);
         let advance = side
             .session
             .advance(input)
@@ -216,11 +261,16 @@ impl<G: MiniGame + 'static> Duel<G> {
             stats.rollbacks += 1;
             stats.replays_without_new_step += usize::from(!advance.new_step);
         }
-        if side.session.status() == SessionStatus::Running && running {
-            stats.inputs_refused += usize::from(!advance.input_taken);
-            stats.blocked += usize::from(!advance.new_step);
+        if side.session.status() == SessionStatus::Running {
+            // GGRS has registered an input for the frame of `step` during this call.
+            side.served = Some(step);
+            if running {
+                stats.inputs_refused += usize::from(!advance.input_taken);
+                stats.blocked += usize::from(!advance.new_step);
+            }
         }
         if advance.input_taken {
+            side.taken.push(input);
             side.cursor += 1;
         }
         // Critère 33 : une entrée prise par image, la première ; l'image courante a pris la
@@ -326,6 +376,21 @@ impl<G: MiniGame + 'static> Duel<G> {
                     index + 1
                 );
             }
+            // Ce que `advance` a dit pris : les entrées tirées, jamais un piège, et exactement ce
+            // que le jeu a reçu pour l'emplacement de ce bout.
+            let taken = side.taken.len();
+            assert!(
+                side.taken[..]
+                    .iter()
+                    .eq(self.inputs[..taken].iter().map(|inputs| &inputs[slot])),
+                "{context}: side {slot} was told a trap was taken"
+            );
+            let received = log.last.iter().skip(INPUT_DELAY).map(|(i, _)| &i[slot]);
+            let checked = taken.min(log.last.len() - INPUT_DELAY);
+            assert!(
+                received.take(checked).eq(side.taken[..checked].iter()),
+                "{context}: side {slot}, the game did not receive the inputs said taken"
+            );
             let step = side.step() as usize;
             assert_eq!(
                 log.last[step - 1].1,

@@ -44,7 +44,8 @@ const TARGET_STEPS: u32 = (CHECKED_STEPS + MAX_PREDICTION) as u32;
 /// Real time after which a combination is declared stuck.
 const DEADLINE: Duration = Duration::from_secs(120);
 
-/// Tours allowed for the handshake: 5 round trips of GGRS.
+/// Most tours allowed for the handshake. GGRS needs 5 round trips, each of `2 × (delay + 1)`
+/// tours at most here: 70 tours with a delay of 6, well under this ceiling.
 const SYNC_TOURS: usize = 200;
 
 fn sandbox(arena: ArenaId) -> Sandbox {
@@ -216,6 +217,19 @@ fn a_full_prediction_window_takes_each_local_input_once() {
     );
 
     duel.assert_confirmed_steps(&expected, &sums, "full window");
+    for (slot, side) in duel.sides.iter().enumerate() {
+        let simulated = side.log.borrow().simulated;
+        assert_eq!(
+            simulated,
+            side.stats.new_steps + side.stats.replayed,
+            "side {slot}: every simulated step is a new one or a replayed one"
+        );
+    }
+    let traps = duel.sides[0].traps;
+    assert!(
+        traps >= side_0.blocked,
+        "side 0 got {traps} traps while blocked"
+    );
     // Aucun appui perdu ni doublé, compté bouton par bouton pour l'emplacement de chaque bout.
     for (slot, side) in duel.sides.iter().enumerate() {
         let log = side.log.borrow();

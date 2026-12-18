@@ -392,6 +392,37 @@ mod tests {
         );
     }
 
+    // Critère 29 : désordre reproductible. Même graine, même ordre d'arrivée, tour pour tour ;
+    // autre graine, autre ordre.
+    #[test]
+    fn jitter_follows_the_seed() {
+        let settings = LinkSettings {
+            delay_tours: 1,
+            jitter_tours: 5,
+            loss_percent: 0,
+        };
+        let run = |seed| {
+            let (link, mut a, mut b) = link(settings, seed);
+            let mut arrivals = Vec::new();
+            for tour in 0..60u16 {
+                for tag in [2 * tour, 2 * tour + 1] {
+                    a.send_to(&message(tag), &B);
+                }
+                arrivals.push(tags(b.receive_all_messages(), A));
+                link.next_tour();
+            }
+            arrivals
+        };
+        let first = run(21);
+        assert_eq!(run(21), first, "same seed, same arrivals");
+        assert_ne!(run(22), first, "another seed, other arrivals");
+        let order: Vec<u16> = first.concat();
+        assert!(
+            order.windows(2).any(|pair| pair[0] > pair[1]),
+            "jitter never reordered"
+        );
+    }
+
     #[test]
     fn a_message_to_another_address_is_dropped() {
         let (link, mut a, mut b) = link(LinkSettings::default(), 1);

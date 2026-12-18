@@ -1,6 +1,8 @@
 //! Session pair à pair d'un mini-jeu (ADR 0010, point 2 ; spec 003, critères 30 à 33).
-//! `DuelSession` possède le jeu et la session P2P de GGRS ; le pont ne voit aucun type de GGRS.
-//! Toutes les requêtes passent par `apply_requests` (ADR 0007).
+//! `DuelSession` possède le jeu et la session P2P de GGRS. Le pont ne manipule aucun type de
+//! GGRS : seul le socket donné à `new` doit suivre un trait de GGRS (`NonBlockingSocket`), et le
+//! pont le reçoit tout fait de `sb_net::transport`. Toutes les requêtes passent par
+//! `apply_requests` (ADR 0007).
 //!
 //! Lu dans le code de `ggrs` 0.13.0 (`src/sessions/p2p_session.rs`, `src/input_queue.rs`) :
 //!
@@ -19,6 +21,7 @@
 //!   `f + d` ; les `d` premières images reçoivent l'entrée vide.
 
 use std::fmt;
+use std::time::Duration;
 
 use ggrs::{
     Frame, GgrsError, GgrsRequest, NonBlockingSocket, P2PSession, PlayerType, SessionBuilder,
@@ -36,14 +39,25 @@ pub const INPUT_DELAY: usize = 2;
 /// Simulation steps per second (ADR 0002): GGRS uses it to estimate the frame advantage.
 pub const FPS: usize = 60;
 
+/// Real time without any message from a peer after which GGRS declares it disconnected
+/// (ADR 0010, point 3; fiche du Sabre).
+pub const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Real time without any message from a peer after which GGRS signals an interruption
+/// (ADR 0010, point 3).
+pub const DISCONNECT_NOTIFY_DELAY: Duration = Duration::from_secs(1);
+
 /// Settings of a duel session. `Default` gives those of ADR 0010: input delay of 2 frames,
-/// 8 frames of prediction, 60 frames per second. Milestone 3 adds the disconnection and desync
-/// settings here (task 7b).
+/// 8 frames of prediction, 60 frames per second, disconnection after 60 s of silence with an
+/// interruption signalled after 1 s. The events of GGRS (interruption, disconnection) are read
+/// at task 7b; the desync detection settings come with them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DuelSettings {
     pub input_delay: usize,
     pub max_prediction: usize,
     pub fps: usize,
+    pub disconnect_timeout: Duration,
+    pub disconnect_notify_delay: Duration,
 }
 
 impl Default for DuelSettings {
@@ -52,6 +66,8 @@ impl Default for DuelSettings {
             input_delay: INPUT_DELAY,
             max_prediction: MAX_PREDICTION,
             fps: FPS,
+            disconnect_timeout: DISCONNECT_TIMEOUT,
+            disconnect_notify_delay: DISCONNECT_NOTIFY_DELAY,
         }
     }
 }
@@ -63,6 +79,9 @@ pub enum SessionStatus {
     Synchronizing,
     /// Synchronized: the game advances.
     Running,
+    /// Stopped for good by an error, which `advance` gives back: nothing advances any more,
+    /// nothing is received or sent.
+    Failed,
 }
 
 /// What one call to `DuelSession::advance` did.
@@ -152,6 +171,8 @@ impl<G: MiniGame + 'static> DuelSession<G> {
             .map_err(setup)?
             .with_input_delay(settings.input_delay)
             .with_max_prediction_window(settings.max_prediction)
+            .with_disconnect_timeout(settings.disconnect_timeout)
+            .with_disconnect_notify_delay(settings.disconnect_notify_delay)
             .with_fps(settings.fps)
             .map_err(setup)?
             .add_player(PlayerType::Local, local)
@@ -173,9 +194,12 @@ impl<G: MiniGame + 'static> DuelSession<G> {
     }
 
     /// Receives and handles the messages of the other machines, and sends the pending ones.
-    /// `advance` does it too; `poll` serves while the game does not advance.
+    /// `advance` does it too; `poll` serves while the game does not advance. Does nothing once
+    /// the session has failed.
     pub fn poll(&mut self) {
-        self.session.poll_remote_clients();
+        if self.failure.is_none() {
+            self.session.poll_remote_clients();
+        }
     }
 
     /// Gives the local input of the current frame and runs what GGRS asks: rollback, replay,
@@ -218,6 +242,9 @@ impl<G: MiniGame + 'static> DuelSession<G> {
     }
 
     pub fn status(&self) -> SessionStatus {
+        if self.failure.is_some() {
+            return SessionStatus::Failed;
+        }
         match self.session.current_state() {
             SessionState::Synchronizing => SessionStatus::Synchronizing,
             SessionState::Running => SessionStatus::Running,
@@ -283,9 +310,103 @@ mod tests {
             DuelSettings {
                 input_delay: 2,
                 max_prediction: 8,
-                fps: 60
+                fps: 60,
+                disconnect_timeout: Duration::from_secs(60),
+                disconnect_notify_delay: Duration::from_secs(1),
             }
         );
+    }
+
+    /// A faulty game: its step count stops at `STUCK_AT`, so GGRS soon asks to save a frame the
+    /// game has not reached, and `apply_requests` refuses. Counts every call to `advance`.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Stuck {
+        step: u32,
+        advances: u32,
+    }
+
+    const STUCK_AT: u32 = 3;
+
+    impl MiniGame for Stuck {
+        fn advance(&mut self, inputs: &[StepInput]) {
+            assert_eq!(inputs.len(), 2);
+            self.advances += 1;
+            self.step = (self.step + 1).min(STUCK_AT);
+        }
+
+        fn step(&self) -> u32 {
+            self.step
+        }
+
+        fn checksum(&self) -> u64 {
+            u64::from(self.step)
+        }
+
+        fn ranking(&self) -> Vec<u8> {
+            Vec::new()
+        }
+    }
+
+    // Échec définitif : la première erreur de `apply_requests` arrête la session. Le jeu reste
+    // celui d'avant l'appel fautif, chaque appel suivant rend la même erreur, l'état passe à
+    // `Failed`, `poll` ne fait plus rien et le jeu n'avance plus.
+    #[test]
+    fn a_rollback_error_stops_the_session_for_good() {
+        let (link, socket_0, socket_1) = sockets();
+        let stuck = Stuck {
+            step: 0,
+            advances: 0,
+        };
+        let new = |slot: usize, socket| {
+            let peer = (1 - slot, PeerId(1 - slot as u64));
+            DuelSession::new(
+                stuck.clone(),
+                2,
+                slot,
+                &[peer],
+                socket,
+                DuelSettings::default(),
+            )
+            .unwrap()
+        };
+        let mut sessions = [new(0, socket_0), new(1, socket_1)];
+        let mut error = None;
+        for _ in 0..200 {
+            let before = sessions[0].game().clone();
+            match sessions[0].advance(StepInput::default()) {
+                Ok(_) => {}
+                Err(failure) => {
+                    assert_eq!(sessions[0].game(), &before, "game put back");
+                    error = Some(failure);
+                    break;
+                }
+            }
+            let _ = sessions[1].advance(StepInput::default());
+            link.next_tour();
+        }
+        let error = error.expect("the faulty game fails");
+        assert_eq!(
+            error,
+            NetError::Rollback(RollbackError::SaveFrame {
+                frame: Frame::try_from(STUCK_AT).unwrap() + 1,
+                step: STUCK_AT
+            })
+        );
+        assert_eq!(sessions[0].status(), SessionStatus::Failed);
+        assert_eq!(sessions[1].status(), SessionStatus::Running);
+
+        let game = sessions[0].game().clone();
+        for _ in 0..20 {
+            sessions[0].poll();
+            assert_eq!(
+                sessions[0].advance(StepInput::default()),
+                Err(error.clone())
+            );
+            assert_eq!(sessions[0].status(), SessionStatus::Failed);
+            assert_eq!(sessions[0].game(), &game, "nothing advances any more");
+            let _ = sessions[1].advance(StepInput::default());
+            link.next_tour();
+        }
     }
 
     /// `(slot, peer)` of every remote player.
