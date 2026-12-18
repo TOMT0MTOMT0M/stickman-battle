@@ -49,6 +49,9 @@ run_expecting_panic --script res://tests/panic_test.gd || exit 1
 run_expecting_panic --script res://tests/recording_test.gd || exit 1
 run --script res://tests/playback_test.gd || exit 1
 run --script res://tests/sabre_local_test.gd || exit 1
+# `--duel=steam` refusé sans jamais initialiser Steam (critère 55) : sans la feature, le message
+# dit comment compiler ; avec elle, seuls des identifiants invalides sont essayés.
+run --script res://tests/duel_steam_test.gd || exit 1
 # Duel en UDP entre deux hôtes d'un même processus (critères 45 et 46). Le test se borne lui-même
 # (images et temps réel) ; `timeout` est la ceinture : le script ne reste jamais bloqué. Les ports
 # viennent du système, rien n'est lié hors de 127.0.0.1.

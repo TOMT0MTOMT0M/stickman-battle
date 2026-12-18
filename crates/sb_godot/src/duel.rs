@@ -26,6 +26,17 @@ pub fn duel_settings() -> DuelSettings {
     DuelSettings::default()
 }
 
+/// En-tête du Sabre à 2 joueurs d'un duel en ligne, avec la graine `seed` : le même pour l'UDP
+/// et Steam, seule la graine change (ADR 0012, point 4).
+pub fn sabre_header(seed: u64) -> Header {
+    Header {
+        game: GameSetup::Sabre,
+        players: Sabre::PLAYERS as u8,
+        seed,
+        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+    }
+}
+
 /// Arguments d'un duel en UDP, lus et vérifiés.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UdpArgs {
@@ -90,12 +101,7 @@ fn address(name: &str, text: &str) -> Result<SocketAddr, String> {
 /// un port pris donne une erreur et rien n'est gardé. La poignée de main commence au premier
 /// appel de la boucle.
 pub fn launch_udp(args: UdpArgs) -> Result<OnlineLoop<Game>, String> {
-    let header = Header {
-        game: GameSetup::Sabre,
-        players: Sabre::PLAYERS as u8,
-        seed: DUEL_SEED,
-        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
-    };
+    let header = sabre_header(DUEL_SEED);
     let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
     let mut socket = UdpPeerSocket::bind(args.local).map_err(|error| {
         format!(

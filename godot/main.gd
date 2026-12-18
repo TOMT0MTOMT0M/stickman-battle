@@ -75,6 +75,9 @@ var _banner_label := Label.new()
 ## Dernier SimDisplay.view_epoch() vu : quand il change, la partie affichée a changé (début ou
 ## fin d'une relecture) et le cadre et les solides sont relus.
 var _view_epoch := -1
+## Identifiant Steam du joueur local, en haut à droite, permanent en mode Steam (critère 55). Gris
+## d'interface : ni danger, ni objectif.
+var _steam_label := Label.new()
 
 @onready var _camera: Camera2D = $Camera
 @onready var _bands: Node2D = $BandsLayer/Bands
@@ -106,6 +109,14 @@ func _ready() -> void:
 	_banner_label.add_theme_font_size_override("font_size", 28)
 	_banner_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_banner_label)
+	_steam_label.visible = false
+	# En haut à droite, sous le ping et son avertissement (online_hud.gd).
+	_steam_label.position = Vector2(32, 104)
+	_steam_label.custom_minimum_size = Vector2(1856, 0)
+	_steam_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_steam_label.add_theme_font_size_override("font_size", 28)
+	_steam_label.add_theme_color_override("font_color", BODY_BOX)
+	hud.add_child(_steam_label)
 	_sabre_hud = SabreHud.new()
 	_sabre_hud.sim = _sim
 	hud.add_child(_sabre_hud)
@@ -124,21 +135,25 @@ func _ready() -> void:
 		_sim.debug_provoke_panic()
 
 
-## Duel en ligne (critère 45) : `--duel=udp --slot=<0|1> --local=<ip:port> --peer=<ip:port>` après
-## `--`. Ce script ne fait que lire les arguments et les passer au pont, qui vérifie tout et
-## décide. Sans `--duel`, rien ne change. Un refus laisse le jeu local, avec son message à l'écran
-## et dans la sortie. Rend vrai si le duel est lancé.
+## Duel en ligne (critères 45 et 55), après `--` : `--duel=udp --slot=<0|1> --local=<ip:port>
+## --peer=<ip:port>` sur un PC, ou `--duel=steam --peer=<identifiant Steam 64 bits de l'autre>`
+## entre deux PC (`--duel=steam` seul donne l'identifiant Steam du joueur). Ce script ne fait que
+## lire les arguments et les passer au pont, qui vérifie tout et décide. Sans `--duel`, rien ne
+## change. Un refus laisse le jeu local, avec son message à l'écran et dans la sortie. Rend vrai
+## si le duel est lancé.
 func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 	var mode := _argument(args, "duel")
 	if mode.is_empty():
 		# `--duel` sans valeur : un oubli, pas l'absence de duel.
 		for arg in args:
 			if arg == "--duel" or arg == "--duel=":
-				_duel_refused("--duel sans valeur : seul --duel=udp est disponible")
+				_duel_refused("--duel sans valeur : --duel=udp ou --duel=steam est attendu")
 				return false
 		return false
+	if mode == "steam":
+		return _start_steam_duel(_argument(args, "peer"))
 	if mode != "udp":
-		_duel_refused("--duel=%s : seul --duel=udp est disponible" % mode)
+		_duel_refused("--duel=%s : --duel=udp ou --duel=steam est attendu" % mode)
 		return false
 	var result := _sim.start_duel_udp(_argument(args, "slot"), _argument(args, "local"),
 			_argument(args, "peer"))
@@ -147,6 +162,27 @@ func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 		return false
 	_show_notice(result["message"])
 	print(result["message"])
+	_after_new_game()
+	return true
+
+
+## Duel par Steam (critère 55). L'identifiant Steam du joueur local reste affiché en haut à droite
+## (`_steam_label`) et part dans la sortie : c'est lui que l'autre joueur doit taper.
+func _start_steam_duel(peer: String) -> bool:
+	var result := _sim.start_duel_steam(peer)
+	if not result["ok"]:
+		_duel_refused(result["message"])
+		return false
+	_steam_label.text = "Votre identifiant Steam : %s" % result["steam_id"]
+	_steam_label.visible = true
+	print(_steam_label.text)
+	print(result["message"])
+	if not result["duel"]:
+		# Pas de duel : le message reste affiché tant que le jeu tourne.
+		_show_notice(result["message"])
+		_notice_until_ms = 1 << 62
+		return false
+	_show_notice(result["message"])
 	_after_new_game()
 	return true
 
