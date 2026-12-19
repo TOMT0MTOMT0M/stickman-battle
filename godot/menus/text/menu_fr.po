@@ -204,3 +204,16 @@ msgstr "QUITTER LA PARTIE"
 #. PROVISOIRE
 msgid "IN_GAME_HELP"
 msgstr "[Haut/Bas] CHOISIR   [Entrée] VALIDER   [Échap] REPRENDRE"
+
+# Fin de partie provisoire (tâche 9) : le contenu réel attend Hugo (H6, H7).
+#. PROVISOIRE
+msgid "GAME_OVER_TEXT"
+msgstr "PARTIE TERMINÉE"
+
+#. PROVISOIRE
+msgid "GAME_OVER_ERROR_TEXT"
+msgstr "LA PARTIE S'EST ARRÊTÉE"
+
+#. PROVISOIRE
+msgid "GAME_OVER_BACK"
+msgstr "RETOUR AU MENU"

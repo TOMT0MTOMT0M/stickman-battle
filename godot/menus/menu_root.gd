@@ -15,7 +15,11 @@ const MainScene := preload("res://main.tscn")
 
 ## The scene of the running game (main.tscn, adopted) and its display; null without a game.
 var game: Node = null
-var sim: SimDisplay = null
+## Typed loosely on purpose: the end-of-game rule only needs `online_status`, `failure_message` and
+## `write_report_on_exit`, so a test can give it a fake that returns each final state.
+var sim = null
+## True once the end-of-game screen was opened for this game (it opens once).
+var _ended := false
 
 
 func _ready() -> void:
@@ -47,6 +51,7 @@ func start_game(display: SimDisplay, result: Dictionary) -> Node:
 	sim = display
 	_game_host.add_child(game)
 	_background.visible = false
+	_ended = false
 	return game
 
 
@@ -63,11 +68,12 @@ func close_game_menu() -> void:
 func leave_game() -> void:
 	if game == null:
 		return
-	var result := sim.write_report_on_exit()
+	var result: Dictionary = sim.write_report_on_exit()
 	if not str(result["message"]).is_empty():
 		print(result["message"])
 	_stack.reset()
 	var gone := game
+	_ended = false
 	game = null
 	sim = null
 	_game_host.remove_child(gone)
@@ -88,17 +94,28 @@ func _isolate_game() -> void:
 	game.keys_enabled = not open
 
 
+## The end of a game (ADR 0018, point 7): `disconnected` opens the end screen once, over the online
+## HUD that stays readable. A panic, a desynchronisation or a session error (`failure_message`) keep
+## the existing error screen of main.gd (not changed: gap on criterion 31); the same screen only
+## adds a way back to the menu, from what the bridge already says. `interrupted` is a wait (the
+## other host may come back): no screen. Anything open (the in-game menu) is closed first.
 func _process(_delta: float) -> void:
-	# A crashed game keeps its error screen: no menu over it (ADR 0002).
-	if game != null and not _stack.is_empty() and not sim.failure_message().is_empty():
-		_stack.reset()
+	if game == null or _ended:
+		return
+	var status: String = sim.online_status()
+	var failed: bool = not sim.failure_message().is_empty() or status in ["desynchronized", "failed"]
+	if not failed and status != "disconnected":
+		return
+	_ended = true
+	_stack.reset()
+	push(&"game_over", {"error": failed})
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if game == null:
 		return
 	if _stack.is_empty():
-		if _is_menu_key(event, false) and sim.failure_message().is_empty():
+		if _is_menu_key(event, false) and sim.failure_message().is_empty() and not _ended:
 			push(&"in_game")
 			# The same event must not close what it just opened.
 			get_viewport().set_input_as_handled()
