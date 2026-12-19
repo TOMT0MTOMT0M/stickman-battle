@@ -13,10 +13,13 @@ pub enum Control {
     Down,
     Jump,
     Action,
+    /// Dash (Maj, gâchette droite).
     Defense,
+    /// Parade (clic droit, B) : bouton propre, ADR 0013.
+    Parry,
 }
 
-const CONTROLS: usize = 7;
+const CONTROLS: usize = 8;
 
 impl Control {
     fn index(self) -> usize {
@@ -214,7 +217,7 @@ impl InputAccumulator {
         let (control, bind) = match button {
             PadButton::A => (Control::Jump, binding::PAD_A),
             PadButton::X => (Control::Action, binding::PAD_X),
-            PadButton::B => (Control::Defense, binding::PAD_B),
+            PadButton::B => (Control::Parry, binding::PAD_B),
         };
         self.set(control, bind, down);
     }
@@ -309,8 +312,7 @@ impl InputAccumulator {
             jump: self.button(Control::Jump),
             action: self.button(Control::Action),
             defense: self.button(Control::Defense),
-            // No control reads the parry yet (spec 005, task 6): always released.
-            parry: Button::default(),
+            parry: self.button(Control::Parry),
         };
         self.pending = [0; CONTROLS];
         step
@@ -563,18 +565,98 @@ mod tests {
         assert_eq!(acc.take_step().direction.horizontal, Horizontal::Left);
     }
 
+    // ---- Parade et dash : deux boutons distincts (spec 005, critère 12) ----
+
+    #[test]
+    fn parry_is_on_right_click_and_pad_b_and_not_on_the_dash() {
+        for (control, bind) in [(Control::Parry, MOUSE_RIGHT), (Control::Parry, PAD_B)] {
+            let mut acc = InputAccumulator::default();
+            acc.set(control, bind, true);
+            let s = acc.take_step();
+            assert_eq!((s.parry, s.defense), (PRESSED_HELD, NONE));
+        }
+        let mut acc = InputAccumulator::default();
+        acc.pad_button(0, PadButton::B, true);
+        let s = acc.take_step();
+        assert_eq!((s.parry, s.defense), (PRESSED_HELD, NONE));
+        assert_eq!(acc.take_step().parry, HELD);
+        acc.pad_button(0, PadButton::B, false);
+        assert_eq!(acc.take_step().parry, NONE);
+    }
+
+    #[test]
+    fn dash_is_on_shift_and_right_trigger_and_not_on_the_parry() {
+        let mut acc = InputAccumulator::default();
+        acc.set(Control::Defense, SHIFT, true);
+        let s = acc.take_step();
+        assert_eq!((s.defense, s.parry), (PRESSED_HELD, NONE));
+        acc.set(Control::Defense, SHIFT, false);
+        acc.take_step();
+        // Gâchette : l'appui est le franchissement du seuil, tenir ne le répète pas.
+        acc.pad_axis(0, PadAxis::Trigger, TRIGGER_THRESHOLD);
+        assert_eq!(acc.take_step().defense, NONE);
+        acc.pad_axis(0, PadAxis::Trigger, 0.9);
+        let s = acc.take_step();
+        assert_eq!((s.defense, s.parry), (PRESSED_HELD, NONE));
+        acc.pad_axis(0, PadAxis::Trigger, 1.0);
+        assert_eq!(acc.take_step().defense, HELD);
+        acc.pad_axis(0, PadAxis::Trigger, 0.2);
+        assert_eq!(acc.take_step().defense, NONE);
+    }
+
+    #[test]
+    fn parry_pressed_goes_to_a_single_step_when_several_are_caught_up() {
+        let mut acc = InputAccumulator::default();
+        acc.set(Control::Parry, MOUSE_RIGHT, true);
+        assert_eq!(acc.take_step().parry, PRESSED_HELD);
+        assert_eq!(acc.take_step().parry, HELD);
+        assert_eq!(acc.take_step().parry, HELD);
+    }
+
+    #[test]
+    fn short_parry_tap_between_two_steps_is_kept_once() {
+        let mut acc = InputAccumulator::default();
+        acc.set(Control::Parry, MOUSE_RIGHT, true);
+        acc.set(Control::Parry, MOUSE_RIGHT, false);
+        assert_eq!(acc.take_step().parry, PRESSED_ONLY);
+        assert_eq!(acc.take_step().parry, NONE);
+    }
+
+    #[test]
+    fn release_all_clears_parry_and_dash() {
+        let mut acc = InputAccumulator::default();
+        acc.set(Control::Parry, MOUSE_RIGHT, true);
+        acc.set(Control::Defense, SHIFT, true);
+        acc.release_all();
+        let s = acc.take_step();
+        assert_eq!((s.parry, s.defense), (NONE, NONE));
+        // Une touche restée enfoncée demande un nouvel appui.
+        acc.set(Control::Parry, MOUSE_RIGHT, true);
+        assert_eq!(acc.take_step().parry, PRESSED_HELD);
+    }
+
+    #[test]
+    fn disconnecting_the_active_pad_releases_parry_and_trigger() {
+        let mut acc = InputAccumulator::default();
+        acc.pad_button(0, PadButton::B, true);
+        acc.pad_axis(0, PadAxis::Trigger, 1.0);
+        acc.pad_disconnected(0);
+        let s = acc.take_step();
+        assert_eq!((s.parry, s.defense), (NONE, NONE));
+    }
+
     // ---- Deux liaisons pour un bouton ----
 
     #[test]
     fn button_with_two_bindings_stays_down_until_both_are_released() {
         let mut acc = InputAccumulator::default();
-        acc.set(Control::Defense, MOUSE_RIGHT, true);
-        acc.set(Control::Defense, SHIFT, true);
-        assert_eq!(acc.take_step().defense, PRESSED_HELD);
-        acc.set(Control::Defense, MOUSE_RIGHT, false);
-        assert_eq!(acc.take_step().defense, HELD);
-        acc.set(Control::Defense, SHIFT, false);
-        assert_eq!(acc.take_step().defense, NONE);
+        acc.set(Control::Parry, MOUSE_RIGHT, true);
+        acc.set(Control::Parry, PAD_B, true);
+        assert_eq!(acc.take_step().parry, PRESSED_HELD);
+        acc.set(Control::Parry, MOUSE_RIGHT, false);
+        assert_eq!(acc.take_step().parry, HELD);
+        acc.set(Control::Parry, PAD_B, false);
+        assert_eq!(acc.take_step().parry, NONE);
     }
 
     #[test]
@@ -692,7 +774,7 @@ mod tests {
         let mut acc = InputAccumulator::default();
         acc.pad_axis(0, PadAxis::StickY, 1.0);
         acc.pad_button(1, PadButton::B, true);
-        assert_eq!(acc.take_step().defense, NONE);
+        assert_eq!(acc.take_step().parry, NONE);
     }
 
     #[test]
@@ -972,6 +1054,7 @@ mod tests {
         Jump(bool),
         Action(bool),
         Defense(bool),
+        Parry(bool),
         Step,
     }
 
@@ -994,6 +1077,7 @@ mod tests {
                 Command::Jump(d) => acc.set(Control::Jump, SPACE, d),
                 Command::Action(d) => acc.set(Control::Action, MOUSE_LEFT, d),
                 Command::Defense(d) => acc.set(Control::Defense, SHIFT, d),
+                Command::Parry(d) => acc.set(Control::Parry, MOUSE_RIGHT, d),
                 Command::Step => out.push(acc.take_step()),
             }
         }
@@ -1014,7 +1098,10 @@ mod tests {
                 }
                 Command::Jump(d) => acc.pad_button(0, PadButton::A, d),
                 Command::Action(d) => acc.pad_button(0, PadButton::X, d),
-                Command::Defense(d) => acc.pad_button(0, PadButton::B, d),
+                Command::Defense(d) => {
+                    acc.pad_axis(0, PadAxis::Trigger, if d { 1.0 } else { 0.0 });
+                }
+                Command::Parry(d) => acc.pad_button(0, PadButton::B, d),
                 Command::Step => out.push(acc.take_step()),
             }
         }
@@ -1119,11 +1206,12 @@ mod tests {
         ];
         let mut script = Vec::new();
         for _ in 0..2000 {
-            script.push(match next() % 7 {
+            script.push(match next() % 8 {
                 0..=2 => Command::Move(moves[(next() % 9) as usize]),
                 3 => Command::Jump(next() % 2 == 0),
                 4 => Command::Action(next() % 2 == 0),
                 5 => Command::Defense(next() % 2 == 0),
+                6 => Command::Parry(next() % 2 == 0),
                 _ => Command::Step,
             });
         }

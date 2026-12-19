@@ -226,8 +226,8 @@ de Tom.
 | Garde basse | Tenir S (garde haute sinon) | Stick vers le bas |
 | Sauter | Espace | A |
 | Attaquer | Clic gauche | X |
-| Parer | Clic droit ou Maj, **sans** direction | B ou gâchette droite, sans direction |
-| Dash | Clic droit ou Maj **avec** gauche ou droite | B ou gâchette droite avec le stick à gauche ou à droite |
+| Parer | Clic droit (appui seulement, tenir ne fait rien) | B |
+| Dash | Maj | Gâchette droite |
 
 Règles en bref : une attaque tape au niveau de la garde (haute ou basse) ; changer de garde
 pendant la préparation fait une feinte. Une garde au bon niveau bloque ; une parade au bon moment

@@ -764,7 +764,7 @@ mod tests {
                 binding::MOUSE_LEFT,
                 (t + 5 * slot) % 31 < 3,
             );
-            acc.set(Control::Defense, binding::MOUSE_RIGHT, (t + slot) % 41 < 4);
+            acc.set(Control::Parry, binding::MOUSE_RIGHT, (t + slot) % 41 < 4);
         }
     }
 
@@ -1583,11 +1583,7 @@ mod tests {
             }
             acc.set(Control::Jump, binding::SPACE, false);
             acc.set(Control::Action, binding::MOUSE_LEFT, false);
-            acc.set(
-                Control::Defense,
-                binding::MOUSE_RIGHT,
-                (t + 4 * slot) % 9 < 1,
-            );
+            acc.set(Control::Parry, binding::MOUSE_RIGHT, (t + 4 * slot) % 9 < 1);
         }
     }
 
@@ -1744,7 +1740,7 @@ mod tests {
                 !approach && (slot == 0 || (t / 150) % 2 == 1) && (t + 5 * slot) % 17 < 2,
             );
             acc.set(
-                Control::Defense,
+                Control::Parry,
                 binding::MOUSE_RIGHT,
                 !approach && slot == 1 && (t / 150).is_multiple_of(2) && t % 20 < 1,
             );
@@ -1811,7 +1807,7 @@ mod tests {
         acc.set(Control::Down, binding::DIRECTION_KEYS, before_slab);
         acc.set(
             Control::Defense,
-            binding::MOUSE_RIGHT,
+            binding::SHIFT,
             (420..580).contains(&x) && t % 12 < 1,
         );
     }
