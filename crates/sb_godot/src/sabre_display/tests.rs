@@ -270,7 +270,7 @@ fn the_invincibility_blink_reads_from_the_view_only() {
     assert!(invincible_dim(&inv(4)) && invincible_dim(&inv(6)));
     assert_eq!(pattern.iter().filter(|&&d| d).count(), 15);
     assert_eq!(blink_alpha(&inv(30)), BLINK_DIM_ALPHA);
-    assert!(BLINK_DIM_ALPHA > 0.0 && BLINK_DIM_ALPHA < 1.0);
+    const { assert!(BLINK_DIM_ALPHA > 0.0 && BLINK_DIM_ALPHA < 1.0) };
 }
 
 #[test]
