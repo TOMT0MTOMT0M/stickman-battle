@@ -127,7 +127,7 @@ func _in_game_menu() -> void:
 	var menu := await _menu_with_sandbox()
 	_check(menu.game != null and menu.stack().is_empty(), "a game runs, no screen is open")
 	# Criterion 13: nothing of the menu is on the play area while playing.
-	_check(menu.ui_root().get_child_count() == 0 and not menu.get_node("Layer/Background").visible,
+	_check(menu.ui_root().get_children().all(func(c): return not c.visible) and not menu.get_node("Layer/Background").visible,
 			"no menu control is added to the play area during the game")
 	await _frames(3)
 	var steps_before: int = menu.sim.recorded_steps()

@@ -16,3 +16,7 @@ func _ready() -> void:
 
 func initial_focus() -> Control:
 	return _resume
+
+
+func help_actions() -> Array:
+	return [&"choose", &"confirm", &"back"]

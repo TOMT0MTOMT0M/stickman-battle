@@ -10,7 +10,6 @@ const MenuTheme := preload("res://menus/menu_theme.gd")
 ## jump when the selection moves.
 const SIZE_SELECTED := 76
 const SIZE_OTHER := 56
-const SIZE_HELP := 32
 const SIZE_NAME := 40
 
 ## What each entry opens: button name -> [screen id, params].
@@ -48,8 +47,6 @@ func _ready() -> void:
 		button.mouse_entered.connect(button.grab_focus)
 		var target: Array = ENTRIES[button.name]
 		button.pressed.connect(func(): menu.push(target[0], target[1]))
-	$Help.add_theme_font_size_override("font_size", SIZE_HELP)
-	$Help.add_theme_color_override("font_color", MenuTheme.TEXT_DIM)
 	$Card/Row/Name.add_theme_font_override("font", bold)
 	$Card/Row/Name.add_theme_font_size_override("font_size", SIZE_NAME)
 

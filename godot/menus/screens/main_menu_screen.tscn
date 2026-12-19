@@ -80,16 +80,6 @@ layout_mode = 2
 text = "MAIN_OPTIONS"
 alignment = 0
 
-[node name="Help" type="Label" parent="."]
-layout_mode = 0
-offset_left = 100.0
-offset_top = 984.0
-offset_right = 900.0
-offset_bottom = 1036.0
-mouse_filter = 2
-text = "MAIN_HELP_KEYBOARD"
-vertical_alignment = 1
-
 [node name="Card" type="PanelContainer" parent="."]
 layout_mode = 0
 offset_left = 1457.0

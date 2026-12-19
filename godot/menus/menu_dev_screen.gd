@@ -1,8 +1,8 @@
 extends "res://menus/menu_screen.gd"
 ## Base of the PROVISIONAL development screens (spec 008, tasks 6 and 7): the launch list and the
 ## three entry forms. Same look as the main menu (list on the left, bold entries, the selected one
-## bigger, help bar at the bottom, the shared grid behind), no mock-up exists for them. Nodes the
-## scene must have: Title, Sub, Help, Message (a Label). A screen shows a bridge message with
+## bigger, the shared grid behind), no mock-up exists for them. Nodes the
+## scene must have: Title, Sub, Message (a Label). A screen shows a bridge message with
 ## `_show_message` (shown as is, never translated) and a launch with `_try_launch`.
 ##
 ## Text fields never trap the focus: Godot's LineEdit swallows Escape (real key), the Down key and
@@ -15,7 +15,6 @@ const Launch := preload("res://launch.gd")
 const SIZE_TITLE := 72
 const SIZE_SUB := 28
 const SIZE_CAPTION := 28
-const SIZE_HELP := 32
 const SIZE_OTHER := 44
 const SIZE_SELECTED := 52
 
@@ -24,10 +23,8 @@ func _ready() -> void:
 	var bold := MenuTheme.bold_font()
 	$Title.add_theme_font_override("font", bold)
 	$Title.add_theme_font_size_override("font_size", SIZE_TITLE)
-	for name in ["Sub", "Help"]:
-		get_node(name).add_theme_color_override("font_color", MenuTheme.TEXT_DIM)
+	$Sub.add_theme_color_override("font_color", MenuTheme.TEXT_DIM)
 	$Sub.add_theme_font_size_override("font_size", SIZE_SUB)
-	$Help.add_theme_font_size_override("font_size", SIZE_HELP)
 	$Message.add_theme_font_size_override("font_size", SIZE_SUB)
 	$Message.visible = false
 	_style_tree(self, bold)
@@ -104,6 +101,11 @@ static func copy_to_clipboard(text: String) -> bool:
 ## identifier the bridge gives).
 func _after_attempt(_result: Dictionary) -> void:
 	pass
+
+
+## The forms: move between fields, Enter goes to the next, paste (Ctrl+V, or A on the gamepad).
+func help_actions() -> Array:
+	return [&"field", &"next", &"paste", &"back"]
 
 
 ## Focus moves in the direction of `side` (the neighbours are the stack's, edges included).
