@@ -8,6 +8,10 @@
 //! Tâche 6 : la lecture du format texte du replay de référence de la spec 001 ([`TextReplay`]),
 //! les entrées de référence décalées ([`shifted_reference_inputs`]) et l'outil `replay-check`
 //! ([`replay_check`], binaire `src/bin/replay-check.rs`).
+//!
+//! Spec 007, tâche 2 (ADR 0017) : la lecture de l'en-tête seul ([`Replay::peek`],
+//! [`ReplayInfo`]), le refus unique du fantôme et de la vérification ([`Refusal`], [`Limits`])
+//! et les textes français publics des refus (`message_fr`).
 
 mod check;
 mod error;
@@ -16,6 +20,7 @@ mod format;
 mod game;
 mod playback;
 mod recorder;
+mod refusal;
 mod text;
 
 pub use check::{CheckReport, CheckStatus, USAGE, check_replay_bytes, replay_check};
@@ -23,19 +28,22 @@ pub use error::{BuildError, PlaybackError, RecordError, ReplayError};
 pub use fnv::Fnv1a64;
 pub use format::{
     Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, Header, InputRun, MAGIC, MAX_RUN_LENGTH, Replay,
-    checkpoint_steps,
+    ReplayInfo, checkpoint_steps,
 };
 pub use game::{Game, GameSetup, SABRE_GAME_ID, SANDBOX_GAME_ID, arena_from_number, arena_number};
 pub use playback::{
     Advance, Divergence, MAX_PLAYBACK_STEPS, Playback, Verdict, play_back, play_back_with,
 };
 pub use recorder::Recorder;
+pub use refusal::{Limits, Refusal};
 pub use text::{REFERENCE_TEXT_INTERVAL, TextError, TextReplay, shifted_reference_inputs};
 
 /// Version of the replay file format (ADR 0008).
 pub const FORMAT_VERSION: u16 = 1;
 
-/// A replay only plays back with the rules it was recorded with (ADR 0002, ADR 0008).
+/// A replay only plays back with the rules it was recorded with (ADR 0002, ADR 0008). With
+/// [`Replay::peek`], the public question « can this build play this file back? »
+/// (`same_rules(info.sim_version)`).
 pub fn same_rules(recorded_sim_version: u32) -> bool {
     recorded_sim_version == sb_sim::SIM_VERSION
 }

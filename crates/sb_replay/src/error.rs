@@ -277,15 +277,82 @@ impl fmt::Display for PlaybackError {
 impl std::error::Error for PlaybackError {}
 
 impl ReplayError {
-    /// Temporary: delegates to `check.rs` until the texts move here.
+    /// The reason in French, for a person: no prefix, no final full stop; the caller writes
+    /// « Refusé : » before it. The text printed by `replay-check` (ADR 0017, point 2).
     pub fn message_fr(&self) -> String {
-        crate::check::describe_replay_error(self)
+        match *self {
+            ReplayError::UnknownMagic(magic) => {
+                format!("ce n'est pas un replay (début {magic:02x?}, attendu « SBRP »)")
+            }
+            ReplayError::UnknownFormatVersion(version) => format!(
+                "version de format {version} inconnue (ce build lit la version {})",
+                crate::FORMAT_VERSION
+            ),
+            ReplayError::Truncated => "fichier tronqué".to_owned(),
+            ReplayError::TrailingBytes { extra } => {
+                format!("{extra} octets en trop après la fin du replay")
+            }
+            ReplayError::ZeroLengthRun { step } => format!("plage de 0 pas au pas {step}"),
+            ReplayError::RunExceedsStepCount {
+                step,
+                duration,
+                step_count,
+            } => format!(
+                "plage de {duration} pas au pas {step}, plus longue que le replay ({step_count} pas)"
+            ),
+            ReplayError::DurationSumMismatch { sum, step_count } => {
+                format!("les plages couvrent au moins {sum} pas, le replay en a {step_count}")
+            }
+            ReplayError::ZeroCheckpointInterval => {
+                "intervalle des points de contrôle de 0".to_owned()
+            }
+            ReplayError::FileHashMismatch { stored, computed } => {
+                format!(
+                    "fichier abîmé (empreinte du fichier {computed:016x}, attendue {stored:016x})"
+                )
+            }
+            ReplayError::SimVersion { recorded, expected } => format!(
+                "enregistré avec la version {recorded} de la simulation, ce build a la version \
+                 {expected}"
+            ),
+            ReplayError::UnknownGame(game) => format!("jeu {game} inconnu"),
+            ReplayError::UnexpectedOptionsLength { game, length } => {
+                format!("options de {length} octets inattendues pour le jeu {game}")
+            }
+            ReplayError::UnknownArena(arena) => format!("arène {arena} inconnue"),
+            ReplayError::PlayerCount(players) => {
+                format!("{players} joueurs, attendu de 1 à {}", sb_sim::MAX_PLAYERS)
+            }
+            ReplayError::GamePlayerCount {
+                game,
+                expected,
+                got,
+            } => format!("{got} joueurs pour le jeu {game}, qui en demande {expected}"),
+            ReplayError::InvalidInputBits { step, slot, bits } => {
+                format!("entrée invalide {bits:#06x} pour le joueur {slot} au pas {step}")
+            }
+        }
     }
 }
 
 impl PlaybackError {
-    /// Temporary: delegates to `check.rs` until the texts move here.
+    /// The reason in French, as [`ReplayError::message_fr`].
     pub fn message_fr(&self) -> String {
-        crate::check::describe_playback_error(self)
+        match *self {
+            PlaybackError::PlayerCount(players) => {
+                format!("{players} joueurs, attendu de 1 à {}", sb_sim::MAX_PLAYERS)
+            }
+            PlaybackError::GamePlayerCount {
+                game,
+                expected,
+                got,
+            } => format!("{got} joueurs pour le jeu {game}, qui en demande {expected}"),
+            PlaybackError::TooManySteps { steps, max } => {
+                format!("replay de {steps} pas, la relecture s'arrête à {max} pas (24 heures)")
+            }
+            PlaybackError::GameNotAtStart { step } => {
+                format!("le jeu a déjà joué {step} pas, une relecture part du pas 0")
+            }
+        }
     }
 }
