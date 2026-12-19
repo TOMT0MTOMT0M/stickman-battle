@@ -7,10 +7,8 @@ const LIST := {
 	&"title": "res://menus/screens/title_screen.tscn",
 	&"main_menu": "res://menus/screens/main_menu_screen.tscn",
 	&"coming_soon": "res://menus/screens/coming_soon_screen.tscn",
-	# PROVISIONAL (task 2): reached from "play online"; tasks 6 and 7 turn it into the launch screen.
+	# PROVISIONAL (task 6): reached from "play online"; the development launch tools.
 	&"launch": "res://menus/screens/launch_screen.tscn",
-	# PROVISIONAL (task 2): a second screen so that push, back and focus can be tested.
-	&"placeholder": "res://menus/screens/placeholder_screen.tscn",
 }
 
 ## The screen the menu opens on. Back never leaves it.

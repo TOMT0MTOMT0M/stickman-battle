@@ -353,3 +353,22 @@ Lancé par Tom à partir des maquettes, sans attendre Hugo. Choix non évidents 
 - **Grille** : cellules de 160 × 180 px (12 × 6 sur 1920 × 1080), traits en tirets et repères carrés ou en losange, dans `menu_background.gd` (nœud de fond de `MenuRoot`, remplace le `ColorRect`). Couleur `BORDER` du thème.
 - **Pile** : la racine est `title` ; `launch` (JOUER EN LIGNE) et `placeholder` restent provisoires. SOLO, PROFIL, PASS et OPTIONS ouvrent `coming_soon` avec `{"section": clé du catalogue}`.
 - **Test ajouté** : `godot/tests/menu_title_test.gd` (hors `godot-smoke.sh` et CI, comme les autres tests de menus).
+
+# Spec 008, tâche 6 : code de lancement partagé et écran de lancement, 19 décembre 2026, en autonomie
+
+`godot/launch.gd` : une fonction statique par mode (`sandbox`, `sabre_local`, `duel_udp`, `duel_steam`, `room_udp`, `room_steam`, `started`), qui appelle une seule méthode du pont et rend son dictionnaire tel quel. `main.gd` (arguments, F4, `_start_game`) et les écrans du menu appellent les mêmes fonctions. `MenuRoot.start_game(sim, result)` instancie `main.tscn` en enfant de `GameHost`, lui donne le `SimDisplay` par `adopt_display` avant `add_child`, vide la pile et masque le fond.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Entrées locales | Le bac à sable et le Sabre local restent sur l'écran de lancement, marqués « OUTIL DE DEV » dans le catalogue (le GDD veut un jeu en ligne seulement) | Les retirer au premier écran final |
+| Bac à sable lancé par le menu | Arène 0 (arène de test), comme `--box`/sans argument ; la piste reste à `--track` ou F2 | Une entrée de plus pour la piste |
+| `Launch.sandbox` | Rend `{ok, message}` : `SimDisplay.start` ne dit que oui ou non, le message est le texte que `main.gd` écrivait déjà dans `push_error` | Changer le pont pour qu'il rende un dictionnaire |
+| F4 | Passe aussi par `Launch.sabre_local` (même appel qu'avant, rien ne change à l'écran) | Garder l'appel direct |
+| Une partie lancée par le menu | `main.gd` montre le message du lancement en avis et dans la sortie, comme après un argument ; aucun message si le bac à sable réussit (il est vide) | — |
+| Pas de retour au menu | Une fois la partie lancée, la pile est vide et rien ne ramène au menu : l'écran `in_game` et `leave_game` sont les tâches 8 et 9 | — |
+| Écran `placeholder` | Retiré (plus utilisé) ; `menu_navigation_test.gd` construit ses écrans de test par code (`_fabricate_counting`) et ne perd rien de ce qu'il prouvait | Le garder |
+| Les boutons de lancement | Dans le groupe `launches` : `menu_screens_test.gd` ne les appuie pas à l'aveugle (ils lanceraient une partie, ou Steam) ; `menu_launch_test.gd` les appuie | Test par liste de noms |
+| Bords de liste (`_apply_edges`) | Recalculés juste avant chaque touche de navigation (`MenuStack._input`), et ce que la pile avait posé est effacé d'abord. Avant : posés une fois à l'ouverture, donc faux dès qu'un écran montrait ou cachait un contrôle (constaté par test : un bouton montré après l'ouverture n'était plus atteignable vers le bas) | Un signal par contrôle |
+| Écho d'Espace | `MenuRoot._input` n'avale plus l'écho d'un caractère (`unicode >= 32`) quand le focus est dans un `LineEdit` ou un `TextEdit` modifiable : un espace tenu se répète. Sur un bouton, l'écho reste avalé | — |
+| Critère 8, touche tenue à l'ouverture | Test réécrit. L'ancien ne pouvait pas échouer : la touche était pressée sur un écran sans bouton d'action, puis relâchée. Les boutons de Godot s'activent au **relâchement**, et seulement s'ils ont vu l'appui : le nouveau test appuie sur un bouton, ouvre un écran par-dessus, envoie des échos et relâche, exige zéro activation en haut et en bas, puis vérifie par un nouvel appui qu'un bouton s'active bien | — |
+| `GODOT4_BIN` et import | Rien changé ; les `.uid` des nouveaux scripts sont versionnés | — |

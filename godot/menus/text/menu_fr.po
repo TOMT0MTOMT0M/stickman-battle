@@ -11,19 +11,29 @@ msgstr ""
 
 #. PROVISOIRE
 msgid "LAUNCH_TITLE"
-msgstr "Stickman Battle (provisoire)"
+msgstr "LANCEMENT"
 
 #. PROVISOIRE
-msgid "LAUNCH_OPEN_TEST"
-msgstr "Ecran de test (provisoire)"
+msgid "LAUNCH_SUBTITLE"
+msgstr "Écran provisoire de développement. Le jeu final se jouera en ligne seulement."
+
+# Outil de développement : le GDD veut un jeu en ligne uniquement.
+#. PROVISOIRE
+msgid "LAUNCH_SANDBOX"
+msgstr "BAC À SABLE   (OUTIL DE DEV)"
+
+# Outil de développement : le GDD veut un jeu en ligne uniquement.
+#. PROVISOIRE
+msgid "LAUNCH_SABRE"
+msgstr "SABRE LOCAL   (OUTIL DE DEV)"
 
 #. PROVISOIRE
-msgid "PLACEHOLDER_ONE"
-msgstr "Un (provisoire)"
+msgid "LAUNCH_BACK"
+msgstr "RETOUR"
 
 #. PROVISOIRE
-msgid "PLACEHOLDER_TWO"
-msgstr "Deux (provisoire)"
+msgid "LAUNCH_HELP"
+msgstr "[Haut/Bas] CHOISIR   [Entrée] VALIDER   [Échap] RETOUR"
 
 # Le nom n'est pas définitif : marque à vérifier.
 #. PROVISOIRE

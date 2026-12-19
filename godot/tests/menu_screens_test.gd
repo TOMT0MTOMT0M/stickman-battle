@@ -81,7 +81,8 @@ func _explore(stack: Node, reached: Dictionary) -> void:
 			_check_focus(screen, "%s on return" % id)
 		return
 	for button in _buttons(screen):
-		if button.disabled:
+		# A launch button starts a game (or calls Steam): menu_launch_test.gd presses those.
+		if button.disabled or button.is_in_group(&"launches"):
 			continue
 		var depth: int = stack.depth()
 		button.pressed.emit()
