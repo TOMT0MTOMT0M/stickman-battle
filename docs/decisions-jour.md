@@ -304,6 +304,18 @@ Critère 19, mesure affichée sans limite affirmée : `cargo test -p sb_replay -
 
 Ce que le test affirme, sans horloge : le résultat de chaque vérification, le statut `Finished` et la somme finale du fantôme, et son compteur `simulated_steps` (exactement 2 700 pas par passage). La durée d'un pas est prise avec un chronomètre par pas : elle inclut son coût et sa résolution (100 ns sous Windows). Aucune limite n'est tirée de ces chiffres : le budget reste à fixer par Tom.
 
+## 19 décembre 2026 : menus, tâche 2 (pile d'écrans), mécanismes de Godot vérifiés
+
+Essayés avec Godot 4.7.2 en `--headless` (tests `menu_screens_test.gd` et `menu_navigation_test.gd`). L'ADR 0018 n'est pas modifié.
+
+- **`CanvasLayer` couche 16 et `Camera2D`** : confirmé. Avec une caméra de zoom 2 déplacée, `UiRoot` garde sa transformation (celle du calque) et ses 1920 × 1080.
+- **`Input.parse_input_event` en `--headless`** : confirmé, à condition d'appeler `Input.flush_buffered_events()` (sinon l'événement attend l'image suivante). Des `InputEventAction` (`ui_up`, `ui_cancel`...) font bouger le focus de l'interface et sortent en `_unhandled_input`. Les touches (`InputEventKey`, `keycode` et `physical_keycode` posés) marchent aussi.
+- **Ordre des `_input` et `set_input_as_handled`** : confirmé. Un `_input` de la racine du menu qui avale un événement l'empêche d'arriver à l'interface et à `_unhandled_input`.
+- **Écho** : écart. Le `BaseButton` de Godot ignore déjà l'écho de `ui_accept`, et `is_action_pressed` ignore l'écho de `ui_cancel` : le critère 8 tiendrait sans l'avalement de la racine. Gardé quand même (ADR, point 4) ; le test le voit avec une sonde en `_unhandled_input`. Les flèches ne sont pas avalées : leur écho déplace le focus (répétition dans une liste).
+- **Bords** : sans réglage, le focus s'arrête en haut et en bas d'une liste verticale (`VBoxContainer`). `WRAP_FOCUS` (dans `menu_stack.gd`, `false`, provisoire en attendant H3) pose `focus_neighbor_top` du premier et `focus_neighbor_bottom` du dernier contrôle de chaque écran (ordre de l'arbre) ; le test lit la constante et échoue si elle est ignorée. Seuls haut et bas sont réglés.
+- **`change_scene_to_file.call_deferred` depuis `_ready`** : confirmé (`MenuRoot` devient la scène courante). Point nouveau : les nœuds que `main.gd` crée comme valeurs initiales de champs (labels, lecteurs audio) ne sont jamais dans l'arbre dans cette branche, et Godot les signale en objets perdus à la sortie (`ERROR`/`WARNING`, ce que `godot-smoke.sh` lit comme un échec). La branche `--menu` de `_ready` les libère avant de partir.
+- **`_wants_menu`** est `static` : les tests l'appellent sans construire `main.gd` (qui laisserait les mêmes nœuds perdus).
+
 # Spec 008, tâche 3 : thème des menus, 19 décembre 2026, en autonomie
 
 API de Godot 4.7.2 marquées « à vérifier » par l'ADR 0018, essayées avec `godot/tests/menu_theme_test.gd` (lancé à la main, hors `godot-smoke.sh`) :

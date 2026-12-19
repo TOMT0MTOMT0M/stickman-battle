@@ -99,7 +99,35 @@ var _steam_label := Label.new()
 @onready var _error_label: Label = $ErrorLayer/ErrorLabel
 
 
+## Vrai si le menu a posé son propre SimDisplay dans cette scène (tâche 6 de la spec 008) :
+## alors cette scène ne rouvre pas le menu. Faux tant que le menu ne lance pas de partie.
+var _adopted := false
+
+
+## `--menu` ouvre le menu à la place de la partie directe. Les arguments de lancement
+## (`--duel`, `--room`, `--track`, `--box`) gagnent : sans eux rien ne change. ADR 0018, point 2.
+static func _wants_menu(args: PackedStringArray) -> bool:
+	if "--menu" not in args:
+		return false
+	for arg in args:
+		for launch_argument in ["--duel", "--room", "--track", "--box"]:
+			if arg == launch_argument or arg.begins_with(launch_argument + "="):
+				print("--menu ignored: %s starts the game directly" % arg)
+				return false
+	return true
+
+
 func _ready() -> void:
+	if not _adopted and _wants_menu(OS.get_cmdline_user_args()):
+		set_process(false)
+		set_process_input(false)
+		# Les nœuds créés par les valeurs initiales des champs n'entrent jamais dans l'arbre
+		# ici : sans ce `free`, Godot signale des objets perdus à la sortie.
+		for orphan in [_sound_player, _hit_player, _parry_player, _speed_label, _notice_label,
+				_kit_label, _banner_label, _steam_label]:
+			orphan.free()
+		get_tree().change_scene_to_file.call_deferred("res://menus/menu_root.tscn")
+		return
 	_sound_player.stream = RefusalSound.make()
 	add_child(_sound_player)
 	_hit_player.stream = SabreSounds.make_hit()
