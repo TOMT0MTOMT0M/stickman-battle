@@ -69,8 +69,24 @@
 //!   d'entrées) ne voit jamais d'interruption, seulement sa fenêtre pleine, et ne déclare la
 //!   déconnexion que quand l'autre bout, déconnecté de son côté, se tait : vers deux fois le
 //!   délai. D'où le blocage compté par `Session` (ADR 0010, point 3).
+//!
+//! Lectures par pair (spec 006, critères 26 et 27 ; ADR 0014, point 4 ; tâche 8), en lecture
+//! seule : elles ne changent ni l'état de la session ni les appels faits à GGRS.
+//!
+//! - `sync_progress` et `peers` suivent la poignée de main de chaque pair par les événements
+//!   `Synchronizing` et `Synchronized` de GGRS (5 allers-retours par pair, `SYNC_ROUNDTRIPS`).
+//!   Une fois la session en jeu, tous les pairs sont synchronisés (`check_initial_sync`), même si
+//!   un événement a été perdu (la file de GGRS n'en garde que 100) ;
+//! - l'interruption d'un pair est celle que GGRS signale pour lui (silence) : exacte. Un blocage
+//!   sans événement (fenêtre pleine, coupure d'un seul sens) ne se lit que dans `status`, qui
+//!   nomme alors le premier pair distant (`blocking_slot`) : GGRS ne dit pas lequel manque ;
+//! - le ping et l'avance de chaque pair viennent de `network_stats`, avec les limites de
+//!   `ping_ms` ; les compteurs (`counters`) relèvent le ping à chaque `poll` et `advance` en jeu ;
+//! - les messages et octets de chaque pair sont comptés sous GGRS (`counters::Counted`).
 
+use std::cell::RefCell;
 use std::fmt;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ggrs::{
@@ -80,6 +96,7 @@ use ggrs::{
 use sb_sim::{MAX_PLAYERS, MiniGame, StepInput};
 
 use crate::MAX_PREDICTION;
+use crate::counters::{Counted, PeerCounters, SessionCounters, Traffic};
 use crate::input::NetInput;
 use crate::rollback::{PeerId, Request, RollbackError, SbConfig, apply_requests_observed};
 
@@ -99,6 +116,10 @@ pub const DISCONNECT_NOTIFY_DELAY: Duration = Duration::from_secs(1);
 
 /// Frames between two checksum comparisons with the other machines (ADR 0010, point 3).
 pub const DESYNC_INTERVAL: u32 = 10;
+
+/// Round trips of the handshake with each peer: `NUM_SYNC_PACKETS` of GGRS 0.13.0, not public.
+/// The events of GGRS carry it; this value serves before the first one.
+pub const SYNC_ROUNDTRIPS: u32 = 5;
 
 /// Settings of a session (`DuelSettings` for a duel). `Default` gives those of ADR 0010: input delay of 2 frames,
 /// 8 frames of prediction, 60 frames per second, checksums compared every 10 frames,
@@ -159,6 +180,44 @@ pub enum SessionStatus {
     /// Stopped for good by an error, which `advance` gives back: nothing advances any more,
     /// nothing is received or sent.
     Failed,
+}
+
+/// How far the handshake is, from this machine (spec 006, criterion 26): `synchronized` of the
+/// `total` remote players have finished it, `missing` are the slots of the others, ascending.
+/// Each machine sees its own: a link cut between two machines leaves both waiting for each
+/// other while a third one is synchronized with both.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncProgress {
+    pub synchronized: usize,
+    pub total: usize,
+    pub missing: Vec<usize>,
+}
+
+/// One remote player as this machine sees it (ADR 0014, point 4). No GGRS type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PeerView {
+    pub slot: usize,
+    pub link: PeerLink,
+    /// Round trip to that machine, in milliseconds, with the limits of `Session::ping_ms`:
+    /// only in game, never during the first second, 0 until GGRS has measured it.
+    pub ping_ms: Option<u32>,
+    /// Frames this machine runs behind that one, as GGRS estimates it; negative: ahead. Only
+    /// when `ping_ms` is given.
+    pub frames_behind: Option<i32>,
+}
+
+/// The link with one remote player, from the events of GGRS for that player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeerLink {
+    /// Handshake under way: `count` of `total` round trips done.
+    Synchronizing { count: u32, total: u32 },
+    /// Handshake done. The session may still wait for other players before the game starts.
+    Running,
+    /// Nothing came from that machine for the interruption delay; declared disconnected after
+    /// `remaining` more, unless a message comes.
+    Interrupted { remaining: Duration },
+    /// Declared disconnected (see `Session::disconnected`). Final.
+    Disconnected,
 }
 
 /// What one call to `Session::advance` did.
@@ -285,6 +344,44 @@ pub struct Session<G: MiniGame + 'static> {
     taken: u32,
     /// Last confirmed step, read right after the requests of the last successful `advance`.
     confirmed: u32,
+    /// What GGRS said of each remote player, by ascending slot. Read only by the views and the
+    /// counters: nothing in the session depends on it.
+    tracks: Vec<PeerTrack>,
+    /// Slots declared disconnected, ascending: every `Disconnected` event read, and the slot the
+    /// blocking named. The status keeps the first one (`disconnected`).
+    disconnected_slots: Vec<usize>,
+    /// Messages and bytes per slot, counted by the socket wrapper.
+    traffic: Rc<RefCell<Traffic>>,
+    /// Counters of the calls to `advance`.
+    calls: CallCounters,
+}
+
+/// What GGRS said of one remote player.
+#[derive(Clone, Copy, Debug)]
+struct PeerTrack {
+    slot: usize,
+    /// Round trips of the handshake done, of `sync_total`.
+    sync_count: u32,
+    sync_total: u32,
+    synchronized: bool,
+    interruptions: u64,
+    last_ping_ms: Option<u32>,
+    max_ping_ms: Option<u32>,
+}
+
+/// Counters of the calls to `advance` (spec 006, criterion 27).
+#[derive(Clone, Copy, Debug, Default)]
+struct CallCounters {
+    new_steps: u64,
+    replayed_steps: u64,
+    rollbacks: u64,
+    deepest_rollback: u64,
+    blocked_calls: u64,
+    /// Blocked calls since the last new step.
+    current_wait_calls: u64,
+    longest_wait_calls: u64,
+    /// Longest real time of an ended run of blocked calls.
+    longest_wait: Duration,
 }
 
 /// The session of a duel (ADR 0010): a `Session` with 2 players. Kept for the bridge and the
@@ -338,7 +435,21 @@ impl<G: MiniGame + 'static> Session<G> {
                 .add_player(PlayerType::Remote(peer), slot)
                 .map_err(setup)?;
         }
+        let (socket, traffic) = Counted::new(socket, peers);
         let session = builder.start_p2p_session(socket).map_err(setup)?;
+        let mut tracks: Vec<PeerTrack> = peers
+            .iter()
+            .map(|&(slot, _)| PeerTrack {
+                slot,
+                sync_count: 0,
+                sync_total: SYNC_ROUNDTRIPS,
+                synchronized: false,
+                interruptions: 0,
+                last_ping_ms: None,
+                max_ping_ms: None,
+            })
+            .collect();
+        tracks.sort_unstable_by_key(|track| track.slot);
         Ok(Session {
             game,
             players,
@@ -356,6 +467,10 @@ impl<G: MiniGame + 'static> Session<G> {
             journal: Vec::new(),
             taken: 0,
             confirmed: 0,
+            tracks,
+            disconnected_slots: Vec::new(),
+            traffic,
+            calls: CallCounters::default(),
         })
     }
 
@@ -369,6 +484,7 @@ impl<G: MiniGame + 'static> Session<G> {
         }
         self.session.poll_remote_clients();
         self.read_events();
+        self.sample_pings();
         self.check_blocking();
     }
 
@@ -399,6 +515,7 @@ impl<G: MiniGame + 'static> Session<G> {
         // Événements d'abord : une désynchronisation ou une déconnexion lue ici arrête la
         // session avant les requêtes, et l'image confirmée retenue ne bouge plus (ADR 0010).
         self.read_events();
+        self.sample_pings();
         if let Some(failure) = &self.failure {
             return Err(failure.clone());
         }
@@ -444,6 +561,8 @@ impl<G: MiniGame + 'static> Session<G> {
         // se serait arrêté plus haut, et `confirmed_frame()` l'ignorerait.
         let through = u32::try_from(self.session.confirmed_frame().saturating_add(1)).unwrap_or(0);
         self.confirmed = self.confirmed.max(through.min(self.game.step()));
+        let replayed = advances - usize::from(new_step);
+        self.count_call(new_step, replayed);
         if new_step {
             self.blocked_since = None;
         } else {
@@ -451,7 +570,7 @@ impl<G: MiniGame + 'static> Session<G> {
         }
         Ok(Advance {
             new_step,
-            replayed: advances - usize::from(new_step),
+            replayed,
             input_taken,
         })
     }
@@ -554,8 +673,164 @@ impl<G: MiniGame + 'static> Session<G> {
         self.local
     }
 
+    /// How many remote players have finished the handshake with this machine, of how many, and
+    /// which are missing (spec 006, criterion 26). Changes at `poll` and `advance` only. All of
+    /// them once the session is in game; after the end of the session, as it was then.
+    pub fn sync_progress(&self) -> SyncProgress {
+        let running = self.session.current_state() == SessionState::Running;
+        let missing: Vec<usize> = self
+            .tracks
+            .iter()
+            .filter(|track| !(track.synchronized || running))
+            .map(|track| track.slot)
+            .collect();
+        SyncProgress {
+            synchronized: self.tracks.len() - missing.len(),
+            total: self.tracks.len(),
+            missing,
+        }
+    }
+
+    /// Every remote player, by ascending slot: its link as GGRS reported it, its ping and how
+    /// far this machine runs behind it (ADR 0014, point 4). The interruptions are those GGRS
+    /// signals, one per silent machine; a blocking without one (prediction window full, link
+    /// cut one way) shows only in `status`. Ping and frames only in game, as `ping_ms`.
+    pub fn peers(&self) -> Vec<PeerView> {
+        let running = self.session.current_state() == SessionState::Running;
+        let in_game = running && !self.is_over();
+        self.tracks
+            .iter()
+            .map(|track| {
+                let slot = track.slot;
+                let interrupted = self
+                    .interrupted
+                    .iter()
+                    .find(|&&(other, ..)| other == slot)
+                    .map(|&(_, at, left)| left.saturating_sub(at.elapsed()));
+                let link = if self.disconnected_slots.contains(&slot) {
+                    PeerLink::Disconnected
+                } else if let Some(remaining) = interrupted {
+                    PeerLink::Interrupted { remaining }
+                } else if track.synchronized || running {
+                    PeerLink::Running
+                } else {
+                    PeerLink::Synchronizing {
+                        count: track.sync_count,
+                        total: track.sync_total,
+                    }
+                };
+                let stats = (in_game && link != PeerLink::Disconnected)
+                    .then(|| self.session.network_stats(slot).ok())
+                    .flatten();
+                PeerView {
+                    slot,
+                    link,
+                    ping_ms: stats.map(|stats| u32::try_from(stats.ping).unwrap_or(u32::MAX)),
+                    frames_behind: stats.map(|stats| stats.local_frames_behind),
+                }
+            })
+            .collect()
+    }
+
+    /// Slots declared disconnected, ascending: by GGRS (several can come in the same call) or
+    /// after a blocking (see `SessionStatus::Interrupted`). Empty while no one is. The session
+    /// is over from the first one, which `status` names.
+    pub fn disconnected(&self) -> &[usize] {
+        &self.disconnected_slots
+    }
+
+    /// What the session did since it was created (spec 006, criterion 27). `to_string()` gives
+    /// the text log, one counter per line, slots only.
+    pub fn counters(&self) -> SessionCounters {
+        let calls = self.calls;
+        let current_wait = self
+            .blocked_since
+            .map_or(Duration::ZERO, |since| since.elapsed());
+        let traffic = self.traffic.borrow();
+        SessionCounters {
+            players: self.players,
+            local_slot: self.local,
+            new_steps: calls.new_steps,
+            replayed_steps: calls.replayed_steps,
+            rollbacks: calls.rollbacks,
+            deepest_rollback: calls.deepest_rollback,
+            blocked_calls: calls.blocked_calls,
+            longest_wait_calls: calls.longest_wait_calls.max(calls.current_wait_calls),
+            longest_wait: calls.longest_wait.max(current_wait),
+            unknown_received: traffic.unknown_received,
+            peers: self
+                .tracks
+                .iter()
+                .map(|track| {
+                    let bytes = traffic.by_slot[track.slot];
+                    PeerCounters {
+                        slot: track.slot,
+                        interruptions: track.interruptions,
+                        last_ping_ms: track.last_ping_ms,
+                        max_ping_ms: track.max_ping_ms,
+                        sent: bytes.sent,
+                        sent_bytes: bytes.sent_bytes,
+                        received: bytes.received,
+                        received_bytes: bytes.received_bytes,
+                    }
+                })
+                .collect(),
+        }
+    }
+
     fn is_over(&self) -> bool {
         self.failure.is_some() || self.disconnected.is_some()
+    }
+
+    /// Counts a successful call to `advance` in game.
+    fn count_call(&mut self, new_step: bool, replayed: usize) {
+        let calls = &mut self.calls;
+        let replayed = u64::try_from(replayed).unwrap_or(u64::MAX);
+        calls.new_steps += u64::from(new_step);
+        calls.replayed_steps += replayed;
+        if replayed > 0 {
+            calls.rollbacks += 1;
+            calls.deepest_rollback = calls.deepest_rollback.max(replayed);
+        }
+        if new_step {
+            if let Some(since) = self.blocked_since {
+                calls.longest_wait = calls.longest_wait.max(since.elapsed());
+            }
+            calls.current_wait_calls = 0;
+        } else {
+            calls.blocked_calls += 1;
+            calls.current_wait_calls += 1;
+            calls.longest_wait_calls = calls.longest_wait_calls.max(calls.current_wait_calls);
+        }
+    }
+
+    /// Reads the round trip of every remote player still connected into its counters. In game
+    /// only, as `ping_ms`.
+    fn sample_pings(&mut self) {
+        if self.is_over() || self.session.current_state() != SessionState::Running {
+            return;
+        }
+        for track in &mut self.tracks {
+            if self.disconnected_slots.contains(&track.slot) {
+                continue;
+            }
+            if let Ok(stats) = self.session.network_stats(track.slot) {
+                let ping = u32::try_from(stats.ping).unwrap_or(u32::MAX);
+                track.last_ping_ms = Some(ping);
+                track.max_ping_ms = Some(track.max_ping_ms.map_or(ping, |max| max.max(ping)));
+            }
+        }
+    }
+
+    /// Adds `slot` to the slots declared disconnected, kept ascending.
+    fn note_disconnected(&mut self, slot: usize) {
+        if let Err(at) = self.disconnected_slots.binary_search(&slot) {
+            self.disconnected_slots.insert(at, slot);
+        }
+    }
+
+    fn track_mut(&mut self, slot: usize) -> Option<&mut PeerTrack> {
+        self.tracks.iter_mut().find(|track| track.slot == slot)
     }
 
     /// Declares the disconnection of the machine waited for once the calls in game have given
@@ -566,7 +841,9 @@ impl<G: MiniGame + 'static> Session<G> {
         if self.disconnected.is_none()
             && blocked.is_some_and(|blocked| blocked >= self.disconnect_timeout)
         {
-            self.disconnected = Some(self.blocking_slot());
+            let slot = self.blocking_slot();
+            self.disconnected = Some(slot);
+            self.note_disconnected(slot);
         }
     }
 
@@ -593,6 +870,9 @@ impl<G: MiniGame + 'static> Session<G> {
                     );
                     self.interrupted.retain(|&(other, ..)| other != slot);
                     self.interrupted.push((slot, Instant::now(), left));
+                    if let Some(track) = self.track_mut(slot) {
+                        track.interruptions += 1;
+                    }
                 }
                 GgrsEvent::NetworkResumed { addr } => {
                     let slot = self.slot_of(addr);
@@ -601,6 +881,7 @@ impl<G: MiniGame + 'static> Session<G> {
                 GgrsEvent::Disconnected { addr } => {
                     let slot = self.slot_of(addr);
                     self.disconnected.get_or_insert(slot);
+                    self.note_disconnected(slot);
                 }
                 GgrsEvent::WaitRecommendation { skip_frames } => {
                     self.skip = self.skip.max(skip_frames);
@@ -608,7 +889,20 @@ impl<G: MiniGame + 'static> Session<G> {
                 GgrsEvent::DesyncDetected { frame, .. } => {
                     desync = Some(desync.map_or(frame, |first| first.min(frame)));
                 }
-                GgrsEvent::Synchronizing { .. } | GgrsEvent::Synchronized { .. } => {}
+                GgrsEvent::Synchronizing { addr, total, count } => {
+                    let slot = self.slot_of(addr);
+                    if let Some(track) = self.track_mut(slot) {
+                        track.sync_total = total;
+                        track.sync_count = track.sync_count.max(count);
+                    }
+                }
+                GgrsEvent::Synchronized { addr } => {
+                    let slot = self.slot_of(addr);
+                    if let Some(track) = self.track_mut(slot) {
+                        track.sync_count = track.sync_total;
+                        track.synchronized = true;
+                    }
+                }
             }
         }
         if let Some(frame) = desync {
@@ -1209,5 +1503,94 @@ mod tests {
             link.next_tour();
         }
         assert_eq!(session.game().step(), 0);
+    }
+
+    // Critère 26 à 2 : seule, la session dit 0 pair synchronisé sur 1, l'emplacement 1 manquant,
+    // sans aller-retour fait ; aucun ping, aucun déconnecté.
+    #[test]
+    fn alone_the_session_says_which_peer_is_missing() {
+        let (link, socket, _other) = sockets();
+        let mut session = DuelSession::new(
+            sandbox(),
+            2,
+            0,
+            &[(1, PeerId(1))],
+            socket,
+            DuelSettings::default(),
+        )
+        .unwrap();
+        for _ in 0..20 {
+            session.poll();
+            session.advance(StepInput::default()).unwrap();
+            link.next_tour();
+        }
+        assert_eq!(
+            session.sync_progress(),
+            SyncProgress {
+                synchronized: 0,
+                total: 1,
+                missing: vec![1],
+            }
+        );
+        assert_eq!(
+            session.peers(),
+            vec![PeerView {
+                slot: 1,
+                link: PeerLink::Synchronizing {
+                    count: 0,
+                    total: SYNC_ROUNDTRIPS,
+                },
+                ping_ms: None,
+                frames_behind: None,
+            }]
+        );
+        assert!(session.disconnected().is_empty());
+    }
+
+    // Critère 27 : compteurs d'une session qui n'a pas joué. Ses demandes de synchronisation
+    // sont comptées vers l'emplacement 1, comme le lien en mémoire les compte (l'autre bout ne
+    // parle pas) ; rien reçu.
+    #[test]
+    fn a_session_that_never_played_counts_only_its_handshake() {
+        let (link, socket, _other) = sockets();
+        let mut session = DuelSession::new(
+            sandbox(),
+            2,
+            0,
+            &[(1, PeerId(1))],
+            socket,
+            DuelSettings::default(),
+        )
+        .unwrap();
+        session.poll();
+        link.next_tour();
+        let counters = session.counters();
+        let link_stats = link.stats();
+        assert_eq!(counters.players, 2);
+        assert_eq!(counters.local_slot, 0);
+        assert_eq!(
+            (
+                counters.new_steps,
+                counters.replayed_steps,
+                counters.rollbacks,
+                counters.deepest_rollback,
+                counters.blocked_calls,
+                counters.longest_wait_calls,
+                counters.longest_wait,
+                counters.unknown_received
+            ),
+            (0, 0, 0, 0, 0, 0, Duration::ZERO, 0)
+        );
+        assert_eq!(counters.peers.len(), 1);
+        let peer = counters.peers[0];
+        assert_eq!(peer.slot, 1);
+        assert!(peer.sent >= 1, "the first sync request");
+        assert_eq!((peer.received, peer.received_bytes), (0, 0));
+        assert_eq!((peer.last_ping_ms, peer.max_ping_ms), (None, None));
+        assert_eq!(peer.interruptions, 0);
+        assert_eq!(
+            peer.sent, link_stats.sent,
+            "counted as the link counts {link_stats:?}"
+        );
     }
 }
