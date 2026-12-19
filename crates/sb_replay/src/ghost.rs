@@ -155,6 +155,15 @@ impl<G: MiniGame> Ghost<G> {
         }
     }
 
+    /// The game by value, the replay and the game at step 0 being dropped; `None` after
+    /// `Failed`. For the verification (ADR 0017, point 4), which plays a ghost to its end.
+    pub(crate) fn into_game(self) -> Option<G> {
+        match self.reader {
+            Reader::Playing { playback, .. } => Some(playback.into_game()),
+            Reader::Failed { .. } | Reader::Moving => None,
+        }
+    }
+
     /// Steps simulated since the creation, rewinds included. For the tests: no clock is read.
     pub fn simulated_steps(&self) -> u64 {
         self.simulated
@@ -267,7 +276,7 @@ impl<G: MiniGame> Ghost<G> {
 }
 
 /// Runs `f` under `catch_unwind`; a panic becomes `Refusal::Panicked` at `step`.
-fn guard<T>(f: impl FnOnce() -> T, step: u32) -> Result<T, Refusal> {
+pub(crate) fn guard<T>(f: impl FnOnce() -> T, step: u32) -> Result<T, Refusal> {
     catch_unwind(AssertUnwindSafe(f)).map_err(|payload| Refusal::Panicked {
         step,
         message: panic_message(payload.as_ref()),
