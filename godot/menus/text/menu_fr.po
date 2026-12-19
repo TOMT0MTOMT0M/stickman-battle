@@ -27,6 +27,19 @@ msgstr "BAC À SABLE   (OUTIL DE DEV)"
 msgid "LAUNCH_SABRE"
 msgstr "SABRE LOCAL   (OUTIL DE DEV)"
 
+# Outil de développement : les modes en réseau, à saisir à la main.
+#. PROVISOIRE
+msgid "LAUNCH_DUEL_STEAM"
+msgstr "DUEL STEAM"
+
+#. PROVISOIRE
+msgid "LAUNCH_ROOM_UDP"
+msgstr "GROUPE UDP LOCAL"
+
+#. PROVISOIRE
+msgid "LAUNCH_ROOM_STEAM"
+msgstr "GROUPE STEAM"
+
 #. PROVISOIRE
 msgid "LAUNCH_BACK"
 msgstr "RETOUR"
@@ -77,3 +90,96 @@ msgstr "Cette rubrique n'est pas encore disponible."
 
 msgid "COMING_SOON_BACK"
 msgstr "RETOUR"
+
+# Écrans de saisie provisoires (tâche 7). Les refus du pont ne sont pas ici : ils s'affichent tels quels.
+#. PROVISOIRE
+msgid "FORM_HELP"
+msgstr "[Haut/Bas] CHAMP   [Entrée] SUIVANT   [Ctrl+V] COLLER   [Échap] RETOUR"
+
+#. PROVISOIRE
+msgid "FORM_LAUNCH"
+msgstr "LANCER"
+
+#. PROVISOIRE
+msgid "FORM_BACK"
+msgstr "RETOUR"
+
+#. PROVISOIRE
+msgid "STEAM_SHOW_ID"
+msgstr "AFFICHER MON IDENTIFIANT STEAM"
+
+#. PROVISOIRE
+msgid "STEAM_COPY_ID"
+msgstr "COPIER MON IDENTIFIANT STEAM"
+
+#. PROVISOIRE
+msgid "STEAM_OWN_ID"
+msgstr "Votre identifiant Steam : %s"
+
+#. PROVISOIRE
+msgid "STEAM_COPIED"
+msgstr "Identifiant copié dans le presse-papiers."
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_TITLE"
+msgstr "DUEL STEAM"
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_SUBTITLE"
+msgstr "Provisoire. Donnez votre identifiant à l'autre joueur, tapez le sien, puis lancez."
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_PEER_LABEL"
+msgstr "Identifiant Steam de l'adversaire"
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_PEER_HINT"
+msgstr "identifiant de l'autre joueur"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_TITLE"
+msgstr "GROUPE STEAM"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_SUBTITLE"
+msgstr "Provisoire. La même liste sur chaque machine, vous compris."
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_IDS_LABEL"
+msgstr "Identifiants Steam de tous les joueurs, séparés par des virgules"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_IDS_HINT"
+msgstr "identifiant,identifiant,identifiant"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_TITLE"
+msgstr "GROUPE UDP LOCAL"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_SUBTITLE"
+msgstr "Provisoire. Sur ce PC seulement (boucle locale), une instance du jeu par joueur."
+
+#. PROVISOIRE
+msgid "ROOM_UDP_SLOT_LABEL"
+msgstr "Votre emplacement (0 pour le premier joueur)"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_SLOT_HINT"
+msgstr "0"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_LOCAL_LABEL"
+msgstr "Votre adresse (ip:port)"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_LOCAL_HINT"
+msgstr "127.0.0.1:47200"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_PEERS_LABEL"
+msgstr "Adresses de tous les joueurs, dans l'ordre des emplacements, séparées par des virgules"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_PEERS_HINT"
+msgstr "127.0.0.1:47200,127.0.0.1:47201"

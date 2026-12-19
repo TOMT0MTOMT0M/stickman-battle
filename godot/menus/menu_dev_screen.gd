@@ -77,12 +77,33 @@ func _show_message(text: String) -> void:
 func _try_launch(attempt: Callable, button: Control) -> bool:
 	var sim := SimDisplay.new()
 	var result: Dictionary = attempt.call(sim)
+	_after_attempt(result)
 	if Launch.started(result):
 		menu.start_game(sim, result)
 		return true
 	_show_message(str(result.get("message", "")))
 	button.grab_focus()
 	return false
+
+
+## The clipboard, "" where the display server has none (a headless run: Godot would print an
+## error for each access).
+static func clipboard_text() -> String:
+	return DisplayServer.clipboard_get() if DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD) else ""
+
+
+## Puts `text` in the clipboard. False where there is none.
+static func copy_to_clipboard(text: String) -> bool:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
+		return false
+	DisplayServer.clipboard_set(text)
+	return true
+
+
+## Called with every result of `_try_launch`, started or not (the Steam screens keep the
+## identifier the bridge gives).
+func _after_attempt(_result: Dictionary) -> void:
+	pass
 
 
 ## Focus moves in the direction of `side` (the neighbours are the stack's, edges included).
@@ -107,5 +128,5 @@ func _field_input(event: InputEvent, field: LineEdit) -> void:
 		_move(field, SIDE_TOP)
 	elif event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_A:
 		field.accept_event()
-		field.text = DisplayServer.clipboard_get()
+		field.text = clipboard_text()
 		field.caret_column = field.text.length()

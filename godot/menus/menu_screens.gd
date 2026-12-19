@@ -9,6 +9,10 @@ const LIST := {
 	&"coming_soon": "res://menus/screens/coming_soon_screen.tscn",
 	# PROVISIONAL (task 6): reached from "play online"; the development launch tools.
 	&"launch": "res://menus/screens/launch_screen.tscn",
+	# PROVISIONAL (task 7): the entry forms of the network modes, opened from the launch screen.
+	&"duel_steam": "res://menus/screens/duel_steam_screen.tscn",
+	&"room_udp": "res://menus/screens/room_udp_screen.tscn",
+	&"room_steam": "res://menus/screens/room_steam_screen.tscn",
 }
 
 ## The screen the menu opens on. Back never leaves it.
