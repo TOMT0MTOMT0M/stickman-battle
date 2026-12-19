@@ -23,12 +23,32 @@ const BORDER := Color("#394058")
 const HOVER := Color("#D9DEE8")
 # Origine : main.gd::HIT_FLASH (blanc pur).
 const SELECTED := Color("#FFFFFF")
+# The veil of the in-game menu over the game: the background colour, translucent (dark enough to
+# read the entries, light enough to see the game).
+const VEIL := Color(BACKGROUND, 0.78)
 
 ## Taille de texte par défaut, en px sur la base 1920 x 1080 (provisoire : T5 est ouverte).
 const FONT_SIZE := 32
 ## Épaisseur de la barre de sélection, à gauche.
 const BAR_WIDTH := 8
 const MARGIN := 16
+## Strength of the bold face (FontVariation.variation_embolden), chosen on captures.
+const BOLD_EMBOLDEN := 0.7
+
+
+static var _bold: Font = null
+
+
+## Bold face of the title screen and the main menu (style guide: rounded bold sans-serif). No font
+## file is allowed in the repository yet (decision pending), so it is the fallback font with an
+## emboldened outline. Only for titles and menu entries: the theme font stays the plain fallback.
+static func bold_font() -> Font:
+	if _bold == null:
+		var variation := FontVariation.new()
+		variation.base_font = ThemeDB.fallback_font
+		variation.variation_embolden = BOLD_EMBOLDEN
+		_bold = variation
+	return _bold
 
 
 static func build() -> Theme:

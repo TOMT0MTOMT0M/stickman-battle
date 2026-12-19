@@ -1,0 +1,39 @@
+extends "res://menus/menu_screen.gd"
+## PROVISIONAL end-of-game prompt (spec 008, task 9; the real content waits for Hugo, H6 and H7).
+## A small card at the bottom, no plain background: the online HUD (ping, forfeit banner) and the
+## frozen game stay readable. One button leaves the game. `setup({"error": true})` is the same
+## prompt over the error screen of main.gd (panic, desynchronisation, session error), which this
+## screen does not change: only the way back to the menu is added.
+
+const MenuTheme := preload("res://menus/menu_theme.gd")
+const SIZE_TEXT := 32
+const SIZE_BUTTON := 34
+
+var error := false
+
+@onready var _text: Label = $Card/Box/Text
+@onready var _back: Button = $Card/Box/Back
+
+
+func setup(params: Dictionary) -> void:
+	error = bool(params.get("error", false))
+
+
+func _ready() -> void:
+	var bold := MenuTheme.bold_font()
+	if error:
+		_text.text = tr(&"GAME_OVER_ERROR_TEXT")
+	_text.add_theme_font_override("font", bold)
+	_text.add_theme_font_size_override("font_size", SIZE_TEXT)
+	_back.add_theme_font_override("font", bold)
+	_back.add_theme_font_size_override("font_size", SIZE_BUTTON)
+	_back.pressed.connect(func(): menu.leave_game())
+
+
+func initial_focus() -> Control:
+	return _back
+
+
+## No help bar: the card sits at the bottom of the screen, where the bar would be.
+func help_actions() -> Array:
+	return []

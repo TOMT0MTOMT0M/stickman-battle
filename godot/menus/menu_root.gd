@@ -4,16 +4,47 @@ extends Node
 
 const MenuStack := preload("res://menus/menu_stack.gd")
 const MenuScreens := preload("res://menus/menu_screens.gd")
+const MenuText := preload("res://menus/menu_text.gd")
+const InputSource := preload("res://menus/input_source.gd")
+const HelpBar := preload("res://menus/menu_help_bar.gd")
 
 @onready var _stack: Node = $Stack
 @onready var _ui_root: Control = $Layer/UiRoot
+@onready var _background: Control = $Layer/Background
+@onready var _game_host: Node = $GameHost
+
+const MainScene := preload("res://main.tscn")
+
+## The scene of the running game (main.tscn, adopted) and its display; null without a game.
+var game: Node = null
+## Typed loosely on purpose: the end-of-game rule only needs `online_status`, `failure_message` and
+## `write_report_on_exit`, so a test can give it a fake that returns each final state.
+var sim = null
+## True once the end-of-game screen was opened for this game (it opens once).
+var _ended := false
 
 
 func _ready() -> void:
+	MenuText.install()
 	_ui_root.theme = preload("res://menus/menu_theme.gd").build()
 	_stack.host = _ui_root
 	_stack.menu = self
+	_stack.changed.connect(_isolate_game)
+	_setup_input()
 	_stack.push(MenuScreens.ROOT)
+
+
+## Gamepad bindings of the ui_* actions (once, only when the menus exist), the last-device source
+## (the LAST child of this node, so it sees every event before the screens consume it) and the
+## shared help bar.
+func _setup_input() -> void:
+	InputSource.bind_gamepad_actions()
+	var source := InputSource.new()
+	source.name = "InputSource"
+	add_child(source)
+	var bar := HelpBar.new()
+	_ui_root.add_child(bar)
+	bar.setup(_stack, source)
 
 
 func push(id: StringName, params := {}) -> Control:
@@ -22,6 +53,103 @@ func push(id: StringName, params := {}) -> Control:
 
 func pop() -> bool:
 	return _stack.pop()
+
+
+## A game starts: `display` was launched by a function of launch.gd and `result` is what it
+## returned. The stack is emptied, main.tscn is instantiated as a child, given the display BEFORE
+## add_child (it then launches nothing itself), and the menu background goes away. The caller
+## lets go of its own reference to `display`.
+func start_game(display: SimDisplay, result: Dictionary) -> Node:
+	assert(game == null, "a game is already running")
+	_stack.reset()
+	game = MainScene.instantiate()
+	game.adopt_display(display, result)
+	sim = display
+	_game_host.add_child(game)
+	_background.visible = false
+	_ended = false
+	return game
+
+
+## --- In-game menu and leaving the game (ADR 0018, points 4 and 7; spec 008, tasks 8 and 9) ---
+
+## Closes the in-game menu: the game gets its keys back, nothing is held.
+func close_game_menu() -> void:
+	_stack.reset()
+
+
+## Back to the menu: the report of a group is written (once: the bridge knows), the stack is
+## emptied, the game scene leaves the tree and the last reference to the SimDisplay goes with it
+## (host, session, socket), then the root screen opens with its initial focus.
+func leave_game() -> void:
+	if game == null:
+		return
+	var result: Dictionary = sim.write_report_on_exit()
+	if not str(result["message"]).is_empty():
+		print(result["message"])
+	_stack.reset()
+	var gone := game
+	_ended = false
+	game = null
+	sim = null
+	_game_host.remove_child(gone)
+	gone.queue_free()
+	_background.visible = true
+	_stack.push(MenuScreens.ROOT)
+
+
+## One condition drives the isolation of the game: a menu screen is open. The reader ignores every
+## event (and lets go of what was held) and main.gd ignores its development keys.
+func _isolate_game() -> void:
+	if game == null:
+		return
+	var open: bool = not _stack.is_empty()
+	var reader := game.get_node_or_null("InputReader")
+	if reader != null:
+		reader.set_suspended(open)
+	game.keys_enabled = not open
+
+
+## The end of a game (ADR 0018, point 7): `disconnected` opens the end screen once, over the online
+## HUD that stays readable. A desynchronisation or a session error keep the existing error screen
+## of main.gd and get the same way back to the menu (criterion 31). A panic (a failure message
+## with no failed session) keeps the error screen alone: no menu, no new game in this process
+## (criterion 32). `interrupted` is a wait (the other host may come back): no screen. Anything
+## open (the in-game menu) is closed first.
+func _process(_delta: float) -> void:
+	if game == null or _ended:
+		return
+	var status: String = sim.online_status()
+	var failed: bool = status in ["desynchronized", "failed"]
+	var crashed: bool = not failed and not sim.failure_message().is_empty()
+	if not failed and not crashed and status != "disconnected":
+		return
+	_ended = true
+	_stack.reset()
+	if not crashed:
+		push(&"game_over", {"error": failed})
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if game == null:
+		return
+	if _stack.is_empty():
+		if _is_menu_key(event, false) and sim.failure_message().is_empty() and not _ended:
+			push(&"in_game")
+			# The same event must not close what it just opened.
+			get_viewport().set_input_as_handled()
+	elif _stack.ids() == [&"in_game"] and _is_menu_key(event, true):
+		close_game_menu()
+		get_viewport().set_input_as_handled()
+
+
+## Escape (keyboard) or Start (gamepad), a new press. `closing` also accepts ui_cancel (back).
+func _is_menu_key(event: InputEvent, closing: bool) -> bool:
+	if event is InputEventKey and event.physical_keycode == KEY_ESCAPE:
+		return event.pressed and not event.echo
+	if event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START:
+		return event.pressed
+	return closing and event.is_action_pressed(&"ui_cancel")
 
 
 func stack() -> Node:
@@ -33,9 +161,24 @@ func ui_root() -> Control:
 
 
 ## One press, one action: keyboard echoes of accept and cancel never reach the screens. The
-## gamepad sends none. Arrows keep Godot's repeat (scrolling a list).
+## gamepad sends none. Arrows keep Godot's repeat (scrolling a list). Exception: a character typed
+## in a text field repeats (a held Space is a space there, not a validation).
 func _input(event: InputEvent) -> void:
+	# F11 belongs to main.gd while a game scene exists, to this root otherwise (never both).
+	if game == null and event is InputEventKey and event.pressed and not event.echo \
+			and event.physical_keycode == KEY_F11:
+		var window := get_window()
+		window.mode = Window.MODE_WINDOWED if window.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+		return
 	if _stack.is_empty() or not (event is InputEventKey and event.echo):
 		return
 	if event.is_action(&"ui_accept") or event.is_action(&"ui_cancel"):
+		if event.unicode >= 32 and _typing():
+			return
 		get_viewport().set_input_as_handled()
+
+
+## True if the focus is in a text field that takes characters.
+func _typing() -> bool:
+	var owner := get_viewport().gui_get_focus_owner()
+	return (owner is LineEdit and owner.editable) or (owner is TextEdit and owner.editable)

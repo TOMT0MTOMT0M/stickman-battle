@@ -1,0 +1,247 @@
+# Catalogue des textes des menus (ADR 0018, point 6). Français seul.
+# Une entrée marquée "#. PROVISOIRE" est un texte écrit pour que l'écran marche : Hugo le remplace
+# (H8), puis la ligne disparaît. La clé ne change pas.
+msgid ""
+msgstr ""
+"Project-Id-Version: Stickman Battle menus\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#. PROVISOIRE
+msgid "LAUNCH_TITLE"
+msgstr "LANCEMENT"
+
+#. PROVISOIRE
+msgid "LAUNCH_SUBTITLE"
+msgstr "Écran provisoire de développement. Le jeu final se jouera en ligne seulement."
+
+# Outil de développement : le GDD veut un jeu en ligne uniquement.
+#. PROVISOIRE
+msgid "LAUNCH_SANDBOX"
+msgstr "BAC À SABLE   (OUTIL DE DEV)"
+
+# Outil de développement : le GDD veut un jeu en ligne uniquement.
+#. PROVISOIRE
+msgid "LAUNCH_SABRE"
+msgstr "SABRE LOCAL   (OUTIL DE DEV)"
+
+# Outil de développement : les modes en réseau, à saisir à la main.
+#. PROVISOIRE
+msgid "LAUNCH_DUEL_STEAM"
+msgstr "DUEL STEAM"
+
+#. PROVISOIRE
+msgid "LAUNCH_ROOM_UDP"
+msgstr "GROUPE UDP LOCAL"
+
+#. PROVISOIRE
+msgid "LAUNCH_ROOM_STEAM"
+msgstr "GROUPE STEAM"
+
+#. PROVISOIRE
+msgid "LAUNCH_BACK"
+msgstr "RETOUR"
+
+# Le nom n'est pas définitif : marque à vérifier.
+#. PROVISOIRE
+msgid "GAME_NAME"
+msgstr "SKILLSTICK"
+
+msgid "TITLE_PRESS_ANY_KEY"
+msgstr "APPUIE SUR UNE TOUCHE"
+
+msgid "MAIN_ONLINE"
+msgstr "JOUER EN LIGNE"
+
+msgid "MAIN_SOLO"
+msgstr "SOLO"
+
+msgid "MAIN_PROFILE"
+msgstr "PROFIL"
+
+msgid "MAIN_PASS"
+msgstr "PASS"
+
+msgid "MAIN_OPTIONS"
+msgstr "OPTIONS"
+
+# Le nom du joueur viendra du profil.
+#. PROVISOIRE
+msgid "MAIN_CARD_NAME"
+msgstr "JOUEUR"
+
+#. PROVISOIRE
+msgid "COMING_SOON_TITLE"
+msgstr "À VENIR"
+
+#. PROVISOIRE
+msgid "COMING_SOON_TEXT"
+msgstr "Cette rubrique n'est pas encore disponible."
+
+msgid "COMING_SOON_BACK"
+msgstr "RETOUR"
+
+#. PROVISOIRE
+msgid "FORM_LAUNCH"
+msgstr "LANCER"
+
+#. PROVISOIRE
+msgid "FORM_BACK"
+msgstr "RETOUR"
+
+#. PROVISOIRE
+msgid "STEAM_SHOW_ID"
+msgstr "AFFICHER MON IDENTIFIANT STEAM"
+
+#. PROVISOIRE
+msgid "STEAM_COPY_ID"
+msgstr "COPIER MON IDENTIFIANT STEAM"
+
+#. PROVISOIRE
+msgid "STEAM_OWN_ID"
+msgstr "Votre identifiant Steam : %s"
+
+#. PROVISOIRE
+msgid "STEAM_COPIED"
+msgstr "Identifiant copié dans le presse-papiers."
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_TITLE"
+msgstr "DUEL STEAM"
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_SUBTITLE"
+msgstr "Provisoire. Donnez votre identifiant à l'autre joueur, tapez le sien, puis lancez."
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_PEER_LABEL"
+msgstr "Identifiant Steam de l'adversaire"
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_PEER_HINT"
+msgstr "identifiant de l'autre joueur"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_TITLE"
+msgstr "GROUPE STEAM"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_SUBTITLE"
+msgstr "Provisoire. La même liste sur chaque machine, vous compris."
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_IDS_LABEL"
+msgstr "Identifiants Steam de tous les joueurs, séparés par des virgules"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_IDS_HINT"
+msgstr "identifiant,identifiant,identifiant"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_TITLE"
+msgstr "GROUPE UDP LOCAL"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_SUBTITLE"
+msgstr "Provisoire. Sur ce PC seulement (boucle locale), une instance du jeu par joueur."
+
+#. PROVISOIRE
+msgid "ROOM_UDP_SLOT_LABEL"
+msgstr "Votre emplacement (0 pour le premier joueur)"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_SLOT_HINT"
+msgstr "0"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_LOCAL_LABEL"
+msgstr "Votre adresse (ip:port)"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_LOCAL_HINT"
+msgstr "127.0.0.1:47200"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_PEERS_LABEL"
+msgstr "Adresses de tous les joueurs, dans l'ordre des emplacements, séparées par des virgules"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_PEERS_HINT"
+msgstr "127.0.0.1:47200,127.0.0.1:47201"
+
+# Menu de partie provisoire (tâche 8) : son contenu réel attend Hugo (H5).
+#. PROVISOIRE
+msgid "IN_GAME_TITLE"
+msgstr "MENU DE PARTIE"
+
+#. PROVISOIRE
+msgid "IN_GAME_SUBTITLE"
+msgstr "Provisoire. La partie continue pendant ce menu."
+
+#. PROVISOIRE
+msgid "IN_GAME_RESUME"
+msgstr "REPRENDRE"
+
+#. PROVISOIRE
+msgid "IN_GAME_LEAVE"
+msgstr "QUITTER LA PARTIE"
+
+# Barre d'aide (tâche 5). VALIDER et RETOUR viennent du guide de style ; les autres mots sont à valider.
+msgid "HELP_CONFIRM"
+msgstr "VALIDER"
+
+msgid "HELP_BACK"
+msgstr "RETOUR"
+
+#. PROVISOIRE
+msgid "HELP_CHOOSE"
+msgstr "CHOISIR"
+
+#. PROVISOIRE
+msgid "HELP_FIELD"
+msgstr "CHAMP"
+
+#. PROVISOIRE
+msgid "HELP_NEXT"
+msgstr "SUIVANT"
+
+#. PROVISOIRE
+msgid "HELP_PASTE"
+msgstr "COLLER"
+
+# Noms des touches et des boutons montrés dans la barre : ils doivent suivre les liaisons de l'InputMap.
+msgid "HELP_KEY_ENTER"
+msgstr "Entrée"
+
+msgid "HELP_KEY_ESCAPE"
+msgstr "Échap"
+
+msgid "HELP_KEY_UP_DOWN"
+msgstr "Haut/Bas"
+
+msgid "HELP_KEY_PASTE"
+msgstr "Ctrl+V"
+
+msgid "HELP_PAD_A"
+msgstr "A"
+
+msgid "HELP_PAD_B"
+msgstr "B"
+
+msgid "HELP_PAD_DPAD"
+msgstr "Croix"
+
+# Fin de partie provisoire (tâche 9) : le contenu réel attend Hugo (H6, H7).
+#. PROVISOIRE
+msgid "GAME_OVER_TEXT"
+msgstr "PARTIE TERMINÉE"
+
+#. PROVISOIRE
+msgid "GAME_OVER_ERROR_TEXT"
+msgstr "LA PARTIE S'EST ARRÊTÉE"
+
+#. PROVISOIRE
+msgid "GAME_OVER_BACK"
+msgstr "RETOUR AU MENU"

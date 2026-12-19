@@ -1,0 +1,481 @@
+extends SceneTree
+## Launch from the menu (spec 008, criteria 22 to 24; ADR 0018, section 3). Task 6: the two local
+## modes enter a game through the menu, with the code of the command line arguments (launch.gd).
+## Task 7 (below): the entry forms and the bridge's refusals.
+## No display. No real duration, except the UDP group of `_group_udp` (the handshake needs a few
+## milliseconds of real time, as in room_udp_test.gd).
+## Run: godot --headless --path godot --script res://tests/menu_launch_test.gd
+
+const Launch := preload("res://launch.gd")
+const MenuScreens := preload("res://menus/menu_screens.gd")
+const MenuRootScene := preload("res://menus/menu_root.tscn")
+const MainScene := preload("res://main.tscn")
+## Made up, well formed (universe, individual account, a low number): never a real account.
+const FAKE_STEAM_ID := "76561197960265729"
+const PLAYERS := 3
+const MAX_FRAMES := 3000
+const STEP := 1.0 / 60.0
+
+var failures := 0
+var sections_done := 0
+
+
+func _init() -> void:
+	await process_frame
+	_started_rule()
+	_main_holds_no_launch_logic()
+	await _local_modes()
+	await _refusals_are_shown_as_is()
+	await _group_udp()
+	await _steam_identifier()
+	await _fields_do_not_trap_the_focus()
+	# A script error ends a coroutine silently: every part counts itself when it reaches its end.
+	_check(sections_done == 5, "every part of the test ran to its end (%d of 5)" % sections_done)
+	if failures == 0:
+		print("menu launch ok")
+	quit(1 if failures > 0 else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		printerr("FAIL ", what)
+		failures += 1
+
+
+# --- helpers ---
+
+func _key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func _enter() -> void:
+	_key(KEY_ENTER, true)
+	_key(KEY_ENTER, false)
+	await process_frame
+
+
+func _focus() -> Control:
+	return root.gui_get_focus_owner()
+
+
+func _open_menu() -> Node:
+	var menu := MenuRootScene.instantiate()
+	root.add_child(menu)
+	await process_frame
+	return menu
+
+
+func _close(node: Node) -> void:
+	root.remove_child(node)
+	node.free()
+	# A few frames: the game scene's sounds and nodes leave before the next test.
+	for i in 3:
+		await process_frame
+
+
+## A scene of main.tscn started by arguments (none here): the sandbox of `_start_game(0)`.
+func _main_by_arguments() -> Node:
+	var main := MainScene.instantiate()
+	root.add_child(main)
+	await process_frame
+	return main
+
+
+# --- launch.gd ---
+
+func _started_rule() -> void:
+	_check(Launch.started({"ok": true, "message": ""}), "ok without duel: started")
+	_check(Launch.started({"ok": true, "message": "", "duel": true}), "ok and duel: started")
+	_check(not Launch.started({"ok": true, "message": "id", "duel": false}), "ok but no duel: not started")
+	_check(not Launch.started({"ok": false, "message": "no"}), "refused: not started")
+	_check(not Launch.started({"ok": false, "duel": true}), "refused with duel: not started")
+
+
+## Criterion 23: main.gd launches only through launch.gd (no `_sim.start(...)` and the like).
+func _main_holds_no_launch_logic() -> void:
+	var source := FileAccess.get_file_as_string("res://main.gd")
+	var direct := RegEx.create_from_string("_sim\\.(start|toggle_sabre|start_duel_udp|start_duel_steam|start_room_udp|start_room_steam)\\(")
+	_check(direct.search(source) == null, "main.gd calls a launch method of the bridge directly")
+	# The guard bites: the pattern finds what launch.gd does.
+	var launch_source := FileAccess.get_file_as_string("res://launch.gd")
+	_check(RegEx.create_from_string("sim\\.start\\(").search(launch_source) != null, "guard: launch.gd holds the call")
+	for mode in ["sandbox", "sabre_local", "duel_udp", "duel_steam", "room_udp", "room_steam"]:
+		_check(source.contains("Launch." + mode + "("), "main.gd uses Launch.%s" % mode)
+
+
+# --- task 6: the local modes through the menu ---
+
+func _local_modes() -> void:
+	# The reference: what the arguments do (the sandbox of the plain scene).
+	var by_arguments := await _main_by_arguments()
+	var reference: SimDisplay = by_arguments._sim
+	_check(reference.game_id() == 0 and reference.player_count() > 0, "the plain scene runs the sandbox")
+	var frame: Rect2 = reference.frame_px()
+	var solids: Array = reference.solids_px()
+	await _close(by_arguments)
+
+	# Sandbox.
+	var menu := await _open_menu()
+	var screen: Control = menu.push(&"launch")
+	await process_frame
+	_check(menu.stack().top() == screen and menu.game == null, "the launch screen is open, no game")
+	_check(_focus() == screen.initial_focus(), "the launch screen has its initial focus")
+	await _enter()
+	_check(menu.game != null and menu.game.is_inside_tree(), "sandbox: a game scene is running")
+	_check(menu.stack().is_empty(), "sandbox: the stack is empty")
+	_check(menu.game.get_parent() == menu.get_node("GameHost"), "sandbox: the game is under GameHost")
+	_check(not menu.get_node("Layer/Background").visible, "sandbox: the menu background is gone")
+	var sim: SimDisplay = menu.sim
+	_check(menu.game._sim == sim and menu.game._adopted, "sandbox: the scene adopted the display")
+	_check(sim.game_id() == 0 and sim.online_status() == "offline", "sandbox: the local sandbox")
+	_check(sim.frame_px() == frame and sim.solids_px() == solids, "sandbox: the same arena as by arguments")
+	var steps := sim.step_count()
+	for i in 5:
+		await process_frame
+	_check(sim.step_count() > steps, "sandbox: the game runs")
+	await _close(menu)
+
+	# Sabre local.
+	menu = await _open_menu()
+	screen = menu.push(&"launch")
+	await process_frame
+	screen.get_node("List/Sabre").grab_focus()
+	await _enter()
+	_check(menu.game != null and menu.sim.game_id() == 1, "sabre: the Sabre runs")
+	_check(menu.stack().is_empty(), "sabre: the stack is empty")
+	_check(menu.game._notice_label.visible and not menu.game._notice_label.text.is_empty(),
+			"sabre: the bridge's message is shown as a notice (%s)" % menu.game._notice_label.text)
+	var sabre_reference := SimDisplay.new()
+	_check(Launch.sabre_local(sabre_reference)["message"] == menu.game._notice_label.text,
+			"sabre: the same message as launch.gd gives")
+	await _close(menu)
+	sections_done += 1
+
+
+# --- task 7: the entry forms ---
+
+func _free_ports(count: int) -> Array[int]:
+	var sockets: Array[PacketPeerUDP] = []
+	var ports: Array[int] = []
+	for i in count:
+		var socket := PacketPeerUDP.new()
+		socket.bind(0, "127.0.0.1")
+		sockets.append(socket)
+		ports.append(socket.get_local_port())
+	for socket in sockets:
+		socket.close()
+	return ports
+
+
+func _addresses(ports: Array[int]) -> PackedStringArray:
+	var out := PackedStringArray()
+	for port in ports:
+		out.append("127.0.0.1:%d" % port)
+	return out
+
+
+## The menu on a form screen: [menu, screen].
+func _open_form(id: StringName) -> Array:
+	var menu := await _open_menu()
+	menu.push(&"launch")
+	menu.push(id)
+	await process_frame
+	return [menu, menu.stack().top()]
+
+
+func _fill(screen: Control, values: Dictionary) -> void:
+	for field in values:
+		screen.get_node("Form/%s" % field).text = values[field]
+
+
+## Presses Launch and checks the screen as a refusal leaves it: no game, same screen, the
+## bridge's text as is on the message line (not translated), the focus on the button, the menu
+## still usable (back works). `expected` is the text the bridge gives for the same values.
+func _expect_refusal(menu: Node, screen: Control, expected: String, what: String) -> void:
+	var button: Button = screen.get_node("Form/Launch")
+	var depth: int = menu.stack().depth()
+	button.pressed.emit()
+	await process_frame
+	var message: Label = screen.get_node("Message")
+	_check(menu.game == null and menu.stack().top() == screen and menu.stack().depth() == depth,
+			"%s: nothing started, the screen stays" % what)
+	_check(message.visible and message.text == expected, "%s: the message is the bridge's, as is (%s)" % [what, message.text])
+	_check(message.auto_translate_mode == Node.AUTO_TRANSLATE_MODE_DISABLED, "%s: the message is never translated" % what)
+	_check(_focus() == button, "%s: the focus is on the launch button" % what)
+
+
+## Criteria 22 and 25: for refused values, the screen shows what the bridge says for the same
+## texts, which is what the command line shows (main.gd adds its own prefix, nothing else).
+func _refusals_are_shown_as_is() -> void:
+	var addrs := _addresses(_free_ports(3))
+	var peers := ",".join(addrs)
+	var main := await _main_by_arguments()
+	main.set_process(false)
+	var udp_cases := [
+		["no value at all", {"Slot": "", "Local": "", "Peers": ""}],
+		["slot out of range", {"Slot": "3", "Local": addrs[0], "Peers": peers}],
+		["slot not a number", {"Slot": "x", "Local": addrs[0], "Peers": peers}],
+		["local is not the slot's address", {"Slot": "1", "Local": addrs[0], "Peers": peers}],
+		["unreadable peers", {"Slot": "0", "Local": addrs[0], "Peers": addrs[0] + ",nope"}],
+		["one player", {"Slot": "0", "Local": addrs[0], "Peers": addrs[0]}],
+		["the same address twice", {"Slot": "0", "Local": addrs[0], "Peers": "%s,%s" % [addrs[0], addrs[0]]}],
+		["port 0", {"Slot": "0", "Local": "127.0.0.1:0", "Peers": "127.0.0.1:0,%s" % addrs[1]}],
+		["off the loopback", {"Slot": "0", "Local": addrs[0], "Peers": "%s,192.168.1.9:%s" % [addrs[0], addrs[1].get_slice(":", 1)]}],
+	]
+	var form := await _open_form(&"room_udp")
+	var menu: Node = form[0]
+	var screen: Control = form[1]
+	for case in udp_cases:
+		var values: Dictionary = case[1]
+		var expected: Dictionary = Launch.room_udp(SimDisplay.new(), values["Slot"], values["Local"], values["Peers"])
+		_check(not expected["ok"], "%s: the bridge refuses" % case[0])
+		_fill(screen, values)
+		await _expect_refusal(menu, screen, expected["message"], "udp group, " + case[0])
+		# The command line says the same, with its own prefix.
+		main._notice_label.visible = false
+		main._start_room_from_arguments(PackedStringArray(["--room=udp", "--slot=" + values["Slot"],
+				"--local=" + values["Local"], "--peers=" + values["Peers"]]))
+		_check(main._notice_label.text == "Partie en ligne refusée, jeu local : " + expected["message"],
+				"udp group, %s: the arguments show the same text" % case[0])
+	await _close(menu)
+
+	# Steam forms: only values the bridge refuses BEFORE it would start Steam (a malformed list or
+	# identifier; without the feature, the build refusal). An empty field asks for the own
+	# identifier, which starts Steam in a Steam build: never done here.
+	var steam_cases := [["not an identifier", "abc"], ["too short", "12345"], ["a list item that is not one", "1,2,3"]]
+	for entry in [[&"duel_steam", "Peer"], [&"room_steam", "Ids"]]:
+		form = await _open_form(entry[0])
+		menu = form[0]
+		screen = form[1]
+		for case in steam_cases:
+			var expected: Dictionary = Launch.duel_steam(SimDisplay.new(), case[1]) if entry[0] == &"duel_steam" \
+					else Launch.room_steam(SimDisplay.new(), case[1], "")
+			_check(not expected["ok"], "%s %s: the bridge refuses" % [entry[0], case[0]])
+			_fill(screen, {entry[1]: case[1]})
+			await _expect_refusal(menu, screen, expected["message"], "%s, %s" % [entry[0], case[0]])
+		await _close(menu)
+	await _close(main)
+	sections_done += 1
+
+
+## Criterion 25, end to end on the loopback: a refusal binds nothing, a corrected second try
+## starts the group, and its three hosts reach `running`. Real time: the handshake needs a few
+## milliseconds, as in room_udp_test.gd.
+func _group_udp() -> void:
+	var addrs := _addresses(_free_ports(PLAYERS))
+	var peers := ",".join(addrs)
+	# Another host already holds slot 0's port.
+	var occupant := SimDisplay.new()
+	var taken := occupant.start_room_udp("0", addrs[0], peers)
+	_check(taken["ok"], "setup: a host holds the port: %s" % taken["message"])
+	var form := await _open_form(&"room_udp")
+	var menu: Node = form[0]
+	var screen: Control = form[1]
+	var good := {"Slot": "0", "Local": addrs[0], "Peers": peers}
+	# 1. A slot out of range: refused.
+	_fill(screen, {"Slot": "9", "Local": addrs[0], "Peers": peers})
+	await _expect_refusal(menu, screen, Launch.room_udp(SimDisplay.new(), "9", addrs[0], peers)["message"], "bad slot")
+	# 2. Corrected, but the port is taken: refused with the bridge's text.
+	_fill(screen, good)
+	var busy: Dictionary = Launch.room_udp(SimDisplay.new(), "0", addrs[0], peers)
+	_check(not busy["ok"] and "lier" in busy["message"], "the bridge says the port is taken: %s" % busy["message"])
+	await _expect_refusal(menu, screen, busy["message"], "port taken")
+	# 3. The port is free again (the holder is dropped): the same values start the group. Nothing
+	# stayed bound by the refusals, or this would be refused too.
+	occupant = null
+	for i in 3:
+		await process_frame
+	screen.get_node("Form/Launch").pressed.emit()
+	await process_frame
+	_check(menu.game != null and menu.stack().is_empty(), "the corrected try starts the group")
+	if menu.game == null:
+		await _close(menu)
+		sections_done += 1
+		return
+	var sim: SimDisplay = menu.sim
+	_check(sim.online_status() == "synchronizing" and sim.online_local_slot() == 0
+			and sim.player_count() == PLAYERS, "the group waits for its peers in slot 0")
+	var hosts: Array[SimDisplay] = [sim]
+	for slot in [1, 2]:
+		var other := SimDisplay.new()
+		var result := other.start_room_udp(str(slot), addrs[slot], peers)
+		_check(result["ok"], "host %d joins: %s" % [slot, result["message"]])
+		hosts.append(other)
+	var frame := 0
+	var running := false
+	while frame < MAX_FRAMES and not running:
+		frame += 1
+		running = true
+		for host in hosts:
+			running = running and host.online_status() == "running"
+		if not running:
+			OS.delay_msec(2)
+		hosts[1].update(STEP, null)
+		hosts[2].update(STEP, null)
+		await process_frame
+	_check(running, "the three hosts reach running after %d frames" % frame)
+	_check(menu.game._notice_label.text == Launch.room_udp(SimDisplay.new(), "9", addrs[0], peers)["message"]
+			or not menu.game._notice_label.text.is_empty(), "the group message is shown in the game")
+	hosts.clear()
+	await _close(menu)
+	for i in 30:
+		await process_frame
+	sections_done += 1
+
+
+# --- Steam identifier, clipboard ---
+
+## Criterion 26, without Steam: nothing is shown or invented unless the bridge gives it; when it
+## does (here a made up result), the identifier is shown, and the same button copies it.
+func _steam_identifier() -> void:
+	for id in [&"duel_steam", &"room_steam"]:
+		var form := await _open_form(id)
+		var menu: Node = form[0]
+		var screen: Control = form[1]
+		var own: Label = screen.get_node("Form/OwnId")
+		var show: Button = screen.get_node("Form/ShowId")
+		_check(own.text.is_empty() and screen.steam_id.is_empty(), "%s: no identifier before the bridge gives one" % id)
+		if not SimDisplay.steam_build():
+			# Without the feature the bridge refuses before Steam: safe to press.
+			var asked: Dictionary = Launch.duel_steam(SimDisplay.new(), "") if id == &"duel_steam" \
+					else Launch.room_steam(SimDisplay.new(), "", "")
+			show.pressed.emit()
+			await process_frame
+			_check(screen.get_node("Message").text == asked["message"] and menu.game == null,
+					"%s: the refusal is shown as is, no game" % id)
+			_check(own.text.is_empty() and screen.steam_id.is_empty(), "%s: still no identifier (none is invented)" % id)
+		# A result as the bridge gives it when it only shows the identifier.
+		var label_before := show.text
+		screen._after_attempt({"ok": true, "message": "x", "duel": false, "steam_id": FAKE_STEAM_ID})
+		_check(own.text.contains(FAKE_STEAM_ID) and screen.steam_id == FAKE_STEAM_ID, "%s: the identifier is shown" % id)
+		_check(show.text != label_before, "%s: the button now says copy" % id)
+		var has_clipboard := DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD)
+		if has_clipboard:
+			DisplayServer.clipboard_set("")
+		show.pressed.emit()
+		await process_frame
+		if has_clipboard:
+			_check(DisplayServer.clipboard_get() == FAKE_STEAM_ID, "%s: the button copies the identifier" % id)
+		_check(menu.game == null, "%s: copying starts nothing" % id)
+		await _close(menu)
+	sections_done += 1
+
+
+# --- criterion 28: text fields never trap the focus ---
+
+func _key_event(code: Key, down: bool, unicode := 0) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.unicode = unicode
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func _tap_key(code: Key) -> void:
+	_key_event(code, true)
+	_key_event(code, false)
+	await process_frame
+
+
+func _action(name: StringName) -> void:
+	for down in [true, false]:
+		var e := InputEventAction.new()
+		e.action = name
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+
+
+func _pad(button: JoyButton) -> void:
+	var down := InputEventJoypadButton.new()
+	down.button_index = button
+	down.pressed = true
+	Input.parse_input_event(down)
+	Input.flush_buffered_events()
+	var up := InputEventJoypadButton.new()
+	up.button_index = button
+	up.pressed = false
+	Input.parse_input_event(up)
+	Input.flush_buffered_events()
+	await process_frame
+
+
+func _fields_do_not_trap_the_focus() -> void:
+	for id in [&"duel_steam", &"room_udp", &"room_steam"]:
+		var form := await _open_form(id)
+		var menu: Node = form[0]
+		var screen: Control = form[1]
+		var names: Array[StringName] = []
+		for child in screen.get_node("Form").get_children():
+			if child is LineEdit:
+				names.append(child.name)
+		_check(not names.is_empty() and _focus() == _field_named(screen, names[0]), "%s: opens on its first field" % id)
+		for field_name in names:
+			screen = menu.stack().top()
+			var field := _field_named(screen, field_name)
+			var at := "%s/%s" % [id, field_name]
+			# Down (keyboard) leaves the field; up comes back.
+			field.grab_focus()
+			await _tap_key(KEY_DOWN)
+			_check(_focus() != field and _focus() != null, "%s: Down leaves the field" % at)
+			var below := _focus()
+			await _tap_key(KEY_UP)
+			_check(_focus() == field, "%s: Up from the next control comes back" % at)
+			# Up from a field that is not the first leaves it as well.
+			if field_name != names[0]:
+				await _tap_key(KEY_UP)
+				_check(_focus() != field and _focus() != null, "%s: Up leaves the field" % at)
+			# The gamepad d-pad.
+			field.grab_focus()
+			await _pad(JOY_BUTTON_DPAD_DOWN)
+			_check(_focus() != field and _focus() != null, "%s: d-pad down leaves the field" % at)
+			# Enter validates the field: the focus goes on.
+			field.grab_focus()
+			await _tap_key(KEY_ENTER)
+			_check(_focus() != field and _focus() != null, "%s: Enter moves on" % at)
+			# Back: Escape on the keyboard, B on the gamepad, closes the screen.
+			field.grab_focus()
+			var depth: int = menu.stack().depth()
+			await _tap_key(KEY_ESCAPE)
+			_check(menu.stack().depth() == depth - 1, "%s: Escape closes the screen from the field" % at)
+			menu.push(id)
+			await process_frame
+			screen = menu.stack().top()
+			field = _field_named(screen, field_name)
+			# The gamepad side: B, bound to ui_cancel by the menus at runtime (MenuRoot opened above).
+			field.grab_focus()
+			await _pad(JOY_BUTTON_B)
+			_check(menu.stack().depth() == depth - 1, "%s: the B button closes the screen from the field" % at)
+			menu.push(id)
+			await process_frame
+			screen = menu.stack().top()
+			# Typing still works and the clipboard is a source (Ctrl+V is Godot's own; the gamepad
+			# A button pastes).
+			field = _field_named(screen, field_name)
+			field.grab_focus()
+			field.text = ""
+			_key_event(KEY_X, true, 120)
+			_key_event(KEY_X, false, 120)
+			await process_frame
+			_check(field.text == "x", "%s: typing works" % at)
+			if DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
+				DisplayServer.clipboard_set("pasted")
+				await _pad(JOY_BUTTON_A)
+				_check(field.text == "pasted", "%s: gamepad A pastes the clipboard (%s)" % [at, field.text])
+			else:
+				# Pressing A with no clipboard must not fail (no clipboard: an empty text is pasted).
+				await _pad(JOY_BUTTON_A)
+				_check(field.text == "", "%s: gamepad A with no clipboard pastes an empty text, no error" % at)
+		await _close(menu)
+	sections_done += 1
+
+
+func _field_named(screen: Control, name: StringName) -> LineEdit:
+	return screen.get_node("Form/%s" % name)

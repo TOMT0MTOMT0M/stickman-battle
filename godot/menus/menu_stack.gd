@@ -16,7 +16,8 @@ signal changed
 var host: Node
 var menu: Node
 
-## Entries: {"id": StringName, "node": Control, "focus": Control or null}.
+## Entries: {"id": StringName, "node": Control, "focus": Control or null, "edges": Array of the
+## controls whose edge neighbour this stack set}.
 var _entries: Array[Dictionary] = []
 
 
@@ -61,8 +62,8 @@ func push_scene(id: StringName, packed: PackedScene, params := {}) -> Control:
 	screen.call("setup", params)
 	(host if host != null else self).add_child(screen)
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_apply_edges(screen)
-	_entries.append({"id": id, "node": screen, "focus": null})
+	_entries.append({"id": id, "node": screen, "focus": null, "edges": []})
+	_apply_edges(_entries[-1])
 	changed.emit()
 	_focus_initial(screen)
 	return screen
@@ -93,6 +94,18 @@ func reset() -> void:
 	changed.emit()
 
 
+## The edges are set again just before a navigation key is handled (this `_input` runs before the
+## interface sees the event): a screen can show or hide controls after it opened, so the first and
+## last control are the ones of THIS moment. Nothing is polled.
+func _input(event: InputEvent) -> void:
+	if _entries.is_empty():
+		return
+	for action in [&"ui_up", &"ui_down", &"ui_left", &"ui_right", &"ui_focus_next", &"ui_focus_prev"]:
+		if event.is_action(action):
+			_apply_edges(_entries[-1])
+			return
+
+
 ## Back: one `ui_cancel` press closes one screen. `is_action_pressed` ignores echoes.
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_cancel") and _entries.size() > 1:
@@ -121,8 +134,16 @@ func _focus_initial(screen: Control) -> void:
 
 
 ## Applies WRAP_FOCUS to the top and bottom of a screen (first and last focusable control in tree
-## order). Godot's own search is kept between them.
-func _apply_edges(screen: Control) -> void:
+## order). Godot's own search is kept between them. What this stack set before is cleared first,
+## so a control that stopped being an edge is a normal control again.
+func _apply_edges(entry: Dictionary) -> void:
+	var screen: Control = entry["node"]
+	var set_before: Array = entry["edges"]
+	for control in set_before:
+		if is_instance_valid(control):
+			control.focus_neighbor_top = NodePath()
+			control.focus_neighbor_bottom = NodePath()
+	set_before.clear()
 	var list := MenuScreen.focusables(screen)
 	if list.is_empty():
 		return
@@ -134,3 +155,5 @@ func _apply_edges(screen: Control) -> void:
 	else:
 		first.focus_neighbor_top = first.get_path_to(first)
 		last.focus_neighbor_bottom = last.get_path_to(last)
+	set_before.append(first)
+	set_before.append(last)

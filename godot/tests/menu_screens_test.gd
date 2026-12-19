@@ -60,6 +60,10 @@ func _every_screen_opens_from_the_root() -> void:
 	var reached := {}
 	await _explore(stack, reached)
 	for id in MenuScreens.LIST:
+		# These open over a running game (Escape, the end of a game), not from a button:
+		# menu_return_test.gd.
+		if id in [&"in_game", &"game_over"]:
+			continue
 		_check(reached.has(id), "%s opens from the root through buttons" % id)
 	root.remove_child(menu)
 	menu.free()
@@ -71,17 +75,43 @@ func _explore(stack: Node, reached: Dictionary) -> void:
 	var id: StringName = stack.ids()[-1]
 	reached[id] = true
 	_check_focus(screen, "%s on opening" % id)
+	if id == &"title":
+		# The title screen has no button: any key opens the main menu.
+		await _press_any_key()
+		if stack.depth() > 1:
+			await _explore(stack, reached)
+			stack.pop()
+			await process_frame
+			_check_focus(screen, "%s on return" % id)
+		return
 	for button in _buttons(screen):
-		if button.disabled:
+		# A launch button starts a game (or calls Steam): menu_launch_test.gd presses those.
+		if button.disabled or button.is_in_group(&"launches"):
 			continue
 		var depth: int = stack.depth()
 		button.pressed.emit()
 		await process_frame
 		if stack.depth() > depth:
 			await _explore(stack, reached)
-			stack.pop()
-			await process_frame
+			# A screen can close itself (its Back button): pop only if it is still there.
+			if stack.depth() > depth:
+				stack.pop()
+				await process_frame
 			_check_focus(screen, "%s on return" % id)
+
+
+func _press_any_key() -> void:
+	var e := InputEventKey.new()
+	e.keycode = KEY_SPACE
+	e.physical_keycode = KEY_SPACE
+	e.pressed = true
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	var up := e.duplicate()
+	up.pressed = false
+	Input.parse_input_event(up)
+	Input.flush_buffered_events()
+	await process_frame
 
 
 ## Exactly one visible, enabled control has the focus, and it belongs to `screen`.
@@ -89,7 +119,7 @@ func _check_focus(screen: Control, label: String) -> void:
 	var owner := root.gui_get_focus_owner()
 	_check(owner != null, "%s: a control has the focus" % label)
 	if owner != null:
-		_check(screen.is_ancestor_of(owner), "%s: the focus is inside the screen" % label)
+		_check(owner == screen or screen.is_ancestor_of(owner), "%s: the focus is inside the screen" % label)
 		_check(MenuScreen.can_focus(owner), "%s: the focused control is visible and enabled" % label)
 
 
