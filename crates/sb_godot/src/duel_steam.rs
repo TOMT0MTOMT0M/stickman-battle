@@ -38,6 +38,12 @@ pub const NO_STEAM_BUILD: &str = "ce binaire est compilé sans Steam. Pour un du
 /// compte individuel (1), instance du bureau (1). Les 32 bits bas sont le numéro du compte.
 const INDIVIDUAL_PUBLIC: u64 = 0x0110_0001;
 
+/// L'identifiant a-t-il la forme d'un compte de joueur (voir `INDIVIDUAL_PUBLIC`) ? Partagé avec
+/// la liste d'un groupe (`room.rs`).
+pub(crate) fn steam_id_shape_ok(id: u64) -> bool {
+    id >> 32 == INDIVIDUAL_PUBLIC && id & 0xffff_ffff != 0
+}
+
 /// Ce que le joueur demande avec `--duel=steam`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SteamRequest {
@@ -63,7 +69,7 @@ impl SteamRequest {
                  avec --duel=steam sans --peer."
             )
         })?;
-        if id >> 32 != INDIVIDUAL_PUBLIC || id & 0xffff_ffff == 0 {
+        if !steam_id_shape_ok(id) {
             return Err(format!(
                 "--peer={text} : ce n'est pas l'identifiant Steam 64 bits d'un joueur (17 \
                  chiffres, en général 7656119…). Le code ami de Steam ne convient pas : prenez \
@@ -176,7 +182,7 @@ pub const fn steam_build() -> bool {
 
 /// Le vrai client Steam, seule partie du pont qui appelle Steam (par `sb_net`).
 #[cfg(feature = "steam")]
-mod real {
+pub(crate) mod real {
     use sb_net::DuelSession;
     use sb_net::transport::steam::{SteamClient, SteamError, SteamPairing};
     use sb_replay::Game;

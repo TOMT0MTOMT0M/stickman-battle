@@ -40,7 +40,7 @@ use sb_net::{ConfirmedStep, DuelSession, NetError, SessionStatus};
 use sb_sim::{Button, MiniGame, StepInput};
 
 use crate::game_loop::{StepError, panic_message};
-use crate::online_texts;
+use crate::online_texts::{self, GroupView};
 use crate::recording::Recording;
 use crate::smoothing::{Smoothing, Track, display_time};
 use crate::view::{Px, StepClock};
@@ -105,6 +105,11 @@ pub struct OnlineLoop<G: MiniGame + 'static> {
     status: OnlineStatus,
     /// Ping lu à la dernière image.
     ping: Option<u32>,
+    /// Joueurs de la partie, le joueur local compris : les textes de groupe commencent à
+    /// `GROUP_MIN_PLAYERS`.
+    players: usize,
+    /// Ce que la session dit de ses pairs, relu à chaque image d'un groupe (jamais au duel).
+    group: Option<GroupView>,
     /// Message de la panique qui a supprimé la session.
     failure: Option<String>,
     /// Le dernier `advance` n'a pas fait de pas nouveau : fenêtre de prédiction pleine.
@@ -142,6 +147,10 @@ impl<G: MiniGame + 'static> std::fmt::Debug for OnlineLoop<G> {
 
 impl<G: MiniGame + 'static> OnlineLoop<G> {
     pub fn new(session: DuelSession<G>) -> Self {
+        let players = session.peers().len() + 1;
+        // Lue dès la création : le premier affichage dit déjà « 0 sur N − 1 prêts ».
+        let group =
+            (players >= online_texts::GROUP_MIN_PLAYERS).then(|| group_view_of(&session, players));
         Self {
             session: Some(session),
             clock: StepClock::default(),
@@ -149,6 +158,8 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             held_back: None,
             status: OnlineStatus::Synchronizing,
             ping: None,
+            players,
+            group,
             failure: None,
             blocked: false,
             waiting: false,
@@ -223,6 +234,18 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     /// mesure (ADR 0010) : voir `online_texts::ping_text`.
     pub fn ping_ms(&self) -> Option<u32> {
         self.ping
+    }
+
+    /// Joueurs de la partie, le joueur local compris.
+    #[allow(dead_code)] // lu par les tests du lancement (`room.rs`)
+    pub fn players(&self) -> usize {
+        self.players
+    }
+
+    /// Ce que la session dit de ses pairs à la dernière image : seulement à partir de
+    /// `GROUP_MIN_PLAYERS` joueurs, `None` au duel et avant la première image.
+    pub fn group_view(&self) -> Option<&GroupView> {
+        self.group.as_ref()
     }
 
     /// Message de la panique qui a supprimé la session.
@@ -425,8 +448,23 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     /// Relit l'état de la session. `error` : ce que `advance` vient de rendre, pour le message
     /// (et le pas) d'un état final.
     fn refresh(&mut self, error: Option<NetError>) -> Result<(), StepError> {
-        let (status, ping) = self.guarded(|session| (session.status(), session.ping_ms()))?;
+        let players = self.players;
+        let (status, ping, group, missing) = self.guarded(|session| {
+            let group = (players >= online_texts::GROUP_MIN_PLAYERS)
+                .then(|| group_view_of(session, players));
+            (
+                session.status(),
+                session.ping_ms(),
+                group,
+                session.sync_progress().missing,
+            )
+        })?;
+        // `poll` arrête la session sur l'échéance de synchronisation sans rendre d'erreur : le
+        // passage de `Synchronizing` à `Failed` d'un groupe, c'est elle, avec les manquants.
+        let timed_out = self.status == OnlineStatus::Synchronizing
+            && players >= online_texts::GROUP_MIN_PLAYERS;
         self.ping = ping;
+        self.group = group;
         self.status = match status {
             SessionStatus::Disconnected { slot } => OnlineStatus::Disconnected { slot },
             SessionStatus::Desynchronized => OnlineStatus::Desynchronized {
@@ -435,10 +473,13 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                     _ => 0,
                 },
             },
-            SessionStatus::Failed => OnlineStatus::Failed(error.map_or_else(
-                || "la session est arrêtée".to_owned(),
-                |e| online_texts::net_error_text(&e),
-            )),
+            SessionStatus::Failed => OnlineStatus::Failed(match error {
+                Some(e) => online_texts::net_error_text_for(&e, players),
+                None if timed_out => {
+                    online_texts::net_error_text_for(&NetError::SyncTimeout { missing }, players)
+                }
+                None => "la session est arrêtée".to_owned(),
+            }),
             other => convert(other),
         };
         if self.status.is_final() {
@@ -446,7 +487,7 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             self.ping = None;
             // Désynchronisation ou erreur de session : l'écran d'erreur, comme pour une panique.
             if self.failure.is_none() {
-                self.failure = online_texts::error_text(&self.status);
+                self.failure = online_texts::error_text_for(&self.status, players);
             }
         }
         Ok(())
@@ -487,6 +528,18 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     #[cfg(test)]
     pub fn session_mut(&mut self) -> Option<&mut DuelSession<G>> {
         self.session.as_mut()
+    }
+}
+
+/// Ce que la session d'un groupe dit de ses pairs (lecture seule).
+fn group_view_of<G: MiniGame + 'static>(session: &DuelSession<G>, players: usize) -> GroupView {
+    GroupView {
+        players,
+        sync: session.sync_progress(),
+        peers: session.peers(),
+        waiting_for: session.waiting_for(),
+        interrupted: session.interrupted(),
+        disconnected: session.disconnected().to_vec(),
     }
 }
 
@@ -1866,5 +1919,110 @@ mod tests {
         assert!(real >= 3, "the runner is refused under the slab: {real}");
         assert_eq!(online, real, "one sound per real refusal");
         assert!(online <= offline);
+    }
+
+    /// Spec 006, tâche 20 : trois machines d'un groupe, en mémoire. Pendant la synchronisation, la
+    /// boucle lit « n sur 2 prêts » et qui manque ; en jeu, un ping (ou « — ») par pair et aucune
+    /// attente. Borné par un nombre d'images, pas par une durée.
+    #[test]
+    fn a_group_loop_reads_its_peers_from_the_handshake_to_the_game() {
+        use sb_net::transport::mesh::MemoryMesh;
+        use sb_net::{Session, SessionSettings};
+        use sb_sim::{ArenaId, Sandbox};
+
+        let ids = [PeerId(1), PeerId(2), PeerId(3)];
+        let (mesh, sockets) = MemoryMesh::new(&ids, LinkSettings::default(), 9).unwrap();
+        let mut loops: Vec<OnlineLoop<Sandbox>> = sockets
+            .into_iter()
+            .enumerate()
+            .map(|(slot, socket)| {
+                let peers: Vec<(usize, PeerId)> = (0..3)
+                    .filter(|&other| other != slot)
+                    .map(|other| (other, ids[other]))
+                    .collect();
+                let session = Session::new(
+                    Sandbox::new(3, 7, ArenaId::TestArena),
+                    3,
+                    slot,
+                    &peers,
+                    socket,
+                    // Sans échéance : une machine lente ne peut pas échouer sur `SyncTimeout`.
+                    SessionSettings::default(),
+                )
+                .unwrap();
+                OnlineLoop::new(session)
+            })
+            .collect();
+        assert!(loops.iter().all(|l| l.players() == 3));
+        let first = online_texts::group_banner(
+            &loops[0].status(),
+            loops[0].group_view().expect("read at creation"),
+        );
+        assert_eq!(
+            first.text,
+            "Synchronisation : 0 sur 2 prêts.\nManquent : J2 et J3."
+        );
+        let mut saw_progress = false;
+        for _ in 0..20_000 {
+            for online in loops.iter_mut() {
+                online.run_frame(STEP, StepInput::default).unwrap();
+            }
+            mesh.next_tour();
+            if let Some(view) = loops[0].group_view() {
+                let text = online_texts::group_banner(&loops[0].status(), view).text;
+                saw_progress |=
+                    text.starts_with("Synchronisation : ") && text.contains(" sur 2 prêts");
+            }
+            if loops.iter().all(|l| l.status() == OnlineStatus::Running) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(saw_progress, "the synchronization text was read");
+        assert!(loops.iter().all(|l| l.status() == OnlineStatus::Running));
+        for (slot, online) in loops.iter().enumerate() {
+            let view = online.group_view().unwrap();
+            assert_eq!(view.peers.len(), 2);
+            assert!(view.peers.iter().all(|p| p.slot != slot));
+            assert!(view.sync.missing.is_empty());
+            let hud = online_texts::hud_for(&online.status(), Some(slot), None, Some(view));
+            assert!(hud.ping.starts_with("Ping max : "), "{}", hud.ping);
+            assert_eq!(hud.peers.len(), 2);
+        }
+    }
+
+    /// Spec 006, critère 26 : l'échéance de la poignée de main d'un groupe arrive à l'écran avec
+    /// les joueurs manquants. Horloge manuelle : ni pause ni temps réel. Seule la machine 0 joue,
+    /// les deux autres ne répondent jamais.
+    #[test]
+    fn a_group_loop_that_times_out_names_who_did_not_answer() {
+        use sb_net::transport::mesh::MemoryMesh;
+        use sb_net::{GROUP_SYNC_TIMEOUT, Session, SessionClock, SessionSettings};
+        use sb_sim::{ArenaId, Sandbox};
+
+        let ids = [PeerId(1), PeerId(2), PeerId(3)];
+        let (_mesh, mut sockets) = MemoryMesh::new(&ids, LinkSettings::default(), 9).unwrap();
+        let clock = SessionClock::manual();
+        let mut session = Session::new(
+            Sandbox::new(3, 7, ArenaId::TestArena),
+            3,
+            0,
+            &[(1, ids[1]), (2, ids[2])],
+            sockets.remove(0),
+            SessionSettings::group(),
+        )
+        .unwrap();
+        session.set_clock(clock.clone());
+        let mut online = OnlineLoop::new(session);
+        online.run_frame(STEP, StepInput::default).unwrap();
+        assert_eq!(online.status(), OnlineStatus::Synchronizing);
+        clock.advance(GROUP_SYNC_TIMEOUT + Duration::from_secs(1));
+        online.run_frame(STEP, StepInput::default).unwrap();
+        let expected = "la synchronisation n'a pas abouti en 30 s : J2 et J3 n'ont pas répondu";
+        assert_eq!(online.status(), OnlineStatus::Failed(expected.to_owned()));
+        assert_eq!(
+            online.failure(),
+            Some(format!("Erreur de la partie en ligne : {expected}").as_str())
+        );
     }
 }

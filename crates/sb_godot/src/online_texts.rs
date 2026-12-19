@@ -6,9 +6,47 @@
 
 use std::time::Duration;
 
-use sb_net::NetError;
+use sb_net::{GROUP_SYNC_TIMEOUT, NetError, PeerLink, PeerView, SyncProgress};
 
 use crate::online_loop::OnlineStatus;
+
+/// À partir de ce nombre de joueurs, la partie en ligne est un groupe : textes de groupe (qui
+/// manque, qui est attendu, fin pour tout le groupe) au lieu de ceux du duel (spec 006, tâches 7
+/// et 20). À 2 joueurs, même lancé par `--room`, ce sont les textes du duel, forfait compris.
+pub const GROUP_MIN_PLAYERS: usize = 3;
+
+/// Ce que la session d'un groupe dit de ses pairs, lu à chaque image par la boucle en ligne
+/// (seulement à partir de `GROUP_MIN_PLAYERS` joueurs) : de quoi écrire les textes de groupe.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupView {
+    /// Joueurs de la partie, le joueur local compris.
+    pub players: usize,
+    pub sync: SyncProgress,
+    pub peers: Vec<PeerView>,
+    /// Emplacements dont la partie attend les entrées (`Session::waiting_for`).
+    pub waiting_for: Vec<usize>,
+    /// Emplacements signalés interrompus (`Session::interrupted`).
+    pub interrupted: Vec<usize>,
+    /// Emplacements déclarés déconnectés (`Session::disconnected`).
+    pub disconnected: Vec<usize>,
+}
+
+/// Nom d'un joueur à l'écran : « J1 » à « J8 », l'emplacement plus un.
+pub fn slot_name(slot: usize) -> String {
+    format!("J{}", slot + 1)
+}
+
+/// « J2 », « J2 et J3 », « J2, J3 et J5 ».
+pub fn slot_names(slots: &[usize]) -> String {
+    match slots {
+        [] => String::new(),
+        [one] => slot_name(*one),
+        [init @ .., last] => {
+            let first: Vec<String> = init.iter().map(|&slot| slot_name(slot)).collect();
+            format!("{} et {}", first.join(", "), slot_name(*last))
+        }
+    }
+}
 
 /// Au-dessus de ce ping (ms), l'avertissement s'affiche (critère 48, H).
 pub const PING_WARNING_MS: u32 = 150;
@@ -43,14 +81,139 @@ pub struct Hud {
     /// L'avertissement de ping, seulement quand il y a une mesure au-dessus du seuil.
     pub warning: Option<String>,
     pub banner: Banner,
+    /// Une ligne par pair (« J2 : 12 ms »), vide au duel.
+    pub peers: Vec<String>,
 }
 
+#[allow(dead_code)] // le duel passe par `hud_for` ; gardé : ses tests fixent les textes du duel
 pub fn hud(status: &OnlineStatus, local_slot: Option<usize>, ping_ms: Option<u32>) -> Hud {
+    hud_for(status, local_slot, ping_ms, None)
+}
+
+/// Comme `hud`, avec la lecture d'un groupe quand il y en a une : ping par pair et maximum,
+/// textes de groupe. Sans `group`, ce sont exactement ceux du duel.
+pub fn hud_for(
+    status: &OnlineStatus,
+    local_slot: Option<usize>,
+    ping_ms: Option<u32>,
+    group: Option<&GroupView>,
+) -> Hud {
+    let Some(group) = group else {
+        return Hud {
+            ping: ping_text(ping_ms),
+            warning: ping_warning(ping_ms).then(ping_warning_text),
+            banner: banner(status, local_slot),
+            peers: Vec::new(),
+        };
+    };
+    let worst = group_ping_max(&group.peers);
     Hud {
-        ping: ping_text(ping_ms),
-        warning: ping_warning(ping_ms).then(ping_warning_text),
-        banner: banner(status, local_slot),
+        ping: group_ping_text(worst),
+        warning: ping_warning(worst).then(group_ping_warning_text),
+        banner: group_banner(status, group),
+        peers: group_ping_lines(&group.peers),
     }
+}
+
+/// Le plus grand ping des pairs mesurés, `None` sans aucune mesure.
+pub fn group_ping_max(peers: &[PeerView]) -> Option<u32> {
+    peers.iter().filter_map(|peer| peer.ping_ms).max()
+}
+
+/// Texte du ping maximal d'un groupe, avec les conventions du duel (« — », « < 1 ms »).
+pub fn group_ping_text(worst: Option<u32>) -> String {
+    match worst {
+        None => "Ping max : —".to_owned(),
+        Some(0) => "Ping max : < 1 ms".to_owned(),
+        Some(ms) => format!("Ping max : {ms} ms"),
+    }
+}
+
+/// Avertissement de ping d'un groupe (même seuil que le duel).
+pub fn group_ping_warning_text() -> String {
+    format!("Ping élevé : au-dessus de {PING_WARNING_MS} ms, la partie risque de saccader.")
+}
+
+/// Le ping de chaque pair, un texte par pair, par emplacement croissant : « J2 : 12 ms »,
+/// « J3 : — » sans mesure, « J4 : < 1 ms » pour 0, « J5 : déconnecté ».
+pub fn group_ping_lines(peers: &[PeerView]) -> Vec<String> {
+    peers
+        .iter()
+        .map(|peer| {
+            let name = slot_name(peer.slot);
+            match (peer.link, peer.ping_ms) {
+                (PeerLink::Disconnected, _) => format!("{name} : déconnecté"),
+                (_, None) => format!("{name} : —"),
+                (_, Some(0)) => format!("{name} : < 1 ms"),
+                (_, Some(ms)) => format!("{name} : {ms} ms"),
+            }
+        })
+        .collect()
+}
+
+/// Le texte d'état d'un groupe : synchronisation (combien sont prêts, qui manque), attente (qui
+/// est attendu), pause avant la fin, fin par déconnexion. Jamais de forfait ni de « la partie
+/// continue » : une déconnexion finit la partie de tout le groupe (décision de Tom, 19 décembre
+/// 2026, `docs/decisions-jour.md`).
+pub fn group_banner(status: &OnlineStatus, group: &GroupView) -> Banner {
+    let text = match status {
+        OnlineStatus::Synchronizing => {
+            let sync = &group.sync;
+            let mut text = format!(
+                "Synchronisation : {} sur {} prêts.",
+                sync.synchronized, sync.total
+            );
+            match sync.missing.as_slice() {
+                [] => {}
+                [one] => text.push_str(&format!("\nManque : {}.", slot_name(*one))),
+                many => text.push_str(&format!("\nManquent : {}.", slot_names(many))),
+            }
+            text
+        }
+        OnlineStatus::Interrupted { slot, remaining } => {
+            let who = if group.interrupted.is_empty() {
+                vec![*slot]
+            } else {
+                group.interrupted.clone()
+            };
+            format!(
+                "Connexion interrompue : la partie est en pause.\n\
+                 On attend {}. Fin de la partie pour tout le groupe dans {} s si la connexion \
+                 ne revient pas.",
+                slot_names(&who),
+                seconds_left(*remaining)
+            )
+        }
+        OnlineStatus::Disconnected { slot } => {
+            let who = if group.disconnected.is_empty() {
+                vec![*slot]
+            } else {
+                group.disconnected.clone()
+            };
+            let verb = if who.len() == 1 {
+                "est déconnecté"
+            } else {
+                "sont déconnectés"
+            };
+            format!(
+                "{} {verb} : la partie est terminée pour tout le groupe.",
+                slot_names(&who)
+            )
+        }
+        OnlineStatus::Running if !group.waiting_for.is_empty() => {
+            format!("En attente de {}.", slot_names(&group.waiting_for))
+        }
+        OnlineStatus::Running | OnlineStatus::Desynchronized { .. } | OnlineStatus::Failed(_) => {
+            String::new()
+        }
+    };
+    // Seule l'attente est teintée, de la couleur du joueur attendu (le premier s'il y en a
+    // plusieurs, critère 35) ; les fins et la synchronisation restent en texte d'interface.
+    let slot = match status {
+        OnlineStatus::Running => group.waiting_for.first().copied(),
+        _ => None,
+    };
+    Banner { text, slot }
 }
 
 /// Ce qu'il faut écrire au milieu de l'écran.
@@ -97,8 +260,19 @@ fn seconds_left(remaining: Duration) -> u64 {
 
 /// Texte français d'une erreur de session ou de rollback, par cas : les messages de `NetError`
 /// sont en anglais et ne s'affichent pas tels quels.
+#[allow(dead_code)] // idem : le duel passe par `net_error_text_for`
 pub fn net_error_text(error: &NetError) -> String {
+    net_error_text_for(error, 2)
+}
+
+/// `net_error_text` pour une partie de `players` joueurs : à partir de `GROUP_MIN_PLAYERS`, la
+/// désynchronisation parle du groupe et l'échéance de synchronisation nomme les joueurs qui
+/// manquent.
+pub fn net_error_text_for(error: &NetError, players: usize) -> String {
+    let group = players >= GROUP_MIN_PLAYERS;
     match error {
+        NetError::Desync { step } if group => group_desync_text(*step),
+        NetError::SyncTimeout { missing } if group => sync_timeout_text(missing),
         NetError::Desync { step } => desync_text(*step),
         NetError::Setup(_) => "réglages de la session refusés".to_owned(),
         NetError::Session(_) => "la session réseau a refusé un appel".to_owned(),
@@ -114,6 +288,32 @@ pub fn net_error_text(error: &NetError) -> String {
     }
 }
 
+/// Désynchronisation d'un groupe : sans « adversaire ». Une liste de joueurs différente d'une
+/// machine à l'autre n'est pas détectée au lancement (ADR 0014) : elle se voit ici.
+fn group_desync_text(step: u32) -> String {
+    format!(
+        "Désynchronisation : les machines du groupe ne calculent plus la même partie (contrôle \
+         du pas {step}). Cause possible : la liste des joueurs (identifiants ou adresses) n'est \
+         pas la même sur toutes les machines."
+    )
+}
+
+/// Échéance de synchronisation d'un groupe : les joueurs qui n'ont pas répondu.
+fn sync_timeout_text(missing: &[usize]) -> String {
+    let limit = GROUP_SYNC_TIMEOUT.as_secs();
+    match missing {
+        [] => format!("la synchronisation n'a pas abouti en {limit} s"),
+        [one] => format!(
+            "la synchronisation n'a pas abouti en {limit} s : {} n'a pas répondu",
+            slot_name(*one)
+        ),
+        many => format!(
+            "la synchronisation n'a pas abouti en {limit} s : {} n'ont pas répondu",
+            slot_names(many)
+        ),
+    }
+}
+
 fn desync_text(step: u32) -> String {
     format!(
         "Désynchronisation : les deux machines ne calculent plus la même partie \
@@ -123,9 +323,21 @@ fn desync_text(step: u32) -> String {
 
 /// Texte de l'écran d'erreur d'un duel arrêté sur une désynchronisation ou une erreur de
 /// session ou de rollback ; `None` pour les autres états.
+#[allow(dead_code)] // idem : le duel passe par `error_text_for`
 pub fn error_text(status: &OnlineStatus) -> Option<String> {
+    error_text_for(status, 2)
+}
+
+/// `error_text` pour une partie de `players` joueurs : à partir de `GROUP_MIN_PLAYERS`, le
+/// texte parle de la partie et du groupe, pas du duel ni de l'adversaire.
+pub fn error_text_for(status: &OnlineStatus, players: usize) -> Option<String> {
+    let group = players >= GROUP_MIN_PLAYERS;
     match status {
+        OnlineStatus::Desynchronized { step } if group => Some(group_desync_text(*step)),
         OnlineStatus::Desynchronized { step } => Some(desync_text(*step)),
+        OnlineStatus::Failed(message) if group => {
+            Some(format!("Erreur de la partie en ligne : {message}"))
+        }
         OnlineStatus::Failed(message) => Some(format!("Erreur du duel en ligne : {message}")),
         _ => None,
     }
@@ -242,5 +454,187 @@ mod tests {
             banner(&OnlineStatus::Failed("x".into()), None),
             Banner::default()
         );
+    }
+
+    // Textes de groupe (spec 006, tâche 20). Wording provisoire.
+
+    fn peer(slot: usize, link: PeerLink, ping_ms: Option<u32>) -> PeerView {
+        PeerView {
+            slot,
+            link,
+            ping_ms,
+            frames_behind: None,
+        }
+    }
+
+    fn view(players: usize, missing: &[usize]) -> GroupView {
+        GroupView {
+            players,
+            sync: SyncProgress {
+                synchronized: players - 1 - missing.len(),
+                total: players - 1,
+                missing: missing.to_vec(),
+            },
+            peers: Vec::new(),
+            waiting_for: Vec::new(),
+            interrupted: Vec::new(),
+            disconnected: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn players_are_named_j1_to_j8() {
+        assert_eq!(slot_name(0), "J1");
+        assert_eq!(slot_name(7), "J8");
+        assert_eq!(slot_names(&[]), "");
+        assert_eq!(slot_names(&[1]), "J2");
+        assert_eq!(slot_names(&[1, 2]), "J2 et J3");
+        assert_eq!(slot_names(&[1, 2, 4]), "J2, J3 et J5");
+    }
+
+    #[test]
+    fn a_group_synchronization_says_who_is_missing() {
+        let text = group_banner(&OnlineStatus::Synchronizing, &view(3, &[2])).text;
+        assert_eq!(text, "Synchronisation : 1 sur 2 prêts.\nManque : J3.");
+        let text = group_banner(&OnlineStatus::Synchronizing, &view(8, &[1, 4, 6])).text;
+        assert_eq!(
+            text,
+            "Synchronisation : 4 sur 7 prêts.\nManquent : J2, J5 et J7."
+        );
+        let text = group_banner(&OnlineStatus::Synchronizing, &view(8, &[])).text;
+        assert_eq!(text, "Synchronisation : 7 sur 7 prêts.");
+    }
+
+    #[test]
+    fn a_group_waits_for_the_right_players() {
+        let mut group = view(8, &[]);
+        assert_eq!(
+            group_banner(&OnlineStatus::Running, &group),
+            Banner::default()
+        );
+        group.waiting_for = vec![2, 5];
+        assert_eq!(
+            group_banner(&OnlineStatus::Running, &group).text,
+            "En attente de J3 et J6."
+        );
+        assert_eq!(
+            group_banner(&OnlineStatus::Running, &group).slot,
+            Some(2),
+            "tinted with the color of the first player awaited"
+        );
+        group.interrupted = vec![2];
+        let status = OnlineStatus::Interrupted {
+            slot: 2,
+            remaining: Duration::from_millis(41_200),
+        };
+        let text = group_banner(&status, &group).text;
+        assert!(
+            text.contains("pause") && text.contains("On attend J3."),
+            "{text}"
+        );
+        assert!(text.contains("tout le groupe dans 42 s"), "{text}");
+        assert!(!text.contains("orfait"), "{text}");
+    }
+
+    #[test]
+    fn a_group_disconnection_ends_the_game_for_everyone() {
+        let mut group = view(3, &[]);
+        group.disconnected = vec![1];
+        let banner = group_banner(&OnlineStatus::Disconnected { slot: 1 }, &group);
+        assert_eq!(
+            banner.text,
+            "J2 est déconnecté : la partie est terminée pour tout le groupe."
+        );
+        assert_eq!(banner.slot, None, "no winner tint: nobody wins by forfeit");
+        group.disconnected = vec![1, 2];
+        let text = group_banner(&OnlineStatus::Disconnected { slot: 1 }, &group).text;
+        assert!(text.starts_with("J2 et J3 sont déconnectés"), "{text}");
+        for text in [text, banner.text] {
+            assert!(
+                !text.contains("orfait") && !text.contains("continue"),
+                "{text}"
+            );
+        }
+        // Sans liste (lecture manquée), l'emplacement de l'état est nommé.
+        let text = group_banner(&OnlineStatus::Disconnected { slot: 4 }, &view(8, &[])).text;
+        assert!(text.starts_with("J5 est déconnecté"), "{text}");
+    }
+
+    #[test]
+    fn the_ping_of_each_peer_and_the_largest() {
+        let peers = [
+            peer(0, PeerLink::Running, Some(12)),
+            peer(2, PeerLink::Running, None),
+            peer(3, PeerLink::Running, Some(0)),
+            peer(4, PeerLink::Disconnected, None),
+        ];
+        assert_eq!(
+            group_ping_lines(&peers),
+            ["J1 : 12 ms", "J3 : —", "J4 : < 1 ms", "J5 : déconnecté"]
+        );
+        assert_eq!(group_ping_max(&peers), Some(12));
+        assert_eq!(group_ping_text(Some(12)), "Ping max : 12 ms");
+        assert_eq!(group_ping_text(Some(0)), "Ping max : < 1 ms");
+        assert_eq!(
+            group_ping_text(group_ping_max(&peers[1..2])),
+            "Ping max : —"
+        );
+        let mut group = view(5, &[]);
+        group.peers = peers.to_vec();
+        let hud = hud_for(&OnlineStatus::Running, Some(1), Some(99), Some(&group));
+        assert_eq!(
+            hud.ping, "Ping max : 12 ms",
+            "the group's own measures, not the duel's"
+        );
+        assert_eq!(hud.peers.len(), 4);
+        assert_eq!(hud.warning, None);
+        group.peers[0].ping_ms = Some(200);
+        let hud = hud_for(&OnlineStatus::Running, Some(1), None, Some(&group));
+        assert!(
+            hud.warning
+                .is_some_and(|w| w.contains("150") && !w.contains("duel"))
+        );
+    }
+
+    #[test]
+    fn the_duel_texts_do_not_change() {
+        let same = hud_for(&OnlineStatus::Synchronizing, Some(0), None, None);
+        assert_eq!(same, hud(&OnlineStatus::Synchronizing, Some(0), None));
+        assert!(same.peers.is_empty());
+        assert_eq!(
+            error_text_for(&OnlineStatus::Failed("x".into()), 2),
+            error_text(&OnlineStatus::Failed("x".into()))
+        );
+    }
+
+    #[test]
+    fn group_errors_do_not_speak_of_an_opponent() {
+        let desync = net_error_text_for(&NetError::Desync { step: 120 }, 8);
+        assert!(
+            desync.contains("120") && desync.contains("liste des joueurs"),
+            "{desync}"
+        );
+        let screen = error_text_for(&OnlineStatus::Desynchronized { step: 120 }, 3).unwrap();
+        assert_eq!(screen, desync);
+        for text in [&desync, &screen] {
+            assert!(
+                !text.contains("adversaire") && !text.contains("deux machines"),
+                "{text}"
+            );
+        }
+        let failed = error_text_for(&OnlineStatus::Failed("boom".into()), 4).unwrap();
+        assert_eq!(failed, "Erreur de la partie en ligne : boom");
+        let timeout = net_error_text_for(
+            &NetError::SyncTimeout {
+                missing: vec![2, 5],
+            },
+            8,
+        );
+        assert_eq!(
+            timeout,
+            "la synchronisation n'a pas abouti en 30 s : J3 et J6 n'ont pas répondu"
+        );
+        let one = net_error_text_for(&NetError::SyncTimeout { missing: vec![1] }, 3);
+        assert!(one.ends_with("J2 n'a pas répondu"), "{one}");
     }
 }
