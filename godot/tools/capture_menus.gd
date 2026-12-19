@@ -17,8 +17,8 @@ const SETTLE_FRAMES := 4
 ## Extensible list of extra states: [suffix, Callable(screen: Control) -> bool]. The callable puts
 ## the screen in the state and returns true, or returns false when the screen has no such state
 ## (then nothing is written). Add a line here when a state exists (launch error, in-game menu...).
-## Missing today: launch error message, keyboard / gamepad help bar, in_game screen, game_over
-## screen: none of them exists yet, nothing is faked.
+## Missing today: a launch refusal, the gamepad help bar, and the in_game and game_over screens over
+## a real game (they are captured alone): nothing is faked.
 var STATES: Array = []
 
 var _out := ""
