@@ -11,7 +11,8 @@
 //!   (`AUTO_RESTART_BROKEN_SESSION`), canal 0, un seul pair. `run_callbacks` à chaque
 //!   `receive_all_messages`, donc à chaque `poll` de GGRS : c'est là que les demandes de session
 //!   arrivent. Seule celle du pair attendu est acceptée ; toute autre est refusée et comptée.
-//!   Format, limites, compteurs et filtrage par expéditeur : `wire::OnePeer`, comme l'UDP.
+//!   Format, limites, compteurs et filtrage par expéditeur : `wire::PeerSet`, ici réduit à un
+//!   seul pair (un socket pour N − 1 pairs : spec 006, tâche 9).
 //!
 //! Rien ici n'est exécuté par la CI (ADR 0012, conséquences) : elle compile seulement, avec la
 //! feature `steam`. La correspondance des erreurs et les drapeaux d'envoi ont des tests, lancés
@@ -34,7 +35,7 @@ use steamworks::{Client, SteamAPIInitError, SteamId};
 
 use super::{STEAM_APP_ID, accepts_session};
 use crate::PeerId;
-use crate::transport::wire::{MAX_PACKETS_PER_RECEIVE, OnePeer, TransportStats};
+use crate::transport::wire::{MAX_PACKETS_PER_RECEIVE, PeerSet, TransportStats};
 
 /// Steam channel of every message of a duel.
 const CHANNEL: u32 = 0;
@@ -141,7 +142,7 @@ impl SteamClient {
             client: self.client.clone(),
             identity: NetworkingIdentity::new_steam_id(SteamId::from_raw(peer.0)),
             messages,
-            link: OnePeer::new(peer),
+            link: PeerSet::one(peer),
             refused,
         })
     }
@@ -161,7 +162,8 @@ pub struct SteamPeerSocket {
     client: Client,
     messages: NetworkingMessages,
     identity: NetworkingIdentity,
-    link: OnePeer,
+    /// Always one peer: `identity` is the only one sent to.
+    link: PeerSet,
     /// Written by the session request callback, during `run_callbacks`.
     refused: Arc<AtomicU64>,
 }
@@ -169,7 +171,7 @@ pub struct SteamPeerSocket {
 impl SteamPeerSocket {
     /// The peer, by its 64-bit Steam identifier.
     pub fn peer(&self) -> PeerId {
-        self.link.peer()
+        self.link.peers()[0]
     }
 
     pub fn stats(&self) -> SteamStats {

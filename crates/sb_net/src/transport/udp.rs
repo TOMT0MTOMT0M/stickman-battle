@@ -493,4 +493,108 @@ mod tests {
         assert!(a.stats().unreadable <= 10);
         assert!(a.stats().received >= 1);
     }
+
+    /// 7 plain sockets playing the peers of one machine of a group of 8, with their identifiers.
+    fn seven_peers() -> Vec<(PeerId, UdpSocket)> {
+        (1..=7).map(|rank| (PeerId(100 + rank), raw())).collect()
+    }
+
+    // À N (spec 006, critère 29) : un socket qui connaît 7 pairs reçoit chacun sous son
+    // identifiant ; un paquet d'une adresse hors de la table est jeté, qu'il soit lisible ou
+    // non ; un paquet illisible ou trop gros de n'importe lequel des 7 aussi. Chaque cas est
+    // compté, comme à 2.
+    #[test]
+    fn with_seven_peers_only_whole_messages_from_the_table_pass() {
+        let peers = seven_peers();
+        let table: Vec<_> = peers
+            .iter()
+            .map(|(peer, socket)| (*peer, socket.local_addr().unwrap()))
+            .collect();
+        let mut a = socket(&table);
+        let to_a = a.local_addr().unwrap();
+        let stranger = raw();
+        let valid = bincode::serialize(&message(4)).unwrap();
+        stranger.send_to(&valid, to_a).unwrap();
+        stranger.send_to(b"garbage", to_a).unwrap();
+        let bad = bad_packets();
+        for (index, packet) in bad.iter().enumerate() {
+            peers[index % peers.len()].1.send_to(packet, to_a).unwrap();
+        }
+        // Plus long que le tampon : tronqué (Linux, illisible) ou erreur de réception (Windows).
+        peers[6].1.send_to(&vec![7; 3 * MAX_PACKET], to_a).unwrap();
+        for (rank, (_, socket)) in peers.iter().enumerate() {
+            let tag = u16::try_from(rank).unwrap();
+            socket
+                .send_to(&bincode::serialize(&message(tag)).unwrap(), to_a)
+                .unwrap();
+        }
+        let mut got = receive_until(&mut a, |got, stats| {
+            got.len() >= peers.len()
+                && stats.unknown_source >= 2
+                && stats.unreadable + stats.receive_failed > bad.len() as u64
+        });
+        got.sort_unstable_by_key(|(peer, _)| *peer);
+        let want: Vec<_> = peers
+            .iter()
+            .enumerate()
+            .map(|(rank, (peer, _))| (*peer, message(u16::try_from(rank).unwrap())))
+            .collect();
+        assert_eq!(got, want);
+        let stats = a.stats();
+        assert_eq!(stats.received, peers.len() as u64, "{stats:?}");
+        // Au moins : voir `a_packet_from_an_unknown_source_is_dropped`.
+        assert!(stats.unknown_source >= 2, "{stats:?}");
+        assert_eq!(
+            stats.unreadable + stats.receive_failed,
+            bad.len() as u64 + 1,
+            "{stats:?}"
+        );
+    }
+
+    // À N : un message part vers l'adresse de son pair, et seulement elle ; un identifiant hors
+    // de la table et un message trop gros ne partent pas, et sont comptés.
+    #[test]
+    fn with_seven_peers_each_message_goes_to_its_peer() {
+        let mut peers = seven_peers();
+        let table: Vec<_> = peers
+            .iter()
+            .map(|(peer, socket)| (*peer, socket.local_addr().unwrap()))
+            .collect();
+        let mut a = socket(&table);
+        let from_a = a.local_addr().unwrap();
+        for (rank, (peer, _)) in peers.iter().enumerate() {
+            a.send_to(&message(u16::try_from(rank).unwrap()), peer);
+        }
+        a.send_to(&message(99), &C);
+        let huge: Message = bincode::deserialize(&input_bytes(2, &[3; MAX_PACKET])).unwrap();
+        a.send_to(&huge, &peers[0].0);
+        assert_eq!(
+            a.stats(),
+            UdpStats {
+                sent: peers.len() as u64,
+                unknown_peer: 1,
+                too_large: 1,
+                ..UdpStats::default()
+            }
+        );
+        let mut buffer = [0; MAX_PACKET + 1];
+        for (rank, (_, socket)) in peers.iter_mut().enumerate() {
+            socket.set_read_timeout(Some(DEADLINE)).unwrap();
+            let (length, source) = socket.recv_from(&mut buffer).expect("its message");
+            assert_eq!(source, from_a);
+            assert_eq!(
+                decode(&buffer[..length]),
+                Some(message(u16::try_from(rank).unwrap()))
+            );
+            socket.set_nonblocking(true).unwrap();
+            assert_eq!(
+                socket
+                    .recv_from(&mut buffer)
+                    .map_err(|error| error.kind())
+                    .err(),
+                Some(io::ErrorKind::WouldBlock),
+                "peer {rank}: one message only"
+            );
+        }
+    }
 }

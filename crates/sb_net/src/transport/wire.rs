@@ -10,15 +10,19 @@
 //!   illisible ne rend rien, sans panique. La désérialisation ne lit jamais au-delà du paquet ;
 //!   une longueur de vecteur mensongère ne fait réserver à `serde` qu'1 Mio au plus, rendu
 //!   aussitôt.
-//! - **Un seul pair** (`OnePeer`) : la partie du transport Steam qui ne demande pas Steam. Un
-//!   message pour un autre identifiant que le pair n'est pas envoyé ; un paquet d'un autre
-//!   expéditeur, ou d'un expéditeur sans identifiant Steam, est jeté. Chaque cas est compté.
+//! - **Ensemble de pairs** (`PeerSet`, de 1 à `MAX_PEERS` identifiants triés) : la partie du
+//!   transport Steam qui ne demande pas Steam (ADR 0012 ; ADR 0014, point 5). Un message pour
+//!   un identifiant hors de l'ensemble n'est pas envoyé ; un paquet d'un expéditeur hors de
+//!   l'ensemble, ou sans identifiant Steam, est jeté. Chaque cas est compté. À un seul pair,
+//!   c'est exactement le filtre du duel de la spec 003.
 //!
 //! Ce module ne protège pas GGRS de lui-même : un message `Input` bien formé peut toujours faire
 //! paniquer son décodage des entrées (ADR 0010 pour l'UDP, ADR 0012 pour Steam).
 
 use bincode::Options;
 use ggrs::Message;
+
+use sb_sim::MAX_PLAYERS;
 
 use crate::PeerId;
 
@@ -83,40 +87,80 @@ pub(crate) fn decode(packet: &[u8]) -> Option<Message> {
     options().deserialize(packet).ok()
 }
 
-/// Exchanges with one peer known by its `PeerId`, with the format and the counters above: what
-/// the Steam transport does without Steam (ADR 0012, point 2). Steam only carries the bytes.
+/// Most peers of one machine: the other players of a group of `MAX_PLAYERS`.
+pub const MAX_PEERS: usize = MAX_PLAYERS - 1;
+
+/// Why a list of identifiers is not a `PeerSet`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PeerSetError {
+    /// No identifier.
+    Empty,
+    /// More than `MAX_PEERS` identifiers: the number given.
+    TooMany(usize),
+    /// An identifier given twice.
+    Repeated(PeerId),
+}
+
+/// Exchanges with 1 to `MAX_PEERS` peers known by their `PeerId`, with the format and the
+/// counters above: what the Steam transport does without Steam (ADR 0012, point 2 ; ADR 0014,
+/// point 5). Steam only carries the bytes. The peers are kept sorted, without repetition, in a
+/// `Vec` (no `HashSet`): with one peer, it filters exactly as the one-peer filter of spec 003.
 // Sans la feature `steam`, seuls les tests s'en servent.
 #[cfg_attr(not(feature = "steam"), allow(dead_code))]
-pub(crate) struct OnePeer {
-    peer: PeerId,
+pub(crate) struct PeerSet {
+    /// Sorted, without repetition, 1 to `MAX_PEERS` identifiers.
+    peers: Vec<PeerId>,
     /// Reused serialization buffer.
     out: Vec<u8>,
     stats: TransportStats,
 }
 
 #[cfg_attr(not(feature = "steam"), allow(dead_code))]
-impl OnePeer {
-    pub(crate) fn new(peer: PeerId) -> Self {
-        OnePeer {
-            peer,
+impl PeerSet {
+    /// The set of `peers`, in any order. Errors: no identifier, more than `MAX_PEERS`, or one
+    /// given twice.
+    pub(crate) fn new(peers: &[PeerId]) -> Result<Self, PeerSetError> {
+        if peers.is_empty() {
+            return Err(PeerSetError::Empty);
+        }
+        if peers.len() > MAX_PEERS {
+            return Err(PeerSetError::TooMany(peers.len()));
+        }
+        let mut sorted = peers.to_vec();
+        sorted.sort_unstable();
+        if let Some(pair) = sorted.windows(2).find(|pair| pair[0] == pair[1]) {
+            return Err(PeerSetError::Repeated(pair[0]));
+        }
+        Ok(PeerSet {
+            peers: sorted,
             out: Vec::with_capacity(MAX_PACKET),
             stats: TransportStats::default(),
-        }
+        })
     }
 
-    pub(crate) fn peer(&self) -> PeerId {
-        self.peer
+    /// The set of one peer: a duel.
+    pub(crate) fn one(peer: PeerId) -> Self {
+        Self::new(&[peer]).expect("one identifier is a set")
+    }
+
+    /// The peers, sorted.
+    pub(crate) fn peers(&self) -> &[PeerId] {
+        &self.peers
+    }
+
+    pub(crate) fn contains(&self, peer: PeerId) -> bool {
+        self.peers.binary_search(&peer).is_ok()
     }
 
     pub(crate) fn stats(&self) -> TransportStats {
         self.stats
     }
 
-    /// The bytes to send for `message` addressed to `to`, or `None` (counted): `to` is not the
+    /// The bytes to send for `message` addressed to `to`, or `None` (counted): `to` is not a
     /// peer, or the message is longer than `MAX_PACKET` once serialized. Call `sent` after the
     /// attempt.
     pub(crate) fn outgoing(&mut self, message: &Message, to: PeerId) -> Option<&[u8]> {
-        if to != self.peer {
+        if !self.contains(to) {
             self.stats.unknown_peer += 1;
             return None;
         }
@@ -137,20 +181,21 @@ impl OnePeer {
     }
 
     /// The message a packet from `from` (`None`: a sender without a Steam identifier) brings
-    /// to the session, or `None` (counted): another sender, or not one whole message.
+    /// to the session, with its sender, or `None` (counted): a sender out of the set, or not
+    /// one whole message.
     pub(crate) fn incoming(
         &mut self,
         from: Option<PeerId>,
         packet: &[u8],
     ) -> Option<(PeerId, Message)> {
-        if from != Some(self.peer) {
+        let Some(peer) = from.filter(|&peer| self.contains(peer)) else {
             self.stats.unknown_source += 1;
             return None;
-        }
+        };
         match decode(packet) {
             Some(message) => {
                 self.stats.received += 1;
-                Some((self.peer, message))
+                Some((peer, message))
             }
             None => {
                 self.stats.unreadable += 1;
@@ -166,6 +211,11 @@ pub(crate) mod tests {
 
     const B: PeerId = PeerId(0x0110_0001_0000_000b);
     const C: PeerId = PeerId(0x0110_0001_0000_000c);
+
+    /// The 7 peers of one machine of a group of 8, given unsorted; `C` is not one of them.
+    fn seven() -> [PeerId; MAX_PEERS] {
+        [0x31, 0x0b, 0x52, 0x0d, 0x77, 0x0a, 0x40].map(|low| PeerId(0x0110_0001_0000_0000 + low))
+    }
 
     /// A GGRS message told apart by its header: `Message` has no public constructor, so it is
     /// read from its `bincode` form (`u16` header, then the `KeepAlive` variant, number 7).
@@ -257,11 +307,12 @@ pub(crate) mod tests {
         }
     }
 
-    // Filtrage par pair, à l'envoi : seul le pair reçoit ; le reste est compté.
+    // Filtrage par pair, à l'envoi : seul le pair reçoit ; le reste est compté. Un ensemble
+    // d'un seul pair (le duel) se comporte comme le filtre à un pair de la spec 003.
     #[test]
     fn one_peer_sends_only_to_its_peer() {
-        let mut link = OnePeer::new(B);
-        assert_eq!(link.peer(), B);
+        let mut link = PeerSet::one(B);
+        assert_eq!(link.peers(), [B]);
         assert_eq!(link.outgoing(&message(1), C), None);
         let bytes = link.outgoing(&message(2), B).map(<[u8]>::to_vec);
         assert_eq!(bytes, Some(bincode::serialize(&message(2)).unwrap()));
@@ -286,7 +337,7 @@ pub(crate) mod tests {
     // identifiant Steam, est jeté même s'il est lisible ; un paquet illisible du pair aussi.
     #[test]
     fn one_peer_reads_only_whole_messages_from_its_peer() {
-        let mut link = OnePeer::new(B);
+        let mut link = PeerSet::one(B);
         let valid = bincode::serialize(&message(4)).unwrap();
         assert_eq!(link.incoming(Some(C), &valid), None);
         assert_eq!(link.incoming(None, &valid), None);
@@ -299,6 +350,82 @@ pub(crate) mod tests {
             link.stats(),
             TransportStats {
                 received: 1,
+                unknown_source: 2,
+                unreadable: bad.len() as u64,
+                ..TransportStats::default()
+            }
+        );
+    }
+
+    // Un ensemble de pairs (ADR 0014, point 5) : de 1 à 7 identifiants distincts, gardés triés.
+    #[test]
+    fn a_peer_set_holds_1_to_7_distinct_identifiers_sorted() {
+        let peers = seven();
+        let set = PeerSet::new(&peers).unwrap();
+        let mut sorted = peers;
+        sorted.sort_unstable();
+        assert_eq!(set.peers(), sorted);
+        assert!(peers.iter().all(|&peer| set.contains(peer)));
+        assert!(!set.contains(C));
+        assert_eq!(PeerSet::new(&[B]).unwrap().peers(), PeerSet::one(B).peers());
+
+        assert_eq!(PeerSet::new(&[]).err(), Some(PeerSetError::Empty));
+        let mut eight = peers.to_vec();
+        eight.push(C);
+        assert_eq!(PeerSet::new(&eight).err(), Some(PeerSetError::TooMany(8)));
+        assert_eq!(
+            PeerSet::new(&[peers[2], B, peers[2]]).err(),
+            Some(PeerSetError::Repeated(peers[2]))
+        );
+    }
+
+    // À l'envoi, à N : chaque pair de l'ensemble reçoit ses octets ; un identifiant hors de
+    // l'ensemble et un message trop gros sont jetés et comptés, comme à un pair.
+    #[test]
+    fn a_peer_set_sends_only_to_its_peers() {
+        let mut link = PeerSet::new(&seven()).unwrap();
+        for (index, peer) in seven().into_iter().enumerate() {
+            let tag = u16::try_from(index).unwrap();
+            let bytes = link.outgoing(&message(tag), peer).map(<[u8]>::to_vec);
+            assert_eq!(bytes, Some(bincode::serialize(&message(tag)).unwrap()));
+            link.sent(index != 3);
+        }
+        assert_eq!(link.outgoing(&message(9), C), None);
+        let huge: Message = bincode::deserialize(&input_bytes(2, &[3; MAX_PACKET])).unwrap();
+        assert_eq!(link.outgoing(&huge, seven()[0]), None);
+        assert_eq!(
+            link.stats(),
+            TransportStats {
+                sent: 6,
+                unknown_peer: 1,
+                too_large: 1,
+                send_failed: 1,
+                ..TransportStats::default()
+            }
+        );
+    }
+
+    // À la réception, à N : un paquet lisible de chaque pair passe sous son identifiant ; un
+    // paquet d'un expéditeur hors de l'ensemble, ou sans identifiant Steam, est jeté même s'il
+    // est lisible ; un paquet illisible ou trop gros d'un pair aussi. Chaque cas est compté.
+    #[test]
+    fn a_peer_set_reads_only_whole_messages_from_its_peers() {
+        let mut link = PeerSet::new(&seven()).unwrap();
+        let valid = bincode::serialize(&message(4)).unwrap();
+        assert_eq!(link.incoming(Some(C), &valid), None);
+        assert_eq!(link.incoming(None, &valid), None);
+        let bad = bad_packets();
+        for (index, packet) in bad.iter().enumerate() {
+            let peer = seven()[index % MAX_PEERS];
+            assert_eq!(link.incoming(Some(peer), packet), None);
+        }
+        for peer in seven() {
+            assert_eq!(link.incoming(Some(peer), &valid), Some((peer, message(4))));
+        }
+        assert_eq!(
+            link.stats(),
+            TransportStats {
+                received: MAX_PEERS as u64,
                 unknown_source: 2,
                 unreadable: bad.len() as u64,
                 ..TransportStats::default()
