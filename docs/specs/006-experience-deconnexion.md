@@ -50,3 +50,5 @@ L'hypothèse de l'ADR 0014 tient, en pire : deux survivants qui ont reçu un nom
 | Copie corrigée de GGRS (`[patch.crates-io]`, version figée, ADR 0002) | Plus que « quelques lignes » (ADR 0014) : baisser `last_frame` au minimum vu ne suffit pas, car le survivant en avance doit recharger un état plus vieux que sa fenêtre ; il faut aussi garder plus d'états sauvegardés (ou borner l'avance d'un survivant bloqué) et vérifier le rejeu de pas déjà confirmés (`ConfirmedStepReplayed` dans `Session`). Une copie à maintenir, des tests à écrire dans le fork, une décision d'équipe (version figée). |
 
 Rien n'est choisi ici.
+
+Les comptes précis de ce document (« 5 survivants sur 7 », « 2 essais sur 3 ») sont ceux d'une exécution, pas des invariants : les tests n'affirment que la règle (derniers pas égaux : accord ; écart d'au moins 2 pas : panique du survivant en avance).

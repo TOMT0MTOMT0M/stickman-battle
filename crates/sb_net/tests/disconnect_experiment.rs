@@ -707,7 +707,11 @@ impl Outcome {
                 );
             }
         }
-        assert!(!crashed.is_empty(), "{context}: {lasts:?}, no panic");
+        // Un écart d'un seul pas panique ou non selon l'horloge : la panique n'est exigée que
+        // s'il existe un écart d'au moins 2 pas (sinon le test serait intermittent).
+        if lasts.iter().any(|&(_, last)| last >= low + 2) {
+            assert!(!crashed.is_empty(), "{context}: {lasts:?}, no panic");
+        }
         for (slot, message) in &self.crashed {
             assert!(
                 message.contains(LOAD_PANIC),
