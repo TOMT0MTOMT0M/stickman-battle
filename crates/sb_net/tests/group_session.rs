@@ -141,6 +141,8 @@ fn play_group(players: usize, arena: ArenaId) {
             "{context}: side {slot} never had a wrong first pass, the test proves nothing"
         );
     }
+    // Fenêtre pleine exigée sur l'ensemble des bouts, pas sur chacun : seul le bout au lien
+    // entrant lent se bloque à coup sûr.
     let full_windows: usize = group.sides.iter().map(|side| side.stats.blocked).sum();
     assert!(full_windows > 0, "{context}: no prediction window was full");
     for id in &GROUP_IDS[..players] {
