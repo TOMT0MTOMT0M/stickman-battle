@@ -963,19 +963,11 @@ impl SimDisplay {
 
     /// Pose clé d'un combattant du Sabre, sans kit, relative au milieu des pieds (planches de
     /// capture : les états que le jeu local ne montre pas, comme le désarmé). `action` : 0 neutre,
-    /// 1 préparation, 2 coup, 3 récupération, 4 parade, 5 parade ratée, 6 étourdi ; `guard` et
-    /// `level` sont ignorés depuis la spec 005 (tâche 4, une seule garde) et restent le temps que
-    /// la planche de `godot/tools/capture_kits.gd` les retire ; `airborne` : corps en saut (coup
+    /// 1 préparation, 2 coup, 3 récupération, 4 parade, 5 parade ratée, 6 étourdi ; `airborne` : corps en saut (coup
     /// plongeant si l'action est une attaque). Même dictionnaire que `player_skeleton`, lame
     /// comprise.
     #[func]
-    fn preview_sabre_skeleton(
-        action: i64,
-        _guard: i64,
-        _level: i64,
-        airborne: bool,
-        right: bool,
-    ) -> VarDictionary {
+    fn preview_sabre_skeleton(action: i64, airborne: bool, right: bool) -> VarDictionary {
         use sb_sim::{FighterAction as A, FighterView};
         let action = match action {
             0 => A::Neutral,

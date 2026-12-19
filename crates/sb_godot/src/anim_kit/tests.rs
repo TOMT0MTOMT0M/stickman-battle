@@ -573,7 +573,7 @@ fn clock_ignores_a_delta_that_is_not_finite() {
 
 /// Bout en bout : un corps qui change vraiment de pose (arrêt, course, saut, chute, atterrissage),
 /// un combattant qui enchaîne garde, préparation, coup, récupération, parade, parade ratée,
-/// désarmé, avec un bloc et un choc, passés par l'animateur puis par `compose`. La lame, sa main et
+/// désarmé, avec un choc, passés par l'animateur puis par `compose`. La lame, sa main et
 /// la garde sont exactement celles de la pose clé sans kit, à chaque pas et sous les 3 kits.
 #[test]
 fn the_blade_is_the_key_pose_blade_whatever_the_animated_body_does() {
