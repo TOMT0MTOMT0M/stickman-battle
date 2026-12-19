@@ -228,6 +228,25 @@ fn the_binary_says_identical_for_the_frozen_sabre_replay() {
     assert!(output.stderr.is_empty());
 }
 
+// Spec 005, critère 19 : le binaire refuse le replay figé du Sabre de la version 2, avec le
+// message lisible, sur la sortie d'erreur.
+#[test]
+fn the_binary_refuses_the_sabre_replay_of_version_2() {
+    let path = frozen_path("sabre-sim2.sbr");
+    let output = run(&[path.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    // Le fichier est nommé par le chemin donné au binaire.
+    assert_eq!(
+        text(&output.stderr),
+        format!(
+            "Fichier : {}\n\
+             Refusé : enregistré avec la version 2 de la simulation, ce build a la version 3\n",
+            path.display()
+        )
+    );
+    assert!(output.stdout.is_empty());
+}
+
 #[test]
 fn the_binary_refuses_a_damaged_file() {
     let path = write_temp("replay-check-damaged.sbr", &damaged_bytes());

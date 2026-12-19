@@ -19,7 +19,11 @@
 //! - Le jeu est enveloppé dans `Logged`, qui note, à chaque pas simulé, les entrées reçues et la
 //!   somme, au premier passage et au dernier. Le journal est partagé par tous les clones du jeu,
 //!   y compris ceux que GGRS garde dans ses cellules : un rejeu après un chargement réécrit les
-//!   pas rejoués. C'est la vérité de chaque bout, indépendante de `take_confirmed`.
+//!   pas rejoués. C'est la vérité de chaque bout, indépendante de `take_confirmed`. Il note aussi
+//!   chaque passage dans l'ordre (`StepLog::passes`), avec ce qu'une sonde facultative lit dans le
+//!   jeu juste après (`StepLog::probe`) : `StepLog::rollbacks` en tire chaque rollback, la plage
+//!   des pas rejoués et ce que la sonde y a lu (spec 005, critère 20). `Logged` sert aussi sous
+//!   une `SyncTestSession` (`common/sync.rs`), dont il note de même les rejeux.
 //! - Après chaque `advance`, le bout prend ses pas confirmés (`take_confirmed`) et vérifie qu'ils
 //!   suivent les précédents, sans trou ni double (critère 34). Après un `poll`, il n'y en a
 //!   jamais de nouveau : l'image confirmée n'est retenue qu'à un `advance` (ADR 0010).
@@ -46,6 +50,7 @@
 //! n'est arrivée (`c` = -1, GGRS compte alors l'avance depuis l'image 0) : aucun pas pris, au
 //! pas `max_prediction` au plus.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -79,6 +84,67 @@ pub struct StepLog {
     pub last: Vec<(Vec<StepInput>, u64)>,
     /// Steps simulated, first passes and replays.
     pub simulated: usize,
+    /// Reads flags in the game after each simulated step (`Pass::flags`), when set. The game is
+    /// given as `&dyn Any`: the test that sets it knows its type (the sabre for spec 005).
+    pub probe: Option<fn(&dyn Any) -> u8>,
+    /// Every simulated step in order, first passes and replays: what `rollbacks` reads.
+    pub passes: Vec<Pass>,
+}
+
+/// One simulated step: its number, and what the probe read in the game right after it (0
+/// without a probe).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pass {
+    pub step: u32,
+    pub flags: u8,
+}
+
+/// A rollback as the log saw it: after the first pass of a later step, the steps `from` to
+/// `to` simulated again, in order. `flags[i]` is what the probe read after step `from + i` in
+/// this replay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replayed {
+    pub from: u32,
+    pub to: u32,
+    pub flags: Vec<u8>,
+}
+
+impl StepLog {
+    /// The rollbacks of this log, in order, read from `passes` alone: a pass of a step already
+    /// simulated is a replay; replays of consecutive steps make one rollback, and a replay that
+    /// does not follow the step before starts another one (a new load).
+    pub fn rollbacks(&self) -> Vec<Replayed> {
+        let mut rollbacks: Vec<Replayed> = Vec::new();
+        let mut highest = 0;
+        let mut previous: Option<u32> = None;
+        for pass in &self.passes {
+            if pass.step <= highest {
+                match rollbacks.last_mut() {
+                    Some(run) if previous == Some(run.to) && pass.step == run.to + 1 => {
+                        run.to = pass.step;
+                        run.flags.push(pass.flags);
+                    }
+                    _ => rollbacks.push(Replayed {
+                        from: pass.step,
+                        to: pass.step,
+                        flags: vec![pass.flags],
+                    }),
+                }
+            }
+            highest = highest.max(pass.step);
+            previous = Some(pass.step);
+        }
+        rollbacks
+    }
+
+    /// What the probe read after the last pass of each step: `last_flags()[i]` for step `i + 1`.
+    pub fn last_flags(&self) -> Vec<u8> {
+        let mut flags = vec![0; self.last.len()];
+        for pass in &self.passes {
+            flags[pass.step as usize - 1] = pass.flags;
+        }
+        flags
+    }
 }
 
 /// A mini-game that writes every step it simulates into a log shared by all its clones.
@@ -97,15 +163,25 @@ impl<G: MiniGame> Logged<G> {
         };
         (logged, log)
     }
+
+    /// The log shared by this game and its clones.
+    pub fn log(&self) -> std::cell::Ref<'_, StepLog> {
+        self.log.borrow()
+    }
 }
 
-impl<G: MiniGame> MiniGame for Logged<G> {
+impl<G: MiniGame + 'static> MiniGame for Logged<G> {
     fn advance(&mut self, inputs: &[StepInput]) {
         self.game.advance(inputs);
         let index = self.game.step() as usize - 1;
         let sum = self.game.checksum();
         let mut log = self.log.borrow_mut();
         log.simulated += 1;
+        let flags = log.probe.map_or(0, |probe| probe(&self.game));
+        log.passes.push(Pass {
+            step: self.game.step(),
+            flags,
+        });
         assert!(
             index <= log.last.len(),
             "step {} simulated before the one before",

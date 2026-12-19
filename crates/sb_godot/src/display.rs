@@ -499,7 +499,8 @@ impl SimDisplay {
 
     /// RÉSERVÉ AUX TESTS : impose l'entrée du joueur 0 à la place du lecteur. `h` : -1 gauche,
     /// 1 droite ; `v` : -1 haut, 1 bas ; `jump` et `defense` : 0 relâché, 1 tenu, 2 tenu avec un
-    /// appui, vu par le premier pas qui suit seulement. `test_clear_input` rend la main au lecteur.
+    /// appui, vu par le premier pas qui suit seulement. L'attaque et la parade restent relâchées :
+    /// `test_set_action` et `test_set_parry`. `test_clear_input` rend la main au lecteur.
     #[func]
     fn test_set_input(&mut self, h: i64, v: i64, jump: i64, defense: i64) {
         let button = |mode: i64| Button {
@@ -532,6 +533,18 @@ impl SimDisplay {
     fn test_set_action(&mut self, mode: i64) {
         if let Some(input) = self.test_input.as_mut() {
             input.action = Button {
+                pressed: mode == 2,
+                held: mode >= 1,
+            };
+        }
+    }
+
+    /// RÉSERVÉ AUX TESTS : le bouton de parade (ADR 0013, spec 005) de l'entrée imposée par
+    /// `test_set_input` (sans effet sans elle) : 0 relâché, 1 tenu, 2 tenu avec un appui.
+    #[func]
+    fn test_set_parry(&mut self, mode: i64) {
+        if let Some(input) = self.test_input.as_mut() {
+            input.parry = Button {
                 pressed: mode == 2,
                 held: mode >= 1,
             };
