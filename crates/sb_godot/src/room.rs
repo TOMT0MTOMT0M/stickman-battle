@@ -256,7 +256,13 @@ impl RoomRequest {
                 wrong.0
             ));
         }
-        // Nombre, doublons : `RoomPairing::new` les refuse ; on le dit déjà ici, sans Steam.
+        // Doublons et nombre : `RoomPairing::new` les refuse aussi, mais ici Steam n'est pas encore
+        // initialisé.
+        let mut sorted = list.clone();
+        sorted.sort_unstable();
+        if let Some(pair) = sorted.windows(2).find(|pair| pair[0] == pair[1]) {
+            return Err(PairingError::Duplicate(pair[0]).to_string());
+        }
         match list.len() {
             n if n < 2 => Err(PairingError::TooFew { count: n }.to_string()),
             n if n > MAX_PLAYERS => Err(PairingError::TooMany { count: n }.to_string()),
@@ -574,6 +580,7 @@ mod tests {
         assert!(err(&format!("{},", id(1).0)).contains("--ids"));
         assert!(err(&format!("{},12345", id(1).0)).contains("12345"));
         assert!(err(&format!("{}", id(1).0)).contains("trop courte"));
+        assert!(err(&format!("{0},{1},{0}", id(1).0, id(2).0)).contains("deux fois"));
         let nine: Vec<String> = (1..=9).map(|n| id(n).0.to_string()).collect();
         assert!(err(&nine.join(",")).contains("trop longue"));
         let error = RoomRequest::from_texts("", Some("bad line\n")).unwrap_err();

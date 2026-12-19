@@ -449,11 +449,20 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     /// (et le pas) d'un état final.
     fn refresh(&mut self, error: Option<NetError>) -> Result<(), StepError> {
         let players = self.players;
-        let (status, ping, group) = self.guarded(|session| {
+        let (status, ping, group, missing) = self.guarded(|session| {
             let group = (players >= online_texts::GROUP_MIN_PLAYERS)
                 .then(|| group_view_of(session, players));
-            (session.status(), session.ping_ms(), group)
+            (
+                session.status(),
+                session.ping_ms(),
+                group,
+                session.sync_progress().missing,
+            )
         })?;
+        // `poll` arrête la session sur l'échéance de synchronisation sans rendre d'erreur : le
+        // passage de `Synchronizing` à `Failed` d'un groupe, c'est elle, avec les manquants.
+        let timed_out = self.status == OnlineStatus::Synchronizing
+            && players >= online_texts::GROUP_MIN_PLAYERS;
         self.ping = ping;
         self.group = group;
         self.status = match status {
@@ -464,10 +473,13 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                     _ => 0,
                 },
             },
-            SessionStatus::Failed => OnlineStatus::Failed(error.map_or_else(
-                || "la session est arrêtée".to_owned(),
-                |e| online_texts::net_error_text_for(&e, players),
-            )),
+            SessionStatus::Failed => OnlineStatus::Failed(match error {
+                Some(e) => online_texts::net_error_text_for(&e, players),
+                None if timed_out => {
+                    online_texts::net_error_text_for(&NetError::SyncTimeout { missing }, players)
+                }
+                None => "la session est arrêtée".to_owned(),
+            }),
             other => convert(other),
         };
         if self.status.is_final() {
@@ -1934,7 +1946,8 @@ mod tests {
                     slot,
                     &peers,
                     socket,
-                    SessionSettings::group(),
+                    // Sans échéance : une machine lente ne peut pas échouer sur `SyncTimeout`.
+                    SessionSettings::default(),
                 )
                 .unwrap();
                 OnlineLoop::new(session)
@@ -1976,5 +1989,40 @@ mod tests {
             assert!(hud.ping.starts_with("Ping max : "), "{}", hud.ping);
             assert_eq!(hud.peers.len(), 2);
         }
+    }
+
+    /// Spec 006, critère 26 : l'échéance de la poignée de main d'un groupe arrive à l'écran avec
+    /// les joueurs manquants. Horloge manuelle : ni pause ni temps réel. Seule la machine 0 joue,
+    /// les deux autres ne répondent jamais.
+    #[test]
+    fn a_group_loop_that_times_out_names_who_did_not_answer() {
+        use sb_net::transport::mesh::MemoryMesh;
+        use sb_net::{GROUP_SYNC_TIMEOUT, Session, SessionClock, SessionSettings};
+        use sb_sim::{ArenaId, Sandbox};
+
+        let ids = [PeerId(1), PeerId(2), PeerId(3)];
+        let (_mesh, mut sockets) = MemoryMesh::new(&ids, LinkSettings::default(), 9).unwrap();
+        let clock = SessionClock::manual();
+        let mut session = Session::new(
+            Sandbox::new(3, 7, ArenaId::TestArena),
+            3,
+            0,
+            &[(1, ids[1]), (2, ids[2])],
+            sockets.remove(0),
+            SessionSettings::group(),
+        )
+        .unwrap();
+        session.set_clock(clock.clone());
+        let mut online = OnlineLoop::new(session);
+        online.run_frame(STEP, StepInput::default).unwrap();
+        assert_eq!(online.status(), OnlineStatus::Synchronizing);
+        clock.advance(GROUP_SYNC_TIMEOUT + Duration::from_secs(1));
+        online.run_frame(STEP, StepInput::default).unwrap();
+        let expected = "la synchronisation n'a pas abouti en 30 s : J2 et J3 n'ont pas répondu";
+        assert_eq!(online.status(), OnlineStatus::Failed(expected.to_owned()));
+        assert_eq!(
+            online.failure(),
+            Some(format!("Erreur de la partie en ligne : {expected}").as_str())
+        );
     }
 }

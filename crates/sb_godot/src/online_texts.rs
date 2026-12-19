@@ -207,7 +207,13 @@ pub fn group_banner(status: &OnlineStatus, group: &GroupView) -> Banner {
             String::new()
         }
     };
-    Banner { text, slot: None }
+    // Seule l'attente est teintée, de la couleur du joueur attendu (le premier s'il y en a
+    // plusieurs, critère 35) ; les fins et la synchronisation restent en texte d'interface.
+    let slot = match status {
+        OnlineStatus::Running => group.waiting_for.first().copied(),
+        _ => None,
+    };
+    Banner { text, slot }
 }
 
 /// Ce qu'il faut écrire au milieu de l'écran.
@@ -510,6 +516,11 @@ mod tests {
         assert_eq!(
             group_banner(&OnlineStatus::Running, &group).text,
             "En attente de J3 et J6."
+        );
+        assert_eq!(
+            group_banner(&OnlineStatus::Running, &group).slot,
+            Some(2),
+            "tinted with the color of the first player awaited"
         );
         group.interrupted = vec![2];
         let status = OnlineStatus::Interrupted {
