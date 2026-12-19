@@ -2303,7 +2303,7 @@ fn the_stun_window_ends_at_step_133() {
 // fuir, le contre n'est plus garanti.) Pressée au pas de la parade (103), pendant la fenêtre, elle
 // est ignorée.
 #[test]
-fn the_counter_after_a_parry_is_guaranteed() {
+fn the_counter_after_a_parry_touches_a_stunned_fighter_who_stays() {
     for a in 0..2 {
         let d = 1 - a;
         for (att_v, def_v) in [(HIGH, HIGH), (HIGH, LOW), (LOW, HIGH), (LOW, LOW)] {

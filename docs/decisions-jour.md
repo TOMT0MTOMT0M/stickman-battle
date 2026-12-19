@@ -156,3 +156,4 @@ Tom a demandé de finir la spec 005 sans attendre. Pour chaque question encore o
 | Fenêtre de parade déjà ouverte, puis dash | Le dash reste libre ; la fenêtre pare pendant le dash mais pas pendant son temps mort (comme avant) | Dash interdit pendant la fenêtre |
 | Attaquant paré en plein dash | Son dash s'arrête net (comme avant) | Le dash se finit |
 | Ancienne commande | Clic droit et B faisaient aussi Défense : ils ne font plus que la parade. Une commande = une action | — |
+| Étourdi pendant le temps mort de son dash | Il ne bouge pas pendant ces pas (6 au plus) : le temps mort donne toujours l'entrée vide au kit, étourdi ou non | L'étourdi bouge même pendant le temps mort |

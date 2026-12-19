@@ -40,7 +40,8 @@ pub struct StepInput {
     pub jump: Button,
     pub action: Button,
     pub defense: Button,
-    /// Parry on its own control (spec 005, ADR 0013). Carried everywhere, read by no rule yet.
+    /// Parry on its own control (spec 005, ADR 0013). Carried everywhere; the Sabre opens
+    /// its parry on `pressed` only, never on `held` alone.
     pub parry: Button,
 }
 

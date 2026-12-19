@@ -703,22 +703,22 @@ mod tests {
         fn assert_inputs_faithful(&self, slot: usize) {
             let looped = &self.loops[slot];
             assert_eq!(looped.offered.len(), self.reads[slot].len());
-            let mut carries = [Button::default(); 3];
+            let mut carries = [Button::default(); 4];
             let mut taken = Vec::new();
             for (read, (offered, was_taken)) in self.reads[slot].iter().zip(&looped.offered) {
-                let buttons = |i: &StepInput| [i.jump, i.action, i.defense];
+                let buttons = |i: &StepInput| [i.jump, i.action, i.defense, i.parry];
                 for (c, b) in carries.iter_mut().zip(buttons(read)) {
                     c.pressed |= b.pressed;
                 }
                 let want = buttons(offered);
-                for i in 0..3 {
+                for i in 0..4 {
                     assert_eq!(want[i].pressed, carries[i].pressed, "pressed kept once");
                     assert_eq!(want[i].held, buttons(read)[i].held);
                 }
                 assert_eq!(offered.direction, read.direction);
                 if *was_taken {
                     taken.push(*offered);
-                    carries = [Button::default(); 3];
+                    carries = [Button::default(); 4];
                 }
             }
             let confirmed = &self.confirmed[slot];
@@ -765,6 +765,7 @@ mod tests {
                 (t + 5 * slot) % 31 < 3,
             );
             acc.set(Control::Parry, binding::MOUSE_RIGHT, (t + slot) % 41 < 4);
+            acc.set(Control::Defense, binding::SHIFT, (t + 3 * slot) % 53 < 2);
         }
     }
 
@@ -1218,6 +1219,26 @@ mod tests {
             },
             ..StepInput::default()
         };
+        // Un appui de parade gardé puis relâché reste un appui (ADR 0013) ; seulement tenu
+        // ensuite, il ne devient pas un appui.
+        let parried = StepInput {
+            parry: Button {
+                pressed: true,
+                held: true,
+            },
+            ..StepInput::default()
+        };
+        let kept = merge(parried, StepInput::default());
+        assert!(kept.parry.pressed && !kept.parry.held);
+        let held_only = StepInput {
+            parry: Button {
+                pressed: false,
+                held: true,
+            },
+            ..StepInput::default()
+        };
+        let held = merge(StepInput::default(), held_only);
+        assert!(!held.parry.pressed && held.parry.held);
         let merged = merge(old, new);
         assert!(merged.jump.pressed && !merged.jump.held);
         assert!(merged.action.pressed && merged.action.held);
