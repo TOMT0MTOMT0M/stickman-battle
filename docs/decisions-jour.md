@@ -157,3 +157,14 @@ Tom a demandé de finir la spec 005 sans attendre. Pour chaque question encore o
 | Attaquant paré en plein dash | Son dash s'arrête net (comme avant) | Le dash se finit |
 | Ancienne commande | Clic droit et B faisaient aussi Défense : ils ne font plus que la parade. Une commande = une action | — |
 | Étourdi pendant le temps mort de son dash | Il ne bouge pas pendant ces pas (6 au plus) : le temps mort donne toujours l'entrée vide au kit, étourdi ou non | L'étourdi bouge même pendant le temps mort |
+
+## Tâche 4 (une seule garde) : choix (P) et points non tranchés
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Question 1, critère 4 : zone de coup avec une seule garde | (P) La moitié haute de la boîte, comme l'ancienne garde haute, 110 px et 3 pas inchangés. Constaté : un défenseur debout est touché si ses pieds sont moins de 96 px plus haut ou moins de 48 px plus bas que ceux de l'attaquant ; **un défenseur en glissade sur le même sol passe sous le coup** | Toute la hauteur du corps |
+| Question 6 : coup plongeant | (P) Inchangé : un attaquant qui tombe de 60 px touche encore un défenseur au sol | — |
+| « La direction verticale ne fait plus rien au Sabre » | Vrai pour les règles du Sabre ; le kit de mouvement garde Bas et Haut (glissade, dash en diagonale), il est hors périmètre | Couper aussi la glissade au Sabre |
+| Choc de deux coups | Sans niveau, deux coups actifs dont un donne un contact font toujours un choc. **Conséquence** : deux touches au même pas et la manche nulle ne peuvent plus arriver en jeu ; leur code est gardé et testé depuis un état posé à la main | Les coups croisés touchent tous les deux |
+| Ordre de résolution d'un contact | Parade, puis choc, puis touche | — |
+| Affichage | Dessins de garde basse et planche « garde basse » supprimés. `docs/guide-de-style.md` (ligne « Garde basse ») n'a pas été touché : à mettre à jour par Hugo avec la fiche | — |
