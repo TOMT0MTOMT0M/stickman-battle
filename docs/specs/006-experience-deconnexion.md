@@ -54,3 +54,5 @@ Rien n'est choisi ici.
 Les comptes précis de ce document (« 5 survivants sur 7 », « 2 essais sur 3 ») sont ceux d'une exécution, pas des invariants : les tests n'affirment que la règle (derniers pas égaux : accord ; écart d'au moins 2 pas : panique du survivant en avance).
 
 Ajout après le premier passage en CI : le scénario (d) montre que même avec des liens égaux, deux déconnexions rapprochées peuvent laisser les survivants en désaccord sans panique. Des liens égaux ne suffisent donc pas à garantir l'accord.
+
+Second ajout après la CI : le scénario (b) a contredit une fois la règle sur la CI Windows (perte de 5 %, un survivant en avance de 3 pas n'a pas paniqué). « Écart d'au moins 2 pas : panique » est donc établi pour les retards fixes du scénario (a) et la coupure d'un lien (c), mais **pas comme règle générale** : sous pertes, l'issue (panique, désaccord ou accord) dépend de l'horloge réelle. Le test (b) est ignoré lui aussi. La conclusion pratique ne change pas : avec GGRS 0.13.0 tel quel, continuer la partie après une déconnexion à N n'est pas sûr.

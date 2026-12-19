@@ -817,7 +817,12 @@ fn a_clean_cut_with_uneven_links_makes_ggrs_panic_in_survivors() {
 // l'horloge réelle : les derniers pas reçus par chaque survivant ne sont pas les mêmes d'une
 // exécution à l'autre. Le test n'affirme que la règle (`Outcome::assert_rule`), vraie dans tous
 // les cas, et imprime combien d'essais ont fini en désaccord.
+// Contredit une fois sur la CI Windows (perte 5 %, graine 2) : un survivant qui avait reçu
+// 3 pas de plus que le moins servi n'a pas paniqué. La règle « écart d'au moins 2 pas : panique »
+// n'est donc pas vraie dans tous les cas quand les pertes suivent l'horloge réelle. Test ignoré
+// plutôt qu'intermittent. À la main : cargo test -p sb_net --test disconnect_experiment -- --ignored
 #[test]
+#[ignore = "depends on the real clock of GGRS: the rule was contradicted once on Windows CI"]
 fn losses_before_a_cut_follow_the_same_rule() {
     for loss in [5, 20] {
         let mut uneven_runs = 0;
