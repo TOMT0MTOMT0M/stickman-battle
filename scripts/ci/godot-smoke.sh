@@ -61,3 +61,19 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/duel_udp_test.gd || 
   echo "duel_udp_test.gd failed or timed out" >&2
   exit 1
 }
+# Menus (spec 008, réponse de Tom à la question T2). Sans affichage. Aucune clé de texte ne
+# contient ERROR ni WARNING : `menu_text_test.gd` imprime les clés provisoires, et `run` les lirait
+# comme une erreur. Les tests qui jouent l'UDP (groupe de 3 hôtes) sont sous `timeout` comme le duel. Le test du retour au menu provoque une
+# panique exprès : il passe par le même contrôle que panic_test.gd.
+for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test; do
+  run --script "res://tests/$test.gd" || exit 1
+done
+timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_launch_test.gd || {
+  echo "menu_launch_test.gd failed or timed out" >&2
+  exit 1
+}
+export -f run_expecting_panic
+timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_return_test.gd || {
+  echo "menu_return_test.gd failed or timed out" >&2
+  exit 1
+}

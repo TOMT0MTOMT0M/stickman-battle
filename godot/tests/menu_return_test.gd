@@ -377,7 +377,7 @@ func _end_states_with_a_fake() -> void:
 			continue
 		var screen: Control = menu.stack().top()
 		_check(screen.error == case[2], "%s: wording (error %s)" % [label, screen.error])
-		_check(screen.get_node("Card/Box/Text").text == (tr(&"GAME_OVER_ERROR_TEXT") if case[2] else "GAME_OVER_TEXT"),
+		_check(screen.get_node("Card/Box/Text").text == (tr(&"GAME_OVER_STOPPED_TEXT") if case[2] else "GAME_OVER_TEXT"),
 				"%s: text key" % label)
 		_check(root.gui_get_focus_owner() == screen.get_node("Card/Box/Back"), "%s: the button has the focus" % label)
 		# The HUD stays readable: no plain background, no full-screen control that catches the mouse.

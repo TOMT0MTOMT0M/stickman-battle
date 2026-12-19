@@ -22,7 +22,7 @@ func setup(params: Dictionary) -> void:
 func _ready() -> void:
 	var bold := MenuTheme.bold_font()
 	if error:
-		_text.text = tr(&"GAME_OVER_ERROR_TEXT")
+		_text.text = tr(&"GAME_OVER_STOPPED_TEXT")
 	_text.add_theme_font_override("font", bold)
 	_text.add_theme_font_size_override("font_size", SIZE_TEXT)
 	_back.add_theme_font_override("font", bold)
