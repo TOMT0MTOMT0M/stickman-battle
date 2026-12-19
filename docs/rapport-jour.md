@@ -1,109 +1,135 @@
-# Rapport du jour, samedi 19 décembre 2026 (spec 005, retours du premier duel)
+# Rapport du jour, samedi 19 décembre 2026 (jalon 4 sans Hugo, piste technique du jalon 5)
 
-**Le jalon 3 de Hugo, « Premier duel en ligne », est atteint depuis le 18 décembre 2026** : Tom et Hugo ont joué au Sabre entre deux PC par Steam (app 480), ping affiché (`docs/playtests/2026-12-18-premier-duel.md`).
+**Jalon 4 (« Groupe à 8 », spec 006) : pas fini.** Tout ce qui ne dépend pas de Hugo est dans `main` : le réseau de 2 à 8 joueurs, la déconnexion à N (option 3 de Tom), le lancement d'un groupe, le relevé des compteurs, les mesures à 8, les ADR du Roi et du plan B. **Aucune règle du Roi de la plateforme n'est codée** : pas une seule ne tient avec les seules valeurs de la fiche.
 
-**La spec 005 est finie** : ses huit tâches sont dans `main` (PR 61 à 67). Le Sabre a une seule garde, une parade sur son propre bouton, plus de bloc automatique ni de replacement après une touche.
+**Jalon 5 (« Parkour et records », spec 007) : préparé par exception de Tom.** La spec est fusionnée avec le statut « pas encore validée ». Sa piste technique (6 tâches dans `sb_replay`) est faite. Rien de ce qui touche aux règles, au classement ou à ce que voit le joueur n'est commencé.
 
-Trois réserves :
+Quatre réserves :
 
-- **Rien de ce qui a changé aujourd'hui n'a été vu en mouvement ni joué à la main.** Tout repose sur les tests et sur la CI (Windows et Linux).
-- **Le dossier de test n'a pas été refait** (demande de Tom). `target/paquet/` contient toujours le build du 18 décembre : anciennes règles, anciennes touches, `SIM_VERSION` 2. Un build d'aujourd'hui (version 3) ne peut pas jouer contre lui.
-- **Relecture allégée à partir de la PR 64** (« mode radin », demande de Tom) : une seule relecture par PR, sur Sonnet, au lieu de trois relecteurs. La PR 63 a eu ses trois relecteurs. Le filet pour les PR 64 et 65 est la tâche 8 (PR 67) : match entier sous GGRS avec rollbacks, sans désynchronisation.
+- **Rien n'a été vu en mouvement ni joué à la main aujourd'hui.** Le seul essai « réel » est un lancement de 8 instances sans fenêtre sur ce PC (voir plus bas).
+- **Rien n'a jamais été joué à plus de 2 PC.** Le groupe à 3 ou plus n'existe qu'en tests et sur la boucle locale d'un seul PC.
+- **Relecture allégée** (« mode radin ») : une seule relecture Sonnet par PR, pas de second passage après correction. La preuve est la CI (Windows et Linux, verte sur chaque PR fusionnée).
+- **Le jeu de groupe est le bac à sable**, pas le Roi : toutes les mesures et tous les essais à 8 portent sur un jeu sans élimination ni coup.
 
-Aucune version de crate ni de Godot n'a été montée. Aucun ADR accepté n'a été modifié ; l'ADR 0009 (Proposé) a reçu trois notes datées. Aucune valeur du kit de mouvement ni de la zone de coup (110 px, 3 pas) n'a changé. La CI n'a pas été modifiée, aucun force-push. Les PR 42 et 47 n'ont pas été touchées.
+Aucune version de crate ni de Godot montée. Aucun ADR accepté modifié (les ADR 0014 à 0017 sont « Proposé »). Kit de mouvement et zone de coup (110 px, 3 pas) inchangés, `SIM_VERSION` toujours 3. CI non modifiée, aucun force-push. PR 42 et 47 non touchées. Steam : aucun identifiant réel dans le dépôt. Jalon 6 non commencé.
 
-## PR fusionnées aujourd'hui
+## PR fusionnées aujourd'hui (session de jour)
 
-| PR | Tâche | Contenu | Relecture |
-|---|---|---|---|
-| 63 | 3 et 6 | Parade sur son bouton (clic droit, B), sur l'appui seulement, en mouvement et en l'air, jamais de dos ; Défense toujours dash (Maj, gâchette droite) ; attaquant paré étourdi 30 pas ; `SIM_VERSION` 3, fichiers figés régénérés, replay de version 2 refusé | 3 relecteurs |
-| 64 | 4 | Une seule garde : garde basse, niveau d'attaque, feinte et bloc automatique supprimés, simulation puis affichage | 1 (Sonnet) |
-| 65 | 5 | Après une touche : arrêt sur image de 4 pas, aucun replacement, touché invincible 30 pas | 1 (Sonnet) |
-| 66 | 7 | Pose d'étourdi, clignotement d'invincibilité par l'opacité (ni rouge-orangé ni jaune) | 1 (Sonnet) |
-| 67 | 8 | Règles finales sous GGRS : test de synchronisation, match entier en pair à pair, duel UDP depuis Godot avec parade, replay figé final | 1 (Sonnet) |
+Toutes ont leur ligne dans `docs/a-relire-hugo.md`.
 
-Les PR 61 (tenue du sabre, tronc raccourci) et 62 (quatrième bouton, ADR 0013) datent du 18 décembre. Chaque PR a sa ligne dans `docs/a-relire-hugo.md`.
+| PR | Sujet | Spec |
+|---|---|---|
+| 77 | Lectures par pair, progression de la synchronisation, compteurs (déjà fusionnée à l'ouverture de la session) | 006, tâche 8 |
+| 78 | ADR 0015 (Proposé) : le Roi dans `sb_sim`, ce que la fiche fixe et ce qui attend Hugo | 006, tâche 10 |
+| 79 | Mesures à 8 sur le bac à sable (fenêtre pleine, rollbacks, débit) | 006, tâche 23 |
+| 80 | Déconnexion à N : fin pour le groupe, bon joueur nommé, délai de synchronisation de 30 s | 006, tâche 7 |
+| 81 | ADR 0016 (Proposé) : plan B réseau, seuils de bascule en hypothèses | 006, tâche 24 |
+| 82 | Lancement d'un groupe à N (UDP local, liste d'identifiants Steam), écran de synchronisation, ping par joueur, textes de groupe | 006, tâche 20 (partie sans Roi) |
+| 83 | Spec 007, pas encore validée | jalon 5 |
+| 84 | Relevé des compteurs écrit par le pont, test Godot à 8 hôtes, script d'essai à 8, relevés de l'essai | 006, tâche 22 |
+| 85 | Un test qui dépendait de l'horloge réelle n'affirme plus ce détail | 006, tâche 6 |
+| 86 | ADR 0017 (Proposé) : fantôme et vérification des replays | 007, tâche 1 |
+| 87 | `Replay::peek`, limites, liste unique des refus et leurs textes | 007, tâche 2 |
+| 88 | Lecture d'un replay comme fantôme (`Ghost`) | 007, tâche 3 |
+| 89 | Groupe : « déconnecté » au lieu d'un écran d'erreur quand un pair signale le départ en premier | 006, suite de la tâche 7 |
+| 90 | Rejeu de vérification d'un record (`verify_replay`) | 007, tâche 4 |
+| 91 | Outil `record-verify` | 007, tâche 5 |
+| 92 | Non-régression et mesure de coût | 007, tâche 6 |
 
 ## PR ouvertes
 
-| PR | Contenu | État |
-|---|---|---|
-| 42 | Neuf propositions de kits d'animation | Non touchée, à toi |
-| 47 | Changements de méthode après l'article | Non touchée, à toi |
-| 68 | Spec 006, jalon 4 « Groupe à 8 » | Écrite en autonomie, **non validée** : voir « Suite » |
+- **42** (kits d'animation) et **47** (changements de méthode) : non touchées, à ta décision.
+- Aucune autre. Aucune tâche n'a échoué trois fois.
 
-## Ce que les tests prouvent
+## Décisions prises (détail dans `docs/decisions-jour.md`)
 
-- Un test par critère de règles de la spec 005 dans `sb_sim`, avec les numéros de pas.
-- Test de synchronisation de GGRS sur 3 600 pas tirés et sur un match entier.
-- Match entier entre deux sessions avec retard et 10 % de perte : 4 parades réussies, 22 touches, 17 invincibilités, 8 coups sans effet sur un invincible, 14 chocs, 5 manches ; 21 rollbacks traversent une touche confirmée et son invincibilité ; pas confirmés et replays identiques aux deux bouts.
-- Duel UDP lancé par Godot entre deux hôtes : 600 pas égaux, parades et touches vues des deux côtés.
-- Coût d'un rollback du Sabre : 3,4 µs (limite : 2 ms).
-- Sommes du bac à sable inchangées par le passage à la version 3.
+- **Option 3 de Tom, appliquée** : à 3 joueurs ou plus, une déconnexion finit la session pour tout le groupe ; chaque joueur voit « déconnecté » avec le joueur nommé (J1 à J8). La politique « continuer » n'est pas codée (GGRS 0.13.0 panique chez les survivants). Noté dans l'ADR 0014 (toujours Proposé).
+- **Délai maximal de synchronisation : 30 s** pour un groupe (critère 26), absent au duel. Le délai de déconnexion de groupe reste à 60 s : la question H10 n'est pas tranchée.
+- **Le joueur attendu** après un blocage est lu dans les accusés de réception de GGRS, et non plus « le premier pair ».
+- **Aucun choix (P) pris à la place de Hugo** cette fois.
+- Choix techniques de ma main, à valider : textes de groupe à partir de 3 joueurs (une salle à 2 garde les textes du duel, donc « forfait ») ; UDP de groupe limité à la boucle locale ; refus des identifiants Steam en double avant d'ouvrir Steam ; dans `record-verify`, un jeu est affiché par son numéro quand le format refuse le fichier, et une panique de la simulation sort en code 2.
 
-## Décisions prises
+## Ce que les tests et les mesures disent
 
-Toutes sont provisoires et détaillées dans `docs/decisions-jour.md` (section « Spec 005 »).
+- **Mesures à 8, en mémoire, bac à sable** (un seul PC) : bon réseau 0 % d'appels bloqués fenêtre pleine, 43 ko/s par joueur ; moyen 0,4 %, 51 ko/s ; mauvais 15 à 17 % (surestimé par le montage), 58 ko/s. Un rollback à 8 coûte 11 µs, un pas 1,5 µs. Ces chiffres ne disent rien du Roi.
+- **Fantôme et vérification** (un seul PC, release) : vérifier 2 700 pas à 8 joueurs prend 3 à 4 ms. Aucune limite n'en est tirée.
+- **Un replay falsifié de façon cohérente est accepté** par la vérification, et un test le dit : le rejeu prouve qu'une partie est rejouable, pas qu'un humain l'a jouée.
 
-Choix (P) de la spec, pris tels quels :
+## Essai sur ce PC : 8 instances en UDP sur la boucle locale
 
-| Question pour Hugo | Choix provisoire |
-|---|---|
-| 1. Zone de coup | Moitié haute de la boîte. **Un joueur en glissade passe sous le coup.** |
-| 3. Étourdi | Il peut se déplacer et sauter, pas attaquer, parer ni dasher. La spec disait « comme le désarmé d'aujourd'hui », qui était en fait immobile : **le contre après une parade n'est plus garanti, l'étourdi peut fuir.** |
-| 4. Invincible | Il peut bouger, attaquer et parer ; l'arrêt sur image de 4 pas reste |
-| 5. Manette | Parade sur B, dash sur la gâchette droite |
-| 6. Coup plongeant | Inchangé |
-| Critère 13 | Parade et dash au même pas : la parade l'emporte |
+Lancé par `scripts/dev/room-local.sh`, sans fenêtre, 3 600 pas (60 s). Relevés dans `docs/playtests/2026-12-19-essai-8-local/`.
 
-Les questions 2 (fiche du Sabre à mettre à jour) et 7 (fondu de la lame) restent entières pour Hugo.
+**Vu** : les 8 instances se synchronisent, arrivent à 3 600 pas confirmés et s'arrêtent seules en 62 s ; aucun rollback (aucune entrée de joueur) ; une instance a eu 4 appels bloqués (68 ms au plus) ; ping de 7 à 14 ms ; environ 38 ko/s envoyés par instance ; aucun identifiant ni adresse dans les relevés.
 
-Conséquences et choix que la spec ne tranchait pas, les plus visibles :
-
-- **Plus de double touche ni de manche nulle en jeu** : avec un seul niveau, deux coups croisés font toujours un choc.
-- **Un invincible qui presse la parade ne pare rien** et finit en parade ratée : un coup ne donne aucun contact sur lui.
-- « Jamais de dos » : il faut regarder vers l'attaquant, pas seulement dans le sens opposé au sien.
-- Au moment d'une touche, tout le corps est gardé (vitesse, dash en cours) ; toutes les actions sont annulées.
-- Une touche au dernier pas du chrono qui laisse une égalité : mort subite sur place, le touché invincible.
-- `SIM_VERSION` est restée à 3 pendant les tâches 4 et 5 (exception écrite de la spec) : aucun build de version 3 n'a été diffusé.
-
-Deux documents n'ont pas été touchés et sont maintenant faux : la fiche du Sabre (`docs/gdd/`, à Hugo) et la ligne « Garde basse » de `docs/guide-de-style.md`.
+**Pas vu** : quoi que ce soit à l'écran ; une entrée de joueur, donc un rollback ; une déconnexion provoquée ; F5 et F6 en groupe ; une fenêtre fermée en cours de partie ; Steam ; plus d'un PC.
 
 ## Ce qui n'a jamais été vu en mouvement
 
-- La parade en mouvement et en l'air, son refus de dos, la parade contre le dash au même pas.
-- Les nouvelles touches sur une vraie souris et une vraie manette (clic droit, B, Maj, gâchette droite) : les entrées des tests sont simulées.
-- Le jeu sans bloc automatique, la glissade sous un coup, le choc systématique des coups croisés.
-- La reprise sur place après une touche, l'invincibilité, un coup qui traverse un invincible.
-- La pose d'étourdi et le clignotement (aucune capture produite). Risque connu : articulations plus sombres pendant les pas atténués, les segments du squelette se chevauchent.
-- La tenue du sabre et le tronc raccourci de la PR 61 : planches fixes seulement.
-- Un duel par Steam avec ces règles, sous vraie latence : lissage autour d'une touche et du clignotement, sons de parade.
-- Restes du 18 décembre, toujours sans résultat noté : valeur du ping et avertissement à 150 ms, F5 et `replay-check` sur un replay de duel réel, coupure puis forfait à 60 s, fenêtre sans focus, Steam fermé.
+- Tout l'affichage de groupe : écran de synchronisation (qui est prêt, qui manque), ping par joueur, textes « déconnecté » avec le joueur nommé, message d'erreur de groupe, attente de 30 s.
+- Le fantôme : il n'est branché à aucun affichage (piste design de la spec 007).
+- Tout ce que listait le rapport précédent sur le Sabre (parade, étourdi, touches sur une vraie manette, tenue du sabre, duel Steam avec les règles de la version 3) : rien n'a été rejoué. Le dossier de test n'a toujours pas été refait.
 
-## À regarder au prochain playtest (Hugo et Tom)
+## Ce qui n'a jamais été joué à plus de 2 PC
 
-Avant de jouer : refaire le dossier de test (les deux PC doivent avoir le même build, version 3) et son `LISEZ-MOI.txt` avec les nouvelles touches.
+- Un groupe de 3 à 8 par Steam : le socket pour N − 1 pairs et la liste d'identifiants ne sont prouvés que par la compilation et des tests sans Steam.
+- Une déconnexion dans un vrai groupe. En particulier le correctif de la PR 89 : son branchement n'est couvert par aucun test de la suite (il dépend de l'horloge de GGRS) ; il a été vu une fois dans un essai local.
+- Le délai de 30 s, le joueur accusé après un blocage, le débit et les rollbacks sous une vraie latence à 8.
 
-1. **La parade** : est-ce bien une affaire de bon moment ? Fenêtre de 7 pas trop dure ou trop facile en mouvement ? La parade en l'air a-t-elle un sens ?
-2. **L'étourdi** : libre de bouger, il peut fuir le contre. À figer sur place ?
-3. **Sans bloc automatique** : la sensation des zones de coup est-elle réglée, comme vous le pensiez ?
-4. **La glissade sous le coup** : voulue, ou faut-il toute la hauteur du corps ?
-5. **Les coups croisés** : toujours un choc, jamais de double touche. D'accord ?
-6. **Après une touche** : 30 pas d'invincibilité suffisent-ils pour se replacer ? L'invincible qui attaque tout de suite est-il trop fort ? L'arrêt sur image de 4 pas gêne-t-il ?
-7. **L'invincible qui ne peut pas parer** (sa parade échoue) : à garder ?
-8. **Lisibilité** : la pose d'étourdi se lit-elle comme « sonné » ? Le clignotement se voit-il assez, sans cacher le joueur ?
-9. **Les touches** : clic droit et Maj au clavier-souris, B et gâchette droite à la manette. Aussi bon à la manette ?
-10. **La tenue du sabre et le tronc raccourci** (PR 61), en mouvement.
-11. **La liste de contrôle** de `docs/duel-a-la-main.md`, ligne par ligne cette fois : ping, replay d'un duel réel, coupure, forfait.
+## Défauts et trouvailles à connaître
 
-## À toi
+1. **GGRS 0.13.0 panique** (« must load frame in the past ») chez une machine restée sans appel plus longtemps que le délai de déconnexion au moment d'un départ (processus gelé, mise en veille). Le pont attrape la panique : pas de crash, mais un écran d'échec. Hors de portée de notre code sans copie corrigée de GGRS.
+2. **Test instable corrigé** (PR 85) : un test de l'expérience de déconnexion a échoué une fois sur la CI Windows, pour une raison d'horloge réelle. Deux autres tests du même fichier utilisent encore l'horloge de GGRS.
+3. **Tests Godot de groupe hors CI** : `room_udp_test.gd` (3 hôtes) et `room_udp_8_test.gd` (8 hôtes) ne sont lancés qu'à la main ; je n'ai pas modifié la CI (question T4).
+4. **Remarques de relecture non corrigées**, notées dans les PR 88, 91 et 92 : `rewind` du fantôme non gardé contre un jeu qui viole le contrat ; nom de fichier affiché sans filtrage par `record-verify` ; deux tests de garde fragiles.
 
-- Accepter ou corriger les ADR « Proposé » : 0009 (avec ses notes du 19 décembre), 0011, 0013.
-- Valider la spec 006 (PR 68) et répondre à ses 11 questions ; transmettre les 14 questions à Hugo.
-- Hugo : mettre à jour la fiche du Sabre et le guide de style.
+## Questions ouvertes pour Hugo
 
-## Suite : jalon 4, « Groupe à 8 »
+**Bloquantes pour le Roi (aucune règle codée tant qu'elles restent ouvertes)** : les 14 questions de la spec 006 (`docs/specs/006-groupe-a-8.md`) : points et égalités (H1), kit du Roi (H2), rétrécissement 10 ou 15 s (H3), sens de « vers l'extérieur » (H4), zone et direction des coups (H5), coup chargé (H6), parade (H7), accroche au rebord (H8), contrôle en l'air après projection (H9), déconnexion à 8 (H10), manches (H11), cadre et éliminés (H12), seuils du « lag gênant » (H13), départs (H14).
 
-Tu as demandé d'enchaîner. La spec 006 (Roi de la plateforme à 8 en ligne) compte 40 critères et 24 tâches. Beaucoup de ses valeurs ne viennent pas de la fiche du Roi (accroche au rebord, coup chargé, rétrécissement) : **aucune règle du Roi qui en dépend ne sera codée avant la réponse de Hugo.**
+**Dix trous de la fiche relevés par l'ADR 0015**, en plus :
 
-Ce qui est lancé sans attendre, parce qu'aucune question de design n'y entre : la piste réseau, de 2 à 8 joueurs (ADR de la session à N, transport en mémoire à N bouts, puis mise en relation, UDP à 8 sockets, synchronisation du bac à sable à 8, expérience de déconnexion d'un joueur sur 8).
+1. Formule et orientation des places de départ.
+2. Quel bouton pour la parade au Roi.
+3. Ce que veut dire une vitesse « imposée » par une projection (remplace ou s'ajoute).
+4. La ligne « coup normal » et la ligne « projection » de la fiche donnent-elles la même chose ?
+5. Le « coup vers le bas en l'air » : existe-t-il au sol ?
+6. Les « 3 s avant la chute » : de quoi parle-t-on exactement ?
+7. Épaisseur de la plateforme (16 px) et hauteur de son dessus (560 px) : valeurs de la spec, pas de la fiche.
+8. Peut-on s'accrocher sous la plateforme ?
+9. La spec 006 se contredit sur un choix (P) : lequel vaut ?
+10. Coyote time quand le sol disparaît sous un joueur au rétrécissement.
+
+**Plan B réseau (ADR 0016)** : 10 questions, dont les seuils S1 à S9 qui ne sont que des hypothèses.
+
+**Jalon 5 (spec 007)** : 18 questions, dont les dessins des 3 parcours, l'arrivée (ligne ou zone), la relance en solo, les médailles, quel fantôme et de quelle couleur, les tableaux Steam montrés, le versus (jalon 5 ou 6).
+
+**Toujours en attente** : la fiche du Sabre et le guide de style à mettre à jour ; la relecture de `docs/a-relire-hugo.md` (PR 78 à 92 ajoutées aujourd'hui).
+
+## Questions ouvertes pour Tom
+
+1. **Valider ou corriger la spec 007** : la piste design ne part pas sans cela.
+2. **Accepter ou corriger les ADR « Proposé »** : 0014 (avec ses notes), 0015, 0016, 0017, et toujours 0008, 0009, 0011, 0012, 0013.
+3. **Les 11 questions de la spec 006**, dont T1 (paramètre de vitesse dans le kit) et T7 (cadre du Roi), bloquantes pour le Roi, T3 (liste d'identifiants ou lobby minimal) et T8 (la soirée à 8 PC).
+4. **T4, CI** : les tests à horloge réelle et les deux tests Godot de groupe vont-ils dans la CI, dans un job à part, ou restent-ils à la main ?
+5. **GGRS** : fait-on une copie corrigée (panique des survivants en « continuer », panique de la machine gelée), ou reste-t-on à « une déconnexion finit la partie » ?
+6. **Salle à 2 joueurs** lancée par `--room` : garde-t-elle les textes du duel (« forfait »), ou prend-elle ceux du groupe ?
+7. **Délai de déconnexion de groupe** : 60 s aujourd'hui ; 10 s était le choix provisoire de la spec (lié à H10).
+8. **Spec 007** : 13 questions, dont les classements de l'app 480 (publics et partagés), le fichier attaché à une entrée (`steamworks-sys` direct ou non), l'arrondi du temps, les limites de taille et de durée d'un replay téléchargé, le numéro de jeu du Parkour.
+9. **Plan B (ADR 0016)** : 10 questions, dont qui tranche la bascule et sur quels seuils.
+10. **Prochain essai réel** : un palier à 3 ou 4 PC par Steam avant la soirée à 8. À regarder : relevé `state disconnected` (et non `failed`) chez chaque survivant, bon joueur nommé, délai de 30 s.
+
+## État des jalons
+
+**Jalon 4, spec 006 (24 tâches)**
+
+- Faites : 1 à 10, 22, 23, 24, et la partie de la tâche 20 sans Roi (lancement à N, textes de groupe). La tâche 7 est faite selon l'option 3, donc sans « continuer ».
+- En attente de Hugo (et de T1, T7) : 11 à 15 (règles du Roi), 16 (jeu 2 dans `sb_replay`), 17 à 19 (affichage et poses du Roi), le reste de la 20 (sons provisoires, commandes du Roi), 21 (match entier du Roi à 8).
+- À refaire quand le Roi existera : les mesures de la tâche 23 (elles portent sur le bac à sable) et les seuils de l'ADR 0016.
+- Reste aussi, sans Hugo : la soirée à plusieurs PC (T8), F5 et F6 vérifiés en groupe.
+
+**Jalon 5, spec 007 (pas encore validée)**
+
+- Piste technique faite : tâches 1 à 6 (critères 1 à 19), dans `sb_replay` seulement.
+- Piste design (critères 20 à 41) : rien de commencé. Elle attend ta validation et les réponses de Hugo, dessins des parcours compris.
+
+**Jalon 6** : non commencé, comme demandé.
