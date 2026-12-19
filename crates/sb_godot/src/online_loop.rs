@@ -1874,13 +1874,19 @@ mod tests {
     }
 
     /// Pour les signaux de mouvement, denses et à prédire (une entrée qui change fait un saut ou un
-    /// atterrissage à un autre pas) : un son par événement réel, à un quart près. L'écart vient
-    /// des deux risques acceptés par l'ADR 0011 (section 3, limites connues) : un événement prédit
-    /// à tort a déjà fait son bruit, et deux vrais événements à moins de 9 pas n'en font qu'un.
+    /// atterrissage à un autre pas) : un son par événement réel, à peu près. Les deux risques
+    /// acceptés par l'ADR 0011 (section 3, limites connues) sont bornés séparément : un événement
+    /// prédit à tort a déjà fait son bruit (au plus un son en trop pour 6 réels), et deux vrais
+    /// événements à moins de 9 pas n'en font qu'un (au plus un son perdu pour 12 réels). Mesuré
+    /// le 19 décembre 2026 : sauts 36 pour 37, atterrissages 16 pour 14, dashs 12 pour 12.
     fn assert_close(online: usize, real: usize, what: &str) {
         assert!(
-            online.abs_diff(real) * 4 <= real,
-            "{what}: {online} sounds for {real} real events"
+            online.saturating_sub(real) * 6 <= real,
+            "{what}: {online} sounds for {real} real events (too many ghosts)"
+        );
+        assert!(
+            real.saturating_sub(online) * 12 <= real,
+            "{what}: {online} sounds for {real} real events (too many lost)"
         );
     }
 
