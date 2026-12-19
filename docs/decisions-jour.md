@@ -253,3 +253,22 @@ Jamais mesuré : le Roi, le ping, le débit réel en UDP ou par Steam, plus de 2
 
 Pas dans la CI : `godot/tests/room_udp_test.gd` n'est pas dans la liste de `scripts/ci/godot-smoke.sh`, et la CI n'a pas été modifiée (consigne). À ajouter par une tâche qui a le droit de toucher le script, avec le même `timeout` que `duel_udp_test.gd`.
 
+
+# Spec 006, tâche 22 : relevé des compteurs et essai à 8, 19 décembre 2026, en autonomie
+
+**Sur le bac à sable** (le Roi n'existe pas). Pont : `sb_godot/src/report.rs` (mise en texte pure, testée sans Godot), `host.rs`, `display.rs`, `main.gd`. Test Godot : `godot/tests/room_udp_8_test.gd` (8 hôtes UDP, un processus). Script : `scripts/dev/room-local.sh`.
+
+**Format du relevé** : un fichier texte, une ligne `nom valeur`, emplacements seulement (numéros 0 à N−1). En tête, écrit par le pont : `game` (`sandbox`), `state` (`running`, `synchronizing`, `interrupted`, `disconnected`, `desynchronized`, `failed`), puis selon l'état `disconnected_slots 0,2`, `desync_step n`, `failure <message court>` ou `interrupted_slot n`, puis `confirmed_steps n` (pas confirmés de l'enregistrement). Suit le texte de `SessionCounters` tel quel (`players`, `local_slot`, `new_steps`, ..., `peerK.*`). Sans session (panique), le pont écrit `players` et `local_slot` à la place du bloc. Le message d'échec passe par `scrub` : tout mot qui contient une adresse IP ou 15 chiffres de suite ou plus devient `[masqué]`.
+
+**Quand** : à la fin de la session (une seule fois, à la première image dans un état final, dans `SimDisplay.update`) ; avec F5, au même moment que le replay (même dossier, nom `replay-...counters.txt`) ; à la fermeture de la fenêtre (sauf s'il est déjà écrit à la fin) ; à la sortie de `--quit-after`. Seulement pour un groupe lancé par `--room` : le duel (`--duel=`) n'écrit rien de plus. Une erreur d'écriture est affichée (message de F5, sortie de Godot) et ignorée.
+
+**Arguments** (après `--`) : `--report-file=<chemin>` (sinon `counters-slot<i>-<secondes unix>.txt` dans le dossier des replays, quand rien n'a été écrit par F5) ; `--quit-after=<pas>` (entier positif, sinon refus avec message ; sans effet hors d'une partie en ligne ; l'instance écrit son relevé puis quitte, aussi si la partie finit avant : déconnexion, désynchronisation, échec).
+
+| Choix provisoire | Où le changer | Alternative |
+|---|---|---|
+| Durée de la synchronisation non écrite : la session ne la mesure pas, et le pont n'a pas d'horloge à lui | `report.rs`, `Session` | Un compteur de la session lu à la fin de la synchronisation (sb_net) |
+| `players` et `local_slot` viennent du bloc de compteurs, pas répétés en tête | `report::render` | Les répéter en tête (doublons) |
+| `confirmed_steps` = pas de l'enregistrement, pas `new_steps` (qui compte aussi les pas non confirmés) | `Host::online_report` | `new_steps` |
+| Nom par défaut daté de l'horloge du système (comme les replays), jamais dans le contenu | `ReportPlan::path` | Numéro d'ordre dans le dossier |
+| Test à 8 hôtes hors CI (question T4 de la spec : `godot-smoke.sh` non touché) | `scripts/ci/godot-smoke.sh` | L'ajouter avec `timeout` comme `duel_udp_test.gd` |
+| Script : ports consécutifs depuis `ROOM_BASE_PORT` (47200), garde-fou `ROOM_TIMEOUT` ; un port pris laisse l'instance en jeu local jusqu'au garde-fou | `scripts/dev/room-local.sh` | Sonder des ports libres (pas simple en Bash) |
