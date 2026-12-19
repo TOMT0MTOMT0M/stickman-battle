@@ -302,6 +302,74 @@ impl<G: MiniGame + 'static> Side<G> {
         }
         steps.len()
     }
+
+    /// One call to `advance` of the side of `slot`, whose next drawn input is `next` (a trap
+    /// when its frame was already served), with the checks of criteria 33 and 34 (module doc).
+    /// Shared by the duel and by the group (`common/group.rs`).
+    pub fn play(&mut self, slot: usize, next: StepInput) -> Advance {
+        let side = self;
+        let running = in_game(side.session.status());
+        let step = side.step();
+        let served = side.served == Some(step);
+        let input = if served { trap(next) } else { next };
+        side.traps += usize::from(served);
+        let advance = side
+            .session
+            .advance(input)
+            .unwrap_or_else(|error| panic!("side {slot}, step {step}: {error}"));
+        let stats = &mut side.stats;
+        stats.calls += 1;
+        stats.new_steps += usize::from(advance.new_step);
+        stats.replayed += advance.replayed;
+        if advance.replayed > 0 {
+            stats.rollbacks += 1;
+            stats.replays_without_new_step += usize::from(!advance.new_step);
+        }
+        if in_game(side.session.status()) {
+            // GGRS has registered an input for the frame of `step` during this call.
+            side.served = Some(step);
+            if running {
+                stats.inputs_refused += usize::from(!advance.input_taken);
+                stats.blocked += usize::from(!advance.new_step);
+            }
+        }
+        if advance.input_taken {
+            side.taken.push(input);
+            side.cursor += 1;
+        }
+        // Critère 34 : les pas confirmés suivent les précédents, et l'image confirmée retenue
+        // est celle de GGRS décalée d'un pas (doc du module).
+        side.take_confirmed(slot);
+        let step = side.step() as usize;
+        let confirmed = side.confirmed.len();
+        assert!(
+            confirmed <= step,
+            "side {slot}: {confirmed} steps confirmed of {step}"
+        );
+        if running && in_game(side.session.status()) {
+            let before_any_input = confirmed == 0 && step <= MAX_PREDICTION;
+            assert!(
+                confirmed + MAX_PREDICTION > step || before_any_input,
+                "side {slot}: {confirmed} steps confirmed at step {step}"
+            );
+            if !advance.new_step {
+                assert!(
+                    confirmed + MAX_PREDICTION == step + 1
+                        || (before_any_input && step == MAX_PREDICTION),
+                    "side {slot}, window full: {confirmed} steps confirmed at step {step}"
+                );
+            }
+        }
+        // Critère 33 : une entrée prise par image, la première ; l'image courante a pris la
+        // sienne ou non, d'où au plus une entrée d'avance sur les pas simulés.
+        let step = side.step() as usize;
+        assert!(
+            side.cursor == step || side.cursor == step + 1,
+            "side {slot}: {} inputs taken for {step} steps",
+            side.cursor
+        );
+        advance
+    }
 }
 
 /// What links the two sessions, as the driver sees it.
@@ -329,9 +397,19 @@ pub fn record<'a>(
     seed: u64,
     steps: impl IntoIterator<Item = (&'a [StepInput], u64)>,
 ) -> Replay {
+    record_players(setup, 2, seed, steps)
+}
+
+/// `record` for `players` players.
+pub fn record_players<'a>(
+    setup: GameSetup,
+    players: u8,
+    seed: u64,
+    steps: impl IntoIterator<Item = (&'a [StepInput], u64)>,
+) -> Replay {
     let header = Header {
         game: setup,
-        players: 2,
+        players,
         seed,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
     };
@@ -447,66 +525,7 @@ impl<G: MiniGame + 'static, N: Network> Duel<G, N> {
             .get(side.cursor)
             .unwrap_or_else(|| panic!("side {slot} has used all {} inputs", self.inputs.len()))
             [slot];
-        let running = in_game(side.session.status());
-        let step = side.step();
-        let served = side.served == Some(step);
-        let input = if served { trap(next) } else { next };
-        side.traps += usize::from(served);
-        let advance = side
-            .session
-            .advance(input)
-            .unwrap_or_else(|error| panic!("side {slot}, step {step}: {error}"));
-        let stats = &mut side.stats;
-        stats.calls += 1;
-        stats.new_steps += usize::from(advance.new_step);
-        stats.replayed += advance.replayed;
-        if advance.replayed > 0 {
-            stats.rollbacks += 1;
-            stats.replays_without_new_step += usize::from(!advance.new_step);
-        }
-        if in_game(side.session.status()) {
-            // GGRS has registered an input for the frame of `step` during this call.
-            side.served = Some(step);
-            if running {
-                stats.inputs_refused += usize::from(!advance.input_taken);
-                stats.blocked += usize::from(!advance.new_step);
-            }
-        }
-        if advance.input_taken {
-            side.taken.push(input);
-            side.cursor += 1;
-        }
-        // Critère 34 : les pas confirmés suivent les précédents, et l'image confirmée retenue
-        // est celle de GGRS décalée d'un pas (doc du module).
-        side.take_confirmed(slot);
-        let step = side.step() as usize;
-        let confirmed = side.confirmed.len();
-        assert!(
-            confirmed <= step,
-            "side {slot}: {confirmed} steps confirmed of {step}"
-        );
-        if running && in_game(side.session.status()) {
-            let before_any_input = confirmed == 0 && step <= MAX_PREDICTION;
-            assert!(
-                confirmed + MAX_PREDICTION > step || before_any_input,
-                "side {slot}: {confirmed} steps confirmed at step {step}"
-            );
-            if !advance.new_step {
-                assert!(
-                    confirmed + MAX_PREDICTION == step + 1
-                        || (before_any_input && step == MAX_PREDICTION),
-                    "side {slot}, window full: {confirmed} steps confirmed at step {step}"
-                );
-            }
-        }
-        // Critère 33 : une entrée prise par image, la première ; l'image courante a pris la
-        // sienne ou non, d'où au plus une entrée d'avance sur les pas simulés.
-        let step = side.step() as usize;
-        assert!(
-            side.cursor == step || side.cursor == step + 1,
-            "side {slot}: {} inputs taken for {step} steps",
-            side.cursor
-        );
+        let advance = side.play(slot, next);
         let steps = [self.sides[0].step(), self.sides[1].step()];
         self.max_lead = self.max_lead.max(steps[0].abs_diff(steps[1]));
         advance

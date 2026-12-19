@@ -5,12 +5,14 @@
 //! des tirages n'est donc plus la même), réécrite ici car les tirages de `sb_sim::Rng` sont
 //! privés et `sb_sim` ne change pas. Aussi : la construction à la main des requêtes de GGRS, la
 //! conduite d'une session de test de synchronisation (`sync`) et celle de deux sessions pair à
-//! pair reliées en mémoire (`duel`, spec 003).
+//! pair reliées en mémoire (`duel`, spec 003), et celle de N sessions sur un maillage en mémoire
+//! (`group`, spec 006).
 
 // Chaque fichier de test n'utilise qu'une partie de ce module.
 #![allow(dead_code)]
 
 pub mod duel;
+pub mod group;
 pub mod sync;
 
 use ggrs::{Frame, GameStateCell, GgrsRequest, InputStatus};

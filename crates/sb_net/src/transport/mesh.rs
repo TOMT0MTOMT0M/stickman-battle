@@ -796,6 +796,59 @@ mod tests {
         assert_eq!(run(true), run(false));
     }
 
+    // Le lien dont on suit le tirage, coupé puis rétabli : ses messages refusés pendant la
+    // coupure ne consomment aucun tirage. Après la coupure, il perd et décale exactement comme un
+    // lien sur lequel rien n'a été envoyé pendant ce temps.
+    #[test]
+    fn cutting_and_restoring_a_link_does_not_move_its_own_draw() {
+        let settings = LinkSettings {
+            delay_tours: 0,
+            jitter_tours: 2,
+            loss_percent: 40,
+        };
+        let all = ids(3);
+        let (quiet, cut) = (10..15u16, 15..25u16);
+        let run = |with_cut: bool| {
+            let (mesh, mut sockets) = mesh(3, settings, 5);
+            let mut got = Vec::new();
+            for tour in 0..50u16 {
+                if with_cut && tour == cut.start {
+                    mesh.set_link_cut(all[0], all[1], true).unwrap();
+                }
+                if with_cut && tour == cut.end {
+                    mesh.set_link_cut(all[0], all[1], false).unwrap();
+                }
+                // Rien en route au début de la coupure (5 tours de silence avant, gigue de 2) ;
+                // sans coupure, rien n'est envoyé pendant ces tours-là.
+                let silent = quiet.contains(&tour) || (!with_cut && cut.contains(&tour));
+                if !silent {
+                    sockets[0].send_to(&message(100 * tour + 1), &all[1]);
+                }
+                got.extend(received(&mut sockets[1]));
+                mesh.next_tour();
+            }
+            for _ in 0..3 {
+                got.extend(received(&mut sockets[1]));
+                mesh.next_tour();
+            }
+            (got, mesh.link_stats(all[0], all[1]).unwrap())
+        };
+        let (with_cut, cut_stats) = run(true);
+        let (without, plain_stats) = run(false);
+        assert_eq!(with_cut, without, "same losses and arrivals after the cut");
+        assert_eq!(cut_stats.cut, 10, "{cut_stats:?}");
+        assert_eq!(cut_stats.sent, plain_stats.sent + 10);
+        assert_eq!(
+            (cut_stats.lost, cut_stats.delivered),
+            (plain_stats.lost, plain_stats.delivered)
+        );
+        assert!(
+            plain_stats.lost > 0 && plain_stats.delivered > 0,
+            "{plain_stats:?}"
+        );
+        assert!(with_cut.iter().all(|(_, tag)| !(1501..2500).contains(tag)));
+    }
+
     // Critère 22 : coupure d'un bout entier. Plus rien n'entre ni ne sort, ce qui était en route
     // vers lui ou depuis lui est jeté ; les 7 autres échangent comme avant. Rétabli, il échange
     // de nouveau.

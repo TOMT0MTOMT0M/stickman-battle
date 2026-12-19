@@ -6,8 +6,8 @@
 //! - `rollback` : la configuration de GGRS (`SbConfig`) et les seules fonctions qui exécutent
 //!   ses requêtes sur un jeu (`apply_requests` et sa variante observée
 //!   `apply_requests_observed`, sur la même fonction interne).
-//! - `session` : `DuelSession`, le jeu sous une session P2P de GGRS, sans type de GGRS dans son
-//!   API.
+//! - `session` : `Session`, le jeu sous une session P2P de GGRS de 1 à 8 joueurs, sans type de
+//!   GGRS dans son API ; `DuelSession` en est l'alias pour le duel (ADR 0014).
 //! - `transport` : les `NonBlockingSocket<PeerId>` donnés à une session (en mémoire, en UDP
 //!   et, avec la feature `steam`, par le relais Steam).
 
@@ -22,7 +22,7 @@ pub use rollback::{
 };
 pub use session::{
     Advance, ConfirmedStep, DESYNC_INTERVAL, DuelSession, DuelSettings, FPS, INPUT_DELAY, NetError,
-    SessionStatus,
+    Session, SessionSettings, SessionStatus,
 };
 
 use sb_sim::MiniGame;
