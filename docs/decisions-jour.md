@@ -289,3 +289,17 @@ Pas dans la CI : `godot/tests/room_udp_test.gd` n'est pas dans la liste de `scri
 **Non prouvé par la suite** : qu'une session à 3 machines ou plus finisse bien en `Disconnected` par ce chemin. Vu en local, hors suite (essai décrit dans le troisième ajout, 6 réglages sur 9 : B `Failed` avant, `Disconnected { slot: 0 }` après ; les 3 autres paniquent dans GGRS). À voir entre machines réelles (relevé des compteurs : `state disconnected`, pas `failed`). Le même essai montre une panique de GGRS 0.13.0 chez la machine qui déclare, quand la dernière entrée du déclaré précède d'une image l'image courante : hors de portée de la `Session`, à garder pour la question d'une copie corrigée de GGRS.
 
 **Trou relevé à la relecture** : le branchement lui-même dans `advance` (décision `Reported` → fin de session et retour sans exécuter les requêtes) n'est exercé par aucun test de la suite ; le test d'effet pose la fin à la main et son `advance` sort par le retour anticipé d'une session déjà finie. Ce branchement n'a été vu fonctionner que dans l'essai local hors suite.
+
+# Spec 007, tâche 6 : mesure du fantôme et de la vérification, 19 décembre 2026, en autonomie
+
+Critère 19, mesure affichée sans limite affirmée : `cargo test -p sb_replay --release --test cost -- --nocapture` (lignes `record-cost:`). Replay de 2 700 pas (45 s), bac à sable à 8 joueurs, entrées tirées à graine fixe et enregistrées par le test (aucun nouveau fichier figé), point de contrôle tous les 60 pas, fichier d'environ 46 Ko. Médianes ; trois lancements en release, chiffres stables à 1 % près.
+
+**Mesures d'un seul PC** (Intel Core i7-10700K, Windows 11, rustc 1.100.1), sans autre charge contrôlée : des ordres de grandeur, pas une garantie.
+
+| Mesure | Arène, release | Piste, release | Arène, debug | Piste, debug |
+|---|---|---|---|---|
+| `verify_replay`, 2 700 pas, lecture comprise (médiane de 30 en release, 3 en debug) | 3,9 ms | 3,1 ms | 31,7 ms | 21,0 ms |
+| Fantôme, passage complet de 2 700 pas, un `advance_to` par pas | 3,6 ms | 2,7 ms | 28,0 ms | 17,2 ms |
+| Un pas de fantôme (`advance_to(step + 1)`), médiane sur 81 000 pas (8 100 en debug) | 1,2 µs | 0,9 µs | 9,3 µs | 5,9 µs |
+
+Ce que le test affirme, sans horloge : le résultat de chaque vérification, le statut `Finished` et la somme finale du fantôme, et son compteur `simulated_steps` (exactement 2 700 pas par passage). La durée d'un pas est prise avec un chronomètre par pas : elle inclut son coût et sa résolution (100 ns sous Windows). Aucune limite n'est tirée de ces chiffres : le budget reste à fixer par Tom.
