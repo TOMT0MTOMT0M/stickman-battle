@@ -216,7 +216,30 @@ func _device_switch_and_bar() -> void:
 	_check(source.last == &"gamepad", "a gamepad button switches")
 	var cap: Node = bar.find_children("*", "Control", true, false).filter(func(n): return n.has_method("is_round"))[0]
 	_check(cap.is_round(), "the gamepad A is a disc drawn by code")
+	# Two devices in the same frame: the last event wins (criterion 11).
+	await _both_in_one_frame(true)
+	_check(source.last == &"keyboard_mouse", "gamepad then keyboard in one frame: keyboard wins")
+	_check(_keys_shown(menu) == ["Entrée", "Échap"] and not _mixed(bar), "the bar follows the last event")
+	await _both_in_one_frame(false)
+	_check(source.last == &"gamepad", "keyboard then gamepad in one frame: gamepad wins")
+	_check(_keys_shown(menu) == ["A", "B"] and not _mixed(bar), "the bar follows the last event again")
 	await _close(menu)
+
+
+## Sends a gamepad press and a key press before the same frame, in the given order.
+func _both_in_one_frame(gamepad_first: bool) -> void:
+	for down in [true, false]:
+		var pad := InputEventJoypadButton.new()
+		pad.button_index = JOY_BUTTON_X
+		pad.pressed = down
+		var key := InputEventKey.new()
+		key.keycode = KEY_SHIFT
+		key.physical_keycode = KEY_SHIFT
+		key.pressed = down
+		var events: Array = [pad, key] if gamepad_first else [key, pad]
+		for event in events:
+			_send(event)
+	await process_frame
 
 
 ## True if the bar mixes the two devices' names.
