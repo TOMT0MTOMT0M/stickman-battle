@@ -5,6 +5,8 @@ extends Node
 const MenuStack := preload("res://menus/menu_stack.gd")
 const MenuScreens := preload("res://menus/menu_screens.gd")
 const MenuText := preload("res://menus/menu_text.gd")
+const InputSource := preload("res://menus/input_source.gd")
+const HelpBar := preload("res://menus/menu_help_bar.gd")
 
 @onready var _stack: Node = $Stack
 @onready var _ui_root: Control = $Layer/UiRoot
@@ -23,7 +25,21 @@ func _ready() -> void:
 	_ui_root.theme = preload("res://menus/menu_theme.gd").build()
 	_stack.host = _ui_root
 	_stack.menu = self
+	_setup_input()
 	_stack.push(MenuScreens.ROOT)
+
+
+## Gamepad bindings of the ui_* actions (once, only when the menus exist), the last-device source
+## (the LAST child of this node, so it sees every event before the screens consume it) and the
+## shared help bar.
+func _setup_input() -> void:
+	InputSource.bind_gamepad_actions()
+	var source := InputSource.new()
+	source.name = "InputSource"
+	add_child(source)
+	var bar := HelpBar.new()
+	_ui_root.add_child(bar)
+	bar.setup(_stack, source)
 
 
 func push(id: StringName, params := {}) -> Control:

@@ -449,12 +449,10 @@ func _fields_do_not_trap_the_focus() -> void:
 			await process_frame
 			screen = menu.stack().top()
 			field = _field_named(screen, field_name)
-			# The gamepad side: Godot 4.7.2 binds no gamepad button to ui_cancel by default (see
-			# decisions-jour.md), so what a bound button sends is the action itself.
+			# The gamepad side: B, bound to ui_cancel by the menus at runtime (MenuRoot opened above).
 			field.grab_focus()
-			_action(&"ui_cancel")
-			await process_frame
-			_check(menu.stack().depth() == depth - 1, "%s: the ui_cancel action closes the screen from the field" % at)
+			await _pad(JOY_BUTTON_B)
+			_check(menu.stack().depth() == depth - 1, "%s: the B button closes the screen from the field" % at)
 			menu.push(id)
 			await process_frame
 			screen = menu.stack().top()

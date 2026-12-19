@@ -14,6 +14,10 @@ func _ready() -> void:
 	_prompt.add_theme_font_size_override("font_size", 44)
 
 
+func help_actions() -> Array:
+	return []
+
+
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not _is_fresh_press(event) or event.is_action(&"ui_cancel"):
 		return

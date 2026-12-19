@@ -7,6 +7,7 @@ const MenuStack := preload("res://menus/menu_stack.gd")
 const MenuScreen := preload("res://menus/menu_screen.gd")
 const MenuScreens := preload("res://menus/menu_screens.gd")
 const MenuRootScene := preload("res://menus/menu_root.tscn")
+const InputSourceScript := preload("res://menus/input_source.gd")
 
 var failures := 0
 
@@ -174,10 +175,10 @@ func _back_and_edges() -> void:
 	await _tap(&"ui_down")
 	_check(_focus() == (first if MenuStack.WRAP_FOCUS else last), "bottom edge follows WRAP_FOCUS")
 	# Back.
-	await _tap(&"ui_cancel")
+	await _pad_tap(JOY_BUTTON_B)
 	_check(stack.ids() == [MenuScreens.ROOT], "ui_cancel closes the top screen")
 	_check(_focus() == stack.top().initial_focus(), "the root screen has its focus back")
-	await _tap(&"ui_cancel")
+	await _pad_tap(JOY_BUTTON_B)
 	_check(stack.ids() == [MenuScreens.ROOT] and _focus() != null, "ui_cancel on the root does nothing")
 	# Depth: back reaches the root in at most depth - 1 presses.
 	for i in 3:
@@ -186,7 +187,7 @@ func _back_and_edges() -> void:
 	var depth: int = stack.depth()
 	var presses := 0
 	while stack.depth() > 1 and presses < depth:
-		await _tap(&"ui_cancel")
+		await _pad_tap(JOY_BUTTON_B)
 		presses += 1
 	_check(stack.depth() == 1 and presses <= depth - 1, "back reaches the root in depth - 1 presses")
 	await _close_menu(menu)
@@ -408,3 +409,15 @@ func _space(down: bool, echo: bool) -> void:
 	e.echo = echo
 	Input.parse_input_event(e)
 	Input.flush_buffered_events()
+
+
+## A real gamepad button (the menus bind A and B to ui_accept and ui_cancel at runtime).
+func _pad_tap(button: JoyButton) -> void:
+	InputSourceScript.bind_gamepad_actions()
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new()
+		e.button_index = button
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+	await process_frame

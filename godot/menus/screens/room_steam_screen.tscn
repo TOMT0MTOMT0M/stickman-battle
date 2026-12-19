@@ -41,16 +41,6 @@ autowrap_mode = 3
 max_lines_visible = 4
 vertical_alignment = 0
 
-[node name="Help" type="Label" parent="."]
-layout_mode = 0
-offset_left = 100.0
-offset_top = 1000.0
-offset_right = 1800.0
-offset_bottom = 1052.0
-mouse_filter = 2
-text = "FORM_HELP"
-vertical_alignment = 1
-
 [node name="Form" type="VBoxContainer" parent="."]
 layout_mode = 0
 offset_left = 100.0
