@@ -269,3 +269,16 @@ Chaque critère cité attend la réponse ; rien n'est décidé à ta place.
 10. **Captures.** Les ranger dans le dépôt (`docs/menus/` par exemple, comme `docs/animations/captures-jeu/`) ou seulement les produire à la demande ?
 11. **Relecture.** La tâche 9 (libérer la session en ligne, relevé, socket) touche le cycle de vie du réseau sans toucher `sb_net` : une relecture normale, ou la relecture à 3 relecteurs des PR réseau ? Jusqu'au 21 décembre, tu es le seul relecteur humain.
 12. **ADR.** Peux-tu relire l'ADR de la tâche 1 avant que les tâches 2 à 11 ne commencent ? Il fixe la scène principale, le passage du `SimDisplay` et le cycle de vie de la partie, que les 10 tâches suivantes supposent.
+
+## Réponses de Tom (19 décembre 2026)
+
+Tom a accepté toutes les recommandations de Claude. Restent ouvertes : 1 (validation de la spec), 9 (date et joueurs de l'essai Steam), 11 (relecture réseau de la tâche 9), 12 (relecture de l'ADR 0018 et question T-A).
+
+- **2** : les tests de menus entrent dans `scripts/ci/godot-smoke.sh` ; `menu_return_test.gd` y passe par le même contrôle que `panic_test.gd` (ses deux lignes `ERROR` attendues), les tests qui jouent l'UDP sous `timeout` comme `duel_udp_test.gd`. Le menu reste derrière l'argument `--menu` jusqu'à la fin du jalon 6 ; `main.tscn` reste la scène principale.
+- **3** : les lobbies à code feront l'objet d'une spec à part (009), relue comme une PR réseau.
+- **4** : police de repli de Godot jusqu'à la réponse de Hugo ; aucun fichier de police ajouté. Les pastilles de manette sont dessinées par le code (le glyphe Ⓐ manque à la police de repli, constaté).
+- **5** : l'interface reste dans la zone 16:9 ; elle est aussi vérifiée en 1280 × 800 (Steam Deck). Pour le développement, le jeu se lance en fenêtre avec l'option `--windowed` de Godot ; `project.godot` n'est pas changé.
+- **6** : catalogue de textes, français seul (déjà en place).
+- **7** : F4 à F7 restent des touches de développement ; le duel UDP reste par argument seulement.
+- **8** : à la manette, coller le presse-papiers par A suffit pour ces écrans de développement ; pas de clavier d'écran.
+- **10** : captures rangées dans `docs/menus/` (déjà en place).
