@@ -8,9 +8,11 @@
 //!   boucle locale et ses tests.
 //! - `steam` : le relais Steam (ADR 0012). Sa partie Steam n'existe qu'avec la feature `steam`.
 //! - `wire` : format, limites, compteurs et filtrage par pair, communs à l'UDP et à Steam.
+//! - `pairing` : la mise en relation sans lobby à N joueurs (`RoomPairing`), sans Steam.
 
 pub mod memory;
 pub mod mesh;
+pub mod pairing;
 pub mod steam;
 pub mod udp;
 pub mod wire;

@@ -15,9 +15,12 @@
 //! lance le jeu avec l'identifiant Steam de l'autre. L'emplacement 0 va au plus petit des deux
 //! identifiants ; la graine est l'empreinte FNV-1a 64 bits des 16 octets des deux identifiants,
 //! le plus petit d'abord, chacun en petit-boutiste. Les deux machines calculent la même chose
-//! sans rien échanger.
+//! sans rien échanger. C'est la mise en relation à N de `pairing` (`RoomPairing`) à 2 joueurs.
 
 use crate::PeerId;
+use crate::transport::pairing::RoomPairing;
+#[cfg(test)]
+use crate::transport::pairing::fnv1a_64;
 
 #[cfg(feature = "steam")]
 mod client;
@@ -45,22 +48,13 @@ impl SteamPairing {
     /// The duel of `local` against `peer`; `None` if they are the same identifier (a player
     /// cannot play against itself, and both machines would take slot 0).
     pub fn new(local: PeerId, peer: PeerId) -> Option<Self> {
-        if local == peer {
-            return None;
-        }
-        let (low, high) = if local.0 < peer.0 {
-            (local, peer)
-        } else {
-            (peer, local)
-        };
-        let local_slot = usize::from(local == high);
-        let mut bytes = [0; 16];
-        bytes[..8].copy_from_slice(&low.0.to_le_bytes());
-        bytes[8..].copy_from_slice(&high.0.to_le_bytes());
+        // La mise en relation à N (`RoomPairing`) à 2 identifiants : même emplacement, même
+        // graine (16 octets, le plus petit identifiant d'abord).
+        let room = RoomPairing::new(local, &[local, peer]).ok()?;
         Some(SteamPairing {
-            local_slot,
-            peer: (1 - local_slot, peer),
-            seed: fnv1a_64(&bytes),
+            local_slot: room.local_slot,
+            peer: room.peers[0],
+            seed: room.seed,
         })
     }
 }
@@ -69,15 +63,6 @@ impl SteamPairing {
 /// `expected` is the awaited peer: from it only (ADR 0012, point 2).
 pub fn accepts_session(expected: PeerId, remote: Option<PeerId>) -> bool {
     remote == Some(expected)
-}
-
-/// FNV-1a, 64 bits.
-fn fnv1a_64(bytes: &[u8]) -> u64 {
-    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-    bytes.iter().fold(OFFSET, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(PRIME)
-    })
 }
 
 #[cfg(test)]
