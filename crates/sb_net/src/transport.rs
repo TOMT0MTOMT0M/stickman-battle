@@ -11,11 +11,8 @@
 //! - `pairing` : la mise en relation sans lobby à N joueurs (`RoomPairing`), sans Steam.
 
 pub mod memory;
-<<<<<<< HEAD
-pub mod pairing;
-=======
 pub mod mesh;
->>>>>>> origin/main
+pub mod pairing;
 pub mod steam;
 pub mod udp;
 pub mod wire;
