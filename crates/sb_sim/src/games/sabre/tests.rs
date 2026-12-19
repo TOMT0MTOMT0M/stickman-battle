@@ -138,6 +138,7 @@ fn creation_follows_the_contract_and_the_views_of_adr_0009() {
                 clashed_at: 0,
                 dash_rest_left: 0,
                 dash_cooldown_max: 60,
+                invincible_left: 0,
             }
         );
         assert_eq!(game.player_view(slot), body(&game, slot).view());
@@ -600,6 +601,7 @@ fn every_field_changes_the_checksum() {
         parried_at: _,
         clashed_at: _,
         dash_rest_left: _,
+        invincible_left: _,
     } = &base.fighters[0];
     let PlayerState {
         prev_pos: _,
@@ -655,6 +657,7 @@ fn every_field_changes_the_checksum() {
         ("parried_at", |f| f.parried_at += 1),
         ("clashed_at", |f| f.clashed_at += 1),
         ("dash_rest_left", |f| f.dash_rest_left += 1),
+        ("invincible_left", |f| f.invincible_left += 1),
     ];
     let body_changes: Vec<Change<PlayerState>> = vec![
         ("prev_pos.x", |p| p.prev_pos.x += 1),
@@ -753,6 +756,7 @@ fn checksum_follows_the_order_of_adr_0002() {
             sum.write_u32(at);
         }
         sum.write_u8(f.dash_rest_left);
+        sum.write_u8(f.invincible_left);
     }
     sum.write_u8(game.phase as u8);
     sum.write_u32(game.phase_since);
@@ -1491,7 +1495,9 @@ fn any_defender_out_of_a_parry_is_touched() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Critère 19 : touche, arrêt sur image, replacement et neutre de la convention.
+// Critère 19 : touche et arrêt sur image de la convention. Depuis la spec 005 (tâche 5, critères
+// 14 et 15), plus de replacement ni de neutre après une touche qui ne finit pas la manche : le
+// combat reprend au pas 105 (voir aussi le module `after_touch`).
 
 /// A duel where the attacker `a` touches the defender at step 100: the attack is pressed at
 /// step 91 and the defender is in its own preparation from step 95. Returns the game after step
@@ -1533,35 +1539,23 @@ fn a_touch_follows_the_convention() {
                 assert_eq!((p.pos, p.prev_pos), (at, at));
             }
         }
-        // A rest in progress goes back to 0 at the replacement.
-        game.fighters[a].dash_rest_left = 3;
-        // Step 105: both back at their starts, fresh bodies, neutral phase.
-        game.advance(&[wild(R), wild(L)]);
-        let m = game.match_view();
-        assert_eq!((m.phase, m.phase_since), (MatchPhase::Neutral, 105));
-        for slot in 0..2 {
-            assert_eq!(body(&game, slot), &start_body(slot, 105), "{a} slot {slot}");
-            assert_eq!(game.fighter_view(slot).dash_rest_left, 0);
-        }
-        assert_eq!(
-            game.player_view(1).pos.x - game.player_view(0).pos.x,
-            400 * PX
-        );
-        // Neutral until 128: inputs ignored.
-        for t in 106..=128 {
-            let mut quiet = game.clone();
-            quiet.advance(&[idle(); 2]);
-            game.advance(&[wild(R), wild(L)]);
-            assert_eq!(game, quiet, "{a} step {t}");
-            assert_eq!(game.match_view().phase, MatchPhase::Neutral);
-        }
-        // Fighting at 129: an attack starts.
+        // Step 105: the fight resumes at once, nobody moved, no neutral phase (spec 005
+        // criteria 14 and 15); the attacker presses Action: an attack starts.
         game.advance(&pair(a, attack(), idle()));
         let m = game.match_view();
-        assert_eq!((m.phase, m.phase_since), (MatchPhase::Fighting, 129));
-        assert_eq!(action_of(&game, a), (FighterAction::Preparation, 129));
+        assert_eq!((m.phase, m.phase_since), (MatchPhase::Fighting, 105), "{a}");
+        assert_eq!(action_of(&game, a), (FighterAction::Preparation, 105));
+        for (slot, at) in touched_at.into_iter().enumerate() {
+            assert_eq!(body(&game, slot).pos, at, "{a} slot {slot}");
+        }
         let v = game.fighter_view(d);
         assert_eq!((v.hit_at, v.touches_left), (100, 2));
+        // The touched one is invincible from step 105 (spec 005 criterion 16), not the attacker:
+        // 29 fighting steps to come.
+        assert_eq!(
+            (v.invincible_left, game.fighter_view(a).invincible_left),
+            (29, 0)
+        );
     }
 }
 
@@ -2742,3 +2736,5 @@ fn back_to_back_nothing_is_parried() {
 }
 
 mod rounds;
+
+mod after_touch;

@@ -115,17 +115,21 @@ fn touch_at_100(start: &Sabre, a: usize) -> Sabre {
 /// spec 005 (a single guard), two live hits are always a clash: two touches at the same step can
 /// no longer happen in play, and the rules that follow them (criterion 27) are checked from a
 /// state set by hand: the touch of slot 0 on slot 1 at step 100, then slot 0 marked as touched
-/// at the same step. The exchanged slots give the exchanged result.
+/// at the same step, and the invincibility of the touched ones given again for both (spec 005).
+/// The exchanged slots give the exchanged result.
 fn double_touch_at_100(start: &Sabre) -> Sabre {
     let mark = |game: &mut Sabre, slot: usize| {
         let f = &mut game.fighters[slot];
         f.touches_left = f.touches_left.saturating_sub(1);
         f.hit_at = 100;
     };
+    // The end of step 100 that follows the touches: the invincibility of the touched ones.
     let mut game = touch_at_100(start, 0);
     mark(&mut game, 0);
+    game.protect_touched(100);
     let mut other = touch_at_100(&exchanged(start), 1);
     mark(&mut other, 1);
+    other.protect_touched(100);
     assert_eq!(other, exchanged(&game), "exchanged slots");
     game
 }
@@ -143,7 +147,8 @@ fn pause(game: &mut Sabre, first: u32, last: u32) {
 }
 
 /// The fighters after a replacement at `step`: fresh bodies at their starts, neutral actions
-/// since `neutral_since`, no rest after a dash. The touches are checked by `score`.
+/// since `neutral_since`, no rest after a dash, nobody invincible (spec 005 criterion 18). The
+/// touches are checked by `score`.
 fn assert_replaced(game: &Sabre, step: u32, neutral_since: u32) {
     for slot in 0..2 {
         assert_eq!(body(game, slot), &start_body(slot, step), "slot {slot}");
@@ -153,6 +158,7 @@ fn assert_replaced(game: &Sabre, step: u32, neutral_since: u32) {
             (FighterAction::Neutral, neutral_since)
         );
         assert_eq!(v.dash_rest_left, 0, "slot {slot}");
+        assert_eq!(v.invincible_left, 0, "slot {slot}");
     }
 }
 
@@ -169,10 +175,13 @@ fn assert_frozen(game: &mut Sabre, steps: u32) {
     }
 }
 
-/// Waits for the fight, puts the attacker `a` close to the defender and touches it: attack
-/// pressed at the first fighting step, touch 9 steps later. Returns the step of the touch.
+/// Waits for the fight and for the end of every invincibility (spec 005 criterion 16), puts the
+/// attacker `a` close to the defender and touches it: attack pressed at the next step, touch 9
+/// steps later. Returns the step of the touch.
 fn touch_now(game: &mut Sabre, a: usize) -> u32 {
-    while game.match_view().phase != MatchPhase::Fighting {
+    while game.match_view().phase != MatchPhase::Fighting
+        || (0..2).any(|slot| game.fighter_view(slot).invincible_left > 0)
+    {
         game.advance(&[idle(); 2]);
     }
     close_in(game, a, NEAR);
@@ -336,11 +345,105 @@ fn the_match_goes_to_the_first_to_3_rounds() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Spec 005, critère 18 et cas limites « touche en mort subite ou dernière touche d'une manche » :
+// la manche finit comme avant, sans invincibilité ; la manche suivante part des places de départ,
+// avec le neutre de 24 pas, et personne n'est invincible, pas même l'attaquant qui l'était encore
+// (H : son reste d'invincibilité disparaît avec la manche). Touche au pas 100 portée par un
+// attaquant invincible (elle compte) : arrêt sur image aux pas 101 à 104, manche comptée et
+// replacement au pas 105, neutre aux pas 105 à 128, combat au pas 129 ; le match fini (`Over` au
+// pas 105) ne laisse personne invincible non plus.
+#[test]
+fn a_new_round_starts_at_the_starts_with_no_invincibility() {
+    for a in 0..2 {
+        let d = 1 - a;
+        // (touches of a, touches of d, sudden death, rounds won by a): the last touch of a
+        // round, a touch in sudden death, the last touch of the match.
+        for (ta, td, sudden, won_a) in [(3, 1, false, 0), (2, 2, true, 0), (3, 1, false, 2)] {
+            let case = (a, ta, td, sudden, won_a);
+            let mut touches = [0; 2];
+            (touches[a], touches[d]) = (ta, td);
+            let mut won = [0; 2];
+            won[a] = won_a;
+            let mut start = duel_with(a, touches, won);
+            start.sudden_death = sudden;
+            start.fighters[a].invincible_left = 40;
+            let mut game = touch_at_100(&start, a);
+            assert_eq!(
+                game.fighter_view(d).hit_at,
+                100,
+                "{case:?}: the touch counts"
+            );
+            assert_eq!(game.fighter_view(a).invincible_left, 30, "{case:?}");
+            assert_eq!(game.fighter_view(d).invincible_left, 0, "{case:?}");
+            pause(&mut game, 101, 105);
+            let m = game.match_view();
+            for slot in 0..2 {
+                assert_eq!(
+                    game.fighter_view(slot).invincible_left,
+                    0,
+                    "{case:?} {slot}"
+                );
+            }
+            if won_a == 2 {
+                assert_eq!(
+                    (m.phase, m.phase_since),
+                    (MatchPhase::Over, 105),
+                    "{case:?}"
+                );
+                assert_frozen(&mut game, 10);
+                continue;
+            }
+            assert_eq!(
+                (m.phase, m.phase_since),
+                (MatchPhase::Neutral, 105),
+                "{case:?}"
+            );
+            assert_replaced(&game, 105, 100);
+            pause(&mut game, 106, 128);
+            game.advance(&[idle(); 2]);
+            let m = game.match_view();
+            assert_eq!(
+                (m.phase, m.phase_since),
+                (MatchPhase::Fighting, 129),
+                "{case:?}"
+            );
+        }
+    }
+}
+
+// Critère 18, début du match : les places de départ, le neutre aux pas 1 à 24, personne
+// d'invincible ; puis toute la première manche gagnée aux touches sans rien placer à la main.
+#[test]
+fn the_match_starts_at_the_starts_with_no_invincibility() {
+    let mut game = Sabre::new(2, 11);
+    for t in 1..=24 {
+        game.advance(&[wild(R), wild(L)]);
+        assert_eq!(game.match_view().phase, MatchPhase::Neutral, "step {t}");
+        for slot in 0..2 {
+            assert_eq!(
+                body(&game, slot),
+                &start_body(slot, 0),
+                "step {t} slot {slot}"
+            );
+            assert_eq!(game.fighter_view(slot).invincible_left, 0);
+        }
+    }
+    for _ in 0..3 {
+        touch_now(&mut game, 0);
+    }
+    while game.match_view().round == 1 {
+        game.advance(&[idle(); 2]);
+    }
+    assert_eq!(game.match_view().phase, MatchPhase::Neutral);
+    assert_replaced(&game, game.step(), game.fighter_view(1).hit_at);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Critère 26 : chrono de 2 700 pas, décompté seulement en combat ; à zéro, le plus de touches
 // restantes gagne la manche ; à égalité, mort subite.
 
 // Le chrono ne baisse qu'en combat : pas pendant le neutre du début (pas 1 à 24), ni pendant
-// l'arrêt sur image et le neutre d'une touche (pas 101 à 128).
+// l'arrêt sur image d'une touche (pas 101 à 104) ; il reprend au pas 105 (spec 005, critère 15).
 #[test]
 fn the_clock_runs_in_the_fighting_phase_only() {
     let mut game = Sabre::new(2, 3);
@@ -353,7 +456,7 @@ fn the_clock_runs_in_the_fighting_phase_only() {
     for a in 0..2 {
         let mut game = touch_at_100(&duel(a, 91, NEAR), a);
         assert_eq!(game.match_view().round_steps_left, CLOCK_AT_100);
-        for t in 101..=128 {
+        for t in 101..=104 {
             game.advance(&[wild(R), wild(L)]);
             assert_eq!(game.match_view().round_steps_left, CLOCK_AT_100, "step {t}");
         }
@@ -431,31 +534,32 @@ fn a_round_won_on_the_clock_follows_the_convention() {
 }
 
 // Fin du chrono sans rien placer à la main : une touche au pas 100, puis personne ne touche. Le
-// combat reprend au pas 129 avec 2 624 pas : le chrono passe à 0 à la fin du pas 2 752, la
-// manche est comptée au pas 2 753, neutre jusqu'au pas 2 776, combat au pas 2 777.
+// combat reprend au pas 105 (spec 005, critère 15) avec 2 624 pas : le chrono passe à 0 à la fin
+// du pas 2 728, la manche est comptée au pas 2 729, neutre jusqu'au pas 2 752, combat au pas
+// 2 753.
 #[test]
 fn a_round_is_won_on_the_clock_after_2700_fighting_steps() {
     for a in 0..2 {
         let mut game = touch_at_100(&duel(a, 91, NEAR), a);
-        idle_until(&mut game, 2752);
+        idle_until(&mut game, 2728);
         assert_eq!(game.match_view().round_steps_left, 1);
         game.advance(&[idle(); 2]);
         assert_eq!(
             game.match_view(),
-            mv(MatchPhase::Fighting, 129, 1, 0, false, 255)
+            mv(MatchPhase::Fighting, 105, 1, 0, false, 255)
         );
         game.advance(&[idle(); 2]);
         assert_eq!(
             game.match_view(),
-            mv(MatchPhase::Neutral, 2753, 2, 2700, false, slot_u8(a))
+            mv(MatchPhase::Neutral, 2729, 2, 2700, false, slot_u8(a))
         );
         assert_eq!(game.fighter_view(a).rounds_won, 1);
-        idle_until(&mut game, 2777);
+        idle_until(&mut game, 2753);
         assert_eq!(game.match_view().phase, MatchPhase::Neutral);
         game.advance(&[idle(); 2]);
         assert_eq!(
             game.match_view(),
-            mv(MatchPhase::Fighting, 2777, 2, 2699, false, slot_u8(a))
+            mv(MatchPhase::Fighting, 2753, 2, 2699, false, slot_u8(a))
         );
     }
 }
@@ -601,7 +705,9 @@ fn a_touch_in_sudden_death_can_end_the_match() {
 
 // ---------------------------------------------------------------------------------------------
 // Cas limite : coup qui touche au dernier pas du chrono. La touche compte, puis le chrono est
-// jugé, à la fin de l'arrêt sur image (pas 105), avec les touches d'après la touche.
+// jugé, à la fin de l'arrêt sur image (pas 105), avec les touches d'après la touche. Une manche
+// comptée replace les joueurs ; une égalité lance la mort subite sans replacement ni neutre, et le
+// joueur touché est invincible (spec 005, critères 14 à 16).
 
 /// A duel whose next step is 91, attacker `a`, with these touches left, whose clock reaches 0
 /// at the end of step 100.
@@ -644,10 +750,10 @@ fn a_touch_at_the_last_step_of_the_clock_counts_then_the_clock_is_judged() {
             game.advance(&[idle(); 2]);
             let mut other = exchanged(&before);
             other.advance(&[idle(); 2]);
-            assert_eq!(other, exchanged_after_restart(&game), "{case:?}");
-            assert_replaced(&game, 105, 100);
             match winner {
                 Some(w) => {
+                    assert_eq!(other, exchanged_after_restart(&game), "{case:?}");
+                    assert_replaced(&game, 105, 100);
                     assert_eq!(
                         game.match_view(),
                         mv(MatchPhase::Neutral, 105, 2, 2700, false, slot_u8(w)),
@@ -658,21 +764,21 @@ fn a_touch_at_the_last_step_of_the_clock_counts_then_the_clock_is_judged() {
                     assert_eq!(score(&game), won, "{case:?}");
                 }
                 None => {
-                    // (H) The sudden death starts at the replacement: neutral at steps 105 to
-                    // 128, fighting at step 129 with the clock at 0. The touches are kept, as
-                    // in a sudden death started by the clock.
+                    // (H) The sudden death starts when the fight resumes, at step 105, with the
+                    // clock at 0, nobody moved, the touched one invincible (spec 005). The
+                    // touches are kept, as in a sudden death started by the clock.
+                    assert_eq!(other, exchanged(&game), "{case:?}");
                     assert_eq!(
                         game.match_view(),
-                        mv(MatchPhase::Neutral, 105, 1, 0, true, 255),
+                        mv(MatchPhase::Fighting, 105, 1, 0, true, 255),
                         "{case:?}"
                     );
                     assert_eq!(score(&game), [(2, 0); 2]);
-                    pause(&mut game, 106, 128);
-                    game.advance(&[idle(); 2]);
-                    assert_eq!(
-                        game.match_view(),
-                        mv(MatchPhase::Fighting, 129, 1, 0, true, 255)
-                    );
+                    for slot in 0..2 {
+                        assert_eq!(body(&game, slot), body(&before, slot), "{case:?}");
+                    }
+                    let invincible = |slot: usize| game.fighter_view(slot).invincible_left;
+                    assert_eq!((invincible(a), invincible(d)), (0, 29));
                 }
             }
         }
@@ -761,17 +867,31 @@ fn two_touches_at_the_same_step_with_one_left_win_the_round() {
 }
 
 // Deux touches au même pas sans que personne ne tombe à 0, hors mort subite : la manche
-// continue (critère 19).
+// continue (critère 19). Cas limite de la spec 005 : le combat reprend au pas 105 sans
+// replacement et les deux joueurs sont invincibles 30 pas, aux pas 105 à 134.
 #[test]
 fn two_touches_that_leave_touches_do_not_end_the_round() {
     let mut game = double_touch_at_100(&duel_with(0, [3, 2], [0; 2]));
+    let bodies = [body(&game, 0).clone(), body(&game, 1).clone()];
     idle_until(&mut game, 105);
     game.advance(&[idle(); 2]);
     assert_eq!(
         game.match_view(),
-        mv(MatchPhase::Neutral, 105, 1, CLOCK_AT_100, false, 255)
+        mv(MatchPhase::Fighting, 105, 1, CLOCK_AT_100 - 1, false, 255)
     );
     assert_eq!(score(&game), [(2, 0), (1, 0)]);
+    for (slot, at) in bodies.iter().enumerate() {
+        assert_eq!(body(&game, slot).pos, at.pos, "slot {slot}");
+        assert_eq!(game.fighter_view(slot).invincible_left, 29, "slot {slot}");
+    }
+    idle_until(&mut game, 134);
+    for slot in 0..2 {
+        assert_eq!(game.fighter_view(slot).invincible_left, 1, "slot {slot}");
+    }
+    game.advance(&[idle(); 2]);
+    for slot in 0..2 {
+        assert_eq!(game.fighter_view(slot).invincible_left, 0, "slot {slot}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

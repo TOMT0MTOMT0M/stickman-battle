@@ -24,6 +24,7 @@ fn fighter(action: FighterAction, since: u32) -> FighterView {
         clashed_at: 0,
         dash_rest_left: 0,
         dash_cooldown_max: 60,
+        invincible_left: 0,
     }
 }
 

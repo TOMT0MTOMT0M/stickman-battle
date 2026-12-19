@@ -89,9 +89,10 @@ impl SimDisplay {
     /// Ce qu'un combattant du Sabre porte en plus de son corps (`FighterView`, ADR 0009), en
     /// entiers : `action` (0 neutre, 1 préparation, 2 active, 3 récupération, 4 parade, 5 parade
     /// ratée, 6 étourdi), `action_since`, `touches_left`, `rounds_won`, `hit_at`, `parried_at`,
-    /// `clashed_at`, `dash_rest_left`, `dash_cooldown_max`. (`guard`, `attack_level` et
-    /// `blocked_at` ont disparu avec la spec 005, tâche 4.) Vide hors du Sabre ou pour un joueur
-    /// inconnu. Lecture seule ; le dessin (sabre, barre, flash, textes) lit `player_skeleton`,
+    /// `clashed_at`, `dash_rest_left`, `dash_cooldown_max`, `invincible_left` (pas de combat
+    /// d'invincibilité à venir après une touche, 0 = aucun : spec 005, tâche 5). (`guard`,
+    /// `attack_level` et `blocked_at` ont disparu avec la spec 005, tâche 4.) Vide hors du Sabre
+    /// ou pour un joueur inconnu. Lecture seule ; le dessin (sabre, barre, flash, textes) lit `player_skeleton`,
     /// `player_touch_bar`, `player_hit_flash` et `sabre_hud`.
     #[func]
     fn fighter_view(&self, slot: i64) -> VarDictionary {
@@ -112,6 +113,7 @@ impl SimDisplay {
         d.set("clashed_at", i64::from(f.clashed_at));
         d.set("dash_rest_left", i64::from(f.dash_rest_left));
         d.set("dash_cooldown_max", i64::from(f.dash_cooldown_max));
+        d.set("invincible_left", i64::from(f.invincible_left));
         d
     }
 
@@ -989,6 +991,7 @@ impl SimDisplay {
             clashed_at: 0,
             dash_rest_left: 0,
             dash_cooldown_max: 60,
+            invincible_left: 0,
         };
         let a = skeleton::Anim {
             pose: if airborne {

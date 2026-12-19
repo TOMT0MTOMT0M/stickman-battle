@@ -159,7 +159,7 @@ fn drawn_inputs_dash_and_rest() {
 const LONG_STEPS: u32 = 10_800;
 
 /// Seed of the drawn inputs of the long run.
-const LONG_DRAW_SEED: u64 = 2057;
+const LONG_DRAW_SEED: u64 = 2050;
 
 /// Seed of the first match of the long run; the next ones take the following seeds.
 const MATCH_SEED: u64 = 0x5eed_0004;
@@ -329,14 +329,15 @@ fn digest(sums: &[u64]) -> u64 {
 
 /// Frozen values of the long run, for `SIM_VERSION` 3: checksum of the state after the last
 /// step, `digest` of the checksums, one per step, and the matches over. The same on Windows and
-/// Linux, in debug and in release (criterion 9). Recorded again without a bump by spec 005, task 4
-/// (a single guard), as its criterion 19 allows.
+/// Linux, in debug and in release (criterion 9). Recorded again without a bump by spec 005, tasks 4
+/// (a single guard) and 5 (no replacement after a touch, invincibility), as its criterion 19
+/// allows.
 ///
 /// After a change of the rules of the sabre duel (bump `SIM_VERSION`, ADR 0002 and ADR 0009
 /// point 9), the failure message of `long_run_is_deterministic_and_frozen` prints the new
 /// values to copy here; the procedure of `SIM_VERSION` then records the frozen replays of
 /// `sb_replay` again, `sabre.sbr` included.
-const FROZEN_SABRE_RUN: (u64, u64, u64) = (0xd944_fabb_35c7_cab7, 0x8cb7_50c9_cf5f_36e9, 2);
+const FROZEN_SABRE_RUN: (u64, u64, u64) = (0xef82_d517_b536_4118, 0x76ee_6483_d046_485c, 2);
 
 // Critère 9 et tests attendus : deux exécutions identiques de la partie longue (entrées tirées
 // en lisant la partie, mêmes entrées, mêmes sommes, même état) ; les mêmes entrées, passées par
@@ -411,6 +412,11 @@ struct Seen {
     drawn_rounds: u32,
     sudden_deaths: u32,
     matches_over: u32,
+    /// Invincibilities given after a touch (spec 005 criterion 16), counted once per fighter.
+    invincibilities: u32,
+    /// Attacks whose active steps ended, with no touch and no clash, while the other fighter was
+    /// invincible (spec 005 criterion 16): in reach or not, the views do not say.
+    attacks_on_invincible: u32,
 }
 
 // La partie longue n'est pas à vide : elle traverse des touches, des parades réussies et ratées,
@@ -419,11 +425,39 @@ struct Seen {
 // nulle (deux touches au même pas) ne peut plus arriver en jouant depuis la spec 005 (deux coups
 // vivants font toujours un choc) : elle est couverte par les tests unitaires
 // (`games/sabre/tests/rounds.rs`), sur un état posé à la main. La graine du tirage
-// (`LONG_DRAW_SEED`) a été choisie parmi celles qui traversent tout le reste (2057 depuis la
-// spec 005, tâche 4).
+// (`LONG_DRAW_SEED`) a été choisie parmi celles qui traversent tout le reste (2050 depuis la
+// spec 005, tâche 5, qui ajoute les invincibilités après une touche et des attaques pendant
+// l'invincibilité de l'autre).
 #[test]
 fn long_run_goes_through_every_rule() {
-    let (inputs, _, _) = long_run(LONG_DRAW_SEED);
+    let (seen, matches) = seen_in(LONG_DRAW_SEED);
+    println!("{seen:?}, {} matches over", matches.played);
+    assert!(goes_through_every_rule(&seen), "{seen:?}");
+    let last_over = matches.game.match_view().phase == MatchPhase::Over;
+    assert_eq!(
+        u64::from(seen.matches_over),
+        matches.played + u64::from(last_over)
+    );
+}
+
+/// The long run drawn from `seed` goes through every rule, counted in `seen`.
+fn goes_through_every_rule(seen: &Seen) -> bool {
+    seen.touches >= 20
+        && seen.parried >= 2
+        && seen.missed_parries >= 10
+        && seen.clashes >= 2
+        && seen.rounds_on_touch >= 3
+        && seen.rounds_on_clock >= 1
+        && seen.sudden_deaths >= 1
+        && seen.matches_over >= 2
+        && seen.invincibilities >= 10
+        && seen.attacks_on_invincible >= 1
+}
+
+/// What the long run drawn from `seed` goes through, read in the views step by step, and the
+/// matches at its end. Checks the ranking at each step.
+fn seen_in(seed: u64) -> (Seen, Matches) {
+    let (inputs, _, _) = long_run(seed);
     let mut matches = Matches::new();
     let mut seen = Seen::default();
     for step in &inputs {
@@ -435,6 +469,17 @@ fn long_run_goes_through_every_rule() {
         let t = game.step();
         let m = game.match_view();
         let after: Vec<FighterView> = (0..2).map(|s| game.fighter_view(s)).collect();
+        for (slot, (was, v)) in before.iter().zip(&after).enumerate() {
+            seen.invincibilities += u32::from(was.invincible_left == 0 && v.invincible_left > 0);
+            let other = (&before[1 - slot], &after[1 - slot]);
+            seen.attacks_on_invincible += u32::from(
+                was.action == FighterAction::Active
+                    && v.action == FighterAction::Recovery
+                    && v.clashed_at != t
+                    && other.0.invincible_left > 0
+                    && other.1.hit_at != t,
+            );
+        }
         for v in &after {
             seen.touches += u32::from(v.hit_at == t);
             seen.parried += u32::from(v.parried_at == t);
@@ -469,18 +514,5 @@ fn long_run_goes_through_every_rule() {
             assert!(game.ranking().is_empty());
         }
     }
-    println!("{seen:?}, {} matches over", matches.played);
-    assert!(seen.touches >= 20, "{seen:?}");
-    assert!(seen.parried >= 2, "{seen:?}");
-    assert!(seen.missed_parries >= 10, "{seen:?}");
-    assert!(seen.clashes >= 2, "{seen:?}");
-    assert!(seen.rounds_on_touch >= 3, "{seen:?}");
-    assert!(seen.rounds_on_clock >= 1, "{seen:?}");
-    assert!(seen.sudden_deaths >= 1, "{seen:?}");
-    assert!(seen.matches_over >= 2, "{seen:?}");
-    let last_over = matches.game.match_view().phase == MatchPhase::Over;
-    assert_eq!(
-        u64::from(seen.matches_over),
-        matches.played + u64::from(last_over)
-    );
+    (seen, matches)
 }

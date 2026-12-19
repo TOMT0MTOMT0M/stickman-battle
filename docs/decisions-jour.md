@@ -169,3 +169,20 @@ Tom a demandé de finir la spec 005 sans attendre. Pour chaque question encore o
 | Ordre de résolution d'un contact | Parade, puis choc, puis touche | — |
 | Affichage | Dessins de garde basse et planche « garde basse » supprimés. `docs/guide-de-style.md` (ligne « Garde basse ») n'a pas été touché : à mettre à jour par Hugo avec la fiche | — |
 | Fichiers figés du Sabre régénérés sans monter `SIM_VERSION` | Elle reste à 3 aux tâches 4 et 5 (critère 19 de la spec 005) : aucun build de version 3 n'a été diffusé, le paquet du 18 décembre est en version 2. Le replay figé final est celui de la tâche 8 | Une version par tâche de règles |
+
+## Tâche 5 (après une touche) : choix (P) et points non tranchés
+
+Touche au pas 100 : arrêt sur image aux pas 101 à 104, reprise au pas 105 sans replacement, touché invincible des pas 105 à 134, premier coup qui peut le toucher de nouveau au pas 135.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Question 4, critère 15 : arrêt sur image | (P) Gardé, 4 pas | Supprimé |
+| Question 4, critère 16 : l'invincible peut-il agir ? | (P) Il se déplace, attaque et pare ; sa touche compte | Il ne peut pas attaquer |
+| Coup sur un invincible | Aucun contact du tout : ni touche, ni recul, ni parade. Un invincible qui presse la parade ne pare rien et finit en parade ratée (18 pas) | La parade d'un invincible réussit et étourdit |
+| Coup de l'invincible contre un coup de l'autre | Choc, avec le recul des deux, comme avant | Pas de choc |
+| Invincible qui touche à son tour | Son invincibilité ne baisse pas pendant l'arrêt sur image de sa propre touche : 30 pas de combat au total | Décomptée pendant l'arrêt sur image |
+| Actions en cours au moment d'une touche | Toutes annulées vers le neutre, étourdi et parade ratée compris (comme avant) | L'étourdi continue |
+| Corps au moment d'une touche | Tout est gardé : positions, vitesses, dash en cours, recharges, temps mort du dash (il reprend après l'arrêt sur image) | Vitesses remises à 0 |
+| Touche au dernier pas du chrono qui laisse une égalité | Mort subite dès la reprise (pas 105), sans replacement, le touché est invincible | Replacement et neutre avant la mort subite, comme avant |
+| Fin de manche | Une manche comptée efface toute invincibilité restante, celle de l'attaquant comprise | — |
+| Ordre d'un pas de combat | Résolution des coups, baisse de l'invincibilité, chrono, puis invincibilité des joueurs touchés à ce pas | — |
