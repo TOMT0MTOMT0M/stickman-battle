@@ -13,6 +13,12 @@ func setup(_params: Dictionary) -> void:
 	pass
 
 
+## The actions the help bar shows for this screen, in order (ids of MenuHelpBar.ACTIONS). An empty
+## list hides the bar. The bar writes the key names itself.
+func help_actions() -> Array:
+	return [&"confirm", &"back"]
+
+
 ## The control focused when the screen opens or comes back. Never null (criterion 4): a screen
 ## without any focusable control makes itself focusable.
 func initial_focus() -> Control:

@@ -44,10 +44,6 @@ msgstr "GROUPE STEAM"
 msgid "LAUNCH_BACK"
 msgstr "RETOUR"
 
-#. PROVISOIRE
-msgid "LAUNCH_HELP"
-msgstr "[Haut/Bas] CHOISIR   [Entrée] VALIDER   [Échap] RETOUR"
-
 # Le nom n'est pas définitif : marque à vérifier.
 #. PROVISOIRE
 msgid "GAME_NAME"
@@ -71,10 +67,6 @@ msgstr "PASS"
 msgid "MAIN_OPTIONS"
 msgstr "OPTIONS"
 
-# Version clavier seulement : le suivi du dernier appareil est la tâche 5.
-msgid "MAIN_HELP_KEYBOARD"
-msgstr "[Entrée] VALIDER   [Échap] RETOUR"
-
 # Le nom du joueur viendra du profil.
 #. PROVISOIRE
 msgid "MAIN_CARD_NAME"
@@ -90,11 +82,6 @@ msgstr "Cette rubrique n'est pas encore disponible."
 
 msgid "COMING_SOON_BACK"
 msgstr "RETOUR"
-
-# Écrans de saisie provisoires (tâche 7). Les refus du pont ne sont pas ici : ils s'affichent tels quels.
-#. PROVISOIRE
-msgid "FORM_HELP"
-msgstr "[Haut/Bas] CHAMP   [Entrée] SUIVANT   [Ctrl+V] COLLER   [Échap] RETOUR"
 
 #. PROVISOIRE
 msgid "FORM_LAUNCH"
@@ -183,3 +170,48 @@ msgstr "Adresses de tous les joueurs, dans l'ordre des emplacements, séparées 
 #. PROVISOIRE
 msgid "ROOM_UDP_PEERS_HINT"
 msgstr "127.0.0.1:47200,127.0.0.1:47201"
+
+# Barre d'aide (tâche 5). VALIDER et RETOUR viennent du guide de style ; les autres mots sont à valider.
+msgid "HELP_CONFIRM"
+msgstr "VALIDER"
+
+msgid "HELP_BACK"
+msgstr "RETOUR"
+
+#. PROVISOIRE
+msgid "HELP_CHOOSE"
+msgstr "CHOISIR"
+
+#. PROVISOIRE
+msgid "HELP_FIELD"
+msgstr "CHAMP"
+
+#. PROVISOIRE
+msgid "HELP_NEXT"
+msgstr "SUIVANT"
+
+#. PROVISOIRE
+msgid "HELP_PASTE"
+msgstr "COLLER"
+
+# Noms des touches et des boutons montrés dans la barre : ils doivent suivre les liaisons de l'InputMap.
+msgid "HELP_KEY_ENTER"
+msgstr "Entrée"
+
+msgid "HELP_KEY_ESCAPE"
+msgstr "Échap"
+
+msgid "HELP_KEY_UP_DOWN"
+msgstr "Haut/Bas"
+
+msgid "HELP_KEY_PASTE"
+msgstr "Ctrl+V"
+
+msgid "HELP_PAD_A"
+msgstr "A"
+
+msgid "HELP_PAD_B"
+msgstr "B"
+
+msgid "HELP_PAD_DPAD"
+msgstr "Croix"

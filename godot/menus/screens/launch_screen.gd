@@ -24,5 +24,9 @@ func _ready() -> void:
 	_back.pressed.connect(func(): menu.pop())
 
 
+func help_actions() -> Array:
+	return [&"choose", &"confirm", &"back"]
+
+
 func initial_focus() -> Control:
 	return _sandbox
