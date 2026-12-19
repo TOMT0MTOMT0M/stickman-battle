@@ -986,7 +986,7 @@ impl SimDisplay {
             3 => A::Recovery,
             4 => A::Parry,
             5 => A::ParryMissed,
-            6 => A::Disarmed,
+            6 => A::Stunned,
             _ => return VarDictionary::new(),
         };
         let f = FighterView {

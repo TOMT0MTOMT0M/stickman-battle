@@ -226,12 +226,12 @@ de Tom.
 | Garde basse | Tenir S (garde haute sinon) | Stick vers le bas |
 | Sauter | Espace | A |
 | Attaquer | Clic gauche | X |
-| Parer | Clic droit ou Maj, **sans** direction | B ou gâchette droite, sans direction |
-| Dash | Clic droit ou Maj **avec** gauche ou droite | B ou gâchette droite avec le stick à gauche ou à droite |
+| Parer | Clic droit (appui seulement, tenir ne fait rien) | B |
+| Dash | Maj | Gâchette droite |
 
 Règles en bref : une attaque tape au niveau de la garde (haute ou basse) ; changer de garde
 pendant la préparation fait une feinte. Une garde au bon niveau bloque ; une parade au bon moment
-désarme l'adversaire, et la contre-attaque qui suit touche. 3 touches gagnent la manche, 3 manches
+(jamais de dos) étourdit l'adversaire une demi-seconde : il peut encore bouger, mais ni attaquer, ni parer, ni dasher. 3 touches gagnent la manche, 3 manches
 gagnent le match ; le chrono fait 45 s par manche. Fin du match : `JOUEUR 1 GAGNE LE MATCH` ou
 `JOUEUR 2 GAGNE LE MATCH` (le joueur 1 est l'emplacement 0).
 

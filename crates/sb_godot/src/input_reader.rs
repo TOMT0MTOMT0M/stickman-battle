@@ -121,12 +121,12 @@ impl InputReader {
         let down = mouse.is_pressed();
         match mouse.get_button_index() {
             MouseButton::LEFT => self.acc.set(Control::Action, binding::MOUSE_LEFT, down),
-            MouseButton::RIGHT => self.acc.set(Control::Defense, binding::MOUSE_RIGHT, down),
+            MouseButton::RIGHT => self.acc.set(Control::Parry, binding::MOUSE_RIGHT, down),
             _ => {}
         }
     }
 
-    /// A saute, X agit, B défend (positions Xbox ; Godot les nomme pareil sur les autres manettes).
+    /// A saute, X agit, B pare (positions Xbox ; Godot les nomme pareil sur les autres manettes).
     fn handle_pad_button(&mut self, button: &Gd<InputEventJoypadButton>) {
         let device = button.get_device();
         let down = button.is_pressed();
@@ -138,7 +138,7 @@ impl InputReader {
         }
     }
 
-    /// Stick gauche (deux axes) et gâchette droite (axe, vue comme un bouton).
+    /// Stick gauche (deux axes) et gâchette droite (axe, vue comme un bouton de dash).
     fn handle_pad_axis(&mut self, motion: &Gd<InputEventJoypadMotion>) {
         let device = motion.get_device();
         let value = motion.get_axis_value();
@@ -180,6 +180,7 @@ impl InputReader {
             ("jump", step.jump),
             ("action", step.action),
             ("defense", step.defense),
+            ("parry", step.parry),
         ] {
             out.set(format!("{name}_pressed"), button.pressed);
             out.set(format!("{name}_held"), button.held);

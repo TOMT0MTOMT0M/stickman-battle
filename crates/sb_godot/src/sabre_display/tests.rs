@@ -83,7 +83,7 @@ fn every_action_and_level_gives_a_blade_the_hand_can_hold() {
         FighterAction::Recovery,
         FighterAction::Parry,
         FighterAction::ParryMissed,
-        FighterAction::Disarmed,
+        FighterAction::Stunned,
     ];
     for right in [true, false] {
         for air in [false, true] {
@@ -120,7 +120,7 @@ fn the_left_side_is_the_mirror_of_the_right_side() {
     for action in [
         FighterAction::Neutral,
         FighterAction::Active,
-        FighterAction::Disarmed,
+        FighterAction::Stunned,
     ] {
         let f = doing(action, Guard::Low);
         let r = arm(&mut body(true), true, &f, false, 200, None);
@@ -224,8 +224,8 @@ fn a_parry_holds_the_blade_vertical_in_front_of_the_body() {
 }
 
 #[test]
-fn a_disarmed_fighter_never_looks_like_a_high_preparation() {
-    let disarmed = blade_of(&doing(FighterAction::Disarmed, Guard::High), 109);
+fn a_stunned_fighter_never_looks_like_a_high_preparation() {
+    let disarmed = blade_of(&doing(FighterAction::Stunned, Guard::High), 109);
     for level in [Guard::High, Guard::Low] {
         let prep = blade_of(&doing(FighterAction::Preparation, level), 109);
         // La pointe de l'épée désarmée va vers le bas, celle d'une préparation haute vers le haut ;
@@ -240,7 +240,7 @@ fn a_disarmed_fighter_never_looks_like_a_high_preparation() {
     arm(
         &mut sk,
         true,
-        &doing(FighterAction::Disarmed, Guard::High),
+        &doing(FighterAction::Stunned, Guard::High),
         false,
         0,
         None,
@@ -273,7 +273,7 @@ fn a_plunging_attack_holds_the_blade_down_with_both_hands_below_the_feet() {
     for (action, air) in [
         (FighterAction::Neutral, true),
         (FighterAction::Parry, true),
-        (FighterAction::Disarmed, true),
+        (FighterAction::Stunned, true),
         (FighterAction::Active, false),
     ] {
         let mut sk = body(true);

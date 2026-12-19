@@ -132,21 +132,16 @@ func _run() -> void:
 	_mouse(MOUSE_BUTTON_LEFT, false)
 	await _step()
 
-	# Défense : clic droit et Maj sont deux liaisons du même bouton.
+	# Parade : clic droit seul ; dash : Maj seul (deux commandes, deux boutons).
 	_mouse(MOUSE_BUTTON_RIGHT, true)
-	_key(KEY_SHIFT, true)
-	_expect("defense both", await _step(), {"defense_pressed": true, "defense_held": true})
+	_expect("parry right click", await _step(), {"parry_pressed": true, "parry_held": true, "defense_held": false})
+	_expect("parry held is not pressed", await _step(), {"parry_pressed": false, "parry_held": true})
 	_mouse(MOUSE_BUTTON_RIGHT, false)
-	_expect("defense keeps shift", await _step(), {"defense_pressed": false, "defense_held": true})
-	_key(KEY_SHIFT, false)
-	_expect("defense released", await _step(), {"defense_held": false})
+	_expect("parry released", await _step(), {"parry_held": false})
 	_key(KEY_SHIFT, true)
-	_mouse(MOUSE_BUTTON_RIGHT, true)
-	await _step()
+	_expect("dash shift", await _step(), {"defense_pressed": true, "defense_held": true, "parry_held": false})
 	_key(KEY_SHIFT, false)
-	_expect("defense keeps right click", await _step(), {"defense_pressed": false, "defense_held": true})
-	_mouse(MOUSE_BUTTON_RIGHT, false)
-	await _step()
+	_expect("dash released", await _step(), {"defense_held": false})
 
 	# Directions opposées : la dernière pressée gagne, l'autre reprend au relâchement.
 	_key(KEY_A, true)
@@ -161,13 +156,13 @@ func _run() -> void:
 	_pad(JOY_BUTTON_A, true)
 	_pad(JOY_BUTTON_X, true)
 	_pad(JOY_BUTTON_B, true)
-	_expect("pad buttons", await _step(), {"jump_pressed": true, "jump_held": true, "action_held": true, "defense_held": true})
+	_expect("pad buttons", await _step(), {"jump_pressed": true, "jump_held": true, "action_held": true, "parry_pressed": true, "parry_held": true, "defense_held": false})
 	_pad(JOY_BUTTON_A, false)
 	_pad(JOY_BUTTON_X, false)
 	_pad(JOY_BUTTON_B, false)
-	_expect("pad released", await _step(), {"jump_held": false, "action_held": false, "defense_held": false})
+	_expect("pad released", await _step(), {"jump_held": false, "action_held": false, "parry_held": false})
 
-	# Gâchette droite : un axe, vu comme un bouton de défense.
+	# Gâchette droite : un axe, vu comme un bouton de dash.
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.9)
 	_expect("trigger down", await _step(), {"defense_pressed": true, "defense_held": true})
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.2)
@@ -191,7 +186,7 @@ func _run() -> void:
 	_stick(0.0, 0.0)
 	await _step()
 
-	# Deux Maj tenues, un seul relâchement signalé (Windows) : la défense ne reste pas bloquée.
+	# Deux Maj tenues, un seul relâchement signalé (Windows) : le dash ne reste pas bloqué.
 	_key(KEY_SHIFT, true, false, KEY_LOCATION_LEFT)
 	_key(KEY_SHIFT, true, false, KEY_LOCATION_RIGHT)
 	_expect("both shifts", await _step(), {"defense_pressed": true, "defense_held": true})
@@ -324,6 +319,7 @@ func _all_false() -> Dictionary:
 	return {
 		"h": 0, "v": 0, "jump_pressed": false, "jump_held": false, "action_pressed": false,
 		"action_held": false, "defense_pressed": false, "defense_held": false,
+		"parry_pressed": false, "parry_held": false,
 	}
 
 
@@ -382,9 +378,9 @@ func _scripted(use_pad: bool) -> Array:
 				"action_up":
 					_mouse(MOUSE_BUTTON_LEFT, false) if not use_pad else _pad(JOY_BUTTON_X, false)
 				"defense_down":
-					_key(KEY_SHIFT, true) if not use_pad else _pad(JOY_BUTTON_B, true)
+					_key(KEY_SHIFT, true) if not use_pad else _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 				"defense_up":
-					_key(KEY_SHIFT, false) if not use_pad else _pad(JOY_BUTTON_B, false)
+					_key(KEY_SHIFT, false) if not use_pad else _axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 		await process_frame
 	# Remise à zéro pour la suite.
 	for k in held:

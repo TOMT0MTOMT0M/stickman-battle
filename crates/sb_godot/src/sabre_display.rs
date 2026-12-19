@@ -148,10 +148,10 @@ fn parry_missed_grip() -> Grip {
     }
 }
 
-/// Désarmé : il garde l'épée, main basse, lame vers l'arrière et vers le bas, bras libre qui
-/// part. Jamais confondu avec la préparation haute (pointe en l'air) ni basse (main à la hanche,
-/// lame presque à plat).
-fn disarmed_grip() -> Grip {
+/// Étourdi (désarmé avant la spec 005) : il garde l'épée, main basse, lame vers l'arrière et
+/// vers le bas, bras libre qui part. Jamais confondu avec la préparation haute (pointe en l'air)
+/// ni basse (main à la hanche, lame presque à plat).
+fn stunned_grip() -> Grip {
     Grip {
         far: p(-28.0, -18.0),
         ..grip(p(8.0, 24.0), 115.0)
@@ -199,7 +199,7 @@ fn grip_of(f: &FighterView, airborne: bool, step: u32) -> Grip {
         FighterAction::Recovery => recovery_grip(f.attack_level),
         FighterAction::Parry => parry_grip(),
         FighterAction::ParryMissed => parry_missed_grip(),
-        FighterAction::Disarmed => disarmed_grip(),
+        FighterAction::Stunned => stunned_grip(),
     }
 }
 

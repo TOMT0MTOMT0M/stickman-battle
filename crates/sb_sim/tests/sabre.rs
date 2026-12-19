@@ -26,8 +26,8 @@ impl Draw {
     }
 }
 
-/// A direction kept for a while, jump held, buttons tapped now and then: dashes, parries to
-/// come, rests and every move of the kit happen.
+/// A direction kept for a while, jump held, buttons tapped now and then: dashes, parries on
+/// their own button (spec 005), rests and every move of the kit happen.
 fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     let mut input = last;
     if draw.below(20) == 0 {
@@ -53,8 +53,18 @@ fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     }
     input.action.pressed = draw.below(50) == 0;
     input.defense.pressed = draw.below(25) == 0;
+    input.parry = if draw.below(40) == 0 {
+        PRESSED
+    } else {
+        Button::default()
+    };
     input
 }
+
+const PRESSED: Button = Button {
+    pressed: true,
+    held: true,
+};
 
 /// The inputs of `STEPS` steps for both players, drawn from `seed`.
 fn drawn_inputs(seed: u64) -> Vec<[StepInput; 2]> {
@@ -237,10 +247,11 @@ impl Reader {
         for slot in 0..2 {
             let mut input = draw_input(&mut self.draw, self.last[slot]);
             input.action.pressed = !self.passive && self.draw.below(ACTION_ODDS) == 0;
-            if self.draw.below(PARRY_ODDS) == 0 {
-                input.direction.horizontal = Horizontal::None;
-                input.defense.pressed = true;
-            }
+            input.parry = if self.draw.below(PARRY_ODDS) == 0 {
+                PRESSED
+            } else {
+                Button::default()
+            };
             let me = game.player_view(slot).pos.x;
             let other = game.player_view(1 - slot).pos.x;
             // Close to the other one, out of a passive fight: now and then, stand and attack.
@@ -257,13 +268,19 @@ impl Reader {
                     std::cmp::Ordering::Equal => Horizontal::None,
                 };
             }
-            // Now and then, against an attack in preparation, a parry or a guard at its level.
+            // Now and then, against an attack in preparation, a parry facing the other one (a
+            // parry from behind never parries, spec 005), or a guard at its level.
+            let toward = match game.player_view(1 - slot).pos.x.cmp(&me) {
+                std::cmp::Ordering::Greater => Horizontal::Right,
+                std::cmp::Ordering::Less => Horizontal::Left,
+                std::cmp::Ordering::Equal => Horizontal::None,
+            };
             let other = game.fighter_view(1 - slot);
             if other.action == FighterAction::Preparation {
                 match self.draw.below(REACT_ODDS) {
                     0 => {
-                        input.direction.horizontal = Horizontal::None;
-                        input.defense.pressed = true;
+                        input.parry = PRESSED;
+                        input.direction.horizontal = toward;
                     }
                     1 => {
                         input.direction.vertical = match other.attack_level {
@@ -323,7 +340,7 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the long run, for `SIM_VERSION` 2: checksum of the state after the last
+/// Frozen values of the long run, for `SIM_VERSION` 3: checksum of the state after the last
 /// step, `digest` of the checksums, one per step, and the matches over. The same on Windows and
 /// Linux, in debug and in release (criterion 9).
 ///
@@ -331,7 +348,7 @@ fn digest(sums: &[u64]) -> u64 {
 /// point 9), the failure message of `long_run_is_deterministic_and_frozen` prints the new
 /// values to copy here; the procedure of `SIM_VERSION` then records the frozen replays of
 /// `sb_replay` again, `sabre.sbr` included.
-const FROZEN_SABRE_RUN: (u64, u64, u64) = (0x4e72_2fe9_6bb4_2b59, 0x91f5_6c59_0409_f9b5, 2);
+const FROZEN_SABRE_RUN: (u64, u64, u64) = (0xdb7b_af57_b190_79ae, 0xbd5c_39bb_66a0_8699, 3);
 
 // Critère 9 et tests attendus : deux exécutions identiques de la partie longue (entrées tirées
 // en lisant la partie, mêmes entrées, mêmes sommes, même état) ; les mêmes entrées, passées par
@@ -379,7 +396,7 @@ fn long_run_is_deterministic_and_frozen() {
     assert_eq!(live, end);
 
     assert_eq!(
-        SIM_VERSION, 2,
+        SIM_VERSION, 3,
         "new simulation version: freeze the new values below"
     );
     let actual = (end.game.checksum(), digest(&sums), end.played);

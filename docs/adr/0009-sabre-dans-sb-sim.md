@@ -79,3 +79,10 @@ pub struct MatchView {
 - Facile : `godot-dev` dessine le Sabre à partir de trois vues fixées dès la première tâche, pendant que `sim-dev` écrit les règles. Le prochain jeu ajoute ses vues sans toucher aux autres.
 - Difficile : la signature de `movement::step` change (un paramètre), donc tous ses appels et tests. Le pont doit distinguer les jeux pour lire leurs vues.
 - Risque accepté : les règles que la fiche ne tranche pas sont codées au plus simple et marquées (H) (spec 003, « Questions pour Hugo »). Les changer modifiera les sommes du Sabre : il faudra monter `SIM_VERSION` et réenregistrer tous les fichiers figés, ceux du bac à sable compris (leurs sommes ne bougent pas, mais ils portent la version). Une version par jeu éviterait ce coût ; c'est une question posée à Tom dans la spec 003.
+
+## Note du 19 décembre 2026 (spec 005, tâche 3)
+
+- Point 2 : `FighterAction::Disarmed` devient `FighterAction::Stunned`, même numéro (6). L'attaquant paré est étourdi 30 pas (spec 005, critère 8) ; les vues ne changent pas autrement.
+- Point 4 : la parade a son propre bouton (`parry`, ADR 0013) et s'ouvre sur son appui seulement. Le Sabre ne retire plus Défense de l'entrée du kit quand aucune direction n'est tenue : Défense est toujours le dash du kit. Il la retire au pas où une parade s'ouvre (la parade l'emporte, spec 005 critère 13) et pendant l'étourdissement, où le kit reçoit le reste de l'entrée (l'étourdi se déplace et saute). Le temps mort du dash donne toujours l'entrée vide.
+- Point 5 : l'ouverture d'une parade est décidée avant le kit, d'après l'état neutre que le pas atteindra ; elle prend effet avec les autres actions du Sabre, après les deux déplacements. L'ordre du pas ne change pas.
+- Point 9 : `SIM_VERSION` passe à 3 (procédure de l'ADR 0002).

@@ -166,7 +166,7 @@ func _suite(pad: bool) -> Array:
 			_key(KEY_SPACE, down)
 	var dash := func(down: bool) -> void:
 		if pad:
-			_pad_button(JOY_BUTTON_B, down)
+			_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0 if down else 0.0)
 		else:
 			_key(KEY_SHIFT, down)
 	for i in 160:
