@@ -47,7 +47,7 @@ Le tri est fait sur des mesures : attaque à moins de 15 ms quand c'est possible
 | Saut, atterrissage, dash | `saut_1..3`, `atterrissage_1..3`, `dash_1..2` | Non : il manque les signaux, sûrs sous rollback (ADR 0011) |
 | Décompte, départ, fin de manche | `decompte`, `depart`, `fin_de_manche` | Non |
 | Objectif (Parkour) | `objectif.wav` | Non |
-| Menus (déplacement, valider, retour) | `menu_deplacement`, `menu_valider`, `menu_retour` | Non |
+| Menus (déplacement, valider, retour) | `menu_deplacement`, `menu_valider`, `menu_retour` | Oui (`MenuRoot`, 19 décembre 2026) |
 
 Si un fichier manque, `main.gd` garde le son produit par le code.
 
