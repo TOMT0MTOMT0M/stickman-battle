@@ -504,8 +504,8 @@ fn whole_match() -> (Vec<Vec<StepInput>>, usize) {
 
 // Critère 40, match entier : deux `DuelSession` en mémoire, retard de 3 tours et 10 % de perte,
 // jouent un match de Sabre jusqu'à `Over`, avec les vérifications des critères 31, 32 et 34.
-// Spec 005, critère 20 : le match confirmé traverse les règles finales, et chaque bout a des
-// rollbacks qui traversent une touche et son invincibilité.
+// Spec 005, critère 20 : le match confirmé traverse les règles finales, et au moins un des deux
+// bouts a des rollbacks qui traversent une touche et son invincibilité.
 #[test]
 fn a_sabre_match_is_played_to_the_end_between_two_sessions() {
     let context = "Sabre, delay 3 tours, loss 10 %";
