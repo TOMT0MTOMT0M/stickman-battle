@@ -138,7 +138,9 @@ impl PeerSet {
         })
     }
 
-    /// The set of one peer: a duel.
+    /// The set of one peer: a duel. The Steam socket builds every set, a duel's included, with
+    /// `new` (`steam::socket_peers`).
+    #[cfg(test)]
     pub(crate) fn one(peer: PeerId) -> Self {
         Self::new(&[peer]).expect("one identifier is a set")
     }
@@ -149,7 +151,12 @@ impl PeerSet {
     }
 
     pub(crate) fn contains(&self, peer: PeerId) -> bool {
-        self.peers.binary_search(&peer).is_ok()
+        self.position(peer).is_some()
+    }
+
+    /// Rank of `peer` in `peers()`, or `None` if it is not in the set.
+    pub(crate) fn position(&self, peer: PeerId) -> Option<usize> {
+        self.peers.binary_search(&peer).ok()
     }
 
     pub(crate) fn stats(&self) -> TransportStats {
@@ -377,6 +384,19 @@ pub(crate) mod tests {
             PeerSet::new(&[peers[2], B, peers[2]]).err(),
             Some(PeerSetError::Repeated(peers[2]))
         );
+    }
+
+    // Rang d'un pair dans l'ensemble trié (spec 006, tâche 9 : le socket Steam y range
+    // l'identité Steam de chaque pair) ; rien pour un identifiant hors de l'ensemble.
+    #[test]
+    fn a_peer_has_its_rank_in_the_sorted_set() {
+        let set = PeerSet::new(&seven()).unwrap();
+        for (rank, &peer) in set.peers().iter().enumerate() {
+            assert_eq!(set.position(peer), Some(rank));
+        }
+        assert_eq!(set.position(C), None);
+        assert_eq!(PeerSet::one(B).position(B), Some(0));
+        assert_eq!(PeerSet::one(B).position(C), None);
     }
 
     // À l'envoi, à N : chaque pair de l'ensemble reçoit ses octets ; un identifiant hors de

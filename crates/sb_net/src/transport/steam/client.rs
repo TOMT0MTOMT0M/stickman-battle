@@ -8,33 +8,36 @@
 //!   `SteamGameId` du processus (`std::env::set_var`, dans `steamworks`).
 //! - **Transport** (`SteamPeerSocket`) : `ISteamNetworkingMessages`, envoi non fiable sans
 //!   attente (`UNRELIABLE_NO_NAGLE`) avec relance d'une session cassée
-//!   (`AUTO_RESTART_BROKEN_SESSION`), canal 0, un seul pair. `run_callbacks` à chaque
-//!   `receive_all_messages`, donc à chaque `poll` de GGRS : c'est là que les demandes de session
-//!   arrivent. Seule celle du pair attendu est acceptée ; toute autre est refusée et comptée.
-//!   Format, limites, compteurs et filtrage par expéditeur : `wire::PeerSet`, ici réduit à un
-//!   seul pair (un socket pour N − 1 pairs : spec 006, tâche 9).
+//!   (`AUTO_RESTART_BROKEN_SESSION`), canal 0, de 1 à 7 pairs : un seul socket pour les N − 1
+//!   autres joueurs d'un groupe (spec 006, tâche 9), car le rappel des demandes de session est
+//!   unique. `run_callbacks` à chaque `receive_all_messages`, donc à chaque `poll` de GGRS :
+//!   c'est là que les demandes de session arrivent. Seules celles des pairs de la liste sont
+//!   acceptées ; toute autre est refusée et comptée (`SessionGate`). Format, limites, compteurs
+//!   et filtrage par expéditeur : `wire::PeerSet`. À un seul pair, rien ne change depuis la
+//!   spec 003.
 //!
 //! Rien ici n'est exécuté par la CI (ADR 0012, conséquences) : elle compile seulement, avec la
 //! feature `steam`. La correspondance des erreurs et les drapeaux d'envoi ont des tests, lancés
-//! en local seulement (`cargo test -p sb_net --features steam`). Le reste, dont le refus de la
-//! demande de session d'un tiers, se vérifie à la main (`tests/steam_by_hand.rs`).
+//! en local seulement (`cargo test -p sb_net --features steam`). La décision sur les demandes
+//! de session et la table des pairs sont testées sans Steam (`steam.rs`) ; leur branchement sur
+//! Steam, dont le refus de la demande de session d'un tiers, se vérifie à la main
+//! (`tests/steam_by_hand.rs`).
 //!
 //! Limites connues : le rappel des demandes de session est enregistré pour toute la vie du
 //! client Steam (`steamworks` oublie sa poignée) ; un nouveau socket le remplace, et un socket
-//! détruit le laisse en place, toujours limité à l'ancien pair. Un adversaire malveillant peut
+//! détruit le laisse en place, toujours limité aux anciens pairs. Un adversaire malveillant peut
 //! faire tomber le jeu par le décodage des entrées de GGRS (ADR 0012, risque noté).
 
 use std::fmt;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use ggrs::{Message, NonBlockingSocket};
 use steamworks::networking_messages::NetworkingMessages;
 use steamworks::networking_types::{NetworkingIdentity, SendFlags};
 use steamworks::{Client, SteamAPIInitError, SteamId};
 
-use super::{STEAM_APP_ID, accepts_session};
+use super::{STEAM_APP_ID, SessionGate, SocketPeersError, room_peer_ids, socket_peers};
 use crate::PeerId;
+use crate::transport::pairing::RoomPairing;
 use crate::transport::wire::{MAX_PACKETS_PER_RECEIVE, PeerSet, TransportStats};
 
 /// Steam channel of every message of a duel.
@@ -123,27 +126,53 @@ impl SteamClient {
     /// A socket to `peer` (its 64-bit Steam identifier) for a `DuelSession`, accepting session
     /// requests from it only. Replaces the session request handling of any earlier socket.
     pub fn socket(&self, peer: PeerId) -> Result<SteamPeerSocket, SteamError> {
-        if peer == self.local_id() {
-            return Err(SteamError::SelfAsPeer(peer));
-        }
+        self.socket_to(&[peer])
+    }
+
+    /// One socket to the other players of `room` (1 to 7 peers, spec 006, task 9), for a
+    /// session of `room.players()` players: session requests are accepted from them only, and
+    /// packets from anyone else are dropped and counted. Replaces the session request handling
+    /// of any earlier socket. Error: `room` was computed for another player than the one logged
+    /// in (`SelfAsPeer`, with the local identifier).
+    ///
+    /// # Panics
+    ///
+    /// If `room.peers` is not 1 to 7 distinct identifiers, which `RoomPairing::new` never gives.
+    pub fn room_socket(&self, room: &RoomPairing) -> Result<SteamPeerSocket, SteamError> {
+        self.socket_to(&room_peer_ids(room))
+    }
+
+    /// The socket to `peers`, in any order. Steam is called only once the list is checked.
+    fn socket_to(&self, peers: &[PeerId]) -> Result<SteamPeerSocket, SteamError> {
+        let link = match socket_peers(self.local_id(), peers) {
+            Ok(link) => link,
+            Err(SocketPeersError::Local(local)) => return Err(SteamError::SelfAsPeer(local)),
+            Err(SocketPeersError::Invalid(error)) => {
+                panic!("not a list of 1 to 7 distinct peers: {error:?}")
+            }
+        };
+        let identities = link
+            .peers()
+            .iter()
+            .map(|peer| NetworkingIdentity::new_steam_id(SteamId::from_raw(peer.0)))
+            .collect();
+        let gate = SessionGate::new(link.peers());
+        let in_callback = gate.clone();
         let messages = self.client.networking_messages();
-        let refused = Arc::new(AtomicU64::new(0));
-        let refused_in_callback = Arc::clone(&refused);
         messages.session_request_callback(move |request| {
             let remote = request.remote().steam_id().map(|id| PeerId(id.raw()));
-            if accepts_session(peer, remote) {
+            if in_callback.admit(remote) {
                 request.accept();
             } else {
-                refused_in_callback.fetch_add(1, Ordering::Relaxed);
                 request.reject();
             }
         });
         Ok(SteamPeerSocket {
             client: self.client.clone(),
-            identity: NetworkingIdentity::new_steam_id(SteamId::from_raw(peer.0)),
             messages,
-            link: PeerSet::one(peer),
-            refused,
+            identities,
+            link,
+            gate,
         })
     }
 }
@@ -153,43 +182,55 @@ impl SteamClient {
 pub struct SteamStats {
     /// The counters shared by every transport (`receive_failed` stays at 0).
     pub traffic: TransportStats,
-    /// Session requests from someone else than the peer: refused.
+    /// Session requests from someone else than the peers: refused.
     pub refused_sessions: u64,
 }
 
-/// A `NonBlockingSocket<PeerId>` over the Steam relay to one peer, given to a `DuelSession`.
+/// A `NonBlockingSocket<PeerId>` over the Steam relay to 1 to 7 peers, given to a session: one
+/// peer for a duel, the other players of a group (spec 006, task 9).
 pub struct SteamPeerSocket {
     client: Client,
     messages: NetworkingMessages,
-    identity: NetworkingIdentity,
-    /// Always one peer: `identity` is the only one sent to.
+    /// The Steam identity of each peer, in the order of `link.peers()`.
+    identities: Vec<NetworkingIdentity>,
+    /// The peers, the only ones sent to and read from.
     link: PeerSet,
-    /// Written by the session request callback, during `run_callbacks`.
-    refused: Arc<AtomicU64>,
+    /// Shares its count with the session request callback, which writes it during
+    /// `run_callbacks`.
+    gate: SessionGate,
 }
 
 impl SteamPeerSocket {
-    /// The peer, by its 64-bit Steam identifier.
+    /// The peer of a duel, by its 64-bit Steam identifier; in a group, the smallest peer.
     pub fn peer(&self) -> PeerId {
         self.link.peers()[0]
+    }
+
+    /// The peers, by their 64-bit Steam identifier, sorted.
+    pub fn peers(&self) -> &[PeerId] {
+        self.link.peers()
     }
 
     pub fn stats(&self) -> SteamStats {
         SteamStats {
             traffic: self.link.stats(),
-            refused_sessions: self.refused.load(Ordering::Relaxed),
+            refused_sessions: self.gate.refused(),
         }
     }
 }
 
 impl NonBlockingSocket<PeerId> for SteamPeerSocket {
     fn send_to(&mut self, msg: &Message, addr: &PeerId) {
-        let Some(bytes) = self.link.outgoing(msg, *addr) else {
+        // `outgoing` est toujours appelé : c'est lui qui compte un pair inconnu. Il ne rend des
+        // octets que pour un pair de l'ensemble, qui a donc un rang.
+        let (Some(rank), Some(bytes)) = (self.link.position(*addr), self.link.outgoing(msg, *addr))
+        else {
             return;
         };
+        let identity = self.identities[rank].clone();
         let accepted = self
             .messages
-            .send_message_to_user(self.identity.clone(), SEND_FLAGS, bytes, CHANNEL)
+            .send_message_to_user(identity, SEND_FLAGS, bytes, CHANNEL)
             .is_ok();
         self.link.sent(accepted);
     }
