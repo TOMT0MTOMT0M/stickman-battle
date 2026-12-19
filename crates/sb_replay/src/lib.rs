@@ -14,6 +14,8 @@
 //! et les textes français publics des refus (`message_fr`).
 //! Spec 007, tâche 3 (ADR 0017) : le lecteur de fantôme ([`Ghost`], [`GhostStatus`]) sur le rejeu
 //! gardé contre les paniques, et [`Playback::into_replay`].
+//! Spec 007, tâche 4 (ADR 0017) : le rejeu de vérification ([`verify_replay`],
+//! [`verify_replay_with`], [`VerifiedRun`]) sur ce même rejeu gardé.
 
 mod check;
 mod error;
@@ -25,6 +27,7 @@ mod playback;
 mod recorder;
 mod refusal;
 mod text;
+mod verify;
 
 pub use check::{CheckReport, CheckStatus, USAGE, check_replay_bytes, replay_check};
 pub use error::{BuildError, PlaybackError, RecordError, ReplayError};
@@ -41,6 +44,7 @@ pub use playback::{
 pub use recorder::Recorder;
 pub use refusal::{Limits, Refusal};
 pub use text::{REFERENCE_TEXT_INTERVAL, TextError, TextReplay, shifted_reference_inputs};
+pub use verify::{VerifiedRun, verify_replay, verify_replay_with};
 
 /// Version of the replay file format (ADR 0008).
 pub const FORMAT_VERSION: u16 = 1;
