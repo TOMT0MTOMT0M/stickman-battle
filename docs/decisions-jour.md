@@ -132,3 +132,27 @@ Tom a demandé les animations souples de base, et un réglage de debug pour choi
 | Garde-fou de la boîte : un point qui sortirait est ramené au bord (jamais une pose clé) | `fit_in_box`, `anim_kit.rs` | Décaler et tasser le corps comme les fiches |
 | Laissés de côté : accents (poussée, réception, fente), inertie des extrémités, buste et hanche propres au Sabre (les fiches les décrivent pour des poses que le dépôt n'a pas) | spec 004, « Hors périmètre » | À reprendre avec l'anneau d'historique et les poses du Sabre de Hugo |
 
+
+# Spec 005 (retours du premier duel), 19 décembre 2026, en autonomie
+
+Tom a demandé de finir la spec 005 sans attendre. Pour chaque question encore ouverte pour Hugo, le choix marqué (P) dans la spec est pris, provisoire. Aucune autre question de game design n'est tranchée : ce que la spec ne dit pas est codé au plus simple et listé ici pour Hugo.
+
+## Choix (P) de la spec, pris tels quels
+
+| Question de la spec | Choix provisoire (P) | Alternative |
+|---|---|---|
+| Question 3, critère 8 : l'étourdi peut-il bouger ? | Il peut se déplacer et sauter ; il ne peut ni attaquer, ni parer, ni dasher. **Attention** : la spec écrit « comme le désarmé d'aujourd'hui », mais le désarmé d'avant était immobile (kit à l'entrée vide). Le texte (P) est suivi à la lettre ; conséquence : le contre après une parade n'est plus garanti, l'étourdi peut fuir | Figé sur place 30 pas, contre garanti comme le dit la fiche |
+| Question 5, critère 12 : manette | Parade sur B, dash sur la gâchette droite (seuil 0,5) | Autres boutons |
+| Critère 13 : parade et dash pressés au même pas | La parade l'emporte, le dash ne part pas | Le dash l'emporte |
+
+## Tâches 3 et 6 : points que la spec ne tranche pas, codés au plus simple
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| « Jamais de dos » | Le défenseur pare seulement s'il regarde dans le sens opposé à l'attaquant **et** vers lui ; au même x avec des regards opposés, il pare. Le seul sens des regards ne suffisait pas pour le cas limite « dos à dos » de la spec | Seulement les sens des regards |
+| Parade refusée et dash au même pas | Le dash n'est supprimé que si la parade s'ouvre vraiment ; si elle est refusée (pendant sa propre attaque par exemple), le dash part | Dash toujours supprimé |
+| Action et parade au même pas | L'attaque part, comme le choix (H) d'avant | La parade part |
+| « Dash en cours » pour refuser la parade | Un pas où le dash était encore actif au début du pas ; un dash-saut compte | — |
+| Fenêtre de parade déjà ouverte, puis dash | Le dash reste libre ; la fenêtre pare pendant le dash mais pas pendant son temps mort (comme avant) | Dash interdit pendant la fenêtre |
+| Attaquant paré en plein dash | Son dash s'arrête net (comme avant) | Le dash se finit |
+| Ancienne commande | Clic droit et B faisaient aussi Défense : ils ne font plus que la parade. Une commande = une action | — |
