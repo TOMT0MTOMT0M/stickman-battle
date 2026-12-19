@@ -4,8 +4,8 @@
 //! long, écart à un point de contrôle, panique de la simulation.
 //!
 //! L'ordre des variantes est celui des contrôles : taille, format, nombre de pas, création de la
-//! relecture, pas rejoués. Les variantes `Diverged` et `Panicked` ne sont produites par aucun
-//! code de cette tâche : le rejeu gardé arrive avec la tâche 3.
+//! relecture, pas rejoués. Les variantes `Diverged` et `Panicked` viennent du rejeu gardé du
+//! fantôme (tâche 3, [`crate::GhostStatus::refusal`]).
 //!
 //! [`Limits`] n'a pas de valeur par défaut : les limites d'un fichier reçu d'ailleurs attendent
 //! Tom (spec 007, T12). [`Limits::UNLIMITED`] n'ajoute rien au plafond de 24 h de la relecture.
