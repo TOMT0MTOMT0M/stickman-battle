@@ -483,9 +483,14 @@ func _walk(label: String, mode: String, controls: Array[Control]) -> int:
 		for c in controls:
 			unique = unique and seen.count(c) == 1
 		_check(unique, "%s: Tab reaches every control once in %d presses" % [label, controls.size() - 1])
+		var last: Control = seen[-1]
 		await _key(KEY_TAB)
-		if _focus() == start:
-			_note("Tab wraps from the last control to the first (WRAP_FOCUS only governs the arrows and the pad)")
+		_check(_focus() == last, "%s: Tab stops on the last control (WRAP_FOCUS is %s)" % [label, MenuStack.WRAP_FOCUS])
+		for k in controls.size() - 1:
+			await _key(KEY_TAB, true)
+		_check(_focus() == start, "%s: Shift+Tab walks back to the first control in %d presses" % [label, controls.size() - 1])
+		await _key(KEY_TAB, true)
+		_check(_focus() == start, "%s: Shift+Tab stops on the first control" % label)
 	return reached
 
 
@@ -537,14 +542,6 @@ func _back(label: String, mode: String, ctx: Dictionary) -> String:
 	await _cancel(mode)
 	await process_frame
 	var closed: bool = not is_instance_valid(screen) or not screen.is_inside_tree()
-	if not closed and id == &"game_over":
-		# By design (task 9): the end prompt has one button, back does not leave the game. It is the
-		# only screen of the list where ui_cancel does nothing and it is not the root: a finding.
-		_note("FINDING game_over: ui_cancel (Escape, B) does not close it; the Back button is the way out")
-		var button := _focus()
-		await _activate(mode, button)
-		await process_frame
-		closed = not is_instance_valid(screen) or not screen.is_inside_tree()
 	_check(closed, "%s: back closes the screen" % label)
 	_check_after_back(label, ctx)
 	# Again, down to the root: no more presses than the depth, and nothing more on the root.
@@ -610,9 +607,16 @@ func _start_closes(label: String) -> void:
 
 
 ## The mouse way back: each button that is not a launch is clicked on a fresh screen; a right click
-## too. A screen with no way back is a finding (not corrected here), except the root.
+## too. Every screen but the root must close with the right click (the root is never left by it).
 func _mouse_back(label: String, id: StringName, button_paths: Array[NodePath]) -> void:
 	if id == MenuScreens.ROOT:
+		var root_ctx := await _context(id, "mouse")
+		if not root_ctx.is_empty():
+			await _click(Vector2(1900.0, 540.0), MOUSE_BUTTON_RIGHT)
+			await _frames(2)
+			var ids := _ids(root_ctx["menu"])
+			_check(ids.size() > 0 and ids[0] == MenuScreens.ROOT, "%s: a right click does not leave the root (%s)" % [label, ids])
+			await _close(root_ctx["menu"])
 		return
 	var ways: Array[String] = []
 	for path in button_paths:
@@ -633,8 +637,11 @@ func _mouse_back(label: String, id: StringName, button_paths: Array[NodePath]) -
 	if not ctx.is_empty():
 		await _click(Vector2(1900.0, 540.0), MOUSE_BUTTON_RIGHT)
 		await _frames(2)
-		if not is_instance_valid(ctx["screen"]) or not ctx["screen"].is_inside_tree():
+		var closed: bool = not is_instance_valid(ctx["screen"]) or not ctx["screen"].is_inside_tree()
+		_check(closed, "%s: a right click closes the screen" % label)
+		if closed:
 			ways.append("right click")
+			_check_after_back("%s: right click" % label, ctx)
 		await _close(ctx["menu"])
 	# A click in the void does nothing (criterion 9; the root screen is any-key, so it is skipped).
 	var void_ctx := await _context(id, "mouse")
@@ -644,11 +651,8 @@ func _mouse_back(label: String, id: StringName, button_paths: Array[NodePath]) -
 		_check(is_instance_valid(void_ctx["screen"]) and void_ctx["screen"].is_inside_tree() and _ids(void_ctx["menu"]) == void_ctx["before"],
 				"%s: a click in the void does nothing" % label)
 		await _close(void_ctx["menu"])
-	if ways.is_empty():
-		_note("FINDING %s: no way back with the mouse alone (no button, no right click closes it)" % id)
-		cells[id]["mouse"] += " no back"
-	else:
-		cells[id]["mouse"] += " back:" + "+".join(ways)
+	_check(not ways.is_empty(), "%s: there is a way back with the mouse alone" % label)
+	cells[id]["mouse"] += " back:" + "+".join(ways)
 
 
 func _print_table() -> void:

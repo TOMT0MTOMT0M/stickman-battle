@@ -8,7 +8,7 @@ const MenuScreens := preload("res://menus/menu_screens.gd")
 const MenuScreen := preload("res://menus/menu_screen.gd")
 
 ## One setting for the edges of every screen (criterion 7): true = the focus wraps from the last
-## control to the first and back, false = it stops. PROVISIONAL, the value waits for Hugo (H3).
+## control to the first and back, false = it stops. It governs the arrows, the D-pad and Tab. PROVISIONAL, the value waits for Hugo (H3).
 const WRAP_FOCUS := false
 
 signal changed
@@ -133,7 +133,7 @@ func _focus_initial(screen: Control) -> void:
 	target.grab_focus()
 
 
-## Applies WRAP_FOCUS to the top and bottom of a screen (first and last focusable control in tree
+## Applies WRAP_FOCUS (neighbours up and down, Tab and Shift+Tab) to the top and bottom of a screen (first and last focusable control in tree
 ## order). Godot's own search is kept between them. What this stack set before is cleared first,
 ## so a control that stopped being an edge is a normal control again.
 func _apply_edges(entry: Dictionary) -> void:
@@ -143,6 +143,8 @@ func _apply_edges(entry: Dictionary) -> void:
 		if is_instance_valid(control):
 			control.focus_neighbor_top = NodePath()
 			control.focus_neighbor_bottom = NodePath()
+			control.focus_next = NodePath()
+			control.focus_previous = NodePath()
 	set_before.clear()
 	var list := MenuScreen.focusables(screen)
 	if list.is_empty():
@@ -152,8 +154,12 @@ func _apply_edges(entry: Dictionary) -> void:
 	if WRAP_FOCUS:
 		first.focus_neighbor_top = first.get_path_to(last)
 		last.focus_neighbor_bottom = last.get_path_to(first)
+		first.focus_previous = first.get_path_to(last)
+		last.focus_next = last.get_path_to(first)
 	else:
 		first.focus_neighbor_top = first.get_path_to(first)
 		last.focus_neighbor_bottom = last.get_path_to(last)
+		first.focus_previous = first.get_path_to(first)
+		last.focus_next = last.get_path_to(last)
 	set_before.append(first)
 	set_before.append(last)

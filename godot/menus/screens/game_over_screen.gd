@@ -27,7 +27,19 @@ func _ready() -> void:
 	_text.add_theme_font_size_override("font_size", SIZE_TEXT)
 	_back.add_theme_font_override("font", bold)
 	_back.add_theme_font_size_override("font_size", SIZE_BUTTON)
-	_back.pressed.connect(func(): menu.leave_game())
+	_back.pressed.connect(_leave)
+
+
+## Escape, B and the right click do what the button does (one press, echoes ignored). The stack
+## cannot pop its last screen, so back is handled here.
+func _unhandled_input(event: InputEvent) -> void:
+	if is_visible_in_tree() and event.is_action_pressed(&"ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_leave()
+
+
+func _leave() -> void:
+	menu.leave_game()
 
 
 func initial_focus() -> Control:
