@@ -272,3 +272,18 @@ Pas dans la CI : `godot/tests/room_udp_test.gd` n'est pas dans la liste de `scri
 | Nom par défaut daté de l'horloge du système (comme les replays), jamais dans le contenu | `ReportPlan::path` | Numéro d'ordre dans le dossier |
 | Test à 8 hôtes hors CI (question T4 de la spec : `godot-smoke.sh` non touché) | `scripts/ci/godot-smoke.sh` | L'ajouter avec `timeout` comme `duel_udp_test.gd` |
 | Script : ports consécutifs depuis `ROOM_BASE_PORT` (47200), garde-fou `ROOM_TIMEOUT` ; un port pris laisse l'instance en jeu local jusqu'au garde-fou | `scripts/dev/room-local.sh` | Sonder des ports libres (pas simple en Bash) |
+
+
+# Spec 006, suite de la tâche 7 : déconnexion signalée par un pair avant l'événement, 19 décembre 2026, en autonomie
+
+**Défaut** (troisième ajout de `docs/specs/006-experience-deconnexion.md`) : à 3 joueurs ou plus, un survivant pouvait lire la déconnexion d'un troisième dans les entrées d'un pair avant son propre événement `Disconnected`, et s'arrêter sur l'erreur `UnreadDisconnection` au lieu de l'état `Disconnected` (option 3 : fin pour tout le groupe, le bon joueur nommé).
+
+**Correction** (`crates/sb_net/src/session.rs`) : la décision est isolée dans `unread_disconnection` (nombre de joueurs, statuts des entrées des requêtes, déconnexions déjà lues → issue). Groupe : la session finit comme à la lecture de l'événement, sans exécuter les requêtes. Duel : garde-fou inchangé.
+
+| Point | Choix technique provisoire | Alternative |
+|---|---|---|
+| Plusieurs joueurs signalés au même appel | Tous dans `disconnected()`, l'état nomme le plus petit emplacement (même règle que plusieurs événements au même appel) | Le premier vu dans les requêtes |
+| Entrée déconnectée d'un joueur déjà lu, dans un groupe | Garde-fou `UnreadDisconnection` conservé (impossible : rien n'est exécuté après une déconnexion lue) | La traiter comme une fin `Disconnected` |
+| Preuve | Tests unitaires de la décision seule et de son effet sur une session (`end_disconnected`) ; le chemin de bout en bout suit l'horloge réelle de GGRS, aucun test de la suite ne l'attend | Un test sur le maillage en mémoire avec les délais réels de GGRS (fragile en CI, comme la PR 84) |
+
+**Non prouvé par la suite** : qu'une session à 3 machines ou plus finisse bien en `Disconnected` par ce chemin. Vu en local, hors suite (essai décrit dans le troisième ajout, 6 réglages sur 9 : B `Failed` avant, `Disconnected { slot: 0 }` après ; les 3 autres paniquent dans GGRS). À voir entre machines réelles (relevé des compteurs : `state disconnected`, pas `failed`). Le même essai montre une panique de GGRS 0.13.0 chez la machine qui déclare, quand la dernière entrée du déclaré précède d'une image l'image courante : hors de portée de la `Session`, à garder pour la question d'une copie corrigée de GGRS.
