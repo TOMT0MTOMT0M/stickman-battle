@@ -302,4 +302,4 @@ Critère 19, mesure affichée sans limite affirmée : `cargo test -p sb_replay -
 | Fantôme, passage complet de 2 700 pas, un `advance_to` par pas | 3,6 ms | 2,7 ms | 28,0 ms | 17,2 ms |
 | Un pas de fantôme (`advance_to(step + 1)`), médiane sur 81 000 pas (8 100 en debug) | 1,2 µs | 0,9 µs | 9,3 µs | 5,9 µs |
 
-Ce que le test affirme, sans horloge : le résultat de chaque vérification, le statut `Finished` et la somme finale du fantôme, et son compteur `simulated_steps` (exactement 2 700 pas par passage). Un pas de fantôme à 8 joueurs reste très loin d'une image de 16,7 ms, et la vérification d'un essai de 45 s tient en quelques millisecondes, comme l'annonçait l'ADR 0008 pour 3 600 pas.
+Ce que le test affirme, sans horloge : le résultat de chaque vérification, le statut `Finished` et la somme finale du fantôme, et son compteur `simulated_steps` (exactement 2 700 pas par passage). La durée d'un pas est prise avec un chronomètre par pas : elle inclut son coût et sa résolution (100 ns sous Windows). Aucune limite n'est tirée de ces chiffres : le budget reste à fixer par Tom.

@@ -261,6 +261,7 @@ fn a_single_changed_input_is_refused_or_verified_as_the_direct_simulation_says()
         println!("criterion 14: {file}: {refused} refused, {accepted} verified");
         assert_eq!(refused + accepted, SINGLE_CHANGES, "{file}");
         assert!(refused > 0, "{file}: some changes must change the game");
+        assert!(accepted > 0, "{file}: some changes must be absorbed");
     }
 }
 
