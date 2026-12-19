@@ -1,6 +1,6 @@
 # 007 — Jalon 5 : Parkour et records
 
-> **Statut** : écrite en autonomie le 19 décembre 2026 par l'architecte. **Pas encore validée par Tom ni par Hugo.** Exception décidée par Tom : le jalon 4 n'est pas « fini » (les règles du Roi attendent Hugo), on prépare quand même le jalon 5. Seule la **piste technique** (tâches 1 à 6, `sb_replay` seulement, aucune décision de game design) peut partir avant la validation. Tout le reste attend la validation de cette spec et les réponses de Hugo. Aucun choix provisoire n'est pris à sa place : un critère qui dépend d'une question ouverte est marqué « attend Hn » ou « attend Tn » et n'est pas codé avant la réponse.
+> **Statut** : écrite en autonomie le 19 décembre 2026 par l'architecte. **Validée par Tom le 19 décembre 2026** ; les questions pour Hugo restent ouvertes, et la piste design les attend. Exception décidée par Tom : le jalon 4 n'est pas « fini » (les règles du Roi attendent Hugo), on prépare quand même le jalon 5. Seule la **piste technique** (tâches 1 à 6, `sb_replay` seulement, aucune décision de game design) peut partir avant la validation. Tout le reste attend la validation de cette spec et les réponses de Hugo. Aucun choix provisoire n'est pris à sa place : un critère qui dépend d'une question ouverte est marqué « attend Hn » ou « attend Tn » et n'est pas codé avant la réponse.
 
 ## But
 
@@ -277,7 +277,11 @@ Chaque critère cité attend la réponse ; rien n'est décidé à ta place.
 
 ## Réponses de Tom (19 décembre 2026)
 
-Tom a accepté toutes les recommandations de Claude. Restent ouvertes : 1 (validation de la spec), 11 (le concours : nombre de PC et de comptes, date), 13 (relecture des ADR 0008 et 0012).
+Tom a accepté toutes les recommandations de Claude.
+
+- **1** : spec validée.
+- **11** : le concours est remis à plus tard.
+- **13** : relecture des ADR 0008 et 0012 mise de côté.
 
 - **2** : pas de classement dans l'app de test 480 (public, partagé, rien ne s'y efface). Pour le concours entre potes, les records passent par un échange de fichiers de replay, sans Steam. Le classement Steam attend notre propre identifiant d'application.
 - **3** : « affronter le fantôme d'un pote » par Steam est reporté ; pas d'appel direct à `steamworks-sys`.

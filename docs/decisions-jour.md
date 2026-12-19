@@ -428,7 +428,7 @@ Trois écrans de développement, ouverts depuis l'écran de lancement : `duel_st
 
 # Réponses de Tom aux specs 007 et 008, 19 décembre 2026
 
-Tom a accepté toutes les recommandations de Claude sur les questions pour Tom des specs 007 et 008. Le détail est écrit en fin de chaque spec, section « Réponses de Tom ». Les deux specs restent « pas encore validées » : la validation elle-même est une question encore ouverte.
+Tom a accepté toutes les recommandations de Claude sur les questions pour Tom des specs 007 et 008. Le détail est écrit en fin de chaque spec, section « Réponses de Tom ». **Tom valide les specs 007 et 008** (les questions pour Hugo restent ouvertes). Relecture des ADR 0008, 0012 et 0018 mise de côté ; pas de relecture réseau en plus pour la tâche 9 ; essais à plusieurs PC remis à plus tard. **T-A** : on garde le retour au menu après une désynchronisation ou une erreur de session (déjà codé, PR 104) ; une panique en ligne reçoit la même invite, car le pont la note aussi `failed`.
 
 - **Spec 008** : tests de menus dans le smoke de la CI ; menu derrière `--menu` jusqu'à la fin du jalon 6 ; lobbies dans une spec 009 ; police de repli ; zone 16:9 vérifiée aussi en 1280 × 800 ; `--windowed` de Godot pour le développement ; touches de développement inchangées ; collage à la manette suffisant.
 - **Spec 007** : pas de classement dans l'app 480, concours par échange de fichiers de replay ; fantôme d'un pote par Steam reporté ; arrondi vers le bas ; parcours compilés ; temps lu par le jeu, contrat inchangé ; Parkour = jeu 3.

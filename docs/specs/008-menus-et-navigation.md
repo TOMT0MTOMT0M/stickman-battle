@@ -1,6 +1,6 @@
 # 008 — Menus et navigation (début du jalon 6)
 
-> **Statut** : écrite en autonomie le 19 décembre 2026 par l'architecte. **Pas encore validée par Tom ni par Hugo.** Exception décidée par Tom le 19 décembre 2026 : les jalons 4 et 5 ne sont pas « finis » (les règles du Roi et la piste design du Parkour attendent Hugo, absent jusqu'au lundi 21 décembre 2026), on prépare quand même les menus du jalon 6. Seule la **piste technique** (tâches 1 à 12, aucune décision de game design, contenu provisoire et remplaçable) peut partir avant la validation. Tout le reste attend la validation de cette spec et les réponses de Hugo. Aucun choix provisoire n'est pris à sa place : un critère qui dépend d'une question ouverte est marqué « attend Hn » ou « attend Tn » et n'est pas codé avant la réponse. Chaque PR fusionnée sans Hugo est ajoutée à `docs/a-relire-hugo.md`.
+> **Statut** : écrite en autonomie le 19 décembre 2026 par l'architecte. **Validée par Tom le 19 décembre 2026** ; les questions pour Hugo restent ouvertes. Exception décidée par Tom le 19 décembre 2026 : les jalons 4 et 5 ne sont pas « finis » (les règles du Roi et la piste design du Parkour attendent Hugo, absent jusqu'au lundi 21 décembre 2026), on prépare quand même les menus du jalon 6. Seule la **piste technique** (tâches 1 à 12, aucune décision de game design, contenu provisoire et remplaçable) peut partir avant la validation. Tout le reste attend la validation de cette spec et les réponses de Hugo. Aucun choix provisoire n'est pris à sa place : un critère qui dépend d'une question ouverte est marqué « attend Hn » ou « attend Tn » et n'est pas codé avant la réponse. Chaque PR fusionnée sans Hugo est ajoutée à `docs/a-relire-hugo.md`.
 
 > **Choix de départ pris le 19 décembre 2026 pour lancer la piste technique** (Tom a demandé de la lancer sans attendre ; chacun est réversible et reste une question ouverte ci-dessous) : T2 : `main.tscn` reste la scène principale, le menu ne s'ouvre qu'avec l'argument `--menu`, la CI n'est pas modifiée et les tests de menus se lancent à la main. T4 : police de repli de Godot, barre d'aide en texte, aucun fichier de police ajouté. T5 : l'interface reste dans la zone 16:9. T6 : catalogue de textes dès maintenant, français seul. T7 : les touches de développement ne changent pas. T10 : captures rangées dans `docs/menus/`. T12 : l'ADR part en « Proposé » et les tâches suivantes n'attendent pas sa relecture.
 
@@ -272,7 +272,12 @@ Chaque critère cité attend la réponse ; rien n'est décidé à ta place.
 
 ## Réponses de Tom (19 décembre 2026)
 
-Tom a accepté toutes les recommandations de Claude. Restent ouvertes : 1 (validation de la spec), 9 (date et joueurs de l'essai Steam), 11 (relecture réseau de la tâche 9), 12 (relecture de l'ADR 0018 et question T-A).
+Tom a accepté toutes les recommandations de Claude.
+
+- **1** : spec validée.
+- **9** : l'essai Steam à deux PC est remis à plus tard.
+- **11** : pas de relecture réseau en plus pour la tâche 9.
+- **12** : relecture de l'ADR 0018 mise de côté ; T-A tranchée : on garde le retour au menu après une désynchronisation ou une erreur de session.
 
 - **2** : les tests de menus entrent dans `scripts/ci/godot-smoke.sh` ; `menu_return_test.gd` y passe par le même contrôle que `panic_test.gd` (ses deux lignes `ERROR` attendues), les tests qui jouent l'UDP sous `timeout` comme `duel_udp_test.gd`. Le menu reste derrière l'argument `--menu` jusqu'à la fin du jalon 6 ; `main.tscn` reste la scène principale.
 - **3** : les lobbies à code feront l'objet d'une spec à part (009), relue comme une PR réseau.
