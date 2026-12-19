@@ -35,6 +35,17 @@ const SabreSounds := preload("res://sabre_sounds.gd")
 const HIT_SOUND := "res://sons/touche.wav"
 const PARRY_SOUND := "res://sons/parade.wav"
 const DASH_REFUSED_SOUND := "res://sons/dash_refuse.wav"
+const DING_SOUND := "res://sons/elimination_ding.wav"
+const ELIMINATION_SOUND := "res://sons/elimination.wav"
+const ROUND_END_SOUND := "res://sons/fin_de_manche.wav"
+const ROUND_START_SOUND := "res://sons/depart.wav"
+## Sons de mouvement, fréquents : plusieurs variantes tirées au hasard, hauteur variée de +-5 %
+## (art/elevenlabs/README.md, règle 4). Les sons de combat n'ont ni variante ni variation.
+const JUMP_SOUNDS := ["res://sons/saut_1.wav", "res://sons/saut_2.wav", "res://sons/saut_3.wav"]
+const LANDING_SOUNDS := ["res://sons/atterrissage_1.wav", "res://sons/atterrissage_2.wav",
+		"res://sons/atterrissage_3.wav"]
+const DASH_SOUNDS := ["res://sons/dash_1.wav", "res://sons/dash_2.wav"]
+const MOVEMENT_PITCH := 1.05
 const SabreHud := preload("res://sabre_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
 const Launch := preload("res://launch.gd")
@@ -57,6 +68,21 @@ var _refusal_sounds_played := 0
 var _sound_player := AudioStreamPlayer.new()
 var _hit_player := AudioStreamPlayer.new()
 var _parry_player := AudioStreamPlayer.new()
+var _jump_player := AudioStreamPlayer.new()
+var _landing_player := AudioStreamPlayer.new()
+var _dash_player := AudioStreamPlayer.new()
+var _ding_player := AudioStreamPlayer.new()
+var _elimination_player := AudioStreamPlayer.new()
+var _round_end_player := AudioStreamPlayer.new()
+var _round_start_player := AudioStreamPlayer.new()
+## Nombre de sons de mouvement, d'élimination, de fin de manche et de départ lancés (lus par les
+## tests). Un ding et un son d'élimination partent ensemble : un seul compte.
+var _jump_sounds_played := 0
+var _landing_sounds_played := 0
+var _dash_sounds_played := 0
+var _elimination_sounds_played := 0
+var _round_end_sounds_played := 0
+var _round_start_sounds_played := 0
 ## Nombre de sons de touche et de parade lancés (lu par les tests).
 var _hit_sounds_played := 0
 var _parry_sounds_played := 0
@@ -144,7 +170,9 @@ func _ready() -> void:
 		set_process_input(false)
 		# Les nœuds créés par les valeurs initiales des champs n'entrent jamais dans l'arbre
 		# ici : sans ce `free`, Godot signale des objets perdus à la sortie.
-		for orphan in [_sound_player, _hit_player, _parry_player, _speed_label, _notice_label,
+		for orphan in [_sound_player, _hit_player, _parry_player, _jump_player, _landing_player,
+				_dash_player, _ding_player, _elimination_player, _round_end_player,
+				_round_start_player, _speed_label, _notice_label,
 				_kit_label, _banner_label, _steam_label]:
 			orphan.free()
 		get_tree().change_scene_to_file.call_deferred("res://menus/menu_root.tscn")
@@ -155,6 +183,16 @@ func _ready() -> void:
 	add_child(_hit_player)
 	_parry_player.stream = _sound_or(PARRY_SOUND, SabreSounds.make_parry())
 	add_child(_parry_player)
+	_jump_player.stream = _randomized(JUMP_SOUNDS)
+	_landing_player.stream = _randomized(LANDING_SOUNDS)
+	_dash_player.stream = _randomized(DASH_SOUNDS)
+	_ding_player.stream = _sound_or(DING_SOUND, null)
+	_elimination_player.stream = _sound_or(ELIMINATION_SOUND, null)
+	_round_end_player.stream = _sound_or(ROUND_END_SOUND, null)
+	_round_start_player.stream = _sound_or(ROUND_START_SOUND, null)
+	for player in [_jump_player, _landing_player, _dash_player, _ding_player, _elimination_player,
+			_round_end_player, _round_start_player]:
+		add_child(player)
 	var hud := CanvasLayer.new()
 	hud.layer = 15
 	add_child(hud)
@@ -445,6 +483,14 @@ func _read_arena() -> void:
 	_view_epoch = _sim.view_epoch()
 
 
+## Pour les tests qui ne parlent pas de son : retire tous les flux. Un son encore en cours à la
+## sortie garde son flux en vie, et Godot signale alors des ressources perdues (en mode sans
+## affichage, le mixeur ne les libère qu'après une trentaine d'images).
+func silence() -> void:
+	for player in get_children().filter(func(n): return n is AudioStreamPlayer):
+		player.stream = null
+
+
 func _process(delta: float) -> void:
 	if _quit_after_reached():
 		get_tree().quit()
@@ -466,6 +512,7 @@ func _process(delta: float) -> void:
 		_show_notice(event)
 	_banner_label.text = _sim.playback_banner()
 	_banner_label.visible = not _banner_label.text.is_empty()
+	var eliminated := false
 	for slot in _sim.player_count():
 		if _sim.take_dash_refused_sound(slot):
 			_refusal_sounds_played += 1
@@ -477,6 +524,31 @@ func _process(delta: float) -> void:
 		if _sim.take_parry_sound(slot):
 			_parry_sounds_played += 1
 			_parry_player.play()
+		# Mouvement : même règle, un son par saut, atterrissage ou dash réel (ADR 0011).
+		if _sim.take_jump_sound(slot):
+			_jump_sounds_played += 1
+			_jump_player.play()
+		if _sim.take_landing_sound(slot):
+			_landing_sounds_played += 1
+			_landing_player.play()
+		if _sim.take_dash_sound(slot):
+			_dash_sounds_played += 1
+			_dash_player.play()
+		# Touche qui gagne la manche : le ding et l'élimination partent avec le son de touche,
+		# une seule fois même si les deux combattants sont éliminés au même pas.
+		if _sim.take_elimination_sound(slot):
+			eliminated = true
+	if eliminated:
+		_elimination_sounds_played += 1
+		_ding_player.play()
+		_elimination_player.play()
+	var match_sounds := _sim.take_match_sounds()
+	if match_sounds.get("round_end", false):
+		_round_end_sounds_played += 1
+		_round_end_player.play()
+	if match_sounds.get("round_start", false):
+		_round_start_sounds_played += 1
+		_round_start_player.play()
 	# Même image, même alpha : la caméra est placée après la mise à jour et avant le dessin, et
 	# force_update_scroll() l'applique tout de suite (sinon elle serait dessinée avec une image
 	# de retard). Le stickman est lu avec le même alpha dans _draw().
@@ -637,3 +709,14 @@ func _sound_or(path: String, fallback: AudioStream) -> AudioStream:
 	if ResourceLoader.exists(path):
 		return load(path)
 	return fallback
+
+
+## Un seul flux qui tire une des variantes à chaque lecture, avec une hauteur au hasard de +-5 %.
+## Les fichiers absents sont laissés de côté ; sans aucun, le flux est vide et rien ne joue.
+func _randomized(paths: Array) -> AudioStreamRandomizer:
+	var stream := AudioStreamRandomizer.new()
+	stream.random_pitch = MOVEMENT_PITCH
+	for path in paths:
+		if ResourceLoader.exists(path):
+			stream.add_stream(-1, load(path))
+	return stream

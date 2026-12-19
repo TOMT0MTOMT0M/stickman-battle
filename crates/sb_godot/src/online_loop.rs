@@ -1873,6 +1873,154 @@ mod tests {
         assert!(online <= offline, "never more sounds than the old rule");
     }
 
+    /// Pour les signaux de mouvement, denses et à prédire (une entrée qui change fait un saut ou un
+    /// atterrissage à un autre pas) : un son par événement réel, à peu près. Les deux risques
+    /// acceptés par l'ADR 0011 (section 3, limites connues) sont bornés séparément : un événement
+    /// prédit à tort a déjà fait son bruit (au plus un son en trop pour 6 réels), et deux vrais
+    /// événements à moins de 9 pas n'en font qu'un (au plus un son perdu pour 12 réels). Mesuré
+    /// le 19 décembre 2026 : sauts 36 pour 37, atterrissages 16 pour 14, dashs 12 pour 12.
+    fn assert_close(online: usize, real: usize, what: &str) {
+        assert!(
+            online.saturating_sub(real) * 6 <= real,
+            "{what}: {online} sounds for {real} real events (too many ghosts)"
+        );
+        assert!(
+            real.saturating_sub(online) * 12 <= real,
+            "{what}: {online} sounds for {real} real events (too many lost)"
+        );
+    }
+
+    /// Un coureur qui court d'un bord à l'autre de l'arène de test, saute (et double-saute) et
+    /// dashe à des rythmes différents : sauts, atterrissages et dashs réels.
+    fn mover_script(pair: &mut Pair<Game>, t: usize) {
+        let acc = &mut pair.acc[0];
+        let going_right = (t / 90).is_multiple_of(2);
+        acc.set(Control::Right, binding::DIRECTION_KEYS, going_right);
+        acc.set(Control::Left, binding::DIRECTION_KEYS, !going_right);
+        acc.set(Control::Jump, binding::SPACE, t % 70 < 3 || t % 70 == 25);
+        acc.set(Control::Defense, binding::SHIFT, t % 110 < 2);
+    }
+
+    /// Joue `mover_script` sous rollback et compte, pour l'hôte 1 qui voit le coureur à travers
+    /// des prédictions : [règle hors ligne, règle en ligne, événements réels distincts].
+    fn mover_plays(number: fn(&sb_sim::PlayerView) -> u32) -> [usize; 3] {
+        use crate::host::Shown;
+        use sb_sim::{ArenaId, Sandbox};
+        let mut pair = pair_of(
+            [0, 1].map(|_| Game::Sandbox(Sandbox::new(2, 1, ArenaId::TestArena))),
+            lagging(),
+            DuelSettings::default(),
+        );
+        let (mut offline_mark, mut online_mark) = (0u32, 0u32);
+        let (mut offline, mut online) = (0, 0);
+        for t in 0..1500 {
+            mover_script(&mut pair, t);
+            pair.tour([true; 2]);
+            let n = number(&pair.loops[1].game().unwrap().view(0));
+            offline += usize::from(crate::view::refusal_sound_due(&mut offline_mark, n));
+            online += usize::from(crate::smoothing::online_signal_due(&mut online_mark, n));
+        }
+        assert!(pair.replayed[1] > 0, "real rollbacks on the watching host");
+        let mut game = Game::Sandbox(Sandbox::new(2, 1, ArenaId::TestArena));
+        let mut real = std::collections::BTreeSet::new();
+        for step in &pair.confirmed[1] {
+            game.advance(&step.inputs);
+            let n = number(&game.view(0));
+            if n != 0 {
+                real.insert(n);
+            }
+        }
+        [offline, online, real.len()]
+    }
+
+    #[test]
+    fn jump_signal_plays_once_per_real_event_under_rollback() {
+        let [offline, online, real] = mover_plays(crate::view::jump_signal);
+        assert!(real >= 10, "the runner jumps: {real}");
+        assert_close(online, real, "jump");
+        assert!(online <= offline, "never more sounds than the old rule");
+    }
+
+    #[test]
+    fn landing_signal_plays_once_per_real_event_under_rollback() {
+        let [offline, online, real] = mover_plays(crate::view::landing_signal);
+        assert!(real >= 10, "the runner lands: {real}");
+        assert_close(online, real, "landing");
+        assert!(online <= offline, "never more sounds than the old rule");
+    }
+
+    #[test]
+    fn dash_signal_plays_once_per_real_event_under_rollback() {
+        let [offline, online, real] = mover_plays(crate::view::dash_signal);
+        assert!(real >= 5, "the runner dashes: {real}");
+        assert_close(online, real, "dash");
+        assert!(online <= offline, "never more sounds than the old rule");
+    }
+
+    /// Le Sabre joué sous rollback par l'hôte 0, longtemps : ce que donnent les sons de fin de
+    /// manche, de départ et d'élimination (règle en ligne) contre les événements réels.
+    /// Renvoie [élimination en ligne, réelles, fins de manche en ligne, réelles, départs en
+    /// ligne, réels].
+    fn match_plays() -> [usize; 6] {
+        let mut pair = smoothed_pair(lagging());
+        let mut marks = crate::view::MatchMarks::default();
+        let (mut end_mark, mut start_mark) = (0u32, 0u32);
+        let mut elim_marks = [0u32; 2];
+        let (mut elim, mut end, mut start) = (0, 0, 0);
+        for t in 0..6000 {
+            fight_script(&mut pair, t);
+            pair.tour([true; 2]);
+            let sabre = pair.loops[0].game().unwrap().as_sabre().unwrap();
+            let m = sabre.match_view();
+            let (e, s) = crate::view::match_signals(&m, &mut marks);
+            end += usize::from(crate::smoothing::online_signal_due(&mut end_mark, e));
+            start += usize::from(crate::smoothing::online_signal_due(&mut start_mark, s));
+            for (slot, mark) in elim_marks.iter_mut().enumerate() {
+                let n = crate::view::elimination_signal(&sabre.fighter_view(slot), &m);
+                elim += usize::from(crate::smoothing::online_signal_due(mark, n));
+            }
+        }
+        assert!(pair.replayed[0] > 0, "real rollbacks");
+        // Les événements réels, d'après la partie jouée d'une traite : les transitions de phase
+        // elles-mêmes, et les touches qui gagnent la manche.
+        use sb_sim::MatchPhase::{Fighting, HitStop, Neutral, Over};
+        let mut game = Game::Sabre(Sabre::new(2, 1));
+        let mut before = Neutral;
+        let (mut real_end, mut real_start) = (0, 0);
+        let mut real_elim = std::collections::BTreeSet::new();
+        for step in &pair.confirmed[0] {
+            game.advance(&step.inputs);
+            let sabre = game.as_sabre().unwrap();
+            let m = sabre.match_view();
+            real_end += usize::from(
+                matches!(before, Fighting | HitStop) && matches!(m.phase, Neutral | Over),
+            );
+            real_start += usize::from(before == Neutral && m.phase == Fighting);
+            before = m.phase;
+            for slot in 0..2 {
+                let f = sabre.fighter_view(slot);
+                // Une touche qui met le combattant à 0 touche, vue au pas de la touche.
+                if m.phase == HitStop && f.touches_left == 0 && f.hit_at + 1 == m.phase_since {
+                    real_elim.insert((slot, f.hit_at));
+                }
+            }
+        }
+        [elim, real_elim.len(), end, real_end, start, real_start]
+    }
+
+    #[test]
+    fn round_sounds_play_once_per_real_event_under_rollback() {
+        let [elim, real_elim, end, real_end, start, real_start] = match_plays();
+        assert!(real_end >= 2, "the script ends rounds: {real_end}");
+        assert_eq!(end, real_end, "one end-of-round sound per real end");
+        assert_eq!(
+            start, real_start,
+            "one start sound per round, the first round included"
+        );
+        assert!(real_elim >= 2, "winning touches: {real_elim}");
+        assert_eq!(elim, real_elim, "one elimination sound per winning touch");
+    }
+
     /// Un coureur qui glisse sous la dalle basse de l'arène de test, aller et retour, et appuie
     /// sur le dash là-dessous : chaque appui y est un dash refusé faute de place.
     fn slab_script(pair: &mut Pair<Game>, t: usize) {

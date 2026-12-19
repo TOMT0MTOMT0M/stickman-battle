@@ -42,11 +42,11 @@ Le tri est fait sur des mesures : attaque à moins de 15 ms quand c'est possible
 | Touche | `touche.wav` | Oui (`take_hit_sound`) |
 | Parade | `parade.wav` | Oui (`take_parry_sound`) |
 | Dash refusé | `dash_refuse.wav` | Oui (`take_dash_refused_sound`) |
-| Ding d'élimination ou de point | `elimination_ding.wav` | Non : il manque le signal dans le pont |
-| Élimination (grave, éclatement) | `elimination.wav` | Non : il manque le signal |
-| Saut, atterrissage, dash | `saut_1..3`, `atterrissage_1..3`, `dash_1..2` | Non : il manque les signaux, sûrs sous rollback (ADR 0011) |
-| Décompte, départ, fin de manche | `decompte`, `depart`, `fin_de_manche` | Non |
-| Objectif (Parkour) | `objectif.wav` | Non |
+| Ding d'élimination ou de point | `elimination_ding.wav` | Oui (`take_elimination_sound`, touche qui gagne la manche au Sabre) |
+| Élimination (grave, éclatement) | `elimination.wav` | Oui (`take_elimination_sound`, avec le ding) |
+| Saut, atterrissage, dash | `saut_1..3`, `atterrissage_1..3`, `dash_1..2` | Oui (`take_jump_sound`, `take_landing_sound`, `take_dash_sound` ; une variante au hasard, hauteur ±5 %) |
+| Décompte, départ, fin de manche | `decompte`, `depart`, `fin_de_manche` | `depart` et `fin_de_manche` : oui (`take_match_sounds`). `decompte` : non, le neutre ne dure que 24 pas |
+| Objectif (Parkour) | `objectif.wav` | Non : pas de Parkour sur `main` |
 | Menus (déplacement, valider, retour) | `menu_deplacement`, `menu_valider`, `menu_retour` | Oui (`MenuRoot`, 19 décembre 2026) |
 
 Si un fichier manque, `main.gd` garde le son produit par le code.

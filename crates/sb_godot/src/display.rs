@@ -677,6 +677,60 @@ impl SimDisplay {
         self.take_fighter_sound(slot, |f| f.parried_at, |m| &mut m.parry)
     }
 
+    /// Vrai une seule fois par saut neuf du joueur `slot` (passage à la pose `Jump`,
+    /// `DoubleJump` ou `WallJump`) : le son de saut doit partir maintenant. Même règle que la
+    /// touche (ADR 0011). Un saut en glissade n'a pas de pose de saut : il n'a pas de son.
+    #[func]
+    fn take_jump_sound(&mut self, slot: i64) -> bool {
+        self.take_player_sound(slot, view::jump_signal, |m| &mut m.jump)
+    }
+
+    /// Vrai une seule fois par atterrissage du joueur `slot` (`landed_at`).
+    #[func]
+    fn take_landing_sound(&mut self, slot: i64) -> bool {
+        self.take_player_sound(slot, view::landing_signal, |m| &mut m.landing)
+    }
+
+    /// Vrai une seule fois par dash du joueur `slot` (passage à la pose `Dash`). Le dash refusé
+    /// a son propre son (`take_dash_refused_sound`).
+    #[func]
+    fn take_dash_sound(&mut self, slot: i64) -> bool {
+        self.take_player_sound(slot, view::dash_signal, |m| &mut m.dash)
+    }
+
+    /// Vrai une seule fois par touche qui gagne la manche, reçue par le joueur `slot` : le ding
+    /// et le son d'élimination doivent partir maintenant, avec le son de touche (Sabre).
+    #[func]
+    fn take_elimination_sound(&mut self, slot: i64) -> bool {
+        let (Some(f), Some(sabre), Ok(i)) = (
+            self.fighter_of(slot),
+            self.host.sabre(),
+            usize::try_from(slot),
+        ) else {
+            return false;
+        };
+        let number = view::elimination_signal(&f, &sabre.match_view());
+        let Some(mut marks) = self.host.sound_marks.get(i).copied() else {
+            return false;
+        };
+        let due = self.host.signal_due(&mut marks.elimination, number);
+        self.host.sound_marks[i] = marks;
+        due
+    }
+
+    /// Fin de manche et départ de manche : `round_end` (passage de combat ou arrêt sur image à
+    /// neutre ou fini) et `round_start` (passage de neutre à combat, la première manche
+    /// comprise), chacun vrai une seule fois par événement. Lu une fois par image. Le neutre ne
+    /// dure que 24 pas : il n'y a pas de décompte.
+    #[func]
+    fn take_match_sounds(&mut self) -> VarDictionary {
+        let (end, start) = self.host.take_match_sounds();
+        let mut d = VarDictionary::new();
+        d.set("round_end", end);
+        d.set("round_start", start);
+        d
+    }
+
     /// Cadre de l'arène (zone que la caméra peut montrer), en px de simulation.
     #[func]
     fn frame_px(&self) -> Rect2 {
@@ -1260,6 +1314,26 @@ impl SimDisplay {
                 None => animator.clear_free_hand(),
             }
         }
+    }
+
+    /// Lit le numéro de pas d'un signal du joueur `slot` (vue de mouvement) et dit s'il faut
+    /// jouer le son.
+    fn take_player_sound(
+        &mut self,
+        slot: i64,
+        number: impl Fn(&sb_sim::PlayerView) -> u32,
+        mark: impl Fn(&mut crate::host::SoundMarks) -> &mut u32,
+    ) -> bool {
+        let (Some(v), Ok(i)) = (self.view_of(slot), usize::try_from(slot)) else {
+            return false;
+        };
+        let Some(marks) = self.host.sound_marks.get(i) else {
+            return false;
+        };
+        let mut marks = *marks;
+        let due = self.host.signal_due(mark(&mut marks), number(&v));
+        self.host.sound_marks[i] = marks;
+        due
     }
 
     /// Lit le numéro de pas d'un signal du combattant `slot` et dit s'il faut jouer le son.
