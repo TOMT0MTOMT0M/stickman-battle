@@ -1,5 +1,6 @@
-//! Conduite de N `Session` (2 à 8) reliées par le maillage en mémoire (`MemoryMesh`), sur
-//! n'importe quel `MiniGame` (spec 006, critère 23). Le pendant à N de `common/duel.rs`, dont
+//! Conduite de N `Session` (2 à 8) reliées par le maillage en mémoire (`MemoryMesh`) ou par
+//! d'autres sockets (`Group::from_sockets`, l'UDP du critère 29), sur n'importe quel `MiniGame`
+//! (spec 006, critère 23). Le pendant à N de `common/duel.rs`, dont
 //! elle reprend les bouts (`Side`), le journal (`Logged`), les entrées pièges et les contrôles
 //! de chaque appel (`Side::play`, critères 33 et 34 de la spec 003).
 //!
@@ -10,21 +11,22 @@
 //!   `MemoryMesh::next_tour`. Chaque bout reçoit l'entrée tirée de son emplacement, n'avance
 //!   dans les entrées tirées que si `advance` la dit prise, et donne un piège sur une image
 //!   déjà servie (`common/duel.rs`).
-//! - À la fin, `assert_confirmed` compare, sur chaque bout, ce que le jeu a reçu et calculé à
+//! - À la fin, `assert_confirmed_steps` compare, sur chaque bout, ce que le jeu a reçu et calculé à
 //!   la partie jouée d'une traite, les pas de `take_confirmed` entre eux et à cette partie, et
 //!   les replays enregistrés par `sb_replay` : N fichiers égaux octet pour octet, qui se
-//!   rejouent à l'identique. Le premier passage de chaque bout, lui, ne se rejoue pas à
-//!   l'identique : il y a eu de vraies prédictions fausses.
+//!   rejouent à l'identique. `assert_confirmed` y ajoute la contre-preuve : le premier passage
+//!   de chaque bout ne se rejoue pas à l'identique, il y a eu de vraies prédictions fausses.
 
 use std::time::{Duration, Instant};
 
+use ggrs::NonBlockingSocket;
 use sb_net::transport::memory::LinkSettings;
 use sb_net::transport::mesh::{MemoryMesh, MeshLinkStats};
 use sb_net::{INPUT_DELAY, MAX_PREDICTION, PeerId, Session, SessionSettings};
 use sb_replay::{GameSetup, Replay, Verdict, play_back};
 use sb_sim::{MiniGame, StepInput};
 
-use super::duel::{Logged, Side, SideStats, in_game, record_players};
+use super::duel::{Logged, Network, Side, SideStats, in_game, record_players};
 
 /// Identifiers of the machines of a group of 8, sorted: slot `i` is `GROUP_IDS[i]`. Spread like
 /// Steam identifiers, not consecutive.
@@ -39,9 +41,20 @@ pub const GROUP_IDS: [PeerId; 8] = [
     PeerId(76_561_199_000_000_042),
 ];
 
-/// N sessions of the same game, slot `i` on end `i` of a memory mesh.
-pub struct Group<G: MiniGame + 'static> {
-    pub mesh: MemoryMesh,
+impl Network for MemoryMesh {
+    fn next_tour(&self) {
+        MemoryMesh::next_tour(self);
+    }
+
+    fn in_flight(&self) -> usize {
+        MemoryMesh::in_flight(self)
+    }
+}
+
+/// N sessions of the same game, slot `i` on end `i` of a memory mesh unless `N` says otherwise.
+pub struct Group<G: MiniGame + 'static, N: Network = MemoryMesh> {
+    /// What links the N sessions: the memory mesh, or any `Network`.
+    pub mesh: N,
     pub sides: Vec<Side<G>>,
     /// `inputs[i][slot]`: drawn input number `i` of `slot`, as `drawn_inputs` gives them.
     pub inputs: Vec<Vec<StepInput>>,
@@ -49,7 +62,7 @@ pub struct Group<G: MiniGame + 'static> {
     pub max_lead: u32,
 }
 
-impl<G: MiniGame + 'static> Group<G> {
+impl<G: MiniGame + 'static> Group<G, MemoryMesh> {
     /// `players` sessions over copies of `game` (never advanced, `players` players), with the
     /// settings of ADR 0010 (2 frames of input delay, 8 of prediction), on a mesh of `link`
     /// drawn from `seed`.
@@ -68,11 +81,34 @@ impl<G: MiniGame + 'static> Group<G> {
             "the identifiers are given sorted"
         );
         let (mesh, sockets) = MemoryMesh::new(&ids, link, seed).expect("a valid mesh");
+        for (slot, socket) in sockets.iter().enumerate() {
+            assert_eq!(socket.id(), ids[slot]);
+        }
+        Self::from_sockets(game, inputs, mesh, sockets)
+    }
+
+    /// Sum of the counters of every directed link of the mesh.
+    pub fn link_totals(&self) -> MeshLinkStats {
+        self.mesh.total_stats()
+    }
+}
+
+impl<G: MiniGame + 'static, N: Network> Group<G, N> {
+    /// `sockets.len()` sessions over copies of `game` (never advanced, as many players), with
+    /// the settings of ADR 0010, side `i` on `sockets[i]`, which reaches slot `j` as
+    /// `GROUP_IDS[j]`.
+    pub fn from_sockets<S: NonBlockingSocket<PeerId> + 'static>(
+        game: G,
+        inputs: Vec<Vec<StepInput>>,
+        mesh: N,
+        sockets: Vec<S>,
+    ) -> Self {
+        let players = sockets.len();
+        let ids = &GROUP_IDS[..players];
         let sides = sockets
             .into_iter()
             .enumerate()
             .map(|(slot, socket)| {
-                assert_eq!(socket.id(), ids[slot]);
                 let peers: Vec<(usize, PeerId)> = ids
                     .iter()
                     .copied()
@@ -186,11 +222,6 @@ impl<G: MiniGame + 'static> Group<G> {
             .count()
     }
 
-    /// Sum of the counters of every directed link of the mesh.
-    pub fn link_totals(&self) -> MeshLinkStats {
-        self.mesh.total_stats()
-    }
-
     /// Critère 23, after a game played with the game `setup` and the seed `seed`, `truth` being
     /// the inputs and checksums of a game played straight through over every step a side
     /// simulated:
@@ -214,6 +245,47 @@ impl<G: MiniGame + 'static> Group<G> {
         checked: usize,
         context: &str,
     ) {
+        let common = self.assert_confirmed_steps(setup, seed, truth, checked, context);
+        let (expected, _) = truth;
+        let players = u8::try_from(self.players()).unwrap();
+
+        // Contre-preuve : le premier passage de chaque bout, enregistré jusqu'au même pas, ne
+        // se rejoue pas à l'identique (entrées prédites, sommes d'états prédits).
+        for (slot, side) in self.sides.iter().enumerate() {
+            let log = side.log.borrow();
+            let first = &log.first[..common];
+            assert!(
+                first
+                    .iter()
+                    .zip(expected)
+                    .any(|((inputs, _), want)| inputs != want),
+                "{context}: side {slot} predicted every input right"
+            );
+            let replay = record_players(
+                setup,
+                players,
+                seed,
+                first.iter().map(|(inputs, sum)| (inputs.as_slice(), *sum)),
+            );
+            let replay = Replay::from_bytes(&replay.to_bytes()).unwrap();
+            assert!(
+                matches!(play_back(&replay), Ok(Verdict::Diverged(_))),
+                "{context}: side {slot}, the first pass plays back {:?}",
+                play_back(&replay)
+            );
+        }
+    }
+
+    /// `assert_confirmed` without the counter-proof: the network may have mispredicted nothing
+    /// (UDP on the loopback). Returns the number of confirmed steps the N sides have in common.
+    pub fn assert_confirmed_steps(
+        &self,
+        setup: GameSetup,
+        seed: u64,
+        truth: (&[Vec<StepInput>], &[u64]),
+        checked: usize,
+        context: &str,
+    ) -> usize {
         let (expected, sums) = truth;
         let players = u8::try_from(self.players()).unwrap();
         for (slot, side) in self.sides.iter().enumerate() {
@@ -316,31 +388,6 @@ impl<G: MiniGame + 'static> Group<G> {
         let replay = Replay::from_bytes(&files[0]).unwrap();
         assert_eq!(replay.step_count() as usize, common, "{context}");
         assert_eq!(play_back(&replay), Ok(Verdict::Identical), "{context}");
-
-        // Contre-preuve : le premier passage de chaque bout, enregistré jusqu'au même pas, ne
-        // se rejoue pas à l'identique (entrées prédites, sommes d'états prédits).
-        for (slot, side) in self.sides.iter().enumerate() {
-            let log = side.log.borrow();
-            let first = &log.first[..common];
-            assert!(
-                first
-                    .iter()
-                    .zip(expected)
-                    .any(|((inputs, _), want)| inputs != want),
-                "{context}: side {slot} predicted every input right"
-            );
-            let replay = record_players(
-                setup,
-                players,
-                seed,
-                first.iter().map(|(inputs, sum)| (inputs.as_slice(), *sum)),
-            );
-            let replay = Replay::from_bytes(&replay.to_bytes()).unwrap();
-            assert!(
-                matches!(play_back(&replay), Ok(Verdict::Diverged(_))),
-                "{context}: side {slot}, the first pass plays back {:?}",
-                play_back(&replay)
-            );
-        }
+        common
     }
 }
