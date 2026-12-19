@@ -1,0 +1,276 @@
+# 007 — Jalon 5 : Parkour et records
+
+> **Statut** : écrite en autonomie le 19 décembre 2026 par l'architecte. **Pas encore validée par Tom ni par Hugo.** Exception décidée par Tom : le jalon 4 n'est pas « fini » (les règles du Roi attendent Hugo), on prépare quand même le jalon 5. Seule la **piste technique** (tâches 1 à 6, `sb_replay` seulement, aucune décision de game design) peut partir avant la validation. Tout le reste attend la validation de cette spec et les réponses de Hugo. Aucun choix provisoire n'est pris à sa place : un critère qui dépend d'une question ouverte est marqué « attend Hn » ou « attend Tn » et n'est pas codé avant la réponse.
+
+## But
+
+Le joueur court seul sur 3 parcours, bat son record, court contre le fantôme d'un essai enregistré et compare ses temps à ceux de ses potes dans un classement Steam : c'est le « fini quand » du jalon 5 (« 3 parcours, record solo, fantômes, classement Steam » ; test : « concours de records entre potes », `docs/gdd/Equipe outils et jalons.pdf`, p. 3). Côté dev, `sb_replay` apprend deux choses qui ne dépendent d'aucune règle : lire un replay comme un fantôme, à côté de la partie en cours, et rejouer un replay pour rendre un résultat vérifié ou la raison du refus.
+
+Sources (page entre parenthèses) :
+
+- `docs/gdd/Fiches du prototype.pdf` : « Parkour chrono », p. 3 et 4, **seule source des règles** ; conventions (60 pas, unités, boutons, « Recommencer (record solo) et Pause sont des touches de menu à part »), p. 1.
+- `docs/gdd/Equipe outils et jalons.pdf` : jalon 5 et jalon 6, p. 3 ; compte développeur Steam « à créer au moment de la démo, pas avant », p. 1.
+- `docs/gdd/Stickman Battle - Game Design Document.pdf` : code couleur, danger rouge-orangé et objectif jaune (p. 2 et 3) ; scrolling permis pour le parkour, chrono en haut (p. 3) ; écran Solo et ses trois classements (p. 4) ; « relance instantanée » en solo (p. 6) ; mode Record solo (p. 7) ; « Records et classements » (p. 8) ; fiche du jeu version GDD, « Flow », choix du fantôme (p. 15) ; classe réseau A (p. 27) ; classements Steam « avec un fichier attaché à chaque entrée », replays et fantômes (p. 28) ; triche : « la vérification des records par relecture des entrées suffit au début » (p. 29) ; contenu du prototype : « pas encore de […] classement mondial » (p. 29).
+- `docs/guide-de-style.md` : fantômes semi-transparents, HUD de Flow, maquette 06 (« un seul fantôme à la fois, choisi par le joueur et seulement en solo (Hugo), à 35 % d'opacité »).
+- `docs/questions/2026-12-17-contradictions.md` : S1 et S2 (réponses provisoires, Hugo peut les changer) ; points tranchés par Tom : « limites de mort écrites dans l'arène, en unités », « classement Steam : suivre le jalon 5, tester tôt ce que permet l'app 480 ». `docs/recherches-2026-12.md` : les classements de l'app 480 sont « publics et pollués ». `docs/decisions-jour.md` : outils F5 et F6, plafond de 24 h à la relecture.
+- ADR 0002, 0003, 0004, 0005, 0006, 0008 (Proposé), 0012 (Proposé) ; specs 002 et 006 (forme et vocabulaire).
+- Documentation Steamworks des classements (lue le 19 décembre 2026) et code de `steamworks` 0.13.1 dans le registre local de Cargo (lu le même jour, hors du dépôt) : voir le tableau ci-dessous.
+
+**Nom du jeu.** La fiche dit « Parkour chrono », le GDD (p. 8 et 15) et le guide de style « Flow ». Cette spec garde le nom de la fiche ; le nom du module est choisi par l'ADR du jeu.
+
+Vocabulaire : celui des specs 002 et 006 (pas, somme, empreinte, entrées tirées). Un **essai** est une course du départ à l'arrivée ou à la mort. Un **record** est le meilleur temps d'un joueur sur un parcours, avec le replay de cet essai. Un **fantôme** est l'affichage d'un essai enregistré, rejoué à côté de la partie en cours, sans contact. Le **résultat vérifié** est ce que la simulation calcule en rejouant un replay, par opposition au résultat **annoncé** (le score écrit dans un classement). **(H)** sur une limite chiffrée marque une valeur technique de test, à resserrer après mesure ; ce n'est jamais une valeur de jeu.
+
+### Ce que le jeu fait aujourd'hui
+
+| Sujet | Aujourd'hui | Où |
+|---|---|---|
+| Jeux | Bac à sable (1 à 8 joueurs, sans règles) et Sabre (2 joueurs). Pas de Parkour. Le Roi n'est pas codé (ADR 0015 Proposé, numéro de jeu 2 réservé par la spec 006). | `sandbox.rs`, `games/sabre.rs`, `sb_replay/src/game.rs` |
+| Arènes | Trois constantes Rust (`frame`, `solids`, `spawn`, `bounds`). Ni danger, ni ligne de départ, ni arrivée, ni point de passage, ni fichier texte. Une piste de 4 000 px avec une caméra qui suit existe pour les tests. | `arena.rs`, `sb_godot/src/view.rs` |
+| Mort | Sortir de `bounds` renvoie au départ au pas même, état du premier pas. Aucun danger. | `sandbox.rs` |
+| Temps | Aucun chrono, aucune arrivée. `ranking()` est vide pour le bac à sable. Le contrat `MiniGame` ne rend qu'un classement, pas un temps. | `lib.rs` (ADR 0006) |
+| Replays | Format `.sbr`, enregistreur, relecture pas à pas avec points de contrôle (`Playback<G>` : `advance`, `game`, `verdict`). Le fichier ne contient ni temps ni classement. | `sb_replay`, ADR 0008 |
+| Autre `SIM_VERSION` | **Déjà refusée** : `Replay::from_bytes` rend `ReplayError::SimVersion { recorded, expected }` avant tout pas (contrôle de contenu, après la structure et l'empreinte). Message français avec les deux versions dans `replay-check` (code 2) et dans la relecture en jeu. Testé sur un vrai fichier de la version 2 (`sabre-sim2.sbr`). | `format.rs`, `check.rs`, `tests/format.rs`, `tests/frozen_replays.rs`, `sb_godot/src/replaying.rs` |
+| Ce qui manque à ce refus | Lire l'en-tête seul (la version d'un vieux fichier n'est connue que par l'erreur) ; `same_rules` n'est appelée que par son test ; le texte français du refus est privé à `check.rs`, et la relecture en jeu le retrouve en découpant la sortie de `replay-check` ; rien ne dit ce que deviennent un record ou un fantôme après un changement de version (ADR 0008 : « à décider au jalon 5 »). | `lib.rs`, `check.rs`, `replaying.rs` |
+| Relecture en jeu | F5 écrit la partie depuis son pas 0, F6 rejoue le dernier fichier **à la place** de la partie, sur sa propre horloge. | `recording.rs`, `replaying.rs` |
+| Fantôme | Rien : aucun lecteur ne tourne à côté d'une partie, aucun retour au pas 0 sans tout recréer. | — |
+| Vérification | `replay-check` dit « identique », l'écart ou le refus. Il ne rend aucun résultat. | `check.rs` |
+| Steam | Transport seulement, derrière la feature `steam`, app 480. Le client Steam vit dans le socket d'un duel. Aucun classement. | `sb_net/src/transport/steam/`, ADR 0012 |
+| `steamworks` 0.13.1 | Enveloppe : trouver ou créer un classement, envoyer un score (`i32`, jusqu'à 64 `i32` de détails), télécharger des entrées (monde, autour du joueur, amis), partager un fichier du Cloud (`SteamFile::share`). **N'enveloppe pas** `AttachLeaderboardUGC`, `UGCDownload` ni `UGCRead` (présents dans les liaisons de `steamworks-sys` 0.13.0), et `LeaderboardEntry` ne rend pas le fichier attaché. | registre local, `user_stats.rs`, `remote_storage.rs` |
+
+### Le temps, sans flottant
+
+La fiche (p. 3) mesure le temps « à la milliseconde » et demande, quand le stickman franchit l'arrivée entre deux images, « la fraction d'image exacte ». Contraintes pour `sb_sim` (ADR 0002) :
+
+- Un pas vaut 1 000/60 ms, qui n'est pas entier : le temps ne se compte pas en « pas × 16,7 ». Il se calcule en entiers, à partir d'un nombre de pas pleins et d'une fraction de pas écrite comme un rapport de deux entiers (des longueurs en unités de 1/256 px), avec un `i64` pour les produits et un seul arrondi.
+- Dans un pas, le déplacement n'est pas une ligne droite à vitesse constante (moyenne de deux vitesses, collisions axe par axe). « Fraction exacte » ne peut donc désigner qu'une interpolation entre la position de début et de fin de pas (`prev_pos`, `pos`). L'ADR du jeu l'écrit.
+- Le rapport dépend de la forme de l'arrivée (H3), l'arrondi de T4. **Cette spec ne fige pas la formule.**
+- Le temps doit tenir dans un `i32` : c'est le type d'un score Steam.
+
+## Hors périmètre
+
+- Jalon 6 : lobby à code, menus, enchaînement des jeux, points, barème, podium, écran des règles. Ici, un lancement et des touches provisoires (H17).
+- Le versus du Parkour (2 à 8) : checkpoints, mort qui renvoie au checkpoint, touche de retour au checkpoint, 15 s pour finir, classement à la distance, joueur déconnecté, format « 90 s d'essais » en soirée (S2), fantômes des autres en direct, et le réseau de classe A (position et pose 20 fois par seconde, 100 ms de retard lissé). Le PDF des jalons ne le cite pas au jalon 5 (« record solo ») ; le jalon 6 en aura besoin pour enchaîner les 3 jeux. Ambigu : H16 et T9. S'il entre, il a sa propre spec.
+- Éditeur de parcours, parcours du jour, objets cachés (fiche, p. 4 : exclus ou « plus tard »). Les 8 parcours de la sortie.
+- Défi de la semaine, titres, carte de profil, saisons, classements séparés par périphérique (GDD, p. 6 et 8). Anti-triche au-delà du rejeu des entrées (GDD, p. 29).
+- Replays de soirée, mode Entraînement, options (dont l'option « noms sur les fantômes » dans un menu : ici une touche provisoire, H17).
+- Décor « toits de ville », sons définitifs, voix « Record ! ».
+- Toute valeur du kit de mouvement. La zone de coup du Sabre. Toute montée de version de crate ou de Godot. Bevy.
+- Un autre identifiant Steam que 480, une page Steam, un compte développeur. Lancer Steam ou écrire dans un classement Steam depuis une tâche automatique : jamais.
+- Modifier un ADR accepté. Les ADR de cette spec sont nouveaux, au statut Proposé.
+
+## Critères de réussite
+
+« attend Hn / Tn » : le critère n'est pas codé avant la réponse, et aucune valeur provisoire n'est prise.
+
+### Piste technique (`sb_replay`, faisable aujourd'hui sur le bac à sable et le Sabre)
+
+Interface proposée, noms indicatifs, fixés par l'ADR de la tâche 1 :
+
+```rust
+pub struct ReplayInfo { pub format_version: u16, pub sim_version: u32, pub game: u8,
+    pub options: Vec<u8>, pub players: u8, pub seed: u64, pub step_count: u32 }
+impl Replay { pub fn peek(bytes: &[u8]) -> Result<ReplayInfo, ReplayError>; }
+
+pub struct Limits { pub max_bytes: usize, pub max_steps: u32 }
+pub enum Refusal { Format(ReplayError), Playback(PlaybackError), Diverged(Divergence),
+    Panicked(String), TooLarge { bytes: usize, max: usize }, TooLong { steps: u32, max: u32 } }
+impl Refusal { pub fn message_fr(&self) -> String; }
+
+pub enum GhostStatus { Running, Finished, Diverged(Divergence), Failed }
+impl Ghost<Game> { pub fn from_bytes(bytes: &[u8], limits: Limits) -> Result<Self, Refusal>; }
+impl<G: MiniGame> Ghost<G> {
+    pub fn step(&self) -> u32;
+    pub fn total_steps(&self) -> u32;
+    pub fn status(&self) -> &GhostStatus;
+    pub fn advance_to(&mut self, step: u32) -> &GhostStatus;
+    pub fn rewind(&mut self);
+    pub fn game(&self) -> Option<&G>; // None après Failed
+}
+
+pub struct VerifiedRun { pub setup: GameSetup, pub players: u8, pub steps: u32,
+    pub final_state: u64, pub ranking: Vec<u8> }
+pub fn verify_replay(bytes: &[u8], limits: Limits) -> Result<VerifiedRun, Refusal>;
+```
+
+**Lire un replay comme un fantôme**
+
+1. Un fantôme se crée au pas 0 pour tout replay que la relecture accepte (bac à sable de 1 à 8 joueurs, Sabre). Un fichier refusé donne un `Refusal`, jamais une panique.
+2. Après `advance_to(n)`, `step()` vaut le plus petit de `n` et du nombre de pas, et l'état rendu par `game()` est égal (`==`) à celui d'un jeu créé d'après l'en-tête puis avancé d'autant de pas avec les entrées du fichier. Vérifié à chaque pas sur les trois replays figés (`arena.sbr` et `track.sbr` à 8 joueurs, `sabre.sbr`) : vues de chaque joueur et sommes.
+3. `advance_to` ne simule que les pas manquants : de `a` à `b ≥ a`, exactement `b − a` pas (compteur de pas simulés lisible par les tests ; aucune mesure de temps).
+4. `rewind()` remet le fantôme au pas 0 sans relire ni recopier les octets. `advance_to(n)` avec `n` plus petit que `step()` équivaut à `rewind()` puis `advance_to(n)`. Après 1 000 allers-retours (H), l'état au pas `k` est toujours le même.
+5. Fin : au dernier pas, statut `Finished`. Les appels suivants ne changent plus rien ; l'état reste celui du dernier pas. Un replay de 0 pas est `Finished` dès la création.
+6. Écart : si un point de contrôle diffère, statut `Diverged` avec le pas et les valeurs. L'état reste celui du pas de l'écart et plus aucun pas n'est joué, même après `rewind()`.
+7. Indépendance : le fantôme ne prend ni ne garde aucune référence à la partie en cours et n'appartient à l'état d'aucun `MiniGame` (ni sauvegardé par le rollback, ni dans une somme). Test : une partie de 3 600 pas (H) d'entrées tirées jouée à côté d'un fantôme qui avance, recule et finit a, à chaque pas, la somme de la même partie jouée seule.
+8. Panique contenue : si un pas du jeu rejoué panique, le statut passe à `Failed`, `game()` rend `None` (jamais un état à moitié calculé, ADR 0002) et rien ne se propage. Testé avec un jeu de test qui panique à un pas donné.
+
+**Refuser proprement une autre `SIM_VERSION`**
+
+9. Le refus existant ne change pas : `ReplayError::SimVersion { recorded, expected }`, avant tout pas. Les trois nouvelles entrées (`Ghost::from_bytes`, `verify_replay`, l'outil du critère 16) rendent ce même refus, avec les deux versions dans le texte. Testé sur `sabre-sim2.sbr` (version 2) et sur un fichier figé dont la version est remplacée par `SIM_VERSION + 1`, empreinte recalculée.
+10. `Replay::peek` lit l'en-tête d'un fichier dont la structure et l'empreinte sont justes, **sans** contrôle de contenu. Sur `sabre-sim2.sbr`, il rend `sim_version == 2` là où `from_bytes` refuse ; `same_rules(info.sim_version)` rend faux. Sur un fichier de jeu inconnu, il rend le numéro du jeu. Un fichier tronqué ou d'empreinte fausse reste refusé.
+11. Un seul type de refus pour le fantôme et la vérification, et un texte français par cas rendu par une fonction publique de `sb_replay`. `sb_replay` expose ce texte ; faire migrer `sb_godot/src/replaying.rs`, qui découpe aujourd'hui la sortie de `replay-check`, n'est pas dans la piste technique (le pont n'y est pas modifié). Les sorties de `replay-check` ne changent pas d'un caractère : ses tests passent sans modification.
+
+**Rejouer pour vérifier**
+
+12. `verify_replay` rejoue le fichier entier et rend le jeu, les options, le nombre de joueurs et le nombre de pas lus dans l'en-tête, et ce que la simulation a calculé : somme de l'état final et `ranking()` final. Ces deux résultats ne sont jamais lus dans le fichier. Test : égalité avec un jeu rejoué à part, sur les trois fichiers figés ; le classement du Sabre figé n'est pas vide.
+13. Refus, chacun avec sa raison, sans panique : tous ceux du format (ADR 0008), ceux de la relecture, un point de contrôle faux (avec son pas), une panique de la simulation, un fichier de plus de `max_bytes` octets (refusé avant toute lecture), un replay de plus de `max_steps` pas (refusé avant tout pas).
+14. « Sans faire confiance » : pour 200 modifications (H) d'une seule entrée chacune (un bouton, à un pas, pour un joueur ; positions tirées à graine fixe ; empreinte du fichier recalculée) d'un replay du bac à sable et du replay du Sabre, `verify_replay` rend soit un refus, soit un résultat égal à celui d'une simulation directe des entrées modifiées.
+15. Falsification cohérente (entrées changées, points de contrôle et empreinte recalculés) : acceptée, et le résultat rendu est celui des nouvelles entrées. C'est la limite écrite dans l'ADR 0008 et acceptée par le GDD (p. 29) : la vérification prouve que ces entrées donnent ce résultat, pas qu'un humain les a jouées. Le test l'écrit noir sur blanc.
+16. Outil : `cargo run -p sb_replay --bin record-verify -- <fichier.sbr>` affiche le jeu, les joueurs, les pas, puis « vérifié » avec le résultat (classement, somme finale), ou « refusé » avec la raison. Code de sortie 0 seulement si vérifié. `replay-check` n'est pas modifié.
+
+**Non-régression de la piste technique**
+
+17. Aucun test ne dépend de l'horloge réelle. Aucune nouvelle valeur figée : les résultats attendus sont recalculés à partir des fichiers figés existants, et la procédure de `SIM_VERSION` (ADR 0002) ne gagne aucune étape.
+18. `sb_sim` n'est pas modifié (diff vide), `SIM_VERSION` reste à 3, `Cargo.lock` ne change pas, `sb_replay` ne dépend toujours que de `sb_sim`. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` et les garde-fous passent, sous Windows et Linux, en debug et en release pour `sb_replay`.
+19. Mesure affichée, sans limite affirmée, en release : coût d'un pas de fantôme à 8 joueurs et d'une vérification de 2 700 pas (H ; 45 s, la durée du plus long parcours de la fiche). Chiffres notés dans la PR.
+
+### Le jeu (`sb_sim`) — attend la validation
+
+20. Le jeu se crée en solo sur l'un des 3 parcours et suit le contrat `MiniGame`, avec le kit de mouvement complet des fiches (`SHEET_TUNING`). Les sommes figées du bac à sable et du Sabre ne bougent pas ; les garde-fous passent. (Fiche, p. 3.) Plus d'un joueur : attend H16.
+21. Compte à rebours de 180 pas (3 s) ; le chrono part au premier pas simulé après le « Go » (fiche, p. 3). Ce que peut faire le stickman pendant le compte à rebours : attend H4.
+22. Le temps est un entier de millisecondes, calculé sans flottant selon la section « Le temps, sans flottant ». Testable dès que la formule existe : même temps sous Windows et Linux, en debug et en release ; franchir plus tôt ne donne jamais un temps plus grand ; une arrivée pile en fin de pas donne la valeur attendue par l'arrondi ; le temps tient en `i32`. Forme de l'arrivée : attend H3. Arrondi : attend T4.
+23. Toucher un danger ou sortir des limites de mort tue au pas même (fiche, p. 3). Le contact est celui de la boîte du corps (ADR 0003, point 4) ; les limites sont écrites dans le parcours, en unités (Tom, 17 décembre).
+24. Solo : aucun checkpoint. Une mort ou Recommencer relance au départ en moins de 60 pas, sans menu (fiche, p. 3 ; GDD, p. 6). Recommencer n'est pas un des boutons de jeu (fiche, p. 1) : il n'entre pas dans `StepInput`. Délai exact et compte à rebours à la relance : attend H5.
+25. Arrivée et danger touchés au même pas : attend H6. Ce que fait le jeu après l'arrivée : attend H7. Durée maximale d'un essai : attend H8.
+26. Parcours : 3 fichiers texte dans le dépôt (fiche, p. 4), lus par un analyseur qui refuse un fichier faux en donnant la ligne. Contenu des parcours : attend H1 (dessins), H2 (éléments), H9 (temps), H10 (points de passage). Mécanisme (compilés ou chargés) : attend T5.
+27. Chaque parcours a une route sûre et une route rapide qui demande bunnyhop, dash-saut et passage au plafond (fiche, p. 4) : deux replays figés par parcours, joués par un pilote comme le replay de référence, finissent tous les deux, le rapide en moins de temps. Attend H1.
+28. Replays : le Parkour prend un nouveau numéro de jeu (le 2 reste au Roi, T10) ; ses options disent le parcours et permettent de refuser le replay d'un parcours modifié (T5). `verify_replay` et `record-verify` rendent le temps vérifié et refusent un essai qui n'atteint pas l'arrivée. Les fichiers existants se relisent sans changement. `SIM_VERSION` monte selon la procédure, complétée dans l'ADR du jeu.
+
+### Record solo et fantômes en jeu — attend la validation
+
+29. Chaque essai est enregistré depuis son premier pas (fiche, p. 4). À l'arrivée, si le temps vérifié bat le record local du parcours, le replay est écrit sous `user://`, jamais sans être passé par `verify_replay`. Tout cela marche sans Steam (build par défaut).
+30. Au lancement, un record local d'une autre `SIM_VERSION` ou d'un parcours modifié est refusé avec un message, sans panique. Ce que le joueur garde de ce record : attend H14 et T7.
+31. Le fantôme est semi-transparent (35 %, guide de style), ne montre que la couleur du joueur (fiche, p. 3), ne touche rien et repart du départ avec chaque essai. Quel fantôme : attend H11. Sa couleur : attend H12. Ce qu'il fait une fois arrivé : attend H13.
+32. Aux points de passage, l'écart avec son record s'affiche en direct (« −0,32 s », fiche, p. 3). Les temps de passage du record viennent du rejeu de son replay, pas d'un fichier à part. Attend H10.
+33. Chaque parcours affiche 4 temps à battre ; le temps du créateur reste caché tant qu'on n'a pas l'or (fiche, p. 3). Attend H9.
+34. Affichage : chrono à la milliseconde en haut au centre (guide de style), dangers en rouge-orangé avec une forme reconnaissable (ADR 0005, point 4), arrivée en jaune (GDD, p. 3), caméra qui suit (GDD, p. 3 ; ADR 0003). Aucun script de `godot/` ne calcule un temps ni ne lit un replay. Caméra verticale : attend H2.
+35. Jouable à la manette comme au clavier-souris ; Recommencer est remappable (fiche, p. 1). Touches par défaut et lancement provisoire : attend H17.
+
+### Classement Steam — attend la validation
+
+36. Rien de Steam hors de `sb_net`, derrière la feature `steam`, app 480 seulement. Le build par défaut et la CI ne lient pas Steam. Tout test qui demande Steam est marqué `#[ignore]` « à la main » et n'est jamais compté comme vérifié.
+37. Partie sans Steam, testée : nom du classement, score égal au temps vérifié en millisecondes (le plus petit gagne), décodage d'une entrée, refus. Attend T2 et T7.
+38. Le meilleur essai est envoyé avec son score, et son replay y est attaché pour qu'on puisse l'affronter (fiche, p. 4). Attend T2 et T3.
+39. Le fantôme d'une entrée téléchargée n'est montré qu'après `verify_replay`, et seulement si le temps recalculé est égal au score annoncé (fiche, p. 4 : « record suspect »). Tableaux affichés : attend H15. Sort d'une entrée refusée : attend H18 et T8. Chemin du fichier : attend T3.
+40. À la main, le concours : deux PC au moins, un compte Steam par PC. A fait un temps, B le voit, télécharge son fantôme et court contre lui. Attend T2 et T11.
+41. Aucune version de crate ni de Godot ne monte. Dans `Cargo.lock`, aucune entrée existante ne change.
+
+## Cas limites
+
+| Cas | Comportement attendu |
+|---|---|
+| `advance_to` au-delà du dernier pas | Joue jusqu'au dernier pas, statut `Finished` |
+| `advance_to` vers un pas déjà passé | Retour au pas 0 puis rejeu jusqu'au pas demandé |
+| Fantôme plus court ou plus long que l'essai en cours | Le lecteur rend `Finished` et garde le dernier état ; ce qu'on dessine alors : attend H13 |
+| Replay à plusieurs joueurs lu comme fantôme | Tous les emplacements sont lisibles dans `game()` ; l'appelant choisit lesquels dessiner |
+| Point de contrôle faux en cours de lecture | `Diverged`, état figé au pas de l'écart, plus aucun pas joué |
+| Panique de la simulation pendant un fantôme ou une vérification | Contenue : `Failed` ou `Refusal::Panicked`. La partie en cours n'est pas touchée |
+| Replay d'une autre `SIM_VERSION` | Refusé avant tout pas, les deux versions dans le texte ; `peek` rend quand même l'en-tête |
+| Fichier tronqué, abîmé, d'un jeu inconnu | Refus du format, inchangé (ADR 0008) |
+| Fichier énorme ou qui annonce des millions de pas | Refusé par `max_bytes` avant lecture, par `max_steps` avant tout pas |
+| Replay d'une partie non finie (`ranking()` vide) | `verify_replay` réussit avec un classement vide. Pour un record de Parkour, c'est un refus « n'atteint pas l'arrivée » (critère 28) |
+| Entrées modifiées, points de contrôle d'origine | Refus `Diverged`, ou accepté si l'état ne change à aucun pas, avec le résultat des entrées du fichier |
+| Entrées modifiées, tout recalculé | Accepté : limite connue (critère 15) |
+| Deux arrivées à la même milliseconde | Égalité (fiche, p. 4) |
+| Arrivée et danger au même pas | Attend H6 |
+| Recommencer pendant le compte à rebours, ou au pas de l'arrivée | Attend H5 et H7 |
+| Arrivée franchie à reculons, par le haut, ou en plein dash | La fraction se calcule sur le déplacement du pas ; ce qui compte comme « franchir » : attend H3 |
+| Essai qui ne finit jamais (joueur parti) | Attend H8 ; la mémoire de l'enregistrement est bornée dans tous les cas |
+| Fichier de parcours modifié après un record | Le replay est refusé avec une raison claire, sans rejouer de travers (T5) |
+| Steam absent, non lancé, ou build sans la feature | Le solo, le record local et le fantôme de son record marchent ; le classement dit qu'il n'est pas disponible |
+| Envoi du score qui échoue | Le record local est gardé ; nouvelle tentative : à écrire dans l'ADR du classement |
+| Entrée de classement sans fichier, ou au fichier refusé | Pas de fantôme ; affichage de la ligne : attend H18 |
+| Classement de l'app 480 déjà rempli par des inconnus | Attend T2 |
+
+## Tests attendus
+
+- **Unitaires**, `crates/sb_replay/src/` (modules du fantôme, du refus et de la vérification) : critères 1, 5, 6, 8, 10, 11, 13, avec un petit jeu de test (compteur, jeu qui panique au pas `k`) en plus du bac à sable et du Sabre.
+- **Fantôme**, `crates/sb_replay/tests/ghost.rs` : critères 2, 3, 4 et 7, sur les trois fichiers figés et sur des replays d'entrées tirées.
+- **Vérification**, `crates/sb_replay/tests/verify.rs` : critères 9, 12, 14, 15. **Outil**, `crates/sb_replay/tests/record_verify.rs` : critère 16, sur un fichier figé, sur `sabre-sim2.sbr` et sur un fichier abîmé.
+- **Replays de référence existants** : `arena.sbr`, `track.sbr`, `sabre.sbr` et `sabre-sim2.sbr` ne sont ni modifiés ni réenregistrés ; `tests/frozen_replays.rs`, `tests/format.rs` et `tests/replay_check.rs` passent sans changement.
+- **Déterminisme** : les tests de `sb_sim` ne changent pas pour la piste technique. Pour le Parkour (après validation) : même graine et mêmes entrées donnent le même état et le même temps ; une partie longue à sommes figées dans `crates/sb_sim/tests/` ; temps identiques sous Windows et Linux, en debug et en release.
+- **Synchronisation GGRS** (après validation) : le Parkour solo ne passe pas par GGRS, mais le contrat veut un état qui se clone et se restaure. Une `SyncTestSession` sur le Parkour le prouve, dans `crates/sb_net/tests/`.
+- **Replays de référence du Parkour** (après validation) : deux fichiers figés par parcours (route sûre, route rapide) dans `crates/sb_replay/tests/data/`, rejoués par la CI ; leur temps vérifié est figé dans le test.
+- **Parcours** (après validation) : analyseur testé sur des fichiers justes et faux ; chaque parcours du dépôt se charge, a un départ libre posé sur un solide et une arrivée atteignable (prouvé par ses replays).
+- **Godot** (après validation) : logique du record local et du fantôme dans `sb_godot`, testée sans lancer Godot ; un script de `godot-smoke.sh` lance un essai sans affichage.
+- **Steam** : partie pure testée sans Steam dans `sb_net` ; compilation et Clippy avec `--features steam` ; le reste à la main, jamais compté.
+
+## Découpage
+
+ADR à écrire par l'architecte, statut Proposé, avant le code de leur tâche (numéros attribués à l'écriture) : « fantôme et rejeu de vérification » (tâche 1, complète l'ADR 0008 sans le modifier), « Parkour chrono dans `sb_sim` » (tâche 7), « parcours en fichiers texte » (tâche 8), « classements Steam et fantômes attachés » (tâche 19). Chacun donne au moins une alternative et ce qu'on perd en la rejetant ; les alternatives déjà connues sont dans les questions T3 à T8.
+
+### Piste technique : peut partir avant la validation
+
+Une PR par tâche. Les tâches 3 et 4 viennent après la tâche 2, l'une après l'autre : elles touchent les mêmes fichiers de `sb_replay`.
+
+| # | Tâche | Agent | Dépend de | Taille (≤ 1/2 journée) | Vérification |
+|---|---|---|---|---|---|
+| 1 | **(piste technique)** ADR « fantôme et rejeu de vérification dans `sb_replay` » : lecteur, refus unique, résultat vérifié, outil, panique contenue | `architecte` | — | 1/4 j | ADR relu par Tom ; couvre les critères 1 à 16 |
+| 2 | **(piste technique)** En-tête seul (`peek`), type `Refusal`, textes français publics. Existe déjà : le refus de version, `same_rules`, les textes privés de `check.rs` | `sim-dev` (`sb_replay` seulement) | 1 | 1/4 j | critères 9 (lecture), 10, 11 |
+| 3 | **(piste technique)** Lecteur de fantôme `Ghost`. Existe déjà : `Playback<G>`, qui avance d'un pas et rend l'état ; manquent le pas cible, le retour au pas 0, la fin tenue, la panique contenue | `sim-dev` (`sb_replay` seulement) | 2 | 1/2 j | critères 1 à 8 |
+| 4 | **(piste technique)** `verify_replay`, `VerifiedRun`, limites. Existe déjà : `play_back`, qui rend « identique » ou l'écart, sans résultat | `sim-dev` (`sb_replay` seulement) | 2 | 1/2 j | critères 9 (vérification), 12, 13 |
+| 5 | **(piste technique)** Outil `record-verify`. Existe déjà : `replay-check`, non modifié | `sim-dev` (`sb_replay` seulement) | 4 | 1/4 j | critère 16 |
+| 6 | **(piste technique)** Tests de non-régression : entrée modifiée, falsification cohérente, fichiers figés par les trois entrées, mesure affichée | `sim-dev`, `test-runner` | 3, 4 | 1/2 j | critères 14, 15, 17 à 19, sous Windows et Linux |
+
+Ce que cette piste ne donne pas : un « record ». Sans Parkour, il n'y a ni arrivée ni temps ; le résultat vérifié se limite au classement et à la somme finale des jeux existants. Le temps vérifié, la comparaison au temps annoncé et le refus d'un essai inachevé arrivent à la tâche 12.
+
+### Piste design : attend la validation de la spec et les réponses citées
+
+| # | Tâche | Agent | Dépend de | Taille (≤ 1/2 journée) | Vérification |
+|---|---|---|---|---|---|
+| 7 | ADR « Parkour chrono dans `sb_sim` » : module, état, essai et relance, compte à rebours, formule du temps, résultat exposé, numéro de jeu, procédure de `SIM_VERSION` | `architecte` | H3 à H8, T4, T6, T10 | 1/2 j | ADR relu par Tom et Hugo |
+| 8 | ADR « parcours en fichiers texte » : format, éléments, lien avec `Arena` et `SIM_VERSION`, empreinte | `architecte` | H2, T5 | 1/4 j | ADR relu par Tom |
+| 9 | Analyseur de parcours et ses refus | `sim-dev` | 8 | 1/2 j | critère 26 (mécanisme) |
+| 10 | Parkour, squelette : création, compte à rebours, chrono, kit complet, dangers, limites de mort, relance, somme, vues | `sim-dev` | 7, 9 | 1/2 j | critères 20, 21, 23, 24 |
+| 11 | Parkour, arrivée : temps en millisecondes, fin d'essai, résultat | `sim-dev` | 10 | 1/2 j | critères 22, 25 |
+| 12 | `sb_replay` : jeu Parkour, options, temps vérifié dans `verify_replay` et `record-verify`, anciens fichiers relus | `sim-dev` | 4, 5, 11 | 1/2 j | critère 28 |
+| 13 | Parcours 1, 2 et 3 transcrits des dessins de Hugo, une PR par parcours | `sim-dev` | 9, H1, H9, H10 | 3 × 1/2 j | critère 26 (contenu) ; relu par Hugo |
+| 14 | Pilotes, replays figés des deux routes de chaque parcours, partie longue figée, test de synchronisation | `sim-dev` | 12, 13 | 1/2 j | critère 27 ; tests de déterminisme |
+| 15 | Hôte du Parkour solo : lancement, caméra, dessin du parcours, Recommencer, mort | `godot-dev` | 10, H2, H17 | 1/2 j | critères 34, 35 ; `godot-smoke.sh` |
+| 16 | HUD : chrono, médailles, écart aux points de passage | `godot-dev` | 11, 15, H9, H10 | 1/2 j | critères 32, 33 |
+| 17 | Record local : enregistrement par essai, vérification, écriture, relecture au lancement, refus | `godot-dev` | 12, 15, H14, T7 | 1/2 j | critères 29, 30 ; `cargo test -p sb_godot` |
+| 18 | Fantôme à l'écran : suit l'essai, opacité, couleur, fin | `godot-dev` | 3, 17, H11 à H13 | 1/2 j | critère 31 ; captures |
+| 19 | ADR « classements Steam et fantômes attachés » : relecture de l'API dans le registre local, app 480, noms, fichier attaché, client Steam hors duel | `architecte` | T2, T3, T7, T8, H15 | 1/2 j | ADR relu par Tom |
+| 20 | `sb_net`, sans Steam : noms de classement, score, entrées, vérification à la réception | `net-dev` | 12, 19 | 1/2 j | critères 36, 37 |
+| 21 | `sb_net`, feature `steam` : client hors duel, trouver ou créer, envoyer le score et le fichier | `net-dev` | 20 | 1/2 j | critère 38 ; compilation et Clippy ; à la main |
+| 22 | `sb_net`, feature `steam` : télécharger les entrées et le fichier d'une entrée | `net-dev` | 21 | 1/2 j | critère 39 ; compilation et Clippy ; à la main |
+| 23 | Tableau des temps et choix du fantôme, provisoires | `godot-dev` | 18, 22, H15, H17, H18 | 1/2 j | critères 39 (affichage), 35 |
+| 24 | Concours de records, à la main | Tom et les potes (aucun agent) | 23, T2, T11 | une soirée | critère 40 ; notes dans `docs/playtests/` |
+
+## Questions pour Hugo
+
+Chaque critère cité attend la réponse ; rien n'est décidé à ta place.
+
+1. **Dessins.** Les 3 parcours (environ 20, 30 et 45 s, route sûre et route rapide) sont « à dessiner d'ici janvier » (fiche, p. 4) : quand seront-ils prêts ?
+2. **Éléments d'un parcours.** Au prototype, un parcours contient-il seulement des solides et des dangers fixes, ou aussi des dangers mobiles (GDD, p. 15), et dépasse-t-il la hauteur d'un écran (caméra qui suit aussi en vertical) ?
+3. **Arrivée.** L'arrivée est-elle une ligne verticale que l'avant du corps franchit, ou une zone (le drapeau) que le corps doit toucher ?
+4. **Compte à rebours.** Pendant les 3 s, le stickman est-il figé, et une direction ou un saut tenus au « Go » partent-ils au premier pas ?
+5. **Relance en solo.** Après une mort ou Recommencer, combien d'images avant de rejouer, et y a-t-il un nouveau compte à rebours (3 s ne tiennent pas dans « moins d'une seconde ») ?
+6. **Arrivée et danger au même pas.** Si le stickman franchit l'arrivée et touche un danger au même pas, l'essai est-il réussi ou mort ?
+7. **Après l'arrivée.** Le jeu attend-il Recommencer, ou relance-t-il seul un nouvel essai ?
+8. **Durée d'un essai.** Un essai solo a-t-il une durée maximale, au-delà de laquelle il est relancé ou ne compte plus ?
+9. **Médailles.** Qui fixe les 4 temps de chaque parcours (bronze, argent, or, créateur), et quand ?
+10. **Points de passage.** Les places-tu sur tes dessins, et combien de temps l'écart « −0,32 s » reste-t-il à l'écran ?
+11. **Quel fantôme.** Au jalon 5, le joueur choisit-il un seul fantôme parmi son record, celui d'un pote et le record du monde (GDD, p. 15 ; guide de style), et lequel est montré sans rien choisir ?
+12. **Couleur du fantôme.** De quelle couleur est le fantôme d'un record (le sien, celui d'un pote), puisqu'en solo personne n'a choisi de couleur ?
+13. **Fantôme arrivé.** Une fois son parcours fini, le fantôme reste-t-il à l'arrivée ou disparaît-il ?
+14. **Records après un réglage.** Quand une valeur du kit ou un parcours change, les records et fantômes d'avant sont-ils effacés (ils ne peuvent plus être rejoués, ADR 0008) ?
+15. **Tableaux du jalon 5.** Le « classement Steam » montre-t-il les trois tableaux (les siens, les amis, le monde ; GDD, p. 8) ou seulement les amis, le GDD (p. 29) excluant le classement mondial du prototype ?
+16. **Versus.** Le versus du Parkour (2 à 8, checkpoints, 15 s pour finir) fait-il partie du jalon 5, ou attend-il le jalon 6 ?
+17. **Lancement et touches provisoires.** Le choix du parcours, du fantôme et de l'affichage des noms peut-il passer par des touches provisoires en attendant les menus du jalon 6, et sur quelle touche et quel bouton de manette met-on Recommencer ?
+18. **Record refusé.** Une entrée dont le replay manque ou est refusé à la vérification est-elle cachée, ou affichée avec une marque ?
+
+## Questions pour Tom
+
+1. **Validation.** Valides-tu cette spec, ou que faut-il corriger avant de lancer la piste design ?
+2. **Classements de l'app 480.** Ils sont partagés avec tous les développeurs du monde : nos temps, nos replays et les noms Steam des potes y seraient publics, n'importe qui peut écrire dans un classement du même nom, on ne peut ni régler « écriture de confiance » ni rien effacer. D'accord pour le concours, ou attend-on notre propre identifiant (prévu « au moment de la démo »), ou passe-t-on par un échange de fichiers sans Steam ?
+3. **Fichier attaché.** `steamworks` 0.13.1 n'enveloppe ni `AttachLeaderboardUGC` ni le téléchargement du fichier d'une entrée : appelle-t-on `steamworks-sys` 0.13.0 directement depuis `sb_net` (code `unsafe`, dépendance directe de plus, même version verrouillée), fait-on passer le fantôme d'un pote par un autre chemin, ou reporte-t-on « affronter un pote » ? Les 64 `i32` de détails (256 octets) ne suffisent pas à un replay.
+4. **Arrondi du temps.** De la fraction de pas à la milliseconde, arrondit-on vers le bas, au plus proche ou vers le haut ?
+5. **Parcours en fichiers texte.** Compilés dans le jeu (constantes comme les arènes, couverts par `SIM_VERSION`, il faut recompiler pour essayer un changement) ou chargés au lancement (essai immédiat, mais empreinte du parcours dans chaque replay et une arène qui n'est plus une constante, ADR 0006) ?
+6. **Temps dans le contrat.** Le temps d'un jeu « record » s'ajoute-t-il au trait `MiniGame` (ADR 0006 accepté, donc un nouvel ADR) ou reste-t-il une lecture propre au jeu, reliée dans `sb_replay::Game` ?
+7. **Classement et versions.** Un classement par `SIM_VERSION` et par état du parcours, donc remis à zéro à chaque réglage : d'accord (lié à H14) ?
+8. **Qui vérifie.** Sans serveur, chaque jeu vérifie un replay téléchargé avant de l'afficher, et `record-verify` sert pour un record suspect ; une entrée refusée reste dans le classement Steam. Suffisant pour le prototype ?
+9. **Versus.** Si Hugo met le versus au jalon 5 (H16), l'écris-tu dans une spec à part (réseau de classe A, sans GGRS) ?
+10. **Numéro de jeu.** Le 2 reste réservé au Roi (spec 006, tâche 16, pas encore codée) et le Parkour prend le 3 : d'accord ?
+11. **Le concours.** Combien de PC et de comptes Steam (un par joueur, build avec la feature `steam`, même source), et quand ?
+12. **Limites (H).** Taille maximale d'un fichier de fantôme téléchargé et nombre de pas maximal d'un record : valeurs choisies à la tâche 4 et notées dans `docs/decisions-jour.md`, ou les fixes-tu ?
+13. **ADR 0008 et 0012.** Ils sont encore « Proposé » et cette spec s'appuie dessus (format, refus de version, client Steam dans le socket du duel, que le classement oblige à revoir) : les valides-tu ou les corriges-tu ?
