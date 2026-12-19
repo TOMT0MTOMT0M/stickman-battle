@@ -1,118 +1,109 @@
-# Rapport du jour, vendredi 18 décembre 2026 (jalon 3)
+# Rapport du jour, samedi 19 décembre 2026 (spec 005, retours du premier duel)
 
-Le jalon 3 de Hugo, « Premier duel en ligne », est **codé en entier mais pas atteint** : les 19 tâches de la spec 003 sont dans `main`, et le duel entre deux PC par Steam **n'a jamais été joué**. Il reste à le faire à la main, avec la marche à suivre ci-dessous.
+**Le jalon 3 de Hugo, « Premier duel en ligne », est atteint depuis le 18 décembre 2026** : Tom et Hugo ont joué au Sabre entre deux PC par Steam (app 480), ping affiché (`docs/playtests/2026-12-18-premier-duel.md`).
 
-Ce qui a été prouvé sans deux PC :
+**La spec 005 est finie** : ses huit tâches sont dans `main` (PR 61 à 67). Le Sabre a une seule garde, une parade sur son propre bouton, plus de bloc automatique ni de replacement après une touche.
 
-- Le Sabre complet dans `sb_sim`, d'après sa fiche, avec un replay figé.
-- Deux sessions P2P de GGRS qui jouent un match de Sabre entier avec de vraies prédictions fausses, en mémoire et en UDP sur la boucle locale, et qui confirment les mêmes pas.
-- Le jeu lancé par Godot qui joue un duel UDP entre deux hôtes (test sans affichage : 600 pas confirmés égaux, plus de 500 pas rejoués).
-- Les replays d'un duel écrits à partir des pas confirmés : deux hôtes écrivent deux fichiers égaux octet pour octet.
-- Avec ton autorisation de 17 h, sur ton PC seul, Steam lancé : l'initialisation sous l'app 480, ton identifiant affiché dans le jeu, un duel contre un identifiant inventé qui reste en synchronisation sans planter, les refus.
+Trois réserves :
 
-Quatre réserves :
+- **Rien de ce qui a changé aujourd'hui n'a été vu en mouvement ni joué à la main.** Tout repose sur les tests et sur la CI (Windows et Linux).
+- **Le dossier de test n'a pas été refait** (demande de Tom). `target/paquet/` contient toujours le build du 18 décembre : anciennes règles, anciennes touches, `SIM_VERSION` 2. Un build d'aujourd'hui (version 3) ne peut pas jouer contre lui.
+- **Relecture allégée à partir de la PR 64** (« mode radin », demande de Tom) : une seule relecture par PR, sur Sonnet, au lieu de trois relecteurs. La PR 63 a eu ses trois relecteurs. Le filet pour les PR 64 et 65 est la tâche 8 (PR 67) : match entier sous GGRS avec rollbacks, sans désynchronisation.
 
-- **Tu n'as pas validé la spec 003** avant le découpage (tu avais demandé l'autonomie). Elle a été relue par le `reviewer` contre les ADR 0002, 0006, 0007 et 0008.
-- **Les ADR 0009 à 0012 sont au statut « Proposé »** : c'est toi qui les acceptes ou les corriges.
-- **Rien n'a été regardé en mouvement ni écouté** : ping, textes du duel, lissage, sons, kits d'animation. Seules des planches d'images fixes ont été regardées.
-- **Aucun duel entre deux comptes Steam.**
+Aucune version de crate ni de Godot n'a été montée. Aucun ADR accepté n'a été modifié ; l'ADR 0009 (Proposé) a reçu trois notes datées. Aucune valeur du kit de mouvement ni de la zone de coup (110 px, 3 pas) n'a changé. La CI n'a pas été modifiée, aucun force-push. Les PR 42 et 47 n'ont pas été touchées.
 
-Aucune version de crate ni de Godot n'a été montée. Une crate est entrée : `steamworks` =0.13.1, dans `sb_net` seulement, derrière la feature `steam` (ADR 0012). Seul l'identifiant d'application 480 est utilisé. Aucun compte créé, aucun force-push, aucune étape de CI retirée ni assouplie (deux étapes ajoutées).
-
-## PR fusionnées
+## PR fusionnées aujourd'hui
 
 | PR | Tâche | Contenu | Relecture |
 |---|---|---|---|
-| 35 | Spec | Spec 003 (19 tâches), ADR 0009 à 0012 | `reviewer` |
-| 36 | 1a | `KitTuning` : le kit prend ses valeurs d'un jeu de réglages, sans effet sur le bac à sable | `reviewer` |
-| 37 | 6 | Transport en mémoire et `DuelSession`, vraies prédictions fausses | 3 relecteurs |
-| 38 | 1b | Squelette du Sabre dans `sb_sim` | `reviewer` |
-| 39 | 10 | Pont générique, Sabre local (F4) | `reviewer` |
-| 40 | 7a | `take_confirmed` : les pas confirmés sortent de la session | 3 relecteurs |
-| 41 | 2 | Garde, attaque, feinte, bloc, touche, arrêt sur image | `reviewer` |
-| 43 | 11 | Affichage du Sabre | `reviewer` |
-| 44 | 3 | Parade, désarmement, choc, ordre de résolution | `reviewer` |
-| 45 | 7b | États de la session, interruption, forfait à 60 s, ping | 3 relecteurs |
-| 46 | docs | Correction d'une ligne de `docs/a-relire-hugo.md` | aucune |
-| 48 | 4 | Manches, chrono de 45 s, mort subite, fin de match | `reviewer` |
-| 49 | 12a | Boucle en ligne du pont | 3 relecteurs |
-| 50 | 8 | Transport UDP local | 3 relecteurs |
-| 51 | 5 | Replay figé du Sabre (`sabre.sbr`) | `reviewer` |
-| 52 | 9 | Sabre sous GGRS : synchronisation, match entier, coût | 3 relecteurs |
-| 53 | 12b | Duel UDP lancé depuis Godot | 3 relecteurs |
-| 54 | 15 | Transport Steam derrière la feature `steam` | 3 relecteurs |
-| 55 | 13 | Replays des pas confirmés, ping, textes du duel | 3 relecteurs |
-| 56 | 16 | Duel par Steam dans le jeu, script de copie, guide | 3 relecteurs |
-| 58 | 14 | Corrections de rollback lissées, signaux joués une seule fois en ligne, sons provisoires de touche et de parade | 3 relecteurs, puis contre-relecture des corrections |
-| 57 | Spec 004 | Kits d'animation de transition dans le jeu : souple par défaut, F7 passe au kit suivant | `reviewer` |
+| 63 | 3 et 6 | Parade sur son bouton (clic droit, B), sur l'appui seulement, en mouvement et en l'air, jamais de dos ; Défense toujours dash (Maj, gâchette droite) ; attaquant paré étourdi 30 pas ; `SIM_VERSION` 3, fichiers figés régénérés, replay de version 2 refusé | 3 relecteurs |
+| 64 | 4 | Une seule garde : garde basse, niveau d'attaque, feinte et bloc automatique supprimés, simulation puis affichage | 1 (Sonnet) |
+| 65 | 5 | Après une touche : arrêt sur image de 4 pas, aucun replacement, touché invincible 30 pas | 1 (Sonnet) |
+| 66 | 7 | Pose d'étourdi, clignotement d'invincibilité par l'opacité (ni rouge-orangé ni jaune) | 1 (Sonnet) |
+| 67 | 8 | Règles finales sous GGRS : test de synchronisation, match entier en pair à pair, duel UDP depuis Godot avec parade, replay figé final | 1 (Sonnet) |
 
-La PR 57 vient d'une demande de Tom en cours de journée (spec 004), hors jalon 3. Toutes sont dans `docs/a-relire-hugo.md`. Chaque fusion a attendu la CI verte sous Linux et Windows.
+Les PR 61 (tenue du sabre, tronc raccourci) et 62 (quatrième bouton, ADR 0013) datent du 18 décembre. Chaque PR a sa ligne dans `docs/a-relire-hugo.md`.
 
 ## PR ouvertes
 
-| PR | Contenu | Pourquoi elle reste ouverte |
+| PR | Contenu | État |
 |---|---|---|
-| 42 | Neuf kits d'animation proposés par trois agents, puis la passe « v2 » sans particules (`docs/animations/`) | Documents de travail à regarder : à toi de dire ce qui reste. |
-| 47 | Changements du workflow après l'article de bonnes pratiques (`CLAUDE.md`, `SWARM.md`, agents) | Elle change tes règles de travail : à toi de la valider. |
+| 42 | Neuf propositions de kits d'animation | Non touchée, à toi |
+| 47 | Changements de méthode après l'article | Non touchée, à toi |
+| 68 | Spec 006, jalon 4 « Groupe à 8 » | Écrite en autonomie, **non validée** : voir « Suite » |
 
-Aucune tâche n'a échoué trois fois.
+## Ce que les tests prouvent
 
-## Mesures
-
-- Coût d'un rollback complet en release sous Windows (médiane) : Sabre 3,5 µs, arène 13,6 µs, piste 8,8 µs. Une image à 60 pas/s dure 16 667 µs.
-- Duel UDP sur la boucle locale depuis Godot : 600 pas confirmés égaux des deux côtés, 532 pas rejoués par l'hôte qui prédit.
-- Dernière série de tests du workspace : voir la PR la plus récente (plus de 700 tests, 0 échec).
+- Un test par critère de règles de la spec 005 dans `sb_sim`, avec les numéros de pas.
+- Test de synchronisation de GGRS sur 3 600 pas tirés et sur un match entier.
+- Match entier entre deux sessions avec retard et 10 % de perte : 4 parades réussies, 22 touches, 17 invincibilités, 8 coups sans effet sur un invincible, 14 chocs, 5 manches ; 21 rollbacks traversent une touche confirmée et son invincibilité ; pas confirmés et replays identiques aux deux bouts.
+- Duel UDP lancé par Godot entre deux hôtes : 600 pas égaux, parades et touches vues des deux côtés.
+- Coût d'un rollback du Sabre : 3,4 µs (limite : 2 ms).
+- Sommes du bac à sable inchangées par le passage à la version 3.
 
 ## Décisions prises
 
-Toutes sont détaillées dans `docs/decisions-jour.md` avec leur alternative. Les principales :
+Toutes sont provisoires et détaillées dans `docs/decisions-jour.md` (section « Spec 005 »).
 
-**Game design, provisoires, pour Hugo**
+Choix (P) de la spec, pris tels quels :
 
-- Fiche du Sabre ambiguë : les choix les plus simples, marqués (H) dans la spec 003 (meneur au dernier pas du chrono, mort subite, ordre de résolution).
-- Joueur déconnecté : pause, puis forfait après 60 s ; le forfait est un texte, pas un résultat de jeu.
-- Avertissement de ping au-dessus de 150 ms : en jeu seulement, faute de lobby. GGRS ne mesure rien pendant la synchronisation.
-- Deux sons provisoires (touche, parade), générés par le code.
+| Question pour Hugo | Choix provisoire |
+|---|---|
+| 1. Zone de coup | Moitié haute de la boîte. **Un joueur en glissade passe sous le coup.** |
+| 3. Étourdi | Il peut se déplacer et sauter, pas attaquer, parer ni dasher. La spec disait « comme le désarmé d'aujourd'hui », qui était en fait immobile : **le contre après une parade n'est plus garanti, l'étourdi peut fuir.** |
+| 4. Invincible | Il peut bouger, attaquer et parer ; l'arrêt sur image de 4 pas reste |
+| 5. Manette | Parade sur B, dash sur la gâchette droite |
+| 6. Coup plongeant | Inchangé |
+| Critère 13 | Parade et dash au même pas : la parade l'emporte |
 
-**Technique, provisoires, pour Tom**
+Les questions 2 (fiche du Sabre à mettre à jour) et 7 (fondu de la lame) restent entières pour Hugo.
 
-- Délai d'entrée de 2 pas, fenêtre de prédiction de 8 pas.
-- Duel UDP limité à la boucle locale : pas de plan B entre deux PC sans Steam.
-- Graine du duel Steam tirée des deux identifiants : même tirage à chaque revanche (sans effet au Sabre, à revoir avec le lobby du jalon 6).
-- Forme de l'identifiant Steam vérifiée au lancement ; un code ami est refusé.
-- Lissage : retour en 6 pas, aucun lissage au-delà de 96 px ; un signal sonore est rejoué s'il se déplace de plus de 8 pas. À régler au premier duel réel.
-- Kits d'animation : kit souple par défaut, F7 passe au kit suivant, `--anim-kit=` au lancement (pas encore de menu de réglages).
-- Relecture à 3 : le relecteur de conformité tourne sur Sonnet, les deux autres sur Opus.
+Conséquences et choix que la spec ne tranchait pas, les plus visibles :
 
-## Risques connus, non traités
+- **Plus de double touche ni de manche nulle en jeu** : avec un seul niveau, deux coups croisés font toujours un choc.
+- **Un invincible qui presse la parade ne pare rien** et finit en parade ratée : un coup ne donne aucun contact sur lui.
+- « Jamais de dos » : il faut regarder vers l'attaquant, pas seulement dans le sens opposé au sien.
+- Au moment d'une touche, tout le corps est gardé (vitesse, dash en cours) ; toutes les actions sont annulées.
+- Une touche au dernier pas du chrono qui laisse une égalité : mort subite sur place, le touché invincible.
+- `SIM_VERSION` est restée à 3 pendant les tâches 4 et 5 (exception écrite de la spec) : aucun build de version 3 n'a été diffusé.
 
-- **Message d'entrées hostile** : un adversaire malveillant peut faire paniquer le décodage des entrées de GGRS (`bitfield-rle` 0.2.1). Le jeu affiche un écran d'erreur au lieu de planter. À traiter avant toute sortie publique (ADR 0010 et 0012).
-- **`steamworks`** : `init_app` écrit dans l'environnement du processus (sans risque sous Windows, non traité sous Linux) ; un `unreachable!` de la crate sur un code d'erreur inconnu.
-- **Versions différentes** : rien ne compare les versions des deux jeux au lancement. Deux commits différents donnent au mieux une désynchronisation détectée en cours de partie.
-- **`--peer` écrit avec une espace** au lieu du signe égal : l'identifiant n'est pas lu et le jeu affiche seulement le sien, sans erreur.
-- **Flash de touche** d'un seul pas : il peut manquer quand la touche est découverte par un rollback.
-- **Caméra** : elle suit le joueur de l'emplacement 0, donc l'adversaire sur l'autre PC.
+Deux documents n'ont pas été touchés et sont maintenant faux : la fiche du Sabre (`docs/gdd/`, à Hugo) et la ligne « Garde basse » de `docs/guide-de-style.md`.
 
-## Marche à suivre pour le duel entre deux PC
+## Ce qui n'a jamais été vu en mouvement
 
-Le guide complet, avec les textes attendus à chaque étape et la liste de contrôle, est `docs/duel-a-la-main.md`. En résumé, sur chaque PC (Windows, PowerShell, depuis le dossier du dépôt) :
+- La parade en mouvement et en l'air, son refus de dos, la parade contre le dash au même pas.
+- Les nouvelles touches sur une vraie souris et une vraie manette (clic droit, B, Maj, gâchette droite) : les entrées des tests sont simulées.
+- Le jeu sans bloc automatique, la glissade sous un coup, le choc systématique des coups croisés.
+- La reprise sur place après une touche, l'invincibilité, un coup qui traverse un invincible.
+- La pose d'étourdi et le clignotement (aucune capture produite). Risque connu : articulations plus sombres pendant les pas atténués, les segments du squelette se chevauchent.
+- La tenue du sabre et le tronc raccourci de la PR 61 : planches fixes seulement.
+- Un duel par Steam avec ces règles, sous vraie latence : lissage autour d'une touche et du clignotement, sons de parade.
+- Restes du 18 décembre, toujours sans résultat noté : valeur du ping et avertissement à 150 ms, F5 et `replay-check` sur un replay de duel réel, coupure puis forfait à 60 s, fenêtre sans focus, Steam fermé.
 
-1. Installer Git, Rust par `rustup` (avec les outils C++ proposés) et Godot 4.7.2 stable. Steam lancé et connecté, un compte différent par PC. Le dépôt est privé : Hugo doit y avoir accès.
-2. Se mettre sur le même commit que l'autre et comparer `git log -1 --oneline`.
-3. Compiler avec Steam : `cargo build -p sb_godot --features steam`. Un `cargo build` sans la feature écrase ce résultat.
-4. Copier la bibliothèque Steam : `powershell -ExecutionPolicy Bypass -File scripts\steam\copy-steam-lib.ps1`, puis importer le projet : `& $godot --headless --path godot --import`.
-5. Seul : le test `a_la_main_steam_lance_donne_l_identifiant_du_joueur` donne son identifiant Steam (17 chiffres). L'échanger en privé, ne jamais l'écrire dans le dépôt.
-6. À deux, sans affichage : le test `a_la_main_duel_steam_entre_deux_pc` avec `$env:SB_STEAM_PEER` à l'identifiant de l'autre. Attendu : emplacements 0 et 1, même graine, **même somme du pas 600**. S'il échoue, le jeu échouera aussi.
-7. Le duel : `& $godot --path godot -- --duel=steam --peer=<identifiant de l'autre>`, avec le signe égal.
-8. Cocher la liste de contrôle du guide (synchronisation, emplacements, ping, match complet, F5 et `replay-check`, coupure et forfait) et noter chaque résultat.
+## À regarder au prochain playtest (Hugo et Tom)
 
-En cas de désynchronisation : noter le pas affiché, appuyer sur F5 sur les deux PC et garder les deux fichiers `.sbr` avec la sortie de PowerShell.
+Avant de jouer : refaire le dossier de test (les deux PC doivent avoir le même build, version 3) et son `LISEZ-MOI.txt` avec les nouvelles touches.
 
-Plan B sans Steam, sur un seul PC : deux fenêtres du jeu en UDP sur la boucle locale (`--duel=udp --slot=<0|1> --local=<adresse:port> --peer=<adresse:port>`, adresses en `127.0.0.1`).
+1. **La parade** : est-ce bien une affaire de bon moment ? Fenêtre de 7 pas trop dure ou trop facile en mouvement ? La parade en l'air a-t-elle un sens ?
+2. **L'étourdi** : libre de bouger, il peut fuir le contre. À figer sur place ?
+3. **Sans bloc automatique** : la sensation des zones de coup est-elle réglée, comme vous le pensiez ?
+4. **La glissade sous le coup** : voulue, ou faut-il toute la hauteur du corps ?
+5. **Les coups croisés** : toujours un choc, jamais de double touche. D'accord ?
+6. **Après une touche** : 30 pas d'invincibilité suffisent-ils pour se replacer ? L'invincible qui attaque tout de suite est-il trop fort ? L'arrêt sur image de 4 pas gêne-t-il ?
+7. **L'invincible qui ne peut pas parer** (sa parade échoue) : à garder ?
+8. **Lisibilité** : la pose d'étourdi se lit-elle comme « sonné » ? Le clignotement se voit-il assez, sans cacher le joueur ?
+9. **Les touches** : clic droit et Maj au clavier-souris, B et gâchette droite à la manette. Aussi bon à la manette ?
+10. **La tenue du sabre et le tronc raccourci** (PR 61), en mouvement.
+11. **La liste de contrôle** de `docs/duel-a-la-main.md`, ligne par ligne cette fois : ping, replay d'un duel réel, coupure, forfait.
 
-## Ensuite
+## À toi
 
-- Passer les ADR 0009 à 0012 en « Accepté », ou les corriger.
-- Régler à la main, après le premier duel : délai d'entrée, lissage, fenêtre des signaux.
-- Décider des PR 42 et 47.
-- Hugo relit `docs/a-relire-hugo.md` à son retour, le lundi 21 décembre 2026.
+- Accepter ou corriger les ADR « Proposé » : 0009 (avec ses notes du 19 décembre), 0011, 0013.
+- Valider la spec 006 (PR 68) et répondre à ses 11 questions ; transmettre les 14 questions à Hugo.
+- Hugo : mettre à jour la fiche du Sabre et le guide de style.
+
+## Suite : jalon 4, « Groupe à 8 »
+
+Tu as demandé d'enchaîner. La spec 006 (Roi de la plateforme à 8 en ligne) compte 40 critères et 24 tâches. Beaucoup de ses valeurs ne viennent pas de la fiche du Roi (accroche au rebord, coup chargé, rétrécissement) : **aucune règle du Roi qui en dépend ne sera codée avant la réponse de Hugo.**
+
+Ce qui est lancé sans attendre, parce qu'aucune question de design n'y entre : la piste réseau, de 2 à 8 joueurs (ADR de la session à N, transport en mémoire à N bouts, puis mise en relation, UDP à 8 sockets, synchronisation du bac à sable à 8, expérience de déconnexion d'un joueur sur 8).
