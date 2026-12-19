@@ -282,20 +282,41 @@ impl Replay {
     /// Reads a file of ADR 0008. Refuses it, without panicking whatever the bytes, with the
     /// first error found: structure, then file hash, then content.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, ReplayError> {
-        let raw = RawReplay::parse(bytes)?;
-        let computed = Fnv1a64::hash(raw.hashed);
-        if computed != raw.file_hash {
-            return Err(ReplayError::FileHashMismatch {
-                stored: raw.file_hash,
-                computed,
-            });
-        }
-        raw.validate()
+        RawReplay::read(bytes)?.validate()
     }
+
+    /// Reads the header of a file of ADR 0008 without checking its content: the first two
+    /// steps of [`Replay::from_bytes`] (structure, then file hash), with the same errors, and
+    /// none of its content checks. A file of another `SIM_VERSION`, of an unknown game or with
+    /// invalid inputs is read; [`crate::same_rules`] tells whether it plays back.
+    ///
+    /// The whole file is read: time and memory grow with its size, as for `from_bytes`.
+    pub fn peek(bytes: &[u8]) -> Result<ReplayInfo, ReplayError> {
+        RawReplay::read(bytes).map(|raw| raw.info())
+    }
+}
+
+/// The header of a replay file as written, read by [`Replay::peek`]: nothing in it is judged.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplayInfo {
+    /// Always [`FORMAT_VERSION`] today: a file of another format version is refused, its
+    /// structure being unknown.
+    pub format_version: u16,
+    pub sim_version: u32,
+    /// Game number, known to `sb_replay` or not.
+    pub game: u8,
+    /// Options of the game, of any length.
+    pub options: Vec<u8>,
+    /// Player count, 0 to 255.
+    pub players: u8,
+    pub seed: u64,
+    pub step_count: u32,
+    pub checkpoint_interval: NonZeroU16,
 }
 
 /// A file whose structure is sound, content not yet checked.
 struct RawReplay<'a> {
+    format_version: u16,
     sim_version: u32,
     game: u8,
     players: u8,
@@ -312,6 +333,19 @@ struct RawReplay<'a> {
 }
 
 impl<'a> RawReplay<'a> {
+    /// Structure, then file hash: everything but the content checks.
+    fn read(bytes: &'a [u8]) -> Result<Self, ReplayError> {
+        let raw = RawReplay::parse(bytes)?;
+        let computed = Fnv1a64::hash(raw.hashed);
+        if computed != raw.file_hash {
+            return Err(ReplayError::FileHashMismatch {
+                stored: raw.file_hash,
+                computed,
+            });
+        }
+        Ok(raw)
+    }
+
     /// Structure checks, in reading order.
     fn parse(bytes: &'a [u8]) -> Result<Self, ReplayError> {
         let mut reader = Reader { bytes };
@@ -385,6 +419,7 @@ impl<'a> RawReplay<'a> {
             });
         }
         Ok(RawReplay {
+            format_version: version,
             sim_version,
             game,
             players,
@@ -397,6 +432,20 @@ impl<'a> RawReplay<'a> {
             hashed: &bytes[..hashed_len],
             file_hash,
         })
+    }
+
+    /// The header fields as written.
+    fn info(&self) -> ReplayInfo {
+        ReplayInfo {
+            format_version: self.format_version,
+            sim_version: self.sim_version,
+            game: self.game,
+            options: self.options.to_vec(),
+            players: self.players,
+            seed: self.seed,
+            step_count: self.step_count,
+            checkpoint_interval: self.interval,
+        }
     }
 
     /// Content checks, in the order of ADR 0008.
