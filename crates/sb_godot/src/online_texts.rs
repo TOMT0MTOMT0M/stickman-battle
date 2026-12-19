@@ -110,6 +110,7 @@ pub fn net_error_text(error: &NetError) -> String {
         NetError::UnreadDisconnection => {
             "une déconnexion n'a pas été lue avant un pas confirmé".to_owned()
         }
+        NetError::SyncTimeout { .. } => "la synchronisation n'a pas abouti à temps".to_owned(),
     }
 }
 
@@ -211,6 +212,7 @@ mod tests {
             },
             NetError::Desync { step: 120 },
             NetError::UnreadDisconnection,
+            NetError::SyncTimeout { missing: vec![2] },
         ];
         for error in &errors {
             let text = net_error_text(error);
