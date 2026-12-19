@@ -100,6 +100,8 @@ func _listen(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"ui_cancel", false):
 		if _stack.depth() > 1 or _stack.ids()[0] in CLOSING_ALONE:
 			cause = &"back"
+	elif _stack.ids() == [&"in_game"] and _is_menu_key(event, false):
+		cause = &"back"  # Start closes the in-game menu like Escape: same sound
 	elif event.is_action_pressed(&"ui_accept", false):
 		if _is_live_button(get_viewport().gui_get_focus_owner()):
 			cause = &"confirm"
