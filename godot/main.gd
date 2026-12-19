@@ -78,6 +78,9 @@ const REPLAY_DIR := "user://replays"
 ## dans le dossier de l'utilisateur.
 var replay_dir := ProjectSettings.globalize_path(REPLAY_DIR)
 var _last_save := {}
+## Arrêt automatique pour les essais (`--quit-after=<pas>`) : nombre de pas confirmés à atteindre,
+## 0 = aucun. Sans effet hors d'une partie en ligne.
+var _quit_after := 0
 ## Résultat du dernier F6 (dictionnaire de SimDisplay.toggle_playback, lu par les tests).
 var _last_playback := {}
 ## Texte de la relecture, en haut sous la vitesse : permanent tant qu'elle dure (fabriqué par le
@@ -152,6 +155,7 @@ func _ready() -> void:
 	_start_duel_from_arguments(OS.get_cmdline_user_args())
 	_start_room_from_arguments(OS.get_cmdline_user_args())
 	_choose_anim_kit_from_arguments(OS.get_cmdline_user_args())
+	_configure_report_from_arguments(OS.get_cmdline_user_args())
 	# Pour voir l'écran d'erreur : la simulation panique exprès au premier pas.
 	if "--provoke-panic" in OS.get_cmdline_user_args():
 		_sim.debug_provoke_panic()
@@ -294,6 +298,50 @@ func _next_anim_kit() -> void:
 	_show_kit("Kit d'animation : %s" % _sim.next_anim_kit())
 
 
+## Relevé des compteurs d'un groupe en ligne (spec 006, critères 27 et 38) : le pont l'écrit, ce
+## script ne fait que lui dire où (`--report-file=<chemin>`, sinon le dossier des replays) et lire
+## `--quit-after=<pas>` (outil d'essai : quitter une fois ce nombre de pas confirmés).
+func _configure_report_from_arguments(args: PackedStringArray) -> void:
+	_sim.configure_report(replay_dir, _argument(args, "report-file"))
+	for arg in args:
+		if arg == "--quit-after" or arg.begins_with("--quit-after="):
+			var text := _argument(args, "quit-after")
+			if text.is_valid_int() and int(text) > 0:
+				_quit_after = int(text)
+			else:
+				var message := "--quit-after=%s refusé : un entier positif est attendu" % text
+				_show_notice(message)
+				printerr(message)
+
+
+## Arrêt d'essai : rend vrai quand la partie en ligne a confirmé `_quit_after` pas, ou qu'elle est
+## finie (état final : le relevé est déjà écrit, rien ne bougera plus). Le relevé est écrit avant
+## de quitter (une seule fois : s'il est déjà écrit à la fin de la partie, rien de plus).
+func _quit_after_reached() -> bool:
+	if _quit_after <= 0:
+		return false
+	var status := _sim.online_status()
+	if status == "offline":
+		return false
+	if _sim.online_confirmed_steps() >= _quit_after or status in ["disconnected", "desynchronized", "failed"] \
+			or _crashed:
+		_write_report_on_exit()
+		return true
+	return false
+
+
+## Fermeture de la fenêtre ou arrêt demandé : le relevé d'une partie en ligne en cours s'écrit.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_write_report_on_exit()
+
+
+func _write_report_on_exit() -> void:
+	var result := _sim.write_report_on_exit()
+	if not result["message"].is_empty():
+		print(result["message"])
+
+
 ## Valeur de `--nom=valeur` dans `args`, chaîne vide si l'argument manque.
 func _argument(args: PackedStringArray, name: String) -> String:
 	var prefix := "--%s=" % name
@@ -330,6 +378,9 @@ func _read_arena() -> void:
 
 
 func _process(delta: float) -> void:
+	if _quit_after_reached():
+		get_tree().quit()
+		return
 	if _notice_label.visible and Time.get_ticks_msec() >= _notice_until_ms:
 		_notice_label.visible = false
 	if _kit_label.visible and Time.get_ticks_msec() >= _kit_until_ms:
@@ -428,8 +479,14 @@ func _input(event: InputEvent) -> void:
 ## logique est dans sb_godot) ; ici on ne fait qu'afficher son message.
 func _save_recording() -> void:
 	_last_save = _sim.save_recording(replay_dir)
-	_show_notice(_last_save["message"])
-	print(_last_save["message"])
+	var message: String = _last_save["message"]
+	# Groupe en ligne : le relevé des compteurs s'écrit au même moment, à côté du replay (rien
+	# hors groupe). Une erreur d'écriture s'affiche et la partie continue.
+	var report := _sim.write_report(_last_save["path"])
+	if not report["message"].is_empty():
+		message += "\n" + report["message"]
+	_show_notice(message)
+	print(message)
 
 
 ## F6 : le pont rejoue le dernier replay du dossier (choix du fichier, relecture, fin : tout est

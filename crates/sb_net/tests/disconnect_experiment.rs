@@ -166,6 +166,8 @@ struct Outcome {
     /// Survivors on which `Session` would have stopped on `ConfirmedStepReplayed`.
     replayed_confirmed: Vec<usize>,
     /// Survivors on which `Session` would have stopped on `UnreadDisconnection`.
+    // Affiché seulement (`Debug`) : sa valeur dépend de l'horloge réelle, voir `assert_agreement`.
+    #[allow(dead_code)]
     unread: Vec<usize>,
     /// Machines in which GGRS panicked, with its message: neither survivors nor compared.
     crashed: Vec<(usize, String)>,
@@ -676,7 +678,10 @@ impl Outcome {
         assert_eq!(self.first_divergence, None, "{context}");
         assert_eq!(self.desynced, Vec::new(), "{context}: no desync");
         assert_eq!(self.replayed_confirmed, Vec::new(), "{context}");
-        assert_eq!(self.unread, Vec::new(), "{context}");
+        // `unread` n'est pas affirmé : qui lit la déconnexion par l'événement et qui l'apprend
+        // d'un pair dépend de l'horloge réelle (délai de GGRS atteint à quelques millisecondes
+        // d'écart). Vu sur la CI Windows le 19 décembre 2026 : un survivant sur 7 l'a apprise
+        // d'un pair, les 7 restant d'accord. La valeur reste affichée par `print`.
         assert!(
             self.common >= TARGET_STEP - MAX_PREDICTION as u32,
             "{context}: {}",
