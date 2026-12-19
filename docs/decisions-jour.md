@@ -315,3 +315,13 @@ Essayés avec Godot 4.7.2 en `--headless` (tests `menu_screens_test.gd` et `menu
 - **Bords** : sans réglage, le focus s'arrête en haut et en bas d'une liste verticale (`VBoxContainer`). `WRAP_FOCUS` (dans `menu_stack.gd`, `false`, provisoire en attendant H3) pose `focus_neighbor_top` du premier et `focus_neighbor_bottom` du dernier contrôle de chaque écran (ordre de l'arbre) ; le test lit la constante et échoue si elle est ignorée. Seuls haut et bas sont réglés.
 - **`change_scene_to_file.call_deferred` depuis `_ready`** : confirmé (`MenuRoot` devient la scène courante). Point nouveau : les nœuds que `main.gd` crée comme valeurs initiales de champs (labels, lecteurs audio) ne sont jamais dans l'arbre dans cette branche, et Godot les signale en objets perdus à la sortie (`ERROR`/`WARNING`, ce que `godot-smoke.sh` lit comme un échec). La branche `--menu` de `_ready` les libère avant de partir.
 - **`_wants_menu`** est `static` : les tests l'appellent sans construire `main.gd` (qui laisserait les mêmes nœuds perdus).
+
+# Spec 008, tâche 3 : thème des menus, 19 décembre 2026, en autonomie
+
+API de Godot 4.7.2 marquées « à vérifier » par l'ADR 0018, essayées avec `godot/tests/menu_theme_test.gd` (lancé à la main, hors `godot-smoke.sh`) :
+
+- **Parcours d'un `Theme`** : `get_color_type_list` / `get_color_list`, `get_stylebox_type_list` / `get_stylebox_list`, `get_font_size_*`, `get_font_*` existent et marchent sans affichage. Confirmé, aucun écart avec l'ADR.
+- **Couverture des glyphes** : `ThemeDB.fallback_font.has_char(code)` existe et rend vrai pour é è ê à ç œ ñ ¿ ¡ en `--headless`. Confirmé.
+- **Écart de détail** : un `Theme` n'a pas de taille de police par état (normal, focus). « Plus grand » pour la sélection ne passe donc pas par `build()` : le thème ne porte que la barre épaisse à gauche (`border_width_left` du style focus) et le blanc pur. L'agrandissement reste à faire par les écrans (tâche 2 ou 5) via une variation de type, ou à retirer. L'ADR n'est pas modifié.
+- **Ombre des `StyleBoxFlat`** : `shadow_color` vaut noir par défaut ; le thème met `shadow_size = 0` et le test ne regarde l'ombre que si `shadow_size > 0`.
+- **Taille minimale de texte** : la spec ne la fixe pas (T5 ouverte). Valeurs provisoires : 32 px par défaut, 24 px minimum dans le test. À remplacer par la réponse de Tom.

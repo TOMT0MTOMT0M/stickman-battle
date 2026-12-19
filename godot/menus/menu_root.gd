@@ -10,6 +10,7 @@ const MenuScreens := preload("res://menus/menu_screens.gd")
 
 
 func _ready() -> void:
+	_ui_root.theme = preload("res://menus/menu_theme.gd").build()
 	_stack.host = _ui_root
 	_stack.menu = self
 	_stack.push(MenuScreens.ROOT)
