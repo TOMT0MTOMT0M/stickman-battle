@@ -25,6 +25,7 @@ func _ready() -> void:
 	_ui_root.theme = preload("res://menus/menu_theme.gd").build()
 	_stack.host = _ui_root
 	_stack.menu = self
+	_stack.changed.connect(_isolate_game)
 	_setup_input()
 	_stack.push(MenuScreens.ROOT)
 
@@ -65,6 +66,72 @@ func start_game(display: SimDisplay, result: Dictionary) -> Node:
 	return game
 
 
+## --- In-game menu and leaving the game (ADR 0018, points 4 and 7; spec 008, tasks 8 and 9) ---
+
+## Closes the in-game menu: the game gets its keys back, nothing is held.
+func close_game_menu() -> void:
+	_stack.reset()
+
+
+## Back to the menu: the report of a group is written (once: the bridge knows), the stack is
+## emptied, the game scene leaves the tree and the last reference to the SimDisplay goes with it
+## (host, session, socket), then the root screen opens with its initial focus.
+func leave_game() -> void:
+	if game == null:
+		return
+	var result := sim.write_report_on_exit()
+	if not str(result["message"]).is_empty():
+		print(result["message"])
+	_stack.reset()
+	var gone := game
+	game = null
+	sim = null
+	_game_host.remove_child(gone)
+	gone.queue_free()
+	_background.visible = true
+	_stack.push(MenuScreens.ROOT)
+
+
+## One condition drives the isolation of the game: a menu screen is open. The reader ignores every
+## event (and lets go of what was held) and main.gd ignores its development keys.
+func _isolate_game() -> void:
+	if game == null:
+		return
+	var open: bool = not _stack.is_empty()
+	var reader := game.get_node_or_null("InputReader")
+	if reader != null:
+		reader.set_suspended(open)
+	game.keys_enabled = not open
+
+
+func _process(_delta: float) -> void:
+	# A crashed game keeps its error screen: no menu over it (ADR 0002).
+	if game != null and not _stack.is_empty() and not sim.failure_message().is_empty():
+		_stack.reset()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if game == null:
+		return
+	if _stack.is_empty():
+		if _is_menu_key(event, false) and sim.failure_message().is_empty():
+			push(&"in_game")
+			# The same event must not close what it just opened.
+			get_viewport().set_input_as_handled()
+	elif _stack.ids() == [&"in_game"] and _is_menu_key(event, true):
+		close_game_menu()
+		get_viewport().set_input_as_handled()
+
+
+## Escape (keyboard) or Start (gamepad), a new press. `closing` also accepts ui_cancel (back).
+func _is_menu_key(event: InputEvent, closing: bool) -> bool:
+	if event is InputEventKey and event.physical_keycode == KEY_ESCAPE:
+		return event.pressed and not event.echo
+	if event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START:
+		return event.pressed
+	return closing and event.is_action_pressed(&"ui_cancel")
+
+
 func stack() -> Node:
 	return _stack
 
@@ -77,6 +144,12 @@ func ui_root() -> Control:
 ## gamepad sends none. Arrows keep Godot's repeat (scrolling a list). Exception: a character typed
 ## in a text field repeats (a held Space is a space there, not a validation).
 func _input(event: InputEvent) -> void:
+	# F11 belongs to main.gd while a game scene exists, to this root otherwise (never both).
+	if game == null and event is InputEventKey and event.pressed and not event.echo \
+			and event.physical_keycode == KEY_F11:
+		var window := get_window()
+		window.mode = Window.MODE_WINDOWED if window.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+		return
 	if _stack.is_empty() or not (event is InputEventKey and event.echo):
 		return
 	if event.is_action(&"ui_accept") or event.is_action(&"ui_cancel"):

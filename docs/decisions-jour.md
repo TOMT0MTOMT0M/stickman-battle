@@ -396,6 +396,19 @@ Trois écrans de développement, ouverts depuis l'écran de lancement : `duel_st
 | Tests | `menu_launch_test.gd` : 9 refus du groupe UDP et 3 refus Steam par écran (texte du pont, comparé aussi à la ligne de commande avec son préfixe) ; port pris, puis libéré, groupe de 3 hôtes qui atteint `running` (temps réel : quelques centaines de ms de poignée de main) ; sortie de chaque champ au clavier et par les événements de manette. Les tests n'ouvrent jamais Steam : seuls des refus avant Steam, et l'identifiant factice « 76561197960340293 » (forme valide, jamais passé au pont) | — |
 | Bords | Recalculés avant chaque touche de navigation (voir la tâche 6) : un écran peut montrer ou cacher des contrôles | — |
 
+# Spec 008, tâche 8 : menu de partie et isolement des entrées, 19 décembre 2026, en autonomie
+
+- **Pont** : seul changement de `crates/`, `InputReader.set_suspended(bool)` (`input_reader.rs`). Champ `suspended` distinct de `focused` ; `input` ne lit que si `focused && !suspended` ; suspendre appelle `release_all()` (reprendre ne relâche rien). Sans appel, rien ne change. Trois tests unitaires dans la crate (table de vérité de la lecture, suspension qui relâche appuis en attente compris, reprise qui ne relâche pas) et un test Godot avec un vrai `InputReader` (un retour de focus ne lève pas la suspension).
+- **Qui suspend** : `MenuRoot._isolate_game`, sur le signal `changed` de la pile : `set_suspended(pile non vide)` et `game.keys_enabled = pile vide`. Une seule condition. `main.gd` gagne `keys_enabled` (F1 à F7 ignorées si faux ; F11 reste à `main.gd` tant qu'une scène de partie existe, `MenuRoot` le traite sinon).
+- **Ouverture et fermeture** : Échap ou Start (`JOY_BUTTON_START`, lu directement : l'`InputMap` n'est pas touchée) ouvrent `in_game` quand la pile est vide, qu'une partie existe et que `failure_message()` est vide ; l'événement est marqué traité pour ne pas fermer ce qu'il ouvre. Échap, Start ou `ui_cancel` ferment l'écran quand `in_game` est seul sur la pile (la pile ne remonte pas sous deux écrans). Un écho d'Échap n'ouvre rien. Le menu n'ajoute rien à l'aire de jeu tant qu'il est fermé (`UiRoot` sans enfant).
+- **Pas de pause** : la scène de partie continue de tourner ; le test voit `recorded_steps` avancer menu ouvert. Le stickman reçoit une entrée vide (H5 : ce qu'il doit faire reste ouvert).
+- **Touche de validation du lancement** : un bouton s'active au relâchement ; la scène de partie n'existe qu'à ce moment, son lecteur n'a vu aucun appui. Essayé avec Espace et Entrée sur « Bac à sable » : aucun saut au premier pas ni après. Le test le prouve ; aucune ligne de plus n'a été nécessaire.
+- **Panique** : `MenuRoot._process` vide la pile si `failure_message()` n'est pas vide (écran d'erreur de `main.gd` laissé tel quel), et rien ne s'ouvre ensuite.
+- **Voile** : `MenuTheme.VEIL` (couleur du fond à 78 % d'opacité), pour qu'aucun littéral de couleur ne sorte du thème.
+- **Écran `in_game`** : repose sur `menu_dev_screen.gd` (même style que l'écran de lancement). Entrées REPRENDRE et QUITTER LA PARTIE, textes PROVISOIRE (le contenu réel attend H5). La spec dit « Retour au menu » pour le critère 29 ; la consigne de la tâche a fixé « QUITTER LA PARTIE ».
+- **`menu_screens_test.gd`** : `in_game` n'est plus exigé atteignable depuis la racine par des boutons (on y entre par Échap sur une partie) ; `menu_return_test.gd` le couvre.
+- **`menu_return_test.gd`** : la partie « panique » écrit les deux lignes `ERROR` attendues (crochet de gdext et message du pont), comme `panic_test.gd` ; le test n'est donc pas à ajouter au smoke tel quel.
+
 ## 19 décembre 2026 : menus, tâche 5 (manette, dernier périphérique, barre d'aide)
 
 - **Constat vérifié au démarrage** : `ui_accept` = Entrée, Entrée du pavé, Espace ; `ui_cancel` = Échap seul ; aucun bouton de manette. La croix et le stick gauche sont déjà liés à `ui_up/down/left/right` (zone morte 0,5) : rien à y ajouter.

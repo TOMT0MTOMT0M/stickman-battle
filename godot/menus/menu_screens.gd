@@ -13,6 +13,8 @@ const LIST := {
 	&"duel_steam": "res://menus/screens/duel_steam_screen.tscn",
 	&"room_udp": "res://menus/screens/room_udp_screen.tscn",
 	&"room_steam": "res://menus/screens/room_steam_screen.tscn",
+	# PROVISIONAL (task 8): opened by MenuRoot over a running game (Escape or Start).
+	&"in_game": "res://menus/screens/in_game_screen.tscn",
 }
 
 ## The screen the menu opens on. Back never leaves it.

@@ -105,6 +105,9 @@ var _steam_label := Label.new()
 var _adopted := false
 ## Ce que le lancement du menu a rendu (dictionnaire de `Launch`), posé par `adopt_display`.
 var _launch := {}
+## Faux tant qu'un écran de menu est ouvert par-dessus la partie : les touches de développement
+## (F1 à F7) sont alors ignorées. F11 reste à cette scène. Posé par MenuRoot (ADR 0018, point 4).
+var keys_enabled := true
 
 
 ## `--menu` ouvre le menu à la place de la partie directe. Les arguments de lancement
@@ -503,6 +506,8 @@ func _update_camera() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if not keys_enabled and event is InputEventKey and event.physical_keycode != KEY_F11:
+		return
 	# F1 lu directement comme touche : pas d'action d'InputMap (section [input] de la tâche 10).
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F1:
