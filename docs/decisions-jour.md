@@ -186,3 +186,10 @@ Touche au pas 100 : arrêt sur image aux pas 101 à 104, reprise au pas 105 sans
 | Touche au dernier pas du chrono qui laisse une égalité | Mort subite dès la reprise (pas 105), sans replacement, le touché est invincible | Replacement et neutre avant la mort subite, comme avant |
 | Fin de manche | Une manche comptée efface toute invincibilité restante, celle de l'attaquant comprise | — |
 | Ordre d'un pas de combat | Résolution des coups, baisse de l'invincibilité, chrono, puis invincibilité des joueurs touchés à ce pas | — |
+
+## Tâche 7 (pose d'étourdi, clignotement) : formes provisoires (P), affichage seulement
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Critère 9 : pose d'étourdi | Lame qui pend presque à la verticale, pointe vers le sol (main de la lame à 6 px devant et 26 px sous l'épaule, lame à 100°), bras libre qui pend ; le corps garde la pose du kit | Buste en arrière, pose du corps propre au Sabre (guide de style) |
+| Critère 17 : clignotement d'invincibilité | Opacité de la couleur du joueur seulement (corps, bras, lame) : 3 pas à 35 %, 3 pas pleins, en alternance, calculé depuis `invincible_left` ; les 3 derniers pas sont pleins ; l'arrêt sur image est atténué, le flash blanc de touche reste plein. Aucune couleur nouvelle | Contour, autre cadence, clignotement plus rapide à la fin |

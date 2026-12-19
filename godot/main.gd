@@ -422,9 +422,17 @@ func _draw() -> void:
 		var skeleton := _sim.player_skeleton(slot)
 		# Flash blanc d'une image sur le joueur touché : tout le corps, lame comprise.
 		var hit := _sim.player_hit_flash(slot)
-		StickmanDraw.draw_skeleton(self, skeleton, HIT_FLASH if hit else _sim.slot_color(slot),
-				HIT_FLASH if hit else _sim.slot_far_color(slot))
-		StickmanDraw.draw_blade(self, skeleton, HIT_FLASH if hit else BLADE)
+		# Invincibilité (critère 17) : seule l'opacité change, jamais la teinte. Le flash blanc
+		# du pas de la touche passe avant (pleine opacité).
+		var alpha := 1.0 if hit else _sim.player_blink_alpha(slot)
+		var body_color: Color = HIT_FLASH if hit else _sim.slot_color(slot)
+		var far_color: Color = HIT_FLASH if hit else _sim.slot_far_color(slot)
+		var blade_color: Color = HIT_FLASH if hit else BLADE
+		body_color.a *= alpha
+		far_color.a *= alpha
+		blade_color.a *= alpha
+		StickmanDraw.draw_skeleton(self, skeleton, body_color, far_color)
+		StickmanDraw.draw_blade(self, skeleton, blade_color)
 		StickmanDraw.draw_touch_bar(self, _sim.player_touch_bar(slot), _sim.slot_color(slot),
 				TOUCH_LOST)
 		var flashing := _sim.player_dash_flash_gray(slot)
