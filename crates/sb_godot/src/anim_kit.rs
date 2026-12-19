@@ -19,7 +19,7 @@
 //!
 //! Le signe **(H)** marque un choix d'affichage que les fiches ne tranchent pas.
 
-use sb_sim::{FighterAction, FighterView, Guard, Pose, STEPS_PER_SECOND};
+use sb_sim::{FighterAction, FighterView, Pose, STEPS_PER_SECOND};
 
 use crate::sabre_display::{self, Blade};
 
@@ -287,18 +287,14 @@ pub fn move_roles(pose: Pose) -> [Role; 7] {
 pub const TURN_ROLES: [Role; 7] = [P, P, P, S, X, X, X];
 
 /// Rôle du bras libre du Sabre selon l'état d'arrivée (fiches : `Me2` de `ROLE_SABRE`). (H) Les
-/// fiches n'ont qu'un coup haut et un coup bas : le niveau de garde et celui du coup sont lus
-/// dans la vue.
+/// fiches ont un coup haut et un coup bas ; depuis la spec 005 (tâche 4), une seule garde : celle
+/// de l'ancienne garde haute.
 pub fn free_arm_role(f: &FighterView, plunge: bool) -> Role {
     if plunge {
         return C;
     }
     match f.action {
-        FighterAction::Neutral => match f.guard {
-            Guard::High => S,
-            Guard::Low => X,
-        },
-        FighterAction::Preparation => S,
+        FighterAction::Neutral | FighterAction::Preparation => S,
         FighterAction::Active | FighterAction::Recovery => X,
         FighterAction::Parry | FighterAction::ParryMissed | FighterAction::Stunned => S,
     }
@@ -413,16 +409,16 @@ fn mirror(r: &Rig) -> Rig {
 
 // ---------------------------------------------------------------- réactions au bloc et au choc
 
-/// Amplitude (0 à 1) du recul du buste et de la tête après un bloc ou un choc, lue dans la vue :
-/// `blocked_at` et `clashed_at` sont des numéros de pas, `step` le pas affiché. La lame n'est pas
-/// touchée.
+/// Amplitude (0 à 1) du recul du buste et de la tête après un choc, lue dans la vue : `clashed_at`
+/// est un numéro de pas, `step` le pas affiché. La lame n'est pas touchée. (Plus de bloc depuis la
+/// spec 005, tâche 4.)
 pub fn reaction(kit: Kit, f: &FighterView, step: u32) -> f64 {
     let curve = kit.reaction_curve();
-    [f.blocked_at, f.clashed_at]
-        .into_iter()
-        .filter(|&at| at != 0 && step >= at)
-        .filter_map(|at| curve.get((step - at) as usize).copied())
-        .fold(0.0, f64::max)
+    let at = f.clashed_at;
+    if at == 0 || step < at {
+        return 0.0;
+    }
+    curve.get((step - at) as usize).copied().unwrap_or(0.0)
 }
 
 /// (H) Recul de la réaction, en radians et en px, dans le sens opposé à l'avant du dessin.
@@ -515,11 +511,6 @@ pub fn advance_sabre(
     let (target, plunge) = sabre_display::free_hand_key(f, airborne, step);
     let key = FreeKey {
         action: f.action,
-        level: if f.action == FighterAction::Neutral {
-            f.guard
-        } else {
-            f.attack_level
-        },
         since: f.action_since,
         plunge,
     };
@@ -573,8 +564,6 @@ struct MoveKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FreeKey {
     pub action: FighterAction,
-    /// Garde au neutre, niveau du coup sinon.
-    pub level: Guard,
     pub since: u32,
     pub plunge: bool,
 }

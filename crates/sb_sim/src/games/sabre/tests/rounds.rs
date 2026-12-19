@@ -102,34 +102,31 @@ fn duel_with(a: usize, touches: [u8; 2], won: [u8; 2]) -> Sabre {
 }
 
 /// The attacker `a` of `start` (next step 91) touches the defender at step 100: attack pressed
-/// at step 91, the defender holds a low guard against the high hit. Checks the exchanged slots;
+/// at step 91, the defender stands there (no block since spec 005). Checks the exchanged slots;
 /// returns the game after step 100.
 fn touch_at_100(start: &Sabre, a: usize) -> Sabre {
     assert_eq!(start.step() + 1, 91);
-    let game = assert_exchanged(
-        start,
-        101,
-        pair(a, idle(), low()),
-        &[(91, pair(a, attack(), low()))],
-    );
+    let game = assert_exchanged(start, 101, [idle(); 2], &[(91, pair(a, attack(), idle()))]);
     assert_eq!(game.fighter_view(1 - a).hit_at, 100);
     game
 }
 
-/// Both fighters of `start` (next step 91, slot 0 close to slot 1) touch each other at step
-/// 100: slot 0 hits high, slot 1 hits low, both in reach, no clash. Checks the exchanged slots;
-/// returns the game after step 100.
+/// Both fighters of `start` (next step 91, slot 0 close to slot 1) touched at step 100. Since
+/// spec 005 (a single guard), two live hits are always a clash: two touches at the same step can
+/// no longer happen in play, and the rules that follow them (criterion 27) are checked from a
+/// state set by hand: the touch of slot 0 on slot 1 at step 100, then slot 0 marked as touched
+/// at the same step. The exchanged slots give the exchanged result.
 fn double_touch_at_100(start: &Sabre) -> Sabre {
-    assert_eq!(start.step() + 1, 91);
-    let game = assert_exchanged(
-        start,
-        101,
-        [idle(), low()],
-        &[(91, [attack(), with_action(low())])],
-    );
-    for slot in 0..2 {
-        assert_eq!(game.fighter_view(slot).hit_at, 100, "slot {slot}");
-    }
+    let mark = |game: &mut Sabre, slot: usize| {
+        let f = &mut game.fighters[slot];
+        f.touches_left = f.touches_left.saturating_sub(1);
+        f.hit_at = 100;
+    };
+    let mut game = touch_at_100(start, 0);
+    mark(&mut game, 0);
+    let mut other = touch_at_100(&exchanged(start), 1);
+    mark(&mut other, 1);
+    assert_eq!(other, exchanged(&game), "exchanged slots");
     game
 }
 
@@ -182,9 +179,9 @@ fn touch_now(game: &mut Sabre, a: usize) -> u32 {
     for slot in 0..2 {
         game.player_mut(slot).facing = start_facing(slot);
     }
-    game.advance(&pair(a, attack(), low()));
+    game.advance(&pair(a, attack(), idle()));
     for _ in 0..9 {
-        game.advance(&pair(a, idle(), low()));
+        game.advance(&[idle(); 2]);
     }
     assert_eq!(game.fighter_view(1 - a).hit_at, game.step());
     game.step()
