@@ -4,14 +4,18 @@ extends Node
 ## scripts/dev/capture-menus.sh:
 ##   godot --path godot res://tools/capture_menus.tscn -- --out=<folder>
 ## It walks MenuScreens.LIST: a screen added later is captured without touching this file.
-## The picture is taken from a 1920x1080 SubViewport, so the size does not depend on the screen,
-## on the window, nor on the fullscreen mode of project.godot.
+## The picture is taken from the real window, resized to --size=WxH (default 1920x1080), with the
+## project's own stretch (canvas_items, expand) and the same bands as the game (bands.gd, layer 10),
+## so it shows what a window of that size really shows. In 1280x800 that is a 16:9 zone of
+## 1280x720 with 40 px bands above and below. Files of another size go to a "WxH" subfolder.
 ## Files: <screen id>.png (initial focus), <screen id>-focus-<n>.png (n-th focusable control, from
 ## the second), then one file per entry of STATES that applies to the screen.
 
 const MenuScreens := preload("res://menus/menu_screens.gd")
 const MenuScreen := preload("res://menus/menu_screen.gd")
-const SIZE := Vector2i(1920, 1080)
+const Bands := preload("res://bands.gd")
+const BACKGROUND := Color("#1E2230")  # same as main.gd BACKGROUND
+var SIZE := Vector2i(1920, 1080)
 const SETTLE_FRAMES := 4
 
 ## Extensible list of extra states: [suffix, Callable(screen: Control) -> bool]. The callable puts
@@ -37,11 +41,22 @@ func _ready() -> void:
 		printerr("capture_menus: needs a window to render, do not run it with --headless.")
 		get_tree().quit(2)
 		return
+	var parts := _arg("size", "1920x1080").split("x")
+	if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():
+		printerr("capture_menus: bad --size, expected WxH (for instance 1280x800).")
+		get_tree().quit(2)
+		return
+	SIZE = Vector2i(int(parts[0]), int(parts[1]))
 	_out = _arg("out", ProjectSettings.globalize_path("res://../docs/menus"))
+	if SIZE != Vector2i(1920, 1080):
+		_out += "/%dx%d" % [SIZE.x, SIZE.y]
 	DirAccess.make_dir_recursive_absolute(_out)
-	# Fixed small window, whatever project.godot says (it is not modified).
+	# Real window of the asked size, whatever project.godot says (it is not modified).
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-	DisplayServer.window_set_size(Vector2i(640, 360))
+	get_window().size = SIZE
+	get_window().position = Vector2i(0, 0)
+	for i in 10:
+		await get_tree().process_frame
 	await _run()
 
 
@@ -57,19 +72,22 @@ func _run() -> void:
 
 
 func _capture_screen(id: StringName) -> bool:
-	var vp := SubViewport.new()
-	vp.size = SIZE
-	vp.transparent_bg = false
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	add_child(vp)
+	var vp: Viewport = get_viewport()
+	var bands_layer := CanvasLayer.new()
+	bands_layer.layer = 10
+	var bands: Node2D = Bands.new()
+	bands.color = BACKGROUND
+	bands_layer.add_child(bands)
+	add_child(bands_layer)
 	var root: Node = load("res://menus/menu_root.tscn").instantiate()
-	vp.add_child(root)  # opens MenuScreens.ROOT
+	add_child(root)  # opens MenuScreens.ROOT
 	if id != MenuScreens.ROOT:
 		root.push(id)
 	var screen: Control = root.stack().top()
 	if screen == null or screen.screen_id != id:
 		printerr("capture_menus: could not open screen %s" % id)
-		vp.queue_free()
+		root.queue_free()
+		bands_layer.queue_free()
 		return false
 	await _settle()
 	var ok := _save(vp, "%s" % id)
@@ -83,7 +101,7 @@ func _capture_screen(id: StringName) -> bool:
 			await _settle()
 			ok = _save(vp, "%s-%s" % [id, state[0]]) and ok
 	root.queue_free()
-	vp.queue_free()
+	bands_layer.queue_free()
 	await get_tree().process_frame
 	return ok
 
@@ -94,7 +112,7 @@ func _settle() -> void:
 	await RenderingServer.frame_post_draw
 
 
-func _save(vp: SubViewport, name: String) -> bool:
+func _save(vp: Viewport, name: String) -> bool:
 	var img := vp.get_texture().get_image()
 	if img == null or img.get_size() != SIZE:
 		printerr("capture_menus: no image for %s" % name)
