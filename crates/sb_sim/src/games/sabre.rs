@@ -21,15 +21,32 @@
 //! question 1 pour Hugo). Le bloc automatique disparaît, avec son recul : un coup qui donne un
 //! contact hors d'une parade touche.
 //!
+//! Spec 005, tâche 5 (critères 14 à 16 et 18) : après une touche qui ne finit pas la manche,
+//! plus de replacement ni de neutre. L'arrêt sur image de 4 pas reste (P), puis le combat reprend
+//! aussitôt, positions, vitesses et sens gardés ; le joueur touché est invincible 30 pas (P : il
+//! se déplace, attaque et pare). Un coup sur un invincible ne donne aucun contact : ni touche, ni
+//! parade, ni choc de ce coup-là ; l'attaque continue jusqu'à sa récupération. Le début d'une
+//! manche garde le replacement et le neutre de 24 pas, sans invincibilité.
+//!
 //! Ordre d'un pas (ADR 0009 point 5) : `step += 1` ; changements de phase dus à ce pas (fin de
-//! l'arrêt sur image, avec la fin de manche ou de match qu'il annonce, puis replacement ; fin de
-//! manche au chrono ; fin du neutre) ; hors de `Fighting`, le kit ne tourne pas et chaque joueur
-//! reçoit `prev_pos = pos` ; en combat, pour chaque combattant dans l'ordre des emplacements,
-//! entrées filtrées puis kit, puis temps mort du dash, puis retour à la place de départ s'il a
-//! quitté les limites ; puis, les deux déplacés, les actions du Sabre de chacun (fin des actions
-//! minutées, attaque, parade) ; puis la résolution des coups pour les deux en même temps :
-//! les contacts et leur issue sont tous lus avant le moindre effet, donc le résultat ne dépend
-//! pas de l'ordre des emplacements ; enfin le chrono de la manche.
+//! l'arrêt sur image, avec la fin de manche ou de match qu'il annonce et le replacement qui suit,
+//! ou la reprise du combat ; fin de manche au chrono ; fin du neutre) ; hors
+//! de `Fighting`, le kit ne tourne pas et chaque joueur reçoit `prev_pos = pos` ; en combat, pour
+//! chaque combattant dans l'ordre des emplacements, entrées filtrées puis kit, puis temps mort du
+//! dash, puis retour à la place de départ s'il a quitté les limites ; puis, les deux déplacés, les
+//! actions du Sabre de chacun (fin des actions minutées, attaque, parade) ; puis la résolution des
+//! coups pour les deux en même temps : les contacts et leur issue sont tous lus avant le moindre
+//! effet, donc le résultat ne dépend pas de l'ordre des emplacements ; puis l'invincibilité de
+//! chacun baisse de 1 ; puis le chrono de la manche ; enfin, après une touche qui ne finit pas la
+//! manche, l'invincibilité du joueur touché.
+//!
+//! Touche au pas 100 qui ne finit pas la manche : arrêt sur image aux pas 101 à 104, combat dès
+//! le pas 105, sans replacement ; le joueur touché est invincible aux pas 105 à 134 et un coup le
+//! touche de nouveau au pas 135. `invincible_left` vaut 30 à la fin du pas de la touche et baisse
+//! de 1 à la fin de chaque pas de combat : 30 après les pas 100 à 104, 1 après le pas 133, 0 après
+//! le pas 134 ; un combattant est invincible à un pas de combat s'il ne vaut pas 0 au début de ce
+//! pas. Un arrêt sur image ne le fait pas baisser : un invincible qui touche garde le reste de son
+//! invincibilité pour après l'arrêt sur image.
 //!
 //! Manches (convention de la spec 003). Une touche au pas 100 qui finit la manche (touches à 0,
 //! ou toute touche en mort subite) : arrêt sur image aux pas 101 à 104 ; au pas 105, la manche est
@@ -52,11 +69,11 @@
 //! temps mort aux pas 105 à 110. `dash_rest_left` vaut 6 à la fin du dernier pas de dash, et
 //! baisse de 1 à la fin de chaque pas de temps mort. Début du match : neutre aux pas 1 à 24,
 //! combat à partir du pas 25. Attaque pressée au pas 100 : préparation aux pas 100 à 108, coup
-//! actif aux pas 109 à 111, récupération aux pas 112 à 126, neutre au pas 127. Touche au pas 100 : arrêt sur image aux pas 101 à 104, replacement au pas 105, neutre aux pas
-//! 105 à 128, combat au pas 129. Parade pressée au pas 100 : fenêtre aux pas 100 à 106 ; ratée,
-//! vulnérable aux pas 107 à 124, neutre au pas 125 ; réussie au pas 103, défenseur neutre au pas
-//! 104, attaquant étourdi aux pas 104 à 133, neutre au pas 134. Choc au pas 100 : les deux en
-//! récupération aux pas 101 à 115, neutres au pas 116.
+//! actif aux pas 109 à 111, récupération aux pas 112 à 126, neutre au pas 127. Touche au pas 100
+//! (hors fin de manche) : arrêt sur image aux pas 101 à 104, combat au pas 105. Parade pressée au
+//! pas 100 : fenêtre aux pas 100 à 106 ; ratée, vulnérable aux pas 107 à 124, neutre au pas 125 ;
+//! réussie au pas 103, défenseur neutre au pas 104, attaquant étourdi aux pas 104 à 133, neutre
+//! au pas 134. Choc au pas 100 : les deux en récupération aux pas 101 à 115, neutres au pas 116.
 //!
 //! (H) Une parade réussie ou un choc au pas 100 écrit les actions suivantes dès la résolution du
 //! pas 100, avec `action_since` = 101, leur premier pas (comme `phase_since` pour l'arrêt sur
@@ -115,6 +132,10 @@ const CLASH_PUSH: i32 = 150 * UNITS_PER_PIXEL;
 
 /// Hit stop after a touch: steps 101 to 104 for a touch at step 100 (criterion 19, convention).
 const HIT_STOP_STEPS: u32 = 4;
+
+/// Invincibility of a touched fighter when the fight resumes (spec 005 criterion 16, 0.5 s):
+/// steps 105 to 134 for a touch at step 100.
+const INVINCIBLE_STEPS: u8 = 30;
 
 /// Rounds won that win the match (criterion 25).
 const ROUNDS_TO_WIN: u8 = 3;
@@ -176,6 +197,12 @@ pub struct FighterView {
     pub dash_rest_left: u8,
     /// 60 in the sabre duel: Godot fills the dash bar with it.
     pub dash_cooldown_max: u8,
+    /// Fighting steps of invincibility to come (spec 005 criterion 16), 0 = none: no hit
+    /// touches the fighter at the next fighting step while it is not 0. 30 at the end of the
+    /// step of a touch received that does not end the round (steps 105 to 134 for a touch at step
+    /// 100), lowered by 1 at the end of each fighting step, kept during a hit stop. Godot makes
+    /// the fighter blink while it is not 0 (criterion 17).
+    pub invincible_left: u8,
 }
 
 /// Everything Godot may read about the match (ADR 0009).
@@ -215,6 +242,8 @@ struct Fighter {
     /// Rest after a dash (criterion 8): 6 at the end of the last step of a dash, lowered by 1 at
     /// the end of each step of rest; the kit gets the empty input while it is not 0.
     dash_rest_left: u8,
+    /// Invincibility after a touch received (spec 005 criterion 16), as in `FighterView`.
+    invincible_left: u8,
 }
 
 /// What a contact does, in the order of criterion 24: parry, clash, touch (the block is gone,
@@ -288,6 +317,7 @@ impl Sabre {
             parried_at,
             clashed_at,
             dash_rest_left,
+            invincible_left,
         } = self.fighters[slot];
         FighterView {
             action,
@@ -299,6 +329,7 @@ impl Sabre {
             clashed_at,
             dash_rest_left,
             dash_cooldown_max: SABRE_TUNING.dash_cooldown,
+            invincible_left,
         }
     }
 
@@ -439,24 +470,51 @@ impl Sabre {
     /// touches at the same step that bring both to 0, or two touches at the same step in sudden
     /// death). Otherwise, after a touch at the last step of the clock, the clock is judged now
     /// (edge case "the touch counts, then the clock is judged"): the leader wins the round, a tie
-    /// starts the sudden death. Then, unless the match is over, both go back to their starts
-    /// and the neutral phase begins.
+    /// starts the sudden death. A round counted brings both back to their starts and starts the
+    /// neutral phase, unless the match is over. Otherwise (spec 005 criteria 14 and 15), nobody
+    /// moves: the fight resumes at once.
     fn end_hit_stop(&mut self, step: u32) {
-        let round_over = self.sudden_death || self.fighters.iter().any(|f| f.touches_left == 0);
-        if round_over || self.round_steps_left == 0 {
-            match self.leader() {
-                None if !round_over => {
-                    // (H) The sudden death starts at the replacement, with no pause of its own.
-                    self.sudden_death = true;
-                }
-                winner => {
-                    if self.count_round(winner, step) {
-                        return;
-                    }
-                }
+        if self.hit_stop_ends_round() {
+            if !self.count_round(self.leader(), step) {
+                self.restart(step);
+            }
+            return;
+        }
+        if self.round_steps_left == 0 {
+            // A tie on the clock (a leader would have won the round). (H) The sudden death
+            // starts when the fight resumes, with no pause of its own.
+            self.sudden_death = true;
+        }
+        self.phase = MatchPhase::Fighting;
+        self.phase_since = step;
+    }
+
+    /// The hit stop in progress ends the round (`end_hit_stop`): a touch that brought a fighter
+    /// to 0, a touch in sudden death, or a clock at 0 with a leader. Nothing changes during a hit
+    /// stop, so the answer is the same at the step of the touch, once the clock has run, and at
+    /// the end of the hit stop.
+    fn hit_stop_ends_round(&self) -> bool {
+        self.sudden_death
+            || self.fighters.iter().any(|f| f.touches_left == 0)
+            || (self.round_steps_left == 0 && self.leader().is_some())
+    }
+
+    /// At the end of a fighting step, after the clock: each fighter touched at `step` is
+    /// invincible for the 30 fighting steps after the hit stop (spec 005 criterion 16; two
+    /// touches at the same step: both), unless the touch ends the round (edge case of spec 005:
+    /// no invincibility).
+    fn protect_touched(&mut self, step: u32) {
+        if self.phase != MatchPhase::HitStop
+            || self.phase_since != step + 1
+            || self.hit_stop_ends_round()
+        {
+            return;
+        }
+        for fighter in &mut self.fighters {
+            if fighter.hit_at == step {
+                fighter.invincible_left = INVINCIBLE_STEPS;
             }
         }
-        self.restart(step);
     }
 
     /// End of the round on the clock, at `step` (101 when the clock reached 0 at the end of step
@@ -477,8 +535,12 @@ impl Sabre {
     /// the clock and `sudden_death` are not reset, nobody is replaced, and `last_round_winner`
     /// is the winner of the match. Otherwise the next round (or the drawn round, replayed)
     /// starts: 3 touches each, the clock at 2 700, no sudden death, and `round` goes up unless
-    /// the round was drawn (criterion 27, convention).
+    /// the round was drawn (criterion 27, convention). In both cases, nobody is invincible any
+    /// more (spec 005 criterion 18 and edge case "last touch of a round").
     fn count_round(&mut self, winner: Option<usize>, step: u32) -> bool {
+        for fighter in &mut self.fighters {
+            fighter.invincible_left = 0;
+        }
         match winner {
             Some(slot) => {
                 let fighter = &mut self.fighters[slot];
@@ -501,8 +563,8 @@ impl Sabre {
         false
     }
 
-    /// Both fighters back at their starts at `step` (H: the sheet says "pushed 400 px apart"),
-    /// and the neutral phase of 24 images begins.
+    /// Both fighters back at their starts at `step` for a new round (spec 005 criterion 18; H:
+    /// the sheet says "pushed 400 px apart"), and the neutral phase of 24 images begins.
     fn restart(&mut self, step: u32) {
         for (slot, fighter) in self.fighters.iter_mut().enumerate() {
             fighter.replace(slot, step);
@@ -564,9 +626,10 @@ impl MiniGame for Sabre {
         let step = self.step;
 
         // Phase changes due at this step. The hit stop lasts 4 images; at its end, the round or
-        // the match may end, then both fighters go back to their starts and the neutral phase
-        // begins; it lasts 24 images. A clock that reached 0 at the end of the last step, with a
-        // leader, ends the round now, with no hit stop.
+        // the match may end, and a new round brings both fighters back to their starts for a
+        // neutral phase of 24 images; otherwise the fight resumes at once (spec 005 criterion
+        // 15). A clock that reached 0 at the end of the last step, with a leader, ends the round
+        // now, with no hit stop.
         if self.phase == MatchPhase::HitStop && elapsed(step, self.phase_since) >= HIT_STOP_STEPS {
             self.end_hit_stop(step);
         } else if self.phase == MatchPhase::Fighting
@@ -602,8 +665,15 @@ impl MiniGame for Sabre {
         }
         // The hits, resolved for both at once.
         self.resolve_hits(resting, step);
-        // Then the clock of the round, after the hits of this step.
+        // The invincibility goes down at the end of each fighting step (spec 005 criterion 16),
+        // after the hits that it kept away, never during a hit stop.
+        for fighter in &mut self.fighters {
+            fighter.invincible_left = fighter.invincible_left.saturating_sub(1);
+        }
+        // Then the clock of the round, after the hits of this step; then the invincibility of
+        // the fighters touched at this step, which needs the clock to know if the round ends.
         self.tick_clock();
+        self.protect_touched(step);
     }
 
     fn step(&self) -> u32 {
@@ -644,6 +714,7 @@ impl Fighter {
             parried_at: 0,
             clashed_at: 0,
             dash_rest_left: 0,
+            invincible_left: 0,
         }
     }
 
@@ -800,10 +871,9 @@ impl Fighter {
         self.action_end = 0;
     }
 
-    /// Replacement at `step` (after a touch, or for a new round): a fresh body at the start of
-    /// `slot`. (H) The rest after a dash goes back to 0 with the other cooldowns; the score and
-    /// the signals are kept, and the action is already neutral since the touch or the
-    /// end of the round on the clock.
+    /// Replacement at `step`, for a new round: a fresh body at the start of `slot`. (H) The rest
+    /// after a dash goes back to 0 with the other cooldowns; the score and the signals are kept,
+    /// and the action is already neutral since the touch or the end of the round on the clock.
     fn replace(&mut self, slot: usize, step: u32) {
         self.body = start_body(slot, step);
         self.dash_rest_left = 0;
@@ -834,9 +904,13 @@ impl Fighter {
 
     /// The attack of this fighter touches the body of `defender` at this step (criteria 15
     /// and 16): an active hit that has not given its contact yet, whose zone overlaps the box
-    /// of the defender (28 × 96, or 28 × 48 in a slide).
+    /// of the defender (28 × 96, or 28 × 48 in a slide). An invincible defender gets no contact
+    /// at all (spec 005 criterion 16 and edge case: no touch, no push; H: no parry either): the
+    /// hit stays live, the attack goes on to its recovery.
     fn gives_contact(&self, defender: &Fighter) -> bool {
-        self.hit_is_live() && self.hit_zone().overlaps(&defender.body.body_box())
+        self.hit_is_live()
+            && defender.invincible_left == 0
+            && self.hit_zone().overlaps(&defender.body.body_box())
     }
 
     /// An active hit that has not given its contact yet (criterion 16): only such a hit can
@@ -870,6 +944,7 @@ impl Fighter {
             parried_at,
             clashed_at,
             dash_rest_left,
+            invincible_left,
         } = self;
         body.write_to(sum);
         action.write_to(sum);
@@ -882,6 +957,7 @@ impl Fighter {
         sum.write_u32(*parried_at);
         sum.write_u32(*clashed_at);
         sum.write_u8(*dash_rest_left);
+        sum.write_u8(*invincible_left);
     }
 }
 
