@@ -4,12 +4,14 @@ extends Node
 
 const MenuStack := preload("res://menus/menu_stack.gd")
 const MenuScreens := preload("res://menus/menu_screens.gd")
+const MenuText := preload("res://menus/menu_text.gd")
 
 @onready var _stack: Node = $Stack
 @onready var _ui_root: Control = $Layer/UiRoot
 
 
 func _ready() -> void:
+	MenuText.install()
 	_ui_root.theme = preload("res://menus/menu_theme.gd").build()
 	_stack.host = _ui_root
 	_stack.menu = self

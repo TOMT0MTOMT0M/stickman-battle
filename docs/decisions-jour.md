@@ -325,3 +325,15 @@ API de Godot 4.7.2 marquées « à vérifier » par l'ADR 0018, essayées avec `
 - **Écart de détail** : un `Theme` n'a pas de taille de police par état (normal, focus). « Plus grand » pour la sélection ne passe donc pas par `build()` : le thème ne porte que la barre épaisse à gauche (`border_width_left` du style focus) et le blanc pur. L'agrandissement reste à faire par les écrans (tâche 2 ou 5) via une variation de type, ou à retirer. L'ADR n'est pas modifié.
 - **Ombre des `StyleBoxFlat`** : `shadow_color` vaut noir par défaut ; le thème met `shadow_size = 0` et le test ne regarde l'ombre que si `shadow_size > 0`.
 - **Taille minimale de texte** : la spec ne la fixe pas (T5 ouverte). Valeurs provisoires : 32 px par défaut, 24 px minimum dans le test. À remplacer par la réponse de Tom.
+
+# Spec 008, tâche 4 : catalogue de textes des menus, 19 décembre 2026, en autonomie
+
+Mécanismes de Godot 4.7.2 marqués « à vérifier » par l'ADR 0018 (point 6), essayés avec `godot/tests/menu_text_test.gd` (lancé à la main, hors `godot-smoke.sh`), y compris sans dossier `godot/.godot` (aucun import). L'ADR n'est pas modifié.
+
+- **Chargement d'un `.po` sans import** : confirmé. `load("res://menus/text/menu_fr.po")` rend une `Translation` ; aucune ligne dans `project.godot`, aucun fichier `.import`.
+- **Commentaires `#.`** : confirmés, tolérés par le chargeur. La marque `#. PROVISOIRE` n'est lue que par `MenuText.provisional_keys()` (lecture du `.po` comme texte).
+- **Traduction automatique du `text` des contrôles** : confirmée (`Button`, `Label`), avec une clé en `text` dans la scène. `atr()` rend le texte traduit, `text` garde la clé.
+- **`TranslationServer.set_locale("fr")`** : confirmé ; changer la locale vers une langue de test (`xx`) puis revenir change puis restaure les libellés.
+- **Texte du pont non traduit** : `auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED` marche (`MenuText.show_raw`). Le test l'essaie avec un texte égal à une clé. La tâche 7 s'en sert pour les refus du pont.
+- **Clé absente** : Godot affiche la clé en silence. Le test la voit par `MenuText.has_key` (et refuse toute clé d'écran absente du catalogue).
+- **Une fois (hors tâche)** : au premier lancement de `godot-smoke.sh` sur un worktree sans `godot/.godot`, `playback_test.gd` n'a pas fini en 18 minutes ; interrompu, relancé seul puis le smoke complet : verts. Non expliqué.
