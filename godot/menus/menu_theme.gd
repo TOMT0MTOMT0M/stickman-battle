@@ -23,6 +23,9 @@ const BORDER := Color("#394058")
 const HOVER := Color("#D9DEE8")
 # Origine : main.gd::HIT_FLASH (blanc pur).
 const SELECTED := Color("#FFFFFF")
+# The veil of the in-game menu over the game: the background colour, translucent (dark enough to
+# read the entries, light enough to see the game).
+const VEIL := Color(BACKGROUND, 0.78)
 
 ## Taille de texte par défaut, en px sur la base 1920 x 1080 (provisoire : T5 est ouverte).
 const FONT_SIZE := 32

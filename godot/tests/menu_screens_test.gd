@@ -60,6 +60,9 @@ func _every_screen_opens_from_the_root() -> void:
 	var reached := {}
 	await _explore(stack, reached)
 	for id in MenuScreens.LIST:
+		# The in-game menu opens over a running game (Escape), not from a button: menu_return_test.gd.
+		if id == &"in_game":
+			continue
 		_check(reached.has(id), "%s opens from the root through buttons" % id)
 	root.remove_child(menu)
 	menu.free()

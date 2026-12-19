@@ -21,6 +21,10 @@ pub struct InputReader {
     /// Faux entre la perte du focus et son retour : tous les événements sont alors ignorés
     /// (Godot continue de lire les manettes en arrière-plan).
     focused: bool,
+    /// Vrai tant qu'un écran de menu est ouvert (ADR 0018, point 4) : même effet que la perte du
+    /// focus, mais distinct de `focused` (un retour du focus de la fenêtre ne le lève pas). Jamais
+    /// vrai si `set_suspended` n'est pas appelé.
+    suspended: bool,
     base: Base<Node>,
 }
 
@@ -30,6 +34,7 @@ impl INode for InputReader {
         Self {
             acc: InputAccumulator::default(),
             focused: true,
+            suspended: false,
             base,
         }
     }
@@ -53,7 +58,7 @@ impl INode for InputReader {
     }
 
     fn input(&mut self, event: Gd<InputEvent>) {
-        if self.focused {
+        if reads(self.focused, self.suspended) {
             self.handle_event(event);
         }
     }
@@ -76,6 +81,20 @@ impl INode for InputReader {
             }
             _ => {}
         }
+    }
+}
+
+/// Les événements ne sont lus que fenêtre au premier plan et lecteur non suspendu.
+fn reads(focused: bool, suspended: bool) -> bool {
+    focused && !suspended
+}
+
+/// Suspend ou reprend la lecture. Suspendre relâche tout, appuis en attente compris (la règle de
+/// la perte du focus) : une touche tenue pendant la suspension demande un nouvel appui après.
+fn set_suspension(acc: &mut InputAccumulator, flag: &mut bool, suspended: bool) {
+    *flag = suspended;
+    if suspended {
+        acc.release_all();
     }
 }
 
@@ -158,6 +177,13 @@ impl InputReader {
 
 #[godot_api]
 impl InputReader {
+    /// Suspend (vrai) ou reprend (faux) la lecture des entrées : appelé par le menu seulement,
+    /// tant qu'un écran est ouvert (ADR 0018, point 4).
+    #[func]
+    fn set_suspended(&mut self, suspended: bool) {
+        set_suspension(&mut self.acc, &mut self.suspended, suspended);
+    }
+
     /// Vue lisible du prochain pas, pour les scripts de test. `h` : -1 gauche, 1 droite ;
     /// `v` : -1 haut, 1 bas ; `<bouton>_pressed` et `<bouton>_held` en booléens.
     #[func]
@@ -186,5 +212,45 @@ impl InputReader {
             out.set(format!("{name}_held"), button.held);
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::binding;
+
+    #[test]
+    fn reads_only_when_focused_and_not_suspended() {
+        assert!(reads(true, false));
+        assert!(!reads(false, false));
+        assert!(!reads(true, true));
+        assert!(!reads(false, true));
+    }
+
+    #[test]
+    fn suspending_releases_everything_including_pending_presses() {
+        let mut acc = InputAccumulator::default();
+        let mut flag = false;
+        acc.set(Control::Jump, binding::SPACE, true);
+        acc.set(Control::Left, binding::DIRECTION_KEYS, true);
+        set_suspension(&mut acc, &mut flag, true);
+        assert!(flag);
+        assert_eq!(acc.take_step(), StepInput::default());
+        // Une touche restée enfoncée pendant la suspension demande un nouvel appui.
+        set_suspension(&mut acc, &mut flag, false);
+        assert!(!flag);
+        assert_eq!(acc.take_step(), StepInput::default());
+        acc.set(Control::Jump, binding::SPACE, true);
+        assert!(acc.take_step().jump.pressed);
+    }
+
+    #[test]
+    fn resuming_releases_nothing() {
+        let mut acc = InputAccumulator::default();
+        let mut flag = false;
+        acc.set(Control::Jump, binding::SPACE, true);
+        set_suspension(&mut acc, &mut flag, false);
+        assert!(acc.take_step().jump.held);
     }
 }

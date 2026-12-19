@@ -183,3 +183,24 @@ msgstr "Adresses de tous les joueurs, dans l'ordre des emplacements, séparées 
 #. PROVISOIRE
 msgid "ROOM_UDP_PEERS_HINT"
 msgstr "127.0.0.1:47200,127.0.0.1:47201"
+
+# Menu de partie provisoire (tâche 8) : son contenu réel attend Hugo (H5).
+#. PROVISOIRE
+msgid "IN_GAME_TITLE"
+msgstr "MENU DE PARTIE"
+
+#. PROVISOIRE
+msgid "IN_GAME_SUBTITLE"
+msgstr "Provisoire. La partie continue pendant ce menu."
+
+#. PROVISOIRE
+msgid "IN_GAME_RESUME"
+msgstr "REPRENDRE"
+
+#. PROVISOIRE
+msgid "IN_GAME_LEAVE"
+msgstr "QUITTER LA PARTIE"
+
+#. PROVISOIRE
+msgid "IN_GAME_HELP"
+msgstr "[Haut/Bas] CHOISIR   [Entrée] VALIDER   [Échap] REPRENDRE"
