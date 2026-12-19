@@ -275,3 +275,17 @@ impl fmt::Display for PlaybackError {
 }
 
 impl std::error::Error for PlaybackError {}
+
+impl ReplayError {
+    /// Temporary: delegates to `check.rs` until the texts move here.
+    pub fn message_fr(&self) -> String {
+        crate::check::describe_replay_error(self)
+    }
+}
+
+impl PlaybackError {
+    /// Temporary: delegates to `check.rs` until the texts move here.
+    pub fn message_fr(&self) -> String {
+        crate::check::describe_playback_error(self)
+    }
+}

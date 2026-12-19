@@ -170,7 +170,7 @@ fn describe_header(text: &mut String, replay: &Replay) {
     .unwrap();
 }
 
-fn describe_replay_error(error: &ReplayError) -> String {
+pub(crate) fn describe_replay_error(error: &ReplayError) -> String {
     match *error {
         ReplayError::UnknownMagic(magic) => {
             format!("ce n'est pas un replay (début {magic:02x?}, attendu « SBRP »)")
@@ -221,7 +221,7 @@ fn describe_replay_error(error: &ReplayError) -> String {
     }
 }
 
-fn describe_playback_error(error: &PlaybackError) -> String {
+pub(crate) fn describe_playback_error(error: &PlaybackError) -> String {
     match *error {
         PlaybackError::PlayerCount(players) => {
             format!("{players} joueurs, attendu de 1 à {}", sb_sim::MAX_PLAYERS)
