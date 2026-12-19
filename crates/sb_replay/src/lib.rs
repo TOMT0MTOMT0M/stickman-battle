@@ -16,6 +16,8 @@
 //! gardé contre les paniques, et [`Playback::into_replay`].
 //! Spec 007, tâche 4 (ADR 0017) : le rejeu de vérification ([`verify_replay`],
 //! [`verify_replay_with`], [`VerifiedRun`]) sur ce même rejeu gardé.
+//! Spec 007, tâche 5 (ADR 0017) : l'outil `record-verify` ([`record_verify`], binaire
+//! `src/bin/record-verify.rs`).
 
 mod check;
 mod error;
@@ -28,6 +30,7 @@ mod recorder;
 mod refusal;
 mod text;
 mod verify;
+mod verify_tool;
 
 pub use check::{CheckReport, CheckStatus, USAGE, check_replay_bytes, replay_check};
 pub use error::{BuildError, PlaybackError, RecordError, ReplayError};
@@ -45,6 +48,9 @@ pub use recorder::Recorder;
 pub use refusal::{Limits, Refusal};
 pub use text::{REFERENCE_TEXT_INTERVAL, TextError, TextReplay, shifted_reference_inputs};
 pub use verify::{VerifiedRun, verify_replay, verify_replay_with};
+pub use verify_tool::{
+    RECORD_VERIFY_USAGE, VerifyReport, VerifyStatus, record_verify, verify_record_bytes,
+};
 
 /// Version of the replay file format (ADR 0008).
 pub const FORMAT_VERSION: u16 = 1;
