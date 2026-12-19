@@ -7,22 +7,26 @@
 //!   ses requêtes sur un jeu (`apply_requests` et sa variante observée
 //!   `apply_requests_observed`, sur la même fonction interne).
 //! - `session` : `Session`, le jeu sous une session P2P de GGRS de 1 à 8 joueurs, sans type de
-//!   GGRS dans son API ; `DuelSession` en est l'alias pour le duel (ADR 0014).
+//!   GGRS dans son API ; `DuelSession` en est l'alias pour le duel (ADR 0014). Ses lectures par
+//!   pair (`SyncProgress`, `PeerView`) et ses compteurs (`counters` : `SessionCounters` et
+//!   leur relevé en texte).
 //! - `transport` : les `NonBlockingSocket<PeerId>` donnés à une session (en mémoire, en UDP
 //!   et, avec la feature `steam`, par le relais Steam).
 
+mod counters;
 mod input;
 mod rollback;
 mod session;
 pub mod transport;
 
+pub use counters::{PeerCounters, SessionCounters};
 pub use input::{HeldPredictor, NetInput};
 pub use rollback::{
     PeerId, Request, RollbackError, SbConfig, apply_requests, apply_requests_observed,
 };
 pub use session::{
     Advance, ConfirmedStep, DESYNC_INTERVAL, DuelSession, DuelSettings, FPS, INPUT_DELAY, NetError,
-    Session, SessionSettings, SessionStatus,
+    PeerLink, PeerView, SYNC_ROUNDTRIPS, Session, SessionSettings, SessionStatus, SyncProgress,
 };
 
 use sb_sim::MiniGame;

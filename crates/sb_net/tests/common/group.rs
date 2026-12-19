@@ -73,6 +73,25 @@ impl<G: MiniGame + 'static> Group<G, MemoryMesh> {
         link: LinkSettings,
         seed: u64,
     ) -> Self {
+        Self::with_settings(
+            game,
+            players,
+            inputs,
+            link,
+            seed,
+            SessionSettings::default(),
+        )
+    }
+
+    /// `new` with other session settings, the same on every side.
+    pub fn with_settings(
+        game: G,
+        players: usize,
+        inputs: Vec<Vec<StepInput>>,
+        link: LinkSettings,
+        seed: u64,
+        settings: SessionSettings,
+    ) -> Self {
         let mut ids = GROUP_IDS[..players].to_vec();
         ids.sort_unstable();
         assert_eq!(
@@ -84,7 +103,7 @@ impl<G: MiniGame + 'static> Group<G, MemoryMesh> {
         for (slot, socket) in sockets.iter().enumerate() {
             assert_eq!(socket.id(), ids[slot]);
         }
-        Self::from_sockets(game, inputs, mesh, sockets)
+        Self::from_sockets_with_settings(game, inputs, mesh, sockets, settings)
     }
 
     /// Sum of the counters of every directed link of the mesh.
@@ -103,6 +122,17 @@ impl<G: MiniGame + 'static, N: Network> Group<G, N> {
         mesh: N,
         sockets: Vec<S>,
     ) -> Self {
+        Self::from_sockets_with_settings(game, inputs, mesh, sockets, SessionSettings::default())
+    }
+
+    /// `from_sockets` with other session settings, the same on every side.
+    pub fn from_sockets_with_settings<S: NonBlockingSocket<PeerId> + 'static>(
+        game: G,
+        inputs: Vec<Vec<StepInput>>,
+        mesh: N,
+        sockets: Vec<S>,
+        settings: SessionSettings,
+    ) -> Self {
         let players = sockets.len();
         let ids = &GROUP_IDS[..players];
         let sides = sockets
@@ -116,15 +146,8 @@ impl<G: MiniGame + 'static, N: Network> Group<G, N> {
                     .filter(|&(rank, _)| rank != slot)
                     .collect();
                 let (logged, log) = Logged::new(game.clone());
-                let session = Session::new(
-                    logged,
-                    players,
-                    slot,
-                    &peers,
-                    socket,
-                    SessionSettings::default(),
-                )
-                .expect("valid session");
+                let session = Session::new(logged, players, slot, &peers, socket, settings)
+                    .expect("valid session");
                 Side {
                     session,
                     log,
