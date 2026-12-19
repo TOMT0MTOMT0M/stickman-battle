@@ -12,12 +12,15 @@
 //! Spec 007, tâche 2 (ADR 0017) : la lecture de l'en-tête seul ([`Replay::peek`],
 //! [`ReplayInfo`]), le refus unique du fantôme et de la vérification ([`Refusal`], [`Limits`])
 //! et les textes français publics des refus (`message_fr`).
+//! Spec 007, tâche 3 (ADR 0017) : le lecteur de fantôme ([`Ghost`], [`GhostStatus`]) sur le rejeu
+//! gardé contre les paniques, et [`Playback::into_replay`].
 
 mod check;
 mod error;
 mod fnv;
 mod format;
 mod game;
+mod ghost;
 mod playback;
 mod recorder;
 mod refusal;
@@ -31,6 +34,7 @@ pub use format::{
     ReplayInfo, checkpoint_steps,
 };
 pub use game::{Game, GameSetup, SABRE_GAME_ID, SANDBOX_GAME_ID, arena_from_number, arena_number};
+pub use ghost::{Ghost, GhostStatus};
 pub use playback::{
     Advance, Divergence, MAX_PLAYBACK_STEPS, Playback, Verdict, play_back, play_back_with,
 };
