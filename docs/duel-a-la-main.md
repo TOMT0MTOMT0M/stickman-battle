@@ -272,7 +272,7 @@ Cochez ce qui est vu, notez le reste. Rien de cette liste n'a été vérifié en
 | [ ] | Emplacements | Cyan à gauche chez les deux (emplacement 0 = le plus petit identifiant), chacun dirige le sien |
 | [ ] | Ping (critère 48) | `Ping : —` pendant la synchronisation, puis `Ping : N ms` qui change en jeu ; noter la valeur ; avertissement seulement au-dessus de 150 ms |
 | [ ] | Jeu fluide (critères 50 et 51) | Pas de saut visible des stickmen lors des corrections ; un son de touche ou de parade n'est pas joué deux fois |
-| [ ] | Match complet | Touches, blocs, parades, manches, `JOUEUR n GAGNE LE MATCH` identique sur les deux écrans |
+| [ ] | Match complet | Touches, parades, manches, `JOUEUR n GAGNE LE MATCH` identique sur les deux écrans |
 | [ ] | Fin de match en ligne (cas limite) | Le texte de fin reste ; le jeu ne plante pas, la session continue jusqu'à la fermeture |
 | [ ] | Fenêtre sans focus (cas limite) | Cliquer hors du jeu pendant le combat : son stickman lâche les touches, le duel continue |
 | [ ] | F5 (critère 47) | Pendant la synchronisation, `Rien n'est écrit…` ; en jeu, `Replay enregistré : …`, et `replay-check` accepte le fichier |
