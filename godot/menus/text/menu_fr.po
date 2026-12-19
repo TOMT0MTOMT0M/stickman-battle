@@ -232,3 +232,16 @@ msgstr "B"
 
 msgid "HELP_PAD_DPAD"
 msgstr "Croix"
+
+# Fin de partie provisoire (tâche 9) : le contenu réel attend Hugo (H6, H7).
+#. PROVISOIRE
+msgid "GAME_OVER_TEXT"
+msgstr "PARTIE TERMINÉE"
+
+#. PROVISOIRE
+msgid "GAME_OVER_ERROR_TEXT"
+msgstr "LA PARTIE S'EST ARRÊTÉE"
+
+#. PROVISOIRE
+msgid "GAME_OVER_BACK"
+msgstr "RETOUR AU MENU"
