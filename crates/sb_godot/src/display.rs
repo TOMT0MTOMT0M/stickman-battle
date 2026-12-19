@@ -14,6 +14,7 @@ use crate::input_reader::InputReader;
 use crate::online_loop::OnlineStatus;
 use crate::online_texts;
 use crate::recording;
+use crate::report::{self, ReportPlan};
 use crate::room;
 use crate::sabre_display;
 use crate::skeleton;
@@ -50,6 +51,8 @@ struct SimDisplay {
     animators: Vec<Animator>,
     /// Partie, époque et pas vus au dernier `update` : un changement remet les animateurs à zéro.
     anim_seen: (i64, u32, u32),
+    /// Relevé des compteurs d'un groupe en ligne (spec 006, critères 27 et 38) : où et quand.
+    report: ReportPlan,
     base: Base<RefCounted>,
 }
 
@@ -188,6 +191,16 @@ impl SimDisplay {
                 .host
                 .update(delta, || next_input(test_input, reader.as_mut())),
         };
+        // Fin de la session d'un groupe : le relevé s'écrit, une seule fois.
+        if self.report.enabled()
+            && self.report.final_due(
+                self.host
+                    .online_status()
+                    .is_some_and(|status| status.is_final()),
+            )
+        {
+            self.report_and_log(None);
+        }
         match result {
             // Désynchronisation ou erreur de session : l'écran d'erreur, comme pour une panique.
             Ok(_) if self.host.is_online() && self.host.failure().is_some() => {
@@ -407,7 +420,7 @@ impl SimDisplay {
     #[func]
     fn start_duel_steam(&mut self, peer: GString) -> VarDictionary {
         let result = duel_steam::start_steam(&mut self.host, &peer.to_string());
-        self.steam_outcome(result)
+        self.steam_outcome(result, false)
     }
 
     /// Lance un groupe de 2 à 8 joueurs en UDP sur la boucle locale, avec le bac à sable comme jeu
@@ -424,6 +437,7 @@ impl SimDisplay {
         );
         if result.is_ok() {
             self.provoke_panic = false;
+            self.report.enable();
         }
         outcome(result)
     }
@@ -435,7 +449,41 @@ impl SimDisplay {
     #[func]
     fn start_room_steam(&mut self, ids: GString, ids_file: GString) -> VarDictionary {
         let result = room::start_steam(&mut self.host, &ids.to_string(), &ids_file.to_string());
-        self.steam_outcome(result)
+        self.steam_outcome(result, true)
+    }
+
+    /// Où écrire le relevé des compteurs d'un groupe (spec 006, critères 27 et 38) : `dir`, dossier
+    /// par défaut (celui des replays), et `file`, le fichier choisi par `--report-file` (vide : aucun).
+    #[func]
+    fn configure_report(&mut self, dir: GString, file: GString) {
+        self.report.configure(&dir.to_string(), &file.to_string());
+    }
+
+    /// Écrit le relevé tout de suite (F5, fermeture). `replay_path` : le replay que F5 vient
+    /// d'écrire, dont le relevé prend le nom (vide : nom par défaut). Dictionnaire : `ok` et
+    /// `message` (vides si aucun relevé n'est dû : hors groupe), `path`. Une erreur d'écriture est
+    /// un message, jamais une panique ni un arrêt de la partie.
+    #[func]
+    fn write_report(&mut self, replay_path: GString) -> VarDictionary {
+        let replay = replay_path.to_string();
+        let replay = (!replay.is_empty()).then(|| std::path::PathBuf::from(replay));
+        self.report_and_log_quiet(replay.as_deref())
+    }
+
+    /// Écrit le relevé à la fermeture de la fenêtre ou à l'arrêt demandé, sauf s'il a déjà été
+    /// écrit à la fin de la partie (une seule fois). Même retour que `write_report`.
+    #[func]
+    fn write_report_on_exit(&mut self) -> VarDictionary {
+        if self.report.final_written() {
+            return report_outcome(Ok(None));
+        }
+        self.report_and_log_quiet(None)
+    }
+
+    /// Pas confirmés de la partie en ligne, 0 hors ligne (arrêt automatique `--quit-after`).
+    #[func]
+    fn online_confirmed_steps(&self) -> i64 {
+        i64::from(self.host.online_confirmed_steps())
     }
 
     /// Vrai si ce binaire est compilé avec la feature `steam`.
@@ -1089,16 +1137,57 @@ impl SimDisplay {
 impl SimDisplay {
     /// Le dictionnaire rendu à Godot par un lancement Steam (duel ou groupe) : `ok`, `message`,
     /// `duel` (une partie en ligne a remplacé la partie locale) et `steam_id`.
-    fn steam_outcome(&mut self, result: Result<duel_steam::SteamStarted, String>) -> VarDictionary {
+    fn steam_outcome(
+        &mut self,
+        result: Result<duel_steam::SteamStarted, String>,
+        room: bool,
+    ) -> VarDictionary {
         let started = result.as_ref().ok().cloned();
         if started.as_ref().is_some_and(|s| s.duel) {
             self.provoke_panic = false;
+            if room {
+                self.report.enable();
+            }
         }
         let mut d = outcome(result.map(|s| s.message));
         d.set("duel", started.as_ref().is_some_and(|s| s.duel));
         let id = started.map_or(String::new(), |s| s.local_id.0.to_string());
         d.set("steam_id", &GString::from(&id).to_variant());
         d
+    }
+
+    /// Écrit le relevé (rien hors groupe). `Ok(None)` : rien n'était dû.
+    fn write_report_file(
+        &self,
+        replay: Option<&std::path::Path>,
+    ) -> Result<Option<std::path::PathBuf>, String> {
+        if !self.report.enabled() {
+            return Ok(None);
+        }
+        let Some(text) = self.host.online_report() else {
+            return Ok(None);
+        };
+        let slot = self.host.online().and_then(|online| online.local_slot());
+        let path = self.report.path(replay, slot, unix_seconds());
+        report::write(&path, &text)?;
+        Ok(Some(path))
+    }
+
+    /// Comme `write_report_file`, avec le résultat dans la sortie (fin de partie, sans appelant).
+    fn report_and_log(&self, replay: Option<&std::path::Path>) {
+        match self.write_report_file(replay) {
+            Ok(Some(path)) => godot_print!("Relevé écrit : {}", path.display()),
+            Ok(None) => {}
+            Err(message) => godot_error!("sb_godot: {message}"),
+        }
+    }
+
+    fn report_and_log_quiet(&self, replay: Option<&std::path::Path>) -> VarDictionary {
+        let result = self.write_report_file(replay);
+        if let Err(message) = &result {
+            godot_warn!("sb_godot: {message}");
+        }
+        report_outcome(result)
     }
 
     /// La partie, tant qu'elle existe (plus aucune après une panique).
@@ -1217,6 +1306,24 @@ fn unix_seconds() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+/// `ok`, `message` et `path` d'un relevé : tout vide si rien n'était dû.
+fn report_outcome(result: Result<Option<std::path::PathBuf>, String>) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    let (ok, message, path) = match result {
+        Ok(Some(path)) => (
+            true,
+            format!("Relevé écrit : {}", path.display()),
+            path.display().to_string(),
+        ),
+        Ok(None) => (false, String::new(), String::new()),
+        Err(message) => (false, message, String::new()),
+    };
+    d.set("ok", ok);
+    d.set("message", &GString::from(&message).to_variant());
+    d.set("path", &GString::from(&path).to_variant());
+    d
 }
 
 /// `ok` et `message` pour GDScript, d'après le résultat d'une touche de fonction.

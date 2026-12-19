@@ -246,6 +246,43 @@ impl Host {
         }
     }
 
+    /// Le relevé des compteurs de la partie en ligne (spec 006, critères 27 et 38), `None` hors
+    /// ligne. Lecture seule : valable dans tous les états, finals compris.
+    pub fn online_report(&self) -> Option<String> {
+        let online = self.online.as_ref()?;
+        let status = online.status();
+        let mut disconnected = online
+            .group_view()
+            .map_or_else(Vec::new, |group| group.disconnected.clone());
+        if let OnlineStatus::Disconnected { slot } = status {
+            disconnected.push(slot);
+        }
+        disconnected.sort_unstable();
+        disconnected.dedup();
+        let game = if self.sabre().is_some() {
+            "sabre"
+        } else {
+            "sandbox"
+        };
+        let info = crate::report::ReportInfo {
+            game,
+            players: online.players(),
+            local_slot: online.local_slot(),
+            status: &status,
+            disconnected: &disconnected,
+            confirmed_steps: online.recording().map_or(0, Recording::step_count),
+        };
+        Some(crate::report::render(&info, online.counters().as_ref()))
+    }
+
+    /// Pas confirmés de la partie en ligne (ceux de l'enregistrement), 0 hors ligne.
+    pub fn online_confirmed_steps(&self) -> u32 {
+        self.online
+            .as_ref()
+            .and_then(OnlineLoop::recording)
+            .map_or(0, Recording::step_count)
+    }
+
     /// Pourquoi F5 n'écrit rien en ligne, `None` hors ligne et quand il y a de quoi écrire :
     /// pendant la synchronisation, ou avant le premier pas confirmé, il n'y a rien.
     pub fn recording_refusal(&self) -> Option<&'static str> {
