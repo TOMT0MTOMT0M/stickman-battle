@@ -902,6 +902,15 @@ impl SimDisplay {
             .is_some_and(|f| sabre_display::hit_flash(&f, step))
     }
 
+    /// Opacité du corps et de la lame du joueur `slot` (spec 005, critère 17) : 1.0, ou
+    /// `BLINK_DIM_ALPHA` pendant un pas atténué du clignotement d'invincibilité. Lue dans
+    /// `invincible_left` seulement. 1.0 hors du Sabre.
+    #[func]
+    fn player_blink_alpha(&self, slot: i64) -> f64 {
+        self.fighter_of(slot)
+            .map_or(1.0, |f| sabre_display::blink_alpha(&f))
+    }
+
     /// Barre de touches du joueur `slot`, aux coordonnées AFFICHÉES : `filled` et `empty` (listes
     /// de `PackedVector2Array` à deux points) et `width`. Vide hors du Sabre.
     #[func]

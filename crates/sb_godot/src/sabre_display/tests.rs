@@ -181,16 +181,16 @@ fn a_parry_holds_the_blade_vertical_in_front_of_the_body() {
 }
 
 #[test]
-fn a_stunned_fighter_never_looks_like_a_high_preparation() {
-    let disarmed = blade_of(&doing(FighterAction::Stunned), 109);
-    let prep = blade_of(&doing(FighterAction::Preparation), 109);
-    // La pointe de l'épée désarmée va vers le bas, celle d'une préparation vers le haut ; la main
-    // est plus basse et plus en avant que celle d'une préparation.
-    assert!(direction(&disarmed).y > 0.5);
-    assert!(direction(&disarmed).y > direction(&prep).y + 0.3);
-    assert!(disarmed.hilt.x > prep.hilt.x + 10.0);
-    assert!(disarmed.tip.y > disarmed.hilt.y);
-    // Le bras libre part en arrière.
+fn a_stunned_fighter_hangs_the_blade_and_both_arms_limp() {
+    // Spec 005, critère 9 : « sonné ».
+    let b = blade_of(&doing(FighterAction::Stunned), 109);
+    assert!(
+        direction(&b).y > 0.95,
+        "blade hangs down: {:?}",
+        direction(&b)
+    );
+    let sk0 = body(true);
+    assert!(b.hilt.y > sk0.arms[1][0].y + 20.0, "hand low");
     let mut sk = body(true);
     arm(
         &mut sk,
@@ -200,7 +200,77 @@ fn a_stunned_fighter_never_looks_like_a_high_preparation() {
         0,
         None,
     );
-    assert!(sk.arms[0][2].x < sk.arms[0][0].x - 10.0);
+    // Bras libre pendant : la main sous l'épaule, pas jetée en arrière.
+    assert!(sk.arms[0][2].y > sk.arms[0][0].y + 20.0);
+    assert!((sk.arms[0][2].x - sk.arms[0][0].x).abs() < 15.0);
+}
+
+#[test]
+fn the_stunned_pose_differs_from_every_other_pose() {
+    let stunned_f = doing(FighterAction::Stunned);
+    let key = |f: &FighterView, air: bool| {
+        let mut sk = body(true);
+        let b = arm(&mut sk, true, f, air, 109, None);
+        (sk.arms, b)
+    };
+    let stunned = key(&stunned_f, false);
+    for action in [
+        FighterAction::Neutral,
+        FighterAction::Preparation,
+        FighterAction::Active,
+        FighterAction::Recovery,
+        FighterAction::Parry,
+        FighterAction::ParryMissed,
+    ] {
+        let other = key(&doing(action), false);
+        assert_ne!(stunned.1, other.1, "blade vs {action:?}");
+        assert_ne!(stunned.0, other.0, "arms vs {action:?}");
+        // La lame seule suffit à les séparer : pas seulement un bras.
+        let (d, o) = (direction(&stunned.1), direction(&other.1));
+        assert!(
+            (d.x - o.x).hypot(d.y - o.y) > 0.3 || (stunned.1.hilt.y - other.1.hilt.y).abs() > 8.0,
+            "{action:?} too close"
+        );
+    }
+    // Poses du kit : le corps garde la pose du kit, jamais d'autre action que la sienne.
+    for pose in [Pose::Idle, Pose::Run, Pose::Jump, Pose::Fall, Pose::Dash] {
+        let mut sk = skeleton(&Anim {
+            pose,
+            right: true,
+            age: 20,
+            land_age: None,
+            dash_forward: false,
+            dash_vertical: 0,
+        });
+        let kit_arms = sk.arms;
+        arm(&mut sk, true, &stunned_f, airborne(pose), 109, None);
+        assert_ne!(sk.arms, kit_arms, "{pose:?}");
+    }
+}
+
+#[test]
+fn the_invincibility_blink_reads_from_the_view_only() {
+    let inv = |n: u8| FighterView {
+        invincible_left: n,
+        ..fighter()
+    };
+    // 0 : jamais atténué, opacité pleine.
+    assert!(!invincible_dim(&inv(0)));
+    assert_eq!(blink_alpha(&inv(0)), 1.0);
+    // Cadence : 3 pas plein (3 à 1, la fin), 3 atténué (6 à 4), et ainsi de suite.
+    let pattern: Vec<bool> = (1..=30u8).rev().map(|n| invincible_dim(&inv(n))).collect();
+    for (i, w) in pattern.chunks(3).enumerate() {
+        assert!(w.iter().all(|&d| d == w[0]), "phase {i} is uniform");
+        assert_eq!(w[0], i % 2 == 0, "phase {i}");
+    }
+    // Début et fin exacts : 30 à 28 atténués, 3 à 1 pleins ; 0 plein. Alternance stricte.
+    assert!(invincible_dim(&inv(30)) && invincible_dim(&inv(28)));
+    assert!(!invincible_dim(&inv(27)));
+    assert!(!invincible_dim(&inv(3)) && !invincible_dim(&inv(1)));
+    assert!(invincible_dim(&inv(4)) && invincible_dim(&inv(6)));
+    assert_eq!(pattern.iter().filter(|&&d| d).count(), 15);
+    assert_eq!(blink_alpha(&inv(30)), BLINK_DIM_ALPHA);
+    const { assert!(BLINK_DIM_ALPHA > 0.0 && BLINK_DIM_ALPHA < 1.0) };
 }
 
 #[test]

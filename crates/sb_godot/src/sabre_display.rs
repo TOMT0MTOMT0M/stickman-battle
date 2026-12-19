@@ -129,13 +129,14 @@ fn parry_missed_grip() -> Grip {
     }
 }
 
-/// Étourdi (désarmé avant la spec 005) : il garde l'épée, main basse, lame vers l'arrière et
-/// vers le bas, bras libre qui part. Jamais confondu avec la préparation haute (pointe en l'air)
-/// ni basse (main à la hanche, lame presque à plat).
+/// Étourdi (spec 005, critère 9) : « sonné ». Le bras de l'épée est lâche, main basse près de la
+/// hanche, la lame pend presque à la verticale, pointe vers le sol et un peu en arrière (100
+/// degrés) ; l'autre bras pend aussi, sans force. Aucune autre pose n'a la lame qui pend : la
+/// parade ratée la jette vers le sol mais devant, main loin du corps, bras libre jeté en arrière.
 fn stunned_grip() -> Grip {
     Grip {
-        far: p(-28.0, -18.0),
-        ..grip(p(8.0, 24.0), 115.0)
+        far: p(-3.0, 30.0),
+        ..grip(p(6.0, 26.0), 100.0)
     }
 }
 
@@ -272,6 +273,30 @@ pub fn arm_sabre(
 /// Flash blanc d'une image sur le joueur touché : vrai au pas où la touche est reçue.
 pub fn hit_flash(f: &FighterView, step: u32) -> bool {
     f.hit_at != 0 && f.hit_at == step
+}
+
+/// (P) Cadence du clignotement d'invincibilité, en pas de simulation : 3 pas atténué, 3 pas plein.
+pub const BLINK_PHASE_STEPS: u8 = 3;
+/// (P) Opacité du corps et de la lame pendant un pas atténué. Seule l'opacité de la couleur du
+/// joueur change : jamais de rouge-orangé (danger) ni de jaune (objectifs), aucune couleur neuve.
+pub const BLINK_DIM_ALPHA: f64 = 0.35;
+
+/// Le joueur invincible est-il atténué à ce pas ? Fonction du seul `invincible_left` de la vue
+/// (aucune mémoire côté affichage, donc sans effet de bord sous rollback). Les phases se comptent
+/// depuis la fin : `invincible_left` 1 à 3 (derniers pas) plein, 4 à 6 atténué, etc. Pour une
+/// touche, les pas 100 à 104 valent 30 (atténués, le flash blanc du pas 100 passe avant), puis
+/// 29 et 28 (atténués), 27 à 25 plein... jusqu'à 0 (plein, hors invincibilité).
+pub fn invincible_dim(f: &FighterView) -> bool {
+    f.invincible_left != 0 && ((f.invincible_left - 1) / BLINK_PHASE_STEPS) % 2 == 1
+}
+
+/// Opacité à dessiner pour le corps et la lame : 1 sauf pendant un pas atténué.
+pub fn blink_alpha(f: &FighterView) -> f64 {
+    if invincible_dim(f) {
+        BLINK_DIM_ALPHA
+    } else {
+        1.0
+    }
 }
 
 /// Un segment de la barre de touches, relatif au milieu des pieds.
