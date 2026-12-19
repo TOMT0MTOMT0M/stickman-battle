@@ -32,3 +32,8 @@ func _ready() -> void:
 
 func initial_focus() -> Control:
 	return _back
+
+
+## No help bar: the card sits at the bottom of the screen, where the bar would be.
+func help_actions() -> Array:
+	return []

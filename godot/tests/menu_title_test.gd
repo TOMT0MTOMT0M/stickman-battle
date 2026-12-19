@@ -7,6 +7,7 @@ extends SceneTree
 const MenuScreens := preload("res://menus/menu_screens.gd")
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const MainMenu := preload("res://menus/screens/main_menu_screen.gd")
+const InputSourceScript := preload("res://menus/input_source.gd")
 
 var failures := 0
 
@@ -79,9 +80,7 @@ func _any_key_opens_once() -> void:
 		_key(KEY_A, true, true)
 		await process_frame
 		_check(stack.depth() == 1, "echoes of a held key open nothing")
-		_action(&"ui_cancel", true)
-		_action(&"ui_cancel", false)
-		await process_frame
+		await _pad_tap(JOY_BUTTON_B)
 		_check(stack.depth() == 1, "back on the title screen does nothing")
 		_key(KEY_ESCAPE, true)
 		_key(KEY_ESCAPE, false)
@@ -139,15 +138,13 @@ func _entries_open_their_screen() -> void:
 	for button: Button in list.get_children():
 		button.grab_focus()
 		await process_frame
-		_action(&"ui_accept", true)
-		_action(&"ui_accept", false)
-		await process_frame
+		await _pad_tap(JOY_BUTTON_A)
 		var expected: Array = MainMenu.ENTRIES[button.name]
 		_check(stack.ids()[-1] == expected[0], "%s opens %s (%s)" % [button.name, expected[0], stack.ids()])
 		if expected[0] == &"coming_soon":
 			_check(stack.top().section == expected[1]["section"], "%s: the section is passed on" % button.name)
 			_check(_focus() == stack.top().get_node("Box/Back"), "%s: Back has the focus" % button.name)
-		await _tap(&"ui_cancel")
+		await _pad_tap(JOY_BUTTON_B)
 		_check(stack.ids() == [&"title", &"main_menu"], "%s: back returns to the main menu" % button.name)
 		_check(_focus() == button, "%s: the focus is back on the entry" % button.name)
 	await _close_menu(menu)
@@ -200,8 +197,20 @@ func _mouse_selects() -> void:
 func _back_to_title() -> void:
 	var made := await _main_menu()
 	var menu: Node = made[0]
-	await _tap(&"ui_cancel")
+	await _pad_tap(JOY_BUTTON_B)
 	_check(menu.stack().ids() == [&"title"], "back on the main menu returns to the title screen")
-	await _tap(&"ui_cancel")
+	await _pad_tap(JOY_BUTTON_B)
 	_check(menu.stack().ids() == [&"title"], "back on the title screen does nothing")
 	await _close_menu(menu)
+
+
+## A real gamepad button (the menus bind A and B to ui_accept and ui_cancel at runtime).
+func _pad_tap(button: JoyButton) -> void:
+	InputSourceScript.bind_gamepad_actions()
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new()
+		e.button_index = button
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+	await process_frame
