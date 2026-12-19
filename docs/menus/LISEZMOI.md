@@ -4,7 +4,7 @@ Captures de la spec 008 (critère 34), générées le 19 décembre 2026 avec God
 
 **Ce sont des écrans provisoires** : le design final attend les réponses de Hugo (H1 à H18). Ces images montrent le squelette (pile d'écrans, thème, focus), pas l'interface définitive.
 
-Fichiers : `<écran>.png` (focus initial), `<écran>-focus-<n>.png` (n-ième contrôle focalisé), 1920 × 1080. États pas encore capturés car l'écran n'existe pas : erreur de lancement, barre d'aide, menu de partie, fin de partie.
+Fichiers : `<écran>.png` (focus initial), `<écran>-focus-<n>.png` (n-ième contrôle focalisé), 1920 × 1080. La barre d'aide est en version clavier. États non capturés : barre d'aide en version manette, refus de lancement affiché, menu de partie et invite de fin par-dessus une vraie partie (ici ils sont pris seuls, sans partie derrière).
 
 ## Régénérer
 
