@@ -225,6 +225,11 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         self.session.as_ref().map(DuelSession::game)
     }
 
+    /// Compteurs de la session (spec 006, critère 27), `None` après une panique. Lecture seule.
+    pub fn counters(&self) -> Option<sb_net::SessionCounters> {
+        self.session.as_ref().map(DuelSession::counters)
+    }
+
     /// Emplacement du joueur local.
     pub fn local_slot(&self) -> Option<usize> {
         self.session.as_ref().map(DuelSession::local_slot)
