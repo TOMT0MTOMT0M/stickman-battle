@@ -432,3 +432,10 @@ Tom a accepté toutes les recommandations de Claude sur les questions pour Tom d
 
 - **Spec 008** : tests de menus dans le smoke de la CI ; menu derrière `--menu` jusqu'à la fin du jalon 6 ; lobbies dans une spec 009 ; police de repli ; zone 16:9 vérifiée aussi en 1280 × 800 ; `--windowed` de Godot pour le développement ; touches de développement inchangées ; collage à la manette suffisant.
 - **Spec 007** : pas de classement dans l'app 480, concours par échange de fichiers de replay ; fantôme d'un pote par Steam reporté ; arrondi vers le bas ; parcours compilés ; temps lu par le jeu, contrat inchangé ; Parkour = jeu 3.
+
+## 19 décembre 2026 : captures des menus en 1280 x 800 (Steam Deck)
+
+- **Outil** : `capture_menus.gd` ne rend plus dans un `SubViewport` fixe mais dans la vraie fenêtre, redimensionnée à `--size=LxH` (défaut 1920x1080), avec l'étirement du projet et les mêmes bandes que le jeu (`bands.gd`, couche 10). Une taille autre que 1920x1080 écrit dans `docs/menus/LxH/`. Les 29 captures 1920 x 1080 regénérées sont identiques octet pour octet à celles de `docs/menus/`.
+- **Vu en 1280 x 800** (zone 16:9 de 1280 x 720, marges de 40 px) : aucun texte coupé ni hors de la zone, aucun chevauchement, barre d'aide dans la zone (texte vers y = 725 sur 760), titre, menu principal, lancement, saisies (groupe UDP, duel Steam), menu de partie, invite de fin, « à venir » : tous lisibles. Le fond couvre toute la fenêtre, les marges ne se voient pas à part. Rien à corriger.
+- **Plus petit texte** : pastilles de touche de la barre d'aide, police 24 donc 16 px réels (24 x 720 / 1080) ; ensuite 28 (aide, sous-titres, légendes) = 18,7 px. À noter : l'invite de fin touche le bas de la zone 16:9 (y = 760), sans marge, par construction.
+- **Non vérifié** : pas d'écran de Steam Deck réel (taille perçue, contraste en plein jour, manette en main).
