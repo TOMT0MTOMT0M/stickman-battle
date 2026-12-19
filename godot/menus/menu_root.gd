@@ -13,6 +13,25 @@ const HelpBar := preload("res://menus/menu_help_bar.gd")
 @onready var _background: Control = $Layer/Background
 @onready var _game_host: Node = $GameHost
 
+## Menu sounds (provisional files of art/elevenlabs). One player per sound, children of this node.
+## A missing file means no sound and no error. Same names as in `sound_played`.
+const SOUND_FILES := {
+	&"move": "res://sons/menu_deplacement.wav",
+	&"confirm": "res://sons/menu_valider.wav",
+	&"back": "res://sons/menu_retour.wav",
+}
+## Screens that close on back while alone on the stack (the end prompt, the in-game menu).
+const CLOSING_ALONE := [&"game_over", &"in_game"]
+
+## Emitted for every menu sound asked (also without a file): tests count them instead of listening.
+signal sound_played(sound: StringName)
+
+var _players := {}
+## What the last real event of this frame was, so a focus change gets at most one sound: &"move"
+## (navigation key or mouse hover), &"confirm", &"back", or &"" (the code moved the focus: silent).
+## Cleared at the end of the frame.
+var _cause := &""
+
 const MainScene := preload("res://main.tscn")
 
 ## The scene of the running game (main.tscn, adopted) and its display; null without a game.
@@ -30,8 +49,81 @@ func _ready() -> void:
 	_stack.host = _ui_root
 	_stack.menu = self
 	_stack.changed.connect(_isolate_game)
+	_setup_sounds()
 	_setup_input()
 	_stack.push(MenuScreens.ROOT)
+
+
+func _setup_sounds() -> void:
+	for sound in SOUND_FILES:
+		var player := AudioStreamPlayer.new()
+		player.name = "Sound_%s" % sound
+		var path: String = SOUND_FILES[sound]
+		if ResourceLoader.exists(path):
+			player.stream = load(path) as AudioStream
+		add_child(player)
+		_players[sound] = player
+	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+
+
+func _exit_tree() -> void:
+	for player: AudioStreamPlayer in _players.values():
+		player.stop()
+	var viewport := get_viewport()
+	if viewport != null and viewport.gui_focus_changed.is_connected(_on_focus_changed):
+		viewport.gui_focus_changed.disconnect(_on_focus_changed)
+
+
+func _play(sound: StringName) -> void:
+	sound_played.emit(sound)
+	var player: AudioStreamPlayer = _players.get(sound)
+	# Headless (tests, servers): no audio device, and a playback still running at exit is a leak.
+	if player != null and player.stream != null and DisplayServer.get_name() != "headless":
+		player.play()
+
+
+## Only a focus change that follows a navigation event of this frame makes a sound: an opening
+## screen (focus set by code), the end of a list (no change) and a held key that moves nothing
+## stay silent.
+func _on_focus_changed(_control: Control) -> void:
+	if _cause == &"move":
+		_play(&"move")
+
+
+## Reads the event BEFORE the screens use it and decides the one sound of this action.
+func _listen(event: InputEvent) -> void:
+	if _stack.is_empty():
+		return
+	var cause := &""
+	if event is InputEventMouseMotion:
+		cause = &"move"
+	elif event.is_action_pressed(&"ui_cancel", false):
+		if _stack.depth() > 1 or _stack.ids()[0] in CLOSING_ALONE:
+			cause = &"back"
+	elif event.is_action_pressed(&"ui_accept", false):
+		if _is_live_button(get_viewport().gui_get_focus_owner()):
+			cause = &"confirm"
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if _is_live_button(get_viewport().gui_get_hovered_control()):
+			cause = &"confirm"
+	else:
+		for action in [&"ui_up", &"ui_down", &"ui_left", &"ui_right", &"ui_focus_next", &"ui_focus_prev"]:
+			if event.is_action_pressed(action, true):
+				cause = &"move"
+	if cause == &"":
+		return
+	_cause = cause
+	if cause != &"move":
+		_play(cause)
+	_clear_cause.call_deferred()
+
+
+func _clear_cause() -> void:
+	_cause = &""
+
+
+static func _is_live_button(control: Control) -> bool:
+	return control is BaseButton and not control.disabled and control.is_visible_in_tree()
 
 
 ## Gamepad bindings of the ui_* actions (once, only when the menus exist), the last-device source
@@ -164,6 +256,7 @@ func ui_root() -> Control:
 ## gamepad sends none. Arrows keep Godot's repeat (scrolling a list). Exception: a character typed
 ## in a text field repeats (a held Space is a space there, not a validation).
 func _input(event: InputEvent) -> void:
+	_listen(event)
 	# F11 belongs to main.gd while a game scene exists, to this root otherwise (never both).
 	if game == null and event is InputEventKey and event.pressed and not event.echo \
 			and event.physical_keycode == KEY_F11:

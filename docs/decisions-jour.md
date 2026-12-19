@@ -465,3 +465,14 @@ Décision de Tom, sur les constats 1 à 3 du parcours complet (tâche 10).
 - **Tab et Maj+Tab s'arrêtent aux bords**, comme les flèches : `MenuStack` pose `focus_next` et `focus_previous` des bords comme leurs voisins haut et bas ; `WRAP_FOCUS` gouverne les deux (vrai : boucle partout).
 - **Tests** : `menu_traversal_test.gd` (les trois constats sont des assertions), `menu_return_test.gd` (invite de fin : bouton, Échap, B, clic droit, une seule fois, relevé non réécrit ; clic droit en partie), `menu_navigation_test.gd` (champ de texte, menu principal, titre). Chaque assertion nouvelle échoue sans sa correction (vérifié en retirant chacune).
 - **Pas couvert** : une vraie souris (événements synthétiques) ; le menu contextuel d'un `TextEdit` (aucun écran n'en a) ; un clic droit pendant que le menu contextuel d'un champ est ouvert (il le ferme, comme partout dans Godot).
+
+## 19 décembre 2026 : sons des menus branchés
+
+Les trois sons provisoires des menus sont joués par `MenuRoot` (côté Godot seulement, ni `main.gd` ni `crates/`).
+
+- **Trois lecteurs `AudioStreamPlayer`**, enfants de `MenuRoot` (ils suivent son cycle de vie), sur le bus « Master » ; pas de `default_bus_layout`. Un fichier absent donne un lecteur sans flux : pas de son, pas d'erreur. Ils sont distincts des sons de jeu, qu'ils ne coupent pas, y compris pour le menu de partie.
+- **Règle : un son par action, décidé sur l'événement.** `MenuRoot._input` lit l'événement avant les écrans : touche de navigation (flèches, croix, stick, Tab) ou mouvement de souris = déplacement, joué seulement si le focus change (signal `gui_focus_changed`) dans la même image ; valider (Entrée, A, Espace, clic gauche) sur un bouton actif = `menu_valider` ; `ui_cancel` (Échap, B, clic droit) qui ferme un écran = `menu_retour`. Un focus posé par le code (ouverture d'un écran, retour sur l'écran du dessous) n'a pas de cause : silence. Valider qui ouvre un écran ne donne donc que `menu_valider`.
+- **Silences** : bout de liste (le focus ne bouge pas), écho d'une touche tenue qui ne déplace rien, retour sur la racine, ouverture du menu de partie.
+- **Test** : `menu_sounds_test.gd` (ajouté à la boucle des menus de `godot-smoke.sh`) compte les sons par le signal `sound_played`, sans rien écouter. Chaque assertion échoue quand on retire son branchement (vérifié).
+- **Sans affichage** (`DisplayServer` « headless ») : le signal part, mais aucun flux n'est lancé (pas de carte son, et une lecture en cours à la sortie fait fuir un objet).
+- **Pas couvert** : le rendu réel du son (test sans audio) ; le survol à la souris dans un test (le même chemin que la navigation, non compté séparément).
