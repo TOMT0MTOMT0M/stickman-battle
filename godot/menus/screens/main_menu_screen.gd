@@ -39,6 +39,9 @@ func _ready() -> void:
 			button.add_theme_stylebox_override(state, box)
 		# The mouse selects (focus) instead of painting the hover slab.
 		button.add_theme_stylebox_override("hover", button.get_theme_stylebox("normal"))
+		# Hovering gives the focus, so a hovered entry is drawn as the selected one.
+		button.add_theme_color_override("font_hover_color", MenuTheme.SELECTED)
+		button.add_theme_color_override("font_hover_pressed_color", MenuTheme.SELECTED)
 		button.add_theme_stylebox_override("pressed", button.get_theme_stylebox("normal"))
 		button.focus_entered.connect(_size_of.bind(button, SIZE_SELECTED))
 		button.focus_exited.connect(_size_of.bind(button, SIZE_OTHER))

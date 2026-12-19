@@ -1,7 +1,7 @@
 extends Control
 ## Text logo (mock-ups 09 and 10): the game name in bold capitals where the first "I" is a white
 ## stickman drawn by code (StickmanDraw, idle pose: arms along the body, as the style guide asks).
-## The name comes from the catalogue (provisional: brand to check).
+## The game name comes from the catalogue (provisional: brand to check).
 
 const MenuTheme := preload("res://menus/menu_theme.gd")
 const StickmanDraw := preload("res://stickman_draw.gd")
@@ -46,12 +46,12 @@ func _cap() -> float:
 	return font_size * CAP
 
 
-## Splits the name around its first "I" and sizes the control.
+## Splits the game name around its first "I" and sizes the control.
 func _layout() -> void:
-	var name := tr(&"GAME_NAME")
-	var cut := name.find("I")
-	_left = name if cut < 0 else name.substr(0, cut)
-	_right = "" if cut < 0 else name.substr(cut + 1)
+	var game_name := tr(&"GAME_NAME")
+	var cut := game_name.find("I")
+	_left = game_name if cut < 0 else game_name.substr(0, cut)
+	_right = "" if cut < 0 else game_name.substr(cut + 1)
 	var font := MenuTheme.bold_font()
 	var left := font.get_string_size(_left, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	var right := font.get_string_size(_right, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x

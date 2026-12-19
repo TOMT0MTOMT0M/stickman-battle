@@ -24,4 +24,7 @@ func _input(event: InputEvent) -> void:
 static func _is_fresh_press(event: InputEvent) -> bool:
 	if event is InputEventKey:
 		return event.pressed and not event.echo
-	return (event is InputEventJoypadButton or event is InputEventMouseButton) and event.pressed
+	if event is InputEventMouseButton:
+		# The wheel is sent as a pressed mouse button: scrolling is not a press.
+		return event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]
+	return event is InputEventJoypadButton and event.pressed

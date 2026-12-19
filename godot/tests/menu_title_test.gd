@@ -89,14 +89,18 @@ func _any_key_opens_once() -> void:
 		_check(stack.depth() == 1, "the back key is not 'any key'")
 		match kind:
 			"key":
-				_key(KEY_A, true)
-				_key(KEY_A, true, true)
-				_key(KEY_A, false)
+				_key(KEY_ENTER, true)
+				_key(KEY_ENTER, true, true)
+				_key(KEY_ENTER, false)
 			"joypad":
 				var j := InputEventJoypadButton.new()
-				j.button_index = JOY_BUTTON_X
+				j.button_index = JOY_BUTTON_A
 				j.pressed = true
 				_send(j)
+				var up := InputEventJoypadButton.new()
+				up.button_index = JOY_BUTTON_A
+				up.pressed = false
+				_send(up)
 			"mouse":
 				var m := InputEventMouseButton.new()
 				m.button_index = MOUSE_BUTTON_LEFT
