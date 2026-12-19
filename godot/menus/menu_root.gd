@@ -95,20 +95,23 @@ func _isolate_game() -> void:
 
 
 ## The end of a game (ADR 0018, point 7): `disconnected` opens the end screen once, over the online
-## HUD that stays readable. A panic, a desynchronisation or a session error (`failure_message`) keep
-## the existing error screen of main.gd (not changed: gap on criterion 31); the same screen only
-## adds a way back to the menu, from what the bridge already says. `interrupted` is a wait (the
-## other host may come back): no screen. Anything open (the in-game menu) is closed first.
+## HUD that stays readable. A desynchronisation or a session error keep the existing error screen
+## of main.gd and get the same way back to the menu (criterion 31). A panic (a failure message
+## with no failed session) keeps the error screen alone: no menu, no new game in this process
+## (criterion 32). `interrupted` is a wait (the other host may come back): no screen. Anything
+## open (the in-game menu) is closed first.
 func _process(_delta: float) -> void:
 	if game == null or _ended:
 		return
 	var status: String = sim.online_status()
-	var failed: bool = not sim.failure_message().is_empty() or status in ["desynchronized", "failed"]
-	if not failed and status != "disconnected":
+	var failed: bool = status in ["desynchronized", "failed"]
+	var crashed: bool = not failed and not sim.failure_message().is_empty()
+	if not failed and not crashed and status != "disconnected":
 		return
 	_ended = true
 	_stack.reset()
-	push(&"game_over", {"error": failed})
+	if not crashed:
+		push(&"game_over", {"error": failed})
 
 
 func _unhandled_input(event: InputEvent) -> void:

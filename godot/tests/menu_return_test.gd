@@ -308,20 +308,12 @@ func _crash_leaves_no_menu() -> void:
 	menu.sim.debug_provoke_panic()
 	await _frames(4)
 	_check(not menu.sim.failure_message().is_empty(), "the game panicked")
-	_check(menu.stack().ids() == [&"game_over"], "the crash replaces the in-game menu by the way back: %s" % [menu.stack().ids()])
+	_check(menu.stack().is_empty(), "the crash closes the in-game menu: %s" % [menu.stack().ids()])
 	await _tap(KEY_ESCAPE)
-	_check(menu.stack().ids() == [&"game_over"], "Escape does nothing more after a crash")
-	_check(menu.game._error_label.visible, "the existing error screen is shown")
-	# A way back exists, and the menu still works afterwards: a new game starts in this process.
-	menu.stack().top().get_node("Card/Box/Back").pressed.emit()
-	await process_frame
-	_check(menu.game == null and menu.stack().ids() == [&"title"], "back to the menu after a crash")
-	menu.push(&"launch")
-	await process_frame
-	menu.stack().top().get_node("List/Sandbox").pressed.emit()
 	await _frames(3)
-	_check(menu.game != null and menu.sim.failure_message().is_empty() and not menu.game._error_label.visible,
-			"a new game runs after the crash, in the same process")
+	# Criterion 32: the error screen stays alone, no menu, no way to a new game in this process.
+	_check(menu.stack().is_empty(), "Escape opens nothing after a crash")
+	_check(menu.game != null and menu.game._error_label.visible, "the existing error screen is shown")
 	await _close(menu)
 	sections_done += 1
 
@@ -359,8 +351,13 @@ func _end_states_with_a_fake() -> void:
 		["disconnected", "", false],
 		["desynchronized", "desync text", true],
 		["failed", "failed text", true],
-		["running", "a panic text", true],
 	]
+	# A panic (a failure with no failed session) opens nothing: criterion 32.
+	var crashed: Array = await _menu_with_fake()
+	crashed[1].failure = "a panic text"
+	await _frames(3)
+	_check(crashed[0].stack().is_empty(), "a panic: no end screen")
+	await _close(crashed[0])
 	for case in cases:
 		var made: Array = await _menu_with_fake()
 		var menu: Node = made[0]
