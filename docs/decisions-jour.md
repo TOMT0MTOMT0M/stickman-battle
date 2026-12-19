@@ -211,3 +211,25 @@ Touche au pas 100 : arrêt sur image aux pas 101 à 104, reprise au pas 105 sans
 | Délai de déconnexion d'un groupe | Celui du duel, 60 s, inchangé | 10 s (valeur (H) de l'ADR 0014, liée à H10) |
 | Mesure des délais | Horloge de la session (`SessionClock`), réelle en jeu, à la main dans les tests | `sleep` et seuils de temps réel |
 | Texte du pont pour `SyncTimeout` | Une ligne provisoire dans `sb_godot/src/online_texts.rs` (« la synchronisation n'a pas abouti à temps »), seulement pour que l'appariement exhaustif compile ; le vrai texte de groupe reste à la tâche du pont | — |
+
+# Spec 006, tâche 23 : mesures à 8 joueurs, 19 décembre 2026, en autonomie
+
+**Sur le bac à sable, pas sur le Roi de la plateforme**, qui n'existe pas (ses règles attendent Hugo). 8 sessions dans un processus, réseau simulé en mémoire, 3 600 pas d'entrées tirées, 2 images de délai, 8 de prédiction (`crates/sb_net/tests/group_measures.rs`). Chiffres d'une exécution en release ; ils bougent un peu d'une exécution à l'autre, car GGRS cadence ses relances sur l'horloge réelle.
+
+| Profil | Appels sans nouveau pas (fenêtre pleine) | Pas rejoués par seconde, par machine | Profondeur max de rollback | Débit envoyé par machine |
+|---|---|---|---|---|
+| bon (33 ms à sens unique, perte 1 %) | 0 % | 58 (pire machine : 118) | 6 | 43 ko/s |
+| moyen (67 ms, perte 2 %) | 0,4 % (pire machine : 0,5 %) | 167 (230) | 7 | 51 ko/s |
+| mauvais (117 ms, perte 5 %) | 15 à 17 %, **surestimé** (voir plus bas) | 290 | 7 | 58 ko/s |
+
+- Limites (H) de la spec tenues : fenêtre pleine sous 1 % (« bon ») et 5 % (« moyen »), débit sous 64 Kio/s. Aucune erreur ni désynchronisation, pas confirmés et replays identiques chez les 8.
+- Coût en release, bac à sable à 8 : rollback complet (1 chargement, 8 sauvegardes, 9 pas) 11 µs, image sans rollback 1,5 µs. Limite : 2 ms.
+- Le débit compte les octets sérialisés, sans les en-têtes UDP ni Steam : le vrai débit sera plus haut. La marge sous 64 Kio/s est faible sur « mauvais » (90 %).
+- Le chiffre de fenêtre pleine de « mauvais » ne vaut pas pour un vrai joueur : quand tout est bloqué, le test tourne à vide jusqu'à la relance de GGRS (200 ms d'horloge réelle), ce qui compte environ 200 appels là où une machine à 60 images par seconde en compterait une douzaine.
+
+| Choix provisoire | Où le changer | Alternative |
+|---|---|---|
+| La limite de débit n'est affirmée par le test que sur « bon » et « moyen » ; « mauvais » est affiché sans limite | `group_measures.rs` | L'affirmer partout : risque d'échec sur une machine de CI lente, une part du trafic suivant l'horloge réelle |
+| Limites (H) gardées telles quelles (1 %, 5 %, 64 Kio/s, 2 ms) | Spec 006, critères 24 et 28 ; question T5 | Les resserrer après la mesure sur le Roi |
+
+Jamais mesuré : le Roi, le ping, le débit réel en UDP ou par Steam, plus de 2 PC.

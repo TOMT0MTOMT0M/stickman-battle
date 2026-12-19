@@ -1631,7 +1631,13 @@ mod tests {
                     .map(|other| (other, ids[other]))
                     .collect();
                 let game = Sandbox::new(3, 5, ArenaId::TestArena);
-                Session::new(game, 3, slot, &peers, socket, SessionSettings::default()).unwrap()
+                // Délais de GGRS hors d'atteinte : rien ici ne dépend de l'horloge réelle.
+                let settings = SessionSettings {
+                    disconnect_notify_delay: Duration::from_secs(1_800),
+                    disconnect_timeout: Duration::from_secs(3_600),
+                    ..SessionSettings::default()
+                };
+                Session::new(game, 3, slot, &peers, socket, settings).unwrap()
             })
             .collect();
         let mut blocked_calls = [0; 3];
