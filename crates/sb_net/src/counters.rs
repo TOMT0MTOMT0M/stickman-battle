@@ -6,13 +6,17 @@
 //! ni retenir. Les octets sont ceux du message sérialisé par `bincode`, la forme que l'UDP et
 //! Steam envoient (`transport::wire`) et que le maillage en mémoire compte. Un seul fil (ADR
 //! 0010) : partage avec la session par `Rc<RefCell<_>>`.
+//!
+//! La même enveloppe relève, pour chaque pair, la dernière de ses entrées dont GGRS accuse
+//! réception (`acked_frame`) : c'est ce qui permet à la session de dire quel joueur un blocage
+//! attend (spec 006, tâche 7).
 
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 use std::time::Duration;
 
-use ggrs::{Message, NonBlockingSocket};
+use ggrs::{Frame, Message, NonBlockingSocket};
 use sb_sim::MAX_PLAYERS;
 
 use crate::PeerId;
@@ -106,6 +110,51 @@ pub(crate) struct PeerTraffic {
 pub(crate) struct Traffic {
     pub by_slot: [PeerTraffic; MAX_PLAYERS],
     pub unknown_received: u64,
+    /// Last input of each peer that GGRS has received, as it acknowledges it to that peer: the
+    /// highest `ack_frame` sent to it (see `acked_frame`). `None` before the first
+    /// acknowledgement.
+    pub acked_input_frame: [Option<Frame>; MAX_PLAYERS],
+}
+
+/// Bytes of the header of a GGRS message in `bincode`: its magic number (`u16`), then the index
+/// of its kind (`u32`).
+const HEADER_BYTES: usize = 6;
+
+/// Indexes of the kinds `Input` and `InputAck` among the kinds of GGRS 0.13.0 messages
+/// (`MessageBody`).
+const INPUT_KIND: u32 = 2;
+const INPUT_ACK_KIND: u32 = 3;
+
+/// The last input of the receiver that `message` acknowledges, for a message GGRS sends:
+/// `ack_frame` of an input message or of an input acknowledgement. `None` for any other kind
+/// of message, or one that does not read.
+///
+/// Lu dans le code de GGRS 0.13.0 (`network/messages.rs`, `network/protocol.rs`), sans y
+/// toucher : les champs du message sont privés, mais il se sérialise, et c'est cette forme
+/// (`bincode`) que l'UDP et Steam envoient déjà. Chaque message d'entrées et chaque accusé de
+/// réception que GGRS envoie à un pair porte `ack_frame`, la dernière entrée de ce pair qu'il a
+/// reçue et décodée (`last_recv_frame`), lue au moment de l'envoi. GGRS accuse réception à
+/// chaque message d'entrées décodé, dans le même passage au réseau : le maximum envoyé à un pair
+/// est donc, après chaque `poll` ou `advance`, la dernière entrée de ce pair qu'a GGRS, celle
+/// que son image confirmée compare. La dernière image que l'expéditeur dit avoir envoyée ne
+/// convient pas : GGRS jette un message qu'il ne sait pas décoder (référence de compression
+/// absente) et attend son renvoi, cadencé par l'horloge réelle. Ce couplage à une forme privée
+/// tient à la version figée de GGRS (ADR 0002) ; un test de `session` le vérifie contre l'image
+/// confirmée de GGRS.
+pub(crate) fn acked_frame(bytes: &[u8]) -> Option<Frame> {
+    let kind = bytes.get(2..HEADER_BYTES)?;
+    let body = bytes.get(HEADER_BYTES..)?;
+    match u32::from_le_bytes(kind.try_into().ok()?) {
+        INPUT_KIND => {
+            // État de connexion de chaque joueur, demande de déconnexion, première image portée,
+            // image accusée.
+            type InputHead = (Vec<(bool, Frame)>, bool, Frame, Frame);
+            let (_, _, _, ack_frame): InputHead = bincode::deserialize(body).ok()?;
+            Some(ack_frame)
+        }
+        INPUT_ACK_KIND => bincode::deserialize(body).ok(),
+        _ => None,
+    }
 }
 
 /// The socket of a session, counting what passes through it, per slot.
@@ -143,10 +192,15 @@ fn size(message: &Message) -> u64 {
 impl<S: NonBlockingSocket<PeerId>> NonBlockingSocket<PeerId> for Counted<S> {
     fn send_to(&mut self, msg: &Message, addr: &PeerId) {
         if let Some(slot) = self.slot_of(*addr) {
+            let bytes = bincode::serialize(msg).unwrap_or_default();
             let mut traffic = self.traffic.borrow_mut();
             let peer = &mut traffic.by_slot[slot];
             peer.sent += 1;
-            peer.sent_bytes += size(msg);
+            peer.sent_bytes += u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+            if let Some(frame) = acked_frame(&bytes) {
+                let acked = &mut traffic.acked_input_frame[slot];
+                *acked = Some(acked.map_or(frame, |acked| acked.max(frame)));
+            }
         }
         self.inner.send_to(msg, addr);
     }
@@ -292,5 +346,60 @@ mod tests {
         );
         assert_eq!(traffic.by_slot[1], PeerTraffic::default());
         assert_eq!(traffic.unknown_received, 1);
+    }
+
+    /// `bincode` form of a GGRS input message with `statuses` connection statuses, acknowledging
+    /// `ack_frame`, and no input.
+    fn input_acking(statuses: usize, ack_frame: Frame) -> Vec<u8> {
+        let mut out = vec![1, 0, 2, 0, 0, 0];
+        out.extend_from_slice(&(statuses as u64).to_le_bytes());
+        for slot in 0..statuses {
+            out.push(0);
+            out.extend_from_slice(&(slot as Frame * 10).to_le_bytes());
+        }
+        out.push(0); // disconnect_requested
+        out.extend_from_slice(&7i32.to_le_bytes()); // start_frame
+        out.extend_from_slice(&ack_frame.to_le_bytes());
+        out.extend_from_slice(&0u64.to_le_bytes()); // bytes
+        out
+    }
+
+    /// `bincode` form of a GGRS input acknowledgement of `ack_frame`.
+    fn input_ack(ack_frame: Frame) -> Vec<u8> {
+        let mut out = vec![1, 0, 3, 0, 0, 0];
+        out.extend_from_slice(&ack_frame.to_le_bytes());
+        out
+    }
+
+    // Tâche 7 de la spec 006 : la dernière entrée de chaque pair que GGRS a reçue se lit dans
+    // l'accusé (`ack_frame`) des messages d'entrées et des accusés envoyés à ce pair ; le maximum
+    // envoyé est gardé, les autres sortes de messages et les messages reçus n'y touchent pas.
+    #[test]
+    fn the_last_input_of_each_peer_is_read_in_what_ggrs_acknowledges_to_it() {
+        use crate::transport::wire::tests::message;
+        let parse = |bytes: &[u8]| -> Message { bincode::deserialize(bytes).unwrap() };
+        for bytes in [input_acking(3, 41), input_ack(41)] {
+            assert_eq!(bincode::serialize(&parse(&bytes)).unwrap(), bytes);
+            assert_eq!(acked_frame(&bytes), Some(41));
+            assert_eq!(acked_frame(&bytes[..HEADER_BYTES + 3]), None);
+        }
+        assert_eq!(acked_frame(&input_acking(8, -1)), Some(-1));
+        assert_eq!(acked_frame(&bincode::serialize(&message(1)).unwrap()), None);
+
+        let (one, two) = (PeerId(10), PeerId(20));
+        let fixed = Fixed {
+            sent: Vec::new(),
+            incoming: vec![(one, parse(&input_ack(99))), (two, parse(&input_ack(99)))],
+        };
+        let (mut socket, traffic) = Counted::new(fixed, &[(1, one), (2, two)]);
+        socket.send_to(&parse(&input_acking(3, 41)), &one);
+        socket.send_to(&parse(&input_ack(39)), &one);
+        socket.send_to(&message(3), &one);
+        socket.send_to(&parse(&input_ack(12)), &PeerId(99));
+        assert_eq!(socket.receive_all_messages().len(), 2);
+        let traffic = traffic.borrow();
+        assert_eq!(traffic.acked_input_frame[1], Some(41));
+        assert_eq!(traffic.acked_input_frame[2], None);
+        assert_eq!(traffic.acked_input_frame[0], None);
     }
 }

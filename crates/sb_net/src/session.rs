@@ -2,7 +2,9 @@
 //! de 1 à 8 joueurs (ADR 0014, point 1 ; spec 006, critère 23). Le duel en est le cas à
 //! 2 joueurs : `DuelSession` et `DuelSettings` restent, comme alias de `Session` et de
 //! `SessionSettings`, et rien ne s'y comporte autrement. À 3 joueurs ou plus, une déconnexion
-//! finit aussi la session (comme le duel) en attendant les tâches 6 et 7 de la spec 006.
+//! finit aussi la session, pour tout le groupe, comme au duel (décision de Tom du 19 décembre
+//! 2026, option 3 de `docs/specs/006-experience-deconnexion.md`) : la politique `Continue` de
+//! l'ADR 0014 n'est pas écrite, car GGRS 0.13.0 peut paniquer chez un survivant qui continue.
 //! `Session` possède le jeu et la session P2P de GGRS. Le pont ne manipule aucun type de
 //! GGRS : seul le socket donné à `new` doit suivre un trait de GGRS (`NonBlockingSocket`), et le
 //! pont le reçoit tout fait de `sb_net::transport`. Toutes les requêtes passent par
@@ -77,14 +79,45 @@
 //!   `Synchronizing` et `Synchronized` de GGRS (5 allers-retours par pair, `SYNC_ROUNDTRIPS`).
 //!   Une fois la session en jeu, tous les pairs sont synchronisés (`check_initial_sync`), même si
 //!   un événement a été perdu (la file de GGRS n'en garde que 100) ;
-//! - l'interruption d'un pair est celle que GGRS signale pour lui (silence) : exacte. Un blocage
-//!   sans événement (fenêtre pleine, coupure d'un seul sens) ne se lit que dans `status`, qui
-//!   nomme alors le premier pair distant (`blocking_slot`) : GGRS ne dit pas lequel manque ;
+//! - l'interruption d'un pair est celle que GGRS signale pour lui (silence) : exacte ;
 //! - le ping et l'avance de chaque pair viennent de `network_stats`, avec les limites de
 //!   `ping_ms` ; les compteurs (`counters`) relèvent le ping à chaque `poll` et `advance` en jeu ;
 //! - les messages et octets de chaque pair sont comptés sous GGRS (`counters::Counted`).
+//!
+//! Déconnexion à N (spec 006, tâche 7, option 3 décidée par Tom le 19 décembre 2026) :
+//!
+//! - **Qui un blocage attend** (`waiting_for`). GGRS ne le dit pas : son image confirmée est le
+//!   minimum, sur les joueurs, de la dernière entrée reçue, et il ne publie que ce minimum. Les
+//!   statuts `Predicted` des requêtes n'y suffisent pas (une entrée arrivée conforme à sa
+//!   prédiction ne fait rien rejouer, son statut n'est jamais corrigé), ni `network_stats`
+//!   (rien pendant la première seconde, et une avance qui mêle le ping). La session lit donc,
+//!   sous GGRS, la dernière entrée de chaque pair dont GGRS lui accuse réception
+//!   (`counters::acked_frame`), et nomme les pairs dont cette dernière entrée est la plus
+//!   ancienne : exactement ceux qui retiennent l'image confirmée de GGRS. Plusieurs pairs à
+//!   égalité sont tous attendus ; `status` et la déconnexion nomment le plus petit emplacement.
+//!   Limites : un pair dont aucune entrée n'est arrivée compte comme le plus ancien ; le coupé
+//!   lui-même ne sait pas que c'est lui qui est coupé, il nomme les pairs qu'il a entendus en
+//!   dernier le moins loin (tous, s'ils étaient au même pas) ; une coupure d'un seul lien A–B
+//!   fait nommer A ou B (ou les deux) par les autres, qui les attendent vraiment tous les deux ;
+//! - **Déclaration** : un blocage qui dure le délai de déconnexion déclare déconnectés tous les
+//!   pairs attendus (`disconnected`, liste croissante), et la session finit
+//!   (`Disconnected { slot }`, le plus petit). La session n'appelle plus GGRS ensuite, et
+//!   n'appelle jamais `disconnect_player` : aucun signalement de coupure ne part vers les autres,
+//!   ce qui évite la panique de GGRS vue à la tâche 6. Plusieurs événements `Disconnected` lus
+//!   au même appel : tous dans la liste, l'état nomme le plus petit (l'ordre des événements de
+//!   GGRS suit une table de hachage) ;
+//! - **Interrompus** (`interrupted`, et `PeerLink::Interrupted` dans `peers`) : les pairs dont
+//!   GGRS signale le silence, plus, une fois la session bloquée depuis le délai d'interruption,
+//!   les pairs qu'elle attend ;
+//! - **Échéance de la poignée de main** (`SessionSettings::sync_timeout`, critère 26) : comptée
+//!   depuis le premier `poll` ou `advance` ; passée sans être en jeu, la session s'arrête sur
+//!   `NetError::SyncTimeout`, qui nomme les emplacements manquants, sans lancer la partie ;
+//! - **Horloge** : la session mesure elle-même le blocage, l'échéance et le temps restant d'une
+//!   interruption sur son horloge (`SessionClock`), réelle par défaut ; une horloge à la main
+//!   rend ces délais déterministes dans les tests. GGRS garde son horloge réelle (interruption
+//!   et déconnexion par silence, renvois, rapports de qualité).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -121,10 +154,14 @@ pub const DESYNC_INTERVAL: u32 = 10;
 /// The events of GGRS carry it; this value serves before the first one.
 pub const SYNC_ROUNDTRIPS: u32 = 5;
 
+/// Longest handshake of a group before the session stops (spec 006, criterion 26: (P) 30 s).
+pub const GROUP_SYNC_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Settings of a session (`DuelSettings` for a duel). `Default` gives those of ADR 0010: input delay of 2 frames,
 /// 8 frames of prediction, 60 frames per second, checksums compared every 10 frames,
-/// disconnection after 60 s of silence with an interruption signalled after 1 s. Tests pass
-/// shorter delays; the interruption delay must stay well above 200 ms (module doc).
+/// disconnection after 60 s of silence with an interruption signalled after 1 s, no limit on
+/// the handshake. `group` adds the handshake limit of a group. Tests pass shorter delays; the
+/// interruption delay must stay well above 200 ms (module doc).
 ///
 /// Every machine of a session must have the same settings. GGRS does not check it: with the
 /// desync detection on one side and off on the other, it panics in debug builds when the
@@ -138,6 +175,10 @@ pub struct SessionSettings {
     pub desync_interval: u32,
     pub disconnect_timeout: Duration,
     pub disconnect_notify_delay: Duration,
+    /// Longest handshake, from the first `poll` or `advance`, measured on the session clock:
+    /// past it without being in game, the session stops on `NetError::SyncTimeout`. `None`
+    /// waits without end (the duel, ADR 0010).
+    pub sync_timeout: Option<Duration>,
 }
 
 impl Default for SessionSettings {
@@ -149,6 +190,72 @@ impl Default for SessionSettings {
             desync_interval: DESYNC_INTERVAL,
             disconnect_timeout: DISCONNECT_TIMEOUT,
             disconnect_notify_delay: DISCONNECT_NOTIFY_DELAY,
+            sync_timeout: None,
+        }
+    }
+}
+
+impl SessionSettings {
+    /// Settings of a group of 3 to 8 players (spec 006): those of the duel, with a handshake
+    /// limited to `GROUP_SYNC_TIMEOUT` (criterion 26). A disconnection ends the session of the
+    /// whole group, as in a duel (option 3, decided by Tom on 19 December 2026), after the
+    /// disconnection delay of the duel: how long a group waits for a silent player is question
+    /// H10 of Hugo, still open.
+    pub fn group() -> Self {
+        SessionSettings {
+            sync_timeout: Some(GROUP_SYNC_TIMEOUT),
+            ..SessionSettings::default()
+        }
+    }
+}
+
+/// The clock of the delays a `Session` measures itself: blocking, handshake limit, time left of
+/// an interruption, longest wait. Real by default (`real`). A manual clock (`manual`) only moves
+/// when `advance` is called on it, or on one of its clones: tests use it to reach a delay without
+/// waiting and without depending on the speed of the machine. GGRS keeps its own real clock
+/// (module doc).
+#[derive(Clone, Debug, Default)]
+pub struct SessionClock {
+    manual: Option<Rc<ManualTime>>,
+}
+
+/// Time of a manual clock: a fixed origin and what was added to it.
+#[derive(Debug)]
+struct ManualTime {
+    origin: Instant,
+    elapsed: Cell<Duration>,
+}
+
+impl SessionClock {
+    /// The real clock (`Instant::now`).
+    pub fn real() -> Self {
+        Self::default()
+    }
+
+    /// A clock that stands still until `advance` moves it. Its clones share its time.
+    pub fn manual() -> Self {
+        SessionClock {
+            manual: Some(Rc::new(ManualTime {
+                origin: Instant::now(),
+                elapsed: Cell::new(Duration::ZERO),
+            })),
+        }
+    }
+
+    /// Moves a manual clock forward by `by`; does nothing to the real clock.
+    pub fn advance(&self, by: Duration) {
+        if let Some(time) = &self.manual {
+            time.elapsed.set(time.elapsed.get().saturating_add(by));
+        }
+    }
+
+    fn now(&self) -> Instant {
+        match &self.manual {
+            Some(time) => time
+                .origin
+                .checked_add(time.elapsed.get())
+                .unwrap_or(time.origin),
+            None => Instant::now(),
         }
     }
 }
@@ -167,18 +274,22 @@ pub enum SessionStatus {
     /// inputs (a link cut one way only: messages still come, inputs do not). The game goes on
     /// until the window is full, then waits (the pause of the fiche). Back to `Running` at its
     /// next message, or at the next new step; declared disconnected after `remaining` more.
-    /// With several causes or silent machines, the one closest to it.
+    /// With several causes or silent machines, the one closest to it; when the game waits for
+    /// several machines, the smallest of their slots (`Session::waiting_for`).
     Interrupted { slot: usize, remaining: Duration },
     /// The machine of `slot` was declared disconnected, by GGRS (silence) or by the session
     /// (blocked for the disconnection delay): the session is over, without an error, a game
     /// outcome and not a fault. Nothing advances any more and nothing is received or sent;
-    /// `advance` gives `Ok` without a step. The bridge announces the forfeit. Final.
+    /// `advance` gives `Ok` without a step. With 2 players, the bridge announces the forfeit;
+    /// with more, the game of the whole group is over (option 3). Several machines declared at
+    /// once: the smallest slot, all of them in `Session::disconnected`. Final.
     Disconnected { slot: usize },
     /// The machines computed different states: stopped for good, as `Failed`, and `advance`
     /// gives back `NetError::Desync`.
     Desynchronized,
     /// Stopped for good by an error, which `advance` gives back: nothing advances any more,
-    /// nothing is received or sent.
+    /// nothing is received or sent. Among them, a handshake past `sync_timeout`
+    /// (`NetError::SyncTimeout`).
     Failed,
 }
 
@@ -272,6 +383,10 @@ pub enum NetError {
     /// a disconnection this machine has not seen. Such a step would be confirmed with an input
     /// that depends on the clock of each machine: the game stops instead.
     UnreadDisconnection,
+    /// The handshake was not over after `SessionSettings::sync_timeout`: these remote slots,
+    /// ascending, had not finished it with this machine (spec 006, criterion 26). The game never
+    /// started.
+    SyncTimeout { missing: Vec<usize> },
 }
 
 impl fmt::Display for NetError {
@@ -299,6 +414,9 @@ impl fmt::Display for NetError {
                     "input of a disconnected player without a disconnection read"
                 )
             }
+            Self::SyncTimeout { missing } => {
+                write!(f, "handshake not over in time, slots {missing:?} missing")
+            }
         }
     }
 }
@@ -323,13 +441,18 @@ pub struct Session<G: MiniGame + 'static> {
     peers: Vec<(usize, PeerId)>,
     /// Silent machines: slot, instant GGRS signalled it, time left then before disconnection.
     interrupted: Vec<(usize, Instant, Duration)>,
-    /// Slot of the first machine declared disconnected: the session is over.
+    /// Slot named when the session ended by a disconnection: the session is over.
     disconnected: Option<usize>,
     /// Since when the calls in game give no new step (prediction window full).
     blocked_since: Option<Instant>,
     /// Interruption and disconnection delays of the settings, for the blocking.
     notify_delay: Duration,
     disconnect_timeout: Duration,
+    /// Handshake limit of the settings, and the instant of the first `poll` or `advance`.
+    sync_timeout: Option<Duration>,
+    sync_started: Option<Instant>,
+    /// Clock of the delays above (`SessionClock`).
+    clock: SessionClock,
     /// Wait advice of GGRS not read yet, in frames.
     skip: u32,
     /// GGRS frame of the last call that ran while synchronized: GGRS took the local input of
@@ -461,6 +584,9 @@ impl<G: MiniGame + 'static> Session<G> {
             blocked_since: None,
             notify_delay: settings.disconnect_notify_delay,
             disconnect_timeout: settings.disconnect_timeout,
+            sync_timeout: settings.sync_timeout,
+            sync_started: None,
+            clock: SessionClock::real(),
             skip: 0,
             offered_frame: None,
             failure: None,
@@ -482,10 +608,19 @@ impl<G: MiniGame + 'static> Session<G> {
         if self.is_over() {
             return;
         }
+        self.start_handshake_clock();
         self.session.poll_remote_clients();
         self.read_events();
         self.sample_pings();
         self.check_blocking();
+        self.check_sync_timeout();
+    }
+
+    /// Measures the delays of the session (blocking, handshake limit, interruptions) on `clock`
+    /// instead of the real clock. To call before the first `poll` or `advance`: instants already
+    /// taken stay on the previous clock.
+    pub fn set_clock(&mut self, clock: SessionClock) {
+        self.clock = clock;
     }
 
     /// Gives the local input of the current frame and runs what GGRS asks: rollback, replay,
@@ -498,7 +633,8 @@ impl<G: MiniGame + 'static> Session<G> {
     /// run: the game stays as before the call, and the confirmed steps stay where the previous
     /// call left them. Desync: `Err(NetError::Desync)`, now and later. Disconnection, read from
     /// GGRS or declared after a blocking (see `Interrupted`): `Ok` without a step, now and
-    /// later; a game outcome, not a fault.
+    /// later; a game outcome, not a fault. Handshake past `sync_timeout`:
+    /// `Err(NetError::SyncTimeout)`, now and later.
     pub fn advance(&mut self, local: StepInput) -> Result<Advance, NetError> {
         if let Some(failure) = &self.failure {
             return Err(failure.clone());
@@ -507,6 +643,7 @@ impl<G: MiniGame + 'static> Session<G> {
         if self.disconnected.is_some() {
             return Ok(Advance::default());
         }
+        self.start_handshake_clock();
         let frame = self.session.current_frame();
         let result = self
             .session
@@ -516,6 +653,7 @@ impl<G: MiniGame + 'static> Session<G> {
         // session avant les requêtes, et l'image confirmée retenue ne bouge plus (ADR 0010).
         self.read_events();
         self.sample_pings();
+        self.check_sync_timeout();
         if let Some(failure) = &self.failure {
             return Err(failure.clone());
         }
@@ -566,7 +704,8 @@ impl<G: MiniGame + 'static> Session<G> {
         if new_step {
             self.blocked_since = None;
         } else {
-            self.blocked_since.get_or_insert_with(Instant::now);
+            let now = self.clock.now();
+            self.blocked_since.get_or_insert(now);
         }
         Ok(Advance {
             new_step,
@@ -620,17 +759,12 @@ impl<G: MiniGame + 'static> Session<G> {
             return SessionStatus::Disconnected { slot };
         }
         let blocked = self
-            .blocked_since
-            .map(|since| since.elapsed())
-            .filter(|&blocked| blocked >= self.notify_delay)
-            .map(|blocked| {
-                let left = self.disconnect_timeout.saturating_sub(blocked);
-                (left, self.blocking_slot())
-            });
+            .blocked_wait()
+            .and_then(|(left, waited)| Some((left, *waited.first()?)));
         let closest = self
             .interrupted
             .iter()
-            .map(|&(slot, at, left)| (left.saturating_sub(at.elapsed()), slot))
+            .map(|&(slot, at, left)| (left.saturating_sub(self.since(at)), slot))
             .chain(blocked)
             .min();
         if let Some((remaining, slot)) = closest {
@@ -692,21 +826,31 @@ impl<G: MiniGame + 'static> Session<G> {
     }
 
     /// Every remote player, by ascending slot: its link as GGRS reported it, its ping and how
-    /// far this machine runs behind it (ADR 0014, point 4). The interruptions are those GGRS
-    /// signals, one per silent machine; a blocking without one (prediction window full, link
-    /// cut one way) shows only in `status`. Ping and frames only in game, as `ping_ms`.
+    /// far this machine runs behind it (ADR 0014, point 4). `Interrupted`: GGRS signals the
+    /// silence of that machine, or the game has been blocked for the interruption delay waiting
+    /// for it (`waiting_for`); with both, the shorter time left. Ping and frames only in game,
+    /// as `ping_ms`.
     pub fn peers(&self) -> Vec<PeerView> {
         let running = self.session.current_state() == SessionState::Running;
         let in_game = running && !self.is_over();
+        let blocked = self.blocked_wait();
         self.tracks
             .iter()
             .map(|track| {
                 let slot = track.slot;
-                let interrupted = self
+                let silent = self
                     .interrupted
                     .iter()
                     .find(|&&(other, ..)| other == slot)
-                    .map(|&(_, at, left)| left.saturating_sub(at.elapsed()));
+                    .map(|&(_, at, left)| left.saturating_sub(self.since(at)));
+                let waited = blocked
+                    .as_ref()
+                    .filter(|(_, waited)| waited.contains(&slot))
+                    .map(|&(left, _)| left);
+                let interrupted = match (silent, waited) {
+                    (Some(silent), Some(waited)) => Some(silent.min(waited)),
+                    (silent, waited) => silent.or(waited),
+                };
                 let link = if self.disconnected_slots.contains(&slot) {
                     PeerLink::Disconnected
                 } else if let Some(remaining) = interrupted {
@@ -733,10 +877,34 @@ impl<G: MiniGame + 'static> Session<G> {
     }
 
     /// Slots declared disconnected, ascending: by GGRS (several can come in the same call) or
-    /// after a blocking (see `SessionStatus::Interrupted`). Empty while no one is. The session
-    /// is over from the first one, which `status` names.
+    /// after a blocking, every slot the game was waiting for then (`waiting_for`). Empty while
+    /// no one is. The session is over from the first call that declares one; `status` names the
+    /// smallest slot that call declared. The same on every machine of the group only when the
+    /// same machine went silent for all (spec 006, criterion 26).
     pub fn disconnected(&self) -> &[usize] {
         &self.disconnected_slots
+    }
+
+    /// Slots shown `Interrupted` in `peers`, ascending: GGRS signals their silence, or the game
+    /// has been blocked for the interruption delay waiting for them. Empty once the session is
+    /// over by a blocking or an error.
+    pub fn interrupted(&self) -> Vec<usize> {
+        self.peers()
+            .into_iter()
+            .filter(|peer| matches!(peer.link, PeerLink::Interrupted { .. }))
+            .map(|peer| peer.slot)
+            .collect()
+    }
+
+    /// Slots whose inputs the game waits for, ascending: while the last `advance` in game gave
+    /// no new step (prediction window full), the remote players still connected whose last
+    /// input received is the oldest (module doc). Empty when the game advances, before the
+    /// game and once the session is over. Unlike `interrupted`, from the first blocked call.
+    pub fn waiting_for(&self) -> Vec<usize> {
+        if self.is_over() || self.blocked_since.is_none() {
+            return Vec::new();
+        }
+        self.slowest_peers()
     }
 
     /// What the session did since it was created (spec 006, criterion 27). `to_string()` gives
@@ -745,7 +913,7 @@ impl<G: MiniGame + 'static> Session<G> {
         let calls = self.calls;
         let current_wait = self
             .blocked_since
-            .map_or(Duration::ZERO, |since| since.elapsed());
+            .map_or(Duration::ZERO, |since| self.since(since));
         let traffic = self.traffic.borrow();
         SessionCounters {
             players: self.players,
@@ -794,7 +962,8 @@ impl<G: MiniGame + 'static> Session<G> {
         }
         if new_step {
             if let Some(since) = self.blocked_since {
-                calls.longest_wait = calls.longest_wait.max(since.elapsed());
+                let waited = self.clock.now().saturating_duration_since(since);
+                calls.longest_wait = calls.longest_wait.max(waited);
             }
             calls.current_wait_calls = 0;
         } else {
@@ -833,24 +1002,95 @@ impl<G: MiniGame + 'static> Session<G> {
         self.tracks.iter_mut().find(|track| track.slot == slot)
     }
 
-    /// Declares the disconnection of the machine waited for once the calls in game have given
-    /// no new step for the disconnection delay (ADR 0010, point 3). Same stop as a disconnection
-    /// read from GGRS: the confirmed frame no longer moves, GGRS is no longer called.
-    fn check_blocking(&mut self) {
-        let blocked = self.blocked_since.map(|since| since.elapsed());
-        if self.disconnected.is_none()
-            && blocked.is_some_and(|blocked| blocked >= self.disconnect_timeout)
-        {
-            let slot = self.blocking_slot();
-            self.disconnected = Some(slot);
-            self.note_disconnected(slot);
+    /// Now, on the session clock.
+    fn now(&self) -> Instant {
+        self.clock.now()
+    }
+
+    /// Time since `at`, on the session clock.
+    fn since(&self, at: Instant) -> Duration {
+        self.now().saturating_duration_since(at)
+    }
+
+    /// Starts the handshake limit at the first `poll` or `advance`.
+    fn start_handshake_clock(&mut self) {
+        if self.sync_started.is_none() {
+            self.sync_started = Some(self.now());
         }
     }
 
-    /// The machine a blocked game waits for. GGRS does not say which one: with 2 players, the
-    /// other one; with more, the first remote slot (to see again at milestone 4).
-    fn blocking_slot(&self) -> usize {
-        self.peers.first().map_or(self.local, |&(slot, _)| slot)
+    /// Stops the session on `NetError::SyncTimeout` once the handshake has lasted
+    /// `sync_timeout` without the game starting. Read after the events, so that a peer whose
+    /// handshake ends in the same call counts as synchronized.
+    fn check_sync_timeout(&mut self) {
+        if self.is_over() || self.session.current_state() != SessionState::Synchronizing {
+            return;
+        }
+        let (Some(limit), Some(started)) = (self.sync_timeout, self.sync_started) else {
+            return;
+        };
+        if self.since(started) >= limit {
+            let missing = self.sync_progress().missing;
+            self.fail(NetError::SyncTimeout { missing });
+        }
+    }
+
+    /// Declares the disconnection of the machines waited for once the calls in game have given
+    /// no new step for the disconnection delay (ADR 0010, point 3): every slot of
+    /// `waiting_for`, the status naming the smallest. Same stop as a disconnection read from
+    /// GGRS: the confirmed frame no longer moves, GGRS is no longer called, and
+    /// `disconnect_player` is never called (no report of the cut leaves, module doc).
+    fn check_blocking(&mut self) {
+        if self.is_over() {
+            return;
+        }
+        let Some(since) = self.blocked_since else {
+            return;
+        };
+        if self.since(since) >= self.disconnect_timeout {
+            let waited = self.slowest_peers();
+            for &slot in &waited {
+                self.note_disconnected(slot);
+            }
+            self.disconnected = Some(waited.first().copied().unwrap_or(self.local));
+        }
+    }
+
+    /// While the session has been blocked for the interruption delay and is not over: the time
+    /// left before the blocking declares a disconnection, and the slots waited for.
+    fn blocked_wait(&self) -> Option<(Duration, Vec<usize>)> {
+        if self.is_over() {
+            return None;
+        }
+        let blocked = self.since(self.blocked_since?);
+        (blocked >= self.notify_delay).then(|| {
+            (
+                self.disconnect_timeout.saturating_sub(blocked),
+                self.slowest_peers(),
+            )
+        })
+    }
+
+    /// The remote slots not declared disconnected whose last input received is the oldest,
+    /// ascending (module doc): those that hold the confirmed frame of GGRS. A slot with no
+    /// input received yet counts as the oldest. Empty only without such a slot.
+    fn slowest_peers(&self) -> Vec<usize> {
+        let traffic = self.traffic.borrow();
+        let connected = || {
+            self.tracks
+                .iter()
+                .map(|track| track.slot)
+                .filter(|slot| !self.disconnected_slots.contains(slot))
+        };
+        let Some(oldest) = connected()
+            .map(|slot| traffic.acked_input_frame[slot])
+            .min()
+        else {
+            return Vec::new();
+        };
+        connected()
+            .filter(|&slot| traffic.acked_input_frame[slot] == oldest)
+            .collect()
     }
 
     /// Empties the event queue of GGRS into the state of the session. Called after every
@@ -858,6 +1098,7 @@ impl<G: MiniGame + 'static> Session<G> {
     fn read_events(&mut self) {
         let events: Vec<GgrsEvent<SbConfig<G>>> = self.session.events().collect();
         let mut desync: Option<Frame> = None;
+        let mut newly_disconnected: Option<usize> = None;
         for event in events {
             match event {
                 GgrsEvent::NetworkInterrupted {
@@ -868,8 +1109,9 @@ impl<G: MiniGame + 'static> Session<G> {
                     let left = Duration::from_millis(
                         u64::try_from(disconnect_timeout).unwrap_or(u64::MAX),
                     );
+                    let now = self.now();
                     self.interrupted.retain(|&(other, ..)| other != slot);
-                    self.interrupted.push((slot, Instant::now(), left));
+                    self.interrupted.push((slot, now, left));
                     if let Some(track) = self.track_mut(slot) {
                         track.interruptions += 1;
                     }
@@ -880,7 +1122,7 @@ impl<G: MiniGame + 'static> Session<G> {
                 }
                 GgrsEvent::Disconnected { addr } => {
                     let slot = self.slot_of(addr);
-                    self.disconnected.get_or_insert(slot);
+                    newly_disconnected = Some(newly_disconnected.map_or(slot, |s| s.min(slot)));
                     self.note_disconnected(slot);
                 }
                 GgrsEvent::WaitRecommendation { skip_frames } => {
@@ -904,6 +1146,11 @@ impl<G: MiniGame + 'static> Session<G> {
                     }
                 }
             }
+        }
+        // Plusieurs déconnexions lues au même appel : l'état nomme la plus petite, et non la
+        // première de la file, dont l'ordre suit une table de hachage de GGRS.
+        if let Some(slot) = newly_disconnected {
+            self.disconnected.get_or_insert(slot);
         }
         if let Some(frame) = desync {
             // Dernier passage au réseau : le rapport de somme de cette machine, mis en file au
@@ -1041,6 +1288,20 @@ mod tests {
                 desync_interval: 10,
                 disconnect_timeout: Duration::from_secs(60),
                 disconnect_notify_delay: Duration::from_secs(1),
+                sync_timeout: None,
+            }
+        );
+    }
+
+    // Critère 26 : le réglage de groupe est celui du duel, avec une poignée de main limitée à
+    // 30 s.
+    #[test]
+    fn the_group_settings_are_the_duel_s_with_a_handshake_limit() {
+        assert_eq!(
+            SessionSettings::group(),
+            SessionSettings {
+                sync_timeout: Some(Duration::from_secs(30)),
+                ..SessionSettings::default()
             }
         );
     }
@@ -1326,6 +1587,90 @@ mod tests {
             MAX_PREDICTION - 1,
             "the window filled during the freeze"
         );
+    }
+
+    /// Oldest last input received by `session` from a remote player not disconnected, as
+    /// `slowest_peers` compares them; `NULL_FRAME` before any.
+    fn oldest_tracked(session: &Session<Sandbox>) -> Frame {
+        let traffic = session.traffic.borrow();
+        session
+            .tracks
+            .iter()
+            .map(|track| traffic.acked_input_frame[track.slot].unwrap_or(ggrs::NULL_FRAME))
+            .min()
+            .unwrap()
+    }
+
+    // Tâche 7 de la spec 006 : la dernière entrée de chaque pair dont GGRS accuse réception
+    // (`counters::acked_frame`, forme privée de GGRS 0.13.0) suit ce que GGRS a reçu. Après
+    // chaque appel, la plus ancienne n'est jamais avant l'image confirmée de GGRS ; fenêtre
+    // pleine, elle lui est égale (c'est elle qui retient l'image confirmée), et la session attend
+    // exactement les pairs qui l'ont. À 3 joueurs en mémoire, sans perte, avec des retards
+    // différents ; le bout 2 se fige un moment : les deux autres l'attendent, lui seul.
+    #[test]
+    fn the_last_inputs_read_in_the_messages_follow_the_confirmed_frame_of_ggrs() {
+        use crate::transport::mesh::MemoryMesh;
+        let ids = [PeerId(0), PeerId(1), PeerId(2)];
+        let link = LinkSettings {
+            delay_tours: 2,
+            jitter_tours: 0,
+            loss_percent: 0,
+        };
+        let (mesh, sockets) = MemoryMesh::new(&ids, link, 3).unwrap();
+        let slow = LinkSettings {
+            delay_tours: 5,
+            ..link
+        };
+        mesh.set_link_settings(ids[1], ids[0], Some(slow)).unwrap();
+        let mut sessions: Vec<Session<Sandbox>> = sockets
+            .into_iter()
+            .enumerate()
+            .map(|(slot, socket)| {
+                let peers: Peers = (0..3)
+                    .filter(|&other| other != slot)
+                    .map(|other| (other, ids[other]))
+                    .collect();
+                let game = Sandbox::new(3, 5, ArenaId::TestArena);
+                Session::new(game, 3, slot, &peers, socket, SessionSettings::default()).unwrap()
+            })
+            .collect();
+        let mut blocked_calls = [0; 3];
+        for tour in 0..500 {
+            let frozen = (200..240).contains(&tour);
+            for (slot, session) in sessions.iter_mut().enumerate() {
+                if slot == 2 && frozen {
+                    continue;
+                }
+                let mut input = StepInput::default();
+                input.jump.pressed = tour % 5 == slot;
+                input.jump.held = input.jump.pressed;
+                let advance = session.advance(input).unwrap();
+                session.take_confirmed();
+                if session.session.current_state() != SessionState::Running {
+                    continue;
+                }
+                let confirmed = session.session.confirmed_frame();
+                let oldest = oldest_tracked(session);
+                assert!(oldest >= confirmed, "side {slot}, tour {tour}");
+                if advance.new_step {
+                    assert!(session.waiting_for().is_empty());
+                } else {
+                    blocked_calls[slot] += 1;
+                    assert_eq!(oldest, confirmed, "side {slot}, tour {tour}");
+                    let waited = session.waiting_for();
+                    assert!(!waited.is_empty() && !waited.contains(&slot));
+                    if frozen && tour >= 220 {
+                        assert_eq!(waited, [2], "side {slot}, tour {tour}");
+                    }
+                }
+            }
+            mesh.next_tour();
+        }
+        assert!(
+            blocked_calls[0] > 0 && blocked_calls[1] > 0,
+            "{blocked_calls:?}"
+        );
+        assert!(sessions.iter().all(|session| session.game().step() > 400));
     }
 
     /// `(slot, peer)` of every remote player.

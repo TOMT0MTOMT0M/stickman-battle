@@ -1000,9 +1000,10 @@ fn today_s_session_ends_on_the_first_disconnection_without_panic() {
         delays: Some(uneven),
         ..scenario("a, uneven", 8, vec![(CUT_STEP, Cut::End(5))])
     });
-    // Le pas déclaré est celui de GGRS (événement) ou celui que `Session` suppose après un
-    // blocage (`blocking_slot`, le premier pair : pas forcément le coupé) : les deux délais
-    // tombent à quelques millisecondes l'un de l'autre, seul l'arrêt est affirmé.
+    // Le joueur déclaré est celui de GGRS (événement) ou celui que `Session` attend après un
+    // blocage (`waiting_for`, depuis la tâche 7 ; avant, le premier pair) : les deux délais
+    // tombent à quelques millisecondes l'un de l'autre, seul l'arrêt est affirmé ici. Le joueur
+    // nommé est vérifié sans horloge réelle dans `group_disconnect.rs`.
     for (slot, end) in uneven_cut.iter().enumerate() {
         assert!(
             matches!(end, SessionEnd::Status(SessionStatus::Disconnected { .. })),
