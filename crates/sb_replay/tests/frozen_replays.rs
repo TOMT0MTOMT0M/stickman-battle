@@ -39,6 +39,10 @@
 //! plutôt qu'un diff. Si une règle du Sabre change, le script peut ne plus mettre en scène ce
 //! qu'il annonce : le test le dit, et c'est le script qu'il faut ajuster, jamais le fichier.
 //!
+//! **Ancien Sabre** (spec 005, critère 19) : `sabre-sim2.sbr` est le replay figé du Sabre de la
+//! version 2 de la simulation, gardé tel quel pour montrer qu'un ancien replay est refusé avec un
+//! message lisible. Aucun test ne le réécrit.
+//!
 //! Si les règles changent sans régénérer ces fichiers, ce test échoue : la relecture diverge, ou
 //! le fichier n'est plus celui d'un nouvel enregistrement. Le message rappelle la procédure.
 //! Limite, la même que pour le replay de référence de `sb_sim` (ADR 0002) : régénérer sans
@@ -48,8 +52,8 @@ mod common;
 
 use common::{FROZEN_PLAYERS, SESSIONS, frozen_inputs, frozen_path, frozen_recording, reference};
 use sb_replay::{
-    Advance, DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Playback, Recorder, Replay,
-    ReplayError, Verdict,
+    Advance, CheckStatus, DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Playback, Recorder,
+    Replay, ReplayError, Verdict, check_replay_bytes,
 };
 use sb_sim::{
     ArenaId, Button, FighterAction, FighterView, Horizontal, MatchPhase, MiniGame, Pose,
@@ -212,7 +216,8 @@ fn the_frozen_replays_play_back_identical_and_match_a_new_recording() {
 // de deux combattants immobiles et neutres, à portée l'un de l'autre (`Scene::Close`), puis
 // appuie à des pas fixés, comptés depuis le début de la scène. Les pas des actions sont ceux de
 // la convention de la spec 003 : préparation de 9 pas, coup actif de 3, récupération de 15 ;
-// fenêtre de parade de 7, parade ratée de 18 ; désarmé 24 ; feinte + 6.
+// fenêtre de parade de 7, parade ratée de 18 ; feinte + 6 ; étourdi 30 (spec 005, critère 8). La
+// parade se fait sur son propre bouton (spec 005, critère 11).
 
 /// The frozen replay of the sabre duel.
 const SABRE_FILE: &str = "sabre.sbr";
@@ -235,7 +240,7 @@ const SABRE_MAX_STEPS: u32 = 6000;
 enum Key {
     /// Action pressed (an attack), at one step.
     Action,
-    /// Defense pressed without a direction (a parry), at one step.
+    /// The parry button pressed (spec 005), at one step.
     Parry,
     /// Down held (low guard), from the step of the press to `until` included.
     Down { until: u32 },
@@ -300,7 +305,8 @@ const FEINT: Scene = Scene::Timed {
 };
 
 /// Slot 1 attacks (hit from 9); slot 0 parries at 3 (window from 3 to 9): parried at 9, slot 1
-/// disarmed from 10 to 33. Slot 0 counters at 10: its hit, from 19, touches (criterion 21).
+/// stunned from 10 to 39, and standing still. Slot 0 counters at 10: its hit, from 19, touches
+/// (criterion 21).
 const PARRY_COUNTER: Scene = Scene::Timed {
     steps: 25,
     presses: &[
@@ -387,7 +393,7 @@ fn scene_inputs(scene: Scene, offset: u32, game: &Sabre) -> Option<[StepInput; 2
                 let input = &mut inputs[press.slot];
                 match press.key {
                     Key::Action if offset == press.at => input.action = PRESSED,
-                    Key::Parry if offset == press.at => input.defense = PRESSED,
+                    Key::Parry if offset == press.at => input.parry = PRESSED,
                     Key::Down { until } if (press.at..=until).contains(&offset) => {
                         input.direction.vertical = Vertical::Down;
                     }
@@ -461,7 +467,7 @@ struct SabreSeen {
     touches: u32,
     blocks: u32,
     parries: u32,
-    /// Touches on a disarmed fighter.
+    /// Touches on a stunned fighter.
     counters: u32,
     missed_parries: u32,
     clashes: u32,
@@ -484,7 +490,7 @@ impl SabreSeen {
         for (was, now) in f_before.iter().zip(&f_after) {
             let touched = now.hit_at == t && was.hit_at != t;
             self.touches += u32::from(touched);
-            self.counters += u32::from(touched && was.action == FighterAction::Disarmed);
+            self.counters += u32::from(touched && was.action == FighterAction::Stunned);
             self.blocks += u32::from(now.blocked_at == t && was.blocked_at != t);
             self.parries += u32::from(now.parried_at == t && was.parried_at != t);
             self.clashes += u32::from(now.clashed_at == t && was.clashed_at != t);
@@ -589,5 +595,41 @@ fn the_frozen_sabre_replay_plays_back_identical_and_goes_through_the_rules() {
          recording changed. {PROCEDURE}",
         bytes.len(),
         fresh.len()
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Spec 005, critère 19 : `SIM_VERSION` passe à 3 avec la parade sur son bouton (tâche 3). Le
+// replay figé du Sabre de la version 2, gardé tel quel, est refusé avec un message lisible, par la
+// bibliothèque comme par `replay-check`. Ce fichier n'est jamais réenregistré.
+
+/// The frozen sabre replay as recorded with `SIM_VERSION` 2, before spec 005 task 3.
+const SABRE_SIM2_FILE: &str = "sabre-sim2.sbr";
+
+#[test]
+fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
+    let bytes = std::fs::read(frozen_path(SABRE_SIM2_FILE)).unwrap();
+    assert_eq!(
+        SIM_VERSION, 3,
+        "the old replay of this test is the one of version 2"
+    );
+    let error = Replay::from_bytes(&bytes).unwrap_err();
+    assert_eq!(
+        error,
+        ReplayError::SimVersion {
+            recorded: 2,
+            expected: 3
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "replay recorded with simulation version 2, this build has version 3"
+    );
+    let report = check_replay_bytes(SABRE_SIM2_FILE, &bytes);
+    assert_eq!(report.status, CheckStatus::Refused, "{}", report.text);
+    assert_eq!(
+        report.text,
+        "Fichier : sabre-sim2.sbr\n\
+         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 3\n"
     );
 }

@@ -523,7 +523,7 @@ fn the_sabre_free_arm_is_limited_and_the_blade_never_depends_on_the_kit() {
         FighterAction::Recovery,
         FighterAction::Parry,
         FighterAction::ParryMissed,
-        FighterAction::Disarmed,
+        FighterAction::Stunned,
     ];
     let mut worst_key_overshoot: f64 = 0.0;
     for kit in Kit::ALL {
@@ -618,7 +618,7 @@ fn the_blade_is_the_key_pose_blade_whatever_the_animated_body_does() {
             20..=30 => (FighterAction::Recovery, 20),
             31..=36 => (FighterAction::Parry, 31),
             37..=44 => (FighterAction::ParryMissed, 37),
-            45..=52 => (FighterAction::Disarmed, 45),
+            45..=52 => (FighterAction::Stunned, 45),
             _ => (FighterAction::Neutral, 53),
         };
         let level = if s % 24 < 12 { Guard::High } else { Guard::Low };

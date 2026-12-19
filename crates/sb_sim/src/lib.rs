@@ -49,8 +49,8 @@ pub const MAX_PLAYERS: usize = 8;
 /// from the new reference replay, and that of the sabre duel (`sabre.sbr`) from its script.
 /// Recording without bumping it still passes the tests: the review has to see it. Since the
 /// frozen replay of the sabre duel (spec 003, task 5), this holds for its rules too (ADR 0009
-/// point 9).
-pub const SIM_VERSION: u32 = 2;
+/// point 9). 3 since spec 005, task 3 (the parry on its own button, the stun of 30 steps).
+pub const SIM_VERSION: u32 = 3;
 
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.

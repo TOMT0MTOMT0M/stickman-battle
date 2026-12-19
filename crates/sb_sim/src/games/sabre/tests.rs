@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use core::mem::size_of;
 
 use super::*;
-use crate::input::{Direction, Vertical};
+use crate::input::{Direction, Horizontal, Vertical};
 use crate::movement::{DASH_STEPS, RUN_SPEED, WALL_JUMP_STEPS};
 use crate::player::Pose;
 
@@ -202,7 +202,7 @@ fn enum_numbers_are_those_of_adr_0009() {
     assert_eq!(FighterAction::Recovery as u8, 3);
     assert_eq!(FighterAction::Parry as u8, 4);
     assert_eq!(FighterAction::ParryMissed as u8, 5);
-    assert_eq!(FighterAction::Disarmed as u8, 6);
+    assert_eq!(FighterAction::Stunned as u8, 6);
     assert_eq!(MatchPhase::Fighting as u8, 0);
     assert_eq!(MatchPhase::HitStop as u8, 1);
     assert_eq!(MatchPhase::Neutral as u8, 2);
@@ -427,7 +427,8 @@ fn fighters_run_through_each_other() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Critère 7 : Défense avec une direction horizontale est un dash du kit ; sans, jamais.
+// Critère 7 de la spec 003, changé par la spec 005 (critère 12) : Défense est toujours un dash du
+// kit, avec ou sans direction ; elle n'ouvre jamais de parade.
 
 #[test]
 fn defense_with_a_horizontal_direction_is_a_dash() {
@@ -448,42 +449,29 @@ fn defense_with_a_horizontal_direction_is_a_dash() {
     }
 }
 
+// Sans direction horizontale, Défense est aussi un dash : le kit reçoit l'entrée telle quelle (le
+// dash part vers le regard, ou à la verticale), et aucune parade ne s'ouvre.
 #[test]
-fn defense_without_a_horizontal_direction_never_reaches_the_kit() {
-    // The bodies are those of a game without Defense; only the parry opens (criterion 20).
+fn defense_without_a_horizontal_direction_is_a_dash_too() {
     for v in VERTICALS {
-        // Cooldown at 0: no dash. During the cooldown: no `dash_early_at` either.
-        let mut with = fighting_at(100);
-        let mut without = with.clone();
-        with.advance(&[defense(N, v), defense(N, v)]);
-        without.advance(&[go(N, v), go(N, v)]);
-        for slot in 0..2 {
-            assert_eq!(body(&with, slot), body(&without, slot), "{v:?}");
-            assert_eq!(action_of(&with, slot), (FighterAction::Parry, 100));
-        }
-        assert_eq!(body(&with, 0).dash_cooldown, 0);
-        assert_ne!(body(&with, 0).pose, Pose::Dash);
-
         let mut game = fighting_at(100);
-        adv(&mut game, defense(R, Vertical::None));
-        idle_until(&mut game, 130);
-        let mut with = game.clone();
-        let mut without = game.clone();
-        adv(&mut with, defense(N, v));
-        adv(&mut without, go(N, v));
-        assert_eq!(body(&with, 0), body(&without, 0), "{v:?}");
-        assert_eq!(action_of(&with, 0), (FighterAction::Parry, 130));
-        assert_eq!(body(&with, 0).dash_early_at, 0);
+        let mut kit = game.fighters[0].body.clone();
+        move_player(&mut kit, &defense(N, v), 100, &obstacles(), SABRE_TUNING);
+        let p = adv(&mut game, defense(N, v));
+        assert_eq!(p, kit, "{v:?}");
+        assert_eq!((p.pose, p.pose_since), (Pose::Dash, 100), "{v:?}");
+        assert_eq!(p.dash_cooldown, 59);
+        assert_eq!(action_of(&game, 0), (FighterAction::Neutral, 0));
     }
 }
 
-// Cas limite : Défense avec une direction horizontale pendant la recharge du dash, refus du kit
+// Cas limite : Défense pendant la recharge du dash, avec ou sans direction, refus du kit
 // (`dash_early_at`), pas de parade.
 #[test]
-fn defense_with_a_direction_during_the_cooldown_is_refused_by_the_kit() {
-    for h in [L, R] {
+fn defense_during_the_cooldown_is_refused_by_the_kit() {
+    for h in [N, L, R] {
         let mut game = fighting_at(100);
-        adv(&mut game, defense(h, Vertical::None));
+        adv(&mut game, defense(R, Vertical::None));
         idle_until(&mut game, 130);
         let p = adv(&mut game, defense(h, Vertical::Down));
         assert_eq!(p.dash_early_at, 130, "{h:?}");
@@ -664,7 +652,7 @@ fn every_field_changes_the_checksum() {
     ];
     let fighter_changes: Vec<Change<Fighter>> = vec![
         ("guard", |f| f.guard = Guard::Low),
-        ("action", |f| f.action = FighterAction::Disarmed),
+        ("action", |f| f.action = FighterAction::Stunned),
         ("action_since", |f| f.action_since += 1),
         ("action_end", |f| f.action_end += 1),
         ("attack_level", |f| f.attack_level = Guard::Low),
@@ -789,13 +777,14 @@ fn checksum_follows_the_order_of_adr_0002() {
 }
 
 /// Inputs drawn from `rng`: a direction kept for a while, jump held, buttons tapped now and
-/// then, so that dashes, rests and every move of the kit happen; parries now and then (Defense
-/// without a horizontal direction).
+/// then, so that dashes, rests and every move of the kit happen; parries now and then, on their
+/// own button, whatever the direction.
 fn draw_input(rng: &mut Rng, last: StepInput) -> StepInput {
     let mut input = last;
     input.jump.pressed = false;
     input.action.pressed = false;
     input.defense.pressed = false;
+    input.parry = Button::default();
     if rng.below(20) == 0 {
         input.direction.horizontal = [N, L, R, R][rng.below(4) as usize];
     }
@@ -815,8 +804,7 @@ fn draw_input(rng: &mut Rng, last: StepInput) -> StepInput {
     input.action.pressed = rng.below(ACTION_ODDS) == 0;
     input.defense.pressed = rng.below(25) == 0;
     if rng.below(PARRY_ODDS) == 0 {
-        input.direction.horizontal = N;
-        input.defense.pressed = true;
+        input.parry = PRESS;
     }
     input
 }
@@ -852,10 +840,7 @@ fn drawn_run(game: &mut Sabre, rng: &mut Rng, last: &mut [StepInput; 2], steps: 
             let other = &game.fighters[1 - slot];
             if other.action == FighterAction::Preparation {
                 match rng.below(REACT_ODDS) {
-                    0 => {
-                        input.direction.horizontal = N;
-                        input.defense.pressed = true;
-                    }
+                    0 => input.parry = PRESS,
                     1 => {
                         input.direction.vertical = match other.attack_level {
                             Guard::High => Vertical::None,
@@ -1633,7 +1618,7 @@ fn only_a_neutral_defender_blocks() {
             FighterAction::Preparation,
             FighterAction::Active,
             FighterAction::Recovery,
-            FighterAction::Disarmed,
+            FighterAction::Stunned,
             FighterAction::ParryMissed,
         ] {
             let mut game = duel(a, 100, NEAR);
@@ -1874,17 +1859,20 @@ fn two_hits_at_the_same_step_are_resolved_each_on_its_own() {
 // ---------------------------------------------------------------------------------------------
 // Cas limites de la simulation.
 
-// Action et Défense pressées au même pas, en état neutre : l'attaque part, la parade est
-// ignorée (H).
+// Action et parade pressées au même pas, en état neutre : l'attaque part, la parade est
+// ignorée (H, gardé par la spec 005) ; le kit reçoit l'entrée sans changement.
 #[test]
-fn action_and_defense_at_the_same_step_attack() {
+fn action_and_parry_at_the_same_step_attack() {
     for a in 0..2 {
-        for v in VERTICALS {
-            let mut game = fighting_at(100);
-            game.advance(&pair(a, with_action(defense(N, v)), idle()));
-            assert_eq!(action_of(&game, a), (FighterAction::Preparation, 100));
-            assert_eq!(game.fighter_view(a).parried_at, 0);
-            assert_eq!(body(&game, a).dash_cooldown, 0);
+        for h in [N, L, R] {
+            for v in VERTICALS {
+                let mut game = fighting_at(100);
+                let mut plain = game.clone();
+                game.advance(&pair(a, with_action(parry_going(h, v)), idle()));
+                plain.advance(&pair(a, with_action(go(h, v)), idle()));
+                assert_eq!(action_of(&game, a), (FighterAction::Preparation, 100));
+                assert_eq!(game, plain, "{a} {h:?} {v:?}");
+            }
         }
     }
 }
@@ -1942,15 +1930,24 @@ fn drawn_runs_attack_block_and_touch() {
 // =============================================================================================
 // Tâche 3 (critères 20 à 24). Numéros de pas de la convention : parade pressée au pas 100,
 // fenêtre aux pas 100 à 106 ; ratée, vulnérable aux pas 107 à 124, neutre au pas 125 ; réussie au
-// pas 103, défenseur neutre au pas 104, attaquant désarmé aux pas 104 à 127, neutre au pas 128.
+// pas 103, défenseur neutre au pas 104, attaquant étourdi aux pas 104 à 133 (30 pas depuis la
+// spec 005, 24 avant), neutre au pas 134. Depuis la spec 005, la parade a son propre bouton.
 // Choc au pas 100 : les deux en récupération aux pas 101 à 115, neutres au pas 116.
 
 const HIGH: Vertical = Vertical::None;
 const LOW: Vertical = Vertical::Down;
 
-/// Defense pressed without a horizontal direction, guard set by `v`.
+/// The parry button pressed without a horizontal direction, guard set by `v`.
 fn parry(v: Vertical) -> StepInput {
-    defense(N, v)
+    parry_going(N, v)
+}
+
+/// The parry button pressed with this direction.
+fn parry_going(horizontal: Horizontal, vertical: Vertical) -> StepInput {
+    StepInput {
+        parry: PRESS,
+        ..go(horizontal, vertical)
+    }
 }
 
 /// Plays until `next` is the next step to play: the inputs of `presses` at their steps, `hold`
@@ -1966,6 +1963,9 @@ fn script(game: &mut Sabre, next: u32, hold: [StepInput; 2], presses: &[(u32, [S
     }
     assert_eq!(game.step() + 1, next);
 }
+
+/// Inputs of a scripted step: the step, then the inputs of both slots.
+type Press = (u32, [StepInput; 2]);
 
 /// The same game with the two slots exchanged: states and positions.
 fn swapped(game: &Sabre) -> Sabre {
@@ -2053,15 +2053,15 @@ fn a_parry_follows_the_convention() {
             );
             assert_eq!(signals(&game, a), (0, 0, 0, 0, 3));
             assert_eq!(game.match_view().phase, MatchPhase::Fighting);
-            // The defender is neutral from step 104, the attacker disarmed from 104 to 127.
+            // The defender is neutral from step 104, the attacker stunned from 104 to 133.
             assert_eq!(action_of(&game, d), (FighterAction::Neutral, 104));
-            assert_eq!(action_of(&game, a), (FighterAction::Disarmed, 104));
-            for t in 104..=130 {
+            assert_eq!(action_of(&game, a), (FighterAction::Stunned, 104));
+            for t in 104..=136 {
                 game.advance(&hold);
-                let expected = if t <= 127 {
-                    (FighterAction::Disarmed, 104)
+                let expected = if t <= 133 {
+                    (FighterAction::Stunned, 104)
                 } else {
-                    (FighterAction::Neutral, 128)
+                    (FighterAction::Neutral, 134)
                 };
                 assert_eq!(action_of(&game, a), expected, "{a} step {t}");
                 assert_eq!(action_of(&game, d), (FighterAction::Neutral, 104));
@@ -2090,7 +2090,7 @@ fn the_parry_window_covers_steps_100_to_106() {
             );
             if parried {
                 assert_eq!(signals(&game, d), (0, 0, t, 0, 3), "{a} step {t}");
-                assert_eq!(action_of(&game, a), (FighterAction::Disarmed, t + 1));
+                assert_eq!(action_of(&game, a), (FighterAction::Stunned, t + 1));
             } else {
                 assert_eq!(signals(&game, d), (t, 0, 0, 0, 2), "{a} step {t}");
                 assert_eq!(game.match_view().phase, MatchPhase::HitStop);
@@ -2099,11 +2099,12 @@ fn the_parry_window_covers_steps_100_to_106() {
     }
 }
 
-// La parade s'ouvre en état neutre, hors temps mort : pas pendant une attaque, pas pendant le
-// temps mort (pas 109 à 114 pour un dash au pas 100), mais au pas 115 ; elle s'ouvre pendant un
-// dash, qui n'est pas un temps mort ; sans mémoire.
+// La parade s'ouvre en état neutre, hors d'un dash et de son temps mort : pas pendant une
+// attaque, pas pendant le dash (pas 100 à 108 pour un dash au pas 100) ni son temps mort (pas 109
+// à 114), mais au pas 115 ; sans mémoire. Le dash refusé suit son cours (cas limite de la spec
+// 005).
 #[test]
-fn a_parry_opens_only_in_the_neutral_state_out_of_the_rest() {
+fn a_parry_opens_only_in_the_neutral_state_out_of_a_dash_and_its_rest() {
     for s in 0..2 {
         for v in VERTICALS {
             // During its own attack (pressed at 100): ignored, and not remembered at 127.
@@ -2114,8 +2115,14 @@ fn a_parry_opens_only_in_the_neutral_state_out_of_the_rest() {
             hold_until(&mut game, 128, pair(s, go(N, v), idle()));
             assert_eq!(action_of(&game, s), (FighterAction::Neutral, 127));
 
-            // Rest after a dash at step 100: refused at 114, opened at 115.
-            for (t, opened) in [(114, false), (115, true)] {
+            // Dash at step 100, rest from 109 to 114: refused from 101 to 114, opened at 115.
+            for (t, opened) in [
+                (101, false),
+                (108, false),
+                (109, false),
+                (114, false),
+                (115, true),
+            ] {
                 let mut game = fighting_at(100);
                 game.advance(&pair(s, defense(R, Vertical::None), idle()));
                 idle_until(&mut game, t);
@@ -2128,12 +2135,14 @@ fn a_parry_opens_only_in_the_neutral_state_out_of_the_rest() {
                 assert_eq!(action_of(&game, s), expected, "{s} {v:?} step {t}");
             }
 
-            // During the dash itself (steps 100 to 108): opened.
+            // During the dash itself, the dash goes on as without the parry.
             let mut game = fighting_at(100);
             game.advance(&pair(s, defense(L, Vertical::None), idle()));
+            let mut plain = game.clone();
             game.advance(&pair(s, parry(v), idle()));
+            plain.advance(&pair(s, go(N, v), idle()));
             assert_eq!(body(&game, s).pose, Pose::Dash);
-            assert_eq!(action_of(&game, s), (FighterAction::Parry, 101));
+            assert_eq!(game, plain, "{s} {v:?}");
         }
     }
 }
@@ -2158,7 +2167,7 @@ fn a_parry_works_in_the_air() {
         assert_eq!(action_of(&game, d), (FighterAction::Parry, 100));
         idle_until(&mut game, 104);
         assert_eq!(signals(&game, d), (0, 0, 103, 0, 3), "{a}");
-        assert_eq!(action_of(&game, a), (FighterAction::Disarmed, 104));
+        assert_eq!(action_of(&game, a), (FighterAction::Stunned, 104));
     }
 }
 
@@ -2210,58 +2219,68 @@ fn parried_at_103(a: usize) -> Sabre {
     game
 }
 
-// Pendant les pas 104 à 127, le désarmé ne peut ni attaquer, ni parer, ni dasher, et le kit
-// reçoit l'entrée vide : la partie est celle où il ne fait rien. Au pas 128, tout revient.
+// Spec 005, critère 8 : pendant les pas 104 à 133, l'étourdi ne peut ni attaquer, ni parer, ni
+// dasher ; (P) il se déplace et saute : le kit reçoit son entrée sans Défense, et la partie est
+// celle où il ne presse ni Action, ni Défense, ni la parade. Au pas 134, tout revient.
 #[test]
-fn a_disarmed_fighter_does_nothing_by_itself_until_step_127() {
+fn a_stunned_fighter_moves_but_neither_attacks_parries_nor_dashes_until_step_133() {
     for a in 0..2 {
         let h = if a == 0 { L } else { R };
         let mut game = parried_at_103(a);
-        // A speed at the parry: the empty input lets it slow down, nothing more.
-        game.player_mut(a).vel.x = ahead(a) * RUN_SPEED;
-        for t in 104..=127 {
-            let mut quiet = game.clone();
-            quiet.advance(&[idle(); 2]);
-            game.advance(&pair(a, wild(h), idle()));
-            assert_eq!(game, quiet, "{a} step {t}");
+        let start = body(&game, a).pos;
+        let mut jumped = false;
+        for t in 104..=133 {
+            let mut moving = game.clone();
+            let all = wild(h);
+            let moves_only = StepInput {
+                action: Button::default(),
+                defense: Button::default(),
+                parry: Button::default(),
+                ..all
+            };
+            moving.advance(&pair(a, moves_only, idle()));
+            game.advance(&pair(a, all, idle()));
+            assert_eq!(game, moving, "{a} step {t}");
+            jumped |= body(&game, a).pos.y < start.y;
         }
-        assert_eq!(action_of(&game, a), (FighterAction::Disarmed, 104));
-        assert_eq!(body(&game, a).dash_early_at, 0);
-        // Step 128: moves, dash, attack are back.
-        let mut quiet = game.clone();
-        quiet.advance(&[idle(); 2]);
+        assert_eq!(action_of(&game, a), (FighterAction::Stunned, 104));
+        let p = body(&game, a);
+        assert_eq!((p.dash_early_at, p.dash_cooldown), (0, 0), "{a}: no dash");
+        // It ran and jumped away from the defender.
+        assert_eq!((p.pos.x - start.x).signum(), -ahead(a), "{a}");
+        assert!(jumped, "{a}: it jumped");
+        // Step 134: dash and attack are back.
         game.advance(&pair(a, with_action(defense(h, Vertical::None)), idle()));
-        assert_ne!(body(&game, a), body(&quiet, a));
         assert_eq!(body(&game, a).pose, Pose::Dash);
-        assert_eq!(action_of(&game, a), (FighterAction::Preparation, 128));
+        assert_eq!(action_of(&game, a), (FighterAction::Preparation, 134));
     }
 }
 
-// Fenêtre du désarmement, à sa dernière image et à la suivante : Action et parade refusées au pas
-// 127, acceptées au pas 128 ; un coup qui porte au pas 127 touche malgré la garde au niveau, au
-// pas 128 il est bloqué.
+// Fenêtre de l'étourdissement, à sa dernière image et à la suivante : Action et parade refusées au
+// pas 133, acceptées au pas 134 ; un coup qui porte au pas 133 touche malgré la garde au niveau,
+// au pas 134 il est bloqué.
 #[test]
-fn the_disarmed_window_ends_at_step_127() {
+fn the_stun_window_ends_at_step_133() {
     for a in 0..2 {
         let d = 1 - a;
         for (input, action) in [
             (attack(), FighterAction::Preparation),
             (parry(HIGH), FighterAction::Parry),
         ] {
-            for (t, accepted) in [(127, false), (128, true)] {
+            for (t, accepted) in [(133, false), (134, true)] {
                 let mut game = parried_at_103(a);
                 idle_until(&mut game, t);
                 game.advance(&pair(a, input, idle()));
                 let expected = if accepted {
                     (action, t)
                 } else {
-                    (FighterAction::Disarmed, 104)
+                    (FighterAction::Stunned, 104)
                 };
                 assert_eq!(action_of(&game, a), expected, "{a} {action:?} step {t}");
             }
         }
-        // The counter of the defender, pressed at 118 (active at 127) or 119 (active at 128).
-        for (press, t, blocked) in [(118, 127, false), (119, 128, true)] {
+        // The counter of the defender, pressed at 124 (active at 133) or 125 (active at 134).
+        for (press, t, blocked) in [(124, 133, false), (125, 134, true)] {
             let start = parried_at_103(a);
             let game = assert_swap(
                 &start,
@@ -2279,9 +2298,10 @@ fn the_disarmed_window_ends_at_step_127() {
     }
 }
 
-// Le contre est garanti : une attaque du défenseur pressée au pas qui suit la parade (104), à
-// portée, touche au pas 113, avant la fin du désarmement, aux deux niveaux. Pressée au pas de la
-// parade (103), pendant la fenêtre, elle est ignorée.
+// Le contre : une attaque du défenseur pressée au pas qui suit la parade (104), à portée, touche au
+// pas 113 un étourdi resté sur place, aux deux niveaux. (P, spec 005 critère 8 : l'étourdi peut
+// fuir, le contre n'est plus garanti.) Pressée au pas de la parade (103), pendant la fenêtre, elle
+// est ignorée.
 #[test]
 fn the_counter_after_a_parry_is_guaranteed() {
     for a in 0..2 {
@@ -2616,7 +2636,7 @@ fn resolution_order_is_parry_clash_block_touch() {
                     continue;
                 }
                 assert_eq!(signals(&r, d), (0, 0, 100, 0, 3), "{a} {level:?}");
-                assert_eq!(action_of(&r, a), (FighterAction::Disarmed, 101));
+                assert_eq!(action_of(&r, a), (FighterAction::Stunned, 101));
                 assert_eq!(action_of(&r, d), (FighterAction::Neutral, 101));
             }
             // Clash before block and touch: a live hit at the same level, looking away (no
@@ -2655,14 +2675,14 @@ fn resolution_order_is_parry_clash_block_touch() {
     }
 }
 
-// Déterminisme : les entrées tirées ouvrent des parades, en réussissent et en ratent, désarment,
+// Déterminisme : les entrées tirées ouvrent des parades, en réussissent et en ratent, étourdissent,
 // et donnent des chocs ; les tests de déterminisme plus haut couvrent donc ces règles.
 #[test]
-fn drawn_runs_parry_disarm_and_clash() {
+fn drawn_runs_parry_stun_and_clash() {
     let mut game = Sabre::new(2, 5);
     let mut rng = Rng::from_seed(77);
     let mut last = [StepInput::default(); 2];
-    let (mut parries, mut parried, mut missed, mut disarmed, mut clashes) = (0, 0, 0, 0, 0);
+    let (mut parries, mut parried, mut missed, mut stunned, mut clashes) = (0, 0, 0, 0, 0);
     for _ in 0..3600 {
         drawn_run(&mut game, &mut rng, &mut last, 1);
         let step = game.step();
@@ -2671,26 +2691,25 @@ fn drawn_runs_parry_disarm_and_clash() {
             let starts = |action| u32::from(v.action == action && v.action_since == step);
             parries += starts(FighterAction::Parry);
             missed += starts(FighterAction::ParryMissed);
-            disarmed +=
-                u32::from(v.action == FighterAction::Disarmed && v.action_since == step + 1);
+            stunned += u32::from(v.action == FighterAction::Stunned && v.action_since == step + 1);
             parried += u32::from(v.parried_at == step);
             clashes += u32::from(v.clashed_at == step);
         }
     }
     std::println!(
-        "{parries} parries, {parried} parried, {missed} missed, {disarmed} disarmed, {clashes} \
+        "{parries} parries, {parried} parried, {missed} missed, {stunned} stunned, {clashes} \
          clashes"
     );
     assert!(parries >= 20, "only {parries} parries");
     assert!(missed >= 10, "only {missed} missed parries");
     assert!(parried >= 2, "only {parried} successful parries");
-    assert_eq!(disarmed, parried);
+    assert_eq!(stunned, parried);
     // A clash counts once per fighter.
     assert!(clashes >= 2, "no clash");
 }
 
 // ---------------------------------------------------------------------------------------------
-// Relecture de la tâche 3 : première image de la fenêtre, parade et temps mort, désarmé en
+// Relecture de la tâche 3 : première image de la fenêtre, parade et temps mort, étourdi en
 // plein dash.
 
 // Première image de la fenêtre : un coup qui porte au pas même de l'appui de parade (100) est
@@ -2712,7 +2731,7 @@ fn the_parry_window_starts_at_the_step_of_the_press() {
             );
             if parried {
                 assert_eq!(signals(&game, d), (0, 0, 100, 0, 3), "{a} step {t}");
-                assert_eq!(action_of(&game, a), (FighterAction::Disarmed, 101));
+                assert_eq!(action_of(&game, a), (FighterAction::Stunned, 101));
             } else {
                 assert_eq!(signals(&game, d), (0, 99, 0, 0, 3), "{a} step {t}");
                 assert_eq!(action_of(&game, d), (FighterAction::Parry, 100));
@@ -2726,17 +2745,21 @@ fn towards_attacker(a: usize) -> Horizontal {
     if a == 0 { L } else { R }
 }
 
-// (H) Une fenêtre ouverte avant le temps mort ne pare pas pendant le temps mort (critère 8) : dash
-// au pas 92 (temps mort aux pas 101 à 106), parade pressée au pas 100, coup qui porte au pas 102 :
-// touche. Sans le dash, le même coup est paré.
+// (H) Une fenêtre ouverte avant le temps mort ne pare pas pendant le temps mort (critère 8) :
+// parade pressée au pas 100, dash-saut vers l'attaquant au pas 101 (le dash finit à ce pas, temps
+// mort aux pas 102 à 107), coup qui porte au pas 102 : touche. Sans le dash, le même coup est paré.
 #[test]
 fn a_parry_window_does_not_parry_during_a_rest() {
     for a in 0..2 {
         let d = 1 - a;
         for dashed in [true, false] {
-            let mut game = duel(a, 92, NEAR);
-            let first = if dashed {
-                pair(a, idle(), defense(towards_attacker(a), Vertical::None))
+            let mut game = duel(a, 93, NEAR);
+            let second = if dashed {
+                let dash_jump = StepInput {
+                    jump: PRESS,
+                    ..defense(towards_attacker(a), Vertical::None)
+                };
+                pair(a, idle(), dash_jump)
             } else {
                 [idle(); 2]
             };
@@ -2745,14 +2768,14 @@ fn a_parry_window_does_not_parry_during_a_rest() {
                 102,
                 [idle(); 2],
                 &[
-                    (92, first),
                     (93, pair(a, attack(), idle())),
                     (100, pair(a, idle(), parry(HIGH))),
+                    (101, second),
                 ],
             );
             assert_eq!(action_of(&game, d), (FighterAction::Parry, 100));
             assert_eq!(game.fighter_view(d).dash_rest_left > 0, dashed);
-            // Back in reach, still (the dash took it away).
+            // Back in reach, still (the dash-jump took it away).
             close_in(&mut game, a, NEAR);
             let game = assert_swap(&game, 103, [idle(); 2], &[]);
             let expected = if dashed {
@@ -2766,13 +2789,14 @@ fn a_parry_window_does_not_parry_during_a_rest() {
 }
 
 // (H) Une parade réussie au dernier pas d'un dash remet le temps mort du défenseur à 0 : le contre
-// pressé au pas suivant part et touche avant la fin du désarmement (critère 21). Dash au pas 95
-// (dernier pas 103), parade pressée au pas 100, coup paré au pas 103, contre pressé au pas 104,
-// touche au pas 113.
+// pressé au pas suivant part. Parade pressée au pas 100 (hors dash), dash vers l'attaquant pendant
+// la fenêtre au pas 101, dash-saut qui le finit au pas 103, coup paré au pas 103, contre pressé
+// au pas 104.
 #[test]
 fn a_parry_at_the_last_step_of_a_dash_still_gives_the_counter() {
     for a in 0..2 {
         let d = 1 - a;
+        let toward = towards_attacker(a);
         let mut game = duel(a, 94, NEAR);
         script(
             &mut game,
@@ -2780,37 +2804,29 @@ fn a_parry_at_the_last_step_of_a_dash_still_gives_the_counter() {
             [idle(); 2],
             &[
                 (94, pair(a, attack(), idle())),
-                (
-                    95,
-                    pair(a, idle(), defense(towards_attacker(a), Vertical::None)),
-                ),
                 (100, pair(a, idle(), parry(HIGH))),
+                (101, pair(a, idle(), defense(toward, Vertical::None))),
             ],
         );
-        // Back in reach, standing: the last step of the dash does not move it.
+        // Back in reach, standing, still dashing.
         close_in(&mut game, a, NEAR);
-        assert_eq!(body(&game, d).dash_left, 1);
+        assert!(body(&game, d).dash_left > 0, "{a}");
         assert_eq!(action_of(&game, d), (FighterAction::Parry, 100));
-        game.advance(&[idle(); 2]);
+        game.advance(&pair(a, idle(), with_jump(toward, PRESS)));
         assert_eq!(signals(&game, d), (0, 0, 103, 0, 3), "{a}");
         assert_eq!(body(&game, d).dash_left, 0);
         assert_eq!(game.fighter_view(d).dash_rest_left, 0);
-        let start = game.clone();
-        let game = assert_swap(
-            &start,
-            114,
-            [idle(); 2],
-            &[(104, pair(d, attack(), idle()))],
-        );
-        assert_eq!(signals(&game, a), (113, 0, 0, 0, 2), "{a}");
+        game.advance(&pair(d, attack(), idle()));
+        assert_eq!(action_of(&game, d), (FighterAction::Preparation, 104));
     }
 }
 
-// (H) Désarmé en plein dash : le dash s'arrête net, le désarmé ne bouge plus et reste à portée
-// du contre. Attaque pressée au pas 94, dash vers le défenseur au pas 99 depuis 100 px derrière,
-// coup paré au pas 103 (dash jusqu'au pas 107 sinon), contre pressé au pas 104, touche au pas 113.
+// (H) Étourdi en plein dash : le dash s'arrête net ; l'étourdi qui ne presse rien ne bouge plus
+// et reste à portée du contre. Attaque pressée au pas 94, dash vers le défenseur au pas 99 depuis
+// 100 px derrière, coup paré au pas 103 (dash jusqu'au pas 107 sinon), contre pressé au pas 104,
+// touche au pas 113.
 #[test]
-fn a_dash_stops_dead_when_disarmed() {
+fn a_dash_stops_dead_when_stunned() {
     for a in 0..2 {
         let d = 1 - a;
         let towards_defender = if a == 0 { R } else { L };
@@ -2855,6 +2871,206 @@ fn a_dash_stops_dead_when_disarmed() {
         );
         assert_eq!(signals(&game, a), (113, 0, 0, 0, 2), "{a}");
         assert_eq!(body(&game, a).pos, p.pos, "{a}: it did not move by itself");
+    }
+}
+
+// =============================================================================================
+// Spec 005, tâche 3 : la parade sur son propre bouton (critères 5, 6, 11 et 13, cas limites).
+// Les critères 7 (parade ratée) et 8 (étourdi) sont dans les tests de la tâche 3 de la spec 003
+// plus haut, mis à jour.
+
+// Critère 11 : la parade s'ouvre sur l'appui de son bouton, sans direction ou en courant dans un
+// sens, au sol comme en l'air ; le kit reçoit la même entrée que sans la parade, le déplacement
+// continue.
+#[test]
+fn a_parry_opens_on_its_button_whatever_the_direction_on_the_ground_and_in_the_air() {
+    for s in 0..2 {
+        for h in [N, L, R] {
+            for v in VERTICALS {
+                for airborne in [false, true] {
+                    let mut game = fighting_at(90);
+                    hold_until(&mut game, 100, pair(s, go(h, v), idle()));
+                    if airborne {
+                        let mut pos = body(&game, s).pos;
+                        pos.y -= 40 * PX;
+                        game.place(s, pos);
+                    }
+                    let mut plain = game.clone();
+                    game.advance(&pair(s, parry_going(h, v), idle()));
+                    plain.advance(&pair(s, go(h, v), idle()));
+                    let what = std::format!("{s} {h:?} {v:?} airborne {airborne}");
+                    assert_eq!(action_of(&game, s), (FighterAction::Parry, 100), "{what}");
+                    assert_eq!(body(&game, s), body(&plain, s), "{what}");
+                    assert_eq!(body(&game, s).on_ground, !airborne, "{what}");
+                }
+            }
+        }
+    }
+}
+
+// Critère 11 et ADR 0013 : le bouton seulement tenu n'ouvre rien, ni depuis l'état neutre, ni à la
+// fin d'une parade ratée tenue depuis son appui.
+#[test]
+fn a_parry_button_only_held_opens_nothing() {
+    let held = StepInput {
+        parry: HOLD,
+        ..idle()
+    };
+    for s in 0..2 {
+        let mut game = fighting_at(100);
+        let mut plain = game.clone();
+        hold_until(&mut game, 140, pair(s, held, idle()));
+        hold_until(&mut plain, 140, [idle(); 2]);
+        assert_eq!(game, plain, "{s}");
+
+        let mut game = fighting_at(100);
+        game.advance(&pair(s, parry(HIGH), idle()));
+        hold_until(&mut game, 160, pair(s, held, idle()));
+        assert_eq!(action_of(&game, s), (FighterAction::Neutral, 125), "{s}");
+    }
+}
+
+// Critère 13 (P) : parade et dash pressés au même pas, la parade l'emporte : le dash ne part pas,
+// le kit reçoit l'entrée sans Défense, avec ou sans direction.
+#[test]
+fn parry_and_dash_at_the_same_step_the_parry_wins() {
+    for s in 0..2 {
+        for h in [N, L, R] {
+            for v in VERTICALS {
+                let mut game = fighting_at(100);
+                let mut plain = game.clone();
+                let both = StepInput {
+                    parry: PRESS,
+                    ..defense(h, v)
+                };
+                game.advance(&pair(s, both, idle()));
+                plain.advance(&pair(s, go(h, v), idle()));
+                assert_eq!(action_of(&game, s), (FighterAction::Parry, 100));
+                assert_eq!(body(&game, s), body(&plain, s), "{s} {h:?} {v:?}");
+                let p = body(&game, s);
+                assert_eq!((p.dash_cooldown, p.dash_early_at), (0, 0));
+            }
+        }
+    }
+}
+
+// Choix de la tâche (la spec ne dit rien) : quand la parade ne peut pas s'ouvrir (pendant sa
+// propre attaque), Défense pressée au même pas reste un dash.
+#[test]
+fn parry_and_dash_when_the_parry_cannot_open_dash() {
+    for s in 0..2 {
+        let mut game = fighting_at(100);
+        game.advance(&pair(s, attack(), idle()));
+        let both = StepInput {
+            parry: PRESS,
+            ..defense(R, Vertical::None)
+        };
+        game.advance(&pair(s, both, idle()));
+        assert_eq!(action_of(&game, s), (FighterAction::Preparation, 100));
+        let p = body(&game, s);
+        assert_eq!((p.pose, p.pose_since), (Pose::Dash, 101), "{s}");
+    }
+}
+
+// Critères 5 et 11 : en marchant vers l'attaquant, la parade pressée en mouvement pare le coup qui
+// porte pendant sa fenêtre ; l'attaquant est étourdi.
+#[test]
+fn a_parry_while_moving_parries() {
+    for a in 0..2 {
+        let d = 1 - a;
+        let toward = go(towards_attacker(a), Vertical::None);
+        let start = duel(a, 94, 100 * PX);
+        let game = assert_swap(
+            &start,
+            104,
+            pair(a, idle(), toward),
+            &[
+                (94, pair(a, attack(), toward)),
+                (
+                    100,
+                    pair(a, idle(), parry_going(towards_attacker(a), Vertical::None)),
+                ),
+            ],
+        );
+        assert_eq!(signals(&game, d), (0, 0, 103, 0, 3), "{a}");
+        assert_eq!(action_of(&game, a), (FighterAction::Stunned, 104));
+        assert_ne!(
+            body(&game, d).pos.x,
+            MID + ahead(a) * 100 * PX,
+            "{a}: it walked"
+        );
+    }
+}
+
+// Critère 6 : jamais de dos. Un défenseur qui regarde dans le même sens que l'attaquant au pas du
+// contact est touché pendant sa fenêtre : tourné dès le départ, ou parti en marchant dans le sens
+// opposé à l'attaquant après avoir pressé la parade.
+#[test]
+fn a_parry_never_parries_from_behind() {
+    for a in 0..2 {
+        let d = 1 - a;
+        let away = if a == 0 { R } else { L };
+        let mut turned = duel(a, 94, NEAR);
+        turned.player_mut(d).facing = start_facing(a);
+        let walk = go(away, Vertical::None);
+        let cases: [(Sabre, &[Press]); 2] = [
+            (
+                turned,
+                &[
+                    (94, pair(a, attack(), idle())),
+                    (100, pair(a, idle(), parry(HIGH))),
+                ],
+            ),
+            (
+                duel(a, 94, NEAR),
+                &[
+                    (94, pair(a, attack(), idle())),
+                    (100, pair(a, idle(), parry_going(away, Vertical::None))),
+                    (101, pair(a, idle(), walk)),
+                    (102, pair(a, idle(), walk)),
+                    (103, pair(a, idle(), walk)),
+                ],
+            ),
+        ];
+        for (start, presses) in cases {
+            let game = assert_swap(&start, 104, [idle(); 2], presses);
+            assert_eq!(body(&game, d).facing, start_facing(a), "{a}");
+            assert_eq!(signals(&game, d), (103, 0, 0, 0, 2), "{a}");
+            assert_eq!(game.match_view().phase, MatchPhase::HitStop);
+        }
+    }
+}
+
+// Cas limite : dos à dos, aucune parade, tout coup qui donne un contact touche. Le défenseur se
+// tient 10 px derrière le milieu du corps de l'attaquant, dans sa zone de coup. Témoins : le même
+// défenseur tourné vers l'attaquant pare ; au même x, (choix de la tâche) des regards opposés
+// parent et des regards dans le même sens touchent.
+#[test]
+fn back_to_back_nothing_is_parried() {
+    for a in 0..2 {
+        let d = 1 - a;
+        for level in [Guard::High, Guard::Low] {
+            for (dx, facing, parried) in [
+                (-10 * PX, start_facing(d), false),
+                (-10 * PX, start_facing(a), false),
+                (NEAR, start_facing(d), true),
+                (0, start_facing(d), true),
+                (0, start_facing(a), false),
+            ] {
+                let mut game = geometry(a, level, dx, 0);
+                game.player_mut(d).facing = facing;
+                let f = &mut game.fighters[d];
+                (f.guard, f.action, f.action_end) = (level, FighterAction::Parry, 106);
+                assert!(contact(&game, a), "{a} {dx} {facing:?}");
+                let r = resolve_both_ways(&game, [false; 2]);
+                let expected = if parried {
+                    (0, 0, 100, 0, 3)
+                } else {
+                    (100, 0, 0, 0, 2)
+                };
+                assert_eq!(signals(&r, d), expected, "{a} {level:?} {dx} {facing:?}");
+            }
+        }
     }
 }
 

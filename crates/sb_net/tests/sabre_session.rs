@@ -41,8 +41,8 @@ use sb_net::transport::memory::LinkSettings;
 use sb_net::{INPUT_DELAY, MAX_PREDICTION};
 use sb_replay::GameSetup;
 use sb_sim::{
-    FighterAction, FighterView, Guard, Horizontal, MatchPhase, MiniGame, Pose, Sabre, StepInput,
-    Vertical,
+    Button, FighterAction, FighterView, Guard, Horizontal, MatchPhase, MiniGame, Pose, Sabre,
+    StepInput, Vertical,
 };
 
 const GAME_SEED: u64 = 0x5eed_0040;
@@ -187,13 +187,14 @@ fn fencer_inputs(draw: &mut Draw, last: &mut [StepInput; 2], game: &Sabre) -> Ve
         let mut input = draw_input(draw, *last);
         let me = game.player_view(slot).pos.x;
         let other = game.player_view(1 - slot).pos.x;
+        let toward = if other > me {
+            Horizontal::Right
+        } else {
+            Horizontal::Left
+        };
         if (other - me).abs() > REACH_PX * UNITS_PER_PIXEL {
             if draw.below(CHASE_ODDS) == 0 {
-                input.direction.horizontal = if other > me {
-                    Horizontal::Right
-                } else {
-                    Horizontal::Left
-                };
+                input.direction.horizontal = toward;
             }
         } else {
             if draw.below(2) == 0 {
@@ -204,10 +205,15 @@ fn fencer_inputs(draw: &mut Draw, last: &mut [StepInput; 2], game: &Sabre) -> Ve
         let other = game.fighter_view(1 - slot);
         if other.action == FighterAction::Preparation {
             match draw.below(REACT_ODDS) {
+                // A parry on its own button (spec 005), facing the attacker: a parry from behind
+                // never parries.
                 0 => {
-                    input.direction.horizontal = Horizontal::None;
+                    input.direction.horizontal = toward;
                     input.action.pressed = false;
-                    input.defense.pressed = true;
+                    input.parry = Button {
+                        pressed: true,
+                        held: true,
+                    };
                 }
                 1 => {
                     input.direction.vertical = match other.attack_level {

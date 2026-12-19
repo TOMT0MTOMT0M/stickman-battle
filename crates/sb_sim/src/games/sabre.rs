@@ -8,6 +8,13 @@
 //! Tâche 4 : les manches, le chrono, la mort subite, la manche nulle, la fin du match et le
 //! classement (critères 25 à 27).
 //!
+//! Spec 005, tâche 3 (critères 5 à 8, 11 et 13) : la parade a son propre bouton (`parry`, ADR
+//! 0013) et s'ouvre sur son appui seulement, avec ou sans direction, au sol comme en l'air, en état
+//! neutre, hors d'un dash et de son temps mort. Défense est toujours le dash du kit, avec ou sans
+//! direction ; une parade qui s'ouvre au pas où Défense est pressée l'emporte : le dash ne part
+//! pas. La parade ne pare jamais de dos. L'attaquant paré est étourdi 30 pas (`Stunned`) : ni
+//! attaque, ni parade, ni dash, mais il se déplace et saute.
+//!
 //! Ordre d'un pas (ADR 0009 point 5) : `step += 1` ; changements de phase dus à ce pas (fin de
 //! l'arrêt sur image, avec la fin de manche ou de match qu'il annonce, puis replacement ; fin de
 //! manche au chrono ; fin du neutre) ; hors de `Fighting`, le kit ne tourne pas et chaque joueur
@@ -44,7 +51,7 @@
 //! Touche au pas 100 : arrêt sur image aux pas 101 à 104, replacement au pas 105, neutre aux pas
 //! 105 à 128, combat au pas 129. Parade pressée au pas 100 : fenêtre aux pas 100 à 106 ; ratée,
 //! vulnérable aux pas 107 à 124, neutre au pas 125 ; réussie au pas 103, défenseur neutre au pas
-//! 104, attaquant désarmé aux pas 104 à 127, neutre au pas 128. Choc au pas 100 : les deux en
+//! 104, attaquant étourdi aux pas 104 à 133, neutre au pas 134. Choc au pas 100 : les deux en
 //! récupération aux pas 101 à 115, neutres au pas 116.
 //!
 //! (H) Une parade réussie ou un choc au pas 100 écrit les actions suivantes dès la résolution du
@@ -55,7 +62,7 @@ use crate::arena::{Arena, ArenaId, SABRE_FLOOR_TOP_PX};
 use crate::checksum::Checksum;
 use crate::collision::{Obstacles, detect_surfaces, push_x};
 use crate::geom::{Rect, Vec2};
-use crate::input::{Button, Horizontal, StepInput, Vertical};
+use crate::input::{Button, StepInput, Vertical};
 use crate::movement::KitTuning;
 use crate::player::{BODY_HEIGHT, Facing, PlayerState, PlayerView};
 use crate::rng::Rng;
@@ -103,9 +110,9 @@ const PARRY_STEPS: u32 = 7;
 /// Missed parry (criterion 22, convention): vulnerable at steps 107 to 124.
 const PARRY_MISSED_STEPS: u32 = 18;
 
-/// Disarmed after a parried hit (criterion 21, convention): steps 104 to 127 for a parry at
+/// Stunned after a parried hit (spec 005 criterion 8, 0.5 s): steps 104 to 133 for a parry at
 /// step 103.
-const DISARMED_STEPS: u32 = 24;
+const STUN_STEPS: u32 = 30;
 
 /// (H) Recoil of each fighter in a clash, in one go, opposite to its own facing (criterion 23).
 const CLASH_PUSH: i32 = 150 * UNITS_PER_PIXEL;
@@ -146,7 +153,9 @@ pub enum FighterAction {
     Recovery = 3,
     Parry = 4,
     ParryMissed = 5,
-    Disarmed = 6,
+    /// Stunned after a parried hit (spec 005 criterion 8); called disarmed before spec 005, same
+    /// number.
+    Stunned = 6,
 }
 
 /// Phase of the match. Outside `Fighting`, the kit does not run and the inputs are ignored.
@@ -375,18 +384,21 @@ impl Sabre {
             if !a.gives_contact(d) {
                 return None;
             }
-            Some(if d.action == FighterAction::Parry && !resting[defender] {
-                // (H) The window parries both levels (criterion 20). (H) It does not parry during
-                // a rest after a dash (criterion 8: no parry in the rest), even when opened
-                // before: the contact is then a touch, as on any defender that is not neutral.
-                Outcome::Parry
-            } else if d.hit_is_live() && d.attack_level == a.attack_level {
-                Outcome::Clash
-            } else if d.blocks(a.attack_level, resting[defender]) {
-                Outcome::Block
-            } else {
-                Outcome::Touch
-            })
+            Some(
+                if d.action == FighterAction::Parry && !resting[defender] && d.faces(a) {
+                    // (H) The window parries both levels (criterion 20). (H) It does not parry
+                    // during a rest after a dash (criterion 8: no parry in the rest), even when
+                    // opened before, nor from behind (spec 005 criterion 6): the contact is then
+                    // a touch, as on any defender that is not neutral.
+                    Outcome::Parry
+                } else if d.hit_is_live() && d.attack_level == a.attack_level {
+                    Outcome::Clash
+                } else if d.blocks(a.attack_level, resting[defender]) {
+                    Outcome::Block
+                } else {
+                    Outcome::Touch
+                },
+            )
         });
 
         // A clash seen from one side is a clash for both: the other side gives no contact or
@@ -406,9 +418,9 @@ impl Sabre {
             self.fighters[attacker].attack_landed = true;
             match outcome {
                 Outcome::Parry => {
-                    // The attacker is disarmed for the 24 next steps; the defender is neutral
-                    // from the next step (criteria 20 and 21, convention).
-                    self.fighters[attacker].disarm(step);
+                    // The attacker is stunned for the 30 next steps (spec 005 criterion 8); the
+                    // defender is neutral from the next step (criteria 20 and 21, convention).
+                    self.fighters[attacker].stun(step);
                     let d = &mut self.fighters[defender];
                     d.parried_at = step;
                     d.set_neutral(step + 1);
@@ -620,14 +632,15 @@ impl MiniGame for Sabre {
         }
 
         // Each fighter moves, in slot order (ADR 0002).
-        let mut resting = [false; 2];
+        let mut moved = [Moved::default(); 2];
         for (slot, (fighter, input)) in self.fighters.iter_mut().zip(inputs).enumerate() {
-            resting[slot] = fighter.step(slot, input, step);
+            moved[slot] = fighter.step(slot, input, step);
         }
+        let resting = moved.map(|m| m.resting);
         // Then the actions of the sabre, once both have moved; their order does not matter, each
         // one only reads its own fighter.
-        for ((fighter, input), resting) in self.fighters.iter_mut().zip(inputs).zip(resting) {
-            fighter.act(input, resting, step);
+        for ((fighter, input), moved) in self.fighters.iter_mut().zip(inputs).zip(moved) {
+            fighter.act(input, moved, step);
         }
         // The hits, resolved for both at once.
         self.resolve_hits(resting, step);
@@ -681,20 +694,37 @@ impl Fighter {
 
     /// One fighting step of the fighter of `slot`: inputs filtered, kit, rest after a dash,
     /// bounds. The whole kit applies (criterion 6), the ground slide included (H); the kit only
-    /// knows the solids of the arena, so the two stickmen run through each other (H). Returns
-    /// true when this step is a step of rest after a dash.
-    fn step(&mut self, slot: usize, input: &StepInput, step: u32) -> bool {
+    /// knows the solids of the arena, so the two stickmen run through each other (H). Decides
+    /// here, before the kit, whether a parry opens at this step, since an opening parry keeps
+    /// the dash from starting (spec 005 criterion 13).
+    fn step(&mut self, slot: usize, input: &StepInput, step: u32) -> Moved {
         let resting = self.dash_rest_left > 0;
-        // The disarmed state ends in `act`, after the moves: at its last step + 1 the fighter
-        // moves again (neutral at step 128 for a parry at step 103).
-        let disarmed = self.action == FighterAction::Disarmed && step <= self.action_end;
-        // During the rest (criterion 8) and while disarmed (criterion 21, H: it does not move
-        // by itself), the kit gets the empty input. (H) In the parry window and the missed
-        // parry, the moves stay free, dash included (ADR 0009 point 4).
-        let kit_input = if resting || disarmed {
+        // The stun ends in `act`, after the moves: at its last step + 1 the fighter dashes again
+        // (neutral at step 134 for a parry at step 103).
+        let stunned = self.action == FighterAction::Stunned && step <= self.action_end;
+        // Parry (spec 005 criterion 11): on the press of its own button only, never on the
+        // button held alone (ADR 0013), whatever the direction, on the ground or in the air,
+        // in the neutral state (the one `act` reaches at this step), out of the rest and out of
+        // a dash in progress (edge case of spec 005). Action pressed at the same step attacks
+        // instead (H, as before spec 005).
+        let parries = input.parry.pressed
+            && !input.action.pressed
+            && !resting
+            && self.body.dash_left == 0
+            && self.neutral_at(step);
+        // During the rest (criterion 8), the kit gets the empty input. Stunned (spec 005
+        // criterion 8, P: it moves and jumps) or opening a parry (criterion 13: the parry wins),
+        // the kit gets the input without Defense: no dash. (H) In the parry window and the
+        // missed parry, the moves stay free, dash included (ADR 0009 point 4).
+        let kit_input = if resting {
             StepInput::default()
+        } else if stunned || parries {
+            StepInput {
+                defense: Button::default(),
+                ..*input
+            }
         } else {
-            kit_input(input)
+            *input
         };
 
         // Read before the kit: a dash in progress, or one that may start at this step.
@@ -720,13 +750,26 @@ impl Fighter {
             self.body = start_body(slot, step);
             self.dash_rest_left = 0;
         }
-        resting
+        Moved { resting, parries }
+    }
+
+    /// The fighter is neutral at `step` once its timed action that ends before `step` has
+    /// ended: the state `act` reaches at this step before a new attack or parry.
+    fn neutral_at(&self, step: u32) -> bool {
+        match self.action {
+            FighterAction::Neutral => true,
+            FighterAction::Recovery | FighterAction::ParryMissed | FighterAction::Stunned => {
+                step > self.action_end
+            }
+            FighterAction::Preparation | FighterAction::Active | FighterAction::Parry => false,
+        }
     }
 
     /// The actions of the sabre in a fighting step, once both fighters have moved: guard, end of
-    /// a timed action, feint, new attack (ADR 0009 point 5). `resting`: this step is a step of
-    /// rest after a dash.
-    fn act(&mut self, input: &StepInput, resting: bool, step: u32) {
+    /// a timed action, feint, new attack, new parry (ADR 0009 point 5). `moved`: what the move of
+    /// this step decided (a step of rest after a dash, a parry that opens).
+    fn act(&mut self, input: &StepInput, moved: Moved, step: u32) {
+        let Moved { resting, parries } = moved;
         // (H) Low guard while Down is held, high otherwise; the change is immediate
         // (criterion 11).
         let guard = if input.direction.vertical == Vertical::Down {
@@ -747,7 +790,7 @@ impl Fighter {
                     self.attack_level = guard;
                 }
                 FighterAction::Active => self.begin(FighterAction::Recovery, step, RECOVERY_STEPS),
-                FighterAction::Recovery | FighterAction::ParryMissed | FighterAction::Disarmed => {
+                FighterAction::Recovery | FighterAction::ParryMissed | FighterAction::Stunned => {
                     self.set_neutral(step)
                 }
                 // The window closed without parrying: vulnerable for 18 images (criterion 22).
@@ -779,26 +822,25 @@ impl Fighter {
             self.attack_level = guard;
             self.attack_landed = false;
         }
-        // Parry (criterion 20): Defense pressed without a horizontal direction, in the neutral
-        // state, out of the rest, on the ground or in the air (H). (H) Also during a dash, which
-        // is not a rest, as an attack. After the attack, so that Action and Defense at the same
-        // step attack (H). (H) The guard keeps following Down in every action, disarmed
-        // included: it only sets the level of a hit or of a block.
-        if self.action == FighterAction::Neutral
-            && !resting
-            && input.defense.pressed
-            && input.direction.horizontal == Horizontal::None
-        {
+        // Parry (spec 005 criterion 11), decided in `step` before the kit: the neutral state is
+        // the one reached here, and Action pressed at the same step attacked above (H). (H) The
+        // guard keeps following Down in every action, stunned included: it only sets the level
+        // of a hit or of a block.
+        if parries {
+            debug_assert_eq!(
+                self.action,
+                FighterAction::Neutral,
+                "decided by `neutral_at`"
+            );
             self.begin(FighterAction::Parry, step, PARRY_STEPS);
         }
     }
 
-    /// Disarmed by a parry at `step` (criterion 21), from the next step for 24 images. (H) A dash
-    /// in progress stops dead (its count and its speed back to 0), with no rest after it (the
-    /// disarmed state lasts longer): the fighter does not move by itself, and stays in reach of
-    /// the counter. The kit's values do not change.
-    fn disarm(&mut self, step: u32) {
-        self.begin(FighterAction::Disarmed, step + 1, DISARMED_STEPS);
+    /// Stunned by a parry at `step` (spec 005 criterion 8), from the next step for 30 images.
+    /// (H) A dash in progress stops dead (its count and its speed back to 0), with no rest after
+    /// it (the stun lasts longer). The kit's values do not change.
+    fn stun(&mut self, step: u32) {
+        self.begin(FighterAction::Stunned, step + 1, STUN_STEPS);
         if self.body.dash_left > 0 {
             self.body.dash_left = 0;
             self.body.vel = Vec2::default();
@@ -875,9 +917,21 @@ impl Fighter {
         self.action == FighterAction::Active && !self.attack_landed
     }
 
+    /// This fighter faces `attacker` (spec 005 criterion 6 and edge case "back to back"): it
+    /// looks the other way from the attacker, and towards it (or both at the same x). Only such a
+    /// fighter parries.
+    fn faces(&self, attacker: &Fighter) -> bool {
+        let (me, them) = (self.body.pos.x, attacker.body.pos.x);
+        self.body.facing != attacker.body.facing
+            && match self.body.facing {
+                Facing::Right => them >= me,
+                Facing::Left => them <= me,
+            }
+    }
+
     /// This fighter blocks a hit of `level` (criterion 17): neutral, out of the rest, its guard
     /// at the level of the hit, (H) whatever its facing. (H) In preparation, active hit,
-    /// recovery, disarmed, missed parry or rest, it does not block.
+    /// recovery, stunned, missed parry or rest, it does not block.
     fn blocks(&self, level: Guard, resting: bool) -> bool {
         self.action == FighterAction::Neutral && !resting && self.guard == level
     }
@@ -958,15 +1012,13 @@ fn obstacles() -> Obstacles<'static> {
     }
 }
 
-/// The input given to the kit in a fighting step, out of the rest (criterion 7): Defense with a
-/// horizontal direction, diagonals included (H), is a dash of the kit; Defense without one is
-/// never given to the kit (a parry).
-fn kit_input(input: &StepInput) -> StepInput {
-    let mut kit = *input;
-    if input.direction.horizontal == Horizontal::None {
-        kit.defense = Button::default();
-    }
-    kit
+/// What the move of a fighting step decided for the actions of the sabre.
+#[derive(Clone, Copy, Debug, Default)]
+struct Moved {
+    /// A step of rest after a dash.
+    resting: bool,
+    /// A parry opens at this step.
+    parries: bool,
 }
 
 #[cfg(test)]

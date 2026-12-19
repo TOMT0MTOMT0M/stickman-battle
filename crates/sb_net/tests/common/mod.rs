@@ -73,7 +73,7 @@ pub fn draw_input(draw: &mut Draw, last: StepInput) -> StepInput {
     }
     input.action.pressed = draw.below(50) == 0;
     input.defense.pressed = draw.below(60) == 0;
-    // Parry (ADR 0013): read by no rule yet, carried like the other buttons.
+    // Parry (ADR 0013): carried like the other buttons; the sabre reads it since spec 005, task 3.
     if draw.below(45) == 0 {
         let down = !input.parry.held;
         input.parry = Button {

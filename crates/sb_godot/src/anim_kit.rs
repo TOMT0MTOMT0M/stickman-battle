@@ -300,7 +300,7 @@ pub fn free_arm_role(f: &FighterView, plunge: bool) -> Role {
         },
         FighterAction::Preparation => S,
         FighterAction::Active | FighterAction::Recovery => X,
-        FighterAction::Parry | FighterAction::ParryMissed | FighterAction::Disarmed => S,
+        FighterAction::Parry | FighterAction::ParryMissed | FighterAction::Stunned => S,
     }
 }
 

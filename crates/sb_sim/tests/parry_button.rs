@@ -1,9 +1,11 @@
-//! Le bouton de parade (ADR 0013, spec 005 tâche 2) : transporté, lu par aucune règle encore.
-//! Le kit (bac à sable) et le Sabre l'ignorent : la même partie, avec ou sans parade, donne les
-//! mêmes sommes de contrôle à chaque pas. Avec la parade, deux exécutions restent identiques.
+//! Le bouton de parade (ADR 0013, spec 005 tâche 2). Le kit (bac à sable) l'ignore : la même
+//! partie, avec ou sans parade, donne les mêmes sommes de contrôle à chaque pas. Depuis la tâche 3
+//! de la spec 005, le Sabre le lit : la parade change ses sommes, et deux exécutions avec la
+//! parade restent identiques.
 
 use sb_sim::{
-    ArenaId, Button, Horizontal, MAX_PLAYERS, MiniGame, Sabre, Sandbox, StepInput, Vertical,
+    ArenaId, Button, FighterAction, Horizontal, MAX_PLAYERS, MiniGame, Sabre, Sandbox, StepInput,
+    Vertical,
 };
 
 /// Test-only SplitMix64, fixed seed.
@@ -120,8 +122,10 @@ fn the_sandbox_ignores_the_parry() {
     }
 }
 
+// Spec 005, tâche 3 : le Sabre lit la parade. Mêmes graine et entrées, parade comprise : mêmes
+// sommes ; sans la parade, les sommes changent, et des parades se sont ouvertes.
 #[test]
-fn the_sabre_ignores_the_parry() {
+fn the_sabre_reads_the_parry() {
     for seed in [0x5eed_0013, 0x5eed_0014, 0x5eed_0015] {
         let inputs = drawn_inputs(seed, 2, 3600);
         assert!(parries(&inputs) > 200, "the drawn inputs parry");
@@ -131,6 +135,18 @@ fn the_sabre_ignores_the_parry() {
             run(Sabre::new(2, seed), &inputs),
             "same seed, same inputs"
         );
-        assert_eq!(with, run(Sabre::new(2, seed), &without_parry(&inputs)));
+        assert_ne!(with.0, run(Sabre::new(2, seed), &without_parry(&inputs)).0);
+        let mut game = Sabre::new(2, seed);
+        let mut opened = 0;
+        for step in &inputs {
+            game.advance(step);
+            opened += (0..2)
+                .filter(|&slot| {
+                    let v = game.fighter_view(slot);
+                    v.action == FighterAction::Parry && v.action_since == game.step()
+                })
+                .count();
+        }
+        assert!(opened > 20, "only {opened} parries opened");
     }
 }
