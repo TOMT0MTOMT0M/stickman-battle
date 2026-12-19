@@ -20,7 +20,7 @@ Coupure au pas 240 de l'emplacement 0, partie jusqu'au pas 900. Liens « égaux 
 | (b) 5 % de perte sur les envois du coupé, 30 tours avant la coupure, 3 graines | égal dans 3 essais sur 3 | Accord. |
 | (b) 20 %, 3 graines | inégal dans 2 essais sur 3 | Dans ces 2 essais, panique chez tous les survivants en avance de 2 pas ou plus (6 sur 7) ; le moins servi finit seul. Le compte varie d'une exécution à l'autre (pertes tirées sur des messages cadencés par l'horloge réelle) ; le test n'affirme que la règle ci-dessous. |
 | (c) un seul lien coupé, A–B (8 et 3 joueurs) | sans objet | A et B se déclarent déconnectés au délai et le disent aux autres, qui étaient bloqués 17 pas plus loin : **panique chez tous les autres** (6 sur 6, 1 sur 1). A et B finissent chacun seul, l'autre en entrée vide, et ne calculent pas la même partie (désynchronisation au pas 240). Il n'y a pas « deux groupes qui jouent chacun de leur côté » (ADR 0014) : il y a deux joueurs seuls. |
-| (d) 2 joueurs coupés à 3 pas d'écart, liens égaux | le même partout, pour chacun | Accord, comme (a). |
+| (d) 2 joueurs coupés à 3 pas d'écart, liens égaux | le même partout en local | **Dépend de l'horloge.** Accord en local (5 lancements sur 5) ; sur la CI Windows, les survivants se sont séparés en deux groupes qui ne calculent plus la même partie, sans panique. Test ignoré, à lancer à la main. |
 | (e) le joueur coupé lui-même | — | Voit les 7 autres se taire, les déclare tous déconnectés (événements) au délai, finit la partie seul avec 7 entrées vides. Aucune panique. |
 | `Session` d'aujourd'hui (fin à la première déconnexion), cas (a) inégal et (c) | — | Aucune panique : chaque machine finit en `Disconnected`. Mais le joueur nommé est parfois faux : après un blocage, `Session` désigne le premier pair (`blocking_slot`), pas le coupé (en (c), les 6 autres accusent l'emplacement 0 ou 1). |
 
@@ -52,3 +52,5 @@ L'hypothèse de l'ADR 0014 tient, en pire : deux survivants qui ont reçu un nom
 Rien n'est choisi ici.
 
 Les comptes précis de ce document (« 5 survivants sur 7 », « 2 essais sur 3 ») sont ceux d'une exécution, pas des invariants : les tests n'affirment que la règle (derniers pas égaux : accord ; écart d'au moins 2 pas : panique du survivant en avance).
+
+Ajout après le premier passage en CI : le scénario (d) montre que même avec des liens égaux, deux déconnexions rapprochées peuvent laisser les survivants en désaccord sans panique. Des liens égaux ne suffisent donc pas à garantir l'accord.
