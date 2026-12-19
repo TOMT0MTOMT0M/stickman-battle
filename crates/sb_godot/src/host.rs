@@ -95,6 +95,10 @@ pub struct SoundMarks {
     pub refusal: u32,
     pub hit: u32,
     pub parry: u32,
+    pub jump: u32,
+    pub landing: u32,
+    pub dash: u32,
+    pub elimination: u32,
 }
 
 #[derive(Debug, Default)]
@@ -113,6 +117,8 @@ pub struct Host {
     /// Derniers numéros de pas dont le son a été joué, par joueur (ADR 0006 section 3, ADR 0011
     /// section 3).
     pub sound_marks: Vec<SoundMarks>,
+    /// Repères des sons du match (fin de manche, départ), pour la partie affichée.
+    pub match_marks: crate::view::MatchMarks,
     /// Change chaque fois que la partie affichée change (nouvelle partie, début ou fin d'une
     /// relecture) : Godot relit alors le cadre et les solides (ADR 0006, section 4).
     epoch: u32,
@@ -154,6 +160,7 @@ impl Host {
         }
         self.failure = None;
         self.sound_marks = vec![SoundMarks::default(); start.players];
+        self.match_marks = crate::view::MatchMarks::default();
         self.epoch = self.epoch.wrapping_add(1);
         true
     }
@@ -195,6 +202,7 @@ impl Host {
         }
         let players = online.game().map_or(0, Shown::player_count);
         self.sound_marks = vec![SoundMarks::default(); players];
+        self.match_marks = crate::view::MatchMarks::default();
         self.online = Some(online);
         self.lp = None;
         self.epoch = self.epoch.wrapping_add(1);
@@ -468,6 +476,26 @@ impl Host {
         }
     }
 
+    /// Sons du match à jouer maintenant : `(fin de manche, départ)`, chacun vrai une seule fois
+    /// par événement réel, avec la règle de `signal_due` (ADR 0006 hors ligne, ADR 0011 en
+    /// ligne). Faux hors du Sabre.
+    pub fn take_match_sounds(&mut self) -> (bool, bool) {
+        let Some(m) = self.sabre().map(sb_sim::Sabre::match_view) else {
+            return (false, false);
+        };
+        let mut marks = self.match_marks;
+        let (end, start) = crate::view::match_signals(&m, &mut marks);
+        let (mut end_mark, mut start_mark) = (marks.round_end, marks.round_start);
+        let due = (
+            self.signal_due(&mut end_mark, end),
+            self.signal_due(&mut start_mark, start),
+        );
+        marks.round_end = end_mark;
+        marks.round_start = start_mark;
+        self.match_marks = marks;
+        due
+    }
+
     /// Avancement dans le pas affiché, 0 sans partie.
     pub fn alpha(&self) -> f64 {
         match &self.replay {
@@ -542,6 +570,7 @@ impl Host {
         let session = PlaybackSession::open(&path)?;
         let message = format!("Relecture de {}.", session.file());
         self.sound_marks = vec![SoundMarks::default(); session.players()];
+        self.match_marks = crate::view::MatchMarks::default();
         self.replay = Some(session);
         self.epoch = self.epoch.wrapping_add(1);
         Ok(message)

@@ -4,7 +4,10 @@
 //! il dessine ce qui sort de ces fonctions. Les flottants sont permis dans cette crate
 //! (affichage seulement) ; la simulation, elle, n'en a aucun.
 
-use sb_sim::{PlayerView, Rect, STEPS_PER_SECOND, UNITS_PER_PIXEL, Vec2};
+use sb_sim::{
+    FighterView, MatchPhase, MatchView, PlayerView, Pose, Rect, STEPS_PER_SECOND, UNITS_PER_PIXEL,
+    Vec2,
+};
 
 /// Zoom d'affichage de l'ADR 0003 : le stickman de 96 px de simulation mesure 130 px à l'écran.
 /// Constante unique : c'est la seule à changer pour régler l'échelle. Godot la lit via le pont.
@@ -178,6 +181,85 @@ pub fn refusal_sound_due(mark: &mut u32, refused_at: u32) -> bool {
     } else {
         false
     }
+}
+
+/// Numéro de pas du saut neuf du joueur : `pose_since` tant que la pose est `Jump`, `DoubleJump`
+/// ou `WallJump`, 0 sinon (pas d'événement). Un saut en glissade (pose `Slide`) n'a pas de pose
+/// de saut : il n'a pas de son.
+pub fn jump_signal(v: &PlayerView) -> u32 {
+    match v.pose {
+        Pose::Jump | Pose::DoubleJump | Pose::WallJump => v.pose_since,
+        _ => 0,
+    }
+}
+
+/// Numéro de pas du dash en cours : `pose_since` tant que la pose est `Dash`, 0 sinon. Un dash
+/// refusé ne passe pas à la pose `Dash` : son numéro est `dash_refused_at`.
+pub fn dash_signal(v: &PlayerView) -> u32 {
+    if v.pose == Pose::Dash {
+        v.pose_since
+    } else {
+        0
+    }
+}
+
+/// Numéro de pas du dernier atterrissage (0 : aucun).
+pub fn landing_signal(v: &PlayerView) -> u32 {
+    v.landed_at
+}
+
+/// Numéro de pas de la touche qui gagne la manche, lu sur le combattant touché : sa `hit_at`
+/// pendant l'arrêt sur image de cette touche (la touche est au pas `phase_since - 1`) si elle
+/// l'a mené à 0 touche ou si la manche est en mort subite, ou, une fois le match fini, la
+/// dernière touche d'un combattant à 0. 0 sinon. Choix provisoire : « éliminer ou marquer »
+/// est compris comme gagner la manche. Une touche au dernier pas du chrono, qui fait juger
+/// l'horloge, n'est pas lue (le combattant garde des touches).
+pub fn elimination_signal(f: &FighterView, m: &MatchView) -> u32 {
+    let winning = f.touches_left == 0 || m.sudden_death;
+    match m.phase {
+        MatchPhase::HitStop if winning && f.hit_at + 1 == m.phase_since => f.hit_at,
+        MatchPhase::Over if f.touches_left == 0 => f.hit_at,
+        _ => 0,
+    }
+}
+
+/// Repères des sons du match, par partie : où en est la lecture des phases (ADR 0011).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MatchMarks {
+    /// Une phase de combat (`Fighting`, `HitStop`) a été vue depuis la dernière fin de manche.
+    pub in_round: bool,
+    /// Une phase `Neutral` a été vue depuis le dernier départ.
+    pub armed: bool,
+    /// Numéro de pas de la dernière fin de manche jouée.
+    pub round_end: u32,
+    /// Numéro de pas du dernier départ joué.
+    pub round_start: u32,
+}
+
+/// Fin de manche et départ lus sur une vue du match : les numéros de pas à jouer (0 : aucun).
+/// Fin de manche : passage de `Fighting` ou `HitStop` à `Neutral` ou `Over`, numéro
+/// `phase_since`. Départ : passage de `Neutral` à `Fighting`, numéro `phase_since` (la première
+/// manche aussi, qui commence en `Neutral`). Le repère mémorise seulement la phase vue : le
+/// numéro de pas reste la règle qui empêche un son en double sous rollback.
+pub fn match_signals(m: &MatchView, marks: &mut MatchMarks) -> (u32, u32) {
+    let (mut end, mut start) = (0, 0);
+    match m.phase {
+        MatchPhase::Fighting | MatchPhase::HitStop => {
+            marks.in_round = true;
+            if m.phase == MatchPhase::Fighting && marks.armed {
+                marks.armed = false;
+                start = m.phase_since;
+            }
+        }
+        MatchPhase::Neutral | MatchPhase::Over => {
+            if marks.in_round {
+                marks.in_round = false;
+                end = m.phase_since;
+            }
+            marks.armed = m.phase == MatchPhase::Neutral;
+        }
+    }
+    (end, start)
 }
 
 #[cfg(test)]
@@ -565,5 +647,98 @@ mod tests {
         // Nouvelle partie : repère remis à 0.
         mark = 0;
         assert!(refusal_sound_due(&mut mark, 3));
+    }
+
+    #[test]
+    fn movement_signals_read_the_pose_and_the_landing() {
+        let mut v = view((0, 0), (0, 0), BODY_HEIGHT);
+        v.pose_since = 40;
+        v.landed_at = 33;
+        assert_eq!(jump_signal(&v), 0, "idle is not a jump");
+        assert_eq!(dash_signal(&v), 0);
+        assert_eq!(landing_signal(&v), 33);
+        for pose in [Pose::Jump, Pose::DoubleJump, Pose::WallJump] {
+            v.pose = pose;
+            assert_eq!(jump_signal(&v), 40, "{pose:?}");
+            assert_eq!(dash_signal(&v), 0);
+        }
+        v.pose = Pose::Slide;
+        assert_eq!(jump_signal(&v), 0, "a slide jump has no jump pose");
+        v.pose = Pose::Dash;
+        assert_eq!(dash_signal(&v), 40);
+        assert_eq!(jump_signal(&v), 0);
+    }
+
+    fn match_at(phase: MatchPhase, phase_since: u32) -> MatchView {
+        MatchView {
+            phase,
+            phase_since,
+            round: 1,
+            round_steps_left: 2000,
+            sudden_death: false,
+            last_round_winner: 255,
+        }
+    }
+
+    #[test]
+    fn round_start_and_end_follow_the_phases_once() {
+        use MatchPhase::{Fighting, HitStop, Neutral, Over};
+        let mut marks = MatchMarks::default();
+        let mut seen = |phase, since| match_signals(&match_at(phase, since), &mut marks);
+        assert_eq!(seen(Neutral, 1), (0, 0), "the match starts: no end");
+        assert_eq!(seen(Neutral, 1), (0, 0));
+        assert_eq!(seen(Fighting, 25), (0, 25), "the first round starts");
+        assert_eq!(seen(Fighting, 25), (0, 0), "once");
+        assert_eq!(seen(HitStop, 101), (0, 0));
+        assert_eq!(
+            seen(Fighting, 105),
+            (0, 0),
+            "a hit stop that resumes is no start"
+        );
+        assert_eq!(seen(HitStop, 301), (0, 0));
+        assert_eq!(seen(Neutral, 305), (305, 0), "the round ends");
+        assert_eq!(seen(Neutral, 305), (0, 0), "once");
+        assert_eq!(seen(Fighting, 329), (0, 329), "the next round starts");
+        assert_eq!(seen(HitStop, 501), (0, 0));
+        assert_eq!(seen(Over, 505), (505, 0), "the match ends");
+        assert_eq!(seen(Over, 505), (0, 0));
+    }
+
+    #[test]
+    fn the_winning_touch_is_read_on_the_touched_fighter_only() {
+        let fighter = |touches_left, hit_at| FighterView {
+            action: sb_sim::FighterAction::Neutral,
+            action_since: 0,
+            touches_left,
+            rounds_won: 0,
+            hit_at,
+            parried_at: 0,
+            clashed_at: 0,
+            dash_rest_left: 0,
+            dash_cooldown_max: 60,
+            invincible_left: 0,
+        };
+        // Touch at step 100: the hit stop starts at 101.
+        let stop = match_at(MatchPhase::HitStop, 101);
+        assert_eq!(elimination_signal(&fighter(0, 100), &stop), 100);
+        assert_eq!(
+            elimination_signal(&fighter(1, 100), &stop),
+            0,
+            "not the last"
+        );
+        assert_eq!(
+            elimination_signal(&fighter(0, 40), &stop),
+            0,
+            "an old touch"
+        );
+        let mut sudden = stop;
+        sudden.sudden_death = true;
+        assert_eq!(elimination_signal(&fighter(3, 100), &sudden), 100);
+        assert_eq!(elimination_signal(&fighter(3, 40), &sudden), 0);
+        let over = match_at(MatchPhase::Over, 105);
+        assert_eq!(elimination_signal(&fighter(0, 100), &over), 100);
+        assert_eq!(elimination_signal(&fighter(2, 100), &over), 0);
+        let fighting = match_at(MatchPhase::Fighting, 105);
+        assert_eq!(elimination_signal(&fighter(0, 100), &fighting), 0);
     }
 }

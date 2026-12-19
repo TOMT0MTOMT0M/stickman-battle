@@ -285,7 +285,50 @@ func _dash_signals() -> void:
 	# The generated files are the ones played (art/elevenlabs/README.md); the code sounds are the fallback.
 	for pair in [[_main._sound_player, _main.DASH_REFUSED_SOUND], [_main._hit_player, _main.HIT_SOUND], [_main._parry_player, _main.PARRY_SOUND]]:
 		_check(pair[0].stream.resource_path == pair[1], "the generated sound %s is played" % pair[1])
+	for pair in [[_main._ding_player, _main.DING_SOUND], [_main._elimination_player, _main.ELIMINATION_SOUND],
+			[_main._round_end_player, _main.ROUND_END_SOUND], [_main._round_start_player, _main.ROUND_START_SOUND]]:
+		_check(pair[0].stream.resource_path == pair[1], "the generated sound %s is played" % pair[1])
+	# Movement sounds: one stream that draws one of the variants, pitch +-5 %.
+	for pair in [[_main._jump_player, _main.JUMP_SOUNDS], [_main._landing_player, _main.LANDING_SOUNDS],
+			[_main._dash_player, _main.DASH_SOUNDS]]:
+		var stream: AudioStreamRandomizer = pair[0].stream
+		_check(stream != null and stream.streams_count == pair[1].size(), "all variants of %s are in the stream" % pair[1][0])
+		_check(is_equal_approx(stream.random_pitch, 1.05), "the pitch varies by 5 %%")
+		for i in pair[1].size():
+			_check(stream.get_stream(i).resource_path == pair[1][i], "variant %s" % pair[1][i])
 	await _sound_rules()
+	await _movement_sounds()
+
+
+## One sound per jump, landing and dash, whatever the number of frames or steps.
+func _movement_sounds() -> void:
+	await _fresh(0)
+	_main._jump_sounds_played = 0
+	_main._landing_sounds_played = 0
+	_main._dash_sounds_played = 0
+	_key(KEY_SPACE, true)
+	await _frame()
+	_key(KEY_SPACE, false)
+	await _frames(3)
+	_check(_main._jump_sounds_played == 1, "one jump sound: %d" % _main._jump_sounds_played)
+	await _frame(0.0)
+	await _frame(STEP / 4.0)
+	_check(_main._jump_sounds_played == 1, "several frames for one jump, no second sound")
+	var guard := 0
+	while _main._landing_sounds_played == 0 and guard < 200:
+		guard += 1
+		await _frame()
+	_check(_main._landing_sounds_played == 1, "one landing sound: %d" % _main._landing_sounds_played)
+	await _frames(20)
+	_check(_main._landing_sounds_played == 1 and _main._jump_sounds_played == 1, "nothing else plays")
+	_key(KEY_D, true)
+	await _frames(3)
+	_key(KEY_SHIFT, true)
+	_key(KEY_SHIFT, false)
+	await _frames(10)
+	_key(KEY_D, false)
+	_check(_main._dash_sounds_played == 1, "one dash sound: %d" % _main._dash_sounds_played)
+	_check(_main._refusal_sounds_played == 0, "a good dash is not a refusal")
 
 
 ## Glissade sous la dalle, puis un dash refusé dans une image de `press_delta` secondes. Rend le

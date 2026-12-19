@@ -30,6 +30,7 @@ func _run() -> void:
 	root.add_child(main)
 	await process_frame
 	main.set_process(false)
+	main.silence()
 	var sim: SimDisplay = main._sim
 
 	# Pose, âge et regard sont exposés ; hors partie ou hors joueurs, des valeurs neutres.

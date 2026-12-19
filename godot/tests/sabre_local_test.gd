@@ -124,6 +124,12 @@ func _run() -> void:
 	_check(sim.player_feet_px(0).x > feet0.x, "player 1 moved with the input")
 	_check(sim.player_feet_px(1).x == feet1.x, "player 2 got the empty input")
 	_check(sim.recorded_steps() == 120, "the sabre game is recorded")
+	# The first round starts after the neutral phase (24 steps): one start sound, no end sound.
+	_check(main._round_start_sounds_played == 1, "one start sound: %d" % main._round_start_sounds_played)
+	_check(main._round_end_sounds_played == 0 and main._elimination_sounds_played == 0,
+			"no end of round, no elimination yet")
+	_check(main._round_start_player.stream.resource_path == main.ROUND_START_SOUND,
+			"the start sound is the generated file")
 	sim.test_clear_input()
 
 	# F2 refusé au Sabre, avec un message ; la partie n'est pas touchée.

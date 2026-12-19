@@ -69,6 +69,7 @@ func _run() -> void:
 	root.add_child(main)
 	await process_frame
 	main.set_process(false)
+	main.silence()
 	var sim: SimDisplay = main._sim
 
 	_check(sim.anim_kit_name() == "souple", "the default kit is souple")
@@ -112,6 +113,7 @@ func _run() -> void:
 		# Arrêtée avant son premier dessin (_ready la relance) : sinon une image réelle, de durée
 		# quelconque, ferait avancer la partie d'un nombre de pas qui dépend de la machine.
 		run.set_process(false)
+		run.silence()
 		await process_frame
 		var run_sim: SimDisplay = run._sim
 		run_sim.set_anim_kit("souple" if kit == "switching" else kit)
