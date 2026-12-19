@@ -29,6 +29,23 @@ const FONT_SIZE := 32
 ## Épaisseur de la barre de sélection, à gauche.
 const BAR_WIDTH := 8
 const MARGIN := 16
+## Strength of the bold face (FontVariation.variation_embolden), chosen on captures.
+const BOLD_EMBOLDEN := 0.7
+
+
+static var _bold: Font = null
+
+
+## Bold face of the title screen and the main menu (style guide: rounded bold sans-serif). No font
+## file is allowed in the repository yet (decision pending), so it is the fallback font with an
+## emboldened outline. Only for titles and menu entries: the theme font stays the plain fallback.
+static func bold_font() -> Font:
+	if _bold == null:
+		var variation := FontVariation.new()
+		variation.base_font = ThemeDB.fallback_font
+		variation.variation_embolden = BOLD_EMBOLDEN
+		_bold = variation
+	return _bold
 
 
 static func build() -> Theme:

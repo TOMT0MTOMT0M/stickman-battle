@@ -145,11 +145,11 @@ func _test_catalogue_changes_labels() -> void:
 	var menu := MenuRootScene.instantiate()
 	root.add_child(menu)
 	await process_frame
-	var button: Button = menu.stack().top().get_node("Box/Open")
+	var button: Label = menu.stack().top().get_node("Prompt")
 	var before := button.atr(button.text)
 	TranslationServer.set_locale("xx")
 	var after := button.atr(button.text)
-	_check(before != after and after == changed["LAUNCH_OPEN_TEST"], "the test catalogue changes the button label (%s -> %s)" % [before, after])
+	_check(before != after and after == changed["TITLE_PRESS_ANY_KEY"], "the test catalogue changes the prompt label (%s -> %s)" % [before, after])
 	# A missing key shows itself: the test sees it through has_key, not on screen.
 	_check(not MenuText.has_key(&"NO_SUCH_KEY"), "a missing key is detected")
 	TranslationServer.set_locale(MenuText.LOCALE)

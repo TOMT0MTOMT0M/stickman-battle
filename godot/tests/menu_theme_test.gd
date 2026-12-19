@@ -126,7 +126,40 @@ func _run() -> void:
 		for name in theme.get_font_list(type):
 			_check(theme.get_font(name, type) == font, "font %s/%s is not the theme font" % [type, name])
 
+	_no_stray_colors()
+
 	if _failed:
 		printerr("menu theme test FAILED")
 	else:
 		print("menu theme test ok: %d colors, font size %d" % [colors.size(), theme.default_font_size])
+
+
+## Spec 008 task 15: the screens and widgets take their colours from the theme (or the bridge, for
+## the player colour). A colour literal outside the theme is refused, except the three bands of
+## the language flag (a flag, not a colour with a meaning in the game).
+const COLOR_LITERAL_ALLOWED := ["res://menus/menu_theme.gd", "res://menus/menu_flag.gd"]
+
+
+func _no_stray_colors() -> void:
+	var regex := RegEx.create_from_string('Color\\(|"#[0-9A-Fa-f]{6}"')
+	var scanned := 0
+	for path in _menu_files("res://menus"):
+		scanned += 1
+		if path in COLOR_LITERAL_ALLOWED:
+			continue
+		_check(regex.search(FileAccess.get_file_as_string(path)) == null,
+				"%s holds a colour literal: use a MenuTheme constant" % path)
+	_check(scanned >= 10, "colour scan found the menu files (%d)" % scanned)
+	# The test bites: the flag does hold literals.
+	_check(regex.search(FileAccess.get_file_as_string("res://menus/menu_flag.gd")) != null,
+			"guard: the colour scan sees the flag literals")
+
+
+func _menu_files(dir: String) -> Array[String]:
+	var out: Array[String] = []
+	for file in DirAccess.get_files_at(dir):
+		if file.get_extension() in ["gd", "tscn"]:
+			out.append(dir + "/" + file)
+	for sub in DirAccess.get_directories_at(dir):
+		out.append_array(_menu_files(dir + "/" + sub))
+	return out

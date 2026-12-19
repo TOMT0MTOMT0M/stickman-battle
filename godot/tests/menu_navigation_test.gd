@@ -128,10 +128,9 @@ func _back_and_edges() -> void:
 	var menu := await _open_menu()
 	var stack: Node = menu.stack()
 	_check(stack.ids() == [MenuScreens.ROOT], "the menu opens on the root screen")
-	# Opening the test screen goes through the root screen's button.
-	menu.stack().top().get_node("Box/Open").pressed.emit()
+	menu.push(&"placeholder")
 	await process_frame
-	_check(stack.ids() == [MenuScreens.ROOT, &"placeholder"], "the root button opens a screen")
+	_check(stack.ids() == [MenuScreens.ROOT, &"placeholder"], "a screen opens above the root")
 	var screen: Control = stack.top()
 	var first: Control = screen.get_node("Box/One")
 	var last: Control = screen.get_node("Box/Two")
@@ -146,7 +145,7 @@ func _back_and_edges() -> void:
 	# Back.
 	await _tap(&"ui_cancel")
 	_check(stack.ids() == [MenuScreens.ROOT], "ui_cancel closes the top screen")
-	_check(_focus() == stack.top().get_node("Box/Open"), "the root screen has its focus back")
+	_check(_focus() == stack.top().initial_focus(), "the root screen has its focus back")
 	await _tap(&"ui_cancel")
 	_check(stack.ids() == [MenuScreens.ROOT] and _focus() != null, "ui_cancel on the root does nothing")
 	# Depth: back reaches the root in at most depth - 1 presses.
@@ -172,7 +171,8 @@ func _reachability() -> void:
 		await process_frame
 		var screen: Control = menu.stack().top()
 		var start: Control = _focus()
-		_check(start != null and screen.is_ancestor_of(start), "%s: a control of the screen has the focus" % id)
+		_check(start != null and (screen.is_ancestor_of(start) or start == screen),
+				"%s: a control of the screen has the focus" % id)
 		var seen := {start: true}
 		var queue: Array[Control] = [start]
 		while not queue.is_empty():
@@ -240,8 +240,7 @@ func _one_press_one_action() -> void:
 	# Accept still held when a screen opens: nothing is validated in the new screen.
 	stack.pop()
 	await process_frame
-	var launch_button: Control = stack.top().get_node("Box/Open")
-	_check(_focus() == launch_button, "the root button has the focus")
+	_check(_focus() == stack.top().initial_focus(), "the root screen has the focus")
 	_key(KEY_ENTER, true)
 	var next: Control = menu.push(&"placeholder")
 	await process_frame
