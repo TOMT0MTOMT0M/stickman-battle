@@ -32,6 +32,7 @@ const RefusalSound := preload("res://refusal_sound.gd")
 const SabreSounds := preload("res://sabre_sounds.gd")
 const SabreHud := preload("res://sabre_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
+const Launch := preload("res://launch.gd")
 
 var _sim := SimDisplay.new()
 var _zoom: float = SimDisplay.display_zoom()
@@ -102,6 +103,8 @@ var _steam_label := Label.new()
 ## Vrai si le menu a posé son propre SimDisplay dans cette scène (tâche 6 de la spec 008) :
 ## alors cette scène ne rouvre pas le menu. Faux tant que le menu ne lance pas de partie.
 var _adopted := false
+## Ce que le lancement du menu a rendu (dictionnaire de `Launch`), posé par `adopt_display`.
+var _launch := {}
 
 
 ## `--menu` ouvre le menu à la place de la partie directe. Les arguments de lancement
@@ -115,6 +118,16 @@ static func _wants_menu(args: PackedStringArray) -> bool:
 				print("--menu ignored: %s starts the game directly" % arg)
 				return false
 	return true
+
+
+## Le menu a lancé la partie sur `display` (un SimDisplay déjà démarré par `Launch`) et le donne
+## à cette scène, AVANT `add_child` (ADR 0018, point 3). `launch` est le dictionnaire rendu par
+## `Launch`. Cette scène ne relance alors rien : ni partie locale, ni `--track`, ni `--duel`,
+## ni `--room`.
+func adopt_display(display: SimDisplay, launch: Dictionary) -> void:
+	_sim = display
+	_adopted = true
+	_launch = launch
 
 
 func _ready() -> void:
@@ -176,12 +189,16 @@ func _ready() -> void:
 	hud.add_child(_online_hud)
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_bands.color = BACKGROUND
-	_start_game(0)
 	_show_box = "--box" in OS.get_cmdline_user_args()
-	if "--track" in OS.get_cmdline_user_args():
-		_start_game(1)
-	_start_duel_from_arguments(OS.get_cmdline_user_args())
-	_start_room_from_arguments(OS.get_cmdline_user_args())
+	if _adopted:
+		_after_new_game()
+		_show_adopted_launch()
+	else:
+		_start_game(0)
+		if "--track" in OS.get_cmdline_user_args():
+			_start_game(1)
+		_start_duel_from_arguments(OS.get_cmdline_user_args())
+		_start_room_from_arguments(OS.get_cmdline_user_args())
 	_choose_anim_kit_from_arguments(OS.get_cmdline_user_args())
 	_configure_report_from_arguments(OS.get_cmdline_user_args())
 	# Pour voir l'écran d'erreur : la simulation panique exprès au premier pas.
@@ -209,7 +226,7 @@ func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 	if mode != "udp":
 		_duel_refused("--duel=%s : --duel=udp ou --duel=steam est attendu" % mode)
 		return false
-	var result := _sim.start_duel_udp(_argument(args, "slot"), _argument(args, "local"),
+	var result := Launch.duel_udp(_sim, _argument(args, "slot"), _argument(args, "local"),
 			_argument(args, "peer"))
 	if not result["ok"]:
 		_duel_refused(result["message"])
@@ -223,13 +240,11 @@ func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 ## Duel par Steam (critère 55). L'identifiant Steam du joueur local reste affiché en haut à droite
 ## (`_steam_label`) et part dans la sortie : c'est lui que l'autre joueur doit taper.
 func _start_steam_duel(peer: String) -> bool:
-	var result := _sim.start_duel_steam(peer)
+	var result := Launch.duel_steam(_sim, peer)
 	if not result["ok"]:
 		_duel_refused(result["message"])
 		return false
-	_steam_label.text = "Votre identifiant Steam : %s" % result["steam_id"]
-	_steam_label.visible = true
-	print(_steam_label.text)
+	_show_steam_id(result["steam_id"])
 	print(result["message"])
 	if not result["duel"]:
 		# Pas de duel : le message reste affiché tant que le jeu tourne.
@@ -261,7 +276,7 @@ func _start_room_from_arguments(args: PackedStringArray) -> bool:
 	if mode != "udp":
 		_room_refused("--room=%s : --room=udp ou --room=steam est attendu" % mode)
 		return false
-	var result := _sim.start_room_udp(_argument(args, "slot"), _argument(args, "local"),
+	var result := Launch.room_udp(_sim, _argument(args, "slot"), _argument(args, "local"),
 			_argument(args, "peers"))
 	if not result["ok"]:
 		_room_refused(result["message"])
@@ -274,13 +289,11 @@ func _start_room_from_arguments(args: PackedStringArray) -> bool:
 
 ## Groupe par Steam (même présentation que le duel : l'identifiant du joueur local reste affiché).
 func _start_steam_room(ids: String, ids_file: String) -> bool:
-	var result := _sim.start_room_steam(ids, ids_file)
+	var result := Launch.room_steam(_sim, ids, ids_file)
 	if not result["ok"]:
 		_room_refused(result["message"])
 		return false
-	_steam_label.text = "Votre identifiant Steam : %s" % result["steam_id"]
-	_steam_label.visible = true
-	print(_steam_label.text)
+	_show_steam_id(result["steam_id"])
 	print(result["message"])
 	_show_notice(result["message"])
 	if not result["duel"]:
@@ -288,6 +301,24 @@ func _start_steam_room(ids: String, ids_file: String) -> bool:
 		return false
 	_after_new_game()
 	return true
+
+
+## L'identifiant Steam du joueur local, en haut à droite, et dans la sortie.
+func _show_steam_id(steam_id: String) -> void:
+	_steam_label.text = "Votre identifiant Steam : %s" % steam_id
+	_steam_label.visible = true
+	print(_steam_label.text)
+
+
+## Partie lancée par le menu : son message (comme après un lancement par argument) en avis et
+## dans la sortie, et l'identifiant Steam s'il y en a un.
+func _show_adopted_launch() -> void:
+	if not str(_launch.get("steam_id", "")).is_empty():
+		_show_steam_id(_launch["steam_id"])
+	var message := str(_launch.get("message", ""))
+	if not message.is_empty():
+		print(message)
+		_show_notice(message)
 
 
 func _room_refused(message: String) -> void:
@@ -381,8 +412,9 @@ func _argument(args: PackedStringArray, name: String) -> String:
 
 ## Nouvelle partie sur `arena`. Cadre et solides ne sont relus qu'ici (ADR 0006, section 4).
 func _start_game(arena: int) -> void:
-	if not _sim.start(1, 1, arena):
-		push_error("SimDisplay.start refused its parameters")
+	var result := Launch.sandbox(_sim, arena)
+	if not result["ok"]:
+		push_error(result["message"])
 		return
 	_arena = arena
 	_read_arena()
@@ -484,7 +516,7 @@ func _input(event: InputEvent) -> void:
 				_show_notice(result["message"])
 		elif event.physical_keycode == KEY_F4 and not _crashed:
 			# Sabre local, ou retour au bac à sable : le pont décide, ici on relit et on affiche.
-			var result := _sim.toggle_sabre()
+			var result := Launch.sabre_local(_sim)
 			_show_notice(result["message"])
 			if result["ok"]:
 				_after_new_game()
