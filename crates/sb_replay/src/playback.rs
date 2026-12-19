@@ -157,6 +157,12 @@ impl<G: MiniGame> Playback<G> {
         self.game
     }
 
+    /// The replay, without copying it; the game is dropped. Lets a reader start again from
+    /// step 0 on the same replay (ADR 0017, `Ghost`).
+    pub fn into_replay(self) -> Replay {
+        self.replay
+    }
+
     /// Steps played, 0 before the first.
     pub fn step(&self) -> u32 {
         self.step
