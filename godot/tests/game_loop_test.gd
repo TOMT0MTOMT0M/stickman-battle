@@ -282,6 +282,9 @@ func _dash_signals() -> void:
 	_key(KEY_D, false)
 
 	_check(RefusalSound().data.size() > 1000, "the sound is made by the code")
+	# The generated files are the ones played (art/elevenlabs/README.md); the code sounds are the fallback.
+	for pair in [[_main._sound_player, _main.DASH_REFUSED_SOUND], [_main._hit_player, _main.HIT_SOUND], [_main._parry_player, _main.PARRY_SOUND]]:
+		_check(pair[0].stream.resource_path == pair[1], "the generated sound %s is played" % pair[1])
 	await _sound_rules()
 
 

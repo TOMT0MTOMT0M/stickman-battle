@@ -23,3 +23,7 @@ art/nanobanana/generation-log.jsonl
 # Système
 .DS_Store
 Thumbs.db
+
+# Sons générés (on ne versionne que les choix, dans godot/sons/)
+art/elevenlabs/out/
+art/elevenlabs/generation-log.jsonl

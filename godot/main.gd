@@ -30,6 +30,11 @@ const GRID_STEP_PX := 200.0
 const StickmanDraw := preload("res://stickman_draw.gd")
 const RefusalSound := preload("res://refusal_sound.gd")
 const SabreSounds := preload("res://sabre_sounds.gd")
+## Sons provisoires générés avec ElevenLabs (art/elevenlabs/README.md) ; sans le fichier, le son
+## produit par le code reste en place.
+const HIT_SOUND := "res://sons/touche.wav"
+const PARRY_SOUND := "res://sons/parade.wav"
+const DASH_REFUSED_SOUND := "res://sons/dash_refuse.wav"
 const SabreHud := preload("res://sabre_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
 const Launch := preload("res://launch.gd")
@@ -144,11 +149,11 @@ func _ready() -> void:
 			orphan.free()
 		get_tree().change_scene_to_file.call_deferred("res://menus/menu_root.tscn")
 		return
-	_sound_player.stream = RefusalSound.make()
+	_sound_player.stream = _sound_or(DASH_REFUSED_SOUND, RefusalSound.make())
 	add_child(_sound_player)
-	_hit_player.stream = SabreSounds.make_hit()
+	_hit_player.stream = _sound_or(HIT_SOUND, SabreSounds.make_hit())
 	add_child(_hit_player)
-	_parry_player.stream = SabreSounds.make_parry()
+	_parry_player.stream = _sound_or(PARRY_SOUND, SabreSounds.make_parry())
 	add_child(_parry_player)
 	var hud := CanvasLayer.new()
 	hud.layer = 15
@@ -625,3 +630,10 @@ func _draw() -> void:
 ## d'un dash refusé (cas limites « Dash »).
 func _bar_color(slot: int, flashing: bool) -> Color:
 	return FLASH_GRAY if flashing else _sim.slot_color(slot)
+
+
+## Le fichier son importé s'il existe, sinon le son de secours produit par le code.
+func _sound_or(path: String, fallback: AudioStream) -> AudioStream:
+	if ResourceLoader.exists(path):
+		return load(path)
+	return fallback

@@ -1,0 +1,2 @@
+Sons provisoires generes avec elevenlabs.io (plan gratuit) : usage non commercial seulement.
+Ne pas les mettre dans une version Steam : voir art/elevenlabs/README.md.
