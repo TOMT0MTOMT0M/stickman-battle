@@ -150,6 +150,7 @@ func _ready() -> void:
 	if "--track" in OS.get_cmdline_user_args():
 		_start_game(1)
 	_start_duel_from_arguments(OS.get_cmdline_user_args())
+	_start_room_from_arguments(OS.get_cmdline_user_args())
 	_choose_anim_kit_from_arguments(OS.get_cmdline_user_args())
 	# Pour voir l'écran d'erreur : la simulation panique exprès au premier pas.
 	if "--provoke-panic" in OS.get_cmdline_user_args():
@@ -206,6 +207,61 @@ func _start_steam_duel(peer: String) -> bool:
 	_show_notice(result["message"])
 	_after_new_game()
 	return true
+
+
+## Groupe de 2 à 8 joueurs en ligne, avec le bac à sable comme jeu (spec 006, critère 37), après
+## `--` : `--room=udp --slot=<n> --local=<ip:port> --peers=<ip:port>,<ip:port>,...` sur un PC
+## (`--peers` : les adresses de tous les joueurs, la vôtre comprise, dans l'ordre des
+## emplacements, la même liste sur chaque instance), ou `--room=steam --ids=<id>,<id>,...` /
+## `--ids-file=<fichier>` entre plusieurs PC (`--room=steam` seul donne l'identifiant Steam du
+## joueur). Comme pour le duel : ce script lit les arguments et les passe au pont, qui vérifie
+## tout et décide ; un refus laisse le jeu local. Rend vrai si la partie est lancée.
+func _start_room_from_arguments(args: PackedStringArray) -> bool:
+	var mode := _argument(args, "room")
+	if mode.is_empty():
+		for arg in args:
+			if arg == "--room" or arg == "--room=":
+				_room_refused("--room sans valeur : --room=udp ou --room=steam est attendu")
+				return false
+		return false
+	if mode == "steam":
+		return _start_steam_room(_argument(args, "ids"), _argument(args, "ids-file"))
+	if mode != "udp":
+		_room_refused("--room=%s : --room=udp ou --room=steam est attendu" % mode)
+		return false
+	var result := _sim.start_room_udp(_argument(args, "slot"), _argument(args, "local"),
+			_argument(args, "peers"))
+	if not result["ok"]:
+		_room_refused(result["message"])
+		return false
+	_show_notice(result["message"])
+	print(result["message"])
+	_after_new_game()
+	return true
+
+
+## Groupe par Steam (même présentation que le duel : l'identifiant du joueur local reste affiché).
+func _start_steam_room(ids: String, ids_file: String) -> bool:
+	var result := _sim.start_room_steam(ids, ids_file)
+	if not result["ok"]:
+		_room_refused(result["message"])
+		return false
+	_steam_label.text = "Votre identifiant Steam : %s" % result["steam_id"]
+	_steam_label.visible = true
+	print(_steam_label.text)
+	print(result["message"])
+	_show_notice(result["message"])
+	if not result["duel"]:
+		_notice_until_ms = 1 << 62
+		return false
+	_after_new_game()
+	return true
+
+
+func _room_refused(message: String) -> void:
+	var text := "Partie en ligne refusée, jeu local : %s" % message
+	_show_notice(text)
+	printerr(text)
 
 
 func _duel_refused(message: String) -> void:

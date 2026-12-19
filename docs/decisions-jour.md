@@ -233,3 +233,23 @@ Touche au pas 100 : arrêt sur image aux pas 101 à 104, reprise au pas 105 sans
 | Limites (H) gardées telles quelles (1 %, 5 %, 64 Kio/s, 2 ms) | Spec 006, critères 24 et 28 ; question T5 | Les resserrer après la mesure sur le Roi |
 
 Jamais mesuré : le Roi, le ping, le débit réel en UDP ou par Steam, plus de 2 PC.
+
+# Spec 006, tâche 20 : lancement et textes à N, 19 décembre 2026, en autonomie
+
+**Sur le bac à sable** (le Roi n'existe pas), réglages `SessionSettings::group()`. Pont : `sb_godot/src/room.rs`, `online_texts.rs`, `online_hud.gd`, `main.gd`. Test Godot : `godot/tests/room_udp_test.gd` (3 hôtes UDP). Wording provisoire, en français, gris, jamais rouge-orangé ni jaune.
+
+| Point | Choix technique provisoire | Alternative |
+|---|---|---|
+| Arguments UDP | `--room=udp --slot=<n> --local=<ip:port> --peers=<ip:port>,<ip:port>,...` : `--peers` liste les adresses de **tous** les joueurs, la vôtre comprise, dans l'ordre des emplacements, la même sur chaque instance ; `--local` doit être `peers[slot]` (sinon refus au lancement). Boucle locale seulement, 2 à 8 adresses distinctes de même famille, graine fixe | `--peers` sans soi-même (les N − 1 autres, l'emplacement étant donné par `--slot`) : une liste différente par instance, plus de risques d'erreur |
+| Arguments Steam | `--room=steam --ids=<liste>` ou `--ids-file=<fichier>` (un identifiant par ligne, `#` commentaire), les deux ensemble refusés ; `--room=steam` seul affiche l'identifiant ; forme de chaque identifiant vérifiée comme au duel ; sans la feature `steam`, même refus que le duel | Un seul argument `--ids` (fichier si le texte existe comme chemin) |
+| Textes de groupe à partir de | 3 joueurs. Un groupe de 2 lancé par `--room` garde les textes du duel (forfait compris) : à 2, la fin par déconnexion est un forfait (`Session::status`) | Textes de groupe dès 2 |
+| Synchronisation | « Synchronisation : n sur N−1 prêts. » puis « Manque : J3. » / « Manquent : J2, J5 et J7. » (J1 à J8 = emplacement + 1) | Barre ou liste d'états par joueur |
+| Attente | Fenêtre pleine : « En attente de J3 et J6. » (`waiting_for`). Interruption : « Connexion interrompue : la partie est en pause. / On attend J3. Fin de la partie pour tout le groupe dans n s si la connexion ne revient pas. » (`interrupted`, sinon l'emplacement de l'état) | Ne rien écrire avant l'interruption (la fenêtre pleine peut clignoter) |
+| Déconnexion | « J2 est déconnecté : la partie est terminée pour tout le groupe. » (« J2 et J3 sont déconnectés… »), d'après `disconnected()`. Ni « forfait » ni « la partie continue », aucune teinte de vainqueur | Texte d'écran d'erreur |
+| Échéance de synchronisation | « Erreur de la partie en ligne : la synchronisation n'a pas abouti en 30 s : J3 et J6 n'ont pas répondu » (remplace la ligne provisoire de la tâche 7 ; le duel garde la sienne) | — |
+| Désynchronisation | « …les machines du groupe ne calculent plus la même partie (contrôle du pas n). Cause possible : la liste des joueurs (identifiants ou adresses) n'est pas la même sur toutes les machines. » Plus d'« adversaire » | Détecter la liste différente au lancement (échange d'une empreinte de la liste, ADR 0014, conséquences) |
+| Ping | Ligne principale « Ping max : 12 ms » (« — », « < 1 ms » comme le duel) et une ligne par pair sous elle (« J2 : 12 ms », « J3 : — », « J5 : déconnecté »), en gris ; avertissement au-dessus de 150 ms sur le maximum | Colorer le nom du pair avec sa couleur de l'ADR 0005 |
+| Lecture du groupe | `OnlineLoop` relit `sync_progress`, `peers`, `waiting_for`, `interrupted`, `disconnected` à chaque image d'un groupe (dès la création) | Les lire seulement à l'affichage |
+
+Pas dans la CI : `godot/tests/room_udp_test.gd` n'est pas dans la liste de `scripts/ci/godot-smoke.sh`, et la CI n'a pas été modifiée (consigne). À ajouter par une tâche qui a le droit de toucher le script, avec le même `timeout` que `duel_udp_test.gd`.
+

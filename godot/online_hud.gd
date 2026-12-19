@@ -1,5 +1,5 @@
 extends Node2D
-## Ce que le duel en ligne affiche en plus du jeu (spec 003, critères 48 et 49) : le ping en
+## Ce que la partie en ligne affiche en plus du jeu (spec 003, critères 48 et 49) : le ping en
 ## haut à droite, son avertissement, et le texte d'état au milieu (synchronisation, pause avant
 ## forfait, victoire par forfait). Tout vient de SimDisplay.online_hud()
 ## (crates/sb_godot/src/online_texts.rs) : ici on ne fait que placer du texte. Rien n'est dessiné
@@ -26,6 +26,11 @@ func _draw() -> void:
 	if hud["ping_warning"]:
 		draw_string(font, Vector2(size.x - 832.0, 84.0), hud["ping_warning_text"],
 				HORIZONTAL_ALIGNMENT_RIGHT, 800.0, 26, TEXT)
+	# Dans un groupe : le ping de chaque pair sous le ping maximal, une ligne par pair, en gris.
+	var peers: String = hud.get("peers", "")
+	if not peers.is_empty():
+		draw_multiline_string(font, Vector2(size.x - 432.0, 176.0), peers,
+				HORIZONTAL_ALIGNMENT_RIGHT, 400.0, 22, -1, DIM)
 	var banner: String = hud["banner"]
 	if not banner.is_empty():
 		var slot: int = hud["banner_slot"]

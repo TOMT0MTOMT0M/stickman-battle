@@ -14,6 +14,7 @@ use crate::input_reader::InputReader;
 use crate::online_loop::OnlineStatus;
 use crate::online_texts;
 use crate::recording;
+use crate::room;
 use crate::sabre_display;
 use crate::skeleton;
 use crate::view::{self, Px, PxRect};
@@ -406,15 +407,35 @@ impl SimDisplay {
     #[func]
     fn start_duel_steam(&mut self, peer: GString) -> VarDictionary {
         let result = duel_steam::start_steam(&mut self.host, &peer.to_string());
-        let started = result.as_ref().ok().cloned();
-        if started.as_ref().is_some_and(|s| s.duel) {
+        self.steam_outcome(result)
+    }
+
+    /// Lance un groupe de 2 à 8 joueurs en UDP sur la boucle locale, avec le bac à sable comme jeu
+    /// (`--room=udp --slot --local --peers`, spec 006 critère 37, `room.rs`) : les trois textes de
+    /// la ligne de commande, tels quels. `peers` liste les adresses de tous les joueurs, dans
+    /// l'ordre des emplacements. Même retour et mêmes garanties que `start_duel_udp`.
+    #[func]
+    fn start_room_udp(&mut self, slot: GString, local: GString, peers: GString) -> VarDictionary {
+        let result = room::start_udp(
+            &mut self.host,
+            &slot.to_string(),
+            &local.to_string(),
+            &peers.to_string(),
+        );
+        if result.is_ok() {
             self.provoke_panic = false;
         }
-        let mut d = outcome(result.map(|s| s.message));
-        d.set("duel", started.as_ref().is_some_and(|s| s.duel));
-        let id = started.map_or(String::new(), |s| s.local_id.0.to_string());
-        d.set("steam_id", &GString::from(&id).to_variant());
-        d
+        outcome(result)
+    }
+
+    /// Lance un groupe par Steam (`--room=steam --ids=<liste>` ou `--ids-file=<fichier>`, spec 006
+    /// critère 37, `room.rs`), ou, sans liste, initialise Steam pour donner l'identifiant du joueur
+    /// local. Même retour que `start_duel_steam` : `ok`, `message`, `duel` (vrai si la partie
+    /// locale est remplacée) et `steam_id`.
+    #[func]
+    fn start_room_steam(&mut self, ids: GString, ids_file: GString) -> VarDictionary {
+        let result = room::start_steam(&mut self.host, &ids.to_string(), &ids_file.to_string());
+        self.steam_outcome(result)
     }
 
     /// Vrai si ce binaire est compilé avec la feature `steam`.
@@ -464,14 +485,21 @@ impl SimDisplay {
     /// ligne : `online` (bool), `ping` (texte, « Ping : — » sans mesure), `ping_warning` (bool :
     /// plus de 150 ms) et `ping_warning_text` (vide sans avertissement), `banner` (synchronisation, pause avant forfait,
     /// victoire par forfait ; vide en jeu) et `banner_slot` (joueur dont la couleur teinte le
-    /// texte, -1 sinon). Les erreurs ont leur écran : `failure_message`.
+    /// texte, -1 sinon). Dans un groupe (3 joueurs ou plus), `ping` est le ping maximal, `peers`
+    /// donne une ligne par pair (« J2 : 12 ms »), et le texte est celui du groupe ; `peers` est
+    /// vide au duel. Les erreurs ont leur écran : `failure_message`.
     #[func]
     fn online_hud(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
         let (Some(status), Some(online)) = (self.host.online_status(), self.host.online()) else {
             return d;
         };
-        let hud = online_texts::hud(&status, online.local_slot(), online.ping_ms());
+        let hud = online_texts::hud_for(
+            &status,
+            online.local_slot(),
+            online.ping_ms(),
+            online.group_view(),
+        );
         d.set("online", true);
         d.set("ping", &GString::from(&hud.ping).to_variant());
         d.set("ping_warning", hud.warning.is_some());
@@ -481,6 +509,7 @@ impl SimDisplay {
         );
         d.set("banner", &GString::from(&hud.banner.text).to_variant());
         d.set("banner_slot", hud.banner.slot.map_or(-1, |s| s as i64));
+        d.set("peers", &GString::from(&hud.peers.join("\n")).to_variant());
         d
     }
 
@@ -1058,6 +1087,20 @@ impl SimDisplay {
 }
 
 impl SimDisplay {
+    /// Le dictionnaire rendu à Godot par un lancement Steam (duel ou groupe) : `ok`, `message`,
+    /// `duel` (une partie en ligne a remplacé la partie locale) et `steam_id`.
+    fn steam_outcome(&mut self, result: Result<duel_steam::SteamStarted, String>) -> VarDictionary {
+        let started = result.as_ref().ok().cloned();
+        if started.as_ref().is_some_and(|s| s.duel) {
+            self.provoke_panic = false;
+        }
+        let mut d = outcome(result.map(|s| s.message));
+        d.set("duel", started.as_ref().is_some_and(|s| s.duel));
+        let id = started.map_or(String::new(), |s| s.local_id.0.to_string());
+        d.set("steam_id", &GString::from(&id).to_variant());
+        d
+    }
+
     /// La partie, tant qu'elle existe (plus aucune après une panique).
     fn game(&self) -> Option<&Game> {
         self.host.game()
