@@ -1,0 +1,27 @@
+extends "res://menus/menu_screen.gd"
+## Title screen (mock-up 09, spec 008 task 15): the logo and "press any key". Any new key press,
+## gamepad button or mouse click opens the main menu, once. A key held since before the screen
+## opened sends only echoes, which are ignored. Back (ui_cancel) does nothing here and does not
+## count as "any key" either.
+
+const MenuTheme := preload("res://menus/menu_theme.gd")
+
+@onready var _prompt: Label = $Prompt
+
+
+func _ready() -> void:
+	_prompt.add_theme_font_override("font", MenuTheme.bold_font())
+	_prompt.add_theme_font_size_override("font_size", 44)
+
+
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or not _is_fresh_press(event) or event.is_action(&"ui_cancel"):
+		return
+	get_viewport().set_input_as_handled()
+	menu.push(&"main_menu")
+
+
+static func _is_fresh_press(event: InputEvent) -> bool:
+	if event is InputEventKey:
+		return event.pressed and not event.echo
+	return (event is InputEventJoypadButton or event is InputEventMouseButton) and event.pressed

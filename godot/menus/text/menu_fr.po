@@ -24,3 +24,46 @@ msgstr "Un (provisoire)"
 #. PROVISOIRE
 msgid "PLACEHOLDER_TWO"
 msgstr "Deux (provisoire)"
+
+# Le nom n'est pas définitif : marque à vérifier.
+#. PROVISOIRE
+msgid "GAME_NAME"
+msgstr "SKILLSTICK"
+
+msgid "TITLE_PRESS_ANY_KEY"
+msgstr "APPUIE SUR UNE TOUCHE"
+
+msgid "MAIN_ONLINE"
+msgstr "JOUER EN LIGNE"
+
+msgid "MAIN_SOLO"
+msgstr "SOLO"
+
+msgid "MAIN_PROFILE"
+msgstr "PROFIL"
+
+msgid "MAIN_PASS"
+msgstr "PASS"
+
+msgid "MAIN_OPTIONS"
+msgstr "OPTIONS"
+
+# Version clavier seulement : le suivi du dernier appareil est la tâche 5.
+msgid "MAIN_HELP_KEYBOARD"
+msgstr "[Entrée] VALIDER   [Échap] RETOUR"
+
+# Le nom du joueur viendra du profil.
+#. PROVISOIRE
+msgid "MAIN_CARD_NAME"
+msgstr "JOUEUR"
+
+#. PROVISOIRE
+msgid "COMING_SOON_TITLE"
+msgstr "À VENIR"
+
+#. PROVISOIRE
+msgid "COMING_SOON_TEXT"
+msgstr "Cette rubrique n'est pas encore disponible."
+
+msgid "COMING_SOON_BACK"
+msgstr "RETOUR"

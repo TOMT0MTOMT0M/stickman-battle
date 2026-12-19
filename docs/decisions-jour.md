@@ -337,3 +337,19 @@ Mécanismes de Godot 4.7.2 marqués « à vérifier » par l'ADR 0018 (point 6),
 - **Texte du pont non traduit** : `auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED` marche (`MenuText.show_raw`). Le test l'essaie avec un texte égal à une clé. La tâche 7 s'en sert pour les refus du pont.
 - **Clé absente** : Godot affiche la clé en silence. Le test la voit par `MenuText.has_key` (et refuse toute clé d'écran absente du catalogue).
 - **Une fois (hors tâche)** : au premier lancement de `godot-smoke.sh` sur un worktree sans `godot/.godot`, `playback_test.gd` n'a pas fini en 18 minutes ; interrompu, relancé seul puis le smoke complet : verts. Non expliqué.
+
+## 19 décembre 2026 : menus, tâches 15 et 16 (écran titre et menu principal), d'après les maquettes 09 et 10
+
+Lancé par Tom à partir des maquettes, sans attendre Hugo. Choix non évidents :
+
+- **Police** : aucun fichier de police. Gras = `FontVariation` sur la police de repli avec `variation_embolden = 0.7` (`MenuTheme.bold_font()`), retenu après capture : le rendu est net et proche des maquettes. `SystemFont` écarté : le rendu dépendrait de la machine. Le gras ne sert qu'au logo, à « APPUIE SUR UNE TOUCHE », aux entrées du menu, au nom de la carte et au titre de « à venir » ; la police du thème reste la police de repli simple.
+- **Sélection plus grande** : par écran, pas par thème. Au focus, le bouton passe de 56 à 76 px (`add_theme_font_size_override`). Les lignes ont une hauteur minimale fixe (108 px, marges verticales des styles mises à 0 pour ces boutons) : la liste ne bouge pas quand la sélection change (le test le mesure).
+- **Survol souris** : donne le focus (`mouse_entered` → `grab_focus`). Un seul aspect pour souris, clavier et manette ; le style `hover` du thème (aplat) est remplacé par celui de `normal` sur ces boutons.
+- **« N'importe quelle touche »** (écran titre) : nouvel appui de touche (pas d'écho), bouton de manette ou clic. Retour (`ui_cancel`, touche Échap comprise) ne compte pas : la spec dit que Retour ne fait rien sur l'écran titre. Les mouvements de stick ne comptent pas (dérive). L'événement est consommé : il ne valide rien dans le menu qui s'ouvre.
+- **Logo** : texte gras où le premier « I » est un stickman de face, bras le long du corps, tracé avec `StickmanDraw.stroke` (le squelette du jeu est de profil : il ne se lit pas comme un « I »). Le nom `GAME_NAME` (« SKILLSTICK ») est PROVISOIRE dans le catalogue.
+- **Stickman du menu** : `SimDisplay.preview_skeleton` (pose Idle), tracé par `StickmanDraw.draw_skeleton`, couleur du joueur 0 (cyan, ADR 0005, via `menu_player.gd`). La pose du jeu est de profil et sans mouvement : la maquette montre une marche et un bandeau (cosmétique), non repris.
+- **Couleurs** : celles du thème, plus la couleur du joueur (stickman, silhouette de la carte) et les trois bandes du drapeau (`menu_flag.gd`, seul fichier du menu avec des littéraux de couleur hors thème : le rouge du drapeau n'est pas le rouge-orangé du danger). `menu_theme_test` refuse maintenant tout littéral de couleur dans `godot/menus/` sauf `menu_theme.gd` et `menu_flag.gd`.
+- **Barre d'aide** : version clavier seulement (« [Entrée] VALIDER   [Échap] RETOUR »). Le suivi du dernier appareil est la tâche 5.
+- **Grille** : cellules de 160 × 180 px (12 × 6 sur 1920 × 1080), traits en tirets et repères carrés ou en losange, dans `menu_background.gd` (nœud de fond de `MenuRoot`, remplace le `ColorRect`). Couleur `BORDER` du thème.
+- **Pile** : la racine est `title` ; `launch` (JOUER EN LIGNE) et `placeholder` restent provisoires. SOLO, PROFIL, PASS et OPTIONS ouvrent `coming_soon` avec `{"section": clé du catalogue}`.
+- **Test ajouté** : `godot/tests/menu_title_test.gd` (hors `godot-smoke.sh` et CI, comme les autres tests de menus).
