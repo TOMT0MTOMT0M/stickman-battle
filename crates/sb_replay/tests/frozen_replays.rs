@@ -16,7 +16,9 @@
 //! match. Depuis la spec 005 (tâche 4), plus de bloc ni de feinte : une seule garde. Depuis la
 //! tâche 5, plus de replacement après une touche : le joueur touché est invincible 30 pas, et le
 //! script le traverse (une attaque sans effet sur l'invincible, puis l'attente de la fin de
-//! l'invincibilité avant chaque nouvelle touche).
+//! l'invincibilité avant chaque nouvelle touche). Depuis la tâche 8, il traverse aussi une parade
+//! de dos, qui ne pare pas (spec 005, critère 6), et le test vérifie que le combat reprend sur
+//! place après chaque touche qui ne finit pas la manche (critère 14).
 //!
 //! Pour chaque fichier, le test le lit, le rejoue à l'identique (la CI le lance sous Windows et
 //! Linux, en debug et en release ; `replay_check.rs` le passe aussi à `replay-check`), puis
@@ -248,6 +250,8 @@ enum Key {
     Action,
     /// The parry button pressed (spec 005), at one step.
     Parry,
+    /// Right held, at one step: the fighter turns to the right (and moves a little).
+    Right,
 }
 
 /// A key of `slot`, `at` steps after the start of its scene.
@@ -313,6 +317,18 @@ const TOUCH: Scene = Scene::Timed {
     presses: &[press(0, 0, Key::Action)],
 };
 
+/// Slot 1 turns its back to slot 0 at 0 (Right for one step), then parries at 3 (window from 3
+/// to 9); slot 0 attacks at 0: its hit, from 9, touches slot 1 in its parry window, from behind
+/// (spec 005 criterion 6 and edge case "back to back").
+const BACK_PARRY: Scene = Scene::Timed {
+    steps: 15,
+    presses: &[
+        press(1, 0, Key::Right),
+        press(1, 3, Key::Parry),
+        press(0, 0, Key::Action),
+    ],
+};
+
 /// Right after `TOUCH`, slot 1 is invincible for 30 steps (spec 005 criterion 16): slot 0
 /// attacks again at once, its hit (from 9 to 11) touches nothing, and its recovery ends at 26.
 const ON_INVINCIBLE: Scene = Scene::Timed {
@@ -323,7 +339,7 @@ const ON_INVINCIBLE: Scene = Scene::Timed {
 /// The match of the frozen replay, won 3 rounds to 0 by slot 0.
 const SABRE_SCRIPT: [Scene; 23] = [
     // Round 1, won on touches: a clash, then 3 touches on slot 1 (after a missed parry, the
-    // counter of a parry, and on a neutral fighter), each one once slot 1 is no longer
+    // counter of a parry, and through a parry from behind), each one once slot 1 is no longer
     // invincible.
     Scene::Close,
     CLASH,
@@ -334,7 +350,7 @@ const SABRE_SCRIPT: [Scene; 23] = [
     PARRY_COUNTER,
     Scene::Vulnerable,
     Scene::Close,
-    TOUCH,
+    BACK_PARRY,
     // Round 2, won on the clock: one touch, an attack with no effect on the invincible slot 1,
     // then nobody attacks until the clock runs out.
     Scene::Close,
@@ -394,6 +410,9 @@ fn scene_inputs(scene: Scene, offset: u32, game: &Sabre) -> Option<[StepInput; 2
                 match press.key {
                     Key::Action if offset == press.at => input.action = PRESSED,
                     Key::Parry if offset == press.at => input.parry = PRESSED,
+                    Key::Right if offset == press.at => {
+                        input.direction.horizontal = Horizontal::Right;
+                    }
                     _ => {}
                 }
             }
@@ -468,6 +487,8 @@ struct SabreSeen {
     parries: u32,
     /// Touches on a stunned fighter.
     counters: u32,
+    /// Touches on a fighter in its parry window: a parry from behind (spec 005 criterion 6).
+    touches_in_parry: u32,
     missed_parries: u32,
     clashes: u32,
     rounds_on_touches: u32,
@@ -482,6 +503,9 @@ struct SabreSeen {
     /// Active hits that reach the box of an invincible fighter, steps counted per hit: they do
     /// nothing.
     hits_on_invincible: u32,
+    /// Ends of a hit stop where the fight resumes with both fighters where they were (spec 005
+    /// criterion 14: no replacement), facings kept.
+    resumes_in_place: u32,
 }
 
 impl SabreSeen {
@@ -510,6 +534,14 @@ impl SabreSeen {
             let touched = now.hit_at == t && was.hit_at != t;
             self.touches += u32::from(touched);
             self.counters += u32::from(touched && was.action == FighterAction::Stunned);
+            if touched && was.action == FighterAction::Parry {
+                self.touches_in_parry += 1;
+                let (me, other) = (after.player_view(slot), after.player_view(1 - slot));
+                assert_eq!(
+                    me.facing, other.facing,
+                    "step {t}: a touch in a parry window facing the attacker"
+                );
+            }
             self.parries += u32::from(now.parried_at == t && was.parried_at != t);
             self.clashes += u32::from(now.clashed_at == t && was.clashed_at != t);
             self.missed_parries += u32::from(
@@ -527,6 +559,13 @@ impl SabreSeen {
                 phase => panic!("step {t}: a round won in the {phase:?} phase"),
             }
         }
+        if m_before.phase == MatchPhase::HitStop && m_after.phase == MatchPhase::Fighting {
+            let in_place = (0..2).all(|slot| {
+                let (was, now) = (before.player_view(slot), after.player_view(slot));
+                was.pos == now.pos && was.facing == now.facing
+            });
+            self.resumes_in_place += u32::from(in_place);
+        }
         if m_after.phase == MatchPhase::Over {
             if m_before.phase == MatchPhase::Over {
                 self.steps_after_over += 1;
@@ -542,6 +581,7 @@ const SABRE_EXPECTED: SabreSeen = SabreSeen {
     touches: 7,
     parries: 1,
     counters: 1,
+    touches_in_parry: 1,
     missed_parries: 1,
     clashes: 2,
     rounds_on_touches: 2,
@@ -553,6 +593,7 @@ const SABRE_EXPECTED: SabreSeen = SabreSeen {
     invincibilities: 5,
     invincible_steps: 5 * 30,
     hits_on_invincible: 3,
+    resumes_in_place: 5,
 };
 
 // Critère 28 : le replay figé du Sabre se rejoue à l'identique ; il contient, lu dans les vues,
