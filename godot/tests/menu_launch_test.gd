@@ -11,7 +11,7 @@ const MenuScreens := preload("res://menus/menu_screens.gd")
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const MainScene := preload("res://main.tscn")
 ## Made up, well formed (universe, individual account, a low number): never a real account.
-const FAKE_STEAM_ID := "76561197960340293"
+const FAKE_STEAM_ID := "76561197960265729"
 const PLAYERS := 3
 const MAX_FRAMES := 3000
 const STEP := 1.0 / 60.0
