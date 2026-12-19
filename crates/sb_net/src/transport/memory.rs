@@ -251,10 +251,10 @@ fn check(settings: LinkSettings) {
 }
 
 /// SplitMix64, as in the tests of `sb_sim`: loss and jitter only, never the game.
-struct Draw(u64);
+pub(super) struct Draw(pub(super) u64);
 
 impl Draw {
-    fn next_u64(&mut self) -> u64 {
+    pub(super) fn next_u64(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -263,7 +263,7 @@ impl Draw {
     }
 
     /// Integer in `[0, n[`, from the high 32 bits of one draw.
-    fn below(&mut self, n: u32) -> u32 {
+    pub(super) fn below(&mut self, n: u32) -> u32 {
         u32::try_from(((self.next_u64() >> 32) * u64::from(n)) >> 32).expect("below n fits in u32")
     }
 }
