@@ -1,6 +1,6 @@
 extends "res://menus/menu_screen.gd"
 ## PROVISIONAL (task 2): the menu root screen with one focusable button. Task 6 fills it with
-## the launch modes. Hard-coded texts until the catalogue exists (task 4).
+## the launch modes. Texts come from the catalogue (keys in the scene).
 
 @onready var _open: Button = $Box/Open
 

@@ -1,0 +1,26 @@
+# Catalogue des textes des menus (ADR 0018, point 6). Français seul.
+# Une entrée marquée "#. PROVISOIRE" est un texte écrit pour que l'écran marche : Hugo le remplace
+# (H8), puis la ligne disparaît. La clé ne change pas.
+msgid ""
+msgstr ""
+"Project-Id-Version: Stickman Battle menus\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#. PROVISOIRE
+msgid "LAUNCH_TITLE"
+msgstr "Stickman Battle (provisoire)"
+
+#. PROVISOIRE
+msgid "LAUNCH_OPEN_TEST"
+msgstr "Ecran de test (provisoire)"
+
+#. PROVISOIRE
+msgid "PLACEHOLDER_ONE"
+msgstr "Un (provisoire)"
+
+#. PROVISOIRE
+msgid "PLACEHOLDER_TWO"
+msgstr "Deux (provisoire)"

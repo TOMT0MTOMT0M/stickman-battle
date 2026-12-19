@@ -21,8 +21,8 @@ grow_vertical = 2
 
 [node name="One" type="Button" parent="Box"]
 layout_mode = 2
-text = "Un (provisoire)"
+text = "PLACEHOLDER_ONE"
 
 [node name="Two" type="Button" parent="Box"]
 layout_mode = 2
-text = "Deux (provisoire)"
+text = "PLACEHOLDER_TWO"

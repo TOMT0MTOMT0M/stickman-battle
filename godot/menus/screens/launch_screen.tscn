@@ -21,8 +21,8 @@ grow_vertical = 2
 
 [node name="Title" type="Label" parent="Box"]
 layout_mode = 2
-text = "Stickman Battle (provisoire)"
+text = "LAUNCH_TITLE"
 
 [node name="Open" type="Button" parent="Box"]
 layout_mode = 2
-text = "Ecran de test (provisoire)"
+text = "LAUNCH_OPEN_TEST"
