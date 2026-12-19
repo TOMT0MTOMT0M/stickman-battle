@@ -1,8 +1,9 @@
 extends Node
-## Dev tool (spec 008, criterion 34): writes one 1920x1080 PNG per menu screen and per state.
+## Dev tool (spec 008, criterion 34): writes one PNG per menu screen and per state, at the window size
+## given by --size (default 1920x1080; another size writes into <out>/WxH/).
 ## Not part of the game nor of the CI. Run it WITH a window (not --headless), see
 ## scripts/dev/capture-menus.sh:
-##   godot --path godot res://tools/capture_menus.tscn -- --out=<folder>
+##   godot --path godot res://tools/capture_menus.tscn -- --out=<folder> [--size=1280x800]
 ## It walks MenuScreens.LIST: a screen added later is captured without touching this file.
 ## The picture is taken from the real window, resized to --size=WxH (default 1920x1080), with the
 ## project's own stretch (canvas_items, expand) and the same bands as the game (bands.gd, layer 10),
@@ -47,6 +48,10 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	SIZE = Vector2i(int(parts[0]), int(parts[1]))
+	if SIZE.x < 1 or SIZE.y < 1:
+		printerr("capture_menus: bad --size, both sides must be positive.")
+		get_tree().quit(2)
+		return
 	_out = _arg("out", ProjectSettings.globalize_path("res://../docs/menus"))
 	if SIZE != Vector2i(1920, 1080):
 		_out += "/%dx%d" % [SIZE.x, SIZE.y]
