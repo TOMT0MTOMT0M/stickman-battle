@@ -25,8 +25,9 @@ pub use rollback::{
     PeerId, Request, RollbackError, SbConfig, apply_requests, apply_requests_observed,
 };
 pub use session::{
-    Advance, ConfirmedStep, DESYNC_INTERVAL, DuelSession, DuelSettings, FPS, INPUT_DELAY, NetError,
-    PeerLink, PeerView, SYNC_ROUNDTRIPS, Session, SessionSettings, SessionStatus, SyncProgress,
+    Advance, ConfirmedStep, DESYNC_INTERVAL, DuelSession, DuelSettings, FPS, GROUP_SYNC_TIMEOUT,
+    INPUT_DELAY, NetError, PeerLink, PeerView, SYNC_ROUNDTRIPS, Session, SessionClock,
+    SessionSettings, SessionStatus, SyncProgress,
 };
 
 use sb_sim::MiniGame;
