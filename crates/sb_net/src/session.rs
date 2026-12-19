@@ -1,5 +1,9 @@
-//! Session pair à pair d'un mini-jeu (ADR 0010, points 2 et 3 ; spec 003, critères 30 à 38).
-//! `DuelSession` possède le jeu et la session P2P de GGRS. Le pont ne manipule aucun type de
+//! Session pair à pair d'un mini-jeu (ADR 0010, points 2 et 3 ; spec 003, critères 30 à 38),
+//! de 1 à 8 joueurs (ADR 0014, point 1 ; spec 006, critère 23). Le duel en est le cas à
+//! 2 joueurs : `DuelSession` et `DuelSettings` restent, comme alias de `Session` et de
+//! `SessionSettings`, et rien ne s'y comporte autrement. À 3 joueurs ou plus, une déconnexion
+//! finit aussi la session (comme le duel) en attendant les tâches 6 et 7 de la spec 006.
+//! `Session` possède le jeu et la session P2P de GGRS. Le pont ne manipule aucun type de
 //! GGRS : seul le socket donné à `new` doit suivre un trait de GGRS (`NonBlockingSocket`), et le
 //! pont le reçoit tout fait de `sb_net::transport`. Toutes les requêtes passent par
 //! `apply_requests_observed` (ADR 0007), dont l'observateur tient le journal de `take_confirmed`.
@@ -64,7 +68,7 @@
 //! - coupure d'un seul sens : le bout qui reçoit encore (rapports de qualité, maintien, renvois
 //!   d'entrées) ne voit jamais d'interruption, seulement sa fenêtre pleine, et ne déclare la
 //!   déconnexion que quand l'autre bout, déconnecté de son côté, se tait : vers deux fois le
-//!   délai. D'où le blocage compté par `DuelSession` (ADR 0010, point 3).
+//!   délai. D'où le blocage compté par `Session` (ADR 0010, point 3).
 
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -96,7 +100,7 @@ pub const DISCONNECT_NOTIFY_DELAY: Duration = Duration::from_secs(1);
 /// Frames between two checksum comparisons with the other machines (ADR 0010, point 3).
 pub const DESYNC_INTERVAL: u32 = 10;
 
-/// Settings of a duel session. `Default` gives those of ADR 0010: input delay of 2 frames,
+/// Settings of a session (`DuelSettings` for a duel). `Default` gives those of ADR 0010: input delay of 2 frames,
 /// 8 frames of prediction, 60 frames per second, checksums compared every 10 frames,
 /// disconnection after 60 s of silence with an interruption signalled after 1 s. Tests pass
 /// shorter delays; the interruption delay must stay well above 200 ms (module doc).
@@ -105,7 +109,7 @@ pub const DESYNC_INTERVAL: u32 = 10;
 /// desync detection on one side and off on the other, it panics in debug builds when the
 /// checksum reports arrive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DuelSettings {
+pub struct SessionSettings {
     pub input_delay: usize,
     pub max_prediction: usize,
     pub fps: usize,
@@ -115,9 +119,9 @@ pub struct DuelSettings {
     pub disconnect_notify_delay: Duration,
 }
 
-impl Default for DuelSettings {
+impl Default for SessionSettings {
     fn default() -> Self {
-        DuelSettings {
+        SessionSettings {
             input_delay: INPUT_DELAY,
             max_prediction: MAX_PREDICTION,
             fps: FPS,
@@ -128,7 +132,7 @@ impl Default for DuelSettings {
     }
 }
 
-/// Where a duel session stands. The states change at `poll` and `advance`, except
+/// Where a session stands. The states change at `poll` and `advance`, except
 /// `Interrupted`, whose remaining time follows the clock, and which a session blocked with a
 /// full prediction window reaches by the clock alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,7 +161,7 @@ pub enum SessionStatus {
     Failed,
 }
 
-/// What one call to `DuelSession::advance` did.
+/// What one call to `Session::advance` did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Advance {
     /// A step beyond every step simulated before was simulated.
@@ -171,7 +175,7 @@ pub struct Advance {
     pub input_taken: bool,
 }
 
-/// A step whose inputs every machine has: what `DuelSession::take_confirmed` gives, what an
+/// A step whose inputs every machine has: what `Session::take_confirmed` gives, what an
 /// online replay records (ADR 0008).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConfirmedStep {
@@ -183,7 +187,7 @@ pub struct ConfirmedStep {
     pub checksum: u64,
 }
 
-/// Why a duel session cannot go on. The messages come from GGRS, its types stay inside `sb_net`.
+/// Why a session cannot go on. The messages come from GGRS, its types stay inside `sb_net`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NetError {
     /// Players or settings refused at creation.
@@ -248,9 +252,10 @@ impl From<RollbackError> for NetError {
     }
 }
 
-/// A mini-game `G` played peer to peer under GGRS. The caller gives one local input per call
+/// A mini-game `G` played peer to peer under GGRS by 1 to `MAX_PLAYERS` players (ADR 0014).
+/// The caller gives one local input per call
 /// to `advance`, at the rate of the game (60 per second), and reads the game with `game`.
-pub struct DuelSession<G: MiniGame + 'static> {
+pub struct Session<G: MiniGame + 'static> {
     game: G,
     players: usize,
     local: usize,
@@ -282,7 +287,14 @@ pub struct DuelSession<G: MiniGame + 'static> {
     confirmed: u32,
 }
 
-impl<G: MiniGame + 'static> DuelSession<G> {
+/// The session of a duel (ADR 0010): a `Session` with 2 players. Kept for the bridge and the
+/// tests of spec 003 (ADR 0014, point 1).
+pub type DuelSession<G> = Session<G>;
+
+/// The settings of a duel session: `SessionSettings`, whose `Default` is the duel's (ADR 0010).
+pub type DuelSettings = SessionSettings;
+
+impl<G: MiniGame + 'static> Session<G> {
     /// A session over `game` for `players` players, the local one in slot `local`, every other
     /// slot `slot` played from the machine `peer` given as `(slot, peer)` in `peers`. `game`
     /// has never advanced; `players` is its player count (the `MiniGame` trait does not expose
@@ -293,7 +305,7 @@ impl<G: MiniGame + 'static> DuelSession<G> {
         local: usize,
         peers: &[(usize, PeerId)],
         socket: S,
-        settings: DuelSettings,
+        settings: SessionSettings,
     ) -> Result<Self, NetError>
     where
         S: NonBlockingSocket<PeerId> + 'static,
@@ -327,7 +339,7 @@ impl<G: MiniGame + 'static> DuelSession<G> {
                 .map_err(setup)?;
         }
         let session = builder.start_p2p_session(socket).map_err(setup)?;
-        Ok(DuelSession {
+        Ok(Session {
             game,
             players,
             local,
