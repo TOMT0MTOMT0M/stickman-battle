@@ -303,3 +303,13 @@ Critère 19, mesure affichée sans limite affirmée : `cargo test -p sb_replay -
 | Un pas de fantôme (`advance_to(step + 1)`), médiane sur 81 000 pas (8 100 en debug) | 1,2 µs | 0,9 µs | 9,3 µs | 5,9 µs |
 
 Ce que le test affirme, sans horloge : le résultat de chaque vérification, le statut `Finished` et la somme finale du fantôme, et son compteur `simulated_steps` (exactement 2 700 pas par passage). La durée d'un pas est prise avec un chronomètre par pas : elle inclut son coût et sa résolution (100 ns sous Windows). Aucune limite n'est tirée de ces chiffres : le budget reste à fixer par Tom.
+
+# Spec 008, tâche 3 : thème des menus, 19 décembre 2026, en autonomie
+
+API de Godot 4.7.2 marquées « à vérifier » par l'ADR 0018, essayées avec `godot/tests/menu_theme_test.gd` (lancé à la main, hors `godot-smoke.sh`) :
+
+- **Parcours d'un `Theme`** : `get_color_type_list` / `get_color_list`, `get_stylebox_type_list` / `get_stylebox_list`, `get_font_size_*`, `get_font_*` existent et marchent sans affichage. Confirmé, aucun écart avec l'ADR.
+- **Couverture des glyphes** : `ThemeDB.fallback_font.has_char(code)` existe et rend vrai pour é è ê à ç œ ñ ¿ ¡ en `--headless`. Confirmé.
+- **Écart de détail** : un `Theme` n'a pas de taille de police par état (normal, focus). « Plus grand » pour la sélection ne passe donc pas par `build()` : le thème ne porte que la barre épaisse à gauche (`border_width_left` du style focus) et le blanc pur. L'agrandissement reste à faire par les écrans (tâche 2 ou 5) via une variation de type, ou à retirer. L'ADR n'est pas modifié.
+- **Ombre des `StyleBoxFlat`** : `shadow_color` vaut noir par défaut ; le thème met `shadow_size = 0` et le test ne regarde l'ombre que si `shadow_size > 0`.
+- **Taille minimale de texte** : la spec ne la fixe pas (T5 ouverte). Valeurs provisoires : 32 px par défaut, 24 px minimum dans le test. À remplacer par la réponse de Tom.
