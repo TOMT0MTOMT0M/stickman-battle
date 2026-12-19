@@ -71,6 +71,24 @@ layout_mode = 2
 text = "LAUNCH_SABRE"
 alignment = 0
 
+[node name="DuelSteam" type="Button" parent="List"]
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+text = "LAUNCH_DUEL_STEAM"
+alignment = 0
+
+[node name="RoomUdp" type="Button" parent="List"]
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+text = "LAUNCH_ROOM_UDP"
+alignment = 0
+
+[node name="RoomSteam" type="Button" parent="List"]
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+text = "LAUNCH_ROOM_STEAM"
+alignment = 0
+
 [node name="Back" type="Button" parent="List"]
 custom_minimum_size = Vector2(0, 68)
 layout_mode = 2

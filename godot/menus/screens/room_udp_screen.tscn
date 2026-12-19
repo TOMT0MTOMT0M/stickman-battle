@@ -1,0 +1,102 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://menus/screens/room_udp_screen.gd" id="1"]
+
+[node name="RoomUdpScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1")
+
+[node name="Title" type="Label" parent="."]
+layout_mode = 0
+offset_left = 100.0
+offset_top = 60.0
+offset_right = 1600.0
+offset_bottom = 160.0
+mouse_filter = 2
+text = "ROOM_UDP_TITLE"
+vertical_alignment = 1
+
+[node name="Sub" type="Label" parent="."]
+layout_mode = 0
+offset_left = 100.0
+offset_top = 168.0
+offset_right = 1800.0
+offset_bottom = 212.0
+mouse_filter = 2
+text = "ROOM_UDP_SUBTITLE"
+vertical_alignment = 1
+
+[node name="Message" type="Label" parent="."]
+layout_mode = 0
+offset_left = 100.0
+offset_top = 820.0
+offset_right = 1800.0
+offset_bottom = 970.0
+mouse_filter = 2
+
+autowrap_mode = 3
+max_lines_visible = 4
+vertical_alignment = 0
+
+[node name="Help" type="Label" parent="."]
+layout_mode = 0
+offset_left = 100.0
+offset_top = 1000.0
+offset_right = 1800.0
+offset_bottom = 1052.0
+mouse_filter = 2
+text = "FORM_HELP"
+vertical_alignment = 1
+
+[node name="Form" type="VBoxContainer" parent="."]
+layout_mode = 0
+offset_left = 100.0
+offset_top = 240.0
+offset_right = 1600.0
+offset_bottom = 940.0
+theme_override_constants/separation = 10
+
+[node name="SlotCaption" type="Label" parent="Form"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "ROOM_UDP_SLOT_LABEL"
+
+[node name="Slot" type="LineEdit" parent="Form"]
+custom_minimum_size = Vector2(0, 64)
+layout_mode = 2
+placeholder_text = "ROOM_UDP_SLOT_HINT"
+
+[node name="LocalCaption" type="Label" parent="Form"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "ROOM_UDP_LOCAL_LABEL"
+
+[node name="Local" type="LineEdit" parent="Form"]
+custom_minimum_size = Vector2(0, 64)
+layout_mode = 2
+placeholder_text = "ROOM_UDP_LOCAL_HINT"
+
+[node name="PeersCaption" type="Label" parent="Form"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "ROOM_UDP_PEERS_LABEL"
+
+[node name="Peers" type="LineEdit" parent="Form"]
+custom_minimum_size = Vector2(0, 64)
+layout_mode = 2
+placeholder_text = "ROOM_UDP_PEERS_HINT"
+
+[node name="Launch" type="Button" parent="Form"]
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+text = "FORM_LAUNCH"
+alignment = 0
+
+[node name="Back" type="Button" parent="Form"]
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+text = "FORM_BACK"
+alignment = 0
