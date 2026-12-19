@@ -55,7 +55,9 @@
 //!   rester bien au-dessus ;
 //! - `Disconnected` suit toujours la déconnexion du joueur dans `confirmed_frame()`, sauf dans
 //!   `update_player_disconnects`, qui ne déconnecte sans événement qu'un joueur signalé par un
-//!   troisième pair : jamais à 2 joueurs ;
+//!   troisième pair : jamais à 2 joueurs. À 3 joueurs ou plus, ce signalement peut donc arriver
+//!   avant l'événement (vu sur la CI Windows, PR 84) : les requêtes portent alors l'entrée
+//!   `Disconnected` d'un joueur dont aucune déconnexion n'est lue ;
 //! - `DesyncDetected` compare la somme d'une image sur `desync_interval`, une fois cette image
 //!   confirmée des deux côtés : la détection arrive après la faute. Le rapport de somme est mis
 //!   en file au début d'`advance_frame`, et ne part qu'avec une entrée locale ou au passage
@@ -106,6 +108,12 @@
 //!   ce qui évite la panique de GGRS vue à la tâche 6. Plusieurs événements `Disconnected` lus
 //!   au même appel : tous dans la liste, l'état nomme le plus petit (l'ordre des événements de
 //!   GGRS suit une table de hachage) ;
+//! - **Déconnexion signalée par un pair avant l'événement** (suite de la tâche 7) : quand les
+//!   requêtes d'un `advance` portent l'entrée `Disconnected` d'un joueur dont la session n'a lu
+//!   aucune déconnexion, un groupe finit comme si l'événement de ce joueur était lu dans le même
+//!   appel (`unread_disconnection`, `end_disconnected`) : requêtes non exécutées, état
+//!   `Disconnected { slot }`, plusieurs joueurs signalés au même appel tous dans la liste, l'état
+//!   nommant le plus petit. Au duel, le garde-fou `NetError::UnreadDisconnection` reste ;
 //! - **Interrompus** (`interrupted`, et `PeerLink::Interrupted` dans `peers`) : les pairs dont
 //!   GGRS signale le silence, plus, une fois la session bloquée depuis le délai d'interruption,
 //!   les pairs qu'elle attend ;
@@ -277,8 +285,9 @@ pub enum SessionStatus {
     /// With several causes or silent machines, the one closest to it; when the game waits for
     /// several machines, the smallest of their slots (`Session::waiting_for`).
     Interrupted { slot: usize, remaining: Duration },
-    /// The machine of `slot` was declared disconnected, by GGRS (silence) or by the session
-    /// (blocked for the disconnection delay): the session is over, without an error, a game
+    /// The machine of `slot` was declared disconnected, by GGRS (silence, or with 3 players or
+    /// more the report of a peer read before the event) or by the session (blocked for the
+    /// disconnection delay): the session is over, without an error, a game
     /// outcome and not a fault. Nothing advances any more and nothing is received or sent;
     /// `advance` gives `Ok` without a step. With 2 players, the bridge announces the forfeit;
     /// with more, the game of the whole group is over (option 3). Several machines declared at
@@ -379,9 +388,11 @@ pub enum NetError {
     /// The game stops (ADR 0002).
     Desync { step: u32 },
     /// GGRS gave a step with the input of a disconnected player although no disconnection was
-    /// read: possible with 3 players or more (`update_player_disconnects`), when a peer reports
-    /// a disconnection this machine has not seen. Such a step would be confirmed with an input
-    /// that depends on the clock of each machine: the game stops instead.
+    /// read. Such a step would be confirmed with an input that depends on the clock of each
+    /// machine: the game stops instead. A guard: GGRS never does it with 2 players. With 3
+    /// players or more, a peer can report a disconnection this machine has not seen yet
+    /// (`update_player_disconnects`): the session then ends `Disconnected` instead, on the slot
+    /// reported, as if it had read the event.
     UnreadDisconnection,
     /// The handshake was not over after `SessionSettings::sync_timeout`: these remote slots,
     /// ascending, had not finished it with this machine (spec 006, criterion 26). The game never
@@ -632,8 +643,9 @@ impl<G: MiniGame + 'static> Session<G> {
     /// A desync or a disconnection read during the call stops the session before the requests
     /// run: the game stays as before the call, and the confirmed steps stay where the previous
     /// call left them. Desync: `Err(NetError::Desync)`, now and later. Disconnection, read from
-    /// GGRS or declared after a blocking (see `Interrupted`): `Ok` without a step, now and
-    /// later; a game outcome, not a fault. Handshake past `sync_timeout`:
+    /// GGRS (event, or with 3 players or more the input of a player a peer reported
+    /// disconnected) or declared after a blocking (see `Interrupted`): `Ok` without a step, now
+    /// and later; a game outcome, not a fault. Handshake past `sync_timeout`:
     /// `Err(NetError::SyncTimeout)`, now and later.
     pub fn advance(&mut self, local: StepInput) -> Result<Advance, NetError> {
         if let Some(failure) = &self.failure {
@@ -665,12 +677,22 @@ impl<G: MiniGame + 'static> Session<G> {
             Err(GgrsError::NotSynchronized) => return Ok(Advance::default()),
             Err(error) => return Err(self.fail(NetError::Session(error.to_string()))),
         };
+        // Entrée d'un joueur déconnecté sans déconnexion lue : dans un groupe, un pair l'a
+        // signalée avant l'événement de cette machine, et la session finit comme si l'événement
+        // était lu ici (requêtes non exécutées) ; au duel, garde-fou (module doc).
+        match unread_disconnection(self.players, &requests, &self.disconnected_slots) {
+            None => {}
+            Some(DisconnectedInput::Reported(slots)) => {
+                self.end_disconnected(&slots);
+                return Ok(Advance::default());
+            }
+            Some(DisconnectedInput::Guard) => {
+                return Err(self.fail(NetError::UnreadDisconnection));
+            }
+        }
         let input_taken = self.offered_frame != Some(frame);
         self.offered_frame = Some(frame);
         let new_step = self.session.current_frame() > frame;
-        if has_disconnected_input(&requests) {
-            return Err(self.fail(NetError::UnreadDisconnection));
-        }
         let advances = requests
             .iter()
             .filter(|request| matches!(request, GgrsRequest::AdvanceFrame { .. }))
@@ -876,7 +898,8 @@ impl<G: MiniGame + 'static> Session<G> {
             .collect()
     }
 
-    /// Slots declared disconnected, ascending: by GGRS (several can come in the same call) or
+    /// Slots declared disconnected, ascending: by GGRS (several can come in the same call, by
+    /// events or, with 3 players or more, by the report of a peer read before them) or
     /// after a blocking, every slot the game was waiting for then (`waiting_for`). Empty while
     /// no one is. The session is over from the first call that declares one; `status` names the
     /// smallest slot that call declared. The same on every machine of the group only when the
@@ -998,6 +1021,20 @@ impl<G: MiniGame + 'static> Session<G> {
         }
     }
 
+    /// Ends the session on the disconnection of `slots`, in any order (nothing when empty): all
+    /// of them in `disconnected`, and the status names the smallest, not the first, since the
+    /// order of the events of GGRS follows a hash table. Common to the events `Disconnected`
+    /// read in one call and to a disconnection reported by a peer before its event
+    /// (`unread_disconnection`). A session already over keeps the slot it names.
+    fn end_disconnected(&mut self, slots: &[usize]) {
+        for &slot in slots {
+            self.note_disconnected(slot);
+        }
+        if let Some(&smallest) = slots.iter().min() {
+            self.disconnected.get_or_insert(smallest);
+        }
+    }
+
     fn track_mut(&mut self, slot: usize) -> Option<&mut PeerTrack> {
         self.tracks.iter_mut().find(|track| track.slot == slot)
     }
@@ -1098,7 +1135,7 @@ impl<G: MiniGame + 'static> Session<G> {
     fn read_events(&mut self) {
         let events: Vec<GgrsEvent<SbConfig<G>>> = self.session.events().collect();
         let mut desync: Option<Frame> = None;
-        let mut newly_disconnected: Option<usize> = None;
+        let mut newly_disconnected: Vec<usize> = Vec::new();
         for event in events {
             match event {
                 GgrsEvent::NetworkInterrupted {
@@ -1121,9 +1158,7 @@ impl<G: MiniGame + 'static> Session<G> {
                     self.interrupted.retain(|&(other, ..)| other != slot);
                 }
                 GgrsEvent::Disconnected { addr } => {
-                    let slot = self.slot_of(addr);
-                    newly_disconnected = Some(newly_disconnected.map_or(slot, |s| s.min(slot)));
-                    self.note_disconnected(slot);
+                    newly_disconnected.push(self.slot_of(addr));
                 }
                 GgrsEvent::WaitRecommendation { skip_frames } => {
                     self.skip = self.skip.max(skip_frames);
@@ -1147,11 +1182,7 @@ impl<G: MiniGame + 'static> Session<G> {
                 }
             }
         }
-        // Plusieurs déconnexions lues au même appel : l'état nomme la plus petite, et non la
-        // première de la file, dont l'ordre suit une table de hachage de GGRS.
-        if let Some(slot) = newly_disconnected {
-            self.disconnected.get_or_insert(slot);
-        }
+        self.end_disconnected(&newly_disconnected);
         if let Some(frame) = desync {
             // Dernier passage au réseau : le rapport de somme de cette machine, mis en file au
             // début d'`advance_frame`, part pour que l'autre bout voie aussi la
@@ -1224,15 +1255,51 @@ fn note_step(
     Ok(())
 }
 
-/// Some advance of `requests` holds the input of a disconnected player. Never after a
-/// disconnection the session has read, since it then runs no request; with 2 players, GGRS
-/// never disconnects a player without the event (module doc).
-fn has_disconnected_input<G: MiniGame + 'static>(requests: &[Request<G>]) -> bool {
-    requests.iter().any(|request| match request {
-        GgrsRequest::AdvanceFrame { inputs } => inputs
-            .iter()
-            .any(|&(_, status)| status == InputStatus::Disconnected),
-        GgrsRequest::SaveGameState { .. } | GgrsRequest::LoadGameState { .. } => false,
+/// What `advance` does with requests that hold the input of a disconnected player.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum DisconnectedInput {
+    /// 3 players or more: a peer reported the disconnection of these slots (ascending, never
+    /// empty) before this machine read their event (`update_player_disconnects`). The session
+    /// ends as if their events had been read in this call: the requests do not run.
+    Reported(Vec<usize>),
+    /// Stop on `NetError::UnreadDisconnection`: with 2 players (GGRS never disconnects a player
+    /// there without the event), or for a slot whose disconnection was already read (the
+    /// session then runs no request).
+    Guard,
+}
+
+/// The decision of `advance` on `requests` for a session of `players`, `read` being the slots
+/// whose disconnection it has already read: `None` when no advance holds the input of a
+/// disconnected player (the requests run). Otherwise, with 3 players or more, the slots of
+/// those inputs not in `read`, ascending (the status names the smallest, as for several events
+/// read in one call); with none of them, or with 2 players or fewer, the guard.
+fn unread_disconnection<G: MiniGame + 'static>(
+    players: usize,
+    requests: &[Request<G>],
+    read: &[usize],
+) -> Option<DisconnectedInput> {
+    let mut slots: Vec<usize> = Vec::new();
+    for request in requests {
+        if let GgrsRequest::AdvanceFrame { inputs } = request {
+            for (slot, &(_, status)) in inputs.iter().enumerate() {
+                if status == InputStatus::Disconnected && !slots.contains(&slot) {
+                    slots.push(slot);
+                }
+            }
+        }
+    }
+    if slots.is_empty() {
+        return None;
+    }
+    if players < 3 {
+        return Some(DisconnectedInput::Guard);
+    }
+    slots.retain(|slot| !read.contains(slot));
+    slots.sort_unstable();
+    Some(if slots.is_empty() {
+        DisconnectedInput::Guard
+    } else {
+        DisconnectedInput::Reported(slots)
     })
 }
 
@@ -1751,35 +1818,129 @@ mod tests {
         assert!(session.is_ok());
     }
 
-    // Garde-fou à 3 joueurs ou plus : une avance qui porte l'entrée d'un joueur déconnecté est
-    // repérée. Elle n'est atteignable dans une session qu'avec un troisième pair qui signale une
-    // déconnexion (`update_player_disconnects`), que le transport en mémoire, à deux bouts, ne
-    // permet pas : la fonction est testée seule, et `advance` arrête la session sur
-    // `UnreadDisconnection` avant d'exécuter les requêtes.
+    /// An `AdvanceFrame` request with these input statuses, one per slot.
+    fn advance_with(statuses: &[InputStatus]) -> Request<Sandbox> {
+        GgrsRequest::AdvanceFrame {
+            inputs: statuses
+                .iter()
+                .map(|&status| (NetInput::default(), status))
+                .collect(),
+        }
+    }
+
+    const CONFIRMED: InputStatus = InputStatus::Confirmed;
+    const PREDICTED: InputStatus = InputStatus::Predicted;
+    const GONE: InputStatus = InputStatus::Disconnected;
+
+    // Entrée d'un joueur déconnecté sans déconnexion lue (suite de la tâche 7 ; troisième ajout
+    // de `006-experience-deconnexion.md`). Atteignable dans une session seulement avec un
+    // troisième pair qui signale une déconnexion avant l'événement de cette machine
+    // (`update_player_disconnects`), sur l'horloge réelle de GGRS : la décision est testée
+    // seule, son effet sur la session par `a_reported_disconnection_ends_the_group_session`.
     #[test]
-    fn an_advance_with_a_disconnected_input_is_spotted() {
-        let advance = |statuses: [InputStatus; 2]| -> Request<Sandbox> {
-            GgrsRequest::AdvanceFrame {
-                inputs: statuses
-                    .iter()
-                    .map(|&status| (NetInput::default(), status))
-                    .collect(),
-            }
-        };
-        let (confirmed, predicted, disconnected) = (
-            InputStatus::Confirmed,
-            InputStatus::Predicted,
-            InputStatus::Disconnected,
+    fn requests_without_a_disconnected_input_run() {
+        for players in [2, 3, 8] {
+            assert_eq!(unread_disconnection::<Sandbox>(players, &[], &[]), None);
+            let statuses = vec![CONFIRMED; players];
+            let mut predicted = statuses.clone();
+            predicted[players - 1] = PREDICTED;
+            let requests = [advance_with(&statuses), advance_with(&predicted)];
+            assert_eq!(unread_disconnection(players, &requests, &[]), None);
+        }
+    }
+
+    // Duel : le garde-fou ne change pas, quel que soit l'emplacement.
+    #[test]
+    fn a_duel_keeps_the_guard() {
+        for statuses in [[CONFIRMED, GONE], [GONE, PREDICTED]] {
+            let requests = [
+                advance_with(&[CONFIRMED, CONFIRMED]),
+                advance_with(&statuses),
+            ];
+            assert_eq!(
+                unread_disconnection(2, &requests, &[]),
+                Some(DisconnectedInput::Guard)
+            );
+        }
+    }
+
+    // Groupe : fin `Disconnected` qui nomme l'emplacement signalé, et non une erreur.
+    #[test]
+    fn a_group_ends_on_the_reported_slot() {
+        let requests = [
+            advance_with(&[CONFIRMED, PREDICTED, CONFIRMED]),
+            advance_with(&[CONFIRMED, PREDICTED, GONE]),
+        ];
+        assert_eq!(
+            unread_disconnection(3, &requests, &[]),
+            Some(DisconnectedInput::Reported(vec![2]))
         );
-        assert!(!has_disconnected_input::<Sandbox>(&[]));
-        assert!(!has_disconnected_input(&[
-            advance([confirmed, predicted]),
-            advance([confirmed, confirmed]),
-        ]));
-        assert!(has_disconnected_input(&[
-            advance([confirmed, confirmed]),
-            advance([confirmed, disconnected]),
-        ]));
+    }
+
+    // Plusieurs signalements au même appel, dans n'importe quel ordre : tous, croissants (l'état
+    // nomme le plus petit, comme pour plusieurs événements lus au même appel).
+    #[test]
+    fn several_reported_slots_come_ascending() {
+        let requests = [
+            advance_with(&[CONFIRMED, CONFIRMED, CONFIRMED, GONE, CONFIRMED]),
+            advance_with(&[CONFIRMED, GONE, CONFIRMED, GONE, CONFIRMED]),
+            advance_with(&[CONFIRMED, GONE, CONFIRMED, GONE, GONE]),
+        ];
+        assert_eq!(
+            unread_disconnection(5, &requests, &[]),
+            Some(DisconnectedInput::Reported(vec![1, 3, 4]))
+        );
+    }
+
+    // Déconnexions déjà lues : elles ne comptent pas comme signalées. Seule, l'entrée d'un joueur
+    // déjà lu garde le garde-fou (impossible : rien n'est exécuté après une déconnexion lue).
+    #[test]
+    fn slots_already_read_are_not_reported_again() {
+        let requests = [advance_with(&[CONFIRMED, GONE, GONE, CONFIRMED])];
+        assert_eq!(
+            unread_disconnection(4, &requests, &[1]),
+            Some(DisconnectedInput::Reported(vec![2]))
+        );
+        assert_eq!(
+            unread_disconnection(4, &requests, &[1, 2]),
+            Some(DisconnectedInput::Guard)
+        );
+    }
+
+    // Effet sur une session de groupe : le même que des événements `Disconnected` lus au même
+    // appel (`end_disconnected`, commun aux deux chemins). État final, plus petit emplacement
+    // nommé, tous dans `disconnected`, `advance` rend `Ok` sans pas et ne touche plus au jeu.
+    #[test]
+    fn a_reported_disconnection_ends_the_group_session() {
+        let (_link, socket, _other) = sockets();
+        let mut session = Session::new(
+            Sandbox::new(3, 5, ArenaId::TestArena),
+            3,
+            0,
+            &[(1, PeerId(1)), (2, PeerId(2))],
+            socket,
+            SessionSettings::group(),
+        )
+        .unwrap();
+        session.set_clock(SessionClock::manual());
+        let before = session.game().clone();
+        session.end_disconnected(&[1, 2]);
+        assert_eq!(session.status(), SessionStatus::Disconnected { slot: 1 });
+        assert_eq!(session.disconnected(), &[1, 2]);
+        assert_eq!(
+            session.advance(StepInput::default()),
+            Ok(Advance::default())
+        );
+        assert_eq!(session.status(), SessionStatus::Disconnected { slot: 1 });
+        assert_eq!(session.game(), &before);
+        assert!(session.waiting_for().is_empty());
+        assert!(session.take_confirmed().is_empty());
+        assert!(
+            session
+                .peers()
+                .iter()
+                .all(|peer| peer.link == PeerLink::Disconnected)
+        );
     }
 
     // Critère 38 : une session seule, restée plus d'une seconde en synchronisation, n'a pas de
