@@ -1,6 +1,6 @@
 # 007 — Jalon 5 : Parkour et records
 
-> **Statut** : écrite en autonomie le 19 décembre 2026 par l'architecte. **Pas encore validée par Tom ni par Hugo.** Exception décidée par Tom : le jalon 4 n'est pas « fini » (les règles du Roi attendent Hugo), on prépare quand même le jalon 5. Seule la **piste technique** (tâches 1 à 6, `sb_replay` seulement, aucune décision de game design) peut partir avant la validation. Tout le reste attend la validation de cette spec et les réponses de Hugo. Aucun choix provisoire n'est pris à sa place : un critère qui dépend d'une question ouverte est marqué « attend Hn » ou « attend Tn » et n'est pas codé avant la réponse.
+> **Statut** : écrite en autonomie le 19 décembre 2026 par l'architecte. **Validée par Tom le 19 décembre 2026** ; les questions pour Hugo restent ouvertes, et la piste design les attend. Exception décidée par Tom : le jalon 4 n'est pas « fini » (les règles du Roi attendent Hugo), on prépare quand même le jalon 5. Seule la **piste technique** (tâches 1 à 6, `sb_replay` seulement, aucune décision de game design) peut partir avant la validation. Tout le reste attend la validation de cette spec et les réponses de Hugo. Aucun choix provisoire n'est pris à sa place : un critère qui dépend d'une question ouverte est marqué « attend Hn » ou « attend Tn » et n'est pas codé avant la réponse.
 
 ## But
 
@@ -274,3 +274,22 @@ Chaque critère cité attend la réponse ; rien n'est décidé à ta place.
 11. **Le concours.** Combien de PC et de comptes Steam (un par joueur, build avec la feature `steam`, même source), et quand ?
 12. **Limites (H).** Taille maximale d'un fichier de fantôme téléchargé et nombre de pas maximal d'un record : valeurs choisies à la tâche 4 et notées dans `docs/decisions-jour.md`, ou les fixes-tu ?
 13. **ADR 0008 et 0012.** Ils sont encore « Proposé » et cette spec s'appuie dessus (format, refus de version, client Steam dans le socket du duel, que le classement oblige à revoir) : les valides-tu ou les corriges-tu ?
+
+## Réponses de Tom (19 décembre 2026)
+
+Tom a accepté toutes les recommandations de Claude.
+
+- **1** : spec validée.
+- **11** : le concours est remis à plus tard.
+- **13** : relecture des ADR 0008 et 0012 mise de côté.
+
+- **2** : pas de classement dans l'app de test 480 (public, partagé, rien ne s'y efface). Pour le concours entre potes, les records passent par un échange de fichiers de replay, sans Steam. Le classement Steam attend notre propre identifiant d'application.
+- **3** : « affronter le fantôme d'un pote » par Steam est reporté ; pas d'appel direct à `steamworks-sys`.
+- **4** : le temps est arrondi vers le bas à la milliseconde.
+- **5** : les parcours sont compilés dans le jeu, comme les arènes (ADR 0006), et couverts par `SIM_VERSION`.
+- **6** : le temps d'un jeu « record » reste une lecture propre au Parkour, reliée dans `sb_replay::Game` ; le contrat `MiniGame` ne change pas.
+- **7** : un classement par `SIM_VERSION` et par état du parcours (remis à zéro à chaque réglage).
+- **8** : sans serveur, chaque jeu vérifie un replay avant de l'afficher ; suffisant pour le prototype.
+- **9** : si Hugo met le versus au jalon 5, il aura sa propre spec.
+- **10** : le Parkour prend le numéro de jeu 3 ; le 2 reste réservé au Roi.
+- **12** : les limites d'un fantôme téléchargé (taille, nombre de pas) seront fixées avec le téléchargement ; aujourd'hui seule la valeur « sans limite » existe.

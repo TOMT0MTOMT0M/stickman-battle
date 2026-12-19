@@ -1,6 +1,6 @@
 # 0018 — Écrans, pile, thème et catalogue de textes (menus, spec 008)
 
-- Statut : Proposé (écrit en autonomie le 19 décembre 2026, à relire par Tom avant que les tâches 2 à 11 de la spec 008 ne commencent)
+- Statut : Proposé (écrit en autonomie le 19 décembre 2026 ; relecture complète mise de côté par Tom le 19 décembre 2026, seule T-A est tranchée)
 - Date : 2026-12-19
 - Décideurs : Tom (tech lead). Hugo pour ce qui touche au contenu et à l'apparence : cet ADR ne décide ni l'un ni l'autre (textes finaux, mise en page, sons, transitions, logo, liste et parcours des écrans).
 
@@ -142,8 +142,8 @@ static func started(result: Dictionary) -> bool                    # result["ok"
   4. `stack.push(MenuScreens.ROOT)` : la racine, avec son focus initial.
 - **Ce qui doit être prouvé par test** (tâche 9, `menu_return_test.gd`, deux hôtes UDP dans le processus, comme `duel_udp_test.gd`) : le relevé est écrit **une fois** (fichier présent, jamais deux écritures) ; **le socket est libre** après deux images (relancer sur la même adresse réussit) ; l'autre hôte passe à `interrupted` en un nombre d'images borné ; un autre mode se lance dans le même processus (local, puis UDP) ; après un `leave_game`, plus aucun nœud de la scène de partie n'est dans l'arbre. Après avoir libéré une scène qui a joué un son, laisser passer une trentaine d'images avant de quitter, comme `duel_udp_test.gd` (lignes 374 à 379) : sinon Godot signale à la sortie un flux audio perdu, que `godot-smoke.sh` lit comme un avertissement.
 - **Ce qui ne peut être essayé qu'à la main** : quitter une partie Steam puis en relancer une dans le même processus. Un seul client Steam par processus (ADR 0012), créé par `real::init` à chaque lancement et relâché avec la session : jamais démontré (T9 de la spec). Aucun test automatique n'appelle Steam.
-- **Fin d'une partie en ligne** : `MenuRoot` lit `sim.online_status()` et `sim.failure_message()` à chaque image, sur un objet quelconque qui répond à ces deux méthodes (donc un faux dans le test). État `disconnected` : une fois, l'écran `game_over` s'ouvre (invite provisoire, un bouton « Retour au menu » qui appelle `leave_game()`, sans fond plein : le HUD en ligne reste lisible). `desynchronized` et `failed` : voir question T-A ; **en attendant, rien de changé** (l'écran d'erreur existant, sans menu).
-- **Panique et erreur de session** : `failure_message()` non vide → l'écran d'erreur de `main.gd` reste, le menu de partie ne s'ouvre pas (Échap sans effet) et, s'il était ouvert, la pile est vidée. Aucune nouvelle partie dans le processus (ADR 0002).
+- **Fin d'une partie en ligne** : `MenuRoot` lit `sim.online_status()` et `sim.failure_message()` à chaque image, sur un objet quelconque qui répond à ces deux méthodes (donc un faux dans le test). État `disconnected` : une fois, l'écran `game_over` s'ouvre (invite provisoire, un bouton « Retour au menu » qui appelle `leave_game()`, sans fond plein : le HUD en ligne reste lisible). `desynchronized` et `failed` : l'écran d'erreur existant reste, et la même invite « Retour au menu » s'y ajoute (réponse de Tom à T-A, 19 décembre 2026).
+- **Panique** (message d'échec sans état `desynchronized` ni `failed`) : `failure_message()` non vide → l'écran d'erreur de `main.gd` reste, le menu de partie ne s'ouvre pas (Échap sans effet) et, s'il était ouvert, la pile est vidée. Aucune nouvelle partie dans le processus (ADR 0002).
 
 ### 8. Dernier périphérique et barre d'aide
 
@@ -201,6 +201,7 @@ Les questions de la spec 008 restent celles de la spec : **Tom T1 à T12** (en p
 Pour Tom :
 
 - **T-A. États finals réseau (critère 31).** Aujourd'hui `desynchronized` et `failed` posent `failure` et affichent l'écran d'erreur « Relancez le jeu » (`online_loop.rs` l. 490 à 497, `main.gd::_stop_on_crash`) ; seul `disconnected` laisse le HUD. `online_status` ne distingue pas une panique d'une erreur réseau (`abort` met `Failed`). Garde-t-on ce comportement (l'ADR le fait par défaut), ou ajoute-t-on au pont de quoi les distinguer pour proposer le retour au menu après une erreur réseau ? Cela touche le pont et la règle « jamais de reprise sur un état douteux » (ADR 0002).
+  **Réponse de Tom (19 décembre 2026)** : on garde le retour au menu après une désynchronisation ou une erreur. Codé sans toucher au pont (PR 104) : l'invite s'ouvre pour `desynchronized` et `failed`. Limite connue : une panique pendant une partie en ligne met aussi `failed` (`abort`), elle reçoit donc la même invite ; seule une panique hors ligne garde l'écran d'erreur seul.
 - **T-B. Une modification de `input_reader.rs`.** Acceptes-tu ce seul écart au critère 35 (`set_suspended`), ou préfères-tu la variante sans Rust (alternative du point 4) ?
 - **T-C. Ouvrir le menu de partie à la manette.** Start comme proposition : tu valides, ou attend-on H5 ?
 - **T-D. Répétitions.** L'ADR n'avale que l'écho de `ui_accept` et `ui_cancel` ; la répétition des flèches dans une liste est gardée. Est-ce le sens du critère 8 ?
