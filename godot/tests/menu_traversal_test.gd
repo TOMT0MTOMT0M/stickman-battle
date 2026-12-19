@@ -383,7 +383,7 @@ func _screen_in_mode(id: StringName, mode: String) -> void:
 	if mode == "mouse":
 		reached = await _hover_all(label, controls)
 	elif own:
-		reached = await _walk(label, mode, menu, controls)
+		reached = await _walk(label, mode, controls)
 	else:
 		reached = 1 if _focus() == screen else 0
 	# (f) the help bar
@@ -408,7 +408,7 @@ func _screen_in_mode(id: StringName, mode: String) -> void:
 
 
 ## Walks the focus with the keys or the pad. Returns the number of controls reached.
-func _walk(label: String, mode: String, menu: Node, controls: Array[Control]) -> int:
+func _walk(label: String, mode: String, controls: Array[Control]) -> int:
 	var start := _focus()
 	var paths_from: Dictionary = {start: []}
 	var order: Array[Control] = [start]
