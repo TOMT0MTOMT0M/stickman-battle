@@ -87,10 +87,10 @@ impl SimDisplay {
     }
 
     /// Ce qu'un combattant du Sabre porte en plus de son corps (`FighterView`, ADR 0009), en
-    /// entiers : `guard` (0 haute, 1 basse), `action` (0 neutre, 1 préparation, 2 active,
-    /// 3 récupération, 4 parade, 5 parade ratée, 6 désarmé), `action_since`, `attack_level`
-    /// (comme `guard`), `touches_left`, `rounds_won`, `hit_at`, `blocked_at`, `parried_at`,
-    /// `clashed_at`, `dash_rest_left`, `dash_cooldown_max`. Vide hors du Sabre ou pour un joueur
+    /// entiers : `action` (0 neutre, 1 préparation, 2 active, 3 récupération, 4 parade, 5 parade
+    /// ratée, 6 étourdi), `action_since`, `touches_left`, `rounds_won`, `hit_at`, `parried_at`,
+    /// `clashed_at`, `dash_rest_left`, `dash_cooldown_max`. (`guard`, `attack_level` et
+    /// `blocked_at` ont disparu avec la spec 005, tâche 4.) Vide hors du Sabre ou pour un joueur
     /// inconnu. Lecture seule ; le dessin (sabre, barre, flash, textes) lit `player_skeleton`,
     /// `player_touch_bar`, `player_hit_flash` et `sabre_hud`.
     #[func]
@@ -103,14 +103,11 @@ impl SimDisplay {
             return d;
         }
         let f = sabre.fighter_view(slot);
-        d.set("guard", f.guard as u8 as i64);
         d.set("action", f.action as u8 as i64);
         d.set("action_since", i64::from(f.action_since));
-        d.set("attack_level", f.attack_level as u8 as i64);
         d.set("touches_left", i64::from(f.touches_left));
         d.set("rounds_won", i64::from(f.rounds_won));
         d.set("hit_at", i64::from(f.hit_at));
-        d.set("blocked_at", i64::from(f.blocked_at));
         d.set("parried_at", i64::from(f.parried_at));
         d.set("clashed_at", i64::from(f.clashed_at));
         d.set("dash_rest_left", i64::from(f.dash_rest_left));
@@ -966,19 +963,12 @@ impl SimDisplay {
 
     /// Pose clé d'un combattant du Sabre, sans kit, relative au milieu des pieds (planches de
     /// capture : les états que le jeu local ne montre pas, comme le désarmé). `action` : 0 neutre,
-    /// 1 préparation, 2 coup, 3 récupération, 4 parade, 5 parade ratée, 6 désarmé ; `guard` et
-    /// `level` : 0 haut, 1 bas ; `airborne` : corps en saut (coup plongeant si l'action est une
-    /// attaque). Même dictionnaire que `player_skeleton`, lame comprise.
+    /// 1 préparation, 2 coup, 3 récupération, 4 parade, 5 parade ratée, 6 étourdi ; `airborne` : corps en saut (coup
+    /// plongeant si l'action est une attaque). Même dictionnaire que `player_skeleton`, lame
+    /// comprise.
     #[func]
-    fn preview_sabre_skeleton(
-        action: i64,
-        guard: i64,
-        level: i64,
-        airborne: bool,
-        right: bool,
-    ) -> VarDictionary {
-        use sb_sim::{FighterAction as A, FighterView, Guard};
-        let g = |i: i64| if i == 0 { Guard::High } else { Guard::Low };
+    fn preview_sabre_skeleton(action: i64, airborne: bool, right: bool) -> VarDictionary {
+        use sb_sim::{FighterAction as A, FighterView};
         let action = match action {
             0 => A::Neutral,
             1 => A::Preparation,
@@ -990,14 +980,11 @@ impl SimDisplay {
             _ => return VarDictionary::new(),
         };
         let f = FighterView {
-            guard: g(guard),
             action,
             action_since: 100,
-            attack_level: g(level),
             touches_left: 3,
             rounds_won: 0,
             hit_at: 0,
-            blocked_at: 0,
             parried_at: 0,
             clashed_at: 0,
             dash_rest_left: 0,

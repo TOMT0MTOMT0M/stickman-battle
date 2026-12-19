@@ -18,14 +18,13 @@
 //!   Critère 34 : pas de `take_confirmed` sans trou ni double à chaque appel, égaux d'un bout à
 //!   l'autre et à la partie jouée d'une traite ; enregistrés jusqu'au même pas, deux fichiers
 //!   égaux qui se rejouent à l'identique ; le premier passage enregistré, lui, diverge. Les vues
-//!   de la partie confirmée montrent des attaques, des dashs, des touches, des blocs, des parades
-//!   réussies, des manches gagnées et la fin du match ; les deux bouts finissent en `Over` avec
+//!   de la partie confirmée montrent des attaques, des dashs, des touches, des parades réussies, des manches gagnées et la fin du match ; les deux bouts finissent en `Over` avec
 //!   le classement de la partie jouée d'une traite.
 //!
 //! Entrées du match : un match va au premier à 3 manches de 3 touches, ce que des entrées tirées
 //! sans regarder la partie n'atteignent pas en un temps raisonnable. Elles sont donc tirées en
-//! lisant une partie jouée d'une traite (poursuite de l'adversaire, attaque à portée, parade ou
-//! garde contre une attaque en préparation), comme la partie longue de
+//! lisant une partie jouée d'une traite (poursuite de l'adversaire, attaque à portée, parade
+//! contre une attaque en préparation), comme la partie longue de
 //! `crates/sb_sim/tests/sabre.rs`, puis données telles quelles aux deux sessions : chaque bout ne
 //! fait que les lire dans l'ordre, sans regarder son jeu. La partie lue reçoit les entrées comme
 //! sous GGRS, décalées de 2 images : c'est aussi la vérité des critères 32 et 34.
@@ -41,8 +40,7 @@ use sb_net::transport::memory::LinkSettings;
 use sb_net::{INPUT_DELAY, MAX_PREDICTION};
 use sb_replay::GameSetup;
 use sb_sim::{
-    Button, FighterAction, FighterView, Guard, Horizontal, MatchPhase, MiniGame, Pose, Sabre,
-    StepInput, Vertical,
+    Button, FighterAction, FighterView, Horizontal, MatchPhase, MiniGame, Pose, Sabre, StepInput,
 };
 
 const GAME_SEED: u64 = 0x5eed_0040;
@@ -72,8 +70,7 @@ const DEADLINE: Duration = Duration::from_secs(120);
 const SYNC_TOURS: usize = 200;
 
 /// Odds, one in so many steps, of the inputs of the match: a turn towards the other fighter
-/// when out of reach; an attack within reach; a reaction to an attack in preparation (a parry
-/// or a guard at its level, each with these odds).
+/// when out of reach; an attack within reach; a reaction to an attack in preparation (a parry).
 const CHASE_ODDS: u32 = 4;
 const ATTACK_ODDS: u32 = 5;
 const REACT_ODDS: u32 = 6;
@@ -88,7 +85,7 @@ const UNITS_PER_PIXEL: i32 = 256;
 /// What the views of a sabre game show, read step by step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Seen {
-    /// Attacks started: `Preparation` entered from another action (a feint stays in it).
+    /// Attacks started: `Preparation` entered from another action.
     attacks: u32,
     /// Parries pressed: `Parry` entered.
     parries: u32,
@@ -98,8 +95,6 @@ struct Seen {
     dashes: u32,
     /// Touches received (`hit_at`).
     touches: u32,
-    /// Blocks made (`blocked_at`).
-    blocks: u32,
     /// Clashes, counted once per fighter (`clashed_at`).
     clashes: u32,
     /// Rounds won, from `rounds_won`.
@@ -126,7 +121,6 @@ fn seen(received: &[Vec<StepInput>]) -> Seen {
             seen.parried += u32::from(after.parried_at == t);
             seen.dashes += u32::from(body.pose == Pose::Dash && body.pose_since == t);
             seen.touches += u32::from(after.hit_at == t);
-            seen.blocks += u32::from(after.blocked_at == t);
             seen.clashes += u32::from(after.clashed_at == t);
             seen.rounds += u32::from(after.rounds_won - before.rounds_won);
         }
@@ -203,26 +197,15 @@ fn fencer_inputs(draw: &mut Draw, last: &mut [StepInput; 2], game: &Sabre) -> Ve
             input.action.pressed |= draw.below(ATTACK_ODDS) == 0;
         }
         let other = game.fighter_view(1 - slot);
-        if other.action == FighterAction::Preparation {
-            match draw.below(REACT_ODDS) {
-                // A parry on its own button (spec 005), facing the attacker: a parry from behind
-                // never parries.
-                0 => {
-                    input.direction.horizontal = toward;
-                    input.action.pressed = false;
-                    input.parry = Button {
-                        pressed: true,
-                        held: true,
-                    };
-                }
-                1 => {
-                    input.direction.vertical = match other.attack_level {
-                        Guard::High => Vertical::None,
-                        Guard::Low => Vertical::Down,
-                    };
-                }
-                _ => {}
-            }
+        // A parry on its own button (spec 005), facing the attacker: a parry from behind never
+        // parries. Since spec 005, there is no guard to set.
+        if other.action == FighterAction::Preparation && draw.below(REACT_ODDS) == 0 {
+            input.direction.horizontal = toward;
+            input.action.pressed = false;
+            input.parry = Button {
+                pressed: true,
+                held: true,
+            };
         }
         *last = input;
     }
@@ -334,7 +317,6 @@ fn a_sabre_match_is_played_to_the_end_between_two_sessions() {
     assert!(seen.attacks > 0, "{context}: {seen:?}");
     assert!(seen.dashes > 0, "{context}: {seen:?}");
     assert!(seen.touches >= 3, "{context}: {seen:?}");
-    assert!(seen.blocks > 0, "{context}: {seen:?}");
     assert!(seen.parried > 0, "{context}: {seen:?}");
     assert!(seen.rounds >= 3, "{context}: {seen:?}");
     for (slot, side) in duel.sides.iter().enumerate() {

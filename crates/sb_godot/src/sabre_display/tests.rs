@@ -4,14 +4,11 @@ use crate::skeleton::{Anim, skeleton};
 /// Vues construites à la main : le pont ne lit que ces champs (ADR 0009).
 fn fighter() -> FighterView {
     FighterView {
-        guard: Guard::High,
         action: FighterAction::Neutral,
         action_since: 0,
-        attack_level: Guard::High,
         touches_left: 3,
         rounds_won: 0,
         hit_at: 0,
-        blocked_at: 0,
         parried_at: 0,
         clashed_at: 0,
         dash_rest_left: 0,
@@ -19,10 +16,9 @@ fn fighter() -> FighterView {
     }
 }
 
-fn doing(action: FighterAction, level: Guard) -> FighterView {
+fn doing(action: FighterAction) -> FighterView {
     FighterView {
         action,
-        attack_level: level,
         action_since: 100,
         ..fighter()
     }
@@ -75,7 +71,7 @@ fn match_view(phase: MatchPhase) -> MatchView {
 }
 
 #[test]
-fn every_action_and_level_gives_a_blade_the_hand_can_hold() {
+fn every_action_gives_a_blade_the_hand_can_hold() {
     let actions = [
         FighterAction::Neutral,
         FighterAction::Preparation,
@@ -88,28 +84,21 @@ fn every_action_and_level_gives_a_blade_the_hand_can_hold() {
     for right in [true, false] {
         for air in [false, true] {
             for action in actions {
-                for level in [Guard::High, Guard::Low] {
-                    for guard in [Guard::High, Guard::Low] {
-                        let f = FighterView {
-                            guard,
-                            ..doing(action, level)
-                        };
-                        let mut sk = body(right);
-                        let shoulders = [sk.arms[0][0], sk.arms[1][0]];
-                        let b = arm(&mut sk, right, &f, air, 200, None);
-                        // Les épaules ne bougent pas ; les mains sont à portée du bras ; la lame
-                        // part de la main proche.
-                        for k in 0..2 {
-                            assert_eq!(sk.arms[k][0], shoulders[k]);
-                            let (h, s) = (sk.arms[k][2], sk.arms[k][0]);
-                            assert!((h.x - s.x).hypot(h.y - s.y) <= ARM_LENGTH + 1e-6);
-                        }
-                        assert_eq!(b.hilt, sk.arms[1][2]);
-                        let len = (b.tip.x - b.hilt.x).hypot(b.tip.y - b.hilt.y);
-                        assert!(len >= BLADE_LENGTH - 1e-6, "{action:?} {len}");
-                        assert!(b.tip.x.is_finite() && b.tip.y.is_finite());
-                    }
+                let f = doing(action);
+                let mut sk = body(right);
+                let shoulders = [sk.arms[0][0], sk.arms[1][0]];
+                let b = arm(&mut sk, right, &f, air, 200, None);
+                // Les épaules ne bougent pas ; les mains sont à portée du bras ; la lame part de
+                // la main proche.
+                for k in 0..2 {
+                    assert_eq!(sk.arms[k][0], shoulders[k]);
+                    let (h, s) = (sk.arms[k][2], sk.arms[k][0]);
+                    assert!((h.x - s.x).hypot(h.y - s.y) <= ARM_LENGTH + 1e-6);
                 }
+                assert_eq!(b.hilt, sk.arms[1][2]);
+                let len = (b.tip.x - b.hilt.x).hypot(b.tip.y - b.hilt.y);
+                assert!(len >= BLADE_LENGTH - 1e-6, "{action:?} {len}");
+                assert!(b.tip.x.is_finite() && b.tip.y.is_finite());
             }
         }
     }
@@ -122,7 +111,7 @@ fn the_left_side_is_the_mirror_of_the_right_side() {
         FighterAction::Active,
         FighterAction::Stunned,
     ] {
-        let f = doing(action, Guard::Low);
+        let f = doing(action);
         let r = arm(&mut body(true), true, &f, false, 200, None);
         let l = arm(&mut body(false), false, &f, false, 200, None);
         assert!((r.tip.x + l.tip.x).abs() < 1e-9 && (r.tip.y - l.tip.y).abs() < 1e-9);
@@ -153,39 +142,18 @@ fn a_guard_holds_the_blade_naturally_hand_low_blade_slanted_up_and_forward() {
 }
 
 #[test]
-fn a_low_guard_holds_the_blade_slanted_in_front_of_the_shins() {
-    let f = FighterView {
-        guard: Guard::Low,
-        ..fighter()
-    };
-    let b = blade_of(&f, 0);
-    assert!(
-        b.tip.x > b.hilt.x && b.tip.y > b.hilt.y + 20.0,
-        "forward and down"
-    );
-    assert!(
-        b.tip.y < 0.0 && b.tip.y > -40.0,
-        "ends at shin height: {}",
-        b.tip.y
-    );
-}
-
-#[test]
-fn a_preparation_reads_differently_from_a_guard_and_from_each_other() {
+fn a_preparation_reads_differently_from_a_guard() {
     let guard = blade_of(&fighter(), 0);
-    let high = blade_of(&doing(FighterAction::Preparation, Guard::High), 109);
-    let low = blade_of(&doing(FighterAction::Preparation, Guard::Low), 109);
-    // Haute : lame en arrière, pointe en l'air, par-dessus l'épaule ; basse : en arrière, plus bas.
-    assert!(direction(&high).x < -0.5 && direction(&high).y < -0.3);
-    assert!(direction(&low).x < -0.5 && direction(&low).y > 0.0);
-    assert!(high.hilt.y < low.hilt.y - 10.0);
+    let prep = blade_of(&doing(FighterAction::Preparation), 109);
+    // Lame en arrière, pointe en l'air, par-dessus l'épaule.
+    assert!(direction(&prep).x < -0.5 && direction(&prep).y < -0.3);
     assert!(direction(&guard).x > 0.5 && direction(&guard).y < -0.5);
-    assert!(high.tip.x < high.hilt.x && low.tip.x < low.hilt.x);
+    assert!(prep.tip.x < prep.hilt.x);
 }
 
 #[test]
 fn a_preparation_eases_in_from_the_guard_then_stays() {
-    let f = doing(FighterAction::Preparation, Guard::High);
+    let f = doing(FighterAction::Preparation);
     let first = blade_of(&f, 100);
     let guard = blade_of(&fighter(), 100);
     assert_eq!(first, guard, "age 0 is still the guard");
@@ -194,53 +162,39 @@ fn a_preparation_eases_in_from_the_guard_then_stays() {
     assert_ne!(mid, first);
     assert_ne!(mid, done);
     assert_eq!(done, blade_of(&f, 100 + 50), "no change once eased in");
-    // Une feinte relance l'âge et change le niveau : on le voit passer d'une main à l'autre.
-    let feint = FighterView {
-        action_since: 110,
-        attack_level: Guard::Low,
-        ..f
-    };
-    assert_ne!(blade_of(&feint, 110), blade_of(&feint, 110 + EASE_STEPS));
 }
 
 #[test]
-fn the_strike_goes_forward_at_head_height_or_low_for_a_sweep() {
-    let high = blade_of(&doing(FighterAction::Active, Guard::High), 0);
-    let low = blade_of(&doing(FighterAction::Active, Guard::Low), 0);
+fn the_strike_goes_forward_at_head_height() {
+    let high = blade_of(&doing(FighterAction::Active), 0);
     let sk = body(true);
     assert!(direction(&high).x > 0.9 && high.tip.x > 40.0);
     assert!((high.tip.y - sk.head.y).abs() < 30.0, "head height");
-    assert!(
-        low.tip.y > high.tip.y + 30.0 && low.tip.x > 40.0,
-        "knee height, forward"
-    );
 }
 
 #[test]
 fn a_parry_holds_the_blade_vertical_in_front_of_the_body() {
-    let b = blade_of(&doing(FighterAction::Parry, Guard::High), 0);
+    let b = blade_of(&doing(FighterAction::Parry), 0);
     assert!((b.tip.x - b.hilt.x).abs() < 1e-9 && b.tip.y < b.hilt.y);
     assert!(b.hilt.x > 10.0, "in front");
 }
 
 #[test]
 fn a_stunned_fighter_never_looks_like_a_high_preparation() {
-    let disarmed = blade_of(&doing(FighterAction::Stunned, Guard::High), 109);
-    for level in [Guard::High, Guard::Low] {
-        let prep = blade_of(&doing(FighterAction::Preparation, level), 109);
-        // La pointe de l'épée désarmée va vers le bas, celle d'une préparation haute vers le haut ;
-        // la main est plus basse et plus en avant que celle d'une préparation.
-        assert!(direction(&disarmed).y > 0.5);
-        assert!(direction(&disarmed).y > direction(&prep).y + 0.3);
-        assert!(disarmed.hilt.x > prep.hilt.x + 10.0);
-        assert!(disarmed.tip.y > disarmed.hilt.y);
-    }
+    let disarmed = blade_of(&doing(FighterAction::Stunned), 109);
+    let prep = blade_of(&doing(FighterAction::Preparation), 109);
+    // La pointe de l'épée désarmée va vers le bas, celle d'une préparation vers le haut ; la main
+    // est plus basse et plus en avant que celle d'une préparation.
+    assert!(direction(&disarmed).y > 0.5);
+    assert!(direction(&disarmed).y > direction(&prep).y + 0.3);
+    assert!(disarmed.hilt.x > prep.hilt.x + 10.0);
+    assert!(disarmed.tip.y > disarmed.hilt.y);
     // Le bras libre part en arrière.
     let mut sk = body(true);
     arm(
         &mut sk,
         true,
-        &doing(FighterAction::Stunned, Guard::High),
+        &doing(FighterAction::Stunned),
         false,
         0,
         None,
@@ -250,9 +204,9 @@ fn a_stunned_fighter_never_looks_like_a_high_preparation() {
 
 #[test]
 fn a_missed_parry_points_the_blade_at_the_ground() {
-    let b = blade_of(&doing(FighterAction::ParryMissed, Guard::High), 0);
+    let b = blade_of(&doing(FighterAction::ParryMissed), 0);
     assert!(direction(&b).y > 0.9);
-    let parry = blade_of(&doing(FighterAction::Parry, Guard::High), 0);
+    let parry = blade_of(&doing(FighterAction::Parry), 0);
     assert_ne!(b, parry);
 }
 
@@ -264,7 +218,7 @@ fn a_plunging_attack_holds_the_blade_down_with_both_hands_below_the_feet() {
         FighterAction::Recovery,
     ] {
         let mut sk = body(true);
-        let b = arm(&mut sk, true, &doing(action, Guard::Low), true, 200, None);
+        let b = arm(&mut sk, true, &doing(action), true, 200, None);
         assert_eq!(sk.arms[0][2], sk.arms[1][2], "two hands on the hilt");
         assert!((b.tip.x - b.hilt.x).abs() < 1e-9 && b.tip.y > b.hilt.y);
         assert!(b.tip.y > 0.0, "below the feet: {}", b.tip.y);
@@ -277,7 +231,7 @@ fn a_plunging_attack_holds_the_blade_down_with_both_hands_below_the_feet() {
         (FighterAction::Active, false),
     ] {
         let mut sk = body(true);
-        arm(&mut sk, true, &doing(action, Guard::High), air, 200, None);
+        arm(&mut sk, true, &doing(action), air, 200, None);
         assert_ne!(sk.arms[0][2], sk.arms[1][2], "{action:?} air={air}");
     }
 }
@@ -437,7 +391,7 @@ fn a_phase_or_action_that_starts_after_the_displayed_step_does_not_underflow() {
     assert_eq!(hud(&m, &[fighter(); 2]).banner, "MANCHE 1");
     let f = FighterView {
         action_since: 101,
-        ..doing(FighterAction::Preparation, Guard::High)
+        ..doing(FighterAction::Preparation)
     };
     assert_eq!(
         blade_of(&f, 100),

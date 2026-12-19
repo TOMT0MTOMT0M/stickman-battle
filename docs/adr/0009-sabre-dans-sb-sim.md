@@ -86,3 +86,9 @@ pub struct MatchView {
 - Point 4 : la parade a son propre bouton (`parry`, ADR 0013) et s'ouvre sur son appui seulement. Le Sabre ne retire plus Défense de l'entrée du kit quand aucune direction n'est tenue : Défense est toujours le dash du kit. Il la retire au pas où une parade s'ouvre (la parade l'emporte, spec 005 critère 13) et pendant l'étourdissement, où le kit reçoit le reste de l'entrée (l'étourdi se déplace et saute). Le temps mort du dash donne toujours l'entrée vide.
 - Point 5 : l'ouverture d'une parade est décidée avant le kit, d'après l'état neutre que le pas atteindra ; elle prend effet avec les autres actions du Sabre, après les deux déplacements. L'ordre du pas ne change pas.
 - Point 9 : `SIM_VERSION` passe à 3 (procédure de l'ADR 0002).
+
+## Note du 19 décembre 2026 (spec 005, tâche 4)
+
+- Point 2 : une seule garde, plus de bloc automatique (spec 005, critères 4 et 4 bis). L'énumération `Guard` disparaît, ainsi que les champs `guard`, `attack_level` et `blocked_at` de `FighterView` (et de l'état). Les numéros de `FighterAction` et de `MatchPhase` ne changent pas. La zone de coup est la moitié haute de la boîte, celle de l'ancienne garde haute (choix (P) de la spec 005, question 1 pour Hugo).
+- Point 5 : les actions du Sabre ne lisent plus la direction verticale (ni garde, ni niveau, ni feinte) ; le kit, lui, la lit toujours. L'ordre de résolution devient « parade, choc, touche » ; deux coups vivants dont l'un donne un contact font toujours un choc. Le seul recul imposé qui reste est celui du choc.
+- Point 9 : `SIM_VERSION` reste à 3 (spec 005, critère 19) ; la partie longue figée (`FROZEN_SABRE_RUN`) et `sabre.sbr` sont réenregistrés.

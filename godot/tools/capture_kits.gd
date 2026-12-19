@@ -83,23 +83,22 @@ func _mark(name: String, count: int, stride: int) -> void:
 	_marks.append([name, _frame - 1, count, stride])
 
 
-## Planche statique des poses clés du Sabre, qui sont les mêmes sous les trois kits : garde haute et
-## basse, préparation, coup, récupération, parade, parade ratée, désarmé, coup plongeant. Le
+## Planche statique des poses clés du Sabre, qui sont les mêmes sous les trois kits : garde,
+## préparation, coup, récupération, parade, parade ratée, désarmé, coup plongeant. Le
 ## désarmé n'arrive jamais au Sabre local (l'adversaire n'y pare pas) : il ne se voit qu'ici.
 func _keys_sheet() -> void:
 	var canvas := Node2D.new()
 	canvas.draw.connect(func() -> void:
 		var StickmanDraw := preload("res://stickman_draw.gd")
 		canvas.draw_rect(Rect2(0, 0, 1920, 1080), Color("#1E2230"))
-		var names := ["garde haute", "garde basse", "préparation", "coup", "récupération",
+		var names := ["garde", "préparation", "coup", "récupération",
 				"parade", "parade ratée", "désarmé", "plongeant"]
-		# [action, garde, niveau, en l'air]
-		var specs := [[0, 0, 0, false], [0, 1, 1, false], [1, 0, 0, false], [2, 0, 0, false],
-				[3, 0, 0, false], [4, 0, 0, false], [5, 0, 0, false], [6, 0, 0, false],
-				[2, 1, 1, true]]
+		# [action, en l'air]
+		var specs := [[0, false], [1, false], [2, false], [3, false], [4, false], [5, false],
+				[6, false], [2, true]]
 		for i in specs.size():
 			var sp: Array = specs[i]
-			var sk := SimDisplay.preview_sabre_skeleton(sp[0], sp[1], sp[2], sp[3], true)
+			var sk := SimDisplay.preview_sabre_skeleton(sp[0], sp[1], true)
 			var at := Vector2(150 + (i % 5) * 360, 330 + (i / 5) * 420)
 			var moved := {}
 			for key in sk:
@@ -196,10 +195,6 @@ func _drive_sabre() -> void:
 			_click(true)
 			_click(false)
 			_mark("plongeant", 14, 2)
-		230:
-			_key(KEY_S, true)
-			_mark("garde-basse", 12, 1)
-			_key(KEY_S, false)
 
 
 ## Vignette autour des stickmen (au Sabre : les deux, pour voir lames et garde).

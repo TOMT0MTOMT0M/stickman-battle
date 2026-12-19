@@ -20,7 +20,7 @@ mod sandbox;
 mod trig;
 
 pub use arena::{Arena, ArenaId};
-pub use games::sabre::{FighterAction, FighterView, Guard, MatchPhase, MatchView, Sabre};
+pub use games::sabre::{FighterAction, FighterView, MatchPhase, MatchView, Sabre};
 pub use geom::{Rect, Vec2};
 pub use input::{Button, Direction, Horizontal, StepInput, Vertical};
 pub use player::{

@@ -11,9 +11,9 @@
 //! intervalle par défaut. Ses entrées viennent du script écrit plus bas (`SABRE_SCRIPT`), une
 //! suite de scènes qui lisent la partie (s'approcher, puis appuyer à des pas fixés) ; aucune
 //! n'est tirée au hasard. Le test vérifie dans les vues, pas après pas, qu'il contient
-//! exactement ce que le script met en scène : des touches, un bloc, une parade réussie suivie
-//! d'un contre, une parade ratée, un choc, une feinte, des manches gagnées aux touches et une au
-//! chrono, puis la fin du match.
+//! exactement ce que le script met en scène : des touches, une parade réussie suivie d'un contre,
+//! une parade ratée, un choc, des manches gagnées aux touches et une au chrono, puis la fin du
+//! match. Depuis la spec 005 (tâche 4), plus de bloc ni de feinte : une seule garde.
 //!
 //! Pour chaque fichier, le test le lit, le rejoue à l'identique (la CI le lance sous Windows et
 //! Linux, en debug et en release ; `replay_check.rs` le passe aussi à `replay-check`), puis
@@ -57,7 +57,7 @@ use sb_replay::{
 };
 use sb_sim::{
     ArenaId, Button, FighterAction, FighterView, Horizontal, MatchPhase, MiniGame, Pose,
-    SIM_VERSION, Sabre, StepInput, UNITS_PER_PIXEL, Vertical,
+    SIM_VERSION, Sabre, StepInput, UNITS_PER_PIXEL,
 };
 
 /// Environment variable that records the frozen replays again before checking them.
@@ -216,8 +216,9 @@ fn the_frozen_replays_play_back_identical_and_match_a_new_recording() {
 // de deux combattants immobiles et neutres, à portée l'un de l'autre (`Scene::Close`), puis
 // appuie à des pas fixés, comptés depuis le début de la scène. Les pas des actions sont ceux de
 // la convention de la spec 003 : préparation de 9 pas, coup actif de 3, récupération de 15 ;
-// fenêtre de parade de 7, parade ratée de 18 ; feinte + 6 ; étourdi 30 (spec 005, critère 8). La
-// parade se fait sur son propre bouton (spec 005, critère 11).
+// fenêtre de parade de 7, parade ratée de 18 ; étourdi 30 (spec 005, critère 8). La parade se
+// fait sur son propre bouton (spec 005, critère 11). Une seule garde, ni bloc ni feinte (spec
+// 005, critères 4 et 4 bis).
 
 /// The frozen replay of the sabre duel.
 const SABRE_FILE: &str = "sabre.sbr";
@@ -242,8 +243,6 @@ enum Key {
     Action,
     /// The parry button pressed (spec 005), at one step.
     Parry,
-    /// Down held (low guard), from the step of the press to `until` included.
-    Down { until: u32 },
 }
 
 /// A key of `slot`, `at` steps after the start of its scene.
@@ -274,13 +273,7 @@ const fn press(slot: usize, at: u32, key: Key) -> Press {
     Press { slot, at, key }
 }
 
-/// Slot 0 attacks high; slot 1, neutral with its guard high, blocks at 9 (criterion 17).
-const BLOCK: Scene = Scene::Timed {
-    steps: 30,
-    presses: &[press(0, 0, Key::Action)],
-};
-
-/// Both attack high at the same step: their hits are active together from 9, a clash
+/// Both attack at the same step: their hits are active together from 9, a clash
 /// (criterion 23).
 const CLASH: Scene = Scene::Timed {
     steps: 30,
@@ -288,20 +281,10 @@ const CLASH: Scene = Scene::Timed {
 };
 
 /// Slot 1 parries with nothing to parry: window from 0 to 6, missed parry from 7 to 24
-/// (criterion 22). Slot 0 attacks at 5: its hit, from 14, touches slot 1, which cannot block.
+/// (criterion 22). Slot 0 attacks at 5: its hit, from 14, touches slot 1 in its missed parry.
 const MISSED_PARRY: Scene = Scene::Timed {
     steps: 20,
     presses: &[press(1, 0, Key::Parry), press(0, 5, Key::Action)],
-};
-
-/// Slot 0 attacks high, then holds Down from 4: a feint (criterion 13), preparation up to 14,
-/// a low hit from 15 against the high guard of slot 1: a touch.
-const FEINT: Scene = Scene::Timed {
-    steps: 20,
-    presses: &[
-        press(0, 0, Key::Action),
-        press(0, 4, Key::Down { until: 19 }),
-    ],
 };
 
 /// Slot 1 attacks (hit from 9); slot 0 parries at 3 (window from 3 to 9): parried at 9, slot 1
@@ -316,29 +299,25 @@ const PARRY_COUNTER: Scene = Scene::Timed {
     ],
 };
 
-/// Slot 1 holds its guard low; slot 0 attacks high: a touch at 9.
+/// Slot 1 stands there, neutral, facing slot 0; slot 0 attacks: a touch at 9 (no block since
+/// spec 005, criterion 4 bis).
 const TOUCH: Scene = Scene::Timed {
     steps: 15,
-    presses: &[
-        press(1, 0, Key::Down { until: 14 }),
-        press(0, 0, Key::Action),
-    ],
+    presses: &[press(0, 0, Key::Action)],
 };
 
 /// The match of the frozen replay, won 3 rounds to 0 by slot 0.
-const SABRE_SCRIPT: [Scene; 20] = [
-    // Round 1, won on touches: a block, a clash, then 3 touches on slot 1 (after a missed
-    // parry, after a feint, and the counter of a parry).
-    Scene::Close,
-    BLOCK,
+const SABRE_SCRIPT: [Scene; 18] = [
+    // Round 1, won on touches: a clash, then 3 touches on slot 1 (after a missed parry, the
+    // counter of a parry, and on a neutral fighter).
     Scene::Close,
     CLASH,
     Scene::Close,
     MISSED_PARRY,
     Scene::Close,
-    FEINT,
-    Scene::Close,
     PARRY_COUNTER,
+    Scene::Close,
+    TOUCH,
     // Round 2, won on the clock: one touch, then nobody attacks until the clock runs out.
     Scene::Close,
     TOUCH,
@@ -394,9 +373,6 @@ fn scene_inputs(scene: Scene, offset: u32, game: &Sabre) -> Option<[StepInput; 2
                 match press.key {
                     Key::Action if offset == press.at => input.action = PRESSED,
                     Key::Parry if offset == press.at => input.parry = PRESSED,
-                    Key::Down { until } if (press.at..=until).contains(&offset) => {
-                        input.direction.vertical = Vertical::Down;
-                    }
                     _ => {}
                 }
             }
@@ -465,13 +441,11 @@ fn sabre_recording() -> Replay {
 #[derive(Debug, Default, PartialEq, Eq)]
 struct SabreSeen {
     touches: u32,
-    blocks: u32,
     parries: u32,
     /// Touches on a stunned fighter.
     counters: u32,
     missed_parries: u32,
     clashes: u32,
-    feints: u32,
     rounds_on_touches: u32,
     rounds_on_clock: u32,
     matches_over: u32,
@@ -491,17 +465,11 @@ impl SabreSeen {
             let touched = now.hit_at == t && was.hit_at != t;
             self.touches += u32::from(touched);
             self.counters += u32::from(touched && was.action == FighterAction::Stunned);
-            self.blocks += u32::from(now.blocked_at == t && was.blocked_at != t);
             self.parries += u32::from(now.parried_at == t && was.parried_at != t);
             self.clashes += u32::from(now.clashed_at == t && was.clashed_at != t);
             self.missed_parries += u32::from(
                 now.action == FighterAction::ParryMissed
                     && was.action != FighterAction::ParryMissed,
-            );
-            self.feints += u32::from(
-                now.action == FighterAction::Preparation
-                    && was.action == FighterAction::Preparation
-                    && now.action_since != was.action_since,
             );
         }
         let won = |views: &[FighterView; 2]| -> u32 {
@@ -527,12 +495,10 @@ impl SabreSeen {
 /// What the script stages, and what the frozen sabre replay must show (criterion 28).
 const SABRE_EXPECTED: SabreSeen = SabreSeen {
     touches: 7,
-    blocks: 1,
     parries: 1,
     counters: 1,
     missed_parries: 1,
     clashes: 2,
-    feints: 1,
     rounds_on_touches: 2,
     rounds_on_clock: 1,
     matches_over: 1,

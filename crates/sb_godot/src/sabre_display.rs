@@ -13,7 +13,7 @@
 //!
 //! Le signe **(H)** marque un choix d'affichage que la fiche ne tranche pas.
 
-use sb_sim::{FighterAction, FighterView, Guard, MatchPhase, MatchView, Pose, STEPS_PER_SECOND};
+use sb_sim::{FighterAction, FighterView, MatchPhase, MatchView, Pose, STEPS_PER_SECOND};
 
 use crate::skeleton::{self, ARM_LENGTH, HEIGHT, Skeleton, p, two_bone};
 use crate::view::Px;
@@ -27,7 +27,7 @@ pub const CROSSGUARD_HALF: f64 = 5.0;
 /// Épaisseur de la lame : un peu moins que le trait du stickman, pour qu'elle reste une arme.
 pub const BLADE_WIDTH: f64 = skeleton::STROKE * 0.75;
 /// (H) Durée d'un fondu d'affichage : au début d'une préparation, la main passe de la garde à la
-/// préparation en 3 pas, pour que la feinte (qui relance l'âge de l'action) se voie. Purement
+/// préparation en 3 pas, pour que le changement se voie. Purement
 /// visuel : la durée réelle de la préparation est celle de la simulation, jamais lue ici.
 pub const EASE_STEPS: u32 = 3;
 /// Nombre de segments de la barre de touches (critère 43 : 3).
@@ -88,51 +88,32 @@ fn grip(near: Px, degrees: f64) -> Grip {
 
 /// Garde (spec 005, critères 1 et 2) : main vers la hanche, sous l'épaule, lame en oblique devant
 /// le corps, pointe vers le haut et vers l'adversaire (-50 degrés). Tenue naturellement, pas en
-/// l'air. La garde basse (qui va disparaître de la simulation) garde son dessin : lame en biais
-/// devant les tibias.
-fn guard_grip(guard: Guard) -> Grip {
-    match guard {
-        Guard::High => grip(p(16.0, 14.0), -50.0),
-        Guard::Low => grip(p(20.0, 18.0), 55.0),
+/// l'air. Une seule garde depuis la spec 005 (tâche 4) : la garde basse a quitté la simulation,
+/// son dessin aussi.
+fn guard_grip() -> Grip {
+    grip(p(16.0, 14.0), -50.0)
+}
+
+/// Préparation : lame tirée en arrière, main près de l'épaule, lame par-dessus, pointe en l'air
+/// et en arrière (elle part de la garde et recule sans croiser le corps).
+fn preparation_grip() -> Grip {
+    Grip {
+        far: p(12.0, -6.0),
+        ..grip(p(-8.0, 0.0), 235.0)
     }
 }
 
-/// Préparation : lame tirée en arrière. Haute : main près de l'épaule, lame par-dessus, pointe en
-/// l'air et en arrière (elle part de la garde et recule sans croiser le corps). Basse :
-/// derrière la hanche, pointe vers l'arrière.
-fn preparation_grip(level: Guard) -> Grip {
-    match level {
-        Guard::High => Grip {
-            far: p(12.0, -6.0),
-            ..grip(p(-8.0, 0.0), 235.0)
-        },
-        Guard::Low => Grip {
-            far: p(12.0, -2.0),
-            ..grip(p(-20.0, 14.0), 160.0)
-        },
-    }
-}
-
-/// Coup : lame tendue devant, à hauteur de tête (haut) ou balayage à hauteur de genoux (bas).
-fn active_grip(level: Guard) -> Grip {
-    match level {
-        Guard::High => Grip {
-            far: p(-10.0, 2.0),
-            ..grip(p(30.0, -8.0), 8.0)
-        },
-        Guard::Low => Grip {
-            far: p(-10.0, 8.0),
-            ..grip(p(26.0, 22.0), 38.0)
-        },
+/// Coup : lame tendue devant, à hauteur de tête.
+fn active_grip() -> Grip {
+    Grip {
+        far: p(-10.0, 2.0),
+        ..grip(p(30.0, -8.0), 8.0)
     }
 }
 
 /// Récupération : la lame retombe devant, sortie du coup.
-fn recovery_grip(level: Guard) -> Grip {
-    match level {
-        Guard::High => grip(p(22.0, 8.0), 25.0),
-        Guard::Low => grip(p(22.0, 26.0), 75.0),
-    }
+fn recovery_grip() -> Grip {
+    grip(p(22.0, 8.0), 25.0)
 }
 
 /// Parade : lame verticale devant le corps.
@@ -189,14 +170,14 @@ fn grip_of(f: &FighterView, airborne: bool, step: u32) -> Grip {
         return plunge_grip();
     }
     match f.action {
-        FighterAction::Neutral => guard_grip(f.guard),
+        FighterAction::Neutral => guard_grip(),
         FighterAction::Preparation => {
             let age = step.saturating_sub(f.action_since);
             let t = (f64::from(age) / f64::from(EASE_STEPS)).min(1.0);
-            blend(&guard_grip(f.guard), &preparation_grip(f.attack_level), t)
+            blend(&guard_grip(), &preparation_grip(), t)
         }
-        FighterAction::Active => active_grip(f.attack_level),
-        FighterAction::Recovery => recovery_grip(f.attack_level),
+        FighterAction::Active => active_grip(),
+        FighterAction::Recovery => recovery_grip(),
         FighterAction::Parry => parry_grip(),
         FighterAction::ParryMissed => parry_missed_grip(),
         FighterAction::Stunned => stunned_grip(),

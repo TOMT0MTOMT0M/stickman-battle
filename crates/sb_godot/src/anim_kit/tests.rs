@@ -13,16 +13,13 @@ fn anim(pose: Pose, right: bool) -> Anim {
     }
 }
 
-fn fighter(action: FighterAction, guard: Guard, since: u32) -> FighterView {
+fn fighter(action: FighterAction, since: u32) -> FighterView {
     FighterView {
-        guard,
         action,
         action_since: since,
-        attack_level: guard,
         touches_left: 3,
         rounds_won: 0,
         hit_at: 0,
-        blocked_at: 0,
         parried_at: 0,
         clashed_at: 0,
         dash_rest_left: 0,
@@ -411,7 +408,6 @@ fn the_free_hand_follows_the_kit_and_lands_on_the_key() {
         let mut an = Animator::default();
         let guard = FreeKey {
             action: FighterAction::Neutral,
-            level: Guard::High,
             since: 0,
             plunge: false,
         };
@@ -440,36 +436,20 @@ fn the_free_hand_follows_the_kit_and_lands_on_the_key() {
 
 #[test]
 fn free_arm_roles_follow_the_sheets() {
-    let f = |a, g| fighter(a, g, 10);
-    assert_eq!(
-        free_arm_role(&f(FighterAction::Neutral, Guard::High), false),
-        Role::S
-    );
-    assert_eq!(
-        free_arm_role(&f(FighterAction::Neutral, Guard::Low), false),
-        Role::X
-    );
-    assert_eq!(
-        free_arm_role(&f(FighterAction::Active, Guard::High), false),
-        Role::X
-    );
-    assert_eq!(
-        free_arm_role(&f(FighterAction::Parry, Guard::High), false),
-        Role::S
-    );
-    assert_eq!(
-        free_arm_role(&f(FighterAction::Active, Guard::High), true),
-        Role::C
-    );
+    let f = |a| fighter(a, 10);
+    assert_eq!(free_arm_role(&f(FighterAction::Neutral), false), Role::S);
+    assert_eq!(free_arm_role(&f(FighterAction::Active), false), Role::X);
+    assert_eq!(free_arm_role(&f(FighterAction::Parry), false), Role::S);
+    assert_eq!(free_arm_role(&f(FighterAction::Active), true), Role::C);
 }
 
 #[test]
 fn reactions_read_the_step_numbers_and_fade() {
     for kit in Kit::ALL {
-        let mut f = fighter(FighterAction::Neutral, Guard::High, 0);
+        let mut f = fighter(FighterAction::Neutral, 0);
         assert_eq!(reaction(kit, &f, 100), 0.0);
-        f.blocked_at = 100;
-        assert_eq!(reaction(kit, &f, 99), 0.0, "before the block");
+        f.clashed_at = 100;
+        assert_eq!(reaction(kit, &f, 99), 0.0, "before the clash");
         assert_eq!(reaction(kit, &f, 100), 1.0);
         assert!(reaction(kit, &f, 101) < 1.0);
         assert_eq!(
@@ -530,46 +510,44 @@ fn the_sabre_free_arm_is_limited_and_the_blade_never_depends_on_the_kit() {
         for pose in [Pose::Idle, Pose::Jump, Pose::Fall] {
             for &from in &actions {
                 for &to in &actions {
-                    for level in [Guard::High, Guard::Low] {
-                        let (f0, f1) = (fighter(from, level, 10), fighter(to, level, 50));
-                        let a = anim(pose, true);
-                        let air = airborne(pose);
-                        let (k0, _) = free_hand_key(&f0, air, 300);
-                        let (k1, plunge) = free_hand_key(&f1, air, 300);
-                        let role = free_arm_role(&f1, plunge);
-                        for i in 0..=40 {
-                            let h = blend_free_hand(kit, k0, k1, role, f64::from(i) * 0.25);
-                            let mut sk = skeleton_of_rig(&key_rig(&a, kit), true, 0.0, 1.0);
-                            let mut plain = sk;
-                            let blade = arm_sabre(&mut sk, &plain, true, &f1, air, 300, Some(h));
-                            let key = plain;
-                            let key_blade = arm_sabre(&mut plain, &key, true, &f1, air, 300, None);
-                            // La lame et la main qui la tient : la pose clé, quel que soit le kit.
-                            assert_eq!(blade, key_blade);
-                            assert_eq!(sk.arms[1], plain.arms[1]);
-                            fit_in_box(&mut sk, HEIGHT, Some(1));
-                            assert!(sk.body_inside_box(HEIGHT));
-                            assert!(
-                                arms_within_limit(
-                                    &Skeleton {
-                                        arms: [sk.arms[0]; 2],
-                                        ..sk
-                                    },
-                                    HEIGHT
-                                ),
-                                "{kit:?} {from:?}->{to:?}"
-                            );
-                        }
-                        // Les poses clés du bras libre : combien dépassent sans le garde-fou ?
+                    let (f0, f1) = (fighter(from, 10), fighter(to, 50));
+                    let a = anim(pose, true);
+                    let air = airborne(pose);
+                    let (k0, _) = free_hand_key(&f0, air, 300);
+                    let (k1, plunge) = free_hand_key(&f1, air, 300);
+                    let role = free_arm_role(&f1, plunge);
+                    for i in 0..=40 {
+                        let h = blend_free_hand(kit, k0, k1, role, f64::from(i) * 0.25);
                         let mut sk = skeleton_of_rig(&key_rig(&a, kit), true, 0.0, 1.0);
-                        let key = sk;
-                        arm_sabre(&mut sk, &key, true, &f1, air, 300, None);
-                        let over = sk.arms[0]
-                            .iter()
-                            .map(|q| (q.x.abs() - (BOX_WIDTH / 2.0 + ARM_OVERSHOOT)).max(0.0))
-                            .fold(0.0, f64::max);
-                        worst_key_overshoot = worst_key_overshoot.max(over);
+                        let mut plain = sk;
+                        let blade = arm_sabre(&mut sk, &plain, true, &f1, air, 300, Some(h));
+                        let key = plain;
+                        let key_blade = arm_sabre(&mut plain, &key, true, &f1, air, 300, None);
+                        // La lame et la main qui la tient : la pose clé, quel que soit le kit.
+                        assert_eq!(blade, key_blade);
+                        assert_eq!(sk.arms[1], plain.arms[1]);
+                        fit_in_box(&mut sk, HEIGHT, Some(1));
+                        assert!(sk.body_inside_box(HEIGHT));
+                        assert!(
+                            arms_within_limit(
+                                &Skeleton {
+                                    arms: [sk.arms[0]; 2],
+                                    ..sk
+                                },
+                                HEIGHT
+                            ),
+                            "{kit:?} {from:?}->{to:?}"
+                        );
                     }
+                    // Les poses clés du bras libre : combien dépassent sans le garde-fou ?
+                    let mut sk = skeleton_of_rig(&key_rig(&a, kit), true, 0.0, 1.0);
+                    let key = sk;
+                    arm_sabre(&mut sk, &key, true, &f1, air, 300, None);
+                    let over = sk.arms[0]
+                        .iter()
+                        .map(|q| (q.x.abs() - (BOX_WIDTH / 2.0 + ARM_OVERSHOOT)).max(0.0))
+                        .fold(0.0, f64::max);
+                    worst_key_overshoot = worst_key_overshoot.max(over);
                 }
             }
         }
@@ -595,7 +573,7 @@ fn clock_ignores_a_delta_that_is_not_finite() {
 
 /// Bout en bout : un corps qui change vraiment de pose (arrêt, course, saut, chute, atterrissage),
 /// un combattant qui enchaîne garde, préparation, coup, récupération, parade, parade ratée,
-/// désarmé, avec un bloc et un choc, passés par l'animateur puis par `compose`. La lame, sa main et
+/// désarmé, avec un choc, passés par l'animateur puis par `compose`. La lame, sa main et
 /// la garde sont exactement celles de la pose clé sans kit, à chaque pas et sous les 3 kits.
 #[test]
 fn the_blade_is_the_key_pose_blade_whatever_the_animated_body_does() {
@@ -621,13 +599,9 @@ fn the_blade_is_the_key_pose_blade_whatever_the_animated_body_does() {
             45..=52 => (FighterAction::Stunned, 45),
             _ => (FighterAction::Neutral, 53),
         };
-        let level = if s % 24 < 12 { Guard::High } else { Guard::Low };
         FighterView {
-            attack_level: level,
-            guard: level,
-            blocked_at: if s >= 26 { 26 } else { 0 },
             clashed_at: if s >= 33 { 33 } else { 0 },
-            ..fighter(action, level, since)
+            ..fighter(action, since)
         }
     };
     for kit in Kit::ALL {
@@ -685,7 +659,7 @@ fn the_forearm_stretch_stays_small() {
     let mut worst: f64 = 0.0;
     for kit in Kit::ALL {
         let mut an = Animator::default();
-        let f = fighter(FighterAction::Active, Guard::High, 0);
+        let f = fighter(FighterAction::Active, 0);
         let idle = Anim {
             age: 40,
             ..anim(Pose::Idle, true)

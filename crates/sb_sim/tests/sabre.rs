@@ -3,7 +3,7 @@
 //! longue à sommes figées (tâche 4), la même sous Windows et Linux, en debug et en release.
 
 use sb_sim::{
-    Button, FighterAction, FighterView, Guard, Horizontal, MatchPhase, MiniGame, PlayerView, Pose,
+    Button, FighterAction, FighterView, Horizontal, MatchPhase, MiniGame, PlayerView, Pose,
     SIM_VERSION, Sabre, StepInput, Vertical,
 };
 
@@ -159,7 +159,7 @@ fn drawn_inputs_dash_and_rest() {
 const LONG_STEPS: u32 = 10_800;
 
 /// Seed of the drawn inputs of the long run.
-const LONG_DRAW_SEED: u64 = 2041;
+const LONG_DRAW_SEED: u64 = 2057;
 
 /// Seed of the first match of the long run; the next ones take the following seeds.
 const MATCH_SEED: u64 = 0x5eed_0004;
@@ -169,8 +169,7 @@ const AFTER_OVER: u32 = 60;
 
 /// Odds, one in so many steps, of the drawn inputs: Action pressed, a parry pressed, a turn
 /// towards the other fighter, both attacking at once, a reaction to an attack in preparation
-/// (a parry or a guard at its level, each with these odds); and one in so many fights, a
-/// passive fight, with no attack, until the next phase.
+/// (a parry); and one in so many fights, a passive fight, with no attack, until the next phase.
 const ACTION_ODDS: u32 = 35;
 const PARRY_ODDS: u32 = 60;
 const CHASE_ODDS: u32 = 6;
@@ -269,36 +268,24 @@ impl Reader {
                 };
             }
             // Now and then, against an attack in preparation, a parry facing the other one (a
-            // parry from behind never parries, spec 005), or a guard at its level.
+            // parry from behind never parries, spec 005). Since spec 005, there is no guard to
+            // set: the vertical direction changes nothing in the rules.
             let toward = match game.player_view(1 - slot).pos.x.cmp(&me) {
                 std::cmp::Ordering::Greater => Horizontal::Right,
                 std::cmp::Ordering::Less => Horizontal::Left,
                 std::cmp::Ordering::Equal => Horizontal::None,
             };
             let other = game.fighter_view(1 - slot);
-            if other.action == FighterAction::Preparation {
-                match self.draw.below(REACT_ODDS) {
-                    0 => {
-                        input.parry = PRESSED;
-                        input.direction.horizontal = toward;
-                    }
-                    1 => {
-                        input.direction.vertical = match other.attack_level {
-                            Guard::High => Vertical::None,
-                            Guard::Low => Vertical::Down,
-                        };
-                    }
-                    _ => {}
-                }
+            if other.action == FighterAction::Preparation && self.draw.below(REACT_ODDS) == 0 {
+                input.parry = PRESSED;
+                input.direction.horizontal = toward;
             }
             self.last[slot] = input;
         }
-        // Now and then, both attack at the same step, with the same guard.
+        // Now and then, both attack at the same step.
         if !self.passive && self.draw.below(BOTH_ODDS) == 0 {
-            let vertical = self.last[0].direction.vertical;
             for input in &mut self.last {
                 input.action.pressed = true;
-                input.direction.vertical = vertical;
             }
         }
         self.last
@@ -342,13 +329,14 @@ fn digest(sums: &[u64]) -> u64 {
 
 /// Frozen values of the long run, for `SIM_VERSION` 3: checksum of the state after the last
 /// step, `digest` of the checksums, one per step, and the matches over. The same on Windows and
-/// Linux, in debug and in release (criterion 9).
+/// Linux, in debug and in release (criterion 9). Recorded again without a bump by spec 005, task 4
+/// (a single guard), as its criterion 19 allows.
 ///
 /// After a change of the rules of the sabre duel (bump `SIM_VERSION`, ADR 0002 and ADR 0009
 /// point 9), the failure message of `long_run_is_deterministic_and_frozen` prints the new
 /// values to copy here; the procedure of `SIM_VERSION` then records the frozen replays of
 /// `sb_replay` again, `sabre.sbr` included.
-const FROZEN_SABRE_RUN: (u64, u64, u64) = (0xdb7b_af57_b190_79ae, 0xbd5c_39bb_66a0_8699, 3);
+const FROZEN_SABRE_RUN: (u64, u64, u64) = (0xd944_fabb_35c7_cab7, 0x8cb7_50c9_cf5f_36e9, 2);
 
 // Critère 9 et tests attendus : deux exécutions identiques de la partie longue (entrées tirées
 // en lisant la partie, mêmes entrées, mêmes sommes, même état) ; les mêmes entrées, passées par
@@ -414,7 +402,6 @@ fn long_run_is_deterministic_and_frozen() {
 #[derive(Debug, Default)]
 struct Seen {
     touches: u32,
-    blocks: u32,
     parried: u32,
     missed_parries: u32,
     /// Counted once per fighter.
@@ -426,12 +413,14 @@ struct Seen {
     matches_over: u32,
 }
 
-// La partie longue n'est pas à vide : elle traverse des touches, des blocs, des parades
-// réussies et ratées, des chocs, des manches gagnées par les touches et au chrono, une mort
+// La partie longue n'est pas à vide : elle traverse des touches, des parades réussies et ratées,
+// des chocs (plus de bloc depuis la spec 005), des manches gagnées par les touches et au chrono, une mort
 // subite et des fins de match. Les compteurs sont lus dans les vues, pas après pas. La manche
-// nulle (deux touches au même pas) est trop rare au tirage pour être exigée ici : elle est
-// couverte par les tests unitaires (`games/sabre/tests/rounds.rs`). La graine du tirage
-// (`LONG_DRAW_SEED`) a été choisie parmi celles qui traversent tout le reste.
+// nulle (deux touches au même pas) ne peut plus arriver en jouant depuis la spec 005 (deux coups
+// vivants font toujours un choc) : elle est couverte par les tests unitaires
+// (`games/sabre/tests/rounds.rs`), sur un état posé à la main. La graine du tirage
+// (`LONG_DRAW_SEED`) a été choisie parmi celles qui traversent tout le reste (2057 depuis la
+// spec 005, tâche 4).
 #[test]
 fn long_run_goes_through_every_rule() {
     let (inputs, _, _) = long_run(LONG_DRAW_SEED);
@@ -448,7 +437,6 @@ fn long_run_goes_through_every_rule() {
         let after: Vec<FighterView> = (0..2).map(|s| game.fighter_view(s)).collect();
         for v in &after {
             seen.touches += u32::from(v.hit_at == t);
-            seen.blocks += u32::from(v.blocked_at == t);
             seen.parried += u32::from(v.parried_at == t);
             seen.clashes += u32::from(v.clashed_at == t);
             seen.missed_parries +=
@@ -483,7 +471,6 @@ fn long_run_goes_through_every_rule() {
     }
     println!("{seen:?}, {} matches over", matches.played);
     assert!(seen.touches >= 20, "{seen:?}");
-    assert!(seen.blocks >= 2, "{seen:?}");
     assert!(seen.parried >= 2, "{seen:?}");
     assert!(seen.missed_parries >= 10, "{seen:?}");
     assert!(seen.clashes >= 2, "{seen:?}");
