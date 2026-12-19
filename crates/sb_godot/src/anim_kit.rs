@@ -3,7 +3,7 @@
 //! Trois kits (souple, sec, lourd) partagent les mêmes poses clés (`skeleton.rs`, `sabre_display.rs`)
 //! et ne diffèrent que par leurs paramètres : part du chemin faite au premier pas, durée, forme de
 //! la courbe, retard d'arrivée de chaque groupe, étirement du saut, écrasement d'atterrissage,
-//! réaction au bloc et au choc. Les valeurs viennent des fiches `docs/animations/v2/` (PR 42).
+//! réaction au choc. Les valeurs viennent des fiches `docs/animations/v2/` (PR 42).
 //!
 //! Affichage seulement. Rien n'est décidé ici : aucune règle, aucune boîte, aucune durée de jeu. Le
 //! kit choisi est local à chaque machine et n'entre dans aucune somme ni aucun replay.
@@ -90,7 +90,7 @@ impl Kit {
         }
     }
 
-    /// Amplitude du recul au bloc et au choc, un pas après l'autre (1 au premier pas).
+    /// Amplitude du recul au choc, un pas après l'autre (1 au premier pas).
     fn reaction_curve(self) -> &'static [f64] {
         match self {
             Kit::Souple => &[1.0, 0.8, 0.5, 0.25, 0.08],
@@ -407,11 +407,10 @@ fn mirror(r: &Rig) -> Rig {
     }
 }
 
-// ---------------------------------------------------------------- réactions au bloc et au choc
+// ---------------------------------------------------------------- réactions au choc
 
 /// Amplitude (0 à 1) du recul du buste et de la tête après un choc, lue dans la vue : `clashed_at`
-/// est un numéro de pas, `step` le pas affiché. La lame n'est pas touchée. (Plus de bloc depuis la
-/// spec 005, tâche 4.)
+/// est un numéro de pas, `step` le pas affiché. La lame n'est pas touchée.
 pub fn reaction(kit: Kit, f: &FighterView, step: u32) -> f64 {
     let curve = kit.reaction_curve();
     let at = f.clashed_at;

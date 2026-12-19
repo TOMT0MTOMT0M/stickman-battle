@@ -27,7 +27,7 @@ pub const CROSSGUARD_HALF: f64 = 5.0;
 /// Épaisseur de la lame : un peu moins que le trait du stickman, pour qu'elle reste une arme.
 pub const BLADE_WIDTH: f64 = skeleton::STROKE * 0.75;
 /// (H) Durée d'un fondu d'affichage : au début d'une préparation, la main passe de la garde à la
-/// préparation en 3 pas, pour que la feinte (qui relance l'âge de l'action) se voie. Purement
+/// préparation en 3 pas, pour que le changement se voie. Purement
 /// visuel : la durée réelle de la préparation est celle de la simulation, jamais lue ici.
 pub const EASE_STEPS: u32 = 3;
 /// Nombre de segments de la barre de touches (critère 43 : 3).

@@ -223,15 +223,14 @@ de Tom.
 | Action | Clavier et souris | Manette (positions Xbox) |
 |---|---|---|
 | Se déplacer | Q et D sur un clavier AZERTY (A et D en QWERTY) | Stick gauche |
-| Garde basse | Tenir S (garde haute sinon) | Stick vers le bas |
 | Sauter | Espace | A |
 | Attaquer | Clic gauche | X |
 | Parer | Clic droit (appui seulement, tenir ne fait rien) | B |
 | Dash | Maj | Gâchette droite |
 
-Règles en bref : une attaque tape au niveau de la garde (haute ou basse) ; changer de garde
-pendant la préparation fait une feinte. Une garde au bon niveau bloque ; une parade au bon moment
-(jamais de dos) étourdit l'adversaire une demi-seconde : il peut encore bouger, mais ni attaquer, ni parer, ni dasher. 3 touches gagnent la manche, 3 manches
+Règles en bref : une seule garde et une seule attaque, sans bloc automatique. Une parade au bon
+moment, sur son propre bouton (jamais de dos), étourdit l'adversaire une demi-seconde : il peut
+encore bouger, mais ni attaquer, ni parer, ni dasher. 3 touches gagnent la manche, 3 manches
 gagnent le match ; le chrono fait 45 s par manche. Fin du match : `JOUEUR 1 GAGNE LE MATCH` ou
 `JOUEUR 2 GAGNE LE MATCH` (le joueur 1 est l'emplacement 0).
 
@@ -273,7 +272,7 @@ Cochez ce qui est vu, notez le reste. Rien de cette liste n'a été vérifié en
 | [ ] | Emplacements | Cyan à gauche chez les deux (emplacement 0 = le plus petit identifiant), chacun dirige le sien |
 | [ ] | Ping (critère 48) | `Ping : —` pendant la synchronisation, puis `Ping : N ms` qui change en jeu ; noter la valeur ; avertissement seulement au-dessus de 150 ms |
 | [ ] | Jeu fluide (critères 50 et 51) | Pas de saut visible des stickmen lors des corrections ; un son de touche ou de parade n'est pas joué deux fois |
-| [ ] | Match complet | Touches, blocs, parades, manches, `JOUEUR n GAGNE LE MATCH` identique sur les deux écrans |
+| [ ] | Match complet | Touches, parades, manches, `JOUEUR n GAGNE LE MATCH` identique sur les deux écrans |
 | [ ] | Fin de match en ligne (cas limite) | Le texte de fin reste ; le jeu ne plante pas, la session continue jusqu'à la fermeture |
 | [ ] | Fenêtre sans focus (cas limite) | Cliquer hors du jeu pendant le combat : son stickman lâche les touches, le duel continue |
 | [ ] | F5 (critère 47) | Pendant la synchronisation, `Rien n'est écrit…` ; en jeu, `Replay enregistré : …`, et `replay-check` accepte le fichier |
