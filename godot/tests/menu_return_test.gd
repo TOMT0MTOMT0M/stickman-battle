@@ -165,6 +165,17 @@ func _in_game_menu() -> void:
 	# A right click during the game, no menu open: the menus do nothing (it is the game's parry key).
 	await _right_click()
 	_check(menu.stack().is_empty() and menu.game.keys_enabled, "a right click opens no menu during the game")
+	# And the game still reads it as its parry: a press sent alone is seen by the reader.
+	var parry := InputEventMouseButton.new()
+	parry.button_index = MOUSE_BUTTON_RIGHT
+	parry.pressed = true
+	parry.position = Vector2(960.0, 300.0)
+	_send(parry)
+	_check(_reader(menu).take_step()["parry_pressed"], "a right click during the game is still the parry")
+	parry = parry.duplicate()
+	parry.pressed = false
+	_send(parry)
+	await process_frame
 	# With the in-game menu open, a right click is back: it closes the menu, like Escape.
 	await _tap(KEY_ESCAPE)
 	_check(menu.stack().ids() == [&"in_game"], "Escape opens the in-game menu again")
