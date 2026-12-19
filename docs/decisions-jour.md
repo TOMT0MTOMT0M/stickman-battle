@@ -272,3 +272,17 @@ Pas dans la CI : `godot/tests/room_udp_test.gd` n'est pas dans la liste de `scri
 | Nom par défaut daté de l'horloge du système (comme les replays), jamais dans le contenu | `ReportPlan::path` | Numéro d'ordre dans le dossier |
 | Test à 8 hôtes hors CI (question T4 de la spec : `godot-smoke.sh` non touché) | `scripts/ci/godot-smoke.sh` | L'ajouter avec `timeout` comme `duel_udp_test.gd` |
 | Script : ports consécutifs depuis `ROOM_BASE_PORT` (47200), garde-fou `ROOM_TIMEOUT` ; un port pris laisse l'instance en jeu local jusqu'au garde-fou | `scripts/dev/room-local.sh` | Sonder des ports libres (pas simple en Bash) |
+
+# Spec 007, tâche 6 : mesure du fantôme et de la vérification, 19 décembre 2026, en autonomie
+
+Critère 19, mesure affichée sans limite affirmée : `cargo test -p sb_replay --release --test cost -- --nocapture` (lignes `record-cost:`). Replay de 2 700 pas (45 s), bac à sable à 8 joueurs, entrées tirées à graine fixe et enregistrées par le test (aucun nouveau fichier figé), point de contrôle tous les 60 pas, fichier d'environ 46 Ko. Médianes ; trois lancements en release, chiffres stables à 1 % près.
+
+**Mesures d'un seul PC** (Intel Core i7-10700K, Windows 11, rustc 1.100.1), sans autre charge contrôlée : des ordres de grandeur, pas une garantie.
+
+| Mesure | Arène, release | Piste, release | Arène, debug | Piste, debug |
+|---|---|---|---|---|
+| `verify_replay`, 2 700 pas, lecture comprise (médiane de 30 en release, 3 en debug) | 3,9 ms | 3,1 ms | 31,7 ms | 21,0 ms |
+| Fantôme, passage complet de 2 700 pas, un `advance_to` par pas | 3,6 ms | 2,7 ms | 28,0 ms | 17,2 ms |
+| Un pas de fantôme (`advance_to(step + 1)`), médiane sur 81 000 pas (8 100 en debug) | 1,2 µs | 0,9 µs | 9,3 µs | 5,9 µs |
+
+Ce que le test affirme, sans horloge : le résultat de chaque vérification, le statut `Finished` et la somme finale du fantôme, et son compteur `simulated_steps` (exactement 2 700 pas par passage). Un pas de fantôme à 8 joueurs reste très loin d'une image de 16,7 ms, et la vérification d'un essai de 45 s tient en quelques millisecondes, comme l'annonçait l'ADR 0008 pour 3 600 pas.
