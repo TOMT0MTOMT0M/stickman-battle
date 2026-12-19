@@ -62,6 +62,16 @@ func _tap(code: Key) -> void:
 	await process_frame
 
 
+func _right_click() -> void:
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_RIGHT
+		e.pressed = down
+		e.position = Vector2(960.0, 300.0)
+		_send(e)
+	await process_frame
+
+
 func _pad(button: JoyButton, down: bool) -> void:
 	var e := InputEventJoypadButton.new()
 	e.button_index = button
@@ -152,6 +162,26 @@ func _in_game_menu() -> void:
 	# A second Escape does not stack a second menu, it closes this one.
 	await _tap(KEY_ESCAPE)
 	_check(menu.stack().is_empty(), "Escape closes the in-game menu")
+	# A right click during the game, no menu open: the menus do nothing (it is the game's parry key).
+	await _right_click()
+	_check(menu.stack().is_empty() and menu.game.keys_enabled, "a right click opens no menu during the game")
+	# And the game still reads it as its parry: a press sent alone is seen by the reader.
+	var parry := InputEventMouseButton.new()
+	parry.button_index = MOUSE_BUTTON_RIGHT
+	parry.pressed = true
+	parry.position = Vector2(960.0, 300.0)
+	_send(parry)
+	_check(_reader(menu).take_step()["parry_pressed"], "a right click during the game is still the parry")
+	parry = parry.duplicate()
+	parry.pressed = false
+	_send(parry)
+	await process_frame
+	# With the in-game menu open, a right click is back: it closes the menu, like Escape.
+	await _tap(KEY_ESCAPE)
+	_check(menu.stack().ids() == [&"in_game"], "Escape opens the in-game menu again")
+	await _right_click()
+	_check(menu.stack().is_empty() and menu.game.keys_enabled, "a right click closes the in-game menu")
+	_check(not _reader(menu).take_step()["parry_pressed"], "the click that closed the menu is not a parry")
 	# Start opens, Start closes; ui_cancel (back, the gamepad's B once bound) closes too.
 	_pad(JOY_BUTTON_START, true)
 	_pad(JOY_BUTTON_START, false)
@@ -184,12 +214,12 @@ func _isolation() -> void:
 	var reader := _reader(menu)
 	_check(_no_input(reader.take_step()), "at the start, no input")
 	await _tap(KEY_ESCAPE)
-	# Navigation presses that are also game controls: Space (jump), left click (action), mouse
-	# right (parry), D (direction), A and X of the gamepad. All held, none reaches the game.
+	# Navigation presses that are also game controls: Space (jump), left click (action), D
+	# (direction), A of the gamepad. All held, none reaches the game. (The right click, the parry
+	# key, is back for the menus: it closes the in-game menu, which the in-game test covers.)
 	_key(KEY_D, true)
 	_key(KEY_SPACE, true)
 	_mouse(MOUSE_BUTTON_LEFT, true)
-	_mouse(MOUSE_BUTTON_RIGHT, true)
 	_key(KEY_SHIFT, true)
 	_pad(JOY_BUTTON_A, true)
 	_pad(JOY_BUTTON_B, true)
@@ -359,43 +389,54 @@ func _end_states_with_a_fake() -> void:
 	_check(crashed[0].stack().is_empty(), "a panic: no end screen")
 	await _close(crashed[0])
 	for case in cases:
-		var made: Array = await _menu_with_fake()
-		var menu: Node = made[0]
-		var fake: Object = made[1]
-		# Not ended: running, synchronizing, interrupted (the other host may come back).
-		for state in ["running", "synchronizing", "interrupted", "offline"]:
-			fake.status = state
+		for way in ["button", "escape", "pad_b", "right_click"]:
+			var made: Array = await _menu_with_fake()
+			var menu: Node = made[0]
+			var fake: Object = made[1]
+			# Not ended: running, synchronizing, interrupted (the other host may come back).
+			for state in ["running", "synchronizing", "interrupted", "offline"]:
+				fake.status = state
+				await _frames(2)
+				_check(menu.stack().is_empty(), "%s: no end screen" % state)
+			fake.status = case[0]
+			fake.failure = case[1]
 			await _frames(2)
-			_check(menu.stack().is_empty(), "%s: no end screen" % state)
-		fake.status = case[0]
-		fake.failure = case[1]
-		await _frames(2)
-		var label: String = "%s / %s" % [case[0], case[1]]
-		_check(menu.stack().ids() == [&"game_over"], "%s: the end screen opens: %s" % [label, menu.stack().ids()])
-		if menu.stack().ids() != [&"game_over"]:
+			var label: String = "%s / %s / %s" % [case[0], case[1], way]
+			_check(menu.stack().ids() == [&"game_over"], "%s: the end screen opens: %s" % [label, menu.stack().ids()])
+			if menu.stack().ids() != [&"game_over"]:
+				await _close(menu)
+				continue
+			var screen: Control = menu.stack().top()
+			_check(screen.error == case[2], "%s: wording (error %s)" % [label, screen.error])
+			_check(screen.get_node("Card/Box/Text").text == (tr(&"GAME_OVER_STOPPED_TEXT") if case[2] else "GAME_OVER_TEXT"),
+					"%s: text key" % label)
+			_check(root.gui_get_focus_owner() == screen.get_node("Card/Box/Back"), "%s: the button has the focus" % label)
+			# The HUD stays readable: no plain background, no full-screen control that catches the mouse.
+			_check(_covers_nothing(screen), "%s: the prompt covers no part of the game" % label)
+			_check(menu.game.keys_enabled == false, "%s: the game takes no key under the prompt" % label)
+			# Once: leaving through the prompt does not reopen it, and the game goes away.
+			await _frames(3)
+			_check(menu.stack().depth() == 1, "%s: opened once" % label)
+			# A held key (an echo) and the release of a key close nothing.
+			_key(KEY_ESCAPE, true, true)
+			_key(KEY_ESCAPE, false)
+			await process_frame
+			_check(menu.stack().ids() == [&"game_over"], "%s: an echo or a release closes nothing" % label)
+			await _leave_by(way, screen)
+			await process_frame
+			_check(menu.game == null and menu.sim == null and menu.stack().ids() == [&"title"],
+					"%s: the prompt leads to the root screen" % label)
+			_check(fake.reports == 1, "%s: the report was asked once (%d)" % [label, fake.reports])
+			# Once: a second press of the same way finds no game and no screen, and writes nothing more.
+			# (Not the right click: on the title screen any click opens the main menu.)
+			if way in ["escape", "pad_b"]:
+				await _leave_by(way, null)
+				await process_frame
+				_check(menu.stack().ids() == [&"title"] and fake.reports == 1,
+						"%s: a second press changes nothing (stack %s, reports %d)" % [label, menu.stack().ids(), fake.reports])
+			await _frames(2)
+			_check(menu.get_node("GameHost").get_child_count() == 0, "%s: no game node left" % label)
 			await _close(menu)
-			continue
-		var screen: Control = menu.stack().top()
-		_check(screen.error == case[2], "%s: wording (error %s)" % [label, screen.error])
-		_check(screen.get_node("Card/Box/Text").text == (tr(&"GAME_OVER_STOPPED_TEXT") if case[2] else "GAME_OVER_TEXT"),
-				"%s: text key" % label)
-		_check(root.gui_get_focus_owner() == screen.get_node("Card/Box/Back"), "%s: the button has the focus" % label)
-		# The HUD stays readable: no plain background, no full-screen control that catches the mouse.
-		_check(_covers_nothing(screen), "%s: the prompt covers no part of the game" % label)
-		_check(menu.game.keys_enabled == false, "%s: the game takes no key under the prompt" % label)
-		# Once: leaving through the prompt does not reopen it, and the game goes away.
-		await _frames(3)
-		_check(menu.stack().depth() == 1, "%s: opened once" % label)
-		await _tap(KEY_ESCAPE)
-		_check(menu.stack().ids() == [&"game_over"], "%s: Escape opens no in-game menu over it" % label)
-		screen.get_node("Card/Box/Back").pressed.emit()
-		await process_frame
-		_check(menu.game == null and menu.sim == null and menu.stack().ids() == [&"title"],
-				"%s: the prompt leads to the root screen" % label)
-		_check(fake.reports == 1, "%s: the report was asked once (%d)" % [label, fake.reports])
-		await _frames(2)
-		_check(menu.get_node("GameHost").get_child_count() == 0, "%s: no game node left" % label)
-		await _close(menu)
 	# The in-game menu open when the end arrives is replaced by the prompt.
 	var made: Array = await _menu_with_fake()
 	var menu: Node = made[0]
@@ -407,6 +448,26 @@ func _end_states_with_a_fake() -> void:
 	# Quit from the in-game menu of a game that did not end: the same way out.
 	await _close(menu)
 	sections_done += 1
+
+
+## One way out of the end prompt (the screen is null when it is already gone).
+func _leave_by(way: String, screen: Control) -> void:
+	match way:
+		"button":
+			if screen != null:
+				screen.get_node("Card/Box/Back").pressed.emit()
+		"escape":
+			await _tap(KEY_ESCAPE)
+		"pad_b":
+			_pad(JOY_BUTTON_B, true)
+			_pad(JOY_BUTTON_B, false)
+		"right_click":
+			for down in [true, false]:
+				var e := InputEventMouseButton.new()
+				e.button_index = MOUSE_BUTTON_RIGHT
+				e.pressed = down
+				e.position = Vector2(960.0, 300.0)
+				_send(e)
 
 
 ## True if the screen draws nothing over the game outside small cards: no ColorRect, and every

@@ -170,6 +170,9 @@ func _input(event: InputEvent) -> void:
 		var window := get_window()
 		window.mode = Window.MODE_WINDOWED if window.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 		return
+	if _is_back_click(event):
+		_click_back()
+		return
 	if _stack.is_empty() or not (event is InputEventKey and event.echo):
 		return
 	if event.is_action(&"ui_accept") or event.is_action(&"ui_cancel"):
@@ -182,3 +185,28 @@ func _input(event: InputEvent) -> void:
 func _typing() -> bool:
 	var owner := get_viewport().gui_get_focus_owner()
 	return (owner is LineEdit and owner.editable) or (owner is TextEdit and owner.editable)
+
+
+## A right click (a new press) is back on every screen but the root, and only while a screen is
+## open: during a game with no menu it is the game's own button and the menus ignore it. The root
+## screen keeps its own rule (any click opens the main menu), and a right click on a text field
+## stays with the field (its context menu: copy, paste), so it never traps or steals the focus.
+func _is_back_click(event: InputEvent) -> bool:
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
+		return false
+	if _stack.is_empty() or _stack.ids() == [MenuScreens.ROOT]:
+		return false
+	var hovered := get_viewport().gui_get_hovered_control()
+	return not (hovered is LineEdit or hovered is TextEdit)
+
+
+## Sends `ui_cancel` (a press, then its release) and swallows the click: the screens, the stack
+## and the in-game menu then handle it with the very code that handles Escape and B. The event
+## is an action, not a mouse button, so it cannot come back here.
+func _click_back() -> void:
+	get_viewport().set_input_as_handled()
+	for down in [true, false]:
+		var back := InputEventAction.new()
+		back.action = &"ui_cancel"
+		back.pressed = down
+		Input.parse_input_event(back)

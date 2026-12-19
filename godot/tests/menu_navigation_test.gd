@@ -20,6 +20,7 @@ func _init() -> void:
 	await _edges_follow_visibility()
 	await _one_press_one_action()
 	await _space_repeats_in_a_text_field()
+	await _right_click_and_text_fields()
 	if failures == 0:
 		print("menu navigation ok")
 	quit(1 if failures > 0 else 0)
@@ -421,3 +422,56 @@ func _pad_tap(button: JoyButton) -> void:
 		Input.parse_input_event(e)
 		Input.flush_buffered_events()
 	await process_frame
+
+
+# --- right click: back, except on a text field (it keeps its context menu) ---
+
+func _right_click_at(base: Vector2) -> void:
+	var at: Vector2 = root.get_final_transform() * base
+	var move := InputEventMouseMotion.new()
+	move.position = at
+	move.global_position = at
+	move.relative = Vector2(8.0, 8.0)
+	Input.parse_input_event(move)
+	Input.flush_buffered_events()
+	await process_frame
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.position = at
+		e.global_position = at
+		e.button_index = MOUSE_BUTTON_RIGHT
+		e.pressed = down
+		e.button_mask = 2 if down else 0
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+	await process_frame
+	await process_frame
+
+
+## A right click on a text field is the field's (no back, the focus stays); anywhere else it is
+## back, even with the focus inside a field (like Escape).
+func _right_click_and_text_fields() -> void:
+	root.size = Vector2i(1152, 648)
+	await process_frame
+	var menu := await _open_menu()
+	menu.push(&"main_menu")
+	await process_frame
+	menu.push(&"room_udp")
+	await process_frame
+	var screen: Control = menu.stack().top()
+	var field: LineEdit = screen.get_node("Form/Slot")
+	field.grab_focus()
+	await process_frame
+	await _right_click_at(field.get_global_rect().get_center())
+	_check(menu.stack().ids() == [&"title", &"main_menu", &"room_udp"] and _focus() == field,
+			"a right click on a text field stays with the field (%s)" % [menu.stack().ids()])
+	_check(field.get_menu().visible, "the field's own context menu opened")
+	field.get_menu().hide()
+	await process_frame
+	await _right_click_at(Vector2(1900.0, 540.0))
+	_check(menu.stack().ids() == [&"title", &"main_menu"], "a right click elsewhere is back, with the focus in a field (%s)" % [menu.stack().ids()])
+	await _right_click_at(Vector2(1900.0, 540.0))
+	_check(menu.stack().ids() == [&"title"], "a right click on the main menu returns to the title screen (%s)" % [menu.stack().ids()])
+	await _right_click_at(Vector2(1900.0, 540.0))
+	_check(menu.stack().ids().size() == 2 and menu.stack().ids()[0] == &"title", "on the title screen a right click opens the main menu, as any click")
+	await _close_menu(menu)
