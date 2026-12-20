@@ -1217,6 +1217,8 @@ impl SimDisplay {
             invincible_left: 0,
         };
         let jump = kind == 0;
+        // Âge 99 ou plus : « sans accent », le pas affiché est avant le début de l'action.
+        let step = if age >= 99 { 50 } else { 100 + age };
         let a = skeleton::Anim {
             pose: if jump {
                 sb_sim::Pose::Jump
@@ -1229,7 +1231,7 @@ impl SimDisplay {
             dash_forward: false,
             dash_vertical: 0,
         };
-        let (sk, blade) = anim_kit::compose(kit, None, None, &a, Some(&f), jump, 100 + age);
+        let (sk, blade) = anim_kit::compose(kit, None, None, &a, Some(&f), jump, step);
         let origin = Px { x: 0.0, y: 0.0 };
         let mut d = skeleton_to_dict(&sk, origin);
         if let Some(b) = blade {

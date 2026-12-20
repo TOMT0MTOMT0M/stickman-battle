@@ -28,7 +28,7 @@ Durées en secondes et en pas de jeu (60 pas par seconde). « (provisoire) » : 
 - Action, au sol ou en l'air : préparation de 0,15 s (9 pas), coup actif 0,05 s (3 pas), récupération 0,25 s (15 pas). Le déplacement reste libre pendant l'attaque (provisoire).
 - Zone du coup : 110 px devant soi à partir du milieu du corps, sur la moitié haute du corps. Un joueur en glissade passe dessous.
 - Un coup ne donne qu'un contact.
-- Coup plongeant : une attaque lancée en l'air suit l'attaquant. Il reste tel quel ; sa pose est à refaire (la lame traverse le corps).
+- Coup plongeant : une attaque lancée en l'air suit l'attaquant. Il reste tel quel ; sa pose a été refaite (spec 009).
 
 ## Parade
 
@@ -53,8 +53,8 @@ Durées en secondes et en pas de jeu (60 pas par seconde). « (provisoire) » : 
 ## Apparence
 
 - Lame de 48 px. Elle saute d'une pose à l'autre, sans fondu.
-- Poses : celles de la planche, sauf « coup » (bras bizarres et trop hauts) et « plongeant » (lame qui traverse le corps), refaites (spec 009, tâche 4 : main devant et bras plié pour le coup, mains devant et bas pour le plongeant, lame de 48 px dans les deux cas).
+- Poses : celles de la planche, sauf « coup » (bras bizarres et trop hauts) et « plongeant » (lame qui traverse le corps), refaites (spec 009, tâche 4 : main devant et bras plié pour le coup, mains devant et bas pour le plongeant, lame de 48 px dans les deux cas). (H), à relire par Hugo sur les captures `poses-sabre-*.png` et `accent-*.png`.
 - Bras libres : 6 px au plus hors de la boîte du corps.
 - Recul du buste et de la tête au choc, avec les valeurs actuelles.
-- Accents gardés : poussée avant le saut, fente pendant l'attaque, choc au désarmement. Codés sans l'historique des vues : fonctions pures de l'état affiché (`anim_kit::accents`).
+- Accents gardés : poussée avant le saut, fente pendant l'attaque, choc au désarmement. Codés sans l'historique des vues : fonctions pures de l'état affiché (`anim_kit::accents`). (H), à relire par Hugo sur les captures `poses-sabre-*.png` et `accent-*.png` : les amplitudes et les courbes par kit sont des choix d'affichage.
 - Détail des poses : `docs/guide-de-style.md`, section « Duel au sabre ».

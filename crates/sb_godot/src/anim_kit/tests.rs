@@ -894,3 +894,76 @@ fn accents_keep_the_body_in_the_box_and_the_blade_on_its_key_pose() {
         }
     }
 }
+
+/// Plus grand écart entre deux dessins, point par point (px).
+fn max_gap(a: &Skeleton, b: &Skeleton) -> f64 {
+    a.points()
+        .iter()
+        .zip(b.points())
+        .map(|(p, q)| (p.x - q.x).hypot(p.y - q.y))
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn each_accent_still_shows_after_the_box_fit() {
+    // Après `compose` (recadrage compris), le dessin avec accent diffère nettement du dessin sans.
+    for kit in Kit::ALL {
+        for right in [true, false] {
+            let idle = anim(Pose::Idle, right);
+            let strike = fighter(FighterAction::Active, 100);
+            let recov = fighter(FighterAction::Recovery, 100);
+            let stun = fighter(FighterAction::Stunned, 100);
+            let jump = Anim {
+                age: 0,
+                ..anim(Pose::Jump, right)
+            };
+            let none = fighter(FighterAction::Neutral, 100);
+            let shown = |a: &Anim, f: &FighterView, air: bool, step: u32| {
+                compose(kit, None, None, a, Some(f), air, step).0
+            };
+            // Le saut sans accent : même pose clé, même âge, recadrée, sans passer par `accents`.
+            let shape = kit.body_shape();
+            let mut calm_jump = skeleton::skeleton_of_rig(
+                &key_rig(&jump, kit),
+                right,
+                skeleton::squash_with(&jump, &shape),
+                shape.squash_min,
+            );
+            fit_in_box(&mut calm_jump, box_height(jump.pose), None);
+            for (name, a, f, air) in [
+                ("lunge", &idle, &strike, false),
+                ("lunge out", &idle, &recov, false),
+                ("shock", &idle, &stun, false),
+                ("push", &jump, &none, true),
+            ] {
+                // Sans accent : pas affiché avant le début de l'action, ou pose au-delà de la
+                // courbe de la poussée.
+                let calm = if name == "push" {
+                    calm_jump
+                } else {
+                    shown(a, f, air, 50)
+                };
+                let gap = max_gap(&shown(a, f, air, 100), &calm);
+                let min = if name == "lunge out" { 1.0 } else { 3.0 };
+                assert!(gap >= min, "{kit:?} {name} right={right}: only {gap} px");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_lunge_is_for_standing_poses_only() {
+    for kit in Kit::ALL {
+        for pose in ALL_POSES {
+            let a = anim(pose, true);
+            for action in [FighterAction::Active, FighterAction::Recovery] {
+                let got = accents(kit, &a, Some(&fighter(action, 100)), false, 100).lunge;
+                if matches!(pose, Pose::Idle | Pose::Run) {
+                    assert!(got > 0.0, "{kit:?} {pose:?} {action:?}");
+                } else {
+                    assert_eq!(got, 0.0, "{kit:?} {pose:?} {action:?}");
+                }
+            }
+        }
+    }
+}

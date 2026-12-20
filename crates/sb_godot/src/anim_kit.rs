@@ -524,11 +524,14 @@ pub fn accents(
     let Some(age) = age_since(step, f.action_since) else {
         return out;
     };
+    // La fente est pour un corps debout : ni en l'air (plongeant), ni en glissade, dash ou
+    // atterrissage (boîte de 48 px, poses propres).
+    let standing = !airborne && matches!(a.pose, Pose::Idle | Pose::Run);
     match f.action {
-        FighterAction::Active if !airborne => {
+        FighterAction::Active if standing => {
             out.lunge = kit.lunge_in_curve().get(age).copied().unwrap_or(1.0);
         }
-        FighterAction::Recovery if !airborne => {
+        FighterAction::Recovery if standing => {
             out.lunge = kit.lunge_out_curve().get(age).copied().unwrap_or(0.0);
         }
         FighterAction::Stunned => {
@@ -543,10 +546,10 @@ pub fn accents(
 const PUSH_LEAN: f64 = 0.14;
 const PUSH_HIP: f64 = 1.5;
 const PUSH_BACK_FOOT: f64 = 3.0;
-const LUNGE_LEAN: f64 = 0.18;
-const LUNGE_HIP: f64 = 4.0;
-const LUNGE_FRONT_FOOT: f64 = 8.0;
-const LUNGE_BACK_FOOT: f64 = 6.0;
+const LUNGE_LEAN: f64 = 0.25;
+const LUNGE_HIP: f64 = 6.0;
+const LUNGE_FRONT_FOOT: f64 = 4.0;
+const LUNGE_BACK_FOOT: f64 = 3.0;
 const SHOCK_LEAN: f64 = 0.22;
 const SHOCK_HEAD: f64 = 0.14;
 const SHOCK_HIP: f64 = 3.0;
