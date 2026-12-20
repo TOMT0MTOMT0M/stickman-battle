@@ -31,6 +31,14 @@ static func draw_skeleton(canvas: CanvasItem, skeleton: Dictionary, color: Color
 		stroke(canvas, line, width, color)
 
 
+## Contour sombre du trait de recharge : le fond de l'arène, pour que le trait se lise aussi sur
+## le sol clair (#F2F2F2). `OUTLINE_PX` en plus de chaque côté, en px de simulation.
+const RECHARGE_OUTLINE := Color("#1E2230")
+const OUTLINE_PX := 2.0
+## Poussière de la glissade murale : gris en aplat, jamais de rouge-orangé ni de jaune.
+const DUST := Color("#8A90A0")
+
+
 ## Trait de recharge du dash : `bar` = [début, fin] (SimDisplay.player_recharge_bar_px), `fill`
 ## dans [0, 1]. Le trait est plein quand le dash est prêt ; sinon la partie vide reste visible
 ## dans `empty_color`. `color` et `empty_color` sont des paramètres : main.gd les passe en gris
@@ -39,6 +47,7 @@ static func draw_recharge_bar(canvas: CanvasItem, bar: PackedVector2Array, fill:
 		color: Color, empty_color: Color) -> void:
 	if bar.size() != 2:
 		return
+	stroke(canvas, bar, width + 2.0 * OUTLINE_PX, RECHARGE_OUTLINE)
 	if fill < 1.0:
 		stroke(canvas, bar, width, empty_color)
 	if fill > 0.0:
@@ -65,3 +74,10 @@ static func draw_touch_bar(canvas: CanvasItem, bar: Dictionary, color: Color, em
 		stroke(canvas, line, width, empty_color)
 	for line: PackedVector2Array in bar["filled"]:
 		stroke(canvas, line, width, color)
+
+
+## Bouffées de poussière de la glissade murale (SimDisplay.player_wall_dust) : des disques gris
+## pleins `(x, y, rayon)`, trois au plus.
+static func draw_wall_dust(canvas: CanvasItem, puffs: PackedVector3Array) -> void:
+	for puff in puffs:
+		canvas.draw_circle(Vector2(puff.x, puff.y), puff.z, DUST)

@@ -413,13 +413,15 @@ pub(crate) fn pose_rig(a: &Anim, shape: &Shape) -> Rig {
             Rig::lerp(&settled, &stretched, stretch)
         }
         Pose::DoubleJump => {
-            // Boule : genoux contre la poitrine, torse et cou ramassés, bras autour des genoux.
-            let mut r = rig(p(-6.0, -40.0), 0.25);
-            r.head_lean = 0.2;
-            r.torso_scale = 0.6;
-            r.neck_scale = 0.5;
-            r.feet = [p(-4.0, -38.0), p(-3.0, -36.0)];
-            r.hands = [p(8.0, -53.0), p(11.0, -49.0)];
+            // Boule serrée : genoux contre la poitrine, torse et cou ramassés, tête rentrée,
+            // bras refermés autour des genoux. Un peu plus compacte que le saut du sol pour se
+            // lire dès la première image (Hugo, 20/12).
+            let mut r = rig(p(-11.0, -36.0), 0.5);
+            r.head_lean = 0.3;
+            r.torso_scale = 0.5;
+            r.neck_scale = 0.4;
+            r.feet = [p(-8.0, -33.0), p(-6.0, -31.0)];
+            r.hands = [p(4.0, -47.0), p(7.0, -42.0)];
             r
         }
         Pose::Fall => {
@@ -455,7 +457,10 @@ pub(crate) fn pose_rig(a: &Anim, shape: &Shape) -> Rig {
             let mut r = rig(hip_at(-1.0, 33.5), 0.0);
             r.feet = [p(-5.0, ANKLE_Y - 1.0), p(2.0, ANKLE_Y - 3.0)];
             let s = r.shoulder();
-            r.hands = [p(s.x - 2.0, s.y + 28.0), p(14.0, s.y - 12.0)];
+            r.hands = [
+                p(s.x - 2.0, s.y + 28.0),
+                p(WALL_HAND_X, s.y - WALL_HAND_RISE),
+            ];
             r
         }
         Pose::WallJump => {
@@ -567,6 +572,51 @@ pub(crate) fn skeleton_of_rig(r: &Rig, right: bool, squash: f64, squash_min: f64
         sk = sk.map(|q| p(-q.x, q.y));
     }
     sk
+}
+
+// ---------------------------------------------------------------- poussière de la glissade murale
+
+/// Le mur est à ce x de la pose (bord de la boîte). La main s'y plaque, un peu au-dessus de
+/// l'épaule, le bras levé : on ne le lit plus comme « grimper » (Hugo, 20/12).
+const WALL_X: f64 = BOX_WIDTH / 2.0;
+const WALL_HAND_X: f64 = WALL_X + 0.5;
+const WALL_HAND_RISE: f64 = 16.0;
+
+/// Bouffées de poussière au plus à la fois (Hugo, 20/12).
+pub const WALL_DUST_PUFFS: usize = 3;
+/// (H) Durée de vie d'une bouffée, en pas, et décalage entre deux bouffées (un tiers de la vie).
+const DUST_LIFE: f64 = 21.0;
+const DUST_STAGGER: f64 = 7.0;
+/// (H) Hauteur de départ de chaque bouffée au-dessus des pieds (main, épaule, hanche).
+const DUST_HEIGHTS: [f64; WALL_DUST_PUFFS] = [52.0, 34.0, 64.0];
+/// (H) Dérive en px par pas : loin du mur, et vers le haut par rapport au corps qui descend.
+const DUST_DRIFT_X: f64 = 0.7;
+const DUST_DRIFT_UP: f64 = 0.4;
+
+/// Poussière qui part du mur pendant la glissade murale : `(position, rayon)` relatifs aux
+/// pieds, dans le repère de la pose (le dessin est déjà retourné pour la gauche). Au plus
+/// [`WALL_DUST_PUFFS`] bouffées. Pur calcul sur l'âge de la pose (`step - pose_since`, plus la
+/// part d'interpolation `frac`), sans mémoire : un rollback ne peut ni doubler ni oublier un
+/// effet. Vide hors de la glissade murale.
+pub fn wall_dust(a: &Anim, frac: f64) -> Vec<(Px, f64)> {
+    if a.pose != Pose::WallSlide {
+        return Vec::new();
+    }
+    let age = f64::from(a.age) + frac.clamp(0.0, 1.0);
+    let side = if a.right { 1.0 } else { -1.0 };
+    let mut puffs = Vec::new();
+    for (i, height) in DUST_HEIGHTS.iter().enumerate() {
+        let local = age - DUST_STAGGER * i as f64;
+        if local < 0.0 {
+            continue;
+        }
+        let t = (local % DUST_LIFE) / DUST_LIFE;
+        let x = WALL_X + 1.0 - DUST_DRIFT_X * (local % DUST_LIFE);
+        let y = -height - DUST_DRIFT_UP * (local % DUST_LIFE);
+        // Plus grosse au départ, elle rétrécit en s'éloignant (aplat opaque, pas de fondu).
+        puffs.push((p(side * x, y), 2.5 + 3.5 * (1.0 - t)));
+    }
+    puffs
 }
 
 // ---------------------------------------------------------------- trait de recharge

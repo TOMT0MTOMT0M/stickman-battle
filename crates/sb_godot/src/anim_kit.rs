@@ -272,7 +272,8 @@ pub fn move_roles(pose: Pose) -> [Role; 7] {
         Pose::Idle => [P, P, P, S, X, X, X],
         Pose::Run => [P, P, S, P, X, S, S],
         Pose::Jump => [S, S, P, S, X, P, P],
-        Pose::DoubleJump => [P, P, P, P, S, S, S],
+        // Exact : la boule doit se lire dès le premier pas, sous les trois kits (Hugo, 20/12).
+        Pose::DoubleJump => [C, C, C, C, C, C, C],
         Pose::Fall => [S, S, S, S, X, P, P],
         Pose::Land => [P, P, P, S, X, P, P],
         Pose::Dash => [P, P, P, P, S, P, P],

@@ -940,6 +940,23 @@ impl SimDisplay {
         })
     }
 
+    /// Poussière de la glissade murale du joueur `slot`, à la position AFFICHÉE : un `Vector3` par
+    /// bouffée (x, y, rayon), en px de simulation, trois au plus. Vide hors de la glissade
+    /// murale. Calculée à chaque image depuis l'âge de la pose : aucun état, donc un rollback ne
+    /// double rien (ADR 0011).
+    #[func]
+    fn player_wall_dust(&self, slot: i64) -> PackedVector3Array {
+        let (Some(v), Some(a)) = (self.view_of(slot), self.anim_of(slot)) else {
+            return PackedVector3Array::new();
+        };
+        let feet = self.shown_feet(slot, &v);
+        let puffs: Vec<Vector3> = skeleton::wall_dust(&a, self.alpha())
+            .iter()
+            .map(|(q, r)| Vector3::new((q.x + feet.x) as f32, (q.y + feet.y) as f32, *r as f32))
+            .collect();
+        PackedVector3Array::from(puffs.as_slice())
+    }
+
     /// Épaisseur du trait du stickman et du trait de recharge, en px de simulation.
     #[func]
     fn stroke_px() -> f64 {
