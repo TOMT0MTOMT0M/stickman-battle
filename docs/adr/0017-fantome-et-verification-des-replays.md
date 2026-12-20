@@ -160,12 +160,12 @@ Les codes sont ceux de `replay-check` ; la sortie standard ne porte qu'un résul
 
 Hugo a répondu aux questions H11 à H14 et H18 de la spec 007 (réponses 44 à 47 et 51 de `reponses-hugo-104.md`). Elles ne changent ni les interfaces ni le format de cet ADR ; elles fixent ce que la piste design en fait. Hugo appelle le jeu de course « Flow ».
 
-- **Un seul fantôme** à la fois, choisi par le joueur ; par défaut son record, ou le record du monde s'il n'en a pas (réponse 44). `Ghost` reste une valeur de l'appelant : l'appelant en tient un seul.
-- **Couleurs** (réponse 45) : son propre record en blanc, celui d'un pote dans la couleur du pote, le record du monde en doré. Ni `Ghost` ni la simulation ne portent de couleur (voir « Ce que le fantôme rend à l'affichage ») : le choix est côté Godot.
+- **Un seul fantôme** à la fois, choisi par le joueur ; par défaut son record (réponse 44) ; sans record perso, le meilleur temps des potes, et aucun fantôme s'il n'y en a pas (2e série, n° 27 ; le record du monde n'existe pas au prototype). `Ghost` reste une valeur de l'appelant : l'appelant en tient un seul.
+- **Couleurs** (réponse 45, **remplacée le 20/12 par la 2e série, n° 15**) : son record et celui d'un pote prennent la couleur du joueur à qui ils appartiennent, en transparence ; le record du monde est gris neutre avec une petite couronne ; plus de blanc ni de doré. Pas de fantôme « créateur » (n° 32). Ni `Ghost` ni la simulation ne portent de couleur (voir « Ce que le fantôme rend à l'affichage ») : le choix est côté Godot.
 - **Le fantôme reste à l'arrivée** (réponse 46) : c'est le statut `Finished` qui tient « l'état du dernier pas » (tableau des statuts), sans changer de comportement.
-- **Après un réglage ou un changement de version** (réponse 47) : le classement repart à zéro et l'ancien temps reste dans le profil, marqué « ancienne version ». Le replay d'une autre `SIM_VERSION` reste refusé avant tout pas (`Format(SimVersion { .. })`) : on ne garde donc que le **temps**, jamais un fantôme rejouable. `peek` sert à lire la version d'un ancien fichier pour la marque « ancienne version » ; il ne rejoue rien. Où garder ce temps tant que le profil n'existe pas : question ouverte (spec 007, trous).
+- **Après un réglage ou un changement de version** (réponse 47) : le classement repart à zéro et l'ancien temps reste dans le profil, marqué « ancienne version ». Le replay d'une autre `SIM_VERSION` reste refusé avant tout pas (`Format(SimVersion { .. })`) : on ne garde donc que le **temps**, jamais un fantôme rejouable. `peek` sert à lire la version d'un ancien fichier pour la marque « ancienne version » ; il ne rejoue rien. Tant que le profil n'existe pas, ce temps est gardé sans être montré (2e série, n° 28, A).
 - **Record non vérifié caché** (réponse 51) : un fichier dont `verify_replay` rend un `Refusal`, ou dont le temps recalculé diffère du score annoncé, n'est jamais affiché ni utilisé comme fantôme. Cela répond à la question 5 plus bas pour le comportement visible, sans imposer le type (le choix d'un `Ghost` créé seulement depuis un `VerifiedRun` reste à Tom).
-- **Prototype : seulement le classement des potes** (réponse 48) ; le record du monde, défaut du fantôme sans record perso, n'existe donc pas encore (trou de la spec 007).
+- **Prototype : seulement le classement des potes** (réponse 48) ; le record du monde, défaut du fantôme sans record perso, n'existe donc pas encore ; sans record perso, on montre le meilleur temps des potes, sinon aucun fantôme (2e série, n° 27 ; trou de la spec 007 réglé).
 
 ## Écarts avec le bloc de signatures de la spec 007
 
@@ -205,4 +205,4 @@ Pour Tom :
 4. **Code de sortie d'une panique.** 2 comme les autres refus, ou un code à part, puisque c'est notre bogue et pas celui du fichier ?
 5. **Vérifier avant de montrer.** La spec demande qu'un fantôme reçu ne soit montré qu'après `verify_replay` (critère 39). Le type doit-il l'imposer (un `Ghost` ne se crée qu'à partir d'un `VerifiedRun`), ou la règle reste-t-elle chez l'appelant ?
 
-Pour Hugo : rien de nouveau. Il a répondu le 20/12 à H11 à H14 et H18 (spec 007, « Décisions de Hugo (20/12/2026) » ci-dessus) ; les trous qui restent sont dans la spec 007.
+Pour Hugo : rien de nouveau. Il a répondu le 20/12 à H11 à H14 et H18 (spec 007, « Décisions de Hugo (20/12/2026) » ci-dessus), puis aux trous 1 à 7 dans la 2e série (n° 15, 16, 27 à 32) ; ceux qui restent sont dans la spec 007.
