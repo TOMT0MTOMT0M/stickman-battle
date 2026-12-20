@@ -370,10 +370,12 @@ fn play(inputs: &[[StepInput; 2]]) -> (Sabre, Vec<u64>) {
 }
 
 // Même graine, mêmes entrées : deux exécutions donnent les mêmes sommes, pas après pas, à travers
-// des touches et des invincibilités (le test le vérifie dans les vues).
+// des touches et des invincibilités (le test le vérifie dans les vues). Tirage 6 depuis la spec
+// 009, tâche 6 : avec la parade ratée immobile, le tirage 5 ne donnait plus que 55 pas
+// d'invincibilité (60 au moins demandés).
 #[test]
 fn touches_and_invincibility_are_deterministic() {
-    let inputs = close_fight(5, 1500);
+    let inputs = close_fight(6, 1500);
     let (game, sums) = play(&inputs);
     let (again, sums_again) = play(&inputs);
     assert_eq!(sums, sums_again);

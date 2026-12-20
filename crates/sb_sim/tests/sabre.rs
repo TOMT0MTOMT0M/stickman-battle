@@ -159,7 +159,7 @@ fn drawn_inputs_dash_and_rest() {
 const LONG_STEPS: u32 = 10_800;
 
 /// Seed of the drawn inputs of the long run.
-const LONG_DRAW_SEED: u64 = 2020;
+const LONG_DRAW_SEED: u64 = 2003;
 
 /// Seed of the first match of the long run; the next ones take the following seeds.
 const MATCH_SEED: u64 = 0x5eed_0004;
@@ -327,7 +327,7 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the long run, for `SIM_VERSION` 5 (spec 009, task 3; draw seed 2020 since task 1):
+/// Frozen values of the long run, for `SIM_VERSION` 6 (spec 009, task 6; draw seed 2003 since task 6):
 /// checksum of the state after the last step, `digest` of the checksums, one per step, and the
 /// matches over. The same on Windows and Linux, in debug and in release (criterion 9). Version 3
 /// was recorded again without a bump by spec 005, tasks 4 (a single guard) and 5 (no replacement
@@ -337,7 +337,7 @@ fn digest(sums: &[u64]) -> u64 {
 /// point 9), the failure message of `long_run_is_deterministic_and_frozen` prints the new
 /// values to copy here; the procedure of `SIM_VERSION` then records the frozen replays of
 /// `sb_replay` again, `sabre.sbr` included.
-const FROZEN_SABRE_RUN: (u64, u64, u64) = (0x612f_650b_2922_c895, 0x1324_f0b4_5b09_b3e6, 2);
+const FROZEN_SABRE_RUN: (u64, u64, u64) = (0xe11a_748f_375e_2d9f, 0x971c_8507_3e2d_6ee6, 2);
 
 // Critère 9 et tests attendus : deux exécutions identiques de la partie longue (entrées tirées
 // en lisant la partie, mêmes entrées, mêmes sommes, même état) ; les mêmes entrées, passées par
@@ -385,7 +385,7 @@ fn long_run_is_deterministic_and_frozen() {
     assert_eq!(live, end);
 
     assert_eq!(
-        SIM_VERSION, 5,
+        SIM_VERSION, 6,
         "new simulation version: freeze the new values below"
     );
     let actual = (end.game.checksum(), digest(&sums), end.played);
@@ -429,7 +429,8 @@ struct Seen {
 // spec 005, tâche 5, qui ajoute les invincibilités après une touche et des attaques pendant
 // l'invincibilité de l'autre ; 2020 depuis la spec 009, tâche 1 : avec l'étourdi figé, la
 // glissade du choc et l'invincibilité perdue en attaquant, 2050 ne donnait plus qu'une parade
-// réussie et aucune mort subite).
+// réussie et aucune mort subite ; 2003 depuis la spec 009, tâche 6 : avec la parade ratée immobile,
+// 2020 ne donnait plus qu'une parade réussie).
 #[test]
 fn long_run_goes_through_every_rule() {
     let (seen, matches) = seen_in(LONG_DRAW_SEED);

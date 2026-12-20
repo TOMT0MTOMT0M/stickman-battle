@@ -70,7 +70,7 @@ Précisions données ensuite par Tom, le même soir :
 4 bis. Le bloc automatique disparaît (critère 17 de la spec 003) : un coup qui donne un contact hors d'une parade touche. Le recul de 120 px du bloc disparaît avec lui.
 5. La parade pare un coup qui donne un contact pendant sa fenêtre de 7 pas.
 6. La parade ne pare pas de dos : si le défenseur regarde dans le même sens que l'attaquant au pas du contact, le coup touche, même pendant la fenêtre.
-7. Une parade ratée laisse vulnérable 18 pas, comme aujourd'hui. **Elle rend aussi immobile (Hugo, 20/12, série 2, n° 7 ; à coder, spec 009, tâche 6)** : le déplacement libre d'aujourd'hui disparaît.
+7. Une parade ratée laisse vulnérable 18 pas, comme aujourd'hui. **Elle rend aussi immobile (Hugo, 20/12, série 2, n° 7 ; codé, spec 009, tâche 6)** : le déplacement libre d'aujourd'hui disparaît.
 
 **Attaquant paré : étourdi**
 
