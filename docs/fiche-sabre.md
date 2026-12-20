@@ -41,7 +41,8 @@ Durées en secondes et en pas de jeu (60 pas par seconde). « (provisoire) » : 
 ## Choc
 
 - Deux coups actifs au même pas, dont au moins un touche : choc. Personne n'est touché.
-- Les deux joueurs reculent de 150 px en glissade rapide vers l'arrière de chacun (réponses 86 et 101), en récupération pendant la glissade. Codé (spec 009, tâche 1) : 15 px par pas, soit 900 px/s, pendant 10 pas (0,17 s), sans contrôle, arrêtée par un mur (provisoire).
+- Les deux joueurs reculent de 150 px en glissade rapide vers l'arrière de chacun, puis passent en récupération (réponses 86 et 101). Codé (spec 009, tâche 1).
+- Glissade du choc : 15 px par pas, soit 900 px/s, pendant 10 pas (0,17 s), sans aucun contrôle pendant la glissade, arrêtée par un mur ; la récupération court déjà pendant la glissade, avec sa durée d'avant (provisoire).
 - Chaque coup est jugé seul.
 
 ## Touche

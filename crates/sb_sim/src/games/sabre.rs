@@ -224,8 +224,10 @@ pub struct FighterView {
     /// Fighting steps of invincibility to come (spec 005 criterion 16), 0 = none: no hit
     /// touches the fighter at the next fighting step while it is not 0. 30 at the end of the
     /// step of a touch received that does not end the round (steps 105 to 134 for a touch at step
-    /// 100), lowered by 1 at the end of each fighting step, kept during a hit stop. Godot makes
-    /// the fighter blink while it is not 0 (criterion 17).
+    /// 100), lowered by 1 at the end of each fighting step, kept during a hit stop. Back to 0 at
+    /// the step the fighter launches an attack (answer 90, spec 009 criterion 3): a hit that
+    /// lands at this step touches it. Godot makes the fighter blink while it is not 0
+    /// (criterion 17).
     pub invincible_left: u8,
 }
 

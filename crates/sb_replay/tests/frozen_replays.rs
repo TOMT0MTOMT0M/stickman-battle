@@ -498,7 +498,8 @@ struct SabreSeen {
     steps_after_over: u32,
     /// Invincibilities given after a touch, per fighter (spec 005 criterion 16).
     invincibilities: u32,
-    /// Steps where a fighter is invincible, per fighter.
+    /// Fighting steps where a fighter is invincible, per fighter: no attack launched at this step
+    /// (`launches_attack`, spec 009 criterion 3).
     invincible_steps: u32,
     /// Active hits that reach the box of an invincible fighter, steps counted per hit: they do
     /// nothing.
@@ -509,8 +510,8 @@ struct SabreSeen {
 }
 
 impl SabreSeen {
-    /// Counts the step from `before` to `after`.
-    fn count(&mut self, before: &Sabre, after: &Sabre) {
+    /// Counts the step from `before` to `after`, played with `inputs`.
+    fn count(&mut self, before: &Sabre, after: &Sabre, inputs: &[StepInput]) {
         let t = after.step();
         let (m_before, m_after) = (before.match_view(), after.match_view());
         let fighters =
@@ -518,7 +519,12 @@ impl SabreSeen {
         let (f_before, f_after) = (fighters(before), fighters(after));
         for (slot, (was, now)) in f_before.iter().zip(&f_after).enumerate() {
             self.invincibilities += u32::from(was.invincible_left == 0 && now.invincible_left > 0);
-            if m_after.phase == MatchPhase::Fighting && was.invincible_left > 0 {
+            // Invincible at this fighting step, unless it launches an attack at this step, which
+            // ends the invincibility (spec 009 criterion 3).
+            if m_after.phase == MatchPhase::Fighting
+                && was.invincible_left > 0
+                && !launches_attack(was, now, &inputs[slot], t)
+            {
                 self.invincible_steps += 1;
                 // The hit of the other one, live at this step, reaches this body: nothing
                 // happens (the touch is checked below).
@@ -576,6 +582,23 @@ impl SabreSeen {
     }
 }
 
+/// The fighter launches an attack at step `t` (spec 009 criterion 3, answer 90): it enters
+/// `Preparation` at `t`, or it presses Action at `t`, from a state an attack may start from, and
+/// is touched at `t` (the touch cancels the attack that just started, so the views only show the
+/// touch). Its invincibility ends at `t`: a hit may touch it at this very step.
+fn launches_attack(before: &FighterView, after: &FighterView, input: &StepInput, t: u32) -> bool {
+    (after.action == FighterAction::Preparation && after.action_since == t)
+        || (input.action.pressed
+            && after.hit_at == t
+            && matches!(
+                before.action,
+                FighterAction::Neutral
+                    | FighterAction::Recovery
+                    | FighterAction::ParryMissed
+                    | FighterAction::Stunned
+            ))
+}
+
 /// What the script stages, and what the frozen sabre replay must show (criterion 28).
 const SABRE_EXPECTED: SabreSeen = SabreSeen {
     touches: 7,
@@ -606,6 +629,7 @@ fn the_frozen_sabre_replay_plays_back_identical_and_goes_through_the_rules() {
     assert_eq!(*replay.header(), sabre_header(), "{SABRE_FILE}");
 
     let mut playback = Playback::from_replay(replay.clone()).unwrap();
+    let steps: Vec<&[StepInput]> = replay.steps().collect();
     let mut seen = SabreSeen::default();
     loop {
         let before = playback.game().as_sabre().unwrap().clone();
@@ -618,7 +642,7 @@ fn the_frozen_sabre_replay_plays_back_identical_and_goes_through_the_rules() {
             Advance::Over => break,
         }
         let game = playback.game().as_sabre().unwrap();
-        seen.count(&before, game);
+        seen.count(&before, game, steps[game.step() as usize - 1]);
         if game.match_view().phase == MatchPhase::Over {
             assert_eq!(game.ranking(), [1, 2], "step {}", game.step());
         } else {
