@@ -678,11 +678,18 @@ fn wall_dust_comes_from_the_wall_side_and_is_a_pure_function_of_the_age() {
     for ((a, ra), (b, rb)) in r.iter().zip(&l) {
         assert!(a.x > 0.0 && (a.x + b.x).abs() < 1e-9 && a.y == b.y && ra == rb);
     }
-    // Même âge, même image : rien ne se souvient d'un rollback.
-    assert_eq!(
-        wall_dust(&slide(true, 37), 0.25),
-        wall_dust(&slide(true, 37), 0.25)
-    );
+    // Rien ne se souvient d'un appel à l'autre : après des âges croissants puis un âge plus
+    // ancien, le résultat d'un âge est celui de son premier appel.
+    let first: Vec<_> = (0..60u32)
+        .map(|age| wall_dust(&slide(true, age), 0.25))
+        .collect();
+    for age in [59u32, 3, 30, 3, 0, 44] {
+        assert_eq!(
+            wall_dust(&slide(true, age), 0.25),
+            first[age as usize],
+            "age {age}"
+        );
+    }
 }
 
 #[test]
