@@ -289,6 +289,8 @@ fn the_invincibility_blink_makes_ten_cycles_per_second_without_any_tint() {
     // Sans teinte : le pont n'expose qu'une opacité (`blink_alpha`), jamais une couleur.
     assert_eq!(blink_alpha(&inv(60)), BLINK_DIM_ALPHA);
     assert_eq!(blink_alpha(&inv(57)), 1.0);
+    // Opacité du pas atténué : 35 %, choix provisoire (spec 009, critère 12).
+    assert_eq!(BLINK_DIM_ALPHA, 0.35);
 }
 
 #[test]
