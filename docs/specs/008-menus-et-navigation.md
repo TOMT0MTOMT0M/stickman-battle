@@ -1,6 +1,6 @@
 # 008 — Menus et navigation (début du jalon 6)
 
-> **Statut** : écrite en autonomie le 19 décembre 2026 par l'architecte. **Validée par Tom le 19 décembre 2026** ; les questions pour Hugo restent ouvertes. Exception décidée par Tom le 19 décembre 2026 : les jalons 4 et 5 ne sont pas « finis » (les règles du Roi et la piste design du Parkour attendent Hugo, absent jusqu'au lundi 21 décembre 2026), on prépare quand même les menus du jalon 6. Seule la **piste technique** (tâches 1 à 12, aucune décision de game design, contenu provisoire et remplaçable) peut partir avant la validation. Tout le reste attend la validation de cette spec et les réponses de Hugo. Aucun choix provisoire n'est pris à sa place : un critère qui dépend d'une question ouverte est marqué « attend Hn » ou « attend Tn » et n'est pas codé avant la réponse. Chaque PR fusionnée sans Hugo est ajoutée à `docs/a-relire-hugo.md`.
+> **Statut** : écrite en autonomie le 19 décembre 2026 par l'architecte. **Validée par Tom le 19 décembre 2026**. **Hugo a répondu le 20 décembre 2026** aux questions H1 à H19 (réponses 53 à 71 de `reponses-hugo-104.md`), au nom du jeu (72) et aux textes provisoires (73) : ses choix sont marqués « (Hugo, 20/12) » et chaque question plus bas porte sa réponse. Les « attend Hn » de H1 à H19 sont levés, sauf les trous écrits à la fin de la section « Questions pour Hugo ». La piste design n'attend donc plus ces réponses ; ses tâches restent à découper (voir « Décisions de Hugo » et le tableau des tâches). Exception décidée par Tom le 19 décembre 2026 : les jalons 4 et 5 ne sont pas « finis » (les règles du Roi et la piste design du Parkour attendent Hugo, absent jusqu'au lundi 21 décembre 2026), on prépare quand même les menus du jalon 6. Seule la **piste technique** (tâches 1 à 12, aucune décision de game design, contenu provisoire et remplaçable) peut partir avant la validation. Le reste attendait la validation de cette spec (donnée) et les réponses de Hugo (données le 20/12, voir ci-dessus). Aucun choix provisoire n'est pris à sa place : un critère qui dépend d'une question ouverte est marqué « attend Hn » ou « attend Tn » et n'est pas codé avant la réponse. Chaque PR fusionnée sans Hugo est ajoutée à `docs/a-relire-hugo.md`.
 
 > **Choix de départ pris le 19 décembre 2026 pour lancer la piste technique** (Tom a demandé de la lancer sans attendre ; chacun est réversible et reste une question ouverte ci-dessous) : T2 : `main.tscn` reste la scène principale, le menu ne s'ouvre qu'avec l'argument `--menu`, la CI n'est pas modifiée et les tests de menus se lancent à la main. T4 : police de repli de Godot, barre d'aide en texte, aucun fichier de police ajouté. T5 : l'interface reste dans la zone 16:9. T6 : catalogue de textes dès maintenant, français seul. T7 : les touches de développement ne changent pas. T10 : captures rangées dans `docs/menus/`. T12 : l'ADR part en « Proposé » et les tâches suivantes n'attendent pas sa relecture.
 
@@ -55,10 +55,10 @@ Vocabulaire. Un **écran** est une scène d'interface placée dans la pile. La *
 
 ## Hors périmètre
 
-- Lobby à code de 6 lettres, invitation Steam, liste d'amis, chat, choix de couleur, alerte de ping, enchaînement des jeux, vote, points, barème, podium, récap, écran des règles de 10 s : jalon 6, autres specs (T3).
-- Remappage des touches et stockage des réglages : les liaisons sont écrites en dur dans `input.rs`, c'est un travail du pont qui a sa propre spec (H15, H16).
+- Lobby à code de 6 lettres, invitation Steam, liste d'amis, chat, choix de couleur, alerte de ping, enchaînement des jeux, vote, points, barème, podium, récap, écran des règles de 10 s : jalon 6, autres specs (T3). L'écran de règles arrive à l'étape des menus ; le tuto vient plus tard (Hugo, 20/12, réponse 71).
+- Remappage des touches et stockage des réglages : les liaisons sont écrites en dur dans `input.rs`, c'est un travail du pont qui a sa propre spec. Hugo a décidé le contenu (réponses 67 et 68, voir « Décisions de Hugo »).
 - Profil, pass, XP, titres, cosmétiques, Solo et ses tableaux, entraînement et bots, tuto. Tournoi.
-- Traductions anglaise et espagnole, voix d'annonceur, musique, sons de menu, logo, animations de transition (H8, H11, H12).
+- Traductions anglaise et espagnole, voix d'annonceur, musique, sons de menu, logo, animations de transition (décidés par Hugo, 20/12, réponses 60, 63 et 64 : voir « Décisions de Hugo » ; hors de la piste technique).
 - Toute règle de jeu : Godot passe du texte au pont, le pont vérifie et décide (CLAUDE.md). Aucune pause décidée côté Godot.
 - `sb_sim`, `sb_net`, `sb_replay`, `SIM_VERSION`, replays figés. Toute montée de version de crate ou de Godot (4.7). Bevy.
 - Lancer Steam dans une tâche automatique : jamais. Les tests n'appellent une entrée Steam qu'avec des valeurs refusées avant l'initialisation de Steam, comme `duel_steam_test.gd`.
@@ -78,19 +78,19 @@ Vocabulaire. Un **écran** est une scène d'interface placée dans la pile. La *
 3. Chaque écran s'ouvre depuis la racine en passant par ses boutons, sans ligne `ERROR` ni `WARNING` dans la sortie (même contrôle que `godot-smoke.sh`).
 4. Aucun écran sans focus initial : à l'ouverture, et au retour sur un écran, un seul contrôle visible, actif et interactif a le focus. Vérifié sur tous les écrans de la liste.
 5. Atteignabilité : depuis le focus initial, avec seulement `ui_up`, `ui_down`, `ui_left`, `ui_right`, on atteint chaque contrôle interactif visible et actif de l'écran (boutons, cases, sélecteurs, champs). Le test les énumère et échoue sur un contrôle inaccessible.
-6. Retour toujours possible : `ui_cancel` ferme l'écran du dessus et rend le précédent, sur tous les écrans sauf la racine ; en le répétant on atteint la racine en au plus autant d'appuis que la profondeur. Aucun écran n'est un cul-de-sac. Sur la racine : attend H3 (le test vérifie seulement qu'il n'y a ni erreur ni sortie du jeu).
-7. Bords de la liste : le comportement en haut et en bas d'un écran (le focus boucle ou s'arrête) est un seul réglage, le même sur tous les écrans, et le test le lit au lieu de le supposer. Valeur : attend H3.
+6. Retour toujours possible : `ui_cancel` ferme l'écran du dessus et rend le précédent, sur tous les écrans sauf la racine ; en le répétant on atteint la racine en au plus autant d'appuis que la profondeur. Aucun écran n'est un cul-de-sac. Sur la racine, « retour » propose de quitter le jeu (Hugo, 20/12, réponse 55) : le test vérifie que la proposition s'ouvre, sans erreur et sans sortie du jeu tant qu'on ne la valide pas.
+7. Bords de la liste : le comportement en haut et en bas d'un écran (le focus boucle ou s'arrête) est un seul réglage, le même sur tous les écrans, et le test le lit au lieu de le supposer. **Valeur : les listes bouclent (Hugo, 20/12, réponse 55).** Au retour sur un écran, le curseur revient sur le choix quitté (même réponse ; voir critère 4).
 8. Un appui, une action : les répétitions de touche (`echo`) sont ignorées. Ouvrir un écran avec la touche de validation encore tenue ne valide rien dans le nouvel écran. Un retour tenu ne ferme qu'un écran.
 
 **Trois périphériques**
 
-9. Mêmes actions au clavier (flèches, Entrée, Échap), à la manette (croix, stick gauche au-delà de la zone morte, A, B) et à la souris (clic gauche sur un contrôle : focus puis activation ; clic dans le vide : rien). Testé avec de vrais événements (touche, bouton et mouvement de manette, bouton de souris) et non seulement des actions simulées. Les liaisons par défaut de Godot sont relues dans l'InputMap par le test, pas supposées. Survol de la souris : attend H4.
+9. Mêmes actions au clavier (flèches, Entrée, Échap), à la manette (croix, stick gauche au-delà de la zone morte, A, B) et à la souris (clic gauche sur un contrôle : focus puis activation ; clic dans le vide : rien). Testé avec de vrais événements (touche, bouton et mouvement de manette, bouton de souris) et non seulement des actions simulées. Les liaisons par défaut de Godot sont relues dans l'InputMap par le test, pas supposées. **Navigation au clavier : flèches et ZQSD ; le survol de la souris sélectionne ; le curseur se cache dès qu'on utilise le clavier ou la manette (Hugo, 20/12, réponse 56).**
 10. Chaque écran se parcourt entièrement avec la manette seule (critères 4 à 6 rejoués avec des événements de manette), et entièrement avec le clavier seul. Aucun écran n'exige la souris.
-11. Dernier périphérique : une seule source dit si le dernier événement venait du clavier-souris ou de la manette ; la barre d'aide (valider, retour) montre les noms de touches de ce périphérique, jamais un mélange. Texte provisoire, noms écrits en toutes lettres, sans icône (H10). Test : souris, puis manette, puis clavier, puis deux événements dans la même image (le dernier gagne).
+11. Dernier périphérique : une seule source dit si le dernier événement venait du clavier-souris ou de la manette ; la barre d'aide (valider, retour) montre les noms de touches de ce périphérique, jamais un mélange. Texte provisoire, noms écrits en toutes lettres, sans icône : les icônes viendront du pack gratuit de Kenney (Xbox, PlayStation, clavier-souris ; Hugo, 20/12, réponse 62). Test : souris, puis manette, puis clavier, puis deux événements dans la même image (le dernier gagne).
 
 **Isolement des entrées**
 
-12. Un écran qui capte la navigation n'envoie rien au jeu : tant qu'il est ouvert au-dessus d'une partie, `InputReader.take_step` rend l'entrée vide après des appuis de navigation (Espace, A et B servent au jeu comme au menu, voir le tableau ci-dessus). Une direction tenue à l'ouverture puis relâchée pendant le menu ne laisse aucune entrée fantôme à la fermeture. Ce que fait le stickman pendant le menu (immobile ou non) : attend H5 ; ce critère ne prouve que le mécanisme.
+12. Un écran qui capte la navigation n'envoie rien au jeu : tant qu'il est ouvert au-dessus d'une partie, `InputReader.take_step` rend l'entrée vide après des appuis de navigation (Espace, A et B servent au jeu comme au menu, voir le tableau ci-dessus). Une direction tenue à l'ouverture puis relâchée pendant le menu ne laisse aucune entrée fantôme à la fermeture. **Le stickman reste immobile pendant le menu (Hugo, 20/12, réponse 57)**, ce qui est le mécanisme de l'ADR 0018 (entrée vide) ; ce critère ne prouve que le mécanisme.
 13. Aucun élément d'interface n'est ajouté en permanence sur l'aire de jeu (GDD p. 3) : sans menu ouvert ni fin de partie, le nombre de contrôles visibles ajoutés par cette spec à la scène de partie est nul.
 
 **Thème, police, taille**
@@ -98,14 +98,14 @@ Vocabulaire. Un **écran** est une scène d'interface placée dans la pile. La *
 14. Un seul thème, appliqué à la racine de l'interface. Aucune scène ni aucun script des écrans ne redéfinit une couleur ou une taille de police (aucun `theme_override_*` ni `add_theme_*_override`) : test de balayage du dossier des écrans.
 15. Palette : chaque couleur du thème figure dans une liste écrite dans le test : les couleurs d'interface déjà dans le code (#1E2230, #F2F2F2, #8A90A0, #394058, #505668, #D9DEE8, blanc pur) et, si besoin, les 8 couleurs de l'ADR 0005. Aucune nouvelle couleur sans changer cette liste, donc sans relecture.
 16. Une couleur = un sens : aucune couleur du thème ne tombe dans la zone rouge, orange, ambre ou jaune (teinte HSV de 340° à 65° avec saturation d'au moins 25 %), et le thème ne contient aucune couleur de joueur. Les messages d'erreur sont en blanc ou gris clair (guide : « jamais de rouge, d'orange, d'ambre ni de jaune dans l'interface »).
-17. Styles d'état : pour chaque type de contrôle (bouton, case, sélecteur, champ, liste), le style « focus » existe et diffère de « normal » et de « désactivé » ; la sélection se lit sans la couleur seule, selon les règles communes du guide (plus grande, blanc pur, barre épaisse à gauche, les autres atténuées). Le rendu exact attend H9. Vérifié par le test des styles et par les captures du critère 32.
+17. Styles d'état : pour chaque type de contrôle (bouton, case, sélecteur, champ, liste), le style « focus » existe et diffère de « normal » et de « désactivé » ; la sélection se lit sans la couleur seule, selon les règles communes du guide (plus grande, blanc pur, barre épaisse à gauche, les autres atténuées). **La même règle de sélection vaut partout (Hugo, 20/12, réponse 61).** Le rendu exact se règle aux captures. Vérifié par le test des styles et par les captures du critère 32.
 18. Police : le thème désigne une seule police, et tous les textes l'utilisent. Aucun fichier de police n'est ajouté avant la réponse T4. Les caractères français et espagnol (é è ê à ç œ ñ ¿ ¡) ont un glyphe dans cette police (`has_char`), sinon le test échoue.
 19. Taille : l'interface est dessinée pour la base 1920 × 1080 de `project.godot` (le zoom 130/96 de l'ADR 0003 ne concerne que le jeu). À chaque taille de fenêtre testée, aucun contrôle visible ne dépasse la fenêtre. Tailles et zone (16:9 comme les bandes du jeu, ou étendue) : attend T5.
 
 **Textes**
 
-20. Catalogue unique : aucun texte littéral dans les scènes et scripts des écrans, seulement des clés. Chaque texte provisoire est marqué comme tel (marque fixée par l'ADR) ; un test affiche la liste des textes provisoires restants, qui est la liste de ce que Hugo doit remplacer. Attend T6 (sans catalogue : les textes en dur sont marqués par un préfixe commun, même test).
-21. Un catalogue de test d'une autre langue change le libellé d'un bouton sans toucher à l'écran. Aucune traduction réelle n'est écrite (H8).
+20. Catalogue unique : aucun texte littéral dans les scènes et scripts des écrans, seulement des clés. Chaque texte provisoire est marqué comme tel (marque fixée par l'ADR) ; un test affiche la liste des textes provisoires restants, qui est la liste de ce que Hugo doit remplacer. Attend T6 (sans catalogue : les textes en dur sont marqués par un préfixe commun, même test). **Les textes provisoires sont gardés comme base (Hugo, 20/12, réponse 73) ; Claude écrit les textes définitifs (tutoiement, court, un peu fun), Hugo les valide, Claude les traduit en anglais et en espagnol, des potes les relisent avant le Playtest (réponse 60).**
+21. Un catalogue de test d'une autre langue change le libellé d'un bouton sans toucher à l'écran. Aucune traduction réelle n'est écrite dans la piste technique (anglais et espagnol : voir réponse 60).
 
 **Lancement provisoire**
 
@@ -119,9 +119,9 @@ Vocabulaire. Un **écran** est une scène d'interface placée dans la pile. La *
 
 **Retour au menu**
 
-29. Menu de partie : Échap, pendant une partie, ouvre un écran par-dessus sans arrêter ni mettre en pause la partie en ligne (GDD p. 4). Provisoire : deux entrées, « Reprendre » et « Retour au menu » ; le contenu réel attend H5. Pas de pause côté Godot.
-30. Quitter une partie : « Retour au menu » écrit le relevé d'un groupe (une seule fois), libère la scène de partie, donc sa session et son socket, et ouvre la racine avec son focus initial. Pour les autres joueurs, c'est ce qui arrive quand on ferme la fenêtre : aucune règle nouvelle (H7). Test : deux hôtes en UDP dans un processus, l'un quitte ; son port est libre (un nouveau lancement sur la même adresse réussit) ; l'autre finit par passer à `interrupted` (borné en images, comme `duel_udp_test.gd`).
-31. Fin d'une partie en ligne : quand `online_status` est final (`disconnected`, `desynchronized`, `failed`), les textes du HUD en ligne restent affichés et une invite provisoire propose de revenir au menu ; la valider fait comme le critère 30. Testé avec un faux objet qui rend chaque état final ; le cas réel (hôte libéré) est celui du critère 30. La fin d'un Sabre ou d'une manche hors soirée : attend H6.
+29. Menu de partie : Échap, pendant une partie, ouvre un écran par-dessus sans arrêter ni mettre en pause la partie en ligne (GDD p. 4). Provisoire : deux entrées, « Reprendre » et « Retour au menu ». **Contenu réel (Hugo, 20/12, réponse 57) : Reprendre, Options et Quitter, plus « Demander une pause » en party privée (vote à la majorité, 60 s au plus, soit 3 600 pas) ; hors ligne, Échap met le jeu en pause.** Pas de pause décidée côté Godot : le vote et la pause hors ligne sont des règles du pont (tâche 19).
+30. Quitter une partie : « Retour au menu » écrit le relevé d'un groupe (une seule fois), libère la scène de partie, donc sa session et son socket, et ouvre la racine avec son focus initial. **Règle décidée par Hugo (20/12, réponse 59) : quitter est un départ immédiat, avec une confirmation ; en groupe un bot reprend le stickman, en duel c'est un forfait immédiat** (côté pont, pas côté Godot ; la confirmation est un écran). Test : deux hôtes en UDP dans un processus, l'un quitte ; son port est libre (un nouveau lancement sur la même adresse réussit) ; l'autre finit par passer à `interrupted` (borné en images, comme `duel_udp_test.gd`).
+31. Fin d'une partie en ligne : quand `online_status` est final (`disconnected`, `desynchronized`, `failed`), les textes du HUD en ligne restent affichés et une invite provisoire propose de revenir au menu ; la valider fait comme le critère 30. Testé avec un faux objet qui rend chaque état final ; le cas réel (hôte libéré) est celui du critère 30. **Fin d'un Sabre ou d'une manche hors soirée (Hugo, 20/12, réponse 58) : écran de résultat avec Revanche (en duel, les deux joueurs doivent accepter), Changer de jeu, Retour au menu.**
 32. Relance dans le même processus : après un retour au menu, un autre mode se lance (local, puis UDP). Après **une panique** : l'écran d'erreur existant reste, le menu de partie ne propose aucune nouvelle partie (ADR 0002). Quitter une partie Steam puis en relancer une dans le même processus (un seul client Steam par processus, ADR 0012) : non démontré, à la main (T9).
 
 **Tests, captures, non-régression**
@@ -137,21 +137,46 @@ Aucun de ces points n'est codé avant sa réponse. Chacun se branche sur la pile
 
 | # | Élément | Ce que le GDD fixe | Ce qui manque | Attend |
 |---|---|---|---|---|
-| 37 | Écran titre | Logo et « appuie sur une touche » (p. 3) | Ce qu'il montre d'autre, quelle touche le passe, logo (nom final non fixé) | H1, H2 |
-| 38 | Menu principal | Les 5 entrées et le drapeau (p. 3) | Parcours, sous-écrans « party privée ou publique », sort des entrées qui n'existent pas encore | H1, H18 |
-| 39 | Langue | FR, EN, ES, drapeau en haut (p. 3) | Textes, traductions, qui traduit | H8, T6 |
-| 40 | Options | Liste des rubriques (p. 4), réglages « config low » (p. 5), VSync et limiteur (p. 7) | Contenu de chaque réglage, ce qui s'applique tout de suite, remappage (spec ou ADR à part) | H15, H16, H17 |
-| 41 | Lobby à code | Code de 6 lettres, invitation Steam, chat, couleurs, ping (p. 3, 4, 25) | Tout le réseau et Steam : spec à part | T3 |
-| 42 | Règles d'un jeu, classement provisoire, podium, récap | Écrans et maquettes 12 à 14 (p. 3, 4, 25 ; guide) | Dépendent du mode Soirée : points, enchaînement | spec Soirée, H6 |
-| 43 | Solo | Records en 3 classements, entraînement (p. 4) | Dépend de la spec 007 et des bots | spec 007, H18 |
-| 44 | Profil, pass, tuto | Existence (p. 3, 4) | Aucune règle de progression écrite | H18, H19 |
-| 45 | Sons, musique, transitions | « Musique partout, menus compris » (p. 4) | Liste des sons, budget, transitions | H11, H12 |
-| 46 | Menu de partie réel | Échap sans pause en ligne (p. 4) | Contenu, comportement en local | H5 |
+| 37 | Écran titre | Logo et « appuie sur une touche » (p. 3) | **Décidé (Hugo, 20/12, réponse 54)** : le logo, le stickman et « Appuie sur une touche » ; toute touche le passe sauf Échap ; SKILLSTICK provisoire (réponse 72) ; le stickman du I a les bras le long du corps | décidé |
+| 38 | Menu principal | Les 5 entrées et le drapeau (p. 3) | **Décidé (Hugo, 20/12, réponses 53 et 70)** : maquettes 09 à 14 font foi ; « Jouer en ligne » ouvre un sous-écran party privée ou publique ; une entrée pas faite ouvre une page « À venir » | décidé |
+| 39 | Langue | FR, EN, ES, drapeau en haut (p. 3) | **Décidé (Hugo, 20/12, réponses 60 et 66)** : drapeau seulement au menu principal, langue détectée via Steam ; Claude écrit et traduit, Hugo valide | T6 (catalogue : fait) |
+| 40 | Options | Liste des rubriques (p. 4), réglages « config low » (p. 5), VSync et limiteur (p. 7) | **Décidé (Hugo, 20/12, réponses 67, 68, 69)** : contenu complet dans « Décisions de Hugo » ; remappage : ADR à part (tâche 14) | décidé |
+| 41 | Lobby à code | Code de 6 lettres, invitation Steam, chat, couleurs, ping (p. 3, 4, 25) | Tout le réseau et Steam : spec à part. Contour cyan = « c'est toi » (Hugo, 20/12, réponse 61) | T3 |
+| 42 | Règles d'un jeu, classement provisoire, podium, récap | Écrans et maquettes 12 à 14 (p. 3, 4, 25 ; guide) | Dépendent du mode Soirée : points, enchaînement. Écran de règles à l'étape des menus (réponse 71) ; récap indispensable à cette étape (réponse 65) ; écran de résultat hors soirée : réponse 58 | spec Soirée |
+| 43 | Solo | Records en 3 classements, entraînement (p. 4) | Dépend de la spec 007 et des bots. Ordre : après Options et Récap (réponse 65) ; en attendant, « À venir » (réponse 70) | spec 007 |
+| 44 | Profil, pass, tuto | Existence (p. 3, 4) | Aucune règle de progression écrite. Ordre : Profil puis Pass, après Solo (réponse 65) ; « À venir » en attendant (réponse 70) ; tuto plus tard (réponse 71) | — |
+| 45 | Sons, musique, transitions | « Musique partout, menus compris » (p. 4) | **Décidé (Hugo, 20/12, réponses 63 et 64)** : sons tic / clac / tic grave / bzz ; glissement de 0,2 s (12 pas) entre menus, fondu au noir pour entrer dans un jeu ; musique : voir « Décisions de Hugo » | décidé |
+| 46 | Menu de partie réel | Échap sans pause en ligne (p. 4) | **Décidé (Hugo, 20/12, réponse 57)** : critère 29 | décidé |
+
+### Décisions de Hugo (20/12) par écran
+
+Réponses 53 à 73 de `reponses-hugo-104.md`, reprises ici pour la piste design. Les durées sont aussi en pas (60 pas/s).
+
+- **Liste des écrans (53).** Les maquettes 09 à 14 font foi pour la liste et la mise en page. « Jouer en ligne » ouvre un sous-écran : party privée ou party publique.
+- **Écran titre (54).** Logo, stickman et « Appuie sur une touche ». Toute touche le passe, sauf Échap. SKILLSTICK reste provisoire (réponse 72). Le stickman du I a les bras le long du corps.
+- **Retour, bords, curseur (55).** « Retour » sur le premier écran propose de quitter. Les listes bouclent. Le curseur revient sur le choix quitté.
+- **Clavier et souris (56).** Flèches et ZQSD. Le survol de la souris sélectionne. Le curseur se cache dès qu'on utilise le clavier ou la manette.
+- **Menu Échap (57).** Reprendre, Options, Quitter, et « Demander une pause » en party privée (vote à la majorité, 60 s au plus, 3 600 pas). Le stickman reste immobile pendant le menu. Hors ligne, Échap met en pause. (Lu comme « aucune commande » : en l'air ou en glissade, la gravité et l'élan continuent. Si Hugo veut un vrai gel du stickman en ligne, c'est une règle de jeu à poser : question ouverte.)
+- **Écran de résultat hors soirée (58).** Revanche (en duel, les deux joueurs doivent accepter), Changer de jeu, Retour au menu.
+- **Quitter (59).** Départ immédiat : un bot reprend en groupe, forfait immédiat en duel. Une confirmation est demandée.
+- **Textes (60, 73).** Claude écrit (tutoiement, court, un peu fun) et Hugo valide. Claude traduit en anglais et en espagnol, des potes relisent avant le Playtest. Les textes provisoires actuels sont gardés comme base.
+- **Apparence (61).** La même règle de sélection partout. Le contour cyan dans le salon veut dire « c'est toi ». Le fond des menus est une grille.
+- **Icônes (62).** Pack gratuit de Kenney : Xbox, PlayStation, clavier-souris.
+- **Sons et musique (63).** Tic (naviguer), clac (valider), tic grave (revenir), bzz (erreur). Claude propose 3 ou 4 musiques libres de droits, Hugo choisit. Hugo peut acheter des packs de sons si besoin.
+- **Transitions (64).** Glissement de 0,2 s (12 pas) entre les menus, fondu au noir pour entrer dans un jeu.
+- **Ordre des écrans (65).** Options, Récap, Solo, Profil, Pass. Indispensables à l'étape des menus : Options et Récap.
+- **Langue (66).** Le drapeau n'apparaît que sur le menu principal. La langue est détectée via Steam.
+- **Options (67).** Son : général, musique, effets, annonceur. Image : plein écran, résolution, synchronisation verticale, limite de FPS, affichage des FPS et du ping. Touches : tout remappable. Sensibilité : souris (Flick, OneTap, Arcane, avec un convertisseur CS/Valorant) et zone morte de la manette. Daltonisme : 3 modes. Tout s'applique tout de suite. On peut choisir la teinte du danger, mais une seule à la fois (cela lève la contradiction avec « une seule teinte réservée »).
+- **Touches (68, 69).** Recommencer et Pause sont remappables. Deux actions sur la même touche : leurs touches sont échangées automatiquement. Bouton « tout réinitialiser ». AZERTY et QWERTY sont gérés automatiquement, sans réglage visible.
+- **Entrées pas faites (70).** Elles ouvrent une page « À venir ».
+- **Règles et tuto (71).** L'écran de règles arrive à l'étape des menus, le tuto plus tard.
+- **Nom (72).** SKILLSTICK reste provisoire. Vérifier les marques (EUIPO, INPI, USPTO) avant la page Steam.
 
 ## Cas limites
 
 | Cas | Comportement attendu |
 |---|---|
+| Entrée du menu principal sans contenu (Solo, Profil, Pass…) | Ouvre une page « À venir » (Hugo, 20/12, réponse 70) |
 | Manette branchée ou débranchée pendant un menu | Le focus reste ; clavier et souris continuent ; la barre d'aide passe au dernier périphérique utilisé ; aucune erreur |
 | Plusieurs manettes | La navigation répond à toutes ; aucune n'a la priorité (comme le jeu : les manettes sont lues par appareil) |
 | Aucune souris (Steam Deck, manette seule) | Tout reste atteignable (critère 10) |
@@ -217,7 +242,7 @@ Une PR par tâche, relue par le `reviewer` contre la spec avant d'être finie. L
 
 ### Piste design : attend la validation de la spec et les réponses citées
 
-À découper plus finement quand le contenu existera : aucune tâche n'est taillée sur un écran dont Hugo n'a pas décrit le contenu.
+Les réponses de Hugo du 20/12 lèvent les dépendances H1 à H19 du tableau ci-dessous (sauf les trous de la section « Questions pour Hugo »). Elles ne dispensent pas de découper : aucune tâche n'est taillée sur un écran dont le contenu n'est pas décrit. Reste à découper : le menu Échap réel (Reprendre, Options, Quitter, pause par vote), l'écran de résultat hors soirée, l'écran de confirmation de départ, la page « À venir », les sons et transitions, l'écran de règles (étape des menus) ; Options et Récap sont les deux indispensables. Le remappage (tâche 14) a désormais son contenu : échange automatique, « tout réinitialiser », Recommencer et Pause remappables, AZERTY et QWERTY automatiques.
 
 | # | Tâche | Agent | Dépend de | Taille (≤ 1/2 journée) | Vérification |
 |---|---|---|---|---|---|
@@ -233,33 +258,67 @@ Une PR par tâche, relue par le `reviewer` contre la spec avant d'être finie. L
 
 ## Questions pour Hugo
 
-Chaque critère cité attend la réponse ; rien n'est décidé à ta place.
+Hugo a répondu le 20/12 (réponses 53 à 73 de `reponses-hugo-104.md`) ; chaque réponse est sous sa question et reportée dans les critères et dans « Décisions de Hugo ».
 
 1. **Liste et parcours des écrans.** Les maquettes 09 à 14 (validées le 17 décembre, `docs/guide-de-style.md`) font-elles foi pour la liste et la mise en page des écrans du jalon 6, ou attend-on la « carte des écrans et maquettes papier » de l'étape 5 de la roadmap (p. 2), qui n'est pas dans le dépôt ? « Jouer en ligne (party privée ou party publique) » (GDD p. 3) : un sous-écran, ou deux entrées du menu ?
+   **Réponse de Hugo (20/12)** : Les maquettes 09 à 14 font foi. « Jouer en ligne » ouvre un sous-écran : party privée ou party publique. (Réponse 53)
 2. **Écran titre.** En plus du logo et de « appuie sur une touche » (GDD p. 3), que montre-t-il ? Quelles touches le passent (toute touche, la souris, la manette) ? Le logo attend le nom final (SkillStick à vérifier) : quel texte met-on en attendant ?
+   **Réponse de Hugo (20/12)** : Écran titre : le logo, le stickman et « Appuie sur une touche ». Toute touche le passe sauf Échap. SKILLSTICK reste provisoire. Le stickman du I a les bras le long du corps. (Réponse 54.) Nom du jeu : SKILLSTICK reste provisoire ; vérifier les marques (EUIPO, INPI, USPTO) avant la page Steam. (Réponse 72)
 3. **Retour et bords.** Sur le premier écran, « retour » ne fait rien, ou propose de quitter le jeu ? Au bout d'une liste, le focus boucle-t-il ou s'arrête-t-il ? Sur quel contrôle retombe-t-on en revenant à un écran ?
+   **Réponse de Hugo (20/12)** : « Retour » sur le premier écran propose de quitter. Les listes bouclent. Le curseur revient sur le choix qu'on avait quitté. (Réponse 55)
 4. **Clavier et souris.** La navigation au clavier se fait-elle aux flèches seulement, ou aussi à ZQSD (position physique) ? Le survol de la souris donne-t-il le focus, ou seul le clic compte ? Le curseur est-il visible dans les menus et caché en partie ?
+   **Réponse de Hugo (20/12)** : On navigue avec les flèches et ZQSD. Le survol de la souris sélectionne. Le curseur se cache dès qu'on utilise le clavier ou la manette. (Réponse 56)
 5. **Menu de partie (Échap).** Quelles entrées (le GDD, p. 4, ne le dit pas) ? Le stickman reste-t-il immobile pendant que le menu est ouvert, ou garde-t-on les touches du jeu ? En local (hors ligne), Échap met-il en pause ? L'option de pause « si un joueur a un souci » en party privée : qui la déclenche et comment ?
+   **Réponse de Hugo (20/12)** : Le menu Échap contient Reprendre, Options et Quitter, plus « Demander une pause » en party privée (vote à la majorité, 60 s au plus). Le stickman reste immobile pendant le menu. Hors ligne, Échap met en pause. (Réponse 57)
 6. **Fin d'une partie hors soirée.** Après un duel au sabre, une manche de Roi ou un essai (Versus libre, Record solo), quel écran voit-on, et que propose-t-il (rejouer, retour) ? Le GDD décrit seulement la suite d'une Soirée (classement provisoire, podium, récap, lobby).
+   **Réponse de Hugo (20/12)** : Écran de résultat hors soirée : Revanche (en duel, les deux doivent accepter), Changer de jeu, Retour au menu. (Réponse 58)
 7. **Quitter en plein jeu.** Quitter volontairement une partie en ligne vaut-il une déconnexion comme fermer la fenêtre (duel : pause de 60 s puis forfait, fiches p. 6 ; groupe : un bot, GDD p. 3), ou un départ immédiat avec un autre effet ? Faut-il demander confirmation ?
+   **Réponse de Hugo (20/12)** : Quitter est un départ immédiat : le bot reprend en groupe, et c'est un forfait immédiat en duel. On demande une confirmation. (Réponse 59)
 8. **Textes et langues.** Qui écrit les libellés définitifs, avec quel ton (le GDD tutoie : « appuie sur une touche ») ? Qui traduit en anglais et en espagnol, et quand ? Les textes provisoires de cette spec en français, listés par un test, te conviennent-ils comme base ?
+   **Réponse de Hugo (20/12)** : Claude écrit les textes (tutoiement, court, un peu fun) et Hugo valide. Claude traduit en anglais et en espagnol, des potes relisent, avant le Playtest. (Réponse 60.) Les textes provisoires sont gardés. (Réponse 73)
 9. **Apparence de la sélection.** Les règles du guide (plus grande, blanc pur, barre épaisse à gauche) valent-elles pour tous les contrôles (cases, sélecteurs, champs, listes, lignes de joueurs) ? Dans la maquette du lobby, le contour cyan de la première ligne est-il la sélection ou « c'est toi » ? Fond des menus : « grille ou points » (guide), lequel ?
+   **Réponse de Hugo (20/12)** : La même règle de sélection vaut partout. Le contour cyan dans le salon veut dire « c'est toi ». Le fond des menus est une grille. (Réponse 61)
 10. **Icônes de touches.** Dessinées par toi ou textes en lettres (« ENTRÉE », « A ») ? Un jeu d'icônes par famille de manette (A et B pour Xbox, croix et rond pour PlayStation : GDD p. 5), et lesquels ? En attendant, la barre d'aide est du texte.
+   **Réponse de Hugo (20/12)** : On prend un pack d'icônes gratuit (Kenney) : Xbox, PlayStation et clavier-souris. (Réponse 62)
 11. **Sons de menu et musique.** Quels sons (navigation, validation, retour, erreur) ? La musique des menus (GDD p. 4 : « partout, menus compris »), qui la choisit et avec quel budget (30 € par mois, `Equipe et outils`, p. 1) ?
+   **Réponse de Hugo (20/12)** : Sons : tic (naviguer), clac (valider), tic grave (revenir), bzz (erreur). Claude propose 3 ou 4 musiques libres de droits et Hugo choisit. **Hugo peut acheter des packs de sons si besoin.** (Réponse 63)
 12. **Transitions.** Aucune, ou lesquelles ? Le GDD veut des « animations fluides » (p. 2) mais interdit flou et particules.
+   **Réponse de Hugo (20/12)** : Glissement de 0,2 s entre les menus, fondu au noir pour entrer dans un jeu. (Réponse 64)
 13. **Écrans sans maquette.** Solo, profil, pass, options et récap n'ont pas de maquette (guide). Dans quel ordre les veux-tu, et lesquels sont indispensables au jalon 6 ?
+   **Réponse de Hugo (20/12)** : Ordre : Options, Récap, Solo, Profil, Pass. Indispensables pour l'étape des menus : Options et Récap. (Réponse 65)
 14. **Langue.** Le drapeau en haut (GDD p. 3) : même place sur tous les écrans, ou seulement au menu principal ? Langue choisie au premier lancement ou détectée ?
+   **Réponse de Hugo (20/12)** : Le drapeau n'apparaît que sur le menu principal. La langue est détectée via Steam. (Réponse 66)
 15. **Options : contenu.** Pour chaque rubrique (son, image, touches, sensibilité, daltonien, p. 4) : quels réglages précis (volumes séparés ? plein écran, VSync, limiteur d'images ? sensibilité de quoi ?), lesquels s'appliquent tout de suite, lesquels à la prochaine partie ? Le « choix de la teinte danger » (GDD p. 5) contredit-il « une seule teinte réservée » (p. 2) ?
+   **Réponse de Hugo (20/12)** : Son : général, musique, effets, annonceur. Image : plein écran, résolution, synchronisation verticale, limite de FPS, affichage des FPS et du ping. Touches : tout remappable. Sensibilité : souris (Flick, OneTap, Arcane, avec un convertisseur CS/Valorant) et zone morte de la manette. Daltonisme : 3 modes. Tout s'applique tout de suite. On peut choisir la teinte du danger, mais une seule à la fois. (Réponse 67)
 16. **Touches remappables.** Recommencer et Pause sont des touches de menu à part (fiches p. 1) : sont-elles remappables comme les autres ? Que fait-on quand deux actions prennent la même touche ? Un bouton « tout réinitialiser » ?
+   **Réponse de Hugo (20/12)** : Recommencer et Pause sont remappables. Deux actions sur la même touche : leurs touches sont échangées automatiquement. Il y a un bouton « tout réinitialiser ». (Réponse 68)
 17. **Détection du QWERTY.** Le jeu lit les touches par position physique (ZQSD sur un clavier AZERTY, WASD sur un QWERTY). Est-ce ce que « détection automatique du QWERTY » (GDD p. 5) veut dire, ou attends-tu un réglage visible ?
+   **Réponse de Hugo (20/12)** : AZERTY et QWERTY sont gérés automatiquement, sans réglage visible. (Réponse 69)
 18. **Entrées sans contenu.** Au jalon 6, que fait le menu principal des entrées qui n'existent pas encore (Profil, Pass, Solo) : cachées, grisées, avec un texte « bientôt » ?
+   **Réponse de Hugo (20/12)** : Les entrées pas encore faites ouvrent une page « À venir ». (Réponse 70)
 19. **Tuto et règles.** Le tuto facultatif du premier lancement et l'écran de règles de 10 s sont-ils au jalon 6 ou après ?
+   **Réponse de Hugo (20/12)** : L'écran de règles arrive à l'étape des menus, et le tuto plus tard. (Réponse 71)
+
+### Trous après les réponses de Hugo (questions ouvertes)
+
+Rien n'est inventé : ces points ne sont pas dans les réponses.
+
+1. **« Config low » du GDD.** Épaisseur des traits, fond clair ou sombre, sons d'alerte renforcés (GDD p. 5) ne figurent pas dans les options de la réponse 67 : en font-ils partie ?
+2. **Daltonisme.** « 3 modes » (réponse 67) : lesquels ?
+3. **Sensibilité.** « Flick, OneTap, Arcane » et le convertisseur CS/Valorant : à quels jeux et réglages exacts cela s'applique-t-il ?
+4. **Langue sans Steam.** La langue est détectée via Steam (réponse 66) : que fait un build sans Steam, ou une langue que Steam renvoie hors FR, EN, ES ?
+5. **Revanche hors duel.** Les deux joueurs acceptent en duel (réponse 58) : qu'en est-il d'une revanche après une manche à plusieurs joueurs ?
+6. **Quitter.** « Quitter » du menu Échap (réponse 57) est lu ici comme « quitter la partie » (réponse 59), pas « quitter le jeu » : à confirmer.
+7. **Contour cyan et thème.** Le contour cyan « c'est toi » (réponse 61) est une couleur absente de la palette du thème (critère 15) et peut être une couleur de joueur (interdite dans le thème, critère 16). D'où vient-elle et où est-elle définie ?
+8. **Marque « PROVISOIRE ».** Les textes provisoires sont gardés (réponse 73) ; la marque reste-t-elle jusqu'à la validation du texte définitif (réponse 60) ? Lu ainsi par défaut.
+9. **Sons et musique.** Budget d'achat de packs (le GDD cite 30 € par mois pour les sons et la musique) et choix de la musique : après la proposition de 3 ou 4 titres par Claude.
+10. **Fondu au noir.** Durée non donnée (le glissement entre menus fait 0,2 s, soit 12 pas).
 
 ## Questions pour Tom
 
 1. **Validation.** Valides-tu cette spec, y compris l'exception du 19 décembre (menus préparés avant la fin des jalons 4 et 5) ? Que faut-il corriger avant de lancer la piste technique ?
 2. **CI et scène principale.** Les tests de menus entrent-ils dans `scripts/ci/godot-smoke.sh` (une ligne `run` par script, quelques secondes chacun, `menu_return_test` joue l'UDP et prend un `timeout` comme `duel_udp_test.gd`), dans un script à part, ou restent-ils à la main ? La scène principale du projet devient-elle l'écran de lancement (alors `run --quit-after 10` du script teste le menu et non plus la partie : il faudrait passer `res://main.tscn` à la main), ou garde-t-on `main.tscn` et ajoute-t-on un argument qui ouvre le menu ? Sans argument, le jeu s'ouvre-t-il sur le menu, et un argument (par exemple `--no-menu`, nom indicatif) garde-t-il le bac à sable direct pour toi ? Rien dans la CI ne change avant ta réponse.
-3. **Lobbies à code.** Dans cette spec ou une autre ? Ma recommandation : une spec à part (009) : elle touche `sb_net` et les lobbies Steam de l'app 480 (partagés avec tous les testeurs), le passage d'un code à un lobby, l'hôte qui part, et elle demande la relecture réseau. Cette spec-ci s'arrête avant.
+3. **Lobbies à code.** Dans cette spec ou une autre ? Ma recommandation : une spec à part (010, le numéro 009 étant pris par les réponses de Hugo à coder) : elle touche `sb_net` et les lobbies Steam de l'app 480 (partagés avec tous les testeurs), le passage d'un code à un lobby, l'hôte qui part, et elle demande la relecture réseau. Cette spec-ci s'arrête avant.
 4. **Police.** Aucune police dans le dépôt : la planche des fonds de Hugo cite Outfit et Inter (Google Fonts, licences à vérifier avant tout ajout), le guide demande une sans-serif arrondie et grasse « provisoire ». On garde la police de repli de Godot jusqu'à la réponse de Hugo (critère 18), ou on ajoute Outfit maintenant (un fichier binaire dans le dépôt : à ta décision, avec sa licence notée dans le dépôt) ? Les caractères Ⓐ et Ⓑ du guide risquent de manquer à la police de repli (à vérifier) : barre d'aide en texte ou en formes dessinées ?
 5. **Résolution et échelle.** La base est 1920 × 1080 en `canvas_items` et `expand`, avec des bandes sombres autour de la zone 16:9 (`bands.gd`). L'interface reste-t-elle dans la zone 16:9 comme le jeu, ou s'étend-elle sur toute la fenêtre ? Quelles tailles de fenêtre faut-il tester (1280 × 800 pour un Steam Deck : « presque rien » à coûter pour le GDD p. 28, « sans importance » pour Hugo, roadmap p. 4) ? Taille minimale de texte ? Les menus s'ouvrent-ils en plein écran comme le jeu aujourd'hui (`window/size/mode=3`, gênant pour le dev) ?
 6. **Catalogue de textes dès maintenant** (clés de Godot, français seul), ou textes en dur marqués provisoires et un seul passage plus tard ? Je recommande le catalogue : l'ajouter après touche chaque écran, et le GDD impose trois langues (p. 3).
@@ -280,7 +339,7 @@ Tom a accepté toutes les recommandations de Claude.
 - **12** : relecture de l'ADR 0018 mise de côté ; T-A tranchée : on garde le retour au menu après une désynchronisation ou une erreur de session.
 
 - **2** : les tests de menus entrent dans `scripts/ci/godot-smoke.sh` ; `menu_return_test.gd` y passe par le même contrôle que `panic_test.gd` (ses deux lignes `ERROR` attendues), les tests qui jouent l'UDP sous `timeout` comme `duel_udp_test.gd`. Le menu reste derrière l'argument `--menu` jusqu'à la fin du jalon 6 ; `main.tscn` reste la scène principale.
-- **3** : les lobbies à code feront l'objet d'une spec à part (009), relue comme une PR réseau.
+- **3** : les lobbies à code feront l'objet d'une spec à part (010, le numéro 009 étant pris par les réponses de Hugo à coder), relue comme une PR réseau.
 - **4** : police de repli de Godot jusqu'à la réponse de Hugo ; aucun fichier de police ajouté. Les pastilles de manette sont dessinées par le code (le glyphe Ⓐ manque à la police de repli, constaté).
 - **5** : l'interface reste dans la zone 16:9 ; elle est aussi vérifiée en 1280 × 800 (Steam Deck). Pour le développement, le jeu se lance en fenêtre avec l'option `--windowed` de Godot ; `project.godot` n'est pas changé.
 - **6** : catalogue de textes, français seul (déjà en place).

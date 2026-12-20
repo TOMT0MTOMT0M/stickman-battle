@@ -495,3 +495,7 @@ Branchement des fichiers de `godot/sons/` (`art/elevenlabs/README.md`) sur les �
 - **Tests** : `cargo test -p sb_godot` (`jump_`, `landing_`, `dash_signal_plays_once_per_real_event_under_rollback`, `round_sounds_play_once_per_real_event_under_rollback`, et les tests purs de `view.rs`) ; `game_loop_test.gd` (fichiers joués, variantes, hauteur, un son par saut, atterrissage et dash) ; `sabre_local_test.gd` (un départ, ni fin ni élimination au début).
 - **Test sans son** : en mode sans affichage, un son encore en cours à la sortie fait signaler des ressources perdues (le mixeur ne les libère qu'après une trentaine d'images). `Main.silence()` retire les flux ; `skeleton_test.gd` et `anim_kit_test.gd`, qui ne parlent pas de son, l'appellent.
 - **Pas écouté** : personne n'a écouté ces sons dans le jeu (niveaux, choix du ding contre la touche, saut contre atterrissage rapprochés).
+
+## 20 décembre 2026 : réponses de Hugo aux 104 questions
+
+Hugo a répondu aux 104 questions du PDF du 19 décembre (`docs/questions/2026-12-20-reponses-hugo.md`). Les choix provisoires (H) et (P) de ce journal qu'il a tranchés sont reportés dans les specs 001 à 008, les ADR 0015 à 0018, `docs/questions/2026-12-17-contradictions.md` et `docs/guide-de-style.md`, marqués « (Hugo, 20/12) ». La fiche du Sabre à jour est `docs/fiche-sabre.md`. Ce qui change dans le code déjà écrit (Sabre, kit de mouvement, affichage) est dans la spec 009. Le tableau en fin de `docs/questions/2026-12-20-reponses-hugo.md` dit où chaque réponse est appliquée.

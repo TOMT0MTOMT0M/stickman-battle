@@ -2,7 +2,7 @@
 
 - Statut : Proposé (écrit en autonomie le 19 décembre 2026 ; relecture complète mise de côté par Tom le 19 décembre 2026, seule T-A est tranchée)
 - Date : 2026-12-19
-- Décideurs : Tom (tech lead). Hugo pour ce qui touche au contenu et à l'apparence : cet ADR ne décide ni l'un ni l'autre (textes finaux, mise en page, sons, transitions, logo, liste et parcours des écrans).
+- Décideurs : Tom (tech lead). Hugo pour ce qui touche au contenu et à l'apparence : cet ADR ne décide ni l'un ni l'autre (textes finaux, mise en page, sons, transitions, logo, liste et parcours des écrans). Hugo a répondu le 20/12/2026 (réponses 53 à 73 de `reponses-hugo-104.md`) : voir « Décisions de Hugo (20/12/2026) » après les alternatives.
 
 ## Contexte
 
@@ -53,7 +53,7 @@ func initial_focus() -> Control:          # le contrôle focalisé à l'ouvertur
   - `push` : mémorise le contrôle qui a le focus dans l'écran du dessus (`get_viewport().gui_get_focus_owner()`), le **masque** (`visible = false`), instancie le nouveau, appelle `setup`, l'ajoute, puis `initial_focus().grab_focus()` (après l'entrée dans l'arbre).
   - `pop` : `queue_free()` du dessus, ré-affiche le précédent, redonne le focus au contrôle mémorisé s'il est encore visible et actif, sinon à `initial_focus()`.
   - Retour : `MenuStack._unhandled_input` ferme l'écran du dessus sur `ui_cancel` (appui, sans répétition : `is_action_pressed` ignore `echo` par défaut). Un seul endroit.
-  - Bords de liste : un seul réglage `const WRAP_FOCUS := <valeur>` lu par la racine et appliqué à tous les `focus_neighbor_*` des conteneurs (critère 7). **Valeur : attend H3** ; le code ne fait que lire la constante.
+  - Bords de liste : un seul réglage `const WRAP_FOCUS := <valeur>` lu par la racine et appliqué à tous les `focus_neighbor_*` des conteneurs (critère 7). **Valeur : vrai, les listes bouclent (Hugo, 20/12, réponse 55)** ; le code ne fait que lire la constante.
 - **Pas de pause.** Quand un écran est ouvert au-dessus d'une partie, la scène de partie continue de tourner (GDD p. 4). La pile ne masque que des écrans, jamais la scène de partie.
 - **Où se dessine l'interface.** `MenuRoot` met tout sous un `CanvasLayer` de **couche 16** (au-dessus du HUD, couche 15, et des bandes, couche 10 ; sous l'écran d'erreur, couche 20) : sans cela la `Camera2D` de `main.tscn` déplacerait et zoomerait les contrôles (**à vérifier par la tâche 2**). Sous ce calque : un fond plein (affiché seulement quand il n'y a pas de partie) et un `Control` `UiRoot` de 1920 × 1080 centré (même taille que `bands.gd::zone_size`, critère 19 et choix T5), qui porte le thème.
 
@@ -102,7 +102,7 @@ static func started(result: Dictionary) -> bool                    # result["ok"
 
 - **Un seul changement du pont : `InputReader.set_suspended(bool)`** (`crates/sb_godot/src/input_reader.rs`, environ 10 lignes). Un champ `suspended`, distinct de `focused` (un retour de focus de la fenêtre ne doit pas le lever) ; `input` ne lit que si `focused && !suspended` ; passer à vrai appelle `acc.release_all()` (la même règle que la perte de focus : tout relâché, appuis en attente compris). Pas de règle de jeu ajoutée.
 - **Qui l'appelle** : `MenuRoot`, et personne d'autre, à chaque `changed` de la pile : `reader.set_suspended(not stack.is_empty())` et `game.keys_enabled = stack.is_empty()`. L'isolement est donc une fonction d'une seule condition (« un écran est ouvert »), qui vaut aussi pour l'invite de fin de partie.
-- **Pas d'entrée fantôme** : à l'ouverture, tout est relâché ; pendant, les événements sont ignorés ; à la fermeture, rien n'est enfoncé. Une touche tenue pendant tout le menu demande un nouvel appui (règle existante de la perte de focus, spec : cas limite « Fenêtre qui perd le focus »). Pendant le menu, `SimDisplay::update` reçoit une entrée vide : la partie continue (en ligne, elle n'attend personne). Ce que fait le stickman (immobile ou non) : H5.
+- **Pas d'entrée fantôme** : à l'ouverture, tout est relâché ; pendant, les événements sont ignorés ; à la fermeture, rien n'est enfoncé. Une touche tenue pendant tout le menu demande un nouvel appui (règle existante de la perte de focus, spec : cas limite « Fenêtre qui perd le focus »). Pendant le menu, `SimDisplay::update` reçoit une entrée vide : la partie continue (en ligne, elle n'attend personne). Le stickman reste immobile pendant le menu (Hugo, 20/12, réponse 57) : c'est ce que donne l'entrée vide.
 - **Répétitions** : `MenuRoot._input` avale (`set_input_as_handled`) les événements clavier `echo` de `ui_accept` et `ui_cancel` pendant qu'un écran est ouvert ; la manette n'en a pas. Les flèches gardent le comportement de Godot (répétition dans une liste). Critère 8 lu ainsi : question T-D.
 - **Ouverture du menu de partie** : `MenuRoot._unhandled_input`, quand la pile est vide, qu'une partie existe et que `sim.failure_message()` est vide : Échap (clavier) ou Start (`JOY_BUTTON_START`, manette ; B et A servent au jeu et ne conviennent pas) ouvre l'écran `in_game`, puis `set_input_as_handled()` pour que le même événement ne ferme pas ce qu'il vient d'ouvrir. Start comme ouverture à la manette : question T-C.
 
@@ -110,7 +110,7 @@ static func started(result: Dictionary) -> bool                    # result["ok"
 
 - **Un script, pas un `.tres`** : `menus/menu_theme.gd`, `static func build() -> Theme`. Les couleurs sont des constantes en hexadécimal comme dans `main.gd` :
 
-| Rôle (provisoire, H9) | Couleur |
+| Rôle (provisoire) | Couleur |
 |---|---|
 | Fond | #1E2230 |
 | Texte | #F2F2F2 |
@@ -120,8 +120,8 @@ static func started(result: Dictionary) -> bool                    # result["ok"
 | Survol, appui | #D9DEE8 |
 | Sélection | blanc pur |
 
-  Ce sont les sept couleurs d'interface déjà dans le code (`main.gd`, `online_hud.gd`) : aucune nouvelle couleur, aucune couleur de joueur (ADR 0005) dans le thème, rien de rouge-orangé ni de jaune. L'affectation des rôles est un point de départ ; Hugo la change (H9) en modifiant ce seul fichier.
-- **Appliqué une fois**, à `UiRoot` (`theme = MenuTheme.build()`), jamais ailleurs. Les écrans ne contiennent ni `theme_override_*` ni `add_theme_*_override` (critère 14) : le test balaie les `.tscn` et `.gd` de `menus/screens/`. Le rendu de la sélection (plus grande, blanc pur, barre épaisse à gauche) passe par des variations de type du thème : le détail est la tâche 3 et les captures, le rendu final attend H9.
+  Ce sont les sept couleurs d'interface déjà dans le code (`main.gd`, `online_hud.gd`) : aucune nouvelle couleur, aucune couleur de joueur (ADR 0005) dans le thème, rien de rouge-orangé ni de jaune. L'affectation des rôles est un point de départ ; Hugo la change en modifiant ce seul fichier. Il a décidé que la même règle de sélection vaut partout (réponse 61).
+- **Appliqué une fois**, à `UiRoot` (`theme = MenuTheme.build()`), jamais ailleurs. Les écrans ne contiennent ni `theme_override_*` ni `add_theme_*_override` (critère 14) : le test balaie les `.tscn` et `.gd` de `menus/screens/`. Le rendu de la sélection (plus grande, blanc pur, barre épaisse à gauche) passe par des variations de type du thème : le détail est la tâche 3 et les captures, le rendu final se règle aux captures (règle commune à tous les contrôles, Hugo, réponse 61).
 - **Test de palette** (tâche 3) : parcourt le thème (`get_color_type_list` et `get_color_list`, les `StyleBoxFlat` : `bg_color`, `border_color`, les constantes de couleur d'icône ; **API à vérifier par la tâche**) et exige chaque couleur, canal alpha ignoré, dans la liste du test (les sept ci-dessus) ; teinte HSV de 340° à 65° avec saturation d'au moins 25 % : échec ; styles « focus » différent de « normal » et de « désactivé » pour bouton, case, sélecteur, champ, liste.
 - **Police** : `default_font = ThemeDB.fallback_font` et une taille par défaut écrite une fois dans `build()` (explicite, pour que le test désigne une police). Aucun fichier de police. Le test exige `has_char` pour é è ê à ç œ ñ ¿ ¡ (critère 18). Ⓐ et Ⓑ ne sont pas utilisés : barre d'aide en texte (point 8).
 
@@ -148,7 +148,19 @@ static func started(result: Dictionary) -> bool                    # result["ok"
 ### 8. Dernier périphérique et barre d'aide
 
 - **Une seule source** : `menus/input_source.gd`, un `Node` enfant de `MenuRoot`, lit **tous** les événements dans `_input` (donc avant que l'interface ne les consomme). `last: StringName` vaut `&"keyboard_mouse"` (touche, bouton ou mouvement de souris) ou `&"gamepad"` (bouton de manette, ou axe au-delà de 0,5 en valeur absolue) ; `signal changed(device)`. Valeur avant tout événement : clavier-souris (provisoire). Deux événements dans la même image : le dernier gagne.
-- **Barre d'aide** : un `Label` de `MenuRoot`, visible seulement quand la pile n'est pas vide (critère 13 : rien en permanence sur l'aire de jeu), qui montre `HELP_KEYBOARD` ou `HELP_GAMEPAD` du catalogue, jamais les deux. Les noms sont écrits en toutes lettres dans le catalogue (« ENTRÉE valider », « A valider »), sans icône (H10) ; le test vérifie qu'ils correspondent aux liaisons de l'`InputMap` (Entrée dans `ui_accept`, Échap dans `ui_cancel`, A et B de la manette), lues et non supposées (critère 9).
+- **Barre d'aide** : un `Label` de `MenuRoot`, visible seulement quand la pile n'est pas vide (critère 13 : rien en permanence sur l'aire de jeu), qui montre `HELP_KEYBOARD` ou `HELP_GAMEPAD` du catalogue, jamais les deux. Les noms sont écrits en toutes lettres dans le catalogue (« ENTRÉE valider », « A valider »), sans icône pour l'instant (le pack gratuit de Kenney les fournira, Hugo, 20/12, réponse 62) ; le test vérifie qu'ils correspondent aux liaisons de l'`InputMap` (Entrée dans `ui_accept`, Échap dans `ui_cancel`, A et B de la manette), lues et non supposées (critère 9).
+
+## Décisions de Hugo (20/12/2026)
+
+Ce que les réponses de Hugo changent pour cet ADR (aucune ne remet en cause la pile, le thème ni le catalogue) :
+
+- **Textes (réponses 60 et 73).** Les 38 textes provisoires de `menu_fr.po` sont gardés comme base. Claude écrit les textes définitifs (tutoiement, court, un peu fun), Hugo les valide, Claude traduit en anglais et en espagnol, des potes relisent avant le Playtest. La marque `#. PROVISOIRE` disparaît à la validation d'un texte (point 6) ; la clé et les écrans ne bougent pas. Le catalogue `.po` accueillera `menu_en.po` et `menu_es.po` sans changer les écrans (critère 21 de la spec).
+- **Langue (réponse 66).** Le drapeau n'est que sur le menu principal et la langue est détectée via Steam : `MenuText.install()` ne force plus `set_locale("fr")` quand ce choix sera codé. Aujourd'hui (français seul) il reste inchangé.
+- **Sons (réponse 63).** Tic (naviguer), clac (valider), tic grave (revenir), bzz (erreur) : des événements de la pile (navigation, validation, retour, refus), jouables depuis `MenuRoot` sans toucher aux écrans. Musique : 3 ou 4 propositions de Claude, Hugo choisit ; il peut acheter des packs. Rien n'est codé ici.
+- **Transitions (réponse 64).** Glissement de 0,2 s (12 pas) entre les menus et fondu au noir pour entrer dans un jeu : la pile et `MenuRoot` devront pouvoir les porter (à décider quand elles seront codées) ; pas de flou ni de particules (GDD).
+- **Apparence (réponses 61 et 62).** Même règle de sélection partout ; fond des menus en grille (motif léger sur #1E2230, pas une nouvelle couleur) ; icônes du pack Kenney (Xbox, PlayStation, clavier-souris) à la place des noms de touches en toutes lettres du point 8. Le contour cyan « c'est toi » du salon n'est pas dans la palette du thème (point 5) : il reste à définir (spec 008, trous).
+- **Curseur et navigation (réponses 55 et 56).** Listes bouclantes (`WRAP_FOCUS`), retour au choix quitté, ZQSD en plus des flèches, survol qui sélectionne, curseur caché dès clavier ou manette : réglages de la racine et de `InputSource`.
+- **Menu de partie (réponse 57).** Reprendre, Options, Quitter, et « Demander une pause » en party privée ; Échap met en pause hors ligne. Le vote et la pause sont des règles du pont, pas de Godot.
 
 ## Alternatives écartées
 
@@ -168,7 +180,7 @@ static func started(result: Dictionary) -> bool                    # result["ok"
 | 6 | Catalogue maintenant | Textes en dur marqués d'un préfixe | La rapidité du provisoire. Mais un second passage sur chaque écran quand les 3 langues arrivent (spec, T6) |
 | 7 | Libérer la scène de partie | Fonction du pont « quitter la partie en ligne » | Un état explicite de la session et une libération qui ne dépend pas du cycle de vie de Godot, testable en Rust. Mais du code de plus dans `host.rs` et `display.rs`, avec ses tests, pour un fait (la session tombe quand son propriétaire tombe) que le test à deux hôtes prouve déjà |
 | 8 | Une source, une barre pour tout l'écran | Une barre par écran qui lit les événements elle-même | Chaque écran maître de son aide. Mais des états du dernier périphérique qui divergent, et le critère « jamais les deux jeux d'icônes » à vérifier écran par écran |
-| 8 | Noms de touches écrits dans le catalogue | Les lire dans l'`InputMap` (`as_text`) | Un affichage qui suit les liaisons tout seul. Mais le texte dépend de la langue du système, et le remappage n'existe pas (H15, H16) : à reprendre avec lui |
+| 8 | Noms de touches écrits dans le catalogue | Les lire dans l'`InputMap` (`as_text`) | Un affichage qui suit les liaisons tout seul. Mais le texte dépend de la langue du système, et le remappage n'existe pas (contenu décidé par Hugo, réponses 67 et 68) : à reprendre avec lui |
 
 ## Qui code quoi
 
@@ -196,18 +208,18 @@ static func started(result: Dictionary) -> bool                    # result["ok"
 
 ## Questions ouvertes
 
-Les questions de la spec 008 restent celles de la spec : **Tom T1 à T12** (en particulier T2 scène principale et CI, T4 police, T5 zone 16:9, T6 catalogue, T7 touches de développement et `--duel=udp`, T8 saisie à la manette, T9 Steam à la main, T11 relecture de la tâche 9, T12 relecture de cet ADR) et **Hugo H1 à H19** (en particulier H3 retour et bords, H4 clavier et souris, H5 menu de partie, H7 quitter en plein jeu, H8 langues, H9 sélection, H10 icônes). Cet ADR n'y répond pas. Questions nées de sa lecture du code :
+Les questions de la spec 008 restent celles de la spec : **Tom T1 à T12** (en particulier T2 scène principale et CI, T4 police, T5 zone 16:9, T6 catalogue, T7 touches de développement et `--duel=udp`, T8 saisie à la manette, T9 Steam à la main, T11 relecture de la tâche 9, T12 relecture de cet ADR) et **Hugo H1 à H19**, auxquelles Hugo a répondu le 20/12 (voir « Décisions de Hugo » ci-dessous). Cet ADR ne décide toujours rien à sa place. Questions nées de sa lecture du code :
 
 Pour Tom :
 
 - **T-A. États finals réseau (critère 31).** Aujourd'hui `desynchronized` et `failed` posent `failure` et affichent l'écran d'erreur « Relancez le jeu » (`online_loop.rs` l. 490 à 497, `main.gd::_stop_on_crash`) ; seul `disconnected` laisse le HUD. `online_status` ne distingue pas une panique d'une erreur réseau (`abort` met `Failed`). Garde-t-on ce comportement (l'ADR le fait par défaut), ou ajoute-t-on au pont de quoi les distinguer pour proposer le retour au menu après une erreur réseau ? Cela touche le pont et la règle « jamais de reprise sur un état douteux » (ADR 0002).
   **Réponse de Tom (19 décembre 2026)** : on garde le retour au menu après une désynchronisation ou une erreur. Codé sans toucher au pont (PR 104) : l'invite s'ouvre pour `desynchronized` et `failed`. Limite connue : une panique pendant une partie en ligne met aussi `failed` (`abort`), elle reçoit donc la même invite ; seule une panique hors ligne garde l'écran d'erreur seul.
 - **T-B. Une modification de `input_reader.rs`.** Acceptes-tu ce seul écart au critère 35 (`set_suspended`), ou préfères-tu la variante sans Rust (alternative du point 4) ?
-- **T-C. Ouvrir le menu de partie à la manette.** Start comme proposition : tu valides, ou attend-on H5 ?
+- **T-C. Ouvrir le menu de partie à la manette.** Start comme proposition : tu valides ? (Hugo a décidé le contenu du menu, réponse 57, pas la touche de manette ; la question reste ouverte.)
 - **T-D. Répétitions.** L'ADR n'avale que l'écho de `ui_accept` et `ui_cancel` ; la répétition des flèches dans une liste est gardée. Est-ce le sens du critère 8 ?
 - **T-E. `--menu` avec un argument de lancement.** Les arguments gagnent (proposition), ou le programme refuse de démarrer ?
 - **T-F. `.po` ou CSV.** Hugo ou un traducteur travaillera-t-il dans un tableur (alors CSV malgré l'import et la ligne de `project.godot`) ?
 
-Pour Hugo : rien de nouveau dans cet ADR. La liste des textes provisoires que le test imprime est ce qu'il aura à remplacer (H8).
+Pour Hugo : rien de nouveau dans cet ADR. La liste des textes provisoires que le test imprime est la base gardée par Hugo (réponse 73) ; il valide les textes définitifs écrits par Claude (réponse 60).
 
 À vérifier par les tâches (non essayé ici) : couche 16 et `Camera2D` (tâche 2) ; ordre et propagation de `set_input_as_handled` dans `_input` (tâche 2 et 8) ; écho et `ui_accept` dans `BaseButton`, `ui_cancel` dans `LineEdit` (tâches 2 et 7) ; `Input.parse_input_event` jusqu'à la navigation de l'interface en `--headless` (tâche 5) ; API de parcours d'un `Theme` et couverture des glyphes de la police de repli (tâche 3) ; chargement d'un `.po` sans import et traduction automatique (tâche 4) ; presse-papiers en `--headless` (tâche 7) ; `.remap` et `DirAccess` en export (hors de cette spec).
