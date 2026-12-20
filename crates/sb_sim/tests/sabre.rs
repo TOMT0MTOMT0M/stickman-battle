@@ -327,7 +327,7 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the long run, for `SIM_VERSION` 4 (spec 009, task 1, with the draw seed 2020):
+/// Frozen values of the long run, for `SIM_VERSION` 5 (spec 009, task 3; draw seed 2020 since task 1):
 /// checksum of the state after the last step, `digest` of the checksums, one per step, and the
 /// matches over. The same on Windows and Linux, in debug and in release (criterion 9). Version 3
 /// was recorded again without a bump by spec 005, tasks 4 (a single guard) and 5 (no replacement
@@ -337,7 +337,7 @@ fn digest(sums: &[u64]) -> u64 {
 /// point 9), the failure message of `long_run_is_deterministic_and_frozen` prints the new
 /// values to copy here; the procedure of `SIM_VERSION` then records the frozen replays of
 /// `sb_replay` again, `sabre.sbr` included.
-const FROZEN_SABRE_RUN: (u64, u64, u64) = (0x5a47_15a8_6353_518b, 0x97a4_af45_0092_97d1, 2);
+const FROZEN_SABRE_RUN: (u64, u64, u64) = (0x7812_c692_87ef_9fce, 0xbdb6_bd8d_5d21_8e76, 2);
 
 // Critère 9 et tests attendus : deux exécutions identiques de la partie longue (entrées tirées
 // en lisant la partie, mêmes entrées, mêmes sommes, même état) ; les mêmes entrées, passées par
@@ -385,7 +385,7 @@ fn long_run_is_deterministic_and_frozen() {
     assert_eq!(live, end);
 
     assert_eq!(
-        SIM_VERSION, 4,
+        SIM_VERSION, 5,
         "new simulation version: freeze the new values below"
     );
     let actual = (end.game.checksum(), digest(&sums), end.played);

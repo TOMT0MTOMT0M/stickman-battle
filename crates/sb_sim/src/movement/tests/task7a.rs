@@ -422,11 +422,12 @@ fn slide_jump_is_capped_at_864_without_losing_speed() {
 
 // Cas limite « saut de glissade dans la fenêtre de bunnyhop » : les bonus ne se cumulent pas.
 // Atterrissage à 540 px/s, direction tenue ; au pas L + 1, saut Bas tenu : la glissade commence
-// et le saut part à + 15 % seulement (621 px/s). Sans Bas : bunnyhop, + 8 % (583,2 px/s).
+// à l'atterrissage, ce n'est pas une vraie glissade (réponse 93, P de la question 4 de la spec
+// 009) : le saut part avec le + 8 % du bunnyhop (583,2 px/s), comme sans Bas.
 #[test]
-fn slide_jump_does_not_stack_with_the_bunnyhop() {
+fn a_slide_taken_at_the_landing_gives_the_bunnyhop_bonus() {
     for s in [1, -1] {
-        for (vertical, take_off) in [(DOWN, 158_976), (NO_V, 149_299)] {
+        for (vertical, take_off) in [(DOWN, 149_299), (NO_V, 149_299)] {
             let mut game = Sandbox::new(1, 0, ArenaId::TestTrack);
             idle_to(&mut game, 399);
             game.place(
@@ -936,17 +937,19 @@ fn the_dash_cooldown_is_checked_before_the_room() {
     assert_sliding(&p, "cooldown first");
 }
 
-// Effet noté dans `docs/decisions-nuit.md` : Bas et la direction tenus, un saut pressé dès
-// chaque atterrissage part en saut de glissade (+ 15 %) et non en bunnyhop (+ 8 %). Partant de
-// 540 px/s, 864 est atteint au 4e saut (621, 714, 821, 864), au lieu du 7e (critère 16). Sur la
-// piste, dans les deux sens.
+// Réponse 93 de Hugo (spec 009, critère 6) : Bas et la direction tenus, un saut pressé dès chaque
+// atterrissage. Le premier sort d'une vraie glissade, commencée en courant : + 15 % (621 px/s).
+// Les suivants sortent de la glissade reprise à chaque atterrissage : + 8 % du bunnyhop, arrondi
+// vers le bas, jusqu'au plafond de 864 px/s, atteint au 6e saut (621, 670, 724, 782, 844, 864),
+// puis gardé. Avant la réponse 93, chaque saut prenait + 15 % (864 au 4e). Sur la piste, dans les
+// deux sens.
 #[test]
-fn holding_down_while_bunnyhopping_gives_slide_jumps() {
+fn holding_down_while_bunnyhopping_gives_one_slide_jump_then_bunnyhops() {
     for (s, x_px) in [(1, 200), (-1, 3800)] {
         let mut game = standing(ArenaId::TestTrack, x_px);
         game.player_mut(0).vel.x = s * RUN_SPEED;
         let mut take_offs = Vec::new();
-        while take_offs.len() < 5 {
+        while take_offs.len() < 7 {
             let on_ground = game.player(0).on_ground;
             let jump = if on_ground { PRESS } else { NONE };
             let p = adv(&mut game, act(towards(s), DOWN, jump, false));
@@ -958,11 +961,73 @@ fn holding_down_while_bunnyhopping_gives_slide_jumps() {
             }
             assert!(game.step() < 400);
         }
-        let expected = [621, 714, 821, 864, 864].map(|v: i32| v * PX);
-        for (got, want) in take_offs.iter().zip(expected) {
-            assert!((got - want).abs() < PX, "{s}: {take_offs:?}");
+        assert_eq!(take_offs[0], 621 * PX, "{s}: + 15 % from the real slide");
+        for k in 1..take_offs.len() {
+            let bunnyhop = percent(take_offs[k - 1], BUNNYHOP_PERCENT).min(BUNNYHOP_CAP);
+            assert_eq!(take_offs[k], bunnyhop, "{s} jump {k}: {take_offs:?}");
         }
-        assert_eq!(take_offs[3], BUNNYHOP_CAP);
-        assert!(take_offs[2] < BUNNYHOP_CAP);
+        let px: Vec<i32> = take_offs.iter().map(|v| v / PX).collect();
+        assert_eq!(px, [621, 670, 724, 782, 844, 864, 864], "{s}");
+    }
+}
+
+// Réponse 93 (spec 009, critère 6, P de la question 4) : la glissade qui commence dans la fenêtre de
+// bunnyhop (pas L + 1 à L + 5 pour un atterrissage à la fin du pas L) n'est pas une vraie
+// glissade : son saut prend le + 8 % du bunnyhop (583,2 px/s). Commencée au pas L + 6 ou plus, en
+// courant, c'en est une : + 15 % (621 px/s), hors de la fenêtre. Bas et saut au même pas, à 540
+// px/s, des deux côtés.
+#[test]
+fn a_real_slide_starts_out_of_the_bunnyhop_window() {
+    for s in [1, -1] {
+        for (after, real, take_off) in
+            [(1, false, 149_299), (5, false, 149_299), (6, true, 158_976)]
+        {
+            let mut game = Sandbox::new(1, 0, ArenaId::TestTrack);
+            idle_to(&mut game, 399);
+            game.place(
+                0,
+                Vec2 {
+                    x: 2000 * PX,
+                    y: FLOOR_Y - 20 * PX,
+                },
+            );
+            game.player_mut(0).vel.x = s * RUN_SPEED;
+            let mut rec = play(&mut game, 400, |_| run(towards(s)));
+            while !rec.last().unwrap().on_ground {
+                rec.push(adv(&mut game, run(towards(s))));
+            }
+            let landing = rec.len() - 1;
+            for _ in 1..after {
+                rec.push(adv(&mut game, run(towards(s))));
+            }
+            // Down alone one step before: the slide starts there; then the jump.
+            let mut slid = game.clone();
+            let q = adv(&mut slid, down(towards(s)));
+            assert!(q.sliding);
+            assert_eq!(q.real_slide, real, "{s} L + {after}");
+            rec.push(adv(&mut game, act(towards(s), DOWN, PRESS, false)));
+            let t = landing + after;
+            assert_eq!(rec[t].pose, Pose::Slide, "{s} L + {after}");
+            assert!(!rec[t].sliding && !rec[t].real_slide);
+            assert!(left_at(&rec, t, s * take_off), "{s} L + {after}");
+            assert_eq!(rec[t].slide_cooldown, SLIDE_COOLDOWN_STEPS - 1);
+        }
+    }
+}
+
+// Réponse 93 : une vraie glissade, commencée en courant au pas 401, garde son + 15 % tant qu'elle
+// dure (saut au pas 425, image 25 de la glissade, vitesse gardée) ; plafond de 864 px/s inchangé
+// (800 px/s donne 864, pas 920).
+#[test]
+fn a_real_slide_keeps_its_bonus_and_the_864_cap() {
+    for s in [1, -1] {
+        for (speed, take_off) in [(RUN_SPEED, 621 * PX), (800 * PX, BUNNYHOP_CAP)] {
+            let mut game = moving_at(ArenaId::TestTrack, 400, 2000 * PX, s * speed);
+            let rec = play(&mut game, 425, |t| {
+                act(towards(s), DOWN, if t == 425 { PRESS } else { NONE }, false)
+            });
+            assert!(rec[424].sliding && rec[424].real_slide, "{s}");
+            assert!(left_at(&rec, 425, s * take_off), "{s} {speed}");
+        }
     }
 }

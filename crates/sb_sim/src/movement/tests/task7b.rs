@@ -623,19 +623,32 @@ fn a_wall_contact_recharges_the_hang() {
     }
 }
 
-// Effet de la recharge par un mur (H) : sous un plafond qui touche un mur, une accroche
-// contre ce mur ne s'épuise jamais. Aucun tel coin dans les arènes actuelles.
+// Réponse 94 de Hugo (spec 009, critère 7) : sous un plafond qui touche un mur, le mur touché
+// pendant l'accroche ne la recharge plus. L'accroche dans le coin dure 60 images (pas 1 à 60),
+// comme ailleurs, puis le stickman tombe le long du mur, bouton et direction tenus, sans jamais
+// se raccrocher. Hors accroche, le mur recharge toujours (J5) : 60 de nouveau dès le pas 61.
 #[test]
-fn a_hang_against_a_wall_never_runs_out() {
+fn a_hang_in_a_wall_corner_lasts_60_images() {
     for s in [1, -1] {
         let solids = world(&[WALL, CEILING, FLOOR], s);
         let start = among(&solids, at_wall(s), CEILING_FEET * PX);
-        let rec = play_among(start, &solids, 200, |_, _| inp(towards(-s), HOLD));
-        assert!(
-            rec[1..]
-                .iter()
-                .all(|p| p.pose == Pose::Ceiling && p.hang_left == HANG_STEPS)
+        let rec = play_among(start.clone(), &solids, 200, |_, _| inp(towards(-s), HOLD));
+        // Determinism: the same start and inputs give the same states, step by step.
+        let again = play_among(start, &solids, 200, |_, _| inp(towards(-s), HOLD));
+        assert_eq!(rec, again, "{s}");
+        for t in 1..=60 {
+            assert_eq!(rec[t].pose, Pose::Ceiling, "{s} {t}");
+            assert!(touches_wall(&rec[t]), "{s} {t}");
+            assert_eq!(usize::from(rec[t].hang_left), 60 - t, "{s} {t}");
+        }
+        assert!(!rec[61].hanging, "{s}");
+        assert!(touches_wall(&rec[61]));
+        assert_eq!(
+            rec[61].hang_left, HANG_STEPS,
+            "{s}: the wall recharges out of a hang"
         );
+        assert!(rec[61..].iter().all(|p| p.pose != Pose::Ceiling), "{s}");
+        assert!(rec[200].on_ground, "{s}: it fell");
     }
 }
 

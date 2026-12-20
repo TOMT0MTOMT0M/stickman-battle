@@ -630,6 +630,7 @@ fn every_field_changes_the_checksum() {
         sliding: _,
         low_box: _,
         slide_left: _,
+        real_slide: _,
         slide_cooldown: _,
         wall_jump_left: _,
         hanging: _,
@@ -706,6 +707,7 @@ fn every_field_changes_the_checksum() {
         ("sliding", |p| p.sliding = !p.sliding),
         ("low_box", |p| p.low_box = !p.low_box),
         ("slide_left", |p| p.slide_left += 1),
+        ("real_slide", |p| p.real_slide = !p.real_slide),
         ("slide_cooldown", |p| p.slide_cooldown += 1),
         ("wall_jump_left", |p| p.wall_jump_left += 1),
         ("hanging", |p| p.hanging = !p.hanging),
@@ -2601,11 +2603,13 @@ fn resolution_order_is_parry_clash_touch() {
 }
 
 // Déterminisme : les entrées tirées ouvrent des parades, en réussissent et en ratent, étourdissent,
-// et donnent des chocs ; les tests de déterminisme plus haut couvrent donc ces règles.
+// et donnent des chocs ; les tests de déterminisme plus haut couvrent donc ces règles. Tirage 74
+// depuis la spec 009, tâche 3 : avec le nouveau saut de glissade, le tirage 77 ne donnait plus
+// aucune parade réussie.
 #[test]
 fn drawn_runs_parry_stun_and_clash() {
     let mut game = Sabre::new(2, 5);
-    let mut rng = Rng::from_seed(77);
+    let mut rng = Rng::from_seed(74);
     let mut last = [StepInput::default(); 2];
     let (mut parries, mut parried, mut missed, mut stunned, mut clashes) = (0, 0, 0, 0, 0);
     for _ in 0..3600 {

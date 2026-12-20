@@ -50,8 +50,10 @@ pub const MAX_PLAYERS: usize = 8;
 /// Recording without bumping it still passes the tests: the review has to see it. Since the
 /// frozen replay of the sabre duel (spec 003, task 5), this holds for its rules too (ADR 0009
 /// point 9). 3 since spec 005, task 3 (the parry on its own button, the stun of 30 steps); 4 since
-/// spec 009, task 1 (the frozen stun, the invincibility lost by attacking, the clash slide).
-pub const SIM_VERSION: u32 = 4;
+/// spec 009, task 1 (the frozen stun, the invincibility lost by attacking, the clash slide); 5
+/// since spec 009, task 3 (+ 15 % only for the jump out of a real slide, no hang recharge by a
+/// wall while hanging), which also changes the sums of the sandbox.
+pub const SIM_VERSION: u32 = 5;
 
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.

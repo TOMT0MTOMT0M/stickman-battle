@@ -278,13 +278,14 @@ mod tests {
         p.sliding = true;
         p.low_box = false;
         p.slide_left = 30;
+        p.real_slide = true;
         p.slide_cooldown = 24;
         p.wall_jump_left = 8;
         p.hanging = true;
         p.hang_left = 59;
 
         #[rustfmt::skip]
-        let bytes: [u8; 80] = [
+        let bytes: [u8; 81] = [
             0x44, 0x33, 0x22, 0x11,                         // step
             0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, // rng
             0x01, 0x00, 0x00, 0x00,                         // players.len()
@@ -310,6 +311,7 @@ mod tests {
             0x01,                                           // sliding
             0x00,                                           // low_box
             0x1e,                                           // slide_left
+            0x01,                                           // real_slide
             0x18,                                           // slide_cooldown
             0x08,                                           // wall_jump_left
             0x01,                                           // hanging
@@ -359,6 +361,7 @@ mod tests {
             sliding: _,
             low_box: _,
             slide_left: _,
+            real_slide: _,
             slide_cooldown: _,
             wall_jump_left: _,
             hanging: _,
@@ -408,6 +411,7 @@ mod tests {
             ("sliding", |p| p.sliding = !p.sliding),
             ("low_box", |p| p.low_box = !p.low_box),
             ("slide_left", |p| p.slide_left += 1),
+            ("real_slide", |p| p.real_slide = !p.real_slide),
             ("slide_cooldown", |p| p.slide_cooldown += 1),
             ("wall_jump_left", |p| p.wall_jump_left += 1),
             ("hanging", |p| p.hanging = !p.hanging),

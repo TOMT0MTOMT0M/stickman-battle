@@ -178,9 +178,9 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the long run, for `SIM_VERSION` 4 (the same as for 2 and 3: the sandbox did
-/// not change, ADR 0002 procedure of spec 005 task 3 and spec 009 task 1): checksum of the state after step
-/// 3 600, and `digest` of the 3 600 checksums, one per step. The same on Windows and Linux,
+/// Frozen values of the long run, for `SIM_VERSION` 5 (spec 009, task 3: the slide jump and the
+/// hang change the sandbox; versions 3 and 4 kept the values of version 2): checksum of the
+/// state after step 3 600, and `digest` of the 3 600 checksums, one per step. The same on Windows and Linux,
 /// in debug and in release (criterion 26), with 8 players, as the CI checks.
 ///
 /// After a change of the simulation (a rule, a value, a rounding: bump `SIM_VERSION`, ADR
@@ -189,13 +189,13 @@ fn digest(sums: &[u64]) -> u64 {
 const FROZEN_LONG_RUN: [(ArenaId, u64, u64); 2] = [
     (
         ArenaId::TestArena,
-        0xe8e3_a935_6533_5d65,
-        0x7dbd_d881_2f3c_c537,
+        0x4e84_11d9_3eef_5e52,
+        0x34e4_29e8_0e51_7504,
     ),
     (
         ArenaId::TestTrack,
-        0xdbd2_625f_3c13_ad3d,
-        0xef2b_dbae_8a40_03f4,
+        0x1aa8_7167_5820_b507,
+        0xccf8_0be3_0e38_4bbf,
     ),
 ];
 
@@ -268,7 +268,7 @@ fn long_run_with_eight_players_is_deterministic() {
 
     // Frozen values, the same on every platform and in every build.
     assert_eq!(
-        SIM_VERSION, 4,
+        SIM_VERSION, 5,
         "new simulation version: freeze the new values below"
     );
     let new_values: String = actual
