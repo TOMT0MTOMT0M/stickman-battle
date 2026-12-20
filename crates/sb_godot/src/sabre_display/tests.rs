@@ -274,6 +274,24 @@ fn the_invincibility_blink_reads_from_the_view_only() {
 }
 
 #[test]
+fn the_invincibility_blink_makes_ten_cycles_per_second_without_any_tint() {
+    // 3 pas atténué + 3 pas plein = 6 pas ; 60 pas/s / 6 = 10 cycles par seconde.
+    assert_eq!(i32::from(BLINK_PHASE_STEPS) * 2 * 10, STEPS_PER_SECOND);
+    let inv = |n: u8| FighterView {
+        invincible_left: n,
+        ..fighter()
+    };
+    // Sur une seconde pleine (60 pas d'invincibilité) : 10 passages plein -> atténué.
+    let dim: Vec<bool> = (1..=60u8).rev().map(|n| invincible_dim(&inv(n))).collect();
+    let edges = dim.windows(2).filter(|w| !w[0] && w[1]).count() + usize::from(dim[0]);
+    assert_eq!(edges, 10);
+    assert_eq!(dim.iter().filter(|&&d| d).count(), 30);
+    // Sans teinte : le pont n'expose qu'une opacité (`blink_alpha`), jamais une couleur.
+    assert_eq!(blink_alpha(&inv(60)), BLINK_DIM_ALPHA);
+    assert_eq!(blink_alpha(&inv(57)), 1.0);
+}
+
+#[test]
 fn a_missed_parry_points_the_blade_at_the_ground() {
     let b = blade_of(&doing(FighterAction::ParryMissed), 0);
     assert!(direction(&b).y > 0.9);
@@ -537,7 +555,7 @@ fn key_body(pose: Pose, right: bool) -> Skeleton {
 }
 
 #[test]
-fn every_blade_is_48_px_long_with_no_exception() {
+fn every_blade_is_48_px_long_except_the_plunge_which_is_58() {
     let actions = [
         FighterAction::Neutral,
         FighterAction::Preparation,
@@ -551,9 +569,18 @@ fn every_blade_is_48_px_long_with_no_exception() {
         for action in actions {
             let b = blade_of_air(&doing(action), air);
             let len = (b.tip.x - b.hilt.x).hypot(b.tip.y - b.hilt.y);
-            assert!((len - 48.0).abs() < 1e-9, "{action:?} air={air} {len}");
+            // Seule exception : l'attaque en l'air (plongeant), 58 px.
+            let plunging = air
+                && matches!(
+                    action,
+                    FighterAction::Preparation | FighterAction::Active | FighterAction::Recovery
+                );
+            let expected = if plunging { 58.0 } else { 48.0 };
+            assert!((len - expected).abs() < 1e-9, "{action:?} air={air} {len}");
         }
     }
+    assert_eq!(BLADE_LENGTH, 48.0);
+    assert_eq!(PLUNGE_BLADE_LENGTH, 58.0);
 }
 
 fn blade_of_air(f: &FighterView, air: bool) -> Blade {
@@ -617,7 +644,7 @@ fn the_plunging_blade_stays_out_of_the_body_and_ends_below_the_feet() {
                     b.tip.y
                 );
                 assert!(b.tip.y > b.hilt.y);
-                // Avec lames de 48 px : les deux mains tiennent la poignée.
+                // Les deux mains tiennent la poignée.
                 assert_eq!(sk.arms[0][2], sk.arms[1][2]);
             }
         }

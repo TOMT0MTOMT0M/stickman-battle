@@ -20,6 +20,9 @@ use crate::view::Px;
 
 /// Longueur de la lame, de la garde à la pointe, en px de simulation.
 pub const BLADE_LENGTH: f64 = 48.0;
+/// Longueur de la lame du coup plongeant, seule exception aux 48 px (Hugo, 20/12, réponse 12) :
+/// 58 px, pour que la pointe passe nettement sous les pieds.
+pub const PLUNGE_BLADE_LENGTH: f64 = 58.0;
 /// Demi-largeur de la garde (la petite barre en travers de la lame).
 pub const CROSSGUARD_HALF: f64 = 5.0;
 /// Épaisseur de la lame : un peu moins que le trait du stickman, pour qu'elle reste une arme.
@@ -151,7 +154,7 @@ fn plunge_grip() -> Grip {
         near: p(22.0, 22.0),
         far: p(22.0, 22.0),
         dir: unit(90.0),
-        length: BLADE_LENGTH,
+        length: PLUNGE_BLADE_LENGTH,
     }
 }
 
