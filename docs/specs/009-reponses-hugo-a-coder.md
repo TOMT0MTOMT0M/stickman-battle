@@ -1,6 +1,6 @@
 # 009 — Réponses de Hugo du 20 décembre : ce qui change dans le code déjà écrit
 
-> **Statut** : écrite le 20 décembre 2026 à partir des réponses de Hugo (`docs/questions/2026-12-20-reponses-hugo.md`). À valider par Tom avant le découpage en PR.
+> **Statut** : écrite le 20 décembre 2026 à partir des réponses de Hugo (`docs/questions/2026-12-20-reponses-hugo.md`). **Validée par Tom le 20 décembre 2026** (« code-la »). Les tâches 1, 3, 4 et 5 partent avec les choix provisoires (P) ci-dessous ; la tâche 2 (murs) attend les réponses de Hugo aux questions 1 et 2.
 
 ## But
 
@@ -53,6 +53,13 @@ Réponses déjà conformes au jeu, sans code : 79, 81 à 85, 87, 91, 92, 95, 96 
 | 5 | Trait de recharge, boule du double saut, glissade au mur | `godot-dev` | critère 10 |
 
 Les tâches 1 à 3 touchent aux règles : relecture par Hugo (de retour le 21 décembre).
+
+## Choix provisoires pour coder (P), à confirmer par Hugo
+
+- Question 3 : l'étourdi en l'air n'est pas suspendu : sa vitesse horizontale passe à 0 et il tombe sans aucun contrôle.
+- Question 4 : une « vraie glissade » est une glissade au sol déclenchée en courant (Bas pendant la course), pas l'état de glissade repris à l'atterrissage d'un bunnyhop en tenant Bas. Seul le premier saut qui en sort donne +15 %.
+- Critère 4 : vitesse et durée de la glissade du choc choisies par `sim-dev` pour couvrir 150 px, écrites dans la PR et marquées (P).
+- Question pour Tom 2 : une montée de `SIM_VERSION` par PR (tâches 1 et 3), pour que chaque PR soit complète seule.
 
 ## Questions pour Hugo
 
