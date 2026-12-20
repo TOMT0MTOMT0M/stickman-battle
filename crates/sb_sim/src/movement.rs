@@ -25,11 +25,13 @@
 //! fin au pas 400, glissade refusée au pas 423, acceptée au pas 424.
 //!
 //! Saut de glissade (réponse 93 de Hugo, spec 009 tâche 3) : seul le premier saut qui sort d'une
-//! vraie glissade donne + 15 %. (P, question 4 de la spec 009) Une vraie glissade commence au sol
-//! hors de la fenêtre de bunnyhop d'un atterrissage (pas L + 6 ou plus pour un atterrissage
-//! détecté à la fin du pas L), donc en courant ; `real_slide` le retient jusqu'à sa fin. Une
-//! glissade reprise à l'atterrissage, Bas tenu (pas L + 1 à L + 5), n'en est pas une : son saut
-//! prend le + 8 % du bunnyhop. Plafond de 864 px/s inchangé dans les deux cas.
+//! vraie glissade donne + 15 %. (P, question 4 de la spec 009) Une vraie glissade est déclenchée
+//! en courant : toute glissade qui ne part pas d'un Bas tenu sans interruption depuis le pas de
+//! l'atterrissage (ou avant). `down_since_landing` suit ce Bas tenu : vrai à la fin du pas qui
+//! atterrit si Bas y est tenu, faux à la fin du premier pas sans Bas ; `real_slide` retient la
+//! réponse au début de la glissade, jusqu'à sa fin. Une glissade reprise à l'atterrissage, Bas
+//! tenu depuis (même après la recharge de 24 images), n'en est pas une : son saut prend le + 8 %
+//! du bunnyhop dans la fenêtre, rien après. Plafond de 864 px/s inchangé dans les deux cas.
 //!
 //! Compter les images (convention de la spec) : le contact détecté à la fin du pas N sert au
 //! pas N + 1. Les compteurs de fenêtre (`coyote_left`, `buffer_left`) sont lus, puis baissés
@@ -229,7 +231,7 @@ pub(crate) fn step(
     let dash_started = dash(player, input, room, step, tuning);
 
     // Ground slide: ends, standing up, start, and its speed under a low obstacle.
-    let cramped = slide(player, input, room, step);
+    let cramped = slide(player, input, room);
 
     // The box has just stood up (dash, or end of a slide): the contacts read so far were those
     // of the low box. Those of the standing box, at the same place, take over, so that the wall
@@ -345,6 +347,10 @@ pub(crate) fn step(
     if landed {
         player.landed_at = step;
     }
+    // Down held without a break since the landing (spec 009 criterion 6): from the step that
+    // lands, that one included.
+    let down = input.direction.vertical == Vertical::Down;
+    player.down_since_landing = down && (landed || player.down_since_landing);
 
     let events = StepEvents {
         jump,
@@ -439,11 +445,12 @@ fn end_slide(player: &mut PlayerState) {
 ///   in the air too, keeping its speed (spec, edge cases).
 /// - Start (criterion 18): Down held on the ground at 378 px/s or more, cooldown over, not
 ///   during a dash. The direction does not matter. The slide is a real one (`real_slide`,
-///   answer 93) when it starts out of the 5 images of the bunnyhop window of a landing.
+///   answer 93) unless Down has been held without a break since the landing
+///   (`down_since_landing`).
 /// - Under a low obstacle (spec, edge cases): at least 378 px/s; the opposite direction turns
 ///   the slide round at once, keeping its speed; stopped by a wall, it restarts at 378 px/s
 ///   when a direction is pressed ((H) towards the wall, the collision stops it again).
-fn slide(player: &mut PlayerState, input: &StepInput, room: bool, step: u32) -> bool {
+fn slide(player: &mut PlayerState, input: &StepInput, room: bool) -> bool {
     let down = input.direction.vertical == Vertical::Down;
     if player.sliding && (!player.on_ground || (room && (!down || player.vel.x == 0))) {
         end_slide(player);
@@ -455,10 +462,10 @@ fn slide(player: &mut PlayerState, input: &StepInput, room: bool, step: u32) -> 
         player.sliding = true;
         player.low_box = true;
         player.slide_left = SLIDE_KEEP_STEPS;
-        // A real slide starts while running (answer 93, P of spec 009 question 4): out of the
-        // bunnyhop window of a landing. One taken again at the landing of a jump, Down held,
-        // is not.
-        player.real_slide = !landed_within(player, step, BUNNYHOP_STEPS);
+        // A real slide is started while running (answer 93, P of spec 009 question 4): not
+        // from Down held without a break since the landing, as the slide taken again at the
+        // landing of a jump, Down held, is.
+        player.real_slide = !player.down_since_landing;
     }
     let cramped = player.sliding && !room;
     if cramped {

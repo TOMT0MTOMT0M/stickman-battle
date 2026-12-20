@@ -608,7 +608,7 @@ fn movement_print(pose_blind: bool) -> (u64, Vec<PlayerState>, [u32; 2]) {
 /// the air: the movement did not change by a single unit. Computed again for spec 009, task 3,
 /// whose answers 93 (slide jump) and 94 (hang) change the movement on purpose: the slide pose
 /// still never changes it (the blind run below).
-const MOVEMENT_PRINT_BEFORE: u64 = 0x8fe9_7db2_d9a6_9d3b;
+const MOVEMENT_PRINT_BEFORE: u64 = 0xfbd7_f3f1_629a_0917;
 
 // Mouvement strictement inchangé : positions, restes, vitesses, boîte, contacts, compteurs et
 // fenêtres, pas à pas, identiques à ceux calculés sur `main` avant la règle (somme figée), et

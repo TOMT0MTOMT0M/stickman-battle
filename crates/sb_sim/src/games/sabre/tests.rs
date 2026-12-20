@@ -631,6 +631,7 @@ fn every_field_changes_the_checksum() {
         low_box: _,
         slide_left: _,
         real_slide: _,
+        down_since_landing: _,
         slide_cooldown: _,
         wall_jump_left: _,
         hanging: _,
@@ -708,6 +709,9 @@ fn every_field_changes_the_checksum() {
         ("low_box", |p| p.low_box = !p.low_box),
         ("slide_left", |p| p.slide_left += 1),
         ("real_slide", |p| p.real_slide = !p.real_slide),
+        ("down_since_landing", |p| {
+            p.down_since_landing = !p.down_since_landing;
+        }),
         ("slide_cooldown", |p| p.slide_cooldown += 1),
         ("wall_jump_left", |p| p.wall_jump_left += 1),
         ("hanging", |p| p.hanging = !p.hanging),

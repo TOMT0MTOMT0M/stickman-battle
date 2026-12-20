@@ -189,13 +189,13 @@ fn digest(sums: &[u64]) -> u64 {
 const FROZEN_LONG_RUN: [(ArenaId, u64, u64); 2] = [
     (
         ArenaId::TestArena,
-        0x4e84_11d9_3eef_5e52,
-        0x34e4_29e8_0e51_7504,
+        0x3a0e_5fee_c8b4_1580,
+        0x9c4d_b938_d7a6_205e,
     ),
     (
         ArenaId::TestTrack,
-        0x1aa8_7167_5820_b507,
-        0xccf8_0be3_0e38_4bbf,
+        0x8bf5_35da_fdcf_328d,
+        0x3eb2_5580_bf07_6533,
     ),
 ];
 

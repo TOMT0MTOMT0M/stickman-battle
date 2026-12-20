@@ -649,6 +649,30 @@ fn a_hang_in_a_wall_corner_lasts_60_images() {
         );
         assert!(rec[61..].iter().all(|p| p.pose != Pose::Ceiling), "{s}");
         assert!(rec[200].on_ground, "{s}: it fell");
+
+        // Rollback: saved at the end of step 30, another branch (the button let go, a jump
+        // away), restored with `clone_from`: the hang still ends at step 60, as without the
+        // branch, state for state.
+        let obstacles = Obstacles { solids: &solids };
+        let saved = rec[30].clone();
+        let mut p = saved.clone();
+        for t in 31..=50 {
+            let input = act(towards(s), NO_V, if t == 33 { PRESS } else { NONE }, false);
+            crate::sandbox::move_player(&mut p, &input, t, &obstacles, SHEET_TUNING);
+        }
+        assert!(!p.hanging, "{s}: the branch let go");
+        p.clone_from(&saved);
+        for t in 31..=70 {
+            crate::sandbox::move_player(
+                &mut p,
+                &inp(towards(-s), HOLD),
+                t,
+                &obstacles,
+                SHEET_TUNING,
+            );
+            assert_eq!(p, rec[usize::try_from(t).unwrap()], "{s} step {t}");
+            assert_eq!(p.pose == Pose::Ceiling, t <= 60, "{s} step {t}");
+        }
     }
 }
 

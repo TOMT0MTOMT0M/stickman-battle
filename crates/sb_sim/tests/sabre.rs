@@ -337,7 +337,7 @@ fn digest(sums: &[u64]) -> u64 {
 /// point 9), the failure message of `long_run_is_deterministic_and_frozen` prints the new
 /// values to copy here; the procedure of `SIM_VERSION` then records the frozen replays of
 /// `sb_replay` again, `sabre.sbr` included.
-const FROZEN_SABRE_RUN: (u64, u64, u64) = (0x7812_c692_87ef_9fce, 0xbdb6_bd8d_5d21_8e76, 2);
+const FROZEN_SABRE_RUN: (u64, u64, u64) = (0x612f_650b_2922_c895, 0x1324_f0b4_5b09_b3e6, 2);
 
 // Critère 9 et tests attendus : deux exécutions identiques de la partie longue (entrées tirées
 // en lisant la partie, mêmes entrées, mêmes sommes, même état) ; les mêmes entrées, passées par

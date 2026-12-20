@@ -421,13 +421,13 @@ fn slide_jump_is_capped_at_864_without_losing_speed() {
 }
 
 // Cas limite « saut de glissade dans la fenêtre de bunnyhop » : les bonus ne se cumulent pas.
-// Atterrissage à 540 px/s, direction tenue ; au pas L + 1, saut Bas tenu : la glissade commence
-// à l'atterrissage, ce n'est pas une vraie glissade (réponse 93, P de la question 4 de la spec
-// 009) : le saut part avec le + 8 % du bunnyhop (583,2 px/s), comme sans Bas.
+// Atterrissage à 540 px/s, direction tenue sans Bas ; au pas L + 1, saut Bas pressé : la glissade
+// commence en courant, c'est une vraie glissade (réponse 93), et le saut part à + 15 % seulement
+// (621 px/s). Sans Bas : bunnyhop, + 8 % (583,2 px/s).
 #[test]
-fn a_slide_taken_at_the_landing_gives_the_bunnyhop_bonus() {
+fn slide_jump_does_not_stack_with_the_bunnyhop() {
     for s in [1, -1] {
-        for (vertical, take_off) in [(DOWN, 149_299), (NO_V, 149_299)] {
+        for (vertical, take_off) in [(DOWN, 158_976), (NO_V, 149_299)] {
             let mut game = Sandbox::new(1, 0, ArenaId::TestTrack);
             idle_to(&mut game, 399);
             game.place(
@@ -971,47 +971,91 @@ fn holding_down_while_bunnyhopping_gives_one_slide_jump_then_bunnyhops() {
     }
 }
 
-// Réponse 93 (spec 009, critère 6, P de la question 4) : la glissade qui commence dans la fenêtre de
-// bunnyhop (pas L + 1 à L + 5 pour un atterrissage à la fin du pas L) n'est pas une vraie
-// glissade : son saut prend le + 8 % du bunnyhop (583,2 px/s). Commencée au pas L + 6 ou plus, en
-// courant, c'en est une : + 15 % (621 px/s), hors de la fenêtre. Bas et saut au même pas, à 540
-// px/s, des deux côtés.
+/// A game on the track whose stickman lands at 540 px/s towards `s`, `air` held in the air (from
+/// step 400); the landing step L. `cooldown`: the slide cooldown set just before.
+fn landing(s: i32, air: StepInput, cooldown: u8) -> (Sandbox, Vec<PlayerState>, usize) {
+    let mut game = Sandbox::new(1, 0, ArenaId::TestTrack);
+    idle_to(&mut game, 399);
+    game.place(
+        0,
+        Vec2 {
+            x: 2000 * PX,
+            y: FLOOR_Y - 20 * PX,
+        },
+    );
+    game.player_mut(0).vel.x = s * RUN_SPEED;
+    game.player_mut(0).slide_cooldown = cooldown;
+    let mut rec = play(&mut game, 400, |_| air);
+    while !rec.last().unwrap().on_ground {
+        rec.push(adv(&mut game, air));
+    }
+    let l = rec.len() - 1;
+    assert_eq!(rec[l].landed_at, u32::try_from(l).unwrap());
+    (game, rec, l)
+}
+
+// Réponse 93 (spec 009, critère 6, P de la question 4) : une glissade est vraie sauf si elle part
+// d'un Bas tenu sans interruption depuis le pas de l'atterrissage (ou avant). Atterrissage au pas
+// L à 540 px/s ; Bas et saut pressés ensemble au pas L + k :
+// - Bas tenu en l'air et depuis : glissade reprise, pas vraie, le saut prend le + 8 % du bunnyhop
+//   (583,2 px/s) ;
+// - sans Bas à l'atterrissage, Bas pressé au pas L + 1 à L + 5, dans la fenêtre : glissade
+//   déclenchée en courant, vraie, + 15 % sans cumul (621 px/s) ;
+// - Bas tenu à l'atterrissage, relâché au pas L + 1, repris au pas L + 2 : vraie aussi.
+// Des deux côtés.
 #[test]
-fn a_real_slide_starts_out_of_the_bunnyhop_window() {
+fn a_real_slide_is_not_one_held_since_the_landing() {
     for s in [1, -1] {
-        for (after, real, take_off) in
-            [(1, false, 149_299), (5, false, 149_299), (6, true, 158_976)]
-        {
-            let mut game = Sandbox::new(1, 0, ArenaId::TestTrack);
-            idle_to(&mut game, 399);
-            game.place(
-                0,
-                Vec2 {
-                    x: 2000 * PX,
-                    y: FLOOR_Y - 20 * PX,
-                },
-            );
-            game.player_mut(0).vel.x = s * RUN_SPEED;
-            let mut rec = play(&mut game, 400, |_| run(towards(s)));
-            while !rec.last().unwrap().on_ground {
-                rec.push(adv(&mut game, run(towards(s))));
+        let fore = towards(s);
+        // (Down in the air, Down let go at L + 1, jump step after L, real, take-off)
+        let cases = [
+            (true, false, 1, false, 149_299),
+            (true, false, 5, false, 149_299),
+            (false, false, 1, true, 158_976),
+            (false, false, 5, true, 158_976),
+            (true, true, 2, true, 158_976),
+        ];
+        for (held, break_at_1, k, real, take_off) in cases {
+            let ctx = format!("{s} held {held} break {break_at_1} L + {k}");
+            let air = if held { down(fore) } else { run(fore) };
+            let (mut game, mut rec, l) = landing(s, air, 0);
+            assert_eq!(rec[l].down_since_landing, held, "{ctx}");
+            for j in 1..k {
+                let input = if break_at_1 && j == 1 { run(fore) } else { air };
+                rec.push(adv(&mut game, input));
             }
-            let landing = rec.len() - 1;
-            for _ in 1..after {
-                rec.push(adv(&mut game, run(towards(s))));
-            }
-            // Down alone one step before: the slide starts there; then the jump.
+            // Down alone at L + k on a copy: the slide starts there.
             let mut slid = game.clone();
-            let q = adv(&mut slid, down(towards(s)));
-            assert!(q.sliding);
-            assert_eq!(q.real_slide, real, "{s} L + {after}");
-            rec.push(adv(&mut game, act(towards(s), DOWN, PRESS, false)));
-            let t = landing + after;
-            assert_eq!(rec[t].pose, Pose::Slide, "{s} L + {after}");
+            let q = adv(&mut slid, down(fore));
+            assert!(q.sliding, "{ctx}");
+            assert_eq!(q.real_slide, real, "{ctx}");
+            rec.push(adv(&mut game, act(fore, DOWN, PRESS, false)));
+            let t = l + k;
+            assert_eq!(rec[t].pose, Pose::Slide, "{ctx}");
             assert!(!rec[t].sliding && !rec[t].real_slide);
-            assert!(left_at(&rec, t, s * take_off), "{s} L + {after}");
+            assert!(left_at(&rec, t, s * take_off), "{ctx}");
             assert_eq!(rec[t].slide_cooldown, SLIDE_COOLDOWN_STEPS - 1);
         }
+    }
+}
+
+// Réponse 93 : la glissade reprise d'un atterrissage, Bas tenu depuis, n'est pas vraie même quand
+// elle ne part qu'après la fenêtre de bunnyhop, faute de recharge (10 images de recharge à
+// l'atterrissage) : son saut ne prend aucun bonus et part à la vitesse de la glissade (540 px/s).
+#[test]
+fn a_slide_held_since_the_landing_is_not_real_after_the_window() {
+    for s in [1, -1] {
+        let fore = towards(s);
+        let (mut game, mut rec, l) = landing(s, down(fore), 30);
+        assert!(rec[l].slide_cooldown > 0 && !rec[l].sliding);
+        while !rec.last().unwrap().sliding {
+            rec.push(adv(&mut game, down(fore)));
+        }
+        let start = rec.len() - 1;
+        assert!(start > l + 5, "{s}: after the window");
+        assert!(!rec[start].real_slide, "{s}");
+        rec.push(adv(&mut game, act(fore, DOWN, PRESS, false)));
+        assert!(left_at(&rec, start + 1, s * RUN_SPEED), "{s}: no bonus");
     }
 }
 
@@ -1022,12 +1066,34 @@ fn a_real_slide_starts_out_of_the_bunnyhop_window() {
 fn a_real_slide_keeps_its_bonus_and_the_864_cap() {
     for s in [1, -1] {
         for (speed, take_off) in [(RUN_SPEED, 621 * PX), (800 * PX, BUNNYHOP_CAP)] {
+            let script = |t: u32| act(towards(s), DOWN, if t == 425 { PRESS } else { NONE }, false);
             let mut game = moving_at(ArenaId::TestTrack, 400, 2000 * PX, s * speed);
-            let rec = play(&mut game, 425, |t| {
-                act(towards(s), DOWN, if t == 425 { PRESS } else { NONE }, false)
-            });
+            let rec = play(&mut game, 425, script);
             assert!(rec[424].sliding && rec[424].real_slide, "{s}");
             assert!(left_at(&rec, 425, s * take_off), "{s} {speed}");
+
+            // Rollback: saved during the real slide (after step 410), another branch (Down let
+            // go, a jump, a dash), then restored with `clone_from`: the jump at step 425 leaves
+            // at the same speed, and the state is the same.
+            let mut game = moving_at(ArenaId::TestTrack, 400, 2000 * PX, s * speed);
+            play(&mut game, 410, script);
+            assert!(game.player(0).real_slide);
+            let saved = game.clone();
+            play(&mut game, 430, |t| {
+                act(
+                    towards(-s),
+                    NO_V,
+                    if t == 412 { PRESS } else { NONE },
+                    t == 420,
+                )
+            });
+            game.clone_from(&saved);
+            let again = play(&mut game, 425, script);
+            assert!(
+                left_at(&again, 425, s * take_off),
+                "{s} {speed}: after the rollback"
+            );
+            assert_eq!(again[425], rec[425], "{s} {speed}");
         }
     }
 }

@@ -57,7 +57,7 @@ Les tâches 1 à 3 touchent aux règles : relecture par Hugo (de retour le 21 d�
 ## Choix provisoires pour coder (P), à confirmer par Hugo
 
 - Question 3 : l'étourdi en l'air n'est pas suspendu : sa vitesse horizontale passe à 0 et il tombe sans aucun contrôle.
-- Question 4 : une « vraie glissade » est une glissade au sol déclenchée en courant (Bas pendant la course), pas l'état de glissade repris à l'atterrissage d'un bunnyhop en tenant Bas. Seul le premier saut qui en sort donne +15 %.
+- Question 4 : une « vraie glissade » est une glissade au sol déclenchée en courant (Bas pendant la course), pas l'état de glissade repris à l'atterrissage d'un bunnyhop en tenant Bas. Seul le premier saut qui en sort donne +15 %. Codé (tâche 3) ainsi : toute glissade est vraie, sauf si elle part d'un Bas tenu sans interruption depuis le pas de l'atterrissage (ou avant) ; Bas pressé après l'atterrissage, même dans la fenêtre de bunnyhop, donne une vraie glissade.
 - Critère 4 : vitesse et durée de la glissade du choc choisies par `sim-dev` pour couvrir 150 px, écrites dans la PR et marquées (P).
 - Question pour Tom 2 : une montée de `SIM_VERSION` par PR (tâches 1 et 3), pour que chaque PR soit complète seule.
 
