@@ -72,8 +72,10 @@ const CHECK_DISTANCES: [usize; 2] = [2, 7];
 
 const INPUT_DELAYS: [usize; 2] = [0, 2];
 
-/// Seed of the inputs of the match, which read the game.
-const MATCH_DRAW_SEED: u64 = 2040;
+/// Seed of the inputs of the match, which read the game. 2057 since spec 009, task 1 (frozen
+/// stun, clash slide, invincibility lost by attacking): with 2040, the match had no successful
+/// parry any more.
+const MATCH_DRAW_SEED: u64 = 2057;
 
 /// Most steps drawn for the match: it must be over before.
 const MATCH_MAX_STEPS: usize = 6000;

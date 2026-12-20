@@ -159,7 +159,7 @@ fn drawn_inputs_dash_and_rest() {
 const LONG_STEPS: u32 = 10_800;
 
 /// Seed of the drawn inputs of the long run.
-const LONG_DRAW_SEED: u64 = 2050;
+const LONG_DRAW_SEED: u64 = 2020;
 
 /// Seed of the first match of the long run; the next ones take the following seeds.
 const MATCH_SEED: u64 = 0x5eed_0004;
@@ -327,17 +327,17 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the long run, for `SIM_VERSION` 3: checksum of the state after the last
-/// step, `digest` of the checksums, one per step, and the matches over. The same on Windows and
-/// Linux, in debug and in release (criterion 9). Recorded again without a bump by spec 005, tasks 4
-/// (a single guard) and 5 (no replacement after a touch, invincibility), as its criterion 19
-/// allows.
+/// Frozen values of the long run, for `SIM_VERSION` 4 (spec 009, task 1, with the draw seed 2020):
+/// checksum of the state after the last step, `digest` of the checksums, one per step, and the
+/// matches over. The same on Windows and Linux, in debug and in release (criterion 9). Version 3
+/// was recorded again without a bump by spec 005, tasks 4 (a single guard) and 5 (no replacement
+/// after a touch, invincibility), as its criterion 19 allows.
 ///
 /// After a change of the rules of the sabre duel (bump `SIM_VERSION`, ADR 0002 and ADR 0009
 /// point 9), the failure message of `long_run_is_deterministic_and_frozen` prints the new
 /// values to copy here; the procedure of `SIM_VERSION` then records the frozen replays of
 /// `sb_replay` again, `sabre.sbr` included.
-const FROZEN_SABRE_RUN: (u64, u64, u64) = (0xef82_d517_b536_4118, 0x76ee_6483_d046_485c, 2);
+const FROZEN_SABRE_RUN: (u64, u64, u64) = (0x5a47_15a8_6353_518b, 0x97a4_af45_0092_97d1, 2);
 
 // Critère 9 et tests attendus : deux exécutions identiques de la partie longue (entrées tirées
 // en lisant la partie, mêmes entrées, mêmes sommes, même état) ; les mêmes entrées, passées par
@@ -385,7 +385,7 @@ fn long_run_is_deterministic_and_frozen() {
     assert_eq!(live, end);
 
     assert_eq!(
-        SIM_VERSION, 3,
+        SIM_VERSION, 4,
         "new simulation version: freeze the new values below"
     );
     let actual = (end.game.checksum(), digest(&sums), end.played);
@@ -427,7 +427,9 @@ struct Seen {
 // (`games/sabre/tests/rounds.rs`), sur un état posé à la main. La graine du tirage
 // (`LONG_DRAW_SEED`) a été choisie parmi celles qui traversent tout le reste (2050 depuis la
 // spec 005, tâche 5, qui ajoute les invincibilités après une touche et des attaques pendant
-// l'invincibilité de l'autre).
+// l'invincibilité de l'autre ; 2020 depuis la spec 009, tâche 1 : avec l'étourdi figé, la
+// glissade du choc et l'invincibilité perdue en attaquant, 2050 ne donnait plus qu'une parade
+// réussie et aucune mort subite).
 #[test]
 fn long_run_goes_through_every_rule() {
     let (seen, matches) = seen_in(LONG_DRAW_SEED);
