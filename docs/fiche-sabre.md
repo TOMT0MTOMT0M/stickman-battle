@@ -53,8 +53,8 @@ Durées en secondes et en pas de jeu (60 pas par seconde). « (provisoire) » : 
 ## Apparence
 
 - Lame de 48 px. Elle saute d'une pose à l'autre, sans fondu.
-- Poses : celles de la planche, sauf « coup » (bras bizarres et trop hauts) et « plongeant » (lame qui traverse le corps), à refaire. **À coder.**
+- Poses : celles de la planche, sauf « coup » (bras bizarres et trop hauts) et « plongeant » (lame qui traverse le corps), refaites (spec 009, tâche 4 : main devant et bras plié pour le coup, mains devant et bas pour le plongeant, lame de 48 px dans les deux cas).
 - Bras libres : 6 px au plus hors de la boîte du corps.
 - Recul du buste et de la tête au choc, avec les valeurs actuelles.
-- Accents gardés : poussée avant le saut, fente pendant l'attaque, choc au désarmement. **À coder.**
+- Accents gardés : poussée avant le saut, fente pendant l'attaque, choc au désarmement. Codés sans l'historique des vues : fonctions pures de l'état affiché (`anim_kit::accents`).
 - Détail des poses : `docs/guide-de-style.md`, section « Duel au sabre ».

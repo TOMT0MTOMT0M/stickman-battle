@@ -288,11 +288,15 @@ fn a_plunging_attack_holds_the_blade_down_with_both_hands_below_the_feet() {
         FighterAction::Active,
         FighterAction::Recovery,
     ] {
-        let mut sk = body(true);
+        let mut sk = key_body(Pose::Fall, true);
         let b = arm(&mut sk, true, &doing(action), true, 200, None);
         assert_eq!(sk.arms[0][2], sk.arms[1][2], "two hands on the hilt");
         assert!((b.tip.x - b.hilt.x).abs() < 1e-9 && b.tip.y > b.hilt.y);
-        assert!(b.tip.y > 0.0, "below the feet: {}", b.tip.y);
+        assert!(
+            b.tip.y > lowest_foot(&sk) + 1.0,
+            "below the feet: {}",
+            b.tip.y
+        );
     }
     // Sans attaque en l'air, ou au sol : pas de plongeon.
     for (action, air) in [
@@ -474,4 +478,162 @@ fn a_phase_or_action_that_starts_after_the_displayed_step_does_not_underflow() {
         ..fighter()
     };
     assert!(!hit_flash(&hit, 100));
+}
+
+// ---------------------------------------------------------------- poses refaites (spec 009, n° 74)
+
+fn distance_to_segment(q: Px, a: Px, b: Px) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let t = (((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    (q.x - (a.x + t * dx)).hypot(q.y - (a.y + t * dy))
+}
+
+/// Plus petite distance entre la lame et le corps (tête, cou, torse, jambes), sans les bras.
+fn blade_to_body(sk: &Skeleton, b: &Blade) -> f64 {
+    let mut pts = vec![sk.head];
+    for seg in [sk.neck, sk.torso] {
+        for t in 0..=8 {
+            let k = f64::from(t) / 8.0;
+            pts.push(p(
+                seg[0].x + (seg[1].x - seg[0].x) * k,
+                seg[0].y + (seg[1].y - seg[0].y) * k,
+            ));
+        }
+    }
+    for leg in &sk.legs {
+        for w in leg.windows(2) {
+            for t in 0..=8 {
+                let k = f64::from(t) / 8.0;
+                pts.push(p(
+                    w[0].x + (w[1].x - w[0].x) * k,
+                    w[0].y + (w[1].y - w[0].y) * k,
+                ));
+            }
+        }
+    }
+    pts.iter()
+        .map(|&q| distance_to_segment(q, b.hilt, b.tip))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Le point le plus bas des jambes (y vers le bas : le plus grand y).
+fn lowest_foot(sk: &Skeleton) -> f64 {
+    sk.legs
+        .iter()
+        .flatten()
+        .map(|q| q.y)
+        .fold(f64::MIN, f64::max)
+}
+
+fn key_body(pose: Pose, right: bool) -> Skeleton {
+    skeleton(&Anim {
+        pose,
+        right,
+        age: 30,
+        land_age: None,
+        dash_forward: false,
+        dash_vertical: 0,
+    })
+}
+
+#[test]
+fn every_blade_is_48_px_long_with_no_exception() {
+    let actions = [
+        FighterAction::Neutral,
+        FighterAction::Preparation,
+        FighterAction::Active,
+        FighterAction::Recovery,
+        FighterAction::Parry,
+        FighterAction::ParryMissed,
+        FighterAction::Stunned,
+    ];
+    for air in [false, true] {
+        for action in actions {
+            let b = blade_of_air(&doing(action), air);
+            let len = (b.tip.x - b.hilt.x).hypot(b.tip.y - b.hilt.y);
+            assert!((len - 48.0).abs() < 1e-9, "{action:?} air={air} {len}");
+        }
+    }
+}
+
+fn blade_of_air(f: &FighterView, air: bool) -> Blade {
+    arm(&mut body(true), true, f, air, 300, None)
+}
+
+#[test]
+fn the_strike_stays_on_the_upper_half_of_the_body_with_the_hand_below_the_shoulder_line_of_the_head()
+ {
+    for right in [true, false] {
+        for pose in [Pose::Idle, Pose::Run] {
+            let mut sk = key_body(pose, right);
+            let shoulder_y = sk.arms[1][0].y;
+            let head_y = sk.head.y;
+            let b = arm(
+                &mut sk,
+                right,
+                &doing(FighterAction::Active),
+                false,
+                300,
+                None,
+            );
+            let sign = if right { 1.0 } else { -1.0 };
+            // Hauteur de tête et de buste : ni au-dessus de la tête, ni sous la ceinture.
+            for q in [b.hilt, b.tip] {
+                assert!(
+                    q.y > head_y - 4.0 && q.y < shoulder_y + 30.0,
+                    "{pose:?} y={}",
+                    q.y
+                );
+            }
+            // La main est devant, au bout d'un bras plié : pas au-dessus de l'épaule.
+            assert!(sk.arms[1][2].y >= shoulder_y, "hand not above the shoulder");
+            assert!(sk.arms[1][1].y >= shoulder_y - 2.0, "elbow not raised");
+            assert!((b.tip.x - b.hilt.x) * sign > 40.0, "blade forward");
+            // Le bras libre ne part pas haut non plus.
+            assert!(sk.arms[0][2].y >= shoulder_y - 2.0);
+        }
+    }
+}
+
+#[test]
+fn the_plunging_blade_stays_out_of_the_body_and_ends_below_the_feet() {
+    for right in [true, false] {
+        for pose in [Pose::Jump, Pose::DoubleJump, Pose::Fall, Pose::WallJump] {
+            for action in [
+                FighterAction::Preparation,
+                FighterAction::Active,
+                FighterAction::Recovery,
+            ] {
+                let mut sk = key_body(pose, right);
+                let b = arm(&mut sk, right, &doing(action), true, 300, None);
+                let gap = blade_to_body(&sk, &b);
+                assert!(
+                    gap >= 8.0,
+                    "{pose:?} {action:?} right={right}: blade {gap} px from the body"
+                );
+                assert!(
+                    b.tip.y > lowest_foot(&sk) + 2.0,
+                    "{pose:?} {action:?}: tip {} not under the feet",
+                    b.tip.y
+                );
+                assert!(b.tip.y > b.hilt.y);
+                // Avec lames de 48 px : les deux mains tiennent la poignée.
+                assert_eq!(sk.arms[0][2], sk.arms[1][2]);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_old_plunge_did_cross_the_body_and_the_new_one_does_not() {
+    // Garde-fou du test précédent : le même calcul de distance voit bien une lame dans l'axe du
+    // corps (les mains sous l'épaule, comme avant la spec 009).
+    let sk = key_body(Pose::Fall, true);
+    let x = sk.torso[0].x;
+    let through = Blade {
+        hilt: p(x, sk.torso[1].y + 20.0),
+        tip: p(x, 30.0),
+        crossguard: [p(0.0, 0.0), p(0.0, 0.0)],
+    };
+    assert!(blade_to_body(&sk, &through) < 8.0);
 }

@@ -438,6 +438,141 @@ pub fn with_reaction(r: &Rig, amount: f64) -> Rig {
     out
 }
 
+// ---------------------------------------------------------------- accents
+
+/// Les trois accents d'animation gardés par Hugo (spec 009, réponse 78) : poussée du saut, fente
+/// de l'attaque, choc du désarmement. Chacun est une amplitude de 0 à 1.
+///
+/// Fonctions pures de ce que la vue expose déjà (`pose` et son âge, `action` et `action_since`,
+/// numéro du pas affiché) : aucun historique des vues, aucune mémoire. Un rollback qui refait les
+/// mêmes pas retrouve les mêmes amplitudes, un accent ne peut donc ni se doubler ni rester
+/// bloqué (ADR 0011). Hors de son état, chacun vaut exactement 0. La pose clé, la lame et la main
+/// qui la tient n'en savent rien : seul le corps bouge.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Accents {
+    /// Poussée des jambes à la sortie du sol : le corps bascule vers l'avant, le pied arrière
+    /// claque vers l'arrière. Les premiers pas de `Pose::Jump`.
+    pub push: f64,
+    /// Fente : le corps part vers l'avant sous le coup (jambes écartées, buste incliné). Pendant
+    /// l'action `Active`, puis s'efface pendant `Recovery`. Pas en l'air (c'est le plongeant).
+    pub lunge: f64,
+    /// Choc du désarmement : l'attaquant paré est rejeté en arrière, plus fort que le recul du
+    /// choc. Les premiers pas de l'action `Stunned`.
+    pub shock: f64,
+}
+
+impl Kit {
+    /// Amplitude de la poussée du saut, un pas après l'autre.
+    fn push_curve(self) -> &'static [f64] {
+        match self {
+            Kit::Souple => &[1.0, 0.8, 0.55, 0.3, 0.1],
+            Kit::Sec => &[1.0, 0.5, 0.15],
+            Kit::Lourd => &[1.0, 0.9, 0.7, 0.5, 0.3, 0.1],
+        }
+    }
+
+    /// Entrée dans la fente, un pas de `Active` après l'autre (ensuite : 1).
+    fn lunge_in_curve(self) -> &'static [f64] {
+        match self {
+            Kit::Souple => &[0.6, 1.0],
+            Kit::Sec => &[1.0],
+            Kit::Lourd => &[0.5, 0.8, 1.0],
+        }
+    }
+
+    /// Sortie de la fente, un pas de `Recovery` après l'autre (ensuite : 0).
+    fn lunge_out_curve(self) -> &'static [f64] {
+        match self {
+            Kit::Souple => &[0.8, 0.6, 0.4, 0.25, 0.1],
+            Kit::Sec => &[0.6, 0.3, 0.1],
+            Kit::Lourd => &[0.9, 0.8, 0.65, 0.5, 0.35, 0.2, 0.1],
+        }
+    }
+
+    /// Choc du désarmement, un pas de `Stunned` après l'autre (ensuite : 0).
+    fn shock_curve(self) -> &'static [f64] {
+        match self {
+            Kit::Souple => &[1.0, 0.9, 0.7, 0.45, 0.25, 0.1],
+            Kit::Sec => &[1.0, 0.6, 0.25, 0.1],
+            Kit::Lourd => &[1.0, 1.0, 0.85, 0.65, 0.45, 0.28, 0.12],
+        }
+    }
+}
+
+/// Âge d'un état dans la vue, en pas : `None` avant son début (pas affiché en arrière du pas où
+/// l'état a commencé, après un rollback par exemple).
+fn age_since(step: u32, since: u32) -> Option<usize> {
+    step.checked_sub(since).map(|a| a as usize)
+}
+
+/// Les accents à ce pas. `a` : la pose du kit de mouvement ; `fighter` : le combattant au Sabre,
+/// `None` ailleurs ; `airborne` : voir [`sabre_display::airborne`].
+pub fn accents(
+    kit: Kit,
+    a: &Anim,
+    fighter: Option<&FighterView>,
+    airborne: bool,
+    step: u32,
+) -> Accents {
+    let mut out = Accents::default();
+    if a.pose == Pose::Jump {
+        out.push = kit.push_curve().get(a.age as usize).copied().unwrap_or(0.0);
+    }
+    let Some(f) = fighter else {
+        return out;
+    };
+    let Some(age) = age_since(step, f.action_since) else {
+        return out;
+    };
+    match f.action {
+        FighterAction::Active if !airborne => {
+            out.lunge = kit.lunge_in_curve().get(age).copied().unwrap_or(1.0);
+        }
+        FighterAction::Recovery if !airborne => {
+            out.lunge = kit.lunge_out_curve().get(age).copied().unwrap_or(0.0);
+        }
+        FighterAction::Stunned => {
+            out.shock = kit.shock_curve().get(age).copied().unwrap_or(0.0);
+        }
+        _ => {}
+    }
+    out
+}
+
+/// (H) Valeurs des accents : radians pour les inclinaisons, px de simulation pour le reste.
+const PUSH_LEAN: f64 = 0.14;
+const PUSH_HIP: f64 = 1.5;
+const PUSH_BACK_FOOT: f64 = 3.0;
+const LUNGE_LEAN: f64 = 0.18;
+const LUNGE_HIP: f64 = 4.0;
+const LUNGE_FRONT_FOOT: f64 = 8.0;
+const LUNGE_BACK_FOOT: f64 = 6.0;
+const SHOCK_LEAN: f64 = 0.22;
+const SHOCK_HEAD: f64 = 0.14;
+const SHOCK_HIP: f64 = 3.0;
+
+/// La pose avec ses accents. Rend `*r` tel quel (au bit près) quand tous valent 0.
+pub fn with_accents(r: &Rig, acc: &Accents) -> Rig {
+    let mut out = *r;
+    if acc.push > 0.0 {
+        out.lean += PUSH_LEAN * acc.push;
+        out.hip.x += PUSH_HIP * acc.push;
+        out.feet[0].x -= PUSH_BACK_FOOT * acc.push;
+    }
+    if acc.lunge > 0.0 {
+        out.lean += LUNGE_LEAN * acc.lunge;
+        out.hip.x += LUNGE_HIP * acc.lunge;
+        out.feet[1].x += LUNGE_FRONT_FOOT * acc.lunge;
+        out.feet[0].x -= LUNGE_BACK_FOOT * acc.lunge;
+    }
+    if acc.shock > 0.0 {
+        out.lean -= SHOCK_LEAN * acc.shock;
+        out.head_lean -= SHOCK_HEAD * acc.shock;
+        out.hip.x -= SHOCK_HIP * acc.shock;
+    }
+    out
+}
+
 // ---------------------------------------------------------------- garde-fou de la boîte
 
 /// Combien les bras libres ont le droit de dépasser la boîte, en px de simulation (fiches).
@@ -535,6 +670,7 @@ pub fn compose(
     if let Some(f) = fighter {
         rig = with_reaction(&rig, reaction(kit, f, step));
     }
+    rig = with_accents(&rig, &accents(kit, a, fighter, airborne, step));
     let mut sk = skeleton::skeleton_of_rig(
         &rig,
         a.right,
