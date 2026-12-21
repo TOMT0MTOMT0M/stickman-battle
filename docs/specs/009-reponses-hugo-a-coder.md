@@ -38,7 +38,7 @@ Réponses déjà conformes au jeu, sans code : 79, 81 à 85, 87, 91, 92, 95, 96 
 8. Les poses « coup » et « plongeant » sont redessinées et relues sur captures par Hugo ; la lame ne traverse plus le corps ; corps dans la boîte, bras libres à 6 px au plus.
 9. Les trois accents sont visibles en jeu sous les trois kits, sans changer l'état du jeu.
 10. Le trait de recharge a un contour sombre lisible sur le sol clair ; la boule du double saut se voit dès son premier pas ; la glissade au mur montre la main plaquée et de la poussière (3 bouffées grises en aplat au plus, comme le dash : réponse S7).
-11. Parade ratée (série 2, n° 7) : pendant ses 18 pas, le joueur ne change ni de position ni de vitesse horizontale de lui-même, et ne peut ni sauter, ni dasher, ni attaquer, ni parer ; en l'air, il tombe tout droit sans contrôle. Au pas qui suit les 18 pas, il redevient neutre. Un test dans `sb_sim` ; la pose de parade ratée et le texte de la fiche restent ceux de la fiche du Sabre.
+11. Parade ratée (série 2, n° 7) : pendant ses 18 pas, le joueur ne change ni de position ni de vitesse horizontale de lui-même, et ne peut ni sauter, ni dasher, ni attaquer, ni parer ; en l'air, il tombe tout droit sans contrôle. Au pas qui suit les 18 pas, il redevient neutre. Un test dans `sb_sim` ; la pose de parade ratée et le texte de la fiche restent ceux de la fiche du Sabre. **Codé (tâche 6)** : au premier des 18 pas, avant le kit, vitesse horizontale à 0, dash arrêté net sans temps mort, saut gardé en mémoire et saut mural perdus ; puis entrée vide pour le kit pendant les 18 pas ; la fenêtre de parade garde le déplacement libre ; `SIM_VERSION` 6.
 12. Invincibilité visible (série 2, n° 9) : le joueur invincible passe en semi-transparence 10 fois par seconde (cycle de 6 pas), sans couleur. Déjà codé ; garder le test de la cadence et le lien avec l'opacité (35 %, P).
 13. Lame (série 2, n° 12) : 58 px pour le coup plongeant, 48 px pour toutes les autres poses ; test sur `BLADE_LENGTH` et `PLUNGE_BLADE_LENGTH`, sans changement d'état du jeu.
 14. Les critères 1 à 7 et 11 changent les sommes du Sabre ou du bac à sable : `SIM_VERSION` monte, les fichiers figés sont réenregistrés selon la procédure de l'ADR 0002, et le test de synchronisation GGRS passe avec les nouvelles règles.
@@ -59,7 +59,7 @@ Réponses déjà conformes au jeu, sans code : 79, 81 à 85, 87, 91, 92, 95, 96 
 | 3 | Bunnyhop et accroche au plafond (codé) | `sim-dev` | critères 6, 7, 14 |
 | 4 | Poses « coup » et « plongeant », accents | `godot-dev` | critères 8, 9 |
 | 5 | Trait de recharge, boule du double saut, glissade au mur | `godot-dev` | critère 10 |
-| 6 | Parade ratée immobile (série 2, n° 7) | `sim-dev` | critères 11, 14 |
+| 6 | Parade ratée immobile (série 2, n° 7) (codé) | `sim-dev` | critères 11, 14 |
 | 7 | Semi-transparence 10 fois par seconde (déjà en place : vérifier et tester) et lame du plongeant remise à 58 px sur la branche de la PR 118 (série 2, n° 9 et 12) | `godot-dev` | critères 12, 13 |
 
 Les tâches 4 et 5 (poses refaites, accents, retouches) sont validées par Hugo (série 2, n° 11, 13, 14) ; elles sont sur la branche `feat/009-poses-sabre-accents`. Les tâches 1 à 3 et 6 touchent aux règles : relecture par Hugo (de retour le 21 décembre).
@@ -70,6 +70,7 @@ Les tâches 4 et 5 (poses refaites, accents, retouches) sont validées par Hugo 
 - Question 4 (confirmé, série 2 n° 10) : une « vraie glissade » est une glissade au sol déclenchée en courant (Bas pendant la course), pas l'état de glissade repris à l'atterrissage d'un bunnyhop en tenant Bas. Seul le premier saut qui en sort donne +15 %. Codé (tâche 3) ainsi : toute glissade est vraie, sauf si elle part d'un Bas tenu sans interruption depuis le pas de l'atterrissage (ou avant) ; Bas pressé après l'atterrissage, même dans la fenêtre de bunnyhop, donne une vraie glissade.
 - Critère 4 (confirmé, série 2 n° 4) : glissade du choc de 15 px par pas pendant 10 pas, sans contrôle, arrêtée par un mur.
 - Reste provisoire (P) : l'opacité de 35 % du pas atténué de l'invincibilité (critère 12).
+- Question 6 (P, tâche 6) : en parade ratée en l'air, le joueur tombe tout droit sans contrôle, comme l'étourdi (vitesse horizontale à 0, gravité qui continue).
 - Question pour Tom 2 : une montée de `SIM_VERSION` par PR (tâches 1 et 3), pour que chaque PR soit complète seule.
 
 ## Questions pour Hugo

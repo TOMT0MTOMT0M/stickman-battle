@@ -108,3 +108,11 @@ Réponses de Hugo 89, 90, 86 et 101. Cette note corrige celle de la spec 005, t�
 - Point 5 : la glissade du choc remplace le recul d'un coup. Elle arrive dans l'ordre du pas de chaque combattant après le kit et le temps mort du dash, et avant le retour à la place de départ hors des limites : 15 px au plus par pas de combat, dans le sens opposé au regard du moment du choc, imposés par les collisions (ADR 0002) ; un mur l'arrête pour de bon. 10 pas de 15 px, soit 150 px (choix provisoire de la spec 009, critère 4).
 - Point 6 : l'état du combattant gagne `recoil_left: i32`, les unités de glissade qui restent, signées (négatives vers la gauche), 0 = aucune ; écrit en dernier dans la somme de contrôle de chaque combattant. Il revient à 0 au retour à l'état neutre, au replacement et au retour hors des limites.
 - Point 9 : `SIM_VERSION` passe à 4 (procédure de l'ADR 0002) ; replay de référence, parties longues figées (nouvelle graine de tirage 2020 pour celle du Sabre) et replays figés de `sb_replay` réenregistrés ; `sabre-sim2.sbr` ne change pas.
+
+## Note du 21 décembre 2026 (spec 009, tâche 6)
+
+Réponse de Hugo du 20 décembre (2e série, n° 7) : on est immobile pendant une parade ratée, comme à Last Stand.
+
+- Point 4 : pendant les 18 pas d'une parade ratée, le kit reçoit l'entrée vide, comme pendant l'étourdissement. Au premier de ces pas, avant le kit, le Sabre arrête ce que le kit ferait encore seul, comme à la parade reçue : vitesse horizontale à 0, dash en cours arrêté net (sans temps mort après lui), saut gardé en mémoire et saut mural en cours annulés ; la vitesse verticale est gardée (en l'air, le joueur tombe tout droit, choix provisoire de la spec 009, question 6). La fenêtre de parade elle-même garde le déplacement libre, dash compris.
+- Point 5 : la parade ratée commence toujours dans les actions du Sabre, après les déplacements ; son premier pas est lu avant le kit (fenêtre finie avant ce pas). L'ordre du pas ne change pas.
+- Point 9 : `SIM_VERSION` passe à 6 (procédure de l'ADR 0002) ; replay de référence (en-tête seulement, le bac à sable ne change pas), partie longue figée du Sabre (nouvelle graine de tirage 2003) et replays figés de `sb_replay` réenregistrés ; `FROZEN_LONG_RUN` et `sabre-sim2.sbr` ne changent pas.

@@ -30,6 +30,13 @@
 //!   qui ne fait plus que la gravité). Un mur arrête la glissade pour de bon, le reste est perdu.
 //!   Le joueur est en récupération pendant la glissade, comme avant (pas 101 à 115).
 //!
+//! Spec 009, tâche 6 (Hugo, 20/12, série 2, n° 7, critère 11) : la parade ratée est immobile,
+//! comme à Last Stand. Au premier de ses 18 pas, avant le kit, `freeze` (vitesse horizontale à 0,
+//! dash arrêté net, saut gardé en mémoire et saut mural perdus) ; pendant les 18 pas, le kit reçoit
+//! l'entrée vide : ni course, ni saut, ni dash, ni retournement ; attaque et parade restent
+//! refusées. (P, question 6 pour Hugo) En l'air, il tombe tout droit sans contrôle, comme
+//! l'étourdi. Au pas qui suit (125 pour une parade pressée au pas 100), il est neutre.
+//!
 //! Spec 005, tâche 4 (critères 4 et 4 bis) : une seule garde. La garde basse, le niveau d'une
 //! attaque et la feinte disparaissent : la direction verticale ne fait plus rien dans les règles du
 //! Sabre (le kit, lui, s'en sert toujours). La zone de coup est la moitié haute de la boîte
@@ -88,9 +95,9 @@
 //! combat à partir du pas 25. Attaque pressée au pas 100 : préparation aux pas 100 à 108, coup
 //! actif aux pas 109 à 111, récupération aux pas 112 à 126, neutre au pas 127. Touche au pas 100
 //! (hors fin de manche) : arrêt sur image aux pas 101 à 104, combat au pas 105. Parade pressée au
-//! pas 100 : fenêtre aux pas 100 à 106 ; ratée, vulnérable aux pas 107 à 124, neutre au pas 125 ;
-//! réussie au pas 103, défenseur neutre au pas 104, attaquant étourdi aux pas 104 à 133, neutre
-//! au pas 134, figé aux pas 104 à 133. Choc au pas 100 : les deux en récupération aux pas 101 à
+//! pas 100 : fenêtre aux pas 100 à 106 ; ratée, vulnérable et immobile aux pas 107 à 124, neutre
+//! au pas 125 ; réussie au pas 103, défenseur neutre au pas 104, attaquant étourdi aux pas 104 à
+//! 133, neutre au pas 134, figé aux pas 104 à 133. Choc au pas 100 : les deux en récupération aux pas 101 à
 //! 115, neutres au pas 116, en glissade aux pas 101 à 110 (15 px de plus à la fin de chacun).
 //!
 //! (H) Une parade réussie ou un choc au pas 100 écrit les actions suivantes dès la résolution du
@@ -773,14 +780,29 @@ impl Fighter {
             && self.neutral_at(step);
         // Clash slide in progress (spec 009 criterion 4).
         let recoiling = self.recoil_left != 0;
+        // Missed parry (Hugo, 20/12, series 2, no. 7, spec 009 criterion 11): immobile, as in
+        // Last Stand, for its 18 steps (107 to 124 for a parry pressed at step 100). `act` starts
+        // it after the moves, at the step after the window: the first one is read here, and
+        // `freeze` stops at once what the kit would still do by itself (a dash in progress stops
+        // dead, with no rest after it).
+        let missed = match self.action {
+            FighterAction::Parry => step > self.action_end,
+            FighterAction::ParryMissed => step <= self.action_end,
+            _ => false,
+        };
+        if self.action == FighterAction::Parry && step > self.action_end {
+            self.freeze();
+        }
         // During the rest (criterion 8), the kit gets the empty input. Stunned, the fighter is
         // frozen (answer 89, spec 009 criterion 1): the empty input too, so it neither moves nor
         // jumps, and only falls if it was in the air (its horizontal speed went to 0 at the
-        // parry, `freeze`). (P) During the clash slide, no control either: the slide alone moves
-        // it on x, so that it covers its 150 px. Opening a parry (criterion 13: the parry wins),
-        // the kit gets the input without Defense: no dash. (H) In the parry window and the missed
-        // parry, the moves stay free, dash included (ADR 0009 point 4).
-        let kit_input = if resting || stunned || recoiling {
+        // parry, `freeze`). The missed parry is the same (spec 009 criterion 11; P, question 6
+        // for Hugo: in the air, it falls straight with no control, like the stunned fighter).
+        // (P) During the clash slide, no control either: the slide alone moves it on x, so that
+        // it covers its 150 px. Opening a parry (criterion 13: the parry wins), the kit gets the
+        // input without Defense: no dash. (H) In the parry window, the moves stay free, dash
+        // included (ADR 0009 point 4).
+        let kit_input = if resting || stunned || recoiling || missed {
             StepInput::default()
         } else if parries {
             StepInput {
@@ -893,7 +915,7 @@ impl Fighter {
     }
 
     /// What the kit would still do by itself with the empty input is stopped, at a parry
-    /// received or a clash: (H) a dash in progress stops dead (its count and its speed back to
+    /// received, at the start of a missed parry or at a clash: (H) a dash in progress stops dead (its count and its speed back to
     /// 0), with no rest after it (the stun and the recovery last longer); the horizontal speed
     /// goes to 0 (P, question 3 for Hugo: in the air, the fighter falls with no control); a jump
     /// kept in the buffer and the 8 images of a wall jump are dropped, since they would jump or

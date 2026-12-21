@@ -1873,31 +1873,32 @@ fn a_parry_works_in_the_air() {
     }
 }
 
-// (H) Pendant la fenêtre et la parade ratée, le déplacement reste libre, dash compris : les
-// corps sont ceux d'une partie sans parade.
+// (H) Pendant la fenêtre, le déplacement reste libre, dash compris : les corps sont ceux d'une
+// partie sans parade jusqu'au pas 106. La parade ratée qui suit est immobile (spec 009, critère
+// 11) : tests plus bas, « Spec 009, tâche 6 ».
 #[test]
-fn moves_stay_free_during_a_parry_and_a_missed_parry() {
+fn moves_stay_free_during_the_parry_window() {
     for s in 0..2 {
         let h = if s == 0 { R } else { L };
         let mut with = fighting_at(100);
         let mut without = with.clone();
         with.advance(&pair(s, parry(HIGH), idle()));
         without.advance(&pair(s, go(N, HIGH), idle()));
-        for t in 101..=130 {
+        for t in 101..=106 {
             let input = match t {
                 101 => go(h, HIGH),
                 102 => with_jump(h, PRESS),
-                103..=104 => with_jump(h, HOLD),
-                110 => defense(h, Vertical::None),
+                103 => with_jump(h, HOLD),
+                104 => defense(h, Vertical::None),
                 _ => go(h, HIGH),
             };
             with.advance(&pair(s, input, idle()));
             without.advance(&pair(s, input, idle()));
             assert_eq!(body(&with, s), body(&without, s), "{s} step {t}");
         }
-        assert_eq!(action_of(&with, s), (FighterAction::Neutral, 125));
-        // The dash at step 110 happened, during the missed parry.
-        assert_eq!(body(&with, s).dash_cooldown, 60 - 21);
+        assert_eq!(action_of(&with, s), (FighterAction::Parry, 100));
+        // The dash at step 104 happened, in the window.
+        assert_eq!(body(&with, s).dash_cooldown, 60 - 3);
     }
 }
 
@@ -3008,3 +3009,5 @@ fn back_to_back_nothing_is_parried() {
 mod rounds;
 
 mod after_touch;
+
+mod missed_parry;
