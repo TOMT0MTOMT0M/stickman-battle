@@ -148,6 +148,7 @@ fn creation_from_2_to_8_players_follows_the_contract() {
                     action: ContenderAction::Neutral,
                     action_since: 0,
                     strike: Strike::Normal,
+                    held_steps: 0,
                     knocked_left: 0,
                     hit_at: 0,
                     hit_by: 0,
@@ -1153,6 +1154,7 @@ fn every_field_changes_the_checksum() {
         action_since: _,
         action_end: _,
         strike: _,
+        held_steps: _,
         struck: _,
         knocked_left: _,
         hit_at: _,
@@ -1235,6 +1237,13 @@ fn every_field_changes_the_checksum() {
                 ContenderAction::ParryMissed
             };
         }),
+        ("action Charging", |c| {
+            c.action = if c.action == ContenderAction::Charging {
+                ContenderAction::Preparation
+            } else {
+                ContenderAction::Charging
+            };
+        }),
         ("action_since", |c| c.action_since += 1),
         ("action_since high byte", |c| c.action_since += 1 << 24),
         ("action_end", |c| c.action_end += 1),
@@ -1246,6 +1255,8 @@ fn every_field_changes_the_checksum() {
                 Strike::Up
             };
         }),
+        ("held_steps", |c| c.held_steps += 1),
+        ("held_steps high byte", |c| c.held_steps += 1 << 24),
         ("struck", |c| c.struck ^= 1 << 7),
         ("knocked_left", |c| c.knocked_left += 1),
         ("hit_at", |c| c.hit_at += 1),
@@ -1349,6 +1360,7 @@ fn checksum_follows_the_order_of_adr_0002() {
     game.players[1].action_since = 0x1112_1314;
     game.players[2].action_end = 0x2122_2324;
     game.players[0].strike = Strike::Down;
+    game.players[2].held_steps = 0x6162_6364;
     game.players[1].struck = 0b101;
     game.players[2].knocked_left = 17;
     game.players[0].hit_at = 0x3132_3334;
@@ -1374,6 +1386,7 @@ fn checksum_follows_the_order_of_adr_0002() {
         sum.write_u32(c.action_since);
         sum.write_u32(c.action_end);
         sum.write_u8(c.strike as u8);
+        sum.write_u32(c.held_steps);
         sum.write_u8(c.struck);
         sum.write_u8(c.knocked_left);
         sum.write_u32(c.hit_at);
@@ -1516,6 +1529,7 @@ fn drawn_runs_are_deterministic_at_2_3_5_and_8_players() {
     }
 }
 
+mod charge;
 mod ledge;
 mod parry;
 mod strikes;

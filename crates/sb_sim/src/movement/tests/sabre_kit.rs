@@ -26,6 +26,8 @@ const SABRE_TUNING: KitTuning = KitTuning {
 const SHEET_VALUES: KitTuning = KitTuning {
     dash_cooldown: 90,
     run_speed_percent: 100,
+    air_excess_kept: true,
+    ground_slide: true,
     bunnyhop: true,
     ceiling_hang: true,
     air_control: true,

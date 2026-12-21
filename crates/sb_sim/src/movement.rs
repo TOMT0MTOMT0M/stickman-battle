@@ -153,6 +153,16 @@ pub(crate) struct KitTuning {
     /// of the kit above 540 px/s (`horizontal_speed`). 100 everywhere but during the charge of
     /// Last Stand (50). The jumps keep their height. At most 100.
     pub(crate) run_speed_percent: u32,
+    /// In the air, a speed above the running speed is kept (criterion 15 of spec 001): direction
+    /// held, up to 864 px/s, and during the 8 images of a wall jump. Cut during the charge of Last
+    /// Stand (spec 006 criterion 14, choice left to us by Tom, 21/12): in the air, any speed
+    /// above `top_speed` is braked down to it by 135 px/s per step, a wall jump included. True
+    /// everywhere else.
+    pub(crate) air_excess_kept: bool,
+    /// Ground slide (criterion 18 of spec 001). Cut during the charge of Last Stand (spec 006
+    /// criterion 14): none starts, and (H) the one in progress ends as if Down had been let go.
+    /// True everywhere else.
+    pub(crate) ground_slide: bool,
     /// Bunnyhop (criteria 16 and 17 of spec 001): the + 8 % of a jump in the 5 images after a
     /// landing, and the landing window where the excess above the running speed is kept on the
     /// ground. Cut at Last Stand (spec 006 criterion 3, T1). The slide jump (+ 15 %, spec 009
@@ -175,6 +185,8 @@ pub(crate) struct KitTuning {
 pub(crate) const SHEET_TUNING: KitTuning = KitTuning {
     dash_cooldown: DASH_COOLDOWN_STEPS,
     run_speed_percent: 100,
+    air_excess_kept: true,
+    ground_slide: true,
     bunnyhop: true,
     ceiling_hang: true,
     air_control: true,
@@ -182,10 +194,9 @@ pub(crate) const SHEET_TUNING: KitTuning = KitTuning {
 
 impl KitTuning {
     /// Horizontal speed that the input can reach (`run_speed_percent`): 540 px/s at 100, exact
-    /// in units, 270 px/s at 50. (H, spec 006, task 15) The other speeds of the kit do not follow
-    /// the percentage: a ground slide still needs 378 px/s to start, so none starts from a run at
-    /// 50 %, and a wall jump still leaves at 600 px/s, kept in the air above the reduced speed
-    /// like any speed above the running speed.
+    /// in units, 270 px/s at 50. The other speeds of the kit do not follow the percentage: a
+    /// ground slide still needs 378 px/s to start, a wall jump still leaves at 600 px/s
+    /// (`ground_slide` and `air_excess_kept` say what a game cuts besides).
     pub(crate) fn top_speed(self) -> i32 {
         debug_assert!(
             (1..=100).contains(&self.run_speed_percent),
@@ -272,7 +283,7 @@ pub(crate) fn step(
     let dash_started = dash(player, input, room, step, tuning);
 
     // Ground slide: ends, standing up, start, and its speed under a low obstacle.
-    let cramped = slide(player, input, room);
+    let cramped = slide(player, input, room, tuning);
 
     // The box has just stood up (dash, or end of a slide): the contacts read so far were those
     // of the low box. Those of the standing box, at the same place, take over, so that the wall
@@ -401,7 +412,7 @@ pub(crate) fn step(
         slide_jump,
         slide_pose_kept,
     };
-    choose_pose(player, input, &events, step);
+    choose_pose(player, input, &events, step, tuning);
 }
 
 /// Dash phase (criteria 10 and 12, spec edge cases). Defense pressed with the cooldown at 0
@@ -491,8 +502,9 @@ fn end_slide(player: &mut PlayerState) {
 /// - Under a low obstacle (spec, edge cases): at least 378 px/s; the opposite direction turns
 ///   the slide round at once, keeping its speed; stopped by a wall, it restarts at 378 px/s
 ///   when a direction is pressed ((H) towards the wall, the collision stops it again).
-fn slide(player: &mut PlayerState, input: &StepInput, room: bool) -> bool {
-    let down = input.direction.vertical == Vertical::Down;
+/// - Slide cut (`tuning.ground_slide` false, spec 006): as if Down were let go.
+fn slide(player: &mut PlayerState, input: &StepInput, room: bool, tuning: KitTuning) -> bool {
+    let down = tuning.ground_slide && input.direction.vertical == Vertical::Down;
     if player.sliding && (!player.on_ground || (room && (!down || player.vel.x == 0))) {
         end_slide(player);
     }
@@ -818,6 +830,11 @@ fn ground_within_buffer(player: &PlayerState, obstacles: &Obstacles) -> bool {
 /// between the reduced speed and 864 px/s is kept until the landing, without a direction it
 /// is braked by 135 px/s per step.
 ///
+/// Excess in the air not kept (`tuning.air_excess_kept` false, spec 006 criterion 14): direction
+/// held, a speed above `tuning.top_speed()` is braked down to it by 135 px/s per step, however
+/// high it is. The 8 images of a wall jump still ignore the directions, but the speed away from
+/// the wall is braked in the same way.
+///
 /// Bunnyhop cut (`tuning.bunnyhop` false, spec 006 criterion 3): no landing window, the excess
 /// falls on the ground from the first step after the landing, direction held, and the normal
 /// braking applies without a direction.
@@ -832,15 +849,22 @@ fn horizontal_speed(
     tuning: KitTuning,
 ) -> i32 {
     let v = player.vel.x;
-    if player.wall_jump_left > 0 || (!tuning.air_control && !player.on_ground) {
+    let top = tuning.top_speed();
+    if !tuning.air_control && !player.on_ground {
         return v;
+    }
+    if player.wall_jump_left > 0 {
+        return if tuning.air_excess_kept || v.abs() <= top {
+            v
+        } else {
+            approach(v, v.signum() * top, AIR_ACCEL)
+        };
     }
     let sign = match input.direction.horizontal {
         Horizontal::None => 0,
         Horizontal::Left => -1,
         Horizontal::Right => 1,
     };
-    let top = tuning.top_speed();
     let ground = player.on_ground;
     let window = |images| tuning.bunnyhop && landed_within(player, step, images);
     if sign != 0 && v * sign > top {
@@ -850,6 +874,8 @@ fn horizontal_speed(
             } else {
                 approach(v, sign * top, GROUND_EXCESS_DECEL)
             }
+        } else if !tuning.air_excess_kept {
+            approach(v, sign * top, AIR_ACCEL)
         } else if v * sign > AIR_EXCESS_FROM {
             approach(v, sign * AIR_EXCESS_FROM, AIR_EXCESS_DECEL)
         } else {
@@ -910,7 +936,14 @@ struct StepEvents {
 /// if the ground slide starts again at the next step (Down still held), so that no image of
 /// `Land` or `Run` comes in between; otherwise the landing shows its normal pose. Only the pose
 /// changes: the box stays standing in the air.
-fn choose_pose(player: &mut PlayerState, input: &StepInput, events: &StepEvents, step: u32) {
+/// None starts again while `tuning` cuts it.
+fn choose_pose(
+    player: &mut PlayerState,
+    input: &StepInput,
+    events: &StepEvents,
+    step: u32,
+    tuning: KitTuning,
+) {
     let StepEvents {
         jump,
         dashed,
@@ -976,7 +1009,9 @@ fn choose_pose(player: &mut PlayerState, input: &StepInput, events: &StepEvents,
         && match pose {
             Pose::Jump | Pose::Fall => true,
             Pose::Land | Pose::Run => {
-                landed && slide_can_start(player, down, player.slide_cooldown.saturating_sub(1))
+                landed
+                    && tuning.ground_slide
+                    && slide_can_start(player, down, player.slide_cooldown.saturating_sub(1))
             }
             _ => false,
         };

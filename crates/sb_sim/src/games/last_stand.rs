@@ -5,7 +5,6 @@
 //! sort, kit sans dash ni bunnyhop ni accroche au plafond, plateforme qui rétrécit par paliers
 //! avec son annonce, élimination sous le bas du cadre, classement sans égalité, mort subite (son
 //! multiplicateur seulement : il ne s'appliquera qu'avec les coups, tâche 12), somme et vues.
-//! La charge vient avec la tâche 15.
 //!
 //! Tâche 12, les coups (critères 10 à 12, 17 et 19, et l'application du multiplicateur du
 //! critère 7) :
@@ -86,8 +85,9 @@
 //!   flanc entre-temps, elle agit dès le pas du palier. Le double saut reste disponible : (H)
 //!   l'accroche le recharge à toute hauteur, comme tout contact avec un mur dans le kit.
 //! - (H) Rien d'autre n'agit pendant l'accroche : Action, parade et direction sont ignorées, sans
-//!   mémoire. Un coup ou une parade commencés avant l'accroche vont à leur terme (leur
-//!   déplacement est libre, critères 10 et 15) ; pendant une parade ratée, Saut est ignoré aussi.
+//!   mémoire. Un coup déjà parti, un coup dont Action est relâchée ou une parade commencés avant
+//!   l'accroche vont à leur terme (leur déplacement est libre, critères 10 et 15) ; un coup dont
+//!   Action est tenue est perdu (tâche 15) ; pendant une parade ratée, Saut est ignoré aussi.
 //! - Pas d'accroche pendant les 30 pas qui suivent un coup reçu (101 à 130 pour un coup au pas
 //!   100), (H) ni après un coup renvoyé par une parade.
 //! - Tout coup reçu décroche (P), projection normale ; (H) une projection renvoyée par une parade
@@ -98,6 +98,35 @@
 //! - (H) Une seule accroche par passage en l'air, sans quoi un joueur qui lâche se raccrocherait
 //!   aussitôt : elle se recharge en se posant sur la plateforme et à chaque coup reçu.
 //! - Un joueur accroché n'est pas sur la plateforme : sa dernière sortie ne change pas.
+//!
+//! Tâche 15, le coup chargé (critères 13 et 14, et sa part des critères 7 et 16) :
+//! - Action pressée au pas 100 et encore tenue (`held`) à la fin de la préparation : le coup
+//!   attend. Relâchée au pas 120 (20 pas tenus) : préparation aux pas 100 à 105, charge aux pas
+//!   106 à 119, actif aux pas 120 à 123, récupération aux pas 124 à 135. Il ne part jamais tout
+//!   seul : il est actif au pas où Action n'est plus tenue, aussi tard soit-il.
+//! - Multiplicateur de la projection : 1 000 + 800 × (pas tenus − 6) / 30 millièmes, à l'entier
+//!   inférieur, 1 000 jusqu'à 6 pas tenus, 1 800 à partir de 36. Il se multiplie avec celui de la
+//!   mort subite (P), projection renvoyée par une parade comprise.
+//! - Tenue sans interruption depuis l'appui : `pressed` sans `held` donne un coup non chargé ; (H)
+//!   relâchée puis pressée de nouveau pendant la préparation aussi, le relâchement compte. (H) Un
+//!   nouvel appui dit qu'elle a été relâchée, même entre deux pas (ADR 0006 section 2) : pendant
+//!   la charge, le coup part à ce pas, avec les pas tenus jusque-là. Le nouvel appui lui-même est
+//!   ignoré, sans mémoire.
+//! - Pendant la charge (pas 106 à 119, ni la préparation, ni le pas du relâchement), le joueur
+//!   avance à 270 px/s au plus, au sol comme en l'air. Au sol, le kit freine (4 000 px/s²,
+//!   direction tenue) ; en l'air, 135 px/s par pas, (H) dès le pas d'un saut mural compris, dont
+//!   les 8 images ignorent toujours les directions. Les sauts gardent leur hauteur. Aucune
+//!   glissade ne commence, et (H) celle qui est en cours finit au premier pas de la charge.
+//! - Coup reçu, élimination : la charge s'arrête, sans coup. (H) Une parade pressée pendant la
+//!   charge est ignorée, sans mémoire.
+//! - (H) Accroche au rebord : à la fin de la préparation comme pendant la charge, un joueur
+//!   accroché dont Action est toujours tenue perd son coup et redevient neutre : le coup ne part
+//!   jamais tant qu'elle est tenue. Le relâchement compte, accroché ou non : pendant la
+//!   préparation, le coup part au pas 106 sans charge ; au pas même de l'accroche, il part à ce
+//!   pas. Accroché pendant sa préparation mais plus à sa fin (remontée, palier), le joueur charge
+//!   comme d'habitude, tous ses pas tenus comptés.
+//! - (H) La direction du coup reste celle de l'appui : un coup vers le bas chargé en l'air reste
+//!   un coup vers le bas s'il est relâché au sol.
 //!
 //! Cadre (Tom, 21/12, T7) : 1 676 × 943 px de simulation. Plateforme de départ de 1 400 px de
 //! large et 16 px d'épaisseur, centrée en x, dessus à 560 px (Hugo, 20/12, réponse 18). Rien
@@ -115,7 +144,9 @@
 //! corps reçoit `prev_pos = pos` ; sinon, la plateforme de ce pas (le palier dû à ce pas, avant
 //! tout déplacement) ; chaque joueur en jeu, dans l'ordre des emplacements, entrée filtrée
 //! (Défense retirée : pas de dash ; entrée vide pendant la perte de contrôle et la parade ratée)
-//! puis kit contre la seule plateforme, la sortie de la plateforme s'il l'a quittée à ce pas, et
+//! et réglage du kit (contrôle en l'air coupé, demi-vitesse), calculés depuis l'état sauvegardé et
+//! l'entrée du pas, puis kit contre la seule plateforme, la sortie de la plateforme s'il l'a
+//! quittée à ce pas, et
 //! l'accroche au rebord ; un accroché lâche d'abord s'il le doit, sinon il ne bouge pas ; un éliminé garde son corps figé ; puis les actions de chaque joueur en jeu (fin des actions
 //! minutées, nouvelle parade ou nouveau coup) ; puis les coups et les parades, résolus pour tous
 //! à la fois ; puis les éliminations de ce pas, toutes à la fois, avec leurs poussées ; puis la
@@ -154,12 +185,21 @@ use alloc::vec::Vec;
 const PX: i32 = UNITS_PER_PIXEL;
 
 /// Kit values of Last Stand (spec 006 criterion 3, T1 decided by Tom on 21/12): no bunnyhop,
-/// no hang under the platform; the full running speed (no charge yet, task 15). The dash is cut
-/// by filtering Defense, not here; the coyote time stays at 5 steps.
+/// no hang under the platform; the full running speed. The dash is cut by filtering Defense, not
+/// here; the coyote time stays at 5 steps.
 const LAST_STAND_TUNING: KitTuning = KitTuning {
     bunnyhop: false,
     ceiling_hang: false,
     ..SHEET_TUNING
+};
+
+/// Kit values during a charge (criterion 14): half of the running speed, 270 px/s, on the ground
+/// as in the air, where a greater speed is braked down to it; no ground slide.
+const CHARGING_TUNING: KitTuning = KitTuning {
+    run_speed_percent: 50,
+    air_excess_kept: false,
+    ground_slide: false,
+    ..LAST_STAND_TUNING
 };
 
 /// x of the middle of the frame, where the platform is centred: 838 px.
@@ -245,9 +285,12 @@ const UP_OUT: i32 = 200 * PX;
 /// Knockback of the strike down: 800 px/s downwards, no horizontal speed.
 const DOWN_DOWN: i32 = 800 * PX;
 
-/// Multiplier of a strike that is not charged, in thousandths. The charge (task 15, criterion
-/// 13) gives 1 000 to 1 800 instead; both multipliers multiply (P, criterion 7).
+/// Multiplier of a strike that is not charged, in thousandths. The charge (criterion 13) adds up
+/// to 800 to it over the 30 steps that follow the preparation, up to 36 steps held (0.6 s); it
+/// multiplies with the sudden death (P, criterion 7).
 const UNCHARGED_PERMILLE: u32 = 1000;
+const CHARGE_BONUS_PERMILLE: u32 = 800;
+const CHARGE_STEPS: u32 = 30;
 
 /// Guard against an overflow of the kit (`integrate_axis` holds up to 2^30 units per second):
 /// each component of a knockback is capped at 2^29 units per second, 2 097 152 px/s. Not a
@@ -297,6 +340,9 @@ pub enum ContenderAction {
     Parry = 4,
     /// Missed parry, 18 steps without moving (criterion 15): 107 to 124.
     ParryMissed = 5,
+    /// Charge, between `Preparation` and `Active`, as long as Action is held (criterion 13):
+    /// 106 to 119 for a strike pressed at step 100 and released at step 120.
+    Charging = 6,
 }
 
 /// The three strikes, by the vertical direction held at the press (criterion 11). Numbers never
@@ -371,6 +417,11 @@ pub struct ContenderView {
     pub action_since: u32,
     /// The strike in progress, or the last one: kept until the next press (criterion 11).
     pub strike: Strike,
+    /// Steps during which Action was held without a break since the press of that strike, the
+    /// step of the press included (criterion 13): 20 for a press at step 100 released at step
+    /// 120, 0 for a press released before its step. It goes on after 36, the full charge; kept
+    /// until the next strike. The charge is in progress when `action` is `Charging`.
+    pub held_steps: u32,
     /// Steps of loss of control to come (criterion 12): 18 at the end of the step of a hit
     /// received, lowered by 1 at the end of each step that follows; the player does nothing at a
     /// step that starts with it above 0 (101 to 118 for a hit at step 100).
@@ -423,9 +474,11 @@ struct Contender {
     action: ContenderAction,
     action_since: u32,
     /// Last step of the current timed action (`Preparation`, `Active`, `Recovery`): the next
-    /// step starts the following one. 0 in `Neutral`.
+    /// step starts the following one. 0 in `Neutral` and in `Charging`, which have none.
     action_end: u32,
     strike: Strike,
+    /// As in `ContenderView`.
+    held_steps: u32,
     /// Targets already touched by the current strike, one bit per slot: a strike touches each
     /// one once (criterion 10). Back to 0 at each press.
     struck: u8,
@@ -518,6 +571,7 @@ impl LastStand {
                 action_since: 0,
                 action_end: 0,
                 strike: Strike::Normal,
+                held_steps: 0,
                 struck: 0,
                 knocked_left: 0,
                 hit_at: 0,
@@ -562,6 +616,7 @@ impl LastStand {
             action_since,
             action_end: _,
             strike,
+            held_steps,
             struck: _,
             knocked_left,
             hit_at,
@@ -578,6 +633,7 @@ impl LastStand {
             action,
             action_since,
             strike,
+            held_steps,
             knocked_left,
             hit_at,
             hit_by,
@@ -757,7 +813,7 @@ impl LastStand {
                 attacker.strike,
                 attacker.body.facing,
                 permille,
-                UNCHARGED_PERMILLE,
+                charge_permille(attacker.held_steps),
             );
         }
         // Write. A parried contact is the contact of the strike with that target too: it never
@@ -886,13 +942,20 @@ impl MiniGame for LastStand {
             } else if missed {
                 (StepInput::default(), LAST_STAND_TUNING)
             } else {
-                // Defense does nothing (criterion 3): the kit never starts a dash.
+                // Defense does nothing (criterion 3): the kit never starts a dash. Half speed at
+                // the steps of a charge (criterion 14), read here from the state and the input of
+                // this step: neither the preparation nor the step of the release.
+                let tuning = if c.charges(input.action, step) {
+                    CHARGING_TUNING
+                } else {
+                    LAST_STAND_TUNING
+                };
                 (
                     StepInput {
                         defense: Button::default(),
                         ..*input
                     },
-                    LAST_STAND_TUNING,
+                    tuning,
                 )
             };
             if shrinks {
@@ -960,13 +1023,31 @@ impl MiniGame for LastStand {
 
 impl Contender {
     /// The actions of a step, once everyone has moved: end of a timed action, new strike
-    /// (criteria 10 and 11). `knocked`: the step started in the loss of control (criterion 12).
+    /// (criteria 10 and 11), charge (criterion 13). `knocked`: the step started in the loss of
+    /// control (criterion 12).
     fn act(&mut self, input: &StepInput, knocked: bool, step: u32) {
+        let held = self.still_holds(input.action, step);
+        if held {
+            self.held_steps += 1;
+        }
         // The step after the last one of a timed action starts the next one.
         if step > self.action_end {
             match self.action {
-                // (Task 15: a charged strike, Action still held, waits here for the release.)
-                ContenderAction::Preparation => {
+                // Action still held: the strike waits, however long (criterion 13). It is active
+                // at the step where Action is no longer held. (H) A player hanging from the ledge
+                // cannot charge: the strike is lost.
+                ContenderAction::Preparation | ContenderAction::Charging
+                    if held && self.ledge_since != 0 =>
+                {
+                    self.set_neutral(step);
+                }
+                ContenderAction::Preparation if held => {
+                    self.action = ContenderAction::Charging;
+                    self.action_since = step;
+                    self.action_end = 0;
+                }
+                ContenderAction::Charging if held => {}
+                ContenderAction::Preparation | ContenderAction::Charging => {
                     self.begin(ContenderAction::Active, step, ACTIVE_STEPS);
                 }
                 ContenderAction::Active => {
@@ -1003,9 +1084,30 @@ impl Contender {
                 Vertical::Down if !self.body.on_ground => Strike::Down,
                 Vertical::Down | Vertical::None => Strike::Normal,
             };
+            self.held_steps = u32::from(input.action.held);
             self.struck = 0;
             self.begin(ContenderAction::Preparation, step, PREPARATION_STEPS);
         }
+    }
+
+    /// Action, read as `action` at `step`, is held without a break since the press of the strike
+    /// in preparation or in charge (criterion 13), hanging from the ledge or not. (H) A new press
+    /// means that it was let go, even between two steps (ADR 0006 section 2).
+    fn still_holds(&self, action: Button, step: u32) -> bool {
+        action.held
+            && !action.pressed
+            && match self.action {
+                ContenderAction::Preparation => self.held_steps == step - self.action_since,
+                ContenderAction::Charging => true,
+                _ => false,
+            }
+    }
+
+    /// `step` is a step of a charge (criterion 14): the 6 steps of preparation are over and
+    /// Action is still held. Read before the moves; `act` says the same after them, unless the
+    /// player then hangs from the ledge.
+    fn charges(&self, action: Button, step: u32) -> bool {
+        step > self.action_end && self.still_holds(action, step)
     }
 
     /// In its parry window and facing `attacker` (criterion 16: no parry from behind): the
@@ -1063,7 +1165,8 @@ impl Contender {
     /// from before is dropped: a jump in the buffer, a coyote time, the reduced gravity, the 8
     /// images of a wall jump. The double jump is recharged, as by any wall contact of the kit,
     /// whatever the height (the kit only sees a contact along the 16 px of the flank). The kit
-    /// has no pose for it: `Fall`; Godot draws the hang from the view.
+    /// has no pose for it: `Fall`; Godot draws the hang from the view. (H) The action in progress
+    /// goes on: `act` says what becomes of a strike whose Action is held.
     fn grab_ledge(&mut self, side: LedgeSide, obstacles: &Obstacles, step: u32) {
         let platform = &obstacles.solids[0];
         let body = &mut self.body;
@@ -1121,9 +1224,9 @@ impl Contender {
     /// At the step where the platform shrinks, before the move: a climb still straight up under
     /// the underside (`climb`) has lost the flank whose contact would give the direction back,
     /// so it gets it back at this very step. (H) No field tells such a climb from a real wall
-    /// jump, but their speed does: no horizontal speed for the climb, 600 px/s kept during all
-    /// its images for the wall jump, which a collision ends in the kit at the step that stops
-    /// it. The wall jump goes on.
+    /// jump, but their speed does: no horizontal speed for the climb; for the wall jump, 600 px/s
+    /// kept during all its images, or braked down to 270 px/s, never less, during a charge, until
+    /// a collision, which ends it in the kit at the step that stops it. The wall jump goes on.
     fn end_straight_climb(&mut self) {
         if self.body.vel.x == 0 {
             self.body.wall_jump_left = 0;
@@ -1218,6 +1321,7 @@ impl Contender {
             action_since,
             action_end,
             strike,
+            held_steps,
             struck,
             knocked_left,
             hit_at,
@@ -1235,6 +1339,7 @@ impl Contender {
         sum.write_u32(*action_since);
         sum.write_u32(*action_end);
         sum.write_u8(*strike as u8);
+        sum.write_u32(*held_steps);
         sum.write_u8(*struck);
         sum.write_u8(*knocked_left);
         sum.write_u32(*hit_at);
@@ -1248,6 +1353,16 @@ impl Contender {
 /// Bit of `slot` in a set of slots.
 fn bit(slot: usize) -> u8 {
     1 << slot
+}
+
+/// Multiplier of the knockback of a strike whose Action was held `held_steps` steps (criterion
+/// 13), in thousandths: 1 000 up to 6 steps, then 1 000 + 800 × (steps held − 6) / 30, rounded
+/// down, 1 800 from 36 steps on.
+fn charge_permille(held_steps: u32) -> u32 {
+    let charged = held_steps
+        .saturating_sub(PREPARATION_STEPS)
+        .min(CHARGE_STEPS);
+    UNCHARGED_PERMILLE + CHARGE_BONUS_PERMILLE * charged / CHARGE_STEPS
 }
 
 /// Knockback of `strike` given by an attacker facing `facing` (criterion 12), multiplied by
