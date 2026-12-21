@@ -718,17 +718,76 @@ impl SimDisplay {
         due
     }
 
-    /// Fin de manche et départ de manche : `round_end` (passage de combat ou arrêt sur image à
-    /// neutre ou fini) et `round_start` (passage de neutre à combat, la première manche
-    /// comprise), chacun vrai une seule fois par événement. Lu une fois par image. Le neutre ne
-    /// dure que 24 pas : il n'y a pas de décompte.
+    /// Sons du match, chacun vrai une seule fois par événement : `round_end` (passage de combat
+    /// ou arrêt sur image à neutre ou fini), `round_start` (passage de neutre à combat, la
+    /// première manche comprise), `ready` (début d'un neutre), `sudden_death` (première vue de la
+    /// mort subite) et `over` (le match est fini). Lu une fois par image. Le neutre ne dure que
+    /// 24 pas : il n'y a pas de décompte.
     #[func]
     fn take_match_sounds(&mut self) -> VarDictionary {
-        let (end, start) = self.host.take_match_sounds();
+        let due = self.host.take_match_sounds();
         let mut d = VarDictionary::new();
-        d.set("round_end", end);
-        d.set("round_start", start);
+        d.set("round_end", due.round_end);
+        d.set("round_start", due.round_start);
+        d.set("ready", due.ready);
+        d.set("sudden_death", due.sudden_death);
+        d.set("over", due.over);
         d
+    }
+
+    /// Vrai une seule fois par double saut du joueur `slot` (pose `DoubleJump`).
+    #[func]
+    fn take_double_jump_sound(&mut self, slot: i64) -> bool {
+        self.take_player_sound(slot, view::double_jump_signal, |m| &mut m.double_jump)
+    }
+
+    /// Vrai une seule fois par saut mural du joueur `slot` (pose `WallJump`).
+    #[func]
+    fn take_wall_jump_sound(&mut self, slot: i64) -> bool {
+        self.take_player_sound(slot, view::wall_jump_signal, |m| &mut m.wall_jump)
+    }
+
+    /// Vrai une seule fois par glissade du joueur `slot` (début de la pose `Slide`).
+    #[func]
+    fn take_slide_sound(&mut self, slot: i64) -> bool {
+        self.take_player_sound(slot, view::slide_signal, |m| &mut m.slide)
+    }
+
+    /// Vrai une seule fois par pas de course du joueur `slot` : un par contact de pied du cycle
+    /// de course (toutes les 12 images de simulation en courant), même règle que les autres sons.
+    #[func]
+    fn take_footstep_sound(&mut self, slot: i64) -> bool {
+        let step = self.game().map_or(0, |g| g.step());
+        self.take_player_sound(
+            slot,
+            |v| view::footstep_signal(v, step),
+            |m| &mut m.footstep,
+        )
+    }
+
+    /// Vrai une seule fois par coup de sabre du joueur `slot` (début de l'action `Active`).
+    #[func]
+    fn take_attack_sound(&mut self, slot: i64) -> bool {
+        self.take_fighter_sound(slot, view::attack_signal, |m| &mut m.attack)
+    }
+
+    /// Vrai une seule fois par parade dans le vide du joueur `slot` (début de `ParryMissed`).
+    #[func]
+    fn take_parry_missed_sound(&mut self, slot: i64) -> bool {
+        self.take_fighter_sound(slot, view::parry_missed_signal, |m| &mut m.parry_missed)
+    }
+
+    /// Vrai une seule fois par choc de lames vu par le joueur `slot` (`clashed_at`). Les deux
+    /// combattants portent le même choc : Godot ne joue qu'un son si l'un des deux répond vrai.
+    #[func]
+    fn take_clash_sound(&mut self, slot: i64) -> bool {
+        self.take_fighter_sound(slot, view::clash_signal, |m| &mut m.clash)
+    }
+
+    /// Vrai une seule fois par étourdissement du joueur `slot` (début de `Stunned`).
+    #[func]
+    fn take_stunned_sound(&mut self, slot: i64) -> bool {
+        self.take_fighter_sound(slot, view::stunned_signal, |m| &mut m.stunned)
     }
 
     /// Cadre de l'arène (zone que la caméra peut montrer), en px de simulation.
