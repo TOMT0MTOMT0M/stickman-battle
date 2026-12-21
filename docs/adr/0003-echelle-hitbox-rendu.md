@@ -25,6 +25,7 @@ Le « 1920 × 1080 » des fiches désigne la taille de l'écran, pas celle de l'
 ## Point tranché
 
 - **Dash** : tranché par Hugo le 17 décembre 2026. Le dash garde la même boîte que debout (28 × 96) ; il est plus dur à toucher seulement parce qu'il va vite. La règle « ce qu'on voit est ce qui compte » impose donc de limiter l'inclinaison du dessin pendant le dash pour que le corps reste dans la boîte.
+- **Modifié par l'ADR 0019 (Tom, 21/12)** : pendant le mouvement, hors Sabre, le dessin peut sortir de la boîte (boîte élargie à 96 px de large) ; la boîte de collision ne change pas. Au Sabre, la boîte reste stricte.
 
 ## Alternatives écartées
 
