@@ -1,7 +1,7 @@
 extends "res://menus/menu_screen.gd"
 ## Main menu (mock-up 10, spec 008 task 15). Five entries; the selected one is bigger and white
 ## (the theme gives the white and the left bar). Play online opens the provisional launch screen,
-## the four others open "coming soon" with their name. The mouse over an entry selects it (gives
+## the three others (solo, profile, pass) open "coming soon" with their name, options opens the options. The mouse over an entry selects it (gives
 ## it the focus): one look for mouse, keyboard and gamepad.
 
 const MenuTheme := preload("res://menus/menu_theme.gd")
@@ -18,7 +18,7 @@ const ENTRIES := {
 	&"Solo": [&"coming_soon", {"section": "MAIN_SOLO"}],
 	&"Profile": [&"coming_soon", {"section": "MAIN_PROFILE"}],
 	&"Pass": [&"coming_soon", {"section": "MAIN_PASS"}],
-	&"Options": [&"coming_soon", {"section": "MAIN_OPTIONS"}],
+	&"Options": [&"options", {}],
 }
 
 @onready var _list: VBoxContainer = $List

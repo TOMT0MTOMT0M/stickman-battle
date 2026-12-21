@@ -8,8 +8,9 @@ const MenuScreens := preload("res://menus/menu_screens.gd")
 const MenuScreen := preload("res://menus/menu_screen.gd")
 
 ## One setting for the edges of every screen (criterion 7): true = the focus wraps from the last
-## control to the first and back, false = it stops. It governs the arrows, the D-pad and Tab. PROVISIONAL, the value waits for Hugo (H3).
-const WRAP_FOCUS := false
+## control to the first and back, false = it stops. It governs the arrows, the D-pad and Tab.
+## True: the lists wrap (Hugo, 20/12, answer 55; spec 008, criterion 7).
+const WRAP_FOCUS := true
 
 signal changed
 

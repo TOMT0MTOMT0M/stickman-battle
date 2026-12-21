@@ -176,14 +176,34 @@ msgstr "Adresses de tous les joueurs, dans l'ordre des emplacements, séparées 
 msgid "ROOM_UDP_PEERS_HINT"
 msgstr "127.0.0.1:47200,127.0.0.1:47201"
 
-# Menu de partie provisoire (tâche 8) : son contenu réel attend Hugo (H5).
+# Menu de partie (tâches 8 et 19) : entrées de Hugo (réponses 57 et 59), textes à valider.
 #. PROVISOIRE
 msgid "IN_GAME_TITLE"
 msgstr "MENU DE PARTIE"
 
 #. PROVISOIRE
-msgid "IN_GAME_SUBTITLE"
-msgstr "Provisoire. La partie continue pendant ce menu."
+msgid "IN_GAME_RUNNING"
+msgstr "La partie continue pendant ce menu."
+
+#. PROVISOIRE
+msgid "IN_GAME_PAUSED"
+msgstr "La partie est en pause."
+
+#. PROVISOIRE
+msgid "QUIT_CONFIRM_TITLE"
+msgstr "QUITTER LA PARTIE ?"
+
+#. PROVISOIRE
+msgid "QUIT_CONFIRM_TEXT"
+msgstr "Tu quittes la partie tout de suite."
+
+#. PROVISOIRE
+msgid "QUIT_CONFIRM_STAY"
+msgstr "NON, RESTER"
+
+#. PROVISOIRE
+msgid "QUIT_CONFIRM_LEAVE"
+msgstr "OUI, QUITTER"
 
 #. PROVISOIRE
 msgid "IN_GAME_RESUME"
@@ -203,6 +223,10 @@ msgstr "RETOUR"
 #. PROVISOIRE
 msgid "HELP_CHOOSE"
 msgstr "CHOISIR"
+
+#. PROVISOIRE
+msgid "HELP_CHANGE"
+msgstr "CHANGER"
 
 #. PROVISOIRE
 msgid "HELP_FIELD"
@@ -225,6 +249,9 @@ msgstr "Échap"
 
 msgid "HELP_KEY_UP_DOWN"
 msgstr "Haut/Bas"
+
+msgid "HELP_KEY_LEFT_RIGHT"
+msgstr "Gauche/Droite"
 
 msgid "HELP_KEY_PASTE"
 msgstr "Ctrl+V"
@@ -250,3 +277,73 @@ msgstr "LA PARTIE S'EST ARRÊTÉE"
 #. PROVISOIRE
 msgid "GAME_OVER_BACK"
 msgstr "RETOUR AU MENU"
+
+# Options (tâche 18, première tranche : Son et Image). Les noms des rubriques et des réglages
+# viennent de Hugo (réponse 67) ; les autres mots sont provisoires.
+msgid "OPT_SOUND"
+msgstr "SON"
+
+msgid "OPT_IMAGE"
+msgstr "IMAGE"
+
+#. PROVISOIRE
+msgid "OPT_RESET"
+msgstr "RÉINITIALISER"
+
+#. PROVISOIRE
+msgid "OPT_RESET_DONE"
+msgstr "Les réglages sont revenus à leurs valeurs d'origine."
+
+#. PROVISOIRE
+msgid "OPT_SUB"
+msgstr "Tout s'applique tout de suite."
+
+#. PROVISOIRE
+msgid "OPT_SOUND_SUB"
+msgstr "À 0 %, le son est coupé."
+
+#. PROVISOIRE
+msgid "OPT_IMAGE_SUB"
+msgstr "La taille de la fenêtre se règle hors du plein écran. La simulation reste à 60 pas par seconde."
+
+msgid "OPT_VOLUME_MASTER"
+msgstr "VOLUME GÉNÉRAL"
+
+msgid "OPT_VOLUME_MUSIC"
+msgstr "MUSIQUE"
+
+msgid "OPT_VOLUME_EFFECTS"
+msgstr "EFFETS"
+
+msgid "OPT_VOLUME_ANNOUNCER"
+msgstr "ANNONCEUR"
+
+msgid "OPT_FULLSCREEN"
+msgstr "PLEIN ÉCRAN"
+
+msgid "OPT_RESOLUTION"
+msgstr "RÉSOLUTION"
+
+msgid "OPT_VSYNC"
+msgstr "SYNCHRO VERTICALE"
+
+msgid "OPT_FPS_LIMIT"
+msgstr "LIMITE DE FPS"
+
+msgid "OPT_SHOW_FPS"
+msgstr "AFFICHER LES FPS"
+
+msgid "OPT_SHOW_PING"
+msgstr "AFFICHER LE PING"
+
+#. PROVISOIRE
+msgid "OPT_ON"
+msgstr "OUI"
+
+#. PROVISOIRE
+msgid "OPT_OFF"
+msgstr "NON"
+
+#. PROVISOIRE
+msgid "OPT_FPS_NONE"
+msgstr "SANS LIMITE"

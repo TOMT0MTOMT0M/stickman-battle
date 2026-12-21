@@ -1474,6 +1474,30 @@ mod tests {
         assert!(host.game().is_none());
     }
 
+    /// Spec 008, critère 29 : en ligne le menu n'arrête jamais la partie.
+    #[test]
+    fn an_open_menu_never_pauses_an_online_game() {
+        let pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        let Pair {
+            link,
+            loops: [a, mut b],
+            ..
+        } = pair;
+        let mut host = Host::default();
+        host.start_online(a).unwrap();
+        host.set_menu_open(true);
+        assert!(!host.can_pause() && !host.is_paused());
+        for _ in 0..60 {
+            host.update(STEP, StepInput::default).unwrap();
+            b.run_frame(STEP, StepInput::default).unwrap();
+            link.next_tour();
+        }
+        assert!(
+            host.game().unwrap().step() > 30,
+            "the duel goes on behind the menu"
+        );
+    }
+
     #[test]
     fn the_host_accepts_a_new_game_once_the_duel_is_over() {
         let duel = DuelSettings {

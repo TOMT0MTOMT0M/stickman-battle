@@ -1,0 +1,444 @@
+extends Node
+## Réglages du joueur (spec 008, tâche 18, première tranche : Son et Image). Autoload : il est lu
+## au démarrage avec ou sans menus. Aucune règle de jeu ici : seulement les bus audio, la fenêtre
+## et la limite d'images. La simulation reste à 60 pas par seconde quoi qu'il arrive (elle
+## accumule le temps écoulé, voir `host.rs`).
+##
+## Stockage : un `ConfigFile` dans `user://settings.cfg`. Fichier absent, abîmé ou valeur hors
+## bornes : valeur par défaut, sans plantage. Les valeurs par défaut donnent le jeu d'avant les
+## options (volumes à 100 %, plein écran fenêtré, synchronisation verticale, pas de limite).
+## En `--headless` rien ne touche à la fenêtre, rien ne s'écrit et le vrai fichier n'est pas lu
+## (les réglages d'un PC n'influencent pas les tests).
+##
+## Arguments de lancement : `--windowed` (et les autres arguments de fenêtre), `--disable-vsync` et
+## `--max-fps` gagnent sur l'option enregistrée tant que le joueur ne change pas lui-même ce
+## réglage. L'option montre alors l'état réel, et cet état imposé n'est jamais écrit dans le
+## fichier : on écrit ce que le joueur a choisi (`_stored`), pas ce que l'argument a imposé.
+
+const DEFAULT_PATH := "user://settings.cfg"
+
+## Une valeur a changé (menu, F11, réinitialisation).
+signal changed(key: StringName)
+
+## Les bus audio réglés par les volumes (default_bus_layout.tres).
+const BUSES := {
+	&"volume_master": &"Master",
+	&"volume_music": &"Musique",
+	&"volume_effects": &"Effets",
+	&"volume_announcer": &"Annonceur",
+}
+const VOLUME_STEP := 10
+## Limites d'images proposées, 0 = sans limite.
+const FPS_LIMITS := [30, 60, 120, 144, 240, 0]
+## Tailles de fenêtre proposées ; seules celles qui tiennent sur l'écran sont montrées.
+const RESOLUTIONS := [
+	Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1366, 768), Vector2i(1600, 900),
+	Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160),
+]
+
+## Clé -> [section du fichier, nom dans le fichier, valeur par défaut]. L'ordre est celui du
+## fichier.
+const FIELDS := {
+	&"volume_master": ["sound", "master", 100],
+	&"volume_music": ["sound", "music", 100],
+	&"volume_effects": ["sound", "effects", 100],
+	&"volume_announcer": ["sound", "announcer", 100],
+	&"fullscreen": ["image", "fullscreen", true],
+	&"resolution": ["image", "resolution", Vector2i(1920, 1080)],
+	&"vsync": ["image", "vsync", true],
+	&"fps_limit": ["image", "fps_limit", 0],
+	&"show_fps": ["image", "show_fps", false],
+	&"show_ping": ["image", "show_ping", true],
+}
+
+## Fichier lu et écrit. Les tests le changent (`use_test_path`) : jamais le vrai fichier.
+var path := DEFAULT_PATH
+## Faux : rien n'est écrit (par défaut en `--headless`).
+var writes_enabled := true
+## Faux : la fenêtre, la synchronisation verticale et la limite d'images ne sont pas touchées
+## (par défaut en `--headless`, et pour la fenêtre quand un argument de lancement la décide).
+var video_enabled := true
+## Vrai quand la fenêtre peut suivre l'option : un fichier a été lu et aucun argument de lancement
+## ne décide de la fenêtre, ou le joueur vient de la changer lui-même. Sans fichier, la fenêtre
+## reste ce que le projet et les arguments ont fait.
+var _window_free := false
+## Taille de l'écran utilisable, fixée par les tests ; (0, 0) = la lire sur l'écran.
+var screen_size_override := Vector2i.ZERO
+## Tests : la taille de la fenêtre lancée, sans fenêtre.
+var window_size_override := Vector2i.ZERO
+
+## Ce qui est affiché et appliqué.
+var _values := {}
+## Ce qui s'écrit dans le fichier : la valeur du joueur, jamais un état imposé par un argument.
+var _stored := {}
+## Réglages dont la valeur affichée vient d'un argument de lancement.
+var _imposed := {}
+## Place que prend la barre de titre autour d'une fenêtre, en px, pour ne proposer que des tailles
+## dont la barre reste visible. Mesurée sur la vraie fenêtre une fois en mode fenêtre ; les tests
+## la fixent.
+var decoration := Vector2i(0, 48)
+
+
+func _ready() -> void:
+	var headless := DisplayServer.get_name() == "headless"
+	writes_enabled = not headless
+	video_enabled = not headless
+	var had_file := false
+	if headless:
+		reset_values()
+	else:
+		had_file = FileAccess.file_exists(path)
+		load_file()
+	var actual := {}
+	if video_enabled:
+		actual = {
+			"fullscreen": get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN],
+			"vsync": DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED,
+			"fps_limit": Engine.max_fps,
+		}
+	var args := OS.get_cmdline_args()
+	if video_enabled:
+		args.append_array(args_seen_in_state(actual,
+				int(ProjectSettings.get_setting("application/run/max_fps", 0)),
+				int(ProjectSettings.get_setting("display/window/vsync/vsync_mode", 1)) != 0,
+				int(ProjectSettings.get_setting("display/window/size/mode", 0)) >= Window.MODE_FULLSCREEN))
+	start_with(args, had_file, actual)
+	apply_all()
+
+
+## Décide ce que les arguments de lancement imposent. `actual` : l'état réel au lancement
+## (`fullscreen`, `vsync`, `fps_limit`), vide quand on ne lit rien (tests, `--headless`). Ne touche
+## ni la fenêtre ni le moteur.
+func start_with(args: PackedStringArray, had_file: bool, actual: Dictionary) -> void:
+	_imposed.clear()
+	for key in imposed_keys(args):
+		_imposed[key] = true
+		if actual.has(key):
+			var value = actual[key]
+			# Une limite hors de la liste (`--max-fps=45`) se montre comme « sans limite » :
+			# l'état réel reste celui de l'argument, il n'est pas dans la liste du menu.
+			_values[key] = value if key != &"fps_limit" or value in FPS_LIMITS else 0
+	_window_free = had_file and not launch_decides_window(args)
+
+
+## Godot retire ses propres arguments (`--max-fps`, `--disable-vsync`, `--windowed`) de
+## `OS.get_cmdline_args()` : on les reconnaît à un état qui n'est pas celui du projet.
+static func args_seen_in_state(actual: Dictionary, project_fps: int, project_vsync: bool,
+		project_fullscreen: bool) -> PackedStringArray:
+	var out := PackedStringArray()
+	if actual["fps_limit"] != project_fps:
+		out.append("--max-fps")
+	if project_vsync and not actual["vsync"]:
+		out.append("--disable-vsync")
+	if actual["fullscreen"] != project_fullscreen:
+		out.append("--fullscreen" if actual["fullscreen"] else "--windowed")
+	return out
+
+
+## Les réglages que les arguments de lancement décident.
+static func imposed_keys(args: PackedStringArray) -> Array[StringName]:
+	var out: Array[StringName] = []
+	if launch_decides_window(args):
+		out.append(&"fullscreen")
+	if "--disable-vsync" in args:
+		out.append(&"vsync")
+	for arg in args:
+		if arg == "--max-fps" or arg.begins_with("--max-fps="):
+			out.append(&"fps_limit")
+			break
+	return out
+
+
+## Vrai si la valeur affichée de `key` vient d'un argument de lancement (pas encore changée par
+## le joueur).
+func is_imposed(key: StringName) -> bool:
+	return _imposed.has(key)
+
+
+## Vrai si la fenêtre suit l'option enregistrée (faux : un argument de lancement la décide, ou
+## aucun fichier n'a été lu, et le joueur ne l'a pas encore changée).
+func window_follows_option() -> bool:
+	return _window_free
+
+
+## Vrai si un argument de lancement de Godot décide de la fenêtre.
+static func launch_decides_window(args: PackedStringArray) -> bool:
+	for arg in args:
+		if arg in ["--windowed", "-w", "--fullscreen", "-f", "--maximized", "-m", "--minimized", "--resolution", "--position"]:
+			return true
+		if arg.begins_with("--resolution=") or arg.begins_with("--position="):
+			return true
+	return false
+
+
+## --- Lecture et écriture ---
+
+## Les tests : un fichier à eux, des valeurs par défaut, des écritures permises, la fenêtre
+## intacte.
+func use_test_path(test_path: String) -> void:
+	assert(test_path != DEFAULT_PATH, "a test must never use the real settings file")
+	path = test_path
+	decoration = Vector2i.ZERO
+	writes_enabled = true
+	video_enabled = false
+	_window_free = false
+	reset_values()
+
+
+## Remet les valeurs par défaut en mémoire et les applique (sans rien écrire).
+func reset_values() -> void:
+	_imposed.clear()
+	_values.clear()
+	for key in FIELDS:
+		_values[key] = FIELDS[key][2]
+	_stored = _values.duplicate()
+	apply_all()
+
+
+## Lit le fichier. Un fichier absent ou abîmé laisse les valeurs par défaut ; une valeur hors
+## bornes ou d'un mauvais type revient à la sienne.
+func load_file() -> void:
+	_values.clear()
+	for key in FIELDS:
+		_values[key] = FIELDS[key][2]
+	_stored = _values.duplicate()
+	if not FileAccess.file_exists(path):
+		return
+	var bytes := FileAccess.get_file_as_bytes(path)
+	# Du texte simple seulement (ASCII, sans octet de contrôle) : sinon le décodage et ConfigFile
+	# écriraient des erreurs sur un fichier abîmé.
+	for code in bytes:
+		if code > 126 or code < 9 or (code > 13 and code < 32):
+			return
+	var text := bytes.get_string_from_ascii()
+	# ConfigFile écrit une erreur sur un fichier abîmé : on ne lui donne que ce qu'il sait lire.
+	if not looks_valid(text):
+		return
+	var file := ConfigFile.new()
+	if file.parse(text) != OK:
+		return
+	for key in FIELDS:
+		var field: Array = FIELDS[key]
+		if file.has_section_key(field[0], field[1]):
+			_stored[key] = sanitize(key, file.get_value(field[0], field[1], field[2]))
+	_values = _stored.duplicate()
+
+
+## Vrai si `text` ne contient que des lignes que ce fichier écrit : vide, commentaire,
+## `[section]`, `nom=nombre`, `nom=true|false` ou `nom="texte"`.
+static func looks_valid(text: String) -> bool:
+	var line_ok := RegEx.create_from_string('^\\s*(;.*|\\[[a-z_]+\\]|[a-z_]+\\s*=\\s*(-?[0-9]+(\\.[0-9]+)?|true|false|"[^"]*"))?\\s*$')
+	for line in text.split("\n"):
+		if line_ok.search(line) == null:
+			return false
+	return true
+
+
+## Écrit le fichier. Faux si les écritures sont coupées ou si l'écriture échoue (rien d'autre :
+## le jeu continue).
+func save_file() -> bool:
+	if not writes_enabled:
+		return false
+	var file := ConfigFile.new()
+	for key in FIELDS:
+		var field: Array = FIELDS[key]
+		var value = _stored[key]
+		if value is Vector2i:
+			value = "%dx%d" % [value.x, value.y]
+		file.set_value(field[0], field[1], value)
+	return file.save(path) == OK
+
+
+## `raw` ramené à une valeur permise de `key`, ou à sa valeur par défaut.
+func sanitize(key: StringName, raw) -> Variant:
+	var default = FIELDS[key][2]
+	match key:
+		&"volume_master", &"volume_music", &"volume_effects", &"volume_announcer":
+			return int(raw) if _is_number(raw) and raw >= 0 and raw <= 100 else default
+		&"fullscreen", &"vsync", &"show_fps", &"show_ping":
+			return raw if raw is bool else default
+		&"fps_limit":
+			return int(raw) if _is_number(raw) and int(raw) in FPS_LIMITS else default
+		&"resolution":
+			if raw is Vector2i:
+				return raw if _plausible(raw) else default
+			if raw is String:
+				var parts: PackedStringArray = raw.split("x")
+				if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+					var size := Vector2i(int(parts[0]), int(parts[1]))
+					return size if _plausible(size) else default
+			return default
+	return default
+
+
+static func _is_number(raw) -> bool:
+	return (raw is int) or (raw is float and is_finite(raw))
+
+
+static func _plausible(size: Vector2i) -> bool:
+	return size.x >= 640 and size.y >= 360 and size.x <= 7680 and size.y <= 4320
+
+
+## --- Valeurs ---
+
+func get_value(key: StringName) -> Variant:
+	return _values[key]
+
+
+## Pose une valeur (ramenée aux bornes), l'applique, l'enregistre, la signale. Sans effet si elle
+## ne change pas.
+func set_value(key: StringName, raw) -> void:
+	var value = sanitize(key, raw)
+	# Une taille choisie s'applique aussi quand la fenêtre ne suivait pas encore l'option.
+	if _values.get(key) == value and not _imposed.has(key) and (key != &"resolution" or _window_free):
+		return
+	_values[key] = value
+	_stored[key] = value
+	_imposed.erase(key)
+	if key == &"fullscreen" or key == &"resolution":
+		_window_free = true
+	apply(key)
+	save_file()
+	changed.emit(key)
+
+
+## Remet toutes les valeurs par défaut, les applique et les enregistre.
+func reset_all() -> void:
+	_window_free = true
+	_imposed.clear()
+	for key in FIELDS:
+		_values[key] = FIELDS[key][2]
+	_stored = _values.duplicate()
+	apply_all()
+	save_file()
+	for key in FIELDS:
+		changed.emit(key)
+
+
+## F11 (main.gd ou MenuRoot) : change le plein écran ; l'option suit, et s'enregistre.
+func toggle_fullscreen() -> void:
+	set_value(&"fullscreen", not _values[&"fullscreen"])
+
+
+## Les tailles de fenêtre qui tiennent sur l'écran, de la plus petite à la plus grande. Jamais
+## vide : la plus petite taille proposée reste là si rien ne tient.
+func resolution_options() -> Array[Vector2i]:
+	var room := _screen_room()
+	var out: Array[Vector2i] = []
+	for size: Vector2i in RESOLUTIONS:
+		if size.x + decoration.x <= room.x and size.y + decoration.y <= room.y:
+			out.append(size)
+	if out.is_empty():
+		out.append(RESOLUTIONS[0])
+	return out
+
+
+## La taille réellement donnée à la fenêtre et montrée par l'écran des options : celle du joueur
+## si elle tient à l'écran, sinon la plus grande proposée qui ne la dépasse pas. Le choix du
+## joueur reste dans le fichier.
+func effective_resolution() -> Vector2i:
+	var wanted: Vector2i = _values[&"resolution"]
+	var options := resolution_options()
+	if options.has(wanted):
+		return wanted
+	var best := options[0]
+	for size in options:
+		if size.x <= wanted.x and size.y <= wanted.y:
+			best = size
+	return best
+
+
+## La taille montrée par la ligne Résolution : la vraie taille de la fenêtre quand elle ne suit
+## pas l'option (`--windowed`, `--resolution`). Affichage seulement, jamais enregistrée.
+func shown_resolution() -> Vector2i:
+	if not _window_free:
+		var real := window_size_override
+		if real == Vector2i.ZERO and video_enabled:
+			real = get_window().size
+		if real != Vector2i.ZERO:
+			return real
+	return effective_resolution()
+
+
+func _screen_room() -> Vector2i:
+	if screen_size_override != Vector2i.ZERO:
+		return screen_size_override
+	if DisplayServer.get_name() == "headless":
+		return Vector2i(1920, 1080)
+	var window := get_window()
+	var screen := window.current_screen if window != null else DisplayServer.get_primary_screen()
+	return DisplayServer.screen_get_usable_rect(screen).size
+
+
+## --- Application ---
+
+func apply_all() -> void:
+	for key in FIELDS:
+		apply(key)
+
+
+func apply(key: StringName) -> void:
+	if BUSES.has(key):
+		_apply_volume(BUSES[key], _values[key])
+		return
+	if not video_enabled or _imposed.has(key):
+		return
+	match key:
+		&"fullscreen", &"resolution":
+			_apply_window()
+		&"vsync":
+			DisplayServer.window_set_vsync_mode(
+					DisplayServer.VSYNC_ENABLED if _values[key] else DisplayServer.VSYNC_DISABLED)
+		&"fps_limit":
+			Engine.max_fps = _values[key]
+
+
+## 100 % = 0 dB (le jeu d'avant), 0 % = bus coupé.
+func _apply_volume(bus_name: StringName, percent: int) -> void:
+	var bus := AudioServer.get_bus_index(bus_name)
+	if bus < 0:
+		return
+	AudioServer.set_bus_mute(bus, percent <= 0)
+	AudioServer.set_bus_volume_db(bus, linear_to_db(percent / 100.0) if percent > 0 else 0.0)
+
+
+## Le volume d'un bus en dB et s'il est coupé (pour les tests).
+func bus_state(key: StringName) -> Dictionary:
+	var bus := AudioServer.get_bus_index(BUSES[key])
+	return {"db": AudioServer.get_bus_volume_db(bus), "mute": AudioServer.is_bus_mute(bus)}
+
+
+func _apply_window() -> void:
+	if not _window_free:
+		return
+	var window := get_window()
+	if window == null:
+		return
+	if _values[&"fullscreen"]:
+		if window.mode != Window.MODE_FULLSCREEN:
+			window.mode = Window.MODE_FULLSCREEN
+		return
+	if window.mode != Window.MODE_WINDOWED:
+		window.mode = Window.MODE_WINDOWED
+	window.size = effective_resolution()
+	_fit_window()
+
+
+## Met la fenêtre à la taille choisie, la barre de titre comprise dans l'écran utilisable, et la
+## centre. La barre n'existe qu'une fois la fenêtre en mode fenêtre : on attend une image pour la
+## mesurer, puis on ajuste.
+func _fit_window() -> void:
+	await get_tree().process_frame
+	var window := get_window()
+	if window == null or window.mode != Window.MODE_WINDOWED or _values[&"fullscreen"]:
+		return
+	var measured := window.get_size_with_decorations() - window.size
+	if measured != Vector2i.ZERO:
+		decoration = measured
+	var usable := DisplayServer.screen_get_usable_rect(window.current_screen)
+	var size := effective_resolution()
+	window.size = Vector2i(mini(size.x, usable.size.x - decoration.x), mini(size.y, usable.size.y - decoration.y))
+	var outer := window.size + decoration
+	# `position` est le coin de la zone de jeu : la barre et la bordure sont au-dessus et à gauche.
+	var frame := window.position - window.get_position_with_decorations()
+	window.position = usable.position + (usable.size - outer) / 2 + frame
