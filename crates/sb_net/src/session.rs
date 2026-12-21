@@ -140,6 +140,7 @@ use crate::MAX_PREDICTION;
 use crate::counters::{Counted, PeerCounters, SessionCounters, Traffic};
 use crate::input::NetInput;
 use crate::rollback::{PeerId, Request, RollbackError, SbConfig, apply_requests_observed};
+use crate::transport::card::{MatchCheck, MatchDifference};
 
 /// Frames by which local inputs are delayed (ADR 0010, point 3; fiche du Sabre).
 pub const INPUT_DELAY: usize = 2;
@@ -298,7 +299,7 @@ pub enum SessionStatus {
     Desynchronized,
     /// Stopped for good by an error, which `advance` gives back: nothing advances any more,
     /// nothing is received or sent. Among them, a handshake past `sync_timeout`
-    /// (`NetError::SyncTimeout`).
+    /// (`NetError::SyncTimeout`), or a machine in another match (`NetError::OtherMatch`).
     Failed,
 }
 
@@ -398,6 +399,11 @@ pub enum NetError {
     /// ascending, had not finished it with this machine (spec 006, criterion 26). The game never
     /// started.
     SyncTimeout { missing: Vec<usize> },
+    /// These remote slots, ascending, are in another match: another version, game, number of
+    /// players or list (`transport::card`). Seen during the handshake: the game never started.
+    OtherMatch {
+        others: Vec<(usize, MatchDifference)>,
+    },
 }
 
 impl fmt::Display for NetError {
@@ -428,6 +434,7 @@ impl fmt::Display for NetError {
             Self::SyncTimeout { missing } => {
                 write!(f, "handshake not over in time, slots {missing:?} missing")
             }
+            Self::OtherMatch { others } => write!(f, "slots in another match: {others:?}"),
         }
     }
 }
@@ -488,6 +495,8 @@ pub struct Session<G: MiniGame + 'static> {
     traffic: Rc<RefCell<Traffic>>,
     /// Counters of the calls to `advance`.
     calls: CallCounters,
+    /// Machines the socket saw in another match (`watch_match`).
+    match_check: Option<MatchCheck>,
 }
 
 /// What GGRS said of one remote player.
@@ -608,7 +617,20 @@ impl<G: MiniGame + 'static> Session<G> {
             disconnected_slots: Vec::new(),
             traffic,
             calls: CallCounters::default(),
+            match_check: None,
         })
+    }
+
+    /// Stops the session on `NetError::OtherMatch` if its socket sees a machine in another
+    /// match during the handshake. `check` comes from `require_card` on the socket given to
+    /// `new`.
+    pub fn watch_match(&mut self, check: MatchCheck) {
+        self.match_check = Some(check);
+    }
+
+    /// The error that stopped the session for good, if any: what `advance` gives back.
+    pub fn failure(&self) -> Option<&NetError> {
+        self.failure.as_ref()
     }
 
     /// Receives and handles the messages of the other machines, sends the pending ones, and
@@ -624,6 +646,7 @@ impl<G: MiniGame + 'static> Session<G> {
         self.read_events();
         self.sample_pings();
         self.check_blocking();
+        self.check_match();
         self.check_sync_timeout();
     }
 
@@ -665,6 +688,7 @@ impl<G: MiniGame + 'static> Session<G> {
         // session avant les requêtes, et l'image confirmée retenue ne bouge plus (ADR 0010).
         self.read_events();
         self.sample_pings();
+        self.check_match();
         self.check_sync_timeout();
         if let Some(failure) = &self.failure {
             return Err(failure.clone());
@@ -1053,6 +1077,27 @@ impl<G: MiniGame + 'static> Session<G> {
     fn start_handshake_clock(&mut self) {
         if self.sync_started.is_none() {
             self.sync_started = Some(self.now());
+        }
+    }
+
+    /// Stops the session on `NetError::OtherMatch` once a machine was seen in another match.
+    /// Only while the game has not started: afterwards every machine has shown the same card, and
+    /// one that comes back with another is a disconnection.
+    fn check_match(&mut self) {
+        if self.is_over() || self.session.current_state() != SessionState::Synchronizing {
+            return;
+        }
+        let Some(check) = &self.match_check else {
+            return;
+        };
+        let mut others: Vec<(usize, MatchDifference)> = check
+            .others()
+            .into_iter()
+            .map(|(peer, difference)| (self.slot_of(peer), difference))
+            .collect();
+        if !others.is_empty() {
+            others.sort_unstable_by_key(|&(slot, _)| slot);
+            self.fail(NetError::OtherMatch { others });
         }
     }
 

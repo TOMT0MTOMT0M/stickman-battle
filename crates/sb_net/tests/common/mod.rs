@@ -17,7 +17,9 @@ pub mod sync;
 
 use ggrs::{Frame, GameStateCell, GgrsRequest, InputStatus};
 use sb_net::{NetInput, Request};
-use sb_sim::{Button, Horizontal, MiniGame, StepInput, Vertical};
+use sb_sim::{
+    Button, ContenderAction, Direction, Horizontal, LastStand, MiniGame, StepInput, Vertical,
+};
 
 /// Seed of the drawn inputs, unless a test needs another one.
 pub const DRAWN_SEED: u64 = 2026;
@@ -107,6 +109,105 @@ pub fn save<G: MiniGame + 'static>(cell: &GameStateCell<G>, frame: Frame) -> Req
         cell: cell.clone(),
         frame,
     }
+}
+
+/// Drawn inputs for `game` (Last Stand of `players` players, never advanced), played along
+/// here: every player walks to the nearest one, stays off the edges, then strikes, charges or
+/// parries at random. Played with an input delay, the game drifts from the one played here but
+/// keeps the fights; what they reach is checked in `sync_test.rs`.
+pub fn drawn_fight(
+    seed: u64,
+    mut game: LastStand,
+    players: usize,
+    steps: usize,
+) -> Vec<Vec<StepInput>> {
+    let mut draw = Draw(seed ^ 0x57a4_d000);
+    let mut held = vec![0u32; players];
+    let mut parry = vec![0u32; players];
+    (0..steps)
+        .map(|_| {
+            let platform = game.platform_view();
+            let x: Vec<i32> = (0..players).map(|s| game.player_view(s).pos.x).collect();
+            let inputs: Vec<StepInput> = (0..players)
+                .map(|slot| {
+                    let nearest = (0..players)
+                        .filter(|&s| s != slot && game.contender_view(s).eliminated_at == 0)
+                        .map(|s| x[s] - x[slot])
+                        .min_by_key(|gap| gap.abs())
+                        .unwrap_or(0);
+                    let toward = |gap: i32| {
+                        if gap > 0 {
+                            Horizontal::Right
+                        } else {
+                            Horizontal::Left
+                        }
+                    };
+                    let margin = 120 * 256;
+                    let horizontal = if x[slot] < platform.left + margin {
+                        Horizontal::Right
+                    } else if x[slot] > platform.right - margin {
+                        Horizontal::Left
+                    } else if nearest.abs() > 60 * 256 || draw.below(3) == 0 {
+                        toward(nearest)
+                    } else {
+                        Horizontal::None
+                    };
+                    let vertical = match draw.below(6) {
+                        0 => Vertical::Up,
+                        1 => Vertical::Down,
+                        _ => Vertical::None,
+                    };
+                    let odds = if nearest.abs() < 80 * 256 { 10 } else { 150 };
+                    let strike = held[slot] == 0 && draw.below(odds) == 0;
+                    if strike {
+                        held[slot] = if draw.below(3) == 0 {
+                            20 + draw.below(30)
+                        } else {
+                            2
+                        };
+                    }
+                    // Une parade en réponse à un coup qui se prépare tout près, ou dans le vide.
+                    let threat = (0..players).any(|s| {
+                        s != slot
+                            && (x[s] - x[slot]).abs() < 90 * 256
+                            && game.contender_view(s).action == ContenderAction::Preparation
+                    });
+                    let odds = if threat { 3 } else { 150 };
+                    let parries = parry[slot] == 0 && draw.below(odds) == 0;
+                    if parries {
+                        parry[slot] = 3;
+                    }
+                    let input = StepInput {
+                        direction: Direction {
+                            horizontal,
+                            vertical,
+                        },
+                        jump: Button {
+                            pressed: draw.below(90) == 0,
+                            held: draw.below(2) == 0,
+                        },
+                        action: Button {
+                            pressed: strike,
+                            held: held[slot] > 0,
+                        },
+                        defense: Button {
+                            pressed: draw.below(120) == 0,
+                            held: false,
+                        },
+                        parry: Button {
+                            pressed: parries,
+                            held: parry[slot] > 0,
+                        },
+                    };
+                    held[slot] = held[slot].saturating_sub(1);
+                    parry[slot] = parry[slot].saturating_sub(1);
+                    input
+                })
+                .collect();
+            game.advance(&inputs);
+            inputs
+        })
+        .collect()
 }
 
 /// Request to load the game of frame `frame` from `cell`.

@@ -10,6 +10,8 @@
 //! - Critère 10 : au premier passage de chaque image, la somme est celle d'une partie jouée
 //!   d'une traite avec les entrées reçues. Sans délai, ce sont les entrées données ; avec un
 //!   délai de 2 images, les deux premiers pas reçoivent l'entrée vide (cas limite de la spec).
+//! - Last Stand (spec 006, tâche 20) : le même test à 2, 3, 5 et 8 joueurs, sur des entrées qui
+//!   passent par les trois coups, la charge, la parade, les touches et les éliminations.
 //! - Critère 11 : deux jeux fautifs, qui enveloppent le bac à sable, font échouer la session
 //!   avec `MismatchedChecksum` ; la même enveloppe sans la faute passe.
 
@@ -21,9 +23,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use common::sync::{
     SyncFailure, SyncSettings, assert_not_idle, delayed, run_sync_test, straight_sums,
 };
-use common::{DRAWN_SEED, DRAWN_STEPS, drawn_inputs};
+use common::{DRAWN_SEED, DRAWN_STEPS, drawn_fight, drawn_inputs};
 use ggrs::GgrsError;
-use sb_sim::{ArenaId, Button, Horizontal, MAX_PLAYERS, MiniGame, Sandbox, StepInput};
+use sb_sim::{
+    ArenaId, Button, ContenderAction, Horizontal, LastStand, MAX_PLAYERS, MiniGame, Sandbox,
+    StepInput,
+};
 
 const GAME_SEED: u64 = 0x5eed_0003;
 
@@ -33,8 +38,11 @@ const INPUT_DELAYS: [usize; 2] = [0, 2];
 
 /// Critères 8 et 10 pour une arène et un nombre de joueurs, sur les quatre réglages de la
 /// session.
-fn sync_test_passes(arena: ArenaId, players: usize) {
-    let inputs = drawn_inputs(DRAWN_SEED, players, DRAWN_STEPS);
+fn sync_test_passes_with<G>(new_game: impl Fn() -> G, name: &str, inputs: &[Vec<StepInput>])
+where
+    G: MiniGame + PartialEq + std::fmt::Debug + 'static,
+{
+    let players = inputs[0].len();
     for check_distance in CHECK_DISTANCES {
         for input_delay in INPUT_DELAYS {
             let settings = SyncSettings {
@@ -42,9 +50,9 @@ fn sync_test_passes(arena: ArenaId, players: usize) {
                 check_distance,
                 input_delay,
             };
-            let context = format!("{arena:?}, {settings:?}");
-            let mut game = Sandbox::new(players, GAME_SEED, arena);
-            let run = run_sync_test(&mut game, settings, &inputs)
+            let context = format!("{name}, {settings:?}");
+            let mut game = new_game();
+            let run = run_sync_test(&mut game, settings, inputs)
                 .unwrap_or_else(|failure| panic!("{context}: {failure:?}"));
             assert_eq!(game.step() as usize, DRAWN_STEPS, "{context}");
             assert_not_idle(&run, settings, DRAWN_STEPS, &context);
@@ -52,11 +60,11 @@ fn sync_test_passes(arena: ArenaId, players: usize) {
             // Inputs received at the first pass: those given, delayed by `input_delay`. The
             // empty first steps are also checked on their own, with a key held from the first
             // step, by `with_an_input_delay_of_2_the_first_two_steps_get_the_empty_input`.
-            let received = delayed(&inputs, input_delay);
+            let received = delayed(inputs, input_delay);
             assert!(run.inputs == received, "{context}: inputs received");
 
             // Critère 10 : same checksums, step by step, as a game played straight through.
-            let mut reference = Sandbox::new(players, GAME_SEED, arena);
+            let mut reference = new_game();
             let reference_sums = straight_sums(&mut reference, &received);
             let first_wrong = run
                 .sums
@@ -67,6 +75,69 @@ fn sync_test_passes(arena: ArenaId, players: usize) {
             assert_eq!(run.sums.len(), DRAWN_STEPS, "{context}");
             assert_eq!(game, reference, "{context}");
         }
+    }
+}
+
+fn sync_test_passes(arena: ArenaId, players: usize) {
+    sync_test_passes_with(
+        || Sandbox::new(players, GAME_SEED, arena),
+        &format!("{arena:?}"),
+        &drawn_inputs(DRAWN_SEED, players, DRAWN_STEPS),
+    );
+}
+
+// Last Stand, de la première à la dernière élimination et au-delà.
+#[test]
+fn sync_test_passes_at_the_last_stand() {
+    for players in [2, 3, 5, MAX_PLAYERS] {
+        let inputs = drawn_fight(
+            DRAWN_SEED,
+            LastStand::new(players, GAME_SEED),
+            players,
+            DRAWN_STEPS,
+        );
+        sync_test_passes_with(|| LastStand::new(players, GAME_SEED), "Last Stand", &inputs);
+    }
+}
+
+// Les entrées tirées passent bien par tout le jeu : sinon une faute de sauvegarde d'un coup ou
+// d'une parade ne serait pas vue.
+#[test]
+fn the_drawn_fight_reaches_the_whole_last_stand() {
+    let inputs = drawn_fight(
+        DRAWN_SEED,
+        LastStand::new(MAX_PLAYERS, GAME_SEED),
+        MAX_PLAYERS,
+        DRAWN_STEPS,
+    );
+    for input_delay in INPUT_DELAYS {
+        let mut game = LastStand::new(MAX_PLAYERS, GAME_SEED);
+        let mut strikes = std::collections::BTreeSet::new();
+        let (mut charged, mut parried, mut missed, mut hit) = (0, 0, 0, 0);
+        for step_inputs in &delayed(&inputs, input_delay) {
+            game.advance(step_inputs);
+            for slot in 0..MAX_PLAYERS {
+                let view = game.contender_view(slot);
+                match view.action {
+                    ContenderAction::Active => drop(strikes.insert(view.strike as u8)),
+                    ContenderAction::Charging => charged += 1,
+                    ContenderAction::ParryMissed => missed += 1,
+                    _ => {}
+                }
+                parried += u32::from(view.parried_at == game.step());
+                hit += u32::from(view.hit_at == game.step());
+            }
+        }
+        assert_eq!(strikes.len(), 3, "the three strikes");
+        assert!(
+            charged > 0 && parried > 0 && missed > 0 && hit > 0,
+            "steps of charge {charged} and of missed parry {missed}, {parried} parries, {hit} hits"
+        );
+        let round = game.round_view();
+        assert!(
+            (600..DRAWN_STEPS as u32).contains(&round.over_at),
+            "a whole round, and what follows: {round:?}"
+        );
     }
 }
 
