@@ -1194,6 +1194,61 @@ impl SimDisplay {
         d
     }
 
+    /// Squelette d'un accent d'animation à l'âge `age` de son état (planches de capture, spec
+    /// 009). `kind` : 0 poussée du saut, 1 fente (coup actif), 2 fente (récupération), 3 choc du
+    /// désarmement. `kit` : nom du kit. Même assemblage que le jeu (`anim_kit::compose`).
+    #[func]
+    fn preview_accent_skeleton(kind: i64, age: i64, right: bool, kit: GString) -> VarDictionary {
+        use sb_sim::{FighterAction as A, FighterView};
+        let Some(kit) = Kit::from_name(&kit.to_string()) else {
+            return VarDictionary::new();
+        };
+        let age = u32::try_from(age.max(0)).unwrap_or(0);
+        let action = match kind {
+            0 => A::Neutral,
+            1 => A::Active,
+            2 => A::Recovery,
+            3 => A::Stunned,
+            _ => return VarDictionary::new(),
+        };
+        let f = FighterView {
+            action,
+            action_since: 100,
+            touches_left: 3,
+            rounds_won: 0,
+            hit_at: 0,
+            parried_at: 0,
+            clashed_at: 0,
+            dash_rest_left: 0,
+            dash_cooldown_max: 60,
+            invincible_left: 0,
+        };
+        let jump = kind == 0;
+        // Âge 99 ou plus : « sans accent », le pas affiché est avant le début de l'action.
+        let step = if age >= 99 { 50 } else { 100 + age };
+        let a = skeleton::Anim {
+            pose: if jump {
+                sb_sim::Pose::Jump
+            } else {
+                sb_sim::Pose::Idle
+            },
+            right,
+            age: if jump { age } else { 30 },
+            land_age: None,
+            dash_forward: false,
+            dash_vertical: 0,
+        };
+        let (sk, blade) = anim_kit::compose(kit, None, None, &a, Some(&f), jump, step);
+        let origin = Px { x: 0.0, y: 0.0 };
+        let mut d = skeleton_to_dict(&sk, origin);
+        if let Some(b) = blade {
+            d.set("blade", &polyline(&[b.hilt, b.tip], origin).to_variant());
+            d.set("crossguard", &polyline(&b.crossguard, origin).to_variant());
+            d.set("blade_width", sabre_display::BLADE_WIDTH);
+        }
+        d
+    }
+
     /// Remplissage du trait pour une recharge restante de `cooldown` pas (planches de capture et
     /// tests ; même calcul que `player_recharge_fill`).
     #[func]

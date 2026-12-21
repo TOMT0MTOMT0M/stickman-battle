@@ -45,6 +45,9 @@ func _ready() -> void:
 	if _scenario == "cles":
 		_keys_sheet()
 		return
+	if _scenario == "accents":
+		_accents_sheets()
+		return
 	_main = load("res://main.tscn").instantiate()
 	add_child(_main)
 	_main.set_process(false)
@@ -129,6 +132,56 @@ func _keys_sheet() -> void:
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png("%s/sabre-poses-cles.png" % _out)
 	print("CAPTURE done: poses cles")
+	get_tree().quit()
+
+
+## Planches des trois accents (spec 009, réponse 78), une image par accent : une ligne par kit,
+## une colonne par pas de l'accent (0, 1, 2...), la dernière colonne « sans accent » (âge où il ne
+## reste rien). Même assemblage que le jeu (SimDisplay.preview_accent_skeleton).
+func _accents_sheets() -> void:
+	var StickmanDraw := preload("res://stickman_draw.gd")
+	# [fichier, colonnes [genre, âge], titre] ; genre 0 poussée, 1 coup actif, 2 récupération,
+	# 3 désarmement. Le premier pas hors de la courbe (âge 99) est le dessin sans accent.
+	var sheets := [
+		["accent-poussee", [[0, 99], [0, 0], [0, 1], [0, 2], [0, 3], [0, 4]],
+				"poussée du saut : sans accent, puis pas 0 à 4 du saut"],
+		["accent-fente", [[1, 99], [1, 0], [1, 1], [2, 0], [2, 2], [2, 4]],
+				"fente : sans accent, coup actif pas 0 et 1, récupération pas 0, 2 et 4"],
+		["accent-choc", [[3, 99], [3, 0], [3, 1], [3, 2], [3, 3], [3, 5]],
+				"choc du désarmement : sans accent, puis pas 0, 1, 2, 3 et 5 de l'étourdi"],
+	]
+	for sheet in sheets:
+		var canvas := Node2D.new()
+		var cols: Array = sheet[1]
+		var title: String = sheet[2]
+		canvas.draw.connect(func() -> void:
+			canvas.draw_rect(Rect2(0, 0, 1920, 1080), Color("#1E2230"))
+			canvas.draw_string(ThemeDB.fallback_font, Vector2(40, 50), title,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color("#D9DEE8"))
+			var kits := ["souple", "sec", "lourd"]
+			for r in 3:
+				for c in cols.size():
+					var k: int = cols[c][0]
+					var age: int = cols[c][1]
+					var sk := SimDisplay.preview_accent_skeleton(k, age, true, kits[r])
+					var at := Vector2(200 + c * 290, 400 + r * 320)
+					canvas.draw_set_transform(at, 0.0, Vector2(2.2, 2.2))
+					StickmanDraw.draw_skeleton(canvas, sk, SimDisplay.slot_color(0),
+							SimDisplay.slot_far_color(0))
+					if sk.has("blade"):
+						StickmanDraw.draw_blade(canvas, sk, Color("#D9DEE8"))
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+					var label := "sans accent" if age >= 99 else "pas %d" % age
+					if c == 0:
+						label = "%s : %s" % [kits[r], label]
+					canvas.draw_string(ThemeDB.fallback_font, at + Vector2(-70, 40), label,
+							HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#8A90A0")))
+		add_child(canvas)
+		for i in 3:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [_out, sheet[0]])
+		canvas.queue_free()
+	print("CAPTURE done: accents")
 	get_tree().quit()
 
 

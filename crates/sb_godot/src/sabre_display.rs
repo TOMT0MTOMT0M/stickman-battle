@@ -20,7 +20,8 @@ use crate::view::Px;
 
 /// Longueur de la lame, de la garde à la pointe, en px de simulation.
 pub const BLADE_LENGTH: f64 = 48.0;
-/// Lame de l'attaque plongeante : assez longue pour dépasser les pieds.
+/// Longueur de la lame du coup plongeant, seule exception aux 48 px (Hugo, 20/12, réponse 12) :
+/// 58 px, pour que la pointe passe nettement sous les pieds.
 pub const PLUNGE_BLADE_LENGTH: f64 = 58.0;
 /// Demi-largeur de la garde (la petite barre en travers de la lame).
 pub const CROSSGUARD_HALF: f64 = 5.0;
@@ -103,11 +104,15 @@ fn preparation_grip() -> Grip {
     }
 }
 
-/// Coup : lame tendue devant, à hauteur de tête.
+/// Coup (spec 009, réponse 74) : lame tendue devant, à hauteur de la gorge et du buste, un peu
+/// descendante. Le coup porte sur la moitié haute du corps : la main est devant l'épaule, un peu
+/// plus bas, le bras plié naturellement (avant, elle était au-dessus de l'épaule, coude levé). Le
+/// bras libre pend, main basse derrière la hanche (le coude derrière, pas relevé : avant, le bras
+/// jeté en arrière faisait un crochet à hauteur de la tête).
 fn active_grip() -> Grip {
     Grip {
-        far: p(-10.0, 2.0),
-        ..grip(p(30.0, -8.0), 8.0)
+        far: p(-8.0, 22.0),
+        ..grip(p(24.0, 4.0), 5.0)
     }
 }
 
@@ -140,11 +145,14 @@ fn stunned_grip() -> Grip {
     }
 }
 
-/// Attaque plongeante : lame tenue à deux mains vers le bas, sous les pieds.
+/// Attaque plongeante (spec 009, réponse 74) : lame tenue à deux mains vers le bas, verticale.
+/// Les mains sont devant le corps et bas, au bout du bras, pour que la lame descende le long de la
+/// ligne de l'avant sans croiser le torse ni les jambes, et dépasse sous les pieds. (Avant, les
+/// mains étaient sous l'épaule, dans l'axe du corps : la lame traversait les jambes.)
 fn plunge_grip() -> Grip {
     Grip {
-        near: p(4.0, 26.0),
-        far: p(4.0, 26.0),
+        near: p(22.0, 22.0),
+        far: p(22.0, 22.0),
         dir: unit(90.0),
         length: PLUNGE_BLADE_LENGTH,
     }

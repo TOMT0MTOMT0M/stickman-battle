@@ -705,3 +705,265 @@ fn only_the_double_jump_is_exact_among_the_air_poses() {
     assert_eq!(move_roles(Pose::WallJump), [P, P, S, S, X, P, P]);
     assert_eq!(move_roles(Pose::DoubleJump), [Role::C; 7]);
 }
+
+// ---------------------------------------------------------------- accents (spec 009, n° 78)
+
+fn jump_at(age: u32) -> Anim {
+    Anim {
+        age,
+        ..anim(Pose::Jump, true)
+    }
+}
+
+#[test]
+fn the_push_lasts_the_curve_of_the_kit_and_only_in_the_jump_pose() {
+    for kit in Kit::ALL {
+        let curve = kit.push_curve();
+        for age in 0..12u32 {
+            let got = accents(kit, &jump_at(age), None, false, 500).push;
+            let want = curve.get(age as usize).copied().unwrap_or(0.0);
+            assert_eq!(got, want, "{kit:?} age {age}");
+        }
+        assert_eq!(accents(kit, &jump_at(0), None, false, 500).push, 1.0);
+        for pose in ALL_POSES.into_iter().filter(|&p| p != Pose::Jump) {
+            let a = Anim {
+                age: 0,
+                ..anim(pose, true)
+            };
+            assert_eq!(accents(kit, &a, None, false, 500), Accents::default());
+        }
+    }
+}
+
+#[test]
+fn the_lunge_runs_through_the_strike_then_fades_and_never_in_the_air() {
+    for kit in Kit::ALL {
+        let a = anim(Pose::Idle, true);
+        let at = |action, since, step, air| {
+            accents(kit, &a, Some(&fighter(action, since)), air, step).lunge
+        };
+        // Active : entre dans la fente, puis la tient.
+        assert_eq!(
+            at(FighterAction::Active, 100, 100, false),
+            kit.lunge_in_curve()[0]
+        );
+        assert_eq!(at(FighterAction::Active, 100, 150, false), 1.0);
+        // Recovery : s'efface, puis zéro.
+        let out = kit.lunge_out_curve();
+        for (age, want) in out.iter().enumerate() {
+            assert_eq!(
+                at(FighterAction::Recovery, 200, 200 + age as u32, false),
+                *want
+            );
+        }
+        assert_eq!(
+            at(FighterAction::Recovery, 200, 200 + out.len() as u32, false),
+            0.0
+        );
+        // Hors de l'attaque, en l'air (plongeant), ou avant le début de l'action : rien.
+        for action in [
+            FighterAction::Neutral,
+            FighterAction::Preparation,
+            FighterAction::Parry,
+            FighterAction::ParryMissed,
+            FighterAction::Stunned,
+        ] {
+            assert_eq!(at(action, 100, 100, false), 0.0, "{action:?}");
+        }
+        assert_eq!(at(FighterAction::Active, 100, 100, true), 0.0, "plunge");
+        assert_eq!(at(FighterAction::Recovery, 100, 100, true), 0.0, "plunge");
+        assert_eq!(at(FighterAction::Active, 100, 99, false), 0.0, "before");
+    }
+}
+
+#[test]
+fn the_disarm_shock_is_for_the_stunned_state_only_and_fades() {
+    for kit in Kit::ALL {
+        let a = anim(Pose::Idle, true);
+        let at = |action, step| accents(kit, &a, Some(&fighter(action, 100)), false, step).shock;
+        let curve = kit.shock_curve();
+        for (age, want) in curve.iter().enumerate() {
+            assert_eq!(
+                at(FighterAction::Stunned, 100 + age as u32),
+                *want,
+                "{kit:?}"
+            );
+        }
+        assert_eq!(at(FighterAction::Stunned, 100), 1.0);
+        assert_eq!(at(FighterAction::Stunned, 100 + curve.len() as u32), 0.0);
+        assert_eq!(at(FighterAction::Stunned, 99), 0.0, "before");
+        // La durée de l'accent est bien plus courte que les 30 pas de l'état.
+        assert!(curve.len() < 10);
+        for action in [
+            FighterAction::Neutral,
+            FighterAction::Preparation,
+            FighterAction::Active,
+            FighterAction::Recovery,
+            FighterAction::Parry,
+            FighterAction::ParryMissed,
+        ] {
+            assert_eq!(at(action, 100), 0.0, "{action:?}");
+        }
+        // Hors du Sabre : aucun combattant, aucun accent de combat.
+        assert_eq!(accents(kit, &a, None, false, 100), Accents::default());
+    }
+}
+
+#[test]
+fn accents_are_pure_functions_of_the_view_and_the_step() {
+    // Rollback : le même pas rejoué, ou un pas revenu en arrière, donne les mêmes amplitudes.
+    for kit in Kit::ALL {
+        let a = jump_at(2);
+        let f = fighter(FighterAction::Active, 100);
+        let first: Vec<_> = (95..110)
+            .map(|s| accents(kit, &a, Some(&f), false, s))
+            .collect();
+        let _forward = accents(kit, &a, Some(&f), false, 400);
+        let again: Vec<_> = (95..110)
+            .map(|s| accents(kit, &a, Some(&f), false, s))
+            .collect();
+        assert_eq!(first, again);
+    }
+}
+
+#[test]
+fn zero_accents_leave_the_pose_untouched_and_each_accent_moves_the_body_its_way() {
+    let r = key_rig(&anim(Pose::Idle, true), Kit::Souple);
+    assert_eq!(with_accents(&r, &Accents::default()), r);
+    let push = with_accents(
+        &r,
+        &Accents {
+            push: 1.0,
+            ..Accents::default()
+        },
+    );
+    assert!(push.lean > r.lean && push.hip.x > r.hip.x && push.feet[0].x < r.feet[0].x);
+    let lunge = with_accents(
+        &r,
+        &Accents {
+            lunge: 1.0,
+            ..Accents::default()
+        },
+    );
+    assert!(lunge.lean > r.lean && lunge.hip.x > r.hip.x);
+    assert!(lunge.feet[1].x > r.feet[1].x && lunge.feet[0].x < r.feet[0].x);
+    let shock = with_accents(
+        &r,
+        &Accents {
+            shock: 1.0,
+            ..Accents::default()
+        },
+    );
+    assert!(shock.lean < r.lean && shock.head_lean < r.head_lean && shock.hip.x < r.hip.x);
+    // Le choc du désarmement recule plus que le recul du choc des lames.
+    let clash = with_reaction(&r, 1.0);
+    assert!(shock.lean < clash.lean && shock.head_lean < clash.head_lean);
+}
+
+#[test]
+fn accents_keep_the_body_in_the_box_and_the_blade_on_its_key_pose() {
+    for kit in Kit::ALL {
+        for right in [true, false] {
+            let cases: [(Anim, FighterAction, bool, u32); 5] = [
+                (
+                    Anim {
+                        age: 0,
+                        ..anim(Pose::Jump, right)
+                    },
+                    FighterAction::Neutral,
+                    false,
+                    100,
+                ),
+                (anim(Pose::Idle, right), FighterAction::Active, false, 100),
+                (anim(Pose::Run, right), FighterAction::Active, false, 101),
+                (anim(Pose::Idle, right), FighterAction::Recovery, false, 100),
+                (anim(Pose::Idle, right), FighterAction::Stunned, false, 100),
+            ];
+            for (a, action, air, step) in cases {
+                let f = fighter(action, 100);
+                let (sk, blade) = compose(kit, None, None, &a, Some(&f), air, step);
+                assert!(
+                    sk.body_inside_box(box_height(a.pose)),
+                    "{kit:?} {action:?} {:?} right={right}",
+                    a.pose
+                );
+                // La lame ne dépend pas des accents : même lame qu'au pas où il n'y en a plus.
+                let (_, calm) = compose(kit, None, None, &a, Some(&f), air, step + 200);
+                assert_eq!(blade, calm, "{kit:?} {action:?}");
+            }
+        }
+    }
+}
+
+/// Plus grand écart entre deux dessins, point par point (px).
+fn max_gap(a: &Skeleton, b: &Skeleton) -> f64 {
+    a.points()
+        .iter()
+        .zip(b.points())
+        .map(|(p, q)| (p.x - q.x).hypot(p.y - q.y))
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn each_accent_still_shows_after_the_box_fit() {
+    // Après `compose` (recadrage compris), le dessin avec accent diffère nettement du dessin sans.
+    for kit in Kit::ALL {
+        for right in [true, false] {
+            let idle = anim(Pose::Idle, right);
+            let strike = fighter(FighterAction::Active, 100);
+            let recov = fighter(FighterAction::Recovery, 100);
+            let stun = fighter(FighterAction::Stunned, 100);
+            let jump = Anim {
+                age: 0,
+                ..anim(Pose::Jump, right)
+            };
+            let none = fighter(FighterAction::Neutral, 100);
+            let shown = |a: &Anim, f: &FighterView, air: bool, step: u32| {
+                compose(kit, None, None, a, Some(f), air, step).0
+            };
+            // Le saut sans accent : même pose clé, même âge, recadrée, sans passer par `accents`.
+            let shape = kit.body_shape();
+            let mut calm_jump = skeleton::skeleton_of_rig(
+                &key_rig(&jump, kit),
+                right,
+                skeleton::squash_with(&jump, &shape),
+                shape.squash_min,
+            );
+            fit_in_box(&mut calm_jump, box_height(jump.pose), None);
+            for (name, a, f, air) in [
+                ("lunge", &idle, &strike, false),
+                ("lunge out", &idle, &recov, false),
+                ("shock", &idle, &stun, false),
+                ("push", &jump, &none, true),
+            ] {
+                // Sans accent : pas affiché avant le début de l'action, ou pose au-delà de la
+                // courbe de la poussée.
+                let calm = if name == "push" {
+                    calm_jump
+                } else {
+                    shown(a, f, air, 50)
+                };
+                let gap = max_gap(&shown(a, f, air, 100), &calm);
+                let min = if name == "lunge out" { 1.0 } else { 3.0 };
+                assert!(gap >= min, "{kit:?} {name} right={right}: only {gap} px");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_lunge_is_for_standing_poses_only() {
+    for kit in Kit::ALL {
+        for pose in ALL_POSES {
+            let a = anim(pose, true);
+            for action in [FighterAction::Active, FighterAction::Recovery] {
+                let got = accents(kit, &a, Some(&fighter(action, 100)), false, 100).lunge;
+                if matches!(pose, Pose::Idle | Pose::Run) {
+                    assert!(got > 0.0, "{kit:?} {pose:?} {action:?}");
+                } else {
+                    assert_eq!(got, 0.0, "{kit:?} {pose:?} {action:?}");
+                }
+            }
+        }
+    }
+}

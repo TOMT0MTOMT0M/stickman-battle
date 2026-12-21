@@ -59,8 +59,8 @@ Durées en secondes et en pas de jeu (60 pas par seconde). « (provisoire) » : 
 ## Apparence
 
 - Lame de 48 px, sauf le coup plongeant : 58 px, seule exception (2e série, n° 12). Elle saute d'une pose à l'autre, sans fondu.
-- Poses : celles de la planche, avec « garde », « coup » et « plongeant » refaites (bras du coup moins hauts, lame du plongeant qui ne traverse plus le corps) : validées par Hugo (2e série, n° 11).
+- Poses : celles de la planche, avec « garde », « coup » et « plongeant » refaites (spec 009, tâche 4 : main devant et bras plié pour le coup, bras moins hauts ; mains devant et bas pour le plongeant, lame qui ne traverse plus le corps) : validées par Hugo (2e série, n° 11).
 - Bras libres : 6 px au plus hors de la boîte du corps.
 - Recul du buste et de la tête au choc, avec les valeurs actuelles.
-- Accents gardés tels quels : poussée avant le saut (qui reste discrète), fente pendant l'attaque, choc au désarmement (2e série, n° 13). Retouches du trait de recharge du dash, de la boule du double saut et de la glissade au mur : validées (2e série, n° 14).
+- Accents gardés tels quels : poussée avant le saut (qui reste discrète), fente pendant l'attaque, choc au désarmement (2e série, n° 13). Codés sans l'historique des vues : fonctions pures de l'état affiché (`anim_kit::accents`). Retouches du trait de recharge du dash, de la boule du double saut et de la glissade au mur : validées (2e série, n° 14).
 - Détail des poses : `docs/guide-de-style.md`, section « Duel au sabre ».
