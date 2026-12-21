@@ -10,7 +10,10 @@
 //!   comme GGRS), jette les messages d'un joueur gelé, et ajoute les messages fabriqués.
 //! - L'arbitre (`Experiment::referee`) tient lieu du canal de groupe : il attend le rapport de
 //!   chaque survivant, retient le **maximum** des dernières images reçues, et livre la décision à
-//!   chacun avec son propre retard. Il ne connaît que ce que les enveloppes ont décodé.
+//!   chacun avec son propre retard. Il ne connaît que ce que les enveloppes ont décodé. Une
+//!   machine comble avec ses entrées et celles que porte la décision, rien d'autre.
+//! - Un joueur éliminé (`Eliminated`) est remplacé sans accord ; tant qu'il répond, ses propres
+//!   accusés passent, pour que sa machine puisse regarder la suite.
 //! - Le bot de l'expérience est une fonction pure de l'état, très sensible à lui (`bot_input`).
 //! - La référence (`Experiment::reference`) est rejouée d'une traite, sans GGRS ni réseau, depuis
 //!   les entrées **données** par les joueurs, jamais depuis ce que les machines ont relevé.
@@ -24,6 +27,7 @@ mod common;
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -31,13 +35,13 @@ use std::time::{Duration, Instant};
 use common::group::GROUP_IDS;
 use common::{Draw, drawn_inputs};
 use ggrs::{
-    DesyncDetection, Frame, GgrsError, GgrsEvent, GgrsRequest, Message, NULL_FRAME,
+    DesyncDetection, Frame, GgrsError, GgrsEvent, GgrsRequest, InputPredictor, Message, NULL_FRAME,
     NonBlockingSocket, P2PSession, PlayerType, SessionBuilder, SessionState,
 };
 use sb_net::transport::memory::LinkSettings;
 use sb_net::transport::mesh::{MemoryMesh, MeshSocket};
 use sb_net::{
-    DESYNC_INTERVAL, FPS, INPUT_DELAY, MAX_PREDICTION, NetInput, PeerId, SbConfig,
+    DESYNC_INTERVAL, FPS, HeldPredictor, INPUT_DELAY, MAX_PREDICTION, NetInput, PeerId, SbConfig,
     apply_requests_observed,
 };
 use sb_sim::{ArenaId, Horizontal, LastStand, MiniGame, Sandbox, StepInput};
@@ -57,11 +61,17 @@ const LEAVE_STEP: u32 = 90;
 
 /// The marker of the spec: bit 12 of `NetInput`, which no valid input has.
 const BOT: u16 = 1 << 12;
-/// The second marker, for a player whose last input was already `BOT` (see `forged_marker`).
+/// The second marker, for a player who sent `BOT` itself (see `marker_against`).
 const BOT_BIS: u16 = 1 << 13;
 
-/// Last inputs of the leaver a survivor puts in its report (spec 013, choice 2, step 3).
-const REPORT_INPUTS: usize = 32;
+/// Last inputs of the leaver a survivor puts in its report: the whole queue of GGRS. Between
+/// machines that wait for each other, `WIDEST_GAP` would do; nobody waits for an eliminated
+/// player, whose machine can miss many more.
+const REPORT_INPUTS: usize = 128;
+
+/// Own inputs an eliminated player can leave unacknowledged before its machine is given up. GGRS
+/// declares a peer disconnected past 128.
+const SPECTATOR_LIMIT: Frame = 100;
 
 /// Most frames two survivors can be apart on the leaver's inputs: the least served one, at `a`,
 /// has sent its own inputs through `a + 8 + 2`; the leaver goes 8 frames past them, and sends 2
@@ -76,6 +86,7 @@ const HEADER_BYTES: usize = 6;
 const INPUT_KIND: u32 = 2;
 const INPUT_ACK_KIND: u32 = 3;
 const QUALITY_REPORT_KIND: u32 = 4;
+const QUALITY_REPLY_KIND: u32 = 5;
 
 /// `Input`: connection status of each player, disconnection request, first frame, acknowledged
 /// frame, compressed inputs.
@@ -181,6 +192,10 @@ struct Peer {
     sent_through: Option<Frame>,
     /// Advantage in the last quality report of this peer.
     advantage: Option<i16>,
+    /// Last of our own inputs this peer really acknowledged.
+    their_ack: Option<Frame>,
+    /// Eliminated, still connected: its inputs are replaced, its acknowledgements are its own.
+    spectates: bool,
     frozen: bool,
     /// Messages of this peer dropped since the freeze.
     dropped: u64,
@@ -221,6 +236,72 @@ struct Envelope {
     peers: Vec<Peer>,
     /// Forged messages, handed to GGRS at its next passage through the network.
     forged: Vec<(PeerId, Message)>,
+    /// Drops the answers to the pings: the round trip GGRS measures, on the real clock, stays 0.
+    deaf_to_pings: bool,
+    /// Clears the disconnections announced by a peer.
+    clears_signals: bool,
+    /// Disconnections cleared.
+    cleared: u64,
+    /// What this machine announces wrongly in its own messages.
+    signal: Option<Signal>,
+    /// This machine sends other inputs to this slot, from `TWO_FACED_FROM` on.
+    two_faced: Option<usize>,
+    /// Its own true inputs, to code the others against.
+    own_inputs: BTreeMap<Frame, u16>,
+}
+
+/// A wrong announcement: a peer whose GGRS declared someone, or itself, disconnected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Signal {
+    /// `disconnected` in the status of this slot.
+    Slot(usize),
+    /// `disconnect_requested`.
+    Itself,
+}
+
+/// First input a two-faced player changes for its victim: `held` of the jump button.
+const TWO_FACED_FROM: Frame = LEAVE_STEP as Frame - 3;
+
+fn other_face(frame: Frame, input: u16) -> u16 {
+    if frame >= TWO_FACED_FROM {
+        input ^ 1 << 5
+    } else {
+        input
+    }
+}
+
+impl Envelope {
+    /// What leaves this machine for `to`, lies included.
+    fn outgoing(&mut self, message: &Message, to: usize) -> Message {
+        if self.signal.is_none() && self.two_faced.is_none() {
+            return message.clone();
+        }
+        let (magic, kind, body) = split(message);
+        if kind != INPUT_KIND {
+            return message.clone();
+        }
+        let (mut status, mut requested, start, ack, mut bytes): InputBody =
+            bincode::deserialize(&body).unwrap();
+        match self.signal {
+            Some(Signal::Slot(slot)) => status[slot].0 = true,
+            Some(Signal::Itself) => requested = true,
+            None => {}
+        }
+        if self.two_faced.is_some() {
+            let reference = self.own_inputs.get(&(start - 1)).copied().unwrap_or(0);
+            let inputs = decode_inputs(reference, &bytes);
+            self.own_inputs
+                .extend((start..).zip(inputs.iter().copied()));
+            if self.two_faced == Some(to) {
+                let others: Vec<u16> = (start..)
+                    .zip(inputs)
+                    .map(|(frame, input)| other_face(frame, input))
+                    .collect();
+                bytes = encode_inputs(other_face(start - 1, reference), &others);
+            }
+        }
+        forge(magic, INPUT_KIND, &(status, requested, start, ack, bytes))
+    }
 }
 
 struct Tap {
@@ -231,9 +312,10 @@ struct Tap {
 impl NonBlockingSocket<PeerId> for Tap {
     fn send_to(&mut self, message: &Message, to: &PeerId) {
         let mut shared = self.shared.borrow_mut();
+        let sent = shared.outgoing(message, slot_of(*to));
         let peer = &mut shared.peers[slot_of(*to)];
         if !peer.watched {
-            self.inner.send_to(message, to);
+            self.inner.send_to(&sent, to);
             return;
         }
         let (_, kind, body) = split(message);
@@ -249,37 +331,74 @@ impl NonBlockingSocket<PeerId> for Tap {
         };
         peer.acked = peer.acked.max(ack);
         if !peer.frozen {
-            self.inner.send_to(message, to);
+            self.inner.send_to(&sent, to);
         }
     }
 
     fn receive_all_messages(&mut self) -> Vec<(PeerId, Message)> {
         let mut shared = self.shared.borrow_mut();
+        let shared = &mut *shared;
         let mut messages = Vec::new();
         for (from, message) in self.inner.receive_all_messages() {
+            let players = shared.peers.len();
             let peer = &mut shared.peers[slot_of(from)];
             if peer.frozen {
                 peer.dropped += 1;
+                continue;
+            }
+            if !peer.watched && !shared.deaf_to_pings {
+                messages.push((from, message));
+                continue;
+            }
+            let (magic, kind, body) = split(&message);
+            if shared.deaf_to_pings && kind == QUALITY_REPLY_KIND {
                 continue;
             }
             if !peer.watched {
                 messages.push((from, message));
                 continue;
             }
-            let (magic, kind, body) = split(&message);
             assert!(peer.magic.is_none_or(|known| known == magic));
             peer.magic = Some(magic);
-            match kind {
+            let message = match kind {
                 INPUT_KIND => {
-                    let (_, _, start, _, bytes): InputBody = bincode::deserialize(&body).unwrap();
-                    peer.read_inputs(start, &bytes);
+                    let (mut status, mut requested, start, ack, bytes): InputBody =
+                        bincode::deserialize(&body).unwrap();
+                    if shared.clears_signals {
+                        let signals = usize::from(requested)
+                            + status
+                                .iter()
+                                .filter(|(disconnected, _)| *disconnected)
+                                .count();
+                        shared.cleared += signals as u64;
+                        requested = false;
+                        for (disconnected, _) in &mut status {
+                            *disconnected = false;
+                        }
+                    }
+                    peer.their_ack = peer.their_ack.max(Some(ack));
+                    if peer.spectates {
+                        // Ses entrées ne comptent plus : seul son accusé passe.
+                        forge(magic, INPUT_ACK_KIND, &ack)
+                    } else {
+                        assert!(start >= 0 && status.len() == players, "read by GGRS");
+                        peer.read_inputs(start, &bytes);
+                        forge(magic, INPUT_KIND, &(status, requested, start, ack, bytes))
+                    }
+                }
+                INPUT_ACK_KIND => {
+                    let ack: Frame = bincode::deserialize(&body).unwrap();
+                    peer.their_ack = peer.their_ack.max(Some(ack));
+                    message
                 }
                 QUALITY_REPORT_KIND => {
-                    let (advantage, _): (i16, u128) = bincode::deserialize(&body).unwrap();
+                    let (advantage, ping): (i16, u128) = bincode::deserialize(&body).unwrap();
                     peer.advantage = Some(advantage);
+                    let told = if peer.spectates { 0 } else { advantage };
+                    forge(magic, QUALITY_REPORT_KIND, &(told, ping))
                 }
-                _ => {}
-            }
+                _ => message,
+            };
             messages.push((from, message));
         }
         messages.append(&mut shared.forged);
@@ -289,29 +408,25 @@ impl NonBlockingSocket<PeerId> for Tap {
 
 impl Envelope {
     /// Forges the message with the inputs of `slot` after the last one GGRS has, through frame
-    /// `through`: those of `fill` through frame `last`, then `marker`.
-    fn feed(&mut self, slot: usize, through: Frame, bot: &Bot, fault: Fault) {
+    /// `through`, as `source` gives them, and acknowledging our own inputs through `ack`. An
+    /// error is the first frame `source` does not have.
+    fn feed(
+        &mut self,
+        slot: usize,
+        through: Frame,
+        ack: Option<Frame>,
+        fault: Fault,
+        source: impl Fn(Frame) -> Option<u16>,
+    ) -> Result<(), Frame> {
         let players = self.peers.len();
         let peer = &mut self.peers[slot];
         let received = peer.last();
         if through <= received {
-            return;
+            return Ok(());
         }
         let inputs: Vec<u16> = (received + 1..=through)
-            .map(|frame| {
-                if frame > bot.last {
-                    bot.marker
-                } else {
-                    // Les images 0 et 1 ne sont jamais envoyées : le délai d'entrée les laisse vides.
-                    let blank = (frame < INPUT_DELAY as Frame).then_some(0);
-                    bot.fill
-                        .get(&frame)
-                        .copied()
-                        .or(blank)
-                        .unwrap_or_else(|| panic!("no report has input {frame} of slot {slot}"))
-                }
-            })
-            .collect();
+            .map(|frame| source(frame).ok_or(frame))
+            .collect::<Result<_, _>>()?;
         let reference = match fault {
             Fault::BlankReference => 0,
             _ => peer.inputs.get(&received).copied().unwrap_or(0),
@@ -320,15 +435,11 @@ impl Envelope {
             Fault::WrongMagic => peer.magic.unwrap().wrapping_add(1),
             _ => peer.magic.unwrap(),
         };
-        let ack = match fault {
-            Fault::NoAck => NULL_FRAME,
-            _ => peer.sent_through.unwrap_or(NULL_FRAME),
-        };
         let body: InputBody = (
             vec![(false, NULL_FRAME); players],
             false,
             received + 1,
-            ack,
+            ack.unwrap_or(NULL_FRAME),
             encode_inputs(reference, &inputs),
         );
         self.forged
@@ -336,6 +447,7 @@ impl Envelope {
         if fault != Fault::WrongMagic {
             peer.inputs.extend((received + 1..).zip(inputs));
         }
+        Ok(())
     }
 
     fn neutral_quality(&mut self, slot: usize) {
@@ -345,13 +457,59 @@ impl Envelope {
     }
 }
 
+/// What the survivors agreed on: enough for a machine that got nothing else.
+#[derive(Clone, Debug)]
+struct Decision {
+    /// Last frame played with the inputs of the leaver.
+    last: Frame,
+    /// Its inputs, from the last one the least served machine has, through `last`.
+    inputs: BTreeMap<Frame, u16>,
+}
+
 /// A takeover, as one machine applies it.
 #[derive(Clone, Debug)]
 struct Bot {
-    /// Last frame played with the inputs of the leaver.
     last: Frame,
     fill: BTreeMap<Frame, u16>,
     marker: u16,
+}
+
+impl Bot {
+    fn input(&self, frame: Frame) -> Option<u16> {
+        if frame > self.last {
+            return Some(self.marker);
+        }
+        // Les images 0 et 1 ne sont jamais envoyées : le délai d'entrée les laisse vides.
+        let blank = (frame < INPUT_DELAY as Frame).then_some(0);
+        self.fill.get(&frame).copied().or(blank)
+    }
+}
+
+/// How the marker is chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MarkerRule {
+    /// The rule of the spec: against the prediction made from input `L`, which every machine
+    /// has. The same marker everywhere.
+    PredictionFromTheDecision,
+    /// Against the prediction made from the last input this machine received. The machines may
+    /// choose different markers.
+    OwnPrediction,
+    /// Wrong: always `BOT`.
+    Constant,
+    /// Wrong: against the last input itself, not what GGRS predicts from it.
+    LastInput,
+}
+
+/// A marker GGRS cannot have predicted from `last_input` (none: it predicts the empty input).
+fn marker_against(last_input: Option<u16>) -> u16 {
+    let predicted = last_input.map_or(NetInput::default(), |input| {
+        HeldPredictor::predict(NetInput(input))
+    });
+    if predicted == NetInput(BOT) {
+        BOT_BIS
+    } else {
+        BOT
+    }
 }
 
 // ------------------------------------------------------------------------------------------
@@ -377,6 +535,20 @@ enum Fault {
     BlankReference,
     /// A magic number of another connection.
     WrongMagic,
+    /// The decision carries `L` alone: a machine fills with the reports it can still ask for.
+    BareDecision,
+    /// Of two contradictory reports, the first one is believed.
+    FirstReport,
+    /// Reports of 32 inputs.
+    ShortReports,
+    /// The disconnections announced by a peer reach GGRS.
+    KeepsSignals,
+    /// The acknowledgements of an eliminated player still connected are forged.
+    ForgedAcks,
+    /// An eliminated player is never given up, however long it is silent.
+    EndlessSpectator,
+    /// The machine of an eliminated player plays one step per tour, even when late.
+    NoCatchUp,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -422,8 +594,20 @@ enum Habit {
     Plays,
     /// Touches nothing.
     Idle,
-    /// Sends the `BOT` marker itself (hostile, or a corrupted input).
-    ForgesMarker,
+    /// Sends these two values in turn: markers (hostile, or a corrupted input).
+    Forges([u16; 2]),
+}
+
+/// A player eliminated at step `step` (every step after it ignores its inputs), whose machine
+/// stays to watch.
+#[derive(Clone, Debug)]
+struct Eliminated {
+    slot: usize,
+    step: u32,
+    /// Its machine is not called from this step of the others, for this many of their steps.
+    pauses: Vec<(u32, u32)>,
+    /// Its machine is expected to see the show to its end.
+    watches: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -449,8 +633,16 @@ struct Scenario {
     /// A few real milliseconds per tour: GGRS repeats itself and announces the advances every
     /// 200 ms.
     paced: Paced,
-    /// Choose the marker so that it differs from what the leaver last sent.
-    distinct_marker: bool,
+    marker: MarkerRule,
+    eliminated: Option<Eliminated>,
+    /// The machine of this slot announces a disconnection from this step on.
+    signals: Option<(usize, u32, Signal)>,
+    /// The first leaver sends this slot other inputs than to the rest.
+    two_faced: Option<usize>,
+    /// Least tours before a machine other than the one that decides learns the decision.
+    deliver_after: u32,
+    /// Gap obtained for each leaver, when it is not the widest one asked for.
+    gaps: Option<Vec<u32>>,
     fault: Fault,
     seed: u64,
 }
@@ -470,7 +662,12 @@ impl Scenario {
             late: 0,
             leaver_delay: None,
             paced: Paced::Never,
-            distinct_marker: false,
+            marker: MarkerRule::PredictionFromTheDecision,
+            eliminated: None,
+            signals: None,
+            two_faced: None,
+            deliver_after: 0,
+            gaps: None,
             fault: Fault::None,
             seed: 13,
         }
@@ -513,6 +710,10 @@ enum Wrong {
     Disconnected,
     /// It did not confirm `LIFE` steps after the takeover.
     Stuck,
+    /// An input of the leaver is nowhere to be found.
+    MissingInput,
+    /// Two reports disagree on an input of the leaver: the session stops.
+    Contradiction,
     /// The replaced player alone is enough for GGRS to advise waiting, every 60 frames.
     HeldBack,
 }
@@ -525,6 +726,8 @@ struct Machine<G: MiniGame + 'static> {
     /// `history[s - 1]`: step `s`, as last simulated.
     history: Vec<(Vec<StepInput>, u64)>,
     confirmed: u32,
+    /// Slot of the eliminated player, and the step of its elimination.
+    out: Option<(usize, u32)>,
     /// By slot.
     bots: Vec<Option<Bot>>,
     /// First step this machine played with the bot of each slot, in the final history.
@@ -547,6 +750,8 @@ enum Phase {
     Falling,
     Gone,
     Decided,
+    /// Two reports contradict each other: every machine stops there.
+    Contradicted,
 }
 
 struct Leaver {
@@ -557,8 +762,11 @@ struct Leaver {
     /// By slot: tour from which the machine freezes the leaver, then applies the decision.
     freeze_at: Vec<u64>,
     deliver_at: Vec<u64>,
-    last: Frame,
-    pool: BTreeMap<Frame, u16>,
+    /// Slot of the machine that decided. The others adopt its decision.
+    decider: usize,
+    decision: Decision,
+    /// Last inputs received by each survivor, as reported at the decision.
+    reports: BTreeMap<usize, BTreeMap<Frame, u16>>,
     /// Last frame received by each survivor, as reported at the decision.
     reported: BTreeMap<usize, Frame>,
 }
@@ -574,6 +782,8 @@ struct Outcome {
     merged_rollback: bool,
     /// Survivors that saw a desynchronization with a player already gone.
     false_alarms: usize,
+    /// Disconnections announced by a peer and cleared, over all survivors.
+    cleared: u64,
     /// Messages of a frozen player dropped, over all survivors.
     dropped: u64,
     /// Highest advantage a survivor held for the first leaver when it froze it.
@@ -591,8 +801,34 @@ impl Outcome {
         self.wrong.iter().any(|&(_, kind, _)| kind == wrong)
     }
 
+    /// No failure, and not one false alarm.
     fn assert_holds(&self) {
+        self.assert_holds_with_alarms(0..=0);
+    }
+
+    /// No failure, and a false alarm on this many survivors.
+    fn assert_holds_with_alarms(&self, expected: RangeInclusive<usize>) {
         assert!(self.wrong.is_empty(), "{}: {:#?}", self.name, self.wrong);
+        assert!(
+            expected.contains(&self.false_alarms),
+            "{}: false alarm on {} survivors, expected {expected:?}",
+            self.name,
+            self.false_alarms
+        );
+    }
+
+    /// Exactly these failures on `slot`, and none elsewhere.
+    fn assert_only(&self, slot: usize, expected: &[Wrong]) {
+        let mut got: Vec<Wrong> = self.wrong.iter().map(|&(_, kind, _)| kind).collect();
+        got.sort_unstable();
+        got.dedup();
+        let elsewhere = self.wrong.iter().any(|&(s, _, _)| s != slot);
+        assert!(
+            !elsewhere && got == expected,
+            "{}: expected {expected:?} on slot {slot} only, got {:#?}",
+            self.name,
+            self.wrong
+        );
     }
 
     fn assert_fails_with(&self, expected: Wrong) {
@@ -650,7 +886,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
         let ids = &GROUP_IDS[..players];
         // La poignée de main se fait sans perte : ses relances suivent l'horloge réelle.
         let (mesh, sockets) = MemoryMesh::new(ids, LinkSettings::default(), scenario.seed).unwrap();
-        let machines: Vec<Machine<G>> = sockets
+        let mut machines: Vec<Machine<G>> = sockets
             .into_iter()
             .enumerate()
             .map(|(slot, socket)| new_machine(slot, players, socket, fresh.clone()))
@@ -660,17 +896,30 @@ impl<G: MiniGame + 'static> Experiment<G> {
                 machine.envelope.borrow_mut().peers[leave.slot].watched = true;
             }
         }
+        for machine in &mut machines {
+            machine.out = scenario.eliminated.as_ref().map(|out| (out.slot, out.step));
+            let mut envelope = machine.envelope.borrow_mut();
+            envelope.deaf_to_pings = scenario.late > 0;
+            envelope.clears_signals = scenario.fault != Fault::KeepsSignals;
+            let others = scenario.eliminated.iter().map(|out| out.slot);
+            for slot in others.chain(scenario.signals.map(|(slot, ..)| slot)) {
+                envelope.peers[slot].watched = true;
+            }
+            if scenario.leaves.first().map(|leave| leave.slot) == Some(machine.slot) {
+                envelope.two_faced = scenario.two_faced;
+            }
+        }
         let mut inputs: Vec<Vec<NetInput>> =
             drawn_inputs(INPUT_SEED ^ scenario.seed, players, 1400)
                 .into_iter()
                 .map(|step| step.into_iter().map(NetInput::from).collect())
                 .collect();
         for leave in &scenario.leaves {
-            for step in &mut inputs {
+            for (frame, step) in inputs.iter_mut().enumerate() {
                 match scenario.habit {
                     Habit::Plays => {}
                     Habit::Idle => step[leave.slot] = NetInput::default(),
-                    Habit::ForgesMarker => step[leave.slot] = NetInput(BOT),
+                    Habit::Forges(values) => step[leave.slot] = NetInput(values[frame % 2]),
                 }
             }
         }
@@ -684,8 +933,12 @@ impl<G: MiniGame + 'static> Experiment<G> {
                 decided_at: 0,
                 freeze_at: vec![0; players],
                 deliver_at: vec![0; players],
-                last: NULL_FRAME,
-                pool: BTreeMap::new(),
+                decider: 0,
+                decision: Decision {
+                    last: NULL_FRAME,
+                    inputs: BTreeMap::new(),
+                },
+                reports: BTreeMap::new(),
                 reported: BTreeMap::new(),
             })
             .collect();
@@ -702,7 +955,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
         }
     }
 
-    /// Slots that never leave.
+    /// Machines whose result is judged: those that never leave.
     fn staying(&self) -> Vec<usize> {
         (0..self.scenario.players)
             .filter(|&slot| self.leavers.iter().all(|l| l.leave.slot != slot))
@@ -746,7 +999,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
             if self.leavers[index].phase == Phase::Here {
                 let first = &self.leavers[0];
                 let is_time = match when {
-                    When::Step(step) => self.machines[self.staying()[0]].game.step() >= step,
+                    When::Step(step) => self.machines[self.reference_machine()].game.step() >= step,
                     When::ToursAfterFirst(tours) => {
                         matches!(first.phase, Phase::Gone | Phase::Decided)
                             && tour >= first.gone_at + tours
@@ -796,6 +1049,14 @@ impl<G: MiniGame + 'static> Experiment<G> {
                     }
                 }
             }
+            // La décision est partie avec les seules machines qui l'avaient.
+            let known = |s: usize| self.machines[s].bots[slot].is_some();
+            if self.leavers[index].phase == Phase::Decided
+                && tour > self.leavers[index].decided_at
+                && !self.present().into_iter().any(known)
+            {
+                self.leavers[index].phase = Phase::Gone;
+            }
             if self.leavers[index].phase == Phase::Gone {
                 self.decide(index);
             }
@@ -810,38 +1071,72 @@ impl<G: MiniGame + 'static> Experiment<G> {
         if !present.iter().all(frozen) {
             return;
         }
+        let fault = self.scenario.fault;
+        let kept = match fault {
+            Fault::ShortReports => 32,
+            _ => REPORT_INPUTS,
+        };
         let mut pool: BTreeMap<Frame, u16> = BTreeMap::new();
+        let mut contradicted = false;
+        let mut reports = BTreeMap::new();
         let mut reported = BTreeMap::new();
         for &s in &present {
             let envelope = self.machines[s].envelope.borrow();
             let peer = &envelope.peers[slot];
-            reported.insert(s, peer.last());
-            for (&frame, &input) in peer.inputs.iter().rev().take(REPORT_INPUTS) {
-                assert_eq!(*pool.entry(frame).or_insert(input), input);
-                // Critère 3 : ce que l'enveloppe a décodé est ce que le joueur a donné.
-                let given = usize::try_from(frame).unwrap() - INPUT_DELAY;
-                assert_eq!(NetInput(input), self.inputs[given][slot], "frame {frame}");
+            let report: BTreeMap<Frame, u16> = peer
+                .inputs
+                .iter()
+                .rev()
+                .take(kept)
+                .map(|(&frame, &input)| (frame, input))
+                .collect();
+            for (&frame, &input) in &report {
+                contradicted |= *pool.entry(frame).or_insert(input) != input;
+                if self.scenario.two_faced.is_none() {
+                    // Critère 3 : ce que l'enveloppe a décodé est ce que le joueur a donné.
+                    let given = usize::try_from(frame).unwrap() - INPUT_DELAY;
+                    assert_eq!(NetInput(input), self.inputs[given][slot], "frame {frame}");
+                }
             }
+            reported.insert(s, peer.last());
+            reports.insert(s, report);
         }
         let tour = self.mesh.tour();
-        let within = self.scenario.deliver_within;
-        let deliver_at = (0..self.scenario.players)
-            .map(|_| tour + u64::from(self.draw.below(within + 1)))
+        let (after, within) = (self.scenario.deliver_after, self.scenario.deliver_within);
+        let mut deliver_at: Vec<u64> = (0..self.scenario.players)
+            .map(|_| tour + u64::from(after + self.draw.below(within + 1)))
             .collect();
+        // Celle qui décide l'applique aussitôt.
+        deliver_at[present[0]] = tour;
         let leaver = &mut self.leavers[index];
-        leaver.last = *reported.values().max().unwrap();
-        leaver.pool = pool;
+        let least = *reported.values().min().unwrap();
+        leaver.decision = Decision {
+            last: *reported.values().max().unwrap(),
+            inputs: pool.split_off(&least),
+        };
+        leaver.decider = present[0];
+        leaver.reports = reports;
         leaver.reported = reported;
         leaver.deliver_at = deliver_at;
         leaver.decided_at = tour;
-        leaver.phase = Phase::Decided;
+        leaver.phase = if contradicted && fault != Fault::FirstReport {
+            Phase::Contradicted
+        } else {
+            Phase::Decided
+        };
     }
 
     /// Before a call of machine `index`: freezes, applies decisions, keeps the virtual players
     /// ahead. Returns the leavers' first missing frames for the decisions applied now.
     fn prepare(&mut self, index: usize) -> Vec<Frame> {
         let tour = self.mesh.tour();
-        let Scenario { fault, lead, .. } = self.scenario;
+        let present = self.present();
+        let Scenario {
+            fault,
+            lead,
+            marker,
+            ..
+        } = self.scenario;
         let machine = &mut self.machines[index];
         let mut taken_over = Vec::new();
         for leaver in &self.leavers {
@@ -859,18 +1154,33 @@ impl<G: MiniGame + 'static> Experiment<G> {
             if machine.bots[slot].is_none() {
                 let own_last = envelope.peers[slot].last();
                 taken_over.push(own_last + 1);
-                let last_input = envelope.peers[slot].inputs.get(&own_last).copied();
+                let own_input = envelope.peers[slot].inputs.get(&own_last).copied();
+                let decision = &leaver.decision;
+                let fill = match fault {
+                    // Rien que ce que les machines encore là, et celle-ci, ont reçu elles-mêmes.
+                    Fault::BareDecision => leaver
+                        .reports
+                        .iter()
+                        .filter(|(s, _)| present.contains(s))
+                        .flat_map(|(_, report)| report.clone())
+                        .collect(),
+                    _ => decision.inputs.clone(),
+                };
                 machine.bots[slot] = Some(Bot {
                     last: if fault == Fault::OwnLast {
                         own_last
                     } else {
-                        leaver.last
+                        decision.last
                     },
-                    fill: leaver.pool.clone(),
-                    marker: match fault {
-                        Fault::EmptyMarker => 0,
-                        _ if self.scenario.distinct_marker && last_input == Some(BOT) => BOT_BIS,
-                        _ => BOT,
+                    fill,
+                    marker: match marker {
+                        _ if fault == Fault::EmptyMarker => 0,
+                        MarkerRule::PredictionFromTheDecision => {
+                            marker_against(decision.inputs.get(&decision.last).copied())
+                        }
+                        MarkerRule::OwnPrediction => marker_against(own_input),
+                        MarkerRule::LastInput if own_input == Some(BOT) => BOT_BIS,
+                        MarkerRule::LastInput | MarkerRule::Constant => BOT,
                     },
                 });
                 if fault == Fault::PlainGgrs {
@@ -883,10 +1193,25 @@ impl<G: MiniGame + 'static> Experiment<G> {
             if fault != Fault::PlainGgrs {
                 let through = machine.session.current_frame() + lead;
                 let bot = machine.bots[slot].as_ref().unwrap();
-                // Tout ce qu'un survivant a reçu est donné d'un coup, puis le marqueur.
-                envelope.feed(slot, through.max(bot.last + 1), bot, fault);
+                let ack = match fault {
+                    Fault::NoAck => None,
+                    _ => envelope.peers[slot].sent_through,
+                };
+                let fed = envelope.feed(slot, through, ack, fault, |frame| bot.input(frame));
+                if let Err(frame) = fed {
+                    machine.crashed = true;
+                    let text = format!("frame {frame} of slot {slot}");
+                    machine.wrong.push((Wrong::MissingInput, text));
+                }
             }
         }
+        if let Some((slot, step, signal)) = self.scenario.signals
+            && slot == machine.slot
+            && machine.game.step() >= step
+        {
+            machine.envelope.borrow_mut().signal = Some(signal);
+        }
+        machine.replace_eliminated(lead, fault);
         taken_over
     }
 
@@ -896,6 +1221,9 @@ impl<G: MiniGame + 'static> Experiment<G> {
             return false;
         }
         let taken_over = self.prepare(index);
+        if self.machines[index].crashed {
+            return false;
+        }
         let players = self.scenario.players;
         let machine = &mut self.machines[index];
         let before = machine.session.current_frame();
@@ -937,19 +1265,42 @@ impl<G: MiniGame + 'static> Experiment<G> {
         machine.game.step() > step
     }
 
+    /// The first machine that stays and plays: the clock of the scenarios.
+    fn reference_machine(&self) -> usize {
+        let out = self.scenario.eliminated.as_ref().map(|out| out.slot);
+        let mut staying = self.staying().into_iter();
+        staying.find(|&slot| Some(slot) != out).unwrap()
+    }
+
+    /// Whether the machine of an eliminated player is late: nobody waits for it, and its queues
+    /// overflow if it never catches up.
+    fn must_catch_up(&self, slot: usize) -> bool {
+        let steps = self.machines[self.reference_machine()].game.step();
+        self.scenario.fault != Fault::NoCatchUp
+            && self.scenario.eliminated.as_ref().map(|out| out.slot) == Some(slot)
+            && self.machines[slot].game.step() + 4 < steps
+    }
+
     /// Whether machine `slot` is called at this tour.
     fn is_called(&self, slot: usize) -> bool {
         let tour = self.mesh.tour();
-        let first = &self.leavers[0];
-        if let Some((paused, tours)) = self.scenario.paused {
-            let left = matches!(first.phase, Phase::Gone | Phase::Decided);
-            if slot == paused && left && tour < first.gone_at + tours {
+        let steps = self.machines[self.reference_machine()].game.step();
+        if let Some(out) = &self.scenario.eliminated {
+            let paused = |&(from, during): &(u32, u32)| (from..from + during).contains(&steps);
+            if slot == out.slot && out.pauses.iter().any(paused) {
                 return false;
             }
         }
-        let steps = self.machines[self.staying()[0]].game.step();
-        if slot == first.leave.slot && u64::from(steps) < self.scenario.late {
-            return false;
+        if let Some(first) = self.leavers.first() {
+            if let Some((paused, tours)) = self.scenario.paused {
+                let left = matches!(first.phase, Phase::Gone | Phase::Decided);
+                if slot == paused && left && tour < first.gone_at + tours {
+                    return false;
+                }
+            }
+            if slot == first.leave.slot && u64::from(steps) < self.scenario.late {
+                return false;
+            }
         }
         self.present().contains(&slot)
             || self.leavers.iter().any(|leaver| {
@@ -963,6 +1314,9 @@ impl<G: MiniGame + 'static> Experiment<G> {
         for index in 0..self.machines.len() {
             if self.is_called(index) {
                 progress |= self.call(index, target);
+                if self.must_catch_up(index) {
+                    progress |= self.call(index, target);
+                }
             }
         }
         self.mesh.next_tour();
@@ -1016,10 +1370,13 @@ impl<G: MiniGame + 'static> Experiment<G> {
             _ => Duration::from_millis(700),
         };
         loop {
-            let decided = self.leavers.iter().all(|l| l.phase == Phase::Decided);
+            let phase = |phase| move |l: &Leaver| l.phase == phase;
+            if self.leavers.iter().any(phase(Phase::Contradicted)) {
+                break;
+            }
+            let decided = self.leavers.iter().all(phase(Phase::Decided));
             let target = if decided {
-                let last = self.leavers.iter().map(|l| l.last).max().unwrap();
-                u32::try_from(last + 1).unwrap() + LIFE + MARGIN
+                self.wanted() + MARGIN
             } else {
                 u32::MAX
             };
@@ -1027,10 +1384,16 @@ impl<G: MiniGame + 'static> Experiment<G> {
                 let machine = &self.machines[s];
                 machine.crashed || machine.game.step() >= target
             };
-            if staying.iter().all(done) || self.progress_at.elapsed() > patience {
+            let given_up = |s: &usize| {
+                let out = self.scenario.eliminated.as_ref();
+                out.is_some_and(|out| out.slot == *s && !out.watches)
+            };
+            if staying.iter().filter(|s| !given_up(s)).all(done)
+                || self.progress_at.elapsed() > patience
+            {
                 break;
             }
-            let here = self.leavers[0].phase == Phase::Here;
+            let here = self.leavers.first().is_some_and(|l| l.phase == Phase::Here);
             match self.scenario.paced {
                 Paced::UntilTheDeparture if !here => {}
                 Paced::Never => {}
@@ -1065,6 +1428,17 @@ impl<G: MiniGame + 'static> Experiment<G> {
             },
             started.elapsed(),
         );
+        // Les écarts annoncés sont ceux obtenus.
+        for (index, leaver) in self.leavers.iter().enumerate() {
+            if let How::Gaps(asked) = &leaver.leave.how
+                && leaver.phase == Phase::Decided
+                && self.scenario.fault != Fault::KeepsSignals
+            {
+                let widest = asked.iter().max().unwrap();
+                let expected = self.scenario.gaps.as_ref().map_or(widest, |g| &g[index]);
+                assert_eq!(outcome.gap(index), *expected, "{} ({index})", outcome.name);
+            }
+        }
         outcome
     }
 
@@ -1077,8 +1451,12 @@ impl<G: MiniGame + 'static> Experiment<G> {
                 let inputs: Vec<StepInput> = (0..self.scenario.players)
                     .map(|slot| {
                         let bot = self.leavers.iter().any(|leaver| {
-                            leaver.leave.slot == slot && frame as Frame > leaver.last
+                            leaver.leave.slot == slot && frame as Frame > leaver.decision.last
                         });
+                        let out = self.scenario.eliminated.as_ref();
+                        if out.is_some_and(|o| o.slot == slot && frame >= o.step as usize) {
+                            return StepInput::default();
+                        }
                         match frame.checked_sub(INPUT_DELAY) {
                             _ if bot => bot_input(&game, slot),
                             Some(given) => StepInput::from(self.inputs[given][slot]),
@@ -1092,15 +1470,29 @@ impl<G: MiniGame + 'static> Experiment<G> {
             .collect()
     }
 
+    /// Steps every judged machine must confirm: `LIFE` after the last takeover or elimination.
+    fn wanted(&self) -> u32 {
+        let bots = self.leavers.iter().map(|l| l.decision.last + 1);
+        let out = self.scenario.eliminated.iter().map(|out| out.step as Frame);
+        u32::try_from(bots.chain(out).max().unwrap()).unwrap() + LIFE
+    }
+
     fn outcome(&self) -> Outcome {
         let staying = self.staying();
         let decided = self.leavers.iter().all(|l| l.phase == Phase::Decided);
-        let last = self.leavers.iter().map(|l| l.last).max().unwrap();
-        let wanted = u32::try_from(last + 1).unwrap() + LIFE;
+        let wanted = self.wanted();
         let longest = staying.iter().map(|&s| self.machines[s].confirmed).max();
         let truth = self.reference(longest.unwrap());
         let mut wrong = Vec::new();
         let mut weights = Vec::new();
+        for leaver in &self.leavers {
+            if leaver.phase == Phase::Contradicted {
+                let text = format!("about slot {}", leaver.leave.slot);
+                for &s in &staying {
+                    wrong.push((s, Wrong::Contradiction, text.clone()));
+                }
+            }
+        }
         for &s in &staying {
             let machine = &self.machines[s];
             let mut note = |kind, text| wrong.push((s, kind, text));
@@ -1123,7 +1515,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
             for leaver in &self.leavers {
                 let first = machine.first_bot_step[leaver.leave.slot];
                 // L'image `L + 1` est le pas `L + 2`.
-                let agreed = u32::try_from(leaver.last + 2).unwrap();
+                let agreed = u32::try_from(leaver.decision.last + 2).unwrap();
                 if first != Some(agreed) {
                     note(
                         Wrong::Diverged,
@@ -1135,8 +1527,8 @@ impl<G: MiniGame + 'static> Experiment<G> {
             // fois passée la moyenne de 30 images ; GGRS retient le plus lourd des pairs, et
             // conseille d'attendre à partir de 3. Lu chez lui seul : l'estimation que les
             // survivants ont les uns des autres suit l'horloge réelle.
-            let leaver = self.leavers[0].leave.slot;
             if self.scenario.late > 0
+                && let leaver = self.leavers[0].leave.slot
                 && let Ok(stats) = machine.session.network_stats(leaver)
             {
                 let weight = (stats.remote_frames_behind - stats.local_frames_behind) / 2;
@@ -1146,7 +1538,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
                 }
             }
         }
-        let first = self.leavers[0].leave.slot;
+        let first = self.leavers.first().map(|l| l.leave.slot);
         let envelopes = || staying.iter().map(|&s| self.machines[s].envelope.borrow());
         Outcome {
             name: self.scenario.name.clone(),
@@ -1158,7 +1550,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
                     if reported.is_empty() {
                         reported.insert(0, NULL_FRAME);
                     }
-                    (l.leave.slot, l.last, reported)
+                    (l.leave.slot, l.decision.last, reported)
                 })
                 .collect(),
             wrong,
@@ -1173,10 +1565,11 @@ impl<G: MiniGame + 'static> Experiment<G> {
                 .iter()
                 .filter(|&&s| !self.machines[s].false_alarms.is_empty())
                 .count(),
+            cleared: envelopes().map(|e| e.cleared).sum(),
             dropped: envelopes()
                 .map(|e| e.peers.iter().map(|p| p.dropped).sum::<u64>())
                 .sum(),
-            frozen_advantage: envelopes().filter_map(|e| e.peers[first].advantage).max(),
+            frozen_advantage: envelopes().filter_map(|e| e.peers[first?].advantage).max(),
         }
     }
 }
@@ -1204,9 +1597,45 @@ impl<G: MiniGame + 'static> Machine<G> {
         }
     }
 
+    /// Once the elimination is confirmed, feeds GGRS empty inputs in place of the eliminated
+    /// player. As long as its machine answers, its acknowledgements are its own: forged ones
+    /// would make GGRS forget inputs it never received.
+    fn replace_eliminated(&mut self, lead: Frame, fault: Fault) {
+        let Some((slot, step)) = self.out else { return };
+        if slot == self.slot || self.confirmed < step {
+            return;
+        }
+        let mut envelope = self.envelope.borrow_mut();
+        // Pas de rapport de qualité fabriqué tant qu'elle est là : GGRS y répondrait à la vraie
+        // machine, qui calculerait un aller-retour absurde et paniquerait (dépassement dans
+        // `update_local_frame_advantage`). Les siens passent, avance mise à 0.
+        let peer = &mut envelope.peers[slot];
+        peer.spectates = true;
+        let (sent, theirs) = (peer.sent_through, peer.their_ack);
+        let late = sent.unwrap_or(NULL_FRAME) - theirs.unwrap_or(NULL_FRAME);
+        if late >= SPECTATOR_LIMIT
+            && !matches!(fault, Fault::EndlessSpectator | Fault::ForgedAcks)
+            && !peer.frozen
+        {
+            peer.frozen = true;
+            envelope.neutral_quality(slot);
+        }
+        let ack = if envelope.peers[slot].frozen || fault == Fault::ForgedAcks {
+            sent
+        } else {
+            theirs
+        };
+        let through = self.session.current_frame() + lead;
+        let fed = envelope.feed(slot, through, ack, fault, |_| Some(0));
+        fed.expect("the empty input is always there");
+    }
+
     /// The last input the envelope decoded is the last one GGRS acknowledges, for every peer.
     fn check_mirror(&self, fault: Fault) {
-        if !matches!(fault, Fault::PlainGgrs | Fault::WrongMagic) {
+        if !matches!(
+            fault,
+            Fault::PlainGgrs | Fault::WrongMagic | Fault::KeepsSignals
+        ) {
             for (slot, peer) in self.envelope.borrow().peers.iter().enumerate() {
                 if let Some(acked) = peer.acked {
                     assert_eq!(peer.last(), acked, "slot {} about {slot}", self.slot);
@@ -1219,6 +1648,12 @@ impl<G: MiniGame + 'static> Machine<G> {
     fn apply(&mut self, players: usize, mut request: GgrsRequest<SbConfig<G>>) {
         if let GgrsRequest::AdvanceFrame { inputs } = &mut request {
             let step = self.game.step();
+            // Un joueur éliminé se lit comme l'entrée vide, quoi que chacun ait reçu de lui.
+            if let Some((slot, out_at)) = self.out
+                && step >= out_at
+            {
+                inputs[slot].0 = NetInput::default();
+            }
             for (slot, bot) in self.bots.iter().enumerate() {
                 let Some(bot) = bot else { continue };
                 let after = Frame::try_from(step).unwrap() > bot.last;
@@ -1277,6 +1712,12 @@ fn new_machine<G: MiniGame + 'static>(
     let envelope = Rc::new(RefCell::new(Envelope {
         peers: (0..players).map(|_| Peer::default()).collect(),
         forged: Vec::new(),
+        deaf_to_pings: false,
+        clears_signals: true,
+        cleared: 0,
+        signal: None,
+        two_faced: None,
+        own_inputs: BTreeMap::new(),
     }));
     let tap = Tap {
         inner: socket,
@@ -1289,6 +1730,7 @@ fn new_machine<G: MiniGame + 'static>(
         game,
         history: Vec::new(),
         confirmed: 0,
+        out: None,
         bots: vec![None; players],
         first_bot_step: vec![None; players],
         wrong: Vec::new(),
@@ -1329,7 +1771,6 @@ fn every_gap(players: usize) {
         // Le partant change d'emplacement d'un écart à l'autre.
         let outcome = run(Scenario::gap(players, gap as usize % players, gap));
         outcome.assert_holds();
-        assert_eq!(outcome.gap(0), gap, "{}", outcome.name);
     }
 }
 
@@ -1348,12 +1789,14 @@ fn every_gap_holds_at_8_players() {
     every_gap(8);
 }
 
-/// The bound behind the 32 inputs of a report: a wider gap cannot be reached.
+/// The bound between machines that wait for each other: a wider gap cannot be reached.
 #[test]
 fn no_gap_is_wider_than_the_bound() {
-    let outcome = run(Scenario::gap(3, 0, WIDEST_GAP + 10));
+    let outcome = run(Scenario {
+        gaps: Some(vec![WIDEST_GAP]),
+        ..Scenario::gap(3, 0, WIDEST_GAP + 10)
+    });
     outcome.assert_holds();
-    assert_eq!(outcome.gap(0), WIDEST_GAP);
 }
 
 /// Delay, jitter and loss; the leaver is killed, its last messages arrive or not, and every
@@ -1385,7 +1828,9 @@ fn rough_network(players: usize) {
                 seed: 100 + rank as u64,
                 ..Scenario::new(name, players, leaves)
             });
-            outcome.assert_holds();
+            // Avec des pertes, une somme du partant peut arriver sans les entrées qu'elle suppose.
+            let alarms = if loss_percent == 0 { 0 } else { players - 1 };
+            outcome.assert_holds_with_alarms(0..=alarms);
         }
     }
 }
@@ -1444,7 +1889,7 @@ fn two_departures_at_once_hold() {
                 seed: u64::from(gap),
                 ..Scenario::new(name, players, leaves)
             })
-            .assert_holds();
+            .assert_holds_with_alarms(0..=players - 2);
         }
     }
 }
@@ -1476,7 +1921,8 @@ fn a_departure_during_a_takeover_holds() {
                     how: How::Gaps(spread(players - 1, 13)),
                 },
                 Leave {
-                    slot: players - 1,
+                    // Pas le mieux servi : voir la fausse alarme.
+                    slot: players - 2,
                     when,
                     how: How::Gaps(spread(players - 2, 6)),
                 },
@@ -1509,15 +1955,103 @@ fn the_checksums_of_a_gone_player_raise_a_false_alarm() {
         },
         killed(4, When::ToursAfterFirst(0)),
     ];
-    let outcome = run(Scenario::new(
-        "5 players, the best served leaves",
-        5,
-        leaves,
-    ));
-    outcome.assert_holds();
+    let outcome = run(Scenario {
+        gaps: Some(vec![4]),
+        ..Scenario::new("5 players, the best served leaves", 5, leaves)
+    });
+    outcome.assert_holds_with_alarms(3..=3);
     assert_eq!(outcome.takeovers[0].2.len(), 3, "reports of 1, 2 and 3");
-    assert_eq!(outcome.gap(0), 4);
-    assert_eq!(outcome.false_alarms, 3, "every survivor, for nothing");
+}
+
+/// The best served leaves right after another machine decided thanks to its report: those that
+/// adopt the decision find in it the inputs nobody present has received.
+fn adopted_after_the_best_served_left() -> Scenario {
+    let leaves = vec![
+        Leave {
+            slot: 0,
+            when: When::Step(LEAVE_STEP),
+            how: How::Gaps(vec![0, 2, 4, 17]),
+        },
+        killed(4, When::ToursAfterDecision(0)),
+    ];
+    Scenario {
+        deliver_after: 3,
+        ..Scenario::new("5 players, decided, then the best served leaves", 5, leaves)
+    }
+}
+
+#[test]
+fn a_decision_outlives_the_best_served() {
+    let outcome = run(adopted_after_the_best_served_left());
+    outcome.assert_holds();
+    assert_eq!(outcome.takeovers[0].2.len(), 4, "its report counted");
+}
+
+/// The only machine that has the decision leaves with it: the others decide again, on what they
+/// have.
+#[test]
+fn a_decision_lost_with_its_machine_is_taken_again() {
+    let leaves = vec![
+        Leave {
+            slot: 4,
+            when: When::Step(LEAVE_STEP),
+            how: How::Gaps(vec![17, 0, 2, 4]),
+        },
+        killed(0, When::ToursAfterDecision(2)),
+    ];
+    let outcome = run(Scenario {
+        deliver_after: 6,
+        gaps: Some(vec![4]),
+        ..Scenario::new("5 players, the decision leaves", 5, leaves)
+    });
+    // Celle qui est partie avait déjà joué sa propre décision.
+    outcome.assert_holds_with_alarms(3..=3);
+    assert_eq!(outcome.takeovers[0].2.len(), 3, "decided again");
+}
+
+/// A leaver that sent different inputs to different machines: GGRS holds both for good, nobody
+/// can be brought back. Every machine stops, with a named reason.
+#[test]
+fn contradictory_reports_stop_everyone() {
+    for players in [3, 5, 8] {
+        let mut scenario = Scenario::gap(players, 0, 5);
+        scenario.name += ", two-faced";
+        scenario.two_faced = Some(1);
+        let outcome = run(scenario);
+        let stopped = |&(_, kind, _): &&(usize, Wrong, String)| *kind == Wrong::Contradiction;
+        assert_eq!(outcome.wrong.iter().filter(stopped).count(), players - 1);
+        assert!(!outcome.has(Wrong::Panicked));
+    }
+}
+
+/// A peer that announces someone disconnected, or itself: its GGRS declared it, or it lies.
+/// Cleared in the envelope, it changes nothing.
+#[test]
+fn a_disconnection_announced_by_a_peer_is_ignored() {
+    for players in [3, 5, 8] {
+        for scenario in signalled(players) {
+            let outcome = run(scenario);
+            outcome.assert_holds();
+            assert!(outcome.cleared > 0, "{}: nothing announced", outcome.name);
+        }
+    }
+}
+
+/// The machine of slot 2 announces: a player still there, the leaver as it leaves, itself.
+fn signalled(players: usize) -> Vec<Scenario> {
+    [
+        (LEAVE_STEP - 30, Signal::Slot(1)),
+        (LEAVE_STEP + 2, Signal::Slot(0)),
+        (LEAVE_STEP - 30, Signal::Itself),
+    ]
+    .into_iter()
+    .map(|(step, signal)| {
+        let mut scenario = Scenario::gap(players, 0, 8);
+        scenario.name += &format!(", announces {signal:?}");
+        scenario.signals = Some((2, step, signal));
+        scenario
+    })
+    .collect()
 }
 
 /// A single link cut: the higher slot is replaced, the others keep playing, and what the
@@ -1579,8 +2113,8 @@ fn a_frozen_advantage_holds_nobody_back() {
     for players in [3, 5, 8] {
         let outcome = run(late_leaver(players));
         outcome.assert_holds();
-        assert!(outcome.frozen_advantage.unwrap() >= 8, "it was late");
-        assert_eq!(outcome.weights.len(), players - 1, "read on every survivor");
+        assert_eq!(outcome.frozen_advantage, Some(8), "it was late");
+        assert_eq!(outcome.weights, vec![0; players - 1], "on every survivor");
     }
 }
 
@@ -1625,7 +2159,9 @@ fn a_leaver_without_any_input_holds() {
         outcome.assert_holds();
         assert_eq!(outcome.takeovers[0].1, NULL_FRAME, "the bot plays step 1");
 
-        for gap in [3, 9, 20] {
+        // Pas plus de 13 : GGRS ne sait pas décoder la suite tant que son premier message n'est
+        // pas accusé, donc le partant s'arrête 8 images après la première entrée du muet.
+        for gap in [3, 9, 13] {
             let name = format!("{players} players, some never heard it, gap {gap}");
             let how = How::Gaps(spread(players - 1, gap));
             let outcome = run(Scenario::new(
@@ -1715,10 +2251,13 @@ fn a_virtual_player_that_acknowledges_nothing_is_disconnected() {
     run(Scenario::gap(3, 0, 5).with(Fault::NoAck)).assert_fails_with(Wrong::Disconnected);
 }
 
+/// Everything read here counts tours, not time: the pings are not answered, so the round trip of
+/// GGRS stays 0 on any machine. The leaver says it is 8 frames late, the virtual one is 1 ahead.
 #[test]
 fn a_frozen_advantage_would_hold_the_survivors_back() {
-    let scenario = late_leaver(3).with(Fault::FrozenAdvantage);
-    run(scenario).assert_fails_with(Wrong::HeldBack);
+    let outcome = run(late_leaver(3).with(Fault::FrozenAdvantage));
+    outcome.assert_fails_with(Wrong::HeldBack);
+    assert_eq!(outcome.weights, [3, 3]);
 }
 
 #[test]
@@ -1732,19 +2271,216 @@ fn a_wrong_magic_number_leaves_everyone_stuck() {
     run(Scenario::gap(3, 0, 5).with(Fault::WrongMagic)).assert_fails_with(Wrong::Stuck);
 }
 
-/// A hole in the spec: a player whose last inputs are the marker itself. GGRS predicts the
-/// marker, `apply_requests` reads it as the empty input before the takeover, and the injected
-/// marker matches the prediction: those steps are never resimulated with the bot. A marker
-/// chosen different from the last input received closes it.
+/// The decision carries `L` alone: the machines that adopt it once the best served has left find
+/// its inputs nowhere.
 #[test]
-fn a_forged_marker_needs_a_distinct_one() {
+fn a_decision_without_its_inputs_is_not_enough() {
+    let scenario = adopted_after_the_best_served_left().with(Fault::BareDecision);
+    run(scenario).assert_fails_with(Wrong::MissingInput);
+}
+
+/// Believing one of two contradictory reports lets the survivors play different games.
+#[test]
+fn choosing_between_contradictory_reports_parts_the_survivors() {
+    let mut scenario = Scenario::gap(3, 0, 5).with(Fault::FirstReport);
+    scenario.two_faced = Some(1);
+    run(scenario).assert_fails_with(Wrong::Diverged);
+}
+
+#[test]
+fn a_disconnection_announced_by_a_peer_would_break_the_group() {
+    for scenario in signalled(3) {
+        let outcome = run(scenario.with(Fault::KeepsSignals));
+        assert!(
+            outcome.has(Wrong::Panicked) || outcome.has(Wrong::Disconnected),
+            "{}: {:#?}",
+            outcome.name,
+            outcome.wrong
+        );
+    }
+}
+
+// ------------------------------------------------------------------------------------------
+// The marker.
+// ------------------------------------------------------------------------------------------
+
+/// What a leaver can send to be predicted as a marker: the marker itself, with a `pressed` bit
+/// `HeldPredictor` clears, or both markers in turn, so that machines that did not receive as many
+/// inputs do not have the same last one.
+const FORGED: [[u16; 2]; 8] = [
+    [BOT; 2],
+    [BOT | 1 << 4; 2],
+    [BOT_BIS; 2],
+    [BOT_BIS | 1 << 4; 2],
+    [BOT, BOT_BIS],
+    [BOT_BIS, BOT],
+    [BOT | 1 << 4, BOT_BIS | 1 << 4],
+    [BOT_BIS | 1 << 4, BOT | 1 << 4],
+];
+
+fn forged(players: usize, values: [u16; 2], rule: MarkerRule) -> Outcome {
+    let mut scenario = Scenario::gap(players, 0, 5);
+    scenario.name += &format!(", {:#x} {:#x}, {rule:?}", values[0], values[1]);
+    scenario.habit = Habit::Forges(values);
+    scenario.marker = rule;
+    run(scenario)
+}
+
+/// Whatever the last input, GGRS cannot have predicted the marker.
+#[test]
+fn a_marker_is_never_what_ggrs_predicts() {
+    assert_ne!(marker_against(None), 0);
+    for last in 0..=u16::MAX {
+        let marker = NetInput(marker_against(Some(last)));
+        assert_ne!(marker, HeldPredictor::predict(NetInput(last)));
+        assert_eq!(StepInput::from(marker), StepInput::default());
+    }
+}
+
+/// Chosen from input `L`, that the decision carries: the same marker on every machine, and
+/// different from the prediction of each. If a machine had predicted right through `L`, its
+/// prediction is the one input `L` gives; if not, it resimulates from before `L + 1` anyway.
+#[test]
+fn a_marker_against_the_prediction_holds() {
     for players in [3, 5, 8] {
-        let mut scenario = Scenario::gap(players, 0, 5);
-        scenario.name += ", forged marker";
-        scenario.habit = Habit::ForgesMarker;
-        run(scenario.clone()).assert_fails_with(Wrong::Diverged);
-        scenario.name += ", distinct marker";
-        scenario.distinct_marker = true;
+        for (rank, values) in FORGED.into_iter().enumerate() {
+            // En debug, à 8 : les cas 1, 4 et 7.
+            if is_spared(players, rank + 1) {
+                continue;
+            }
+            forged(players, values, MarkerRule::PredictionFromTheDecision).assert_holds();
+        }
+    }
+}
+
+/// Chosen by each machine from its own last input: the markers differ from one machine to the
+/// other, which nobody sees, since each translates its own before the game.
+#[test]
+fn a_marker_against_the_own_prediction_holds_too() {
+    for players in [3, 5] {
+        for values in [FORGED[1], FORGED[6], FORGED[7]] {
+            forged(players, values, MarkerRule::OwnPrediction).assert_holds();
+        }
+    }
+}
+
+#[test]
+fn a_constant_marker_can_be_forged() {
+    for players in [3, 5, 8] {
+        for values in [FORGED[0], FORGED[1]] {
+            forged(players, values, MarkerRule::Constant).assert_fails_with(Wrong::Diverged);
+        }
+    }
+}
+
+/// Comparing with the last input itself forgets that GGRS clears the `pressed` bits.
+#[test]
+fn a_marker_against_the_last_input_can_be_forged() {
+    for players in [3, 5, 8] {
+        let outcome = forged(players, FORGED[1], MarkerRule::LastInput);
+        outcome.assert_fails_with(Wrong::Diverged);
+    }
+}
+
+// ------------------------------------------------------------------------------------------
+// The eliminated player who stays to watch (spec 013, choice 6).
+// ------------------------------------------------------------------------------------------
+
+const OUT_STEP: u32 = 80;
+
+fn spectator(name: &str, players: usize, link: LinkSettings, pauses: Vec<(u32, u32)>) -> Scenario {
+    Scenario {
+        link,
+        eliminated: Some(Eliminated {
+            slot: 1,
+            step: OUT_STEP,
+            pauses,
+            watches: true,
+        }),
+        ..Scenario::new(format!("{players} players, {name}"), players, Vec::new())
+    }
+}
+
+const LOSSY: LinkSettings = LinkSettings {
+    delay_tours: 2,
+    jitter_tours: 3,
+    loss_percent: 20,
+};
+
+/// Its inputs are replaced without any agreement, its own acknowledgements pass: with losses, the
+/// others and its own machine play the same game to the end.
+#[test]
+fn an_eliminated_player_keeps_watching() {
+    for players in [3, 5, 8] {
+        for loss_percent in [5, 20] {
+            let link = LinkSettings {
+                loss_percent,
+                ..LOSSY
+            };
+            let name = format!("watches, loss {loss_percent} %");
+            run(spectator(&name, players, link, Vec::new())).assert_holds();
+        }
+    }
+}
+
+/// Forged acknowledgements make GGRS forget what the spectator never received: its show freezes
+/// at the first loss, while the others play on.
+#[test]
+fn forged_acknowledgements_freeze_the_spectator() {
+    for players in [3, 5] {
+        let scenario = spectator("watches, loss 20 %", players, LOSSY, Vec::new());
+        run(scenario.with(Fault::ForgedAcks)).assert_only(1, &[Wrong::Stuck]);
+    }
+}
+
+/// Twice frozen for more than a second (70 steps), it catches up, playing two steps per tour.
+#[test]
+fn a_late_spectator_catches_up() {
+    let pauses = vec![(150, 70), (290, 70)];
+    for players in [3, 5] {
+        let scenario = spectator("pauses", players, LinkSettings::default(), pauses.clone());
         run(scenario).assert_holds();
     }
+    let scenario = spectator("pauses", 3, LinkSettings::default(), pauses);
+    run(scenario.with(Fault::NoCatchUp)).assert_only(1, &[Wrong::Panicked, Wrong::Stuck]);
+}
+
+/// Silent for good: past `SPECTATOR_LIMIT` unacknowledged inputs its machine is given up, and the
+/// others never notice. Without that limit GGRS declares it disconnected.
+#[test]
+fn a_silent_spectator_is_given_up() {
+    let silent = |players| {
+        let mut scenario = spectator("silent", players, LOSSY, vec![(150, u32::MAX / 2)]);
+        scenario.eliminated.as_mut().unwrap().watches = false;
+        scenario
+    };
+    for players in [3, 5, 8] {
+        run(silent(players)).assert_only(1, &[Wrong::Stuck]);
+    }
+    run(silent(3).with(Fault::EndlessSpectator)).assert_fails_with(Wrong::Disconnected);
+}
+
+/// Another player leaves while the spectator is frozen: it missed far more inputs than
+/// `WIDEST_GAP`, and takes over from the decision like the others. A report of 32 inputs would
+/// not do.
+fn left_behind() -> Scenario {
+    Scenario {
+        leaves: vec![killed(3, When::Step(210))],
+        gaps: None,
+        ..spectator(
+            "a departure as the spectator is frozen",
+            5,
+            LinkSettings::default(),
+            vec![(150, 62)],
+        )
+    }
+}
+
+#[test]
+fn a_departure_as_the_spectator_is_frozen_holds() {
+    let outcome = run(left_behind());
+    outcome.assert_holds();
+    assert!(outcome.gap(0) > 32, "gap {}", outcome.gap(0));
+    let short = run(left_behind().with(Fault::ShortReports));
+    short.assert_only(1, &[Wrong::Diverged, Wrong::Stuck, Wrong::MissingInput]);
 }
