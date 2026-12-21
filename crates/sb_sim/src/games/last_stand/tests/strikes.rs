@@ -434,13 +434,13 @@ fn a_knockback_upwards_lifts_a_target_off_the_platform() {
     for vertical in [Vertical::None, Vertical::Up] {
         let target = if vertical == Vertical::Up {
             // On the platform, its feet in the band above the head of an attacker standing
-            // lower, beside the platform.
+            // lower, beside the platform, out of reach of its ledge (more than 24 px).
             at(-680, 0)
         } else {
             at(50, 0)
         };
         let attacker = if vertical == Vertical::Up {
-            at(-720, 110)
+            at(-740, 110)
         } else {
             at(0, 0)
         };

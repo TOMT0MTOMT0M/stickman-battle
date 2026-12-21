@@ -5,7 +5,7 @@
 //! sort, kit sans dash ni bunnyhop ni accroche au plafond, plateforme qui rétrécit par paliers
 //! avec son annonce, élimination sous le bas du cadre, classement sans égalité, mort subite (son
 //! multiplicateur seulement : il ne s'appliquera qu'avec les coups, tâche 12), somme et vues.
-//! L'accroche au rebord et la charge viennent avec les tâches 14 et 15.
+//! La charge vient avec la tâche 15.
 //!
 //! Tâche 12, les coups (critères 10 à 12, 17 et 19, et l'application du multiplicateur du
 //! critère 7) :
@@ -69,6 +69,32 @@
 //! - Un joueur éliminé pendant sa parade : tout s'arrête avec lui (action figée, ni parade
 //!   ratée, ni renvoi).
 //!
+//! Tâche 14, l'accroche au rebord (critère 18 ; Hugo, 20/12, réponse 8, valeurs à ajuster en
+//! test) :
+//! - Accroche automatique, lue à la fin du déplacement de chaque pas : joueur en l'air, vitesse
+//!   verticale nulle ou vers le bas, bord de la boîte tourné vers la plateforme à 24 px au plus
+//!   du flanc, côté extérieur (donc jamais sous la plateforme), haut de la boîte entre 16 px
+//!   au-dessus et 48 px sous le dessus de la plateforme, bornes comprises.
+//! - Accroché au pas 100 : collé au flanc à ce pas, à sa hauteur du moment (H), regard vers la
+//!   plateforme, immobile et sans gravité à la fin des pas 100 à 159 ; il lâche au pas 160, où il
+//!   tombe et rejoue. Il ne remonte jamais tout seul.
+//! - Saut pressé (pas 101 à 159) : il remonte avec le premier saut du kit (1 131 px/s, environ
+//!   200 px : depuis le bas de la zone, les pieds passent 56 px au-dessus de la plateforme) ;
+//!   direction lue à ce pas, comme pour tout saut, (H) sauf si la tête est encore sous le dessous
+//!   de la plateforme : elle est ignorée jusqu'à ce que la tête touche le flanc (deux pas au
+//!   plus), sans quoi la tenir vers la plateforme ferait passer dessous. Le double saut reste disponible : (H)
+//!   l'accroche le recharge à toute hauteur, comme tout contact avec un mur dans le kit.
+//! - (H) Rien d'autre n'agit pendant l'accroche : Action, parade et direction sont ignorées, sans
+//!   mémoire. Un coup ou une parade commencés avant l'accroche vont à leur terme (leur
+//!   déplacement est libre, critères 10 et 15) ; pendant une parade ratée, Saut est ignoré aussi.
+//! - Pas d'accroche pendant les 30 pas qui suivent un coup reçu (101 à 130 pour un coup au pas
+//!   100), (H) ni après un coup renvoyé par une parade.
+//! - Tout coup reçu décroche (P), projection normale ; (H) une projection renvoyée par une parade
+//!   aussi. Un rétrécissement décroche (P) dès son pas, avant tout déplacement.
+//! - (H) Une seule accroche par passage en l'air, sans quoi un joueur qui lâche se raccrocherait
+//!   aussitôt : elle se recharge en se posant sur la plateforme et à chaque coup reçu.
+//! - Un joueur accroché n'est pas sur la plateforme : sa dernière sortie ne change pas.
+//!
 //! Cadre (Tom, 21/12, T7) : 1 676 × 943 px de simulation. Plateforme de départ de 1 400 px de
 //! large et 16 px d'épaisseur, centrée en x, dessus à 560 px (Hugo, 20/12, réponse 18). Rien
 //! d'autre n'est solide. Un joueur dont la boîte est entièrement sous 943 px est éliminé ; aucune
@@ -85,8 +111,8 @@
 //! corps reçoit `prev_pos = pos` ; sinon, la plateforme de ce pas (le palier dû à ce pas, avant
 //! tout déplacement) ; chaque joueur en jeu, dans l'ordre des emplacements, entrée filtrée
 //! (Défense retirée : pas de dash ; entrée vide pendant la perte de contrôle et la parade ratée)
-//! puis kit contre la seule plateforme, et la sortie de la plateforme s'il l'a quittée à ce pas ;
-//! un éliminé garde son corps figé ; puis les actions de chaque joueur en jeu (fin des actions
+//! puis kit contre la seule plateforme, la sortie de la plateforme s'il l'a quittée à ce pas, et
+//! l'accroche au rebord ; un accroché lâche d'abord s'il le doit, sinon il ne bouge pas ; un éliminé garde son corps figé ; puis les actions de chaque joueur en jeu (fin des actions
 //! minutées, nouvelle parade ou nouveau coup) ; puis les coups et les parades, résolus pour tous
 //! à la fois ; puis les éliminations de ce pas, toutes à la fois, avec leurs poussées ; puis la
 //! fin de la manche. Aucun résultat ne dépend de l'ordre des emplacements, sauf la vitesse d'un
@@ -114,8 +140,8 @@ use crate::checksum::Checksum;
 use crate::collision::{Obstacles, detect_surfaces};
 use crate::geom::{Rect, Vec2};
 use crate::input::{Button, StepInput, Vertical};
-use crate::movement::{KitTuning, SHEET_TUNING};
-use crate::player::{Facing, PlayerState, PlayerView};
+use crate::movement::{KitTuning, SHEET_TUNING, WALL_JUMP_STEPS};
+use crate::player::{Facing, PlayerState, PlayerView, Pose};
 use crate::rng::Rng;
 use crate::sandbox::move_player;
 use crate::{MAX_PLAYERS, MiniGame, UNITS_PER_PIXEL};
@@ -232,6 +258,22 @@ const PARRY_STEPS: u32 = 7;
 /// Missed parry (criterion 15, convention): vulnerable and immobile at steps 107 to 124.
 const PARRY_MISSED_STEPS: u32 = 18;
 
+/// Ledge grab (criterion 18, Hugo, 20/12, answer 8, values to tune in tests): the side of the
+/// box turned to the platform is at most 24 px outside its flank...
+const LEDGE_REACH: i32 = 24 * PX;
+/// ...and the top of the box is from 16 px above to 48 px under the top of the platform, both
+/// included. The zone is 64 px high: a fall, 25 px per step at most, cannot skip it.
+const LEDGE_ABOVE: i32 = 16 * PX;
+const LEDGE_UNDER: i32 = 48 * PX;
+
+/// A player hangs from the ledge 60 steps (1 s) at most (criterion 18, convention): steps 100 to
+/// 159 for a grab at step 100, then it lets go at step 160.
+const LEDGE_STEPS: u32 = 60;
+
+/// No grab during the 30 steps (0.5 s) that follow a hit received (criterion 18, convention):
+/// steps 101 to 130 for a hit at step 100.
+const LEDGE_BAN_STEPS: u32 = 30;
+
 /// A player eliminated at most 180 steps (3 s) after the last hit it received gives a push to
 /// the authors of that hit (criterion 17).
 const BONUS_STEPS: u32 = 180;
@@ -261,6 +303,18 @@ pub enum Strike {
     Up = 1,
     /// Down in the air: the band under the feet.
     Down = 2,
+}
+
+/// Side of the platform from which a player hangs (criterion 18). Numbers never change.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LedgeSide {
+    /// Not hanging.
+    None = 0,
+    /// Left flank of the platform: the player is on its left and faces right.
+    Left = 1,
+    /// Right flank: the player is on its right and faces left.
+    Right = 2,
 }
 
 /// The platform at the end of the last step, read by Godot at each image (ADR 0015 point 5).
@@ -320,6 +374,12 @@ pub struct ContenderView {
     /// Step of the last successful parry made (the last strike sent back), 0 = never
     /// (criterion 16).
     pub parried_at: u32,
+    /// Side of the platform from which the player hangs at the end of this step, `None` when it
+    /// does not hang (criterion 18).
+    pub ledge_side: LedgeSide,
+    /// Step at which the player grabbed the ledge, 0 = not hanging. It lets go by itself at the
+    /// step `ledge_since` + 60.
+    pub ledge_since: u32,
 }
 
 /// Everything Godot may read about the round.
@@ -363,6 +423,12 @@ struct Contender {
     hit_at: u32,
     hit_by: u8,
     parried_at: u32,
+    /// As in `ContenderView`. The side is not in the state: a hanging player faces the platform
+    /// (`ledge_side`).
+    ledge_since: u32,
+    /// (H) The only grab of this passage in the air is used: set at a grab, cleared by standing
+    /// on the platform and by a hit received.
+    ledge_used: bool,
 }
 
 /// Last Stand. Its state is a few hundred bytes for 8 players, the `Vec` included (criterion 20).
@@ -447,6 +513,8 @@ impl LastStand {
                 hit_at: 0,
                 hit_by: 0,
                 parried_at: 0,
+                ledge_since: 0,
+                ledge_used: false,
             });
         }
         Self {
@@ -489,6 +557,8 @@ impl LastStand {
             hit_at,
             hit_by,
             parried_at,
+            ledge_since,
+            ledge_used: _,
         } = self.players[slot];
         ContenderView {
             eliminated_at,
@@ -502,6 +572,8 @@ impl LastStand {
             hit_at,
             hit_by,
             parried_at,
+            ledge_side: self.players[slot].ledge_side(),
+            ledge_since,
         }
     }
 
@@ -730,9 +802,11 @@ impl LastStand {
 #[cfg(test)]
 impl LastStand {
     /// Puts the player of `slot` at `pos` (its feet), still, remainders at 0, its contacts
-    /// detected against the platform of the last step. The facing is kept.
+    /// detected against the platform of the last step. The facing is kept. A hanging player
+    /// lets go of the ledge.
     pub(crate) fn place(&mut self, slot: usize, pos: Vec2) {
         let platform = platform_at(self.step);
+        self.players[slot].ledge_since = 0;
         let p = &mut self.players[slot].body;
         (p.pos, p.prev_pos, p.vel) = (pos, pos, Vec2::default());
         (p.rem_x, p.rem_y) = (0, 0);
@@ -764,7 +838,9 @@ impl MiniGame for LastStand {
         }
 
         // The platform of this step: a change due at this step comes before any move.
-        let solids = [platform_at(step)];
+        let platform = platform_at(step);
+        let shrinks = CHANGE_STEPS.contains(&step);
+        let solids = [platform];
         let obstacles = Obstacles { solids: &solids };
         let mut knocked = [false; MAX_PLAYERS];
         for ((c, input), knocked) in self.players.iter_mut().zip(inputs).zip(&mut knocked) {
@@ -809,6 +885,20 @@ impl MiniGame for LastStand {
                     LAST_STAND_TUNING,
                 )
             };
+            // Hanging from the ledge (criterion 18): after its 60 steps, or when the platform
+            // shrinks at this step (P), the player lets go and this step is an ordinary one. Else
+            // only Jump acts: it climbs with the first jump of the kit; without it, the body does
+            // not move and the kit does not run.
+            if c.ledge_since != 0 {
+                if shrinks || step - c.ledge_since >= LEDGE_STEPS {
+                    c.ledge_since = 0;
+                } else if kit_input.jump.pressed {
+                    c.climb();
+                } else {
+                    c.hold_ledge();
+                    continue;
+                }
+            }
             let was_on_platform = c.body.on_ground;
             move_player(&mut c.body, &kit_input, step, &obstacles, tuning);
             // The platform is the only solid: a ground lost is the platform left (criterion 9,
@@ -817,6 +907,11 @@ impl MiniGame for LastStand {
                 c.left_platform_at = step;
             }
             c.knocked_left = c.knocked_left.saturating_sub(1);
+            if c.body.on_ground {
+                c.ledge_used = false;
+            } else if let Some(side) = c.ledge_in_reach(&platform, step) {
+                c.grab_ledge(side, &obstacles, step);
+            }
         }
         // The actions, once everyone has moved; each one only reads its own player.
         for ((c, input), &knocked) in self.players.iter_mut().zip(inputs).zip(&knocked) {
@@ -870,9 +965,10 @@ impl Contender {
                 ContenderAction::Neutral => {}
             }
         }
-        if self.action != ContenderAction::Neutral || knocked {
-            // Action or parry pressed in another state, or during the loss of control: ignored,
-            // with no memory (criteria 10, 12 and 15).
+        if self.action != ContenderAction::Neutral || knocked || self.ledge_since != 0 {
+            // Action or parry pressed in another state, during the loss of control or (H) while
+            // hanging from the ledge, the step of the grab included: ignored, with no memory
+            // (criteria 10, 12, 15 and 18).
             return;
         }
         // Parry (criterion 15): on the press of its button only, never on the button held alone
@@ -922,6 +1018,100 @@ impl Contender {
         body.wall_jump_left = 0;
     }
 
+    /// The side of `platform` that the player grabs at the end of its move of `step`, if any
+    /// (criterion 18): in the air, not rising, the box beside the flank and at most 24 px away,
+    /// its top within the zone, both bounds included; no hit received in the last 30 steps, and
+    /// (H) no other grab since the last time it stood on the platform or was hit. A box that
+    /// passes the flank, under the platform, is never beside it: no grab there (criterion 3).
+    fn ledge_in_reach(&self, platform: &Rect, step: u32) -> Option<LedgeSide> {
+        let banned = self.hit_at != 0 && step - self.hit_at <= LEDGE_BAN_STEPS;
+        if self.body.on_ground || self.body.vel.y < 0 || banned || self.ledge_used {
+            return None;
+        }
+        let b = self.body.body_box();
+        let zone = platform.min.y - LEDGE_ABOVE..=platform.min.y + LEDGE_UNDER;
+        if !zone.contains(&b.min.y) {
+            return None;
+        }
+        let reach = 0..=LEDGE_REACH;
+        if reach.contains(&(platform.min.x - b.max.x)) {
+            Some(LedgeSide::Left)
+        } else if reach.contains(&(b.min.x - platform.max.x)) {
+            Some(LedgeSide::Right)
+        } else {
+            None
+        }
+    }
+
+    /// Grabs the ledge on `side` at `step` (criterion 18): the body goes against the flank at
+    /// once, (H) at the height where it is, still, facing the platform. (H) What the kit keeps
+    /// from before is dropped: a jump in the buffer, a coyote time, the reduced gravity, the 8
+    /// images of a wall jump. The double jump is recharged, as by any wall contact of the kit,
+    /// whatever the height (the kit only sees a contact along the 16 px of the flank). The kit
+    /// has no pose for it: `Fall`; Godot draws the hang from the view.
+    fn grab_ledge(&mut self, side: LedgeSide, obstacles: &Obstacles, step: u32) {
+        let platform = &obstacles.solids[0];
+        let body = &mut self.body;
+        let half = body.body_size().x / 2;
+        let (x, facing) = match side {
+            LedgeSide::Left => (platform.min.x - half, Facing::Right),
+            LedgeSide::Right => (platform.max.x + half, Facing::Left),
+            LedgeSide::None => unreachable!("a grab always has a side"),
+        };
+        body.place_x(x);
+        body.place_y(body.pos.y);
+        body.vel = Vec2::default();
+        body.facing = facing;
+        body.buffer_left = 0;
+        body.coyote_left = 0;
+        body.apex_left = 0;
+        body.wall_jump_left = 0;
+        body.double_jump_ready = true;
+        if body.pose != Pose::Fall {
+            body.pose = Pose::Fall;
+            body.pose_since = step;
+        }
+        detect_surfaces(body, obstacles);
+        self.ledge_since = step;
+        self.ledge_used = true;
+    }
+
+    /// One more step hanging: no move, no gravity. Only the slide cooldown goes on, the one
+    /// counter of the kit that may still run (no dash, and no hit in the last 30 steps).
+    fn hold_ledge(&mut self) {
+        let body = &mut self.body;
+        body.prev_pos = body.pos;
+        body.slide_cooldown = body.slide_cooldown.saturating_sub(1);
+    }
+
+    /// Jump pressed while hanging: the player lets go and climbs with the first jump of the kit
+    /// (criterion 18), its double jump still available. An open coyote time makes the kit read
+    /// this press as a jump from the ground, before the wall jump that the flank would give.
+    ///
+    /// (H) With its head under the underside of the platform (top of the box more than 16 px
+    /// under its top), a direction held towards it would carry the player under the platform,
+    /// against its underside. The images without direction of a wall jump, here with no
+    /// horizontal speed, keep it straight up; the kit ends them as soon as the box touches the
+    /// flank it faces, after two steps at most.
+    fn climb(&mut self) {
+        self.ledge_since = 0;
+        let body = &mut self.body;
+        body.coyote_left = 1;
+        if !body.wall_left && !body.wall_right {
+            body.wall_jump_left = WALL_JUMP_STEPS;
+        }
+    }
+
+    /// The side from which the player hangs: it faces the platform from the grab to the end of
+    /// the hang.
+    fn ledge_side(&self) -> LedgeSide {
+        match (self.ledge_since, self.body.facing) {
+            (0, _) => LedgeSide::None,
+            (_, Facing::Right) => LedgeSide::Left,
+            (_, Facing::Left) => LedgeSide::Right,
+        }
+    }
+
     /// Starts `action` at `step`, for `steps` steps.
     fn begin(&mut self, action: ContenderAction, step: u32, steps: u32) {
         self.action = action;
@@ -968,7 +1158,9 @@ impl Contender {
     /// facing. (H) A knockback upwards lifts a target standing on the platform off it at this
     /// step: its ground contact is dropped and the platform counts as left at this step
     /// (criterion 9). Otherwise the kit would read the contact of this step at the next one and
-    /// brake the knockback by 180 px/s on the ground before the body leaves it.
+    /// brake the knockback by 180 px/s on the ground before the body leaves it. A player hanging
+    /// from the ledge lets go (P, criterion 18), and (H) may grab it again once the 30 steps of
+    /// the ban are over; a strike sent back by a parry counts as a hit received there too.
     fn knock(&mut self, velocity: Vec2, by: u8, step: u32, touched: bool) {
         self.body.vel = velocity;
         self.body.buffer_left = 0;
@@ -980,6 +1172,8 @@ impl Contender {
         if touched && self.action != ContenderAction::Neutral {
             self.set_neutral(step);
         }
+        self.ledge_since = 0;
+        self.ledge_used = false;
         self.knocked_left = KNOCKED_STEPS;
         self.hit_at = step;
         self.hit_by = by;
@@ -1001,6 +1195,8 @@ impl Contender {
             hit_at,
             hit_by,
             parried_at,
+            ledge_since,
+            ledge_used,
         } = self;
         body.write_to(sum);
         sum.write_u32(*eliminated_at);
@@ -1016,6 +1212,8 @@ impl Contender {
         sum.write_u32(*hit_at);
         sum.write_u8(*hit_by);
         sum.write_u32(*parried_at);
+        sum.write_u32(*ledge_since);
+        sum.write_bool(*ledge_used);
     }
 }
 
