@@ -5,25 +5,27 @@
 //! Fonctions pures, sans Godot. Tout se lit dans `ContenderView`, `PlayerView`, le dessus de la
 //! plateforme et le numéro du pas affiché : aucune mémoire, aucun événement vu une seule fois.
 //! Un rollback qui annule une action ou une élimination annule donc son dessin (ADR 0011).
-//! Aucune règle ici : les zones de coup et les durées restent dans `sb_sim` ; les deux nombres
-//! de la charge ci-dessous ne servent qu'à doser le dessin.
+//! Aucune règle ici : les zones de coup et les durées restent dans `sb_sim` ; les constantes
+//! qu'il en lit ne servent qu'à doser le dessin.
 //!
 //! Le dessin reste dans la boîte stricte du corps, 6 px de plus pour les bras (ADR 0019,
 //! point 4). Repère : celui de `skeleton.rs`, poses écrites tournées vers la droite.
 //!
 //! Le signe **(H)** marque un choix d'affichage que ni la spec ni le guide ne tranchent.
 
-use sb_sim::{ContenderAction, ContenderView, Facing, LedgeSide, PlayerView, Pose, Strike};
+use sb_sim::{
+    ContenderAction, ContenderView, Facing, LAST_STAND_CHARGE_STEPS, LAST_STAND_PREPARATION_STEPS,
+    LedgeSide, PlayerView, Pose, Strike,
+};
 
 use crate::anim_kit::{self, Kit};
 use crate::sabre_display;
 use crate::skeleton::{self, ANKLE_Y, Anim, BOX_WIDTH, Rig, Skeleton, p};
 use crate::view::{Px, PxRect, units_to_px};
 
-/// Pas tenus où la charge commence à monter à l'écran, et pas qu'elle met à plafonner (guide de
-/// style : « la puissance monte pendant 36 images »). Dosage du dessin seulement.
-const CHARGE_FROM: u32 = 6;
-const CHARGE_SPAN: u32 = 30;
+/// (H) Pas pendant lesquels la pose de parade reste après une parade réussie (`parried_at`) :
+/// la vue repasse à `Neutral` au pas même de la parade.
+const PARRY_HOLD: u32 = 8;
 /// (H) La préparation s'installe en 3 pas depuis la pose du kit, comme au Sabre.
 const EASE_STEPS: f64 = 3.0;
 /// (H) Disque au bout du membre qui frappe : rayon au coup non chargé, et gain à pleine charge.
@@ -47,25 +49,72 @@ pub enum Shown {
     Recovery(Strike),
     Parry,
     ParryMissed,
-    /// Projeté ; `straight_down` : il tombe droit, sans vitesse horizontale.
-    Knocked {
-        straight_down: bool,
-    },
+    /// Projeté, en l'air.
+    Knocked(Knock),
+    /// Sans contrôle au sol : sonné, à genoux.
+    Stunned,
     Hang(LedgeSide),
+    /// Accroché pendant les pas actifs de son coup : le coup se voit, une main tient le rebord.
+    HangStrike(LedgeSide, Strike),
 }
 
-/// Quel état montrer. L'accroche passe avant la perte de contrôle, qui passe avant l'action.
-pub fn shown(c: &ContenderView, v: &PlayerView) -> Shown {
-    if c.ledge_side != LedgeSide::None {
-        return Shown::Hang(c.ledge_side);
+/// Comment un joueur projeté vole, par rapport à son regard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Knock {
+    /// Touché de face : il part le dos devant.
+    Backward,
+    /// Touché dans le dos : il part la poitrine devant.
+    Forward,
+    /// Droit vers le bas, sans vitesse horizontale.
+    Downward,
+}
+
+/// La perte de contrôle, d'après la vue seulement. La pose de saut ou de chute, ou une vitesse
+/// vers le haut (le pas même du coup), dit qu'il est en l'air.
+fn knocked(v: &PlayerView) -> Shown {
+    let airborne = sabre_display::airborne(v.pose) || v.pose == Pose::WallSlide || v.vel.y < 0;
+    if !airborne {
+        return Shown::Stunned;
     }
-    if c.knocked_left > 0 {
-        return Shown::Knocked {
-            straight_down: v.vel.x == 0 && v.vel.y > 0,
+    let facing_sign = if v.facing == Facing::Right { 1 } else { -1 };
+    Shown::Knocked(match v.vel.x.signum() {
+        0 if v.vel.y > 0 => Knock::Downward,
+        x if x == facing_sign => Knock::Forward,
+        _ => Knock::Backward,
+    })
+}
+
+/// Quel état montrer au pas affiché `step` ; `over` : la manche est finie.
+///
+/// Un coup qui peut encore toucher passe avant tout (un attaquant paré ou accroché garde ses pas
+/// actifs), puis l'accroche, la perte de contrôle, et l'action. La manche finie, les états figés
+/// par la simulation (coup, charge, parade, projeté) laissent la pose générale (H).
+pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown {
+    let ledge = c.ledge_side;
+    if !over && c.action == ContenderAction::Active {
+        return if ledge == LedgeSide::None {
+            Shown::Active(c.strike)
+        } else {
+            Shown::HangStrike(ledge, c.strike)
         };
     }
+    if ledge != LedgeSide::None {
+        return Shown::Hang(ledge);
+    }
+    if over {
+        return Shown::Kit;
+    }
+    if c.knocked_left > 0 {
+        return knocked(v);
+    }
     match c.action {
-        ContenderAction::Neutral => Shown::Kit,
+        ContenderAction::Neutral => {
+            let parried = c.parried_at != 0
+                && step
+                    .checked_sub(c.parried_at)
+                    .is_some_and(|age| age < PARRY_HOLD);
+            if parried { Shown::Parry } else { Shown::Kit }
+        }
         ContenderAction::Preparation => Shown::Preparation(c.strike),
         ContenderAction::Charging => Shown::Charging(c.strike),
         ContenderAction::Active => Shown::Active(c.strike),
@@ -75,20 +124,21 @@ pub fn shown(c: &ContenderView, v: &PlayerView) -> Shown {
     }
 }
 
-/// Sens du dessin. Un coup part du côté du regard ; un accroché regarde la plateforme ; un
-/// projeté fait face à celui qui l'envoie (il part le dos devant).
+/// Sens du dessin : le regard, qui ne change pas pendant la perte de contrôle (aucune entrée
+/// n'est lue), donc le dessin ne se retourne pas quand la vitesse s'annule. Un accroché regarde
+/// la plateforme.
 pub fn drawn_right(shown: Shown, v: &PlayerView, a: &Anim) -> bool {
     match shown {
         Shown::Kit => a.right,
-        Shown::Hang(side) => side == LedgeSide::Left,
-        Shown::Knocked { .. } if v.vel.x != 0 => v.vel.x < 0,
+        Shown::Hang(side) | Shown::HangStrike(side, _) => side == LedgeSide::Left,
         _ => v.facing == Facing::Right,
     }
 }
 
 /// Force de la charge, de 0 à 1.
 pub fn charge_level(held_steps: u32) -> f64 {
-    f64::from(held_steps.saturating_sub(CHARGE_FROM).min(CHARGE_SPAN)) / f64::from(CHARGE_SPAN)
+    let charged = held_steps.saturating_sub(LAST_STAND_PREPARATION_STEPS);
+    f64::from(charged.min(LAST_STAND_CHARGE_STEPS)) / f64::from(LAST_STAND_CHARGE_STEPS)
 }
 
 /// Une pose écrite à la main : hanche, buste, mains (relatives à l'épaule), pieds, coudes.
@@ -241,19 +291,31 @@ fn defence_key(shown: Shown, airborne: bool) -> Option<Key> {
         },
         // Envoyé en arrière (vers -x) : corps arqué, hanche devant, tête renversée, bras et
         // jambes à la traîne.
-        Shown::Knocked {
-            straight_down: false,
-        } => Key {
+        Shown::Knocked(Knock::Backward) => Key {
             hip: q(8.0, -42.0),
             lean: -0.3,
             hands: [q(18.0, 6.0), q(17.0, -16.0)],
             feet: [q(-10.0, -14.0), q(-4.0, -5.0)],
             elbows: [0.4, 0.4],
         },
+        // Touché dans le dos : poitrine devant, bras et jambes à la traîne.
+        Shown::Knocked(Knock::Forward) => Key {
+            hip: q(-6.0, -42.0),
+            lean: 0.22,
+            hands: [q(-17.0, -12.0), q(-15.0, 5.0)],
+            feet: [q(-11.5, -6.0), q(-8.0, -16.0)],
+            elbows: [0.4, 0.4],
+        },
+        // Sonné au sol : à genoux, buste affaissé, bras ballants.
+        Shown::Stunned => Key {
+            hip: q(-4.0, -22.0),
+            lean: 0.1,
+            hands: [q(-12.0, 26.0), q(13.0, 27.0)],
+            feet: [q(-11.5, ANKLE_Y), q(-8.0, ANKLE_Y)],
+            elbows: [0.0, 0.0],
+        },
         // Envoyé droit vers le bas : bras et jambes restent en l'air.
-        Shown::Knocked {
-            straight_down: true,
-        } => Key {
+        Shown::Knocked(Knock::Downward) => Key {
             hip: q(-3.0, -40.0),
             lean: -0.02,
             hands: [q(-16.0, -22.0), q(16.0, -23.0)],
@@ -266,7 +328,7 @@ fn defence_key(shown: Shown, airborne: bool) -> Option<Key> {
 
 /// Suspendu d'une main au rebord. `ledge_y` : dessus de la plateforme, au-dessus des pieds
 /// (négatif). La main proche va à l'angle ; s'il est plus haut que la boîte ne le permet, elle
-/// monte le plus haut possible contre le flanc.
+/// s'arrête au plus haut permis, parfois sous la plateforme.
 fn hang_key(ledge_y: f64) -> Key {
     const HIP: Px = q(4.0, -41.0);
     const LEAN: f64 = -0.12;
@@ -281,9 +343,7 @@ fn hang_key(ledge_y: f64) -> Key {
         elbows: [1.0; 2],
     }
     .shoulder();
-    let hand_y = HANG_HAND_TOP
-        .clamp(ledge_y, ledge_y + 16.0)
-        .max(HANG_HAND_TOP);
+    let hand_y = ledge_y.max(HANG_HAND_TOP);
     Key {
         hip: HIP,
         lean: LEAN,
@@ -317,6 +377,21 @@ fn rig_of(
     let key = match shown {
         Shown::Kit => return None,
         Shown::Hang(_) => hang_key(ledge_y),
+        // La pose d'accroche, avec le membre qui frappe pris au coup ; l'autre main tient le
+        // rebord.
+        Shown::HangStrike(_, strike) => {
+            let mut key = hang_key(ledge_y);
+            let blow = strike_key(Shown::Active(strike), true)?;
+            // (H) Le bras du coup un peu plus court : l'épaule d'un accroché est plus avancée.
+            let out = blow.hands[1];
+            key.hands = [key.hands[1], q(out.x.min(18.0), out.y)];
+            key.elbows = [key.elbows[1], blow.elbows[1]];
+            if strike == Strike::Down {
+                // Le pied qui frappe, tendu sous la hanche de l'accroché.
+                key.feet[1] = q(5.0, -3.0);
+            }
+            key
+        }
         Shown::Charging(strike) => charge_key(strike, charge_level(c.held_steps), airborne),
         _ => strike_key(shown, airborne).or_else(|| defence_key(shown, airborne))?,
     };
@@ -330,15 +405,28 @@ fn rig_of(
         feet: key.feet,
         elbows: key.elbows,
     };
-    if matches!(shown, Shown::Hang(_)) {
+    let hanging = matches!(shown, Shown::Hang(_) | Shown::HangStrike(..));
+    if hanging {
         r.head_lean = -0.15;
     }
-    // En course, les jambes continuent leur cycle sous le coup ; en glissade, tout le bas du
-    // corps reste celui de la glissade (boîte de 48 px).
-    if a.pose == Pose::Run && !matches!(shown, Shown::ParryMissed | Shown::Knocked { .. }) {
+    if shown == Shown::Stunned {
+        r.head_lean = 0.2;
+    }
+    // En course, les jambes continuent leur cycle sous le coup, sauf le coup de pied ; en
+    // glissade, tout le bas du corps reste celui de la glissade (boîte de 48 px).
+    let own_legs = matches!(
+        shown,
+        Shown::ParryMissed
+            | Shown::Knocked(_)
+            | Shown::Stunned
+            | Shown::Preparation(Strike::Down)
+            | Shown::Active(Strike::Down)
+            | Shown::Recovery(Strike::Down)
+    );
+    if a.pose == Pose::Run && !own_legs {
         r.feet = base.feet;
     }
-    if a.pose == Pose::Slide && !matches!(shown, Shown::Hang(_)) {
+    if a.pose == Pose::Slide && !hanging {
         r = *base;
     }
     let s = r.shoulder();
@@ -365,7 +453,7 @@ fn fist_of(shown: Shown, sk: &Skeleton, c: &ContenderView) -> Option<Fist> {
             at: sk.arms[1][2],
             radius: CHARGE_FIST + (FIST + FIST_GAIN - CHARGE_FIST) * level,
         }),
-        Shown::Active(strike) => Some(Fist {
+        Shown::Active(strike) | Shown::HangStrike(_, strike) => Some(Fist {
             // Le coup vers le bas frappe du pied, les autres du poing.
             at: if strike == Strike::Down {
                 sk.legs[1][2]
@@ -389,18 +477,24 @@ pub fn compose(
     c: &ContenderView,
     step: u32,
     ledge_y: f64,
+    over: bool,
 ) -> (Skeleton, Option<Fist>) {
-    let shown = shown(c, v);
-    let (mut sk, fist) = compose_raw(kit, rig, a, v, c, step, ledge_y);
+    let shown = shown(c, v, step, over);
+    let (mut sk, fist) = compose_raw(kit, rig, a, v, c, step, ledge_y, over);
     if shown != Shown::Kit {
         anim_kit::fit_in_box_of(&mut sk, anim_kit::box_height(a.pose), BOX_WIDTH / 2.0, None);
     }
     // Le disque suit le membre après le recadrage. Il reste lui aussi dans la boîte plus les
-    // 6 px des bras : au besoin (mains d'une glissade), la main recule de son rayon.
+    // 6 px des bras : au besoin (mains d'une glissade), le membre qui le porte recule de son
+    // rayon.
     if let Some(f) = fist {
         let reach = BOX_WIDTH / 2.0 + anim_kit::ARM_OVERSHOOT - f.radius;
-        let hand = &mut sk.arms[1][2];
-        hand.x = hand.x.clamp(-reach, reach);
+        let limb = match shown {
+            Shown::Active(Strike::Down) | Shown::HangStrike(_, Strike::Down) => &mut sk.legs[1][2],
+            _ => &mut sk.arms[1][2],
+        };
+        limb.x = limb.x.clamp(-reach, reach);
+        limb.y = limb.y.min(-f.radius);
     }
     let fist = fist.and_then(|_| fist_of(shown, &sk, c));
     (sk, fist)
@@ -417,15 +511,16 @@ pub(crate) fn compose_raw(
     c: &ContenderView,
     step: u32,
     ledge_y: f64,
+    over: bool,
 ) -> (Skeleton, Option<Fist>) {
-    let shown = shown(c, v);
+    let shown = shown(c, v, step, over);
     let shape = kit.body_shape();
     let base = rig.unwrap_or_else(|| skeleton::pose_rig(a, &shape));
     let Some(posed) = rig_of(shown, &base, a, c, step, ledge_y) else {
         let (sk, _) = anim_kit::compose(kit, rig, None, a, None, false, step);
         return (sk, None);
     };
-    let squash = if matches!(shown, Shown::Hang(_)) {
+    let squash = if matches!(shown, Shown::Hang(_) | Shown::HangStrike(..)) {
         0.0
     } else {
         skeleton::squash_with(a, &shape)

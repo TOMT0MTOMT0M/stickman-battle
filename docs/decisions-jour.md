@@ -674,13 +674,15 @@ Points que ni la spec 006, ni les ADR 0003, 0005, 0015 et 0019 ne tranchent, cod
 
 Points que ni la spec 006, ni le guide de style, ni l'ADR 0019 ne tranchent, codés dans `crates/sb_godot/src/last_stand_poses.rs` et `godot/` :
 
-- **Priorité** : éliminé, puis accroché, puis projeté (perte de contrôle), puis l'action en cours.
+- **Priorité** : éliminé ; puis les pas actifs du coup (un coup qui peut encore toucher se voit, même paré ou accroché) ; puis accroché ; puis perte de contrôle ; puis l'action en cours. La manche finie, plus de pose de coup, de charge, de parade ni de projeté : pose générale.
 - **Disque au bout du membre** : un disque de la couleur du joueur au poing (au pied pour le coup vers le bas) pendant le coup actif, et au poing pendant la charge. Il grossit avec la charge (rayon 2,5 à 5 px), le corps descend et le bras recule ; à pleine charge, il tremble de 0,7 px.
 - **Charge** : la hauteur du poing tiré dit le coup qui vient (bas derrière : haut ; levé derrière : bas ; entre les deux : normal). La force plafonne à l'écran à 36 pas tenus, comme le guide.
 - **Portée non dessinée** : le dessin reste dans la boîte (28 px, plus 6 px de bras). Rien ne montre les 90 px du coup ni les bandes de 48 px (question pour Hugo).
 - **Préparation** : elle s'installe en 3 pas depuis la pose du kit, comme au Sabre. La récupération se tient jusqu'au bout, sans fondu vers le neutre.
-- **En course**, les jambes continuent leur cycle sous le coup et la charge ; **en glissade**, seuls les bras changent.
-- **Projeté** : sens pris de la vitesse (le dos devant) ; envoyé droit vers le bas, bras et jambes restent en l'air.
-- **Accroche** : la main va à l'angle de la plateforme. Quand le joueur s'est accroché bas (dessus de la plateforme jusqu'à 144 px au-dessus des pieds, soit 48 px au-dessus de la tête), la main monte au plus haut que la boîte permet (101 px) contre le flanc et peut rester jusqu'à 26 px sous lui : le bras ne s'allonge pas hors de la boîte (question pour Hugo).
+- **En course**, les jambes continuent leur cycle sous le coup et la charge, sauf le coup de pied vers le bas ; **en glissade**, seuls les bras changent.
+- **Projeté** : en l'air, le dessin garde le regard du joueur (il ne se retourne pas), corps arqué s'il part le dos devant, poitrine devant s'il a été touché dans le dos, bras et jambes en l'air s'il est envoyé droit vers le bas. Au sol, tant que dure la perte de contrôle : sonné, à genoux, bras ballants (distinct de la parade ratée).
+- **Parade réussie** : la vue repasse au neutre au pas même de la parade ; la pose reste 8 pas lus sur `parried_at`, sauf si le joueur fait déjà autre chose.
+- **Coup d'un accroché** : une main tient le rebord, l'autre (ou le pied) frappe, avec le disque.
+- **Accroche** : la main va à l'angle de la plateforme. Quand le joueur s'est accroché bas (dessus de la plateforme jusqu'à 144 px au-dessus des pieds, soit 48 px au-dessus de la tête), la main s'arrête au plus haut que la boîte permet (101 px) : passé 117 px (l'épaisseur de 16 px en plus), elle est **sous** la plateforme, dans le vide, sans la toucher. Le bras ne s'allonge pas hors de la boîte (question pour Hugo).
 - **Éclatement** : 30 pas (500 ms), effacement sur les 12 derniers ; 11 morceaux (tête, cou, torse, bras et jambes en deux). Le corps étant sous le cadre, la gerbe part du bord bas, à sa verticale (à 90 px au moins des côtés), et remonte dans la marge. Calculé depuis `eliminated_at` seul : un rollback qui annule l'élimination l'efface.
 - **Pas de flash blanc ni de son** à la touche ou à l'élimination : hors de ces tâches.

@@ -13,6 +13,7 @@ use crate::host::{Host, Shown, Start};
 use crate::input_reader::InputReader;
 use crate::last_stand_display;
 use crate::last_stand_poses;
+use crate::last_stand_script;
 use crate::online_loop::OnlineStatus;
 use crate::online_texts;
 use crate::recording;
@@ -1249,8 +1250,8 @@ impl SimDisplay {
 
     /// Pose d'un joueur du Last Stand relative au milieu des pieds, sans partie (planches de
     /// capture ; même code que le jeu). `state` : 0 neutre, 1 préparation, 2 charge, 3 coup,
-    /// 4 récupération, 5 parade, 6 parade ratée, 7 projeté, 8 projeté droit vers le bas,
-    /// 9 accroché. `strike` : 0 normal, 1 haut, 2 bas. `value` : pas tenus (charge, coup), ou
+    /// 4 récupération, 5 parade, 6 parade ratée, 7 projeté de face, 8 projeté droit vers le bas,
+    /// 9 accroché, 10 sonné au sol, 11 projeté dans le dos, 12 accroché qui frappe. `strike` : 0 normal, 1 haut, 2 bas. `value` : pas tenus (charge, coup), ou
     /// dessus de la plateforme au-dessus des pieds, en px négatifs (accroche).
     #[func]
     fn preview_last_stand_skeleton(
@@ -1277,7 +1278,7 @@ impl SimDisplay {
         c.action = match state {
             1 => A::Preparation,
             2 => A::Charging,
-            3 => A::Active,
+            3 | 12 => A::Active,
             4 => A::Recovery,
             5 => A::Parry,
             6 => A::ParryMissed,
@@ -1294,7 +1295,12 @@ impl SimDisplay {
                 c.knocked_left = 18;
                 v.vel.y = 1;
             }
-            9 => {
+            10 => c.knocked_left = 18,
+            11 => {
+                c.knocked_left = 18;
+                v.vel.x = if right { 1 } else { -1 };
+            }
+            9 | 12 => {
                 c.ledge_side = if right {
                     LedgeSide::Left
                 } else {
@@ -1305,10 +1311,59 @@ impl SimDisplay {
         }
         let a = skeleton::anim_of(&v, 120);
         let (sk, fist) =
-            last_stand_poses::compose(Kit::default(), None, &a, &v, &c, 120, value as f64);
+            last_stand_poses::compose(Kit::default(), None, &a, &v, &c, 120, value as f64, false);
         let mut d = skeleton_to_dict(&sk, Px { x: 0.0, y: 0.0 });
         set_fist(&mut d, fist, Px { x: 0.0, y: 0.0 });
         d
+    }
+
+    /// La mêlée à trois écrite d'avance (`last_stand_script`), dessinée par les mêmes poses
+    /// que la partie, pas par pas : `step`, `platform` et `players` (squelette, `x` des pieds,
+    /// `impact` au pas d'un coup reçu ou paré).
+    /// Capture seulement.
+    #[func]
+    fn preview_last_stand_melee() -> Array<VarDictionary> {
+        let mut out = Array::new();
+        for frame in last_stand_script::melee().frames {
+            let top = view::units_to_px(frame.platform.top);
+            let mut players = Array::<VarDictionary>::new();
+            for (v, c) in &frame.players {
+                let a = skeleton::anim_of(v, frame.step);
+                let feet = view::interpolated_pos(v, 1.0);
+                let (sk, fist) = last_stand_poses::compose(
+                    Kit::default(),
+                    None,
+                    &a,
+                    v,
+                    c,
+                    frame.step,
+                    top - view::units_to_px(v.pos.y),
+                    frame.over,
+                );
+                let mut d = skeleton_to_dict(&sk, feet);
+                set_fist(&mut d, fist, feet);
+                d.set("x", view::units_to_px(v.pos.x));
+                d.set(
+                    "impact",
+                    c.hit_at == frame.step || c.parried_at == frame.step,
+                );
+                players.push(&d);
+            }
+            let mut d = VarDictionary::new();
+            d.set("step", i64::from(frame.step));
+            let platform = last_stand_display::shown_platform(&frame.platform, 1.0);
+            d.set("platform", rect2(platform.body));
+            d.set("players", &players);
+            out.push(&d);
+        }
+        out
+    }
+
+    /// La plateforme au départ d'une manche, en px de simulation (planches de capture).
+    #[func]
+    fn preview_last_stand_platform() -> Rect2 {
+        let platform = sb_sim::LastStand::new(2, 1).platform_view();
+        rect2(last_stand_display::shown_platform(&platform, 1.0).body)
     }
 
     /// Éclatement à l'âge `age` d'un joueur dont le corps est à `x` px (planches de capture),
@@ -1899,6 +1954,7 @@ impl SimDisplay {
             &last_stand.contender_view(i),
             step,
             ledge_y,
+            last_stand.round_view().over_at != 0,
         );
         let mut d = skeleton_to_dict(&sk, feet);
         set_fist(&mut d, fist, feet);

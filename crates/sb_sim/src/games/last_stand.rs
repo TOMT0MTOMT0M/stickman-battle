@@ -265,7 +265,7 @@ const SUDDEN_DEATH_RAISE_STEPS: u32 = 300;
 const SUDDEN_DEATH_MAX_PERMILLE: u32 = 10_000;
 
 /// A strike (criterion 10): 6 steps of preparation, 4 active steps, 12 steps of recovery.
-const PREPARATION_STEPS: u32 = 6;
+pub const PREPARATION_STEPS: u32 = 6;
 const ACTIVE_STEPS: u32 = 4;
 const RECOVERY_STEPS: u32 = 12;
 
@@ -290,7 +290,7 @@ const DOWN_DOWN: i32 = 800 * PX;
 /// multiplies with the sudden death (P, criterion 7).
 const UNCHARGED_PERMILLE: u32 = 1000;
 const CHARGE_BONUS_PERMILLE: u32 = 800;
-const CHARGE_STEPS: u32 = 30;
+pub const CHARGE_STEPS: u32 = 30;
 
 /// Guard against an overflow of the kit (`integrate_axis` holds up to 2^30 units per second):
 /// each component of a knockback is capped at 2^29 units per second, 2 097 152 px/s. Not a

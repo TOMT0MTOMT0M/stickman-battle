@@ -21,7 +21,8 @@ mod trig;
 
 pub use arena::{Arena, ArenaId};
 pub use games::last_stand::{
-    ContenderAction, ContenderView, LastStand, LedgeSide, PlatformView, RoundView, Strike,
+    CHARGE_STEPS as LAST_STAND_CHARGE_STEPS, ContenderAction, ContenderView, LastStand, LedgeSide,
+    PREPARATION_STEPS as LAST_STAND_PREPARATION_STEPS, PlatformView, RoundView, Strike,
 };
 pub use games::sabre::{FighterAction, FighterView, MatchPhase, MatchView, Sabre, WallsView};
 pub use geom::{Rect, Vec2};

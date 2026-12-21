@@ -1,7 +1,8 @@
 use super::*;
 use crate::anim_kit::ARM_OVERSHOOT;
+use crate::last_stand_script::{HELD, PRESS, Script, input, melee};
 use crate::skeleton::{HEIGHT, STROKE};
-use sb_sim::{LastStand, Vec2};
+use sb_sim::{LastStand, StepInput, Vec2};
 
 const STRIKES: [Strike; 3] = [Strike::Normal, Strike::Up, Strike::Down];
 const STEP: u32 = 120;
@@ -52,12 +53,20 @@ fn states() -> Vec<(ContenderView, Vec2)> {
         c.ledge_side = side;
         out.push((c, still));
     }
+    for (side, strike) in [
+        (LedgeSide::Left, Strike::Normal),
+        (LedgeSide::Right, Strike::Down),
+    ] {
+        let mut c = contender(A::Active, strike);
+        c.ledge_side = side;
+        out.push((c, still));
+    }
     out
 }
 
 fn drawn(c: &ContenderView, v: &PlayerView, ledge_y: f64) -> (Skeleton, Option<Fist>) {
     let a = skeleton::anim_of(v, STEP);
-    compose(Kit::default(), None, &a, v, c, STEP, ledge_y)
+    compose(Kit::default(), None, &a, v, c, STEP, ledge_y, false)
 }
 
 #[test]
@@ -74,19 +83,24 @@ fn each_state_of_the_view_has_its_pose() {
         (A::Parry, Shown::Parry),
         (A::ParryMissed, Shown::ParryMissed),
     ] {
-        assert_eq!(shown(&contender(action, n), &v), expected);
+        assert_eq!(shown(&contender(action, n), &v, STEP, false), expected);
     }
-    // Knocked goes before the action, the ledge before both.
-    let mut c = contender(A::Active, Strike::Up);
+    // Knocked goes before the action, the ledge before both...
+    let mut c = contender(A::Recovery, Strike::Up);
     c.knocked_left = 1;
-    assert_eq!(
-        shown(&c, &v),
-        Shown::Knocked {
-            straight_down: false
-        }
-    );
+    assert_eq!(shown(&c, &v, STEP, false), Shown::Stunned);
+    c.action = ContenderAction::Active;
+    // ... except a strike that can still touch.
+    assert_eq!(shown(&c, &v, STEP, false), Shown::Active(Strike::Up));
     c.ledge_side = LedgeSide::Right;
-    assert_eq!(shown(&c, &v), Shown::Hang(LedgeSide::Right));
+    assert_eq!(
+        shown(&c, &v, STEP, false),
+        Shown::HangStrike(LedgeSide::Right, Strike::Up)
+    );
+    c.action = ContenderAction::Recovery;
+    assert_eq!(shown(&c, &v, STEP, false), Shown::Hang(LedgeSide::Right));
+    c.ledge_side = LedgeSide::None;
+    assert_eq!(shown(&c, &v, STEP, false), Shown::Stunned);
 }
 
 #[test]
@@ -100,7 +114,7 @@ fn the_poses_differ_from_each_other() {
         let mut v = v;
         v.vel = vel;
         let sk = drawn(&c, &v, -90.0).0;
-        let name = format!("{:?}", shown(&c, &v));
+        let name = format!("{:?}", shown(&c, &v, STEP, false));
         for (other, other_name) in &seen {
             let gap = sk
                 .points()
@@ -123,9 +137,13 @@ fn every_pose_holds_in_the_strict_box_in_both_directions() {
                     let mut v = view(pose, facing);
                     v.vel = vel;
                     let a = skeleton::anim_of(&v, STEP);
-                    let what = format!("{:?} {pose:?} {facing:?} {ledge_y}", shown(&c, &v));
+                    let what = format!(
+                        "{:?} {pose:?} {facing:?} {ledge_y}",
+                        shown(&c, &v, STEP, false)
+                    );
                     let height = anim_kit::box_height(pose);
-                    let (sk, fist) = compose(Kit::default(), None, &a, &v, &c, STEP, ledge_y);
+                    let (sk, fist) =
+                        compose(Kit::default(), None, &a, &v, &c, STEP, ledge_y, false);
                     assert!(sk.body_inside_box(height), "{what}: {sk:?}");
                     let half = BOX_WIDTH / 2.0 + ARM_OVERSHOOT + 1e-6;
                     for q in sk.arms.iter().flatten() {
@@ -156,8 +174,8 @@ fn the_standing_and_air_poses_need_no_clamp() {
             let mut v = view(pose, Facing::Right);
             v.vel = vel;
             let a = skeleton::anim_of(&v, STEP);
-            let (sk, _) = compose_raw(Kit::default(), None, &a, &v, &c, STEP, -90.0);
-            let what = format!("{:?} {pose:?}", shown(&c, &v));
+            let (sk, _) = compose_raw(Kit::default(), None, &a, &v, &c, STEP, -90.0, false);
+            let what = format!("{:?} {pose:?}", shown(&c, &v, STEP, false));
             assert!(sk.body_inside_box(HEIGHT), "{what}: {sk:?}");
             for q in sk.arms.iter().flatten() {
                 assert!(q.x.abs() <= 20.0 + 1e-6 && q.y >= -102.0, "{what}: {q:?}");
@@ -223,18 +241,29 @@ fn the_charge_shows_the_power_rising() {
 }
 
 #[test]
-fn a_knocked_player_leads_with_its_back() {
+fn a_knocked_player_keeps_its_facing_and_trails_its_limbs() {
     let mut c = contender(ContenderAction::Neutral, Strike::Normal);
     c.knocked_left = 10;
-    for x in [-900, 900] {
-        // The facing of the view does not matter: the velocity does.
-        for facing in [Facing::Left, Facing::Right] {
+    for facing in [Facing::Left, Facing::Right] {
+        let ahead = if facing == Facing::Right { 1.0 } else { -1.0 };
+        for x in [-900, 0, 900] {
             let mut v = view(Pose::Fall, facing);
             v.vel = Vec2 { x, y: -300 };
-            let sk = drawn(&c, &v, 0.0).0;
-            let travel = f64::from(x.signum());
-            assert!(travel * sk.head.x > 0.0, "head trailing the hit: {sk:?}");
-            assert!(travel * sk.arms[1][2].x < 0.0, "arms left behind: {sk:?}");
+            let a = skeleton::anim_of(&v, STEP);
+            let state = shown(&c, &v, STEP, false);
+            assert_eq!(drawn_right(state, &v, &a), facing == Facing::Right);
+            if x != 0 {
+                let travel = f64::from(x.signum());
+                let sk = drawn(&c, &v, 0.0).0;
+                assert!(travel * sk.head.x > 0.0, "head trailing the hit: {sk:?}");
+                assert!(travel * sk.arms[1][2].x < 0.0, "arms left behind: {sk:?}");
+                let expected = if travel == ahead {
+                    Knock::Forward
+                } else {
+                    Knock::Backward
+                };
+                assert_eq!(state, Shown::Knocked(expected));
+            }
         }
     }
 }
@@ -317,6 +346,367 @@ fn the_burst_shows_in_the_margin_even_from_far_outside() {
         assert!((0.0..1676.0).contains(&b.head.x), "{x}: {:?}", b.head);
         assert!((600.0..943.0).contains(&b.head.y), "{x}: {:?}", b.head);
         assert_eq!(b.alpha, 1.0);
-        assert!(burst(&c, &v, 128, 0.0, frame()).expect("fading").alpha < 0.3 + 0.7);
+        let alpha = |step| burst(&c, &v, step, 0.0, frame()).expect("fading").alpha;
+        // Full until step 18 of the burst, then fading to nothing at step 30.
+        assert_eq!(alpha(118), 1.0);
+        assert!((alpha(124) - 0.5).abs() < 1e-9, "{}", alpha(124));
+        assert!(alpha(129) > 0.0 && alpha(129) < 0.1, "{}", alpha(129));
     }
+}
+
+// ------------------------------------------------ with the real simulation
+
+fn action(h: i32, v: i32, held: bool) -> StepInput {
+    let mut i = input(h, v);
+    i.action = if held { HELD } else { PRESS };
+    i
+}
+
+fn parry() -> StepInput {
+    let mut i = input(0, 0);
+    i.parry = PRESS;
+    i
+}
+
+/// What is shown for `slot` at each frame from `from`.
+fn timeline(s: &Script, slot: usize, from: usize) -> Vec<Shown> {
+    s.frames[from..]
+        .iter()
+        .map(|f| {
+            let (v, c) = &f.players[slot];
+            shown(c, v, f.step, f.over)
+        })
+        .collect()
+}
+
+/// `expected` as runs: `(state, number of steps)`.
+fn runs(timeline: &[Shown]) -> Vec<(Shown, usize)> {
+    let mut out: Vec<(Shown, usize)> = Vec::new();
+    for &state in timeline {
+        match out.last_mut() {
+            Some((last, n)) if *last == state => *n += 1,
+            _ => out.push((state, 1)),
+        }
+    }
+    out
+}
+
+fn skeleton_at(s: &Script, slot: usize, frame: usize) -> (Skeleton, Option<Fist>) {
+    let f = &s.frames[frame];
+    let (v, c) = &f.players[slot];
+    let a = skeleton::anim_of(v, f.step);
+    let ledge_y = units_to_px(f.platform.top) - units_to_px(v.pos.y);
+    compose(Kit::default(), None, &a, v, c, f.step, ledge_y, f.over)
+}
+
+/// Two players in contact, facing each other, at rest: `(left, right)`.
+fn duel() -> (Script, usize, usize) {
+    let mut s = Script::new(2, 1);
+    let order = s.left_to_right();
+    let (a, b) = (order[0], order[1]);
+    s.step(&[(b, input(-1, 0))]);
+    s.walk_to(a, s.x(b) - 70.0);
+    s.wait(30);
+    (s, a, b)
+}
+
+#[test]
+fn a_tap_shows_preparation_strike_and_recovery_for_their_steps() {
+    let mut s = Script::new(2, 1);
+    s.wait(5);
+    let from = s.frames.len();
+    s.step(&[(0, action(0, 0, false))]);
+    s.wait(25);
+    let n = Strike::Normal;
+    assert_eq!(
+        runs(&timeline(&s, 0, from)),
+        [
+            (Shown::Preparation(n), 6),
+            (Shown::Active(n), 4),
+            (Shown::Recovery(n), 12),
+            (Shown::Kit, 4),
+        ]
+    );
+    // The preparation settles in over 3 steps.
+    let back = |i| skeleton_at(&s, 0, from + i).0.arms[1][2].x.abs();
+    assert!(
+        back(0) < back(1) && back(1) < back(2),
+        "{} {}",
+        back(0),
+        back(1)
+    );
+    assert!((back(2) - back(5)).abs() < 1e-9);
+}
+
+#[test]
+fn a_held_action_charges_then_trembles_at_full_power() {
+    let mut s = Script::new(2, 1);
+    s.wait(5);
+    let from = s.frames.len();
+    s.step(&[(0, action(0, 0, false))]);
+    for _ in 0..49 {
+        s.step(&[(0, action(0, 0, true))]);
+    }
+    s.step(&[]);
+    let n = Strike::Normal;
+    assert_eq!(
+        runs(&timeline(&s, 0, from)),
+        [
+            (Shown::Preparation(n), 6),
+            (Shown::Charging(n), 44),
+            (Shown::Active(n), 1),
+        ]
+    );
+    let hip = |i: usize| skeleton_at(&s, 0, from + i).0.torso[0].x;
+    // Rising for 30 steps: the body sinks and the hip goes back, without trembling.
+    for i in 6..34 {
+        assert!(
+            hip(i + 1).abs() > hip(i).abs(),
+            "{i}: {} {}",
+            hip(i),
+            hip(i + 1)
+        );
+    }
+    // Full from the 36th held step: one side then the other every 2 steps.
+    let swings: Vec<bool> = (36..48).map(|i| hip(i) > hip(i + 2)).collect();
+    assert!(swings.contains(&true) && swings.contains(&false));
+    for i in 36..46 {
+        assert!(
+            ((hip(i) - hip(i + 2)).abs() - 2.0 * TREMBLE).abs() < 1e-9,
+            "{i}"
+        );
+    }
+}
+
+#[test]
+fn a_parry_in_contact_is_seen_and_the_parried_strike_too() {
+    let (mut s, a, b) = duel();
+    let from = s.frames.len();
+    s.step(&[(a, action(0, 0, false))]);
+    s.wait(5);
+    s.step(&[(b, parry())]);
+    s.wait(30);
+    // The view is already back to neutral at the step of the parry.
+    let hit = from + 6;
+    assert_eq!(s.frames[hit].players[b].1.action, ContenderAction::Neutral);
+    assert_eq!(
+        runs(&timeline(&s, b, hit))[0],
+        (Shown::Parry, PARRY_HOLD as usize)
+    );
+    // The parried attacker is sent back, but its 4 active steps are still drawn.
+    let n = Strike::Normal;
+    let attacker = runs(&timeline(&s, a, hit));
+    assert_eq!(attacker[0], (Shown::Active(n), 4));
+    assert!(matches!(attacker[1].0, Shown::Knocked(_) | Shown::Stunned));
+    for i in 0..4 {
+        assert!(skeleton_at(&s, a, hit + i).1.is_some(), "disc at {i}");
+    }
+}
+
+#[test]
+fn a_parry_in_the_air_of_nothing_is_missed_for_its_steps() {
+    let mut s = Script::new(2, 1);
+    s.wait(5);
+    let from = s.frames.len();
+    s.step(&[(0, parry())]);
+    s.wait(27);
+    assert_eq!(
+        runs(&timeline(&s, 0, from)),
+        [(Shown::Parry, 7), (Shown::ParryMissed, 18), (Shown::Kit, 3)]
+    );
+}
+
+/// The loss of control of `slot` from `hit`: its states, and the facing, which never flips.
+fn loss_of_control(s: &Script, slot: usize, hit: usize) -> Vec<(Shown, usize)> {
+    let states = timeline(s, slot, hit);
+    let lost: Vec<Shown> = states
+        .into_iter()
+        .take_while(|s| matches!(s, Shown::Knocked(_) | Shown::Stunned))
+        .collect();
+    let facing = s.frames[hit].players[slot].0.facing;
+    for (i, &state) in lost.iter().enumerate() {
+        let (v, _) = &s.frames[hit + i].players[slot];
+        let a = skeleton::anim_of(v, s.frames[hit + i].step);
+        assert_eq!(drawn_right(state, v, &a), facing == Facing::Right, "{i}");
+    }
+    runs(&lost)
+}
+
+#[test]
+fn a_normal_strike_sends_back_in_the_air_then_stuns_on_the_ground() {
+    let (mut s, a, b) = duel();
+    let from = s.frames.len();
+    s.step(&[(a, action(0, 0, false))]);
+    s.wait(80);
+    let hit = from + 6;
+    assert_eq!(s.frames[hit].players[b].1.knocked_left, 18);
+    let lost = loss_of_control(&s, b, hit);
+    assert_eq!(lost[0].0, Shown::Knocked(Knock::Backward), "{lost:?}");
+    assert_eq!(lost.iter().map(|r| r.1).sum::<usize>(), 18, "{lost:?}");
+}
+
+/// `a` jumps over `b` and strikes down on its way down; `b` may jump just before the hit.
+fn stomp(target_jumps: bool) -> (Script, usize, usize) {
+    let (mut s, a, b) = duel();
+    let from = s.frames.len();
+    for i in 0..45 {
+        let mut mine = input(if s.x(b) - s.x(a) > 30.0 { 1 } else { 0 }, 0);
+        mine.jump = if i == 0 { PRESS } else { HELD };
+        if i == 30 {
+            mine.direction = input(0, 1).direction;
+            mine.action = PRESS;
+        }
+        let mut theirs = input(0, 0);
+        if target_jumps && i == 34 {
+            theirs.jump = PRESS;
+        }
+        s.step(&[(a, mine), (b, theirs)]);
+    }
+    s.wait(40);
+    let hit = from
+        + s.frames[from..]
+            .iter()
+            .position(|f| f.players[b].1.hit_at == f.step)
+            .expect("the strike down hits");
+    (s, b, hit)
+}
+
+#[test]
+fn a_strike_down_on_a_standing_player_stuns_it_on_the_ground() {
+    let (s, b, hit) = stomp(false);
+    assert!(s.frames[hit].players[b].0.vel.y > 0);
+    // Never drawn with the feet in the air, for the whole loss of control.
+    assert_eq!(loss_of_control(&s, b, hit), [(Shown::Stunned, 18)]);
+    for i in 0..18 {
+        let sk = skeleton_at(&s, b, hit + i).0;
+        let low = sk.legs.iter().map(|l| l[2].y).fold(f64::MIN, f64::max);
+        assert!(low > -4.0, "{i}: feet at {low}");
+    }
+}
+
+#[test]
+fn a_knocked_down_player_is_stunned_once_it_lands() {
+    let (s, b, hit) = stomp(true);
+    let lost = loss_of_control(&s, b, hit);
+    assert_eq!(lost[0].0, Shown::Knocked(Knock::Downward), "{lost:?}");
+    assert_eq!(lost.last().expect("lost").0, Shown::Stunned, "{lost:?}");
+    assert_eq!(lost.len(), 2, "{lost:?}");
+}
+
+#[test]
+fn the_kick_down_stays_a_kick_on_a_running_player() {
+    let mut v = view(Pose::Run, Facing::Right);
+    v.vel = Vec2 { x: 900, y: 0 };
+    let c = contender(ContenderAction::Active, Strike::Down);
+    let (running, fist) = drawn(&c, &v, 0.0);
+    let (standing, _) = drawn(&c, &view(Pose::Idle, Facing::Right), 0.0);
+    assert_eq!(running.legs[1][2], standing.legs[1][2]);
+    assert_eq!(fist.expect("a disc").at, running.legs[1][2]);
+}
+
+/// `slot` walks off the left edge and comes back to the ledge. `strike_at`: frame where it
+/// presses Action. Returns the frame of the grab.
+fn grab(strike_at: Option<usize>) -> (Script, usize, usize) {
+    let mut s = Script::new(2, 1);
+    let a = s.left_to_right()[0];
+    let edge = units_to_px(s.game.platform_view().left);
+    s.walk_to(a, edge - 30.0);
+    let mut back = false;
+    for _ in 0..90 {
+        back |= s.game.player_view(a).pos.y > s.game.platform_view().top;
+        let h = if !back || s.x(a) > edge - 22.0 {
+            if back { -1 } else { 0 }
+        } else {
+            1
+        };
+        let mut i = input(h, 0);
+        if strike_at == Some(s.frames.len()) {
+            i.action = PRESS;
+        }
+        s.step(&[(a, i)]);
+        if s.game.contender_view(a).ledge_side != LedgeSide::None {
+            break;
+        }
+    }
+    let at = s.frames.len() - 1;
+    assert_eq!(s.frames[at].players[a].1.ledge_side, LedgeSide::Left);
+    (s, a, at)
+}
+
+#[test]
+fn a_hanging_player_is_drawn_on_the_ledge_and_its_live_strike_is_seen() {
+    let (mut s, a, at) = grab(None);
+    s.wait(5);
+    assert_eq!(
+        runs(&timeline(&s, a, at)),
+        [(Shown::Hang(LedgeSide::Left), 6)]
+    );
+    // Pressed just before the grab: the 4 active steps are drawn while hanging.
+    let (mut s, a, again) = grab(Some(at - 7));
+    assert_eq!(again, at);
+    s.wait(12);
+    let n = Strike::Normal;
+    let states = runs(&timeline(&s, a, at));
+    let live = Shown::HangStrike(LedgeSide::Left, n);
+    let found = states.iter().find(|r| r.0 == live).expect("strike drawn");
+    assert!((1..=4).contains(&found.1), "{states:?}");
+    assert_eq!(
+        states.last().expect("states").0,
+        Shown::Hang(LedgeSide::Left)
+    );
+}
+
+#[test]
+fn a_fallen_player_bursts_and_the_end_of_the_round_stops_the_poses() {
+    let mut s = Script::new(2, 1);
+    let order = s.left_to_right();
+    let (a, b) = (order[0], order[1]);
+    s.wait(5);
+    // `b` charges and keeps charging while `a` walks off the platform for good.
+    s.step(&[(b, action(0, 0, false))]);
+    for _ in 0..300 {
+        s.step(&[(a, input(-1, 0)), (b, action(0, 0, true))]);
+        if s.frames.last().expect("a frame").over {
+            break;
+        }
+    }
+    let out = s.frames.len() - 1;
+    assert!(s.frames[out].over, "the round ends");
+    let (v, c) = s.frames[out].players[a];
+    assert_eq!(c.eliminated_at, s.frames[out].step);
+    assert!(burst(&c, &v, c.eliminated_at, 0.0, frame()).is_some());
+    assert!(burst(&c, &v, c.eliminated_at + BURST_STEPS, 0.0, frame()).is_none());
+    // The winner was charging: its pose is frozen by the simulation, not by the drawing.
+    assert_eq!(s.frames[out].players[b].1.action, ContenderAction::Charging);
+    assert_eq!(
+        timeline(&s, b, out - 1),
+        [Shown::Charging(Strike::Normal), Shown::Kit]
+    );
+    for _ in 0..8 {
+        s.step(&[(b, action(0, 0, true))]);
+    }
+    assert!(timeline(&s, b, out).iter().all(|&x| x == Shown::Kit));
+    assert!(skeleton_at(&s, b, out).1.is_none());
+}
+
+#[test]
+fn the_scripted_melee_shows_the_parry_and_both_knockbacks() {
+    let s = melee();
+    let seen: Vec<Shown> = (0..3).flat_map(|i| timeline(&s, i, 0)).collect();
+    for expected in [
+        Shown::Parry,
+        Shown::Active(Strike::Normal),
+        Shown::Active(Strike::Down),
+        Shown::Knocked(Knock::Backward),
+        Shown::Stunned,
+    ] {
+        assert!(seen.contains(&expected), "{expected:?}");
+    }
+    // Three impacts: the parry, the normal strike and the strike down.
+    let impacts = s
+        .frames
+        .iter()
+        .filter(|f| f.players.iter().any(|(_, c)| c.hit_at == f.step))
+        .count();
+    assert_eq!(impacts, 3);
 }

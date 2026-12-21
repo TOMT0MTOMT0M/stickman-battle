@@ -2,9 +2,11 @@ extends Node
 ## Outil de développement (spec 006, tâches 18 et 19) : écrit les images des poses du Last Stand
 ## pour les juger à l'œil. Ne fait partie ni du jeu ni de la CI. À lancer avec une fenêtre :
 ##   godot --path godot res://tools/capture_last_stand_poses.tscn -- --out=<dossier>
-## Images : planche-1 et planche-2 (toutes les poses, dans les deux sens, à 2,5 fois la taille du
+## Images : planche-1 à planche-3 (toutes les poses, dans les deux sens, à 2,5 fois la taille du
 ## jeu), une image par pose (pose-*.png), melee (8 joueurs à la taille du jeu : 110 px),
-## eclatement (l'effet à plusieurs âges) et jeu-*.png (la VRAIE scène, joueur 1 aux commandes).
+## eclatement (l'effet à plusieurs âges), suite-*.png (une mêlée à trois écrite d'avance, jouée par
+## la simulation, un pas toutes les trois cases) et jeu-*.png (la VRAIE scène, joueur 1 aux
+## commandes).
 
 const StickmanDraw := preload("res://stickman_draw.gd")
 const STEP := 1.0 / 60.0
@@ -33,6 +35,10 @@ const POSES := [
 		["projete", 7, 0, true, 0], ["projete-vers-le-bas", 8, 0, true, 0],
 		["accroche-rebord", 9, 0, true, -86], ["accroche-haute", 9, 0, true, -101],
 		["accroche-tres-haute", 9, 0, true, -144], ["normal-coup-en-l-air", 3, 0, true, 0],
+	],
+	[
+		["sonne-au-sol", 10, 0, false, 0], ["projete-dans-le-dos", 11, 0, true, 0],
+		["accroche-coup", 12, 0, true, -86], ["accroche-coup-bas", 12, 2, true, -86],
 	],
 ]
 
@@ -94,19 +100,20 @@ func _stickman(c: CanvasItem, feet: Vector2, zoom: float, slot: int, skeleton: D
 
 ## Une case de la planche : la pose tournée à droite puis à gauche, 480 x 360.
 func _cell(c: CanvasItem, at: Vector2, pose: Array) -> void:
-	var zoom := 2.5
+	# Un rebord très haut demande une case vue de plus loin, pour qu'il y tienne.
+	var zoom := 1.9 if int(pose[4]) < -112 else 2.5
 	c.draw_string(ThemeDB.fallback_font, at + Vector2(12, 30), pose[0],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 24, TEXT)
 	for k in 2:
 		var right := k == 0
 		var feet := at + Vector2(120 + 240 * k, 322)
 		var value: int = pose[4]
-		if pose[1] == 9:
+		if pose[1] == 9 or pose[1] == 12:
 			# La plateforme, du côté où le joueur la tient ; son flanc est à 14 px du milieu.
 			var x := feet.x + (14.0 if right else -14.0) * zoom
 			var width := 34.0 * zoom
 			c.draw_rect(Rect2(x if right else x - width, feet.y + value * zoom, width,
-					16.0 * zoom), SOLID)
+					SimDisplay.preview_last_stand_platform().size.y * zoom), SOLID)
 		elif not pose[3]:
 			c.draw_rect(Rect2(feet.x - 80, feet.y, 160, 4), SOLID)
 		_stickman(c, feet, zoom, 0 if right else 3,
@@ -173,9 +180,66 @@ func _run() -> void:
 			_save(image.get_region(cell), "pose-%s" % POSES[page][i][0])
 	_save(await _render(_melee), "melee")
 	_save(await _render(_bursts), "eclatement")
+	await _sequence()
 	if _arg("only", "") != "planches":
 		await _play()
 	get_tree().quit()
+
+
+# ---------------------------------------------------------------- la mêlée pas par pas
+
+## Seize cases de 480 x 270 par planche, à 1,1 fois les px de simulation : le coup paré, le coup
+## reçu et le coup vers le bas, un pas sur trois autour de chacun.
+func _sequence() -> void:
+	var frames: Array = SimDisplay.preview_last_stand_melee()
+	var scenes := [["parade", 0, -90.0], ["coup", 1, -90.0], ["coup-bas", 2, 0.0]]
+	var starts := _impacts(frames)
+	for scene: Array in scenes:
+		if scene[1] >= starts.size():
+			push_error("La mêlée n'a pas l'impact %s" % scene[0])
+			continue
+		var first: int = starts[scene[1]][0] - 4
+		var focus: float = starts[scene[1]][1] + scene[2]
+		var painter := func(c: CanvasItem) -> void:
+			c.draw_rect(Rect2(0, 0, 1920, 1080), BACKGROUND)
+			for i in 16:
+				var index := mini(first + i * 2, frames.size() - 1)
+				_frame(c, Vector2(480 * (i % 4), 270 * (i / 4)), frames[index], focus)
+		_save(await _render(painter), "suite-%s" % scene[0])
+
+
+## [image, x (px de simulation)] de chaque impact : la parade réussie ou le coup reçu.
+func _impacts(frames: Array) -> Array:
+	var out := []
+	for i in frames.size():
+		for p: Dictionary in frames[i]["players"]:
+			if p["impact"]:
+				out.append([i, p["x"]])
+				break
+	return out
+
+
+func _frame(c: CanvasItem, at: Vector2, frame: Dictionary, focus: float) -> void:
+	var zoom := 1.1
+	var origin := at + Vector2(240 - focus * zoom, 250 - 560 * zoom)
+	var platform: Rect2 = frame["platform"]
+	var left := maxf(origin.x + platform.position.x * zoom, at.x)
+	var right := minf(origin.x + platform.end.x * zoom, at.x + 480)
+	c.draw_rect(Rect2(left, origin.y + platform.position.y * zoom, right - left, 8), SOLID)
+	c.draw_string(ThemeDB.fallback_font, at + Vector2(8, 22), "pas %d" % frame["step"],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 18, TEXT)
+	var slot := 0
+	for p: Dictionary in frame["players"]:
+		# Les pieds sont déjà dans les points du squelette, en px de simulation.
+		var x: float = origin.x + p["x"] * zoom
+		if x > at.x + 30 and x < at.x + 450:
+			var color := SimDisplay.slot_color(slot)
+			c.draw_set_transform(origin, 0.0, Vector2(zoom, zoom))
+			StickmanDraw.draw_skeleton(c, p, color, SimDisplay.slot_far_color(slot))
+			StickmanDraw.draw_fist(c, p, color)
+			c.draw_set_transform(Vector2.ZERO)
+		slot += 1
+	c.draw_rect(Rect2(at, Vector2(480, 270)), Color(TEXT, 0.3), false, 1.0)
 
 
 # ---------------------------------------------------------------- la vraie scène
