@@ -759,8 +759,8 @@ fn refuses_another_simulation_version_and_names_both() {
 
 #[test]
 fn refuses_an_unknown_game() {
-    // Number 1 is the sabre duel since spec 003 (criterion 10): 2 is the first unknown.
-    for game in [2, 3, u8::MAX] {
+    // Number 2 is Last Stand since spec 006 (criterion 21): 3 is the first unknown.
+    for game in [3, 4, u8::MAX] {
         let raw = Raw {
             game,
             ..Raw::valid()
@@ -786,8 +786,8 @@ fn refuses_an_unexpected_options_length() {
 
 #[test]
 fn refuses_an_unknown_arena() {
-    // Number 2 is the arena of the sabre since spec 003 (criterion 2): 3 is the first unknown.
-    for arena in [3, 4, u8::MAX] {
+    // Number 3 is the frame of Last Stand (ADR 0015, point 6): 4 is the first unknown.
+    for arena in [4, 5, u8::MAX] {
         let raw = Raw {
             options: vec![arena],
             ..Raw::valid()
@@ -795,11 +795,16 @@ fn refuses_an_unknown_arena() {
         assert_eq!(raw.read(), Err(ReplayError::UnknownArena(arena)));
     }
     let mut bytes = drawn_replay(41, ArenaId::TestArena, 8, 200, 60).to_bytes();
-    bytes[ARENA_AT] = 3;
+    bytes[ARENA_AT] = 4;
     rehash(&mut bytes);
-    assert_eq!(read(&bytes), Err(ReplayError::UnknownArena(3)));
-    // The three known numbers read back as their arena.
-    for arena in [ArenaId::TestArena, ArenaId::TestTrack, ArenaId::Sabre] {
+    assert_eq!(read(&bytes), Err(ReplayError::UnknownArena(4)));
+    // The four known numbers read back as their arena.
+    for arena in [
+        ArenaId::TestArena,
+        ArenaId::TestTrack,
+        ArenaId::Sabre,
+        ArenaId::LastStand,
+    ] {
         let replay = drawn_replay(42, arena, 2, 10, 60);
         let back = read(&replay.to_bytes()).unwrap();
         assert_eq!(back.header().game, GameSetup::Sandbox { arena });

@@ -7,15 +7,16 @@
 //!
 //! L'outil affiche le jeu, l'arène, le nombre de joueurs et le nombre de pas, puis
 //! « identique », le premier écart (pas, sommes et empreintes attendues et obtenues) ou le refus
-//! (fichier illisible, refusé par le format ou par la relecture). Codes de sortie : voir
-//! [`CheckStatus::exit_code`]. Le texte et le code sont rendus par [`replay_check`], que les
+//! (fichier illisible, refusé par le format ou par la relecture). Un Last Stand identique affiche
+//! aussi son classement : la place de chaque joueur, dans l'ordre des emplacements. Codes de
+//! sortie : voir [`CheckStatus::exit_code`]. Le texte et le code sont rendus par [`replay_check`], que les
 //! tests appellent sans lancer de processus ; le binaire ne fait que les écrire.
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use sb_sim::ArenaId;
+use sb_sim::{ArenaId, MiniGame as _};
 
 use crate::{GameSetup, Playback, PlaybackError, Replay, ReplayError, Verdict};
 
@@ -109,6 +110,11 @@ pub fn check_replay_bytes(name: &str, bytes: &[u8]) -> CheckReport {
     let status = match playback.run_to_end() {
         Verdict::Identical => {
             text.push_str("Résultat : identique\n");
+            // Only for Last Stand: the text of the other games does not change.
+            if let Some(last_stand) = playback.game().as_last_stand() {
+                let ranking = describe_ranking(&last_stand.ranking());
+                writeln!(text, "Classement : {ranking}").unwrap();
+            }
             CheckStatus::Identical
         }
         Verdict::Diverged(divergence) => {
@@ -159,6 +165,10 @@ fn describe_header(text: &mut String, replay: &Replay) {
             writeln!(text, "Jeu : duel au sabre").unwrap();
             writeln!(text, "Arène : arène du sabre").unwrap();
         }
+        GameSetup::LastStand => {
+            writeln!(text, "Jeu : Last Stand").unwrap();
+            writeln!(text, "Arène : cadre du Last Stand").unwrap();
+        }
     }
     writeln!(text, "Joueurs : {}", header.players).unwrap();
     writeln!(text, "Pas : {}", replay.step_count()).unwrap();
@@ -169,6 +179,19 @@ fn describe_header(text: &mut String, replay: &Replay) {
         header.checkpoint_interval
     )
     .unwrap();
+}
+
+/// The place of each player, in slot order; « aucun » while the game has no ranking. The words
+/// of `replay-check` and `record-verify`.
+pub(crate) fn describe_ranking(ranking: &[u8]) -> String {
+    if ranking.is_empty() {
+        return "aucun".to_owned();
+    }
+    ranking
+        .iter()
+        .map(u8::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn describe_replay_error(error: &ReplayError) -> String {
@@ -230,6 +253,12 @@ mod tests {
                 expected: 2,
                 got: 3,
             },
+            ReplayError::GamePlayerRange {
+                game: 2,
+                min: 2,
+                max: 8,
+                got: 1,
+            },
             ReplayError::InvalidInputBits {
                 step: 3,
                 slot: 1,
@@ -259,6 +288,12 @@ mod tests {
                 game: 1,
                 expected: 2,
                 got: 3,
+            },
+            PlaybackError::GamePlayerRange {
+                game: 2,
+                min: 2,
+                max: 8,
+                got: 1,
             },
             PlaybackError::TooManySteps { steps: 9, max: 8 },
             PlaybackError::GameNotAtStart { step: 4 },
