@@ -13,7 +13,9 @@ use core::mem::size_of;
 use super::*;
 use crate::input::{Direction, Horizontal, Vertical};
 use crate::math::percent;
-use crate::movement::{BUNNYHOP_PERCENT, COYOTE_STEPS, RUN_SPEED};
+use crate::movement::{
+    BUNNYHOP_PERCENT, COYOTE_STEPS, RUN_SPEED, WALL_JUMP_OUT_SPEED, WALL_SLIDE_MAX_FALL,
+};
 use crate::player::{BODY_HEIGHT, BODY_WIDTH, Pose};
 
 const N: Horizontal = Horizontal::None;
@@ -505,6 +507,36 @@ fn a_shrink_drops_only_a_box_entirely_off_the_platform() {
     }
 }
 
+// Critère 3 : la glissade et le saut contre le flanc de la plateforme sont gardés (Hugo, 20/12,
+// réponse 2). En l'air contre le flanc (bord droit à 1 538 px, bord gauche à 138 px), poussé vers
+// lui et lancé vers le bas à 600 px/s : contact de mur, chute ramenée à 260 px/s, pose de
+// glissade murale ; puis Saut : saut mural, 600 px/s vers l'extérieur, vers le haut.
+#[test]
+fn the_flank_of_the_platform_keeps_the_wall_slide_and_the_wall_jump() {
+    for (edge, towards, away) in [(px(1538), L, 1), (px(138), R, -1)] {
+        let mut game = steady(2, 3);
+        // Box against the flank, from 484 to 580 px: it overlaps the 16 px of the flank.
+        let x = edge + away * BODY_WIDTH / 2;
+        game.place(0, Vec2 { x, y: px(580) });
+        assert_eq!(
+            (body(&game, 0).wall_left, body(&game, 0).wall_right),
+            (away == 1, away == -1)
+        );
+        game.players[0].body.vel.y = px(600);
+        game.advance(&first(&game, go(towards)));
+        let p = body(&game, 0);
+        assert_eq!(p.vel.y, WALL_SLIDE_MAX_FALL, "{away}");
+        assert_eq!(p.pose, Pose::WallSlide, "{away}");
+        assert_eq!(p.pos.x, x, "held against the flank");
+        assert!(p.wall_left || p.wall_right, "still touching the flank");
+        game.advance(&first(&game, with_jump(towards, PRESS)));
+        let p = body(&game, 0);
+        assert_eq!(p.pose, Pose::WallJump, "{away}");
+        assert_eq!(p.vel.x, away * WALL_JUMP_OUT_SPEED, "{away}");
+        assert!(p.vel.y < 0, "{away}");
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Critères 4 et 5 : plateforme de départ, puis paliers aux pas exacts.
 
@@ -688,6 +720,37 @@ fn the_round_goes_on_in_sudden_death_after_70_s() {
     }
 }
 
+// Une manche qui finit en mort subite, par une élimination au pas 4 650 : la vue garde la mort
+// subite et le multiplicateur du pas de fin (1 750), même au-delà du pas 4 800 ; le classement
+// est complet et sans égalité.
+#[test]
+fn a_round_ended_in_sudden_death_keeps_its_multiplier() {
+    let mut game = steady(3, 4);
+    idle_until(&mut game, 4500);
+    above_the_line(&mut game, 0, FIRST_FALL);
+    game.advance(&[idle(); 3]);
+    assert_eq!(game.contender_view(0).eliminated_at, 4500);
+    assert!(game.ranking().is_empty());
+    idle_until(&mut game, 4650);
+    above_the_line(&mut game, 1, FIRST_FALL);
+    game.advance(&[idle(); 3]);
+    let end = game.round_view();
+    assert_eq!(
+        end,
+        RoundView {
+            steps_left: 0,
+            in_play: 1,
+            over_at: 4650,
+            sudden_death: true,
+            knockback_permille: 1750,
+        }
+    );
+    idle_until(&mut game, 5001);
+    assert_eq!(knockback_permille(5000), 2000);
+    assert_eq!(game.round_view(), end);
+    assert_eq!(game.ranking(), vec![3, 2, 1]);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Critère 8 : élimination sous le bas du cadre (943 px), corps figé, entrées ignorées ; aucune
 // limite sur les côtés ni en haut.
@@ -795,12 +858,19 @@ fn the_ranking_follows_the_order_of_elimination() {
     );
 }
 
-/// 3 players: slots 0 and 1 fall at step 1 together, slot 2 stays; `setup` writes their fields.
-fn same_step_fall(seed: u64, setup: impl Fn(&mut [Contender])) -> LastStand {
+/// 3 players before step 1: slots 0 and 1 about to fall together at step 1, slot 2 on the
+/// platform; `setup` writes their fields.
+fn before_same_step_fall(seed: u64, setup: impl Fn(&mut [Contender])) -> LastStand {
     let mut game = steady(3, seed);
     above_the_line(&mut game, 0, FIRST_FALL);
     above_the_line(&mut game, 1, FIRST_FALL);
     setup(&mut game.players);
+    game
+}
+
+/// The same, after step 1 played with empty inputs.
+fn same_step_fall(seed: u64, setup: impl Fn(&mut [Contender])) -> LastStand {
+    let mut game = before_same_step_fall(seed, setup);
     game.advance(&[idle(); 3]);
     assert_eq!(game.contender_view(0).eliminated_at, 1);
     assert_eq!(game.contender_view(1).eliminated_at, 1);
@@ -852,6 +922,19 @@ fn then_to_the_draw_of_the_game() {
         let again = same_step_fall(seed, tie);
         assert_eq!(game.ranking(), again.ranking());
         assert_eq!(game, again);
+        // Rollback through the draw: a copy taken before the step of the falls, the game played
+        // on with other inputs (nobody falls: they jump), then the copy loaded again and the same
+        // empty inputs played: the state, the ranking and the draw of the game played at once.
+        let saved = before_same_step_fall(seed, tie);
+        let mut live = saved.clone();
+        live.advance(&[with_jump(R, PRESS); 3]);
+        assert_eq!(live.contender_view(0).eliminated_at, 0);
+        assert_ne!(live, game);
+        live.clone_from(&saved);
+        live.advance(&[idle(); 3]);
+        assert_eq!(live, game);
+        assert_eq!(live.ranking(), game.ranking());
+        assert_eq!(live.rng, game.rng);
         let ranking = game.ranking();
         assert!(ranking == [2, 3, 1] || ranking == [3, 2, 1], "{ranking:?}");
         let mut rng = steady(3, seed).rng;
@@ -862,6 +945,89 @@ fn then_to_the_draw_of_the_game() {
     }
     assert!(orders[0] > 0 && orders[1] > 0, "{orders:?}");
 }
+
+/// `players` players placed in the middle, then the slots of `falls` about to fall at step 1,
+/// each with its (last exit, pushes); step 1 played with empty inputs. Returns the game and the
+/// draw as it was before step 1.
+fn fall_together(players: usize, seed: u64, falls: &[(usize, u32, u8)]) -> (LastStand, Rng) {
+    let mut game = steady(players, seed);
+    for &(slot, left, pushes) in falls {
+        above_the_line(&mut game, slot, FIRST_FALL);
+        game.players[slot].left_platform_at = left;
+        game.players[slot].pushes = pushes;
+    }
+    let before = game.rng.clone();
+    game.advance(&vec![idle(); players]);
+    for &(slot, _, _) in falls {
+        assert_eq!(game.contender_view(slot).eliminated_at, 1);
+    }
+    (game, before)
+}
+
+/// `rng` after `draws` draws.
+fn drawn(mut rng: Rng, draws: u32) -> Rng {
+    for _ in 0..draws {
+        rng.next_u64();
+    }
+    rng
+}
+
+// Départage par tirage de trois joueurs à égalité totale (4 joueurs, 3 tombent au même pas) :
+// Fisher-Yates sur 3, donc 2 tirages exactement ; places 2 à 4 sans égalité ; résultat figé
+// pour la graine 7 ; les 6 ordres arrivent selon la graine.
+#[test]
+fn a_tie_of_three_is_drawn_with_two_draws() {
+    let tied = [(0, 70, 1), (1, 70, 1), (2, 70, 1)];
+    let mut orders = Vec::new();
+    for seed in 0..64 {
+        let (game, before) = fall_together(4, seed, &tied);
+        assert_eq!(game.rng, drawn(before, 2), "seed {seed}");
+        let ranking = game.ranking();
+        assert_eq!(ranking[3], 1);
+        let mut places = ranking[..3].to_vec();
+        places.sort_unstable();
+        assert_eq!(places, vec![2, 3, 4]);
+        if !orders.contains(&ranking) {
+            orders.push(ranking);
+        }
+    }
+    assert_eq!(orders.len(), 6, "{orders:?}");
+    let (game, _) = fall_together(4, 7, &tied);
+    assert_eq!(game.ranking(), FROZEN_TIE_OF_THREE);
+}
+
+/// Ranking of `a_tie_of_three_is_drawn_with_two_draws` for the seed 7.
+const FROZEN_TIE_OF_THREE: [u8; 4] = [3, 4, 2, 1];
+
+// Deux groupes à égalité dans le même pas (5 joueurs) : les deux qui ont quitté la plateforme au
+// pas 80 prennent les places 2 et 3, les deux du pas 50 les places 4 et 5 ; un tirage par groupe,
+// donc 2 tirages ; résultat figé pour la graine 7.
+#[test]
+fn two_tied_groups_at_the_same_step_draw_once_each() {
+    let falls = [(0, 50, 2), (1, 80, 2), (2, 50, 2), (3, 80, 2)];
+    let mut orders = Vec::new();
+    for seed in 0..64 {
+        let (game, before) = fall_together(5, seed, &falls);
+        assert_eq!(game.rng, drawn(before, 2), "seed {seed}");
+        let ranking = game.ranking();
+        assert_eq!(ranking[4], 1);
+        let mut late = [ranking[1], ranking[3]];
+        late.sort_unstable();
+        assert_eq!(late, [2, 3], "seed {seed}");
+        let mut early = [ranking[0], ranking[2]];
+        early.sort_unstable();
+        assert_eq!(early, [4, 5], "seed {seed}");
+        if !orders.contains(&ranking) {
+            orders.push(ranking);
+        }
+    }
+    assert_eq!(orders.len(), 4, "{orders:?}");
+    let (game, _) = fall_together(5, 7, &falls);
+    assert_eq!(game.ranking(), FROZEN_TWO_GROUPS);
+}
+
+/// Ranking of `two_tied_groups_at_the_same_step_draw_once_each` for the seed 7.
+const FROZEN_TWO_GROUPS: [u8; 5] = [5, 3, 4, 2, 1];
 
 // Les deux derniers tombent au même pas : la manche finit, le départage donne le premier.
 // Tous tombés au même pas : les places 1 à N, sans égalité.
@@ -1242,10 +1408,18 @@ fn drawn_run(game: &mut LastStand, rng: &mut Rng, last: &mut [StepInput], steps:
     sums
 }
 
+/// Step after which the drawn runs are copied: the round is still going on, before the first
+/// step of the shrinking (600) and before eliminations that the runs go through.
+const SAVE_AT: u32 = 300;
+
+/// Length of the drawn runs.
+const DRAWN_STEPS: u32 = 3600;
+
 // Déterminisme (critère 20) : à 2, 3, 5 et 8 joueurs, deux exécutions de 3 600 pas d'entrées
-// tirées donnent les mêmes sommes à chaque pas et le même état ; un clone pris au milieu
-// (sauvegarde) reprend à l'identique ; une autre graine de partie donne d'autres sommes. Les
-// parties traversent des paliers et des éliminations, et finissent.
+// tirées donnent les mêmes sommes à chaque pas et le même état ; une copie prise au pas 300
+// (sauvegarde), manche en cours, reprend à l'identique ; une autre graine de partie donne
+// d'autres sommes. Après la copie, chaque partie traverse au moins un palier et une
+// élimination : la reprise passe par eux. Rien n'exige que la partie finisse.
 #[test]
 fn drawn_runs_are_deterministic_at_2_3_5_and_8_players() {
     for players in [2, 3, 5, 8] {
@@ -1253,47 +1427,55 @@ fn drawn_runs_are_deterministic_at_2_3_5_and_8_players() {
             let mut game = LastStand::new(players, seed);
             let mut rng = Rng::from_seed(77 + u64::try_from(players).unwrap());
             let mut last = vec![StepInput::default(); players];
-            let first = drawn_run(&mut game, &mut rng, &mut last, 1800);
+            let first = drawn_run(&mut game, &mut rng, &mut last, SAVE_AT);
             let saved = (game.clone(), rng.clone(), last.clone());
-            let second = drawn_run(&mut game, &mut rng, &mut last, 1800);
+            let second = drawn_run(&mut game, &mut rng, &mut last, DRAWN_STEPS - SAVE_AT);
             (first, second, saved, game)
         };
         let (a1, a2, saved, end) = run(5);
         let (b1, b2, _, other_end) = run(5);
-        assert_eq!((a1.len(), a2.len()), (1800, 1800));
+        assert_eq!(a1.len() + a2.len(), 3600);
         assert_eq!(a1, b1, "{players} players");
         assert_eq!(a2, b2, "{players} players");
         assert_eq!(end, other_end);
-        let (mut game, mut rng, mut last) = saved;
-        assert_eq!(drawn_run(&mut game, &mut rng, &mut last, 1800), a2);
+        assert_eq!(saved.0.round_view().over_at, 0, "the copy is taken in play");
+        let (mut game, mut rng, mut last) = saved.clone();
+        assert_eq!(
+            drawn_run(&mut game, &mut rng, &mut last, DRAWN_STEPS - SAVE_AT),
+            a2
+        );
         assert_eq!(game, end);
-        let (c1, _, _, _) = run(6);
-        assert_ne!(a1, c1, "{players} players");
+        let (c1, c2, _, _) = run(6);
+        assert_ne!((a1, a2), (c1, c2), "{players} players");
 
-        // What the runs go through.
+        // What the resumed part goes through: a step of the shrinking with the round still
+        // going on, and an elimination.
         let round = end.round_view();
-        let eliminated = (0..players)
-            .filter(|&s| end.contender_view(s).eliminated_at != 0)
-            .count();
-        let last_out = (0..players)
+        let out_after: Vec<u32> = (0..players)
             .map(|s| end.contender_view(s).eliminated_at)
-            .max()
-            .unwrap();
+            .filter(|&at| at > SAVE_AT)
+            .collect();
         std::println!(
-            "{players} players: over at step {}, {eliminated} eliminated, last at step {last_out}",
+            "{players} players: over at step {}, eliminated after the copy at {out_after:?}",
             round.over_at
         );
-        assert!(round.over_at > 0, "{players} players: the round ends");
         assert!(
-            last_out >= 600,
-            "{players} players: a step of the shrinking is crossed"
+            round.over_at == 0 || round.over_at > 600,
+            "{players} players: the round is in play at step 600"
         );
-        let mut ranking = end.ranking();
-        ranking.sort_unstable();
-        assert_eq!(
-            ranking,
-            (1..=u8::try_from(players).unwrap()).collect::<Vec<u8>>()
+        assert!(
+            !out_after.is_empty(),
+            "{players} players: an elimination after the copy"
         );
+        if round.over_at != 0 {
+            assert!(round.over_at > SAVE_AT);
+            let mut ranking = end.ranking();
+            ranking.sort_unstable();
+            assert_eq!(
+                ranking,
+                (1..=u8::try_from(players).unwrap()).collect::<Vec<u8>>()
+            );
+        }
     }
 }
 

@@ -44,6 +44,8 @@ struct Contender { body: PlayerState, eliminated_at: u32, /* + fields of each ru
 
    Somme de contrôle : règles de l'ADR 0002 (pas, tirage, joueurs par emplacement, puis le reste ; déstructuré sans `..`). Taille estimée à 8 joueurs : 64 octets de kit et une trentaine d'octets de jeu par joueur, soit moins de 1 Ko. C'est une estimation ; le plafond de 4 096 octets est vérifié par un test (critère 20).
 4. **La plateforme est dans l'état, pas dans l'arène.** À chaque pas, le jeu construit un `Rect` depuis `ledge` et le passe au kit (`Obstacles { solids: &[rect] }`). Le kit ne sait rien du Roi.
+
+   **Note du 21/12/2026 (tâche 11, squelette, points 3 et 4)** : le code ne garde pas de champ `ledge` dans l'état. La plateforme ne dépend que du numéro du pas, qui est dans l'état et dans la somme : `games::last_stand::platform_at(step)` la calcule à chaque pas, comme le multiplicateur de la mort subite. Le jour où une règle la fera dépendre d'un événement (pause, bot, palier décalé), il faudra un champ dans l'état et dans la somme, et monter `SIM_VERSION` (ADR 0002).
 5. **Vues.** Godot lit la plateforme **à chaque image**, comme un joueur, et non dans l'arène lue au lancement. Cela complète la section 4 de l'ADR 0006 sans la changer : l'arène reste lue une fois (cadre), un solide mobile est de l'état exposé par une vue.
 
 ```rust
