@@ -99,12 +99,12 @@ func _started_rule() -> void:
 ## Criterion 23: main.gd launches only through launch.gd (no `_sim.start(...)` and the like).
 func _main_holds_no_launch_logic() -> void:
 	var source := FileAccess.get_file_as_string("res://main.gd")
-	var direct := RegEx.create_from_string("_sim\\.(start|toggle_sabre|start_duel_udp|start_duel_steam|start_room_udp|start_room_steam)\\(")
+	var direct := RegEx.create_from_string("_sim\\.(start|toggle_sabre|toggle_last_stand|start_duel_udp|start_duel_steam|start_room_udp|start_room_steam)\\(")
 	_check(direct.search(source) == null, "main.gd calls a launch method of the bridge directly")
 	# The guard bites: the pattern finds what launch.gd does.
 	var launch_source := FileAccess.get_file_as_string("res://launch.gd")
 	_check(RegEx.create_from_string("sim\\.start\\(").search(launch_source) != null, "guard: launch.gd holds the call")
-	for mode in ["sandbox", "sabre_local", "duel_udp", "duel_steam", "room_udp", "room_steam"]:
+	for mode in ["sandbox", "sabre_local", "duel_udp", "duel_steam", "room_udp", "room_steam", "last_stand_local"]:
 		_check(source.contains("Launch." + mode + "("), "main.gd uses Launch.%s" % mode)
 
 
@@ -154,6 +154,33 @@ func _local_modes() -> void:
 	_check(Launch.sabre_local(sabre_reference)["message"] == menu.game._notice_label.text,
 			"sabre: the same message as launch.gd gives")
 	await _close(menu)
+
+	# Last Stand local: always Last Stand (F8 would toggle back), 8 players, own frame and zoom
+	# from the first frame, then the in-game menu, resume, leave, and another game with its zoom.
+	menu = await _open_menu()
+	screen = menu.push(&"launch")
+	await process_frame
+	var button: Button = screen.get_node("List/LastStand")
+	_check(button.is_in_group(Launch.GROUP) and button.text == "LAUNCH_LAST_STAND",
+			"last stand: the button is a launch button with its text key")
+	button.grab_focus()
+	await _enter()
+	_check(menu.game != null and menu.sim.game_id() == 2, "last stand: Last Stand runs")
+	_check(menu.sim.player_count() == Launch.last_stand_players(), "last stand: the F8 player count")
+	_check(menu.stack().is_empty(), "last stand: the stack is empty")
+	_check(menu.game._frame == Rect2(0, 0, 1676, 943)
+			and is_equal_approx(menu.game._zoom, 110.0 / 96.0)
+			and is_equal_approx(menu.game._camera.zoom.x, 110.0 / 96.0)
+			and menu.game._camera.position.is_equal_approx(menu.game._frame.get_center()),
+			"last stand: frame, zoom and camera are right at once")
+	var last_stand_reference := SimDisplay.new()
+	_check(Launch.last_stand_local(last_stand_reference, Launch.last_stand_players())["message"]
+			== menu.game._notice_label.text, "last stand: the same message as launch.gd gives")
+	await _close(menu)
+	# A refused player count shows the bridge's text, like the other refusals.
+	var refused := SimDisplay.new()
+	_check(not Launch.last_stand_local(refused, 9)["ok"] and not Launch.last_stand_local(refused, -1)["ok"]
+			and refused.game_id() == -1, "last stand: a bad count is refused by the bridge")
 	sections_done += 1
 
 

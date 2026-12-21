@@ -478,15 +478,6 @@ func _write_report_on_exit() -> void:
 		print(result["message"])
 
 
-## Nombre de joueurs du Last Stand local (F8) : `--last-stand-players=<n>` après `--`, sinon le
-## défaut du pont. Un texte qui n'est pas un entier part tel quel au pont, qui le refuse.
-func _last_stand_players() -> int:
-	var text := _argument(OS.get_cmdline_user_args(), "last-stand-players")
-	if text.is_empty():
-		return SimDisplay.default_last_stand_players()
-	return int(text) if text.is_valid_int() else -1
-
-
 ## Valeur de `--nom=valeur` dans `args`, chaîne vide si l'argument manque.
 func _argument(args: PackedStringArray, name: String) -> String:
 	var prefix := "--%s=" % name
@@ -690,7 +681,7 @@ func _input(event: InputEvent) -> void:
 		elif event.physical_keycode == KEY_F8 and not _crashed:
 			# Last Stand local (2 à 8 joueurs, `--last-stand-players=<n>`, 8 par défaut), ou retour
 			# au bac à sable : le pont décide, ici on relit et on affiche.
-			var result := Launch.last_stand_local(_sim, _last_stand_players())
+			var result := Launch.last_stand_local(_sim, Launch.last_stand_players())
 			_show_notice(result["message"])
 			if result["ok"]:
 				_after_new_game()

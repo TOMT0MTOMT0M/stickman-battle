@@ -30,6 +30,17 @@ static func last_stand_local(sim: SimDisplay, players: int) -> Dictionary:
 	return sim.toggle_last_stand(players)
 
 
+## Number of players of the local Last Stand: `--last-stand-players=<n>` after `--`, else the
+## bridge's default (8). Text that is not an integer gives -1, which the bridge refuses with its
+## own message. Shared by F8 (main.gd) and the launch screen.
+static func last_stand_players() -> int:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--last-stand-players="):
+			var text := arg.substr("--last-stand-players=".length())
+			return int(text) if text.is_valid_int() else -1
+	return SimDisplay.default_last_stand_players()
+
+
 ## UDP duel on the loopback. The three texts are the command line ones, as is. {ok, message}.
 static func duel_udp(sim: SimDisplay, slot: String, local: String, peer: String) -> Dictionary:
 	return sim.start_duel_udp(slot, local, peer)

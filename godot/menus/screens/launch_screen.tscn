@@ -61,6 +61,12 @@ layout_mode = 2
 text = "LAUNCH_SABRE"
 alignment = 0
 
+[node name="LastStand" type="Button" parent="List"]
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+text = "LAUNCH_LAST_STAND"
+alignment = 0
+
 [node name="DuelSteam" type="Button" parent="List"]
 custom_minimum_size = Vector2(0, 68)
 layout_mode = 2
