@@ -555,3 +555,15 @@ Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codé
 - **Saut gardé en mémoire et saut mural** : effacés à la touche, comme pour l'étourdi du Sabre. Sinon, ils feraient sauter ou garder l'ancienne vitesse sans entrée.
 - **Poussées du pas d'élimination** : elles sont comptées avant le départage de ce pas. Un attaquant qui tombe au même pas que sa cible est donc classé devant elle.
 - **Débordement** : chaque composante d'une projection est plafonnée à 2^29 unités par seconde. C'est une garde, pas une règle : avec le plafond de la mort subite (×10) et la charge (×1,8), une projection ne dépasse jamais 18 000 px/s, et la garde n'est jamais atteinte en partie. Le produit passe par un entier de 64 bits saturé.
+
+## 21 décembre 2026 : Last Stand, tâche 13 (parade), points codés au plus simple (H)
+
+Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codés dans `crates/sb_sim/src/games/last_stand.rs` :
+
+- **Perte de contrôle de l'attaquant paré** : il subit aussi les 18 pas du critère 12 (entrée vide, contrôle en l'air coupé), sans que son coup soit annulé : il va au bout de sa récupération. Le critère 19 dit que cette perte « n'est pas un étourdissement au sens du Sabre ». Sans elle, le kit freinerait tout de suite en l'air la projection renvoyée : il ne resterait qu'environ 50 px.
+- **Sens de la projection renvoyée** : celle qu'aurait reçue la victime, horizontale inversée (vers le dos de l'attaquant), verticale gardée. Coup normal paré : 900 px/s vers l'arrière et 300 px/s vers le haut ; coup vers le haut : 200 px/s vers l'arrière et 1 000 px/s vers le haut ; coup vers le bas : 800 px/s vers le bas, tout droit. La mort subite s'y applique (P du critère 7). Conséquence : l'attaquant dont le coup vers le bas est paré part vers le bas, comme sa victime ; à côté de la plateforme, la parade le rapproche de l'élimination. **Question à poser à Hugo : doit-il partir vers le haut ?** (Spec 006, critère 16 et point ouvert 7.)
+- **« Le parant regarde l'attaquant »** : le milieu de l'attaquant est du côté de son regard. À la même abscisse (un coup vers le bas ou vers le haut juste au-dessus ou en dessous), la parade marche quel que soit le regard.
+- **Fin de la parade réussie** : le parant est neutre au pas suivant (convention de la spec) et retient le pas de son dernier renvoi (`parried_at`, dans la vue).
+- **Plusieurs auteurs au même pas** : un attaquant paré et touché par un tiers au même pas a les deux pour derniers touchants. Comme entre attaquants (P), le plus grand emplacement donne la vitesse. Seule la touche annule son action. Un parant touché de dos au même pas pare quand même les coups qu'il regarde, et sa parade est annulée par la touche.
+- **Parade ratée** : au premier pas après la fenêtre, la vitesse horizontale passe à 0. Le saut gardé en mémoire et le saut mural sont effacés, comme au Sabre. Ensuite, le kit reçoit l'entrée vide pendant 18 pas.
+- **Éliminé pendant sa parade** : son action reste figée, comme celle d'un éliminé pendant un coup. Il n'a ni parade ratée ni renvoi, et un coup sur lui n'a aucun effet.

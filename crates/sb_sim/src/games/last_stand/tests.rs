@@ -151,6 +151,7 @@ fn creation_from_2_to_8_players_follows_the_contract() {
                     knocked_left: 0,
                     hit_at: 0,
                     hit_by: 0,
+                    parried_at: 0,
                 }
             );
         }
@@ -1154,6 +1155,7 @@ fn every_field_changes_the_checksum() {
         knocked_left: _,
         hit_at: _,
         hit_by: _,
+        parried_at: _,
     } = &base.players[0];
     let PlayerState {
         prev_pos: _,
@@ -1215,6 +1217,20 @@ fn every_field_changes_the_checksum() {
                 ContenderAction::Recovery
             };
         }),
+        ("action Parry", |c| {
+            c.action = if c.action == ContenderAction::Parry {
+                ContenderAction::ParryMissed
+            } else {
+                ContenderAction::Parry
+            };
+        }),
+        ("action ParryMissed", |c| {
+            c.action = if c.action == ContenderAction::ParryMissed {
+                ContenderAction::Parry
+            } else {
+                ContenderAction::ParryMissed
+            };
+        }),
         ("action_since", |c| c.action_since += 1),
         ("action_since high byte", |c| c.action_since += 1 << 24),
         ("action_end", |c| c.action_end += 1),
@@ -1231,6 +1247,8 @@ fn every_field_changes_the_checksum() {
         ("hit_at", |c| c.hit_at += 1),
         ("hit_at high byte", |c| c.hit_at += 1 << 24),
         ("hit_by", |c| c.hit_by ^= 1 << 7),
+        ("parried_at", |c| c.parried_at += 1),
+        ("parried_at high byte", |c| c.parried_at += 1 << 24),
     ];
     let body_changes: Vec<Change<PlayerState>> = vec![
         ("prev_pos.x", |p| p.prev_pos.x += 1),
@@ -1328,6 +1346,7 @@ fn checksum_follows_the_order_of_adr_0002() {
     game.players[2].knocked_left = 17;
     game.players[0].hit_at = 0x3132_3334;
     game.players[1].hit_by = 0b100;
+    game.players[2].parried_at = 0x4142_4344;
     game.over_at = 0x0506_0708;
     let mut sum = Checksum::new();
     sum.write_u32(game.step);
@@ -1350,6 +1369,7 @@ fn checksum_follows_the_order_of_adr_0002() {
         sum.write_u8(c.knocked_left);
         sum.write_u32(c.hit_at);
         sum.write_u8(c.hit_by);
+        sum.write_u32(c.parried_at);
     }
     for b in [0x08, 0x07, 0x06, 0x05] {
         sum.write_u8(b);
@@ -1485,4 +1505,5 @@ fn drawn_runs_are_deterministic_at_2_3_5_and_8_players() {
     }
 }
 
+mod parry;
 mod strikes;
