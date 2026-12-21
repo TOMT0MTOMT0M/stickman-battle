@@ -453,6 +453,9 @@ msgstr "START"
 msgid "BIND_PAD_TOUCHPAD"
 msgstr "PAVÉ TACTILE"
 
+msgid "BIND_PAD_GUIDE"
+msgstr "GUIDE"
+
 msgid "BIND_PAD_PADDLE"
 msgstr "PALETTE %s"
 
@@ -527,6 +530,10 @@ msgstr "APPUIE SUR UN BOUTON"
 #. PROVISOIRE
 msgid "CTL_WAIT"
 msgstr "Nouvelle touche pour %s. Annuler : %s ou %s, ou attendre 5 secondes."
+
+#. PROVISOIRE
+msgid "CTL_WAIT_GAMEPAD"
+msgstr "Nouveau bouton pour %s. Annuler : %s ou %s, ou attendre 5 secondes."
 
 #. PROVISOIRE
 msgid "CTL_WAIT_PAUSE"

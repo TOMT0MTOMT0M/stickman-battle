@@ -14,6 +14,9 @@ const NomTouche := preload("res://nom_touche.gd")
 const ROW_HEIGHT := 60.0
 const ROW_SIZE := 36
 const ROW_SIZE_SELECTED := 42
+## Over a game, this dense page needs a darker veil than the other screens: the platforms crossed
+## the dim text.
+const VEIL_ALPHA := 0.93
 
 ## Row ids, in the order of the page. An action shows on the devices whose table has it.
 const ROWS := [&"left", &"right", &"up", &"down", &"jump", &"action", &"defense", &"parry",
@@ -53,6 +56,9 @@ func _ready() -> void:
 	rows[&"reset"] = reset
 	super()
 	_veil_over_game()
+	var veil := get_node_or_null(^"Veil") as ColorRect
+	if veil != null:
+		veil.color = Color(MenuTheme.BACKGROUND, VEIL_ALPHA)
 	_capture = KeyCapture.new()
 	_capture.name = "KeyCapture"
 	# The last child of the menu root: it sees every event first (see key_capture.gd).
@@ -187,7 +193,11 @@ func _start_capture(id: StringName) -> void:
 	_capture.start(shown, id)
 	var escape := NomTouche.name_of(Touches.DEFAULTS["keyboard"][&"pause"], _playstation())
 	var start := _name(Touches.DEFAULTS["gamepad"][&"pause"])
-	var line := tr(&"CTL_WAIT_PAUSE") if id == &"pause" else tr(&"CTL_WAIT")
+	var line := tr(&"CTL_WAIT")
+	if id == &"pause":
+		line = tr(&"CTL_WAIT_PAUSE")
+	elif shown == Touches.GAMEPAD:
+		line = tr(&"CTL_WAIT_GAMEPAD")
 	_show_message(line % [_label(id), escape, start])
 	refresh()
 	_refresh_help()

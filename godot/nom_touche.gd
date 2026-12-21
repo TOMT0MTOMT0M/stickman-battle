@@ -112,6 +112,7 @@ static func _button_name(button: int, playstation: bool) -> String:
 		JOY_BUTTON_X: return _tr(&"BIND_PS_SQUARE") if playstation else "X"
 		JOY_BUTTON_Y: return _tr(&"BIND_PS_TRIANGLE") if playstation else "Y"
 		JOY_BUTTON_BACK: return _tr(&"BIND_PS_SHARE") if playstation else _tr(&"BIND_PAD_VIEW")
+		JOY_BUTTON_GUIDE: return _tr(&"BIND_PAD_GUIDE")
 		JOY_BUTTON_START: return _tr(&"BIND_PS_OPTIONS") if playstation else _tr(&"BIND_PAD_START")
 		JOY_BUTTON_LEFT_STICK: return "L3" if playstation else "LS"
 		JOY_BUTTON_RIGHT_STICK: return "R3" if playstation else "RS"
