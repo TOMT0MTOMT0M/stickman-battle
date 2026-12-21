@@ -530,3 +530,15 @@ Choix (P) codés tels qu'écrits dans la spec 006 :
 - Plusieurs attaquants sur la même cible au même pas : chaque coup est lu sur l'état d'avant le pas, la dernière projection écrite (ordre des emplacements) l'emporte sur la vitesse (cas limites).
 - Dessus de la plateforme à 560 px, à régler en test (point ouvert 6 de Hugo).
 - Hors `sb_sim`, toujours ouverts : bot et deux sorties au même pas (tâche 25), joueur éliminé qui quitte (T10), CI du test UDP à 8 (T4), limites chiffrées (T5), plan B (T6, ADR 0016), soirée (T8), regroupement des montées de version (T11), enchaînement des 3 manches.
+
+## 21 décembre 2026 : Last Stand, tâche 11 (squelette), points codés au plus simple (H)
+
+Points que ni la spec 006 ni l'ADR 0015 ne tranchent, codés au plus simple dans `crates/sb_sim/src/games/last_stand.rs` :
+
+- **Plateforme calculée depuis le pas** : aucun champ `ledge` dans l'état (l'ADR 0015, point 3, en esquissait un). La largeur ne dépend que du numéro du pas, comme le multiplicateur de la mort subite ; `PlatformView` garde la forme de l'ADR, `prev_*` toujours égal à la largeur courante (rétrécissement d'un coup).
+- **Sol qui disparaît** : le jeu ne relit pas les contacts après un palier. Le contact de la fin du pas 599 sert au pas 600 (saut du sol encore possible à ce pas), le sol est perdu à la fin du pas 600, puis le délai de grâce du kit couvre les pas 601 à 605, comme une marche hors du bord (question laissée ouverte par l'ADR 0015, Conséquences).
+- **Joueur du centre** : son côté est tiré après les places ; 0 regarde à gauche, 1 à droite. Les places sont tirées par Fisher-Yates depuis la droite, un tirage par place sauf la première.
+- **Tirage du départage** : consommé seulement s'il reste une égalité après la sortie de la plateforme et les poussées (Fisher-Yates sur le groupe à égalité).
+- **Fin de manche** : la plateforme, le temps restant et le multiplicateur restent ceux du pas de la fin ; aucune bande annoncée après la fin.
+- **`bounds` de `ArenaId::LastStand`** : le cadre ; le jeu ne le lit pas, il élimine sous le bas du cadre (943 px).
+- **`sb_replay`** : `arena_number(LastStand)` vaut 3 (le compilateur le réclame) ; `arena_from_number(3)` reste `None` jusqu'à la tâche 16.
