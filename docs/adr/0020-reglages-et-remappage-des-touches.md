@@ -1,6 +1,6 @@
 # 0020 — Réglages et remappage des touches (options, spec 008)
 
-- Statut : Proposé (écrit le 21 décembre 2026, à valider par Tom)
+- Statut : Accepté par Tom le 21 décembre 2026 pour les touches (points 1 à 7 et zone morte). Couleurs et lisibilité (points 9 et 10) : en attente des réponses T2 et H4 à H6
 - Date : 2026-12-21
 - Décideurs : Tom (tech lead). Hugo pour ce qui touche au design : les points qui lui reviennent sont listés à la fin, sans réponse.
 
@@ -159,7 +159,7 @@ L'événement capturé est consommé dans `_input` avant `MenuRoot` : sinon le c
 
 Pour Tom :
 
-- **T1.** Une seule touche par action et par périphérique suffit-elle pour cette version ?
+- **T1.** Une seule touche par action et par périphérique suffit-elle pour cette version ? **Tom, 21/12 : oui.**
 - **T2.** Acceptes-tu que l'option « traits épais » fasse dépasser le dessin de 0,7 px de simulation au plus, Sabre compris (écart aux ADR 0003 et 0019) ?
 
 Pour Hugo :
