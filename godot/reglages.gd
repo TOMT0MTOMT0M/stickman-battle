@@ -71,6 +71,8 @@ var video_enabled := true
 var _window_free := false
 ## Taille de l'écran utilisable, fixée par les tests ; (0, 0) = la lire sur l'écran.
 var screen_size_override := Vector2i.ZERO
+## Tests : la taille de la fenêtre lancée, sans fenêtre.
+var window_size_override := Vector2i.ZERO
 
 ## Liaisons par périphérique (Touches.KEYBOARD, Touches.GAMEPAD) : toujours complètes.
 var _bindings := {}
@@ -105,7 +107,13 @@ func _ready() -> void:
 			"vsync": DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED,
 			"fps_limit": Engine.max_fps,
 		}
-	start_with(OS.get_cmdline_args(), had_file, actual)
+	var args := OS.get_cmdline_args()
+	if video_enabled:
+		args.append_array(args_seen_in_state(actual,
+				int(ProjectSettings.get_setting("application/run/max_fps", 0)),
+				int(ProjectSettings.get_setting("display/window/vsync/vsync_mode", 1)) != 0,
+				int(ProjectSettings.get_setting("display/window/size/mode", 0)) >= Window.MODE_FULLSCREEN))
+	start_with(args, had_file, actual)
 	apply_all()
 
 
@@ -122,6 +130,20 @@ func start_with(args: PackedStringArray, had_file: bool, actual: Dictionary) -> 
 			# l'état réel reste celui de l'argument, il n'est pas dans la liste du menu.
 			_values[key] = value if key != &"fps_limit" or value in FPS_LIMITS else 0
 	_window_free = had_file and not launch_decides_window(args)
+
+
+## Godot retire ses propres arguments (`--max-fps`, `--disable-vsync`, `--windowed`) de
+## `OS.get_cmdline_args()` : on les reconnaît à un état qui n'est pas celui du projet.
+static func args_seen_in_state(actual: Dictionary, project_fps: int, project_vsync: bool,
+		project_fullscreen: bool) -> PackedStringArray:
+	var out := PackedStringArray()
+	if actual["fps_limit"] != project_fps:
+		out.append("--max-fps")
+	if project_vsync and not actual["vsync"]:
+		out.append("--disable-vsync")
+	if actual["fullscreen"] != project_fullscreen:
+		out.append("--fullscreen" if actual["fullscreen"] else "--windowed")
+	return out
 
 
 ## Les réglages que les arguments de lancement décident.
@@ -320,7 +342,8 @@ func get_value(key: StringName) -> Variant:
 ## ne change pas.
 func set_value(key: StringName, raw) -> void:
 	var value = sanitize(key, raw)
-	if _values.get(key) == value and not _imposed.has(key):
+	# Une taille choisie s'applique aussi quand la fenêtre ne suivait pas encore l'option.
+	if _values.get(key) == value and not _imposed.has(key) and (key != &"resolution" or _window_free):
 		return
 	_values[key] = value
 	_stored[key] = value
@@ -431,6 +454,18 @@ func effective_resolution() -> Vector2i:
 		if size.x <= wanted.x and size.y <= wanted.y:
 			best = size
 	return best
+
+
+## La taille montrée par la ligne Résolution : la vraie taille de la fenêtre quand elle ne suit
+## pas l'option (`--windowed`, `--resolution`). Affichage seulement, jamais enregistrée.
+func shown_resolution() -> Vector2i:
+	if not _window_free:
+		var real := window_size_override
+		if real == Vector2i.ZERO and video_enabled:
+			real = get_window().size
+		if real != Vector2i.ZERO:
+			return real
+	return effective_resolution()
 
 
 func _screen_room() -> Vector2i:
