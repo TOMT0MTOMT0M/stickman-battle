@@ -30,6 +30,19 @@ ENDPOINT = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:gen
 SWORD_IDS = {"garde", "garde-coup", "garde-parade", "parade-ratee", "coup-etourdi",
              "garde-choc", "saut-plongeant", "touche", "desarme"}
 LOOP_IDS = {"idle", "garde"}
+REF_STICKMAN = ROOT / "art" / "nanobanana" / "refs" / "01.jpg"
+REF_MOVES = ROOT / "art" / "nanobanana" / "refs" / "02.jpg"
+REF_SWORD = ROOT / "docs" / "animations" / "refs-gemini" / "04-poses-sabre-en-jeu.png"
+
+
+def refs_for(ident: str) -> list[Path]:
+    return [REF_STICKMAN, REF_SWORD if ident in SWORD_IDS else REF_MOVES]
+
+
+def image_part(path: Path) -> dict:
+    mime = "image/png" if path.suffix == ".png" else "image/jpeg"
+    return {"inlineData": {"mimeType": mime,
+                           "data": base64.b64encode(path.read_bytes()).decode("ascii")}}
 FRAME_MS = 83  # environ 12 images par seconde : assez pour juger le mouvement
 # Grille et format d'image selon le nombre d'images de la planche.
 GRIDS = {8: (4, 2, "16:9"), 10: (5, 2, "21:9"), 12: (4, 3, "4:3")}
@@ -63,9 +76,9 @@ def prompt_for(ident: str, all_blocks: dict[str, str]) -> tuple[str, int]:
     return style.format(frames=frames, cols=cols, rows=rows, specific=specific), frames
 
 
-def generate(prompt: str, aspect: str, key: str) -> bytes:
+def generate(prompt: str, aspect: str, key: str, refs: list[Path]) -> bytes:
     body = {
-        "contents": [{"parts": [{"text": prompt}]}],
+        "contents": [{"parts": [image_part(r) for r in refs] + [{"text": prompt}]}],
         "generationConfig": {
             "responseModalities": ["IMAGE"],
             "imageConfig": {"aspectRatio": aspect, "imageSize": "2K"},
@@ -125,7 +138,7 @@ def main() -> None:
             print(f"{ident}: {OUT / (ident + '.prompt.txt')}")
             continue
         sheet = OUT / f"{ident}.png"
-        sheet.write_bytes(generate(prompt, GRIDS[frames][2], key))
+        sheet.write_bytes(generate(prompt, GRIDS[frames][2], key, refs_for(ident)))
         print(f"{ident}: {to_gif(sheet, ident, frames)}")
 
 

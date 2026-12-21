@@ -16,12 +16,24 @@ python scripts/animations/gemini_gif.py --all
 
 Résultat dans `target/animations-gemini/` (hors dépôt) : la planche (`<id>.png`), les images découpées et le GIF (`<id>.gif`).
 
+Images de référence à joindre à chaque prompt (le script les joint tout seul) :
+
+| Image | Pour |
+| --- | --- |
+| `art/nanobanana/refs/01.jpg`, planche 01b du stickman, validée | toutes les animations |
+| `art/nanobanana/refs/02.jpg`, kit de mouvement | le mouvement. Attention : la glissade au mur y est fausse (face au mur) et l'accroche est figée |
+| `docs/animations/refs-gemini/04-poses-sabre-en-jeu.png`, capture du jeu validée par Hugo (série 2, n° 11) | le duel au sabre. Ne pas joindre l'ancienne planche 04 : gardes haute et basse supprimées, épées colorées, plongeant refusé |
+
+Le prompt dit à Gemini de ne prendre que le style de ces images, et de suivre le texte de l'action quand une pose diffère.
+
 Ce qui reste fixé par le guide de style, même pour un rendu plus soigné : proportions de la planche 01b (tête pleine à 18 %, trait de 6 px), membres du côté éloigné assombris de 30 %, une seule couleur de joueur, aucun rouge-orangé ni jaune, la boîte du corps (28 × 96 px de simulation debout, 28 × 48 en glissade), lame de 48 px (58 px pour le plongeant).
 
 ## Bloc de style commun
 
 ```text id=style
 Create a single sprite sheet image for a 2D game animation reference.
+
+REFERENCES: use the attached images only as the style reference for the character (proportions, line thickness, head size, colors, darker far-side limbs). When a pose in the attached images differs from the ACTION text below, follow the ACTION text. Do not copy the text labels of the attached images.
 
 LAYOUT: exactly {frames} frames arranged in a grid of {cols} columns and {rows} rows, read left to right then top to bottom. Every cell is the same size, with the same camera, the same scale and the same ground line at the same height in every cell. The character stays centered horizontally in each cell unless the motion itself carries it forward. No borders, no frame numbers, no text, no labels, no arrows anywhere in the image.
 
