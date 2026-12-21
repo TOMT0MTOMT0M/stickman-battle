@@ -522,7 +522,7 @@ Tom valide la spec 006 et la partie A de l'ADR 0015. Décisions :
 
 Choix (P) codés tels qu'écrits dans la spec 006 :
 
-- Mort subite : le multiplicateur se multiplie avec celui de la charge, sans plafond, et vaut aussi pour la projection renvoyée sur un attaquant paré (critère 7).
+- Mort subite : le multiplicateur se multiplie avec celui de la charge et vaut aussi pour la projection renvoyée sur un attaquant paré (critère 7). **Mise à jour après la relecture de la PR #128 (P, Tom, 21/12)** : il est plafonné à 10 000 ‰ (×10), atteint au pas 14 400. Sans plafond, après 45 à 80 min de mort subite, un coup enverrait un joueur au-delà d'un `i32` en position (ni borne sur les côtés, ni plafond à la vitesse de montée) et tous les pairs paniqueraient. Avec la charge (×1,8), le maximum est ×18 : 18 000 px/s pour le coup vers le haut, sommet à environ 50 000 px, loin de tout débordement.
 - Coups haut et bas : bandes de 90 px de large et 48 px d'épaisseur, juste au-dessus de la tête et juste sous les pieds ; elles ne touchent pas un corps à leur propre hauteur (critère 11).
 - Aucune limite sur les côtés ni en haut : seul le bas du cadre élimine (critère 8).
 - Tout coup qui touche un joueur accroché le décroche ; un rétrécissement le décroche aussi (critère 18).
@@ -553,4 +553,4 @@ Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codé
 - **Zone sur « toute la hauteur du corps »** : la boîte courante de l'attaquant (48 px s'il glisse au sol). Les bandes haute et basse partent du haut et du bas de cette boîte. Rectangles semi-ouverts : une boîte qui affleure la zone n'est pas touchée. Une tête qui dépasse d'une unité dans la bande haute est touchée.
 - **Saut gardé en mémoire et saut mural** : effacés à la touche, comme pour l'étourdi du Sabre. Sinon, ils feraient sauter ou garder l'ancienne vitesse sans entrée.
 - **Poussées du pas d'élimination** : elles sont comptées avant le départage de ce pas. Un attaquant qui tombe au même pas que sa cible est donc classé devant elle.
-- **Débordement** : chaque composante d'une projection est plafonnée à 2^29 unités par seconde. C'est une garde, pas une règle : la mort subite n'y arrive qu'après environ 11 h. Le produit passe par un entier de 64 bits saturé.
+- **Débordement** : chaque composante d'une projection est plafonnée à 2^29 unités par seconde. C'est une garde, pas une règle : avec le plafond de la mort subite (×10) et la charge (×1,8), une projection ne dépasse jamais 18 000 px/s, et la garde n'est jamais atteinte en partie. Le produit passe par un entier de 64 bits saturé.

@@ -425,6 +425,49 @@ fn crossed_strikes_touch_both_without_a_clash() {
     }
 }
 
+// (H) Une projection vers le haut décolle tout de suite une cible posée sur la plateforme :
+// juste après la touche, plus de contact au sol, et la sortie de la plateforme est comptée au pas
+// de la touche ; au pas suivant, le kit ne la freine pas au sol. Une projection vers le bas
+// laisse au sol une cible qui y est.
+#[test]
+fn a_knockback_upwards_lifts_a_target_off_the_platform() {
+    for vertical in [Vertical::None, Vertical::Up] {
+        let target = if vertical == Vertical::Up {
+            // On the platform, its feet in the band above the head of an attacker standing
+            // lower, beside the platform.
+            at(-680, 0)
+        } else {
+            at(50, 0)
+        };
+        let attacker = if vertical == Vertical::Up {
+            at(-720, 110)
+        } else {
+            at(0, 0)
+        };
+        let game = real_hit(vertical, Facing::Right, attacker, target, Vec2::default());
+        let p = body(&game, 1);
+        assert!(!p.on_ground, "{vertical:?}");
+        assert_eq!(view(&game, 1).left_platform_at, 7, "{vertical:?}");
+        let out = p.vel.x;
+        let mut next = game.clone();
+        play(&mut next, &[]);
+        assert_eq!(body(&next, 1).vel.x, out, "{vertical:?}: not braked");
+        assert!(!body(&next, 1).on_ground);
+    }
+    // Down, on a target standing on the platform: still on the ground, nothing left.
+    let mut game = steady(2, 1);
+    game.place(0, at(0, -120));
+    game.place(1, at(30, 0));
+    let a = &mut game.players[0];
+    a.body.facing = Facing::Right;
+    a.strike = Strike::Down;
+    a.action = ContenderAction::Active;
+    game.resolve_strikes(1);
+    assert_eq!(game.players[1].hit_at, 1);
+    assert!(game.players[1].body.on_ground);
+    assert_eq!(game.players[1].left_platform_at, 0);
+}
+
 // Pendant les 18 pas qui suivent une touche (pas 8 à 25 pour une touche au pas 7), la cible ne
 // peut rien faire : les entrées les plus folles (course, saut, double saut, coup, parade, Bas)
 // donnent le même état que l'entrée vide ; en l'air, sa vitesse horizontale est gardée (H), la
@@ -494,7 +537,9 @@ fn knockback_at(contact: u32) -> Vec2 {
 fn the_sudden_death_multiplies_every_component() {
     assert_eq!(knockback_at(4199), velocity(900, -300));
     assert_eq!(knockback_at(4200), velocity(1350, -450));
+    assert_eq!(knockback_at(4499), velocity(1350, -450));
     assert_eq!(knockback_at(4500), velocity(1575, -525));
+    assert_eq!(knockback_at(4800), velocity(1800, -600));
     for (strike, out, vertical) in [
         (Strike::Normal, 1350, -450),
         (Strike::Up, 300, -1500),
@@ -525,13 +570,16 @@ fn knockbacks_are_rounded_to_the_nearest_unit() {
     }
     assert_eq!(scaled(i32::MAX, u32::MAX, u32::MAX), 1 << 29);
     assert_eq!(scaled(i32::MIN, u32::MAX, u32::MAX), -(1 << 29));
-    let far = knockback(
-        Strike::Normal,
-        Facing::Right,
-        knockback_permille(u32::MAX),
-        1800,
-    );
-    assert_eq!(far, velocity(1 << 21, -(1 << 21)));
+    // The greatest knockbacks of a game: the cap of the sudden death (× 10) times a full charge
+    // (× 1.8), far under the guard.
+    for (strike, out, vertical) in [
+        (Strike::Normal, 16_200, -5_400),
+        (Strike::Up, 3_600, -18_000),
+        (Strike::Down, 0, 14_400),
+    ] {
+        let max = knockback(strike, Facing::Right, knockback_permille(u32::MAX), 1800);
+        assert_eq!(max, velocity(out, vertical), "{strike:?}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -696,10 +744,13 @@ fn an_eliminated_player_neither_strikes_nor_is_struck() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Critère 20 avec les coups : déterminisme long, et reprise depuis une copie prise juste avant
-// une touche ; une touche et une élimination ont lieu après la copie.
+// Critère 20 avec les coups : parties tirées où touchent des coups des trois sortes ;
+// déterminisme long, et reprise depuis trois copies : juste avant la première touche, à la fin
+// du pas de cette touche, et entre elle et la première élimination qui rapporte une poussée.
+// Après chaque copie, au moins une poussée, et une élimination.
 
-/// Inputs drawn as in the drawn runs, with more strikes; recorded for each step.
+/// Inputs drawn as in the drawn runs, with more strikes, each one with a vertical direction
+/// drawn among the three so that the strikes up and down happen; recorded for each step.
 fn record(players: usize, seed: u64, steps: u32) -> Vec<Vec<StepInput>> {
     let mut game = LastStand::new(players, seed);
     let mut rng = Rng::from_seed(seed + 100);
@@ -708,7 +759,10 @@ fn record(players: usize, seed: u64, steps: u32) -> Vec<Vec<StepInput>> {
     for _ in 0..steps {
         for (slot, input) in last.iter_mut().enumerate() {
             *input = draw_input(&mut rng, *input);
-            input.action.pressed |= rng.below(12) == 0;
+            if rng.below(12) == 0 {
+                input.action.pressed = true;
+                input.direction.vertical = VERTICALS[rng.below(3) as usize];
+            }
             if rng.below(BACK_ODDS) == 0 {
                 input.direction.horizontal = match body(&game, slot).pos.x.cmp(&MIDDLE_X) {
                     core::cmp::Ordering::Less => R,
@@ -733,76 +787,265 @@ fn sums(game: &mut LastStand, inputs: &[Vec<StepInput>]) -> Vec<u64> {
         .collect()
 }
 
-#[test]
-fn strikes_replay_the_same_from_a_copy_taken_before_a_hit() {
-    for players in [2, 3, 5, 8] {
-        let seed = 30 + u64::try_from(players).unwrap();
-        let inputs = record(players, seed, 3600);
-        let mut game = LastStand::new(players, seed);
-        let mut first_hit = None;
-        let mut hits = 0;
-        let mut states = Vec::new();
-        for i in &inputs {
-            states.push(game.clone());
-            game.advance(i);
-            let step = game.step();
-            let hit_now = (0..players).any(|s| game.contender_view(s).hit_at == step);
-            if hit_now {
-                hits += 1;
-                first_hit.get_or_insert(step);
+fn total_pushes(game: &LastStand) -> u32 {
+    (0..game.player_count())
+        .map(|s| u32::from(game.contender_view(s).pushes))
+        .sum()
+}
+
+/// A drawn run and what happens in it.
+struct DrawnRun {
+    seed: u64,
+    inputs: Vec<Vec<StepInput>>,
+    /// `states[k]`: the state at the end of step k.
+    states: Vec<LastStand>,
+    /// Step of each hit, one per target.
+    hits: Vec<u32>,
+    /// Hits of each strike (normal, up, down), one per attacker.
+    kinds: [u32; 3],
+    /// First step at which a push is given.
+    first_push: Option<u32>,
+}
+
+fn drawn_strikes(players: usize, seed: u64) -> DrawnRun {
+    let inputs = record(players, seed, 3600);
+    let mut game = LastStand::new(players, seed);
+    let mut run = DrawnRun {
+        seed,
+        inputs: Vec::new(),
+        states: vec![game.clone()],
+        hits: Vec::new(),
+        kinds: [0; 3],
+        first_push: None,
+    };
+    for i in &inputs {
+        let pushes_before = total_pushes(&game);
+        game.advance(i);
+        let step = game.step();
+        for t in 0..players {
+            let v = game.contender_view(t);
+            if v.hit_at != step {
+                continue;
+            }
+            run.hits.push(step);
+            for a in (0..players).filter(|&a| v.hit_by & bit(a) != 0) {
+                run.kinds[game.contender_view(a).strike as usize] += 1;
             }
         }
+        if total_pushes(&game) > pushes_before && run.first_push.is_none() {
+            run.first_push = Some(step);
+        }
+        run.states.push(game.clone());
+    }
+    run.inputs = inputs;
+    run
+}
+
+#[test]
+fn strikes_replay_the_same_from_copies_around_a_hit() {
+    // Hits of each strike, all runs together.
+    let mut kinds = [0u32; 3];
+    for players in [2, 3, 5, 8] {
+        // The first seed whose run has hits of the three strikes, and a push at least two steps
+        // after the first hit.
+        let run = (30..80)
+            .map(|seed| drawn_strikes(players, seed))
+            .find(|run| {
+                run.kinds.iter().all(|&n| n > 0)
+                    && match (run.hits.first(), run.first_push) {
+                        (Some(&hit), Some(push)) => push >= hit + 2,
+                        _ => false,
+                    }
+            })
+            .expect("a seed with a hit and a push");
+        let DrawnRun {
+            seed,
+            inputs,
+            states,
+            hits,
+            kinds: run_kinds,
+            first_push,
+        } = run;
+        let game = states.last().unwrap().clone();
         let end = game;
-        let first_hit = first_hit.expect("at least one hit");
-        // The copy: the state at the end of the step before the first hit.
-        let copy_step = first_hit - 1;
-        let copy = states[usize::try_from(copy_step).unwrap()].clone();
-        assert_eq!(copy.step(), copy_step);
-        assert!((0..players).all(|s| copy.contender_view(s).hit_at == 0));
-        let last_out = (0..players)
-            .map(|s| end.contender_view(s).eliminated_at)
-            .max()
-            .unwrap();
-        assert!(
-            last_out > copy_step,
-            "{players}: an elimination after the copy"
-        );
-        let pushes: u32 = (0..players)
-            .map(|s| u32::from(end.contender_view(s).pushes))
-            .sum();
+        let first_hit = *hits.first().expect("at least one hit");
+        let first_push = first_push.unwrap();
         std::println!(
-            "{players} players: {hits} steps with a hit, first at {first_hit}, {pushes} pushes, \
-             over at {}",
+            "{players} players, seed {seed}: {} hits (normal, up, down: {run_kinds:?}), first at {first_hit}, \
+             first push at {first_push}, {} pushes, over at {}",
+            hits.len(),
+            total_pushes(&end),
             end.round_view().over_at
         );
+        for (k, n) in kinds.iter_mut().zip(run_kinds) {
+            *k += n;
+        }
 
-        // Two runs from scratch, and the resumed copy: the same sums at each step.
+        // The end of the step of the first hit: a target with its 18 steps to come, its last hit
+        // and its authors, an attacker that remembers it.
+        let at_hit = &states[usize::try_from(first_hit).unwrap()];
+        assert!((0..players).any(|t| {
+            let v = at_hit.contender_view(t);
+            v.knocked_left == 18 && v.hit_at == first_hit && v.hit_by != 0
+        }));
+        assert!(at_hit.players.iter().any(|c| c.struck != 0));
+
+        // Two runs from scratch, then each copy resumed: the same sums at each step.
         let a = sums(&mut LastStand::new(players, seed), &inputs);
         let b = sums(&mut LastStand::new(players, seed), &inputs);
         assert_eq!(a, b, "{players} players");
-        let mut resumed = copy;
-        let tail = sums(&mut resumed, &inputs[usize::try_from(copy_step).unwrap()..]);
-        assert_eq!(tail, a[usize::try_from(copy_step).unwrap()..], "{players}");
-        assert_eq!(resumed, end);
+        let between = first_hit + (first_push - first_hit) / 2;
+        for copy_step in [first_hit - 1, first_hit, between] {
+            let k = usize::try_from(copy_step).unwrap();
+            let copy = states[k].clone();
+            assert_eq!(copy.step(), copy_step);
+            let mut resumed = copy.clone();
+            let tail = sums(&mut resumed, &inputs[k..]);
+            assert_eq!(tail, a[k..], "{players} players, copy at {copy_step}");
+            assert_eq!(resumed, end);
+            // After the copy: a push, and an elimination.
+            assert!(
+                total_pushes(&end) > total_pushes(&copy),
+                "{players} players, copy at {copy_step}: a push after it"
+            );
+            let last_out = (0..players)
+                .map(|s| end.contender_view(s).eliminated_at)
+                .max()
+                .unwrap();
+            assert!(last_out > copy_step, "{players}: an elimination after it");
+        }
+        // Before the first copy, no hit at all.
+        assert!((0..players).all(|s| {
+            states[usize::try_from(first_hit - 1).unwrap()]
+                .contender_view(s)
+                .hit_at
+                == 0
+        }));
+    }
+    std::println!("hits of each strike (normal, up, down): {kinds:?}");
+    assert!(
+        kinds.iter().all(|&n| n > 0),
+        "strikes of the three kinds touch"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Déterminisme : le même scénario à deux attaquants au même pas, rejoué avec d'autres
+// emplacements (dont le 7). Les derniers touchants, les cibles retenues par chaque coup, les
+// poussées et l'annulation sont les mêmes ; seule la vitesse finale suit la règle du plus grand
+// emplacement (P).
+
+/// What the scenario gives, read by role: attacker `a` on the left facing right, target `t`,
+/// attacker `b` on the right facing left; the target presses a strike at step 3 (towards `b`),
+/// `a` and `b` strike at step 1 and touch it at step 7; the target falls at step 20.
+#[derive(Debug, PartialEq, Eq)]
+struct Outcome {
+    hit_at: u32,
+    by_a: bool,
+    by_b: bool,
+    other_bits: u8,
+    struck_a: bool,
+    struck_b: bool,
+    target_action: (ContenderAction, u32),
+    b_touched: bool,
+    pushes: (u8, u8),
+    others_pushes: u32,
+}
+
+fn two_attackers(a: usize, t: usize, b: usize) -> (Outcome, Vec2) {
+    let mut game = duel(8, 40);
+    // Everyone far on the left, out of reach (slot 0 too), then the three roles.
+    game.place(0, at(-500, 0));
+    game.place(a, at(0, 0));
+    game.place(t, at(50, 0));
+    game.place(b, at(120, 0));
+    game.players[a].body.facing = Facing::Right;
+    game.players[t].body.facing = Facing::Right;
+    game.players[b].body.facing = Facing::Left;
+    play(
+        &mut game,
+        &[(a, strike(Vertical::None)), (b, strike(Vertical::None))],
+    );
+    idle_until(&mut game, 3);
+    play(&mut game, &[(t, strike(Vertical::None))]);
+    idle_until(&mut game, 8);
+    let velocity = body(&game, t).vel;
+    let v = view(&game, t);
+    let target_action = (v.action, v.action_since);
+    let (hit_at, hit_by) = (v.hit_at, v.hit_by);
+    idle_until(&mut game, 20);
+    above_the_line(&mut game, t, FIRST_FALL);
+    play(&mut game, &[]);
+    assert_eq!(view(&game, t).eliminated_at, 20);
+    let others_pushes = (0..8)
+        .filter(|&s| s != a && s != b)
+        .map(|s| u32::from(view(&game, s).pushes))
+        .sum();
+    let outcome = Outcome {
+        hit_at,
+        by_a: hit_by & bit(a) != 0,
+        by_b: hit_by & bit(b) != 0,
+        other_bits: hit_by & !(bit(a) | bit(b)),
+        struck_a: game.players[a].struck == bit(t),
+        struck_b: game.players[b].struck == bit(t),
+        target_action,
+        b_touched: view(&game, b).hit_at != 0,
+        pushes: (view(&game, a).pushes, view(&game, b).pushes),
+        others_pushes,
+    };
+    (outcome, velocity)
+}
+
+#[test]
+fn two_attackers_give_the_same_outcome_whatever_their_slots() {
+    let (reference, _) = two_attackers(0, 1, 2);
+    assert_eq!(
+        reference,
+        Outcome {
+            hit_at: 7,
+            by_a: true,
+            by_b: true,
+            other_bits: 0,
+            struck_a: true,
+            struck_b: true,
+            target_action: (ContenderAction::Neutral, 7),
+            b_touched: false,
+            pushes: (1, 1),
+            others_pushes: 0,
+        }
+    );
+    for (a, t, b) in [
+        (0, 1, 2),
+        (2, 1, 0),
+        (7, 3, 0),
+        (0, 3, 7),
+        (5, 7, 1),
+        (1, 7, 5),
+        (7, 0, 6),
+        (6, 0, 7),
+    ] {
+        let (outcome, speed) = two_attackers(a, t, b);
+        assert_eq!(outcome, reference, "{a} {t} {b}");
+        // The greatest slot writes last: its knockback wins.
+        let out = if a > b { 900 } else { -900 };
+        assert_eq!(speed, velocity(out, -300), "{a} {t} {b}");
     }
 }
 
 // ---------------------------------------------------------------------------------------------
 // Test d'information (sans limite) : distance parcourue par un joueur projeté, sans et avec la
-// direction opposée tenue (qui ne joue qu'après les 18 pas de perte de contrôle), pour régler
-// ces 18 pas (H9). Pour comparer, le même joueur avec le contrôle en l'air gardé pendant les 18
-// pas (le kit qui freine de 135 px/s par pas sans direction), ce que la coupure (H) évite.
+// direction opposée tenue, pour régler les 18 pas de perte de contrôle (H9). La direction tenue
+// est ignorée pendant ces 18 pas (le kit reçoit l'entrée vide) : la tenir dès la touche ou
+// seulement dès le pas 19 revient au même, et la distance au pas 18 est identique avec ou sans
+// elle ; elle ne joue qu'ensuite (pas 30 et 60). Pour comparer, le même joueur avec le contrôle
+// en l'air gardé pendant les 18 pas (le kit qui freine de 135 px/s par pas sans direction), ce
+// que la coupure (H) évite.
 
-/// x travelled by slot 1 from the hit (step 7) after 18 steps and to the end of step
-/// `7 + steps`, holding `held` from the hit on; slot 0 at `attacker`, slot 1 at `target` just
-/// before the hit. `air_control`: the kit brakes in the air during the 18 steps.
-fn travel(
-    attacker: Vec2,
-    target: Vec2,
-    steps: u32,
-    held: Horizontal,
-    air_control: bool,
-) -> (i32, i32) {
+/// x travelled by slot 1 from the hit (step 7) to the end of steps 7 + 18, 7 + 30 and 7 + 60,
+/// holding `held` from step 19 after the hit on (ignored before anyway); slot 0 at `attacker`,
+/// slot 1 at `target` just before the hit. `air_control`: the kit brakes in the air during the
+/// 18 steps.
+fn travel(attacker: Vec2, target: Vec2, held: Horizontal, air_control: bool) -> [i32; 3] {
     let mut game = duel(2, 13);
     game.place(0, attacker);
     play(&mut game, &[(0, strike(Vertical::None))]);
@@ -814,22 +1057,29 @@ fn travel(
     let from = body(&game, 1).pos.x;
     let platform = [platform_at(8)];
     let obstacles = Obstacles { solids: &platform };
-    let mut at_18 = 0;
-    for t in 1..=steps {
+    let mut travelled = [0; 3];
+    for t in 1..=60 {
         if air_control && t <= 18 {
             // The same steps through the kit with its air control, the empty input.
             let p = &mut game.players[1].body;
             move_player(p, &idle(), 7 + t, &obstacles, LAST_STAND_TUNING);
             game.step += 1;
+            if t == 18 {
+                game.players[1].knocked_left = 0;
+            }
         } else {
-            play(&mut game, &[(1, go(held))]);
+            let input = if t <= 18 { idle() } else { go(held) };
+            play(&mut game, &[(1, input)]);
         }
-        if t == 18 {
-            at_18 = body(&game, 1).pos.x - from;
-            game.players[1].knocked_left = 0;
+        let d = body(&game, 1).pos.x - from;
+        match t {
+            18 => travelled[0] = d,
+            30 => travelled[1] = d,
+            60 => travelled[2] = d,
+            _ => {}
         }
     }
-    (at_18, body(&game, 1).pos.x - from)
+    travelled
 }
 
 #[test]
@@ -839,14 +1089,21 @@ fn information_distance_of_a_knockback() {
         ("in the air", at(0, -300), at(50, -300)),
     ] {
         for air_control in [false, true] {
+            let [idle_18, ..] = travel(attacker, target, N, air_control);
+            let [opposite_18, ..] = travel(attacker, target, L, air_control);
+            assert_eq!(
+                idle_18, opposite_18,
+                "the direction plays no part in the 18 steps"
+            );
             for held in [N, L] {
-                let (at_18, at_60) = travel(attacker, target, 60, held, air_control);
+                let [at_18, at_30, at_60] = travel(attacker, target, held, air_control);
                 std::println!(
-                    "knockback x1, {name}, {}, {}: {} px after 18 steps, {} px after 60 steps",
+                    "knockback x1, {name}, {}, {}: {} px after 18 steps, {} after 30, {} after \
+                     60",
                     if held == N {
                         "no direction"
                     } else {
-                        "opposite held"
+                        "opposite held from step 19"
                     },
                     if air_control {
                         "with air control (kit braking)"
@@ -854,6 +1111,7 @@ fn information_distance_of_a_knockback() {
                         "no air control (H)"
                     },
                     at_18 / PX,
+                    at_30 / PX,
                     at_60 / PX
                 );
             }

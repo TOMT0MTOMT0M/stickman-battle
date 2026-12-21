@@ -145,9 +145,25 @@ const PLAIN_PERMILLE: u32 = 1000;
 /// Knockback multiplier at step 4 200, in thousandths: × 1.5 (criterion 7)...
 const SUDDEN_DEATH_PERMILLE: u32 = 1500;
 
-/// ...then + 0.25 every 300 steps (5 s), without a cap (P, spec 006 open point 1).
+/// ...then + 0.25 every 300 steps (5 s)...
 const SUDDEN_DEATH_RAISE_PERMILLE: u32 = 250;
 const SUDDEN_DEATH_RAISE_STEPS: u32 = 300;
+
+/// ...up to × 10, reached at step 14 400 (P, Tom, 21/12/2026, spec 006 criterion 7 and open
+/// point 1). Without a cap, after 45 to 80 min of sudden death, a hit would send a player
+/// beyond an `i32` in position (no bound on the sides, no cap on the speed upwards), and every
+/// peer would panic. With the charge (× 1.8 at most), a knockback is × 18 at most:
+/// - strike up: 18 000 px/s upwards, 4 608 000 units/s, far under the 2^30 units/s that
+///   `integrate_axis` holds; under the gravity of 3 200 px/s², its apex is 18 000² / 6 400 ≈
+///   50 625 px above the hit, about 13 million units, against 2^31 ≈ 2 147 million;
+/// - normal strike: 16 200 px/s outwards (5 400 px/s up, apex about 4 600 px above): even kept
+///   for the 40 s of the longest flight (the strike up: about 6 s up, 34 s down at 1 500 px/s
+///   at most), 648 000 px, about 166 million units;
+/// - strike down: 14 400 px/s, braked at once to the fall cap of 1 500 px/s by the kit.
+///
+/// A hit replaces the speed and never adds to it: only a chain of more than 160 strikes up at
+/// × 18, each from a player under the target, could lift a body out of an `i32`.
+const SUDDEN_DEATH_MAX_PERMILLE: u32 = 10_000;
 
 /// A strike (criterion 10): 6 steps of preparation, 4 active steps, 12 steps of recovery.
 const PREPARATION_STEPS: u32 = 6;
@@ -176,7 +192,9 @@ const UNCHARGED_PERMILLE: u32 = 1000;
 
 /// Guard against an overflow of the kit (`integrate_axis` holds up to 2^30 units per second):
 /// each component of a knockback is capped at 2^29 units per second, 2 097 152 px/s. Not a
-/// rule: the sudden death only gets there after about 11 hours.
+/// rule, and never reached in a game: with the cap of the sudden death (× 10) and the charge
+/// (× 1.8), a knockback is 18 000 px/s at most (`SUDDEN_DEATH_MAX_PERMILLE`). It only keeps
+/// `scaled` safe for any argument.
 const KNOCKBACK_GUARD: u64 = 1 << 29;
 
 /// Steps of loss of control after a hit, 18 (0.3 s, criterion 12).
@@ -278,7 +296,8 @@ pub struct RoundView {
     /// The round goes on after 70 s with several players in play (criterion 7).
     pub sudden_death: bool,
     /// Multiplier of the knockbacks of this step, in thousandths: 1 000, then 1 500 from step
-    /// 4 200, + 250 every 300 steps (criterion 7). Frozen at the end of the round.
+    /// 4 200, + 250 every 300 steps, 10 000 at most from step 14 400 (criterion 7). Frozen at
+    /// the end of the round.
     pub knockback_permille: u32,
 }
 
@@ -911,14 +930,18 @@ fn scaled(v: i32, a: u32, b: u32) -> i32 {
 }
 
 /// Multiplier of the knockbacks at `step`, in thousandths (criterion 7): 1 000 before step
-/// 4 200, then 1 500, + 250 every 300 steps, without a cap: 1 750 at step 4 500, 2 000 at step
-/// 4 800. Computed from the step, with no field in the state. The hits (task 12) multiply it
-/// with the one of the charge.
+/// 4 200, then 1 500, + 250 every 300 steps: 1 750 at step 4 500, 2 000 at step 4 800, up to
+/// 10 000 (× 10) from step 14 400 on (P, Tom, 21/12). Computed from the step, with no field in
+/// the state. The hits multiply it with the one of the charge.
 pub(crate) fn knockback_permille(step: u32) -> u32 {
     match step.checked_sub(SUDDEN_DEATH_STEP) {
         None => PLAIN_PERMILLE,
         Some(since) => {
-            SUDDEN_DEATH_PERMILLE + SUDDEN_DEATH_RAISE_PERMILLE * (since / SUDDEN_DEATH_RAISE_STEPS)
+            // The raises are counted before the multiplication: no overflow, whatever the step.
+            let raises = (since / SUDDEN_DEATH_RAISE_STEPS).min(
+                (SUDDEN_DEATH_MAX_PERMILLE - SUDDEN_DEATH_PERMILLE) / SUDDEN_DEATH_RAISE_PERMILLE,
+            );
+            SUDDEN_DEATH_PERMILLE + SUDDEN_DEATH_RAISE_PERMILLE * raises
         }
     }
 }

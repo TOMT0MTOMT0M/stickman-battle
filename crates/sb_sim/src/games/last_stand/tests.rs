@@ -684,11 +684,17 @@ fn sudden_death_multiplier_from_the_step() {
     ] {
         assert_eq!(knockback_permille(step), permille, "{step}");
     }
-    // No cap, and no overflow up to the last step a u32 can count.
-    assert_eq!(
-        knockback_permille(u32::MAX),
-        1500 + 250 * ((u32::MAX - 4200) / 300)
-    );
+    // The cap: × 10 from step 14 400 (P, Tom, 21/12), up to the last step a u32 can count.
+    for (step, permille) in [
+        (14_099, 9500),
+        (14_100, 9750),
+        (14_399, 9750),
+        (14_400, 10_000),
+        (20_000, 10_000),
+        (u32::MAX, 10_000),
+    ] {
+        assert_eq!(knockback_permille(step), permille, "{step}");
+    }
 }
 
 // La manche continue à 70 s avec plusieurs joueurs en jeu : la vue passe en mort subite au pas
