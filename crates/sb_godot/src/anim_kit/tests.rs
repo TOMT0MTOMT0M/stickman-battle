@@ -682,3 +682,26 @@ fn the_forearm_stretch_stays_small() {
     eprintln!("worst forearm stretch: {worst:.2} px");
     assert!(worst < 12.0, "{worst}");
 }
+
+#[test]
+fn the_double_jump_ball_is_the_exact_pose_at_the_first_step_under_every_kit() {
+    for kit in Kit::ALL {
+        for from in ALL_POSES {
+            let (a, b) = (
+                key_rig(&anim(from, true), kit),
+                key_rig(&anim(Pose::DoubleJump, true), kit),
+            );
+            let first = blend_rig(kit, &a, &b, &move_roles(Pose::DoubleJump), 0.0);
+            assert_eq!(first, b, "{kit:?} {from:?} -> DoubleJump");
+        }
+    }
+}
+
+#[test]
+fn only_the_double_jump_is_exact_among_the_air_poses() {
+    use Role::{P, S, X};
+    assert_eq!(move_roles(Pose::Jump), [S, S, P, S, X, P, P]);
+    assert_eq!(move_roles(Pose::Fall), [S, S, S, S, X, P, P]);
+    assert_eq!(move_roles(Pose::WallJump), [P, P, S, S, X, P, P]);
+    assert_eq!(move_roles(Pose::DoubleJump), [Role::C; 7]);
+}

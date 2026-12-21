@@ -692,6 +692,7 @@ func _draw() -> void:
 		blade_color.a *= alpha
 		StickmanDraw.draw_skeleton(self, skeleton, body_color, far_color)
 		StickmanDraw.draw_blade(self, skeleton, blade_color)
+		StickmanDraw.draw_wall_dust(self, _sim.player_wall_dust(slot))
 		StickmanDraw.draw_touch_bar(self, _sim.player_touch_bar(slot), _sim.slot_color(slot),
 				TOUCH_LOST)
 		var flashing := _sim.player_dash_flash_gray(slot)
