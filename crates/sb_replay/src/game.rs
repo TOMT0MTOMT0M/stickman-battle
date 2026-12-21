@@ -1,6 +1,8 @@
 //! Liste des jeux qu'un replay sait décrire : numéro du jeu dans l'en-tête, puis ses options
 //! (ADR 0008). Le jeu 0 est le bac à sable ; ses options font 1 octet, le numéro de l'arène.
 //! Le jeu 1 est le Duel au sabre (spec 003, ADR 0009) : options vides, 2 joueurs exactement.
+//! Le jeu 2 est Last Stand (spec 006, critère 21 ; ADR 0015, point 10) : options vides, de 2 à
+//! 8 joueurs.
 //! Les numéros écrits ici ne changent plus : un nouveau jeu ou une nouvelle arène prend le
 //! numéro suivant.
 //!
@@ -9,8 +11,9 @@
 //! compilateur réclame (numéro, options, lecture, création, délégation du contrat). Rien
 //! d'autre ne change : l'enregistreur et la relecture ne connaissent que `MiniGame`.
 
-use sb_sim::{ArenaId, MAX_PLAYERS, MiniGame, Sabre, Sandbox, StepInput};
+use sb_sim::{ArenaId, LastStand, MAX_PLAYERS, MiniGame, Sabre, Sandbox, StepInput};
 
+use crate::error::PlayerCountRefusal;
 use crate::{Header, PlaybackError, ReplayError};
 
 /// Game number of the sandbox in the header.
@@ -19,6 +22,9 @@ pub const SANDBOX_GAME_ID: u8 = 0;
 /// Game number of the sabre duel in the header (spec 003, criterion 10).
 pub const SABRE_GAME_ID: u8 = 1;
 
+/// Game number of Last Stand in the header (spec 006, criterion 21).
+pub const LAST_STAND_GAME_ID: u8 = 2;
+
 /// The game a replay plays, with its options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameSetup {
@@ -26,6 +32,8 @@ pub enum GameSetup {
     Sandbox { arena: ArenaId },
     /// Sabre duel (game 1). No options; exactly 2 players.
     Sabre,
+    /// Last Stand (game 2). No options; 2 to 8 players.
+    LastStand,
 }
 
 impl GameSetup {
@@ -34,28 +42,57 @@ impl GameSetup {
         match self {
             GameSetup::Sandbox { .. } => SANDBOX_GAME_ID,
             GameSetup::Sabre => SABRE_GAME_ID,
+            GameSetup::LastStand => LAST_STAND_GAME_ID,
         }
     }
 
-    /// The player count the game requires, if it has one; `None`: any count from 1 to 8.
-    pub fn required_players(self) -> Option<u8> {
+    /// Fewest and most players of the game, both included (ADR 0015, point 10).
+    pub fn player_range(self) -> (u8, u8) {
         match self {
-            GameSetup::Sandbox { .. } => None,
-            GameSetup::Sabre => Some(2),
+            GameSetup::Sandbox { .. } => (1, MAX_PLAYERS as u8),
+            GameSetup::Sabre => (Sabre::PLAYERS as u8, Sabre::PLAYERS as u8),
+            GameSetup::LastStand => (LastStand::MIN_PLAYERS as u8, LastStand::MAX_PLAYERS as u8),
         }
     }
 
-    /// The count the game requires, when `players` is not it.
-    pub(crate) fn wrong_player_count(self, players: u8) -> Option<u8> {
-        self.required_players()
-            .filter(|&expected| expected != players)
+    /// The exact player count the game requires; `None`: it takes several counts
+    /// ([`GameSetup::player_range`]).
+    pub fn required_players(self) -> Option<u8> {
+        let (min, max) = self.player_range();
+        (min == max).then_some(min)
+    }
+
+    /// Refuses a player count outside 1 to 8, then one that the game does not take.
+    pub(crate) fn check_players(self, players: u8) -> Result<(), PlayerCountRefusal> {
+        if !(1..=MAX_PLAYERS).contains(&usize::from(players)) {
+            return Err(PlayerCountRefusal::OutOfBounds(players));
+        }
+        let (min, max) = self.player_range();
+        if (min..=max).contains(&players) {
+            return Ok(());
+        }
+        let game = self.game_id();
+        Err(if min == max {
+            PlayerCountRefusal::Exact {
+                game,
+                expected: min,
+                got: players,
+            }
+        } else {
+            PlayerCountRefusal::Range {
+                game,
+                min,
+                max,
+                got: players,
+            }
+        })
     }
 
     /// Option bytes written after the options length.
     pub(crate) fn options(self) -> Vec<u8> {
         match self {
             GameSetup::Sandbox { arena } => vec![arena_number(arena)],
-            GameSetup::Sabre => Vec::new(),
+            GameSetup::Sabre | GameSetup::LastStand => Vec::new(),
         }
     }
 
@@ -73,14 +110,18 @@ impl GameSetup {
                 let arena = arena_from_number(arena).ok_or(ReplayError::UnknownArena(arena))?;
                 Ok(GameSetup::Sandbox { arena })
             }
-            SABRE_GAME_ID => {
+            SABRE_GAME_ID | LAST_STAND_GAME_ID => {
                 if !options.is_empty() {
                     return Err(ReplayError::UnexpectedOptionsLength {
                         game,
                         length: u16::try_from(options.len()).unwrap_or(u16::MAX),
                     });
                 }
-                Ok(GameSetup::Sabre)
+                Ok(if game == SABRE_GAME_ID {
+                    GameSetup::Sabre
+                } else {
+                    GameSetup::LastStand
+                })
             }
             _ => Err(ReplayError::UnknownGame(game)),
         }
@@ -92,29 +133,22 @@ impl GameSetup {
 pub enum Game {
     Sandbox(Sandbox),
     Sabre(Sabre),
+    LastStand(LastStand),
 }
 
 impl Game {
     /// The game of `header`, at step 0, with its players and its seed. Refuses a player count
-    /// outside 1 to 8, then one that is not the count of the game, instead of panicking (a
+    /// outside 1 to 8, then one that the game does not take, instead of panicking (a
     /// `Header` can be built by hand).
     pub fn from_header(header: &Header) -> Result<Self, PlaybackError> {
+        header.game.check_players(header.players)?;
         let players = usize::from(header.players);
-        if !(1..=MAX_PLAYERS).contains(&players) {
-            return Err(PlaybackError::PlayerCount(header.players));
-        }
-        if let Some(expected) = header.game.wrong_player_count(header.players) {
-            return Err(PlaybackError::GamePlayerCount {
-                game: header.game.game_id(),
-                expected,
-                got: header.players,
-            });
-        }
         Ok(match header.game {
             GameSetup::Sandbox { arena } => {
                 Game::Sandbox(Sandbox::new(players, header.seed, arena))
             }
             GameSetup::Sabre => Game::Sabre(Sabre::new(players, header.seed)),
+            GameSetup::LastStand => Game::LastStand(LastStand::new(players, header.seed)),
         })
     }
 
@@ -122,7 +156,7 @@ impl Game {
     pub fn as_sandbox(&self) -> Option<&Sandbox> {
         match self {
             Game::Sandbox(sandbox) => Some(sandbox),
-            Game::Sabre(_) => None,
+            Game::Sabre(_) | Game::LastStand(_) => None,
         }
     }
 
@@ -130,7 +164,15 @@ impl Game {
     pub fn as_sabre(&self) -> Option<&Sabre> {
         match self {
             Game::Sabre(sabre) => Some(sabre),
-            Game::Sandbox(_) => None,
+            Game::Sandbox(_) | Game::LastStand(_) => None,
+        }
+    }
+
+    /// Last Stand, if this is Last Stand, for the display (its views, ADR 0015).
+    pub fn as_last_stand(&self) -> Option<&LastStand> {
+        match self {
+            Game::LastStand(last_stand) => Some(last_stand),
+            Game::Sandbox(_) | Game::Sabre(_) => None,
         }
     }
 }
@@ -140,6 +182,7 @@ impl MiniGame for Game {
         match self {
             Game::Sandbox(sandbox) => sandbox.advance(inputs),
             Game::Sabre(sabre) => sabre.advance(inputs),
+            Game::LastStand(last_stand) => last_stand.advance(inputs),
         }
     }
 
@@ -147,6 +190,7 @@ impl MiniGame for Game {
         match self {
             Game::Sandbox(sandbox) => sandbox.step(),
             Game::Sabre(sabre) => sabre.step(),
+            Game::LastStand(last_stand) => last_stand.step(),
         }
     }
 
@@ -154,6 +198,7 @@ impl MiniGame for Game {
         match self {
             Game::Sandbox(sandbox) => sandbox.checksum(),
             Game::Sabre(sabre) => sabre.checksum(),
+            Game::LastStand(last_stand) => last_stand.checksum(),
         }
     }
 
@@ -161,6 +206,7 @@ impl MiniGame for Game {
         match self {
             Game::Sandbox(sandbox) => sandbox.ranking(),
             Game::Sabre(sabre) => sabre.ranking(),
+            Game::LastStand(last_stand) => last_stand.ranking(),
         }
     }
 }
@@ -172,6 +218,9 @@ pub fn arena_number(arena: ArenaId) -> u8 {
         ArenaId::TestArena => 0,
         ArenaId::TestTrack => 1,
         ArenaId::Sabre => 2,
+        // The frame of Last Stand (ADR 0015 point 6). The game itself is game 2, without options;
+        // a sandbox there is valid and useless, nothing is solid (ADR 0015, consequences).
+        ArenaId::LastStand => 3,
     }
 }
 
@@ -181,6 +230,7 @@ pub fn arena_from_number(number: u8) -> Option<ArenaId> {
         0 => Some(ArenaId::TestArena),
         1 => Some(ArenaId::TestTrack),
         2 => Some(ArenaId::Sabre),
+        3 => Some(ArenaId::LastStand),
         _ => None,
     }
 }
