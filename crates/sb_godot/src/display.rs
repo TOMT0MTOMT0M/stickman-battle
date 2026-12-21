@@ -1135,6 +1135,37 @@ impl SimDisplay {
         skeleton_to_dict(&skeleton::skeleton(&a), Px { x: 0.0, y: 0.0 })
     }
 
+    /// Comme `preview_skeleton`, pour la pose élargie des jeux sans coups (ADR 0019), kit souple.
+    #[func]
+    fn preview_skeleton_wide(
+        pose: i64,
+        right: bool,
+        age: i64,
+        land_age: i64,
+        dash: Vector2i,
+    ) -> VarDictionary {
+        let Some(pose) = skeleton::pose_from_index(pose) else {
+            return VarDictionary::new();
+        };
+        let a = skeleton::Anim {
+            pose,
+            right,
+            age: u32::try_from(age).unwrap_or(0),
+            land_age: u32::try_from(land_age).ok(),
+            dash_forward: dash.x != 0,
+            dash_vertical: dash.y.signum() as i8,
+        };
+        let shape = Kit::default().body_shape();
+        let rig = skeleton::pose_rig_wide(&a, &shape);
+        let sk = skeleton::skeleton_of_rig(
+            &rig,
+            a.right,
+            skeleton::squash_with(&a, &shape),
+            shape.squash_min,
+        );
+        skeleton_to_dict(&sk, Px { x: 0.0, y: 0.0 })
+    }
+
     /// Pose clé d'un combattant du Sabre, sans kit, relative au milieu des pieds (planches de
     /// capture : les états que le jeu local ne montre pas, comme le désarmé). `action` : 0 neutre,
     /// 1 préparation, 2 coup, 3 récupération, 4 parade, 5 parade ratée, 6 étourdi ; `airborne` : corps en saut (coup
