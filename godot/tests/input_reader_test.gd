@@ -236,6 +236,33 @@ func _run() -> void:
 			_expect("criterion 41 keyboard step %d" % i, keyboard[i], expected[i])
 			_expect("criterion 41 gamepad step %d" % i, gamepad[i], expected[i])
 
+	# Spec 006, critère 36 : les trois coups, la charge tenue et la parade de Last Stand, aux mêmes
+	# pas au clavier-souris et à la manette. (h, v, action, parade) de chaque pas.
+	var fight := ["action_down", "step", "action_up", "step",
+			"up", "action_down", "step", "action_up", "step",
+			"down", "action_down", "step", "action_up", "step",
+			"neutral", "action_down", "step", "step", "step", "right", "step", "action_up", "step",
+			"neutral", "parry_down", "step", "step", "parry_up", "step"]
+	var wanted := [
+		[0, 0, "PH", ""], [0, 0, "", ""],
+		[0, -1, "PH", ""], [0, -1, "", ""],
+		[0, 1, "PH", ""], [0, 1, "", ""],
+		[0, 0, "PH", ""], [0, 0, "H", ""], [0, 0, "H", ""], [1, 0, "H", ""], [1, 0, "", ""],
+		[0, 0, "", "PH"], [0, 0, "", "H"], [0, 0, "", ""],
+	]
+	for use_pad in [false, true]:
+		var device := "gamepad" if use_pad else "keyboard"
+		var read := await _scripted(use_pad, fight)
+		if read.size() != wanted.size():
+			printerr("FAIL last stand commands: size ", read.size(), " on ", device)
+			failures += 1
+			continue
+		for i in wanted.size():
+			var want := _si(wanted[i][0], wanted[i][1], "", wanted[i][2], "")
+			want["parry_pressed"] = wanted[i][3].contains("P")
+			want["parry_held"] = wanted[i][3].contains("H")
+			_expect("last stand %s step %d" % [device, i], read[i], want)
+
 	# Perte du focus : tout repasse à faux, appui en attente compris, et plus rien n'est lu
 	# jusqu'au retour du focus.
 	_key(KEY_D, true)
@@ -314,6 +341,156 @@ func _run() -> void:
 	_expect("active pad unplugged", await _step(), _all_false())
 	await _clear()
 
+	await _remapping()
+
+
+# --- touches et zone morte réglables (ADR 0020, spec 008, tâche 22) ---
+
+const KEYBOARD := {
+	"left": "key:65", "right": "key:68", "up": "key:87", "down": "key:83", "jump": "key:32",
+	"action": "mouse:1", "defense": "key:4194325", "parry": "mouse:2",
+}
+const GAMEPAD := {
+	"jump": "button:0", "action": "button:2", "defense": "axis:5", "parry": "button:1",
+	"move": "left_stick",
+}
+const OTHER_KEYBOARD := {
+	"left": "key:74", "right": "key:76", "up": "key:73", "down": "key:75", "jump": "mouse:2",
+	"action": "key:69", "defense": "mouse:8", "parry": "key:70", "pause": "key:4194305",
+}
+const OTHER_GAMEPAD := {
+	"jump": "axis:4", "action": "button:10", "defense": "button:9", "parry": "button:3",
+	"move": "dpad", "pause": "button:6",
+}
+
+
+func _check(name: String, ok: bool) -> void:
+	if not ok:
+		printerr("FAIL ", name)
+		failures += 1
+
+
+func _with(table: Dictionary, action: String, value: Variant) -> Dictionary:
+	var out := table.duplicate()
+	out[action] = value
+	return out
+
+
+func _remapping() -> void:
+	# Les nombres de la table par défaut sont ceux de Godot.
+	_check("default numbers", KEY_A == 65 and KEY_D == 68 and KEY_W == 87 and KEY_S == 83
+			and KEY_SPACE == 32 and KEY_SHIFT == 4194325 and MOUSE_BUTTON_LEFT == 1
+			and MOUSE_BUTTON_RIGHT == 2 and JOY_BUTTON_X == 2 and JOY_AXIS_TRIGGER_RIGHT == 5)
+
+	# Une table refusée ne change rien et ne relâche rien.
+	_key(KEY_SPACE, true)
+	await _step()
+	for bad in [
+		["empty", {}, {}],
+		["missing action", {"jump": "key:32"}, GAMEPAD],
+		["wheel", _with(KEYBOARD, "jump", "mouse:4"), GAMEPAD],
+		["duplicate", _with(OTHER_KEYBOARD, "action", "mouse:2"), OTHER_GAMEPAD],
+		["not a text", _with(OTHER_KEYBOARD, "jump", 32), OTHER_GAMEPAD],
+		["unknown action", _with(OTHER_KEYBOARD, "jmup", "key:80"), OTHER_GAMEPAD],
+		["bad gamepad", OTHER_KEYBOARD, _with(OTHER_GAMEPAD, "move", "right_stick")],
+	]:
+		_check("refused: " + bad[0], not reader.set_bindings(bad[1], bad[2]))
+		_expect("kept after " + bad[0], await _step(), {"jump_held": true})
+	_key(KEY_SPACE, false)
+	await _step()
+
+	# La table par défaut écrite en toutes lettres est acceptée, et joue comme sans appel.
+	_check("default table", reader.set_bindings(KEYBOARD, GAMEPAD))
+	_key(KEY_D, true)
+	_key(KEY_SPACE, true)
+	_expect("default table plays", await _step(), {"h": 1, "jump_pressed": true})
+
+	# Touche tenue pendant un changement : relâchée. StringName accepté.
+	_check("other table", reader.set_bindings(OTHER_KEYBOARD, _with(OTHER_GAMEPAD, "move", &"dpad")))
+	_expect("held key released", await _step(), _all_false())
+	_key(KEY_D, false)
+	_key(KEY_SPACE, false)
+	_key(KEY_D, true)
+	_key(KEY_SPACE, true)
+	_expect("old keys are dead", await _step(), _all_false())
+	_key(KEY_D, false)
+	_key(KEY_SPACE, false)
+
+	# Nouvelles touches, clavier-souris.
+	_key(KEY_L, true)
+	_key(KEY_I, true)
+	_mouse(MOUSE_BUTTON_RIGHT, true)
+	_key(KEY_E, true)
+	_mouse(MOUSE_BUTTON_XBUTTON1, true)
+	_key(KEY_F, true)
+	_expect("remapped keys", await _step(), {
+		"h": 1, "v": -1, "jump_pressed": true, "action_held": true, "defense_held": true,
+		"parry_held": true,
+	})
+	for k in [KEY_L, KEY_I, KEY_E, KEY_F]:
+		_key(k, false)
+	_mouse(MOUSE_BUTTON_RIGHT, false)
+	_mouse(MOUSE_BUTTON_XBUTTON1, false)
+	await _clear()
+
+	# Nouvelles touches, manette : croix, gâchette gauche, boutons ; stick et droite muets.
+	_stick(1.0, 0.0)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_pad(JOY_BUTTON_A, true)
+	_expect("old pad bindings are dead", await _step(), _all_false())
+	_pad(JOY_BUTTON_A, false)
+	_pad(JOY_BUTTON_DPAD_LEFT, true)
+	_pad(JOY_BUTTON_DPAD_DOWN, true)
+	_axis(JOY_AXIS_TRIGGER_LEFT, 0.5)
+	_expect("dpad and threshold", await _step(), {"h": -1, "v": 1, "jump_held": false})
+	_axis(JOY_AXIS_TRIGGER_LEFT, 0.6)
+	_pad(JOY_BUTTON_RIGHT_SHOULDER, true)
+	_pad(JOY_BUTTON_LEFT_SHOULDER, true)
+	_pad(JOY_BUTTON_Y, true)
+	_expect("remapped pad", await _step(), {
+		"h": -1, "v": 1, "jump_pressed": true, "action_held": true, "defense_held": true,
+		"parry_held": true,
+	})
+	# Changement de manette : la nouvelle joue avec la même table.
+	Input.joy_connection_changed.emit(0, false)
+	_expect("remapped pad unplugged", await _step(), _all_false())
+	_pad(JOY_BUTTON_RIGHT_SHOULDER, true, 1)
+	_expect("second pad, same table", await _step(), {"action_pressed": true})
+	Input.joy_connection_changed.emit(1, false)
+	_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	await _clear()
+
+	# Gâchette tenue pendant un changement : il faut la relâcher avant un nouvel appui.
+	_check("back to default", reader.set_bindings(KEYBOARD, GAMEPAD))
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _step()
+	reader.set_bindings(KEYBOARD, GAMEPAD)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.9)
+	_expect("held trigger stays released", await _step(), _all_false())
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.9)
+	_expect("trigger after rest", await _step(), {"defense_pressed": true})
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	await _clear()
+
+	# Zone morte : bornes 10 et 60, valeurs hors bornes ramenées, changement qui relâche.
+	_key(KEY_SPACE, true)
+	await _step()
+	reader.set_dead_zone(25)
+	_expect("same dead zone", await _step(), {"jump_held": true})
+	reader.set_dead_zone(10)
+	_expect("new dead zone releases", await _step(), _all_false())
+	_key(KEY_SPACE, false)
+	for bounds in [[0, 0.09, 0.11], [100, 0.59, 0.61]]:
+		reader.set_dead_zone(bounds[0])
+		_stick(bounds[1], 0.0)
+		_expect("under dead zone %d" % bounds[0], await _step(), {"h": 0})
+		_stick(bounds[2], 0.0)
+		_expect("over dead zone %d" % bounds[0], await _step(), {"h": 1})
+		_stick(0.0, 0.0)
+		await _clear()
+	reader.set_dead_zone(25)
+
 
 func _all_false() -> Dictionary:
 	return {
@@ -338,21 +515,26 @@ const MOVES := {
 	"neutral": [[], 0.0, 0.0],
 	"right": [[KEY_D], 1.0, 0.0],
 	"left": [[KEY_A], -1.0, 0.0],
+	"up": [[KEY_W], 0.0, -1.0],
+	"down": [[KEY_S], 0.0, 1.0],
 	"up_right": [[KEY_D, KEY_W], 0.8, -0.8],
 	"down_left": [[KEY_A, KEY_S], -0.7, 0.7],
 }
 
 
+## La suite du critère 41.
+const PLAN := [
+	"step", "right", "step", "jump_down", "step", "step", "jump_up", "up_right",
+	"defense_down", "defense_up", "step", "left", "neutral", "action_down", "step", "step",
+	"down_left", "action_up", "step",
+]
+
+
 ## Même suite de commandes que le test Rust, jouée au clavier ou à la manette. Chaque commande
 ## dure une image ; "step" lit un pas.
-func _scripted(use_pad: bool) -> Array:
+func _scripted(use_pad: bool, plan := PLAN) -> Array:
 	var out: Array = []
 	var held: Array = []
-	var plan := [
-		"step", "right", "step", "jump_down", "step", "step", "jump_up", "up_right",
-		"defense_down", "defense_up", "step", "left", "neutral", "action_down", "step", "step",
-		"down_left", "action_up", "step",
-	]
 	for cmd in plan:
 		if cmd == "step":
 			out.append(reader.take_step())
@@ -377,6 +559,10 @@ func _scripted(use_pad: bool) -> Array:
 					_mouse(MOUSE_BUTTON_LEFT, true) if not use_pad else _pad(JOY_BUTTON_X, true)
 				"action_up":
 					_mouse(MOUSE_BUTTON_LEFT, false) if not use_pad else _pad(JOY_BUTTON_X, false)
+				"parry_down":
+					_mouse(MOUSE_BUTTON_RIGHT, true) if not use_pad else _pad(JOY_BUTTON_B, true)
+				"parry_up":
+					_mouse(MOUSE_BUTTON_RIGHT, false) if not use_pad else _pad(JOY_BUTTON_B, false)
 				"defense_down":
 					_key(KEY_SHIFT, true) if not use_pad else _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 				"defense_up":

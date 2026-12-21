@@ -124,7 +124,7 @@ fn the_frozen_sabre_replay_is_verified_with_its_ranking() {
 
 #[test]
 fn game_arena_players_and_steps_are_shown_as_replay_check_shows_them() {
-    for file in ["arena.sbr", "track.sbr", "sabre.sbr"] {
+    for file in ["arena.sbr", "track.sbr", "sabre.sbr", "last_stand.sbr"] {
         let bytes = frozen(file);
         let checked = check_replay_bytes(file, &bytes).text;
         let verified = verify_record_bytes(file, &bytes).text;
@@ -275,7 +275,13 @@ fn reading_the_file_gives_the_same_report_as_its_bytes() {
 // Determinism: two runs of the tool on the same file give the same report.
 #[test]
 fn two_runs_give_the_same_report() {
-    for file in ["arena.sbr", "track.sbr", "sabre.sbr", "sabre-sim2.sbr"] {
+    for file in [
+        "arena.sbr",
+        "track.sbr",
+        "sabre.sbr",
+        "last_stand.sbr",
+        "sabre-sim2.sbr",
+    ] {
         let bytes = frozen(file);
         assert_eq!(
             verify_record_bytes(file, &bytes),
@@ -300,7 +306,7 @@ fn text(bytes: &[u8]) -> String {
 
 #[test]
 fn the_binary_verifies_a_frozen_replay_on_the_standard_output() {
-    for file in ["arena.sbr", "sabre.sbr"] {
+    for file in ["arena.sbr", "sabre.sbr", "last_stand.sbr"] {
         let path = frozen_path(file);
         let output = run(&[path.as_os_str()]);
         assert_eq!(output.status.code(), Some(0), "{output:?}");

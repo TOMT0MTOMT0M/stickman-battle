@@ -37,6 +37,7 @@ use steamworks::{Client, SteamAPIInitError, SteamId};
 
 use super::{STEAM_APP_ID, SessionGate, SocketPeersError, room_peer_ids, socket_peers};
 use crate::PeerId;
+use crate::transport::card::{FAREWELLS, MatchCard, MatchCheck};
 use crate::transport::pairing::RoomPairing;
 use crate::transport::wire::{MAX_PACKETS_PER_RECEIVE, PeerSet, TransportStats};
 
@@ -211,6 +212,12 @@ impl SteamPeerSocket {
         self.link.peers()
     }
 
+    /// Plays only with peers of the match `card` (`transport::card`). Give what it returns to
+    /// `Session::watch_match`. Never called for a duel, whose packets do not change.
+    pub fn require_card(&mut self, card: MatchCard) -> MatchCheck {
+        self.link.require_card(card)
+    }
+
     pub fn stats(&self) -> SteamStats {
         SteamStats {
             traffic: self.link.stats(),
@@ -237,7 +244,8 @@ impl NonBlockingSocket<PeerId> for SteamPeerSocket {
 
     fn receive_all_messages(&mut self) -> Vec<(PeerId, Message)> {
         self.client.run_callbacks();
-        self.messages
+        let received = self
+            .messages
             .receive_messages_on_channel(CHANNEL, MAX_PACKETS_PER_RECEIVE)
             .iter()
             .filter_map(|message| {
@@ -247,7 +255,20 @@ impl NonBlockingSocket<PeerId> for SteamPeerSocket {
                     .map(|id| PeerId(id.raw()));
                 self.link.incoming(from, message.data())
             })
-            .collect()
+            .collect();
+        let (refused, farewell) = self.link.take_farewells();
+        for rank in refused {
+            for _ in 0..FAREWELLS {
+                // Une erreur vaut un paquet perdu : l'autre bout a son échéance.
+                let _ = self.messages.send_message_to_user(
+                    self.identities[rank].clone(),
+                    SEND_FLAGS,
+                    &farewell,
+                    CHANNEL,
+                );
+            }
+        }
+        received
     }
 }
 

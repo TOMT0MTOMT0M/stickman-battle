@@ -30,7 +30,7 @@ use sb_replay::{
 };
 use sb_sim::{Horizontal, MiniGame, StepInput};
 
-const FROZEN: [&str; 3] = ["arena.sbr", "track.sbr", "sabre.sbr"];
+const FROZEN: [&str; 4] = ["arena.sbr", "track.sbr", "sabre.sbr", "last_stand.sbr"];
 
 /// Single-input changes per replay (criterion 14, H).
 const SINGLE_CHANGES: usize = 200;
@@ -204,6 +204,13 @@ fn frozen_replays_give_the_same_end_by_playback_ghost_and_verification() {
             let mut places = ranking;
             places.sort_unstable();
             assert_eq!(places, [1, 2], "the frozen Sabre match has a ranking");
+        } else if file == "last_stand.sbr" {
+            let mut places = ranking;
+            places.sort_unstable();
+            assert!(
+                places.iter().copied().eq(1..=8),
+                "the frozen round of Last Stand has a ranking: {places:?}"
+            );
         } else {
             assert!(ranking.is_empty(), "{file}: the sandbox never ends");
         }

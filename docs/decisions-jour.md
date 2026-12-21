@@ -270,7 +270,7 @@ Pas dans la CI : `godot/tests/room_udp_test.gd` n'est pas dans la liste de `scri
 | `players` et `local_slot` viennent du bloc de compteurs, pas répétés en tête | `report::render` | Les répéter en tête (doublons) |
 | `confirmed_steps` = pas de l'enregistrement, pas `new_steps` (qui compte aussi les pas non confirmés) | `Host::online_report` | `new_steps` |
 | Nom par défaut daté de l'horloge du système (comme les replays), jamais dans le contenu | `ReportPlan::path` | Numéro d'ordre dans le dossier |
-| Test à 8 hôtes hors CI (question T4 de la spec : `godot-smoke.sh` non touché) | `scripts/ci/godot-smoke.sh` | L'ajouter avec `timeout` comme `duel_udp_test.gd` |
+| Test à 8 hôtes hors CI (question T4 de la spec) : **ajouté à `godot-smoke.sh` le 21 décembre** (tâche 22), avec `room_udp_test.gd` | `scripts/ci/godot-smoke.sh` | Fait, sous `timeout` comme `duel_udp_test.gd` |
 | Script : ports consécutifs depuis `ROOM_BASE_PORT` (47200), garde-fou `ROOM_TIMEOUT` ; un port pris laisse l'instance en jeu local jusqu'au garde-fou | `scripts/dev/room-local.sh` | Sonder des ports libres (pas simple en Bash) |
 
 
@@ -682,6 +682,26 @@ Points que ni la spec 006, ni les ADR 0003, 0005, 0015 et 0019 ne tranchent, cod
 - **Bouton « LAST STAND LOCAL   (OUTIL DE DEV) »** (demande de Tom, commit séparé) : sous le Sabre local de l'écran de lancement, clé `LAUNCH_LAST_STAND` (marque PROVISOIRE comme celle du Sabre), dans le groupe `Launch.GROUP`, par `_try_launch` et un `SimDisplay` neuf : le bouton ouvre donc toujours le Last Stand (F8 bascule, le bouton jamais). Nombre de joueurs : `Launch.last_stand_players()` (`--last-stand-players=<n>`, 8 par défaut), partagé avec F8 ; un refus du pont s'affiche comme les autres refus du menu. **Non lancé** : tout ce commit est écrit sans avoir tourné dans Godot (Tom jouait sur ce PC) ; tests complétés : `menu_launch_test.gd`, `menu_return_test.gd`.
 - **Corrections de relecture (non lancées dans Godot)** : le classement de fin tient au-dessus des têtes (titre à y = 230, 8 lignes de 26 pt tous les 32 px de 285 à 509, calculé) ; tests écrits pour les retours de cadre et de zoom (menu : Last Stand puis bac à sable, Sabre, Last Stand ; F4 depuis le Last Stand ; F6 d'un replay de bac à sable depuis le Last Stand et l'inverse), les sons communs après une élimination, et la boucle de `main.gd` à 2, 3 et 5 joueurs ; test de l'hôte aux pas 599, 600 et 601 ; `guide-de-style.md` ligne 135 alignée sur la spec (mort subite en haut à la place du temps), question posée à Hugo.
 
+## 21 décembre 2026 : Last Stand, tâches 20 et 22 (en ligne de 2 à 8 joueurs), points codés au plus simple (H)
+
+Points que ni la spec 006, ni les ADR 0011 et 0014 ne tranchent, codés dans `crates/sb_net`, `crates/sb_godot` et `godot/` :
+
+- **Jeu du groupe** : `--room=udp` et `--room=steam` lancent Last Stand, comme les écrans du menu. `--room-game=sandbox` garde le bac à sable pour les essais et les mesures (`--room-game=last-stand` est le défaut, tout autre texte est refusé). `scripts/dev/room-local.sh` : variable `ROOM_GAME`.
+- **Fiche de partie** (`sb_net/src/transport/card.rs`) : 22 octets devant les seuls messages de synchronisation GGRS : marque, numéro de protocole (1), jeu, `SIM_VERSION`, nombre de joueurs, graine. Un message sans la même fiche n'arrive jamais à GGRS : aucun pas n'est joué, la session s'arrête sur `NetError::OtherMatch` et chaque machine affiche ce qui diffère. Une seule différence est dite par joueur, dans cet ordre : version, jeu, nombre de joueurs, liste. La graine vient de la liste triée : deux listes différentes de même taille sont donc vues ici. Elle n'est jamais affichée.
+- **Trois adieux** : une machine qui refuse envoie 3 fois sa fiche seule, pour que l'autre s'arrête aussi au lieu d'attendre 30 s. Si les trois se perdent, l'autre machine s'arrête au bout du délai de synchronisation.
+- **Duel** : aucune fiche, aucun octet ne change. Un groupe de 2 joueurs a une fiche, mais garde les textes du duel (« Erreur du duel en ligne », « adversaire »), comme avant.
+- **Limite** : une machine absente de ma liste reste une inconnue, ses paquets sont jetés sans être lus. Le refus vient alors au bout des 30 s, avec le nom des joueurs manquants.
+- **Sons à la prédiction** (coup, touche, parade) : la règle de l'ADR 0011, comme au Sabre. Jamais deux fois pour un même événement, mais un son parti sur une prédiction fausse ne se reprend pas. Les attendre jusqu'à la confirmation les ferait partir jusqu'à 8 pas (133 ms) après l'image.
+- **Sons confirmés** (élimination, annonce d'un rétrécissement, mort subite) : ils attendent que le pas où l'événement est vu soit confirmé, donc jamais pour un événement annulé. Une annonce que la fin de la manche coupe avant sa confirmation n'a pas de son.
+- **Coup découvert tard** : en ligne, un coup dont les 4 pas actifs ont été sautés par une correction sonne au début de sa récupération au lieu d'être perdu.
+- **Sons choisis** : le même pour les trois coups et la charge relâchée (`coup.wav`) ; `decompte.wav`, qui ne servait pas, pour l'annonce d'un rétrécissement ; « Mort subite ! » de l'annonceur ; élimination avec son ding, sans « K.O. ! » (jusqu'à 7 par manche) ni son de victoire. Un attaquant repoussé par une parade n'a que le son de parade, pas celui de la touche.
+- **Départ après la fin** : si un joueur part quand le classement est confirmé, le texte le dit sans parler d'une partie interrompue ; le classement reste affiché.
+- **F6 après une partie en ligne** : refusé pendant la partie, permis dès qu'un départ l'a arrêtée. Le jeu local reprend après la relecture.
+- **Tests Godot dans la CI** : `room_udp_test.gd` (3 hôtes, refus) et `room_udp_8_test.gd` (8 hôtes à Last Stand, relevés, F5, `replay-check`, F6) passent dans `godot-smoke.sh`, quelques secondes chacun.
+- **Attente dans le relevé (ADR 0016)** : deux lignes de plus, comptées par la boucle du pont et non par la session, qui ne voit que les appels à `advance` : `skipped_steps` (pas dus passés sur conseil de GGRS) et `dropped_steps` (pas dus de l'image abandonnés après un appel bloqué, sans cet appel). Un relevé d'avant n'a pas ces lignes : leur absence veut dire « non mesuré », pas 0. La formule de G1 dans l'ADR 0016 (`blocked_calls` seul) ne change pas ici : à revoir avant la soirée. Reste hors du relevé : le temps que l'horloge jette au-delà de 5 pas par image, quand une machine rame.
+- **Relance pendant que les autres jouent encore** : un message en jeu n'atteint la session que s'il vient de la session du pair dont la dernière poignée de main portait la bonne carte. Sans cela, GGRS paniquait chez celui qui relance (test `a_machine_left_in_the_previous_match_does_not_break_the_next_one`). Le duel, sans carte, garde ce défaut : fermer les deux jeux avant de relancer.
+- **Limites connues, laissées ainsi** : une machine qui arrive après le refus des autres lit « n'ont pas répondu » au bout de 30 s, pas la raison. Fenêtre pleine, un coup garde son appui mais prend la direction la plus récente (critère 11, à revoir). Ouvrir le menu Échap pendant une charge fait partir le coup, comme une perte de focus. En UDP, deux listes dans un ordre différent ne sont pas refusées (outil de développement). Relancer par Steam dans le même processus : à essayer à la main.
+
 ## 21 décembre 2026 : Last Stand, tâches 18 et 19 (poses), points codés au plus simple (H)
 
 Points que ni la spec 006, ni le guide de style, ni l'ADR 0019 ne tranchent, codés dans `crates/sb_godot/src/last_stand_poses.rs` et `godot/` :
@@ -699,3 +719,67 @@ Points que ni la spec 006, ni le guide de style, ni l'ADR 0019 ne tranchent, cod
 - **Accroche** : la main va à l'angle de la plateforme. Quand le joueur s'est accroché bas (dessus de la plateforme jusqu'à 144 px au-dessus des pieds, soit 48 px au-dessus de la tête), la main s'arrête au plus haut que la boîte permet (101 px) : passé 117 px (l'épaisseur de 16 px en plus), elle est **sous** la plateforme, dans le vide, sans la toucher. Le bras ne s'allonge pas hors de la boîte (question pour Hugo).
 - **Éclatement** : 30 pas (500 ms), effacement sur les 12 derniers ; 11 morceaux (tête, cou, torse, bras et jambes en deux). Le corps étant sous le cadre, la gerbe part du bord bas, à sa verticale (à 90 px au moins des côtés), et remonte dans la marge. Calculé depuis `eliminated_at` seul : un rollback qui annule l'élimination l'efface.
 - **Pas de flash blanc ni de son** à la touche ou à l'élimination : hors de ces tâches.
+
+## 21 décembre 2026 : Last Stand, tâches 21, 23 et 24 (match à 8 sous rollback, mesures, soirée), points codés au plus simple (H)
+
+Une manche entière de Last Stand tient sous rollback à 3, 5 et 8 joueurs, en mémoire, avec les réglages de l'ADR 0010. Aucun défaut trouvé dans les règles, le rollback ni les replays. Rien n'a été joué entre deux machines.
+
+**Mesures de Last Stand à 8** (release, 3 600 pas ; remplacent celles du bac à sable du 19 décembre) :
+
+| Mesure | Bon | Moyen | Mauvais | Limite |
+|---|---|---|---|---|
+| Ping calculé (moyenne) | 67 à 100 ms (83) | 133 à 200 ms (167) | 233 à 333 ms (283) | 150 ms (Hugo) |
+| Attente, pire machine, médiane de 20 tirages du réseau (min à max) | 0,02 % (0 à 0,05) | 0,6 % (0,4 à 1,9) | 14 % (13,7 à 15,5) | 1 %, 5 %, aucune |
+| La même comme en jeu : conseil de GGRS suivi, une machine partie 20 images après | 0,6 % (0,5 à 0,7) | 1,0 % (0,7 à 2,6) | 14,5 % (14,1 à 16,0) | 1 %, 5 %, aucune |
+| Sans conseil, tirage du test, 12 exécutions | 0 % | 0,47 % | 14,5 % (14,3 à 14,6) | 1 %, 5 %, aucune |
+| Pas rejoués par seconde, moyenne des 8 (pire machine) | 44 (95) | 140 (192) | 239 (245) | aucune |
+| Profondeur maximale de rollback | 6 | 7 | 7 | 8 (fenêtre) |
+| Plus longue attente, au rythme réel, un tirage, sans conseil | 0 | 0,2 s | 0,6 s | aucune |
+| Plus longue attente comme en jeu, médiane de 20 tirages (max) | 0,3 s (0,3) | 0,6 s (1,2) | 1,0 s (2,1) | aucune |
+| Débit envoyé, pire machine, au rythme réel, sans en-têtes | 44 ko/s | 51 ko/s | 58 ko/s | 65,5 ko/s (64 Kio/s) |
+
+| Coût à 8, médiane de 30 exécutions (min à max) | Release | Limite |
+|---|---|---|
+| Rollback complet : 1 chargement, 8 sauvegardes, 9 pas | 12,8 µs (12,3 à 18,7) | 2 ms |
+| Image sans rollback | 1,7 µs (1,5 à 2,3) | 2 ms |
+
+Mesures dérangées : d'autres compilations tournaient sur le PC (charge de 30 à 100 %). Les durées sont donc plutôt gonflées ; les comptes ne dépendent presque pas de la charge.
+
+**Corrigé après relecture** : le ping des profils est une plage, car la gigue ne fait qu'ajouter. « Moyen » dépasse 150 ms en moyenne. Limites des mesures : pertes sans rafales, 56 liens identiques, pas de dérive d'horloge, un tirage par profil en CI (détail dans l'ADR 0016).
+
+**À savoir** : avec les en-têtes UDP (calcul, environ 940 messages par seconde), les trois profils passent les 64 Kio/s (environ 69, 75 et 82 Kio/s). La limite se juge aujourd'hui sans en-têtes (T5).
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Entrées des manches de test | Un pilote qui lit la partie et vise à atteindre la mort subite avec au moins 2 survivants, un seul fichier pour trois crates (`crates/sb_sim/tests/last_stand/round.rs`) | Entrées tirées sans regarder la partie : tout le monde tombe avant 20 s |
+| `FROZEN_LAST_STAND_RUN` | 4 manches entières (2, 3, 5 et 8 joueurs), plus 60 pas après la fin ; la manche à 8 est aussi `last_stand.sbr` | Une seule manche à 8 |
+| Taille de `last_stand.sbr` | 82 Ko (le pilote change souvent de touche) ; les deux tests qui abîment un fichier octet par octet gardent les trois petits fichiers | Un pilote plus calme, un fichier plus petit |
+| « Un rollback a traversé un événement » | Il charge un état d'avant, rejoue le pas et y revoit l'événement de la manche confirmée. Pour les coups, la charge, la parade et la projection, le test exige aussi au moins un premier passage faux, corrigé | Compter seulement les pas rejoués |
+| Maillages joués | 3 à 3 joueurs, 2 à 5, 1 à 8 : un seul maillage à 3 joueurs ne rejoue la fin de manche qu'une à quatre fois | Un seul maillage, test moins sûr |
+| Conducteur des tests de groupe | Quand tout attend la relance de GGRS (200 ms), il dort une image par tour au lieu de 1 ms : l'attente compte 12 appels comme en jeu, au lieu de 200. Limites inchangées | Garder 1 ms : 2 tirages sur 12 du profil « moyen » dépassaient 5 % pour cette seule raison |
+| Mesure au rythme réel | Test ignoré par défaut (plus d'une minute), à lancer à la main avant la soirée | Le lancer en CI |
+| Part d'attente (G1) | Appels bloqués, pas sautés sur conseil de GGRS et pas abandonnés, sur ce total plus les pas nouveaux. Un ancien relevé est marqué « * » | Garder les appels bloqués seuls : attente sous-estimée |
+| Joueur hors périmètre (S4) | `ping_fin` au-dessus de 150 ms dans au moins 2 parties comptées, confirmé par les relevés des autres ; un pic seul ne suffit pas | Ajouter un ping moyen au relevé |
+| S2 entre 1 % et 5 %, et S5 raté seul | S3 et S5 tranchent le premier ; le second se traite par les réglages, puis une soirée courte, avant de parler du plan B | À fixer par Tom et Hugo |
+| Coupure d'un joueur en test | Liens à 5 % de perte, 100 à 133 ms à sens unique ; instant choisi pour que des corrections arrivent après la coupure, et test raté si aucun rollback ne la traverse | Liens sans perte |
+| Limite de 2 ms | Sur la médiane, en release seulement ; 10e et 90e centiles affichés | Limite sur le 90e centile : instable en CI |
+| Soirée à 8 (`docs/playtests/soiree-8-last-stand.md`) | Valable avec au moins 3 parties comptées, les 8 relevés et 8 réponses écrites ; ordre des réglages à essayer avant le plan B ; question sur le lag posée en dernier | À fixer par Tom et Hugo |
+| Lecture des relevés | `scripts/dev/playtest-reports.sh`, un tableau de G1 à G6 | Lire les fichiers à la main |
+
+**Ne bloque plus la soirée** : `--room` lance Last Stand depuis les tâches 20 et 22, faites le même jour. Il manque l'essai Steam à 2 PC, puis à plus de 2.
+
+## 21 décembre 2026 : touches, côté Godot (spec 008, tâches 23 à 29), points codés au plus simple (H)
+
+Points que ni la spec 008 ni l'ADR 0020 ne tranchent :
+
+- **Noms des actions** (H) : GAUCHE, DROITE, HAUT, BAS, SAUTER, ACTION, DASH, PARER, PAUSE, DÉPLACEMENT, ZONE MORTE DU STICK. Tous les textes de la page sont provisoires.
+- **R et Y** (H) : réservées pour Recommencer, refusées à la capture avec une ligne, pour toutes les actions.
+- **TOUT RÉINITIALISER** (H) : un seul appui, sans demande de confirmation.
+- **Molette** : refusée (question H1 de l'ADR encore ouverte chez Hugo).
+- **Pause sur une touche des menus** (H) : elle ouvre le menu de partie ; dans ce menu, les flèches, Entrée, A, les clics gauche et droit gardent leur rôle de menu et ne le ferment pas. Échap et Start le ferment toujours.
+- **Capture** (H) : Échap au clavier et Start à la manette annulent quel que soit le périphérique de la capture (sur la ligne Pause : ils rendent la touche par défaut de ce périphérique). La barre d'aide est cachée pendant la capture.
+- **Voile de la page en partie** (H) : 93 % au lieu de 78 % sur la seule page TOUCHES, les plateformes traversaient le texte.
+- **Manette PlayStation** (H) : reconnue par son nom (« PS3 », « PS4 », « PS5 », « DualShock », « DualSense », « Sony », « PlayStation »), celui de la dernière manette utilisée.
+- **Pont sans affichage** : `keyboard_get_label_from_physical` n'existe pas en `--headless` (une erreur est écrite) : elle n'y est pas appelée, la lettre QWERTY de la position est rendue. Avec une fenêtre sur un clavier AZERTY, la position A rend « Q ».
+- **Langues** : le catalogue reste en français seul (T6) ; l'anglais et l'espagnol demandés par la tâche 25 ne sont pas écrits.
+- **Ligne abîmée** : après un titre de section illisible, les lignes suivantes sont ignorées jusqu'au prochain titre, pour ne pas tomber dans la section précédente.

@@ -2,8 +2,8 @@
 //! fichier texte par instance, un compteur par ligne (`nom valeur`), emplacements seulement,
 //! jamais d'identifiant Steam ni d'adresse. Sans Godot, donc testé avec `cargo test`.
 //!
-//! Format : quelques lignes du pont (`game`, `state`, `confirmed_steps`, et selon l'état
-//! `disconnected_slots`, `desync_step`, `failure`), puis le texte de `SessionCounters` tel quel
+//! Format : quelques lignes du pont (`game`, `state`, `confirmed_steps`, `skipped_steps`,
+//! `dropped_steps`, et selon l'état `disconnected_slots`, `desync_step`, `failure`), puis le texte de `SessionCounters` tel quel
 //! (`players`, `local_slot`, `new_steps`, ...). Si la session n'existe plus (panique), les lignes
 //! `players` et `local_slot` sont écrites par le pont à la place du bloc de compteurs, absent.
 //! La durée de la synchronisation n'est pas écrite : la session ne la mesure pas et le pont n'a
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use sb_net::SessionCounters;
 
-use crate::online_loop::OnlineStatus;
+use crate::online_loop::{OnlineStatus, UnplayedSteps};
 
 /// Ce que le pont sait de la partie au moment du relevé.
 #[derive(Clone, Debug)]
@@ -29,6 +29,8 @@ pub struct ReportInfo<'a> {
     pub disconnected: &'a [usize],
     /// Pas confirmés, ceux de l'enregistrement (ADR 0011).
     pub confirmed_steps: u32,
+    /// Pas dus et non joués, comptés par la boucle (absents des relevés d'avant le 21/12/2026).
+    pub unplayed: UnplayedSteps,
 }
 
 /// Mot de l'état, sans emplacement ni message.
@@ -102,6 +104,8 @@ pub fn render(info: &ReportInfo<'_>, counters: Option<&SessionCounters>) -> Stri
         OnlineStatus::Synchronizing | OnlineStatus::Running => {}
     }
     out.push_str(&format!("confirmed_steps {}\n", info.confirmed_steps));
+    out.push_str(&format!("skipped_steps {}\n", info.unplayed.skipped));
+    out.push_str(&format!("dropped_steps {}\n", info.unplayed.dropped));
     match counters {
         Some(counters) => out.push_str(&counters.to_string()),
         None => {
@@ -219,6 +223,10 @@ mod tests {
             status,
             disconnected,
             confirmed_steps: 300,
+            unplayed: UnplayedSteps {
+                skipped: 7,
+                dropped: 4,
+            },
         }
     }
 
@@ -226,7 +234,9 @@ mod tests {
     fn running_report_has_header_then_counters_verbatim() {
         let c = counters();
         let text = render(&info(&OnlineStatus::Running, &[]), Some(&c));
-        assert!(text.starts_with("game sandbox\nstate running\nconfirmed_steps 300\nplayers 3\n"));
+        assert!(text.starts_with(
+            "game sandbox\nstate running\nconfirmed_steps 300\nskipped_steps 7\ndropped_steps 4\nplayers 3\n"
+        ));
         assert!(text.ends_with(&c.to_string()));
         for line in text.lines() {
             let (name, value) = line.split_once(' ').expect("name value");
@@ -259,7 +269,9 @@ mod tests {
     fn without_a_session_the_bridge_writes_players_and_slot() {
         let failed = OnlineStatus::Failed("panique".to_owned());
         let text = render(&info(&failed, &[]), None);
-        assert!(text.ends_with("confirmed_steps 300\nplayers 3\nlocal_slot 1\n"));
+        assert!(text.ends_with(
+            "confirmed_steps 300\nskipped_steps 7\ndropped_steps 4\nplayers 3\nlocal_slot 1\n"
+        ));
     }
 
     #[test]

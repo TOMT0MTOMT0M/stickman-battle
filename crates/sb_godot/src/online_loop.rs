@@ -45,6 +45,17 @@ use crate::recording::Recording;
 use crate::smoothing::{Smoothing, Track, display_time};
 use crate::view::{Px, StepClock};
 
+/// Pas que l'horloge demandait et que la boucle n'a pas joués. La session ne les voit pas : ses
+/// compteurs ne connaissent que les appels à `advance`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnplayedSteps {
+    /// Passés sur conseil d'attente de GGRS.
+    pub skipped: u64,
+    /// Abandonnés dans l'image après un appel bloqué (fenêtre pleine), sans cet appel, que la
+    /// session compte dans `blocked_calls`.
+    pub dropped: u64,
+}
+
 /// Où en est la partie en ligne, sans type de GGRS.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OnlineStatus {
@@ -125,7 +136,11 @@ pub struct OnlineLoop<G: MiniGame + 'static> {
     keep: bool,
     /// Copie des pas confirmés, seulement si `keep`.
     confirmed: Vec<ConfirmedStep>,
+    /// Dernier pas confirmé, 0 avant le premier : ce qui s'est passé jusque-là ne changera plus.
+    confirmed_step: u32,
     replayed_total: u64,
+    /// Pas dus et non joués depuis le début de la partie (relevé, ADR 0016).
+    unplayed: UnplayedSteps,
     last_frame: OnlineFrame,
     /// Lit où sont les joueurs (affichage seulement) ; sans lui, aucun lissage.
     probe: Option<fn(&G) -> Vec<Track>>,
@@ -167,7 +182,9 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             recording: None,
             keep: false,
             confirmed: Vec::new(),
+            confirmed_step: 0,
             replayed_total: 0,
+            unplayed: UnplayedSteps::default(),
             last_frame: OnlineFrame::default(),
             probe: None,
             smoothing: Smoothing::default(),
@@ -285,6 +302,16 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         &self.confirmed
     }
 
+    /// Dernier pas confirmé, 0 avant le premier.
+    pub fn confirmed_step(&self) -> u32 {
+        self.confirmed_step
+    }
+
+    /// Pas dus et non joués depuis le début de la partie.
+    pub fn unplayed(&self) -> UnplayedSteps {
+        self.unplayed
+    }
+
     /// Pas rejoués depuis le début de la partie, toutes images confondues.
     pub fn replayed_total(&self) -> u64 {
         self.replayed_total
@@ -330,13 +357,14 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         } else {
             self.clock.push(dt)
         };
-        for _ in 0..due {
+        for done in 0..due {
             if self.status.is_final() || self.status == OnlineStatus::Synchronizing {
                 break;
             }
             if self.skip_left > 0 {
                 self.skip_left -= 1;
                 frame.skipped += 1;
+                self.unplayed.skipped += 1;
                 continue;
             }
             let fresh = self.read(&mut next_input)?;
@@ -380,6 +408,10 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                     // Sans pas nouveau (fenêtre pleine, ou fin), un autre appel serait la même
                     // image : le retard est abandonné, comme en boucle locale.
                     if !advance.new_step {
+                        // Fin de la partie : ces pas ne sont dus à personne.
+                        if !self.status.is_final() {
+                            self.unplayed.dropped += u64::from(due - done - 1);
+                        }
                         break;
                     }
                 }
@@ -421,6 +453,9 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     /// Donne les pas confirmés pris à l'enregistrement (ils sont jetés s'il n'y en a pas), et
     /// à la copie des tests. Appelé avant tout ce qui peut arrêter l'image : pas de trou.
     fn record(&mut self, steps: Vec<ConfirmedStep>) {
+        if let Some(last) = steps.last() {
+            self.confirmed_step = last.step;
+        }
         if let Some(recording) = self.recording.as_mut() {
             for step in &steps {
                 recording.record(step.step, &step.inputs, step.checksum);
@@ -454,20 +489,19 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     /// (et le pas) d'un état final.
     fn refresh(&mut self, error: Option<NetError>) -> Result<(), StepError> {
         let players = self.players;
-        let (status, ping, group, missing) = self.guarded(|session| {
+        let (status, ping, group, stopped) = self.guarded(|session| {
             let group = (players >= online_texts::GROUP_MIN_PLAYERS)
                 .then(|| group_view_of(session, players));
             (
                 session.status(),
                 session.ping_ms(),
                 group,
-                session.sync_progress().missing,
+                session.failure().cloned(),
             )
         })?;
-        // `poll` arrête la session sur l'échéance de synchronisation sans rendre d'erreur : le
-        // passage de `Synchronizing` à `Failed` d'un groupe, c'est elle, avec les manquants.
-        let timed_out = self.status == OnlineStatus::Synchronizing
-            && players >= online_texts::GROUP_MIN_PLAYERS;
+        // `poll` arrête la session (échéance de synchronisation, autre partie) sans rendre
+        // d'erreur : la session la garde.
+        let error = error.or(stopped);
         self.ping = ping;
         self.group = group;
         self.status = match status {
@@ -480,9 +514,6 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             },
             SessionStatus::Failed => OnlineStatus::Failed(match error {
                 Some(e) => online_texts::net_error_text_for(&e, players),
-                None if timed_out => {
-                    online_texts::net_error_text_for(&NetError::SyncTimeout { missing }, players)
-                }
                 None => "la session est arrêtée".to_owned(),
             }),
             other => convert(other),
@@ -1006,6 +1037,64 @@ mod tests {
         assert!(pair.loops[0].waiting());
     }
 
+    // ADR 0016 : tout pas dû est joué, bloqué, passé ou abandonné, et le relevé les compte tous.
+    #[test]
+    fn every_due_step_is_played_blocked_skipped_or_dropped() {
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        pair.run(30);
+        let played = |pair: &Pair<Game>| {
+            let c = pair.loops[0].counters().unwrap();
+            (c.new_steps, c.blocked_calls)
+        };
+        let alone = |pair: &mut Pair<Game>, steps: f64| {
+            pair.tour_dt([true, false], [steps * STEP, 0.0])[0]
+                .take()
+                .unwrap()
+                .unwrap()
+        };
+        // Un conseil de 3 pas dans une image de 4 : 3 passés, 1 joué, aucun abandonné.
+        let (start, before) = (pair.loops[0].unplayed(), played(&pair));
+        pair.loops[0].give_skip_advice(3);
+        let frame = alone(&mut pair, 4.0);
+        assert_eq!((frame.skipped, frame.new_steps), (3, 1));
+        let after = pair.loops[0].unplayed();
+        assert_eq!(
+            (after.skipped, after.dropped),
+            (start.skipped + 3, start.dropped)
+        );
+        assert_eq!(played(&pair), (before.0 + 1, before.1));
+
+        // Le lien coupé, la fenêtre se remplit.
+        pair.link.set_cut(Cut::Both);
+        for _ in 0..40 {
+            alone(&mut pair, 1.0);
+        }
+        assert!(pair.loops[0].waiting());
+        assert_eq!(
+            pair.loops[0].unplayed().dropped,
+            start.dropped,
+            "one due step a frame"
+        );
+        // Image de 4 pas, fenêtre pleine : 1 appel bloqué, 3 pas abandonnés.
+        let (full, before) = (pair.loops[0].unplayed(), played(&pair));
+        assert_eq!(alone(&mut pair, 4.0).new_steps, 0);
+        let after = pair.loops[0].unplayed();
+        assert_eq!(
+            (after.skipped, after.dropped),
+            (full.skipped, full.dropped + 3)
+        );
+        assert_eq!(played(&pair), (before.0, before.1 + 1));
+        // Conseil et fenêtre pleine dans la même image : 2 passés, 1 bloqué, 1 abandonné.
+        pair.loops[0].give_skip_advice(2);
+        alone(&mut pair, 4.0);
+        let after = pair.loops[0].unplayed();
+        assert_eq!(
+            (after.skipped, after.dropped),
+            (full.skipped + 2, full.dropped + 4)
+        );
+        assert_eq!(played(&pair), (before.0, before.1 + 2));
+    }
+
     #[test]
     fn the_clock_gives_fixed_steps_and_catches_up_five_at_most() {
         let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
@@ -1223,8 +1312,12 @@ mod tests {
         assert_eq!(pair.loops[0].ping_ms(), None);
         assert_eq!(online_texts::ping_text(None), "Ping : —");
         // GGRS ne rend rien pendant la première seconde : on attend le temps réel nécessaire.
-        pair.run_until("a ping measure", |p| {
-            p.loops.iter().all(|l| l.ping_ms().is_some())
+        // Une image retardée par une machine chargée gonfle une mesure, pas les suivantes : on
+        // attend une mesure sous 50 ms, ce qu'un lien sans retard finit toujours par donner.
+        pair.run_until("a ping measure without delay on the memory link", |p| {
+            p.loops
+                .iter()
+                .all(|l| l.ping_ms().is_some_and(|ping| ping < 50))
         });
         for (slot, looped) in pair.loops.iter_mut().enumerate() {
             let from_session = looped.session_mut().unwrap().ping_ms();
@@ -1234,7 +1327,6 @@ mod tests {
             let text = &hud.ping;
             assert!(text.starts_with("Ping : ") && text.contains("ms"), "{text}");
             assert!(hud.warning.is_none(), "memory transport: far under 150 ms");
-            assert!(ping.unwrap() < 50, "no delay on the memory link");
         }
         // Fin du duel : le ping redevient `None`, et le texte « — ».
         pair.link.set_cut(Cut::Both);

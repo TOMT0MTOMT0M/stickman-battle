@@ -40,8 +40,9 @@ use std::net::{SocketAddr, UdpSocket};
 
 use ggrs::{Message, NonBlockingSocket};
 
+use super::card::{CardGate, FAREWELLS, Incoming, MatchCard, MatchCheck};
+use super::wire::TransportStats;
 pub use super::wire::{MAX_PACKET, MAX_PACKETS_PER_RECEIVE};
-use super::wire::{TransportStats, decode, encode};
 use crate::PeerId;
 
 /// What a UDP socket did since it was created: the counters shared by every transport.
@@ -59,6 +60,8 @@ pub struct UdpPeerSocket {
     /// Reused serialization buffer.
     out: Vec<u8>,
     stats: UdpStats,
+    /// The match of a group; none for a duel.
+    gate: CardGate,
 }
 
 impl UdpPeerSocket {
@@ -75,7 +78,15 @@ impl UdpPeerSocket {
             buffer: vec![0; MAX_PACKET + 1].into_boxed_slice(),
             out: Vec::with_capacity(MAX_PACKET),
             stats: UdpStats::default(),
+            gate: CardGate::default(),
         })
+    }
+
+    /// Plays only with peers of the match `card` (`transport::card`): a handshake message with
+    /// another card, or none, never reaches the session. Give what it returns to
+    /// `Session::watch_match`. Never called for a duel, whose packets do not change.
+    pub fn require_card(&mut self, card: MatchCard) -> MatchCheck {
+        self.gate.require(card)
     }
 
     /// Adds `peer`, reached at `address`, to the table. Errors (`InvalidInput`): `address` is
@@ -138,7 +149,7 @@ impl NonBlockingSocket<PeerId> for UdpPeerSocket {
             self.stats.unknown_peer += 1;
             return;
         };
-        if !encode(msg, &mut self.out) {
+        if !self.gate.encode(msg, &mut self.out) {
             self.stats.too_large += 1;
             return;
         }
@@ -165,13 +176,26 @@ impl NonBlockingSocket<PeerId> for UdpPeerSocket {
             };
             // Longer than `MAX_PACKET`, up to the buffer: unreadable. On Linux, longer datagrams
             // are truncated to the buffer and land here too (on Windows, a receive error above).
-            let message = self.buffer.get(..length).and_then(decode);
-            match message {
-                Some(message) => {
+            let read = self
+                .buffer
+                .get(..length)
+                .map_or(Incoming::Unreadable, |packet| self.gate.read(peer, packet));
+            match read {
+                Incoming::Message(message) => {
                     self.stats.received += 1;
                     received.push((peer, message));
                 }
-                None => self.stats.unreadable += 1,
+                Incoming::Unreadable => self.stats.unreadable += 1,
+                Incoming::SameMatch => {}
+                Incoming::Refused => self.stats.other_match += 1,
+                Incoming::RefusedNow => {
+                    self.stats.other_match += 1;
+                    let farewell = self.gate.farewell();
+                    for _ in 0..FAREWELLS {
+                        // Une erreur vaut un paquet perdu : l'autre bout a son échéance.
+                        let _ = self.socket.send_to(&farewell, source);
+                    }
+                }
             }
         }
         received
@@ -181,6 +205,7 @@ impl NonBlockingSocket<PeerId> for UdpPeerSocket {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transport::wire::decode;
     use crate::transport::wire::tests::{bad_packets, input_bytes, message};
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddrV6};
     use std::time::{Duration, Instant};

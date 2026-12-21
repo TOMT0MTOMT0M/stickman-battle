@@ -138,3 +138,9 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 135 | 21 décembre 2026 | décision (ADR 0020) | Réglages et remappage des touches. Accepté par Tom pour les touches ; couleurs et traits épais encore ouverts. Questions H1 à H6. |
 | 136 | 21 décembre 2026 | docs | Ajout des PR 115 à 133 à cette liste. |
 | 138 | 21 décembre 2026 | menus (menu Échap) | Spec 008 : pause hors ligne, partie qui continue en ligne, confirmation avant de quitter. |
+| 137 | 21 décembre 2026 | **règles** (bot remplaçant, spec) | Spec 013 et ADR 0021 (Proposé) : un bot reprend le stickman d'un joueur qui part. Rien n'est codé dans le jeu. Questions 26 à 29 du PDF. |
+| 139 | 21 décembre 2026 | affichage (Last Stand) | Spec 006 tâches 18 et 19 : poses des coups, de la charge, de la parade, de l'accroche et de l'élimination. Questions 17, 20 et 21 du PDF. |
+| 140 | 21 décembre 2026 | réseau (essai) | Spec 013 tâche 1 : essai du remplacement par un bot, dans un test seulement. |
+| 141 | 21 décembre 2026 | réseau (mesures) | Spec 006 tâches 21, 23 et 24 : Last Stand à 8 sous rollback, mesures, feuille de route de la soirée de test. ADR 0016 à relire avant la soirée. |
+| 142 | 21 décembre 2026 | menus (touches) | Spec 008 tâches 22 à 29 : page des touches, échange automatique, zone morte. Questions 18, 23 et 24 du PDF. |
+| 143 | 21 décembre 2026 | **réseau** (Last Stand en ligne) | Spec 006 tâches 20 et 22 : Last Stand en ligne de 2 à 8, refus d'une partie différente. Réunit aussi les PR 137, 140, 141 et 142. |

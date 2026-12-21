@@ -18,6 +18,8 @@ const LIST := {
 	&"options": "res://menus/screens/options_screen.tscn",
 	&"options_sound": "res://menus/screens/options_sound_screen.tscn",
 	&"options_image": "res://menus/screens/options_image_screen.tscn",
+	# Task 28: the key bindings (ADR 0020).
+	&"options_controls": "res://menus/screens/controls_screen.tscn",
 	# Tasks 8 and 19: opened by MenuRoot over a running game (Escape or Start).
 	&"in_game": "res://menus/screens/in_game_screen.tscn",
 	# Task 19: asked by the in-game menu before leaving a game (Hugo, answer 59).

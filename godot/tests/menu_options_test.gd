@@ -8,6 +8,7 @@ extends SceneTree
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const MenuStack := preload("res://menus/menu_stack.gd")
+const Touches := preload("res://touches.gd")
 const TEST_PATH := "user://settings_options_test.cfg"
 const BASE := Vector2(1920.0, 1080.0)
 
@@ -36,6 +37,7 @@ func _init() -> void:
 
 	_defaults_and_buses()
 	_bounds_and_files()
+	_keys_in_the_file()
 	_launch_arguments_and_resolutions()
 	_fps_and_vsync_are_applied()
 	_arguments_win_and_are_never_saved()
@@ -47,7 +49,7 @@ func _init() -> void:
 	DirAccess.remove_absolute(TEST_PATH)
 	_check(FileAccess.get_modified_time(settings.DEFAULT_PATH) == real_time and FileAccess.file_exists(settings.DEFAULT_PATH) == real_exists,
 			"the real settings file was not touched")
-	_check(sections_done == 9, "every part of the test ran to its end (%d of 9)" % sections_done)
+	_check(sections_done == 10, "every part of the test ran to its end (%d of 10)" % sections_done)
 	if failures == 0:
 		print("menu options ok")
 	quit(1 if failures > 0 else 0)
@@ -165,6 +167,98 @@ func _bounds_and_files() -> void:
 	settings.load_file()
 	_check(settings.get_value(&"volume_music") == 100, "reset_all: the file holds the defaults")
 	sections_done += 1
+
+
+## ADR 0020 (spec 008, task 24): the keys, the move and the dead zone in the same file.
+func _keys_in_the_file() -> void:
+	settings.reset_values()
+	DirAccess.remove_absolute(TEST_PATH)
+	var defaults_kb: Dictionary = Touches.defaults("keyboard")
+	var defaults_pad: Dictionary = Touches.defaults("gamepad")
+	_check(settings.bindings("keyboard") == defaults_kb and settings.bindings("gamepad") == defaults_pad
+			and settings.move() == "left_stick" and settings.dead_zone() == 25, "controls start at their defaults")
+	# A file from before the keys, without a version: sound and image are kept, keys are default.
+	_write("[sound]\nmusic=40\n[image]\nvsync=false\n")
+	settings.load_file()
+	_check(settings.get_value(&"volume_music") == 40 and not settings.get_value(&"vsync")
+			and settings.bindings("keyboard") == defaults_kb and settings.dead_zone() == 25, "an old file keeps sound and image")
+	# Set, save, forget, read.
+	var told: Array = []
+	var listen := func(key): told.append(key)
+	settings.changed.connect(listen)
+	_check(settings.set_binding("keyboard", &"jump", "key:69")["ok"], "jump on E")
+	_check(settings.set_binding("gamepad", &"parry", "button:0")["other"] == &"jump", "parry takes A from jump")
+	settings.set_move("dpad")
+	settings.set_dead_zone(40)
+	settings.changed.disconnect(listen)
+	_check(told == [&"bindings", &"bindings", &"move", &"dead_zone"], "each change is told: %s" % [told])
+	var written := FileAccess.get_file_as_string(TEST_PATH)
+	_check(settings.looks_valid(written), "the keys are written as readable lines: %s" % written)
+	for part in ["[file]", "version=1", "[keyboard]", "jump=\"key:69\"", "[gamepad]", "move=\"dpad\"", "dead_zone=40"]:
+		_check(written.contains(part), "the file holds %s" % part)
+	settings.reset_values()
+	settings.load_file()
+	_check(settings.binding_of("keyboard", &"jump") == "key:69" and settings.binding_of("gamepad", &"parry") == "button:0"
+			and settings.binding_of("gamepad", &"jump") == "button:1" and settings.move() == "dpad"
+			and settings.dead_zone() == 40, "keys, move and dead zone are read back")
+	# One damaged line loses only itself.
+	_write(written.replace("jump=\"key:69\"", "jump=\"key:69").replace("music=100", "music=40"))
+	settings.reset_values()
+	settings.load_file()
+	_check(settings.binding_of("keyboard", &"jump") == "key:32" and settings.get_value(&"volume_music") == 40
+			and settings.binding_of("gamepad", &"parry") == "button:0" and settings.dead_zone() == 40,
+			"one damaged line loses only itself")
+	# A damaged section title loses its section, not the one above.
+	_write(written.replace("[gamepad]", "[gamepad"))
+	settings.reset_values()
+	settings.load_file()
+	_check(settings.binding_of("keyboard", &"jump") == "key:69" and settings.bindings("gamepad") == defaults_pad,
+			"a damaged title does not pour its lines into the section above")
+	# Bad values: repaired one by one.
+	_write("[keyboard]\njump=\"key:4194332\"\naction=12\nparry=\"key:71\"\n[gamepad]\nmove=\"right_stick\"\ndead_zone=90\n")
+	settings.load_file()
+	_check(settings.binding_of("keyboard", &"jump") == "key:32" and settings.binding_of("keyboard", &"action") == "mouse:1"
+			and settings.binding_of("keyboard", &"parry") == "key:71" and settings.move() == "left_stick"
+			and settings.dead_zone() == 25, "bad key values are repaired, the good one stays")
+	# Binary content: the defaults, no crash.
+	var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	file.store_string("[keyboard]\njump=\"key:69\"\n")
+	file.store_buffer(PackedByteArray([0, 1, 255]))
+	file.close()
+	settings.load_file()
+	_check(settings.bindings("keyboard") == defaults_kb, "binary content: the defaults")
+	# A BOM, an accent in a hand-written comment (UTF-8 or not): nothing is lost.
+	var accents := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	accents.store_buffer(PackedByteArray([0xEF, 0xBB, 0xBF]))
+	accents.store_string("; réglé à la main\n[sound]\n; ")
+	accents.store_buffer(PackedByteArray([0xE9, 0xFF]))
+	accents.store_string("\nmusic=40\n[keyboard]\njump=\"key:69\"\n")
+	accents.close()
+	settings.reset_values()
+	settings.load_file()
+	_check(settings.get_value(&"volume_music") == 40 and settings.binding_of("keyboard", &"jump") == "key:69",
+			"a BOM and accents lose nothing")
+	# The options list's reset leaves the keys; the page's reset brings them back.
+	settings.set_binding("keyboard", &"jump", "key:69")
+	settings.set_dead_zone(30)
+	settings.set_value(&"volume_music", 30)
+	settings.reset_all()
+	_check(settings.binding_of("keyboard", &"jump") == "key:69" and settings.dead_zone() == 30
+			and settings.get_value(&"volume_music") == 100, "reset_all does not touch the keys")
+	settings.load_file()
+	_check(settings.binding_of("keyboard", &"jump") == "key:69", "and the file keeps them")
+	settings.set_value(&"volume_music", 30)
+	settings.reset_controls()
+	_check(settings.bindings("keyboard") == defaults_kb and settings.dead_zone() == 25 and settings.move() == "left_stick"
+			and settings.get_value(&"volume_music") == 30, "reset_controls: the keys only")
+	settings.reset_all()
+	sections_done += 1
+
+
+func _write(text: String) -> void:
+	var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
 
 
 func _launch_arguments_and_resolutions() -> void:
@@ -394,9 +488,12 @@ func _pages_with_three_devices() -> void:
 	var hub: Control = stack.top()
 	_check(hub.get_node_or_null("Veil") == null, "no veil without a game")
 	_check(_focus() == hub.get_node("List/Sound"), "the first rubrique has the focus")
-	# Down, Down: Image, Reset; the edge of the list follows MenuStack.WRAP_FOCUS (true: it wraps).
+	# Down three times: Image, Controls, Reset; the edge of the list follows MenuStack.WRAP_FOCUS
+	# (true: it wraps).
 	await _key(KEY_DOWN)
 	_check(_focus() == hub.get_node("List/Image"), "Down: the image rubrique")
+	await _key(KEY_DOWN)
+	_check(_focus() == hub.get_node("List/Controls"), "Down: the controls rubrique")
 	await _key(KEY_DOWN)
 	_check(_focus() == hub.get_node("List/Reset"), "Down: reset")
 	await _key(KEY_DOWN)

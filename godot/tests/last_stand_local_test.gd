@@ -3,7 +3,8 @@ extends SceneTree
 ## revient au bac à sable. Au Last Stand : cadre fixe de 1 676 x 943 px au zoom 110/96, plateforme
 ## et bande annoncée lues dans la vue à chaque image, huit couleurs de l'ADR 0005, un joueur
 ## éliminé n'est plus dessiné, temps puis « MORT SUBITE » au HUD, F2 refusé, F5 écrit un replay
-## qui passe `replay-check` et F6 le rejoue. Aucun son du Sabre ne part. Aucun calcul ici : tout est
+## qui passe `replay-check` et F6 le rejoue. Sons provisoires : éliminations, rétrécissements, mort
+## subite et coup ; aucun son propre au Sabre. Aucun calcul ici : tout est
 ## lu dans SimDisplay. Tourne dans un dossier de replays à ce test.
 
 const STEP := 1.0 / 60.0
@@ -204,12 +205,34 @@ func _run() -> void:
 	_check(hud["clock"] == "MORT SUBITE" and hud["sudden_death"], "sudden death: %s" % hud)
 	_check(hud["in_play"] == "2 joueurs en jeu", "two survivors: %s" % hud)
 
-	# Aucun son du Sabre n'est parti pendant tout cela.
-	for key in [&"touche", &"parade", &"coup", &"parade_ratee", &"etourdi", &"choc", &"ding",
-			&"elimination", &"fin_de_manche", &"refus"]:
+	# Personne n'a frappé : ni coup, ni touche, ni parade, ni son propre au Sabre.
+	for key in [&"touche", &"parade", &"refus", &"fin_de_manche"]:
 		_check(not main.launches.has(key), "no %s sound: %s" % [key, main.launches])
-	_check(main._hit_sounds_played == 0 and main._round_start_sounds_played == 0
-			and main._elimination_sounds_played == 0, "no sabre sound counter moved")
+	for key in [&"coup", &"parade_ratee", &"etourdi", &"choc", &"victoire", &"voice:ko",
+			&"voice:prets", &"voice:partez", &"voice:victoire"]:
+		_check(main._sounds.played[key] == 0, "no %s sound: %s" % [key, main._sounds.played])
+	_check(main._hit_sounds_played == 0 and main._round_start_sounds_played == 0,
+			"no sabre sound counter moved")
+	# Sons provisoires de la manche. Annonces : une avant F5, une dans la relecture, cinq dans la
+	# manche neuve jusqu'à 70 s. Six joueurs immobiles sont tombés (un son par image).
+	_check(main._sounds.played[&"retrecissement"] == 7,
+			"one sound per announced shrink: %d" % main._sounds.played[&"retrecissement"])
+	_check(main._sounds.played[&"voice:mort_subite"] == 1, "the sudden death is announced once")
+	_check(main._elimination_sounds_played >= 1 and main._elimination_sounds_played <= 6
+			and main.launches.get(&"elimination", 0) == main._elimination_sounds_played,
+			"the eliminations are heard: %d" % main._elimination_sounds_played)
+
+	# Un coup de J1 : un son, au moment où il touche, et pas un de plus pendant la récupération.
+	_key(KEY_F8)
+	_key(KEY_F8)
+	_check(sim.game_id() == 2, "a new last stand")
+	sim.test_set_input(0, 0, 0, 0)
+	sim.test_set_action(2)
+	for i in 40:
+		await _frame(main)
+		sim.test_set_action(0)
+	sim.test_clear_input()
+	_check(main._sounds.played[&"coup"] == 1, "one strike, one sound: %d" % main._sounds.played[&"coup"])
 
 	# Un joueur éliminé n'est plus dessiné : le joueur 1 marche hors de la plateforme.
 	_key(KEY_F8)

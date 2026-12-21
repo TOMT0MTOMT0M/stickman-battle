@@ -31,6 +31,8 @@ const SOUNDS := {
 	&"pas": {"files": ["res://sons/pas_1.wav", "res://sons/pas_2.wav", "res://sons/pas_3.wav"],
 			"poly": 8, "pitch": true, "db": -4.0},
 	&"victoire": {"files": ["res://sons/victoire.wav"], "poly": 2},
+	# Last Stand, annonce d'un rétrécissement : provisoire, le décompte n'a pas d'autre usage (H).
+	&"retrecissement": {"files": ["res://sons/decompte.wav"], "poly": 2},
 }
 ## Annonces : clé -> début du nom de fichier (`annonce_<nom>_<langue>.wav`).
 const VOICES := {

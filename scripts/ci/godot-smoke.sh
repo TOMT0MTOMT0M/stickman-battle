@@ -39,10 +39,31 @@ run_expecting_panic() {
   ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE 'the simulation panicked|^ERROR: \[panic .*sandbox\.rs'
 }
 
+# Deux hôtes qui lancent deux jeux différents : chacun écrit une ligne ERROR attendue, le refus de
+# la poignée de main. Exactement deux, et aucune autre ligne ERROR ou WARNING.
+run_expecting_two_refusals() {
+  local out status refusal='^ERROR: sb_godot: the online game stopped: .*Lancez le même jeu'
+  out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
+  status=$?
+  printf '%s\n' "$out"
+  [ "$status" -eq 0 ] || return 1
+  [ "$(grep -c "$refusal" <<< "$out")" -eq 2 ] || return 1
+  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qv "$refusal"
+}
+
 run --script res://tests/bridge_smoke.gd || exit 1
 run --script res://tests/display_smoke.gd || exit 1
 run --quit-after 10 || exit 1
 run --script res://tests/input_reader_test.gd || exit 1
+# Règles des touches en fonctions pures (ADR 0020, spec 008, tâche 23).
+run --script res://tests/touches_test.gd || exit 1
+run --script res://tests/nom_touche_test.gd || exit 1
+# Capture d'une touche (spec 008, tâche 27).
+run --script res://tests/key_capture_test.gd || exit 1
+# Page TOUCHES (spec 008, tâches 28 et 29).
+run --script res://tests/controls_screen_test.gd || exit 1
+# Touches et Pause dans une partie (spec 008, tâche 26).
+run --script res://tests/controls_game_test.gd || exit 1
 run --script res://tests/skeleton_test.gd || exit 1
 run --script res://tests/anim_kit_test.gd || exit 1
 run --script res://tests/game_loop_test.gd || exit 1
@@ -63,6 +84,18 @@ run --script res://tests/duel_steam_test.gd || exit 1
 export -f run
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/duel_udp_test.gd || {
   echo "duel_udp_test.gd failed or timed out" >&2
+  exit 1
+}
+# Groupes en UDP dans un seul processus (spec 006, tâches 20 et 22), quelques secondes chacun :
+# 3 hôtes, avec les refus d'arguments et d'une autre partie, puis 8 hôtes à Last Stand, avec
+# relevés et replays.
+export -f run_expecting_two_refusals
+timeout -k 10 180 bash -c 'run_expecting_two_refusals "$@"' _ --script res://tests/room_udp_test.gd || {
+  echo "room_udp_test.gd failed or timed out" >&2
+  exit 1
+}
+timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/room_udp_8_test.gd || {
+  echo "room_udp_8_test.gd failed or timed out" >&2
   exit 1
 }
 # Menus (spec 008, réponse de Tom à la question T2). Sans affichage. Aucune clé de texte ne

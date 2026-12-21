@@ -75,6 +75,11 @@ pub fn in_game(status: SessionStatus) -> bool {
     )
 }
 
+/// What a probe reads in a game right after a step, one bit per flag: the test that sets the
+/// probe gives them their meaning. Wide enough for an event per player of a group of 8
+/// (`common/last_stand.rs`).
+pub type Flags = u128;
+
 /// What a game under a session computed, step by step.
 #[derive(Clone, Debug, Default)]
 pub struct StepLog {
@@ -86,7 +91,7 @@ pub struct StepLog {
     pub simulated: usize,
     /// Reads flags in the game after each simulated step (`Pass::flags`), when set. The game is
     /// given as `&dyn Any`: the test that sets it knows its type (the sabre for spec 005).
-    pub probe: Option<fn(&dyn Any) -> u8>,
+    pub probe: Option<fn(&dyn Any) -> Flags>,
     /// Every simulated step in order, first passes and replays: what `rollbacks` reads.
     pub passes: Vec<Pass>,
 }
@@ -96,7 +101,7 @@ pub struct StepLog {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pass {
     pub step: u32,
-    pub flags: u8,
+    pub flags: Flags,
 }
 
 /// A rollback as the log saw it: after the first pass of a later step, the steps `from` to
@@ -106,7 +111,7 @@ pub struct Pass {
 pub struct Replayed {
     pub from: u32,
     pub to: u32,
-    pub flags: Vec<u8>,
+    pub flags: Vec<Flags>,
 }
 
 impl StepLog {
@@ -138,7 +143,7 @@ impl StepLog {
     }
 
     /// What the probe read after the last pass of each step: `last_flags()[i]` for step `i + 1`.
-    pub fn last_flags(&self) -> Vec<u8> {
+    pub fn last_flags(&self) -> Vec<Flags> {
         let mut flags = vec![0; self.last.len()];
         for pass in &self.passes {
             flags[pass.step as usize - 1] = pass.flags;

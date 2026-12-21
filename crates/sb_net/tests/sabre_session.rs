@@ -53,7 +53,7 @@ mod common;
 use std::any::Any;
 use std::time::{Duration, Instant};
 
-use common::duel::{Behaviour, Duel, Logged, StepLog};
+use common::duel::{Behaviour, Duel, Flags, Logged, StepLog};
 use common::sync::{SyncSettings, assert_not_idle, delayed, run_sync_test, straight_sums};
 use common::{DRAWN_SEED, DRAWN_STEPS, Draw, draw_input, drawn_inputs};
 use sb_net::transport::memory::LinkSettings;
@@ -115,16 +115,16 @@ const REACH_MARGIN_PX: i32 = 4;
 
 /// Flags of `sabre_probe`, read in the game right after a step.
 /// A fighter was touched at this step (`hit_at`).
-const TOUCH: u8 = 1;
+const TOUCH: Flags = 1;
 /// A fighter is invincible (`invincible_left` > 0).
-const INVINCIBLE: u8 = 2;
+const INVINCIBLE: Flags = 2;
 /// A fighter parried at this step (`parried_at`).
-const PARRIED: u8 = 4;
+const PARRIED: Flags = 4;
 /// The fighters clashed at this step (`clashed_at`).
-const CLASH: u8 = 8;
+const CLASH: Flags = 8;
 
 /// What the probe reads in `game`, right after its last step.
-fn flags(game: &Sabre) -> u8 {
+fn flags(game: &Sabre) -> Flags {
     let t = game.step();
     let mut flags = 0;
     for slot in 0..PLAYERS {
@@ -146,7 +146,7 @@ fn flags(game: &Sabre) -> u8 {
 }
 
 /// The probe of the logs (`StepLog::probe`): `flags` of the sabre under the session.
-fn sabre_probe(game: &dyn Any) -> u8 {
+fn sabre_probe(game: &dyn Any) -> Flags {
     flags(
         game.downcast_ref::<Sabre>()
             .expect("the game under the session is the sabre"),
@@ -231,7 +231,7 @@ fn launches_attack(before: &FighterView, after: &FighterView, input: &StepInput,
 
 /// Plays a new sabre game straight through with `received`, the inputs as the game receives
 /// them, and reads its views after each step. Also returns `flags` after each step.
-fn seen(received: &[Vec<StepInput>]) -> (Seen, Vec<u8>) {
+fn seen(received: &[Vec<StepInput>]) -> (Seen, Vec<Flags>) {
     let mut game = Sabre::new(PLAYERS, GAME_SEED);
     let mut seen = Seen::default();
     let mut all_flags = Vec::with_capacity(received.len());
@@ -301,7 +301,7 @@ struct Crossed {
 }
 
 /// Reads the rollbacks of `log` (`StepLog::rollbacks`), against `truth`.
-fn crossed(log: &StepLog, truth: &[u8]) -> Crossed {
+fn crossed(log: &StepLog, truth: &[Flags]) -> Crossed {
     let mut first = vec![None; log.last.len()];
     for pass in &log.passes {
         first[pass.step as usize - 1].get_or_insert(pass.flags);
@@ -339,7 +339,7 @@ fn crossed(log: &StepLog, truth: &[u8]) -> Crossed {
 
 /// The probe flags at the last pass of the first `truth.len()` steps of `log` are those of the
 /// confirmed game.
-fn assert_last_flags(log: &StepLog, truth: &[u8], context: &str) {
+fn assert_last_flags(log: &StepLog, truth: &[Flags], context: &str) {
     let last = log.last_flags();
     let first_wrong = last.iter().zip(truth).position(|(a, b)| a != b);
     assert!(last.len() >= truth.len(), "{context}");

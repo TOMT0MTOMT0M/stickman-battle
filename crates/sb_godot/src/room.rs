@@ -1,7 +1,14 @@
-//! Lancement d'un groupe de 2 à 8 joueurs en ligne depuis la ligne de commande, avec le bac à
-//! sable comme jeu (spec 006, critère 37, tâche 20). Le Roi de la plateforme n'existe pas encore :
-//! le bac à sable sert de jeu d'essai, avec les réglages de groupe (`SessionSettings::group`).
-//! Godot lit les arguments et les passe tels quels ; tout ce qui décide est ici.
+//! Lancement d'un groupe de 2 à 8 joueurs en ligne depuis la ligne de commande (spec 006, critère
+//! 37, tâche 20), avec les réglages de groupe (`SessionSettings::group`). Godot lit les arguments
+//! et les passe tels quels ; tout ce qui décide est ici.
+//!
+//! Le jeu est Last Stand. `--room-game=sandbox` lance le bac à sable à la place, pour les tests et
+//! les mesures (H) ; `--room-game=last-stand` dit le défaut en toutes lettres.
+//!
+//! Tous les joueurs doivent jouer à la même partie : chaque socket exige la carte de la partie
+//! (`room_card` : jeu, version des règles, nombre de joueurs, graine). Une machine qui diffère est
+//! refusée pendant la poignée de main, avant le premier pas, avec un texte qui dit en quoi
+//! (`online_texts::net_error_text_for`).
 //!
 //! - UDP, boucle locale seulement : `--room=udp --slot=<n> --local=<ip:port>
 //!   --peers=<ip:port>,<ip:port>,...`. `--peers` liste **les adresses de tous les joueurs**, la
@@ -19,28 +26,51 @@
 
 use std::net::SocketAddr;
 
+use sb_net::transport::card::MatchCard;
 use sb_net::transport::pairing::{PairingError, RoomPairing, parse_id_file, parse_id_list};
 use sb_net::transport::udp::UdpPeerSocket;
 use sb_net::{PeerId, Session, SessionSettings};
 use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header};
-use sb_sim::{ArenaId, MAX_PLAYERS};
+use sb_sim::{ArenaId, MAX_PLAYERS, SIM_VERSION};
 
 use crate::duel::game_tracks;
 use crate::duel_steam::{SteamStarted, steam_id_shape_ok};
 use crate::host::Host;
 use crate::online_loop::OnlineLoop;
+use crate::online_texts::game_title;
 use crate::recording::Recording;
 
 /// Graine du groupe en UDP : fixe, la même sur chaque instance (comme `DUEL_SEED`). Par Steam, la
 /// graine vient de la liste d'identifiants (`RoomPairing`).
 pub const ROOM_SEED: u64 = 0x5ab2_e006;
 
-/// En-tête d'une partie de groupe : le bac à sable de `players` joueurs dans l'arène de test.
-pub fn room_header(players: usize, seed: u64) -> Header {
-    Header {
-        game: GameSetup::Sandbox {
+/// Le jeu d'un groupe, lu dans `--room-game` : Last Stand sans rien (texte vide).
+pub fn room_game(text: &str) -> Result<GameSetup, String> {
+    match text.trim() {
+        "" | "last-stand" => Ok(GameSetup::LastStand),
+        "sandbox" => Ok(GameSetup::Sandbox {
             arena: ArenaId::TestArena,
-        },
+        }),
+        other => Err(format!(
+            "--room-game={other} : last-stand (le jeu par défaut) ou sandbox est attendu"
+        )),
+    }
+}
+
+/// Ce que toutes les machines du groupe doivent avoir en commun, d'après l'en-tête de la partie.
+pub fn room_card(header: &Header) -> MatchCard {
+    MatchCard {
+        game: header.game.game_id(),
+        sim_version: SIM_VERSION,
+        players: header.players,
+        seed: header.seed,
+    }
+}
+
+/// En-tête d'une partie de groupe de `players` joueurs.
+pub fn room_header(game: GameSetup, players: usize, seed: u64) -> Header {
+    Header {
+        game,
         players: players as u8,
         seed,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -158,9 +188,9 @@ fn address_list(text: &str) -> Result<Vec<SocketAddr>, String> {
 /// Le groupe sous une session UDP, prêt à être confié à l'hôte. Le socket est lié ici : un port
 /// pris donne une erreur et rien n'est gardé. La poignée de main commence au premier appel de la
 /// boucle.
-pub fn launch_udp(args: &RoomUdpArgs) -> Result<OnlineLoop<Game>, String> {
+pub fn launch_udp(args: &RoomUdpArgs, setup: GameSetup) -> Result<OnlineLoop<Game>, String> {
     let players = args.peers.len();
-    let header = room_header(players, ROOM_SEED);
+    let header = room_header(setup, players, ROOM_SEED);
     let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
     let mut socket = UdpPeerSocket::bind(args.local).map_err(|error| {
         format!(
@@ -181,7 +211,8 @@ pub fn launch_udp(args: &RoomUdpArgs) -> Result<OnlineLoop<Game>, String> {
             .map_err(|error| format!("adresse de J{} refusée : {error}", slot + 1))?;
         remote.push((slot, peer));
     }
-    let session = Session::new(
+    let check = socket.require_card(room_card(&header));
+    let mut session = Session::new(
         game,
         players,
         args.slot,
@@ -190,6 +221,7 @@ pub fn launch_udp(args: &RoomUdpArgs) -> Result<OnlineLoop<Game>, String> {
         SessionSettings::group(),
     )
     .map_err(|error| format!("groupe refusé : {error}"))?;
+    session.watch_match(check);
     let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
     Ok(OnlineLoop::new(session)
         .with_recording(recording)
@@ -199,15 +231,23 @@ pub fn launch_udp(args: &RoomUdpArgs) -> Result<OnlineLoop<Game>, String> {
 /// Tout le lancement UDP : lit les arguments, demande à l'hôte, lie le socket, crée la session,
 /// puis seulement confie la partie à l'hôte. Le message rendu est celui à afficher, succès ou
 /// refus ; en cas de refus l'hôte n'a pas bougé et aucun socket ne reste ouvert.
-pub fn start_udp(host: &mut Host, slot: &str, local: &str, peers: &str) -> Result<String, String> {
+pub fn start_udp(
+    host: &mut Host,
+    slot: &str,
+    local: &str,
+    peers: &str,
+    game: &str,
+) -> Result<String, String> {
     let args = RoomUdpArgs::parse(slot, local, peers)?;
+    let setup = room_game(game)?;
     if let Some(refusal) = host.online_refusal() {
         return Err(refusal);
     }
-    let online = launch_udp(&args)?;
+    let online = launch_udp(&args, setup)?;
     host.start_online(online)?;
     Ok(format!(
-        "Partie en ligne (UDP) : {} joueurs, vous êtes J{} ({}). Synchronisation en cours.",
+        "{} en ligne (UDP) : {} joueurs, vous êtes J{} ({}). Synchronisation en cours.",
+        game_title(setup.game_id()),
         args.peers.len(),
         args.slot + 1,
         args.local
@@ -276,8 +316,14 @@ impl RoomRequest {
 pub trait RoomSide {
     /// Identifiant Steam 64 bits du joueur connecté.
     fn local_id(&self) -> PeerId;
-    /// Crée la session sur son transport, avec l'emplacement et les pairs de `pairing`.
-    fn session(&self, game: Game, pairing: &RoomPairing) -> Result<Session<Game>, String>;
+    /// Crée la session sur son transport, avec l'emplacement et les pairs de `pairing`, et
+    /// seulement avec des machines qui ont la même `card`.
+    fn session(
+        &self,
+        game: Game,
+        pairing: &RoomPairing,
+        card: MatchCard,
+    ) -> Result<Session<Game>, String>;
 }
 
 /// Le groupe sous une session Steam, prêt à être confié à l'hôte : emplacements et graine d'après
@@ -285,11 +331,12 @@ pub trait RoomSide {
 pub fn launch_steam<S: RoomSide>(
     steam: &S,
     ids: &[PeerId],
+    setup: GameSetup,
 ) -> Result<(OnlineLoop<Game>, RoomPairing), String> {
     let pairing = RoomPairing::new(steam.local_id(), ids).map_err(|error| error.to_string())?;
-    let header = room_header(pairing.players(), pairing.seed);
+    let header = room_header(setup, pairing.players(), pairing.seed);
     let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
-    let session = steam.session(game, &pairing)?;
+    let session = steam.session(game, &pairing, room_card(&header))?;
     let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
     Ok((
         OnlineLoop::new(session)
@@ -304,6 +351,7 @@ pub fn launch_steam<S: RoomSide>(
 pub fn start_with<S: RoomSide>(
     host: &mut Host,
     request: RoomRequest,
+    setup: GameSetup,
     init: impl FnOnce() -> Result<S, String>,
 ) -> Result<SteamStarted, String> {
     if let Some(refusal) = host.online_refusal() {
@@ -326,11 +374,12 @@ pub fn start_with<S: RoomSide>(
         }
         RoomRequest::Room(ids) => ids,
     };
-    let (online, pairing) = launch_steam(&steam, &ids)?;
+    let (online, pairing) = launch_steam(&steam, &ids, setup)?;
     host.start_online(online)?;
     Ok(SteamStarted {
         message: format!(
-            "Partie en ligne (Steam) : {} joueurs, vous êtes J{} ({}). Synchronisation en cours.",
+            "{} en ligne (Steam) : {} joueurs, vous êtes J{} ({}). Synchronisation en cours.",
+            game_title(setup.game_id()),
             pairing.players(),
             pairing.local_slot + 1,
             local_id.0
@@ -342,15 +391,30 @@ pub fn start_with<S: RoomSide>(
 
 /// `--room=steam` : lit les arguments, puis initialise Steam et ouvre la partie.
 #[cfg(feature = "steam")]
-pub fn start_steam(host: &mut Host, ids: &str, ids_file: &str) -> Result<SteamStarted, String> {
+pub fn start_steam(
+    host: &mut Host,
+    ids: &str,
+    ids_file: &str,
+    game: &str,
+) -> Result<SteamStarted, String> {
     let request = RoomRequest::read(ids, ids_file)?;
-    start_with(host, request, crate::duel_steam::real::init)
+    start_with(
+        host,
+        request,
+        room_game(game)?,
+        crate::duel_steam::real::init,
+    )
 }
 
 /// `--room=steam` dans un binaire sans la feature `steam` : même refus que le duel, avec le moyen
 /// de compiler, avant même de lire la liste.
 #[cfg(not(feature = "steam"))]
-pub fn start_steam(_host: &mut Host, _ids: &str, _ids_file: &str) -> Result<SteamStarted, String> {
+pub fn start_steam(
+    _host: &mut Host,
+    _ids: &str,
+    _ids_file: &str,
+    _game: &str,
+) -> Result<SteamStarted, String> {
     Err(crate::duel_steam::NO_STEAM_BUILD.to_owned())
 }
 
@@ -360,11 +424,17 @@ impl RoomSide for sb_net::transport::steam::SteamClient {
         sb_net::transport::steam::SteamClient::local_id(self)
     }
 
-    fn session(&self, game: Game, pairing: &RoomPairing) -> Result<Session<Game>, String> {
-        let socket = self
+    fn session(
+        &self,
+        game: Game,
+        pairing: &RoomPairing,
+        card: MatchCard,
+    ) -> Result<Session<Game>, String> {
+        let mut socket = self
             .room_socket(pairing)
             .map_err(|e| crate::duel_steam::real::error_text(&e))?;
-        Session::new(
+        let check = socket.require_card(card);
+        let mut session = Session::new(
             game,
             pairing.players(),
             pairing.local_slot,
@@ -372,7 +442,9 @@ impl RoomSide for sb_net::transport::steam::SteamClient {
             socket,
             SessionSettings::group(),
         )
-        .map_err(|error| format!("groupe refusé : {error}"))
+        .map_err(|error| format!("groupe refusé : {error}"))?;
+        session.watch_match(check);
+        Ok(session)
     }
 }
 
@@ -476,7 +548,7 @@ mod tests {
         let mut addrs = free_addrs(2);
         addrs.insert(0, taken.local_addr().unwrap().to_string());
         let args = RoomUdpArgs::parse("0", &addrs[0], &list(&addrs)).unwrap();
-        let error = launch_udp(&args).expect_err("the port is taken");
+        let error = launch_udp(&args, GameSetup::LastStand).expect_err("the port is taken");
         assert!(
             error.contains("lier") && error.contains(&addrs[0]),
             "{error}"
@@ -506,7 +578,7 @@ mod tests {
             ("0", taken_addr.as_str(), with_taken.as_str()),
         ] {
             assert!(
-                start_udp(&mut host, slot, local, peers).is_err(),
+                start_udp(&mut host, slot, local, peers, "").is_err(),
                 "{slot} {local} {peers}"
             );
             assert!(!host.is_online());
@@ -515,36 +587,36 @@ mod tests {
         }
         // Le port refusé est libre dès que le refus est rendu : rien n'est resté lié.
         drop(taken);
-        let message = start_udp(&mut host, "0", &taken_addr, &with_taken).unwrap();
+        let message = start_udp(&mut host, "0", &taken_addr, &with_taken, "").unwrap();
         assert!(
             message.contains("3 joueurs") && message.contains("J1"),
             "{message}"
         );
         assert!(host.is_online() && host.lp().is_none());
         // Pas de seconde partie pendant la première, et pas de socket lié pour rien.
-        let error = start_udp(&mut host, "1", &others[0], &with_taken).unwrap_err();
+        let error = start_udp(&mut host, "1", &others[0], &with_taken, "").unwrap_err();
         assert!(
             error.contains("--local") || error.contains("déjà"),
             "{error}"
         );
-        let error = start_udp(&mut host, "0", &others[0], &fine).unwrap_err();
+        let error = start_udp(&mut host, "0", &others[0], &fine, "").unwrap_err();
         assert!(error.contains("déjà"), "{error}");
         assert!(UdpPeerSocket::bind(others[0].parse().unwrap()).is_ok());
     }
 
     #[test]
-    fn a_valid_launch_gives_a_synchronizing_sandbox_in_the_asked_slot() {
+    fn a_valid_launch_gives_a_synchronizing_last_stand_in_the_asked_slot() {
         for players in [2, 3, 8] {
             let addrs = free_addrs(players);
             for slot in [0, players - 1] {
                 let args =
                     RoomUdpArgs::parse(&slot.to_string(), &addrs[slot], &list(&addrs)).unwrap();
-                let online = launch_udp(&args).unwrap();
+                let online = launch_udp(&args, GameSetup::LastStand).unwrap();
                 assert_eq!(online.local_slot(), Some(slot));
                 assert_eq!(online.players(), players);
                 assert_eq!(online.status(), OnlineStatus::Synchronizing);
                 let game = online.game().unwrap();
-                assert!(game.as_sandbox().is_some() && game.as_sabre().is_none());
+                assert!(game.as_last_stand().is_some());
             }
         }
     }
@@ -608,7 +680,12 @@ mod tests {
             self.id
         }
 
-        fn session(&self, game: Game, pairing: &RoomPairing) -> Result<Session<Game>, String> {
+        fn session(
+            &self,
+            game: Game,
+            pairing: &RoomPairing,
+            _card: MatchCard,
+        ) -> Result<Session<Game>, String> {
             let socket = self
                 .socket
                 .borrow_mut()
@@ -643,24 +720,37 @@ mod tests {
         let epoch = host.epoch();
         // Le joueur local n'est pas dans la liste : refus, l'hôte n'a pas bougé.
         let wrong = RoomRequest::Room(vec![id(1), id(2), id(3)]);
-        let error = start_with(&mut host, wrong, || Ok(fake(&ids, 0))).unwrap_err();
+        let error =
+            start_with(&mut host, wrong, GameSetup::LastStand, || Ok(fake(&ids, 0))).unwrap_err();
         assert!(error.contains("pas dans la liste"), "{error}");
         assert!(!host.is_online() && host.lp().is_some() && host.epoch() == epoch);
         // Un Steam qui refuse de s'initialiser : idem, et la liste n'est pas lue plus loin.
-        let error = start_with::<FakeSteam>(&mut host, RoomRequest::Room(ids.to_vec()), || {
-            Err("Steam n'est pas lancé".to_owned())
-        })
+        let error = start_with::<FakeSteam>(
+            &mut host,
+            RoomRequest::Room(ids.to_vec()),
+            GameSetup::LastStand,
+            || Err("Steam n'est pas lancé".to_owned()),
+        )
         .unwrap_err();
         assert!(error.contains("Steam"));
         assert!(!host.is_online() && host.epoch() == epoch);
         // Afficher son identifiant ne lance rien.
-        let shown = start_with(&mut host, RoomRequest::ShowOwnId, || Ok(fake(&ids, 0))).unwrap();
+        let shown = start_with(
+            &mut host,
+            RoomRequest::ShowOwnId,
+            GameSetup::LastStand,
+            || Ok(fake(&ids, 0)),
+        )
+        .unwrap();
         assert!(!shown.duel && shown.message.contains(&ids[0].0.to_string()));
         assert!(!host.is_online());
         // Bon lancement : id(7) est le rang 2 de la liste triée (2, 5, 7).
-        let started = start_with(&mut host, RoomRequest::Room(ids.to_vec()), || {
-            Ok(fake(&ids, 0))
-        })
+        let started = start_with(
+            &mut host,
+            RoomRequest::Room(ids.to_vec()),
+            GameSetup::LastStand,
+            || Ok(fake(&ids, 0)),
+        )
         .unwrap();
         assert!(
             started.duel && started.message.contains("3 joueurs"),
@@ -672,11 +762,114 @@ mod tests {
         assert_eq!(host.online().unwrap().players(), 3);
         // Pas de seconde partie : Steam n'est même pas demandé.
         let mut called = false;
-        let error = start_with(&mut host, RoomRequest::Room(ids.to_vec()), || {
-            called = true;
-            Ok(fake(&ids, 1))
-        })
+        let error = start_with(
+            &mut host,
+            RoomRequest::Room(ids.to_vec()),
+            GameSetup::LastStand,
+            || {
+                called = true;
+                Ok(fake(&ids, 1))
+            },
+        )
         .unwrap_err();
         assert!(error.contains("déjà") && !called, "{error}");
+    }
+
+    #[test]
+    fn the_game_is_the_last_stand_unless_the_sandbox_is_asked() {
+        assert_eq!(room_game(""), Ok(GameSetup::LastStand));
+        assert_eq!(room_game(" last-stand "), Ok(GameSetup::LastStand));
+        let sandbox = room_game("sandbox").unwrap();
+        assert_eq!(sandbox.game_id(), sb_replay::SANDBOX_GAME_ID);
+        let error = room_game("sabre").unwrap_err();
+        assert!(
+            error.contains("--room-game=sabre") && error.contains("last-stand"),
+            "{error}"
+        );
+        // Un jeu inconnu est refusé avant de lier le socket ou de toucher à l'hôte.
+        let addrs = free_addrs(2);
+        let mut host = Host::default();
+        assert!(start_udp(&mut host, "0", &addrs[0], &list(&addrs), "sabre").is_err());
+        assert!(!host.is_online());
+        assert!(UdpPeerSocket::bind(addrs[0].parse().unwrap()).is_ok());
+        let message = start_udp(&mut host, "0", &addrs[0], &list(&addrs), "sandbox").unwrap();
+        assert!(message.starts_with("Bac à sable en ligne"), "{message}");
+        assert!(host.game().unwrap().as_sandbox().is_some());
+    }
+
+    /// Conduit les hôtes jusqu'à ce que tous soient arrêtés (l'image ne dure rien : seule la
+    /// poignée de main avance, en temps réel).
+    fn until_stopped(hosts: &mut [Host]) {
+        for _ in 0..5_000 {
+            for host in hosts.iter_mut() {
+                host.update(1.0 / 60.0, sb_sim::StepInput::default).unwrap();
+            }
+            if hosts.iter().all(|host| !host.online_active()) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        panic!("the hosts never refused each other");
+    }
+
+    /// Deux hôtes lancés par `start` sur `count` adresses libres. Un port sondé peut être repris par
+    /// un autre test avant d'être lié : cinq essais, chacun avec des ports et des hôtes neufs.
+    fn two_started(
+        count: usize,
+        start: impl Fn(&mut [Host; 2], &[String]) -> Result<(), String>,
+    ) -> [Host; 2] {
+        let mut last = String::new();
+        for _ in 0..5 {
+            let mut hosts = [Host::default(), Host::default()];
+            match start(&mut hosts, &free_addrs(count)) {
+                Ok(()) => return hosts,
+                Err(message) => last = message,
+            }
+        }
+        panic!("{last}");
+    }
+
+    // Deux machines qui ne lancent pas le même jeu : refus des deux côtés, avec les deux noms,
+    // sans un pas joué ni enregistré, et une nouvelle partie locale peut démarrer.
+    #[test]
+    fn two_machines_with_two_games_both_refuse_clearly() {
+        let mut hosts = two_started(2, |hosts, addrs| {
+            for (slot, game) in ["", "sandbox"].into_iter().enumerate() {
+                let text = slot.to_string();
+                start_udp(&mut hosts[slot], &text, &addrs[slot], &list(addrs), game)?;
+            }
+            Ok(())
+        });
+        until_stopped(&mut hosts);
+        for (slot, host) in hosts.iter_mut().enumerate() {
+            let text = host.failure().unwrap().to_owned();
+            assert!(
+                text.contains(&format!("J{}", 2 - slot))
+                    && text.contains("Last Stand")
+                    && text.contains("bac à sable"),
+                "{text}"
+            );
+            assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
+            assert_eq!(host.online_confirmed_steps(), 0);
+            assert!(host.recording_refusal().is_some());
+        }
+    }
+
+    // Même adresse, même jeu, mais une liste de 2 joueurs contre une de 3 : le nombre est dit.
+    #[test]
+    fn two_machines_with_two_lists_both_refuse_clearly() {
+        let mut hosts = two_started(3, |hosts, addrs| {
+            start_udp(&mut hosts[0], "0", &addrs[0], &list(&addrs[..2]), "")?;
+            start_udp(&mut hosts[1], "1", &addrs[1], &list(addrs), "")?;
+            Ok(())
+        });
+        until_stopped(&mut hosts);
+        for host in &hosts {
+            let text = host.failure().unwrap();
+            assert!(
+                text.contains("2 joueurs") && text.contains("3 joueurs"),
+                "{text}"
+            );
+        }
     }
 }
