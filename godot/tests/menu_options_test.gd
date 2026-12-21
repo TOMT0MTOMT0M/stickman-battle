@@ -38,6 +38,7 @@ func _init() -> void:
 	_bounds_and_files()
 	_launch_arguments_and_resolutions()
 	_fps_and_vsync_are_applied()
+	_arguments_win_and_are_never_saved()
 	await _f11_agrees()
 	await _pages_with_three_devices()
 	await _reset_button()
@@ -46,7 +47,7 @@ func _init() -> void:
 	DirAccess.remove_absolute(TEST_PATH)
 	_check(FileAccess.get_modified_time(settings.DEFAULT_PATH) == real_time and FileAccess.file_exists(settings.DEFAULT_PATH) == real_exists,
 			"the real settings file was not touched")
-	_check(sections_done == 8, "every part of the test ran to its end (%d of 8)" % sections_done)
+	_check(sections_done == 9, "every part of the test ran to its end (%d of 9)" % sections_done)
 	if failures == 0:
 		print("menu options ok")
 	quit(1 if failures > 0 else 0)
@@ -118,7 +119,9 @@ func _bounds_and_files() -> void:
 	_check(absf(settings.bus_state(&"volume_effects")["db"] - linear_to_db(0.3)) < 0.01, "the read volumes reach the buses")
 	# A damaged file: defaults, no crash.
 	var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
-	file.store_string("[[[ not a config file ==\n\x00\x01 garbage")
+	file.store_string("[[[ not a config file ==\n")
+	file.store_buffer(PackedByteArray([0, 1, 255, 254]))
+	file.store_string(" garbage")
 	file.close()
 	settings.load_file()
 	for key in settings.FIELDS:
@@ -163,6 +166,13 @@ func _launch_arguments_and_resolutions() -> void:
 	list = settings.resolution_options()
 	_check(list.has(Vector2i(1366, 768)) and list.has(Vector2i(1280, 720)) and not list.has(Vector2i(1280, 800)) and not list.has(Vector2i(1600, 900)),
 			"on a 1366 x 768 screen: only what fits")
+	# The title bar takes room: with 40 px of it, 1366 x 768 and 1280 x 800 no longer fit.
+	settings.screen_size_override = Vector2i(1366, 768)
+	settings.decoration = Vector2i(0, 40)
+	list = settings.resolution_options()
+	_check(list.has(Vector2i(1280, 720)) and not list.has(Vector2i(1366, 768)) and not list.has(Vector2i(1280, 800)),
+			"a title bar of 40 px: 1280 x 720 fits on 1366 x 768, 1366 x 768 itself does not")
+	settings.decoration = Vector2i.ZERO
 	settings.screen_size_override = Vector2i(800, 600)
 	_check(not settings.resolution_options().is_empty(), "a tiny screen still gets a list")
 	settings.screen_size_override = Vector2i.ZERO
@@ -182,6 +192,55 @@ func _fps_and_vsync_are_applied() -> void:
 	_check(Engine.max_fps == 0, "no limit: Engine.max_fps is 0")
 	settings.video_enabled = false
 	Engine.max_fps = max_before
+	sections_done += 1
+
+
+## Spec 008, task 18: the launch arguments win over the saved options and what they impose is never
+## written to the file. Nothing here touches the real window: `start_with` only decides.
+func _arguments_win_and_are_never_saved() -> void:
+	_check(settings.imposed_keys(PackedStringArray(["--windowed"])) == [&"fullscreen"], "--windowed imposes the window")
+	_check(settings.imposed_keys(PackedStringArray(["--disable-vsync"])) == [&"vsync"], "--disable-vsync imposes vsync")
+	_check(settings.imposed_keys(PackedStringArray(["--max-fps", "30"])) == [&"fps_limit"], "--max-fps <n> imposes the limit")
+	_check(settings.imposed_keys(PackedStringArray(["--max-fps=30"])) == [&"fps_limit"], "--max-fps=<n> imposes the limit")
+	_check(settings.imposed_keys(PackedStringArray(["--path", "godot"])).is_empty(), "other arguments impose nothing")
+	_check(settings.looks_valid("[sound]\nmaster=100\n\n[image]\nresolution=\"1920x1080\"\nvsync=true\n"), "a file of this game is valid")
+	_check(not settings.looks_valid("[[[ not a config file =="), "garbage is not valid")
+	# --windowed on a saved "full screen" game: the window shows the real state, the file keeps the choice.
+	settings.reset_values()
+	settings.start_with(PackedStringArray(["--windowed"]), true, {"fullscreen": false, "vsync": true, "fps_limit": 0})
+	_check(settings.is_imposed(&"fullscreen") and settings.get_value(&"fullscreen") == false, "the option shows the real window")
+	_check(not settings.window_follows_option(), "the window does not follow the saved option")
+	settings.set_value(&"volume_music", 50)
+	var file := ConfigFile.new()
+	_check(file.load(TEST_PATH) == OK and file.get_value("image", "fullscreen") == true,
+			"the state imposed by --windowed is not in the file after another change")
+	settings.set_value(&"fullscreen", true)
+	_check(not settings.is_imposed(&"fullscreen") and settings.window_follows_option(), "the player's own change frees the window")
+	file.load(TEST_PATH)
+	_check(file.get_value("image", "fullscreen") == true, "and the file holds the player's choice")
+	settings.set_value(&"fullscreen", false)
+	file.load(TEST_PATH)
+	_check(file.get_value("image", "fullscreen") == false, "which is saved")
+	# --disable-vsync and --max-fps: not applied at start, not written, free once the player changes them.
+	settings.reset_values()
+	var max_before := Engine.max_fps
+	Engine.max_fps = 45
+	settings.video_enabled = true
+	settings.start_with(PackedStringArray(["--disable-vsync", "--max-fps=45"]), true, {"fullscreen": true, "vsync": false, "fps_limit": 45})
+	_check(settings.is_imposed(&"vsync") and settings.is_imposed(&"fps_limit") and settings.get_value(&"vsync") == false,
+			"vsync and the limit are imposed, the option shows vsync off")
+	_check(settings.get_value(&"fps_limit") == 0, "a limit that is not in the list shows as no limit")
+	settings.apply(&"fps_limit")
+	_check(Engine.max_fps == 45, "the saved option does not overwrite --max-fps (%d)" % Engine.max_fps)
+	settings.set_value(&"volume_effects", 70)
+	file.load(TEST_PATH)
+	_check(file.get_value("image", "vsync") == true and file.get_value("image", "fps_limit") == 0,
+			"the file keeps the player's vsync and limit, not the arguments' ones")
+	settings.set_value(&"fps_limit", 60)
+	_check(Engine.max_fps == 60 and not settings.is_imposed(&"fps_limit"), "the player's change wins over --max-fps")
+	settings.video_enabled = false
+	Engine.max_fps = max_before
+	settings.reset_values()
 	sections_done += 1
 
 
@@ -236,6 +295,12 @@ func _click(to: Vector2) -> void:
 		e.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
 		_send(e)
 	await process_frame
+
+
+func _no_input(step: Dictionary) -> bool:
+	return step["h"] == 0 and step["v"] == 0 and not (step["jump_pressed"] or step["jump_held"]
+			or step["action_pressed"] or step["action_held"] or step["defense_pressed"]
+			or step["defense_held"] or step["parry_pressed"] or step["parry_held"])
 
 
 func _focus() -> Control:
@@ -295,7 +360,7 @@ func _pages_with_three_devices() -> void:
 	_check(stack.ids() == [&"title", &"main_menu", &"options"], "OPTIONS opens the options (no more coming soon): %s" % [stack.ids()])
 	var hub: Control = stack.top()
 	_check(_focus() == hub.get_node("List/Sound"), "the first rubrique has the focus")
-	# Down, Down: Image, Reset; the list stops at its edges (MenuStack.WRAP_FOCUS).
+	# Down, Down: Image, Reset; the edge of the list follows MenuStack.WRAP_FOCUS (true: it wraps).
 	await _key(KEY_DOWN)
 	_check(_focus() == hub.get_node("List/Image"), "Down: the image rubrique")
 	await _key(KEY_DOWN)
@@ -354,7 +419,8 @@ func _pages_with_three_devices() -> void:
 	await _key(KEY_LEFT)
 	_check(settings.get_value(&"volume_announcer") == 90 and int(_heard.get(&"move", 0)) == 1, "announcer: 90; only the move of the focus sounds")
 	await _key(KEY_DOWN)
-	_check(_focus() == page.rows[&"volume_announcer"], "the sound page stops at its last row")
+	_check(_focus() == (page.rows[&"volume_master"] if MenuStack.WRAP_FOCUS else page.rows[&"volume_announcer"]),
+			"the end of the sound page follows WRAP_FOCUS")
 	# Back: the hub with the cursor on SON, then the main menu with the cursor on OPTIONS.
 	await _key(KEY_ESCAPE)
 	_check(stack.ids() == [&"title", &"main_menu", &"options"] and _focus() == hub.get_node("List/Sound"), "Escape: back on the hub, cursor on SON")
@@ -466,6 +532,20 @@ func _from_the_in_game_menu() -> void:
 		await process_frame
 		OS.delay_msec(20)
 	_check(menu.sim.recorded_steps() > steps_before, "the game keeps stepping while the options are open")
+	# Nothing of what is pressed in the options reaches the stickman (model: menu_return_test.gd).
+	var reader: Object = menu.game.get_node("InputReader")
+	reader.take_step()
+	await _key(KEY_LEFT)
+	await _key(KEY_RIGHT)
+	await _key(KEY_ENTER)
+	_check(stack.ids() == [&"in_game", &"options", &"options_sound"], "Enter opens the sound page over the game: %s" % [stack.ids()])
+	for code in [KEY_LEFT, KEY_RIGHT, KEY_SPACE, KEY_D, KEY_DOWN, KEY_UP]:
+		await _key(code)
+	for button in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_A, JOY_BUTTON_DPAD_DOWN]:
+		await _pad(button)
+	_check(_no_input(reader.take_step()), "left, right, accept and moves in the options give no input to the game")
+	await _key(KEY_ESCAPE)
+	_check(stack.ids() == [&"in_game", &"options"], "Escape: back on the options list")
 	await _key(KEY_ESCAPE)
 	_check(stack.ids() == [&"in_game"] and _focus() == screen.get_node("List/Options"), "back: the in-game menu, cursor on OPTIONS")
 	await _pad(JOY_BUTTON_A)
