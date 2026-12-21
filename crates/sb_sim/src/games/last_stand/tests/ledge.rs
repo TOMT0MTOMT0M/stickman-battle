@@ -6,7 +6,7 @@
 
 use super::strikes::{at, duel, play, strike, velocity, view};
 use super::*;
-use crate::movement::{GRAVITY, JUMP_SPEED};
+use crate::movement::{AIR_ACCEL, GRAVITY, JUMP_SPEED};
 
 const SIDES: [LedgeSide; 2] = [LedgeSide::Left, LedgeSide::Right];
 
@@ -697,6 +697,525 @@ fn a_grab_at_the_step_of_a_shrink_reads_the_new_platform() {
         assert_eq!(view(&old, 0).ledge_since, 0);
         assert!(grabs_next(&mut game, side, px(24), 0));
         assert_eq!(body(&game, 0).pos, beside(&platform_at(600), side, 0, 0));
+    }
+}
+
+/// Horizontal speed `v` towards the platform from `side`, signed.
+fn inwards(side: LedgeSide, v: i32) -> i32 {
+    if side == LedgeSide::Left { v } else { -v }
+}
+
+fn facing_outwards(side: LedgeSide) -> Facing {
+    if side == LedgeSide::Left {
+        Facing::Left
+    } else {
+        Facing::Right
+    }
+}
+
+// Remontée tête sous le dessous, Saut au pas 599 : au palier du pas 600, le flanc a reculé et
+// son contact ne viendra pas ; la direction agit dès ce pas, vers la plateforme ou vers
+// l'extérieur. Un saut contre le flanc parti au même pas garde ses 8 images sans direction : même
+// trajet que le même saut loin d'un palier.
+#[test]
+fn a_climb_through_a_shrink_gets_its_direction_back_at_once() {
+    for side in SIDES {
+        for top_px in [35, 40, 48] {
+            for h in [towards(side), away(side)] {
+                let mut game = hanging(2, 590, side, px(top_px));
+                idle_until(&mut game, 599);
+                let x = body(&game, 0).pos.x;
+                play(&mut game, &[(0, with_jump(h, PRESS))]);
+                let p = body(&game, 0);
+                assert_eq!((p.pose, p.pos.x, p.vel.x), (Pose::Jump, x, 0));
+                assert!(!p.wall_left && !p.wall_right, "{top_px}: still under");
+                assert!(p.wall_jump_left > 0);
+                play(&mut game, &[(0, go(h))]);
+                let accel = if h == R { AIR_ACCEL } else { -AIR_ACCEL };
+                let p = body(&game, 0);
+                assert_eq!((p.vel.x, p.wall_jump_left), (accel, 0), "{side:?} {top_px}");
+                assert_ne!(p.pos.x, x);
+                assert_eq!(p.facing.horizontal(), h);
+            }
+        }
+
+        // A real wall jump, pressed at step 599, or at step 499.
+        let wall_jump = |pressed_at: u32| {
+            let mut game = duel(2, 41);
+            game.place(1, at(0, 0));
+            idle_until(&mut game, pressed_at);
+            // Above the zone of the ledge.
+            let start = beside(&platform_at(pressed_at), side, 0, -px(50));
+            game.place(0, start);
+            play(&mut game, &[(0, with_jump(N, PRESS))]);
+            assert_eq!(body(&game, 0).pose, Pose::WallJump);
+            let mut path = Vec::new();
+            for _ in 0..12 {
+                play(&mut game, &[(0, go(towards(side)))]);
+                let p = body(&game, 0);
+                path.push((
+                    p.pos.x - start.x,
+                    p.pos.y,
+                    p.vel,
+                    p.wall_jump_left,
+                    p.facing,
+                ));
+            }
+            path
+        };
+        let path = wall_jump(599);
+        assert_eq!(path, wall_jump(499), "{side:?}");
+        assert_eq!(path[0].3, 6);
+        assert_eq!(path[6].2.x, inwards(side, -WALL_JUMP_OUT_SPEED), "step 606");
+        assert_ne!(path[7].2.x, inwards(side, -WALL_JUMP_OUT_SPEED), "step 607");
+    }
+}
+
+// (H) Saut pressé au pas exact d'un palier : décroché, puis un pas ordinaire du kit avec les
+// contacts du pas d'avant. Haut de la boîte à moins de 16 px sous le dessus : saut contre le flanc
+// qui vient de reculer ; à 16 px ou plus : double saut.
+#[test]
+fn a_jump_at_the_step_of_a_shrink_is_an_ordinary_one() {
+    for side in SIDES {
+        for (top, expected) in [
+            (-px(16), Pose::WallJump),
+            (0, Pose::WallJump),
+            (px(16) - 1, Pose::WallJump),
+            (px(16), Pose::DoubleJump),
+            (px(48), Pose::DoubleJump),
+        ] {
+            let mut game = hanging(2, 590, side, top);
+            idle_until(&mut game, 600);
+            assert_eq!(view(&game, 0).ledge_since, 590);
+            play(&mut game, &[(0, with_jump(N, PRESS))]);
+            let p = body(&game, 0);
+            assert_eq!(view(&game, 0).ledge_since, 0);
+            assert_eq!((p.pose, p.pose_since), (expected, 600), "{side:?} {top}");
+            let wall = expected == Pose::WallJump;
+            assert_eq!(p.double_jump_ready, wall);
+            let out = if wall { -WALL_JUMP_OUT_SPEED } else { 0 };
+            assert_eq!(p.vel.x, inwards(side, out), "{side:?} {top}");
+        }
+    }
+}
+
+/// Puts slot 1 right before the first active step of the strike `vertical`, placed so that the
+/// strike touches a player beside the platform on `side`, its feet at `target`: on the platform
+/// for the normal strike, facing outwards; right under or above the target for the two others,
+/// out of the zone of the ledge. Returns the strike.
+fn strike_next(game: &mut LastStand, side: LedgeSide, vertical: Vertical, target: Vec2) -> Strike {
+    let (feet, kind) = match vertical {
+        Vertical::None => (
+            Vec2 {
+                x: beside(&platform_at(game.step()), side, -px(60), 0).x,
+                y: PLATFORM_TOP,
+            },
+            Strike::Normal,
+        ),
+        Vertical::Up => (
+            Vec2 {
+                y: target.y + px(106),
+                ..target
+            },
+            Strike::Up,
+        ),
+        Vertical::Down => (
+            Vec2 {
+                y: target.y - px(106),
+                ..target
+            },
+            Strike::Down,
+        ),
+    };
+    game.place(1, feet);
+    let step = game.step();
+    let c = &mut game.players[1];
+    c.body.facing = facing_outwards(side);
+    c.strike = kind;
+    c.struck = 0;
+    c.action = ContenderAction::Preparation;
+    c.action_since = step - 5;
+    c.action_end = step;
+    kind
+}
+
+/// Slot 0 was hit at this step by the strike `kind`: knocked back, not hanging, its grab given
+/// back but banned for 30 steps.
+fn assert_knocked_off(game: &LastStand, side: LedgeSide, kind: Strike) {
+    let v = view(game, 0);
+    assert_eq!(
+        (v.hit_at, v.hit_by, v.knocked_left),
+        (game.step(), 0b10, 18)
+    );
+    assert_eq!((v.ledge_side, v.ledge_since), (LedgeSide::None, 0));
+    let p = body(game, 0);
+    assert_eq!(p.vel, knockback(kind, facing_outwards(side), 1000, 1000));
+    assert_eq!((p.wall_jump_left, p.coyote_left, p.buffer_left), (0, 0, 0));
+    assert!(!game.players[0].ledge_used);
+    for (after, allowed) in [(30, false), (31, true)] {
+        let mut later = game.clone();
+        // The attacker of the strikes up and down is in the air: back on the platform.
+        later.place(1, at(0, 0));
+        idle_until_far(&mut later, game.step() + after);
+        assert_eq!(grabs_next(&mut later, side, 0, 0), allowed, "{after}");
+    }
+}
+
+// Accroche et coup au même pas : le déplacement accroche, puis le coup, lu après, décroche ; le
+// joueur est projeté depuis le flanc où l'accroche l'a collé.
+#[test]
+fn a_grab_and_a_hit_at_the_same_step() {
+    for side in SIDES {
+        for vertical in VERTICALS {
+            let mut game = duel(2, 42);
+            idle_until(&mut game, 20);
+            drop_to(&mut game, side, px(24), -px(16));
+            let target = beside(&platform_at(20), side, 0, -px(16));
+            let kind = strike_next(&mut game, side, vertical, target);
+            play(&mut game, &[]);
+            assert_eq!(
+                body(&game, 0).pos,
+                target,
+                "{side:?} {vertical:?}: it grabbed"
+            );
+            assert_knocked_off(&game, side, kind);
+        }
+    }
+}
+
+// Remontée et coup au même pas : le premier pas de la remontée est joué, puis la projection
+// remplace sa vitesse ; tête sous le dessous comprise, dont les images sans direction s'arrêtent.
+#[test]
+fn a_climb_and_a_hit_at_the_same_step() {
+    for side in SIDES {
+        for (vertical, top) in [
+            (Vertical::None, -px(16)),
+            (Vertical::Up, px(48)),
+            (Vertical::Down, px(48)),
+        ] {
+            let mut game = hanging(2, 10, side, top);
+            let target = body(&game, 0).pos;
+            let kind = strike_next(&mut game, side, vertical, target);
+            play(&mut game, &[(0, with_jump(towards(side), PRESS))]);
+            assert_eq!(body(&game, 0).pose, Pose::Jump);
+            assert!(
+                body(&game, 0).pos.y < target.y,
+                "{side:?} {vertical:?}: it climbed"
+            );
+            assert_knocked_off(&game, side, kind);
+        }
+    }
+}
+
+// (H) Accroche pendant la phase active d'un coup, pendant sa récupération, pendant la fenêtre de
+// parade : l'action va à son terme, aux mêmes pas que celle d'un joueur qui ne s'accroche pas ;
+// l'accroche tient ses 60 pas.
+#[test]
+fn a_grab_during_an_action_lets_it_go_on() {
+    let parry = StepInput {
+        parry: PRESS,
+        ..idle()
+    };
+    // Input at step 1, step of the grab, action at that step, step of the neutral state.
+    for (input, grab, action, neutral) in [
+        (strike(Vertical::None), 8, ContenderAction::Active, 23),
+        (strike(Vertical::None), 15, ContenderAction::Recovery, 23),
+        (parry, 4, ContenderAction::Parry, 26),
+    ] {
+        for side in SIDES {
+            let mut game = duel(2, 43);
+            game.place(0, at(0, -2000));
+            play(&mut game, &[(0, input)]);
+            idle_until(&mut game, grab);
+            let mut free = game.clone();
+            assert!(grabs_next(&mut game, side, 0, 0));
+            play(&mut free, &[]);
+            assert_eq!(view(&game, 0).action, action);
+            for step in grab..grab + 60 {
+                assert_eq!(game.step(), step);
+                let (v, f) = (view(&game, 0), view(&free, 0));
+                assert_eq!((v.action, v.action_since), (f.action, f.action_since));
+                assert_eq!(v.action == ContenderAction::Neutral, step >= neutral);
+                assert_eq!(v.ledge_since, grab, "{action:?} {side:?} {step}");
+                play(&mut game, &[]);
+                play(&mut free, &[]);
+            }
+            assert_eq!(view(&game, 0).ledge_since, 0);
+        }
+    }
+}
+
+// (H) La fenêtre de parade ouverte avant l'accroche pare un coup donné depuis la plateforme : le
+// parant, qui la regarde, n'est pas touché et reste accroché.
+#[test]
+fn a_parry_window_still_parries_while_hanging() {
+    for side in SIDES {
+        let mut game = duel(2, 44);
+        game.place(0, at(0, -300));
+        idle_until(&mut game, 10);
+        let parry = StepInput {
+            parry: PRESS,
+            ..idle()
+        };
+        play(&mut game, &[(0, parry)]);
+        assert!(grabs_next(&mut game, side, 0, -px(16)));
+        let target = body(&game, 0).pos;
+        strike_next(&mut game, side, Vertical::None, target);
+        play(&mut game, &[]);
+        let v = view(&game, 0);
+        assert_eq!((v.parried_at, v.hit_at, v.ledge_since), (12, 0, 11));
+        assert_eq!(view(&game, 1).hit_at, 12);
+        idle_until(&mut game, 71);
+        assert_eq!(view(&game, 0).ledge_since, 11, "{side:?}");
+    }
+}
+
+// Portée du coup normal donné depuis la plateforme : il ne touche un joueur accroché que si sa
+// tête dépasse du dessus, d'une unité au moins ; au niveau du dessus ou plus bas, jamais, ses
+// quatre pas actifs compris. Comportement figé ici en attendant Hugo : la question « Est-ce
+// voulu ? » est dans `docs/decisions-jour.md`, tâche 14, et dans la spec 006 (point ouvert 9).
+#[test]
+fn a_normal_strike_from_the_platform_reaches_only_a_head_above_it() {
+    for side in SIDES {
+        for (top, touched) in [
+            (-px(16), true),
+            (-1, true),
+            (0, false),
+            (1, false),
+            (px(16), false),
+            (px(48), false),
+        ] {
+            let mut game = hanging(2, 10, side, top);
+            let target = body(&game, 0).pos;
+            strike_next(&mut game, side, Vertical::None, target);
+            assert!(body(&game, 1).on_ground);
+            for _ in 0..4 {
+                play(&mut game, &[]);
+                assert_eq!(view(&game, 1).action, ContenderAction::Active);
+            }
+            let expected = if touched { (11, 0) } else { (0, 10) };
+            let v = view(&game, 0);
+            assert_eq!((v.hit_at, v.ledge_since), expected, "{side:?} {top}");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rollback : prédiction corrigée, et reprise à travers chaque fin d'accroche.
+
+/// The inputs of a step, by slot; the empty input for the slots it does not name.
+type Script<'a> = &'a dyn Fn(u32) -> Vec<(usize, StepInput)>;
+
+/// Plays the next step with the inputs of `script`.
+fn scripted(game: &mut LastStand, script: Script) {
+    let inputs = script(game.step() + 1);
+    play(game, &inputs);
+}
+
+/// The states of `script` played in one go from `start` to the end of step `end`: the first one
+/// is `start`.
+fn straight(start: &LastStand, script: Script, end: u32) -> Vec<LastStand> {
+    let mut game = start.clone();
+    let mut states = vec![game.clone()];
+    while game.step() < end {
+        scripted(&mut game, script);
+        states.push(game.clone());
+    }
+    states
+}
+
+/// Plays `script` from `game` and compares the state and the checksum, step after step, with
+/// `states`, played in one go from `states[0]`.
+fn assert_follows(game: &mut LastStand, script: Script, states: &[LastStand], name: &str) {
+    let saved_at = game.step();
+    let first = states[0].step();
+    for expected in &states[(saved_at - first) as usize + 1..] {
+        scripted(game, script);
+        assert_eq!(game, expected, "{name}, copy at {saved_at}");
+        assert_eq!(game.checksum(), expected.checksum(), "{name}");
+    }
+}
+
+/// `scripts` have the same inputs up to the step `shared`. Each one in turn is the real one: a
+/// copy at the end of each step up to `shared`, the other script played to the end of each step of
+/// `wrong_until` (where the state is then a wrong one), the copy loaded back by `clone_from`,
+/// then the real inputs give the states played in one go, up to step `end`.
+fn assert_corrected(
+    name: &str,
+    start: &LastStand,
+    scripts: [Script; 2],
+    shared: u32,
+    wrong_until: &[u32],
+    end: u32,
+) {
+    let first = start.step();
+    for (real, wrong) in [(scripts[0], scripts[1]), (scripts[1], scripts[0])] {
+        for step in first + 1..=shared {
+            assert_eq!(real(step), wrong(step), "{name}: shared up to {shared}");
+        }
+        let states = straight(start, real, end);
+        for saved_at in first..=shared {
+            for &until in wrong_until {
+                let saved = states[(saved_at - first) as usize].clone();
+                let mut game = saved.clone();
+                while game.step() < until {
+                    scripted(&mut game, wrong);
+                }
+                assert_ne!(game, states[(until - first) as usize], "{name} {until}");
+                game.clone_from(&saved);
+                assert_eq!(game.step(), saved_at);
+                assert_follows(&mut game, real, &states, name);
+            }
+        }
+    }
+}
+
+// L'appui de la remontée arrive en retard, ou a été joué à tort : la fausse branche va parfois
+// au-delà du lâcher (pas 61).
+#[test]
+fn a_mispredicted_climb_is_corrected_by_the_rollback() {
+    for side in SIDES {
+        for top in [-px(16), px(48)] {
+            let start = hanging(2, 1, side, top);
+            let climb = |step| match step {
+                30 => vec![(0, with_jump(towards(side), PRESS))],
+                31.. => vec![(0, with_jump(towards(side), HOLD))],
+                _ => vec![],
+            };
+            // The directions alone do nothing while hanging: only the press differs.
+            let held = |step| match step {
+                30.. => vec![(0, with_jump(towards(side), HOLD))],
+                _ => vec![],
+            };
+            let still = straight(&start, &held, 61);
+            assert_eq!(view(&still[59], 0).ledge_since, 1);
+            assert_eq!(view(&still[60], 0).ledge_since, 0, "let go at step 61");
+            assert_eq!(view(&straight(&start, &climb, 30)[29], 0).ledge_since, 0);
+            assert_corrected(
+                "climb",
+                &start,
+                [&climb, &held],
+                29,
+                &[30, 31, 45, 60, 61, 75],
+                110,
+            );
+        }
+    }
+}
+
+// Tête sous le dessous de la plateforme, remontée au pas 5 : la direction du pas 6 est encore
+// ignorée, celle du pas 7 agit. Copie prise jusqu'à la fin du pas 5, pendant qu'elle est ignorée ;
+// la direction (vers la plateforme, vers l'extérieur, aucune) est corrigée après elle.
+#[test]
+fn a_mispredicted_direction_of_a_climb_is_corrected_by_the_rollback() {
+    for side in SIDES {
+        let start = hanging(2, 1, side, px(48));
+        let climb = |h: Horizontal| {
+            move |step| match step {
+                5 => vec![(0, with_jump(towards(side), PRESS))],
+                6.. => vec![(0, with_jump(h, HOLD))],
+                _ => vec![],
+            }
+        };
+        let (inwards, outwards, none) = (climb(towards(side)), climb(away(side)), climb(N));
+        let states = straight(&start, &inwards, 60);
+        let ignored = body(&states[4], 0);
+        assert!(states[4].step() == 5 && ignored.wall_jump_left > 0);
+        assert!(!ignored.wall_left && !ignored.wall_right);
+        assert!(states.iter().any(|g| g.step() > 5 && body(g, 0).on_ground));
+        let scripts: [Script; 2] = [&inwards, &outwards];
+        assert_corrected("outwards", &start, scripts, 5, &[7, 12, 40], 90);
+        // Against the flank, pushing towards it or not is the same until the feet pass its top.
+        assert_corrected("none", &start, [&inwards, &none], 5, &[20, 40], 90);
+    }
+}
+
+// Une direction corrigée en retard change le fait de s'accrocher : sans direction, le joueur
+// tombe à 20 px du flanc et s'accroche ; vers l'extérieur dès le pas 2, il passe à plus de 24 px.
+#[test]
+fn a_mispredicted_direction_before_a_grab_is_corrected_by_the_rollback() {
+    for side in SIDES {
+        let mut start = duel(2, 45);
+        start.place(1, at(0, 0));
+        start.place(0, beside(&platform_at(0), side, px(20), -px(40)));
+        let none = |_| vec![];
+        let outwards = |step| match step {
+            2.. => vec![(0, go(away(side)))],
+            _ => vec![],
+        };
+        let grabbed = |states: &[LastStand]| states.iter().any(|g| view(g, 0).ledge_since != 0);
+        assert!(grabbed(&straight(&start, &none, 20)));
+        assert!(!grabbed(&straight(&start, &outwards, 80)));
+        assert_corrected("grab", &start, [&none, &outwards], 1, &[2, 9, 20, 72], 110);
+    }
+}
+
+// Un coup adverse non prédit, ou joué à tort : pressé au pas 5, il touche et décroche au pas 11.
+#[test]
+fn a_mispredicted_strike_on_a_hanging_player_is_corrected_by_the_rollback() {
+    for side in SIDES {
+        let mut start = hanging(2, 1, side, -px(16));
+        let mut feet = beside(&platform_at(1), side, -px(60), 0);
+        feet.y = PLATFORM_TOP;
+        start.place(1, feet);
+        start.players[1].body.facing = facing_outwards(side);
+        let none = |_| vec![];
+        let strikes = |step| match step {
+            5 => vec![(1, strike(Vertical::None))],
+            _ => vec![],
+        };
+        let states = straight(&start, &strikes, 11);
+        assert_eq!(view(&states[9], 0).ledge_since, 1);
+        let v = view(&states[10], 0);
+        assert_eq!((v.hit_at, v.ledge_since), (11, 0));
+        assert_corrected(
+            "strike",
+            &start,
+            [&none, &strikes],
+            4,
+            &[5, 11, 12, 30, 65],
+            110,
+        );
+    }
+}
+
+// Reprise à travers chaque fin d'accroche (lâcher au pas 500, remontée au pas 570, palier au
+// pas 600) : une copie à la fin de chacun des 6 pas d'avant, du pas de l'événement et des 3
+// suivants, chargée par `clone_from` dans une autre partie, redonne les états et les sommes de la
+// partie jouée d'une traite. Pour les copies d'avant, l'accroche finit bien après la copie.
+#[test]
+fn a_copy_resumes_through_each_end_of_a_hang() {
+    for side in SIDES {
+        for top in [-px(16), px(48)] {
+            let none = |_: u32| vec![];
+            let climb = |step| match step {
+                570 => vec![(0, with_jump(towards(side), PRESS))],
+                571.. => vec![(0, with_jump(towards(side), HOLD))],
+                _ => vec![],
+            };
+            // Name, step of the grab, step of the end of the hang, inputs.
+            let cases: [(&str, u32, u32, Script); 3] = [
+                ("release", 440, 500, &none),
+                ("climb", 550, 570, &climb),
+                ("shrink", 580, 600, &none),
+            ];
+            for (name, grab, event, script) in cases {
+                let start = hanging(3, grab, side, top);
+                let states = straight(&start, script, event + 60);
+                let at_step = |step: u32| &states[(step - grab) as usize];
+                assert_eq!(view(at_step(event - 1), 0).ledge_since, grab, "{name}");
+                assert_eq!(view(at_step(event), 0).ledge_since, 0, "{name}");
+                for copy_step in event - 6..=event + 3 {
+                    let mut game = LastStand::new(3, 46);
+                    game.clone_from(at_step(copy_step));
+                    assert_eq!(game.step(), copy_step);
+                    let hangs = view(&game, 0).ledge_since != 0;
+                    assert_eq!(hangs, copy_step < event, "{name} {copy_step}");
+                    assert_follows(&mut game, script, &states, name);
+                    assert_eq!(view(&game, 0).ledge_since, 0);
+                }
+            }
+        }
     }
 }
 
