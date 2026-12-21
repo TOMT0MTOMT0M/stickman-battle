@@ -111,6 +111,12 @@ func _exit_tree() -> void:
 		viewport.gui_focus_changed.disconnect(_on_focus_changed)
 
 
+## A menu sound on request: the options page plays one when the effects volume changes, so the
+## player hears the new level. Same player, same signal as the others.
+func play_sound(sound: StringName) -> void:
+	_play(sound)
+
+
 func _play(sound: StringName) -> void:
 	sound_played.emit(sound)
 	var player: AudioStreamPlayer = _players.get(sound)
@@ -301,8 +307,13 @@ func _input(event: InputEvent) -> void:
 	# F11 belongs to main.gd while a game scene exists, to this root otherwise (never both).
 	if game == null and event is InputEventKey and event.pressed and not event.echo \
 			and event.physical_keycode == KEY_F11:
-		var window := get_window()
-		window.mode = Window.MODE_WINDOWED if window.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+		var settings := get_node_or_null(^"/root/Reglages")
+		if settings != null:
+			# The option follows, and is saved: one truth for F11 and the options screen.
+			settings.toggle_fullscreen()
+		else:
+			var window := get_window()
+			window.mode = Window.MODE_WINDOWED if window.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 		return
 	if _is_back_click(event):
 		_click_back()

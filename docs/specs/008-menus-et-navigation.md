@@ -247,14 +247,62 @@ Les réponses de Hugo du 20/12 lèvent les dépendances H1 à H19 du tableau ci-
 | # | Tâche | Agent | Dépend de | Taille (≤ 1/2 journée) | Vérification |
 |---|---|---|---|---|---|
 | 13 | Spec ou ADR « lobbies à code » (réseau, Steam, hôte qui part, jamais en cours de soirée) | `architecte` | T3, H1 | 1/2 j | relue par Tom et Hugo |
-| 14 | ADR « réglages et remappage des touches » : stockage, lecture par le pont, conflits de touches | `architecte` | H15, H16, H17 | 1/2 j | relu par Tom et Hugo |
+| 14 | ADR « réglages et remappage des touches » : stockage, lecture par le pont, conflits de touches. **Écrit le 21/12 : ADR 0020, statut Proposé** ; suite découpée dans « Suite des options » | `architecte` | H15, H16, H17 | 1/2 j | relu par Tom et Hugo |
 | 15 | Écran titre | `godot-dev` | 2 à 4, H1, H2, nom et logo | 1/2 j | critère 37 ; captures relues par Hugo |
 | 16 | Menu principal | `godot-dev` | 2 à 4, H1, H18 | 1/2 j | critère 38 ; captures |
 | 17 | Langue et drapeau | `godot-dev` | 4, H8, T6 | 1/2 j | critère 39 |
-| 18 | Options, première tranche (son, image, VSync, limiteur) | `godot-dev` | 14, H15 | 1/2 j | critère 40 ; à découper ensuite |
+| 18 | Options, première tranche (son, image, VSync, limiteur) | `godot-dev` | 14, H15 | 1/2 j | critère 40 ; à découper ensuite. **Première tranche faite le 21/12 (Son et Image, sans ADR 14 : réglages en `ConfigFile`, voir `docs/decisions-jour.md`)** ; reste touches, sensibilité, zone morte, daltonisme, lisibilité, sons d'alerte |
 | 19 | Menu de partie réel | `godot-dev` | 8, H5, H7 | 1/2 j | critère 46 |
 | 20 | Sons, musique, transitions | `godot-dev` | H11, H12 | à découper | critère 45 |
 | 21 | Écrans après un jeu, Solo, profil, pass, tuto | `godot-dev` | spec Soirée, spec 007, H6, H18, H19 | à découper | critères 42 à 44 |
+
+### Suite des options (ADR 0020, découpée le 21/12)
+
+Rien ne part avant que Tom ait validé l'ADR 0020 et que `feat/008-options-son-image` soit fusionnée. Chaque tâche est aussi relue par le `reviewer`. « Smoke » : `bash scripts/ci/godot-smoke.sh`, où chaque nouveau test est ajouté.
+
+**Touches et manette**
+
+| # | Tâche | Agent | Fichiers | Dépend de | Taille | Vérification |
+|---|---|---|---|---|---|---|
+| 22 | Liaisons et zone morte réglables dans le pont : `set_bindings`, `set_dead_zone`, `release_all` à chaque changement, stick ou croix pour se déplacer | `godot-dev` | `crates/sb_godot/src/input.rs`, `input_reader.rs`, `godot/tests/input_reader_test.gd` | ADR 0020 | 1/2 j | tests existants verts **sans modification** ; table invalide refusée et l'ancienne gardée ; touche tenue pendant un changement : relâchée ; mêmes gestes avec d'autres touches : mêmes `StepInput` ; `cargo test -p sb_godot`, clippy |
+| 23 | Règles des touches, en fonctions pures : actions, défauts, touches réservées, échange, réparation | `godot-dev` | `godot/touches.gd`, `godot/tests/touches_test.gd` (nouveaux), smoke | ADR 0020 | 1/2 j | chaque échange laisse une touche par action ; exception Pause ; liaison absente, réservée ou en double réparée sans perdre les autres ; les défauts donnent les mêmes `StepInput` que le lecteur sans table (contrôle à finir en 26) |
+| 24 | Enregistrement des touches, de la zone morte et de la version ; ligne illisible ignorée seule | `godot-dev` | `godot/reglages.gd`, `godot/tests/menu_options_test.gd` | 23 | 1/2 j | fichier d'avant sans version : son et image gardés ; une ligne abîmée ne fait perdre qu'elle ; contenu binaire : défauts, sans plantage ; RÉINITIALISER de la liste ne touche pas aux touches |
+| 25 | Nom d'une liaison : lettre du clavier, clics, boutons Xbox ou PlayStation | `godot-dev` | `godot/nom_touche.gd`, `godot/tests/nom_touche_test.gd` (nouveaux), catalogues `.po`, smoke | ADR 0020 | 1/2 j | dire d'abord ce que rend `keyboard_get_label_from_physical` en `--headless` ; aucun nom vide ; les 3 langues ; essai à la main en AZERTY et en QWERTY |
+| 26 | Branchement : `main.gd` pousse la table et la zone morte ; Pause lue par `MenuRoot`, Échap et Start toujours actifs | `godot-dev` | `godot/main.gd`, `godot/menus/menu_root.gd`, `godot/tests/menu_input_test.gd` | 22, 24 | 1/2 j | remapper le saut change le `StepInput` lu ; Pause déplacée : la nouvelle touche et Échap ouvrent le menu, une seule fois par appui ; gâchette comprise |
+| 27 | Capture d'une touche | `godot-dev` | `godot/menus/key_capture.gd`, `godot/tests/key_capture_test.gd` (nouveaux), catalogues `.po`, smoke | 23, 25 | 1/2 j | une vérification par ligne du tableau du point 6 de l'ADR ; le clic droit capturé ne ferme pas la page ; F11 ne change pas l'affichage pendant la capture |
+| 28 | Page TOUCHES : lignes du dernier périphérique, message d'échange, TOUT RÉINITIALISER | `godot-dev` | `godot/menus/screens/controls_screen.*` (nouveaux), `options_screen.gd`, `menu_screens.gd`, `menu_option_row.gd`, catalogues `.po` | 24, 25, 27 | 1/2 j | parcours automatique (critère 2) au clavier, à la souris et à la manette ; changer de périphérique change toute la page ; aucune ligne Recommencer ni sensibilité ; captures relues par Tom |
+| 29 | Zone morte et choix stick ou croix sur la page, à la manette seulement | `godot-dev` | `controls_screen.*`, `reglages.gd`, catalogues `.po` | 26, 28 | 1/4 j | 10 à 60 % par 5 ; effet immédiat en jeu, aucun dans les menus |
+| 30 | Passage complet des touches | `test-runner` | aucun | 26, 28, 29 | 1/2 j | tests, clippy, garde-fous, smoke ; sommes figées et replay de référence inchangés ; à la main : tout remapper, relancer le jeu, jouer un Sabre |
+
+**Couleurs, lisibilité et sons**
+
+| # | Tâche | Agent | Fichiers | Dépend de | Taille | Vérification |
+|---|---|---|---|---|---|---|
+| 31 | Une couleur par rôle, **sans rien changer à l'écran** | `godot-dev` | `crates/sb_godot/src/palette.rs`, `godot/apparence.gd` (nouveaux), `skeleton.rs`, `display.rs`, `main.gd`, `sabre_hud.gd`, `online_hud.gd`, `stickman_draw.gd`, `menus/menu_player.gd` | ADR 0020 | 1/2 j | captures avant et après identiques ; `skeleton_test`, `sabre_local_test`, `menu_theme_test` verts ; aucune couleur en dur dans les scripts de dessin du jeu |
+| 32 | Simulation des trois daltonismes, test « une couleur = un sens », planches de propositions (joueurs et danger) | `godot-dev` | `palette.rs`, `godot/tools/capture_palettes.gd` (nouveau) | 31 | 1/2 j | formule et source de la simulation citées ; le test échoue sur une teinte de danger confondue avec un joueur ; planches montrées à Hugo (H4 de l'ADR) |
+| 33 | Mode daltonien : réglage, page et application immédiate | `godot-dev` | `reglages.gd`, `apparence.gd`, `palette.rs`, page IMAGE, catalogues `.po`, `godot/tests/menu_options_test.gd` | 32, **couleurs validées par Hugo** | 1/2 j | sans mode : palette exacte de l'ADR 0005 ; le changement se voit sans relancer ; ADR 0005 complété par l'`architecte` |
+| 34 | Formes de tête (rond, carré, triangle, losange) selon le tableau de l'ADR 0005, en mode daltonien seulement (guide de style) | `godot-dev` | `stickman_draw.gd`, `apparence.gd`, `godot/tests/skeleton_test.gd` | 33 | 1/2 j | sans mode : toutes les têtes rondes ; chaque forme tient dans la boîte ; la forme suit la couleur, pas le numéro du joueur ; captures des 8 couleurs dans les trois modes |
+| 35 | Épaisseur des traits | `godot-dev` | `apparence.gd`, `stickman_draw.gd`, `reglages.gd`, page IMAGE, catalogues `.po` | 31, T2 et H5 de l'ADR | 1/4 j | plafond de 5,7 px de simulation ; poses et boîte inchangées ; captures des poses de garde |
+| 36 | Fond clair | `godot-dev` | `apparence.gd`, `palette.rs`, `main.gd`, HUD, `reglages.gd`, page IMAGE | 32, H6 de l'ADR | 1/2 j | sols noirs ; lame, flash et textes lisibles ; le test « une couleur = un sens » passe aussi sur fond clair |
+
+**Avec leur premier jeu, pas avant**
+
+| Réglage | Attend |
+|---|---|
+| Ligne Recommencer | le Parkour jouable (spec 007) |
+| Teinte du danger au choix | le premier danger dessiné, et la tâche 32 |
+| Sons d'alerte renforcés : bus `Alertes` | le premier son qui annonce un danger |
+| Sensibilité et convertisseur | Flick, après un ADR sur la visée dans les entrées |
+
+**En parallèle** (deux agents à la fois au plus)
+
+1. **22 et 23** : aucun fichier commun, sauf la liste du smoke.
+2. **24 et 25**, puis **26 et 27** : même chose. 25 peut aussi partir dès le début.
+3. **28, 29, 30** : l'une après l'autre.
+4. **31** peut partir dès le début, mais **jamais en même temps que 26** : les deux modifient `main.gd`. **32** suit 31 et peut se faire à côté de n'importe quelle tâche de touches, 22 comprise.
+5. **33, 34, 35, 36** : l'une après l'autre (`apparence.gd`, `reglages.gd`). 33, 35 et 36 ne se font pas non plus en même temps que 24 et 29 (`reglages.gd`).
+
+Les catalogues `.po` sont modifiés par plusieurs tâches : chacune ajoute ses clés en un seul bloc, pour des fusions simples.
 
 ## Questions pour Hugo
 

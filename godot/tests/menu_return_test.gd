@@ -150,8 +150,8 @@ func _in_game_menu() -> void:
 	_check(menu.stack().ids() == [&"in_game"], "Escape opens the in-game menu: %s" % [menu.stack().ids()])
 	var screen: Control = menu.stack().top()
 	_check(root.gui_get_focus_owner() == screen.initial_focus(), "the first entry has the focus")
-	_check(screen.get_node("List/Resume").text == "IN_GAME_RESUME" and screen.get_node("List/Leave").text == "IN_GAME_LEAVE",
-			"the two entries come from the catalogue")
+	_check(screen.get_node("List/Resume").text == "IN_GAME_RESUME" and screen.get_node("List/Options").text == "MAIN_OPTIONS"
+			and screen.get_node("List/Leave").text == "IN_GAME_LEAVE", "the three entries come from the catalogue")
 	_check(screen.get_node("Veil").color.a > 0.0 and screen.get_node("Veil").color.a < 1.0
 			and screen.get_node("Veil").color == MenuTheme.VEIL, "the veil is a theme colour, translucent")
 	# The game keeps running under the menu (no pause).

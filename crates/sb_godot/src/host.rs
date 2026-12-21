@@ -873,6 +873,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Spec 008, tâche 18 : la limite de FPS des options ne change pas la vitesse de la
+    /// simulation. Une seconde d'images, à 30, 60, 144, 240 Hz, donne 60 pas (à un pas près).
+    #[test]
+    fn the_simulation_runs_at_60_steps_a_second_whatever_the_frame_rate() {
+        for rate in [30u32, 60, 144, 240] {
+            let mut host = Host::default();
+            host.start(start(ArenaId::TestArena));
+            for _ in 0..rate {
+                host.update(1.0 / f64::from(rate), StepInput::default)
+                    .unwrap();
+            }
+            let step = host.game().unwrap().step();
+            assert!((59..=60).contains(&step), "{rate} Hz: {step} steps");
+        }
+    }
+
     #[test]
     fn the_player_game_is_untouched_when_the_playback_does_not_start() {
         let dir = temp_dir("untouched");
