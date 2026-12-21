@@ -552,7 +552,7 @@ func _from_the_in_game_menu() -> void:
 	for i in 5:
 		await process_frame
 		OS.delay_msec(20)
-	_check(menu.sim.recorded_steps() > steps_before, "the game keeps stepping while the options are open")
+	_check(menu.sim.is_paused() and menu.sim.recorded_steps() == steps_before, "offline, the game stays paused while the options are open")
 	# Nothing of what is pressed in the options reaches the stickman (model: menu_return_test.gd).
 	var reader: Object = menu.game.get_node("InputReader")
 	reader.take_step()
@@ -565,7 +565,19 @@ func _from_the_in_game_menu() -> void:
 		await _key(code)
 	for button in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_A, JOY_BUTTON_DPAD_DOWN]:
 		await _pad(button)
+	# Held keys too (a press alone is read and dropped by the pause).
+	for code in [KEY_D, KEY_SPACE]:
+		var down := InputEventKey.new()
+		down.keycode = code
+		down.physical_keycode = code
+		down.pressed = true
+		_send(down)
 	_check(_no_input(reader.take_step()), "left, right, accept and moves in the options give no input to the game")
+	for code in [KEY_D, KEY_SPACE]:
+		var up := InputEventKey.new()
+		up.keycode = code
+		up.physical_keycode = code
+		_send(up)
 	await _key(KEY_ESCAPE)
 	_check(stack.ids() == [&"in_game", &"options"], "Escape: back on the options list")
 	await _key(KEY_ESCAPE)

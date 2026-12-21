@@ -211,7 +211,10 @@ impl SimDisplay {
                 false
             }
             Ok(_) => {
-                self.advance_animators(delta);
+                // En pause, l'horloge d'animation s'arrête avec la partie.
+                if !self.host.is_paused() {
+                    self.advance_animators(delta);
+                }
                 true
             }
             Err(StepError::Panicked(message)) => {
@@ -220,6 +223,24 @@ impl SimDisplay {
             }
             Err(StepError::Stopped) => false,
         }
+    }
+
+    /// Un écran de menu est ouvert (ou fermé) par-dessus la partie. Le pont décide : hors ligne
+    /// la partie se met en pause, en ligne elle continue (spec 008, critère 29).
+    #[func]
+    fn set_menu_open(&mut self, open: bool) {
+        self.host.set_menu_open(open);
+    }
+
+    /// Le menu met-il cette partie en pause ? Faux en ligne.
+    #[func]
+    fn can_pause(&self) -> bool {
+        self.host.can_pause()
+    }
+
+    #[func]
+    fn is_paused(&self) -> bool {
+        self.host.is_paused()
     }
 
     /// F6 : rejoue le dernier replay du dossier `dir` (chemin du système) : le dernier nom dans

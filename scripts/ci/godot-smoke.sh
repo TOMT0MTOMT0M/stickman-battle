@@ -74,6 +74,12 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_launch_test.gd 
   echo "menu_launch_test.gd failed or timed out" >&2
   exit 1
 }
+# Menu de partie (spec 008, tâche 19) : pause hors ligne, duel en UDP qui continue, confirmation
+# avant de quitter.
+timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_pause_test.gd || {
+  echo "menu_pause_test.gd failed or timed out" >&2
+  exit 1
+}
 export -f run_expecting_panic
 timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_return_test.gd || {
   echo "menu_return_test.gd failed or timed out" >&2

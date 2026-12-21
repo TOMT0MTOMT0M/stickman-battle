@@ -144,6 +144,8 @@ pub struct Host {
     event: String,
     /// Message de la panique qui a arrêté une relecture, et tout le reste avec elle.
     failure: Option<String>,
+    /// Un écran de menu est ouvert par-dessus la partie (dit par Godot, `set_menu_open`).
+    menu_open: bool,
 }
 
 impl Host {
@@ -230,6 +232,23 @@ impl Host {
     /// La partie en ligne, s'il y en a une.
     pub fn online(&self) -> Option<&OnlineLoop<Game>> {
         self.online.as_ref()
+    }
+
+    /// Godot dit qu'un menu est ouvert ou fermé ; ce que cela fait est décidé ici (spec 008,
+    /// critère 29) : hors ligne la partie s'arrête, en ligne elle continue.
+    pub fn set_menu_open(&mut self, open: bool) {
+        self.menu_open = open;
+    }
+
+    /// Le menu met-il cette partie en pause quand on l'ouvre ? Jamais en ligne.
+    pub fn can_pause(&self) -> bool {
+        self.online.is_none()
+    }
+
+    /// Les pas n'avancent pas : menu ouvert sur une partie locale ou une relecture. La pause est
+    /// seulement l'absence de pas : rien n'entre dans la simulation ni dans le replay.
+    pub fn is_paused(&self) -> bool {
+        self.menu_open && self.can_pause()
     }
 
     pub fn is_online(&self) -> bool {
@@ -536,6 +555,12 @@ impl Host {
         dt: f64,
         mut next_input: impl FnMut() -> StepInput,
     ) -> Result<(), StepError> {
+        if self.is_paused() && (self.replay.is_some() || self.lp.is_some()) {
+            // Les appuis accumulés sont lus et jetés : ils ne partiront pas à la reprise. Le
+            // temps écoulé n'est pas compté, donc pas de rattrapage à la reprise.
+            let _ = next_input();
+            return Ok(());
+        }
         if let Some(replay) = self.replay.as_mut() {
             let _ = next_input();
             replay.run_frame(dt);
@@ -772,6 +797,82 @@ mod tests {
         assert_eq!(host.game().unwrap().step(), 0);
         assert!(!host.end_playback(), "nothing to stop");
         assert!(host.take_event().contains("arrêtée"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Spec 008, critère 29 : hors ligne le menu arrête les pas, sans rattrapage ensuite.
+    #[test]
+    fn an_open_menu_stops_a_local_game_without_catching_up() {
+        let mut host = Host::default();
+        assert!(host.start(start(ArenaId::TestArena)));
+        play(&mut host, 0, 30);
+        let step = host.game().unwrap().step();
+        let pos = host.game().unwrap().view(0).pos;
+        let alpha = host.alpha();
+        host.set_menu_open(true);
+        assert!(host.can_pause() && host.is_paused());
+        let mut reads = 0;
+        for _ in 0..90 {
+            host.update(STEP, || {
+                reads += 1;
+                input_at(3)
+            })
+            .unwrap();
+        }
+        assert_eq!(
+            reads, 90,
+            "the presses are read and dropped, one call a frame"
+        );
+        assert_eq!(host.game().unwrap().step(), step);
+        assert_eq!(host.game().unwrap().view(0).pos, pos);
+        assert_eq!(host.alpha(), alpha, "the picture does not move");
+        host.set_menu_open(false);
+        host.update(STEP, StepInput::default).unwrap();
+        assert_eq!(host.game().unwrap().step(), step + 1, "no catch up");
+    }
+
+    /// La pause n'est que l'absence de pas : le replay d'une partie coupée par une pause se rejoue
+    /// à l'identique, et une relecture elle-même se met en pause.
+    #[test]
+    fn a_game_paused_in_the_middle_plays_back_identically() {
+        let dir = temp_dir("pause");
+        let mut host = Host::default();
+        assert!(host.start(start(ArenaId::TestArena)));
+        let mut course = play(&mut host, 0, 90);
+        host.set_menu_open(true);
+        play(&mut host, 90, 100);
+        host.set_menu_open(false);
+        course.extend(play(&mut host, 90, 90));
+        assert_eq!(host.recording().unwrap().step_count(), 180);
+        save(host.recording().unwrap(), &dir, 1).unwrap();
+
+        host.begin_playback(&dir).unwrap();
+        let mut replayed = Vec::new();
+        for frame in 0..180 {
+            if frame == 60 {
+                host.set_menu_open(true);
+                for _ in 0..20 {
+                    host.update(STEP, StepInput::default).unwrap();
+                }
+                assert_eq!(
+                    host.game().unwrap().step(),
+                    60,
+                    "the playback is paused too"
+                );
+                host.set_menu_open(false);
+            }
+            if !host.is_replaying() {
+                break;
+            }
+            host.update(STEP, StepInput::default).unwrap();
+            if host.is_replaying() {
+                let pos = host.game().unwrap().view(0).pos;
+                replayed.push((pos.x, pos.y));
+            }
+        }
+        assert!(replayed.len() >= 179);
+        assert_eq!(replayed[..], course[..replayed.len()]);
+        assert!(host.failure().is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

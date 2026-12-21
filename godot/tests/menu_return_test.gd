@@ -154,10 +154,11 @@ func _in_game_menu() -> void:
 			and screen.get_node("List/Leave").text == "IN_GAME_LEAVE", "the three entries come from the catalogue")
 	_check(screen.get_node("Veil").color.a > 0.0 and screen.get_node("Veil").color.a < 1.0
 			and screen.get_node("Veil").color == MenuTheme.VEIL, "the veil is a theme colour, translucent")
-	# The game keeps running under the menu (no pause).
+	# Offline the menu pauses the game (the bridge decides): no step goes by under it.
+	var steps_paused: int = menu.sim.recorded_steps()
 	await _frames(5)
 	var steps_open: int = menu.sim.recorded_steps()
-	_check(steps_open > steps_before, "the game keeps stepping with the menu open (%d to %d)" % [steps_before, steps_open])
+	_check(menu.sim.is_paused() and steps_open == steps_paused, "the game is paused under the menu (%d to %d)" % [steps_paused, steps_open])
 	_check(menu.game.is_processing() and not menu.get_tree().paused, "no pause on the Godot side")
 	# A second Escape does not stack a second menu, it closes this one.
 	await _tap(KEY_ESCAPE)
@@ -556,6 +557,9 @@ func _leave_and_relaunch() -> void:
 	var game_node: Node = menu.game
 	var watcher: WeakRef = weakref(menu.sim)
 	menu.stack().top().get_node("List/Leave").pressed.emit()
+	await process_frame
+	_check(menu.stack().ids() == [&"in_game", &"quit_confirm"] and menu.game != null, "leaving asks first")
+	menu.stack().top().get_node("List/Quit").pressed.emit()
 	await process_frame
 	_check(menu.game == null and menu.sim == null, "left: no game, no display held by the menu")
 	_check(menu.stack().ids() == [&"title"], "left: the root screen is open: %s" % [menu.stack().ids()])
