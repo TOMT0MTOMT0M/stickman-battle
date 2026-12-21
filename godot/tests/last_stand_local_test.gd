@@ -46,6 +46,23 @@ func _until(main: Node, sim: SimDisplay, step: int) -> void:
 		guard += 1
 
 
+## Cadre et zoom de la scène : ceux du Last Stand (`last_stand`) ou ceux des autres jeux.
+func _geometry(main: Node, last_stand: bool, what: String) -> void:
+	var want_zoom := 110.0 / 96.0 if last_stand else SimDisplay.display_zoom()
+	_check(last_stand == (main._frame == Rect2(0, 0, 1676, 943)), "%s: the frame (%s)" % [what, main._frame])
+	_check(is_equal_approx(main._zoom, want_zoom) and is_equal_approx(main._camera.zoom.x, want_zoom),
+			"%s: the zoom (%s)" % [what, main._zoom])
+
+
+## Joue la relecture en cours jusqu'à sa fin.
+func _finish_playback(main: Node, sim: SimDisplay, what: String) -> void:
+	var guard := 0
+	while sim.is_playing_back() and guard < 400:
+		await _frame(main, STEP * 5.0)
+		guard += 1
+	_check(not sim.is_playing_back(), "%s: the playback is over" % what)
+
+
 func _clean(dir: String) -> void:
 	if not DirAccess.dir_exists_absolute(dir):
 		return
@@ -210,17 +227,87 @@ func _run() -> void:
 			break
 	sim.test_clear_input()
 	_check(fallen, "player 1 walked off and is no longer drawn")
+	# Un éliminé ne fait plus bouger aucun compteur de sons communs.
+	for i in 3:
+		await _frame(main)
+	var sounds_before := [main.launches.duplicate(), main._jump_sounds_played,
+			main._landing_sounds_played, main._dash_sounds_played, main._hit_sounds_played,
+			main._parry_sounds_played, main._refusal_sounds_played]
+	for i in 60:
+		await _frame(main)
+	var sounds_after := [main.launches.duplicate(), main._jump_sounds_played,
+			main._landing_sounds_played, main._dash_sounds_played, main._hit_sounds_played,
+			main._parry_sounds_played, main._refusal_sounds_played]
+	_check(sounds_before == sounds_after, "no common sound after the elimination: %s" % [sounds_after])
 	if fallen:
 		_check(sim.player_drawn(1) and sim.last_stand_hud()["in_play"] == "7 joueurs en jeu",
 				"the others stay: %s" % sim.last_stand_hud())
 		_check(sim.player_count() == 8, "the player count does not change")
 
-	# Un autre nombre de joueurs, sans recompiler : 2, 3 et 5 ; hors de 2 à 8, refusé.
+	# Retours de cadre et de zoom. F4 depuis le Last Stand : un Sabre, puis le bac à sable.
+	_check(sim.game_id() == 2, "still in the last stand")
+	_key(KEY_F4)
+	_check(sim.game_id() == 1, "F4 from the last stand starts a sabre")
+	await _frame(main)
+	_geometry(main, false, "F4 sabre")
+	_check(main._frame != sandbox_frame, "the sabre has its own frame")
+	_key(KEY_F4)
+	_check(sim.game_id() == 0, "F4 goes back to the sandbox")
+	await _frame(main)
+	_geometry(main, false, "F4 sandbox")
+	_check(main._frame == sandbox_frame, "the same sandbox frame")
+	# F5 d'un bac à sable, F8 : Last Stand, F6 rejoue le bac à sable depuis le Last Stand.
+	for i in 20:
+		await _frame(main)
+	_key(KEY_F5)
+	_key(KEY_F8)
+	await _frame(main)
+	_geometry(main, true, "F8 last stand")
+	_key(KEY_F6)
+	_check(sim.is_playing_back() and sim.game_id() == 0, "F6 plays the sandbox back from the last stand")
+	await _frame(main)
+	_geometry(main, false, "sandbox playback")
+	await _finish_playback(main, sim, "sandbox playback")
+	await _frame(main)
+	_check(sim.game_id() == 2, "the end gives a fresh last stand (the last game started)")
+	_geometry(main, true, "after the sandbox playback")
+	# Et l'inverse : un replay de Last Stand, F8 vers le bac à sable, F6 le rejoue.
+	for i in 20:
+		await _frame(main)
+	_key(KEY_F5)
+	_key(KEY_F8)
+	_check(sim.game_id() == 0, "F8 goes back to the sandbox")
+	await _frame(main)
+	_geometry(main, false, "sandbox before the last stand playback")
+	_key(KEY_F6)
+	_check(sim.is_playing_back() and sim.game_id() == 2, "F6 plays the last stand back from the sandbox")
+	await _frame(main)
+	_geometry(main, true, "last stand playback")
+	await _finish_playback(main, sim, "last stand playback")
+	await _frame(main)
+	_check(sim.game_id() == 0, "the end gives a fresh sandbox")
+	_geometry(main, false, "after the last stand playback")
+
+	# Un autre nombre de joueurs, sans recompiler : 2, 3 et 5 ; hors de 2 à 8, refusé. La boucle
+	# de main.gd tourne quelques images à chaque nombre, sons et animations compris.
 	for players in [2, 3, 5]:
-		_key(KEY_F8)
+		if sim.game_id() != 0:
+			sim.toggle_last_stand(players)
 		var result := sim.toggle_last_stand(players)
+		main._after_new_game()
 		_check(result["ok"] and sim.player_count() == players and sim.game_id() == 2,
 				"%d players: %s" % [players, result])
+		sim.test_set_input(1, 0, 1, 0)
+		for i in 40:
+			await _frame(main)
+		sim.test_clear_input()
+		for i in 20:
+			await _frame(main)
+		_check(not main._crashed and sim.failure_message().is_empty(),
+				"%d players: the loop of main.gd runs: %s" % [players, sim.failure_message()])
+		_check(sim.step_count() >= 60,
+				"%d players: steps and poses" % players)
+		_geometry(main, true, "%d players" % players)
 		for slot in players:
 			_check(not sim.player_skeleton(slot).is_empty(), "%d players: skeleton %d" % [players, slot])
 	sim.toggle_last_stand(5)

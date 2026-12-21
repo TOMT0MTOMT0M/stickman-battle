@@ -1403,6 +1403,35 @@ mod tests {
     }
 
     #[test]
+    fn the_platform_around_the_first_shrink_follows_the_view_at_each_alpha() {
+        use crate::last_stand_display::shown_platform;
+        let mut host = Host::default();
+        host.toggle_last_stand(8).unwrap();
+        idle(&mut host, 599);
+        let at = |host: &Host, alpha: f64| {
+            shown_platform(&host.last_stand().unwrap().platform_view(), alpha)
+        };
+        // Pas 599 (alpha 0) : encore entière, les deux bandes annoncées.
+        assert_eq!(host.game().unwrap().step(), 599);
+        let full = at(&host, 0.0);
+        assert_eq!((full.body.size.x, full.bands.len()), (1400.0, 2));
+        // Pas 600 (alpha 0,5) : le palier a eu lieu, plus de bande ; rien à interpoler, la
+        // plateforme n'est pas à mi-chemin.
+        idle(&mut host, 1);
+        assert_eq!(host.game().unwrap().step(), 600);
+        let half = at(&host, 0.5);
+        assert!(half.bands.is_empty() && half.body.size.x < full.body.size.x);
+        assert_eq!(half.body, at(&host, 0.0).body);
+        assert_eq!(half.body, at(&host, 1.0).body);
+        // Pas 601 (alpha 1) : la même plateforme étroite.
+        idle(&mut host, 1);
+        assert_eq!(host.game().unwrap().step(), 601);
+        let after = at(&host, 1.0);
+        assert!(after.bands.is_empty());
+        assert_eq!(after.body, half.body);
+    }
+
+    #[test]
     fn the_hud_shows_the_time_before_70_seconds_then_the_sudden_death() {
         use crate::last_stand_display::hud;
         let mut host = Host::default();

@@ -156,7 +156,8 @@ func _local_modes() -> void:
 	await _close(menu)
 
 	# Last Stand local: always Last Stand (F8 would toggle back), 8 players, own frame and zoom
-	# from the first frame, then the in-game menu, resume, leave, and another game with its zoom.
+	# from the first frame; then, after leaving, the sandbox, the Sabre and Last Stand again, each
+	# with its own frame and zoom. (The in-game menu, resume and leave are menu_return_test.gd's.)
 	menu = await _open_menu()
 	screen = menu.push(&"launch")
 	await process_frame
@@ -176,6 +177,26 @@ func _local_modes() -> void:
 	var last_stand_reference := SimDisplay.new()
 	_check(Launch.last_stand_local(last_stand_reference, Launch.last_stand_players())["message"]
 			== menu.game._notice_label.text, "last stand: the same message as launch.gd gives")
+	var sandbox_zoom := SimDisplay.display_zoom()
+	for mode in [[&"Sandbox", 0], [&"Sabre", 1], [&"LastStand", 2]]:
+		menu.leave_game()
+		for i in 3:
+			await process_frame
+		menu.push(&"launch")
+		await process_frame
+		menu.stack().top().get_node("List/%s" % mode[0]).pressed.emit()
+		for i in 3:
+			await process_frame
+		var shown: Node = menu.game
+		_check(shown != null and menu.sim.game_id() == mode[1], "last stand then %s: it runs" % mode[0])
+		if shown == null:
+			continue
+		var is_last_stand: bool = mode[1] == 2
+		_check(is_last_stand == (shown._frame == Rect2(0, 0, 1676, 943)),
+				"last stand then %s: the right frame (%s)" % [mode[0], shown._frame])
+		var want_zoom := 110.0 / 96.0 if is_last_stand else sandbox_zoom
+		_check(is_equal_approx(shown._zoom, want_zoom) and is_equal_approx(shown._camera.zoom.x, want_zoom),
+				"last stand then %s: the right zoom (%s)" % [mode[0], shown._zoom])
 	await _close(menu)
 	# A refused player count shows the bridge's text, like the other refusals.
 	var refused := SimDisplay.new()
