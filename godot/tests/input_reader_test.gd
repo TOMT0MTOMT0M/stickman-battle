@@ -314,6 +314,156 @@ func _run() -> void:
 	_expect("active pad unplugged", await _step(), _all_false())
 	await _clear()
 
+	await _remapping()
+
+
+# --- touches et zone morte réglables (ADR 0020, spec 008, tâche 22) ---
+
+const KEYBOARD := {
+	"left": "key:65", "right": "key:68", "up": "key:87", "down": "key:83", "jump": "key:32",
+	"action": "mouse:1", "defense": "key:4194325", "parry": "mouse:2",
+}
+const GAMEPAD := {
+	"jump": "button:0", "action": "button:2", "defense": "axis:5", "parry": "button:1",
+	"move": "left_stick",
+}
+const OTHER_KEYBOARD := {
+	"left": "key:74", "right": "key:76", "up": "key:73", "down": "key:75", "jump": "mouse:2",
+	"action": "key:69", "defense": "mouse:8", "parry": "key:70", "pause": "key:4194305",
+}
+const OTHER_GAMEPAD := {
+	"jump": "axis:4", "action": "button:10", "defense": "button:9", "parry": "button:3",
+	"move": "dpad", "pause": "button:6",
+}
+
+
+func _check(name: String, ok: bool) -> void:
+	if not ok:
+		printerr("FAIL ", name)
+		failures += 1
+
+
+func _with(table: Dictionary, action: String, value: Variant) -> Dictionary:
+	var out := table.duplicate()
+	out[action] = value
+	return out
+
+
+func _remapping() -> void:
+	# Les nombres de la table par défaut sont ceux de Godot.
+	_check("default numbers", KEY_A == 65 and KEY_D == 68 and KEY_W == 87 and KEY_S == 83
+			and KEY_SPACE == 32 and KEY_SHIFT == 4194325 and MOUSE_BUTTON_LEFT == 1
+			and MOUSE_BUTTON_RIGHT == 2 and JOY_BUTTON_X == 2 and JOY_AXIS_TRIGGER_RIGHT == 5)
+
+	# Une table refusée ne change rien et ne relâche rien.
+	_key(KEY_SPACE, true)
+	await _step()
+	for bad in [
+		["empty", {}, {}],
+		["missing action", {"jump": "key:32"}, GAMEPAD],
+		["wheel", _with(KEYBOARD, "jump", "mouse:4"), GAMEPAD],
+		["duplicate", _with(OTHER_KEYBOARD, "action", "mouse:2"), OTHER_GAMEPAD],
+		["not a text", _with(OTHER_KEYBOARD, "jump", 32), OTHER_GAMEPAD],
+		["unknown action", _with(OTHER_KEYBOARD, "jmup", "key:80"), OTHER_GAMEPAD],
+		["bad gamepad", OTHER_KEYBOARD, _with(OTHER_GAMEPAD, "move", "right_stick")],
+	]:
+		_check("refused: " + bad[0], not reader.set_bindings(bad[1], bad[2]))
+		_expect("kept after " + bad[0], await _step(), {"jump_held": true})
+	_key(KEY_SPACE, false)
+	await _step()
+
+	# La table par défaut écrite en toutes lettres est acceptée, et joue comme sans appel.
+	_check("default table", reader.set_bindings(KEYBOARD, GAMEPAD))
+	_key(KEY_D, true)
+	_key(KEY_SPACE, true)
+	_expect("default table plays", await _step(), {"h": 1, "jump_pressed": true})
+
+	# Touche tenue pendant un changement : relâchée. StringName accepté.
+	_check("other table", reader.set_bindings(OTHER_KEYBOARD, _with(OTHER_GAMEPAD, "move", &"dpad")))
+	_expect("held key released", await _step(), _all_false())
+	_key(KEY_D, false)
+	_key(KEY_SPACE, false)
+	_key(KEY_D, true)
+	_key(KEY_SPACE, true)
+	_expect("old keys are dead", await _step(), _all_false())
+	_key(KEY_D, false)
+	_key(KEY_SPACE, false)
+
+	# Nouvelles touches, clavier-souris.
+	_key(KEY_L, true)
+	_key(KEY_I, true)
+	_mouse(MOUSE_BUTTON_RIGHT, true)
+	_key(KEY_E, true)
+	_mouse(MOUSE_BUTTON_XBUTTON1, true)
+	_key(KEY_F, true)
+	_expect("remapped keys", await _step(), {
+		"h": 1, "v": -1, "jump_pressed": true, "action_held": true, "defense_held": true,
+		"parry_held": true,
+	})
+	for k in [KEY_L, KEY_I, KEY_E, KEY_F]:
+		_key(k, false)
+	_mouse(MOUSE_BUTTON_RIGHT, false)
+	_mouse(MOUSE_BUTTON_XBUTTON1, false)
+	await _clear()
+
+	# Nouvelles touches, manette : croix, gâchette gauche, boutons ; stick et droite muets.
+	_stick(1.0, 0.0)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_pad(JOY_BUTTON_A, true)
+	_expect("old pad bindings are dead", await _step(), _all_false())
+	_pad(JOY_BUTTON_A, false)
+	_pad(JOY_BUTTON_DPAD_LEFT, true)
+	_pad(JOY_BUTTON_DPAD_DOWN, true)
+	_axis(JOY_AXIS_TRIGGER_LEFT, 0.5)
+	_expect("dpad and threshold", await _step(), {"h": -1, "v": 1, "jump_held": false})
+	_axis(JOY_AXIS_TRIGGER_LEFT, 0.6)
+	_pad(JOY_BUTTON_RIGHT_SHOULDER, true)
+	_pad(JOY_BUTTON_LEFT_SHOULDER, true)
+	_pad(JOY_BUTTON_Y, true)
+	_expect("remapped pad", await _step(), {
+		"h": -1, "v": 1, "jump_pressed": true, "action_held": true, "defense_held": true,
+		"parry_held": true,
+	})
+	# Changement de manette : la nouvelle joue avec la même table.
+	Input.joy_connection_changed.emit(0, false)
+	_expect("remapped pad unplugged", await _step(), _all_false())
+	_pad(JOY_BUTTON_RIGHT_SHOULDER, true, 1)
+	_expect("second pad, same table", await _step(), {"action_pressed": true})
+	Input.joy_connection_changed.emit(1, false)
+	_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	await _clear()
+
+	# Gâchette tenue pendant un changement : il faut la relâcher avant un nouvel appui.
+	_check("back to default", reader.set_bindings(KEYBOARD, GAMEPAD))
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _step()
+	reader.set_bindings(KEYBOARD, GAMEPAD)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.9)
+	_expect("held trigger stays released", await _step(), _all_false())
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.9)
+	_expect("trigger after rest", await _step(), {"defense_pressed": true})
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	await _clear()
+
+	# Zone morte : bornes 10 et 60, valeurs hors bornes ramenées, changement qui relâche.
+	_key(KEY_SPACE, true)
+	await _step()
+	reader.set_dead_zone(25)
+	_expect("same dead zone", await _step(), {"jump_held": true})
+	reader.set_dead_zone(10)
+	_expect("new dead zone releases", await _step(), _all_false())
+	_key(KEY_SPACE, false)
+	for bounds in [[0, 0.09, 0.11], [100, 0.59, 0.61]]:
+		reader.set_dead_zone(bounds[0])
+		_stick(bounds[1], 0.0)
+		_expect("under dead zone %d" % bounds[0], await _step(), {"h": 0})
+		_stick(bounds[2], 0.0)
+		_expect("over dead zone %d" % bounds[0], await _step(), {"h": 1})
+		_stick(0.0, 0.0)
+		await _clear()
+	reader.set_dead_zone(25)
+
 
 func _all_false() -> Dictionary:
 	return {

@@ -73,7 +73,8 @@ func _keys_used_and_present() -> void:
 			used[entry[2]] = true
 			_check(MenuText.has_key(StringName(entry[2])),
 				"%s: %s.%s = \"%s\" is not a catalogue key" % [id, entry[0], entry[1], entry[2]])
-	for path in _files(["res://menus"], ["gd"]):
+	# nom_touche.gd (names of the keys) lives outside the menus: the sweep reads it too.
+	for path in _files(["res://menus"], ["gd"]) + ["res://nom_touche.gd"]:
 		var source := FileAccess.get_file_as_string(path)
 		var regex := RegEx.create_from_string('tr\\(&?"([A-Z0-9_]+)"\\)')
 		for found in regex.search_all(source):

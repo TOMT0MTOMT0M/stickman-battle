@@ -7,6 +7,7 @@ const MenuScreens := preload("res://menus/menu_screens.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 const InputSource := preload("res://menus/input_source.gd")
 const HelpBar := preload("res://menus/menu_help_bar.gd")
+const Touches := preload("res://touches.gd")
 
 @onready var _stack: Node = $Stack
 @onready var _ui_root: Control = $Layer/UiRoot
@@ -26,6 +27,10 @@ const SOUND_FILES := {
 }
 ## Bus of the menu sounds (default_bus_layout.tres).
 const BUS_EFFECTS := &"Effets"
+## Actions of the menus: an event of one of them belongs to the open in-game menu, even when it is
+## also the key of Pause.
+const MENU_ACTIONS := [&"ui_accept", &"ui_cancel", &"ui_up", &"ui_down", &"ui_left", &"ui_right",
+		&"ui_focus_next", &"ui_focus_prev"]
 ## Screens that close on back while alone on the stack (the end prompt, the in-game menu).
 const CLOSING_ALONE := [&"game_over", &"in_game"]
 
@@ -40,6 +45,8 @@ var _depth := 0
 ## (navigation key or mouse hover), &"confirm", &"back", or &"" (the code moved the focus: silent).
 ## Cleared at the end of the frame.
 var _cause := &""
+## [gamepad, axis] of the triggers currently pulled (Pause on a trigger: one press per pull).
+var _pulled := {}
 
 const MainScene := preload("res://main.tscn")
 
@@ -59,6 +66,10 @@ func _ready() -> void:
 	_stack.menu = self
 	_stack.changed.connect(_isolate_game)
 	_stack.changed.connect(_on_stack_changed)
+	# Events eaten by a key capture never reach `_is_pause_press`: what it remembers of the
+	# triggers is read again whenever a screen opens or closes, and forgotten with an unplugged pad.
+	_stack.changed.connect(_read_triggers)
+	Input.joy_connection_changed.connect(_forget_pad)
 	_setup_sounds()
 	# The menu loop is the autoload's: it does not restart when a screen replaces another, nor
 	# when the player comes back from a game (see Musique).
@@ -306,6 +317,8 @@ func ui_root() -> Control:
 ## gamepad sends none. Arrows keep Godot's repeat (scrolling a list). Exception: a character typed
 ## in a text field repeats (a held Space is a space there, not a validation).
 func _input(event: InputEvent) -> void:
+	if _pause_key(event):
+		return
 	_listen(event)
 	# F11 belongs to main.gd while a game scene exists, to this root otherwise (never both).
 	if game == null and event is InputEventKey and event.pressed and not event.echo \
@@ -327,6 +340,79 @@ func _input(event: InputEvent) -> void:
 		if event.unicode >= 32 and _typing():
 			return
 		get_viewport().set_input_as_handled()
+
+
+## The Pause key of the settings (ADR 0020, point 5), on top of Escape and Start which always work
+## (`_unhandled_input`). Read here because a mouse button would otherwise stop at the interface.
+## With the in-game menu open it closes it, unless the menus use that key (arrows, Enter, A, a
+## left or right click): nobody can be locked out of the menu. True if the event was used.
+func _pause_key(event: InputEvent) -> bool:
+	# Always read: it follows the triggers.
+	if not _is_pause_press(event) or game == null or _is_menu_key(event, false):
+		return false
+	if _stack.is_empty():
+		if _ended or not sim.failure_message().is_empty():
+			return false
+		push(&"in_game")
+	elif _stack.ids() == [&"in_game"] and not _is_menu_input(event):
+		_play(&"back")
+		close_game_menu()
+	else:
+		return false
+	get_viewport().set_input_as_handled()
+	return true
+
+
+## A new press of the key or button bound to Pause, on the keyboard or the gamepad.
+func _is_pause_press(event: InputEvent) -> bool:
+	var settings := get_node_or_null(^"/root/Reglages")
+	if settings == null:
+		return false
+	var keyboard := Touches.parse(settings.binding_of(Touches.KEYBOARD, &"pause"))
+	var gamepad := Touches.parse(settings.binding_of(Touches.GAMEPAD, &"pause"))
+	if event is InputEventKey:
+		return event.pressed and not event.echo and keyboard.get("type") == "key" \
+				and event.physical_keycode == keyboard["code"]
+	if event is InputEventMouseButton:
+		return event.pressed and keyboard.get("type") == "mouse" and event.button_index == keyboard["code"]
+	if event is InputEventJoypadButton:
+		return event.pressed and gamepad.get("type") == "button" and event.button_index == gamepad["code"]
+	if event is InputEventJoypadMotion and event.axis in Touches.TRIGGER_AXES:
+		# The crossing of 0.5, once, as in the bridge.
+		var id := [event.device, event.axis]
+		var pulled: bool = event.axis_value > 0.5
+		var crossed: bool = pulled and not _pulled.has(id)
+		if pulled:
+			_pulled[id] = true
+		else:
+			_pulled.erase(id)
+		return crossed and gamepad.get("type") == "axis" and event.axis == gamepad["code"]
+	return false
+
+
+## The triggers pulled right now, from the engine.
+func _read_triggers() -> void:
+	_pulled.clear()
+	for device in 8:
+		for axis in Touches.TRIGGER_AXES:
+			if Input.get_joy_axis(device, axis) > 0.5:
+				_pulled[[device, axis]] = true
+
+
+func _forget_pad(device: int, connected: bool) -> void:
+	if not connected:
+		for axis in Touches.TRIGGER_AXES:
+			_pulled.erase([device, axis])
+
+
+## True if the menus use this event themselves.
+func _is_menu_input(event: InputEvent) -> bool:
+	if event is InputEventMouseButton:
+		return event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]
+	for action in MENU_ACTIONS:
+		if event.is_action(action):
+			return true
+	return false
 
 
 ## True if the focus is in a text field that takes characters.

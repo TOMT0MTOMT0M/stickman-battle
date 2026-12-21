@@ -17,6 +17,8 @@ signal picked(fraction: float)
 
 const KIND_SLIDER := &"slider"
 const KIND_CHOICE := &"choice"
+## A key binding: the value alone, no triangles (the row is pressed, not stepped).
+const KIND_BINDING := &"binding"
 
 const VALUE_SIZE := 40
 ## The value block, from the right edge of the row.
@@ -71,7 +73,7 @@ func _draw() -> void:
 				HORIZONTAL_ALIGNMENT_LEFT, right - track.end.x - 24.0, VALUE_SIZE, color)
 		return
 	# A choice: the value between two small triangles ("Left" and "Right" change it).
-	var arrows := not greyed
+	var arrows := not greyed and kind != KIND_BINDING
 	var middle := size.y / 2.0
 	var text_left := right - VALUE_WIDTH + 40.0
 	var text_width := VALUE_WIDTH - 80.0

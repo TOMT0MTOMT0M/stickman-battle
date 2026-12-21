@@ -26,6 +26,8 @@ const SELECTED := Color("#FFFFFF")
 # The veil of the in-game menu over the game: the background colour, translucent (dark enough to
 # read the entries, light enough to see the game).
 const VEIL := Color(BACKGROUND, 0.78)
+# Darker, for a page dense with text (the controls page): the platforms crossed the dim text.
+const VEIL_DENSE := Color(BACKGROUND, 0.93)
 
 ## Taille de texte par défaut, en px sur la base 1920 x 1080 (provisoire : T5 est ouverte).
 const FONT_SIZE := 32

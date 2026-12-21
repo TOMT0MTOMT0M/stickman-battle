@@ -274,6 +274,12 @@ Rien ne part avant que Tom ait validé l'ADR 0020 et que `feat/008-options-son-i
 | 29 | Zone morte et choix stick ou croix sur la page, à la manette seulement | `godot-dev` | `controls_screen.*`, `reglages.gd`, catalogues `.po` | 26, 28 | 1/4 j | 10 à 60 % par 5 ; effet immédiat en jeu, aucun dans les menus |
 | 30 | Passage complet des touches | `test-runner` | aucun | 26, 28, 29 | 1/2 j | tests, clippy, garde-fous, smoke ; sommes figées et replay de référence inchangés ; à la main : tout remapper, relancer le jeu, jouer un Sabre |
 
+**État des touches au 21/12** (tâches 23, 24, 27 à 29 et 26 codées ; tâche 25 **incomplète** : le catalogue est en français seul, l'anglais et l'espagnol viendront avec les traductions de tous les menus).
+
+- **Tâche 30, fait** : tests, et en vraie fenêtre avec un dossier de données à part, événements simulés : tout remapper au clavier depuis la page, quitter, relancer (tout est gardé), réinitialiser, relancer (défauts).
+- **Tâche 30, reste** : jouer un Sabre et un Last Stand local avec les nouvelles touches ; à la main au vrai clavier, AZERTY et QWERTY ; avec une vraie manette Xbox et PlayStation (boutons, gâchettes, zone morte, stick ou croix, débranchement, noms affichés).
+- **Gâchette tenue à la fermeture du menu** : elle comptait comme un nouvel appui (défaut déjà présent sur `main`), corrigé. Reste le même cas au retour du focus de la fenêtre.
+
 **Couleurs, lisibilité et sons**
 
 | # | Tâche | Agent | Fichiers | Dépend de | Taille | Vérification |

@@ -1,10 +1,12 @@
 extends "res://menus/menu_dev_screen.gd"
-## The options screen (spec 008, task 18): the list of the rubriques. Sound and Image open their
-## page, Reset puts every setting back to its default value. Opened from the main menu and from
+## The options screen (spec 008, task 18): the list of the rubriques. Sound, Image and Controls
+## open their page, Reset puts the sound and image settings back to their default value (not the
+## keys: ADR 0020). Opened from the main menu and from
 ## the in-game menu (spec 008, answer 57).
 
 @onready var _sound: Button = $List/Sound
 @onready var _image: Button = $List/Image
+@onready var _controls: Button = $List/Controls
 @onready var _reset: Button = $List/Reset
 
 
@@ -13,6 +15,7 @@ func _ready() -> void:
 	_veil_over_game()
 	_sound.pressed.connect(func(): menu.push(&"options_sound"))
 	_image.pressed.connect(func(): menu.push(&"options_image"))
+	_controls.pressed.connect(func(): menu.push(&"options_controls"))
 	_reset.pressed.connect(_reset_all)
 
 

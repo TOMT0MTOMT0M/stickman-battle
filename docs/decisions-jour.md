@@ -747,3 +747,19 @@ Mesures dérangées : d'autres compilations tournaient sur le PC (charge de 30 �
 | Lecture des relevés | `scripts/dev/playtest-reports.sh`, un tableau de G1 à G6 | Lire les fichiers à la main |
 
 **Bloque la soirée** : `--room` lance encore le bac à sable. Last Stand en ligne n'est pas branché dans le pont (`room_header`, `crates/sb_godot/src/room.rs`).
+
+## 21 décembre 2026 : touches, côté Godot (spec 008, tâches 23 à 29), points codés au plus simple (H)
+
+Points que ni la spec 008 ni l'ADR 0020 ne tranchent :
+
+- **Noms des actions** (H) : GAUCHE, DROITE, HAUT, BAS, SAUTER, ACTION, DASH, PARER, PAUSE, DÉPLACEMENT, ZONE MORTE DU STICK. Tous les textes de la page sont provisoires.
+- **R et Y** (H) : réservées pour Recommencer, refusées à la capture avec une ligne, pour toutes les actions.
+- **TOUT RÉINITIALISER** (H) : un seul appui, sans demande de confirmation.
+- **Molette** : refusée (question H1 de l'ADR encore ouverte chez Hugo).
+- **Pause sur une touche des menus** (H) : elle ouvre le menu de partie ; dans ce menu, les flèches, Entrée, A, les clics gauche et droit gardent leur rôle de menu et ne le ferment pas. Échap et Start le ferment toujours.
+- **Capture** (H) : Échap au clavier et Start à la manette annulent quel que soit le périphérique de la capture (sur la ligne Pause : ils rendent la touche par défaut de ce périphérique). La barre d'aide est cachée pendant la capture.
+- **Voile de la page en partie** (H) : 93 % au lieu de 78 % sur la seule page TOUCHES, les plateformes traversaient le texte.
+- **Manette PlayStation** (H) : reconnue par son nom (« PS3 », « PS4 », « PS5 », « DualShock », « DualSense », « Sony », « PlayStation »), celui de la dernière manette utilisée.
+- **Pont sans affichage** : `keyboard_get_label_from_physical` n'existe pas en `--headless` (une erreur est écrite) : elle n'y est pas appelée, la lettre QWERTY de la position est rendue. Avec une fenêtre sur un clavier AZERTY, la position A rend « Q ».
+- **Langues** : le catalogue reste en français seul (T6) ; l'anglais et l'espagnol demandés par la tâche 25 ne sont pas écrits.
+- **Ligne abîmée** : après un titre de section illisible, les lignes suivantes sont ignorées jusqu'au prochain titre, pour ne pas tomber dans la section précédente.
