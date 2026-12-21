@@ -71,6 +71,7 @@ impl Shown for Game {
         match self {
             Game::Sandbox(sandbox) => sandbox.player_count(),
             Game::Sabre(_) => Sabre::PLAYERS,
+            Game::LastStand(last_stand) => last_stand.player_count(),
         }
     }
 
@@ -78,6 +79,7 @@ impl Shown for Game {
         match self {
             Game::Sandbox(sandbox) => sandbox.arena(),
             Game::Sabre(sabre) => sabre.arena(),
+            Game::LastStand(last_stand) => last_stand.arena(),
         }
     }
 
@@ -85,6 +87,7 @@ impl Shown for Game {
         match self {
             Game::Sandbox(sandbox) => sandbox.view(slot),
             Game::Sabre(sabre) => sabre.player_view(slot),
+            Game::LastStand(last_stand) => last_stand.player_view(slot),
         }
     }
 }
@@ -386,6 +389,7 @@ impl Host {
         Some(match self.game()? {
             Game::Sandbox(_) => sb_replay::SANDBOX_GAME_ID,
             Game::Sabre(_) => sb_replay::SABRE_GAME_ID,
+            Game::LastStand(_) => sb_replay::LAST_STAND_GAME_ID,
         })
     }
 

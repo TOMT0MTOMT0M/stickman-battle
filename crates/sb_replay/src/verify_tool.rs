@@ -18,6 +18,7 @@ use std::path::Path;
 
 use sb_sim::ArenaId;
 
+use crate::check::describe_ranking;
 use crate::{GameSetup, Limits, Refusal, Replay, ReplayInfo, SANDBOX_GAME_ID, verify_replay};
 
 /// Outcome of a verification, and the exit code of the tool.
@@ -96,15 +97,7 @@ pub fn verify_record_bytes(name: &str, bytes: &[u8]) -> VerifyReport {
     let status = match result {
         Ok(run) => {
             text.push_str("Résultat : vérifié\n");
-            let ranking = if run.ranking.is_empty() {
-                "aucun".to_owned()
-            } else {
-                run.ranking
-                    .iter()
-                    .map(u8::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
+            let ranking = describe_ranking(&run.ranking);
             writeln!(text, "Classement : {ranking}").unwrap();
             writeln!(text, "Somme finale : {:016x}", run.final_state).unwrap();
             VerifyStatus::Verified
@@ -149,6 +142,10 @@ fn describe_info(text: &mut String, info: &ReplayInfo, accepted: bool) {
         Some(GameSetup::Sabre) => {
             writeln!(text, "Jeu : duel au sabre").unwrap();
             writeln!(text, "Arène : arène du sabre").unwrap();
+        }
+        Some(GameSetup::LastStand) => {
+            writeln!(text, "Jeu : Last Stand").unwrap();
+            writeln!(text, "Arène : cadre du Last Stand").unwrap();
         }
         None => {
             writeln!(text, "Jeu : {}", info.game).unwrap();

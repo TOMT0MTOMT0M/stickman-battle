@@ -7,7 +7,7 @@
 //! confirmés, une fois chacun et dans l'ordre. Un pas en double, dans le désordre ou avec un
 //! nombre d'entrées faux est refusé par une erreur, sans panique et sans rien changer.
 
-use sb_sim::{MAX_PLAYERS, StepInput};
+use sb_sim::StepInput;
 
 use crate::{Checkpoint, Fnv1a64, Header, InputRun, RecordError, Replay};
 
@@ -28,18 +28,9 @@ pub struct Recorder {
 
 impl Recorder {
     /// An empty recording of the game of `header`. Refuses a player count outside 1 to 8, then
-    /// one that is not the count of the game.
+    /// one that the game does not take.
     pub fn new(header: Header) -> Result<Self, RecordError> {
-        if !(1..=MAX_PLAYERS).contains(&usize::from(header.players)) {
-            return Err(RecordError::PlayerCount(header.players));
-        }
-        if let Some(expected) = header.game.wrong_player_count(header.players) {
-            return Err(RecordError::GamePlayerCount {
-                game: header.game.game_id(),
-                expected,
-                got: header.players,
-            });
-        }
+        header.game.check_players(header.players)?;
         Ok(Recorder {
             header,
             step_count: 0,

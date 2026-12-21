@@ -608,3 +608,12 @@ Questions ouvertes (Hugo) :
 
 - Un coup vers le bas chargé en l'air puis relâché au sol frappe sous la plateforme : il ne touche presque personne. Est-ce voulu, ou doit-il devenir un coup normal ?
 - Un joueur qui charge peut se retourner, et le coup part du côté où il regarde au relâchement. Est-ce voulu ?
+
+## 21 décembre 2026 : Last Stand, tâche 16 (replays), points codés au plus simple (H)
+
+Points que ni la spec 006, ni l'ADR 0015 ne tranchent, codés dans `crates/sb_replay` et `crates/sb_godot/src/replaying.rs` :
+
+- **Arène 3 relue** : `arena_from_number(3)` rend le cadre de Last Stand. Un replay de bac à sable dans ce cadre devient lisible, ce que l'ADR 0015 accepte (« valide et inutile », rien de solide). Avant, il s'écrivait mais ne se relisait pas. Aucun menu ni aucune touche n'y mène.
+- **Classement dans `replay-check`** : une ligne « Classement : » suit « Résultat : identique », pour Last Stand seulement ; le texte des autres jeux ne change pas. C'est la place de chaque joueur dans l'ordre des emplacements, comme dans `record-verify`, et « aucun » si la manche n'est pas finie. Rien n'est affiché en cas d'écart.
+- **1 joueur** : refusé par `GamePlayerRange` (« 1 joueur pour le jeu 2, qui en demande de 2 à 8 »). 9 joueurs gardent l'erreur existante (« 9 joueurs, attendu de 1 à 8 »), vérifiée avant.
+- **Relecture dans Godot** : un replay de Last Stand y est refusé avec un texte jusqu'à la tâche 17, car la plateforme n'est pas encore dessinée.
