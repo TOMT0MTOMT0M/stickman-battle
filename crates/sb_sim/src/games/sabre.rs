@@ -13,40 +13,87 @@
 //! neutre, hors d'un dash et de son temps mort. Défense est toujours le dash du kit, avec ou sans
 //! direction ; une parade qui s'ouvre au pas où Défense est pressée l'emporte : le dash ne part
 //! pas. La parade ne pare jamais de dos. L'attaquant paré est étourdi 30 pas (`Stunned`) : ni
-//! attaque, ni parade, ni dash, mais il se déplace et saute.
+//! attaque, ni parade, ni dash.
+//!
+//! Spec 009, tâche 1 (réponses de Hugo du 20 décembre, critères 1 à 4) :
+//! - Réponse 89 : l'étourdi est figé, le contre est garanti. À la parade, sa vitesse horizontale
+//!   passe à 0, un dash en cours s'arrête net, le saut gardé en mémoire et le saut mural en cours
+//!   sont perdus ; pendant ses 30 pas, le kit reçoit l'entrée vide : il ne se déplace pas, ne
+//!   saute pas et ne se retourne pas, quoi qu'il tienne. (P, question 3 pour Hugo) En l'air, il
+//!   tombe tout droit sans contrôle : la gravité continue.
+//! - Réponse 90 : attaquer met fin à l'invincibilité, au pas où l'attaque part (l'appui
+//!   d'Action accepté, début de la préparation) : un coup qui porte à ce pas touche déjà. Se
+//!   déplacer et parer la gardent.
+//! - Réponses 86 et 101 : au choc, chacun glisse de 150 px vers l'arrière, à l'opposé de son
+//!   regard au moment du choc, sur les 10 pas de combat suivants : (P) 15 px par pas, soit
+//!   900 px/s (pas 101 à 110 pour un choc au pas 100), sans contrôle (entrée vide pour le kit,
+//!   qui ne fait plus que la gravité). Un mur arrête la glissade pour de bon, le reste est perdu.
+//!   Le joueur est en récupération pendant la glissade, comme avant (pas 101 à 115).
+//!
+//! Spec 009, tâche 6 (Hugo, 20/12, série 2, n° 7, critère 11) : la parade ratée est immobile,
+//! comme à Last Stand. Au premier de ses 18 pas, avant le kit, `freeze` (vitesse horizontale à 0,
+//! dash arrêté net, saut gardé en mémoire et saut mural perdus) ; pendant les 18 pas, le kit reçoit
+//! l'entrée vide : ni course, ni saut, ni dash, ni retournement ; attaque et parade restent
+//! refusées. (P, question 6 pour Hugo) En l'air, il tombe tout droit sans contrôle, comme
+//! l'étourdi. Au pas qui suit (125 pour une parade pressée au pas 100), il est neutre.
+//!
+//! Spec 009, tâche 2 (Hugo, 20/12, série 2, n° 1 et 2, critère 5) : les murs se rapprochent.
+//! `quiet_steps` compte les pas de combat sans touche depuis la dernière touche ou le début de la
+//! manche (1 800 au plus). Quand il vaut 1 800 (30 s, premier départ) au début d'un pas de combat, les deux murs
+//! avancent d'un pas vers le centre de l'arène, symétriquement (P) ; après 600 pas d'avance (10 s),
+//! leurs faces intérieures sont à 400 px l'une de l'autre (P : 400 px entre les murs, question 5),
+//! et ils ne bougent plus. La position se calcule à partir du nombre de pas d'avance
+//! (`wall_steps`), sans dérive : chaque mur est à `440 px × wall_steps / 600` de sa place de
+//! départ, arrondi vers le bas en unités, donc exactement à 440 px au 600e pas et jamais au-delà.
+//! Une touche remet `quiet_steps` à 0 : les murs restent où ils sont, puis repartent après 600 pas
+//! (10 s) de combat sans nouvelle touche (Hugo, 21/12, question 8) : dès qu'une touche a eu lieu
+//! dans la manche (`touched_in_round`), le seuil est 600 au lieu de 1 800, même si les murs n'ont
+//! jamais bougé ; ils ne reculent jamais, et la mort subite suit la même règle. Une nouvelle manche les remet à leur place de départ. Sans touche
+//! depuis le début du combat au pas 25 : 1 800 pas sans touche à la fin du pas 1 824, les murs
+//! avancent aux pas 1 825 à 2 424 ; le chrono (45 s) finit la manche à la fin du pas 2 724. Un
+//! mur qui rejoint un joueur le pousse (P, question 5 bis) : à chaque pas de combat, après les
+//! déplacements, un joueur dont la boîte chevauche un mur en est sorti vers le centre, à travers
+//! les solides (ADR 0002). Personne n'est jamais coincé entre deux murs : il reste au moins 400 px
+//! pour une boîte de 28 px ; un joueur contre un mur qui avance est poussé avec lui, garde le
+//! contrôle (course, saut, saut mural) et finit, si les murs vont au bout, les pieds à 14 px de la
+//! face du mur, sa place de départ décalée de 14 px vers le centre.
 //!
 //! Spec 005, tâche 4 (critères 4 et 4 bis) : une seule garde. La garde basse, le niveau d'une
 //! attaque et la feinte disparaissent : la direction verticale ne fait plus rien dans les règles du
-//! Sabre (le kit, lui, s'en sert toujours). La zone de coup est la moitié haute de la boîte (P,
-//! question 1 pour Hugo). Le bloc automatique disparaît, avec son recul : un coup qui donne un
+//! Sabre (le kit, lui, s'en sert toujours). La zone de coup est la moitié haute de la boîte
+//! (réponse 85 de Hugo). Le bloc automatique disparaît, avec son recul : un coup qui donne un
 //! contact hors d'une parade touche.
 //!
 //! Spec 005, tâche 5 (critères 14 à 16 et 18) : après une touche qui ne finit pas la manche,
-//! plus de replacement ni de neutre. L'arrêt sur image de 4 pas reste (P), puis le combat reprend
-//! aussitôt, positions, vitesses et sens gardés ; le joueur touché est invincible 30 pas (P : il
-//! se déplace, attaque et pare). Un coup sur un invincible ne donne aucun contact : ni touche, ni
-//! parade, ni choc de ce coup-là ; l'attaque continue jusqu'à sa récupération. Le début d'une
-//! manche garde le replacement et le neutre de 24 pas, sans invincibilité.
+//! plus de replacement ni de neutre. L'arrêt sur image de 4 pas reste (réponse 90), puis le combat
+//! reprend aussitôt, positions, vitesses et sens gardés ; le joueur touché est invincible 30 pas :
+//! il se déplace et pare, et perd son invincibilité s'il attaque (réponse 90, ci-dessus). Un coup
+//! sur un invincible ne donne aucun contact : ni touche, ni parade, ni choc de ce coup-là ;
+//! l'attaque continue jusqu'à sa récupération. Le début d'une manche garde le replacement et le
+//! neutre de 24 pas, sans invincibilité.
 //!
 //! Ordre d'un pas (ADR 0009 point 5) : `step += 1` ; changements de phase dus à ce pas (fin de
 //! l'arrêt sur image, avec la fin de manche ou de match qu'il annonce et le replacement qui suit,
 //! ou la reprise du combat ; fin de manche au chrono ; fin du neutre) ; hors
 //! de `Fighting`, le kit ne tourne pas et chaque joueur reçoit `prev_pos = pos` ; en combat, pour
 //! chaque combattant dans l'ordre des emplacements, entrées filtrées puis kit, puis temps mort du
-//! dash, puis retour à la place de départ s'il a quitté les limites ; puis, les deux déplacés, les
-//! actions du Sabre de chacun (fin des actions minutées, attaque, parade) ; puis la résolution des
-//! coups pour les deux en même temps : les contacts et leur issue sont tous lus avant le moindre
-//! effet, donc le résultat ne dépend pas de l'ordre des emplacements ; puis l'invincibilité de
-//! chacun baisse de 1 ; puis le chrono de la manche ; enfin, après une touche qui ne finit pas la
-//! manche, l'invincibilité du joueur touché.
+//! dash, puis glissade du choc, puis retour à la place de départ s'il a quitté les limites, contre
+//! les murs du pas précédent ; puis l'avance des murs (spec 009, tâche 2) et la poussée de chaque
+//! joueur qui chevauche un mur ; puis, les deux déplacés, les actions du Sabre de chacun (fin des actions minutées, attaque,
+//! parade) ; puis la résolution des coups pour les deux en même temps : les contacts et leur issue
+//! sont tous lus avant le moindre effet, donc le résultat ne dépend pas de l'ordre des
+//! emplacements ; puis l'invincibilité de chacun baisse de 1 ; puis le chrono de la manche ;
+//! puis, après une touche qui ne finit pas la manche, l'invincibilité du joueur touché ; enfin le
+//! compte des pas sans touche (remis à 0 par une touche à ce pas).
 //!
 //! Touche au pas 100 qui ne finit pas la manche : arrêt sur image aux pas 101 à 104, combat dès
 //! le pas 105, sans replacement ; le joueur touché est invincible aux pas 105 à 134 et un coup le
 //! touche de nouveau au pas 135. `invincible_left` vaut 30 à la fin du pas de la touche et baisse
 //! de 1 à la fin de chaque pas de combat : 30 après les pas 100 à 104, 1 après le pas 133, 0 après
 //! le pas 134 ; un combattant est invincible à un pas de combat s'il ne vaut pas 0 au début de ce
-//! pas. Un arrêt sur image ne le fait pas baisser : un invincible qui touche garde le reste de son
-//! invincibilité pour après l'arrêt sur image.
+//! pas et s'il n'attaque pas à ce pas (une attaque pressée le remet à 0 avant la résolution des
+//! coups). Un arrêt sur image ne le fait pas baisser. Un invincible ne peut plus toucher : il
+//! aurait d'abord attaqué.
 //!
 //! Manches (convention de la spec 003). Une touche au pas 100 qui finit la manche (touches à 0,
 //! ou toute touche en mort subite) : arrêt sur image aux pas 101 à 104 ; au pas 105, la manche est
@@ -71,15 +118,16 @@
 //! combat à partir du pas 25. Attaque pressée au pas 100 : préparation aux pas 100 à 108, coup
 //! actif aux pas 109 à 111, récupération aux pas 112 à 126, neutre au pas 127. Touche au pas 100
 //! (hors fin de manche) : arrêt sur image aux pas 101 à 104, combat au pas 105. Parade pressée au
-//! pas 100 : fenêtre aux pas 100 à 106 ; ratée, vulnérable aux pas 107 à 124, neutre au pas 125 ;
-//! réussie au pas 103, défenseur neutre au pas 104, attaquant étourdi aux pas 104 à 133, neutre
-//! au pas 134. Choc au pas 100 : les deux en récupération aux pas 101 à 115, neutres au pas 116.
+//! pas 100 : fenêtre aux pas 100 à 106 ; ratée, vulnérable et immobile aux pas 107 à 124, neutre
+//! au pas 125 ; réussie au pas 103, défenseur neutre au pas 104, attaquant étourdi aux pas 104 à
+//! 133, neutre au pas 134, figé aux pas 104 à 133. Choc au pas 100 : les deux en récupération aux pas 101 à
+//! 115, neutres au pas 116, en glissade aux pas 101 à 110 (15 px de plus à la fin de chacun).
 //!
 //! (H) Une parade réussie ou un choc au pas 100 écrit les actions suivantes dès la résolution du
 //! pas 100, avec `action_since` = 101, leur premier pas (comme `phase_since` pour l'arrêt sur
 //! image) : `action_since` peut donc dépasser le pas affiché d'une unité.
 
-use crate::arena::{Arena, ArenaId, SABRE_FLOOR_TOP_PX};
+use crate::arena::{Arena, ArenaId, SABRE_FLOOR_TOP_PX, SABRE_INNER_LEFT_PX, SABRE_INNER_RIGHT_PX};
 use crate::checksum::Checksum;
 use crate::collision::{Obstacles, detect_surfaces, push_x};
 use crate::geom::{Rect, Vec2};
@@ -127,8 +175,14 @@ const PARRY_MISSED_STEPS: u32 = 18;
 /// step 103.
 const STUN_STEPS: u32 = 30;
 
-/// (H) Recoil of each fighter in a clash, in one go, opposite to its own facing (criterion 23).
+/// Recoil of each fighter in a clash, opposite to its own facing, in total (criterion 23 of
+/// spec 003, answers 86 and 101 of Hugo: a fast slide backwards).
 const CLASH_PUSH: i32 = 150 * UNITS_PER_PIXEL;
+
+/// (P, spec 009 criterion 4) Distance of the clash slide at each step: 15 px, so 900 px/s, for
+/// 10 steps (steps 101 to 110 for a clash at step 100, inside the recovery of steps 101 to 115).
+/// 10 × 15 px = 150 px = `CLASH_PUSH`, a whole number of units at each step (ADR 0002).
+const CLASH_SLIDE_STEP: i32 = 15 * UNITS_PER_PIXEL;
 
 /// Hit stop after a touch: steps 101 to 104 for a touch at step 100 (criterion 19, convention).
 const HIT_STOP_STEPS: u32 = 4;
@@ -150,6 +204,31 @@ const START_X_PX: [i32; 2] = [456, 856];
 /// (H) Facing of each slot at the start: player 0 looks right, player 1 looks left
 /// (criterion 5).
 const START_FACING: [Facing; 2] = [Facing::Right, Facing::Left];
+
+/// Fighting steps without a touch before the walls move for the first time in a round, while no
+/// touch has happened yet (Hugo, 20/12, series 2, no. 1 and 2, spec 009 criterion 5): 30 s.
+const WALLS_FIRST_QUIET_STEPS: u16 = 1800;
+
+/// Fighting steps without a touch before the walls move again once a touch has happened in the
+/// round (Hugo, 21/12, question 8): 10 s, instead of the 30 s of the first start.
+const WALLS_RESUME_QUIET_STEPS: u16 = 600;
+
+/// Steps of advance of the walls from their start to their closest place: 10 s at a constant
+/// speed (spec 009 criterion 5).
+const WALLS_ADVANCE_STEPS: u16 = 600;
+
+/// (P, spec 009 question 5) Inner width of the arena when the walls are closest: 400 px between
+/// their inner faces, the gap of the starts.
+const WALLS_MIN_WIDTH: i32 = 400 * UNITS_PER_PIXEL;
+
+/// (P, spec 009 question 5 bis) Travel of each wall, both moving the same way towards the middle:
+/// (1 280 - 400) / 2 = 440 px.
+const WALL_TRAVEL: i32 =
+    ((SABRE_INNER_RIGHT_PX - SABRE_INNER_LEFT_PX) * UNITS_PER_PIXEL - WALLS_MIN_WIDTH) / 2;
+
+/// Index of the left and the right wall in the solids of the sabre arena (`Sabre::solids`).
+const LEFT_WALL: usize = 0;
+const RIGHT_WALL: usize = 1;
 
 /// What a fighter does, besides moving. The rest after a dash is not one of them: it runs
 /// beside (`dash_rest_left`). Numbers never change.
@@ -200,8 +279,10 @@ pub struct FighterView {
     /// Fighting steps of invincibility to come (spec 005 criterion 16), 0 = none: no hit
     /// touches the fighter at the next fighting step while it is not 0. 30 at the end of the
     /// step of a touch received that does not end the round (steps 105 to 134 for a touch at step
-    /// 100), lowered by 1 at the end of each fighting step, kept during a hit stop. Godot makes
-    /// the fighter blink while it is not 0 (criterion 17).
+    /// 100), lowered by 1 at the end of each fighting step, kept during a hit stop. Back to 0 at
+    /// the step the fighter launches an attack (answer 90, spec 009 criterion 3): a hit that
+    /// lands at this step touches it. Godot makes the fighter blink while it is not 0
+    /// (criterion 17).
     pub invincible_left: u8,
 }
 
@@ -219,6 +300,27 @@ pub struct MatchView {
     /// Slot, 255 = none yet or drawn round. (H) In the `Over` phase, the winner of the last
     /// round, so the winner of the match (a drawn round never ends it).
     pub last_round_winner: u8,
+}
+
+/// The walls of the sabre duel (spec 009 criterion 5), read by Godot at each step: they move, so
+/// the solids of `Arena` no longer say where they are. Units, like `PlayerView`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WallsView {
+    /// x of the inner face of the left wall at the end of the previous step: Godot interpolates
+    /// as for `prev_pos`. Equal to `left` when the walls did not move at this step (a new round
+    /// brings them back at once, like a replacement).
+    pub prev_left: i32,
+    /// x of the inner face of the right wall at the end of the previous step.
+    pub prev_right: i32,
+    /// x of the inner face of the left wall: 16 px at the start, 456 px at most.
+    pub left: i32,
+    /// x of the inner face of the right wall: 1 296 px at the start, 856 px at least.
+    pub right: i32,
+    /// Fighting steps without a touch since the last touch or the start of the round, 1 800 at
+    /// most: the walls move at each fighting step that starts with 1 800.
+    pub quiet_steps: u16,
+    /// Steps of advance of this round, 0 to 600 (600: the walls are 400 px apart and stop).
+    pub advance_steps: u16,
 }
 
 /// One fighter: its movement state (the kit's), then what the sabre adds. The checksum writes
@@ -244,6 +346,11 @@ struct Fighter {
     dash_rest_left: u8,
     /// Invincibility after a touch received (spec 005 criterion 16), as in `FighterView`.
     invincible_left: u8,
+    /// Units of the clash slide still to cover (spec 009 criterion 4), signed: below 0 towards
+    /// the left, above 0 towards the right, 0 = no slide. ±150 px at the clash, at most 15 px
+    /// covered at each fighting step that follows; back to 0 at the end of the slide or against
+    /// a wall.
+    recoil_left: i32,
 }
 
 /// What a contact does, in the order of criterion 24: parry, clash, touch (the block is gone,
@@ -267,6 +374,17 @@ pub struct Sabre {
     round_steps_left: u16,
     sudden_death: bool,
     last_round_winner: u8,
+    /// Fighting steps without a touch since the last touch or the start of the round, capped at
+    /// `WALLS_FIRST_QUIET_STEPS` (spec 009 criterion 5).
+    quiet_steps: u16,
+    /// Steps of advance of the walls in this round, 0 to `WALLS_ADVANCE_STEPS`: their place is
+    /// computed from it (`wall_faces`).
+    wall_steps: u16,
+    /// Step of the last advance of the walls, 0 = never: `walls_view` gives the place before it.
+    walls_moved_at: u32,
+    /// A touch happened in this round: the walls then start (again) after
+    /// `WALLS_RESUME_QUIET_STEPS` without a touch, not `WALLS_FIRST_QUIET_STEPS`.
+    touched_in_round: bool,
 }
 
 impl Sabre {
@@ -290,6 +408,10 @@ impl Sabre {
             round_steps_left: ROUND_STEPS,
             sudden_death: false,
             last_round_winner: NO_SLOT,
+            quiet_steps: 0,
+            wall_steps: 0,
+            walls_moved_at: 0,
+            touched_in_round: false,
         }
     }
 
@@ -318,6 +440,7 @@ impl Sabre {
             clashed_at,
             dash_rest_left,
             invincible_left,
+            recoil_left: _,
         } = self.fighters[slot];
         FighterView {
             action,
@@ -330,6 +453,51 @@ impl Sabre {
             dash_rest_left,
             dash_cooldown_max: SABRE_TUNING.dash_cooldown,
             invincible_left,
+        }
+    }
+
+    /// The walls at the end of the last step (spec 009 criterion 5).
+    pub fn walls_view(&self) -> WallsView {
+        let prev_steps = if self.walls_moved_at == self.step {
+            self.wall_steps.saturating_sub(1)
+        } else {
+            self.wall_steps
+        };
+        let (prev_left, prev_right) = wall_faces(prev_steps);
+        let (left, right) = wall_faces(self.wall_steps);
+        WallsView {
+            prev_left,
+            prev_right,
+            left,
+            right,
+            quiet_steps: self.quiet_steps,
+            advance_steps: self.wall_steps,
+        }
+    }
+
+    /// The solids of the duel at the end of the last step: those of the arena (left wall, right
+    /// wall, ceiling, floor, in this order), each wall reaching from the side of the arena to its
+    /// inner face of `walls_view`.
+    pub fn solids(&self) -> [Rect; 4] {
+        let base = ArenaId::Sabre.data().solids;
+        let mut solids = [base[0], base[1], base[2], base[3]];
+        let (left, right) = wall_faces(self.wall_steps);
+        solids[LEFT_WALL].max.x = left;
+        solids[RIGHT_WALL].min.x = right;
+        solids
+    }
+
+    /// The walls advance by one step at the start of a fighting step that follows 30 s of combat
+    /// without a touch, until they are 400 px apart (spec 009 criterion 5).
+    fn advance_walls(&mut self, step: u32) {
+        let needed = if self.touched_in_round {
+            WALLS_RESUME_QUIET_STEPS
+        } else {
+            WALLS_FIRST_QUIET_STEPS
+        };
+        if self.quiet_steps >= needed && self.wall_steps < WALLS_ADVANCE_STEPS {
+            self.wall_steps += 1;
+            self.walls_moved_at = step;
         }
     }
 
@@ -357,6 +525,10 @@ impl Sabre {
             round_steps_left,
             sudden_death,
             last_round_winner,
+            quiet_steps,
+            wall_steps,
+            walls_moved_at,
+            touched_in_round,
         } = self;
         sum.write_u32(*step);
         rng.write_to(sum);
@@ -369,6 +541,10 @@ impl Sabre {
         sum.write_u16(*round_steps_left);
         sum.write_bool(*sudden_death);
         sum.write_u8(*last_round_winner);
+        sum.write_u16(*quiet_steps);
+        sum.write_u16(*wall_steps);
+        sum.write_u32(*walls_moved_at);
+        sum.write_bool(*touched_in_round);
     }
 
     /// Resolution of the hits of a fighting step, for both fighters at once (ADR 0009 point 5):
@@ -564,11 +740,15 @@ impl Sabre {
     }
 
     /// Both fighters back at their starts at `step` for a new round (spec 005 criterion 18; H:
-    /// the sheet says "pushed 400 px apart"), and the neutral phase of 24 images begins.
+    /// the sheet says "pushed 400 px apart"), and the neutral phase of 24 images begins. The
+    /// walls go back to their starts and the count of 30 s starts again (spec 009 criterion 5).
     fn restart(&mut self, step: u32) {
         for (slot, fighter) in self.fighters.iter_mut().enumerate() {
             fighter.replace(slot, step);
         }
+        self.quiet_steps = 0;
+        self.wall_steps = 0;
+        self.touched_in_round = false;
         self.phase = MatchPhase::Neutral;
         self.phase_since = step;
     }
@@ -592,6 +772,22 @@ impl Sabre {
     }
 }
 
+/// x of the inner faces of the left and the right wall after `wall_steps` steps of advance, in
+/// units: each wall at `WALL_TRAVEL × wall_steps / 600` from its start, rounded down, so that the
+/// place never drifts, the speed is constant to one unit, and the walls are exactly 400 px apart
+/// at the 600th step, never closer.
+fn wall_faces(wall_steps: u16) -> (i32, i32) {
+    debug_assert!(
+        wall_steps <= WALLS_ADVANCE_STEPS,
+        "{wall_steps} steps of advance"
+    );
+    let offset = WALL_TRAVEL * i32::from(wall_steps) / i32::from(WALLS_ADVANCE_STEPS);
+    (
+        SABRE_INNER_LEFT_PX * UNITS_PER_PIXEL + offset,
+        SABRE_INNER_RIGHT_PX * UNITS_PER_PIXEL - offset,
+    )
+}
+
 /// Steps from `since` to `step`, 0 when `since` is after `step` (`phase_since` and
 /// `action_since` may be the step after the one shown).
 fn elapsed(step: u32, since: u32) -> u32 {
@@ -608,10 +804,11 @@ impl Sabre {
     /// standing on the floor, or at rest in the air as at the apex of a jump. The facing is
     /// kept.
     pub(crate) fn place(&mut self, slot: usize, pos: Vec2) {
+        let solids = self.solids();
         let p = &mut self.fighters[slot].body;
         (p.pos, p.prev_pos, p.vel) = (pos, pos, Vec2::default());
         (p.rem_x, p.rem_y) = (0, 0);
-        detect_surfaces(p, &obstacles());
+        detect_surfaces(p, &Obstacles { solids: &solids });
     }
 }
 
@@ -652,10 +849,19 @@ impl MiniGame for Sabre {
             return;
         }
 
-        // Each fighter moves, in slot order (ADR 0002).
+        // Each fighter moves, in slot order (ADR 0002), against the walls of the last step.
         let mut moved = [Moved::default(); 2];
+        let solids = self.solids();
+        let obstacles = Obstacles { solids: &solids };
         for (slot, (fighter, input)) in self.fighters.iter_mut().zip(inputs).enumerate() {
-            moved[slot] = fighter.step(slot, input, step);
+            moved[slot] = fighter.step(slot, input, step, &obstacles);
+        }
+        // Then the walls (spec 009 criterion 5): they advance, and push out a fighter they
+        // reach; their order does not matter, each push only reads its own fighter.
+        self.advance_walls(step);
+        let solids = self.solids();
+        for fighter in &mut self.fighters {
+            fighter.leave_walls(&solids);
         }
         let resting = moved.map(|m| m.resting);
         // Then the actions of the sabre, once both have moved; their order does not matter, each
@@ -674,6 +880,15 @@ impl MiniGame for Sabre {
         // the fighters touched at this step, which needs the clock to know if the round ends.
         self.tick_clock();
         self.protect_touched(step);
+        // The count of 30 s without a touch (spec 009 criterion 5): a touch at this step brings
+        // it back to 0, and the walls stay where they are.
+        let touched = self.phase == MatchPhase::HitStop && self.phase_since == step + 1;
+        self.quiet_steps = if touched {
+            0
+        } else {
+            (self.quiet_steps + 1).min(WALLS_FIRST_QUIET_STEPS)
+        };
+        self.touched_in_round |= touched;
     }
 
     fn step(&self) -> u32 {
@@ -715,6 +930,7 @@ impl Fighter {
             clashed_at: 0,
             dash_rest_left: 0,
             invincible_left: 0,
+            recoil_left: 0,
         }
     }
 
@@ -723,7 +939,7 @@ impl Fighter {
     /// knows the solids of the arena, so the two stickmen run through each other (H). Decides
     /// here, before the kit, whether a parry opens at this step, since an opening parry keeps
     /// the dash from starting (spec 005 criterion 13).
-    fn step(&mut self, slot: usize, input: &StepInput, step: u32) -> Moved {
+    fn step(&mut self, slot: usize, input: &StepInput, step: u32, obstacles: &Obstacles) -> Moved {
         let resting = self.dash_rest_left > 0;
         // The stun ends in `act`, after the moves: at its last step + 1 the fighter dashes again
         // (neutral at step 134 for a parry at step 103).
@@ -738,13 +954,33 @@ impl Fighter {
             && !resting
             && self.body.dash_left == 0
             && self.neutral_at(step);
-        // During the rest (criterion 8), the kit gets the empty input. Stunned (spec 005
-        // criterion 8, P: it moves and jumps) or opening a parry (criterion 13: the parry wins),
-        // the kit gets the input without Defense: no dash. (H) In the parry window and the
-        // missed parry, the moves stay free, dash included (ADR 0009 point 4).
-        let kit_input = if resting {
+        // Clash slide in progress (spec 009 criterion 4).
+        let recoiling = self.recoil_left != 0;
+        // Missed parry (Hugo, 20/12, series 2, no. 7, spec 009 criterion 11): immobile, as in
+        // Last Stand, for its 18 steps (107 to 124 for a parry pressed at step 100). `act` starts
+        // it after the moves, at the step after the window: the first one is read here, and
+        // `freeze` stops at once what the kit would still do by itself (a dash in progress stops
+        // dead, with no rest after it).
+        let missed = match self.action {
+            FighterAction::Parry => step > self.action_end,
+            FighterAction::ParryMissed => step <= self.action_end,
+            _ => false,
+        };
+        if self.action == FighterAction::Parry && step > self.action_end {
+            self.freeze();
+        }
+        // During the rest (criterion 8), the kit gets the empty input. Stunned, the fighter is
+        // frozen (answer 89, spec 009 criterion 1): the empty input too, so it neither moves nor
+        // jumps, and only falls if it was in the air (its horizontal speed went to 0 at the
+        // parry, `freeze`). The missed parry is the same (spec 009 criterion 11; P, question 6
+        // for Hugo: in the air, it falls straight with no control, like the stunned fighter).
+        // (P) During the clash slide, no control either: the slide alone moves it on x, so that
+        // it covers its 150 px. Opening a parry (criterion 13: the parry wins), the kit gets the
+        // input without Defense: no dash. (H) In the parry window, the moves stay free, dash
+        // included (ADR 0009 point 4).
+        let kit_input = if resting || stunned || recoiling || missed {
             StepInput::default()
-        } else if stunned || parries {
+        } else if parries {
             StepInput {
                 defense: Button::default(),
                 ..*input
@@ -756,7 +992,7 @@ impl Fighter {
         // Read before the kit: a dash in progress, or one that may start at this step.
         let dash_left_before = self.body.dash_left;
         let cooldown_before = self.body.dash_cooldown;
-        move_player(&mut self.body, &kit_input, step, &obstacles(), SABRE_TUNING);
+        move_player(&mut self.body, &kit_input, step, obstacles, SABRE_TUNING);
 
         if resting {
             self.dash_rest_left -= 1;
@@ -769,14 +1005,46 @@ impl Fighter {
             self.dash_rest_left = DASH_REST_STEPS;
         }
 
+        // Clash slide (spec 009 criterion 4): after the kit, which only moved the fighter on y,
+        // 15 px backwards at most, imposed through the solids; a wall stops the slide for good,
+        // the rest is lost.
+        if recoiling {
+            let d = self.recoil_left.clamp(-CLASH_SLIDE_STEP, CLASH_SLIDE_STEP);
+            let blocked = push_x(&mut self.body, obstacles, d);
+            self.recoil_left = if blocked { 0 } else { self.recoil_left - d };
+        }
+
         // Edge case "out of the bounds": impossible in the closed arena; if it happens, back to
-        // the start of the slot, from a fresh body. (H) The rest after a dash goes back to 0 with
-        // the other cooldowns; the rest of the sabre state is kept.
+        // the start of the slot, from a fresh body. (H) The rest after a dash and the clash slide
+        // go back to 0 with the other cooldowns; the rest of the sabre state is kept. A wall that
+        // covers the start pushes it out just after (`leave_walls`).
         if ArenaId::Sabre.data().is_out(&self.body.body_box()) {
             self.body = start_body(slot, step);
             self.dash_rest_left = 0;
+            self.recoil_left = 0;
         }
         Moved { resting, parries }
+    }
+
+    /// A wall that overlaps the box of the fighter pushes it out, towards the middle, through
+    /// the solids (spec 009 criterion 5, P question 5 bis: the wall pushes, like the side of the
+    /// arena that it is). The speed is kept; the kit stops it against the wall at the next step
+    /// if it goes on towards it. When no wall overlaps it (the kit never enters a solid), only
+    /// its contacts are read again: a wall that just came exactly against it touches it, so that
+    /// a jump at the next step is a wall jump. (Not `push_x` with 0: it would reset `rem_x`.)
+    fn leave_walls(&mut self, solids: &[Rect; 4]) {
+        let obstacles = Obstacles { solids };
+        let b = self.body.body_box();
+        let (left, right) = (solids[LEFT_WALL].max.x, solids[RIGHT_WALL].min.x);
+        let d = if b.min.x < left {
+            left - b.min.x
+        } else if b.max.x > right {
+            right - b.max.x
+        } else {
+            detect_surfaces(&mut self.body, &obstacles);
+            return;
+        };
+        push_x(&mut self.body, &obstacles, d);
     }
 
     /// The fighter is neutral at `step` once its timed action that ends before `step` has
@@ -819,6 +1087,10 @@ impl Fighter {
         if self.action == FighterAction::Neutral && !resting && input.action.pressed {
             self.begin(FighterAction::Preparation, step, PREPARATION_STEPS);
             self.attack_landed = false;
+            // Attacking ends the invincibility, from this step on (answer 90, spec 009
+            // criterion 3): a hit that lands at this step already touches. Moving and parrying
+            // keep it.
+            self.invincible_left = 0;
         }
         // Parry (spec 005 criterion 11), decided in `step` before the kit: the neutral state is
         // the one reached here, and Action pressed at the same step attacked above (H).
@@ -832,26 +1104,42 @@ impl Fighter {
         }
     }
 
-    /// Stunned by a parry at `step` (spec 005 criterion 8), from the next step for 30 images.
-    /// (H) A dash in progress stops dead (its count and its speed back to 0), with no rest after
-    /// it (the stun lasts longer). The kit's values do not change.
+    /// Stunned by a parry at `step` (spec 005 criterion 8), from the next step for 30 images,
+    /// frozen (answer 89, spec 009 criterion 1): `freeze` now, then the kit gets the empty input
+    /// until the end of the stun (`step`). The kit's values do not change.
     fn stun(&mut self, step: u32) {
         self.begin(FighterAction::Stunned, step + 1, STUN_STEPS);
-        if self.body.dash_left > 0 {
-            self.body.dash_left = 0;
-            self.body.vel = Vec2::default();
-        }
+        self.freeze();
     }
 
-    /// Clash at `step` (criterion 23): (H) pushed 150 px opposite to its own facing, in one go,
-    /// stopped by a wall; (H) then in recovery from the next step, as after a
-    /// hit (steps 101 to 115 for a clash at step 100). Its hit gives no other contact.
+    /// What the kit would still do by itself with the empty input is stopped, at a parry
+    /// received, at the start of a missed parry or at a clash: (H) a dash in progress stops dead (its count and its speed back to
+    /// 0), with no rest after it (the stun and the recovery last longer); the horizontal speed
+    /// goes to 0 (P, question 3 for Hugo: in the air, the fighter falls with no control); a jump
+    /// kept in the buffer and the 8 images of a wall jump are dropped, since they would jump or
+    /// keep a speed with no input. The vertical speed is kept: gravity goes on.
+    fn freeze(&mut self) {
+        let body = &mut self.body;
+        if body.dash_left > 0 {
+            body.dash_left = 0;
+            body.vel = Vec2::default();
+        }
+        body.vel.x = 0;
+        body.buffer_left = 0;
+        body.wall_jump_left = 0;
+    }
+
+    /// Clash at `step` (criterion 23, answers 86 and 101): a fast slide of 150 px opposite to its
+    /// own facing at the clash, over the 10 next fighting steps (`CLASH_SLIDE_STEP`), stopped by
+    /// a wall, with no control (`freeze` now, the empty input during the slide); (H) in recovery
+    /// from the next step, as after a hit (steps 101 to 115 for a clash at step 100), the slide
+    /// included. Its hit gives no other contact.
     fn clash(&mut self, step: u32) {
-        let push = match self.body.facing {
+        self.freeze();
+        self.recoil_left = match self.body.facing {
             Facing::Right => -CLASH_PUSH,
             Facing::Left => CLASH_PUSH,
         };
-        push_x(&mut self.body, &obstacles(), push);
         self.clashed_at = step;
         self.attack_landed = true;
         self.begin(FighterAction::Recovery, step + 1, RECOVERY_STEPS);
@@ -864,26 +1152,30 @@ impl Fighter {
         self.action_end = step + steps - 1;
     }
 
-    /// Back to the neutral state at `step`.
+    /// Back to the neutral state at `step`. (H) A clash slide still in progress stops: it lives
+    /// inside the recovery (only the end of a round on the clock can cut it short).
     fn set_neutral(&mut self, step: u32) {
         self.action = FighterAction::Neutral;
         self.action_since = step;
         self.action_end = 0;
+        self.recoil_left = 0;
     }
 
     /// Replacement at `step`, for a new round: a fresh body at the start of `slot`. (H) The rest
-    /// after a dash goes back to 0 with the other cooldowns; the score and the signals are kept,
-    /// and the action is already neutral since the touch or the end of the round on the clock.
+    /// after a dash and the clash slide go back to 0 with the other cooldowns; the score and the
+    /// signals are kept, and the action is already neutral since the touch or the end of the
+    /// round on the clock.
     fn replace(&mut self, slot: usize, step: u32) {
         self.body = start_body(slot, step);
         self.dash_rest_left = 0;
+        self.recoil_left = 0;
     }
 
     /// Hit zone of the attack of this fighter (criterion 15, H): 110 px wide from the middle of
     /// the body, on the side of the facing of the kit; the upper half of the standing box,
     /// measured from the feet of the attacker, that of the old high guard (spec 005 criterion 4,
-    /// P: or the whole height, question 1 for Hugo). It passes over a sliding defender standing at
-    /// the same height (box of 28 × 48).
+    /// answer 85 of Hugo). It passes over a sliding defender standing at the same height (box of
+    /// 28 × 48).
     fn hit_zone(&self) -> Rect {
         let Vec2 { x, y } = self.body.pos;
         let (x0, x1) = match self.body.facing {
@@ -945,6 +1237,7 @@ impl Fighter {
             clashed_at,
             dash_rest_left,
             invincible_left,
+            recoil_left,
         } = self;
         body.write_to(sum);
         action.write_to(sum);
@@ -958,6 +1251,7 @@ impl Fighter {
         sum.write_u32(*clashed_at);
         sum.write_u8(*dash_rest_left);
         sum.write_u8(*invincible_left);
+        sum.write_i32(*recoil_left);
     }
 }
 

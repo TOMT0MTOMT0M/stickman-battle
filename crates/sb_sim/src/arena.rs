@@ -177,6 +177,10 @@ const SABRE_WIDTH_PX: i32 = 1312;
 const SABRE_HEIGHT_PX: i32 = 632;
 /// Top of the floor of the sabre arena, 600 px under the underside of the ceiling.
 pub(crate) const SABRE_FLOOR_TOP_PX: i32 = SABRE_HEIGHT_PX - THICKNESS_PX;
+/// x of the inner faces of the walls of the sabre arena at the start, 1 280 px apart: the walls
+/// of the duel move from there (spec 009, criterion 5).
+pub(crate) const SABRE_INNER_LEFT_PX: i32 = THICKNESS_PX;
+pub(crate) const SABRE_INNER_RIGHT_PX: i32 = SABRE_WIDTH_PX - THICKNESS_PX;
 const SABRE_LEFT_WALL: Rect = px_rect(0, 0, THICKNESS_PX, SABRE_HEIGHT_PX);
 const SABRE_RIGHT_WALL: Rect = px_rect(
     SABRE_WIDTH_PX - THICKNESS_PX,

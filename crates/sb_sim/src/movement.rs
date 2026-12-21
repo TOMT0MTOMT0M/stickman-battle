@@ -14,6 +14,8 @@
 //! l'extérieur gardée, directions horizontales ignorées, regard figé. Au pas W + 8, les
 //! directions reprennent. Accroche : `hang_left` vaut 60 et baisse de 1 à chaque pas accroché ;
 //! accroche détectée à la fin du pas H - 1, images 1 à 60 aux pas H à H + 59, chute au pas H + 60.
+//! Le sol recharge les 60 images ; un mur aussi, sauf au pas où l'on est accroché (réponse 94 de
+//! Hugo, spec 009 tâche 3) : une accroche dans un coin mur-plafond s'épuise comme les autres.
 //!
 //! Glissade : elle commence au pas où Bas est tenu au sol à 378 px/s ou plus (image 1). Sa fin
 //! se décide dans la phase de glissade, au début du pas, d'après les entrées du pas et l'état de
@@ -21,6 +23,15 @@
 //! perdu à la fin du pas N, elle finit au pas N + 1. Un saut ou un dash la finit à son pas. La
 //! recharge vaut 24 au pas de la fin et baisse de 1 à la fin de chaque pas, celui-ci compris :
 //! fin au pas 400, glissade refusée au pas 423, acceptée au pas 424.
+//!
+//! Saut de glissade (réponse 93 de Hugo, spec 009 tâche 3) : seul le premier saut qui sort d'une
+//! vraie glissade donne + 15 %. (P, question 4 de la spec 009) Une vraie glissade est déclenchée
+//! en courant : toute glissade qui ne part pas d'un Bas tenu sans interruption depuis le pas de
+//! l'atterrissage (ou avant). `down_since_landing` suit ce Bas tenu : vrai à la fin du pas qui
+//! atterrit si Bas y est tenu, faux à la fin du premier pas sans Bas ; `real_slide` retient la
+//! réponse au début de la glissade, jusqu'à sa fin. Une glissade reprise à l'atterrissage, Bas
+//! tenu depuis (même après la recharge de 24 images), n'en est pas une : son saut prend le + 8 %
+//! du bunnyhop dans la fenêtre, rien après. Plafond de 864 px/s inchangé dans les deux cas.
 //!
 //! Compter les images (convention de la spec) : le contact détecté à la fin du pas N sert au
 //! pas N + 1. Les compteurs de fenêtre (`coyote_left`, `buffer_left`) sont lus, puis baissés
@@ -102,7 +113,8 @@ pub(crate) const SLIDE_KEEP_STEPS: u8 = 30;
 pub(crate) const SLIDE_DECEL: i32 = accel_per_step(2000);
 /// (H) Slide cooldown, 24 images from the end of the slide (criterion 19).
 pub(crate) const SLIDE_COOLDOWN_STEPS: u8 = 24;
-/// Slide jump: speed + 15 % (criterion 20), percentage of criterion 25.
+/// Slide jump: speed + 15 % (criterion 20), percentage of criterion 25, from a real slide only
+/// (answer 93).
 pub(crate) const SLIDE_JUMP_PERCENT: u32 = 115;
 /// (H) A slide jump never goes above 864 px/s through its bonus, and never loses speed
 /// (spec, edge cases).
@@ -125,7 +137,7 @@ pub(crate) const WALL_JUMP_STEPS: u8 = 8;
 /// faster, the stickman is brought back to 380 px/s (spec, edge cases).
 pub(crate) const HANG_SPEED: i32 = 380 * PX;
 /// (H) 60 images of hanging, shared between all the hangs until a ground or wall contact
-/// recharges them (criterion 23, J5, J17).
+/// recharges them, never a wall touched while hanging (criterion 23, J5, J17, answer 94).
 pub(crate) const HANG_STEPS: u8 = 60;
 
 /// Kit values set by each game (ADR 0009 point 3, criterion 1 of spec 003). The kit knows
@@ -315,9 +327,13 @@ pub(crate) fn step(
         player.apex_left = 0;
     }
     // A ground or wall contact recharges the double jump (criterion 5) and the 60 images of
-    // hanging (criterion 23, (H) a wall touched while hanging included).
-    if player.on_ground || player.wall_left || player.wall_right {
+    // hanging (criterion 23, J5). A wall touched while hanging during this step does not
+    // recharge the hanging (answer 94 of Hugo): a hang in a corner lasts 60 images.
+    let on_wall = player.wall_left || player.wall_right;
+    if player.on_ground || on_wall {
         player.double_jump_ready = true;
+    }
+    if player.on_ground || (on_wall && !player.hanging) {
         player.hang_left = HANG_STEPS;
     }
     // No coyote time after a jump, nor after a dash upwards, diagonals included (criterion 6).
@@ -331,6 +347,10 @@ pub(crate) fn step(
     if landed {
         player.landed_at = step;
     }
+    // Down held without a break since the landing (spec 009 criterion 6): from the step that
+    // lands, that one included.
+    let down = input.direction.vertical == Vertical::Down;
+    player.down_since_landing = down && (landed || player.down_since_landing);
 
     let events = StepEvents {
         jump,
@@ -411,6 +431,7 @@ fn dash(
 fn end_slide(player: &mut PlayerState) {
     player.sliding = false;
     player.slide_left = 0;
+    player.real_slide = false;
     player.slide_cooldown = SLIDE_COOLDOWN_STEPS;
 }
 
@@ -423,7 +444,9 @@ fn end_slide(player: &mut PlayerState) {
 /// - Standing up: a low box that no slide holds stands up as soon as the standing box fits,
 ///   in the air too, keeping its speed (spec, edge cases).
 /// - Start (criterion 18): Down held on the ground at 378 px/s or more, cooldown over, not
-///   during a dash. The direction does not matter.
+///   during a dash. The direction does not matter. The slide is a real one (`real_slide`,
+///   answer 93) unless Down has been held without a break since the landing
+///   (`down_since_landing`).
 /// - Under a low obstacle (spec, edge cases): at least 378 px/s; the opposite direction turns
 ///   the slide round at once, keeping its speed; stopped by a wall, it restarts at 378 px/s
 ///   when a direction is pressed ((H) towards the wall, the collision stops it again).
@@ -439,6 +462,10 @@ fn slide(player: &mut PlayerState, input: &StepInput, room: bool) -> bool {
         player.sliding = true;
         player.low_box = true;
         player.slide_left = SLIDE_KEEP_STEPS;
+        // A real slide is started while running (answer 93, P of spec 009 question 4): not
+        // from Down held without a break since the landing, as the slide taken again at the
+        // landing of a jump, Down held, is.
+        player.real_slide = !player.down_since_landing;
     }
     let cramped = player.sliding && !room;
     if cramped {
@@ -543,8 +570,9 @@ fn slide_jump(v: i32) -> i32 {
 /// on each side (a shaft exactly 28 px wide), it leaves towards the right.
 ///
 /// Where the standing box does not fit (`room` false), no jump at all: the press is dropped,
-/// not kept in memory (spec, edge cases). A jump from a slide ends it, stands the box up and
-/// gives + 15 % instead of the bunnyhop bonus (criterion 20, (H) no stacking).
+/// not kept in memory (spec, edge cases). A jump from a slide ends it and stands the box up; from
+/// a real slide (`real_slide`), it gives + 15 % instead of the bunnyhop bonus (criterion 20, (H)
+/// no stacking), otherwise the bunnyhop bonus if any (answer 93).
 fn jumps(
     player: &mut PlayerState,
     input: &StepInput,
@@ -592,9 +620,15 @@ fn jumps(
         Jump::None => return Jump::None,
         Jump::Ground => {
             player.vel.y = -JUMP_SPEED;
+            // Only the first jump out of a real slide gets + 15 % (criterion 20, answer 93 of
+            // Hugo): the jumps that follow in a bunnyhop, Down held, leave from a slide taken
+            // again at their landing, and get the + 8 % of the bunnyhop as any other jump.
+            let real_slide = player.sliding && player.real_slide;
             if player.sliding {
-                // Slide jump (criterion 20); (H) the bunnyhop bonus does not stack.
                 end_slide(player);
+            }
+            if real_slide {
+                // Slide jump (criterion 20); (H) the bunnyhop bonus does not stack.
                 player.vel.x = slide_jump(player.vel.x);
             } else if landed_within(player, step, BUNNYHOP_STEPS) {
                 // Bunnyhop: a jump from the ground in the 5 images after the landing, the

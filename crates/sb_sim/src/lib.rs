@@ -20,7 +20,7 @@ mod sandbox;
 mod trig;
 
 pub use arena::{Arena, ArenaId};
-pub use games::sabre::{FighterAction, FighterView, MatchPhase, MatchView, Sabre};
+pub use games::sabre::{FighterAction, FighterView, MatchPhase, MatchView, Sabre, WallsView};
 pub use geom::{Rect, Vec2};
 pub use input::{Button, Direction, Horizontal, StepInput, Vertical};
 pub use player::{
@@ -49,8 +49,14 @@ pub const MAX_PLAYERS: usize = 8;
 /// from the new reference replay, and that of the sabre duel (`sabre.sbr`) from its script.
 /// Recording without bumping it still passes the tests: the review has to see it. Since the
 /// frozen replay of the sabre duel (spec 003, task 5), this holds for its rules too (ADR 0009
-/// point 9). 3 since spec 005, task 3 (the parry on its own button, the stun of 30 steps).
-pub const SIM_VERSION: u32 = 3;
+/// point 9). 3 since spec 005, task 3 (the parry on its own button, the stun of 30 steps); 4 since
+/// spec 009, task 1 (the frozen stun, the invincibility lost by attacking, the clash slide); 5
+/// since spec 009, task 3 (+ 15 % only for the jump out of a real slide, no hang recharge by a
+/// wall while hanging), which also changes the sums of the sandbox; 6 since spec 009, task 6
+/// (the missed parry is immobile); 7 since spec 009, task 2 (the walls of the sabre duel close
+/// in); 8 since the walls start again after 600 fighting steps without a touch, not 1 800 (Hugo,
+/// 21/12, question 8).
+pub const SIM_VERSION: u32 = 8;
 
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.
