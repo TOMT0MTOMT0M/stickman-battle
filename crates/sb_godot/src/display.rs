@@ -1030,7 +1030,8 @@ impl SimDisplay {
         // La pose affichée vient de l'animateur (transition du kit) ; sans lui, la pose clé. La
         // lame est toujours celle de la pose clé (`anim_kit::compose`).
         let fighter = self.fighter_of(slot);
-        let (sk, blade) = anim_kit::compose(
+        // Hors Sabre, le dessin du mouvement peut sortir de la boîte du corps (ADR 0019).
+        let (sk, blade) = anim_kit::compose_in(
             self.anim_kit,
             animator.and_then(|an| an.shown().copied()),
             animator.and_then(Animator::free_hand),
@@ -1038,12 +1039,16 @@ impl SimDisplay {
             fighter.as_ref(),
             sabre_display::airborne(v.pose),
             step,
+            !self.has_strikes(),
         );
         let mut d = skeleton_to_dict(&sk, feet);
         if let Some(b) = blade {
             d.set("blade", &polyline(&[b.hilt, b.tip], feet).to_variant());
             d.set("crossguard", &polyline(&b.crossguard, feet).to_variant());
             d.set("blade_width", sabre_display::BLADE_WIDTH);
+            if let Some(f) = fighter.as_ref() {
+                set_trail(&mut d, f, sabre_display::airborne(v.pose), step, &b, feet);
+            }
         }
         d
     }
@@ -1138,6 +1143,37 @@ impl SimDisplay {
             dash_vertical: dash.y.signum() as i8,
         };
         skeleton_to_dict(&skeleton::skeleton(&a), Px { x: 0.0, y: 0.0 })
+    }
+
+    /// Comme `preview_skeleton`, pour la pose élargie des jeux sans coups (ADR 0019), kit souple.
+    #[func]
+    fn preview_skeleton_wide(
+        pose: i64,
+        right: bool,
+        age: i64,
+        land_age: i64,
+        dash: Vector2i,
+    ) -> VarDictionary {
+        let Some(pose) = skeleton::pose_from_index(pose) else {
+            return VarDictionary::new();
+        };
+        let a = skeleton::Anim {
+            pose,
+            right,
+            age: u32::try_from(age).unwrap_or(0),
+            land_age: u32::try_from(land_age).ok(),
+            dash_forward: dash.x != 0,
+            dash_vertical: dash.y.signum() as i8,
+        };
+        let shape = Kit::default().body_shape();
+        let rig = skeleton::pose_rig_wide(&a, &shape);
+        let sk = skeleton::skeleton_of_rig(
+            &rig,
+            a.right,
+            skeleton::squash_with(&a, &shape),
+            shape.squash_min,
+        );
+        skeleton_to_dict(&sk, Px { x: 0.0, y: 0.0 })
     }
 
     /// Pose clé d'un combattant du Sabre, sans kit, relative au milieu des pieds (planches de
@@ -1249,6 +1285,115 @@ impl SimDisplay {
         d
     }
 
+    /// Une image d'un combattant du Sabre à l'âge `age` de son état, pour les planches de capture
+    /// « polies » (spec 011). `scene` : `preparation`, `coup`, `recuperation`, `parade`,
+    /// `parade-ratee`, `etourdi`, `choc`, `plongeant-haut`, `plongeant`, `touche`, `desarme`.
+    /// `kit` : nom du kit. Même assemblage que le jeu (`anim_kit::compose`) ; le désarmé n'a pas
+    /// encore d'état dans la vue (`anim_kit::disarmed_skeleton`). Dictionnaire vide si la scène
+    /// est inconnue.
+    #[func]
+    fn preview_sabre_pose(scene: GString, age: i64, right: bool, kit: GString) -> VarDictionary {
+        use sb_sim::{FighterAction as A, FighterView};
+        let Some(kit) = Kit::from_name(&kit.to_string()) else {
+            return VarDictionary::new();
+        };
+        let age = u32::try_from(age.max(0)).unwrap_or(0);
+        let scene = scene.to_string();
+        let origin = Px { x: 0.0, y: 0.0 };
+        let still = skeleton::Anim {
+            pose: sb_sim::Pose::Idle,
+            right,
+            age: 30,
+            land_age: None,
+            dash_forward: false,
+            dash_vertical: 0,
+        };
+        if scene == "desarme" {
+            let sk = anim_kit::disarmed_skeleton(kit, &still, age);
+            return skeleton_to_dict(&sk, origin);
+        }
+        // (action, en l'air, pas de la touche, pas du choc)
+        let (action, air, hit, clash) = match scene.as_str() {
+            "preparation" => (A::Preparation, false, 0, 0),
+            "coup" => (A::Active, false, 0, 0),
+            "recuperation" => (A::Recovery, false, 0, 0),
+            "parade" => (A::Parry, false, 0, 0),
+            "parade-ratee" => (A::ParryMissed, false, 0, 0),
+            "etourdi" => (A::Stunned, false, 0, 0),
+            "choc" => (A::Recovery, false, 0, 100),
+            "plongeant-haut" => (A::Preparation, true, 0, 0),
+            "plongeant" => (A::Active, true, 0, 0),
+            "touche" => (A::Neutral, false, 100, 0),
+            _ => return VarDictionary::new(),
+        };
+        let f = FighterView {
+            action,
+            action_since: 100,
+            touches_left: 3,
+            rounds_won: 0,
+            hit_at: hit,
+            parried_at: 0,
+            clashed_at: clash,
+            dash_rest_left: 0,
+            dash_cooldown_max: 60,
+            invincible_left: 0,
+        };
+        let a = skeleton::Anim {
+            pose: if air {
+                sb_sim::Pose::Jump
+            } else {
+                sb_sim::Pose::Idle
+            },
+            age: if air { 12 } else { 30 },
+            ..still
+        };
+        let step = 100 + age;
+        let (sk, blade) = anim_kit::compose(kit, None, None, &a, Some(&f), air, step);
+        let mut d = skeleton_to_dict(&sk, origin);
+        if let Some(b) = blade {
+            d.set("blade", &polyline(&[b.hilt, b.tip], origin).to_variant());
+            d.set("crossguard", &polyline(&b.crossguard, origin).to_variant());
+            d.set("blade_width", sabre_display::BLADE_WIDTH);
+            set_trail(&mut d, &f, air, step, &b, origin);
+        }
+        d
+    }
+
+    /// Une image d'une scène jouée d'avance, pour les planches de capture « polies » (spec 011) :
+    /// le même assemblage que le jeu (animateur du kit, `anim_kit::compose`), un pas par appel
+    /// de l'animateur, du pas 0 au pas `step`. `seq` : `respiration`, `depart`, `arret`,
+    /// `saut`, `double`, `dash`, `glissade`, `mur`, `plafond`. Le dictionnaire porte aussi
+    /// `pose` (index de la pose, -1 si la scène est inconnue).
+    #[func]
+    fn preview_motion(seq: GString, step: i64, kit: GString) -> VarDictionary {
+        let Some(kit) = Kit::from_name(&kit.to_string()) else {
+            return VarDictionary::new();
+        };
+        let seq = seq.to_string();
+        let last = u32::try_from(step.max(0)).unwrap_or(0);
+        let mut an = Animator::default();
+        an.set_wide(true);
+        let origin = Px { x: 0.0, y: 0.0 };
+        let mut shown = None;
+        for s in 0..=last {
+            let Some(a) = motion_script(&seq, s) else {
+                let mut d = VarDictionary::new();
+                d.set("pose", -1_i64);
+                return d;
+            };
+            let at = 1000 + s;
+            let rig = an.advance(f64::from(s), kit, &a, at, origin);
+            shown = Some((a, rig, at));
+        }
+        let Some((a, rig, at)) = shown else {
+            return VarDictionary::new();
+        };
+        let (sk, _) = anim_kit::compose_in(kit, Some(rig), None, &a, None, false, at, true);
+        let mut d = skeleton_to_dict(&sk, origin);
+        d.set("pose", a.pose as i64);
+        d
+    }
+
     /// Remplissage du trait pour une recharge restante de `cooldown` pas (planches de capture et
     /// tests ; même calcul que `player_recharge_fill`).
     #[func]
@@ -1340,6 +1485,14 @@ impl SimDisplay {
     }
 
     /// La vue du combattant `slot`, au Sabre seulement.
+    /// Ce jeu a-t-il des coups ? Alors son dessin reste dans la boîte stricte du corps (ADR 0019,
+    /// point 4) ; sans coups, il peut sortir dans la boîte élargie pendant le mouvement. Un seul
+    /// endroit à changer par jeu : Last Stand, quand il existera dans le code, s'ajoute ici
+    /// (`|| self.host.last_stand().is_some()`).
+    fn has_strikes(&self) -> bool {
+        self.host.sabre().is_some()
+    }
+
     fn fighter_of(&self, slot: i64) -> Option<sb_sim::FighterView> {
         let sabre = self.host.sabre()?;
         let slot = usize::try_from(slot).ok()?;
@@ -1385,8 +1538,10 @@ impl SimDisplay {
                 ))
             })
             .collect();
+        let wide = !self.has_strikes();
         for (slot, a, feet, fighter, air) in inputs {
             let animator = &mut self.animators[slot];
+            animator.set_wide(wide);
             animator.advance(now, kit, &a, step, feet);
             match fighter {
                 Some(f) => anim_kit::advance_sabre(animator, now, kit, &f, air, step),
@@ -1495,6 +1650,23 @@ fn rgb(c: [u8; 3]) -> Color {
     Color::from_rgba8(c[0], c[1], c[2], 255)
 }
 
+/// La traînée du coup (spec 011, critère 12), si elle est à dessiner à ce pas : `trail` (ligne
+/// brisée), `trail_alpha` et `trail_color` dans le dictionnaire du squelette.
+fn set_trail(
+    d: &mut VarDictionary,
+    f: &sb_sim::FighterView,
+    airborne: bool,
+    step: u32,
+    blade: &sabre_display::Blade,
+    origin: Px,
+) {
+    if let Some(t) = sabre_display::slash_trail(f, airborne, step, blade) {
+        d.set("trail", &polyline(&t.points, origin).to_variant());
+        d.set("trail_alpha", t.alpha);
+        d.set("trail_color", rgb(sabre_display::TRAIL_COLOR));
+    }
+}
+
 fn polyline(points: &[Px], origin: Px) -> PackedVector2Array {
     let shifted: Vec<Vector2> = points
         .iter()
@@ -1506,6 +1678,62 @@ fn polyline(points: &[Px], origin: Px) -> PackedVector2Array {
         })
         .collect();
     PackedVector2Array::from(shifted.as_slice())
+}
+
+/// Les scènes de `preview_motion` : la vue (pose, âge, atterrissage) au pas `s` de la scène.
+fn motion_script(seq: &str, s: u32) -> Option<skeleton::Anim> {
+    use sb_sim::Pose;
+    let anim = |pose: Pose, age: u32, land_age: Option<u32>, vertical: i8| skeleton::Anim {
+        pose,
+        right: true,
+        age,
+        land_age,
+        dash_forward: true,
+        dash_vertical: vertical,
+    };
+    // Tranches `(pose, durée)` jouées l'une après l'autre ; la dernière dure toujours.
+    let timeline: &[(Pose, u32)] = match seq {
+        "respiration" => &[(Pose::Idle, 0)],
+        "depart" => &[(Pose::Idle, 2), (Pose::Run, 0)],
+        "arret" => &[(Pose::Run, 8), (Pose::Idle, 0)],
+        "saut" => &[
+            (Pose::Idle, 2),
+            (Pose::Jump, 22),
+            (Pose::Fall, 12),
+            (Pose::Land, 6),
+            (Pose::Idle, 0),
+        ],
+        "double" => &[
+            (Pose::Idle, 2),
+            (Pose::Jump, 8),
+            (Pose::DoubleJump, 26),
+            (Pose::Fall, 0),
+        ],
+        "dash" => &[(Pose::Idle, 2), (Pose::Dash, 9), (Pose::Idle, 0)],
+        "glissade" => &[(Pose::Run, 4), (Pose::Slide, 30), (Pose::Run, 0)],
+        "mur" => &[
+            (Pose::Fall, 2),
+            (Pose::WallSlide, 20),
+            (Pose::WallJump, 14),
+            (Pose::Fall, 0),
+        ],
+        "plafond" => &[(Pose::Jump, 2), (Pose::Ceiling, 44), (Pose::Fall, 0)],
+        _ => return None,
+    };
+    let mut rest = s;
+    let mut landed_at = None;
+    for (i, &(pose, len)) in timeline.iter().enumerate() {
+        let last = i + 1 == timeline.len();
+        if pose == Pose::Land {
+            landed_at = Some(s - rest);
+        }
+        if last || rest < len {
+            let land_age = landed_at.map(|t| s - t);
+            return Some(anim(pose, rest, land_age, 0));
+        }
+        rest -= len;
+    }
+    None
 }
 
 /// Squelette en dictionnaire pour GDScript, déplacé en `origin` (milieu des pieds).

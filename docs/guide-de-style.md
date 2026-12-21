@@ -23,7 +23,7 @@ Valeurs mesurées sur la planche 01b, la référence retenue par Tom.
 | Bras | environ 33 % de l’épaule à la main | Coude marqué |
 | Membres du côté éloigné | même teinte assombrie d’environ 30 %, opaque | Dessinés en premier, jamais en transparence |
 | Pieds | petit trait vers l’avant | Aide à lire les appuis |
-| Boîte de collision | 28 × 96 px de simulation debout, 28 × 48 en glissade | Le dessin du corps reste dedans (ADR 0003) |
+| Boîte de collision | 28 × 96 px de simulation debout, 28 × 48 en glissade | Le dessin du corps reste dedans au Sabre ; pendant le mouvement, hors Sabre, il peut en sortir dans une boîte élargie à 96 px de large (ADR 0003, ADR 0019) |
 
 ### Couleurs des joueurs
 
@@ -92,15 +92,17 @@ Les animations sont nerveuses : la pose change dès l’image où la touche est 
 
 | Animation | Durée | Ce qui doit se lire | Correction notée sur les planches |
 | --- | --- | --- | --- |
-| Course | continue, pleine vitesse en 3 images | Direction et vitesse | — |
-| Saut | 21 images de montée, étirement 4 à 6 | Corps tendu, bras vers le haut | — |
-| Double saut | — | Boule (genoux contre la poitrine), nettement différente du premier saut, bien visible dès son premier instant (Hugo, 20/12) | — |
-| Atterrissage | 4 à 6 images | Écrasement, mains vers le sol | — |
-| Dash | 9 images (150 ms), recharge 90 images | Corps tendu en une ligne dans la direction, bras en arrière, jambes serrées, 3 bouffées de poussière grises (question S7, hors du jalon 1), trait de recharge sous les pieds, avec un contour sombre pour se voir sur le sol clair (Hugo, 20/12) | Même boîte de collision que debout, 28 × 96 : l’inclinaison du dessin est limitée pour que le corps reste dedans (ADR 0003) |
-| Glissade le long d’un mur | tant qu’on pousse vers le mur | De côté, la main plaquée contre le mur, de la poussière qui part du mur, on descend (Hugo, 20/12) | Sur la planche, il est face au mur comme s’il grimpait : à éviter |
-| Saut mural | direction vers le mur ignorée 8 images | Poussée franche hors du mur | — |
-| Accroche au plafond | jusqu’à 60 images | Suspendu, déplacement main sur main | La planche est statique : il faut le mouvement de main |
-| Glissade au sol | 30 images, puis freinage | Accroupi très bas, compact, pieds devant, pas plus large qu’un stickman debout | La première planche le montrait couché : refusé |
+| Respiration (à l’arrêt) | cycle de 120 images (2 s) | La poitrine descend et remonte de 1,5 px, les bras oscillent un peu, les pieds ne bougent pas (spec 011) | — |
+| Course | continue, pleine vitesse en 3 images | Direction et vitesse. Départ : poussée, buste très penché (0,7 rad hors Sabre), jambe arrière tendue, bras lancés, fondus dans le cycle sur 5 images ; cycle à grande foulée, bras qui travaillent, rebond de la hanche propre à chaque kit (spec 011, ADR 0019). Au Sabre, poses de la boîte stricte | — |
+| Arrêt (après une course seulement) | 5 images | Pied planté loin devant (hors Sabre, ADR 0019), buste en arrière, bras devant, retour vers l’avant au-delà de la verticale, puis debout (spec 011) | Jamais après un atterrissage ou un dash |
+| Saut | 21 images de montée, étirement 4 à 6 | Corps tendu, bras en V vers le haut, puis sommet suspendu et détendu (bras ouverts, genoux souples), jambes qui cherchent le sol en descente (spec 011) | — |
+| Double saut | — | Boule (genoux contre la poitrine), nettement différente du premier saut, bien visible dès son premier instant (Hugo, 20/12). Boule tenue 12 images, puis réouverture étirée sur 6 images, bras en V (spec 011). (P) Pas de salto | Le salto de la planche attend Hugo |
+| Atterrissage | 4 à 6 images | Écrasement dès l’image du contact (accroupi, buste penché, mains vers le sol), puis retour debout avec un petit dépassement (buste un peu en arrière, bras ballants), spec 011 | — |
+| Dash | 9 images (150 ms), recharge 90 images | Corps tendu en une ligne du talon à la tête, jambes serrées et tendues, bras rabattus le long du corps, freinage net à la dernière image (spec 011), 3 bouffées de poussière grises (question S7, hors du jalon 1), trait de recharge sous les pieds, avec un contour sombre pour se voir sur le sol clair (Hugo, 20/12) | Même boîte de collision que debout, 28 × 96 ; le dessin peut en sortir (corps incliné comme sur la planche), hors Sabre, dans une boîte élargie à 96 px de large (ADR 0019, Tom et Hugo, 21/12) |
+| Glissade le long d’un mur | tant qu’on pousse vers le mur | De côté, la main plaquée contre le mur, le bras libre ouvert vers le vide, les jambes qui pendent juste fléchies, de la poussière qui part du mur, on descend (Hugo, 20/12 ; spec 011) | Sur la planche, il est face au mur, pieds à plat, comme s’il grimpait : à éviter |
+| Saut mural | direction vers le mur ignorée 8 images | Ramassé au premier instant, puis poussée franche hors du mur, bras lancés en V (spec 011) | — |
+| Accroche au plafond | jusqu’à 60 images | Suspendu bras tendus, la main qui avance va attraper le plafond plus loin, jambes en balancier avec du retard (spec 011) | La planche est statique : il faut le mouvement de main |
+| Glissade au sol | 30 images, puis freinage | Accroupi très bas, compact, buste penché, jambe avant tendue loin devant et l’autre repliée dessous hors Sabre (96 × 48, ADR 0019) ; au Sabre, jambe repliée, pas plus large qu’un stickman debout (28 × 48) | La première planche le montrait couché : refusé |
 
 ### Duel au sabre
 
@@ -109,16 +111,18 @@ Le duel repose sur la lecture des poses : un joueur doit distinguer en un coup d
 | Animation | Durée | Ce qui doit se lire |
 | --- | --- | --- |
 | Garde (une seule) | instantanée | Main de la lame sous l'épaule, lame en oblique devant le corps, pointe vers l'adversaire. Il n'y a plus de garde haute ni de garde basse (spec 005) |
-| Préparation | 9 images (150 ms) | Épée tirée loin en arrière par-dessus l'épaule, corps armé. Différente de la garde. Part de la garde sans saut de la lame |
-| Coup | 3 images actives, puis 15 de récupération | Coup à hauteur de tête et de buste (zone sur la moitié haute du corps). Pose refaite (spec 009) : main devant l'épaule, bras plié, bras libre qui pend (les bras étaient bizarres et trop hauts) : validée par Hugo (20/12, série 2, n° 11) |
-| Parade | fenêtre de 7 images | Lame verticale devant le corps, léger recul |
-| Étourdi (attaquant paré) | 30 images (500 ms), **figé sur place** | Déséquilibre net, distinct de toutes les autres poses. Ne doit jamais ressembler à une préparation |
-| Parade ratée | 18 images vulnérable, **immobile** (Hugo, 20/12, série 2, n° 7) | Déséquilibre léger. Bras libre à 6 px au plus hors de la boîte |
+| Préparation | 9 images (150 ms) | Épée tirée loin en arrière : main derrière l'épaule, lame vers l'arrière et le haut (212°), à bonne distance de la tête. Corps armé : jambes écartées, hanche plus basse (spec 011, `garde-coup` 2 et 3). Différente de la garde. Part de la garde en 3 images. En l'air : voir l'attaque plongeante |
+| Coup | 3 images actives, puis 15 de récupération | Coup à hauteur de tête et de buste (zone sur la moitié haute du corps). Pose refaite (spec 009) : main devant l'épaule, bras plié, bras libre qui pend (les bras étaient bizarres et trop hauts), validée par Hugo (série 2, n° 11) ; **ce bras ne change pas** (spec 011). Spec 011 : fente plus franche (jambes écartées, hanche plus basse, buste penché) et (P) une traînée claire (#D9DEE8, opacité 0,35 puis 0,2) sur les deux premières images du coup, jamais grise ni dans une couleur réservée ; récupération qui revient en garde. (H), à relire par Hugo sur les captures `poses-sabre-*.png`, `accent-*.png` et `polies-sabre-*.png`. |
+| Parade | fenêtre de 7 images | Lame verticale d'un coup devant le corps, léger pas en arrière (hanche -2 px, buste -0,03 rad ; `garde-parade` 2 à 5) |
+| Étourdi (attaquant paré) | 30 images (500 ms), **figé sur place** | Déséquilibre net, distinct de toutes les autres poses. Spec 011 (`coup-etourdi` 3 à 10) : épée arrachée à l'impact (3 images : main levée devant, lame en l'air, corps et tête rejetés en arrière, recul de tête plus fort), puis figé penché en avant, pieds plantés, main basse derrière la hanche, lame basse vers l'arrière (150°), bras libre devant. Ne doit jamais ressembler à une préparation (la préparation lève la lame, l'étourdi la traîne) |
+| Parade ratée | 18 images vulnérable | Déséquilibre léger vers l'avant (buste +0,08 rad, hanche en arrière pour que la tête reste dans les 28 px), lame qui part vers le bas devant (62°, plus doux qu'avant : 82°). **Pieds immobiles** sur les 18 images (série 2 de Hugo, n° 7). Bras libre à 6 px au plus hors de la boîte |
 | Invincible (après une touche) | 30 images | Le joueur passe en semi-transparence 10 fois par seconde (cycle de 6 images), sans couleur : ni rouge-orangé ni jaune (Hugo, 20/12, série 2, n° 9). Attaquer met fin à l'invincibilité |
-| Attaque plongeante | en l'air | Lame tenue à deux mains vers le bas, sous les pieds, **lame de 58 px** (seule exception aux 48 px, Hugo, 20/12, série 2, n° 12). Pose refaite (spec 009) : mains devant le corps et bas, lame verticale le long de l'avant, qui passe sous les pieds sans croiser le corps (la lame traversait le corps) : validée par Hugo (série 2, n° 11) |
-| Choc | recul de 150 px de simulation | Les deux lames se heurtent, les deux reculent en glissade rapide vers l'arrière. Recul du buste (0,10 rad) et de la tête (0,06 rad) |
+| Attaque plongeante | en l'air | Spec 011 : au sommet (préparation), prise à deux mains devant la ceinture, lame levée vers l'avant (`saut-plongeant` 4) ; au coup, lame le long de l'avant. Les jambes restent celles du saut. Lame tenue à deux mains vers le bas, sous les pieds. Pose refaite (spec 009) : mains devant le corps et bas, lame verticale de 58 px le long de l'avant, qui passe sous les pieds sans croiser le corps (la lame traversait le corps), validée par Hugo (série 2, n° 11). |
+| Choc | recul de 150 px de simulation | Les deux lames se heurtent, les deux reculent en glissade rapide vers l'arrière. Recul du buste (0,10 rad) et de la tête (0,06 rad), plus fort que ça ne tiendrait pas dans la boîte stricte ; la lame reste arrêtée net (`garde-choc` 2 à 5) |
+| Touché | 4 images d'arrêt sur image, puis recul de 4 à 11 images selon le kit | Tête rejetée en arrière (0,14 rad), buste qui recule (0,08 rad), pied avant levé de 4 px au sol (hors attaque), jambes du saut en l'air (spec 011, `touche` 2 à 4). Le flash blanc d'une image et le clignotement sont inchangés |
+| Désarmé (pas encore dans la simulation) | — | (P) Épée arrachée, bras projeté, il titube, puis debout, **mains basses, sans poings levés** (une garde à mains nues laisserait croire qu'on peut se battre sans épée). Fonction de pose prête (`anim_kit::disarmed_skeleton`), non branchée |
 
-Lame de 48 px de simulation, sauf pour l'attaque plongeante (58 px). Elle saute d'une pose à l'autre, sans fondu, pour montrer l'instant exact de chaque action (sauf au début de la préparation). Les bras libres dépassent de la boîte de 6 px au plus. Trois accents d'animation sont gardés tels quels : une poussée avant le saut (qui reste discrète), une fente pendant l'attaque, un choc au désarmement (Hugo, 20/12, réponses 74 à 79 ; série 2, n° 13). Les retouches du trait de recharge du dash, de la boule du double saut et de la glissade au mur sont validées (série 2, n° 14). Il n'y a plus de feinte ni de bloc. Règles complètes : `docs/fiche-sabre.md`.
+Lame de 48 px de simulation (58 px pour le seul coup plongeant, Hugo 20/12, réponse 12). Elle saute d'une pose à l'autre, sans fondu, pour montrer l'instant exact de chaque action (sauf au début de la préparation, qui s'installe en 3 images). La lame ne traverse jamais le corps. Au Sabre, toutes les poses restent dans la boîte stricte du corps, mouvement compris (ADR 0019), plus 6 px pour les bras libres. Les bras libres dépassent de la boîte de 6 px au plus. Trois accents d'animation sont gardés tels quels : une poussée avant le saut (qui reste discrète), une fente pendant l'attaque, un choc au désarmement (Hugo, 20/12, réponses 74 à 79 ; série 2, n° 13). Les retouches du trait de recharge du dash, de la boule du double saut et de la glissade au mur sont validées (série 2, n° 14). Il n'y a plus de feinte ni de bloc. Règles complètes : `docs/fiche-sabre.md`.
 
 ### Coups, touches et morts
 

@@ -74,18 +74,27 @@ impl Kit {
                 squash_steps: 6,
                 squash_min: 0.80,
                 squash_curve: 1,
+                amp: 1.0,
+                bob: 2.0,
+                lean_add: 0.0,
             },
             Kit::Sec => Shape {
                 stretch_steps: 4,
                 squash_steps: 4,
                 squash_min: 0.84,
                 squash_curve: 0,
+                amp: 0.86,
+                bob: 3.5,
+                lean_add: -0.06,
             },
             Kit::Lourd => Shape {
                 stretch_steps: 6,
                 squash_steps: 6,
                 squash_min: 0.76,
                 squash_curve: 2,
+                amp: 1.12,
+                bob: 5.5,
+                lean_add: 0.1,
             },
         }
     }
@@ -284,6 +293,10 @@ pub fn move_roles(pose: Pose) -> [Role; 7] {
     }
 }
 
+/// Rôles pendant l'arrêt (`Idle` après `Run`, spec 011, critère 3) : tout le corps suit vite, pour
+/// que le pied planté et le buste en arrière se lisent dès le premier pas.
+pub const STOP_ROLES: [Role; 7] = [P, P, P, P, S, S, S];
+
 /// Changement de sens du dessin sans changement de pose (fiches : `ROLE_TURN`).
 pub const TURN_ROLES: [Role; 7] = [P, P, P, S, X, X, X];
 
@@ -405,6 +418,7 @@ fn mirror(r: &Rig) -> Rig {
         neck_scale: r.neck_scale,
         hands: r.hands.map(m),
         feet: r.feet.map(m),
+        elbows: r.elbows,
     }
 }
 
@@ -422,6 +436,7 @@ pub fn reaction(kit: Kit, f: &FighterView, step: u32) -> f64 {
 }
 
 /// (H) Recul de la réaction, en radians et en px, dans le sens opposé à l'avant du dessin.
+/// Spec 011, critère 16 (`garde-choc` 2 à 5) : le corps part en arrière plus franchement.
 const REACTION_LEAN: f64 = 0.10;
 const REACTION_HEAD: f64 = 0.06;
 const REACTION_HIP: f64 = 1.5;
@@ -459,6 +474,52 @@ pub struct Accents {
     /// Choc du désarmement : l'attaquant paré est rejeté en arrière, plus fort que le recul du
     /// choc. Les premiers pas de l'action `Stunned`.
     pub shock: f64,
+    /// Corps armé de la préparation (spec 011, critère 11) : jambes écartées, hanche basse. Pas en
+    /// l'air.
+    pub armed: f64,
+    /// Léger pas en arrière de la parade (critère 13).
+    pub back_step: f64,
+    /// Déséquilibre vers l'avant de la parade ratée (critère 14), qui plante aussi les pieds.
+    pub off_balance: f64,
+    /// Étourdi figé, penché en avant une fois le choc passé (critère 15).
+    pub stagger: f64,
+    /// Recul d'une touche reçue : tête en arrière, buste qui recule, jambe levée (critère 18).
+    pub hurt: f64,
+    /// Les pieds sont plantés : parade ratée ou étourdi, au sol. Ils ne bougent pas.
+    pub planted: Option<Planted>,
+    /// Le recul de la touche lève aussi une jambe : corps debout seulement (en l'air, on garde
+    /// les jambes du saut).
+    pub hurt_legs: bool,
+}
+
+/// Position fixe des pieds d'un combattant dont les jambes ne bougent pas (spec 011, critère 14 :
+/// « pieds immobiles », série 2 de Hugo, n° 7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Planted {
+    /// Parade ratée : pied avant devant, poids vers l'avant.
+    Missed,
+    /// Étourdi : jambes écartées, figé.
+    Stunned,
+}
+
+impl Kit {
+    /// Recul d'une touche reçue, un pas après l'autre (les 4 premiers sont l'arrêt sur image).
+    fn hurt_curve(self) -> &'static [f64] {
+        match self {
+            Kit::Souple => &[1.0, 1.0, 1.0, 1.0, 0.85, 0.65, 0.45, 0.3, 0.15],
+            Kit::Sec => &[1.0, 1.0, 1.0, 1.0, 0.5, 0.2],
+            Kit::Lourd => &[1.0, 1.0, 1.0, 1.0, 0.9, 0.75, 0.6, 0.45, 0.3, 0.15, 0.08],
+        }
+    }
+
+    /// Pas en arrière de la parade, un pas après l'autre (la parade dure 7 pas).
+    fn back_step_curve(self) -> &'static [f64] {
+        match self {
+            Kit::Souple => &[0.5, 0.9, 1.0, 1.0, 0.8, 0.5, 0.25],
+            Kit::Sec => &[1.0, 1.0, 1.0, 1.0, 0.6, 0.2],
+            Kit::Lourd => &[0.4, 0.75, 1.0, 1.0, 1.0, 0.8, 0.55, 0.3],
+        }
+    }
 }
 
 impl Kit {
@@ -521,13 +582,44 @@ pub fn accents(
     let Some(f) = fighter else {
         return out;
     };
-    let Some(age) = age_since(step, f.action_since) else {
-        return out;
-    };
     // La fente est pour un corps debout : ni en l'air (plongeant), ni en glissade, dash ou
     // atterrissage (boîte de 48 px, poses propres).
     let standing = !airborne && matches!(a.pose, Pose::Idle | Pose::Run);
+    // Pieds plantés : aussi juste après un atterrissage (la parade ratée peut suivre un saut).
+    let grounded = standing || (!airborne && a.pose == Pose::Land);
+    // Touche reçue : lue dans `hit_at`, indépendante de l'action. Pendant une préparation, la
+    // lame est loin derrière la tête : le recul est réduit pour ne pas la lui faire traverser.
+    if let Some(hit_age) = age_since(step, f.hit_at).filter(|_| f.hit_at != 0) {
+        let k = kit.hurt_curve().get(hit_age).copied().unwrap_or(0.0);
+        // Le pied levé fait saillir le genou : pas pendant une attaque (fente, armé), dont les
+        // jambes occupent déjà la boîte.
+        out.hurt_legs =
+            standing && matches!(f.action, FighterAction::Neutral | FighterAction::Parry);
+        out.hurt = match f.action {
+            _ if !standing => k * HURT_OFF_STANDING,
+            FighterAction::Preparation => k * HURT_IN_PREPARATION,
+            // Un étourdi touché (le contre), ou une parade qui recule déjà d'un pas : les reculs ne
+            // s'additionnent pas.
+            FighterAction::Stunned | FighterAction::Parry => k * HURT_IN_STUN,
+            // Poses déjà penchées ou ramassées (atterrissage, dash, glissade, mur, plafond) : le
+            // recul est réduit pour que la tête reste dans la boîte.
+            _ => k,
+        };
+    }
+    let Some(age) = age_since(step, f.action_since) else {
+        return out;
+    };
     match f.action {
+        FighterAction::Preparation if standing => {
+            out.armed = (age as f64 / f64::from(sabre_display::EASE_STEPS)).min(1.0);
+        }
+        FighterAction::Parry if standing => {
+            out.back_step = kit.back_step_curve().get(age).copied().unwrap_or(0.0);
+        }
+        FighterAction::ParryMissed if grounded => {
+            out.off_balance = ((age + 1) as f64 / 3.0).min(1.0);
+            out.planted = Some(Planted::Missed);
+        }
         FighterAction::Active if standing => {
             out.lunge = kit.lunge_in_curve().get(age).copied().unwrap_or(1.0);
         }
@@ -535,7 +627,15 @@ pub fn accents(
             out.lunge = kit.lunge_out_curve().get(age).copied().unwrap_or(0.0);
         }
         FighterAction::Stunned => {
-            out.shock = kit.shock_curve().get(age).copied().unwrap_or(0.0);
+            // Hors du corps debout (air, atterrissage, mur...), le recul est réduit au cinquième : la lame
+            // traînante est celle du corps debout et le buste ne doit pas s'y rabattre.
+            let in_air = if standing { 1.0 } else { 0.2 };
+            out.shock = kit.shock_curve().get(age).copied().unwrap_or(0.0) * in_air;
+            if grounded {
+                // Le choc passe, puis le corps se fige penché en avant (`coup-etourdi` 4 à 10).
+                out.stagger = ((age as f64 - 2.0) / 4.0).clamp(0.0, 1.0);
+                out.planted = Some(Planted::Stunned);
+            }
         }
         _ => {}
     }
@@ -546,13 +646,47 @@ pub fn accents(
 const PUSH_LEAN: f64 = 0.14;
 const PUSH_HIP: f64 = 1.5;
 const PUSH_BACK_FOOT: f64 = 3.0;
-const LUNGE_LEAN: f64 = 0.25;
-const LUNGE_HIP: f64 = 6.0;
-const LUNGE_FRONT_FOOT: f64 = 4.0;
-const LUNGE_BACK_FOOT: f64 = 3.0;
-const SHOCK_LEAN: f64 = 0.22;
-const SHOCK_HEAD: f64 = 0.14;
-const SHOCK_HIP: f64 = 3.0;
+/// Le buste penché et la hanche avancée restent assez courts pour que la tête tienne dans les 28 px
+/// sans recadrage (la fente se lit surtout aux jambes) ; la tête se redresse un peu.
+const LUNGE_LEAN: f64 = 0.06;
+const LUNGE_HEAD: f64 = 0.04;
+const LUNGE_HIP: f64 = -1.0;
+const LUNGE_DROP: f64 = 1.0;
+const LUNGE_FRONT_FOOT: f64 = 2.5;
+const LUNGE_BACK_FOOT: f64 = 6.0;
+/// Le buste se cambre vers l'arrière, la hanche part un peu en avant : la tête reste dans les 28 px
+/// sans recadrage.
+const SHOCK_LEAN: f64 = 0.13;
+const SHOCK_HEAD: f64 = 0.08;
+const SHOCK_HIP: f64 = 2.0;
+const ARMED_BACK_FOOT: f64 = 3.0;
+const ARMED_FRONT_FOOT: f64 = 2.0;
+const ARMED_DROP: f64 = 2.0;
+const BACK_STEP_HIP: f64 = 2.0;
+const BACK_STEP_FEET: f64 = 0.0;
+const BACK_STEP_LEAN: f64 = 0.03;
+const OFF_BALANCE_LEAN: f64 = 0.08;
+const OFF_BALANCE_HEAD: f64 = 0.04;
+const OFF_BALANCE_HIP: f64 = -4.0;
+const STAGGER_LEAN: f64 = 0.12;
+const STAGGER_HEAD: f64 = 0.08;
+const STAGGER_HIP: f64 = -3.0;
+const HURT_LEAN: f64 = 0.08;
+const HURT_HEAD: f64 = 0.14;
+const HURT_HIP: f64 = 1.5;
+const HURT_LEG_UP: f64 = 4.0;
+const HURT_LEG_OUT: f64 = 0.0;
+/// Part du recul d'une touche gardée pendant une préparation.
+const HURT_IN_PREPARATION: f64 = 0.4;
+/// Part du recul d'une touche gardée pendant l'étourdi (le choc recule déjà).
+const HURT_IN_STUN: f64 = 0.0;
+/// Part du recul d'une touche gardée dans une pose au sol ni debout ni en course.
+const HURT_OFF_STANDING: f64 = 0.05;
+/// Pieds plantés (x, relatifs au milieu du corps) de la parade ratée et de l'étourdi.
+const PLANTED_HIP_REACH: f64 = 8.0;
+const PLANTED_MAX_LEAN: f64 = 0.12;
+const PLANTED_MISSED: [f64; 2] = [-5.0, 6.5];
+const PLANTED_STUNNED: [f64; 2] = [-7.0, 5.0];
 
 /// La pose avec ses accents. Rend `*r` tel quel (au bit près) quand tous valent 0.
 pub fn with_accents(r: &Rig, acc: &Accents) -> Rig {
@@ -565,13 +699,61 @@ pub fn with_accents(r: &Rig, acc: &Accents) -> Rig {
     if acc.lunge > 0.0 {
         out.lean += LUNGE_LEAN * acc.lunge;
         out.hip.x += LUNGE_HIP * acc.lunge;
+        out.head_lean -= LUNGE_HEAD * acc.lunge;
+        out.hip.y += LUNGE_DROP * acc.lunge;
         out.feet[1].x += LUNGE_FRONT_FOOT * acc.lunge;
         out.feet[0].x -= LUNGE_BACK_FOOT * acc.lunge;
     }
     if acc.shock > 0.0 {
         out.lean -= SHOCK_LEAN * acc.shock;
         out.head_lean -= SHOCK_HEAD * acc.shock;
-        out.hip.x -= SHOCK_HIP * acc.shock;
+        out.hip.x += SHOCK_HIP * acc.shock;
+    }
+    if acc.armed > 0.0 {
+        out.feet[0].x -= ARMED_BACK_FOOT * acc.armed;
+        out.feet[1].x += ARMED_FRONT_FOOT * acc.armed;
+        out.hip.y += ARMED_DROP * acc.armed;
+    }
+    if acc.back_step > 0.0 {
+        out.hip.x -= BACK_STEP_HIP * acc.back_step;
+        out.lean -= BACK_STEP_LEAN * acc.back_step;
+        for foot in &mut out.feet {
+            foot.x -= BACK_STEP_FEET * acc.back_step;
+        }
+    }
+    if acc.off_balance > 0.0 {
+        out.lean += OFF_BALANCE_LEAN * acc.off_balance;
+        out.head_lean += OFF_BALANCE_HEAD * acc.off_balance;
+        out.hip.x += OFF_BALANCE_HIP * acc.off_balance;
+    }
+    if acc.stagger > 0.0 {
+        out.lean += STAGGER_LEAN * acc.stagger;
+        out.head_lean += STAGGER_HEAD * acc.stagger;
+        out.hip.x += STAGGER_HIP * acc.stagger;
+    }
+    if acc.hurt > 0.0 {
+        out.lean -= HURT_LEAN * acc.hurt;
+        out.head_lean -= HURT_HEAD * acc.hurt;
+        out.hip.x -= HURT_HIP * acc.hurt;
+    }
+    // Les pieds plantés priment sur tout le reste : les jambes ne bougent pas du tout.
+    if let Some(planted) = acc.planted {
+        let xs = match planted {
+            Planted::Missed => PLANTED_MISSED,
+            Planted::Stunned => PLANTED_STUNNED,
+        };
+        out.feet = [p(xs[0], skeleton::ANKLE_Y), p(xs[1], skeleton::ANKLE_Y)];
+        // La hanche reste assez près des pieds pour que les jambes les atteignent (une hanche de
+        // course, loin derrière, raccourcirait la jambe et ferait bouger le pied).
+        out.hip.x = out
+            .hip
+            .x
+            .clamp(xs[1] - PLANTED_HIP_REACH, xs[0] + PLANTED_HIP_REACH);
+        // Debout sur place : le buste d'une course ne penche pas plus qu'un déséquilibre.
+        out.lean = out.lean.min(PLANTED_MAX_LEAN);
+    } else if acc.hurt > 0.0 && acc.hurt_legs {
+        out.feet[1].x += HURT_LEG_OUT * acc.hurt;
+        out.feet[1].y -= HURT_LEG_UP * acc.hurt;
     }
     out
 }
@@ -585,8 +767,14 @@ pub const ARM_OVERSHOOT: f64 = 6.0;
 /// 0 px dehors, bras à [`ARM_OVERSHOOT`] au plus. `blade_arm` : le bras de la lame (Sabre), exempt
 /// parce qu'il dessine la portée du coup. Un point qui sortirait est ramené au bord ; une pose
 /// clé n'est jamais touchée, seul un mélange peut sortir.
+#[cfg(test)]
 pub fn fit_in_box(sk: &mut Skeleton, box_h: f64, blade_arm: Option<usize>) {
-    let half = BOX_WIDTH / 2.0;
+    fit_in_box_of(sk, box_h, BOX_WIDTH / 2.0, blade_arm);
+}
+
+/// [`fit_in_box`] avec une demi-largeur choisie : [`BOX_WIDTH`] / 2 au Sabre, la boîte élargie de
+/// l'ADR 0019 ([`skeleton::WIDE_HALF_WIDTH`]) hors Sabre, pendant le mouvement.
+pub fn fit_in_box_of(sk: &mut Skeleton, box_h: f64, half: f64, blade_arm: Option<usize>) {
     // Un point déjà dedans, à l'arrondi près, n'est pas touché.
     let fit = |v: f64, lo: f64, hi: f64| {
         if v < lo - 1e-9 {
@@ -608,6 +796,12 @@ pub fn fit_in_box(sk: &mut Skeleton, box_h: f64, blade_arm: Option<usize>) {
     }
     for q in sk.legs.iter_mut().flatten() {
         inside(q, sh);
+    }
+    // Les bras partent de l'épaule recadrée : un recul cumulé (étourdi touché pendant un choc) peut
+    // pousser le torse hors de la boîte, et le bras ne doit pas rester accroché à l'ancien point.
+    let shoulder = sk.torso[1];
+    for arm in &mut sk.arms {
+        arm[0] = shoulder;
     }
     for (k, arm) in sk.arms.iter_mut().enumerate() {
         if blade_arm == Some(k) {
@@ -668,10 +862,72 @@ pub fn compose(
     airborne: bool,
     step: u32,
 ) -> (Skeleton, Option<Blade>) {
+    compose_in(kit, rig, free_hand, a, fighter, airborne, step, false)
+}
+
+/// [`compose`] avec le choix de la boîte : `wide` pour un jeu sans coups (ADR 0019), la pose
+/// clé élargie et la boîte de 96 px de large ; sinon la boîte du corps (Sabre).
+#[allow(clippy::too_many_arguments)]
+pub fn compose_in(
+    kit: Kit,
+    rig: Option<Rig>,
+    free_hand: Option<Px>,
+    a: &Anim,
+    fighter: Option<&FighterView>,
+    airborne: bool,
+    step: u32,
+    wide: bool,
+) -> (Skeleton, Option<Blade>) {
+    let (mut sk, blade) = compose_raw(kit, rig, free_hand, a, fighter, airborne, step, wide);
+    let half = if wide {
+        skeleton::WIDE_HALF_WIDTH
+    } else {
+        BOX_WIDTH / 2.0
+    };
+    fit_in_box_of(
+        &mut sk,
+        box_height(a.pose),
+        half,
+        blade.is_some().then_some(1),
+    );
+    (sk, blade)
+}
+
+/// [`compose_in`] sans le garde-fou de la boîte : ce que les poses et leurs accents dessinent
+/// d'eux-mêmes (les tests vérifient qu'ils tiennent dans la boîte sans le recadrage).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compose_raw(
+    kit: Kit,
+    rig: Option<Rig>,
+    free_hand: Option<Px>,
+    a: &Anim,
+    fighter: Option<&FighterView>,
+    airborne: bool,
+    step: u32,
+    wide: bool,
+) -> (Skeleton, Option<Blade>) {
     let shape = kit.body_shape();
-    let mut rig = rig.unwrap_or_else(|| skeleton::pose_rig(a, &shape));
+    let mut rig = rig.unwrap_or_else(|| {
+        if wide {
+            skeleton::pose_rig_wide(a, &shape)
+        } else {
+            skeleton::pose_rig(a, &shape)
+        }
+    });
     if let Some(f) = fighter {
-        rig = with_reaction(&rig, reaction(kit, f, step));
+        // Une parade qui recule déjà d'un pas ne reçoit que la moitié du recul du choc.
+        let share = match f.action {
+            FighterAction::Parry => 0.5,
+            // Un étourdi ne peut pas être au choc : le recul du choc de lames ne s'y ajoute pas.
+            FighterAction::Stunned => 0.1,
+            _ => 1.0,
+        } * if matches!(a.pose, Pose::Idle | Pose::Run) {
+            1.0
+        } else {
+            // Poses ramassées ou penchées (atterrissage, dash...) : recul réduit.
+            0.25
+        };
+        rig = with_reaction(&rig, reaction(kit, f, step) * share);
     }
     rig = with_accents(&rig, &accents(kit, a, fighter, airborne, step));
     let mut sk = skeleton::skeleton_of_rig(
@@ -684,8 +940,36 @@ pub fn compose(
         let key = skeleton::skeleton(a);
         sabre_display::arm_sabre(&mut sk, &key, a.right, f, airborne, step, free_hand)
     });
-    fit_in_box(&mut sk, box_height(a.pose), blade.is_some().then_some(1));
     (sk, blade)
+}
+
+/// Désarmé (spec 011, critère 19 ; `desarme` 3 à 7), `age` pas après l'arrachement : pas d'épée,
+/// le bras est projeté puis retombe, le corps titube (tête et buste en arrière, pieds plantés)
+/// puis se redresse. (P) Pose finale : debout, mains basses, jamais de poings levés. Pas encore
+/// branché dans le jeu (la simulation n'a pas d'état « désarmé ») : la planche de capture et les
+/// tests l'utilisent, pour qu'elle soit prête le jour où la vue l'expose.
+pub fn disarmed_skeleton(kit: Kit, a: &Anim, age: u32) -> Skeleton {
+    let shape = kit.body_shape();
+    let mut rig = skeleton::pose_rig(a, &shape);
+    let t = (f64::from(age) / 6.0).min(1.0);
+    rig.lean -= 0.14 * (1.0 - t);
+    rig.head_lean -= 0.12 * (1.0 - t);
+    rig.hip.x -= 2.0 * (1.0 - t);
+    let s = rig.shoulder();
+    let hands = sabre_display::disarmed_hands(age);
+    rig.hands = [
+        p(s.x + hands[0].x, s.y + hands[0].y),
+        p(s.x + hands[1].x, s.y + hands[1].y),
+    ];
+    if age < 6 {
+        rig.feet = [
+            p(PLANTED_STUNNED[0], skeleton::ANKLE_Y),
+            p(PLANTED_STUNNED[1], skeleton::ANKLE_Y),
+        ];
+    }
+    let mut sk = skeleton::skeleton_of_rig(&rig, a.right, 0.0, shape.squash_min);
+    fit_in_box_of(&mut sk, HEIGHT, BOX_WIDTH / 2.0, None);
+    sk
 }
 
 // ---------------------------------------------------------------- l'animateur
@@ -725,6 +1009,11 @@ pub struct Animator {
     free_kit: Kit,
     /// Dernière position des pieds vue (px), pour reconnaître une téléportation.
     last_feet: Option<Px>,
+    /// Instant (en pas d'affichage) où un `Idle` a suivi un `Run` : l'arrêt est en cours
+    /// (spec 011, critère 3). Hors de l'arrêt, `None`.
+    stop_started: Option<f64>,
+    /// Poses de la boîte élargie (ADR 0019) : jeux sans coups. Faux au Sabre.
+    wide: bool,
 }
 
 impl Default for Animator {
@@ -744,6 +1033,8 @@ impl Default for Animator {
             free_started: 0.0,
             free_kit: Kit::default(),
             last_feet: None,
+            stop_started: None,
+            wide: false,
         }
     }
 }
@@ -764,9 +1055,21 @@ fn idle_anim() -> Anim {
 const SNAP_DISTANCE: f64 = 96.0;
 
 impl Animator {
+    /// Choisit les poses de la boîte élargie (jeux sans coups) ou de la boîte stricte (Sabre).
+    pub fn set_wide(&mut self, wide: bool) {
+        self.wide = wide;
+    }
+
     /// La pose affichée en ce moment, si le corps a déjà été avancé.
     pub fn shown(&self) -> Option<&Rig> {
         self.shown.as_ref()
+    }
+
+    /// L'arrêt (`Idle` après `Run`) est-il en cours à l'instant `now` ?
+    #[cfg(test)]
+    pub fn stopping(&self, now: f64) -> bool {
+        self.stop_started
+            .is_some_and(|t0| now - t0 < skeleton::STOP_STEPS)
     }
 
     /// Position affichée du bras libre, relative à l'épaule (Sabre).
@@ -777,7 +1080,11 @@ impl Animator {
     /// Avance le corps à l'instant `now` (en pas d'affichage) vers la pose clé de `a`. `step` : le
     /// pas affiché, `feet` : la position des pieds en px. Rend la pose à dessiner.
     pub fn advance(&mut self, now: f64, kit: Kit, a: &Anim, step: u32, feet: Px) -> Rig {
-        let target = skeleton::pose_rig(a, &kit.body_shape());
+        let mut target = if self.wide {
+            skeleton::pose_rig_wide(a, &kit.body_shape())
+        } else {
+            skeleton::pose_rig(a, &kit.body_shape())
+        };
         let key = MoveKey {
             pose: a.pose,
             since: step.saturating_sub(a.age),
@@ -793,6 +1100,7 @@ impl Animator {
                 // Premier dessin, ou réapparition : la pose clé tout de suite.
                 self.key = Some(key);
                 self.kit = kit;
+                self.stop_started = None;
                 self.from = target;
                 self.roles = TURN_ROLES;
                 self.started = now - 1000.0;
@@ -814,9 +1122,21 @@ impl Animator {
             } else {
                 move_roles(key.pose)
             };
+            // L'arrêt : seulement un `Idle` qui suit un `Run` (jamais après `Land` ou `Dash`).
+            self.stop_started = (old.pose == Pose::Run && key.pose == Pose::Idle).then_some(now);
+            if self.stop_started.is_some() {
+                self.roles = STOP_ROLES;
+            }
             self.started = now;
             self.key = Some(key);
             self.kit = kit;
+        }
+        if key.pose != Pose::Idle {
+            self.stop_started = None;
+        }
+        if let Some(t0) = self.stop_started {
+            // Le but bouge pendant l'arrêt : pied planté, retour vers l'avant, puis debout.
+            target = skeleton::stop_rig(&target, now - t0, self.wide.then(|| kit.body_shape()));
         }
         let out = blend_rig(kit, &self.from, &target, &self.roles, now - self.started);
         self.shown = Some(out);

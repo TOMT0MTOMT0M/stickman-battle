@@ -48,6 +48,12 @@ func _ready() -> void:
 	if _scenario == "accents":
 		_accents_sheets()
 		return
+	if _scenario == "polies":
+		_polished_sheets()
+		return
+	if _scenario == "polies-sabre":
+		_polished_sabre_sheets()
+		return
 	_main = load("res://main.tscn").instantiate()
 	add_child(_main)
 	_main.set_process(false)
@@ -182,6 +188,161 @@ func _accents_sheets() -> void:
 		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [_out, sheet[0]])
 		canvas.queue_free()
 	print("CAPTURE done: accents")
+	get_tree().quit()
+
+
+## Planches des animations de mouvement polies (spec 011) : une image par animation, une ligne
+## par kit, une colonne par pas choisi de la scène. Même assemblage que le jeu
+## (SimDisplay.preview_motion : animateur du kit puis compose). Appelé avec --scenario=polies,
+## --only=<nom> pour une seule planche.
+func _polished_sheets() -> void:
+	var StickmanDraw := preload("res://stickman_draw.gd")
+	# [fichier, scène, pas, titre]. Un pas = 1/60 s.
+	var sheets := [
+		["polies-respiration", "respiration", [0, 15, 30, 45, 60, 75, 90, 105],
+				"respiration : âge 0, 15, 30... (cycle de 120 pas)"],
+		["polies-depart", "depart", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14],
+				"départ de course : pas 1 (arrêt), puis 2 = première image de la course"],
+		["polies-arret", "arret", [6, 7, 8, 9, 10, 11, 12, 13, 14, 16],
+				"arrêt : pas 7 = dernière image de course, 8 = première de l'arrêt"],
+		["polies-saut", "saut", [1, 2, 3, 4, 5, 6, 8, 12, 18, 24, 28, 32, 35],
+				"saut : pas 2 = première image du saut ; 24 = chute"],
+		["polies-atterrissage", "saut", [34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 45, 48],
+				"atterrissage : pas 36 = image du contact"],
+		["polies-double-saut", "double", [9, 10, 11, 14, 18, 21, 22, 23, 24, 25, 27, 32],
+				"double saut : pas 10 = première image de la boule"],
+		["polies-dash", "dash", [1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 16],
+				"dash : pas 2 à 10 (9 images), freinage au pas 10"],
+		["polies-glissade", "glissade", [3, 4, 5, 6, 8, 12, 20, 30, 33, 34, 35, 37],
+				"glissade au sol : pas 4 = première image"],
+		["polies-mur", "mur", [1, 2, 4, 8, 14, 21, 22, 23, 24, 25, 26, 28, 32],
+				"glissade au mur (pas 2 à 21), saut mural (pas 22 à 35)"],
+		["polies-plafond", "plafond", [1, 2, 6, 10, 14, 18, 22, 26, 30, 34, 38, 46],
+				"accroche au plafond : pas 2 = accroche, 46 = lâcher"],
+	]
+	var only := _arg("only", "")
+	var kits := ["souple", "sec", "lourd"]
+	var scale := 2.1
+	for sheet in sheets:
+		if only != "" and sheet[0] != only:
+			continue
+		var canvas := Node2D.new()
+		var steps: Array = sheet[2]
+		var title: String = sheet[3]
+		canvas.draw.connect(func() -> void:
+			canvas.draw_rect(Rect2(0, 0, 1920, 1080), Color("#1E2230"))
+			canvas.draw_string(ThemeDB.fallback_font, Vector2(30, 40), title,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color("#D9DEE8"))
+			var cell := 1860.0 / steps.size()
+			for r in 3:
+				var base_y := 330.0 + r * 330.0
+				canvas.draw_line(Vector2(20, base_y), Vector2(1900, base_y), Color("#3A4156"), 2.0)
+				canvas.draw_string(ThemeDB.fallback_font, Vector2(30, base_y + 28), kits[r],
+						HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#8A90A0"))
+				for c in steps.size():
+					var sk := SimDisplay.preview_motion(sheet[1], steps[c], kits[r])
+					if not sk.has("head"):
+						continue
+					var at := Vector2(30 + cell * (c + 0.5), base_y)
+					# Le mur se lit sur la planche : à droite en glissade, à gauche au saut mural.
+					var pose: int = sk["pose"]
+					if pose == 8 or pose == 9:
+						var wx := (14.0 if pose == 8 else -14.0) * scale
+						canvas.draw_line(at + Vector2(wx, 0), at + Vector2(wx, -130 * scale),
+								Color("#8A90A0"), 2.0)
+					if pose == 10:
+						canvas.draw_line(at + Vector2(-60, -96 * scale), at + Vector2(60, -96 * scale),
+								Color("#8A90A0"), 2.0)
+					canvas.draw_set_transform(at, 0.0, Vector2(scale, scale))
+					StickmanDraw.draw_skeleton(canvas, sk, SimDisplay.slot_color(0),
+							SimDisplay.slot_far_color(0))
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+					if r == 0:
+						canvas.draw_string(ThemeDB.fallback_font, Vector2(at.x - 12, 70),
+								str(steps[c]), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("#8A90A0")))
+		add_child(canvas)
+		for i in 3:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [_out, sheet[0]])
+		canvas.queue_free()
+	print("CAPTURE done: polies")
+	get_tree().quit()
+
+
+## Planches des poses polies du Sabre (spec 011, tâche 3) : une image par pose, une ligne par kit,
+## une colonne par pas de l'état. Même assemblage que le jeu (SimDisplay.preview_sabre_pose :
+## compose, accents, lame et traînée). --only=<nom> pour une seule planche.
+func _polished_sabre_sheets() -> void:
+	var StickmanDraw := preload("res://stickman_draw.gd")
+	# [fichier, scène, pas depuis le début de l'état, titre]
+	var sheets := [
+		["polies-sabre-preparation", "preparation", [0, 1, 2, 3, 5, 8],
+				"préparation : épée tirée en arrière, corps armé (pas 0 = garde)"],
+		["polies-sabre-coup", "coup", [0, 1, 2],
+				"coup actif (3 pas) : fente, bras validé, traînée sur les deux premiers pas"],
+		["polies-sabre-recuperation", "recuperation", [0, 2, 4, 6, 9, 14],
+				"récupération : retour en garde"],
+		["polies-sabre-parade", "parade", [0, 1, 2, 3, 4, 6],
+				"parade : lame verticale d'un coup, léger pas en arrière"],
+		["polies-sabre-parade-ratee", "parade-ratee", [0, 1, 2, 6, 12, 17],
+				"parade ratée : pieds immobiles sur les 18 pas"],
+		["polies-sabre-etourdi", "etourdi", [0, 1, 2, 4, 6, 10, 20],
+				"étourdi : épée arrachée à l'impact, puis figé penché, lame basse en arrière"],
+		["polies-sabre-choc", "choc", [0, 1, 2, 3, 5, 8],
+				"choc : lame arrêtée net, le corps part en arrière"],
+		["polies-sabre-plongeant-haut", "plongeant-haut", [0, 4, 8],
+				"plongeant, préparation : prise à deux mains au sommet, lame levée vers l'avant"],
+		["polies-sabre-plongeant", "plongeant", [0, 1, 2],
+				"plongeant, coup : lame de 58 px le long de l'avant, pointe sous les pieds"],
+		["polies-sabre-touche", "touche", [0, 2, 4, 5, 7, 9, 12],
+				"touché : tête en arrière, buste qui recule, jambe levée (flash blanc non montré)"],
+		["polies-sabre-desarme", "desarme", [0, 1, 2, 3, 4, 6, 8],
+				"désarmé (pas encore branché) : bras projeté, titube, debout mains basses"],
+	]
+	var only := _arg("only", "")
+	var kits := ["souple", "sec", "lourd"]
+	var scale := 2.1
+	for sheet in sheets:
+		if only != "" and sheet[0] != only:
+			continue
+		var canvas := Node2D.new()
+		var steps: Array = sheet[2]
+		var title: String = sheet[3]
+		var scene: String = sheet[1]
+		canvas.draw.connect(func() -> void:
+			canvas.draw_rect(Rect2(0, 0, 1920, 1080), Color("#1E2230"))
+			canvas.draw_string(ThemeDB.fallback_font, Vector2(30, 40), title,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color("#D9DEE8"))
+			var cell := 1860.0 / steps.size()
+			for r in 3:
+				var base_y := 330.0 + r * 330.0
+				canvas.draw_line(Vector2(20, base_y), Vector2(1900, base_y), Color("#3A4156"), 2.0)
+				canvas.draw_string(ThemeDB.fallback_font, Vector2(30, base_y + 28), kits[r],
+						HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("#8A90A0"))
+				for c in steps.size():
+					var sk := SimDisplay.preview_sabre_pose(scene, steps[c], true, kits[r])
+					if not sk.has("head"):
+						continue
+					var at := Vector2(30 + cell * (c + 0.5), base_y)
+					# Les limites de la boîte du corps (28 px de large) : deux repères discrets.
+					for bx in [-14.0, 14.0]:
+						canvas.draw_line(at + Vector2(bx * scale, 0), at + Vector2(bx * scale, -96 * scale),
+								Color("#2A3042"), 1.0)
+					canvas.draw_set_transform(at, 0.0, Vector2(scale, scale))
+					StickmanDraw.draw_skeleton(canvas, sk, SimDisplay.slot_color(0),
+							SimDisplay.slot_far_color(0))
+					if sk.has("blade"):
+						StickmanDraw.draw_blade(canvas, sk, Color("#D9DEE8"))
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+					if r == 0:
+						canvas.draw_string(ThemeDB.fallback_font, Vector2(at.x - 12, 70),
+								str(steps[c]), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("#8A90A0")))
+		add_child(canvas)
+		for i in 3:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [_out, sheet[0]])
+		canvas.queue_free()
+	print("CAPTURE done: polies-sabre")
 	get_tree().quit()
 
 
