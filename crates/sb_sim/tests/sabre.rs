@@ -159,7 +159,7 @@ fn drawn_inputs_dash_and_rest() {
 const LONG_STEPS: u32 = 10_800;
 
 /// Seed of the drawn inputs of the long run.
-const LONG_DRAW_SEED: u64 = 2003;
+const LONG_DRAW_SEED: u64 = 2029;
 
 /// Seed of the first match of the long run; the next ones take the following seeds.
 const MATCH_SEED: u64 = 0x5eed_0004;
@@ -327,7 +327,7 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the long run, for `SIM_VERSION` 6 (spec 009, task 6; draw seed 2003 since task 6):
+/// Frozen values of the long run, for `SIM_VERSION` 7 (spec 009, task 2; draw seed 2029 since task 2):
 /// checksum of the state after the last step, `digest` of the checksums, one per step, and the
 /// matches over. The same on Windows and Linux, in debug and in release (criterion 9). Version 3
 /// was recorded again without a bump by spec 005, tasks 4 (a single guard) and 5 (no replacement
@@ -337,7 +337,7 @@ fn digest(sums: &[u64]) -> u64 {
 /// point 9), the failure message of `long_run_is_deterministic_and_frozen` prints the new
 /// values to copy here; the procedure of `SIM_VERSION` then records the frozen replays of
 /// `sb_replay` again, `sabre.sbr` included.
-const FROZEN_SABRE_RUN: (u64, u64, u64) = (0xe11a_748f_375e_2d9f, 0x971c_8507_3e2d_6ee6, 2);
+const FROZEN_SABRE_RUN: (u64, u64, u64) = (0x5b6d_e003_7479_5ef7, 0x2749_de79_6ddc_aa40, 3);
 
 // Critère 9 et tests attendus : deux exécutions identiques de la partie longue (entrées tirées
 // en lisant la partie, mêmes entrées, mêmes sommes, même état) ; les mêmes entrées, passées par
@@ -385,7 +385,7 @@ fn long_run_is_deterministic_and_frozen() {
     assert_eq!(live, end);
 
     assert_eq!(
-        SIM_VERSION, 6,
+        SIM_VERSION, 7,
         "new simulation version: freeze the new values below"
     );
     let actual = (end.game.checksum(), digest(&sums), end.played);
@@ -417,6 +417,8 @@ struct Seen {
     /// Attacks whose active steps ended, with no touch and no clash, while the other fighter was
     /// invincible (spec 005 criterion 16): in reach or not, the views do not say.
     attacks_on_invincible: u32,
+    /// Steps at which the walls moved (spec 009 criterion 5).
+    wall_advances: u32,
 }
 
 // La partie longue n'est pas à vide : elle traverse des touches, des parades réussies et ratées,
@@ -430,7 +432,9 @@ struct Seen {
 // l'invincibilité de l'autre ; 2020 depuis la spec 009, tâche 1 : avec l'étourdi figé, la
 // glissade du choc et l'invincibilité perdue en attaquant, 2050 ne donnait plus qu'une parade
 // réussie et aucune mort subite ; 2003 depuis la spec 009, tâche 6 : avec la parade ratée immobile,
-// 2020 ne donnait plus qu'une parade réussie).
+// 2020 ne donnait plus qu'une parade réussie ; 2029 depuis la spec 009, tâche 2 : avec les murs
+// qui se rapprochent, 2003 ne donnait plus aucune manche gagnée au chrono). Elle traverse aussi
+// l'avance des murs (1 121 pas d'avance en tout).
 #[test]
 fn long_run_goes_through_every_rule() {
     let (seen, matches) = seen_in(LONG_DRAW_SEED);
@@ -455,6 +459,7 @@ fn goes_through_every_rule(seen: &Seen) -> bool {
         && seen.matches_over >= 2
         && seen.invincibilities >= 10
         && seen.attacks_on_invincible >= 1
+        && seen.wall_advances >= 1
 }
 
 /// What the long run drawn from `seed` goes through, read in the views step by step, and the
@@ -467,10 +472,12 @@ fn seen_in(seed: u64) -> (Seen, Matches) {
         let played = matches.played;
         let before_match = matches.game.match_view();
         let before: Vec<FighterView> = (0..2).map(|s| matches.game.fighter_view(s)).collect();
+        let walls_before = matches.game.walls_view().advance_steps;
         matches.advance(step);
         let game = &matches.game;
         let t = game.step();
         let m = game.match_view();
+        seen.wall_advances += u32::from(game.walls_view().advance_steps > walls_before);
         let after: Vec<FighterView> = (0..2).map(|s| game.fighter_view(s)).collect();
         for (slot, (was, v)) in before.iter().zip(&after).enumerate() {
             seen.invincibilities += u32::from(was.invincible_left == 0 && v.invincible_left > 0);

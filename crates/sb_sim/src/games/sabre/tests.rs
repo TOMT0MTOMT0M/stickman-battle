@@ -143,6 +143,19 @@ fn creation_follows_the_contract_and_the_views_of_adr_0009() {
         );
         assert_eq!(game.player_view(slot), body(&game, slot).view());
     }
+    // Spec 009, critère 5 : les murs à leur place de départ, 1 280 px entre leurs faces.
+    assert_eq!(
+        game.walls_view(),
+        WallsView {
+            prev_left: 16 * PX,
+            prev_right: 1296 * PX,
+            left: 16 * PX,
+            right: 1296 * PX,
+            quiet_steps: 0,
+            advance_steps: 0,
+        }
+    );
+    assert_eq!(game.solids().as_slice(), game.arena().solids);
     let copy = game.clone();
     assert_eq!(copy, game);
     assert_eq!(copy.checksum(), game.checksum());
@@ -588,6 +601,9 @@ fn every_field_changes_the_checksum() {
         round_steps_left: _,
         sudden_death: _,
         last_round_winner: _,
+        quiet_steps: _,
+        wall_steps: _,
+        walls_moved_at: _,
     } = &base;
     let Fighter {
         body: _,
@@ -648,6 +664,11 @@ fn every_field_changes_the_checksum() {
         ("round_steps_left high byte", |g| g.round_steps_left -= 256),
         ("sudden_death", |g| g.sudden_death = !g.sudden_death),
         ("last_round_winner", |g| g.last_round_winner = 0),
+        ("quiet_steps", |g| g.quiet_steps += 1),
+        ("quiet_steps high byte", |g| g.quiet_steps += 256),
+        ("wall_steps", |g| g.wall_steps += 1),
+        ("wall_steps high byte", |g| g.wall_steps += 256),
+        ("walls_moved_at", |g| g.walls_moved_at += 1),
     ];
     let fighter_changes: Vec<Change<Fighter>> = vec![
         ("action", |f| f.action = FighterAction::Stunned),
@@ -750,6 +771,8 @@ fn checksum_follows_the_order_of_adr_0002() {
     game.round_steps_left = 0x0102;
     game.fighters[1].hit_at = 0x0a0b_0c0d;
     game.fighters[0].recoil_left = -0x0102_0304;
+    game.wall_steps = 0x0203;
+    game.walls_moved_at = 0x0405_0607;
     let mut sum = Checksum::new();
     sum.write_u32(game.step);
     game.rng.write_to(&mut sum);
@@ -775,6 +798,9 @@ fn checksum_follows_the_order_of_adr_0002() {
     sum.write_u8(0x01);
     sum.write_u8(u8::from(game.sudden_death));
     sum.write_u8(game.last_round_winner);
+    sum.write_u16(game.quiet_steps);
+    sum.write_u16(game.wall_steps);
+    sum.write_u32(game.walls_moved_at);
     assert_eq!(game.checksum(), sum.finish());
 }
 
@@ -3011,3 +3037,5 @@ mod rounds;
 mod after_touch;
 
 mod missed_parry;
+
+mod walls;

@@ -691,7 +691,7 @@ const SABRE_SIM2_FILE: &str = "sabre-sim2.sbr";
 fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
     let bytes = std::fs::read(frozen_path(SABRE_SIM2_FILE)).unwrap();
     assert_eq!(
-        SIM_VERSION, 6,
+        SIM_VERSION, 7,
         "the old replay of this test is the one of version 2"
     );
     let error = Replay::from_bytes(&bytes).unwrap_err();
@@ -699,18 +699,18 @@ fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
         error,
         ReplayError::SimVersion {
             recorded: 2,
-            expected: 6
+            expected: 7
         }
     );
     assert_eq!(
         error.to_string(),
-        "replay recorded with simulation version 2, this build has version 6"
+        "replay recorded with simulation version 2, this build has version 7"
     );
     let report = check_replay_bytes(SABRE_SIM2_FILE, &bytes);
     assert_eq!(report.status, CheckStatus::Refused, "{}", report.text);
     assert_eq!(
         report.text,
         "Fichier : sabre-sim2.sbr\n\
-         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 6\n"
+         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 7\n"
     );
 }

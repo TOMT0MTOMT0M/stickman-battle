@@ -2,13 +2,18 @@
 
 Cette fiche remplace, pour le Sabre, les pages 4 à 6 de `docs/gdd/Fiches du prototype.pdf`, qui décrivent encore l'ancien système (deux gardes, feinte, bloc automatique, replacement après une touche). Elle rassemble les règles validées par Hugo : au premier duel du 18 décembre (spec 005), puis dans ses réponses du 20 décembre (`docs/questions/2026-12-20-reponses-hugo.md` et, pour la 2e série, `docs/questions/2026-12-20-reponses-hugo-serie2.md`). Écrite par Claude Code à la demande de Hugo (réponse 88). **Hugo la relit.**
 
-Durées en secondes et en pas de jeu (60 pas par seconde). « (provisoire) » : choix pris faute de règle dans la fiche, jamais tranché par Hugo ; à valider à la relecture. Aujourd'hui, restent dans ce cas : l'opacité du pas atténué de l'invincibilité, le contrôle pendant la glissade du choc (ligne « Choc ») et le comportement en l'air d'une parade ratée. Distances en px de simulation (ADR 0003). « À coder » : règle décidée, pas encore dans le jeu (spec 009).
+Durées en secondes et en pas de jeu (60 pas par seconde). « (provisoire) » : choix pris faute de règle dans la fiche, jamais tranché par Hugo ; à valider à la relecture. Aujourd'hui, restent dans ce cas : l'opacité du pas atténué de l'invincibilité, le contrôle pendant la glissade du choc (ligne « Choc »), le comportement en l'air d'une parade ratée, et trois détails des murs (avance symétrique, 400 px entre les murs, mur qui pousse). Distances en px de simulation (ADR 0003). « À coder » : règle décidée, pas encore dans le jeu (spec 009).
 
 ## Le duel
 
 - 2 joueurs. Une manche se gagne en retirant 3 touches à l'adversaire. Le match va au premier à 3 manches.
 - Chrono de 45 s (2 700 pas) par manche. Il ne tourne que pendant le combat, et s'arrête pendant l'arrêt sur image. À zéro, celui qui a le plus de touches restantes gagne la manche ; à égalité, mort subite : la prochaine touche gagne.
-- Après 30 s sans touche, les murs se rapprochent pour pousser au combat ; la manche s'arrête à 45 s au plus (réponse 98). Les murs avancent à vitesse constante pendant 10 s, jusqu'à une largeur d'arène de 400 px ; après une touche ils restent où ils sont, le compte des 30 s repart, et les murs arrêtés repartent après 30 s sans nouvelle touche (2e série, n° 1 et 2). **À coder** (spec 009, tâche 2).
+- Après 30 s sans touche, les murs se rapprochent pour pousser au combat ; la manche s'arrête à 45 s au plus (réponse 98). Les murs avancent à vitesse constante pendant 10 s, jusqu'à une largeur d'arène de 400 px ; après une touche ils restent où ils sont, le compte des 30 s repart, et les murs arrêtés repartent après 30 s sans nouvelle touche (2e série, n° 1 et 2). Codé (spec 009, tâche 2) :
+  - les 30 s sont des secondes de combat (comme le chrono : rien pendant le calme du début ni pendant l'arrêt sur image) ; seule une touche remet le compte à 0 (une parade ou un choc, non) ; une nouvelle manche remet les murs à leur place ;
+  - les deux murs avancent du même écart vers le centre, 440 px chacun en 10 s, soit 44 px/s (provisoire) ;
+  - 400 px entre les faces des deux murs (provisoire, question 5 de la spec 009) : les murs finissent pile sur les places de départ (x = 456 et 856) ;
+  - un mur qui rejoint un joueur le pousse vers le centre, comme un mur de l'arène (provisoire) : le joueur garde le contrôle (course, saut, saut mural sur le mur) ; personne n'est jamais coincé entre deux murs, il reste toujours 400 px ; un joueur resté sur sa place de départ finit à 14 px de la face du mur (la moitié de sa boîte), poussé vers le centre ; un mur arrête aussi la glissade du choc à sa place du moment ;
+  - sans touche, les murs ont fini d'avancer à 40 s, et le chrono finit la manche à 45 s ; une manche en mort subite (égalité au chrono) peut durer plus de 45 s, comme avant les murs, et les murs y suivent la même règle.
 - 0,4 s (24 pas) de calme au début du match et entre deux manches.
 - Arène fermée de 1 280 × 600 px. Places de départ à 400 px l'un de l'autre, face à face (2e série, n° 8).
 - Les deux stickmen se traversent.
