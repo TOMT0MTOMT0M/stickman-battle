@@ -12,6 +12,7 @@ use crate::game_loop::StepError;
 use crate::host::{Host, Shown, Start};
 use crate::input_reader::InputReader;
 use crate::last_stand_display;
+use crate::last_stand_poses;
 use crate::online_loop::OnlineStatus;
 use crate::online_texts;
 use crate::recording;
@@ -1198,6 +1199,9 @@ impl SimDisplay {
         // La pose affichée vient de l'animateur (transition du kit) ; sans lui, la pose clé. La
         // lame est toujours celle de la pose clé (`anim_kit::compose`).
         let fighter = self.fighter_of(slot);
+        if let Some(d) = self.last_stand_skeleton(slot, &v, &a, feet, step) {
+            return d;
+        }
         // Hors Sabre, le dessin du mouvement peut sortir de la boîte du corps (ADR 0019).
         let (sk, blade) = anim_kit::compose_in(
             self.anim_kit,
@@ -1218,6 +1222,47 @@ impl SimDisplay {
                 set_trail(&mut d, f, sabre_display::airborne(v.pose), step, &b, feet);
             }
         }
+        d
+    }
+
+    /// Pose d'un joueur du Last Stand relative au milieu des pieds, sans partie (planches de
+    /// capture ; même code que le jeu). `state` : 0 neutre, 1 préparation, 2 charge, 3 coup,
+    /// 4 récupération. `strike` : 0 normal, 1 haut, 2 bas. `value` : pas tenus (charge, coup).
+    #[func]
+    fn preview_last_stand_skeleton(
+        state: i64,
+        strike: i64,
+        right: bool,
+        airborne: bool,
+        value: i64,
+    ) -> VarDictionary {
+        use sb_sim::{ContenderAction as A, Facing, Pose, Strike};
+        let mut v = sb_sim::LastStand::new(2, 1).player_view(0);
+        v.facing = if right { Facing::Right } else { Facing::Left };
+        v.pose = if airborne { Pose::Fall } else { Pose::Idle };
+        v.pose_since = 0;
+        v.landed_at = 0;
+        v.vel.x = 0;
+        v.vel.y = 0;
+        let mut c = sb_sim::LastStand::new(2, 1).contender_view(0);
+        c.strike = match strike {
+            1 => Strike::Up,
+            2 => Strike::Down,
+            _ => Strike::Normal,
+        };
+        c.action = match state {
+            1 => A::Preparation,
+            2 => A::Charging,
+            3 => A::Active,
+            4 => A::Recovery,
+            _ => A::Neutral,
+        };
+        c.action_since = 100;
+        c.held_steps = u32::try_from(value).unwrap_or(0);
+        let a = skeleton::anim_of(&v, 120);
+        let (sk, fist) = last_stand_poses::compose(Kit::default(), None, &a, &v, &c, 120);
+        let mut d = skeleton_to_dict(&sk, Px { x: 0.0, y: 0.0 });
+        set_fist(&mut d, fist, Px { x: 0.0, y: 0.0 });
         d
     }
 
@@ -1767,6 +1812,34 @@ impl SimDisplay {
         }
     }
 
+    /// Le dessin d'un joueur du Last Stand, lu dans sa vue (`last_stand_poses.rs`), `None` hors
+    /// de ce jeu.
+    fn last_stand_skeleton(
+        &self,
+        slot: i64,
+        v: &sb_sim::PlayerView,
+        a: &skeleton::Anim,
+        feet: Px,
+        step: u32,
+    ) -> Option<VarDictionary> {
+        let last_stand = self.host.last_stand()?;
+        let i = usize::try_from(slot)
+            .ok()
+            .filter(|&i| i < last_stand.player_count())?;
+        let rig = self.animators.get(i).and_then(|an| an.shown().copied());
+        let (sk, fist) = last_stand_poses::compose(
+            self.anim_kit,
+            rig,
+            a,
+            v,
+            &last_stand.contender_view(i),
+            step,
+        );
+        let mut d = skeleton_to_dict(&sk, feet);
+        set_fist(&mut d, fist, feet);
+        Some(d)
+    }
+
     /// Ce qu'il faut pour dessiner `slot`, lu sur le dernier pas.
     fn anim_of(&self, slot: i64) -> Option<skeleton::Anim> {
         let game = self.game()?;
@@ -1830,6 +1903,20 @@ fn set_trail(
         d.set("trail", &polyline(&t.points, origin).to_variant());
         d.set("trail_alpha", t.alpha);
         d.set("trail_color", rgb(sabre_display::TRAIL_COLOR));
+    }
+}
+
+/// Le disque au bout du membre qui frappe ou qui charge (Last Stand).
+fn set_fist(d: &mut VarDictionary, fist: Option<last_stand_poses::Fist>, origin: Px) {
+    if let Some(f) = fist {
+        d.set(
+            "fist",
+            vector(Px {
+                x: f.at.x + origin.x,
+                y: f.at.y + origin.y,
+            }),
+        );
+        d.set("fist_radius", f.radius);
     }
 }
 

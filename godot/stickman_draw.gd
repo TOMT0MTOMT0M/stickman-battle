@@ -31,6 +31,13 @@ static func draw_skeleton(canvas: CanvasItem, skeleton: Dictionary, color: Color
 		stroke(canvas, line, width, color)
 
 
+## Disque au bout du poing ou du pied qui frappe, et qui grossit pendant la charge (Last Stand :
+## `fist` et `fist_radius`), absent ailleurs. Couleur du joueur.
+static func draw_fist(canvas: CanvasItem, skeleton: Dictionary, color: Color) -> void:
+	if skeleton.has("fist"):
+		canvas.draw_circle(skeleton["fist"], skeleton["fist_radius"], color)
+
+
 ## Contour sombre du trait de recharge : le fond de l'arène, pour que le trait se lise aussi sur
 ## le sol clair (#F2F2F2). `OUTLINE_PX` en plus de chaque côté, en px de simulation.
 const RECHARGE_OUTLINE := Color("#1E2230")
