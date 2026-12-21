@@ -27,6 +27,11 @@ msgstr "BAC À SABLE   (OUTIL DE DEV)"
 msgid "LAUNCH_SABRE"
 msgstr "SABRE LOCAL   (OUTIL DE DEV)"
 
+# Outil de développement : le GDD veut un jeu en ligne uniquement.
+#. PROVISOIRE
+msgid "LAUNCH_LAST_STAND"
+msgstr "LAST STAND LOCAL   (OUTIL DE DEV)"
+
 # Outil de développement : les modes en réseau, à saisir à la main.
 #. PROVISOIRE
 msgid "LAUNCH_DUEL_STEAM"

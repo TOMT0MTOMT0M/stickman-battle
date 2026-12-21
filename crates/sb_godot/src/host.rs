@@ -12,7 +12,7 @@
 use std::path::Path;
 
 use sb_replay::{Game, GameSetup, Header};
-use sb_sim::{Arena, ArenaId, PlayerView, Sabre, StepInput};
+use sb_sim::{Arena, ArenaId, LastStand, PlayerView, Sabre, StepInput};
 
 use crate::game_loop::{FrameLoop, StepError};
 use crate::online_loop::{OnlineLoop, OnlineStatus};
@@ -28,6 +28,13 @@ const ONLINE_REFUSAL: &str = "{key} est indisponible pendant un duel en ligne.";
 /// Graine du Sabre local (F4) : fixe, écrite ici (H). Le Sabre n'a pas de hasard de jeu à ce
 /// stade, la graine ne sert qu'à nommer le replay.
 pub const LOCAL_SABRE_SEED: u64 = 1;
+
+/// Graine du Last Stand local (F8) : fixe, écrite ici (H). Elle tire les places et le regard du
+/// joueur du centre ; deux lancements locaux donnent donc la même manche à entrées égales.
+pub const LOCAL_LAST_STAND_SEED: u64 = 1;
+
+/// Nombre de joueurs du Last Stand local quand rien ne le précise : 8, le cas le plus chargé (H).
+pub const LOCAL_LAST_STAND_PLAYERS: usize = 8;
 
 /// Ce qu'il faut pour recréer la partie.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +62,15 @@ impl Start {
             game: GameSetup::Sabre,
         }
     }
+
+    /// Last Stand local de `players` joueurs (2 à 8, sinon `Host::start` refuse), graine fixe.
+    pub fn last_stand(players: usize) -> Self {
+        Self {
+            players,
+            seed: LOCAL_LAST_STAND_SEED,
+            game: GameSetup::LastStand,
+        }
+    }
 }
 
 /// Ce que l'affichage lit dans n'importe quel jeu de l'hôte : le nombre de joueurs, l'arène et la
@@ -71,6 +87,7 @@ impl Shown for Game {
         match self {
             Game::Sandbox(sandbox) => sandbox.player_count(),
             Game::Sabre(_) => Sabre::PLAYERS,
+            Game::LastStand(last_stand) => last_stand.player_count(),
         }
     }
 
@@ -78,6 +95,7 @@ impl Shown for Game {
         match self {
             Game::Sandbox(sandbox) => sandbox.arena(),
             Game::Sabre(sabre) => sabre.arena(),
+            Game::LastStand(last_stand) => last_stand.arena(),
         }
     }
 
@@ -85,6 +103,7 @@ impl Shown for Game {
         match self {
             Game::Sandbox(sandbox) => sandbox.view(slot),
             Game::Sabre(sabre) => sabre.player_view(slot),
+            Game::LastStand(last_stand) => last_stand.player_view(slot),
         }
     }
 }
@@ -287,6 +306,8 @@ impl Host {
         disconnected.dedup();
         let game = if self.sabre().is_some() {
             "sabre"
+        } else if self.last_stand().is_some() {
+            "last_stand"
         } else {
             "sandbox"
         };
@@ -381,11 +402,25 @@ impl Host {
         self.game()?.as_sabre()
     }
 
-    /// Le jeu affiché : numéro du jeu de l'en-tête (0 bac à sable, 1 Sabre), `None` sans partie.
+    /// Le Last Stand affiché, si le jeu affiché en est un (ses vues : ADR 0015).
+    pub fn last_stand(&self) -> Option<&LastStand> {
+        self.game()?.as_last_stand()
+    }
+
+    /// Le jeu affiché a-t-il des coups ? Alors son dessin reste dans la boîte stricte du corps
+    /// (ADR 0019, point 4) : au Sabre et au Last Stand (Hugo, 21/12). Au bac à sable, le dessin
+    /// du mouvement peut sortir dans la boîte élargie.
+    pub fn has_strikes(&self) -> bool {
+        self.sabre().is_some() || self.last_stand().is_some()
+    }
+
+    /// Le jeu affiché : numéro du jeu de l'en-tête (0 bac à sable, 1 Sabre, 2 Last Stand),
+    /// `None` sans partie.
     pub fn game_id(&self) -> Option<u8> {
         Some(match self.game()? {
             Game::Sandbox(_) => sb_replay::SANDBOX_GAME_ID,
             Game::Sabre(_) => sb_replay::SABRE_GAME_ID,
+            Game::LastStand(_) => sb_replay::LAST_STAND_GAME_ID,
         })
     }
 
@@ -426,6 +461,9 @@ impl Host {
         }
         if self.sabre().is_some() {
             return Err("F2 est refusé au Sabre : F4 revient au bac à sable.".to_owned());
+        }
+        if self.last_stand().is_some() {
+            return Err("F2 est refusé au Last Stand : F8 revient au bac à sable.".to_owned());
         }
         let current = self
             .last_sandbox
@@ -472,6 +510,50 @@ impl Host {
             Ok(message.to_owned())
         } else {
             Err("F4 : la partie n'a pas pu démarrer.".to_owned())
+        }
+    }
+
+    /// F8 : au bac à sable (ou au Sabre), lance un Last Stand local de `players` joueurs (2 à 8,
+    /// le joueur 1 aux commandes, les autres sans entrée) ; au Last Stand, revient au dernier
+    /// bac à sable. Partie neuve dans les deux cas, enregistrée pour F5. Refusé pendant une
+    /// relecture, un duel en ligne ou après une panique, et hors de 2 à 8 joueurs (rien n'est
+    /// touché). `Ok` : le texte à afficher.
+    pub fn toggle_last_stand(&mut self, players: usize) -> Result<String, String> {
+        if self.online_active() {
+            return Err(ONLINE_REFUSAL.replace("{key}", "F8"));
+        }
+        if self.is_stopped() {
+            return Err(STOPPED.to_owned());
+        }
+        if self.replay.is_some() {
+            return Err("F8 est ignoré pendant une relecture : F6 d'abord.".to_owned());
+        }
+        let (start, message) = if self.last_stand().is_some() {
+            let back = self
+                .last_sandbox
+                .unwrap_or_else(|| Start::sandbox(1, 1, ArenaId::TestArena));
+            (back, "Retour au bac à sable.".to_owned())
+        } else {
+            let range = LastStand::MIN_PLAYERS..=LastStand::MAX_PLAYERS;
+            if !range.contains(&players) {
+                return Err(format!(
+                    "F8 : le Last Stand se joue de {} à {} joueurs, pas {players}.",
+                    range.start(),
+                    range.end()
+                ));
+            }
+            (
+                Start::last_stand(players),
+                format!(
+                    "Last Stand local à {players} joueurs : le joueur 1 est aux commandes, \
+                     les autres restent immobiles."
+                ),
+            )
+        };
+        if self.start(start) {
+            Ok(message)
+        } else {
+            Err("F8 : la partie n'a pas pu démarrer.".to_owned())
         }
     }
 
@@ -1167,5 +1249,278 @@ mod tests {
         assert_eq!(crate::skeleton::recharge_fill_of(max, max), 0.0);
         assert_eq!(crate::skeleton::recharge_fill_of(max / 2, max), 0.5);
         assert_eq!(crate::skeleton::recharge_fill_of(0, max), 1.0);
+    }
+    // ------------------------------------------------------- Last Stand local (spec 006, tâche 17)
+
+    /// Joue `steps` pas sans aucune entrée : personne ne bouge.
+    fn idle(host: &mut Host, steps: u32) {
+        for _ in 0..steps {
+            host.update(STEP, StepInput::default).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_host_runs_a_last_stand_of_2_3_5_and_8_players() {
+        for players in [2, 3, 5, 8] {
+            let mut host = Host::default();
+            assert!(host.start(start(ArenaId::TestArena)));
+            assert!(host.last_stand().is_none());
+            assert!(host.start(Start::last_stand(players)), "{players} players");
+            assert_eq!(host.game_id(), Some(sb_replay::LAST_STAND_GAME_ID));
+            assert!(host.last_stand().is_some() && host.sabre().is_none());
+            assert_eq!(host.game().unwrap().player_count(), players);
+            assert_eq!(host.sound_marks.len(), players);
+            // L'arène est celle du Last Stand, lue dans le jeu : cadre de 1 676 x 943 px.
+            let frame = crate::view::rect_to_px(host.game().unwrap().arena().frame);
+            assert_eq!((frame.size.x, frame.size.y), (1676.0, 943.0));
+            idle(&mut host, 30);
+            let header = *host
+                .lp()
+                .unwrap()
+                .recording()
+                .unwrap()
+                .replay()
+                .unwrap()
+                .header();
+            assert_eq!(header.game, GameSetup::LastStand);
+            assert_eq!(usize::from(header.players), players);
+            // Les stickmen sont tous distincts, sur la plateforme (aucun présupposé de 2).
+            let feet: Vec<_> = (0..players)
+                .map(|slot| host.game().unwrap().view(slot).pos.x)
+                .collect();
+            let mut sorted = feet.clone();
+            sorted.sort_unstable();
+            sorted.dedup();
+            assert_eq!(sorted.len(), players, "{feet:?}");
+        }
+    }
+
+    #[test]
+    fn the_bridge_refuses_a_last_stand_outside_2_to_8_players() {
+        for players in [0, 1, 9] {
+            let mut host = Host::default();
+            host.start(start(ArenaId::TestArena));
+            let epoch = host.epoch();
+            assert!(!host.start(Start::last_stand(players)), "{players}");
+            let error = host.toggle_last_stand(players).unwrap_err();
+            assert!(error.contains("de 2 à 8 joueurs"), "{error}");
+            assert!(host.last_stand().is_none() && host.epoch() == epoch);
+            assert_eq!(host.game().unwrap().step(), 0);
+        }
+    }
+
+    #[test]
+    fn f8_goes_to_a_local_last_stand_and_back_to_the_same_sandbox() {
+        let mut host = Host::default();
+        host.start(Start::sandbox(1, 3, ArenaId::TestTrack));
+        let epoch = host.epoch();
+        let message = host.toggle_last_stand(5).unwrap();
+        assert!(
+            message.contains("Last Stand") && message.contains('5'),
+            "{message}"
+        );
+        assert!(host.last_stand().is_some() && host.epoch() != epoch);
+        assert_eq!(host.game().unwrap().player_count(), 5);
+        // F2 y est refusé, la partie n'est pas touchée.
+        let epoch = host.epoch();
+        assert!(host.switch_arena().unwrap_err().contains("Last Stand"));
+        assert!(host.last_stand().is_some() && host.epoch() == epoch);
+        // F8 revient au dernier bac à sable, sans tenir compte du nombre demandé.
+        let message = host.toggle_last_stand(2).unwrap();
+        assert!(message.contains("bac à sable"), "{message}");
+        assert!(host.last_stand().is_none());
+        assert_eq!(
+            host.sandbox_arena(),
+            sb_replay::arena_number(ArenaId::TestTrack)
+        );
+        assert_eq!(host.game().unwrap().player_count(), 1);
+        // Sans partie jamais démarrée : F8 lance, F8 revient à l'arène de test.
+        let mut empty = Host::default();
+        empty.toggle_last_stand(8).unwrap();
+        assert!(empty.last_stand().is_some());
+        empty.toggle_last_stand(8).unwrap();
+        assert!(empty.last_stand().is_none() && empty.sandbox_arena() == 0);
+    }
+
+    #[test]
+    fn f8_is_ignored_during_a_playback_and_after_a_panic() {
+        let dir = temp_dir("f8-playback");
+        let mut host = Host::default();
+        host.start(start(ArenaId::TestArena));
+        play_and_save(&mut host, &dir, 30, 1);
+        host.begin_playback(&dir).unwrap();
+        let error = host.toggle_last_stand(8).unwrap_err();
+        assert!(error.contains("relecture"), "{error}");
+        assert!(host.is_replaying() && host.last_stand().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn f4_from_the_last_stand_starts_a_sabre_and_f8_from_the_sabre_a_last_stand() {
+        let mut host = Host::default();
+        host.toggle_last_stand(4).unwrap();
+        host.toggle_sabre().unwrap();
+        assert!(host.sabre().is_some() && host.last_stand().is_none());
+        host.toggle_last_stand(4).unwrap();
+        assert!(host.last_stand().is_some() && host.sabre().is_none());
+    }
+
+    #[test]
+    fn only_player_one_gets_the_controls_at_the_last_stand() {
+        let mut host = Host::default();
+        host.toggle_last_stand(8).unwrap();
+        let before: Vec<_> = (0..8).map(|s| host.game().unwrap().view(s).pos).collect();
+        play(&mut host, 0, 60);
+        let after: Vec<_> = (0..8).map(|s| host.game().unwrap().view(s).pos).collect();
+        assert_ne!(before[0], after[0]);
+        for slot in 1..8 {
+            assert_eq!(before[slot], after[slot], "slot {slot}");
+        }
+    }
+
+    #[test]
+    fn the_display_of_a_game_with_strikes_keeps_the_strict_box() {
+        let mut host = Host::default();
+        assert!(!host.has_strikes());
+        host.toggle_sabre().unwrap();
+        assert!(host.has_strikes());
+        host.start(start(ArenaId::TestArena));
+        assert!(!host.has_strikes());
+        host.toggle_last_stand(8).unwrap();
+        assert!(host.has_strikes());
+    }
+
+    #[test]
+    fn the_platform_and_the_band_are_read_from_the_view_during_a_step_of_the_platform() {
+        use crate::last_stand_display::shown_platform;
+        let mut host = Host::default();
+        host.toggle_last_stand(8).unwrap();
+        let platform = |host: &Host| {
+            let view = host.last_stand().unwrap().platform_view();
+            (shown_platform(&view, host.alpha()), view)
+        };
+        let (start_shown, _) = platform(&host);
+        assert!(start_shown.bands.is_empty());
+        // Avant l'annonce du premier palier : rien d'annoncé.
+        idle(&mut host, 400);
+        assert!(platform(&host).0.bands.is_empty());
+        // Pendant l'annonce : la plateforme est entière, deux bandes disent ce qui disparaît.
+        idle(&mut host, 150);
+        let (announced, view) = platform(&host);
+        assert_ne!(view.change_at, 0);
+        assert_eq!(announced.body, start_shown.body);
+        assert_eq!(announced.bands.len(), 2);
+        // Après le palier : la plateforme est plus étroite, lue dans la vue (pas dans l'arène).
+        idle(&mut host, 60);
+        let (after, _) = platform(&host);
+        assert!(after.body.size.x < start_shown.body.size.x);
+        assert!(after.body.pos.x > start_shown.body.pos.x);
+        assert!(host.game().unwrap().arena().solids.is_empty());
+    }
+
+    #[test]
+    fn the_platform_around_the_first_shrink_follows_the_view_at_each_alpha() {
+        use crate::last_stand_display::shown_platform;
+        let mut host = Host::default();
+        host.toggle_last_stand(8).unwrap();
+        idle(&mut host, 599);
+        let at = |host: &Host, alpha: f64| {
+            shown_platform(&host.last_stand().unwrap().platform_view(), alpha)
+        };
+        // Pas 599 (alpha 0) : encore entière, les deux bandes annoncées.
+        assert_eq!(host.game().unwrap().step(), 599);
+        let full = at(&host, 0.0);
+        assert_eq!((full.body.size.x, full.bands.len()), (1400.0, 2));
+        // Pas 600 (alpha 0,5) : le palier a eu lieu, plus de bande ; rien à interpoler, la
+        // plateforme n'est pas à mi-chemin.
+        idle(&mut host, 1);
+        assert_eq!(host.game().unwrap().step(), 600);
+        let half = at(&host, 0.5);
+        assert!(half.bands.is_empty() && half.body.size.x < full.body.size.x);
+        assert_eq!(half.body, at(&host, 0.0).body);
+        assert_eq!(half.body, at(&host, 1.0).body);
+        // Pas 601 (alpha 1) : la même plateforme étroite.
+        idle(&mut host, 1);
+        assert_eq!(host.game().unwrap().step(), 601);
+        let after = at(&host, 1.0);
+        assert!(after.bands.is_empty());
+        assert_eq!(after.body, half.body);
+    }
+
+    #[test]
+    fn the_hud_shows_the_time_before_70_seconds_then_the_sudden_death() {
+        use crate::last_stand_display::hud;
+        let mut host = Host::default();
+        host.toggle_last_stand(8).unwrap();
+        let read = |host: &Host| {
+            let game = host.last_stand().unwrap();
+            let contenders: Vec<_> = (0..8).map(|s| game.contender_view(s)).collect();
+            hud(&game.round_view(), &contenders)
+        };
+        assert_eq!(read(&host).clock, "1:10");
+        assert_eq!(read(&host).in_play, "8 joueurs en jeu");
+        idle(&mut host, 4199);
+        let before = read(&host);
+        assert_eq!(before.clock, "0:01");
+        assert!(!before.sudden_death);
+        idle(&mut host, 1);
+        let after = read(&host);
+        assert_eq!(after.clock, "MORT SUBITE");
+        assert!(after.sudden_death && after.banner.is_empty());
+    }
+
+    #[test]
+    fn the_slot_colours_are_the_eight_of_the_palette() {
+        let hex: Vec<String> = crate::skeleton::PLAYER_COLORS
+            .iter()
+            .map(|c| format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2]))
+            .collect();
+        assert_eq!(
+            hex,
+            [
+                "22D3EE", "3B82F6", "8B5CF6", "EC4899", "22C55E", "0EA5A4", "F98BC2", "C4B5FD"
+            ]
+        );
+        // Aucune n'est dans les teintes du danger (rouge-orangé) ni de l'objectif (jaune).
+        for [r, g, b] in crate::skeleton::PLAYER_COLORS {
+            let warm = r > 200 && g < 200 && b < 100;
+            let yellow = r > 200 && g > 180 && b < 120;
+            assert!(!warm && !yellow, "{r} {g} {b}");
+        }
+    }
+
+    #[test]
+    fn a_local_last_stand_is_recorded_then_played_back_identically() {
+        let dir = temp_dir("last-stand-e2e");
+        let mut host = Host::default();
+        host.toggle_last_stand(8).unwrap();
+        let course = play_and_save(&mut host, &dir, 300, 1000);
+        let file = replaying::latest_replay(&dir).unwrap().unwrap();
+        let report = sb_replay::check_replay_bytes("last-stand", &std::fs::read(file).unwrap());
+        assert_eq!(
+            report.status,
+            sb_replay::CheckStatus::Identical,
+            "{}",
+            report.text
+        );
+
+        let message = host.begin_playback(&dir).unwrap();
+        assert!(message.contains("replay-"), "{message}");
+        assert!(host.is_replaying() && host.last_stand().is_some());
+        assert_eq!(host.sound_marks.len(), 8);
+        assert_eq!(host.game().unwrap().player_count(), 8);
+        let mut redone = Vec::new();
+        for _ in 0..300 {
+            host.update(STEP, StepInput::default).unwrap();
+            let pos = host.game().unwrap().view(0).pos;
+            redone.push((pos.x, pos.y));
+        }
+        assert_eq!(redone[..299], course[..299]);
+        // La fin : partie neuve, du même jeu et du même nombre de joueurs, pas 0.
+        assert!(!host.is_replaying());
+        assert!(host.last_stand().is_some() && host.game().unwrap().step() == 0);
+        assert_eq!(host.game().unwrap().player_count(), 8);
+        assert!(host.take_event().contains("terminée"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

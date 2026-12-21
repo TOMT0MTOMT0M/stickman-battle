@@ -16,13 +16,6 @@ impl Rng {
     }
 
     /// Next SplitMix64 draw.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "first random rule arrives with a mini-game that needs one"
-        )
-    )]
     pub(crate) fn next_u64(&mut self) -> u64 {
         self.state = self.state.wrapping_add(GOLDEN_GAMMA);
         let mut z = self.state;
@@ -32,13 +25,6 @@ impl Rng {
     }
 
     /// Integer in `[0, n[`, from the high 32 bits of exactly one draw. Panics if `n` is 0.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "first random rule arrives with a mini-game that needs one"
-        )
-    )]
     pub(crate) fn below(&mut self, n: u32) -> u32 {
         assert!(n > 0, "an empty range has no integer");
         let high = self.next_u64() >> 32;

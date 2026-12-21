@@ -132,7 +132,7 @@ use crate::checksum::Checksum;
 use crate::collision::{Obstacles, detect_surfaces, push_x};
 use crate::geom::{Rect, Vec2};
 use crate::input::{Button, StepInput};
-use crate::movement::KitTuning;
+use crate::movement::{KitTuning, SHEET_TUNING};
 use crate::player::{BODY_HEIGHT, Facing, PlayerState, PlayerView};
 use crate::rng::Rng;
 use crate::sandbox::move_player;
@@ -141,8 +141,11 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 /// Kit values of the sabre duel: a dash cooldown of 60 images, 1 s (ADR 0009 point 3,
-/// criterion 6).
-const SABRE_TUNING: KitTuning = KitTuning { dash_cooldown: 60 };
+/// criterion 6); the rest as in the sheets (full running speed, bunnyhop, ceiling hang).
+const SABRE_TUNING: KitTuning = KitTuning {
+    dash_cooldown: 60,
+    ..SHEET_TUNING
+};
 
 /// Rest after a dash, in images (criterion 8).
 const DASH_REST_STEPS: u8 = 6;

@@ -1,0 +1,186 @@
+use super::*;
+use sb_sim::{ContenderAction, LastStand, LedgeSide, MiniGame, StepInput, Strike, UNITS_PER_PIXEL};
+
+const U: i32 = UNITS_PER_PIXEL;
+
+fn contender(place: u8, eliminated_at: u32) -> ContenderView {
+    ContenderView {
+        eliminated_at,
+        left_platform_at: 0,
+        pushes: 0,
+        place,
+        action: ContenderAction::Neutral,
+        action_since: 0,
+        strike: Strike::Normal,
+        held_steps: 0,
+        knocked_left: 0,
+        hit_at: 0,
+        hit_by: 0,
+        parried_at: 0,
+        ledge_side: LedgeSide::None,
+        ledge_since: 0,
+    }
+}
+
+fn round(steps_left: u16, in_play: u8, over_at: u32, sudden_death: bool) -> RoundView {
+    RoundView {
+        steps_left,
+        in_play,
+        over_at,
+        sudden_death,
+        knockback_permille: 1000,
+    }
+}
+
+fn platform(
+    left: i32,
+    right: i32,
+    next_left: i32,
+    next_right: i32,
+    change_at: u32,
+) -> PlatformView {
+    PlatformView {
+        prev_left: left * U,
+        prev_right: right * U,
+        left: left * U,
+        right: right * U,
+        top: 560 * U,
+        bottom: 576 * U,
+        next_left: next_left * U,
+        next_right: next_right * U,
+        change_at,
+    }
+}
+
+#[test]
+fn the_zoom_fits_the_frame_in_the_screen() {
+    // 1 676 px de simulation à 110/96 : 1 920 px à l'écran, à un demi-pixel près.
+    assert!((1676.0 * zoom() - 1920.0).abs() < 1.0);
+    assert!((943.0 * zoom() - 1080.0).abs() < 1.0);
+}
+
+#[test]
+fn the_camera_stays_on_the_middle_of_the_frame() {
+    let frame = PxRect {
+        pos: Px { x: 0.0, y: 0.0 },
+        size: Px {
+            x: 1676.0,
+            y: 943.0,
+        },
+    };
+    assert_eq!(camera_center(frame), Px { x: 838.0, y: 471.5 });
+}
+
+#[test]
+fn the_platform_is_read_from_the_view_without_a_band_when_nothing_is_announced() {
+    let shown = shown_platform(&platform(138, 1538, 138, 1538, 0), 0.5);
+    assert_eq!(shown.body.pos, Px { x: 138.0, y: 560.0 });
+    assert_eq!(shown.body.size, Px { x: 1400.0, y: 16.0 });
+    assert!(shown.bands.is_empty());
+}
+
+#[test]
+fn the_announced_band_covers_what_is_about_to_disappear_on_both_sides() {
+    let shown = shown_platform(&platform(138, 1538, 238, 1438, 600), 1.0);
+    assert_eq!(shown.body.size.x, 1400.0);
+    assert_eq!(shown.bands.len(), 2);
+    assert_eq!(shown.bands[0].pos, Px { x: 138.0, y: 560.0 });
+    assert_eq!(shown.bands[0].size, Px { x: 100.0, y: 16.0 });
+    assert_eq!(
+        shown.bands[1].pos,
+        Px {
+            x: 1438.0,
+            y: 560.0
+        }
+    );
+    assert_eq!(shown.bands[1].size, Px { x: 100.0, y: 16.0 });
+}
+
+#[test]
+fn the_edges_follow_the_usual_interpolation() {
+    let mut p = platform(238, 1438, 238, 1438, 0);
+    p.prev_left = 138 * U;
+    p.prev_right = 1538 * U;
+    assert_eq!(shown_platform(&p, 0.0).body.pos.x, 138.0);
+    assert_eq!(shown_platform(&p, 0.5).body.pos.x, 188.0);
+    assert_eq!(shown_platform(&p, 1.0).body.pos.x, 238.0);
+    // Un alpha hors de [0, 1] est ramené dedans.
+    assert_eq!(shown_platform(&p, 7.0).body.pos.x, 238.0);
+}
+
+#[test]
+fn the_band_colour_is_the_danger_tint_at_thirty_percent() {
+    assert_eq!(ANNOUNCE_COLOR, [0xFF, 0x5A, 0x1F]);
+    assert!((ANNOUNCE_ALPHA - 0.3).abs() < f64::EPSILON);
+}
+
+#[test]
+fn the_clock_counts_down_to_the_sudden_death() {
+    assert_eq!(clock_text(4200), "1:10");
+    assert_eq!(clock_text(4141), "1:10");
+    assert_eq!(clock_text(4140), "1:09");
+    assert_eq!(clock_text(1), "0:01");
+    assert_eq!(clock_text(0), "0:00");
+}
+
+#[test]
+fn the_hud_shows_the_time_before_70_seconds_and_the_sudden_death_after() {
+    let cs = [contender(0, 0); 5];
+    let before = hud(&round(1, 5, 0, false), &cs);
+    assert_eq!(before.clock, "0:01");
+    assert!(!before.sudden_death);
+    assert_eq!(before.in_play, "5 joueurs en jeu");
+    assert!(before.banner.is_empty() && before.ranking.is_empty());
+    let after = hud(&round(0, 5, 0, true), &cs);
+    assert_eq!(after.clock, "MORT SUBITE");
+    assert!(after.sudden_death);
+}
+
+#[test]
+fn the_sudden_death_needs_several_survivors() {
+    let one = hud(&round(0, 1, 0, true), &[contender(1, 0)]);
+    assert!(!one.sudden_death && one.clock == "0:00");
+    assert_eq!(one.in_play, "1 joueur en jeu");
+}
+
+#[test]
+fn the_ranking_is_shown_at_the_end_with_the_winner_as_banner() {
+    let cs = [contender(3, 900), contender(1, 0), contender(2, 950)];
+    let end = hud(&round(2000, 1, 950, false), &cs);
+    assert_eq!(end.ranking, vec![(1, 1), (2, 2), (3, 0)]);
+    assert_eq!(end.banner, "JOUEUR 2 GAGNE");
+    assert_eq!(end.banner_slot, Some(1));
+    // Pas de place connue : pas de gagnant inventé.
+    let none = hud(&round(2000, 1, 950, false), &[contender(0, 0); 3]);
+    assert_eq!(none.banner, "FIN DE MANCHE");
+    assert_eq!(none.banner_slot, None);
+}
+
+#[test]
+fn an_eliminated_player_is_not_drawn() {
+    assert!(is_drawn(&contender(0, 0)));
+    assert!(!is_drawn(&contender(4, 1)));
+}
+
+#[test]
+fn the_views_of_a_real_round_give_a_platform_that_shrinks_and_an_announcement() {
+    for players in [2, 3, 5, 8] {
+        let mut game = LastStand::new(players, 1);
+        let inputs = vec![StepInput::default(); players];
+        let full = shown_platform(&game.platform_view(), 1.0).body.size.x;
+        for _ in 0..545 {
+            game.advance(&inputs);
+        }
+        // Dans l'annonce du premier palier : la bande est là, la plateforme n'a pas bougé.
+        let announced = shown_platform(&game.platform_view(), 1.0);
+        assert_eq!(announced.body.size.x, full, "{players} players");
+        assert_eq!(announced.bands.len(), 2, "{players} players");
+        assert!(announced.bands.iter().all(|b| b.size.x > 0.0));
+        for _ in 0..60 {
+            game.advance(&inputs);
+        }
+        let after = shown_platform(&game.platform_view(), 1.0);
+        assert!(after.body.size.x < full, "{players} players");
+        assert!(after.bands.is_empty() || game.platform_view().change_at != 0);
+    }
+}

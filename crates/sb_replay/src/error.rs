@@ -1,8 +1,74 @@
 //! Erreurs du format : refus d'un fichier à la lecture (ADR 0008, spec 002 critère 19), et
 //! données incohérentes à la création d'un replay. Puis erreurs de l'enregistreur (pas dans le
 //! désordre, en double, nombre d'entrées faux) et refus d'une relecture avant son premier pas.
+//! Un nombre de joueurs refusé est le même contrôle partout : [`PlayerCountRefusal`].
 
 use std::fmt;
+
+/// A player count refused by `GameSetup::check_players`, turned by `?` into the variant of the
+/// same meaning of each error type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlayerCountRefusal {
+    /// Outside 1 to 8.
+    OutOfBounds(u8),
+    /// Not the exact count of the game.
+    Exact { game: u8, expected: u8, got: u8 },
+    /// Outside the range of the game.
+    Range { game: u8, min: u8, max: u8, got: u8 },
+}
+
+macro_rules! from_player_count_refusal {
+    ($($error:ident),+) => {$(
+        impl From<PlayerCountRefusal> for $error {
+            fn from(refusal: PlayerCountRefusal) -> Self {
+                match refusal {
+                    PlayerCountRefusal::OutOfBounds(players) => $error::PlayerCount(players),
+                    PlayerCountRefusal::Exact {
+                        game,
+                        expected,
+                        got,
+                    } => $error::GamePlayerCount {
+                        game,
+                        expected,
+                        got,
+                    },
+                    PlayerCountRefusal::Range {
+                        game,
+                        min,
+                        max,
+                        got,
+                    } => $error::GamePlayerRange {
+                        game,
+                        min,
+                        max,
+                        got,
+                    },
+                }
+            }
+        }
+    )+};
+}
+
+from_player_count_refusal!(ReplayError, BuildError, RecordError, PlaybackError);
+
+fn write_player_range(
+    f: &mut fmt::Formatter<'_>,
+    game: u8,
+    min: u8,
+    max: u8,
+    got: u8,
+) -> fmt::Result {
+    let s = if got == 1 { "" } else { "s" };
+    write!(
+        f,
+        "{got} player{s} for game {game}, which takes {min} to {max}"
+    )
+}
+
+fn player_range_fr(game: u8, min: u8, max: u8, got: u8) -> String {
+    let s = if got > 1 { "s" } else { "" };
+    format!("{got} joueur{s} pour le jeu {game}, qui en demande de {min} à {max}")
+}
 
 /// Why a replay file is refused before playing it back. The checks run in the order of
 /// ADR 0008: structure, then file hash, then content. Never a panic.
@@ -46,6 +112,8 @@ pub enum ReplayError {
     PlayerCount(u8),
     /// Player count from 1 to 8, but not the one the game requires (the sabre duel: 2).
     GamePlayerCount { game: u8, expected: u8, got: u8 },
+    /// Player count from 1 to 8, but outside the range of the game (Last Stand: 2 to 8).
+    GamePlayerRange { game: u8, min: u8, max: u8, got: u8 },
     /// Input bits that `StepInput::from_bits` refuses; `step` is the first step of the run.
     InvalidInputBits { step: u32, slot: u8, bits: u16 },
 }
@@ -111,6 +179,12 @@ impl fmt::Display for ReplayError {
                 expected,
                 got,
             } => write!(f, "{got} players for game {game}, which takes {expected}"),
+            ReplayError::GamePlayerRange {
+                game,
+                min,
+                max,
+                got,
+            } => write_player_range(f, game, min, max, got),
             ReplayError::InvalidInputBits { step, slot, bits } => write!(
                 f,
                 "invalid input bits {bits:#06x} for slot {slot} at step {step}"
@@ -128,6 +202,8 @@ pub enum BuildError {
     PlayerCount(u8),
     /// Player count from 1 to 8, but not the one the game requires.
     GamePlayerCount { game: u8, expected: u8, got: u8 },
+    /// Player count from 1 to 8, but outside the range of the game (Last Stand: 2 to 8).
+    GamePlayerRange { game: u8, min: u8, max: u8, got: u8 },
     /// A step (from 1) without one input per player.
     InputCount { step: u32, expected: u8, got: usize },
     /// More than `u32::MAX` steps.
@@ -157,6 +233,12 @@ impl fmt::Display for BuildError {
                 expected,
                 got,
             } => write!(f, "{got} players for game {game}, which takes {expected}"),
+            BuildError::GamePlayerRange {
+                game,
+                min,
+                max,
+                got,
+            } => write_player_range(f, game, min, max, got),
             BuildError::InputCount {
                 step,
                 expected,
@@ -188,6 +270,8 @@ pub enum RecordError {
     PlayerCount(u8),
     /// Player count of the header from 1 to 8, but not the one the game requires.
     GamePlayerCount { game: u8, expected: u8, got: u8 },
+    /// Player count from 1 to 8, but outside the range of the game (Last Stand: 2 to 8).
+    GamePlayerRange { game: u8, min: u8, max: u8, got: u8 },
     /// `step` is already recorded (or is 0, the state before the first step); `expected` is
     /// the next step to record.
     StepRepeated { step: u32, expected: u32 },
@@ -212,6 +296,12 @@ impl fmt::Display for RecordError {
                 expected,
                 got,
             } => write!(f, "{got} players for game {game}, which takes {expected}"),
+            RecordError::GamePlayerRange {
+                game,
+                min,
+                max,
+                got,
+            } => write_player_range(f, game, min, max, got),
             RecordError::StepRepeated { step, expected } => write!(
                 f,
                 "step {step} is already recorded, the next step to record is {expected}"
@@ -240,6 +330,8 @@ pub enum PlaybackError {
     /// Player count of the header from 1 to 8, but not the one the game requires: the game
     /// cannot be created either.
     GamePlayerCount { game: u8, expected: u8, got: u8 },
+    /// Player count from 1 to 8, but outside the range of the game (Last Stand: 2 to 8).
+    GamePlayerRange { game: u8, min: u8, max: u8, got: u8 },
     /// More steps than [`crate::MAX_PLAYBACK_STEPS`]. A short and valid file can announce
     /// billions of steps (runs of 65 535 steps): the playback refuses it, the format does not.
     TooManySteps { steps: u32, max: u32 },
@@ -262,6 +354,12 @@ impl fmt::Display for PlaybackError {
                 expected,
                 got,
             } => write!(f, "{got} players for game {game}, which takes {expected}"),
+            PlaybackError::GamePlayerRange {
+                game,
+                min,
+                max,
+                got,
+            } => write_player_range(f, game, min, max, got),
             PlaybackError::TooManySteps { steps, max } => write!(
                 f,
                 "replay of {steps} steps, the playback stops at {max} steps (24 hours)"
@@ -328,6 +426,12 @@ impl ReplayError {
                 expected,
                 got,
             } => format!("{got} joueurs pour le jeu {game}, qui en demande {expected}"),
+            ReplayError::GamePlayerRange {
+                game,
+                min,
+                max,
+                got,
+            } => player_range_fr(game, min, max, got),
             ReplayError::InvalidInputBits { step, slot, bits } => {
                 format!("entrée invalide {bits:#06x} pour le joueur {slot} au pas {step}")
             }
@@ -347,6 +451,12 @@ impl PlaybackError {
                 expected,
                 got,
             } => format!("{got} joueurs pour le jeu {game}, qui en demande {expected}"),
+            PlaybackError::GamePlayerRange {
+                game,
+                min,
+                max,
+                got,
+            } => player_range_fr(game, min, max, got),
             PlaybackError::TooManySteps { steps, max } => {
                 format!("replay de {steps} pas, la relecture s'arrête à {max} pas (24 heures)")
             }
