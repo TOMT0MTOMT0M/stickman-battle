@@ -1023,7 +1023,8 @@ impl SimDisplay {
         // La pose affichée vient de l'animateur (transition du kit) ; sans lui, la pose clé. La
         // lame est toujours celle de la pose clé (`anim_kit::compose`).
         let fighter = self.fighter_of(slot);
-        let (sk, blade) = anim_kit::compose(
+        // Hors Sabre, le dessin du mouvement peut sortir de la boîte du corps (ADR 0019).
+        let (sk, blade) = anim_kit::compose_in(
             self.anim_kit,
             animator.and_then(|an| an.shown().copied()),
             animator.and_then(Animator::free_hand),
@@ -1031,6 +1032,7 @@ impl SimDisplay {
             fighter.as_ref(),
             sabre_display::airborne(v.pose),
             step,
+            fighter.is_none(),
         );
         let mut d = skeleton_to_dict(&sk, feet);
         if let Some(b) = blade {
@@ -1255,6 +1257,7 @@ impl SimDisplay {
         let seq = seq.to_string();
         let last = u32::try_from(step.max(0)).unwrap_or(0);
         let mut an = Animator::default();
+        an.set_wide(true);
         let origin = Px { x: 0.0, y: 0.0 };
         let mut shown = None;
         for s in 0..=last {
@@ -1270,7 +1273,7 @@ impl SimDisplay {
         let Some((a, rig, at)) = shown else {
             return VarDictionary::new();
         };
-        let (sk, _) = anim_kit::compose(kit, Some(rig), None, &a, None, false, at);
+        let (sk, _) = anim_kit::compose_in(kit, Some(rig), None, &a, None, false, at, true);
         let mut d = skeleton_to_dict(&sk, origin);
         d.set("pose", a.pose as i64);
         d
@@ -1414,6 +1417,7 @@ impl SimDisplay {
             .collect();
         for (slot, a, feet, fighter, air) in inputs {
             let animator = &mut self.animators[slot];
+            animator.set_wide(fighter.is_none());
             animator.advance(now, kit, &a, step, feet);
             match fighter {
                 Some(f) => anim_kit::advance_sabre(animator, now, kit, &f, air, step),

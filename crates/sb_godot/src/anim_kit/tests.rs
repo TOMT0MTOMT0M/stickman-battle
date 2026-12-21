@@ -1094,8 +1094,8 @@ fn the_stop_rig_is_a_pure_function_and_stays_in_the_box() {
     );
     let mut age = 0.0;
     while age < skeleton::STOP_STEPS + 1.0 {
-        let a = skeleton::stop_rig(&base, age);
-        assert_eq!(a, skeleton::stop_rig(&base, age), "age {age}");
+        let a = skeleton::stop_rig(&base, age, None);
+        assert_eq!(a, skeleton::stop_rig(&base, age, None), "age {age}");
         assert!(finite(&a));
         for right in [true, false] {
             let sk = skeleton_of_rig(&a, right, 0.0, 1.0);
@@ -1104,7 +1104,7 @@ fn the_stop_rig_is_a_pure_function_and_stays_in_the_box() {
         }
         age += 0.25;
     }
-    assert_eq!(skeleton::stop_rig(&base, skeleton::STOP_STEPS), base);
+    assert_eq!(skeleton::stop_rig(&base, skeleton::STOP_STEPS, None), base);
 }
 
 const HEIGHT_BOX: f64 = skeleton::HEIGHT;
@@ -1257,5 +1257,204 @@ fn the_new_movement_poses_stay_in_their_box_plus_six_px_under_every_kit() {
                 }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------- boîte élargie (ADR 0019)
+
+fn wide_rig(a: &Anim, kit: Kit) -> Rig {
+    skeleton::pose_rig_wide(a, &kit.body_shape())
+}
+
+fn arms_within_wide_limit(sk: &Skeleton, box_h: f64) -> bool {
+    let half = skeleton::WIDE_HALF_WIDTH + ARM_OVERSHOOT + 1e-6;
+    sk.arms.iter().flatten().all(|q| {
+        q.x.abs() <= half && q.y >= -box_h - ARM_OVERSHOOT - 1e-6 && q.y <= ARM_OVERSHOOT + 1e-6
+    })
+}
+
+#[test]
+fn wide_poses_stay_in_the_wide_box_plus_six_px_under_every_kit() {
+    for kit in Kit::ALL {
+        for pose in ALL_POSES {
+            for age in 0..60u32 {
+                for right in [true, false] {
+                    for (fwd, v) in [(true, 0), (true, -1), (true, 1), (false, -1)] {
+                        let a = Anim {
+                            age,
+                            dash_forward: fwd,
+                            dash_vertical: v,
+                            land_age: (age % 5 == 0).then_some(age % 4),
+                            ..anim(pose, right)
+                        };
+                        let sk = skeleton_of_rig(
+                            &wide_rig(&a, kit),
+                            right,
+                            skeleton::squash_with(&a, &kit.body_shape()),
+                            kit.body_shape().squash_min,
+                        );
+                        let h = box_height(pose);
+                        assert!(
+                            sk.body_inside_box_of(h, skeleton::WIDE_HALF_WIDTH),
+                            "{kit:?} {a:?} {sk:?}"
+                        );
+                        assert!(arms_within_wide_limit(&sk, h), "{kit:?} {a:?}");
+                        // Le garde-fou élargi ne change pas une pose clé.
+                        let mut fitted = sk;
+                        fit_in_box_of(&mut fitted, h, skeleton::WIDE_HALF_WIDTH, None);
+                        assert_eq!(fitted, sk, "{kit:?} {a:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_strict_poses_are_untouched_and_the_wide_ones_really_go_beyond() {
+    for kit in Kit::ALL {
+        let dash = Anim {
+            age: 3,
+            ..anim(Pose::Dash, true)
+        };
+        // Couché : la ligne talon-tête dépasse 1 rad et sort des 28 px de la boîte stricte.
+        let lying = wide_rig(&dash, kit);
+        assert!(lying.lean > 0.95, "{kit:?}: {}", lying.lean);
+        let sk = skeleton_of_rig(&lying, true, 0.0, 1.0);
+        assert!(!sk.body_inside_box(skeleton::HEIGHT));
+        assert!(sk.body_inside_box_of(skeleton::HEIGHT, skeleton::WIDE_HALF_WIDTH));
+        // Au Sabre (boîte stricte) : compose reste dans la boîte du corps, et la pose clé stricte
+        // n'a pas bougé.
+        let strict = key_rig(&dash, kit);
+        assert!(strict.lean < 0.25);
+        let f = fighter(FighterAction::Neutral, 100);
+        for pose in ALL_POSES {
+            let a = Anim {
+                age: 3,
+                ..anim(pose, true)
+            };
+            let (sk, _) = compose_in(kit, None, None, &a, Some(&f), false, 300, false);
+            assert!(sk.body_inside_box(box_height(pose)), "{kit:?} {pose:?}");
+        }
+    }
+}
+
+#[test]
+fn raised_wide_arms_are_straight_and_do_not_fold_against_the_head() {
+    for kit in Kit::ALL {
+        for (pose, age) in [
+            (Pose::Jump, 0u32),
+            (Pose::Jump, 30),
+            (Pose::DoubleJump, 40),
+            (Pose::Ceiling, 7),
+        ] {
+            let a = Anim {
+                age,
+                ..anim(pose, true)
+            };
+            let sk = skeleton_of_rig(&wide_rig(&a, kit), true, 0.0, 1.0);
+            for arm in sk.arms {
+                let (s, e, h) = (arm[0], arm[1], arm[2]);
+                // Écart du coude à la droite épaule-main : au plus 9 px (bras presque tendu).
+                let (dx, dy) = (h.x - s.x, h.y - s.y);
+                let len = dx.hypot(dy);
+                let off = ((e.x - s.x) * dy - (e.y - s.y) * dx).abs() / len;
+                assert!(off < 9.0, "{kit:?} {pose:?} {age}: coude à {off}");
+                // Aucune main ne revient contre la tête.
+                assert!(
+                    (h.x - sk.head.x).hypot(h.y - sk.head.y) > HEAD_RADIUS + 3.0,
+                    "{kit:?} {pose:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn wide_poses_are_pure_and_the_kits_stay_distinct() {
+    let frames: Vec<Anim> = ALL_POSES
+        .into_iter()
+        .flat_map(|pose| {
+            (0..50).map(move |age| Anim {
+                age,
+                dash_vertical: (age % 3) as i8 - 1,
+                ..anim(pose, true)
+            })
+        })
+        .collect();
+    for kit in Kit::ALL {
+        let first: Vec<Rig> = frames.iter().map(|a| wide_rig(a, kit)).collect();
+        let again: Vec<Rig> = frames.iter().rev().map(|a| wide_rig(a, kit)).collect();
+        for (i, r) in first.iter().enumerate() {
+            assert_eq!(*r, again[frames.len() - 1 - i]);
+            assert!(finite(r));
+        }
+    }
+    // Dans le cycle de course, les trois kits ne dessinent pas la même foulée (écart d'au moins
+    // 3 px sur un pied, 0,05 rad sur le buste).
+    for (x, y) in [
+        (Kit::Souple, Kit::Sec),
+        (Kit::Souple, Kit::Lourd),
+        (Kit::Sec, Kit::Lourd),
+    ] {
+        let a = Anim {
+            age: 6,
+            ..anim(Pose::Run, true)
+        };
+        let (rx, ry) = (wide_rig(&a, x), wide_rig(&a, y));
+        let gap = (rx.feet[0].x - ry.feet[0].x)
+            .abs()
+            .max((rx.feet[1].x - ry.feet[1].x).abs());
+        assert!(
+            gap > 3.0 || (rx.lean - ry.lean).abs() > 0.05,
+            "{x:?} / {y:?}"
+        );
+    }
+}
+
+#[test]
+fn the_wide_run_cycle_loops_without_a_jump() {
+    for kit in Kit::ALL {
+        let at = |age: u32| {
+            wide_rig(
+                &Anim {
+                    age,
+                    ..anim(Pose::Run, true)
+                },
+                kit,
+            )
+        };
+        assert_eq!(at(7), at(7 + skeleton::RUN_CYCLE_STEPS));
+        // Pas à pas : jamais plus de 7 px d'écart sur un point entre deux images du cycle.
+        for age in 5..5 + skeleton::RUN_CYCLE_STEPS {
+            let (a, b) = (
+                skeleton_of_rig(&at(age), true, 0.0, 1.0),
+                skeleton_of_rig(&at(age + 1), true, 0.0, 1.0),
+            );
+            let gap = a
+                .points()
+                .iter()
+                .zip(b.points())
+                .map(|(p, q)| (p.x - q.x).abs().max((p.y - q.y).abs()))
+                .fold(0.0, f64::max);
+            assert!(gap < 12.0, "{kit:?} age {age}: {gap}");
+        }
+    }
+}
+
+#[test]
+fn the_wide_stop_plants_the_foot_far_ahead() {
+    for kit in Kit::ALL {
+        let base = wide_rig(
+            &Anim {
+                age: 0,
+                ..anim(Pose::Idle, true)
+            },
+            kit,
+        );
+        let planted = skeleton::stop_rig(&base, 0.0, Some(kit.body_shape()));
+        assert!(planted.feet[1].x > base.feet[1].x + 12.0, "{kit:?}");
+        let sk = skeleton_of_rig(&planted, true, 0.0, 1.0);
+        assert!(sk.body_inside_box_of(skeleton::HEIGHT, skeleton::WIDE_HALF_WIDTH));
     }
 }

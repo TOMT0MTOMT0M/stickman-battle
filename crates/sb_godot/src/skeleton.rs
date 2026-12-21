@@ -113,6 +113,12 @@ pub struct Shape {
     pub squash_min: f64,
     /// Courbe de l'écrasement : 0 linéaire, 1 entrée-sortie sinus, 2 sortie quadratique.
     pub squash_curve: u8,
+    /// Amplitude des poses de mouvement élargies (ADR 0019) : foulée, bras, penché du dash.
+    pub amp: f64,
+    /// Rebond vertical de la hanche dans le cycle de course, en px.
+    pub bob: f64,
+    /// Inclinaison de plus (ou de moins) du buste dans les poses élargies, en radians.
+    pub lean_add: f64,
 }
 
 impl Shape {
@@ -121,6 +127,9 @@ impl Shape {
         squash_steps: SQUASH_STEPS,
         squash_min: SQUASH_MIN_HEIGHT,
         squash_curve: 0,
+        amp: 1.0,
+        bob: 2.0,
+        lean_add: 0.0,
     };
 }
 
@@ -272,8 +281,13 @@ impl Skeleton {
     /// jambes, épaisseur du trait comprise. `box_height` : 96 debout, 48 en glissade.
     #[cfg(test)]
     pub fn body_inside_box(&self, box_height: f64) -> bool {
+        self.body_inside_box_of(box_height, BOX_WIDTH / 2.0)
+    }
+
+    /// Même vérification pour une demi-largeur donnée (boîte élargie de l'ADR 0019).
+    #[cfg(test)]
+    pub fn body_inside_box_of(&self, box_height: f64, half: f64) -> bool {
         const EPS: f64 = 1e-6;
-        let half = BOX_WIDTH / 2.0;
         let inside = |pt: Px, margin: f64| {
             pt.x - margin >= -half - EPS
                 && pt.x + margin <= half + EPS
@@ -320,6 +334,9 @@ pub(crate) struct Rig {
     /// Mains et chevilles visées, `[0]` éloigné, `[1]` proche.
     pub(crate) hands: [Px; 2],
     pub(crate) feet: [Px; 2],
+    /// Côté du coude de chaque bras (+1 en arrière, -1 en avant, 0 bras tendu) : fixe pour les
+    /// poses de la boîte stricte, choisi bras par bras pour les poses élargies (ADR 0019).
+    pub(crate) elbows: [f64; 2],
 }
 
 impl Rig {
@@ -344,6 +361,10 @@ impl Rig {
             feet: [
                 lerp_px(a.feet[0], b.feet[0], t),
                 lerp_px(a.feet[1], b.feet[1], t),
+            ],
+            elbows: [
+                lerp(a.elbows[0], b.elbows[0], t),
+                lerp(a.elbows[1], b.elbows[1], t),
             ],
         }
     }
@@ -375,6 +396,7 @@ fn rig(hip: Px, lean: f64) -> Rig {
         neck_scale: 1.0,
         hands: [Px { x: 0.0, y: 0.0 }; 2],
         feet: [p(-3.0, ANKLE_Y), p(3.0, ANKLE_Y)],
+        elbows: [1.0, 1.0],
     };
     let s = r.shoulder();
     r.hands = [p(s.x - 2.0, s.y + 30.2), p(s.x + 3.0, s.y + 30.2)];
@@ -400,11 +422,23 @@ fn run_start_rig() -> Rig {
 /// arrière, bras devant ; retour vers l'avant au-delà de la verticale ; pose debout `base`.
 /// Fonction pure de l'âge : c'est l'animateur qui sait que l'arrêt suit une course (voir
 /// `Animator::advance`). Au-delà de [`STOP_STEPS`], rend `base` tel quel.
-pub(crate) fn stop_rig(base: &Rig, age: f64) -> Rig {
+pub(crate) fn stop_rig(base: &Rig, age: f64, wide: Option<Shape>) -> Rig {
     if age >= STOP_STEPS {
         return *base;
     }
-    let planted = {
+    let planted = if let Some(shape) = wide {
+        // Boîte élargie : pied planté loin devant, buste en arrière, bras devant (`run-stop` 2, 3).
+        let amp = shape.amp;
+        let mut r = rig(hip_at(6.0, 33.0), -0.32 - shape.lean_add * 0.5);
+        r.feet = [p(-4.0, ANKLE_Y), p(6.0 + 18.0 * amp, ANKLE_Y)];
+        let s = r.shoulder();
+        r.hands = [
+            p(s.x + 19.0 * amp, s.y + 6.0),
+            p(s.x + 24.0 * amp, s.y + 11.0),
+        ];
+        r.elbows = [1.0, 1.0];
+        r
+    } else {
         let mut r = rig(hip_at(3.0, 33.5), -0.13);
         r.feet = [p(-5.5, ANKLE_Y), p(6.3, ANKLE_Y)];
         let s = r.shoulder();
@@ -639,6 +673,185 @@ pub(crate) fn pose_rig(a: &Anim, shape: &Shape) -> Rig {
     }
 }
 
+/// Coudes d'un bras levé ou ouvert : le bras éloigné plie vers l'extérieur (-1), le proche aussi
+/// (+1). Les bras sont presque tendus, sans V contre la tête (spec 011, ADR 0019).
+const OUT_ELBOWS: [f64; 2] = [-1.0, 1.0];
+
+/// Hauteur de la boîte du corps d'une pose (spec 011, ADR 0019) : 48 en glissade, 96 sinon.
+pub const WIDE_HALF_WIDTH: f64 = 48.0;
+
+/// (H) Pose du mouvement dans la boîte ÉLARGIE (ADR 0019, hors Sabre) : 96 px de large, de la
+/// hauteur de la boîte de la pose. Reprend les planches Gemini sans la contrainte de 28 px. Les
+/// poses qui n'ont pas besoin de plus de place (respiration, atterrissage, boule, glissade
+/// murale du corps) sont celles de [`pose_rig`]. Au Sabre, on n'appelle jamais cette fonction.
+#[allow(clippy::needless_range_loop)]
+pub(crate) fn pose_rig_wide(a: &Anim, shape: &Shape) -> Rig {
+    let (amp, lean_add) = (shape.amp, shape.lean_add);
+    match a.pose {
+        Pose::Run => {
+            let phi = phase(a.age, RUN_CYCLE_STEPS);
+            let lean = 0.34 + lean_add;
+            let bob = shape.bob * (0.5 + 0.5 * (2.0 * phi).cos());
+            let mut r = rig(hip_at(-7.0, 31.5 + bob), lean);
+            let s = r.shoulder();
+            for k in 0..2 {
+                let th = phi + std::f64::consts::PI * k as f64;
+                // Contact : pied loin devant, jambe presque tendue ; pleine foulée : pied
+                // arrière qui part loin derrière, genou relevé à la reprise (`idle-run` 4, 5, 8, 9).
+                r.feet[k] = p(
+                    -4.0 + 19.0 * amp * th.sin(),
+                    ANKLE_Y - 15.0 * amp * th.cos().max(0.0),
+                );
+                let arm = th + std::f64::consts::PI;
+                r.hands[k] = p(
+                    s.x + 17.0 * amp * arm.sin(),
+                    s.y + 15.0 - 9.0 * amp * arm.cos().max(0.0),
+                );
+            }
+            r.elbows = [1.0, 1.0];
+            if a.age < RUN_START_STEPS {
+                // Poussée : buste très penché, jambe arrière tendue loin derrière, bras lancés
+                // (`idle-run` 1 à 3).
+                let mut push = rig(hip_at(-13.0, 31.0), 0.72 + lean_add);
+                push.head_lean = -0.12;
+                push.feet = [p(-29.0 * amp, ANKLE_Y), p(2.0, ANKLE_Y - 13.0)];
+                let s = push.shoulder();
+                push.hands = [
+                    p(s.x - 17.0 * amp, s.y + 3.0),
+                    p(s.x + 15.0 * amp, s.y - 4.0),
+                ];
+                let w = 1.0 - f64::from(a.age) / f64::from(RUN_START_STEPS);
+                Rig::lerp(&r, &push, w)
+            } else {
+                r
+            }
+        }
+        Pose::Jump => {
+            let mut settled = rig(hip_at(0.0, 34.0), 0.03);
+            settled.feet = [p(-3.5, ANKLE_Y - 4.0), p(3.0, ANKLE_Y - 1.5)];
+            let s = settled.shoulder();
+            settled.hands = [
+                p(s.x - 21.0 * amp, s.y - 21.0),
+                p(s.x + 23.0 * amp, s.y - 19.0),
+            ];
+            settled.elbows = OUT_ELBOWS;
+            let mut stretched = rig(hip_at(0.0, 35.2), 0.0);
+            stretched.feet = [p(-0.8, ANKLE_Y), p(0.8, ANKLE_Y)];
+            let s = stretched.shoulder();
+            stretched.hands = [p(s.x - 11.0, s.y - 29.0), p(s.x + 12.0, s.y - 28.0)];
+            stretched.elbows = OUT_ELBOWS;
+            Rig::lerp(&settled, &stretched, stretch_with(a, shape))
+        }
+        Pose::DoubleJump if a.age >= BALL_STEPS => {
+            let mut r = pose_rig(a, shape);
+            // Réouverture : les bras finissent droits et écartés.
+            r.elbows = OUT_ELBOWS;
+            let s = r.shoulder();
+            let x = (f64::from(a.age - BALL_STEPS + 1) / f64::from(REOPEN_STEPS)).min(1.0);
+            r.hands = [
+                lerp_px(r.hands[0], p(s.x - 11.0, s.y - 29.0), x),
+                lerp_px(r.hands[1], p(s.x + 12.0, s.y - 28.0), x),
+            ];
+            r
+        }
+        Pose::Fall => {
+            let mut r = pose_rig(a, shape);
+            let reach = (f64::from(a.age) / 8.0).min(1.0);
+            let s = r.shoulder();
+            r.hands = [
+                p(s.x - 24.0 * amp, s.y - lerp(7.0, 11.0, reach)),
+                p(s.x + 25.0 * amp, s.y - lerp(11.0, 15.0, reach)),
+            ];
+            r.elbows = OUT_ELBOWS;
+            r
+        }
+        Pose::WallSlide => {
+            let mut r = pose_rig(a, shape);
+            let s = r.shoulder();
+            r.hands[0] = p(s.x - 24.0 * amp, s.y + 4.0);
+            r.elbows = [-1.0, 1.0];
+            r
+        }
+        Pose::WallJump => {
+            let mut gathered = pose_rig(&Anim { age: 0, ..*a }, shape);
+            gathered.elbows = [1.0, 1.0];
+            let mut thrown = rig(hip_at(-9.0, 32.5), 0.3 + lean_add);
+            thrown.feet = [p(-17.0 * amp, ANKLE_Y - 8.0), p(-8.0, ANKLE_Y - 12.0)];
+            let s = thrown.shoulder();
+            thrown.hands = [p(s.x - 4.0, s.y - 30.0), p(s.x + 15.0 * amp, s.y - 27.0)];
+            thrown.elbows = OUT_ELBOWS;
+            let st = stretch_with(a, shape);
+            Rig::lerp(&thrown, &gathered, st * st)
+        }
+        Pose::Dash if a.dash_forward && a.age < DASH_BRAKE_AGE => {
+            // Une seule ligne du talon à la tête, jambes tendues, bras rabattus le long du
+            // corps (`idle-dash` 3 à 7), couchée : la tête dépasse largement la boîte de 28 px.
+            let lean = match a.dash_vertical {
+                v if v < 0 => 0.8,
+                0 => 1.05,
+                _ => 1.2,
+            } + lean_add;
+            let up = upward(lean);
+            let reach = (LEG_LENGTH + TORSO_LENGTH + NECK_LENGTH + HEAD_RADIUS) * lean.sin();
+            let heel = p(-0.55 * reach, ANKLE_Y - 3.0);
+            let mut r = rig(add(heel, scale(up, LEG_LENGTH)), lean);
+            r.feet = [p(heel.x, heel.y), p(heel.x + 0.9, heel.y - 0.3)];
+            let s = r.shoulder();
+            let side = p(-up.y, up.x);
+            for k in 0..2 {
+                let sign = if k == 0 { -1.0 } else { 1.0 };
+                r.hands[k] = add(add(s, scale(up, -30.0)), scale(side, sign * 2.0));
+            }
+            r.elbows = [0.3, 0.3];
+            r
+        }
+        Pose::Slide => {
+            // Accroupi bas, buste penché, jambe avant tendue loin devant, l'autre repliée dessous
+            // (`run-slide` 4 à 8), mains vers le sol.
+            let mut r = rig(p(-10.0, -12.0), 0.55 + lean_add * 0.5);
+            r.torso_scale = 0.6;
+            r.head_lean = 0.15;
+            r.feet = [
+                p(-1.0, ANKLE_Y),
+                p((-10.0 + 38.0 * amp.min(1.04)).min(30.0), ANKLE_Y),
+            ];
+            let s = r.shoulder();
+            r.hands = [p(s.x + 4.0, s.y + 22.0), p(s.x + 13.0, s.y + 19.0)];
+            r
+        }
+        Pose::Ceiling => {
+            // Pendu bras tendus, tête bien sous le plafond ; les mains avancent l'une après
+            // l'autre, le corps suit, les jambes se balancent avec du retard (`ceiling-hang`).
+            let phi = phase(a.age, HANG_CYCLE_STEPS);
+            let sway = 3.0 * amp * phi.sin();
+            let mut r = rig(
+                p(-2.0 + sway, -HEIGHT + 30.3 + TORSO_LENGTH),
+                0.02 * phi.sin(),
+            );
+            let s = r.shoulder();
+            r.hands = [
+                p(s.x - 7.0 - phi.sin(), -HEIGHT),
+                p(s.x + 7.0 + phi.sin(), -HEIGHT),
+            ];
+            r.elbows = OUT_ELBOWS;
+            let lag = phi - 1.1;
+            let bob = 0.5 + 0.5 * lag.cos();
+            r.feet = [
+                p(
+                    -8.0 - 11.0 * amp * lag.sin(),
+                    ANKLE_Y - 2.0 - 6.0 * amp * bob,
+                ),
+                p(
+                    -4.0 - 11.0 * amp * lag.sin(),
+                    ANKLE_Y - 5.0 - 6.0 * amp * bob,
+                ),
+            ];
+            r
+        }
+        _ => pose_rig(a, shape),
+    }
+}
+
 /// (H) Dash : une seule ligne du talon à la tête, jambes serrées et tendues, bras rabattus le
 /// long du corps (`idle-dash` 3 à 7). Vers l'avant, l'inclinaison est la plus forte que la boîte
 /// debout de 28 x 96 laisse (ADR 0003, P : question 2 pour Hugo) : [`DASH_LEAN`]. Au dernier pas,
@@ -724,7 +937,7 @@ pub(crate) fn skeleton_of_rig(r: &Rig, right: bool, squash: f64, squash_min: f64
     let mut legs = [[Px { x: 0.0, y: 0.0 }; 4]; 2];
     for k in 0..2 {
         // Coude vers l'arrière, genou vers l'avant.
-        let (elbow, hand) = two_bone(shoulder, r.hands[k], ARM_LENGTH, 1.0);
+        let (elbow, hand) = two_bone(shoulder, r.hands[k], ARM_LENGTH, r.elbows[k]);
         arms[k] = [shoulder, elbow, hand];
         let (knee, ankle) = two_bone(r.hip, r.feet[k], LEG_LENGTH, -1.0);
         legs[k] = [r.hip, knee, ankle, p(ankle.x + TOE_LENGTH, ankle.y)];

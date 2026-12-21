@@ -93,8 +93,8 @@ Les animations sont nerveuses : la pose change dès l’image où la touche est 
 | Animation | Durée | Ce qui doit se lire | Correction notée sur les planches |
 | --- | --- | --- | --- |
 | Respiration (à l’arrêt) | cycle de 120 images (2 s) | La poitrine descend et remonte de 1,5 px, les bras oscillent un peu, les pieds ne bougent pas (spec 011) | — |
-| Course | continue, pleine vitesse en 3 images | Direction et vitesse. Départ : poussée, buste très penché, jambe arrière tendue, bras lancés, fondus dans le cycle sur 5 images (spec 011) | — |
-| Arrêt (après une course seulement) | 5 images | Pied planté devant, buste en arrière, bras devant, retour vers l’avant au-delà de la verticale, puis debout (spec 011) | Jamais après un atterrissage ou un dash |
+| Course | continue, pleine vitesse en 3 images | Direction et vitesse. Départ : poussée, buste très penché (0,7 rad hors Sabre), jambe arrière tendue, bras lancés, fondus dans le cycle sur 5 images ; cycle à grande foulée, bras qui travaillent, rebond de la hanche propre à chaque kit (spec 011, ADR 0019). Au Sabre, poses de la boîte stricte | — |
+| Arrêt (après une course seulement) | 5 images | Pied planté loin devant (hors Sabre, ADR 0019), buste en arrière, bras devant, retour vers l’avant au-delà de la verticale, puis debout (spec 011) | Jamais après un atterrissage ou un dash |
 | Saut | 21 images de montée, étirement 4 à 6 | Corps tendu, bras en V vers le haut, puis sommet suspendu et détendu (bras ouverts, genoux souples), jambes qui cherchent le sol en descente (spec 011) | — |
 | Double saut | — | Boule (genoux contre la poitrine), nettement différente du premier saut, bien visible dès son premier instant (Hugo, 20/12). Boule tenue 12 images, puis réouverture étirée sur 6 images, bras en V (spec 011). (P) Pas de salto | Le salto de la planche attend Hugo |
 | Atterrissage | 4 à 6 images | Écrasement dès l’image du contact (accroupi, buste penché, mains vers le sol), puis retour debout avec un petit dépassement (buste un peu en arrière, bras ballants), spec 011 | — |
@@ -102,7 +102,7 @@ Les animations sont nerveuses : la pose change dès l’image où la touche est 
 | Glissade le long d’un mur | tant qu’on pousse vers le mur | De côté, la main plaquée contre le mur, le bras libre ouvert vers le vide, les jambes qui pendent juste fléchies, de la poussière qui part du mur, on descend (Hugo, 20/12 ; spec 011) | Sur la planche, il est face au mur, pieds à plat, comme s’il grimpait : à éviter |
 | Saut mural | direction vers le mur ignorée 8 images | Ramassé au premier instant, puis poussée franche hors du mur, bras lancés en V (spec 011) | — |
 | Accroche au plafond | jusqu’à 60 images | Suspendu bras tendus, la main qui avance va attraper le plafond plus loin, jambes en balancier avec du retard (spec 011) | La planche est statique : il faut le mouvement de main |
-| Glissade au sol | 30 images, puis freinage | Accroupi très bas, compact, buste penché, un pied devant et la jambe repliée, pas plus large qu’un stickman debout (28 × 48, spec 011) | La première planche le montrait couché : refusé |
+| Glissade au sol | 30 images, puis freinage | Accroupi très bas, compact, buste penché, jambe avant tendue loin devant et l’autre repliée dessous hors Sabre (96 × 48, ADR 0019) ; au Sabre, jambe repliée, pas plus large qu’un stickman debout (28 × 48) | La première planche le montrait couché : refusé |
 
 ### Duel au sabre
 

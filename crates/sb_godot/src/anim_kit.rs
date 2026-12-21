@@ -74,18 +74,27 @@ impl Kit {
                 squash_steps: 6,
                 squash_min: 0.80,
                 squash_curve: 1,
+                amp: 1.0,
+                bob: 2.0,
+                lean_add: 0.0,
             },
             Kit::Sec => Shape {
                 stretch_steps: 4,
                 squash_steps: 4,
                 squash_min: 0.84,
                 squash_curve: 0,
+                amp: 0.86,
+                bob: 3.5,
+                lean_add: -0.06,
             },
             Kit::Lourd => Shape {
                 stretch_steps: 6,
                 squash_steps: 6,
                 squash_min: 0.76,
                 squash_curve: 2,
+                amp: 1.12,
+                bob: 5.5,
+                lean_add: 0.1,
             },
         }
     }
@@ -409,6 +418,7 @@ fn mirror(r: &Rig) -> Rig {
         neck_scale: r.neck_scale,
         hands: r.hands.map(m),
         feet: r.feet.map(m),
+        elbows: r.elbows,
     }
 }
 
@@ -589,8 +599,14 @@ pub const ARM_OVERSHOOT: f64 = 6.0;
 /// 0 px dehors, bras à [`ARM_OVERSHOOT`] au plus. `blade_arm` : le bras de la lame (Sabre), exempt
 /// parce qu'il dessine la portée du coup. Un point qui sortirait est ramené au bord ; une pose
 /// clé n'est jamais touchée, seul un mélange peut sortir.
+#[cfg(test)]
 pub fn fit_in_box(sk: &mut Skeleton, box_h: f64, blade_arm: Option<usize>) {
-    let half = BOX_WIDTH / 2.0;
+    fit_in_box_of(sk, box_h, BOX_WIDTH / 2.0, blade_arm);
+}
+
+/// [`fit_in_box`] avec une demi-largeur choisie : [`BOX_WIDTH`] / 2 au Sabre, la boîte élargie de
+/// l'ADR 0019 ([`skeleton::WIDE_HALF_WIDTH`]) hors Sabre, pendant le mouvement.
+pub fn fit_in_box_of(sk: &mut Skeleton, box_h: f64, half: f64, blade_arm: Option<usize>) {
     // Un point déjà dedans, à l'arrondi près, n'est pas touché.
     let fit = |v: f64, lo: f64, hi: f64| {
         if v < lo - 1e-9 {
@@ -672,8 +688,30 @@ pub fn compose(
     airborne: bool,
     step: u32,
 ) -> (Skeleton, Option<Blade>) {
+    compose_in(kit, rig, free_hand, a, fighter, airborne, step, false)
+}
+
+/// [`compose`] avec le choix de la boîte : `wide` pour un jeu sans coups (ADR 0019), la pose
+/// clé élargie et la boîte de 96 px de large ; sinon la boîte du corps (Sabre).
+#[allow(clippy::too_many_arguments)]
+pub fn compose_in(
+    kit: Kit,
+    rig: Option<Rig>,
+    free_hand: Option<Px>,
+    a: &Anim,
+    fighter: Option<&FighterView>,
+    airborne: bool,
+    step: u32,
+    wide: bool,
+) -> (Skeleton, Option<Blade>) {
     let shape = kit.body_shape();
-    let mut rig = rig.unwrap_or_else(|| skeleton::pose_rig(a, &shape));
+    let mut rig = rig.unwrap_or_else(|| {
+        if wide {
+            skeleton::pose_rig_wide(a, &shape)
+        } else {
+            skeleton::pose_rig(a, &shape)
+        }
+    });
     if let Some(f) = fighter {
         rig = with_reaction(&rig, reaction(kit, f, step));
     }
@@ -688,7 +726,17 @@ pub fn compose(
         let key = skeleton::skeleton(a);
         sabre_display::arm_sabre(&mut sk, &key, a.right, f, airborne, step, free_hand)
     });
-    fit_in_box(&mut sk, box_height(a.pose), blade.is_some().then_some(1));
+    let half = if wide {
+        skeleton::WIDE_HALF_WIDTH
+    } else {
+        BOX_WIDTH / 2.0
+    };
+    fit_in_box_of(
+        &mut sk,
+        box_height(a.pose),
+        half,
+        blade.is_some().then_some(1),
+    );
     (sk, blade)
 }
 
@@ -732,6 +780,8 @@ pub struct Animator {
     /// Instant (en pas d'affichage) où un `Idle` a suivi un `Run` : l'arrêt est en cours
     /// (spec 011, critère 3). Hors de l'arrêt, `None`.
     stop_started: Option<f64>,
+    /// Poses de la boîte élargie (ADR 0019) : jeux sans coups. Faux au Sabre.
+    wide: bool,
 }
 
 impl Default for Animator {
@@ -752,6 +802,7 @@ impl Default for Animator {
             free_kit: Kit::default(),
             last_feet: None,
             stop_started: None,
+            wide: false,
         }
     }
 }
@@ -772,6 +823,11 @@ fn idle_anim() -> Anim {
 const SNAP_DISTANCE: f64 = 96.0;
 
 impl Animator {
+    /// Choisit les poses de la boîte élargie (jeux sans coups) ou de la boîte stricte (Sabre).
+    pub fn set_wide(&mut self, wide: bool) {
+        self.wide = wide;
+    }
+
     /// La pose affichée en ce moment, si le corps a déjà été avancé.
     pub fn shown(&self) -> Option<&Rig> {
         self.shown.as_ref()
@@ -792,7 +848,11 @@ impl Animator {
     /// Avance le corps à l'instant `now` (en pas d'affichage) vers la pose clé de `a`. `step` : le
     /// pas affiché, `feet` : la position des pieds en px. Rend la pose à dessiner.
     pub fn advance(&mut self, now: f64, kit: Kit, a: &Anim, step: u32, feet: Px) -> Rig {
-        let mut target = skeleton::pose_rig(a, &kit.body_shape());
+        let mut target = if self.wide {
+            skeleton::pose_rig_wide(a, &kit.body_shape())
+        } else {
+            skeleton::pose_rig(a, &kit.body_shape())
+        };
         let key = MoveKey {
             pose: a.pose,
             since: step.saturating_sub(a.age),
@@ -844,7 +904,7 @@ impl Animator {
         }
         if let Some(t0) = self.stop_started {
             // Le but bouge pendant l'arrêt : pied planté, retour vers l'avant, puis debout.
-            target = skeleton::stop_rig(&target, now - t0);
+            target = skeleton::stop_rig(&target, now - t0, self.wide.then(|| kit.body_shape()));
         }
         let out = blend_rig(kit, &self.from, &target, &self.roles, now - self.started);
         self.shown = Some(out);
