@@ -6,13 +6,15 @@
 //! privés et `sb_sim` ne change pas. Aussi : la construction à la main des requêtes de GGRS, la
 //! conduite d'une session de test de synchronisation (`sync`) et celle de deux sessions pair à
 //! pair reliées en mémoire (`duel`, spec 003), et celle de N sessions sur un maillage en mémoire
-//! (`group`, spec 006).
+//! (`group`, spec 006). Les manches de Last Stand et la lecture de leurs événements (`last_stand`,
+//! spec 006, tâches 21 et 23).
 
 // Chaque fichier de test n'utilise qu'une partie de ce module.
 #![allow(dead_code)]
 
 pub mod duel;
 pub mod group;
+pub mod last_stand;
 pub mod sync;
 
 use ggrs::{Frame, GameStateCell, GgrsRequest, InputStatus};

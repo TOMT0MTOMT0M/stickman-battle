@@ -16,7 +16,10 @@ use sb_replay::{
 };
 use sb_sim::{ArenaId, Horizontal, MiniGame, SIM_VERSION, StepInput};
 
-const FROZEN: [&str; 3] = ["arena.sbr", "track.sbr", "sabre.sbr"];
+const FROZEN: [&str; 4] = ["arena.sbr", "track.sbr", "sabre.sbr", "last_stand.sbr"];
+/// The frozen files short enough to be tried at each of their bytes (the time grows with the
+/// square of the size, and `last_stand.sbr` has 82 KB).
+const SHORT: [&str; 3] = ["arena.sbr", "track.sbr", "sabre.sbr"];
 const SABRE_SIM2_FILE: &str = "sabre-sim2.sbr";
 /// Offset of the simulation version in the header (ADR 0008).
 const SIM_VERSION_AT: usize = 6;
@@ -300,7 +303,7 @@ fn a_wrong_last_checkpoint_is_refused_at_the_last_step() {
 
 #[test]
 fn a_truncated_file_is_refused_as_the_format_refuses_it() {
-    for file in FROZEN {
+    for file in SHORT {
         let bytes = frozen(file);
         for len in 0..bytes.len() {
             let truncated = &bytes[..len];
@@ -328,7 +331,7 @@ fn a_truncated_file_is_refused_as_the_format_refuses_it() {
 
 #[test]
 fn a_damaged_file_is_refused_as_the_format_refuses_it() {
-    for file in FROZEN {
+    for file in SHORT {
         let bytes = frozen(file);
         // Every byte changed in turn, file hash left as it was: never verified.
         for at in 0..bytes.len() {
