@@ -39,6 +39,7 @@ const POSES := [
 	[
 		["sonne-au-sol", 10, 0, false, 0], ["projete-dans-le-dos", 11, 0, true, 0],
 		["accroche-coup", 12, 0, true, -86], ["accroche-coup-bas", 12, 2, true, -86],
+		["accroche-parade", 13, 0, true, -86],
 	],
 ]
 
@@ -108,7 +109,7 @@ func _cell(c: CanvasItem, at: Vector2, pose: Array) -> void:
 		var right := k == 0
 		var feet := at + Vector2(120 + 240 * k, 322)
 		var value: int = pose[4]
-		if pose[1] == 9 or pose[1] == 12:
+		if pose[1] in [9, 12, 13]:
 			# La plateforme, du côté où le joueur la tient ; son flanc est à 14 px du milieu.
 			var x := feet.x + (14.0 if right else -14.0) * zoom
 			var width := 34.0 * zoom

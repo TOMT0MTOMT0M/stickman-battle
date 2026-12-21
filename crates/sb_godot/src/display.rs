@@ -1272,7 +1272,8 @@ impl SimDisplay {
     /// Pose d'un joueur du Last Stand relative au milieu des pieds, sans partie (planches de
     /// capture ; même code que le jeu). `state` : 0 neutre, 1 préparation, 2 charge, 3 coup,
     /// 4 récupération, 5 parade, 6 parade ratée, 7 projeté de face, 8 projeté droit vers le bas,
-    /// 9 accroché, 10 sonné au sol, 11 projeté dans le dos, 12 accroché qui frappe. `strike` : 0 normal, 1 haut, 2 bas. `value` : pas tenus (charge, coup), ou
+    /// 9 accroché, 10 sonné au sol, 11 projeté dans le dos, 12 accroché qui frappe, 13 accroché
+    /// qui pare. `strike` : 0 normal, 1 haut, 2 bas. `value` : pas tenus (charge, coup), ou
     /// dessus de la plateforme au-dessus des pieds, en px négatifs (accroche).
     #[func]
     fn preview_last_stand_skeleton(
@@ -1301,7 +1302,7 @@ impl SimDisplay {
             2 => A::Charging,
             3 | 12 => A::Active,
             4 => A::Recovery,
-            5 => A::Parry,
+            5 | 13 => A::Parry,
             6 => A::ParryMissed,
             _ => A::Neutral,
         };
@@ -1321,7 +1322,7 @@ impl SimDisplay {
                 c.knocked_left = 18;
                 v.vel.x = if right { 1 } else { -1 };
             }
-            9 | 12 => {
+            9 | 12 | 13 => {
                 c.ledge_side = if right {
                     LedgeSide::Left
                 } else {

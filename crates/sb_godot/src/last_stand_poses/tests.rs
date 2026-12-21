@@ -61,6 +61,11 @@ fn states() -> Vec<(ContenderView, Vec2)> {
         c.ledge_side = side;
         out.push((c, still));
     }
+    for side in [LedgeSide::Left, LedgeSide::Right] {
+        let mut c = contender(A::Parry, Strike::Normal);
+        c.ledge_side = side;
+        out.push((c, still));
+    }
     out
 }
 
@@ -543,6 +548,47 @@ fn a_normal_strike_sends_back_in_the_air_then_stuns_on_the_ground() {
     let lost = loss_of_control(&s, b, hit);
     assert_eq!(lost[0].0, Shown::Knocked(Knock::Backward), "{lost:?}");
     assert_eq!(lost.iter().map(|r| r.1).sum::<usize>(), 18, "{lost:?}");
+    assert_eq!(lost.last().expect("lost").0, Shown::Stunned, "{lost:?}");
+}
+
+#[test]
+fn a_strike_in_the_back_sends_the_chest_first() {
+    let (mut s, a, b) = duel();
+    // `b` turns its back to `a`.
+    s.step(&[(b, input(1, 0))]);
+    s.wait(30);
+    let from = s.frames.len();
+    s.step(&[(a, action(0, 0, false))]);
+    s.wait(80);
+    let lost = loss_of_control(&s, b, from + 6);
+    assert_eq!(lost[0].0, Shown::Knocked(Knock::Forward), "{lost:?}");
+}
+
+#[test]
+fn a_stunned_player_sliding_off_the_edge_flies_again() {
+    // How far from the edge the target must stand to land just short of it.
+    let found = (60..260).step_by(5).any(|short| {
+        let mut s = Script::new(2, 1);
+        let order = s.left_to_right();
+        let (a, b) = (order[0], order[1]);
+        let edge = units_to_px(s.game.platform_view().right);
+        s.walk_to(b, edge - f64::from(short));
+        s.wait(30);
+        s.walk_to(a, s.x(b) - 70.0);
+        s.wait(30);
+        let from = s.frames.len();
+        s.step(&[(a, action(0, 0, false))]);
+        s.wait(60);
+        let Some(hit) =
+            (from..s.frames.len()).find(|&i| s.frames[i].players[b].1.knocked_left == 18)
+        else {
+            return false;
+        };
+        let lost = loss_of_control(&s, b, hit);
+        lost.windows(2)
+            .any(|w| w[0].0 == Shown::Stunned && matches!(w[1].0, Shown::Knocked(_)))
+    });
+    assert!(found);
 }
 
 /// `a` jumps over `b` and strikes down on its way down; `b` may jump just before the hit.
@@ -604,45 +650,116 @@ fn the_kick_down_stays_a_kick_on_a_running_player() {
     assert_eq!(fist.expect("a disc").at, running.legs[1][2]);
 }
 
-/// `slot` walks off the left edge and comes back to the ledge. `strike_at`: frame where it
-/// presses Action. Returns the frame of the grab.
-fn grab(strike_at: Option<usize>) -> (Script, usize, usize) {
+#[test]
+fn a_strike_down_landing_in_a_run_stays_a_kick() {
     let mut s = Script::new(2, 1);
     let a = s.left_to_right()[0];
+    s.wait(5);
+    for i in 0..60 {
+        let mut mine = input(1, 0);
+        mine.jump = if i == 0 { PRESS } else { HELD };
+        if i == 38 {
+            mine.direction = input(1, 1).direction;
+            mine.action = PRESS;
+        }
+        s.step(&[(a, mine)]);
+    }
+    let running: Vec<usize> = (0..s.frames.len())
+        .filter(|&i| {
+            let (v, c) = &s.frames[i].players[a];
+            v.pose == Pose::Run
+                && shown(c, v, s.frames[i].step, false) == Shown::Active(Strike::Down)
+        })
+        .collect();
+    assert!(!running.is_empty());
+    for i in running {
+        let (sk, fist) = skeleton_at(&s, a, i);
+        assert_eq!(fist.expect("a disc").at, sk.legs[1][2]);
+        // Same kicking leg as standing, not the run cycle.
+        let c = contender(ContenderAction::Active, Strike::Down);
+        let facing = s.frames[i].players[a].0.facing;
+        let standing = drawn(&c, &view(Pose::Idle, facing), 0.0).0;
+        let (got, want) = (sk.legs[1][2], standing.legs[1][2]);
+        assert!(
+            (got.x - want.x).hypot(got.y - want.y) < 3.0,
+            "{got:?} {want:?}"
+        );
+    }
+}
+
+#[test]
+fn a_parry_of_a_running_player_is_not_held_afterwards() {
+    let (mut s, a, b) = duel();
+    let from = s.frames.len();
+    for i in 0..20 {
+        let mut mine = input(0, 0);
+        if i == 0 {
+            mine.action = PRESS;
+        }
+        let mut theirs = input(-1, 0);
+        if i == 3 {
+            theirs.parry = PRESS;
+        }
+        s.step(&[(a, mine), (b, theirs)]);
+    }
+    let hit = from + 6;
+    assert_eq!(s.frames[hit].players[b].1.parried_at, s.frames[hit].step);
+    assert_eq!(s.frames[hit].players[b].0.pose, Pose::Run);
+    let states = timeline(&s, b, from + 3);
+    assert_eq!(runs(&states), [(Shown::Parry, 3), (Shown::Kit, 14)]);
+}
+
+/// `a` walks off the left edge and comes back to the ledge, `b` standing near that edge.
+/// `presses`: at which frames `a` and `b` press what. Returns the frame of the grab.
+fn grab(presses: &[(usize, bool, StepInput)]) -> (Script, usize, usize, usize) {
+    let mut s = Script::new(2, 1);
+    let order = s.left_to_right();
+    let (a, b) = (order[0], order[1]);
     let edge = units_to_px(s.game.platform_view().left);
+    s.walk_to(b, edge + 45.0);
+    s.wait(30);
     s.walk_to(a, edge - 30.0);
     let mut back = false;
+    let mut grabbed = None;
     for _ in 0..90 {
         back |= s.game.player_view(a).pos.y > s.game.platform_view().top;
-        let h = if !back || s.x(a) > edge - 22.0 {
-            if back { -1 } else { 0 }
+        let h = if !back {
+            0
+        } else if s.x(a) > edge - 22.0 {
+            -1
         } else {
             1
         };
-        let mut i = input(h, 0);
-        if strike_at == Some(s.frames.len()) {
-            i.action = PRESS;
+        let mut mine = input(h, 0);
+        let mut theirs = input(0, 0);
+        for &(frame, of_a, pressed) in presses {
+            if frame == s.frames.len() {
+                let i = if of_a { &mut mine } else { &mut theirs };
+                i.action = pressed.action;
+                i.parry = pressed.parry;
+            }
         }
-        s.step(&[(a, i)]);
+        s.step(&[(a, mine), (b, theirs)]);
         if s.game.contender_view(a).ledge_side != LedgeSide::None {
+            grabbed = Some(s.frames.len() - 1);
             break;
         }
     }
-    let at = s.frames.len() - 1;
+    let at = grabbed.expect("a grab");
     assert_eq!(s.frames[at].players[a].1.ledge_side, LedgeSide::Left);
-    (s, a, at)
+    (s, a, b, at)
 }
 
 #[test]
 fn a_hanging_player_is_drawn_on_the_ledge_and_its_live_strike_is_seen() {
-    let (mut s, a, at) = grab(None);
+    let (mut s, a, _, at) = grab(&[]);
     s.wait(5);
     assert_eq!(
         runs(&timeline(&s, a, at)),
         [(Shown::Hang(LedgeSide::Left), 6)]
     );
     // Pressed just before the grab: the 4 active steps are drawn while hanging.
-    let (mut s, a, again) = grab(Some(at - 7));
+    let (mut s, a, _, again) = grab(&[(at - 7, true, action(0, 0, false))]);
     assert_eq!(again, at);
     s.wait(12);
     let n = Strike::Normal;
@@ -654,6 +771,28 @@ fn a_hanging_player_is_drawn_on_the_ledge_and_its_live_strike_is_seen() {
         states.last().expect("states").0,
         Shown::Hang(LedgeSide::Left)
     );
+}
+
+#[test]
+fn a_hanging_player_is_drawn_parrying_while_its_window_is_open() {
+    let at = grab(&[]).3;
+    // Parry pressed just before the grab, nobody strikes: the rest of the window is drawn.
+    let (mut s, a, _, again) = grab(&[(at - 2, true, parry())]);
+    assert_eq!(again, at);
+    s.wait(12);
+    let guard = Shown::HangParry(LedgeSide::Left);
+    let hang = Shown::Hang(LedgeSide::Left);
+    assert_eq!(runs(&timeline(&s, a, at)), [(guard, 5), (hang, 8)]);
+    // The neighbour strikes: parried while hanging, the guard drops with the window.
+    let (mut s, a, b, _) = grab(&[
+        (at - 4, false, action(0, 0, false)),
+        (at - 2, true, parry()),
+    ]);
+    s.wait(12);
+    let hit = at + 2;
+    assert_eq!(s.frames[hit].players[a].1.parried_at, s.frames[hit].step);
+    assert_eq!(runs(&timeline(&s, a, at)), [(guard, 2), (hang, 11)]);
+    assert!(s.frames[hit].players[b].1.knocked_left > 0);
 }
 
 #[test]

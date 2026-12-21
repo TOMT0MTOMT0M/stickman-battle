@@ -56,6 +56,8 @@ pub enum Shown {
     Hang(LedgeSide),
     /// Accroché pendant les pas actifs de son coup : le coup se voit, une main tient le rebord.
     HangStrike(LedgeSide, Strike),
+    /// Accroché pendant la fenêtre d'une parade commencée avant : un bras pare, une main tient.
+    HangParry(LedgeSide),
 }
 
 /// Comment un joueur projeté vole, par rapport à son regard.
@@ -99,7 +101,11 @@ pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown 
         };
     }
     if ledge != LedgeSide::None {
-        return Shown::Hang(ledge);
+        return if !over && c.action == ContenderAction::Parry {
+            Shown::HangParry(ledge)
+        } else {
+            Shown::Hang(ledge)
+        };
     }
     if over {
         return Shown::Kit;
@@ -109,7 +115,9 @@ pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown 
     }
     match c.action {
         ContenderAction::Neutral => {
+            // Un joueur qui bouge ne doit pas avoir l'air de parer encore.
             let parried = c.parried_at != 0
+                && matches!(v.pose, Pose::Idle | Pose::Land)
                 && step
                     .checked_sub(c.parried_at)
                     .is_some_and(|age| age < PARRY_HOLD);
@@ -130,9 +138,18 @@ pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown 
 pub fn drawn_right(shown: Shown, v: &PlayerView, a: &Anim) -> bool {
     match shown {
         Shown::Kit => a.right,
-        Shown::Hang(side) | Shown::HangStrike(side, _) => side == LedgeSide::Left,
+        Shown::Hang(side) | Shown::HangStrike(side, _) | Shown::HangParry(side) => {
+            side == LedgeSide::Left
+        }
         _ => v.facing == Facing::Right,
     }
+}
+
+fn is_hanging(shown: Shown) -> bool {
+    matches!(
+        shown,
+        Shown::Hang(_) | Shown::HangStrike(..) | Shown::HangParry(_)
+    )
 }
 
 /// Force de la charge, de 0 à 1.
@@ -377,6 +394,14 @@ fn rig_of(
     let key = match shown {
         Shown::Kit => return None,
         Shown::Hang(_) => hang_key(ledge_y),
+        // La pose d'accroche, un bras dressé au-dessus du rebord ; l'autre main le tient. La
+        // garde de la parade debout se confondrait ici avec le bras qui tient (H).
+        Shown::HangParry(_) => {
+            let mut key = hang_key(ledge_y);
+            key.hands = [key.hands[1], q(9.0, -28.0)];
+            key.elbows = [key.elbows[1], 1.0];
+            key
+        }
         // La pose d'accroche, avec le membre qui frappe pris au coup ; l'autre main tient le
         // rebord.
         Shown::HangStrike(_, strike) => {
@@ -405,7 +430,7 @@ fn rig_of(
         feet: key.feet,
         elbows: key.elbows,
     };
-    let hanging = matches!(shown, Shown::Hang(_) | Shown::HangStrike(..));
+    let hanging = is_hanging(shown);
     if hanging {
         r.head_lean = -0.15;
     }
@@ -520,7 +545,7 @@ pub(crate) fn compose_raw(
         let (sk, _) = anim_kit::compose(kit, rig, None, a, None, false, step);
         return (sk, None);
     };
-    let squash = if matches!(shown, Shown::Hang(_) | Shown::HangStrike(..)) {
+    let squash = if is_hanging(shown) {
         0.0
     } else {
         skeleton::squash_with(a, &shape)
