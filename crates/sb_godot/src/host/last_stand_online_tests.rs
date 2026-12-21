@@ -407,3 +407,18 @@ fn an_online_last_stand_is_saved_then_played_back_after_a_departure() {
     assert_eq!(host.game_id(), Some(sb_replay::LAST_STAND_GAME_ID));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// Spec 008, critère 29, à Last Stand : le menu ouvert ne met pas la partie en ligne en pause, ni
+// chez celui qui l'ouvre, ni chez les autres.
+#[test]
+fn an_open_menu_never_pauses_an_online_last_stand() {
+    let _alone = alone();
+    let mut room = room(3, 2);
+    room.synchronize();
+    room.hosts[0].set_menu_open(true);
+    assert!(!room.hosts[0].can_pause() && !room.hosts[0].is_paused());
+    room.play_to(120, &mut |_, _| StepInput::default());
+    for host in &room.hosts {
+        assert_eq!(host.online_status(), Some(OnlineStatus::Running));
+    }
+}
