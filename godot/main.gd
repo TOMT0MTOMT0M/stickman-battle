@@ -801,8 +801,9 @@ func _draw() -> void:
 			draw_rect(band, last_stand["band_color"])
 	_drawn_pose.resize(_sim.player_count())
 	for slot in _sim.player_count():
-		# Un joueur éliminé du Last Stand n'est plus dessiné.
+		# Un joueur éliminé du Last Stand n'est plus dessiné : il éclate en traits.
 		if not _sim.player_drawn(slot):
+			StickmanDraw.draw_burst(self, _sim.player_burst(slot), _sim.slot_color(slot))
 			_drawn_pose[slot] = -1
 			continue
 		# Pose et taille de boîte du dernier pas, position interpolée (critère 38) : tout est lu
@@ -822,6 +823,7 @@ func _draw() -> void:
 		blade_color.a *= alpha
 		StickmanDraw.draw_skeleton(self, skeleton, body_color, far_color)
 		StickmanDraw.draw_blade(self, skeleton, blade_color)
+		StickmanDraw.draw_fist(self, skeleton, body_color)
 		StickmanDraw.draw_wall_dust(self, _sim.player_wall_dust(slot))
 		StickmanDraw.draw_touch_bar(self, _sim.player_touch_bar(slot), _sim.slot_color(slot),
 				TOUCH_LOST)

@@ -699,3 +699,21 @@ Points que ni la spec 006, ni les ADR 0011 et 0014 ne tranchent, codés dans `cr
 - **F6 après une partie en ligne** : refusé pendant la partie, permis dès qu'un départ l'a arrêtée. Le jeu local reprend après la relecture.
 - **Tests Godot dans la CI** : `room_udp_test.gd` (3 hôtes, refus) et `room_udp_8_test.gd` (8 hôtes à Last Stand, relevés, F5, `replay-check`, F6) passent dans `godot-smoke.sh`, quelques secondes chacun.
 - **Attente dans le relevé (ADR 0016)** : deux lignes de plus, comptées par la boucle du pont et non par la session, qui ne voit que les appels à `advance` : `skipped_steps` (pas dus passés sur conseil de GGRS) et `dropped_steps` (pas dus de l'image abandonnés après un appel bloqué, sans cet appel). Un relevé d'avant n'a pas ces lignes : leur absence veut dire « non mesuré », pas 0. La formule de G1 dans l'ADR 0016 (`blocked_calls` seul) ne change pas ici : à revoir avant la soirée. Reste hors du relevé : le temps que l'horloge jette au-delà de 5 pas par image, quand une machine rame.
+
+## 21 décembre 2026 : Last Stand, tâches 18 et 19 (poses), points codés au plus simple (H)
+
+Points que ni la spec 006, ni le guide de style, ni l'ADR 0019 ne tranchent, codés dans `crates/sb_godot/src/last_stand_poses.rs` et `godot/` :
+
+- **Priorité** : éliminé ; puis les pas actifs du coup (un coup qui peut encore toucher se voit, même paré ou accroché) ; puis accroché ; puis perte de contrôle ; puis l'action en cours. La manche finie, plus de pose de coup, de charge, de parade ni de projeté : pose générale.
+- **Disque au bout du membre** : un disque de la couleur du joueur au poing (au pied pour le coup vers le bas) pendant le coup actif, et au poing pendant la charge. Il grossit avec la charge (rayon 2,5 à 5 px), le corps descend et le bras recule ; à pleine charge, il tremble de 0,7 px.
+- **Charge** : la hauteur du poing tiré dit le coup qui vient (bas derrière : haut ; levé derrière : bas ; entre les deux : normal). La force plafonne à l'écran à 36 pas tenus, comme le guide.
+- **Portée non dessinée** : le dessin reste dans la boîte (28 px, plus 6 px de bras). Rien ne montre les 90 px du coup ni les bandes de 48 px (question pour Hugo).
+- **Préparation** : elle s'installe en 3 pas depuis la pose du kit, comme au Sabre. La récupération se tient jusqu'au bout, sans fondu vers le neutre.
+- **En course**, les jambes continuent leur cycle sous le coup et la charge, sauf le coup de pied vers le bas ; **en glissade**, seuls les bras changent.
+- **Projeté** : en l'air, le dessin garde le regard du joueur (il ne se retourne pas), corps arqué s'il part le dos devant, poitrine devant s'il a été touché dans le dos, bras et jambes en l'air s'il est envoyé droit vers le bas. Au sol, tant que dure la perte de contrôle : sonné, à genoux, bras ballants (distinct de la parade ratée).
+- **Parade réussie** : la vue repasse au neutre au pas même de la parade ; la pose reste jusqu'à 8 pas lus sur `parried_at`, tant que le joueur n'a rien d'autre à montrer et que sa pose du kit est à l'arrêt ou à l'atterrissage (`Idle`, `Land`). Un joueur qui court, saute, glisse au mur ou pend au rebord n'a donc pas les bras en parade après coup : parée au contact dans ces cas, elle ne se voit pas.
+- **Parade d'un accroché** : tant que la fenêtre d'une parade commencée avant l'accroche est ouverte, une main tient le rebord et l'autre bras pare.
+- **Coup d'un accroché** : une main tient le rebord, l'autre (ou le pied) frappe, avec le disque.
+- **Accroche** : la main va à l'angle de la plateforme. Quand le joueur s'est accroché bas (dessus de la plateforme jusqu'à 144 px au-dessus des pieds, soit 48 px au-dessus de la tête), la main s'arrête au plus haut que la boîte permet (101 px) : passé 117 px (l'épaisseur de 16 px en plus), elle est **sous** la plateforme, dans le vide, sans la toucher. Le bras ne s'allonge pas hors de la boîte (question pour Hugo).
+- **Éclatement** : 30 pas (500 ms), effacement sur les 12 derniers ; 11 morceaux (tête, cou, torse, bras et jambes en deux). Le corps étant sous le cadre, la gerbe part du bord bas, à sa verticale (à 90 px au moins des côtés), et remonte dans la marge. Calculé depuis `eliminated_at` seul : un rollback qui annule l'élimination l'efface.
+- **Pas de flash blanc ni de son** à la touche ou à l'élimination : hors de ces tâches.
