@@ -88,16 +88,18 @@ bash scripts/dev/playtest-reports.sh docs/playtests/AAAA-MM-JJ-soiree-8/partie-2
 
 | # | Grandeur | Colonne du tableau, ou à la main |
 |---|---|---|
-| G1 | Part d'appels en attente | `attente%` |
+| G1 | Part d'attente : appels bloqués, pas sautés sur conseil de GGRS, pas abandonnés | `attente%` (« * » : ancien relevé, attente sous-estimée) ; `sautés%` : la part sautée seule |
 | G2 | Plus longue pause | `pause_ms` |
-| G3 | Pauses signalées (1 s de silence d'un pair) | `pauses` |
+| G3 | Pauses signalées (1 s de silence d'un pair) | `pauses` ; les accrocs visibles par manche : à la main |
 | G4 | Pas rejoués, profondeur | `rejoués/s`, `prof.` |
-| G5 | Pire ping | `ping_max` (« ? » : jamais mesuré) |
+| G5 | Ping | `ping_fin` : médiane des derniers pings vers les autres ; `ping_max` : le pire pic ; `mesurés` : pairs au ping mesuré. « ? » : jamais mesuré. « 0? » : seulement des 0, donc pas encore mesuré entre PC distants |
 | G6 | Débit envoyé, sans en-têtes | `Kio/s` |
 | G7 | Désynchronisations | À la main : partie, pas |
 | G8 | Parties arrêtées par un départ | À la main : partie, pas, voulu ou subi |
 | G9 | Lancements | À la main : secondes, essais ratés |
 | G10 | Réponses aux questions | À la main |
+
+Un relevé marqué « * » ne sert pas à juger S2 : son attente réelle peut être plus haute. Tout le monde doit donc jouer avec un build qui écrit `skipped_steps` et `dropped_steps`.
 
 Pour vérifier une partie : les replays des 8 machines passent `cargo run -p sb_replay --bin replay-check -- <fichier>` et donnent le même classement.
 
@@ -107,12 +109,19 @@ Pour vérifier une partie : les replays des 8 machines passent `cargo run -p sb_
 
 « Compté » : les parties 2 à 6. Un joueur à plus de 150 ms de ping n'est pas compté pour juger le lag, il est seulement averti (Hugo, réponse 25). Mais son retard fait attendre les 7 autres : sa partie est notée à part, pas mélangée aux autres.
 
+**Qui est à plus de 150 ms ?** Le relevé ne garde, par lien, que le dernier ping et le plus grand, sans moyenne. Règle proposée (H) :
+
+1. Un `ping_max` au-dessus de 150 ms ne suffit jamais : un seul pic le fait monter.
+2. Un joueur est hors périmètre si son `ping_fin` dépasse 150 ms dans au moins 2 parties comptées, **et** si les relevés des autres le confirment (leur `last_ping_ms` vers sa place). Son retard se voit sur presque tous ses liens ; chez les autres, il n'apparaît que sur un lien, et leur `ping_fin` reste bas.
+3. `ping_max` haut et `ping_fin` bas : pic passager. Le joueur reste compté, le pic est noté.
+4. « ? » ou « 0? » : ping inconnu, pas bon. On le lit de l'autre bout du lien. S'il y manque aussi, le joueur reste compté et on écrit « ping inconnu ».
+
 | # | Seuil | Tient | Pèse pour le plan B | Repère en mémoire (21/12) |
 |---|---|---|---|---|
 | S1 | Désynchronisation | 0 | C'est un bogue : on corrige, on refait la soirée | 0 |
-| S2 | Attente, par machine, tous pings sous 150 ms | 1 % au plus | plus de 5 % | « bon » 0 %, « moyen » 0,5 % (1,5 % au pire tirage), « mauvais » 14 % |
-| S3 | Accrocs visibles (pause de 1 s ou plus) | 1 au plus par manche | plus de 1 par manche | aucune ; plus longue attente : « moyen » 0,2 s, « mauvais » 0,6 s |
-| S4 | Ping | 150 ms au plus | — (périmètre de S2 et S3) | profils à environ 67, 133 et 233 ms |
+| S2 | Attente, par machine, joueurs dans le périmètre | 1 % au plus | plus de 5 % | Comme en jeu (conseil de GGRS suivi, une machine partie en retard) : « bon » 0,6 %, « moyen » 1,0 % (2,6 % au pire tirage), « mauvais » 14,5 % |
+| S3 | Accrocs visibles, comptés par la personne qui note | 1 au plus par manche | plus de 1 par manche | Plus longue attente, médiane de 20 tirages (pire) : « bon » 0,3 s (0,3), « moyen » 0,6 s (1,2), « mauvais » 1,0 s (2,1) |
+| S4 | Ping habituel (règle ci-dessus) | 150 ms au plus | — (périmètre de S2 et S3) | « bon » 67 à 100 ms (83 en moyenne), « moyen » 133 à 200 (167), « mauvais » 233 à 333 (283) |
 | S5 | Joueurs qui citent du lag | 0 ou 1 sur 8, et personne ne dit « c'est du hasard » | **2 ou plus : pas jouable** | — |
 | S6 | Coût d'un rollback complet | sous 2 ms | au-dessus | 13 µs en release, 0,15 ms en debug (la version de la soirée) |
 | S7 | Débit envoyé par machine | 64 Kio/s au plus | Surveillance seulement | 43 à 57 Kio/s, sans en-têtes |
@@ -121,7 +130,11 @@ Pour vérifier une partie : les replays des 8 machines passent `cargo run -p sb_
 
 Les repères viennent de `group_measures.rs` et `rollback_cost.rs` : réseau simulé, un seul PC, entrées d'un pilote. Ils servent à comparer, pas à juger.
 
-Entre 1 % et 5 % d'attente, S2 ne tranche pas : ce sont S3 et S5 qui parlent.
+« Moyen » est au-dessus de 150 ms en moyenne : pour des joueurs dans le périmètre, le bon repère est entre « bon » et « moyen ».
+
+S3 : Hugo a fixé « 1 accroc visible par manche », pas sa durée. La seconde vient du signal d'interruption, quand le jeu affiche qu'il attend un joueur (ADR 0010). Le relevé ne compte pas les accrocs : `pause_ms` ne donne que le plus long de la partie. La personne qui note écrit donc chaque accroc qu'on lui signale, même plus court, avec l'heure et la place.
+
+**Ce que les repères ne montrent pas** : les pertes y sont indépendantes, sans rafales ; les 56 liens sont identiques, jamais un seul mauvais ; les horloges ne dérivent pas ; la CI ne vérifie qu'un tirage par profil. Refaire les 20 tirages : `cargo test --release -p sb_net --test group_measures over_20_draws -- --ignored --nocapture`.
 
 ### Grille de décision
 
@@ -131,9 +144,10 @@ D'abord, la soirée est-elle valable ? Au moins 3 parties comptées à 8, les 8 
 |---|---|
 | S1 raté | Ni l'un ni l'autre. Les replays servent à trouver le bogue, puis nouvelle soirée |
 | S2, S3 et S5 tiennent | **Rester en rollback.** Reste la question du départ : bot (tâche 25), donc copie corrigée de GGRS ou plan B |
-| S5 raté, S2 et S3 tiennent | La gêne vient des corrections, pas des attentes. Lire `rejoués/s` des joueurs concernés ; d'abord le lissage à l'écran, puis un délai d'entrée de 3 images. Le plan B n'enlève pas ces corrections |
-| S2 ou S3 raté, un seul joueur en cause | Refaire 2 manches sans lui. Si tout tient : le lien de ce joueur est le problème, et le rollback fait payer tout le groupe. Argument pour le plan B, pas une décision |
-| S2 ou S3 raté, plusieurs joueurs en cause | D'abord d'autres réglages (Hugo, réponse 31) : prédiction plus longue ou délai de 3 images, puis une soirée courte. Encore raté : **plan B**, pour ce jeu seulement (Hugo, réponse 30) |
+| S2 entre 1 % et 5 % sur une machine | S2 ne tranche pas : S3 et S5 parlent. S'ils tiennent : rester en rollback, et essayer un réglage. Si S3 rate : lignes « S3 raté ». Si S5 rate : ligne suivante |
+| S5 raté seul (S2 et S3 tiennent) | Pas jouable en l'état (Hugo, réponse 23). La gêne vient des corrections, pas des attentes. Lire `rejoués/s` des joueurs concernés ; d'abord le lissage à l'écran, puis un délai d'entrée de 3 images, puis une soirée courte. Encore raté : Hugo et Tom décident du plan B, en sachant qu'il n'enlève pas ces corrections |
+| S2 (plus de 5 %) ou S3 raté, un seul joueur en cause | Refaire 2 manches sans lui. Si tout tient : le lien de ce joueur est le problème, et le rollback fait payer tout le groupe. Argument pour le plan B, pas une décision |
+| S2 (plus de 5 %) ou S3 raté, plusieurs joueurs en cause | D'abord d'autres réglages (Hugo, réponse 31) : prédiction plus longue ou délai de 3 images, puis une soirée courte. Encore raté : **plan B**, pour ce jeu seulement (Hugo, réponse 30) |
 | S9 raté souvent | Le maillage de 28 liens ne se monte pas : argument direct pour l'étoile du plan B |
 
 Hugo et Tom décident ensemble. La décision s'écrit dans `docs/decisions-jour.md` et dans l'ADR 0016.
@@ -142,16 +156,16 @@ Hugo et Tom décident ensemble. La décision s'écrit dans `docs/decisions-jour.
 
 ### Parties
 
-| Partie | Heure | Synchro (s) | Essais ratés | Fin (normale, départ, désynchro) | Pas | Pire attente % (place) | Pire pause ms (place) | Pire ping (place) | Pire débit Kio/s | Remarques |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 1 (échauffement) | | | | | | | | | | |
-| 2 | | | | | | | | | | |
-| 3 | | | | | | | | | | |
-| 4 | | | | | | | | | | |
-| 5 | | | | | | | | | | |
-| 6 | | | | | | | | | | |
-| 7 (départ voulu) | | | | | | | | | | |
-| 8 (éliminé qui part) | | | | | | | | | | |
+| Partie | Heure | Synchro (s) | Essais ratés | Fin (normale, départ, désynchro) | Pas | Pire attente % (place) | Pire pause ms (place) | Pires `ping_fin` et `ping_max` (place) | Pire débit Kio/s | Accrocs visibles | Remarques |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 (échauffement) | | | | | | | | | | | |
+| 2 | | | | | | | | | | | |
+| 3 | | | | | | | | | | | |
+| 4 | | | | | | | | | | | |
+| 5 | | | | | | | | | | | |
+| 6 | | | | | | | | | | | |
+| 7 (départ voulu) | | | | | | | | | | | |
+| 8 (éliminé qui part) | | | | | | | | | | | |
 
 ### Joueurs
 

@@ -690,11 +690,14 @@ Une manche entière de Last Stand tient sous rollback à 3, 5 et 8 joueurs, en m
 
 | Mesure | Bon | Moyen | Mauvais | Limite |
 |---|---|---|---|---|
-| Fenêtre pleine, pire machine, médiane de 20 tirages du réseau (min à max) | 0,01 % (0 à 0,05) | 0,6 % (0,4 à 1,5) | 14 % (13,9 à 16,2) | 1 %, 5 %, aucune |
-| La même, tirage du test, 12 exécutions | 0 % | 0,47 % | 14,5 % (14,3 à 14,6) | 1 %, 5 %, aucune |
+| Ping calculé (moyenne) | 67 à 100 ms (83) | 133 à 200 ms (167) | 233 à 333 ms (283) | 150 ms (Hugo) |
+| Attente, pire machine, médiane de 20 tirages du réseau (min à max) | 0,02 % (0 à 0,05) | 0,6 % (0,4 à 1,9) | 14 % (13,7 à 15,5) | 1 %, 5 %, aucune |
+| La même comme en jeu : conseil de GGRS suivi, une machine partie 20 images après | 0,6 % (0,5 à 0,7) | 1,0 % (0,7 à 2,6) | 14,5 % (14,1 à 16,0) | 1 %, 5 %, aucune |
+| Sans conseil, tirage du test, 12 exécutions | 0 % | 0,47 % | 14,5 % (14,3 à 14,6) | 1 %, 5 %, aucune |
 | Pas rejoués par seconde, moyenne des 8 (pire machine) | 44 (95) | 140 (192) | 239 (245) | aucune |
 | Profondeur maximale de rollback | 6 | 7 | 7 | 8 (fenêtre) |
-| Plus longue attente, au rythme réel | 0 | 0,2 s | 0,6 s | aucune |
+| Plus longue attente, au rythme réel, un tirage, sans conseil | 0 | 0,2 s | 0,6 s | aucune |
+| Plus longue attente comme en jeu, médiane de 20 tirages (max) | 0,3 s (0,3) | 0,6 s (1,2) | 1,0 s (2,1) | aucune |
 | Débit envoyé, pire machine, au rythme réel, sans en-têtes | 44 ko/s | 51 ko/s | 58 ko/s | 65,5 ko/s (64 Kio/s) |
 
 | Coût à 8, médiane de 30 exécutions (min à max) | Release | Limite |
@@ -703,6 +706,8 @@ Une manche entière de Last Stand tient sous rollback à 3, 5 et 8 joueurs, en m
 | Image sans rollback | 1,7 µs (1,5 à 2,3) | 2 ms |
 
 Mesures dérangées : d'autres compilations tournaient sur le PC (charge de 30 à 100 %). Les durées sont donc plutôt gonflées ; les comptes ne dépendent presque pas de la charge.
+
+**Corrigé après relecture** : le ping des profils est une plage, car la gigue ne fait qu'ajouter. « Moyen » dépasse 150 ms en moyenne. Limites des mesures : pertes sans rafales, 56 liens identiques, pas de dérive d'horloge, un tirage par profil en CI (détail dans l'ADR 0016).
 
 **À savoir** : avec les en-têtes UDP (calcul, environ 940 messages par seconde), les trois profils passent les 64 Kio/s (environ 69, 75 et 82 Kio/s). La limite se juge aujourd'hui sans en-têtes (T5).
 
@@ -715,6 +720,10 @@ Mesures dérangées : d'autres compilations tournaient sur le PC (charge de 30 �
 | Maillages joués | 3 à 3 joueurs, 2 à 5, 1 à 8 : un seul maillage à 3 joueurs ne rejoue la fin de manche qu'une à quatre fois | Un seul maillage, test moins sûr |
 | Conducteur des tests de groupe | Quand tout attend la relance de GGRS (200 ms), il dort une image par tour au lieu de 1 ms : l'attente compte 12 appels comme en jeu, au lieu de 200. Limites inchangées | Garder 1 ms : 2 tirages sur 12 du profil « moyen » dépassaient 5 % pour cette seule raison |
 | Mesure au rythme réel | Test ignoré par défaut (plus d'une minute), à lancer à la main avant la soirée | Le lancer en CI |
+| Part d'attente (G1) | Appels bloqués, pas sautés sur conseil de GGRS et pas abandonnés, sur ce total plus les pas nouveaux. Un ancien relevé est marqué « * » | Garder les appels bloqués seuls : attente sous-estimée |
+| Joueur hors périmètre (S4) | `ping_fin` au-dessus de 150 ms dans au moins 2 parties comptées, confirmé par les relevés des autres ; un pic seul ne suffit pas | Ajouter un ping moyen au relevé |
+| S2 entre 1 % et 5 %, et S5 raté seul | S3 et S5 tranchent le premier ; le second se traite par les réglages, puis une soirée courte, avant de parler du plan B | À fixer par Tom et Hugo |
+| Coupure d'un joueur en test | Liens à 5 % de perte, 100 à 133 ms à sens unique ; instant choisi pour que des corrections arrivent après la coupure, et test raté si aucun rollback ne la traverse | Liens sans perte |
 | Limite de 2 ms | Sur la médiane, en release seulement ; 10e et 90e centiles affichés | Limite sur le 90e centile : instable en CI |
 | Soirée à 8 (`docs/playtests/soiree-8-last-stand.md`) | Valable avec au moins 3 parties comptées, les 8 relevés et 8 réponses écrites ; ordre des réglages à essayer avant le plan B ; question sur le lag posée en dernier | À fixer par Tom et Hugo |
 | Lecture des relevés | `scripts/dev/playtest-reports.sh`, un tableau de G1 à G6 | Lire les fichiers à la main |
