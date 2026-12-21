@@ -5,8 +5,8 @@
 //! (affichage seulement) ; la simulation, elle, n'en a aucun.
 
 use sb_sim::{
-    FighterView, MatchPhase, MatchView, PlayerView, Pose, Rect, STEPS_PER_SECOND, UNITS_PER_PIXEL,
-    Vec2, WallsView,
+    FighterAction, FighterView, MatchPhase, MatchView, PlayerView, Pose, Rect, STEPS_PER_SECOND,
+    UNITS_PER_PIXEL, Vec2, WallsView,
 };
 
 /// Zoom d'affichage de l'ADR 0003 : le stickman de 96 px de simulation mesure 130 px à l'écran.
@@ -203,14 +203,53 @@ pub fn refusal_sound_due(mark: &mut u32, refused_at: u32) -> bool {
     }
 }
 
-/// Numéro de pas du saut neuf du joueur : `pose_since` tant que la pose est `Jump`, `DoubleJump`
-/// ou `WallJump`, 0 sinon (pas d'événement). Un saut en glissade (pose `Slide`) n'a pas de pose
-/// de saut : il n'a pas de son.
+/// Numéro de pas du saut neuf du joueur : `pose_since` tant que la pose est `Jump`, 0 sinon. Le
+/// double saut et le saut mural ont chacun leur son (`double_jump_signal`, `wall_jump_signal`).
+/// Un saut en glissade (pose `Slide`) n'a pas de pose de saut : il n'a pas de son.
 pub fn jump_signal(v: &PlayerView) -> u32 {
-    match v.pose {
-        Pose::Jump | Pose::DoubleJump | Pose::WallJump => v.pose_since,
-        _ => 0,
+    pose_signal(v, Pose::Jump)
+}
+
+/// Numéro de pas du double saut : `pose_since` tant que la pose est `DoubleJump`, 0 sinon.
+pub fn double_jump_signal(v: &PlayerView) -> u32 {
+    pose_signal(v, Pose::DoubleJump)
+}
+
+/// Numéro de pas du saut mural : `pose_since` tant que la pose est `WallJump`, 0 sinon.
+pub fn wall_jump_signal(v: &PlayerView) -> u32 {
+    pose_signal(v, Pose::WallJump)
+}
+
+/// Numéro de pas du début d'une glissade : `pose_since` tant que la pose est `Slide`, 0 sinon.
+pub fn slide_signal(v: &PlayerView) -> u32 {
+    pose_signal(v, Pose::Slide)
+}
+
+fn pose_signal(v: &PlayerView, pose: Pose) -> u32 {
+    if v.pose == pose { v.pose_since } else { 0 }
+}
+
+/// Âge de la pose de course (en pas) auquel un pied touche le sol pour la première fois : le pied
+/// arrière passe sous la hanche au quart du cycle de `skeleton::RUN_CYCLE_STEPS`.
+pub const FOOTSTEP_FIRST_AGE: u32 = crate::skeleton::RUN_CYCLE_STEPS / 4;
+/// Pas entre deux contacts de pied : un demi-cycle (un pied, puis l'autre).
+pub const FOOTSTEP_PERIOD: u32 = crate::skeleton::RUN_CYCLE_STEPS / 2;
+
+/// Numéro de pas du dernier contact de pied de la course en cours (0 : aucun). `step` est le pas
+/// affiché. Les contacts tombent à l'âge 6, 18, 30... de la pose `Run`, comme le dessin du cycle
+/// (`skeleton::pose_rig`) : le son est celui du pied qui se pose à l'écran. Le numéro ne dépend
+/// que de `pose_since` : le même contact garde le même numéro tant que la course dure, et une
+/// course interrompue puis reprise repart d'un `pose_since` neuf.
+pub fn footstep_signal(v: &PlayerView, step: u32) -> u32 {
+    if v.pose != Pose::Run {
+        return 0;
     }
+    let age = step.saturating_sub(v.pose_since);
+    if age < FOOTSTEP_FIRST_AGE {
+        return 0;
+    }
+    let contacts = (age - FOOTSTEP_FIRST_AGE) / FOOTSTEP_PERIOD;
+    v.pose_since + FOOTSTEP_FIRST_AGE + contacts * FOOTSTEP_PERIOD
 }
 
 /// Numéro de pas du dash en cours : `pose_since` tant que la pose est `Dash`, 0 sinon. Un dash
@@ -243,6 +282,36 @@ pub fn elimination_signal(f: &FighterView, m: &MatchView) -> u32 {
     }
 }
 
+/// Numéro de pas du début d'un coup de sabre : `action_since` tant que l'action est `Active`
+/// (la lame sort), 0 sinon.
+pub fn attack_signal(f: &FighterView) -> u32 {
+    action_signal(f, FighterAction::Active)
+}
+
+/// Numéro de pas d'une parade dans le vide : `action_since` tant que l'action est `ParryMissed`.
+pub fn parry_missed_signal(f: &FighterView) -> u32 {
+    action_signal(f, FighterAction::ParryMissed)
+}
+
+/// Numéro de pas du début de l'étourdissement : `action_since` tant que l'action est `Stunned`.
+pub fn stunned_signal(f: &FighterView) -> u32 {
+    action_signal(f, FighterAction::Stunned)
+}
+
+/// Numéro de pas du dernier choc entre deux lames (`clashed_at`, 0 : aucun). Les deux combattants
+/// le portent : le son ne doit partir qu'une fois pour la paire.
+pub fn clash_signal(f: &FighterView) -> u32 {
+    f.clashed_at
+}
+
+fn action_signal(f: &FighterView, action: FighterAction) -> u32 {
+    if f.action == action {
+        f.action_since
+    } else {
+        0
+    }
+}
+
 /// Repères des sons du match, par partie : où en est la lecture des phases (ADR 0011).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MatchMarks {
@@ -250,36 +319,73 @@ pub struct MatchMarks {
     pub in_round: bool,
     /// Une phase `Neutral` a été vue depuis le dernier départ.
     pub armed: bool,
+    /// La mort subite a déjà été vue (elle ne s'annonce qu'une fois).
+    pub sudden_seen: bool,
     /// Numéro de pas de la dernière fin de manche jouée.
     pub round_end: u32,
     /// Numéro de pas du dernier départ joué.
     pub round_start: u32,
+    /// Numéro de pas du dernier « Prêts ? » joué.
+    pub ready: u32,
+    /// Numéro de pas de la dernière annonce de mort subite jouée.
+    pub sudden: u32,
+    /// Numéro de pas de la dernière victoire jouée.
+    pub over: u32,
 }
 
-/// Fin de manche et départ lus sur une vue du match : les numéros de pas à jouer (0 : aucun).
-/// Fin de manche : passage de `Fighting` ou `HitStop` à `Neutral` ou `Over`, numéro
-/// `phase_since`. Départ : passage de `Neutral` à `Fighting`, numéro `phase_since` (la première
-/// manche aussi, qui commence en `Neutral`). Le repère mémorise seulement la phase vue : le
-/// numéro de pas reste la règle qui empêche un son en double sous rollback.
-pub fn match_signals(m: &MatchView, marks: &mut MatchMarks) -> (u32, u32) {
-    let (mut end, mut start) = (0, 0);
+/// Les événements du match lus sur une vue : un numéro de pas à jouer chacun (0 : aucun).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MatchSignals {
+    pub end: u32,
+    pub start: u32,
+    pub ready: u32,
+    pub sudden: u32,
+    pub over: u32,
+}
+
+/// Événements du match lus sur une vue.
+/// - Fin de manche : passage de `Fighting` ou `HitStop` à `Neutral` ou `Over`, numéro
+///   `phase_since`.
+/// - Départ : passage de `Neutral` à `Fighting`, numéro `phase_since` (la première manche aussi,
+///   qui commence en `Neutral`).
+/// - « Prêts ? » : la phase `Neutral`, numéro `phase_since` (au moins 1).
+/// - Mort subite : la première vue avec `sudden_death`, numéro `phase_since` de ce moment.
+/// - Victoire : la phase `Over`, numéro `phase_since`.
+///
+/// Le repère mémorise seulement la phase vue : le numéro de pas reste la règle qui empêche un son
+/// en double sous rollback.
+pub fn match_signals(m: &MatchView, marks: &mut MatchMarks) -> MatchSignals {
+    let mut out = MatchSignals::default();
     match m.phase {
         MatchPhase::Fighting | MatchPhase::HitStop => {
             marks.in_round = true;
             if m.phase == MatchPhase::Fighting && marks.armed {
                 marks.armed = false;
-                start = m.phase_since;
+                out.start = m.phase_since;
             }
         }
         MatchPhase::Neutral | MatchPhase::Over => {
             if marks.in_round {
                 marks.in_round = false;
-                end = m.phase_since;
+                out.end = m.phase_since;
             }
             marks.armed = m.phase == MatchPhase::Neutral;
         }
     }
-    (end, start)
+    match m.phase {
+        MatchPhase::Neutral => out.ready = m.phase_since.max(1),
+        MatchPhase::Over => out.over = m.phase_since.max(1),
+        _ => {}
+    }
+    if m.sudden_death {
+        if !marks.sudden_seen {
+            marks.sudden_seen = true;
+            out.sudden = m.phase_since.max(1);
+        }
+    } else {
+        marks.sudden_seen = false;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -727,13 +833,19 @@ mod tests {
         assert_eq!(jump_signal(&v), 0, "idle is not a jump");
         assert_eq!(dash_signal(&v), 0);
         assert_eq!(landing_signal(&v), 33);
-        for pose in [Pose::Jump, Pose::DoubleJump, Pose::WallJump] {
-            v.pose = pose;
-            assert_eq!(jump_signal(&v), 40, "{pose:?}");
-            assert_eq!(dash_signal(&v), 0);
-        }
+        v.pose = Pose::Jump;
+        assert_eq!(jump_signal(&v), 40);
+        assert_eq!(dash_signal(&v), 0);
+        assert_eq!(double_jump_signal(&v), 0);
+        v.pose = Pose::DoubleJump;
+        assert_eq!(jump_signal(&v), 0, "a double jump has its own sound");
+        assert_eq!(double_jump_signal(&v), 40);
+        v.pose = Pose::WallJump;
+        assert_eq!(jump_signal(&v), 0);
+        assert_eq!(wall_jump_signal(&v), 40);
         v.pose = Pose::Slide;
         assert_eq!(jump_signal(&v), 0, "a slide jump has no jump pose");
+        assert_eq!(slide_signal(&v), 40);
         v.pose = Pose::Dash;
         assert_eq!(dash_signal(&v), 40);
         assert_eq!(jump_signal(&v), 0);
@@ -754,7 +866,10 @@ mod tests {
     fn round_start_and_end_follow_the_phases_once() {
         use MatchPhase::{Fighting, HitStop, Neutral, Over};
         let mut marks = MatchMarks::default();
-        let mut seen = |phase, since| match_signals(&match_at(phase, since), &mut marks);
+        let mut seen = |phase, since| {
+            let s = match_signals(&match_at(phase, since), &mut marks);
+            (s.end, s.start)
+        };
         assert_eq!(seen(Neutral, 1), (0, 0), "the match starts: no end");
         assert_eq!(seen(Neutral, 1), (0, 0));
         assert_eq!(seen(Fighting, 25), (0, 25), "the first round starts");
@@ -810,5 +925,260 @@ mod tests {
         assert_eq!(elimination_signal(&fighter(2, 100), &over), 0);
         let fighting = match_at(MatchPhase::Fighting, 105);
         assert_eq!(elimination_signal(&fighter(0, 100), &fighting), 0);
+    }
+
+    #[test]
+    fn match_start_signals_ready_sudden_death_and_victory_once_each() {
+        use MatchPhase::{Fighting, Neutral, Over};
+        let mut marks = MatchMarks::default();
+        let first = match_signals(&match_at(Neutral, 0), &mut marks);
+        assert_eq!(first.ready, 1, "a match that starts at step 0 is an event");
+        assert_eq!(match_signals(&match_at(Neutral, 0), &mut marks).ready, 1);
+        assert_eq!(match_signals(&match_at(Fighting, 24), &mut marks).ready, 0);
+        let mut sudden = match_at(Fighting, 2724);
+        sudden.sudden_death = true;
+        assert_eq!(match_signals(&sudden, &mut marks).sudden, 2724);
+        assert_eq!(
+            match_signals(&sudden, &mut marks).sudden,
+            0,
+            "announced once"
+        );
+        let over = match_at(Over, 3000);
+        assert_eq!(match_signals(&over, &mut marks).over, 3000);
+        assert_eq!(
+            match_signals(&over, &mut marks).over,
+            3000,
+            "the mark keeps the rule"
+        );
+    }
+
+    #[test]
+    fn footsteps_fall_on_the_run_cycle_contacts() {
+        let mut v = view((0, 0), (0, 0), BODY_HEIGHT);
+        v.pose = Pose::Run;
+        v.pose_since = 100;
+        assert_eq!(footstep_signal(&v, 100), 0, "no foot down yet");
+        assert_eq!(footstep_signal(&v, 105), 0);
+        assert_eq!(
+            footstep_signal(&v, 106),
+            106,
+            "first contact at a quarter cycle"
+        );
+        assert_eq!(
+            footstep_signal(&v, 117),
+            106,
+            "the same contact until the next"
+        );
+        assert_eq!(footstep_signal(&v, 118), 118, "the other foot");
+        assert_eq!(footstep_signal(&v, 130), 130, "a full cycle later");
+        v.pose = Pose::Idle;
+        assert_eq!(footstep_signal(&v, 118), 0, "no steps without a run");
+    }
+
+    #[test]
+    fn sabre_actions_signal_their_start() {
+        let mut f = FighterView {
+            action: FighterAction::Neutral,
+            action_since: 70,
+            touches_left: 3,
+            rounds_won: 0,
+            hit_at: 0,
+            parried_at: 0,
+            clashed_at: 55,
+            dash_rest_left: 0,
+            dash_cooldown_max: 60,
+            invincible_left: 0,
+        };
+        assert_eq!(attack_signal(&f), 0);
+        assert_eq!(clash_signal(&f), 55);
+        f.action = FighterAction::Active;
+        assert_eq!(attack_signal(&f), 70);
+        assert_eq!(parry_missed_signal(&f), 0);
+        f.action = FighterAction::ParryMissed;
+        assert_eq!(parry_missed_signal(&f), 70);
+        assert_eq!(attack_signal(&f), 0);
+        f.action = FighterAction::Stunned;
+        assert_eq!(stunned_signal(&f), 70);
+    }
+}
+
+// Sons du Sabre et règles de la spec 009 (Hugo, 20/12) : l'étourdi est figé, la parade ratée est
+// immobile, les murs se referment. Aucun son de mouvement (pas, glissade, saut, atterrissage) ne
+// part pendant l'étourdi ni pendant la parade ratée, même direction et saut tenus, ni quand un mur
+// pousse un combattant immobile. Partie jouée par les seules entrées, comme en ligne.
+#[cfg(test)]
+mod sabre_sound_rules {
+    use super::*;
+    use sb_sim::{
+        Button, Direction, FighterAction, Horizontal, MiniGame, Sabre, StepInput, Vertical,
+    };
+
+    const PRESS: Button = Button {
+        pressed: true,
+        held: true,
+    };
+
+    fn go(h: Horizontal) -> StepInput {
+        StepInput {
+            direction: Direction {
+                horizontal: h,
+                vertical: Vertical::None,
+            },
+            ..StepInput::default()
+        }
+    }
+
+    fn toward(game: &Sabre, slot: usize) -> Horizontal {
+        if game.player_view(1 - slot).pos.x > game.player_view(slot).pos.x {
+            Horizontal::Right
+        } else {
+            Horizontal::Left
+        }
+    }
+
+    /// Les numéros des sons de mouvement du joueur `slot` au pas `step`.
+    fn movement_marks(game: &Sabre, slot: usize, step: u32) -> [u32; 6] {
+        let v = game.player_view(slot);
+        [
+            footstep_signal(&v, step),
+            slide_signal(&v),
+            jump_signal(&v),
+            double_jump_signal(&v),
+            wall_jump_signal(&v),
+            landing_signal(&v),
+        ]
+    }
+
+    /// Avance d'un pas ; rend le numéro du pas joué.
+    fn advance(game: &mut Sabre, step: &mut u32, inputs: [StepInput; 2]) -> u32 {
+        game.advance(&inputs);
+        *step += 1;
+        *step
+    }
+
+    /// Une suite de `steps` pas où `slot` tient la direction `h` et le saut : ses sons de
+    /// mouvement ne changent pas et sa pose n'est jamais la course, tant que dure `action`.
+    fn frozen_while(game: &mut Sabre, step: &mut u32, slot: usize, action: FighterAction) -> u32 {
+        let h_input = StepInput {
+            jump: PRESS,
+            ..go(toward(game, slot))
+        };
+        let before = movement_marks(game, slot, *step);
+        let mut frozen = 0;
+        while game.fighter_view(slot).action == action {
+            let mut inputs = [StepInput::default(); 2];
+            inputs[slot] = h_input;
+            let t = advance(game, step, inputs);
+            if game.fighter_view(slot).action != action {
+                break;
+            }
+            frozen += 1;
+            assert_ne!(
+                game.player_view(slot).pose,
+                Pose::Run,
+                "{action:?} step {t}"
+            );
+            let now = movement_marks(game, slot, t);
+            assert_eq!(now[0], 0, "{action:?} step {t}: no footstep");
+            assert_eq!(
+                now[1..],
+                before[1..],
+                "{action:?} step {t}: no movement sound"
+            );
+            assert!(frozen < 60, "{action:?} never ends");
+        }
+        frozen
+    }
+
+    #[test]
+    fn sabre_movement_sounds_follow_stun_missed_parry_and_walls() {
+        let mut game = Sabre::new(2, 7);
+        let mut step = 0;
+        while step < 30 {
+            advance(&mut game, &mut step, [StepInput::default(); 2]);
+        }
+        // Les deux courent l'un vers l'autre jusqu'à 80 px.
+        let gap = |g: &Sabre| (g.player_view(0).pos.x - g.player_view(1).pos.x).abs();
+        while gap(&game) > 80 * UNITS_PER_PIXEL {
+            let inputs = [go(toward(&game, 0)), go(toward(&game, 1))];
+            advance(&mut game, &mut step, inputs);
+            assert!(step < 600, "they never meet");
+        }
+        // 0 attaque, 1 pare 6 pas plus tard : la touche tombe dans la fenêtre, 0 est étourdi.
+        let attack = StepInput {
+            action: PRESS,
+            ..StepInput::default()
+        };
+        advance(&mut game, &mut step, [attack, StepInput::default()]);
+        for _ in 0..5 {
+            advance(&mut game, &mut step, [StepInput::default(); 2]);
+        }
+        let parry = StepInput {
+            parry: PRESS,
+            ..StepInput::default()
+        };
+        advance(&mut game, &mut step, [StepInput::default(), parry]);
+        while game.fighter_view(0).action != FighterAction::Stunned {
+            advance(&mut game, &mut step, [StepInput::default(); 2]);
+            assert!(step < 900, "the attacker is never stunned");
+        }
+        assert_ne!(stunned_signal(&game.fighter_view(0)), 0, "the stun sound");
+        let frozen = frozen_while(&mut game, &mut step, 0, FighterAction::Stunned);
+        assert!(frozen >= 25, "stunned for {frozen} steps");
+
+        // 1 court et pare dans le vide : 18 pas de parade ratée, sans un pas ni une glissade.
+        for _ in 0..40 {
+            advance(&mut game, &mut step, [StepInput::default(); 2]);
+        }
+        let away = match toward(&game, 1) {
+            Horizontal::Right => Horizontal::Left,
+            _ => Horizontal::Right,
+        };
+        for _ in 0..20 {
+            advance(&mut game, &mut step, [StepInput::default(), go(away)]);
+        }
+        assert_eq!(game.player_view(1).pose, Pose::Run);
+        let run_parry = StepInput {
+            parry: PRESS,
+            ..go(away)
+        };
+        advance(&mut game, &mut step, [StepInput::default(), run_parry]);
+        while game.fighter_view(1).action == FighterAction::Parry {
+            advance(&mut game, &mut step, [StepInput::default(), go(away)]);
+        }
+        assert_eq!(game.fighter_view(1).action, FighterAction::ParryMissed);
+        assert_ne!(parry_missed_signal(&game.fighter_view(1)), 0);
+        let frozen = frozen_while(&mut game, &mut step, 1, FighterAction::ParryMissed);
+        assert_eq!(
+            frozen, 17,
+            "the 18 steps of a missed parry, the first one included"
+        );
+
+        // Chacun court jusqu'à son mur, puis reste immobile : les murs le poussent sans son.
+        for _ in 0..200 {
+            let inputs = [go(Horizontal::Left), go(Horizontal::Right)];
+            advance(&mut game, &mut step, inputs);
+        }
+        for _ in 0..30 {
+            advance(&mut game, &mut step, [StepInput::default(); 2]);
+        }
+        let start = [0, 1].map(|s| movement_marks(&game, s, step));
+        let x0 = [0, 1].map(|s| game.player_view(s).pos.x);
+        while game.walls_view().advance_steps < 600 {
+            let t = advance(&mut game, &mut step, [StepInput::default(); 2]);
+            for (s, marks) in start.iter().enumerate() {
+                assert_eq!(
+                    &movement_marks(&game, s, t),
+                    marks,
+                    "{s} step {t}: no sound"
+                );
+            }
+            assert!(game.ranking().is_empty(), "the round goes on");
+        }
+        let x1 = [0, 1].map(|s| game.player_view(s).pos.x);
+        assert!(
+            x1[0] > x0[0] && x1[1] < x0[1],
+            "the walls pushed both: {x0:?} {x1:?}"
+        );
     }
 }

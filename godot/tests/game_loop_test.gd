@@ -113,6 +113,11 @@ func _run() -> void:
 	await _dash_signals()
 	await _f2_and_track_camera()
 
+	# A sound still playing at exit keeps its stream alive: Godot reports it as a lost resource.
+	# Let the mixer let go of the last ones (footsteps, jumps) before the end.
+	_main.silence()
+	await _frames(40)
+
 	if _failed:
 		quit(1)
 	else:

@@ -21,3 +21,22 @@ window/stretch/aspect="expand"
 
 ; Bandes autour de l'arène : #1E2230, comme BACKGROUND dans main.gd (critère 30).
 environment/defaults/default_clear_color=Color(0.11764706, 0.13333334, 0.1882353, 1)
+
+[audio]
+
+; Latence de sortie de 10 ms (15 par défaut) : le son d'un coup suit l'image de près (spec 012,
+; critère 4). Réglage d'affichage seulement.
+driver/output_latency=10
+
+[autoload]
+
+; Nœud persistant : la boucle des menus ne redémarre pas d'un écran à l'autre (spec 012).
+Musique="*res://musique.gd"
+
+[importer_defaults]
+
+; Effets et voix : PCM sans compression, aucun décodage ne retarde l'attaque (spec 012).
+wav={
+"compress/mode": 0
+}
+

@@ -6,7 +6,7 @@ extends SceneTree
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 
 var failures := 0
-var _heard := {&"move": 0, &"confirm": 0, &"back": 0}
+var _heard := {&"move": 0, &"confirm": 0, &"back": 0, &"transition": 0, &"error": 0}
 var _mouse := Vector2.ZERO
 
 
@@ -21,7 +21,7 @@ func _init() -> void:
 
 	menu.push(&"main_menu")
 	await process_frame
-	_expect("opening a screen", 0, 0, 0)
+	_expect("opening a screen (the slide)", 0, 0, 0, 1)
 
 	await _key(KEY_DOWN)
 	_expect("arrow down", 1, 0, 0)
@@ -38,17 +38,17 @@ func _init() -> void:
 	_expect("arrow up", 1, 0, 0)
 
 	await _key(KEY_ENTER)
-	_expect("validate that opens a screen", 0, 1, 0)
+	_expect("validate that opens a screen", 0, 1, 0, 1)
 	_check(menu.stack().ids() == [&"title", &"main_menu", &"coming_soon"], "the screen opened")
 
 	await _key(KEY_ESCAPE)
-	_expect("Escape closes a screen", 0, 0, 1)
+	_expect("Escape closes a screen", 0, 0, 1, 1)
 	_check(menu.stack().ids() == [&"title", &"main_menu"], "the screen closed")
 
 	await _key(KEY_ENTER)
 	_reset()
 	await _click(Vector2(100, 100), MOUSE_BUTTON_RIGHT)
-	_expect("right click closes a screen", 0, 0, 1)
+	_expect("right click closes a screen", 0, 0, 1, 1)
 	_check(menu.stack().ids() == [&"title", &"main_menu"], "the right click went back")
 
 	# Back on the title: nothing to close, no sound.
@@ -57,6 +57,18 @@ func _init() -> void:
 	_reset()
 	await _key(KEY_ESCAPE)
 	_expect("Escape on the root screen", 0, 0, 0)
+
+	# A refused launch asks the soft buzz, once; a stack that fills or empties is silent.
+	menu.refused()
+	_check(_heard[&"error"] == 1, "a refusal makes one error sound: %d" % _heard[&"error"])
+	_reset()
+	menu.stack().reset()
+	menu.push(&"title")
+	_expect("emptying then filling the stack", 0, 0, 0)
+	for sound in [&"error", &"transition"]:
+		_check(menu.get_node_or_null("Sound_%s" % sound) is AudioStreamPlayer, "a player for %s" % sound)
+		_check(menu.get_node("Sound_%s" % sound).stream is AudioStream, "%s is loaded" % sound)
+		_check(menu.get_node("Sound_%s" % sound).bus == &"Effets", "%s is on the effects bus" % sound)
 
 	if failures == 0:
 		print("menu sounds ok")
@@ -75,10 +87,12 @@ func _reset() -> void:
 
 
 ## The sounds heard since the last check, then a reset.
-func _expect(what: String, move: int, confirm: int, back: int) -> void:
-	_check(_heard[&"move"] == move and _heard[&"confirm"] == confirm and _heard[&"back"] == back,
-			"%s: move %d, confirm %d, back %d (wanted %d, %d, %d)" % [what, _heard[&"move"],
-			_heard[&"confirm"], _heard[&"back"], move, confirm, back])
+func _expect(what: String, move: int, confirm: int, back: int, transition := 0) -> void:
+	_check(_heard[&"move"] == move and _heard[&"confirm"] == confirm and _heard[&"back"] == back \
+			and _heard[&"transition"] == transition and _heard[&"error"] == 0,
+			"%s: move %d, confirm %d, back %d, transition %d (wanted %d, %d, %d, %d)" % [what,
+			_heard[&"move"], _heard[&"confirm"], _heard[&"back"], _heard[&"transition"], move,
+			confirm, back, transition])
 	_reset()
 
 

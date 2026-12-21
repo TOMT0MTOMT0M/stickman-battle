@@ -99,6 +99,24 @@ pub struct SoundMarks {
     pub landing: u32,
     pub dash: u32,
     pub elimination: u32,
+    pub double_jump: u32,
+    pub wall_jump: u32,
+    pub slide: u32,
+    pub footstep: u32,
+    pub attack: u32,
+    pub parry_missed: u32,
+    pub clash: u32,
+    pub stunned: u32,
+}
+
+/// Les sons du match à jouer à cette image (`Host::take_match_sounds`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MatchSounds {
+    pub round_end: bool,
+    pub round_start: bool,
+    pub ready: bool,
+    pub sudden_death: bool,
+    pub over: bool,
 }
 
 #[derive(Debug, Default)]
@@ -476,22 +494,22 @@ impl Host {
         }
     }
 
-    /// Sons du match à jouer maintenant : `(fin de manche, départ)`, chacun vrai une seule fois
-    /// par événement réel, avec la règle de `signal_due` (ADR 0006 hors ligne, ADR 0011 en
-    /// ligne). Faux hors du Sabre.
-    pub fn take_match_sounds(&mut self) -> (bool, bool) {
+    /// Sons du match à jouer maintenant, chacun vrai une seule fois par événement réel, avec la
+    /// règle de `signal_due` (ADR 0006 hors ligne, ADR 0011 en ligne). Tout est faux hors du
+    /// Sabre.
+    pub fn take_match_sounds(&mut self) -> MatchSounds {
         let Some(m) = self.sabre().map(sb_sim::Sabre::match_view) else {
-            return (false, false);
+            return MatchSounds::default();
         };
         let mut marks = self.match_marks;
-        let (end, start) = crate::view::match_signals(&m, &mut marks);
-        let (mut end_mark, mut start_mark) = (marks.round_end, marks.round_start);
-        let due = (
-            self.signal_due(&mut end_mark, end),
-            self.signal_due(&mut start_mark, start),
-        );
-        marks.round_end = end_mark;
-        marks.round_start = start_mark;
+        let s = crate::view::match_signals(&m, &mut marks);
+        let due = MatchSounds {
+            round_end: self.signal_due(&mut marks.round_end, s.end),
+            round_start: self.signal_due(&mut marks.round_start, s.start),
+            ready: self.signal_due(&mut marks.ready, s.ready),
+            sudden_death: self.signal_due(&mut marks.sudden, s.sudden),
+            over: self.signal_due(&mut marks.over, s.over),
+        };
         self.match_marks = marks;
         due
     }

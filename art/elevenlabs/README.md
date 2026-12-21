@@ -1,20 +1,47 @@
-# Sons provisoires (ElevenLabs)
+# Sons de Stickman Battle (ElevenLabs)
 
-Sons du prototype générés avec l'API d'effets sonores d'ElevenLabs, avec le **plan gratuit** de Tom.
+Sons, boucles de musique et voix d'annonceur générés avec l'API d'ElevenLabs, avec le **plan gratuit** de Tom (spec 012, refaits le 21 décembre 2026 ; les candidats du 19/12 sont dans `out-19-12/`, non versionné).
 
-> **Licence : non commerciale.** Le plan gratuit n'a aucune licence commerciale, et ElevenLabs demande de mentionner « elevenlabs.io » quand le contenu est publié. Ces sons servent au prototype et aux tests entre nous. **Ils ne doivent pas partir dans une version Steam** : il faudra les régénérer avec un plan payant (Starter, 6 $ par mois, suffit) ou les remplacer avant toute sortie publique. Il n'y a pas encore de `godot/export_presets.cfg` : quand on le créera, il devra exclure `sons/*` tant que ces fichiers sont là.
+> **Licence : non commerciale.** Le plan gratuit n'a aucune licence commerciale, et ElevenLabs demande de mentionner « elevenlabs.io » quand le contenu est publié. Ces sons servent au prototype et aux tests entre nous. **Ils ne doivent pas partir dans une version Steam** : il faudra les régénérer avec un plan payant ou les remplacer avant toute sortie publique. **Décidé le 21/12/2026 (Hugo et Tom)** : plan Starter (environ 5 $ par mois) pendant un mois, juste avant le Playtest Steam, et régénération de tout le catalogue à ce moment-là (`python generate.py` avec la clé du plan payant, puis `--auto-pick --force`), pour 30 € au plus. Il n'y a pas encore de `godot/export_presets.cfg` : quand on le créera, il devra exclure `sons/*` tant que ces fichiers sont là.
+
+## Direction sonore : « bâtons et encre »
+
+Le jeu montre des traits sur un fond sombre ; le son reprend cette matière au lieu des bruitages d'arcade habituels.
+
+- **Combat** : bois sec et acier fin. Touche = claquement de bâtons de bois très sec, choc grave court dessous ; parade = acier fin, une note claire ; ding = cloche de verre pure ; élimination = choc grave puis baguettes qui se brisent et s'éparpillent (l'éclatement en traits).
+- **Mouvement** : pinceau, feutre, tissu ; présent mais discret (GDD, paquet 37).
+- **Menus** : feutre et bois sur papier, notes de verre douces (tic, clac, tic grave, bzz : Hugo, n° 63).
+- **Musique** : percussions de bois et de mains, basse ronde, marimba, nappes de verre ; une boucle de menus, une de combat, une de tension (10 dernières secondes).
+- **Annonceur** : voix sobre, français, anglais, espagnol.
+- Interdit : 8-bit, saturation, explosions, longues réverbérations.
 
 ## Mode d'emploi
 
-- **Clé** : variable d'environnement `ELEVENLABS_API_KEY` de l'utilisateur Windows. Le script la lit aussi dans le registre si la session a été ouverte avant. Elle ne va jamais dans le dépôt.
-- **Prompts** : `prompts.json`. Pour chaque son, on y trouve la description envoyée, la durée demandée, la durée gardée, le niveau visé et le nombre de variantes.
-- **Générer** :
-  - `python generate.py -n 3` : 3 candidats par son, dans `out/` (non versionné).
-  - `python generate.py --list` : candidats existants, choix en place, crédits estimés.
-- **Écouter** : `python generate.py --page` écrit `out/ecoute.html`, avec tous les candidats.
-- **Choisir** : `python generate.py --pick touche out/touche/xxx.wav` copie le candidat dans `godot/sons/`. Ajouter `--slot 2` pour une deuxième variante.
-- **Retraiter** : `python generate.py --reprocess` refait les `.wav` depuis les `.mp3` reçus, sans dépenser de crédit.
-- **Coût** : 40 crédits par seconde demandée. Le plan gratuit donne 10 000 crédits par mois ; les 15 sons à 3 candidats coûtent environ 1 200 crédits.
+- **Clé** : variable d'environnement `ELEVENLABS_API_KEY` de l'utilisateur Windows (lue aussi dans le registre). Elle ne va jamais dans le dépôt.
+- **Catalogue** : `prompts.json` (sons, familles, niveaux, voix).
+- **Générer** : `python generate.py` complète chaque son à son nombre de candidats ; `--list` donne l'état et les crédits estimés.
+- **Choisir** : `python generate.py --auto-pick --force` choisit sur mesures et écrit `choix.md` ; `--pick ID out/ID/fichier` impose un choix.
+- **Écouter** : `python generate.py --page` écrit `out/ecoute.html` (candidats, mesures, raisons d'écart). `--sheet` dessine les formes d'onde.
+- **Retraiter** : `--reprocess` refait tout depuis les sources reçues, sans crédit.
+- **Tests des mesures** : `python -m unittest test_audio` ; **contrôle des fichiers du jeu** : `python -m unittest test_sons`.
+- **Coût** : 40 crédits par seconde demandée (effets et boucles), 1 crédit par caractère (voix). Le plan gratuit donne 10 000 crédits par mois ; le catalogue complet en coûte environ 7 500. La musique par l'API musique est réservée aux plans payants : les boucles passent par l'API d'effets sonores (mode boucle, 22 s).
+
+## Niveaux (spec 012, critère 3)
+
+Sonie mesurée avec le filtre K de l'EBU R128 : la plus forte sur 100 ms pour un effet ou une voix, intégrée pour la musique. Le gain amène la sonie à la cible, **sauf** si la crête vraie dépasserait le plafond : le gain est alors baissé. Aucun compresseur ni limiteur n'est appliqué aux fichiers, donc rien ne peut saturer. Un coup très sec (facteur de crête élevé) reste ainsi sous sa cible : c'est voulu.
+
+| Famille | Sonie visée | Plafond de crête vraie | Sens |
+|---|---|---|---|
+| Combat | −13 LUFS (100 ms) | −1 dBTP | décide de la manche, au-dessus de tout ; plafonné par sa crête, jamais sous −19 |
+| Partie | −20 | −1 | départ, fin, victoire |
+| Annonceur | −19 | −1 | au niveau de la partie, sous le combat |
+| Mouvement | −22 | −3 | présent mais discret |
+| Menus | −24 | −6 | discrets |
+| Musique | −26 LUFS intégrés | −2 | sous les effets |
+
+## Choix (spec 012, critère 5)
+
+Un candidat est écarté si sa source est **saturée** (plus de 5 % des échantillons actifs à moins de 6 dB de la crête, et entassée contre sa crête : plus d'échantillons entre 0,9 et 1 fois la crête qu'entre 0,8 et 0,9 ; les débordements du MP3 au-delà de 0 dBFS ne comptent pas, presque toutes les sources en ont), s'il est **trop compressé** (facteur de crête sous 8 dB), vide, ou si une boucle **claque à la jointure**. Parmi les autres : combat, menus et signaux courts de partie, l'attaque la plus franche (temps pour arriver à −6 dB de la crête ; au combat, plus de 5 ms écarte le candidat, sauf pour les souffles : coup et plongeant) puis la dynamique ; boucles, la dynamique puis la jointure ; voix, celle de l'annonceur (`announcer_voice` : Daniel, la même pour toutes les annonces ; Brian traîne en français et en espagnol) ; le reste, la dynamique la plus naturelle. Le détail du choix, son par son, est dans `choix.md`. **Personne n'a encore écouté ces sons** : Tom et Hugo changent un choix à l'oreille avec `out/ecoute.html`.
 
 ## Règles suivies
 
@@ -28,28 +55,73 @@ Elles viennent de recherches sur le son de jeu, adaptées à nos besoins. Elles 
    - **ding** : aigu et pur, en plus quand le coup élimine ou marque ;
    - **élimination** : grave, puis l'éclatement en traits.
 4. **Les sons fréquents ont des variantes et un niveau bas.** Le saut, l'atterrissage et le dash reviennent sans cesse ; un seul fichier lasse vite. Ils ont donc 2 ou 3 variantes, et une petite variation de hauteur (±5 %) quand ils seront branchés.
-5. **La hiérarchie du mixage est fixée par la crête de chaque fichier.** Combat de −1 à −2 dB, partie de −4 à −6 dB, mouvement de −8 à −12 dB, menus de −12 à −16 dB. Ce qui décide de la manche s'entend par-dessus tout le reste ; les menus restent discrets.
+5. **La hiérarchie du mixage est fixée par la sonie de chaque fichier**, bornée par sa crête vraie (voir « Niveaux »). Ce qui décide de la manche s'entend par-dessus tout le reste ; les menus restent discrets.
 6. **Les sons sont courts et secs, sans réverbération.** Une queue de son brouille le coup suivant : à 60 pas par seconde, un échange de Sabre dure quelques dixièmes de seconde. Chaque son a sa durée maximale, avec un fondu de sortie de 40 ms au plus.
-7. **Le format est un WAV mono 16 bits à 44,1 kHz.** Godot conseille le WAV pour les effets courts : peu de calcul, aucun délai de décodage.
+7. **Le format est un WAV mono 16 bits à 44,1 kHz** pour les effets et les voix : Godot conseille le WAV pour les effets courts (peu de calcul, aucun délai de décodage). La musique est en Ogg Vorbis stéréo, en boucle.
 8. **Les prompts sont courts et concrets, en anglais.** Une phrase décrit l'action. On y ajoute un style commun (`style` dans `prompts.json`) : son d'arcade stylisé, sec, sans musique ni voix. C'est la méthode que conseille ElevenLabs.
 
 Le tri est fait sur des mesures : attaque à moins de 15 ms quand c'est possible, brillance (fréquence moyenne) cohérente avec la famille, durée. **Personne n'a encore écouté ces sons** : Tom et Hugo choisissent à l'oreille avec `out/ecoute.html`.
 
 ## Sons et branchement
 
-| Son | Fichier(s) | Branché ? |
-|---|---|---|
-| Touche | `touche.wav` | Oui (`take_hit_sound`) |
-| Parade | `parade.wav` | Oui (`take_parry_sound`) |
-| Dash refusé | `dash_refuse.wav` | Oui (`take_dash_refused_sound`) |
-| Ding d'élimination ou de point | `elimination_ding.wav` | Oui (`take_elimination_sound`, touche qui gagne la manche au Sabre) |
-| Élimination (grave, éclatement) | `elimination.wav` | Oui (`take_elimination_sound`, avec le ding) |
-| Saut, atterrissage, dash | `saut_1..3`, `atterrissage_1..3`, `dash_1..2` | Oui (`take_jump_sound`, `take_landing_sound`, `take_dash_sound` ; une variante au hasard, hauteur ±5 %) |
-| Décompte, départ, fin de manche | `decompte`, `depart`, `fin_de_manche` | `depart` et `fin_de_manche` : oui (`take_match_sounds`). `decompte` : non, le neutre ne dure que 24 pas |
-| Objectif (Parkour) | `objectif.wav` | Non : pas de Parkour sur `main` |
-| Menus (déplacement, valider, retour) | `menu_deplacement`, `menu_valider`, `menu_retour` | Oui (`MenuRoot`, 19 décembre 2026) |
+Spec 012, tâche 3 (21 décembre 2026). Chaque son part au pas où le pont le signale, une fois par événement et sans doublon sous rollback (ADR 0011) ; `main.gd` le joue dans le même `_process` que l'image de ce pas. Tous les fichiers sont des WAV PCM sans compression (`compress/mode=0`, aucun décodage avant l'attaque), sauf les trois musiques, en Ogg Vorbis avec `loop=true`.
 
-Si un fichier manque, `main.gd` garde le son produit par le code.
+| Son | Fichier(s) | Branché ? | Déclencheur (pont : `display.rs`, signal : `view.rs`) | Bus |
+|---|---|---|---|---|
+| Touche | `touche.wav` | Oui | `take_hit_sound` (`hit_at`) | Effets |
+| Parade | `parade.wav` | Oui | `take_parry_sound` (`parried_at`) | Effets |
+| Coup de sabre | `coup.wav` | Oui | `take_attack_sound` (début de `Active`) | Effets |
+| Parade dans le vide | `parade_ratee.wav` | Oui | `take_parry_missed_sound` (début de `ParryMissed`) | Effets |
+| Choc de lames | `choc.wav` | Oui | `take_clash_sound` (`clashed_at`, un seul son pour les deux combattants) | Effets |
+| Étourdi | `etourdi.wav` | Oui | `take_stunned_sound` (début de `Stunned`) | Effets |
+| Désarmé | `desarme.wav` | Non | la vue de `main` n'a pas d'état « désarmé » distinct de `Stunned` (même numéro, même événement : l'épée arrachée est déjà `etourdi`) | |
+| Plongeant | `plongeant.wav` | Non | le plongeon n'existe pas dans la vue ni dans la simulation | |
+| Dash refusé | `dash_refuse.wav` | Oui | `take_dash_refused_sound` | Effets |
+| Ding d'élimination ou de point | `elimination_ding.wav` | Oui | `take_elimination_sound` (touche qui gagne la manche) | Effets |
+| Élimination (grave, éclatement) | `elimination.wav` | Oui | idem, avec le ding | Effets |
+| Saut | `saut_1..3` | Oui | `take_jump_sound` (pose `Jump` seule) ; variante au hasard, hauteur ±5 % | Effets |
+| Double saut | `double_saut.wav` | Oui | `take_double_jump_sound` (pose `DoubleJump`) | Effets |
+| Saut mural | `saut_mural.wav` | Oui | `take_wall_jump_sound` (pose `WallJump`) | Effets |
+| Glissade | `glissade.wav` | Oui | `take_slide_sound` (début de `Slide`) | Effets |
+| Atterrissage | `atterrissage_1..3` | Oui | `take_landing_sound` (`landed_at`) ; variante, ±5 % | Effets |
+| Dash | `dash_1..2` | Oui | `take_dash_sound` (pose `Dash`) ; variante, ±5 % | Effets |
+| Pas de course | `pas_1..3` | Oui | `take_footstep_sound` : un pas par contact de pied du cycle de course (`RUN_CYCLE_STEPS` = 24, donc tous les 12 pas, le premier à l'âge 6 de la pose `Run`) ; variante, ±5 %, -4 dB | Effets |
+| Fin de manche | `fin_de_manche.wav` | Oui | `take_match_sounds` (`round_end`) ; remplacé par la victoire quand le match finit | Effets |
+| Départ de manche | `depart.wav` | Oui | `take_match_sounds` (`round_start`) | Effets |
+| Victoire | `victoire.wav` | Oui | `take_match_sounds` (`over`, le match passe à `Over`) | Effets |
+| Décompte | `decompte.wav` | Non | la phase `Neutral` ne dure que 24 pas (0,4 s) : trois temps n'y tiennent pas, et « Prêts ? » puis « Partez ! » l'occupent déjà | |
+| Objectif (Parkour) | `objectif.wav` | Non | pas de Parkour sur `main` | |
+| Menus : déplacement, valider, retour | `menu_deplacement`, `menu_valider`, `menu_retour` | Oui | `MenuRoot` (focus, validation, retour) | Effets |
+| Menu : refus | `menu_erreur.wav` | Oui | `MenuRoot.refused()`, appelé quand un lancement est refusé par le pont (`menu_dev_screen.gd::_try_launch`) | Effets |
+| Menu : glissement | `menu_transition.wav` | Oui | `MenuRoot`, à chaque écran qui s'ouvre ou se ferme au-dessus d'un autre (pas quand la pile se vide ou se remplit) | Effets |
+| Joueur qui rejoint | `joueur_rejoint.wav` | Non | aucun événement « un joueur rejoint le salon » n'existe côté menu ni pont : le lancement en ligne démarre la partie d'un coup, sans salon visible | |
+| Musique des menus | `musique_menu.ogg` | Oui | autoload `Musique`, demandée par `MenuRoot` ; ne redémarre pas d'un écran à l'autre | Musique |
+| Musique de combat | `musique_combat.ogg` | Oui | `Musique`, dès qu'une partie commence (fondu 0,5 s) et à chaque manche suivante | Musique |
+| Musique de tension | `musique_tension.ogg` | Oui | `Musique.match_update` : `round_steps_left` ≤ 600 en combat, ou mort subite (fondu 0,25 s) | Musique |
+| « Prêts ? » | `annonce_prets_{fr,en,es}` | Oui | `take_match_sounds` (`ready`, début de `Neutral`) | Annonceur |
+| « Partez ! » | `annonce_partez_*` | Oui | `take_match_sounds` (`round_start`) | Annonceur |
+| « K.O. ! » | `annonce_ko_*` | Oui | `take_elimination_sound`, avec le ding | Annonceur |
+| « Mort subite ! » | `annonce_mort_subite_*` | Oui | `take_match_sounds` (`sudden_death`, première vue de la mort subite) | Annonceur |
+| « Victoire ! » | `annonce_victoire_*` | Oui | `take_match_sounds` (`over`) | Annonceur |
+| « Record ! » | `annonce_record_*` | Non | il n'y a pas de record sur `main` (Parkour) | |
+
+La langue de l'annonceur est `TranslationServer.get_locale()` (fr, en ou es, anglais sinon). Si un fichier manque, `main.gd` garde le son produit par le code (touche, parade, dash refusé) ou le silence, sans erreur.
+
+### Bus (`godot/default_bus_layout.tres`)
+
+`Master` (limiteur dur à -0,5 dB, filet de sécurité qui n'agit que si 8 joueurs déclenchent tout en même temps), puis `Musique`, `Effets` et `Annonceur` dessous. `Musique` porte un compresseur en sidechain sur `Effets` (ratio 2,5, attaque 0,5 ms, relâchement 150 ms, seuil -6 dB : 3 dB de réduction au plus pour un pic de combat à -1 dB), pour que la musique s'efface sous les coups. Un second compresseur de `Musique`, en sidechain sur `Annonceur` (ratio 2,5, seuil -6 dB, relâchement 250 ms), baisse la musique d'environ 3 dB sous les annonces. Les curseurs de volume (spec 008, n° 67) agiront sur ces bus.
+
+### Annonceur et sons simultanés
+
+- Un seul canal d'annonceur avec une file d'une place : « Partez ! » part toujours à l'heure et fond l'annonce en cours en 30 ms ; les autres attendent la fin de la précédente, la plus récente remplaçant celle qui attend. « Prêts ? » n'est dit qu'à la première manche. « Victoire ! » attend la fin du K.O.
+- Plusieurs joueurs qui déclenchent le même son dans la même image (8 sauts) : un seul lancement, monté de min(3, 10·log10 n) dB, au lieu de n instances additionnées en phase.
+
+### Timing
+
+- Le son part dans le `_process` de l'image du pas, comme l'image : aucune file d'attente.
+- `audio/driver/output_latency` = 10 ms (15 par défaut).
+- Polyphonie : 4 voix sur la touche, la parade, le choc, le coup et l'étourdi ; 8 sur le mouvement. Une touche n'en coupe pas une autre.
+- Aucun lecteur ne dépend du temps du moteur : `process_mode` toujours actif, `pitch_scale` à 1, fondus de musique qui ignorent `Engine.time_scale`. L'arrêt sur image est une phase de la simulation, pas une pause de Godot : il ne touche pas aux sons.
 
 ## Sources
 

@@ -27,3 +27,4 @@ Thumbs.db
 # Sons générés (on ne versionne que les choix, dans godot/sons/)
 art/elevenlabs/out/
 art/elevenlabs/generation-log.jsonl
+art/elevenlabs/out-19-12/

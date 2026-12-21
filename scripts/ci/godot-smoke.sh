@@ -50,6 +50,8 @@ run_expecting_panic --script res://tests/panic_test.gd || exit 1
 run_expecting_panic --script res://tests/recording_test.gd || exit 1
 run --script res://tests/playback_test.gd || exit 1
 run --script res://tests/sabre_local_test.gd || exit 1
+# Sons de la spec 012 : bus, routage, déclencheurs, annonceur, musique (une quarantaine de secondes).
+run --script res://tests/sounds_test.gd || exit 1
 # `--duel=steam` refusé sans jamais initialiser Steam (critère 55) : sans la feature, le message
 # dit comment compiler ; avec elle, seuls des identifiants invalides sont essayés.
 run --script res://tests/duel_steam_test.gd || exit 1
