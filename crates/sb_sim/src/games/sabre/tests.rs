@@ -604,6 +604,7 @@ fn every_field_changes_the_checksum() {
         quiet_steps: _,
         wall_steps: _,
         walls_moved_at: _,
+        touched_in_round: _,
     } = &base;
     let Fighter {
         body: _,
@@ -669,6 +670,9 @@ fn every_field_changes_the_checksum() {
         ("wall_steps", |g| g.wall_steps += 1),
         ("wall_steps high byte", |g| g.wall_steps += 256),
         ("walls_moved_at", |g| g.walls_moved_at += 1),
+        ("touched_in_round", |g| {
+            g.touched_in_round = !g.touched_in_round
+        }),
     ];
     let fighter_changes: Vec<Change<Fighter>> = vec![
         ("action", |f| f.action = FighterAction::Stunned),
@@ -773,6 +777,7 @@ fn checksum_follows_the_order_of_adr_0002() {
     game.fighters[0].recoil_left = -0x0102_0304;
     game.wall_steps = 0x0203;
     game.walls_moved_at = 0x0405_0607;
+    game.touched_in_round = true;
     let mut sum = Checksum::new();
     sum.write_u32(game.step);
     game.rng.write_to(&mut sum);
@@ -801,6 +806,7 @@ fn checksum_follows_the_order_of_adr_0002() {
     sum.write_u16(game.quiet_steps);
     sum.write_u16(game.wall_steps);
     sum.write_u32(game.walls_moved_at);
+    sum.write_u8(u8::from(game.touched_in_round));
     assert_eq!(game.checksum(), sum.finish());
 }
 

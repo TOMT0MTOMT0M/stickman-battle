@@ -39,14 +39,16 @@
 //!
 //! Spec 009, tâche 2 (Hugo, 20/12, série 2, n° 1 et 2, critère 5) : les murs se rapprochent.
 //! `quiet_steps` compte les pas de combat sans touche depuis la dernière touche ou le début de la
-//! manche (1 800 au plus). Quand il vaut 1 800 (30 s) au début d'un pas de combat, les deux murs
+//! manche (1 800 au plus). Quand il vaut 1 800 (30 s, premier départ) au début d'un pas de combat, les deux murs
 //! avancent d'un pas vers le centre de l'arène, symétriquement (P) ; après 600 pas d'avance (10 s),
 //! leurs faces intérieures sont à 400 px l'une de l'autre (P : 400 px entre les murs, question 5),
 //! et ils ne bougent plus. La position se calcule à partir du nombre de pas d'avance
 //! (`wall_steps`), sans dérive : chaque mur est à `440 px × wall_steps / 600` de sa place de
 //! départ, arrondi vers le bas en unités, donc exactement à 440 px au 600e pas et jamais au-delà.
-//! Une touche remet `quiet_steps` à 0 : les murs restent où ils sont, puis repartent après 30 s de
-//! combat sans nouvelle touche. Une nouvelle manche les remet à leur place de départ. Sans touche
+//! Une touche remet `quiet_steps` à 0 : les murs restent où ils sont, puis repartent après 600 pas
+//! (10 s) de combat sans nouvelle touche (Hugo, 21/12, question 8) : dès qu'une touche a eu lieu
+//! dans la manche (`touched_in_round`), le seuil est 600 au lieu de 1 800, même si les murs n'ont
+//! jamais bougé ; ils ne reculent jamais, et la mort subite suit la même règle. Une nouvelle manche les remet à leur place de départ. Sans touche
 //! depuis le début du combat au pas 25 : 1 800 pas sans touche à la fin du pas 1 824, les murs
 //! avancent aux pas 1 825 à 2 424 ; le chrono (45 s) finit la manche à la fin du pas 2 724. Un
 //! mur qui rejoint un joueur le pousse (P, question 5 bis) : à chaque pas de combat, après les
@@ -203,9 +205,13 @@ const START_X_PX: [i32; 2] = [456, 856];
 /// (criterion 5).
 const START_FACING: [Facing; 2] = [Facing::Right, Facing::Left];
 
-/// Fighting steps without a touch before the walls move (Hugo, 20/12, series 2, no. 1 and 2,
-/// spec 009 criterion 5): 30 s.
-const WALLS_QUIET_STEPS: u16 = 1800;
+/// Fighting steps without a touch before the walls move for the first time in a round, while no
+/// touch has happened yet (Hugo, 20/12, series 2, no. 1 and 2, spec 009 criterion 5): 30 s.
+const WALLS_FIRST_QUIET_STEPS: u16 = 1800;
+
+/// Fighting steps without a touch before the walls move again once a touch has happened in the
+/// round (Hugo, 21/12, question 8): 10 s, instead of the 30 s of the first start.
+const WALLS_RESUME_QUIET_STEPS: u16 = 600;
 
 /// Steps of advance of the walls from their start to their closest place: 10 s at a constant
 /// speed (spec 009 criterion 5).
@@ -369,13 +375,16 @@ pub struct Sabre {
     sudden_death: bool,
     last_round_winner: u8,
     /// Fighting steps without a touch since the last touch or the start of the round, capped at
-    /// `WALLS_QUIET_STEPS` (spec 009 criterion 5).
+    /// `WALLS_FIRST_QUIET_STEPS` (spec 009 criterion 5).
     quiet_steps: u16,
     /// Steps of advance of the walls in this round, 0 to `WALLS_ADVANCE_STEPS`: their place is
     /// computed from it (`wall_faces`).
     wall_steps: u16,
     /// Step of the last advance of the walls, 0 = never: `walls_view` gives the place before it.
     walls_moved_at: u32,
+    /// A touch happened in this round: the walls then start (again) after
+    /// `WALLS_RESUME_QUIET_STEPS` without a touch, not `WALLS_FIRST_QUIET_STEPS`.
+    touched_in_round: bool,
 }
 
 impl Sabre {
@@ -402,6 +411,7 @@ impl Sabre {
             quiet_steps: 0,
             wall_steps: 0,
             walls_moved_at: 0,
+            touched_in_round: false,
         }
     }
 
@@ -480,7 +490,12 @@ impl Sabre {
     /// The walls advance by one step at the start of a fighting step that follows 30 s of combat
     /// without a touch, until they are 400 px apart (spec 009 criterion 5).
     fn advance_walls(&mut self, step: u32) {
-        if self.quiet_steps >= WALLS_QUIET_STEPS && self.wall_steps < WALLS_ADVANCE_STEPS {
+        let needed = if self.touched_in_round {
+            WALLS_RESUME_QUIET_STEPS
+        } else {
+            WALLS_FIRST_QUIET_STEPS
+        };
+        if self.quiet_steps >= needed && self.wall_steps < WALLS_ADVANCE_STEPS {
             self.wall_steps += 1;
             self.walls_moved_at = step;
         }
@@ -513,6 +528,7 @@ impl Sabre {
             quiet_steps,
             wall_steps,
             walls_moved_at,
+            touched_in_round,
         } = self;
         sum.write_u32(*step);
         rng.write_to(sum);
@@ -528,6 +544,7 @@ impl Sabre {
         sum.write_u16(*quiet_steps);
         sum.write_u16(*wall_steps);
         sum.write_u32(*walls_moved_at);
+        sum.write_bool(*touched_in_round);
     }
 
     /// Resolution of the hits of a fighting step, for both fighters at once (ADR 0009 point 5):
@@ -731,6 +748,7 @@ impl Sabre {
         }
         self.quiet_steps = 0;
         self.wall_steps = 0;
+        self.touched_in_round = false;
         self.phase = MatchPhase::Neutral;
         self.phase_since = step;
     }
@@ -868,8 +886,9 @@ impl MiniGame for Sabre {
         self.quiet_steps = if touched {
             0
         } else {
-            (self.quiet_steps + 1).min(WALLS_QUIET_STEPS)
+            (self.quiet_steps + 1).min(WALLS_FIRST_QUIET_STEPS)
         };
+        self.touched_in_round |= touched;
     }
 
     fn step(&self) -> u32 {

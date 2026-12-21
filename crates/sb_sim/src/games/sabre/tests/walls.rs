@@ -1,9 +1,10 @@
-//! Tests de la tâche 2 de la spec 009 (critère 5, Hugo, 20/12, série 2, n° 1 et 2) : les murs du
-//! Sabre se rapprochent. Combat à partir du pas 25 ; sans touche, 1 800 pas de combat sans touche
-//! à la fin du pas 1 824, les murs avancent aux pas 1 825 à 2 424, symétriquement (P), jusqu'à
-//! 400 px entre leurs faces (P) ; une touche les arrête là où ils sont et remet le compte des 30 s
-//! à 0 ; ils repartent après 30 s de combat sans nouvelle touche ; une nouvelle manche les remet à
-//! leur place de départ. Un mur qui rejoint un joueur le pousse (P).
+//! Tests de la tâche 2 de la spec 009 (critère 5, Hugo, 20/12, série 2, n° 1 et 2, et 21/12,
+//! question 8) : les murs du Sabre se rapprochent. Combat à partir du pas 25 ; sans touche, 1 800
+//! pas de combat sans touche à la fin du pas 1 824, les murs avancent aux pas 1 825 à 2 424,
+//! symétriquement (P), jusqu'à 400 px entre leurs faces ; une touche les arrête là où ils sont et
+//! remet le compte à 0 ; ils repartent après 600 pas de combat (10 s) sans nouvelle touche, depuis
+//! la place atteinte (les 1 800 pas ne valent que pour le premier départ) ; une nouvelle manche
+//! les remet à leur place de départ. Un mur qui rejoint un joueur le pousse (P).
 
 use super::*;
 use crate::player::BODY_WIDTH;
@@ -137,7 +138,9 @@ fn a_touch_stops_the_walls_where_they_are_and_the_count_starts_again() {
         assert_eq!((w.advance_steps, w.quiet_steps), (76, 0), "{a}");
         let stopped = faces(76);
         assert_eq!(at(&game), stopped);
-        for t in 1901..=2700_u32 {
+        // Quiet steps count from 1 905; 600 of them at the end of step 2 504, the walls move at
+        // 2 505 (spec 009 question 8): stopped until then.
+        for t in 1901..=2504_u32 {
             game.advance(&[idle(); 2]);
             let w = walls(&game);
             assert_eq!((w.left, w.right), stopped, "{a} step {t}");
@@ -145,16 +148,134 @@ fn a_touch_stops_the_walls_where_they_are_and_the_count_starts_again() {
             let quiet = t.saturating_sub(1904);
             assert_eq!(u32::from(w.quiet_steps), quiet, "{a} step {t}");
         }
+        assert_eq!(walls(&game).quiet_steps, 600, "{a}");
+        game.advance(&[idle(); 2]);
+        let w = walls(&game);
+        assert_eq!(
+            w.advance_steps, 77,
+            "{a}: from the place reached, no step back"
+        );
+        assert_eq!((w.prev_left, w.prev_right), stopped, "{a}");
+        assert_eq!((w.left, w.right), faces(77), "{a}");
     }
 }
 
-// Redépart après 30 s sans nouvelle touche : touche au pas 1 900 (murs arrêtés à 76 pas), puis
+/// Plays idle steps until the walls move or `limit` steps have passed; the step of the move.
+fn until_walls_move(game: &mut Sabre, limit: u32) -> u32 {
+    let before = walls(game).advance_steps;
+    for _ in 0..limit {
+        game.advance(&[idle(); 2]);
+        if walls(game).advance_steps != before {
+            return game.step();
+        }
+    }
+    panic!("the walls did not move in {limit} steps");
+}
+
+// Le cas qui motive la règle (Hugo, 21/12, question 8) : une touche au pas 900, les murs n'ont
+// jamais bougé ; le compte repart au pas 905, les murs partent au pas 1 505 (600 pas sans
+// touche), et non à 2 705 (30 s) : ils ont fini d'avancer au pas 2 104, avant la fin du chrono.
+#[test]
+fn a_touch_at_900_lets_the_walls_start_at_1500() {
+    for a in 0..2 {
+        let mut game = Sabre::new(2, 3);
+        touch_at(&mut game, a, 900);
+        assert_eq!(walls(&game).advance_steps, 0, "{a}");
+        assert_eq!(until_walls_move(&mut game, 1000), 1505, "{a}");
+        assert_eq!(at(&game), faces(1), "{a}");
+        idle_until(&mut game, 2105);
+        let w = walls(&game);
+        assert_eq!(
+            (w.advance_steps, w.left, w.right),
+            (600, 456 * PX, 856 * PX)
+        );
+        assert_eq!(
+            walls(&game).quiet_steps,
+            600 + (2104 - 1504),
+            "{a}: the count goes on while the walls move"
+        );
+    }
+}
+
+// Une touche pendant la reprise arrête de nouveau les murs : première touche au pas 1 900 (76 pas
+// d'avance), reprise au pas 2 505, nouvelle touche au pas 2 600 (la réponse de l'invincible,
+// 172 pas d'avance au pas de la touche) ; les murs ne bougent plus pendant 600 pas sans touche,
+// puis repartent de 172.
+#[test]
+fn a_touch_while_the_walls_start_again_stops_them_again() {
+    for a in 0..2 {
+        let d = 1 - a;
+        let mut game = Sabre::new(2, 3);
+        touch_at(&mut game, a, 1900);
+        script(
+            &mut game,
+            2601,
+            [idle(); 2],
+            &[(2591, pair(d, attack(), idle()))],
+        );
+        assert_eq!(game.fighter_view(a).hit_at, 2600, "{a}");
+        let w = walls(&game);
+        assert_eq!((w.advance_steps, w.quiet_steps), (172, 0), "{a}");
+        let stopped = faces(172);
+        assert_eq!(at(&game), stopped);
+        let mut steps = 0;
+        loop {
+            game.advance(&[idle(); 2]);
+            if walls(&game).advance_steps != 172 {
+                break;
+            }
+            assert_eq!(at(&game), stopped, "{a}");
+            steps += 1;
+            assert!(steps < 700, "{a}: the walls never moved");
+        }
+        let w = walls(&game);
+        assert_eq!(w.advance_steps, 173, "{a}");
+        assert_eq!((w.prev_left, w.prev_right), stopped, "{a}");
+        assert_eq!(
+            steps,
+            4 + 600,
+            "{a}: stop on the image, then 600 quiet steps"
+        );
+    }
+}
+
+// Mort subite : une touche du camp adverse au pas 2 400 (égalité, une touche chacun) arrête les
+// murs à 76 pas d'avance ; le chrono finit à l'égalité avant la reprise (pas 2 740 environ), les
+// murs repartent en mort subite après 600 pas sans touche, au pas 3 005, et vont à 400 px.
+#[test]
+fn the_walls_start_again_in_sudden_death_after_600_steps() {
+    for a in 0..2 {
+        let d = 1 - a;
+        let mut game = Sabre::new(2, 3);
+        touch_at(&mut game, a, 1900);
+        script(
+            &mut game,
+            2401,
+            [idle(); 2],
+            &[(2391, pair(d, attack(), idle()))],
+        );
+        assert_eq!(game.fighter_view(a).hit_at, 2400, "{a}");
+        assert!(!game.match_view().sudden_death);
+        idle_until(&mut game, 3005);
+        assert!(game.match_view().sudden_death, "{a}: a tie on the clock");
+        let w = walls(&game);
+        assert_eq!(w.quiet_steps, 600, "{a}");
+        let advanced = w.advance_steps;
+        assert!(advanced > 0 && advanced < 600, "{a}: {advanced}");
+        game.advance(&[idle(); 2]);
+        assert_eq!(walls(&game).advance_steps, advanced + 1, "{a}");
+        idle_until(&mut game, 3005 + 600 - u32::from(advanced));
+        assert_eq!(at(&game), (456 * PX, 856 * PX), "{a}");
+    }
+}
+
+// Redépart après 10 s sans nouvelle touche : touche au pas 1 900 (murs arrêtés à 76 pas), puis
 // l'invincible répond et touche au pas 1 959 : une touche chacun, égalité, donc mort subite à la
 // fin du chrono (pas 2 732, avec les deux arrêts sur image) ; le compte repart au pas 1 964, les
-// murs repartent au pas 3 764 (1 800 pas de combat plus tard) d'où ils s'étaient arrêtés, au même
-// rythme, et s'arrêtent à 400 px au pas 4 287 (524 pas de plus).
+// murs repartent au pas 2 564 (600 pas de combat plus tard) d'où ils s'étaient arrêtés, au même
+// rythme, et s'arrêtent à 400 px au pas 3 087 (524 pas de plus), en mort subite.
 #[test]
-fn stopped_walls_start_again_after_30_s_without_a_new_touch() {
+fn stopped_walls_start_again_after_10_s_without_a_new_touch() {
     for a in 0..2 {
         let d = 1 - a;
         let mut game = Sabre::new(2, 3);
@@ -168,15 +289,19 @@ fn stopped_walls_start_again_after_30_s_without_a_new_touch() {
         );
         assert_eq!(game.fighter_view(a).hit_at, 1959, "{a}");
         assert_eq!(walls(&game).advance_steps, 76);
-        idle_until(&mut game, 3764);
-        assert!(game.match_view().sudden_death, "{a}: one touch each");
+        idle_until(&mut game, 2564);
+        assert!(
+            !game.match_view().sudden_death,
+            "{a}: before the end of the clock"
+        );
         let w = walls(&game);
-        assert_eq!((w.advance_steps, w.quiet_steps), (76, 1800), "{a}");
+        assert_eq!((w.advance_steps, w.quiet_steps), (76, 600), "{a}");
         assert_eq!(at(&game), faces(76));
         game.advance(&[idle(); 2]);
-        assert_eq!(walls(&game).advance_steps, 77, "{a}: moving again at 3764");
+        assert_eq!(walls(&game).advance_steps, 77, "{a}: moving again at 2564");
         assert_eq!(at(&game), faces(77));
-        idle_until(&mut game, 4287);
+        idle_until(&mut game, 3087);
+        assert!(game.match_view().sudden_death, "{a}: one touch each");
         assert_eq!(walls(&game).advance_steps, 599);
         game.advance(&[idle(); 2]);
         assert_eq!(walls(&game).advance_steps, 600);
@@ -186,20 +311,22 @@ fn stopped_walls_start_again_after_30_s_without_a_new_touch() {
     }
 }
 
-// Fin à 45 s : une touche au pas 100 donne un meneur ; les murs avancent aux pas 1 905 à 2 504 et
-// sont à 400 px au dernier pas du chrono (2 728 : 2 700 pas de combat et l'arrêt sur image) ; au
-// pas 2 729, la manche est comptée, les joueurs et les murs reviennent à leur place, sans
-// interpolation des murs, et le compte des 30 s repart de 0.
+// Fin à 45 s : une touche au pas 100 donne un meneur ; les murs avancent aux pas 705 à 1 304 (600
+// pas sans touche) et sont à 400 px bien avant le dernier pas du chrono (2 728 : 2 700 pas de
+// combat et l'arrêt sur image) ; au pas 2 729, la manche est comptée, les joueurs et les murs
+// reviennent à leur place, sans interpolation des murs, et le compte repart de 0 avec le seuil
+// de 1 800 pas du premier départ.
 #[test]
 fn the_round_ends_at_45_s_and_brings_the_walls_back() {
     for a in 0..2 {
         let mut game = Sabre::new(2, 3);
         touch_at(&mut game, a, 100);
-        idle_until(&mut game, 1905);
+        idle_until(&mut game, 705);
         assert_eq!(walls(&game).advance_steps, 0, "{a}");
         game.advance(&[idle(); 2]);
-        assert_eq!(walls(&game).advance_steps, 1, "{a}: moving at 1905");
+        assert_eq!(walls(&game).advance_steps, 1, "{a}: moving at 705");
         idle_until(&mut game, 2729);
+        assert_eq!(at(&game), (456 * PX, 856 * PX), "{a}");
         assert_eq!(game.match_view().round_steps_left, 0);
         assert_eq!(game.match_view().round, 1);
         assert_eq!(at(&game), (456 * PX, 856 * PX), "{a}");
@@ -471,4 +598,45 @@ fn moving_walls_are_deterministic_and_survive_a_rollback() {
         .collect();
     assert_eq!(rest, sums[2000..]);
     assert_eq!(game, first);
+}
+
+// Rollback pendant la reprise (Hugo, 21/12, question 8) : touche au pas 900, les murs repartent au
+// pas 1 505 ; sauvegarde après le pas 1 800 (en route, `touched_in_round` à vrai), autre branche
+// où une nouvelle touche les arrête, restauration, reprise à l'identique ; deux exécutions des
+// mêmes entrées donnent les mêmes sommes.
+#[test]
+fn the_resumed_walls_are_deterministic_and_survive_a_rollback() {
+    let run = || {
+        let mut game = Sabre::new(2, 5);
+        touch_at(&mut game, 0, 900);
+        game
+    };
+    let mut game = run();
+    let mut again = run();
+    assert_eq!(game, again);
+    idle_until(&mut game, 1801);
+    idle_until(&mut again, 1801);
+    let saved = game.clone();
+    let w = walls(&saved);
+    assert!(w.advance_steps > 0 && w.advance_steps < 600, "{w:?}");
+    let rest = |game: &mut Sabre| -> Vec<u64> {
+        (0..400)
+            .map(|_| {
+                game.advance(&[idle(); 2]);
+                game.checksum()
+            })
+            .collect()
+    };
+    let expected = rest(&mut again);
+    // Another branch: a touch stops the walls.
+    close_in(&mut game, 1, NEAR);
+    game.advance(&[idle(), attack()]);
+    for _ in 0..30 {
+        game.advance(&[idle(); 2]);
+    }
+    assert!(walls(&game).quiet_steps < 30, "a touch in the other branch");
+    game = saved;
+    assert_eq!(rest(&mut game), expected);
+    assert_eq!(game, again);
+    assert_eq!(walls(&game).advance_steps, 600);
 }

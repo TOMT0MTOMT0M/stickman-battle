@@ -54,8 +54,9 @@ pub const MAX_PLAYERS: usize = 8;
 /// since spec 009, task 3 (+ 15 % only for the jump out of a real slide, no hang recharge by a
 /// wall while hanging), which also changes the sums of the sandbox; 6 since spec 009, task 6
 /// (the missed parry is immobile); 7 since spec 009, task 2 (the walls of the sabre duel close
-/// in).
-pub const SIM_VERSION: u32 = 7;
+/// in); 8 since the walls start again after 600 fighting steps without a touch, not 1 800 (Hugo,
+/// 21/12, question 8).
+pub const SIM_VERSION: u32 = 8;
 
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.
