@@ -34,21 +34,22 @@ Durées en secondes et en pas de jeu (60 pas par seconde). « (provisoire) » : 
 
 - Bouton à part : clic droit, ou B à la manette. Le dash est sur Maj, ou la gâchette droite.
 - Fenêtre de 7 pas (environ 0,12 s), au sol comme en l'air, en mouvement. On ne pare jamais de dos.
-- Parade réussie : l'attaquant est étourdi 0,5 s (30 pas) et **figé sur place** : il ne peut ni bouger, ni sauter, ni attaquer, ni parer, ni dasher. Le contre est garanti (réponse 89). **À coder** : aujourd'hui l'étourdi peut encore se déplacer et sauter.
+- Parade réussie : l'attaquant est étourdi 0,5 s (30 pas) et **figé sur place** : il ne peut ni bouger, ni sauter, ni attaquer, ni parer, ni dasher. Le contre est garanti (réponse 89). Codé (spec 009, tâche 1) ; en l'air, il tombe tout droit sans contrôle (provisoire, question 3 de la spec 009).
 - Parade ratée : 0,3 s (18 pas) vulnérable, déplacement libre (provisoire).
 - Parade et dash pressés au même pas : la parade l'emporte (provisoire).
 
 ## Choc
 
 - Deux coups actifs au même pas, dont au moins un touche : choc. Personne n'est touché.
-- Les deux joueurs reculent de 150 px en glissade rapide vers l'arrière de chacun, puis passent en récupération (réponses 86 et 101). **À coder** : aujourd'hui le recul est un déplacement d'un coup.
+- Les deux joueurs reculent de 150 px en glissade rapide vers l'arrière de chacun, puis passent en récupération (réponses 86 et 101). Codé (spec 009, tâche 1).
+- Glissade du choc : 15 px par pas, soit 900 px/s, pendant 10 pas (0,17 s), sans aucun contrôle pendant la glissade, arrêtée par un mur ; la récupération court déjà pendant la glissade, avec sa durée d'avant (provisoire).
 - Chaque coup est jugé seul.
 
 ## Touche
 
 - Le touché perd une touche. Arrêt sur image de 0,07 s (4 pas), flash blanc.
 - Aucun replacement : positions et sens sont gardés, et la manche continue.
-- Le touché est invincible 0,5 s (30 pas) et clignote. Il peut bouger et parer ; **attaquer met fin à son invincibilité** (réponse 90). **À coder** : aujourd'hui il garde son invincibilité en attaquant.
+- Le touché est invincible 0,5 s (30 pas) et clignote. Il peut bouger et parer ; **attaquer met fin à son invincibilité**, dès le pas où il presse l'attaque (réponse 90). Codé (spec 009, tâche 1).
 
 ## Apparence
 

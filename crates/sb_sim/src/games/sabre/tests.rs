@@ -602,6 +602,7 @@ fn every_field_changes_the_checksum() {
         clashed_at: _,
         dash_rest_left: _,
         invincible_left: _,
+        recoil_left: _,
     } = &base.fighters[0];
     let PlayerState {
         prev_pos: _,
@@ -658,6 +659,7 @@ fn every_field_changes_the_checksum() {
         ("clashed_at", |f| f.clashed_at += 1),
         ("dash_rest_left", |f| f.dash_rest_left += 1),
         ("invincible_left", |f| f.invincible_left += 1),
+        ("recoil_left", |f| f.recoil_left -= 1),
     ];
     let body_changes: Vec<Change<PlayerState>> = vec![
         ("prev_pos.x", |p| p.prev_pos.x += 1),
@@ -741,6 +743,7 @@ fn checksum_follows_the_order_of_adr_0002() {
     game.advance(&[defense(R, Vertical::Up), go(L, Vertical::None)]);
     game.round_steps_left = 0x0102;
     game.fighters[1].hit_at = 0x0a0b_0c0d;
+    game.fighters[0].recoil_left = -0x0102_0304;
     let mut sum = Checksum::new();
     sum.write_u32(game.step);
     game.rng.write_to(&mut sum);
@@ -757,6 +760,7 @@ fn checksum_follows_the_order_of_adr_0002() {
         }
         sum.write_u8(f.dash_rest_left);
         sum.write_u8(f.invincible_left);
+        sum.write_i32(f.recoil_left);
     }
     sum.write_u8(game.phase as u8);
     sum.write_u32(game.phase_since);
@@ -1911,40 +1915,117 @@ fn parried_at_103(a: usize) -> Sabre {
     game
 }
 
-// Spec 005, critère 8 : pendant les pas 104 à 133, l'étourdi ne peut ni attaquer, ni parer, ni
-// dasher ; (P) il se déplace et saute : le kit reçoit son entrée sans Défense, et la partie est
-// celle où il ne presse ni Action, ni Défense, ni la parade. Au pas 134, tout revient.
+/// Inputs of a stunned fighter that tries everything, towards `h`: each one would move it, turn
+/// it or make it jump if the kit got it.
+fn escapes(h: Horizontal) -> [StepInput; 6] {
+    [
+        go(h, Vertical::None),
+        go(h, Vertical::Down),
+        with_jump(N, PRESS),
+        with_jump(h, PRESS),
+        with_jump(h, HOLD),
+        wild(h),
+    ]
+}
+
+// Spec 009, critère 1 (réponse 89) : pendant les pas 104 à 133, l'étourdi est figé. Il courait vers
+// le défenseur au pas de la parade : sa vitesse horizontale passe à 0 et sa position ne bouge plus,
+// au sol, quoi qu'il tienne (direction, Bas, Saut pressé ou tenu, tout à la fois) ; la partie est
+// celle où il ne presse rien, pas après pas. Au pas 134, tout revient.
 #[test]
-fn a_stunned_fighter_moves_but_neither_attacks_parries_nor_dashes_until_step_133() {
+fn a_stunned_fighter_is_frozen_on_the_ground_until_step_133() {
     for a in 0..2 {
-        let h = if a == 0 { L } else { R };
-        let mut game = parried_at_103(a);
-        let start = body(&game, a).pos;
-        let mut jumped = false;
-        for t in 104..=133 {
-            let mut moving = game.clone();
-            let all = wild(h);
-            let moves_only = StepInput {
-                action: Button::default(),
-                defense: Button::default(),
-                parry: Button::default(),
-                ..all
-            };
-            moving.advance(&pair(a, moves_only, idle()));
-            game.advance(&pair(a, all, idle()));
-            assert_eq!(game, moving, "{a} step {t}");
-            jumped |= body(&game, a).pos.y < start.y;
+        let away = if a == 0 { L } else { R };
+        for (k, escape) in escapes(away).into_iter().enumerate() {
+            let mut game = duel(a, 94, NEAR);
+            script(
+                &mut game,
+                103,
+                [idle(); 2],
+                &[
+                    (94, pair(a, attack(), idle())),
+                    (100, pair(a, idle(), parry(HIGH))),
+                ],
+            );
+            // It runs towards the defender at step 103, still in reach.
+            game.player_mut(a).vel.x = ahead(a) * RUN_SPEED;
+            game.advance(&[idle(); 2]);
+            assert_eq!(game.fighter_view(1 - a).parried_at, 103, "{a} {k}");
+            let frozen = body(&game, a).clone();
+            assert_eq!(frozen.vel.x, 0, "{a} {k}: horizontal speed at 0");
+            assert!(frozen.on_ground);
+            let mut still = game.clone();
+            for t in 104..=133 {
+                game.advance(&pair(a, escape, idle()));
+                still.advance(&[idle(); 2]);
+                assert_eq!(game, still, "{a} {k} step {t}");
+                let p = body(&game, a);
+                assert_eq!((p.pos, p.vel), (frozen.pos, frozen.vel), "{a} {k} step {t}");
+                assert_eq!(p.facing, frozen.facing);
+                assert_eq!(action_of(&game, a), (FighterAction::Stunned, 104));
+            }
+            let p = body(&game, a);
+            assert_eq!((p.dash_early_at, p.dash_cooldown), (0, 0), "{a}: no dash");
         }
-        assert_eq!(action_of(&game, a), (FighterAction::Stunned, 104));
-        let p = body(&game, a);
-        assert_eq!((p.dash_early_at, p.dash_cooldown), (0, 0), "{a}: no dash");
-        // It ran and jumped away from the defender.
-        assert_eq!((p.pos.x - start.x).signum(), -ahead(a), "{a}");
-        assert!(jumped, "{a}: it jumped");
         // Step 134: dash and attack are back.
-        game.advance(&pair(a, with_action(defense(h, Vertical::None)), idle()));
+        let mut game = parried_at_103(a);
+        idle_until(&mut game, 134);
+        game.advance(&pair(a, with_action(defense(away, Vertical::None)), idle()));
         assert_eq!(body(&game, a).pose, Pose::Dash);
         assert_eq!(action_of(&game, a), (FighterAction::Preparation, 134));
+    }
+}
+
+// Spec 009, critère 1 et (P) question 3 pour Hugo : parée en l'air, l'étourdi tombe tout droit, sans
+// contrôle. Il saute vers le défenseur (attaque plongeante) au pas de la parade, un saut gardé en
+// mémoire : sa vitesse horizontale passe à 0, x ne bouge plus, il tombe jusqu'au sol (la gravité
+// continue) sans jamais remonter, sans double saut (le saut gardé en mémoire l'aurait donné en l'air
+// au bout de ses 6 pas), quoi qu'il tienne.
+#[test]
+fn a_stunned_fighter_in_the_air_falls_straight_without_control() {
+    for a in 0..2 {
+        let away = if a == 0 { L } else { R };
+        for (k, escape) in escapes(away).into_iter().enumerate() {
+            let mut game = duel(a, 94, NEAR);
+            script(
+                &mut game,
+                103,
+                [idle(); 2],
+                &[
+                    (94, pair(a, attack(), idle())),
+                    (100, pair(a, idle(), parry(HIGH))),
+                ],
+            );
+            game.place(
+                a,
+                Vec2 {
+                    x: MID,
+                    y: FLOOR - 40 * PX,
+                },
+            );
+            let p = game.player_mut(a);
+            p.vel.x = ahead(a) * RUN_SPEED;
+            p.buffer_left = 6;
+            game.advance(&[idle(); 2]);
+            assert_eq!(game.fighter_view(1 - a).parried_at, 103, "{a} {k}");
+            let x = body(&game, a).pos.x;
+            assert!(!body(&game, a).on_ground, "{a} {k}: in the air");
+            assert_eq!(body(&game, a).vel.x, 0, "{a} {k}");
+            let mut still = game.clone();
+            let mut y = body(&game, a).pos.y;
+            for t in 104..=133 {
+                game.advance(&pair(a, escape, idle()));
+                still.advance(&[idle(); 2]);
+                assert_eq!(game, still, "{a} {k} step {t}");
+                let p = body(&game, a);
+                assert_eq!((p.pos.x, p.vel.x), (x, 0), "{a} {k} step {t}");
+                assert!(p.pos.y >= y, "{a} {k} step {t}: never up");
+                y = p.pos.y;
+            }
+            let p = body(&game, a);
+            assert!(p.on_ground, "{a} {k}: it fell to the floor");
+            assert_eq!(p.pos.y, FLOOR);
+        }
     }
 }
 
@@ -1985,14 +2066,15 @@ fn the_stun_window_ends_at_step_133() {
     }
 }
 
-// Le contre : une attaque du défenseur pressée au pas qui suit la parade (104), à portée, touche au
-// pas 113 un étourdi resté sur place, quelles que soient les directions tenues. (P, spec 005 critère 8 : l'étourdi peut
-// fuir, le contre n'est plus garanti.) Pressée au pas de la parade (103), pendant la fenêtre, elle
-// est ignorée.
+// Spec 009, critère 2 : le contre est garanti. Une attaque du défenseur pressée au pas qui suit la
+// parade (104), à portée, touche au pas 113 l'étourdi, quelles que soient les directions tenues,
+// même s'il tient une direction pour fuir, Saut ou tout à la fois. Pressée au pas de la parade
+// (103), pendant la fenêtre, elle est ignorée. Échange des emplacements.
 #[test]
-fn the_counter_after_a_parry_touches_a_stunned_fighter_who_stays() {
+fn the_counter_after_a_parry_is_guaranteed() {
     for a in 0..2 {
         let d = 1 - a;
+        let away = if a == 0 { L } else { R };
         for (att_v, def_v) in BOTH_WAYS {
             let mut game = duel(a, 94, NEAR);
             let hold = pair(a, go(N, att_v), go(N, def_v));
@@ -2010,14 +2092,22 @@ fn the_counter_after_a_parry_touches_a_stunned_fighter_who_stays() {
             assert_eq!(game.fighter_view(d).parried_at, 103);
             assert_eq!(action_of(&game, d), (FighterAction::Neutral, 104));
             let start = game.clone();
-            let game = assert_swap(
-                &start,
-                114,
-                hold,
-                &[(104, pair(a, go(N, att_v), with_action(go(N, def_v))))],
-            );
-            assert_eq!(signals(&game, a), (113, 0, 0, 2), "{a} {att_v:?} {def_v:?}");
-            assert_eq!(game.match_view().phase, MatchPhase::HitStop);
+            let flee = [go(N, att_v), go(away, att_v)];
+            for escape in flee.into_iter().chain(escapes(away)) {
+                let hold = pair(a, escape, go(N, def_v));
+                let game = assert_swap(
+                    &start,
+                    114,
+                    hold,
+                    &[(104, pair(a, escape, with_action(go(N, def_v))))],
+                );
+                assert_eq!(
+                    signals(&game, a),
+                    (113, 0, 0, 2),
+                    "{a} {att_v:?} {def_v:?} {escape:?}"
+                );
+                assert_eq!(game.match_view().phase, MatchPhase::HitStop);
+            }
         }
     }
 }
@@ -2131,35 +2221,77 @@ fn clash_at_100(start: &Sabre, v: Vertical) -> Sabre {
     )
 }
 
-// Choc au pas 100, exemple de la convention : personne n'est touché, chacun recule de 150 px à
-// l'opposé de son regard, `clashed_at` pour les deux, récupération aux pas 101 à 115, neutre au
-// pas 116.
+/// Units covered at the end of step `t` by the slide of a clash at step 100: 15 px more at each
+/// of the steps 101 to 110 (P), 150 px from step 110 on.
+fn slid(t: u32) -> i32 {
+    let steps = i32::try_from(t.clamp(100, 110) - 100).unwrap();
+    steps * 15 * PX
+}
+
+/// The units a fighter slides back after a clash, from its facing at the clash.
+fn back(facing: Facing) -> i32 {
+    if facing == Facing::Right { -1 } else { 1 }
+}
+
+// Choc au pas 100, exemple de la convention : personne n'est touché, `clashed_at` pour les deux,
+// récupération aux pas 101 à 115, neutre au pas 116. Spec 009, critère 4 (réponses 86 et 101) :
+// personne ne bouge au pas du choc ; chacun glisse ensuite vers l'arrière, à l'opposé de son
+// regard, de 15 px à chaque pas 101 à 110 (P), soit 150 px au total, vitesse horizontale à 0 ;
+// plus rien ensuite. Échange des emplacements à chaque pas.
 #[test]
 fn a_clash_follows_the_convention() {
     for v in [HIGH, LOW] {
         let mut game = clash_at_100(&duel(0, 91, NEAR), v);
         assert_eq!(game.match_view().phase, MatchPhase::Fighting);
-        for slot in 0..2 {
+        let starts = [MID, MID + NEAR];
+        for (slot, &start) in starts.iter().enumerate() {
             assert_eq!(signals(&game, slot), (0, 0, 100, 3), "{v:?} {slot}");
             assert_eq!(action_of(&game, slot), (FighterAction::Recovery, 101));
             let p = body(&game, slot);
             assert!(p.on_ground);
-            assert_eq!((p.rem_x, p.vel.x), (0, 0));
+            assert_eq!((p.pos.x, p.vel.x), (start, 0), "{v:?} {slot}");
         }
-        // Slot 0 looks right: pushed left; slot 1 looks left: pushed right.
-        assert_eq!(body(&game, 0).pos.x, MID - 150 * PX);
-        assert_eq!(body(&game, 1).pos.x, MID + NEAR + 150 * PX);
         for t in 101..=120 {
-            game.advance(&[go(N, v); 2]);
+            game = assert_swap(&game, t + 1, [go(N, v); 2], &[]);
             let expected = if t <= 115 {
                 (FighterAction::Recovery, 101)
             } else {
                 (FighterAction::Neutral, 116)
             };
-            for slot in 0..2 {
+            for (slot, &start) in starts.iter().enumerate() {
                 assert_eq!(action_of(&game, slot), expected, "{v:?} {slot} step {t}");
                 assert_eq!(signals(&game, slot), (0, 0, 100, 3));
+                let p = body(&game, slot);
+                // Slot 0 looks right: slides left; slot 1 looks left: slides right.
+                let x = start + back(start_facing(slot)) * slid(t);
+                assert_eq!((p.pos.x, p.vel.x), (x, 0), "{v:?} {slot} step {t}");
+                assert_eq!(p.prev_pos.x, start + back(start_facing(slot)) * slid(t - 1));
+                assert!(p.on_ground);
+                assert_eq!(p.facing, start_facing(slot));
             }
+        }
+    }
+}
+
+// (P) Pendant la glissade (pas 101 à 110), le joueur ne contrôle rien : quoi qu'il tienne, la partie
+// est celle où il ne presse rien, et il couvre ses 150 px. Au pas 111, encore en récupération, il
+// se déplace de nouveau.
+#[test]
+fn the_clash_slide_takes_no_input() {
+    for s in 0..2 {
+        let forward = if s == 0 { R } else { L };
+        for escape in escapes(forward) {
+            let mut game = clash_at_100(&duel(0, 91, NEAR), HIGH);
+            let mut still = game.clone();
+            for t in 101..=110 {
+                game.advance(&pair(s, escape, idle()));
+                still.advance(&[idle(); 2]);
+                assert_eq!(game, still, "{s} {escape:?} step {t}");
+            }
+            let before = body(&game, s).pos.x;
+            game.advance(&pair(s, go(forward, Vertical::None), idle()));
+            assert_eq!(action_of(&game, s), (FighterAction::Recovery, 101));
+            assert_eq!((body(&game, s).pos.x - before).signum(), ahead(s), "{s}");
         }
     }
 }
@@ -2196,7 +2328,8 @@ fn a_clash_needs_one_contact() {
         for slot in 0..2 {
             assert_eq!(signals(&game, slot), (0, 0, 100, 3), "{a} {slot}");
         }
-        // Both look the same way: both pushed against it.
+        // Both look the same way: both slide against it.
+        let game = assert_swap(&game, 111, [idle(); 2], &[]);
         let back = -ahead(a) * 150 * PX;
         assert_eq!(body(&game, a).pos.x, MID + back);
         assert_eq!(body(&game, d).pos.x, MID + ahead(a) * NEAR + back);
@@ -2226,29 +2359,32 @@ fn a_clash_needs_one_contact() {
     }
 }
 
-// Cas limite : choc au même x. Le sens du recul vient du regard de chacun, jamais des positions.
+// Cas limite : choc au même x. Le sens de la glissade vient du regard de chacun au moment du choc,
+// jamais des positions.
 #[test]
-fn at_the_same_x_a_clash_pushes_each_one_against_its_facing() {
+fn at_the_same_x_a_clash_slides_each_one_against_its_facing() {
     for f0 in [Facing::Left, Facing::Right] {
         for f1 in [Facing::Left, Facing::Right] {
             let mut start = duel(0, 91, 0);
             start.player_mut(0).facing = f0;
             start.player_mut(1).facing = f1;
             let game = clash_at_100(&start, LOW);
+            let game = assert_swap(&game, 111, [go(N, LOW); 2], &[]);
             for (slot, facing) in [(0, f0), (1, f1)] {
-                let back = if facing == Facing::Right { -150 } else { 150 };
                 assert_eq!(game.fighter_view(slot).clashed_at, 100, "{f0:?} {f1:?}");
-                assert_eq!(body(&game, slot).pos.x, MID + back * PX, "{f0:?} {f1:?}");
+                let x = MID + back(facing) * 150 * PX;
+                assert_eq!(body(&game, slot).pos.x, x, "{f0:?} {f1:?}");
                 assert_eq!(body(&game, slot).facing, facing);
             }
         }
     }
 }
 
-// Cas limite : choc contre un mur, le recul s'arrête au contact, le reste est perdu ; l'autre
-// recule de 150 px.
+// Spec 009, critère 4 : glissade contre un mur. Le joueur à 50 px du mur glisse de 15 px aux pas
+// 101 à 103, puis touche le mur au pas 104 (5 px) : la glissade s'arrête là, le reste est perdu, il
+// ne repart pas. L'autre glisse de 150 px.
 #[test]
-fn a_clash_against_a_wall_stops_at_the_wall() {
+fn a_clash_slide_stops_at_the_wall() {
     // Slot 0 looks right, 50 px from the left wall (inner face at 16 px); slot 1 looks left,
     // 50 px from the right wall (inner face at 1 296 px). The other one stands 60 px ahead.
     for (s, x_px, wall_px) in [(0, 16 + 14 + 50, 16 + 14), (1, 1296 - 14 - 50, 1296 - 14)] {
@@ -2268,16 +2404,142 @@ fn a_clash_against_a_wall_stops_at_the_wall() {
                 y: FLOOR,
             },
         );
-        let game = clash_at_100(&start, HIGH);
-        let p = body(&game, s);
+        let mut game = clash_at_100(&start, HIGH);
         assert_eq!(game.fighter_view(s).clashed_at, 100, "{s}");
-        assert_eq!((p.pos.x, p.rem_x, p.vel.x), (wall_px * PX, 0, 0), "{s}");
-        assert_eq!((p.wall_left, p.wall_right), (s == 0, s == 1));
-        assert!(p.on_ground);
-        assert_eq!(
-            body(&game, o).pos.x,
-            (x_px + ahead(s) * 60 + ahead(s) * 150) * PX
+        for t in 101..=115 {
+            game = assert_swap(&game, t + 1, [idle(); 2], &[]);
+            let p = body(&game, s);
+            if t <= 103 {
+                assert_eq!(p.pos.x, (x_px - ahead(s) * 15 * (t as i32 - 100)) * PX);
+                assert_ne!(game.fighters[s].recoil_left, 0);
+            } else {
+                assert_eq!((p.pos.x, p.rem_x, p.vel.x), (wall_px * PX, 0, 0), "{s} {t}");
+                assert_eq!((p.wall_left, p.wall_right), (s == 0, s == 1));
+                assert_eq!(game.fighters[s].recoil_left, 0, "{s} {t}: stopped");
+            }
+            assert!(p.on_ground);
+            assert_eq!(
+                body(&game, o).pos.x,
+                (x_px + ahead(s) * 60) * PX + ahead(s) * slid(t),
+                "{s} {t}"
+            );
+        }
+    }
+}
+
+// Choc en l'air : la glissade se fait pendant la chute, toujours 150 px sur x, sans contrôle ; la
+// gravité continue.
+#[test]
+fn a_clash_in_the_air_slides_while_falling() {
+    let mut start = duel(0, 91, NEAR);
+    let mut game = assert_swap(&start, 100, [idle(); 2], &[(91, [attack(); 2])]);
+    for slot in 0..2 {
+        let x = body(&game, slot).pos.x;
+        game.place(
+            slot,
+            Vec2 {
+                x,
+                y: FLOOR - 40 * PX,
+            },
         );
+    }
+    start = game;
+    let game = assert_swap(&start, 101, [idle(); 2], &[]);
+    let starts = [body(&game, 0).pos.x, body(&game, 1).pos.x];
+    assert_eq!(game.fighter_view(0).clashed_at, 100);
+    let game = assert_swap(&game, 111, [wild(N); 2], &[]);
+    for (slot, &start) in starts.iter().enumerate() {
+        let p = body(&game, slot);
+        assert_eq!(
+            p.pos.x,
+            start + back(start_facing(slot)) * 150 * PX,
+            "{slot}"
+        );
+        assert_eq!(p.vel.x, 0);
+        assert!(p.on_ground, "{slot}: it fell");
+    }
+}
+
+/// Inputs at step `t` of a scripted duel that goes through the three rules of spec 009 task 1,
+/// from `duel(a, 91, NEAR)`: a clash at step 100 and its slide (steps 101 to 110), a parry at
+/// step 133 and the frozen stun (steps 134 to 163) while the stunned one tries to run and jump,
+/// the counter that touches at step 143, then an attack of the touched invincible one at step
+/// 149, which ends its invincibility and touches at step 158. Both are put back in reach before
+/// step 121 (`play_spec_009`).
+fn spec_009_inputs(a: usize, t: u32) -> [StepInput; 2] {
+    let (towards, away) = if a == 0 { (R, L) } else { (L, R) };
+    match t {
+        91 => [attack(); 2],
+        // After the slide, both run towards each other.
+        111..=118 => pair(a, go(towards, HIGH), go(away, HIGH)),
+        124 => pair(a, attack(), idle()),
+        130 => pair(a, idle(), parry(HIGH)),
+        134 => pair(a, wild(away), attack()),
+        135..=142 => pair(a, with_jump(away, HOLD), idle()),
+        149 => pair(a, attack(), idle()),
+        _ => [idle(); 2],
+    }
+}
+
+/// Plays the steps `from..=to` of the script of `spec_009_inputs`, the fighters put back in reach
+/// before step 121; checksum after each step.
+fn play_spec_009(game: &mut Sabre, a: usize, from: u32, to: u32) -> Vec<u64> {
+    assert_eq!(game.step() + 1, from);
+    (from..=to)
+        .map(|t| {
+            if t == 121 {
+                close_in(game, a, NEAR);
+            }
+            game.advance(&spec_009_inputs(a, t));
+            game.checksum()
+        })
+        .collect()
+}
+
+// Déterminisme (spec 009, tâche 1) : même graine et mêmes entrées, deux exécutions donnent les mêmes
+// sommes pas après pas, à travers une glissade de choc, un étourdi figé et une invincibilité
+// perdue en attaquant. Rollback au milieu de la glissade (après le pas 104) et de l'étourdi (après
+// le pas 140) : sauvegarde, autre branche de 20 pas, restauration, reprise à l'identique.
+#[test]
+fn stun_clash_slide_and_lost_invincibility_are_deterministic() {
+    for a in 0..2 {
+        let mut first = duel(a, 91, NEAR);
+        let sums = play_spec_009(&mut first, a, 91, 170);
+        let mut second = duel(a, 91, NEAR);
+        assert_eq!(play_spec_009(&mut second, a, 91, 170), sums, "{a}");
+        assert_eq!(first, second);
+        // The run went through the rules it announces.
+        let v = first.fighter_view(1 - a);
+        assert_eq!((v.clashed_at, v.parried_at), (100, 133), "{a}");
+        assert_eq!(
+            first.fighter_view(a).hit_at,
+            143,
+            "{a}: the counter touched"
+        );
+        assert_eq!(
+            first.fighter_view(a).invincible_left,
+            0,
+            "{a}: lost attacking"
+        );
+        assert_eq!(
+            first.fighter_view(1 - a).hit_at,
+            158,
+            "{a}: its touch counts"
+        );
+
+        for saved_after in [104, 140] {
+            let mut game = duel(a, 91, NEAR);
+            play_spec_009(&mut game, a, 91, saved_after);
+            let saved = game.clone();
+            for _ in 0..20 {
+                game.advance(&[wild(R), wild(L)]);
+            }
+            game = saved;
+            let rest = play_spec_009(&mut game, a, saved_after + 1, 170);
+            let skip = usize::try_from(saved_after - 90).unwrap();
+            assert_eq!(rest, sums[skip..], "{a} saved after {saved_after}");
+            assert_eq!(game, first);
+        }
     }
 }
 
