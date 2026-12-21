@@ -437,8 +437,8 @@ func _walk(label: String, mode: String, controls: Array[Control]) -> int:
 		var by_stick: Array[Control] = [start]
 		for i in controls.size() + 1:
 			await _stick("down")
-			if _focus() == by_stick[-1]:
-				break
+			if _focus() == by_stick[-1] or by_stick.has(_focus()):
+				break  # stopped at the end, or wrapped to the first
 			by_stick.append(_focus())
 		_check(by_stick == chain, "%s: the left stick walks the same chain as the D-pad" % label)
 		await _stick("up")
@@ -485,12 +485,16 @@ func _walk(label: String, mode: String, controls: Array[Control]) -> int:
 		_check(unique, "%s: Tab reaches every control once in %d presses" % [label, controls.size() - 1])
 		var last: Control = seen[-1]
 		await _key(KEY_TAB)
-		_check(_focus() == last, "%s: Tab stops on the last control (WRAP_FOCUS is %s)" % [label, MenuStack.WRAP_FOCUS])
+		_check(_focus() == (start if MenuStack.WRAP_FOCUS else last),
+				"%s: Tab at the last control follows WRAP_FOCUS (%s)" % [label, MenuStack.WRAP_FOCUS])
+		last.grab_focus()
+		await process_frame
 		for k in controls.size() - 1:
 			await _key(KEY_TAB, true)
 		_check(_focus() == start, "%s: Shift+Tab walks back to the first control in %d presses" % [label, controls.size() - 1])
 		await _key(KEY_TAB, true)
-		_check(_focus() == start, "%s: Shift+Tab stops on the first control" % label)
+		_check(_focus() == (last if MenuStack.WRAP_FOCUS else start),
+				"%s: Shift+Tab at the first control follows WRAP_FOCUS" % label)
 	return reached
 
 

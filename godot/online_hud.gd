@@ -20,9 +20,12 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	var size := get_viewport_rect().size
-	# Le ping : toujours là pendant un duel, « — » tant qu'il n'est pas connu.
-	draw_string(font, Vector2(size.x - 432.0, 44.0), hud["ping"], HORIZONTAL_ALIGNMENT_RIGHT,
-			400.0, 30, DIM)
+	# Le ping : là pendant un duel, « — » tant qu'il n'est pas connu, sauf si le joueur l'a caché
+	# (option « afficher le ping », reglages.gd : affiché par défaut). L'avertissement reste.
+	var settings := get_node_or_null(^"/root/Reglages")
+	if settings == null or settings.get_value(&"show_ping"):
+		draw_string(font, Vector2(size.x - 432.0, 44.0), hud["ping"], HORIZONTAL_ALIGNMENT_RIGHT,
+				400.0, 30, DIM)
 	if hud["ping_warning"]:
 		draw_string(font, Vector2(size.x - 832.0, 84.0), hud["ping_warning_text"],
 				HORIZONTAL_ALIGNMENT_RIGHT, 800.0, 26, TEXT)

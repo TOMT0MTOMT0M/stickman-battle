@@ -4,6 +4,7 @@ extends SceneTree
 ## Run: godot --headless --path godot --script res://tests/menu_sounds_test.gd
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
+const MenuStack := preload("res://menus/menu_stack.gd")
 
 var failures := 0
 var _heard := {&"move": 0, &"confirm": 0, &"back": 0, &"transition": 0, &"error": 0}
@@ -28,12 +29,17 @@ func _init() -> void:
 	for i in 3:
 		await _key(KEY_DOWN)
 	_reset()
+	# At the end of the list the focus wraps (one move sound) or stays (none): MenuStack.WRAP_FOCUS.
+	var wrap: bool = MenuStack.WRAP_FOCUS
 	await _key(KEY_DOWN)
-	_expect("arrow down at the end of the list", 0, 0, 0)
+	_expect("arrow down at the end of the list", 1 if wrap else 0, 0, 0)
+	await _back_to_the_last_entry(menu)
 	await _key(KEY_DOWN, true)
-	_expect("held key echo that moves nothing", 0, 0, 0)
+	_expect("held key echo at the end of the list", 1 if wrap else 0, 0, 0)
+	await _back_to_the_last_entry(menu)
 	await _key(KEY_TAB)
-	_expect("Tab at the end of the list", 0, 0, 0)
+	_expect("Tab at the end of the list", 1 if wrap else 0, 0, 0)
+	await _back_to_the_last_entry(menu)
 	await _key(KEY_UP)
 	_expect("arrow up", 1, 0, 0)
 
@@ -79,6 +85,14 @@ func _check(ok: bool, what: String) -> void:
 	if not ok:
 		printerr("FAIL ", what)
 		failures += 1
+
+
+## Puts the focus back on the last entry by code (silent, like an opening screen), so the next
+## step starts from the end of the list whatever WRAP_FOCUS does.
+func _back_to_the_last_entry(menu: Node) -> void:
+	menu.stack().top().get_node("List/Options").grab_focus()
+	await process_frame
+	_reset()
 
 
 func _reset() -> void:
