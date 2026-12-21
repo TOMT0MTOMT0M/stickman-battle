@@ -602,7 +602,7 @@ func _leave_and_relaunch() -> void:
 	_check(second[0].game == null and second[0].stack().ids() == [&"title"], "the second group left too")
 	DirAccess.remove_absolute(report)
 	_close_later(second[0])
-	for mode in [&"Sandbox", &"Sabre"]:
+	for mode in [&"Sandbox", &"Sabre", &"LastStand"]:
 		menu.push(&"launch")
 		await process_frame
 		menu.stack().top().get_node("List/%s" % mode).pressed.emit()

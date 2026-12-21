@@ -13,7 +13,7 @@
 
 use std::num::NonZeroU16;
 
-use sb_sim::{MAX_PLAYERS, SIM_VERSION, StepInput};
+use sb_sim::{SIM_VERSION, StepInput};
 
 use crate::{BuildError, FORMAT_VERSION, Fnv1a64, GameSetup, ReplayError};
 
@@ -130,16 +130,7 @@ impl Replay {
         S: AsRef<[StepInput]>,
     {
         let players = usize::from(header.players);
-        if !(1..=MAX_PLAYERS).contains(&players) {
-            return Err(BuildError::PlayerCount(header.players));
-        }
-        if let Some(expected) = header.game.wrong_player_count(header.players) {
-            return Err(BuildError::GamePlayerCount {
-                game: header.game.game_id(),
-                expected,
-                got: header.players,
-            });
-        }
+        header.game.check_players(header.players)?;
         let mut runs: Vec<InputRun> = Vec::new();
         let mut step_count: u32 = 0;
         for inputs in steps {
@@ -457,16 +448,7 @@ impl<'a> RawReplay<'a> {
             });
         }
         let game = GameSetup::decode(self.game, self.options)?;
-        if !(1..=MAX_PLAYERS).contains(&usize::from(self.players)) {
-            return Err(ReplayError::PlayerCount(self.players));
-        }
-        if let Some(expected) = game.wrong_player_count(self.players) {
-            return Err(ReplayError::GamePlayerCount {
-                game: self.game,
-                expected,
-                got: self.players,
-            });
-        }
+        game.check_players(self.players)?;
         let mut runs = Vec::with_capacity(self.runs.len());
         let mut step: u32 = 1;
         for (duration, bits) in self.runs {

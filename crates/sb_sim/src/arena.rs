@@ -16,6 +16,9 @@ pub enum ArenaId {
     TestTrack = 1,
     /// Arena of the sabre duel (spec 003, criterion 2).
     Sabre = 2,
+    /// Frame of Last Stand (spec 006 criterion 4, ADR 0015 point 6): no solid, the platform
+    /// is part of the state of the game.
+    LastStand = 3,
 }
 
 #[derive(Debug)]
@@ -66,6 +69,7 @@ impl ArenaId {
             ArenaId::TestArena => &TEST_ARENA,
             ArenaId::TestTrack => &TEST_TRACK,
             ArenaId::Sabre => &SABRE_ARENA,
+            ArenaId::LastStand => &LAST_STAND_ARENA,
         }
     }
 
@@ -206,6 +210,30 @@ static SABRE_ARENA: Arena = Arena {
         y: px(SABRE_FLOOR_TOP_PX),
     },
     bounds: px_rect(0, 0, SABRE_WIDTH_PX, SABRE_HEIGHT_PX),
+};
+
+// Frame of Last Stand (spec 006 criterion 4, T7 decided by Tom on 21/12, ADR 0003): 1 676 ×
+// 943 px, for stickmen of 110 px on screen and a visible margin around the platform. The
+// platform shrinks during the round: the game builds it at each step from the step number
+// (`games::last_stand::platform_at`), never from the arena, so the arena has no solid (ADR 0015
+// point 6). The bottom of the frame is the line under which a
+// player is eliminated; nothing limits the sides nor the top.
+pub(crate) const LAST_STAND_WIDTH_PX: i32 = 1676;
+pub(crate) const LAST_STAND_HEIGHT_PX: i32 = 943;
+/// Top of the platform, 560 px under the top of the frame (Hugo, 20/12, answer 18).
+pub(crate) const LAST_STAND_PLATFORM_TOP_PX: i32 = 560;
+
+static LAST_STAND_ARENA: Arena = Arena {
+    frame: px_rect(0, 0, LAST_STAND_WIDTH_PX, LAST_STAND_HEIGHT_PX),
+    solids: &[],
+    // Middle of the top of the starting platform; the game places its players itself.
+    spawn: Vec2 {
+        x: px(LAST_STAND_WIDTH_PX / 2),
+        y: px(LAST_STAND_PLATFORM_TOP_PX),
+    },
+    // (H) The frame. The game does not read it: it only eliminates under the bottom of the
+    // frame (spec 006 criterion 8).
+    bounds: px_rect(0, 0, LAST_STAND_WIDTH_PX, LAST_STAND_HEIGHT_PX),
 };
 
 #[cfg(test)]
@@ -641,5 +669,24 @@ mod tests {
             },
         };
         assert!(free(&TEST_ARENA, &column));
+    }
+
+    // Spec 006 critère 4, ADR 0015 point 6 : cadre du Last Stand, numéro 3, 1 676 × 943 px,
+    // aucun solide, `spawn` au milieu du dessus de la plateforme de départ.
+    #[test]
+    fn last_stand_arena_is_an_empty_frame_of_1676_by_943() {
+        assert_eq!(ArenaId::LastStand as u8, 3);
+        let arena = ArenaId::LastStand.data();
+        assert!(core::ptr::eq(arena, &LAST_STAND_ARENA));
+        assert!(arena.solids.is_empty());
+        assert_eq!(arena.frame, px_rect(0, 0, 1676, 943));
+        assert_eq!(arena.bounds, arena.frame);
+        assert_eq!(
+            arena.spawn,
+            Vec2 {
+                x: px(838),
+                y: px(560)
+            }
+        );
     }
 }

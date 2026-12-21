@@ -1,0 +1,158 @@
+//! Affichage du Last Stand : cadre fixe, plateforme, bande annoncée et textes de la manche,
+//! calculés à partir de `PlatformView`, `RoundView` et `ContenderView` seulement (spec 006,
+//! tâche 17 ; ADR 0015 point 5).
+//!
+//! Fonctions pures, sans Godot : testées avec `cargo test` sur des vues construites à la main.
+//! Rien n'est décidé ici : ni la largeur de la plateforme, ni les paliers, ni les 70 s ne sont
+//! recopiés, tout est lu dans la vue à chaque image. Les seules constantes sont des mesures de
+//! dessin (zoom du cadre, couleur et opacité de la bande).
+//!
+//! Le signe **(H)** marque un choix d'affichage que la spec ne tranche pas.
+
+use sb_sim::{ContenderView, PlatformView, RoundView, STEPS_PER_SECOND};
+
+use crate::view::{Px, PxRect, units_to_px};
+
+/// Zoom du Last Stand (ADR 0003, exception) : 110 / 96. Le cadre de 1 676 × 943 px de
+/// simulation tient alors exactement dans les 1 920 × 1 080 px de l'écran, sans défiler.
+pub const ZOOM_NUMERATOR: u32 = 110;
+pub const ZOOM_DENOMINATOR: u32 = 96;
+
+/// Teinte de la bande annoncée : le rouge-orangé du danger du guide de style. Elle ne sert nulle
+/// part ailleurs dans ce jeu (critère 33).
+pub const ANNOUNCE_COLOR: [u8; 3] = [0xFF, 0x5A, 0x1F];
+/// Opacité de la bande annoncée : 30 % (guide de style, critère 33).
+pub const ANNOUNCE_ALPHA: f64 = 0.3;
+
+pub fn zoom() -> f64 {
+    f64::from(ZOOM_NUMERATOR) / f64::from(ZOOM_DENOMINATOR)
+}
+
+/// Centre de la caméra : le milieu du cadre, toujours. Le cadre est aussi grand que la zone
+/// montrée, la caméra ne suit personne (ADR 0003, exception du Last Stand).
+pub fn camera_center(frame: PxRect) -> Px {
+    Px {
+        x: frame.pos.x + frame.size.x / 2.0,
+        y: frame.pos.y + frame.size.y / 2.0,
+    }
+}
+
+/// La plateforme à dessiner, et la bande annoncée.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShownPlatform {
+    pub body: PxRect,
+    /// Les bandes qui vont disparaître : zéro, une ou deux, de la hauteur de la plateforme.
+    pub bands: Vec<PxRect>,
+}
+
+/// Plateforme affichée à l'avancement `alpha` du pas : bords interpolés entre le pas précédent
+/// et le dernier (comme `interpolated_pos`), puis les bandes entre chaque bord et le bord annoncé
+/// (`next_left`, `next_right`). Sans annonce (`change_at` à 0), aucune bande.
+pub fn shown_platform(p: &PlatformView, alpha: f64) -> ShownPlatform {
+    let alpha = alpha.clamp(0.0, 1.0);
+    let lerp = |prev: i32, now: i32| {
+        let (prev, now) = (units_to_px(prev), units_to_px(now));
+        prev + (now - prev) * alpha
+    };
+    let (left, right) = (lerp(p.prev_left, p.left), lerp(p.prev_right, p.right));
+    let (top, bottom) = (units_to_px(p.top), units_to_px(p.bottom));
+    let rect = |x0: f64, x1: f64| PxRect {
+        pos: Px { x: x0, y: top },
+        size: Px {
+            x: x1 - x0,
+            y: bottom - top,
+        },
+    };
+    let mut bands = Vec::new();
+    if p.change_at != 0 {
+        let (next_left, next_right) = (units_to_px(p.next_left), units_to_px(p.next_right));
+        if next_left > left {
+            bands.push(rect(left, next_left));
+        }
+        if next_right < right {
+            bands.push(rect(next_right, right));
+        }
+    }
+    ShownPlatform {
+        body: rect(left, right),
+        bands,
+    }
+}
+
+/// Un joueur éliminé n'est plus dessiné (critère 34 ; son éclatement est la tâche 19).
+pub fn is_drawn(c: &ContenderView) -> bool {
+    c.eliminated_at == 0
+}
+
+/// Ce que dit la manche.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hud {
+    /// Temps restant « m:ss », ou « MORT SUBITE » quand la mort subite est en cours (H : elle
+    /// prend la place du temps, comme au Sabre).
+    pub clock: String,
+    pub sudden_death: bool,
+    /// « 5 joueurs en jeu » (H : critère 35, formulation provisoire).
+    pub in_play: String,
+    /// Grand texte au milieu, vide pendant la manche : le gagnant à la fin.
+    pub banner: String,
+    pub banner_slot: Option<usize>,
+    /// À la fin de la manche : (place, emplacement), de la première place à la dernière. Vide
+    /// avant (H : le classement se montre au plus simple, une ligne par joueur).
+    pub ranking: Vec<(u8, usize)>,
+}
+
+/// Temps restant, arrondi à la seconde supérieure : « 1:10 » au départ.
+pub fn clock_text(steps_left: u16) -> String {
+    let seconds = u32::from(steps_left).div_ceil(STEPS_PER_SECOND.unsigned_abs());
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+/// « 1 joueur en jeu », « 5 joueurs en jeu ».
+pub fn in_play_text(in_play: u8) -> String {
+    if in_play == 1 {
+        "1 joueur en jeu".to_owned()
+    } else {
+        format!("{in_play} joueurs en jeu")
+    }
+}
+
+/// Les textes de la manche : `contenders` dans l'ordre des emplacements.
+pub fn hud(round: &RoundView, contenders: &[ContenderView]) -> Hud {
+    let over = round.over_at != 0;
+    // La mort subite ne s'annonce que s'il reste plusieurs survivants (critère 35).
+    let sudden = round.sudden_death && round.in_play > 1;
+    let clock = if sudden {
+        "MORT SUBITE".to_owned()
+    } else {
+        clock_text(round.steps_left)
+    };
+    let mut ranking: Vec<(u8, usize)> = Vec::new();
+    let (mut banner, mut banner_slot) = (String::new(), None);
+    if over {
+        ranking = contenders
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.place != 0)
+            .map(|(slot, c)| (c.place, slot))
+            .collect();
+        ranking.sort_unstable();
+        match ranking.first() {
+            Some(&(_, slot)) => {
+                banner = format!("JOUEUR {} GAGNE", slot + 1);
+                banner_slot = Some(slot);
+            }
+            None => banner = "FIN DE MANCHE".to_owned(),
+        }
+    }
+    Hud {
+        clock,
+        sudden_death: sudden,
+        in_play: in_play_text(round.in_play),
+        banner,
+        banner_slot,
+        ranking,
+    }
+}
+
+#[cfg(test)]
+mod tests;

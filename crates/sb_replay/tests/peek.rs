@@ -64,6 +64,7 @@ fn is_content_error(error: ReplayError) -> bool {
             | ReplayError::UnknownArena(_)
             | ReplayError::PlayerCount(_)
             | ReplayError::GamePlayerCount { .. }
+            | ReplayError::GamePlayerRange { .. }
             | ReplayError::InvalidInputBits { .. }
     )
 }
@@ -73,7 +74,7 @@ fn info_of(replay: &Replay) -> ReplayInfo {
     let header = replay.header();
     let options = match header.game {
         GameSetup::Sandbox { arena } => vec![arena_number(arena)],
-        GameSetup::Sabre => Vec::new(),
+        GameSetup::Sabre | GameSetup::LastStand => Vec::new(),
     };
     ReplayInfo {
         format_version: FORMAT_VERSION,

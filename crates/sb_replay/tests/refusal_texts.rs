@@ -1,6 +1,7 @@
 //! Textes français des refus (spec 007, critère 11 ; ADR 0017, point 2) : le texte exact de
-//! chacune des 16 variantes de `ReplayError` et des 4 de `PlaybackError`, recopié de `check.rs`
-//! avant que ces textes ne déménagent dans `message_fr`. Ce fichier ne doit pas changer quand
+//! chacune des 17 variantes de `ReplayError` et des 5 de `PlaybackError`, recopié de `check.rs`
+//! avant que ces textes ne déménagent dans `message_fr` (sauf `GamePlayerRange`, ajoutée par la
+//! spec 006, tâche 16). Ce fichier ne doit pas changer quand
 //! les textes bougent : s'il échoue, la sortie de `replay-check` a changé.
 
 use sb_replay::{CheckStatus, PlaybackError, Replay, ReplayError, check_replay_bytes};
@@ -25,6 +26,7 @@ fn replay_variant(error: &ReplayError) -> usize {
         ReplayError::PlayerCount(_) => 13,
         ReplayError::GamePlayerCount { .. } => 14,
         ReplayError::InvalidInputBits { .. } => 15,
+        ReplayError::GamePlayerRange { .. } => 16,
     }
 }
 
@@ -35,6 +37,7 @@ fn playback_variant(error: &PlaybackError) -> usize {
         PlaybackError::GamePlayerCount { .. } => 1,
         PlaybackError::TooManySteps { .. } => 2,
         PlaybackError::GameNotAtStart { .. } => 3,
+        PlaybackError::GamePlayerRange { .. } => 4,
     }
 }
 
@@ -113,6 +116,15 @@ fn replay_texts() -> Vec<(ReplayError, &'static str)> {
             },
             "entrée invalide 0x1000 pour le joueur 1 au pas 3",
         ),
+        (
+            ReplayError::GamePlayerRange {
+                game: 2,
+                min: 2,
+                max: 8,
+                got: 1,
+            },
+            "1 joueur pour le jeu 2, qui en demande de 2 à 8",
+        ),
     ]
 }
 
@@ -135,6 +147,15 @@ fn playback_texts() -> Vec<(PlaybackError, &'static str)> {
             PlaybackError::GameNotAtStart { step: 4 },
             "le jeu a déjà joué 4 pas, une relecture part du pas 0",
         ),
+        (
+            PlaybackError::GamePlayerRange {
+                game: 2,
+                min: 2,
+                max: 8,
+                got: 1,
+            },
+            "1 joueur pour le jeu 2, qui en demande de 2 à 8",
+        ),
     ]
 }
 
@@ -143,7 +164,7 @@ fn every_refusal_keeps_its_exact_french_text() {
     let replay = replay_texts();
     let mut seen: Vec<usize> = replay.iter().map(|(e, _)| replay_variant(e)).collect();
     seen.sort_unstable();
-    assert_eq!(seen, (0..16).collect::<Vec<_>>(), "one text per variant");
+    assert_eq!(seen, (0..17).collect::<Vec<_>>(), "one text per variant");
     for (error, text) in &replay {
         assert_eq!(error.message_fr(), *text, "{error:?}");
     }
@@ -151,12 +172,12 @@ fn every_refusal_keeps_its_exact_french_text() {
     let playback = playback_texts();
     let mut seen: Vec<usize> = playback.iter().map(|(e, _)| playback_variant(e)).collect();
     seen.sort_unstable();
-    assert_eq!(seen, (0..4).collect::<Vec<_>>(), "one text per variant");
+    assert_eq!(seen, (0..5).collect::<Vec<_>>(), "one text per variant");
     for (error, text) in &playback {
         assert_eq!(error.message_fr(), *text, "{error:?}");
     }
 
-    assert_eq!(replay.len() + playback.len(), 20);
+    assert_eq!(replay.len() + playback.len(), 22);
 }
 
 /// The refusal line of `replay-check` is the public text, word for word.
