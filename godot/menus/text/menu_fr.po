@@ -347,3 +347,114 @@ msgstr "NON"
 #. PROVISOIRE
 msgid "OPT_FPS_NONE"
 msgstr "SANS LIMITE"
+
+# Noms des touches et des boutons (ADR 0020, point 7), rendus par nom_touche.gd.
+#. PROVISOIRE
+msgid "BIND_NONE"
+msgstr "AUCUNE"
+
+#. PROVISOIRE
+msgid "BIND_UNKNOWN"
+msgstr "TOUCHE %d"
+
+msgid "BIND_SPACE"
+msgstr "ESPACE"
+
+msgid "BIND_SHIFT"
+msgstr "MAJ"
+
+msgid "BIND_CTRL"
+msgstr "CTRL"
+
+msgid "BIND_ENTER"
+msgstr "ENTRÉE"
+
+msgid "BIND_ESCAPE"
+msgstr "ÉCHAP"
+
+msgid "BIND_BACKSPACE"
+msgstr "RETOUR ARRIÈRE"
+
+msgid "BIND_DELETE"
+msgstr "SUPPR"
+
+msgid "BIND_INSERT"
+msgstr "INSER"
+
+msgid "BIND_HOME"
+msgstr "ORIGINE"
+
+msgid "BIND_END"
+msgstr "FIN"
+
+msgid "BIND_PAGE_UP"
+msgstr "PAGE HAUT"
+
+msgid "BIND_PAGE_DOWN"
+msgstr "PAGE BAS"
+
+msgid "BIND_PAUSE_KEY"
+msgstr "ATTN"
+
+msgid "BIND_MENU_KEY"
+msgstr "MENU CONTEXTUEL"
+
+msgid "BIND_UP"
+msgstr "FLÈCHE HAUT"
+
+msgid "BIND_DOWN"
+msgstr "FLÈCHE BAS"
+
+msgid "BIND_LEFT"
+msgstr "FLÈCHE GAUCHE"
+
+msgid "BIND_RIGHT"
+msgstr "FLÈCHE DROITE"
+
+msgid "BIND_NUMPAD"
+msgstr "PAVÉ %s"
+
+msgid "BIND_CLICK_LEFT"
+msgstr "CLIC GAUCHE"
+
+msgid "BIND_CLICK_RIGHT"
+msgstr "CLIC DROIT"
+
+msgid "BIND_CLICK_MIDDLE"
+msgstr "CLIC MILIEU"
+
+msgid "BIND_MOUSE"
+msgstr "SOURIS %s"
+
+msgid "BIND_PS_CROSS"
+msgstr "CROIX"
+
+msgid "BIND_PS_CIRCLE"
+msgstr "ROND"
+
+msgid "BIND_PS_SQUARE"
+msgstr "CARRÉ"
+
+msgid "BIND_PS_TRIANGLE"
+msgstr "TRIANGLE"
+
+msgid "BIND_PS_SHARE"
+msgstr "SHARE"
+
+msgid "BIND_PS_OPTIONS"
+msgstr "OPTIONS"
+
+msgid "BIND_PAD_VIEW"
+msgstr "VUE"
+
+msgid "BIND_PAD_START"
+msgstr "START"
+
+msgid "BIND_PAD_TOUCHPAD"
+msgstr "PAVÉ TACTILE"
+
+msgid "BIND_PAD_PADDLE"
+msgstr "PALETTE %s"
+
+msgid "BIND_PAD_BUTTON"
+msgstr "BOUTON %s"
