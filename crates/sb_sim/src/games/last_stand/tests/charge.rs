@@ -4,7 +4,7 @@
 //! aux pas P + 6 à P + h - 1, actif aux pas P + h à P + h + 3 (P + 6 à P + 9 si h vaut 6 ou
 //! moins), récupération pendant les 12 pas suivants.
 
-use super::ledge::drop_to;
+use super::ledge::{Script, assert_corrected, beside, drop_to, straight};
 use super::strikes::{at, duel, play, strike, velocity, view};
 use super::*;
 
@@ -163,21 +163,21 @@ fn the_strike_never_leaves_by_itself() {
 #[test]
 fn a_release_during_the_preparation_counts() {
     // Action at each step.
-    type Script = fn(u32) -> Button;
-    let click: Script = |k| if k == 100 { CLICK } else { NONE };
-    let click_then_held: Script = |k| if k == 100 { CLICK } else { HOLD };
-    let click_then_pressed: Script = |k| match k {
+    type Buttons = fn(u32) -> Button;
+    let click: Buttons = |k| if k == 100 { CLICK } else { NONE };
+    let click_then_held: Buttons = |k| if k == 100 { CLICK } else { HOLD };
+    let click_then_pressed: Buttons = |k| match k {
         100 => CLICK,
         101 => PRESS,
         _ => HOLD,
     };
-    let let_go_at_102: Script = |k| match k {
+    let let_go_at_102: Buttons = |k| match k {
         100 | 104 => PRESS,
         102 | 103 => NONE,
         _ => HOLD,
     };
-    let again_at_103: Script = |k| if k == 100 || k == 103 { PRESS } else { HOLD };
-    let again_at_106: Script = |k| if k == 100 || k == 106 { PRESS } else { HOLD };
+    let again_at_103: Buttons = |k| if k == 100 || k == 103 { PRESS } else { HOLD };
+    let again_at_106: Buttons = |k| if k == 100 || k == 106 { PRESS } else { HOLD };
     // Name, script, steps held without a break.
     let cases = [
         ("click", click, 0),
@@ -203,18 +203,31 @@ fn a_release_during_the_preparation_counts() {
     }
 }
 
-// Pendant la charge, seul `held` compte : un nouvel appui, bouton tenu à chaque pas, ne lâche pas
-// le coup et ne remet pas la charge à zéro.
+// (H) Un nouvel appui pendant la charge, bouton vu tenu à chaque pas, dit qu'il a été relâché : le
+// coup part à ce pas, avec les pas tenus jusque-là, exactement comme un relâchement. Il est ignoré
+// lui-même, sans mémoire : aucun coup ensuite, Action toujours tenue.
 #[test]
-fn a_press_during_the_charge_changes_nothing() {
-    let mut game = duel(2, 43);
-    charge_until(&mut game, 10);
-    let mut pressed = game.clone();
-    play(&mut game, &[(0, hold())]);
-    play(&mut pressed, &[(0, with_action(idle(), PRESS))]);
-    assert_eq!(pressed, game);
-    assert_eq!(action(&game, 0), (ContenderAction::Charging, 7));
-    assert_eq!(view(&game, 0).held_steps, 11);
+fn a_new_press_during_the_charge_is_a_release() {
+    for held in [7, 20, 36, 45] {
+        let mut game = duel(2, 43);
+        game.place(1, at(50, 0));
+        idle_until(&mut game, 100);
+        let mut released = game.clone();
+        for step in 100..=100 + held + 40 {
+            let button = if step == 100 || step == 100 + held {
+                PRESS
+            } else {
+                HOLD
+            };
+            play(&mut game, &[(0, with_action(idle(), button))]);
+            let button = held_from(100, held, step);
+            play(&mut released, &[(0, with_action(idle(), button))]);
+            assert_eq!(game, released, "{held} {step}");
+            assert_eq!(action(&game, 0), expected_action(held, step));
+        }
+        assert_eq!(view(&game, 0).held_steps, held);
+        assert_eq!(view(&game, 1).hit_at, 100 + held);
+    }
 }
 
 // (H) La direction reste celle de l'appui : un coup vers le bas chargé en l'air est encore un coup
@@ -377,6 +390,40 @@ fn knockbacks_of_the_three_charged_strikes_touching_and_parried() {
                 }
             }
         }
+    }
+}
+
+// Deux coups chargés dont le premier pas actif est le même, face à face : l'un tenu 36 pas, l'autre
+// 20. Chacun est touché, avec la charge de l'autre ; le même résultat quels que soient les
+// emplacements.
+#[test]
+fn two_charged_strikes_at_the_same_step_keep_their_own_charge() {
+    for (long, short) in [(0, 1), (1, 0), (2, 7), (7, 2)] {
+        let mut game = duel(8, 57);
+        game.place(0, at(-500, 0));
+        game.place(long, at(0, 0));
+        game.place(short, at(50, 0));
+        game.players[short].body.facing = Facing::Left;
+        let contact = 46;
+        while game.step() < contact {
+            let step = game.step() + 1;
+            let button = |held| with_action(idle(), held_from(contact - held, held, step));
+            play(&mut game, &[(long, button(36)), (short, button(20))]);
+        }
+        for (slot, held, by) in [(long, 36, short), (short, 20, long)] {
+            let v = view(&game, slot);
+            assert_eq!((v.hit_at, v.hit_by), (contact, bit(by)), "{long} {short}");
+            assert_eq!(v.held_steps, held);
+            assert_eq!(action(&game, slot), (ContenderAction::Neutral, contact));
+        }
+        assert_eq!(body(&game, short).vel, velocity(1620, -540));
+        assert_eq!(
+            body(&game, long).vel,
+            Vec2 {
+                x: -316_339,
+                y: -105_446
+            }
+        );
     }
 }
 
@@ -596,6 +643,43 @@ fn a_hit_received_cancels_the_charge() {
     assert_eq!((t.hit_at, t.hit_by, a.hit_at), (16, 0b10, 0));
 }
 
+// Relâchement autour d'un coup reçu au pas 16. Un pas avant, le coup chargé touche au pas 15. Au
+// même pas, il touche aussi, comme deux coups croisés, puis il est annulé : rien aux pas suivants.
+// Un pas après, il était déjà annulé et ne part jamais.
+#[test]
+fn a_release_at_the_step_of_a_hit_received_still_strikes() {
+    for (held, touched_at) in [(14, 15), (15, 16), (16, 0)] {
+        let mut game = duel(3, 58);
+        // Slot 1 strikes slot 0 from behind; slot 2 is in reach of slot 0 only.
+        game.place(1, at(-50, 0));
+        game.place(2, at(80, 0));
+        for step in 1..=60 {
+            let first = with_action(idle(), held_from(1, held, step));
+            let second = if step == 10 {
+                strike(Vertical::None)
+            } else {
+                idle()
+            };
+            play(&mut game, &[(0, first), (1, second)]);
+            if step == touched_at {
+                assert_eq!(
+                    body(&game, 2).vel,
+                    knockback(Strike::Normal, Facing::Right, 1000, charge_permille(held))
+                );
+            }
+            if step == 16 {
+                assert_eq!(body(&game, 0).vel, velocity(900, -300), "{held}");
+            }
+            if step >= 16 {
+                assert_eq!(action(&game, 0), (ContenderAction::Neutral, 16), "{held}");
+            }
+        }
+        assert_eq!(view(&game, 0).hit_at, 16, "{held}");
+        assert_eq!(view(&game, 2).hit_at, touched_at, "{held}");
+        assert_eq!(view(&game, 1).hit_at, 0, "{held}");
+    }
+}
+
 // Éliminé pendant sa charge : tout s'arrête avec lui, le relâchement ne fait rien.
 #[test]
 fn a_player_eliminated_during_its_charge_stops_there() {
@@ -637,33 +721,110 @@ fn a_ledge_grab_during_the_charge_loses_it() {
     }
 }
 
-// (H) Accroché pendant sa préparation : elle va à son terme et le coup part au pas 7, sans charge,
-// même Action toujours tenue, car elle est ignorée pendant l'accroche ; aussi quand l'accroche a
-// lieu au pas 7, ou quand le joueur remonte avant ce pas ou à ce pas.
+// (H) Relâchée au pas même de l'accroche, pendant la charge : le coup part à ce pas, avec sa charge.
 #[test]
-fn a_ledge_grab_during_the_preparation_gives_an_uncharged_strike() {
-    // Step of the grab, step of the climb (0: none).
-    for (grab, climb) in [(3, 0), (3, 5), (6, 0), (6, 7), (7, 0)] {
+fn a_release_at_the_step_of_a_ledge_grab_strikes() {
+    let mut game = duel(2, 52);
+    charge_until(&mut game, 9);
+    drop_to(&mut game, LedgeSide::Left, px(10), 0);
+    play(&mut game, &[]);
+    assert_eq!(view(&game, 0).ledge_since, 10);
+    assert_eq!(action(&game, 0), (ContenderAction::Active, 10));
+    assert_eq!(view(&game, 0).held_steps, 9);
+}
+
+/// What ends the hang of `grab_in_preparation`, at which step after the press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HangEnd {
+    /// Still hanging long after the preparation.
+    None,
+    Climb(u32),
+    /// The platform shrinks.
+    Shrink(u32),
+}
+
+/// Slot 0 presses Action at a step P, holds it `held` steps, grabs the ledge at step P + `grab`
+/// and leaves it by `end`. Checks each step up to P + 26 against the rule: Action held at step
+/// P + 6, the strike is lost if the player hangs then, and charges otherwise; let go before, it
+/// leaves at step P + 6 without a charge.
+fn grab_in_preparation(side: LedgeSide, grab: u32, end: HangEnd, held: u32) {
+    let press = match end {
+        HangEnd::Shrink(at) => 600 - at,
+        _ => 100,
+    };
+    let mut game = duel(2, 53);
+    idle_until(&mut game, press);
+    let lost = held > 6 && end == HangEnd::None;
+    for after in 0..=26 {
+        let name = std::format!("{side:?} {grab} {end:?} {held} {after}");
+        let step = press + after;
+        if after == grab {
+            drop_to(&mut game, side, px(10), 0);
+        }
+        let climbs = end == HangEnd::Climb(after);
+        let input = with_jump(N, if climbs { PRESS } else { NONE });
+        let button = held_from(press, held, step);
+        play(&mut game, &[(0, with_action(input, button))]);
+        let hangs = after >= grab
+            && match end {
+                HangEnd::None => true,
+                HangEnd::Climb(at) | HangEnd::Shrink(at) => after < at,
+            };
+        let v = view(&game, 0);
+        assert_eq!(
+            v.ledge_since,
+            if hangs { press + grab } else { 0 },
+            "{name}"
+        );
+        let (expected, since) = if lost && after >= 6 {
+            (ContenderAction::Neutral, 106)
+        } else {
+            expected_action(held, 100 + after)
+        };
+        assert_eq!(action(&game, 0), (expected, since - 100 + press), "{name}");
+        let most = if lost { 7 } else { held };
+        assert_eq!(v.held_steps, most.min(after + 1), "{name}");
+    }
+}
+
+// (H) Accroche à chaque pas de la préparation et au pas P + 6 : Action relâchée à chaque pas, avant
+// ou après l'accroche, ou tenue 10 pas ; l'accroche dure, ou finit avant P + 6 ou à ce pas, par une
+// remontée ou un palier. (Un lâcher au bout de 60 pas n'arrive jamais pendant une préparation :
+// l'appui aurait eu lieu accroché, donc ignoré.)
+#[test]
+fn a_ledge_grab_during_the_preparation() {
+    for side in [LedgeSide::Left, LedgeSide::Right] {
+        for grab in 1..=6 {
+            let ends = (grab + 1..=6).flat_map(|at| [HangEnd::Climb(at), HangEnd::Shrink(at)]);
+            for end in core::iter::once(HangEnd::None).chain(ends) {
+                for held in [0, 1, 2, 3, 4, 5, 6, 10] {
+                    grab_in_preparation(side, grab, end, held);
+                }
+            }
+        }
+    }
+}
+
+// Appui au pas même de l'accroche : ignoré. Coup perdu à la fin de la préparation, Action toujours
+// tenue : rien ne part au lâcher, 60 pas après l'accroche, ni au relâchement.
+#[test]
+fn nothing_leaves_at_the_end_of_the_hang() {
+    for (grab, neutral_since) in [(1, 0), (4, 7)] {
         let mut game = duel(2, 53);
-        for step in 1..=40 {
+        for step in 1..=grab + 75 {
             if step == grab {
                 drop_to(&mut game, LedgeSide::Left, px(10), 0);
             }
-            let input = with_jump(N, if step == climb { PRESS } else { NONE });
-            let button = held_from(1, u32::MAX, step);
-            play(&mut game, &[(0, with_action(input, button))]);
-            if step == grab {
-                assert_eq!(view(&game, 0).ledge_since, grab);
+            let button = held_from(1, grab + 70, step);
+            play(&mut game, &[(0, with_action(idle(), button))]);
+            let hangs = step >= grab && step < grab + 60;
+            assert_eq!(view(&game, 0).ledge_since != 0, hangs, "{step}");
+            if step >= 7 {
+                let expected = (ContenderAction::Neutral, neutral_since);
+                assert_eq!(action(&game, 0), expected, "{grab} {step}");
             }
-            let expected = match step {
-                ..=6 => (ContenderAction::Preparation, 1),
-                7..=10 => (ContenderAction::Active, 7),
-                11..=22 => (ContenderAction::Recovery, 11),
-                _ => (ContenderAction::Neutral, 23),
-            };
-            assert_eq!(action(&game, 0), expected, "{grab} {climb} {step}");
         }
-        assert_eq!(view(&game, 0).held_steps, grab - 1, "6 at most: uncharged");
+        assert_eq!(view(&game, 0).eliminated_at, 0);
     }
 }
 
@@ -798,14 +959,105 @@ fn a_mispredicted_release_is_corrected_by_the_rollback() {
     }
 }
 
+/// Slot 0 presses Action at step 1 and holds it `held` steps, with a new press at step `again`
+/// (0: none).
+fn press_again(held: u32, again: u32, step: u32) -> Vec<(usize, StepInput)> {
+    let button = if step == again {
+        PRESS
+    } else {
+        held_from(1, held, step)
+    };
+    vec![(0, with_action(idle(), button))]
+}
+
+// Nouvel appui distant entre deux pas, à P + 3, à P + 6 et pendant la charge : GGRS répète `held` et
+// ne prédit jamais `pressed`. Vraie et fausse branche échangées.
+#[test]
+fn a_mispredicted_new_press_is_corrected_by_the_rollback() {
+    let mut start = duel(2, 59);
+    start.place(1, at(50, 0));
+    let plain = |step| press_again(30, 0, step);
+    let without = straight(&start, &plain, 80);
+    assert_eq!(view(&without[80], 1).hit_at, 31);
+    for (again, contact) in [(4, 7), (7, 7), (20, 20)] {
+        let pressed = |step| press_again(30, again, step);
+        let with = straight(&start, &pressed, 80);
+        assert_eq!(view(&with[80], 1).hit_at, contact, "{again}");
+        let until = [again, again + 1, again + 8, 40];
+        assert_corrected("press", &start, [&pressed, &plain], again - 1, &until, 80);
+    }
+}
+
+// Relâchement distant au pas 20, en retard, à travers la fenêtre de parade adverse (pas 16 à 22) :
+// parade réussie en vrai ; dans la fausse branche, la charge dure, la fenêtre se ferme et la parade
+// est ratée, puis le coup touche. Vraie et fausse branche échangées.
+#[test]
+fn a_mispredicted_release_across_a_parry_is_corrected_by_the_rollback() {
+    let mut start = duel(2, 60);
+    start.place(1, at(50, 0));
+    start.players[1].body.facing = Facing::Left;
+    let script = |held: u32, step: u32| {
+        let mut inputs = vec![(0, with_action(idle(), held_from(1, held, step)))];
+        if step == 16 {
+            inputs.push((1, with_parry(idle())));
+        }
+        inputs
+    };
+    let released = |step| script(19, step);
+    let held = |step| script(29, step);
+    let real = straight(&start, &released, 90);
+    let d = view(&real[20], 1);
+    assert_eq!((d.parried_at, d.hit_at), (20, 0));
+    assert_eq!(view(&real[90], 1).hit_at, 0);
+    let wrong = straight(&start, &held, 90);
+    assert_eq!(action(&wrong[29], 1), (ContenderAction::ParryMissed, 23));
+    let d = view(&wrong[30], 1);
+    assert_eq!((d.parried_at, d.hit_at), (0, 30));
+    let until = [20, 22, 23, 27, 30, 45];
+    assert_corrected("parry", &start, [&released, &held], 19, &until, 90);
+}
+
+// Relâchement distant juste avant l'entrée dans la zone du rebord, ou au pas même de l'accroche : le
+// coup part en vrai et l'accroche ne l'arrête pas ; dans la fausse branche, encore tenue, la charge
+// est perdue. Vraie et fausse branche échangées.
+#[test]
+fn a_mispredicted_release_before_a_ledge_grab_is_corrected_by_the_rollback() {
+    let mut start = duel(2, 61);
+    // Beside the left flank, 44 px above the zone: slot 0 falls into it.
+    let place = beside(&platform_at(1), LedgeSide::Left, px(10), -px(60));
+    start.place(0, place);
+    let script = |held: u32, step: u32| vec![(0, with_action(idle(), held_from(1, held, step)))];
+    let held = |step| script(40, step);
+    let lost = straight(&start, &held, 90);
+    let grab = (1..=40)
+        .find(|&k| view(&lost[k as usize], 0).ledge_since == k)
+        .expect("a grab");
+    assert!(grab > 8, "during the charge: {grab}");
+    for state in &lost[grab as usize..=59] {
+        assert_eq!(action(state, 0), (ContenderAction::Neutral, grab));
+    }
+    for release in [grab - 1, grab] {
+        let released = |step| script(release - 1, step);
+        let real = straight(&start, &released, 90);
+        assert_eq!(view(&real[grab as usize], 0).ledge_since, grab);
+        for k in release..release + 4 {
+            let expected = (ContenderAction::Active, release);
+            assert_eq!(action(&real[k as usize], 0), expected);
+        }
+        let until = [release, grab, grab + 5, grab + 30, grab + 62];
+        let scripts: [Script; 2] = [&released, &held];
+        assert_corrected("ledge", &start, scripts, release - 1, &until, 90);
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Critère 20 avec la charge : parties tirées où touchent des coups chargés ; déterminisme long, et
 // reprise depuis une copie prise juste avant l'appui d'un coup chargé qui touche, et deux autres
 // prises pendant sa charge.
 
 /// Inputs drawn as in the drawn runs, but for Action: now and then, a press held from 1 to 50
-/// steps (longer when a new press follows at once: the button is never seen up), with a vertical
-/// direction drawn among the three; recorded for each step.
+/// steps, sometimes followed at once by a new press, with a vertical direction drawn among the
+/// three; recorded for each step.
 fn record_charges(players: usize, seed: u64, steps: u32) -> Vec<Vec<StepInput>> {
     let mut game = LastStand::new(players, seed);
     let mut rng = Rng::from_seed(seed + 300);
