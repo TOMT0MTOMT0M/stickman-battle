@@ -15,25 +15,26 @@ Cette décision est venue d'une lecture du code. La tâche 1 de la spec 013 a en
 ## Décision
 
 1. **Le bot est une fonction pure de l'état**, dans `sb_sim` : `MiniGame::bot_input(slot)`. `sb_net` l'appelle juste avant `advance` et donne le résultat au jeu comme une entrée ordinaire. Le contrat gagne aussi `is_active(slot)`. Les deux ont une valeur par défaut. Le jeu ne sait pas quels emplacements sont des bots.
-2. **Les survivants s'accordent sur l'image de reprise** par un canal de groupe à eux, hors de GGRS : la dernière image du joueur parti reçue par **au moins un** survivant (le maximum), plus une. Ils s'échangent les entrées manquantes.
-3. **GGRS n'apprend jamais le départ.** L'enveloppe du socket lui fournit les entrées manquantes, puis un marqueur constant à la place du joueur parti. `apply_requests` traduit ce marqueur en `bot_input`. Ni `disconnect_player` ni les délais de déconnexion de GGRS ne servent dans une partie à bot.
+2. **Les survivants s'accordent sur l'image de reprise** par un canal de groupe à eux, hors de GGRS : la dernière image du joueur parti reçue par **au moins un** survivant (le maximum), plus une. La décision porte cette image **et les entrées** qui y mènent : celui qui les avait peut partir juste après. Deux rapports qui se contredisent arrêtent la session pour tous, avec une erreur nommée.
+3. **GGRS n'apprend jamais le départ.** L'enveloppe du socket lui fournit les entrées manquantes, puis un marqueur à la place du joueur parti. `apply_requests` traduit ce marqueur en `bot_input`. Le marqueur diffère toujours de ce que GGRS a prédit : `HeldPredictor::predict` de la dernière entrée retenue, ou l'entrée vide s'il n'y en a pas. Il en faut donc deux. L'enveloppe efface aussi tout signalement de déconnexion venu d'un pair (`disconnected`, `disconnect_requested`), sinon GGRS déconnecte et peut paniquer. Ni `disconnect_player` ni les délais de déconnexion de GGRS ne servent dans une partie à bot.
+
+4. **Un joueur éliminé n'est plus attendu, sans accord** : chaque machine met des entrées vides à sa place, grâce à `is_active`. Tant que sa machine répond, ses accusés de réception restent les vrais ; ils ne sont fabriqués qu'après son départ, ou après 100 entrées sans accusé.
 
 Le duel garde son comportement (ADR 0010).
 
 ## Vérification (21 décembre 2026)
 
-L'expérience `crates/sb_net/tests/injection_experiment.rs` prouve le point 3 sur GGRS 0.13.0, en mémoire, à 3, 5 et 8 joueurs : mêmes sommes entre survivants et que la partie rejouée d'une traite, aucune panique, aucun pas confirmé rejoué. Les mêmes départs sans le mécanisme font paniquer GGRS. Le test joue l'arbitre du point 2 : la négociation entre machines n'est pas prouvée. Détail et limites : spec 013, « Tâche 1 : résultat ».
+L'expérience `crates/sb_net/tests/injection_experiment.rs` exécute les points 3 et 4 sur GGRS 0.13.0, à 3, 5 et 8 joueurs, **en mémoire et avec un arbitre fiable joué par le test**. Les survivants ont les mêmes sommes entre eux et que la partie rejouée d'une traite, sans panique ni pas confirmé rejoué. Chaque règle ci-dessus a un témoin qui échoue sans elle.
 
-Elle ajoute deux règles au point 3 (proposées) :
+**Pas prouvé** : la négociation du point 2 entre machines, `Session`, UDP, Steam, de vraies machines, et le bot de Last Stand. Cette décision reste donc une proposition. Détail et limites : spec 013, « Tâche 1 : résultat ».
 
-- **Le marqueur diffère toujours de la dernière entrée reçue du joueur parti.** Il en faut donc deux. Sinon, un joueur qui envoie le marqueur avant de partir désynchronise les autres.
-- **Une désynchronisation annoncée avec un joueur parti est ignorée.** Il a pu confirmer des pas avec des entrées que personne d'autre n'a.
+L'expérience a aussi montré qu'**une désynchronisation annoncée avec un joueur parti doit être ignorée** : il a pu confirmer des pas avec des entrées que personne d'autre n'a.
 
 ## Alternatives écartées
 
 - **Bot dans l'état et dans `advance`.** On perd un bot avec mémoire et un replay qui montre la reprise. Il coûterait un champ d'état, une information réseau dans la simulation, une montée de `SIM_VERSION`, et des replays cassés à chaque réglage du bot.
 - **Bot joué par une seule machine.** On perd la tolérance à deux versions différentes du bot. Il faudrait élire cette machine et gérer son propre départ.
-- **Copie corrigée de GGRS** (option 1 de l'ADR 0016). On perd un traitement sans message fabriqué. C'est une dépendance à maintenir, et l'accord sur l'image reste à écrire. C'était le repli si la tâche 1 échouait ; elle a réussi.
+- **Copie corrigée de GGRS** (option 1 de l'ADR 0016). On perd un traitement sans message fabriqué. C'est une dépendance à maintenir, et l'accord sur l'image reste à écrire. C'était le repli si la tâche 1 échouait ; il redevient utile si la négociation ou `Session` montrent un défaut de l'injection.
 - **Hôte qui décide** (plan B de l'ADR 0016). On perd une règle plus simple à raisonner. Tout le réseau change, et le départ de l'hôte devient le cas difficile.
 - **Garder le minimum de GGRS.** Il oblige à revenir sur des pas confirmés : c'est la panique actuelle.
 
@@ -41,7 +42,7 @@ Elle ajoute deux règles au point 3 (proposées) :
 
 - `SIM_VERSION`, les fichiers figés, le format des replays et la taille de l'état ne changent pas. Un replay garde les entrées jouées par le bot et reste juste après un réglage du bot.
 - Le canal de groupe pourra porter le vote de pause.
-- Un joueur éliminé peut cesser d'être attendu sans aucun accord, grâce à `is_active`.
+- Un joueur éliminé cesse d'être attendu, sauf pendant une négociation, où son rapport compte encore. Sa machine doit rattraper son retard, et perd le spectacle après environ 1,7 s sans répondre.
 - `sb_net` ne lit plus seulement la forme privée des messages de GGRS 0.13.0, il en fabrique. Toute montée de GGRS doit repasser l'expérience de la tâche 1.
 - Deux versions du jeu dont le bot diffère se désynchronisent dès qu'un bot joue. La détection arrête la partie ; il faudra exiger la même version à l'entrée du lobby.
 - Un groupe coupé en deux moitiés donne deux parties et deux résultats. Accepté dans le prototype, à revoir avant un classement en ligne.
