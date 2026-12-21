@@ -2,7 +2,7 @@
 
 Sons, boucles de musique et voix d'annonceur générés avec l'API d'ElevenLabs, avec le **plan gratuit** de Tom (spec 012, refaits le 21 décembre 2026 ; les candidats du 19/12 sont dans `out-19-12/`, non versionné).
 
-> **Licence : non commerciale.** Le plan gratuit n'a aucune licence commerciale, et ElevenLabs demande de mentionner « elevenlabs.io » quand le contenu est publié. Ces sons servent au prototype et aux tests entre nous. **Ils ne doivent pas partir dans une version Steam** : il faudra les régénérer avec un plan payant (Starter suffit) ou les remplacer avant toute sortie publique. Il n'y a pas encore de `godot/export_presets.cfg` : quand on le créera, il devra exclure `sons/*` tant que ces fichiers sont là.
+> **Licence : non commerciale.** Le plan gratuit n'a aucune licence commerciale, et ElevenLabs demande de mentionner « elevenlabs.io » quand le contenu est publié. Ces sons servent au prototype et aux tests entre nous. **Ils ne doivent pas partir dans une version Steam** : il faudra les régénérer avec un plan payant ou les remplacer avant toute sortie publique. **Décidé le 21/12/2026 (Hugo et Tom)** : plan Starter (environ 5 $ par mois) pendant un mois, juste avant le Playtest Steam, et régénération de tout le catalogue à ce moment-là (`python generate.py` avec la clé du plan payant, puis `--auto-pick --force`), pour 30 € au plus. Il n'y a pas encore de `godot/export_presets.cfg` : quand on le créera, il devra exclure `sons/*` tant que ces fichiers sont là.
 
 ## Direction sonore : « bâtons et encre »
 

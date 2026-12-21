@@ -76,14 +76,12 @@ Techniques, durables, qui ne sont pas dans un ADR (tâche 3, 21 décembre 2026) 
 
 ## Questions pour Hugo
 
-1. La direction « bâtons et encre » (bois sec, acier fin, pinceau, verre) te va-t-elle, ou préfères-tu un son plus classique d'arcade ?
-2. Musique : les boucles générées suffisent-elles pour le prototype, ou faut-il les 3 ou 4 musiques libres de droits prévues (n° 63) ?
-3. Annonceur : quelle voix (grave, neutre, énergique) ?
+Réponses de Hugo du 21/12/2026 (relecture des 10 PR) :
+
+1. **Direction « bâtons et encre »** : validée sur le papier. Hugo écoute les MP3 que Tom lui envoie (il n'a que son téléphone) avant de la confirmer à l'oreille.
+2. **Musique** : les boucles générées suffisent pour le prototype.
+3. **Annonceur** : la voix de Daniel sera jugée sur les MP3.
 
 ## Questions pour Tom
 
-1. Passer au plan Starter d'ElevenLabs (licence commerciale, API musique) avant la sortie ? Par défaut : non, sons provisoires.
-</content>
-</invoke>
-<invoke name="mcp__ccd_turn__update_plan">
-<parameter name="advance">true
+1. **Licence** (décision de Hugo et Tom, 21/12/2026) : on prend le plan Starter d'ElevenLabs (environ 5 $ par mois) pendant un mois, juste avant le Playtest Steam, et on régénère tout à ce moment-là, pour 30 € au plus. D'ici là, les sons restent ceux du plan gratuit, non commerciaux.
