@@ -1,6 +1,6 @@
 # 013 — Le bot reprend le stickman d'un joueur parti
 
-> **Statut** : proposée le 21 décembre 2026, à valider par Tom (réseau, contrat des mini-jeux) et par Hugo (règles). Rien n'est codé. Le mécanisme réseau vient d'une **lecture** du code de `sb_net` et de GGRS 0.13.0, sans aucune exécution : la tâche 1 doit le prouver avant toute autre tâche réseau. Remplit la tâche 25 de la spec 006. Décision technique : ADR 0021 (proposé).
+> **Statut** : proposée le 21 décembre 2026, à valider par Tom (réseau, contrat des mini-jeux) et par Hugo (règles). Rien n'est codé. Le mécanisme réseau, venu d'une lecture du code, a été **exécuté** dans la tâche 1 : il tient, avec deux corrections (section « Tâche 1 : résultat »). Remplit la tâche 25 de la spec 006. Décision technique : ADR 0021 (proposé).
 
 ## But
 
@@ -256,10 +256,66 @@ Une demi-journée au plus par tâche. Les tâches réseau 1, 3, 4, 7, 8 et 9 ont
 
 Ordre utile : 1 d'abord ; 2, 12 et 13 peuvent avancer en parallèle, car elles ne dépendent pas du réseau.
 
+## Tâche 1 : résultat
+
+- Date : 2026-12-21. Test : `crates/sb_net/tests/injection_experiment.rs`. Aucun code de production touché, aucune version changée.
+- **Verdict : le mécanisme tient.** Sur GGRS 0.13.0 tel quel, dans tous les scénarios ci-dessous, les survivants jouent la même partie, égale à celle rejouée d'une traite sans réseau : aucune panique, aucun pas confirmé rejoué, retour de 7 images au plus. Deux trous de cette spec ont été trouvés ; chacun se ferme sans toucher GGRS.
+
+**Montage.** Le test conduit directement les sessions P2P de GGRS, avec les réglages de `Session`. Une enveloppe du socket décode les entrées du partant, les gèle, puis fabrique ses messages. Le test joue l'arbitre : il attend le rapport de chaque survivant, retient le maximum, et livre la décision à chacun avec son propre retard. Le bot est une fonction pure de la somme de l'état : le moindre écart d'état change ses entrées. La référence repart des entrées données par les joueurs, pas de ce que les machines ont relevé. Chaque survivant confirme au moins 600 pas après la dernière reprise.
+
+| Scénario | Joueurs | Résultat |
+| --- | --- | --- |
+| Écart de réception de 0 à 20 images, étalé entre les survivants, sans délai | 3, 5, 8 | Tient, chaque écart obtenu exactement |
+| Écart demandé de 30 | 3 | Tient ; l'écart s'arrête à 20, la borne calculée : 32 entrées par rapport suffisent |
+| Retard de 1 à 4 tours, gigue jusqu'à 6, perte jusqu'à 20 %, gel et décision à des tours différents | 3, 5, 8 | Tient |
+| Deux départs au même moment, écarts de 0, 7 et 17, ou avec retard, gigue et 5 % de perte | 5, 8 | Tient |
+| Second départ 1 à 11 tours après le premier, ou 0 à 30 tours après la décision | 5, 8 | Tient, avec une fausse alarme dans un cas (trou 1) |
+| Le seul à avoir la fin des entrées part avant la décision | 5 | Tient, avec une fausse alarme (trou 1) |
+| Un seul lien coupé, le plus grand emplacement remplacé | 3, 5, 8 | Tient ; à 3 joueurs, le remplacé parle encore et ses messages sont jetés |
+| Reprise corrigée dans le même appel que l'erreur de prédiction d'un autre joueur | 3, 5, 8 | Tient |
+| Partant en retard, avance annoncée figée | 3, 5, 8 | Tient, il ne fait attendre personne |
+| Survivant non appelé pendant 30, 60 ou 200 tours | 3, 5, 8 | Tient |
+| Partant qui n'a jamais envoyé d'entrée, à personne ou à certains seulement | 3, 5, 8 | Tient ; bot dès le pas 1 si personne n'a rien reçu |
+| Partant qui ne touchait à rien | 3, 5, 8 | Tient |
+| Joueur virtuel tenu 1, 8 ou 60 images en avance | 5 | Tient |
+| Last Stand au lieu du bac à sable | 3, 8 | Tient |
+| Partant dont les dernières entrées sont le marqueur lui-même | 3, 5, 8 | **Échoue** avec le marqueur constant (trou 2), tient avec un marqueur distinct |
+
+**Témoins : une pièce retirée à la fois, tous échouent comme prévu.**
+
+| Pièce retirée | Échec observé |
+| --- | --- |
+| Tout le mécanisme (`disconnect_player` de GGRS), écarts 4 et 17, ou lien coupé, à 3, 5 et 8 | GGRS panique |
+| Image commune (chacun part de sa propre dernière image) | Parties différentes, désynchronisation vue |
+| Marqueur (entrée vide à la place), partant inactif | Parties différentes : GGRS avait prédit juste et ne rejoue pas |
+| Accusé de réception | GGRS déclare le partant déconnecté après 128 entrées en attente |
+| Rapport de qualité neutre | Le partant suffit à faire conseiller l'attente (poids d'au moins 3 images) |
+| Référence de compression (entrée vide au lieu de la vraie entrée `L_i`) | Entrées fausses, parties différentes |
+| Bon numéro de connexion | Messages ignorés, tout le monde reste bloqué |
+
+**Trou 1 : la fausse alarme d'un joueur parti.** `Y` a reçu plus d'entrées de `X` que les autres, confirme des pas avec elles, envoie leur somme, puis part avant la décision. Les survivants retiennent un `L` plus petit : ils sont d'accord entre eux, mais GGRS compare leurs sommes à celle de `Y` et annonce une désynchronisation. `Session` arrêterait la partie de tous. Plus petit cas du test : 5 joueurs, `the_checksums_of_a_gone_player_raise_a_false_alarm`. **Correction (P)** : ignorer `DesyncDetected` quand il vise un joueur de `G` ; C'est sûr : une décision ne se prend sans `Y` que s'il est déjà dans `G`. À faire en tâche 8.
+
+**Trou 2 : le marqueur envoyé par le partant.** Si la dernière entrée reçue de `X` est déjà `BOT` (joueur hostile, paquet abîmé), GGRS prédit `BOT`. Avant la reprise, elle se lit comme l'entrée vide ; le marqueur injecté égale ensuite la prédiction, donc rien n'est rejoué et le bot commence à un pas différent selon les machines. Un joueur pourrait ainsi casser la partie en partant. **Correction (P)** : un second marqueur (bit 13), choisi quand la dernière entrée reçue de `X` est `BOT`. Sa valeur peut différer d'une machine à l'autre, car elle est traduite avant d'atteindre le jeu. À faire en tâche 3.
+
+**Précisions pour la suite.**
+
+- Une image d'avance suffit au joueur virtuel ; 60 marchent aussi. La file de GGRS en garde 128 : rester loin de cette borne.
+- Une grande avance cache le piège de l'avance figée : garder le rapport neutre dans tous les cas.
+- Les images 0 et 1 ne sont jamais envoyées par GGRS (délai d'entrée) : le comblement doit les compter vides, pas manquantes.
+- L'enveloppe doit décoder les entrées de tous les pairs. `bitfield-rle` n'est pas une dépendance directe de `sb_net` : le test a son propre décodeur (une trentaine de lignes), sans borne contre un message hostile. Celui de production devra en avoir une.
+
+**Non couvert.**
+
+- La négociation elle-même (rapports perdus, `G` qui grandit, ordres d'arrivée) : l'arbitre du test est unique et fiable. Tâche 4.
+- `Session`, `apply_requests` et le journal des pas confirmés, pas encore branchés. Tâches 3, 7 et 8.
+- La détection (3 s de silence, `Leave`), les délais des critères 4, UDP, Steam et de vraies machines.
+- Trois départs ou plus, le retour du réseau d'un joueur remplacé après une coupure complète, un groupe coupé en deux moitiés.
+- En debug, à 8 joueurs, un cas sur trois des séries longues ; tous en release. La CI n'a pas encore tourné : lancé en local, sous Windows.
+
 ## Risques
 
 1. **L'injection repose sur la forme privée des messages de GGRS 0.13.0.** Le couplage existe déjà en lecture ; il devient plus fort. La version est figée ; toute montée devra repasser la tâche 1.
-2. **Rien n'est encore prouvé par exécution.** La tâche 1 est là pour échouer tôt.
+2. **Le mécanisme n'est prouvé que dans un test** (tâche 1) : arbitre joué par le test, réseau en mémoire, `Session` pas encore branchée.
 3. **Partition du groupe** : deux résultats possibles pour une même partie, à régler avant un classement en ligne.
 4. **Bot différent selon la version du jeu** : désynchronisation détectée, mais partie perdue.
 5. **Faux départs** : 3 s de silence suffisent à remplacer un joueur définitivement.
