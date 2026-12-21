@@ -847,7 +847,7 @@ fn zero_accents_leave_the_pose_untouched_and_each_accent_moves_the_body_its_way(
             ..Accents::default()
         },
     );
-    assert!(lunge.lean > r.lean && lunge.hip.x > r.hip.x);
+    assert!(lunge.lean > r.lean && lunge.head_lean < r.head_lean);
     assert!(lunge.feet[1].x > r.feet[1].x && lunge.feet[0].x < r.feet[0].x);
     let shock = with_accents(
         &r,
@@ -856,7 +856,7 @@ fn zero_accents_leave_the_pose_untouched_and_each_accent_moves_the_body_its_way(
             ..Accents::default()
         },
     );
-    assert!(shock.lean < r.lean && shock.head_lean < r.head_lean && shock.hip.x < r.hip.x);
+    assert!(shock.lean < r.lean && shock.head_lean < r.head_lean && shock.hip.x > r.hip.x);
     // Le choc du désarmement recule plus que le recul du choc des lames.
     let clash = with_reaction(&r, 1.0);
     assert!(shock.lean < clash.lean && shock.head_lean < clash.head_lean);
@@ -1427,7 +1427,8 @@ fn the_wide_run_cycle_loops_without_a_jump() {
             )
         };
         assert_eq!(at(7), at(7 + skeleton::RUN_CYCLE_STEPS));
-        // Pas à pas : jamais plus de 7 px d'écart sur un point entre deux images du cycle.
+        // Pas à pas : écart maximal d'un point entre deux images du cycle, mesuré à 7,3 px (sec),
+        // 9,1 px (souple) et 11,1 px (lourd, la foulée la plus grande) : seuil à 11,5 px.
         for age in 5..5 + skeleton::RUN_CYCLE_STEPS {
             let (a, b) = (
                 skeleton_of_rig(&at(age), true, 0.0, 1.0),
@@ -1439,7 +1440,7 @@ fn the_wide_run_cycle_loops_without_a_jump() {
                 .zip(b.points())
                 .map(|(p, q)| (p.x - q.x).abs().max((p.y - q.y).abs()))
                 .fold(0.0, f64::max);
-            assert!(gap < 12.0, "{kit:?} age {age}: {gap}");
+            assert!(gap < 11.5, "{kit:?} age {age}: {gap}");
         }
     }
 }
@@ -1551,12 +1552,13 @@ fn a_missed_parry_keeps_the_feet_still_for_its_18_steps_whatever_the_body_was_do
                     (Pose::Idle, 77, None),
                     (Pose::Run, 3, None),
                     (Pose::Run, 17, None),
+                    (Pose::Land, 2, None),
                     (Pose::Idle, 30, Some(age.min(4))),
                 ] {
                     for (got, want) in feet(pose, body_age, age, hit).iter().zip(reference) {
                         assert!(
                             (got.x - want.x).abs() < 1e-9 && (got.y - want.y).abs() < 1e-9,
-                            "{kit:?} right={right} {pose:?} {body_age} age {age}"
+                            "{kit:?} right={right} {pose:?} {body_age} age {age}: {got:?} vs {want:?}"
                         );
                     }
                 }
@@ -1666,11 +1668,11 @@ fn blade_body_gap(sk: &Skeleton, b: &sabre_display::Blade) -> f64 {
 #[test]
 fn no_sabre_pose_puts_the_blade_through_the_body() {
     // Règle de la spec 011 : la lame ne traverse jamais le corps. Distance minimale entre la lame
-    // et la tête, le cou, le torse ou une jambe : plus que le demi-trait (2 px), sous les 3 kits,
-    // sol et air, avec touche et choc.
+    // et la tête, le cou, le torse ou une jambe : plus que les deux demi-traits et 0,5 px de marge
+    // (environ 4,3 px), sous les 3 kits, dans toutes les poses, avec touche et choc.
     let mut worst = f64::INFINITY;
     for kit in Kit::ALL {
-        for pose in [Pose::Idle, Pose::Run, Pose::Jump, Pose::Fall] {
+        for pose in ALL_POSES {
             for right in [true, false] {
                 sabre_frames(kit, pose, right, |name, sk, blade, f, air| {
                     // Le fondu de 3 pas de la préparation au sol (spec 009, `EASE_STEPS`) passe un
@@ -1681,14 +1683,19 @@ fn no_sabre_pose_puts_the_blade_through_the_body() {
                             || name.contains("age 2 ")
                                 && !air
                                 && f.action == FighterAction::Preparation;
+                    let gap = blade_body_gap(sk, blade);
                     if easing {
+                        // Exempté du seuil, mais l'axe de la lame ne passe jamais sur le corps.
+                        assert!(gap > 0.0, "{name}: blade axis on the body");
                         return;
                     }
-                    let gap = blade_body_gap(sk, blade);
                     worst = worst.min(gap);
+                    // Demi-trait du corps + demi-épaisseur de la lame + 0,5 px de marge : les
+                    // deux traits ne se touchent pas.
+                    let min = STROKE / 2.0 + sabre_display::BLADE_WIDTH / 2.0 + 0.5;
                     assert!(
-                        gap >= STROKE / 2.0,
-                        "{name}: blade {gap:.2} px from the body"
+                        gap >= min,
+                        "{name}: blade {gap:.2} px from the body (min {min:.2})"
                     );
                 });
             }
@@ -1835,7 +1842,7 @@ fn the_armed_body_the_back_step_and_the_off_balance_move_the_body_their_way() {
             ..Accents::default()
         },
     );
-    assert!(back.hip.x < r.hip.x && back.feet.iter().zip(r.feet).all(|(b, a)| b.x < a.x));
+    assert!(back.hip.x < r.hip.x && back.lean < r.lean);
     let off = with_accents(
         &r,
         &Accents {
@@ -1844,7 +1851,7 @@ fn the_armed_body_the_back_step_and_the_off_balance_move_the_body_their_way() {
             ..Accents::default()
         },
     );
-    assert!(off.lean > r.lean + 0.1 && off.head_lean > r.head_lean && off.hip.x > r.hip.x);
+    assert!(off.lean > r.lean + 0.05 && off.head_lean > r.head_lean && off.hip.x < r.hip.x);
     let stagger = with_accents(
         &r,
         &Accents {
@@ -1854,7 +1861,7 @@ fn the_armed_body_the_back_step_and_the_off_balance_move_the_body_their_way() {
         },
     );
     assert!(
-        stagger.lean > r.lean + 0.1,
+        stagger.lean > r.lean + 0.05,
         "bent forward once the shock has passed"
     );
 }
@@ -1982,7 +1989,7 @@ fn the_slash_trail_is_light_short_and_only_for_the_strike_on_the_ground() {
     assert_eq!(shown[4..], [None, None, None, None]);
     assert!(shown[2] > shown[3]);
     for t in [&shown[2], &shown[3]] {
-        assert!(t.unwrap() <= 0.5, "faint");
+        assert!(t.unwrap() <= 0.35, "faint");
     }
     // Pas en l'air, pas pour une autre action.
     assert!(sabre_display::slash_trail(&f, true, 100, &blade).is_none());
@@ -2039,6 +2046,97 @@ fn the_stunned_body_never_looks_like_a_preparation() {
                 100 + age,
             );
             assert!(max_gap(&prep, &stun) > 6.0, "{kit:?} age {age}");
+        }
+    }
+}
+
+#[test]
+fn the_sabre_poses_fit_the_strict_box_before_any_fitting() {
+    // Sans `fit_in_box_of` : les poses et leurs accents (armé, fente, touché, parade ratée,
+    // étourdi, choc) tiennent d'elles-mêmes dans 28 x 96 ; le bras libre dépasse de 6 px au plus
+    // (parade ratée comprise). Une pose qui ne tiendrait que grâce au recadrage est à corriger.
+    let mut worst_arm: f64 = 0.0;
+    for kit in Kit::ALL {
+        for pose in [Pose::Idle, Pose::Run, Pose::Land, Pose::Jump, Pose::Fall] {
+            for right in [true, false] {
+                for action in ALL_ACTIONS {
+                    for (hit, clash) in [(None, None), (Some(0), None), (None, Some(0))] {
+                        for age in 0..30u32 {
+                            let a = Anim {
+                                age: 30,
+                                ..anim(pose, right)
+                            };
+                            let air = sabre_display::airborne(pose);
+                            let f = view_at(action, hit, clash);
+                            let (sk, _) =
+                                compose_raw(kit, None, None, &a, Some(&f), air, 100 + age, false);
+                            let name = format!(
+                                "{kit:?} {pose:?} {action:?} age {age} hit {hit:?} clash {clash:?}"
+                            );
+                            let h = box_height(pose);
+                            assert!(
+                                sk.body_inside_box(h),
+                                "{name}: body outside the box: {:?}",
+                                sk.points()
+                                    .iter()
+                                    .filter(|q| q.x.abs() > 11.7 || q.y < -h || q.y > 0.0)
+                                    .collect::<Vec<_>>()
+                            );
+                            let free = Skeleton {
+                                arms: [sk.arms[0]; 2],
+                                ..sk
+                            };
+                            let over = free.arms[0]
+                                .iter()
+                                .skip(1)
+                                .map(|q| (q.x.abs() - BOX_WIDTH / 2.0).max(0.0))
+                                .fold(0.0, f64::max);
+                            // Coup plongeant : les deux bras tiennent la lame, le bras de la lame
+                            // est exempt de la limite (portée du coup).
+                            let plunging = air
+                                && matches!(
+                                    action,
+                                    FighterAction::Preparation
+                                        | FighterAction::Active
+                                        | FighterAction::Recovery
+                                );
+                            if plunging {
+                                continue;
+                            }
+                            worst_arm = worst_arm.max(over);
+                            assert!(
+                                arms_within_limit(&free, h),
+                                "{name}: free arm {:?}",
+                                sk.arms[0]
+                            );
+                            if action == FighterAction::ParryMissed {
+                                assert!(
+                                    over <= ARM_OVERSHOOT + 1e-6,
+                                    "{name}: missed-parry arm {over}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("worst unfitted free-arm overshoot: {worst_arm:.2} px");
+}
+
+#[test]
+fn at_the_sabre_the_head_stays_within_the_28_px_of_the_body() {
+    for kit in Kit::ALL {
+        for pose in ALL_POSES {
+            for right in [true, false] {
+                sabre_frames(kit, pose, right, |name, sk, _, _, _| {
+                    assert!(
+                        sk.head.x.abs() + HEAD_RADIUS <= BOX_WIDTH / 2.0 + 1e-6,
+                        "{name}: head at {}",
+                        sk.head.x
+                    );
+                });
+            }
         }
     }
 }

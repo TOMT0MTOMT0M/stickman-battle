@@ -13,7 +13,7 @@ La spec 011 reprend en code les poses des planches Gemini pour un rendu plus soi
 ## Décision
 
 1. **Pendant le mouvement, le dessin peut dépasser la boîte.** Poses concernées : course (départ, cycle, arrêt), saut, double saut, chute, atterrissage, dash, glissade au sol, glissade au mur, saut mural, accroche au plafond, respiration.
-2. **Limite** (P) : le dessin reste dans une boîte élargie à 96 px de large (48 px de chaque côté du centre de la boîte du corps), de même hauteur que la boîte du corps de la pose. La tête reste dans la boîte du corps, sauf au dash et à l'accroche, où elle suit le corps.
+2. **Limite** (P) : le dessin reste dans une boîte élargie à 96 px de large (48 px de chaque côté du centre de la boîte du corps), de même hauteur que la boîte du corps de la pose. La tête suit le corps dans la boîte élargie (départ de course, dash, accroche).
 3. **La boîte de collision ne change pas.** On est toujours touché sur 28 × 96 (28 × 48 en glissade). Rien ne change dans `sb_sim`, ni dans les règles. Seul le dessin bouge.
 4. **Au Sabre, la boîte reste stricte** pour toutes les poses, mouvement compris (P) : on s'y touche, et un joueur doit voir exactement où il peut être touché. Pour Last Stand, qui a aussi des coups, la spec de ses règles reprendra la question ; d'ici là, boîte stricte (P).
 5. **Le mode Entraînement** affiche toujours la vraie boîte de collision (ADR 0003, point 4), ce qui garde la lecture exacte possible.

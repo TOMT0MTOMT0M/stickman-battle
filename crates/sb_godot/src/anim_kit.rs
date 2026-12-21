@@ -437,9 +437,9 @@ pub fn reaction(kit: Kit, f: &FighterView, step: u32) -> f64 {
 
 /// (H) Recul de la réaction, en radians et en px, dans le sens opposé à l'avant du dessin.
 /// Spec 011, critère 16 (`garde-choc` 2 à 5) : le corps part en arrière plus franchement.
-const REACTION_LEAN: f64 = 0.15;
-const REACTION_HEAD: f64 = 0.09;
-const REACTION_HIP: f64 = 2.5;
+const REACTION_LEAN: f64 = 0.10;
+const REACTION_HEAD: f64 = 0.06;
+const REACTION_HIP: f64 = 1.5;
 
 /// La pose avec le recul d'une réaction d'amplitude `amount`.
 pub fn with_reaction(r: &Rig, amount: f64) -> Rig {
@@ -585,15 +585,24 @@ pub fn accents(
     // La fente est pour un corps debout : ni en l'air (plongeant), ni en glissade, dash ou
     // atterrissage (boîte de 48 px, poses propres).
     let standing = !airborne && matches!(a.pose, Pose::Idle | Pose::Run);
+    // Pieds plantés : aussi juste après un atterrissage (la parade ratée peut suivre un saut).
+    let grounded = standing || (!airborne && a.pose == Pose::Land);
     // Touche reçue : lue dans `hit_at`, indépendante de l'action. Pendant une préparation, la
     // lame est loin derrière la tête : le recul est réduit pour ne pas la lui faire traverser.
     if let Some(hit_age) = age_since(step, f.hit_at).filter(|_| f.hit_at != 0) {
         let k = kit.hurt_curve().get(hit_age).copied().unwrap_or(0.0);
-        out.hurt_legs = standing;
+        // Le pied levé fait saillir le genou : pas pendant une attaque (fente, armé), dont les
+        // jambes occupent déjà la boîte.
+        out.hurt_legs =
+            standing && matches!(f.action, FighterAction::Neutral | FighterAction::Parry);
         out.hurt = match f.action {
+            _ if !standing => k * HURT_OFF_STANDING,
             FighterAction::Preparation => k * HURT_IN_PREPARATION,
-            // Un étourdi touché (le contre) recule déjà du choc : les deux ne s'additionnent pas.
-            FighterAction::Stunned => k * HURT_IN_STUN,
+            // Un étourdi touché (le contre), ou une parade qui recule déjà d'un pas : les reculs ne
+            // s'additionnent pas.
+            FighterAction::Stunned | FighterAction::Parry => k * HURT_IN_STUN,
+            // Poses déjà penchées ou ramassées (atterrissage, dash, glissade, mur, plafond) : le
+            // recul est réduit pour que la tête reste dans la boîte.
             _ => k,
         };
     }
@@ -607,7 +616,7 @@ pub fn accents(
         FighterAction::Parry if standing => {
             out.back_step = kit.back_step_curve().get(age).copied().unwrap_or(0.0);
         }
-        FighterAction::ParryMissed if standing => {
+        FighterAction::ParryMissed if grounded => {
             out.off_balance = ((age + 1) as f64 / 3.0).min(1.0);
             out.planted = Some(Planted::Missed);
         }
@@ -618,8 +627,11 @@ pub fn accents(
             out.lunge = kit.lunge_out_curve().get(age).copied().unwrap_or(0.0);
         }
         FighterAction::Stunned => {
-            out.shock = kit.shock_curve().get(age).copied().unwrap_or(0.0);
-            if standing {
+            // Hors du corps debout (air, atterrissage, mur...), le recul est réduit au cinquième : la lame
+            // traînante est celle du corps debout et le buste ne doit pas s'y rabattre.
+            let in_air = if standing { 1.0 } else { 0.2 };
+            out.shock = kit.shock_curve().get(age).copied().unwrap_or(0.0) * in_air;
+            if grounded {
                 // Le choc passe, puis le corps se fige penché en avant (`coup-etourdi` 4 à 10).
                 out.stagger = ((age as f64 - 2.0) / 4.0).clamp(0.0, 1.0);
                 out.planted = Some(Planted::Stunned);
@@ -634,37 +646,46 @@ pub fn accents(
 const PUSH_LEAN: f64 = 0.14;
 const PUSH_HIP: f64 = 1.5;
 const PUSH_BACK_FOOT: f64 = 3.0;
-const LUNGE_LEAN: f64 = 0.25;
-const LUNGE_HIP: f64 = 6.0;
-const LUNGE_DROP: f64 = 2.5;
-const LUNGE_FRONT_FOOT: f64 = 5.0;
+/// Le buste penché et la hanche avancée restent assez courts pour que la tête tienne dans les 28 px
+/// sans recadrage (la fente se lit surtout aux jambes) ; la tête se redresse un peu.
+const LUNGE_LEAN: f64 = 0.06;
+const LUNGE_HEAD: f64 = 0.04;
+const LUNGE_HIP: f64 = -1.0;
+const LUNGE_DROP: f64 = 1.0;
+const LUNGE_FRONT_FOOT: f64 = 2.5;
 const LUNGE_BACK_FOOT: f64 = 6.0;
-const SHOCK_LEAN: f64 = 0.26;
-const SHOCK_HEAD: f64 = 0.2;
-const SHOCK_HIP: f64 = 3.0;
+/// Le buste se cambre vers l'arrière, la hanche part un peu en avant : la tête reste dans les 28 px
+/// sans recadrage.
+const SHOCK_LEAN: f64 = 0.13;
+const SHOCK_HEAD: f64 = 0.08;
+const SHOCK_HIP: f64 = 2.0;
 const ARMED_BACK_FOOT: f64 = 3.0;
 const ARMED_FRONT_FOOT: f64 = 2.0;
 const ARMED_DROP: f64 = 2.0;
-const BACK_STEP_HIP: f64 = 3.0;
-const BACK_STEP_FEET: f64 = 4.0;
-const BACK_STEP_LEAN: f64 = 0.05;
-const OFF_BALANCE_LEAN: f64 = 0.16;
-const OFF_BALANCE_HEAD: f64 = 0.06;
-const OFF_BALANCE_HIP: f64 = 3.5;
-const STAGGER_LEAN: f64 = 0.16;
-const STAGGER_HEAD: f64 = 0.1;
-const STAGGER_HIP: f64 = 2.0;
-const HURT_LEAN: f64 = 0.12;
-const HURT_HEAD: f64 = 0.22;
-const HURT_HIP: f64 = 2.5;
-const HURT_LEG_UP: f64 = 7.0;
-const HURT_LEG_OUT: f64 = 5.0;
+const BACK_STEP_HIP: f64 = 2.0;
+const BACK_STEP_FEET: f64 = 0.0;
+const BACK_STEP_LEAN: f64 = 0.03;
+const OFF_BALANCE_LEAN: f64 = 0.08;
+const OFF_BALANCE_HEAD: f64 = 0.04;
+const OFF_BALANCE_HIP: f64 = -4.0;
+const STAGGER_LEAN: f64 = 0.12;
+const STAGGER_HEAD: f64 = 0.08;
+const STAGGER_HIP: f64 = -3.0;
+const HURT_LEAN: f64 = 0.08;
+const HURT_HEAD: f64 = 0.14;
+const HURT_HIP: f64 = 1.5;
+const HURT_LEG_UP: f64 = 4.0;
+const HURT_LEG_OUT: f64 = 0.0;
 /// Part du recul d'une touche gardée pendant une préparation.
 const HURT_IN_PREPARATION: f64 = 0.4;
 /// Part du recul d'une touche gardée pendant l'étourdi (le choc recule déjà).
-const HURT_IN_STUN: f64 = 0.5;
+const HURT_IN_STUN: f64 = 0.0;
+/// Part du recul d'une touche gardée dans une pose au sol ni debout ni en course.
+const HURT_OFF_STANDING: f64 = 0.05;
 /// Pieds plantés (x, relatifs au milieu du corps) de la parade ratée et de l'étourdi.
-const PLANTED_MISSED: [f64; 2] = [-5.0, 7.0];
+const PLANTED_HIP_REACH: f64 = 8.0;
+const PLANTED_MAX_LEAN: f64 = 0.12;
+const PLANTED_MISSED: [f64; 2] = [-5.0, 6.5];
 const PLANTED_STUNNED: [f64; 2] = [-7.0, 5.0];
 
 /// La pose avec ses accents. Rend `*r` tel quel (au bit près) quand tous valent 0.
@@ -678,6 +699,7 @@ pub fn with_accents(r: &Rig, acc: &Accents) -> Rig {
     if acc.lunge > 0.0 {
         out.lean += LUNGE_LEAN * acc.lunge;
         out.hip.x += LUNGE_HIP * acc.lunge;
+        out.head_lean -= LUNGE_HEAD * acc.lunge;
         out.hip.y += LUNGE_DROP * acc.lunge;
         out.feet[1].x += LUNGE_FRONT_FOOT * acc.lunge;
         out.feet[0].x -= LUNGE_BACK_FOOT * acc.lunge;
@@ -685,7 +707,7 @@ pub fn with_accents(r: &Rig, acc: &Accents) -> Rig {
     if acc.shock > 0.0 {
         out.lean -= SHOCK_LEAN * acc.shock;
         out.head_lean -= SHOCK_HEAD * acc.shock;
-        out.hip.x -= SHOCK_HIP * acc.shock;
+        out.hip.x += SHOCK_HIP * acc.shock;
     }
     if acc.armed > 0.0 {
         out.feet[0].x -= ARMED_BACK_FOOT * acc.armed;
@@ -721,6 +743,14 @@ pub fn with_accents(r: &Rig, acc: &Accents) -> Rig {
             Planted::Stunned => PLANTED_STUNNED,
         };
         out.feet = [p(xs[0], skeleton::ANKLE_Y), p(xs[1], skeleton::ANKLE_Y)];
+        // La hanche reste assez près des pieds pour que les jambes les atteignent (une hanche de
+        // course, loin derrière, raccourcirait la jambe et ferait bouger le pied).
+        out.hip.x = out
+            .hip
+            .x
+            .clamp(xs[1] - PLANTED_HIP_REACH, xs[0] + PLANTED_HIP_REACH);
+        // Debout sur place : le buste d'une course ne penche pas plus qu'un déséquilibre.
+        out.lean = out.lean.min(PLANTED_MAX_LEAN);
     } else if acc.hurt > 0.0 && acc.hurt_legs {
         out.feet[1].x += HURT_LEG_OUT * acc.hurt;
         out.feet[1].y -= HURT_LEG_UP * acc.hurt;
@@ -848,6 +878,34 @@ pub fn compose_in(
     step: u32,
     wide: bool,
 ) -> (Skeleton, Option<Blade>) {
+    let (mut sk, blade) = compose_raw(kit, rig, free_hand, a, fighter, airborne, step, wide);
+    let half = if wide {
+        skeleton::WIDE_HALF_WIDTH
+    } else {
+        BOX_WIDTH / 2.0
+    };
+    fit_in_box_of(
+        &mut sk,
+        box_height(a.pose),
+        half,
+        blade.is_some().then_some(1),
+    );
+    (sk, blade)
+}
+
+/// [`compose_in`] sans le garde-fou de la boîte : ce que les poses et leurs accents dessinent
+/// d'eux-mêmes (les tests vérifient qu'ils tiennent dans la boîte sans le recadrage).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compose_raw(
+    kit: Kit,
+    rig: Option<Rig>,
+    free_hand: Option<Px>,
+    a: &Anim,
+    fighter: Option<&FighterView>,
+    airborne: bool,
+    step: u32,
+    wide: bool,
+) -> (Skeleton, Option<Blade>) {
     let shape = kit.body_shape();
     let mut rig = rig.unwrap_or_else(|| {
         if wide {
@@ -857,7 +915,19 @@ pub fn compose_in(
         }
     });
     if let Some(f) = fighter {
-        rig = with_reaction(&rig, reaction(kit, f, step));
+        // Une parade qui recule déjà d'un pas ne reçoit que la moitié du recul du choc.
+        let share = match f.action {
+            FighterAction::Parry => 0.5,
+            // Un étourdi ne peut pas être au choc : le recul du choc de lames ne s'y ajoute pas.
+            FighterAction::Stunned => 0.1,
+            _ => 1.0,
+        } * if matches!(a.pose, Pose::Idle | Pose::Run) {
+            1.0
+        } else {
+            // Poses ramassées ou penchées (atterrissage, dash...) : recul réduit.
+            0.25
+        };
+        rig = with_reaction(&rig, reaction(kit, f, step) * share);
     }
     rig = with_accents(&rig, &accents(kit, a, fighter, airborne, step));
     let mut sk = skeleton::skeleton_of_rig(
@@ -870,17 +940,6 @@ pub fn compose_in(
         let key = skeleton::skeleton(a);
         sabre_display::arm_sabre(&mut sk, &key, a.right, f, airborne, step, free_hand)
     });
-    let half = if wide {
-        skeleton::WIDE_HALF_WIDTH
-    } else {
-        BOX_WIDTH / 2.0
-    };
-    fit_in_box_of(
-        &mut sk,
-        box_height(a.pose),
-        half,
-        blade.is_some().then_some(1),
-    );
     (sk, blade)
 }
 

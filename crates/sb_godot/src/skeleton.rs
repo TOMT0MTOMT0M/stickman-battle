@@ -677,7 +677,8 @@ pub(crate) fn pose_rig(a: &Anim, shape: &Shape) -> Rig {
 /// (+1). Les bras sont presque tendus, sans V contre la tête (spec 011, ADR 0019).
 const OUT_ELBOWS: [f64; 2] = [-1.0, 1.0];
 
-/// Hauteur de la boîte du corps d'une pose (spec 011, ADR 0019) : 48 en glissade, 96 sinon.
+/// Demi-largeur de la boîte élargie du dessin pendant le mouvement, hors Sabre (spec 011, ADR 0019) :
+/// 48 px de chaque côté du centre de la boîte du corps, soit 96 px de large.
 pub const WIDE_HALF_WIDTH: f64 = 48.0;
 
 /// (H) Pose du mouvement dans la boîte ÉLARGIE (ADR 0019, hors Sabre) : 96 px de large, de la
@@ -854,7 +855,7 @@ pub(crate) fn pose_rig_wide(a: &Anim, shape: &Shape) -> Rig {
 
 /// (H) Dash : une seule ligne du talon à la tête, jambes serrées et tendues, bras rabattus le
 /// long du corps (`idle-dash` 3 à 7). Vers l'avant, l'inclinaison est la plus forte que la boîte
-/// debout de 28 x 96 laisse (ADR 0003, P : question 2 pour Hugo) : [`DASH_LEAN`]. Au dernier pas,
+/// debout de 28 x 96 laisse (ADR 0003, ADR 0019, à valider par Hugo) : [`DASH_LEAN`]. Au dernier pas,
 /// freinage net, buste en arrière, pied planté devant (8).
 #[allow(clippy::needless_range_loop)]
 fn dash_rig(a: &Anim) -> Rig {

@@ -161,7 +161,7 @@ fn stunned_jerk_grip() -> Grip {
 fn stunned_grip() -> Grip {
     Grip {
         far: p(12.0, 12.0),
-        ..grip(p(-12.0, 26.0), 150.0)
+        ..grip(p(-14.0, 27.0), 158.0)
     }
 }
 
@@ -345,7 +345,7 @@ pub fn arm_sabre(
 /// (danger) ni jaune (objectifs). Choix provisoire à valider par Hugo.
 pub const TRAIL_COLOR: [u8; 3] = [0xD9, 0xDE, 0xE8];
 /// Opacité de la traînée au premier et au deuxième pas du coup ; ensuite elle a disparu.
-pub const TRAIL_ALPHA: [f64; 2] = [0.5, 0.28];
+pub const TRAIL_ALPHA: [f64; 2] = [0.35, 0.2];
 /// Nombre de points de l'arc.
 pub const TRAIL_POINTS: usize = 7;
 /// Où la lame était, en degrés, au début du balayage (levée devant, avant de s'abaisser).

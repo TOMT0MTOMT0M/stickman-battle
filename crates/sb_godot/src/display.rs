@@ -1032,7 +1032,7 @@ impl SimDisplay {
             fighter.as_ref(),
             sabre_display::airborne(v.pose),
             step,
-            fighter.is_none(),
+            !self.has_strikes(),
         );
         let mut d = skeleton_to_dict(&sk, feet);
         if let Some(b) = blade {
@@ -1478,6 +1478,14 @@ impl SimDisplay {
     }
 
     /// La vue du combattant `slot`, au Sabre seulement.
+    /// Ce jeu a-t-il des coups ? Alors son dessin reste dans la boîte stricte du corps (ADR 0019,
+    /// point 4) ; sans coups, il peut sortir dans la boîte élargie pendant le mouvement. Un seul
+    /// endroit à changer par jeu : Last Stand, quand il existera dans le code, s'ajoute ici
+    /// (`|| self.host.last_stand().is_some()`).
+    fn has_strikes(&self) -> bool {
+        self.host.sabre().is_some()
+    }
+
     fn fighter_of(&self, slot: i64) -> Option<sb_sim::FighterView> {
         let sabre = self.host.sabre()?;
         let slot = usize::try_from(slot).ok()?;
@@ -1523,9 +1531,10 @@ impl SimDisplay {
                 ))
             })
             .collect();
+        let wide = !self.has_strikes();
         for (slot, a, feet, fighter, air) in inputs {
             let animator = &mut self.animators[slot];
-            animator.set_wide(fighter.is_none());
+            animator.set_wide(wide);
             animator.advance(now, kit, &a, step, feet);
             match fighter {
                 Some(f) => anim_kit::advance_sabre(animator, now, kit, &f, air, step),
