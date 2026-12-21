@@ -527,6 +527,7 @@ Choix (P) codés tels qu'écrits dans la spec 006 :
 - Aucune limite sur les côtés ni en haut : seul le bas du cadre élimine (critère 8).
 - Tout coup qui touche un joueur accroché le décroche ; un rétrécissement le décroche aussi (critère 18).
 - Pas d'arrêt sur image après un coup (critère 19).
+- Charge en l'air (choix confié par Tom, après la PR 126) : au-dessus de la demi-vitesse, le joueur qui charge freine jusqu'à 270 px/s, en l'air comme au sol, avec la décélération en l'air du kit ; pas de glissade lancée pendant la charge (critère 14, tâche 15).
 - Plusieurs attaquants sur la même cible au même pas : chaque coup est lu sur l'état d'avant le pas, la dernière projection écrite (ordre des emplacements) l'emporte sur la vitesse (cas limites).
 - Dessus de la plateforme à 560 px, à régler en test (point ouvert 6 de Hugo).
 - Hors `sb_sim`, toujours ouverts : bot et deux sorties au même pas (tâche 25), joueur éliminé qui quitte (T10), CI du test UDP à 8 (T4), limites chiffrées (T5), plan B (T6, ADR 0016), soirée (T8), regroupement des montées de version (T11), enchaînement des 3 manches.
