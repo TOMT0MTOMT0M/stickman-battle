@@ -21,7 +21,7 @@ fn away(side: LedgeSide) -> Horizontal {
 
 /// Feet of a standing box beside `platform`, on `side`: `gap` units between the flank and the
 /// box, the top of the box `top` units under the top of the platform.
-fn beside(platform: &Rect, side: LedgeSide, gap: i32, top: i32) -> Vec2 {
+pub(super) fn beside(platform: &Rect, side: LedgeSide, gap: i32, top: i32) -> Vec2 {
     let out = gap + BODY_WIDTH / 2;
     Vec2 {
         x: if side == LedgeSide::Left {
@@ -609,7 +609,7 @@ fn every_strike_makes_a_hanging_player_let_go() {
     }
 }
 
-// (H) Un coup commencé avant l'accroche va à son terme ; paré par un joueur de la plateforme, son
+// (H) Un coup commencé avant l'accroche, Action relâchée, va à son terme ; paré par un joueur de la plateforme, son
 // auteur accroché est projeté vers son dos et décroché. Le renvoi compte comme un coup reçu : pas
 // d'accroche aux 29e et 30e pas après lui, permise au 31e.
 #[test]
@@ -1004,7 +1004,7 @@ fn a_normal_strike_from_the_platform_reaches_only_a_head_above_it() {
 // Rollback : prédiction corrigée, et reprise à travers chaque fin d'accroche.
 
 /// The inputs of a step, by slot; the empty input for the slots it does not name.
-type Script<'a> = &'a dyn Fn(u32) -> Vec<(usize, StepInput)>;
+pub(super) type Script<'a> = &'a dyn Fn(u32) -> Vec<(usize, StepInput)>;
 
 /// Plays the next step with the inputs of `script`.
 fn scripted(game: &mut LastStand, script: Script) {
@@ -1014,7 +1014,7 @@ fn scripted(game: &mut LastStand, script: Script) {
 
 /// The states of `script` played in one go from `start` to the end of step `end`: the first one
 /// is `start`.
-fn straight(start: &LastStand, script: Script, end: u32) -> Vec<LastStand> {
+pub(super) fn straight(start: &LastStand, script: Script, end: u32) -> Vec<LastStand> {
     let mut game = start.clone();
     let mut states = vec![game.clone()];
     while game.step() < end {
@@ -1040,7 +1040,7 @@ fn assert_follows(game: &mut LastStand, script: Script, states: &[LastStand], na
 /// copy at the end of each step up to `shared`, the other script played to the end of each step of
 /// `wrong_until` (where the state is then a wrong one), the copy loaded back by `clone_from`,
 /// then the real inputs give the states played in one go, up to step `end`.
-fn assert_corrected(
+pub(super) fn assert_corrected(
     name: &str,
     start: &LastStand,
     scripts: [Script; 2],

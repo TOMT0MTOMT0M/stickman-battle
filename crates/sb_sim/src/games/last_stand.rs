@@ -85,8 +85,9 @@
 //!   flanc entre-temps, elle agit dès le pas du palier. Le double saut reste disponible : (H)
 //!   l'accroche le recharge à toute hauteur, comme tout contact avec un mur dans le kit.
 //! - (H) Rien d'autre n'agit pendant l'accroche : Action, parade et direction sont ignorées, sans
-//!   mémoire. Un coup ou une parade commencés avant l'accroche vont à leur terme (leur
-//!   déplacement est libre, critères 10 et 15) ; pendant une parade ratée, Saut est ignoré aussi.
+//!   mémoire. Un coup déjà parti, un coup dont Action est relâchée ou une parade commencés avant
+//!   l'accroche vont à leur terme (leur déplacement est libre, critères 10 et 15) ; un coup dont
+//!   Action est tenue est perdu (tâche 15) ; pendant une parade ratée, Saut est ignoré aussi.
 //! - Pas d'accroche pendant les 30 pas qui suivent un coup reçu (101 à 130 pour un coup au pas
 //!   100), (H) ni après un coup renvoyé par une parade.
 //! - Tout coup reçu décroche (P), projection normale ; (H) une projection renvoyée par une parade
@@ -107,18 +108,23 @@
 //!   inférieur, 1 000 jusqu'à 6 pas tenus, 1 800 à partir de 36. Il se multiplie avec celui de la
 //!   mort subite (P), projection renvoyée par une parade comprise.
 //! - Tenue sans interruption depuis l'appui : `pressed` sans `held` donne un coup non chargé ; (H)
-//!   relâchée puis pressée de nouveau pendant la préparation aussi, le relâchement compte (un
-//!   nouvel appui dit qu'elle a été relâchée, même entre deux pas : ADR 0006 section 2). Pendant
-//!   la charge, seul `held` est lu : un nouvel appui, bouton tenu à chaque pas, ne lâche rien.
+//!   relâchée puis pressée de nouveau pendant la préparation aussi, le relâchement compte. (H) Un
+//!   nouvel appui dit qu'elle a été relâchée, même entre deux pas (ADR 0006 section 2) : pendant
+//!   la charge, le coup part à ce pas, avec les pas tenus jusque-là. Le nouvel appui lui-même est
+//!   ignoré, sans mémoire.
 //! - Pendant la charge (pas 106 à 119, ni la préparation, ni le pas du relâchement), le joueur
 //!   avance à 270 px/s au plus, au sol comme en l'air. Au sol, le kit freine (4 000 px/s²,
 //!   direction tenue) ; en l'air, 135 px/s par pas, (H) dès le pas d'un saut mural compris, dont
 //!   les 8 images ignorent toujours les directions. Les sauts gardent leur hauteur. Aucune
 //!   glissade ne commence, et (H) celle qui est en cours finit au premier pas de la charge.
 //! - Coup reçu, élimination : la charge s'arrête, sans coup. (H) Une parade pressée pendant la
-//!   charge est ignorée, sans mémoire. (H) Un joueur qui s'accroche au rebord pendant sa charge la
-//!   perd, sans coup. (H) Accroché pendant sa préparation, il la finit comme avant : Action est
-//!   ignorée pendant l'accroche, le coup part donc sans charge.
+//!   charge est ignorée, sans mémoire.
+//! - (H) Accroche au rebord : à la fin de la préparation comme pendant la charge, un joueur
+//!   accroché dont Action est toujours tenue perd son coup et redevient neutre : le coup ne part
+//!   jamais tant qu'elle est tenue. Le relâchement compte, accroché ou non : pendant la
+//!   préparation, le coup part au pas 106 sans charge ; au pas même de l'accroche, il part à ce
+//!   pas. Accroché pendant sa préparation mais plus à sa fin (remontée, palier), le joueur charge
+//!   comme d'habitude, tous ses pas tenus comptés.
 //! - (H) La direction du coup reste celle de l'appui : un coup vers le bas chargé en l'air reste
 //!   un coup vers le bas s'il est relâché au sol.
 //!
@@ -414,7 +420,7 @@ pub struct ContenderView {
     /// Steps during which Action was held without a break since the press of that strike, the
     /// step of the press included (criterion 13): 20 for a press at step 100 released at step
     /// 120, 0 for a press released before its step. It goes on after 36, the full charge; kept
-    /// until the next press. The charge is in progress when `action` is `Charging`.
+    /// until the next strike. The charge is in progress when `action` is `Charging`.
     pub held_steps: u32,
     /// Steps of loss of control to come (criterion 12): 18 at the end of the step of a hit
     /// received, lowered by 1 at the end of each step that follows; the player does nothing at a
@@ -1028,7 +1034,13 @@ impl Contender {
         if step > self.action_end {
             match self.action {
                 // Action still held: the strike waits, however long (criterion 13). It is active
-                // at the step where Action is no longer held.
+                // at the step where Action is no longer held. (H) A player hanging from the ledge
+                // cannot charge: the strike is lost.
+                ContenderAction::Preparation | ContenderAction::Charging
+                    if held && self.ledge_since != 0 =>
+                {
+                    self.set_neutral(step);
+                }
                 ContenderAction::Preparation if held => {
                     self.action = ContenderAction::Charging;
                     self.action_since = step;
@@ -1079,16 +1091,13 @@ impl Contender {
     }
 
     /// Action, read as `action` at `step`, is held without a break since the press of the strike
-    /// in preparation or in charge (criterion 13). (H) In the preparation, a new press means that
-    /// it was let go, even between two steps (ADR 0006 section 2); in the charge, only the button
-    /// held counts. (H) Hanging from the ledge, Action is ignored: a break too.
+    /// in preparation or in charge (criterion 13), hanging from the ledge or not. (H) A new press
+    /// means that it was let go, even between two steps (ADR 0006 section 2).
     fn still_holds(&self, action: Button, step: u32) -> bool {
         action.held
-            && self.ledge_since == 0
+            && !action.pressed
             && match self.action {
-                ContenderAction::Preparation => {
-                    !action.pressed && self.held_steps == step - self.action_since
-                }
+                ContenderAction::Preparation => self.held_steps == step - self.action_since,
                 ContenderAction::Charging => true,
                 _ => false,
             }
@@ -1096,7 +1105,7 @@ impl Contender {
 
     /// `step` is a step of a charge (criterion 14): the 6 steps of preparation are over and
     /// Action is still held. Read before the moves; `act` says the same after them, unless the
-    /// player grabs the ledge at this very step.
+    /// player then hangs from the ledge.
     fn charges(&self, action: Button, step: u32) -> bool {
         step > self.action_end && self.still_holds(action, step)
     }
@@ -1156,8 +1165,8 @@ impl Contender {
     /// from before is dropped: a jump in the buffer, a coyote time, the reduced gravity, the 8
     /// images of a wall jump. The double jump is recharged, as by any wall contact of the kit,
     /// whatever the height (the kit only sees a contact along the 16 px of the flank). The kit
-    /// has no pose for it: `Fall`; Godot draws the hang from the view. (H) A charge in progress is
-    /// lost, without a strike; any other action goes on.
+    /// has no pose for it: `Fall`; Godot draws the hang from the view. (H) The action in progress
+    /// goes on: `act` says what becomes of a strike whose Action is held.
     fn grab_ledge(&mut self, side: LedgeSide, obstacles: &Obstacles, step: u32) {
         let platform = &obstacles.solids[0];
         let body = &mut self.body;
@@ -1183,9 +1192,6 @@ impl Contender {
         detect_surfaces(body, obstacles);
         self.ledge_since = step;
         self.ledge_used = true;
-        if self.action == ContenderAction::Charging {
-            self.set_neutral(step);
-        }
     }
 
     /// One more step hanging: no move, no gravity. Only the slide cooldown goes on, the one
@@ -1218,9 +1224,9 @@ impl Contender {
     /// At the step where the platform shrinks, before the move: a climb still straight up under
     /// the underside (`climb`) has lost the flank whose contact would give the direction back,
     /// so it gets it back at this very step. (H) No field tells such a climb from a real wall
-    /// jump, but their speed does: no horizontal speed for the climb, 600 px/s kept during all
-    /// its images for the wall jump, which a collision ends in the kit at the step that stops
-    /// it. The wall jump goes on.
+    /// jump, but their speed does: no horizontal speed for the climb; for the wall jump, 600 px/s
+    /// kept during all its images, or braked down to 270 px/s, never less, during a charge, until
+    /// a collision, which ends it in the kit at the step that stops it. The wall jump goes on.
     fn end_straight_climb(&mut self) {
         if self.body.vel.x == 0 {
             self.body.wall_jump_left = 0;

@@ -575,10 +575,10 @@ Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codé
 - **Une seule accroche par passage en l'air** : sans cela, un joueur qui lâche au bout de 60 pas, encore dans la zone, se raccrocherait aussitôt. Elle se recharge en se posant sur la plateforme et à chaque coup reçu. Une remontée ne la recharge pas.
 - **Renvoi de parade** : il compte comme un coup reçu. Il décroche l'attaquant accroché, lui interdit l'accroche pendant 30 pas et la recharge ensuite.
 - **Pendant l'accroche, seul l'appui sur Saut agit** : Action, parade et direction sont ignorées, sans mémoire, dès le pas de l'accroche. Au pas du lâcher (le 61e), tout rejoue ; Saut y est l'appui ordinaire du kit (saut contre le flanc ou double saut), plus une remontée.
-- **Action commencée avant l'accroche** : le critère 18 n'exige pas l'état neutre. Le joueur s'accroche donc aussi pendant un coup, une fenêtre de parade ou une parade ratée, et l'action va à son terme. Pendant une parade ratée, Saut est ignoré aussi.
+- **Action commencée avant l'accroche** : le critère 18 n'exige pas l'état neutre. Le joueur s'accroche donc aussi pendant un coup, une fenêtre de parade ou une parade ratée, et l'action va à son terme. Seule exception (tâche 15) : un coup dont Action est encore tenue à la fin de sa préparation, ou pendant sa charge, est perdu. Pendant une parade ratée, Saut est ignoré aussi.
 - **Hauteur de l'accroche** : le joueur est collé au flanc (24 px au plus d'un coup), à la hauteur où il se trouve.
 - **Remontée** : le premier saut du kit (1 131 px/s, environ 200 px). Depuis le bas de la zone (tête 48 px sous le dessus), les pieds passent environ 55 px au-dessus de la plateforme : la direction tenue vers elle suffit à s'y poser. Sans direction, il retombe le long du flanc.
-- **Remontée tête sous le dessous de la plateforme** (haut de la boîte à plus de 16 px sous le dessus) : la direction est ignorée jusqu'à ce que la tête touche le flanc, deux pas au plus. Sans cela, tenir la direction vers la plateforme faisait passer le joueur dessous, et sa tête butait. Si un palier retire le flanc avant ce contact, la direction agit dès le pas du palier. Aucun champ ne sépare cette remontée d'un vrai saut contre le flanc : c'est la vitesse horizontale qui le fait, nulle pour la remontée, 600 px/s pour le saut, qui garde son comportement.
+- **Remontée tête sous le dessous de la plateforme** (haut de la boîte à plus de 16 px sous le dessus) : la direction est ignorée jusqu'à ce que la tête touche le flanc, deux pas au plus. Sans cela, tenir la direction vers la plateforme faisait passer le joueur dessous, et sa tête butait. Si un palier retire le flanc avant ce contact, la direction agit dès le pas du palier. Aucun champ ne sépare cette remontée d'un vrai saut contre le flanc : c'est la vitesse horizontale qui le fait, nulle pour la remontée, jamais nulle pour le saut (600 px/s, freinés jusqu'à 270 px/s pendant une charge), qui garde son comportement.
 - **Saut pressé au pas exact d'un palier** : le palier décroche d'abord, puis le kit joue un pas ordinaire avec les contacts de la fin du pas d'avant, comme pour le sol qui disparaît. Ce n'est donc pas une remontée : saut contre le flanc si le haut de la boîte était à moins de 16 px sous le dessus, double saut sinon.
 - **Double saut** : rechargé par l'accroche à toute hauteur, même s'il avait déjà servi, comme par tout contact avec un mur dans le kit.
 - **Pose** : le kit n'en a pas pour l'accroche, il reste sur `Fall`. Godot lit `ledge_side` et `ledge_since` dans la vue.
@@ -593,9 +593,11 @@ Questions ouvertes (Hugo) :
 
 Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codés dans `crates/sb_sim/src/games/last_stand.rs` et `crates/sb_sim/src/movement.rs` :
 
-- **Accroche au rebord pendant la charge** : la charge est perdue, sans coup. Une préparation ou un coup déjà partis vont à leur terme ; Action est ignorée pendant l'accroche, donc un coup dont la préparation finit accroché part sans charge, même bouton tenu (accroche au premier pas de charge comprise).
+- **Accroche au rebord, Action tenue** : le coup ne part jamais tant qu'Action est tenue (critère 13). Un joueur accroché à la fin de sa préparation (accroche à ce pas comprise) ou pendant sa charge perd donc son coup et redevient neutre, sans coup.
+- **Accroche au rebord, Action relâchée** : le coup part. Relâchée pendant la préparation, accroché ou non : au pas P + 6, sans charge. Relâchée pendant la charge, au pas même de l'accroche : à ce pas, avec sa charge.
+- **Accroche finie avant la fin de la préparation** (remontée ou palier) : les pas tenus pendant l'accroche comptent et la charge commence au pas P + 6, comme d'habitude.
 - **Action relâchée puis pressée de nouveau pendant la préparation** : le relâchement compte, le coup part sans charge. Un nouvel appui entre deux pas compte aussi comme un relâchement (ADR 0006, section 2).
-- **Nouvel appui pendant la charge, bouton vu tenu à chaque pas** : rien ne change. Le critère 13 ne lit que `held` : le coup part au pas où Action n'est plus tenue.
+- **Nouvel appui pendant la charge, bouton vu tenu à chaque pas** : il compte aussi comme un relâchement (même règle). Le coup part à ce pas, avec les pas tenus jusque-là ; le nouvel appui est ignoré, sans mémoire.
 - **Parade pressée pendant la charge, ou au pas du relâchement** : ignorée, sans mémoire, comme pendant un coup.
 - **Glissade en cours au début de la charge** : elle finit au premier pas de la charge, comme si Bas était relâché, et le joueur freine jusqu'à 270 px/s. Sinon, glisser avant de charger garderait 540 px/s pendant les 30 images de la glissade, soit toute la charge.
 - **Saut mural pendant la charge** : il part à 600 px/s et freine dès son pas (465, 330, puis 270 px/s). Ses 8 images ignorent toujours les directions ; sa hauteur ne change pas.
@@ -606,3 +608,12 @@ Questions ouvertes (Hugo) :
 
 - Un coup vers le bas chargé en l'air puis relâché au sol frappe sous la plateforme : il ne touche presque personne. Est-ce voulu, ou doit-il devenir un coup normal ?
 - Un joueur qui charge peut se retourner, et le coup part du côté où il regarde au relâchement. Est-ce voulu ?
+
+## 21 décembre 2026 : Last Stand, tâche 16 (replays), points codés au plus simple (H)
+
+Points que ni la spec 006, ni l'ADR 0015 ne tranchent, codés dans `crates/sb_replay` et `crates/sb_godot/src/replaying.rs` :
+
+- **Arène 3 relue** : `arena_from_number(3)` rend le cadre de Last Stand. Un replay de bac à sable dans ce cadre devient lisible, ce que l'ADR 0015 accepte (« valide et inutile », rien de solide). Avant, il s'écrivait mais ne se relisait pas. Aucun menu ni aucune touche n'y mène.
+- **Classement dans `replay-check`** : une ligne « Classement : » suit « Résultat : identique », pour Last Stand seulement ; le texte des autres jeux ne change pas. C'est la place de chaque joueur dans l'ordre des emplacements, comme dans `record-verify`, et « aucun » si la manche n'est pas finie. Rien n'est affiché en cas d'écart.
+- **1 joueur** : refusé par `GamePlayerRange` (« 1 joueur pour le jeu 2, qui en demande de 2 à 8 »). 9 joueurs gardent l'erreur existante (« 9 joueurs, attendu de 1 à 8 »), vérifiée avant.
+- **Relecture dans Godot** : un replay de Last Stand y est refusé avec un texte jusqu'à la tâche 17, car la plateforme n'est pas encore dessinée.
