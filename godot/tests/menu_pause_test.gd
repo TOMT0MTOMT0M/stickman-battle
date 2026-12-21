@@ -18,9 +18,10 @@ func _init() -> void:
 	root.size = Vector2i(1152, 648)
 	await process_frame
 	await _offline_pause_with_three_devices()
+	await _development_keys_do_nothing_under_the_menu()
 	await _leaving_asks_first()
 	await _online_goes_on()
-	_check(sections_done == 3, "every part of the test ran to its end (%d of 3)" % sections_done)
+	_check(sections_done == 4, "every part of the test ran to its end (%d of 4)" % sections_done)
 	if failures == 0:
 		print("menu pause ok")
 	quit(1 if failures > 0 else 0)
@@ -155,6 +156,36 @@ func _offline_pause_with_three_devices() -> void:
 	sections_done += 1
 
 
+# --- the development keys ---
+
+func _development_keys_do_nothing_under_the_menu() -> void:
+	var menu := await _sandbox()
+	var replays := ProjectSettings.globalize_path("user://menu_pause_replays")
+	DirAccess.make_dir_recursive_absolute(replays)
+	for file in DirAccess.get_files_at(replays):
+		DirAccess.remove_absolute(replays.path_join(file))
+	menu.game.replay_dir = replays
+	await _key(KEY_ESCAPE)
+	var state := func() -> Array:
+		return [menu.sim.game_id(), menu.sim.sandbox_arena(), menu.sim.view_epoch(),
+				menu.sim.is_playing_back(), menu.sim.recorded_steps(), menu.sim.player_count(),
+				DirAccess.get_files_at(replays).size()]
+	var before: Array = state.call()
+	for code in [KEY_F2, KEY_F4, KEY_F5, KEY_F6, KEY_F8]:
+		await _key(code)
+		await _frames(2)
+		_check(state.call() == before, "%s does nothing under the menu: %s, then %s" % [OS.get_keycode_string(code), before, state.call()])
+	# Control: once the menu is closed the same keys work.
+	await _key(KEY_ESCAPE)
+	await _key(KEY_F5)
+	_check(DirAccess.get_files_at(replays).size() > 0, "F5 saves once the menu is closed")
+	for file in DirAccess.get_files_at(replays):
+		DirAccess.remove_absolute(replays.path_join(file))
+	DirAccess.remove_absolute(replays)
+	await _close(menu)
+	sections_done += 1
+
+
 # --- leaving: a question first ---
 
 func _leaving_asks_first() -> void:
@@ -217,6 +248,23 @@ func _open(device: String, button: Button) -> void:
 
 # --- online: the game goes on behind the menu ---
 
+func _hold(codes: Array, down: bool) -> void:
+	for code in codes:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = down
+		_send(e)
+
+
+## Both sides run for a while, in real time.
+func _exchange(other: SimDisplay, count: int) -> void:
+	for i in count:
+		other.update(STEP, null)
+		OS.delay_msec(16)
+		await process_frame
+
+
 func _free_ports(count: int) -> Array[int]:
 	var sockets: Array[PacketPeerUDP] = []
 	var ports: Array[int] = []
@@ -245,6 +293,9 @@ func _online_goes_on() -> void:
 		return
 	menu.start_game(sim, result)
 	sim = null
+	# The menu opened while the session synchronises does not stop it.
+	await _key(KEY_ESCAPE)
+	_check(menu.stack().ids() == [&"in_game"] and menu.sim.online_status() != "running", "the menu opens during the synchronisation")
 	var other := SimDisplay.new()
 	var joined: Dictionary = other.start_duel_udp("1", there, here)
 	_check(joined["ok"], "the other side joins: %s" % joined["message"])
@@ -254,7 +305,15 @@ func _online_goes_on() -> void:
 		other.update(STEP, null)
 		OS.delay_msec(2)
 		await process_frame
-	_check(menu.sim.online_status() == "running", "the duel runs (%d frames)" % frame)
+	_check(menu.sim.online_status() == "running", "the duel synchronises and runs with the menu open (%d frames)" % frame)
+	await _key(KEY_ESCAPE)
+	# Control: without the menu, a held direction reaches the other side.
+	var start_x: float = other.player_feet_px(0).x
+	_hold([KEY_D], true)
+	await _exchange(other, 40)
+	_hold([KEY_D], false)
+	_check(other.player_feet_px(0).x > start_x, "control: the other side sees the local stickman move (%s to %s)" % [start_x, other.player_feet_px(0).x])
+	await _exchange(other, 40)
 	await _key(KEY_ESCAPE)
 	var stack: Node = menu.stack()
 	_check(stack.ids() == [&"in_game"], "the menu opens over the duel")
@@ -267,15 +326,12 @@ func _online_goes_on() -> void:
 		await process_frame
 	_check(menu.sim.recorded_steps() > before, "the duel steps with the menu open (%d to %d)" % [before, menu.sim.recorded_steps()])
 	var reader: Object = menu.game.get_node("InputReader")
-	var down := InputEventKey.new()
-	down.keycode = KEY_D
-	down.physical_keycode = KEY_D
-	down.pressed = true
-	_send(down)
+	var still: Vector2 = other.player_feet_px(0)
+	_hold([KEY_D, KEY_SPACE], true)
 	_check(reader.take_step()["h"] == 0, "the stickman gets no command from the menu")
-	var up: InputEventKey = down.duplicate()
-	up.pressed = false
-	_send(up)
+	await _exchange(other, 40)
+	_check(other.player_feet_px(0) == still, "what the session sends for the local player is empty (%s to %s)" % [still, other.player_feet_px(0)])
+	_hold([KEY_D, KEY_SPACE], false)
 	menu.leave_game()
 	await _frames(3)
 	other = null

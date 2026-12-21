@@ -223,11 +223,25 @@ func _arguments_win_and_are_never_saved() -> void:
 	_check(settings.imposed_keys(PackedStringArray(["--path", "godot"])).is_empty(), "other arguments impose nothing")
 	_check(settings.looks_valid("[sound]\nmaster=100\n\n[image]\nresolution=\"1920x1080\"\nvsync=true\n"), "a file of this game is valid")
 	_check(not settings.looks_valid("[[[ not a config file =="), "garbage is not valid")
+	# Godot hides its own arguments: they are read from a state that is not the project's.
+	_check(settings.args_seen_in_state({"fullscreen": true, "vsync": true, "fps_limit": 0}, 0, true, true).is_empty(), "the project's state imposes nothing")
+	_check(settings.args_seen_in_state({"fullscreen": false, "vsync": false, "fps_limit": 45}, 0, true, true)
+			== PackedStringArray(["--max-fps", "--disable-vsync", "--windowed"]), "another state is seen as launch arguments")
 	# --windowed on a saved "full screen" game: the window shows the real state, the file keeps the choice.
 	settings.reset_values()
 	settings.start_with(PackedStringArray(["--windowed"]), true, {"fullscreen": false, "vsync": true, "fps_limit": 0})
 	_check(settings.is_imposed(&"fullscreen") and settings.get_value(&"fullscreen") == false, "the option shows the real window")
 	_check(not settings.window_follows_option(), "the window does not follow the saved option")
+	# The size row shows the real window, which never goes to the file.
+	var saved: Vector2i = settings.effective_resolution()
+	settings.window_size_override = Vector2i(1234, 700)
+	_check(settings.shown_resolution() == Vector2i(1234, 700), "--windowed: the row shows the real window (%s)" % settings.shown_resolution())
+	settings.save_file()
+	_check(not FileAccess.get_file_as_string(settings.path).contains("1234x700"), "the real size is not in the file")
+	settings.set_value(&"resolution", saved)
+	_check(settings.window_follows_option() and settings.shown_resolution() == saved, "a chosen size takes the window back, even the saved one")
+	settings.window_size_override = Vector2i.ZERO
+	settings.start_with(PackedStringArray(["--windowed"]), true, {"fullscreen": false, "vsync": true, "fps_limit": 0})
 	settings.set_value(&"volume_music", 50)
 	var file := ConfigFile.new()
 	_check(file.load(TEST_PATH) == OK and file.get_value("image", "fullscreen") == true,
