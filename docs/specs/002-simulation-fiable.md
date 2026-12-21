@@ -119,6 +119,8 @@ Aucune ne bloque le code. Notées dans `docs/decisions-jour.md` :
 
 - Que devient le stickman d'un joueur déconnecté (immobile, retiré, piloté) ? Ici, il reçoit l'entrée vide. À trancher au jalon 3.
 - Touches F5 et F6 et textes affichés : provisoires (H), ce sont des outils de développement.
+  **Réponse de Hugo (20/12, n° 96)** : on garde ces touches d'enregistrement jusqu'à l'étape des menus ; elles passent ensuite dans un menu réservé aux développeurs.
+- Le stickman d'un joueur déconnecté : **tranché par Hugo le 20/12 (n° 22)** : un bot reprend le stickman tout de suite (détail dans la spec 006).
 
 ## Questions pour Tom
 

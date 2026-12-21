@@ -52,6 +52,8 @@ Chacun choisit sa couleur au lobby, premier arrivé premier servi.
 | Objectif, cible | jaune | #FFD23F |
 | Interface | blanc et gris | — |
 
+Le joueur peut choisir la teinte du danger dans les options (rubrique daltonisme), mais une seule à la fois : la règle « une seule teinte réservée au danger » reste vraie (Hugo, 20/12, réponse 67). Le rouge-orangé reste celle par défaut.
+
 Le rouge-orangé vire à l’olive pour un daltonien rouge-vert : c’est pour ça que le danger garde toujours une forme à lui. Le remplissage seul d’une alerte paraît brun sur le fond sombre et saumon sur le blanc, d’où le contour plein.
 
 ### Fonds
@@ -63,7 +65,7 @@ Fond gris foncé teinté avec un motif léger, la teinte changeant selon le jeu 
 | Flow | bleu nuit #1B2233 | grille | toits de ville au crépuscule |
 | Sword Art | prune #2A1F30 | points | arène flottante dans un ciel virtuel |
 | Last Stand | prune #2A1E2C sur la maquette ; vert sapin #1C2A26 proposé par la planche | diagonales | ring de sumo |
-| Par défaut, menus | gris bleuté #1E2230 | grille ou points | — |
+| Par défaut, menus | gris bleuté #1E2230 | grille (Hugo, 20/12) | — |
 
 ### Règles du décor
 
@@ -92,10 +94,10 @@ Les animations sont nerveuses : la pose change dès l’image où la touche est 
 | --- | --- | --- | --- |
 | Course | continue, pleine vitesse en 3 images | Direction et vitesse | — |
 | Saut | 21 images de montée, étirement 4 à 6 | Corps tendu, bras vers le haut | — |
-| Double saut | — | Boule (genoux contre la poitrine), nettement différente du premier saut | — |
+| Double saut | — | Boule (genoux contre la poitrine), nettement différente du premier saut, bien visible dès son premier instant (Hugo, 20/12) | — |
 | Atterrissage | 4 à 6 images | Écrasement, mains vers le sol | — |
-| Dash | 9 images (150 ms), recharge 90 images | Corps tendu en une ligne dans la direction, bras en arrière, jambes serrées, 3 bouffées de poussière grises (question S7, hors du jalon 1), trait de recharge sous les pieds | Même boîte de collision que debout, 28 × 96 : l’inclinaison du dessin est limitée pour que le corps reste dedans (ADR 0003) |
-| Glissade le long d’un mur | tant qu’on pousse vers le mur | De côté, une main contre le mur, on descend | Sur la planche, il est face au mur comme s’il grimpait : à éviter |
+| Dash | 9 images (150 ms), recharge 90 images | Corps tendu en une ligne dans la direction, bras en arrière, jambes serrées, 3 bouffées de poussière grises (question S7, hors du jalon 1), trait de recharge sous les pieds, avec un contour sombre pour se voir sur le sol clair (Hugo, 20/12) | Même boîte de collision que debout, 28 × 96 : l’inclinaison du dessin est limitée pour que le corps reste dedans (ADR 0003) |
+| Glissade le long d’un mur | tant qu’on pousse vers le mur | De côté, la main plaquée contre le mur, de la poussière qui part du mur, on descend (Hugo, 20/12) | Sur la planche, il est face au mur comme s’il grimpait : à éviter |
 | Saut mural | direction vers le mur ignorée 8 images | Poussée franche hors du mur | — |
 | Accroche au plafond | jusqu’à 60 images | Suspendu, déplacement main sur main | La planche est statique : il faut le mouvement de main |
 | Glissade au sol | 30 images, puis freinage | Accroupi très bas, compact, pieds devant, pas plus large qu’un stickman debout | La première planche le montrait couché : refusé |
@@ -106,17 +108,17 @@ Le duel repose sur la lecture des poses : un joueur doit distinguer en un coup d
 
 | Animation | Durée | Ce qui doit se lire |
 | --- | --- | --- |
-| Garde haute | instantanée | Lame à l’horizontale juste au-dessus de la tête |
-| Garde basse | instantanée | Accroupi, lame en biais devant les tibias |
-| Préparation haute | 9 images (150 ms) | Épée tirée loin en arrière par-dessus l’épaule, corps armé. Différente de la garde haute |
-| Préparation basse | 9 images | Épée tirée en arrière derrière la hanche |
-| Feinte | +6 images | Passage d’une préparation à l’autre, visible |
-| Frappe haute ou basse | 3 images actives, puis 15 de récupération | Coup à hauteur de tête, ou balayage à hauteur de genoux |
+| Garde (une seule) | instantanée | Main de la lame sous l'épaule, lame en oblique devant le corps, pointe vers l'adversaire. Il n'y a plus de garde haute ni de garde basse (spec 005) |
+| Préparation | 9 images (150 ms) | Épée tirée loin en arrière par-dessus l'épaule, corps armé. Différente de la garde. Part de la garde sans saut de la lame |
+| Coup | 3 images actives, puis 15 de récupération | Coup à hauteur de tête et de buste (zone sur la moitié haute du corps). **Pose à refaire** : les bras sont bizarres et trop hauts (Hugo, 20/12) |
 | Parade | fenêtre de 7 images | Lame verticale devant le corps, léger recul |
-| Désarmé | 24 images (400 ms) | Il garde l’épée mais recule d’un pas, buste en arrière, bras libre qui part, lame vers l’arrière et vers le bas. Ne doit jamais ressembler à une préparation haute |
-| Parade ratée | 18 images vulnérable | Déséquilibre léger |
-| Attaque plongeante | en l’air | Lame tenue à deux mains vers le bas, sous les pieds |
-| Choc | recul de 150 px de simulation | Les deux lames se heurtent, les deux reculent |
+| Étourdi (attaquant paré) | 30 images (500 ms), **figé sur place** | Déséquilibre net, distinct de toutes les autres poses. Ne doit jamais ressembler à une préparation |
+| Parade ratée | 18 images vulnérable | Déséquilibre léger. Bras libre à 6 px au plus hors de la boîte |
+| Invincible (après une touche) | 30 images | Le joueur clignote, sans rouge-orangé ni jaune. Attaquer met fin à l'invincibilité |
+| Attaque plongeante | en l'air | Lame tenue à deux mains vers le bas, sous les pieds. **Pose à refaire** : la lame traverse le corps (Hugo, 20/12) |
+| Choc | recul de 150 px de simulation | Les deux lames se heurtent, les deux reculent en glissade rapide vers l'arrière. Recul du buste (0,10 rad) et de la tête (0,06 rad) |
+
+Lame de 48 px de simulation. Elle saute d'une pose à l'autre, sans fondu, pour montrer l'instant exact de chaque action (sauf au début de la préparation). Les bras libres dépassent de la boîte de 6 px au plus. Trois accents d'animation sont gardés : une poussée avant le saut, une fente pendant l'attaque, un choc au désarmement (Hugo, 20/12, réponses 74 à 79). Il n'y a plus de feinte ni de bloc. Règles complètes : `docs/fiche-sabre.md`.
 
 ### Coups, touches et morts
 
@@ -124,7 +126,9 @@ Le duel repose sur la lecture des poses : un joueur doit distinguer en un coup d
 | --- | --- |
 | Touche | Arrêt sur image de 3 à 5 images (4 dans le sabre), flash blanc d’une image sur le stickman touché, puis recul visible. Son sec et claquant |
 | Coup qui gagne la manche | Ralenti de 0,5 s, plus un « ding » aigu |
-| Coup chargé (Last Stand) | Jusqu’à 36 images, avance à demi-vitesse, pose de charge bien visible (accroupi, bras tiré en arrière) |
+| Coup chargé (Last Stand) | La puissance monte pendant 36 images, puis reste au maximum tant qu'on tient ; le coup part au relâchement du bouton. Avance à demi-vitesse, pose de charge bien visible (accroupi, bras tiré en arrière) |
+| Bord qui va disparaître (Last Stand) | Rouge-orangé pâle (30 %) pendant la seconde qui précède le palier, palier final à 300 px compris |
+| Élimination (Last Stand) | Une marge visible autour de la plateforme laisse voir le joueur tomber ; il éclate en traits comme à la mort |
 | Accroche au rebord (Last Stand) | Jusqu’à 60 images, suspendu d’une main au bord |
 | Mort | Image 0 : vraie pose d’impact (recul, tête en arrière) et flash blanc. Puis le corps éclate en ses propres traits (tête, torse, membres coupés aux articulations), qui s’éparpillent et ont totalement disparu à 500 ms. Les débris gardent la couleur du joueur et ne touchent rien. Son grave |
 | Victoire de manche ou de soirée | Pose ou danse équipée (cosmétique) : danse, bras levés, révérence |
@@ -132,7 +136,9 @@ Le duel repose sur la lecture des poses : un joueur doit distinguer en un coup d
 ### Fantômes et replays
 
 - Les fantômes (Flow) sont vraiment semi-transparents, pas seulement assombris, pour qu’on comprenne qu’on ne peut pas les toucher.
-- Ils ne montrent que la couleur du joueur. Une option affiche les noms.
+- Un seul fantôme à la fois, choisi par le joueur ; par défaut son record, sinon le record du monde. Couleur : **blanc** pour son propre record, **la couleur du pote** pour le record d'un pote, **doré** pour le record du monde (Hugo, 20/12, réponses 44 et 45). Une option affiche les noms. Il reste à l'arrivée quand il a fini.
+- En course à plusieurs, on voit les autres joueurs en direct, avec une transparence légère, sans contact (Hugo, 20/12, réponse 52).
+- **À trancher** : le doré du record du monde est proche du jaune réservé aux objectifs, et le blanc du record proche du blanc cassé des plateformes. La transparence suffit-elle à les distinguer, ou faut-il une autre teinte ?
 
 ## Interface
 
@@ -140,8 +146,10 @@ L’interface est blanche et grise sur fond sombre, entièrement navigable à la
 
 ### Règles communes
 
-- **Sélection évidente** : l’élément sélectionné est plus grand, en blanc pur, avec une barre épaisse à gauche ; les autres sont plus petits et atténués en gris clair.
-- **Icônes de touches** : elles suivent le dernier appareil utilisé (clavier-souris ou manette), sans jamais mélanger les deux sur un même écran.
+- **Sélection évidente** : l’élément sélectionné est plus grand, en blanc pur, avec une barre épaisse à gauche ; les autres sont plus petits et atténués en gris clair. La même règle vaut pour tous les contrôles : cases à cocher, sélecteurs, champs de saisie, listes, lignes de joueurs (Hugo, 20/12).
+- **« C'est toi »** : un contour cyan autour de sa propre ligne (salon, classements). Ce n'est pas la sélection.
+- **Transitions** : glissement de 0,2 s entre les menus, fondu au noir pour entrer dans un jeu. Pas de flou ni de particules.
+- **Icônes de touches** : elles suivent le dernier appareil utilisé (clavier-souris ou manette), sans jamais mélanger les deux sur un même écran. Pack gratuit de Kenney : Xbox, PlayStation, clavier-souris (Hugo, 20/12).
 - **Barre d’aide** (« Ⓐ VALIDER Ⓑ RETOUR ») en bas, en gris clair sur le fond sombre.
 - **Un joueur est toujours représenté par sa couleur**, et par sa forme de tête en mode daltonien. Sa couleur ne disparaît jamais, même sur une ligne mise en avant.
 - **Trois langues** : français, anglais, espagnol. Les libellés doivent tenir dans leur version la plus longue.
@@ -151,7 +159,7 @@ L’interface est blanche et grise sur fond sombre, entièrement navigable à la
 
 | Écran | Ce qu’il contient | Ce qui change par rapport à la maquette |
 | --- | --- | --- |
-| Écran titre (09) | Logo, « APPUIE SUR UNE TOUCHE » | Le stickman qui remplace le « I » doit avoir les bras le long du corps, pour qu’on lise bien un I. Logo définitif seulement quand le nom sera fixé (SkillStick à vérifier côté marques) |
+| Écran titre (09) | Logo, « APPUIE SUR UNE TOUCHE » | Le stickman qui remplace le « I » doit avoir les bras le long du corps, pour qu’on lise bien un I. Logo définitif seulement quand le nom sera fixé. SKILLSTICK reste provisoire : vérifier les marques (EUIPO, INPI, USPTO) avant la page Steam (Hugo, 20/12). Toute touche passe l'écran sauf Échap |
 | Menu principal (10) | JOUER EN LIGNE, SOLO, PROFIL, PASS, OPTIONS, drapeau de langue, carte de profil, stickman avec son cosmétique | Rien : c’est la référence de style. Un clic sur le drapeau montre les deux autres langues |
 | Lobby (11) | Party privée ou publique, code à 6 lettres, inviter, 8 joueurs (stickman de couleur, nom, ping, prêt), réglages, choix de couleur, chat, lancer | Plus de réglage « classé » (le jeu est uniquement classé). Réglages : nombre de jeux et règle hasard ou vote en sélecteurs, cases « jeux de chance » et « martèlement » pour les retirer de la rotation. Le chat prend toute la hauteur de la colonne de gauche. Alerte de ping au-delà de 150 ms |
 | Règles d’un jeu (12) | Nom, aperçu animé, 2 règles courtes, actions avec leurs touches, joueurs prêts, compte à rebours de 10 s | L’aperçu montre la vraie arène du jeu. Icônes de souris plus grandes, ou « CLIC G » et « CLIC D » écrits. L’écran passe dès que tout le monde est prêt |
@@ -162,7 +170,7 @@ L’interface est blanche et grise sur fond sombre, entièrement navigable à la
 
 | Jeu | Contenu |
 | --- | --- |
-| Flow | Chrono à la milliseconde en haut au centre, écart en direct avec son record dessous, médailles en haut à droite (temps du créateur caché « ??? » tant qu’on n’a pas l’or), trait de recharge du dash sous le stickman |
+| Flow | Chrono à la milliseconde en haut au centre, écart avec le fantôme dessous à chaque point de passage, affiché 2 s, médailles en haut à droite (temps du créateur caché « ??? » tant qu’on n’a pas l’or), trait de recharge du dash sous le stickman |
 | Sword Art | Score des manches en haut au centre, barre de vie de 3 segments au-dessus de chaque joueur |
 | Last Stand | Temps restant et numéro de manche en haut au centre |
 | Tous | Rien d’autre sur l’aire de jeu |

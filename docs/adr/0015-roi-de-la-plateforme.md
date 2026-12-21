@@ -1,8 +1,10 @@
 # 0015 — Le Roi de la plateforme dans `sb_sim` : module, état, vues, replays
 
-- Statut : Proposé (écrit en autonomie le 19 décembre 2026, à valider par Tom ; la partie B attend Hugo)
-- Date : 2026-12-19
-- Décideurs : Tom (tech lead) pour la partie A ; Hugo pour toutes les règles de la partie B
+> **Nom du jeu (Hugo, 20/12/2026)** : Hugo renomme ce jeu **« Last Stand »** (ex-« Roi de la plateforme »). Les nouvelles phrases disent « Last Stand » ; le titre et les anciennes phrases gardent « Roi ». Le fichier et les identifiants du code ne changent pas (`games/platform.rs`, `PlatformKing`, `ArenaId::Platform`, `platform.sbr`, `FROZEN_PLATFORM_RUN`).
+
+- Statut : Proposé (écrit en autonomie le 19 décembre 2026, à valider par Tom pour la partie A). **Mise à jour du 20 décembre 2026 : Hugo a répondu aux questions de règles (réponses 1 à 25 et 27 à 32 du PDF « Questions pour Hugo »). La partie B n'attend plus Hugo, sauf les points ouverts listés plus bas.**
+- Date : 2026-12-19 (partie B mise à jour le 2026-12-20)
+- Décideurs : Tom (tech lead) pour la partie A ; Hugo pour toutes les règles de la partie B (réponses du 20/12/2026 appliquées)
 
 ## Contexte
 
@@ -13,12 +15,12 @@ Deux choses sont nouvelles par rapport au Sabre (ADR 0009) :
 - Un **solide qui change pendant la partie**. L'ADR 0006 (section 4) met les solides dans `Arena`, constante lue une seule fois par Godot. La plateforme du Roi rétrécit : elle ne peut pas y rester.
 - Un **nombre de joueurs variable**. `sb_replay` ne sait dire qu'un nombre exact par jeu (`required_players`, ADR 0008 et 0009 point 8).
 
-Consigne de Tom pour la session du 19 décembre : **aucune question de game design n'est tranchée ici, et aucun choix (P) de la spec 006 n'est pris à la place de Hugo.** L'ADR a donc deux parties. La partie A propose ce qui ne dépend d'aucune règle. La partie B dit, règle par règle, ce que la fiche fixe et ce qui manque. Chaque valeur de la partie B a été relue dans le PDF de la fiche, pas recopiée de la spec.
+Consigne de Tom pour la session du 19 décembre : **aucune question de game design n'est tranchée ici, et aucun choix (P) de la spec 006 n'est pris à la place de Hugo.** (Le 20 décembre, Hugo a tranché ces questions : la partie B recopie ses valeurs, marquées « Hugo, 20/12 ».) L'ADR a donc deux parties. La partie A propose ce qui ne dépend d'aucune règle. La partie B dit, règle par règle, ce que la fiche fixe et ce qui manque. Chaque valeur de la partie B a été relue dans le PDF de la fiche, pas recopiée de la spec.
 
 Lu dans le code le 19 décembre, sans rien exécuter :
 
 - `Obstacles<'a> { solids: &'a [Rect] }` (`collision.rs`) accepte une tranche de n'importe quelle durée de vie. Un jeu peut donc donner au kit un solide construit à chaque pas depuis son état, sans toucher au kit ni à `Arena`.
-- Le kit accroche au plafond dès que `jump.held`, `on_ceiling`, en l'air, boîte debout (`movement.rs`, `hang`). Le **dessous de la plateforme est un plafond** pour un joueur passé dessous. La spec 006 (critère 3) dit l'accroche « sans objet (aucun plafond) » : c'est faux, voir le point 7.
+- Le kit accroche au plafond dès que `jump.held`, `on_ceiling`, en l'air, boîte debout (`movement.rs`, `hang`). Le **dessous de la plateforme est un plafond** pour un joueur passé dessous. La spec 006 (critère 3) disait l'accroche « sans objet (aucun plafond) » : c'était faux, voir le point 7 ; Hugo a depuis interdit l'accroche sous la plateforme (réponse 19).
 - `SIM_VERSION` vaut 3. `KitTuning` n'a qu'un champ (`dash_cooldown`).
 
 ## Décision
@@ -27,7 +29,7 @@ Lu dans le code le 19 décembre, sans rien exécuter :
 
 1. **Module et nom.** `crates/sb_sim/src/games/platform.rs`, type `PlatformKing`. « Platform » seul désignerait à la fois le jeu et son solide. Les fichiers figés gardent les noms de la spec : `platform.sbr`, `FROZEN_PLATFORM_RUN`.
 2. **Ni `StepInput`, ni `PlayerView`, ni `Pose`, ni `Arena`, ni le trait `MiniGame` ne changent.** Le jeu ajoute ses vues à côté de `PlayerView`, comme le Sabre.
-3. **État** : petit, clonable, sans flottant, sans `HashMap`.
+3. **État** : petit, clonable, sans flottant, sans `HashMap`. Les règles de Hugo du 20/12 ajoutent à `Contender` : le pas de la dernière sortie de la plateforme (départage des éliminations simultanées), le nombre de poussées, la perte de contrôle en l'air restante (18 pas), et les derniers touchants du même pas (plusieurs attaquants possibles).
 
 ```rust
 pub struct PlatformKing {
@@ -73,63 +75,63 @@ pub struct RoundView { pub steps_left: u16, pub in_play: u8, pub over_at: u32 }
 
    La bande annoncée est `[left, next_left[` et `[next_right, right[`. Cette forme ne suppose rien : rétrécissement symétrique ou non, d'un coup ou progressif, annonce de n'importe quelle durée. Pour un changement d'un coup, le jeu met `prev_* = *` au pas du changement (rien à interpoler, même règle que la réapparition de l'ADR 0006). Les signaux ponctuels restent des numéros de pas. Les énumérations ont des numéros explicites qui ne changent plus une fois écrits. Les champs propres à une règle (action, charge, accroche, dernier touché, bonus) sont ajoutés par la tâche de cette règle, pas ici.
 6. **`ArenaId::Platform = 3`**, numéro réservé. L'arène porte `frame` et `bounds` ; `solids` est **vide** (le chemin existant de Godot ne dessine alors rien, sans cas particulier) ; `spawn` vaut le milieu du dessus de la plateforme de départ et ne sert pas au jeu. Les valeurs de `frame` et de `bounds` attendent T7 et H12. `sb_replay::arena_number` reçoit le numéro 3, que le compilateur réclame.
-7. **Coupures du kit par filtrage de l'entrée**, comme le Sabre (ADR 0009 point 4). Le Roi retire Défense de l'entrée donnée au kit, à chaque pas : le kit ne démarre jamais de dash, `KitTuning` ne change pas, le Roi passe `SHEET_TUNING`. **Accroche sous la plateforme** : la fiche l'interdit (p. 6), le kit la permet. Le filtrage (retirer `jump.held` quand le corps touche un plafond) a deux défauts lus dans le code : il coupe aussi la gravité réduite au sommet pour ce pas (`apex_left`), et il laisse passer le cas d'une boîte qui se relève pendant le pas (contacts relus dans le kit). Le moyen sûr est un drapeau du kit. **Mécanisme non décidé** : question pour Tom, à traiter avec T1 puisque les deux touchent `KitTuning`.
-8. **Paramètre de vitesse du kit : réservé, pas décidé (T1).** Mécanisme décrit pour que Tom puisse répondre : `KitTuning` gagnerait un champ, un pourcentage de la vitesse de course, 100 dans `SHEET_TUNING` et dans le réglage du Sabre. `KitTuning` est déjà un argument de `movement::step` et non de l'état : le Roi passerait une valeur par joueur et par pas. À 100, la division tombe juste et toutes les sommes existantes doivent rester identiques (`FROZEN_LONG_RUN`, `FROZEN_SABRE_RUN`, replay de référence, replays figés). Ce à quoi le pourcentage s'applique (sol, air, vitesses au-dessus de la course) dépend de H6. Rien n'est écrit dans le kit avant la réponse de Tom.
+7. **Coupures du kit par filtrage de l'entrée**, comme le Sabre (ADR 0009 point 4). Le Roi retire Défense de l'entrée donnée au kit, à chaque pas : le kit ne démarre jamais de dash, `KitTuning` ne change pas, le Roi passe `SHEET_TUNING`. **Accroche sous la plateforme** : la fiche l'interdit (p. 6), le kit la permet. Le filtrage (retirer `jump.held` quand le corps touche un plafond) a deux défauts lus dans le code : il coupe aussi la gravité réduite au sommet pour ce pas (`apex_left`), et il laisse passer le cas d'une boîte qui se relève pendant le pas (contacts relus dans le kit). Le moyen sûr est un drapeau du kit. **Règle décidée par Hugo le 20/12 (réponse 19) : pas d'accroche sous la plateforme. Mécanisme non décidé** : question pour Tom, à traiter avec T1 puisque les deux touchent `KitTuning`. Même question pour le **bunnyhop**, que Hugo coupe en plus du dash (réponse 2) : filtrage de l'entrée impossible (le bunnyhop vient du saut à l'atterrissage), donc un réglage du kit réservé au Last Stand, à décider avec T1.
+8. **Paramètre de vitesse du kit : réservé, pas décidé (T1).** Mécanisme décrit pour que Tom puisse répondre : `KitTuning` gagnerait un champ, un pourcentage de la vitesse de course, 100 dans `SHEET_TUNING` et dans le réglage du Sabre. `KitTuning` est déjà un argument de `movement::step` et non de l'état : le Roi passerait une valeur par joueur et par pas. À 100, la division tombe juste et toutes les sommes existantes doivent rester identiques (`FROZEN_LONG_RUN`, `FROZEN_SABRE_RUN`, replay de référence, replays figés). Hugo a répondu (réponse 6 d, 20/12) : demi-vitesse **au sol comme en l'air**. Rien n'est écrit dans le kit avant la réponse de Tom.
 9. **Ordre d'un pas** (squelette, celui du Sabre) : `step += 1` ; plateforme (`prev_*`, puis le changement dû à ce pas, avant tout déplacement) ; chaque joueur en jeu dans l'ordre des emplacements, entrée filtrée puis kit ; actions du jeu ; coups résolus pour tous à la fois, d'après les positions d'après le déplacement (squelette : la réponse à H5 peut le changer) ; éliminations ; fin de manche. Contrainte technique : **aucun résultat ne dépend de l'ordre des emplacements** ; quand deux écritures visent le même champ au même pas, la règle de départage est écrite dans la spec avant le code. Un éliminé garde son corps figé (`prev_pos = pos`), ses entrées sont ignorées (provisoire : H12 dit ce que devient un éliminé). Après la fin, seul `step` avance. Les produits (multiplicateur de charge) passent par un `i64` intermédiaire (ADR 0002).
 10. **Replays** (complète l'ADR 0008 et le point 8 de l'ADR 0009) : jeu numéro **2** (`PLATFORM_GAME_ID`), options vides (longueur 0), **2 à 8 joueurs**. `GameSetup` gagne `player_range() -> (u8, u8)` : bac à sable (1, 8), Sabre (2, 2), Roi (2, 8). L'erreur `GamePlayerCount { game, expected, got }` reste telle quelle pour un jeu à nombre exact ; un jeu à plage rend une erreur nouvelle, `GamePlayerRange { game, min, max, got }`, dans les quatre types d'erreur. Les tests de la spec 003 ne changent donc pas. L'ordre des contrôles de contenu ne change pas. La version du format reste 1 : la structure des octets est la même, un programme ancien refuse le jeu 2 par l'erreur existante « jeu inconnu » (même raisonnement que l'ADR 0013).
 11. **`SIM_VERSION`, `platform.sbr`, `FROZEN_PLATFORM_RUN`** : même règle que le point 9 de l'ADR 0009. La version reste à 3 tant que le Roi n'a pas de replay figé : ajouter un jeu ne change aucune somme existante. Dès que `crates/sb_replay/tests/data/platform.sbr` existe (tâche 21), toute règle du Roi qui change une somme monte la version et suit la procédure de l'ADR 0002, avec `platform.sbr` (régénéré par `SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays`) et `FROZEN_PLATFORM_RUN` (`crates/sb_sim/tests/platform.rs`) en plus dans la liste. L'ADR 0002 est accepté : sa liste n'est pas modifiée ici, elle se lit avec ces deux ajouts jusqu'à l'accord de Tom. Le regroupement des montées de version reste la question T11.
-12. **Le jeu ne sait rien du réseau.** Aucune information de déconnexion n'entre dans `sb_sim` (ADR 0014 ; décision de Tom du 19 décembre : une déconnexion finit la session du groupe).
+12. **Le jeu ne sait rien du réseau.** Aucune information de déconnexion n'entre dans `sb_sim` (ADR 0014 ; décision de Tom du 19 décembre : une déconnexion finit la session du groupe). **À revoir (Hugo, 20/12, réponses 22 et 24) :** Hugo veut qu'un bot reprenne le stickman d'un joueur parti, que la manche continue et que les points du bot comptent pour le joueur parti. Cela demande que la simulation sache quels emplacements sont repris par un bot. Cette partie du point 12 tient seulement pour le prototype (arrêt de la partie pour tous, toléré par Hugo). Décision pour l'architecte et Tom, tâche 25 de la spec 006.
 
-### Partie B : fixé par la fiche, en attente
+### Partie B : fixé par la fiche et par Hugo (20/12/2026)
 
-« Fixé » : la valeur est écrite dans la fiche, à la page dite. « En attente » : ce qui manque pour coder la règle. Est en attente toute valeur marquée (P) dans la spec 006 et toute valeur contredite par un autre document. « Sans question » : le manque n'est couvert par aucune question H ou T de la spec.
+« Fixé » : la valeur est écrite dans la fiche (page dite) ou décidée par Hugo le 20 décembre 2026 (numéro de réponse du PDF « Questions pour Hugo »). « Reste ouvert » : ce qui manque encore pour coder la règle. Avant le 20/12, toute valeur marquée (P) dans la spec 006 ou contredite par un autre document était « en attente » ; Hugo a répondu à toutes ces questions (sauf celles listées en fin de section).
 
-| Règle | Fixé par la fiche (page) | En attente | Bloqué par |
+| Règle | Fixé (fiche p. ; Hugo, 20/12) | Reste ouvert | Réponse |
 |---|---|---|---|
 | Joueurs | « De 2 à 8 joueurs » (p. 6) | Rien | — |
-| Kit | « course, saut et double saut. Pas de dash ni d'accroche au plafond » (p. 6) | Glissade au sol, bunnyhop, glissade et saut muraux contre le flanc : gardés ou coupés. Moyen de couper l'accroche sous la plateforme | H2 ; point 7 (Tom) |
-| Plateforme de départ | 1 400 px de large (p. 6) ; « centrale » (p. 6) ; « toujours plate » (p. 7) | Épaisseur, hauteur du dessus, cadre | T7, H12 ; épaisseur et hauteur sans question |
-| Rétrécissement | 15 % de la largeur de départ, soit 210 px, « toutes les 10 s », 600 images ; « par les bords » (p. 6) | 10 s ou 15 s : le GDD dit 15 s, la réponse S3 (10 s) est provisoire et non validée par Hugo. Répartition entre les deux bords. D'un coup ou progressif | H3 |
-| Largeur minimale | 300 px (p. 6) ; « À 50 s, la plateforme rétrécit d'un coup jusqu'à la largeur minimale » (p. 7), soit le pas 3 000 | Position des bords (répartition) | H3 |
-| Annonce | « bord annoncé en rouge à 30 % 1 s avant » (p. 6), soit 60 pas | Sens de « rouge à 30 % ». Annonce aussi à 50 s | H3 |
-| Départs | « répartis à égale distance sur la plateforme » (p. 7) | Formule (un joueur sur chaque bord ou non), ordre des emplacements, regard | H14 ; formule et regard sans question |
-| Élimination | « Passer sous le bas de l'écran élimine » (p. 7) | Où est le bas de l'écran (cadre). Boîte entière ou pieds. Côtés et haut | T7, H12 |
-| Fin du temps | « À 70 s, s'il reste plusieurs joueurs, ils partagent la première place » (p. 7), soit le pas 4 200 | Rien | — |
-| Égalité | « Deux joueurs qui tombent à la même image sont à égalité » (p. 7) | Place du joueur suivant (1, 2, 2, 4 ou 1, 2, 2, 3) | H1 |
-| Classement | « le dernier debout gagne » (p. 6) ; « Les points suivent l'ordre d'élimination » (p. 7) | Barème. Bonus dans le classement ou à part. Une manche ou trois | H1, H11 |
-| Bonus | 1 point « au dernier joueur qui l'a touché dans les 3 s avant sa chute » (p. 7), soit 180 pas | « Chute » : l'élimination ou la sortie de la plateforme. Borne comprise ou non. Un attaquant paré est-il « touché » | H1 ; sens de « chute » sans question |
-| Coup : durées | Préparation 6, actif 4, récupération 12 (100, 67 et 200 ms, p. 6) | Coup permis en l'air ou non (la fiche ne dit « en l'air » que pour le coup vers le bas) | H5 |
-| Coup : portée | « 90 px devant soi » (p. 7) | Origine des 90 px (milieu du corps ou bord de la boîte), hauteur de la zone, zones des coups vers le haut et vers le bas, plusieurs cibles, coups croisés | H5 ; origine sans question |
-| Projection | « 900 px/s vers l'extérieur et 300 px/s vers le haut » ; « toujours la même, quel que soit le nombre de coups reçus » (p. 7) | Sens de « extérieur ». Vitesse **remplacée ou ajoutée**. Contrôle de la cible ensuite | H4, H9 ; remplacée ou ajoutée sans question |
-| Trois coups | Normal : « poussée horizontale ». Vers le haut : 1 000 px/s vers le haut et 200 px/s vers l'extérieur. Vers le bas en l'air : 800 px/s vers le bas (p. 7) | Direction lue à l'appui ou au coup actif. « En l'air » : l'attaquant ou la cible. Bas et Action au sol. Vitesse horizontale de la cible après un coup vers le bas | H4, H5 ; les trois derniers sans question |
-| Coup chargé | « maintenir Action jusqu'à 0,6 s multiplie la projection jusqu'à 1,8, mais on avance à moitié vitesse et on est visible en train de charger » (p. 7) : 36 pas, 1,8 au plus, demi-vitesse | Courbe. Début du compte (appui ou fin de préparation). Départ automatique. En l'air. Parable. Mécanisme de la demi-vitesse | H6, T1 |
-| Parade | Fenêtre 7 (120 ms) ; ratée : 18 « vulnérable » (300 ms) (p. 7) | **Bouton** : la fiche n'en nomme aucun. Au sol, en l'air. Ce que « vulnérable » interdit. De dos. Action et parade au même pas | H7 ; bouton sans question |
-| Parade réussie | « L'attaquant est projeté à sa place » (p. 7) | Quelle projection (sens, charge). Récupération de l'attaquant | H7 |
-| Accroche au rebord | « un joueur qui tombe près du bord s'y accroche automatiquement jusqu'à 1 s, puis remonte avec Saut. Un coup vers le bas le décroche. » (p. 7) : 60 pas au plus | Toutes les distances de « près du bord ». Fin des 60 pas. Remontée. Délai après un coup. Autres coups. Rétrécissement | H8 |
-| Autres effets | La fiche ne dit rien de l'arrêt sur image, de l'invincibilité ni de l'étourdissement | Tout | H9 |
-| Éliminés | « Les éliminés regardent simplement la fin de la manche » (p. 7) | Rien dans la simulation (corps figé) ; affichage | H12 |
-| Déconnexion | « un bot simple reprend le stickman […] Les autres peuvent voter une pause » (p. 7) | Non suivi : la session finit pour le groupe (Tom, 19 décembre). Hors de `sb_sim` | H10 |
-| Réseau | « rollback à 8 joueurs, avec les mêmes réglages que le sabre » (p. 7) : 2 images de délai, 8 de prédiction (p. 6) | Rien ; ADR 0014 | — |
+| Kit | « course, saut et double saut. Pas de dash ni d'accroche au plafond » (p. 6). **Hugo (20/12) : dash et bunnyhop coupés ; glissade au sol, glissade et saut contre le flanc gardés.** Pas d'accroche sous la plateforme. Coyote (environ 0,1 s) aussi quand le sol disparaît | Moyen de couper le bunnyhop et l'accroche sous la plateforme (point 7, Tom) ; valeur exacte du coyote (Hugo : environ 0,1 s ; kit : tolérance de 5 images) | 2, 19, 20 |
+| Plateforme de départ | 1 400 px de large, « centrale », « toujours plate » (p. 6 et 7). **Hugo (20/12) : 16 px d'épaisseur, dessus à 560 px du haut de l'écran, à ajuster en test.** Marge visible autour de la plateforme | Dimensions exactes du cadre élargi (Tom, T7 tranché sur le principe) | 11, 18 |
+| Rétrécissement | 15 % de la largeur de départ, soit 210 px, « par les bords » (p. 6). **Hugo (20/12) : un palier toutes les 10 s ; 105 px retirés de chaque côté, d'un coup.** La contradiction avec le GDD (15 s) est tranchée à 10 s | Rien | 3 |
+| Largeur minimale | 300 px (p. 6) ; « À 50 s, la plateforme rétrécit d'un coup jusqu'à la largeur minimale » (p. 7), soit le pas 3 000. **Hugo (20/12) : le palier final à 300 px est annoncé aussi** | Rien | 3 |
+| Annonce | « bord annoncé en rouge à 30 % 1 s avant » (p. 6), soit 60 pas. **Hugo (20/12) : le bord qui va disparaître passe en rouge pâle (30 %) 1 s avant** | Rien | 3 |
+| Départs | « répartis à égale distance sur la plateforme » (p. 7). **Hugo (20/12) : places tirées au sort (même tirage partout), à égale distance, un espace libre aux deux bouts, tout le monde regarde vers le centre** | Formule exacte des positions ; regard d'un joueur posé au centre | 12 |
+| Élimination | « Passer sous le bas de l'écran élimine » (p. 7). **Hugo (20/12) : le joueur éliminé éclate en traits** | Bas de l'écran du cadre élargi. Côtés et haut (P : aucune limite) | 11 |
+| Fin du temps | « À 70 s, s'il reste plusieurs joueurs, ils partagent la première place » (p. 7), soit le pas 4 200 | Cette égalité face à « pas d'égalité » de Hugo (réponse 1 c) : à confirmer | 1 |
+| Égalité | La fiche : « Deux joueurs qui tombent à la même image sont à égalité » (p. 7). **Hugo (20/12) : pas d'égalité ; départage par celui qui a quitté la plateforme le plus tard, puis par le plus de poussées, puis par un tirage identique sur toutes les machines** | Définition de « quitté la plateforme le plus tard » si le joueur est revenu dessus | 1 c |
+| Classement | « le dernier debout gagne » (p. 6) ; « Les points suivent l'ordre d'élimination » (p. 7). **Hugo (20/12) : points de la place + 1 par poussée ; le classement de la manche suit l'ordre d'élimination, les poussées ne font qu'ajouter des points. 3 manches avec points cumulés** | Moment du codage de l'enchaînement (jalon 4 ou 6) | 1 a, 1 b, 10 |
+| Bonus | 1 point « au dernier joueur qui l'a touché dans les 3 s avant sa chute » (p. 7), soit 180 pas. **Hugo (20/12) : les 3 s sont comptées jusqu'au passage sous l'écran ; un coup paré ne compte pas comme une touche ; une parade qui fait tomber l'attaquant rapporte le bonus à celui qui a paré ; deux attaquants qui touchent en même temps ont tous les deux le bonus** | Rien | 17, 21 d |
+| Coup : durées | Préparation 6, actif 4, récupération 12 (100, 67 et 200 ms, p. 6) | Rien (coup permis en l'air : oui, la fiche ne l'interdit pas) | — |
+| Coup : portée | « 90 px devant soi » (p. 7). **Hugo (20/12) : zone sur toute la hauteur du corps ; coup haut au-dessus de la tête, coup bas sous les pieds ; direction prise à l'appui ; un coup peut toucher plusieurs joueurs ; deux joueurs qui se frappent en même temps sont touchés tous les deux, sans choc** | Dimensions des zones haute et basse ; origine des 90 px | 5 |
+| Projection | « 900 px/s vers l'extérieur et 300 px/s vers le haut » ; « toujours la même, quel que soit le nombre de coups reçus » (p. 7). **Hugo (20/12) : « extérieur » = le sens où regarde l'attaquant ; la propulsion remplace la vitesse du joueur ; 900 et 300 sont bien les valeurs du coup normal ; le joueur touché n'a plus de contrôle en l'air pendant 0,3 s (18 pas), puis il le retrouve** | Ce que la perte de contrôle interdit exactement | 4, 9, 14, 15 |
+| Trois coups | Normal : « poussée horizontale ». Vers le haut : 1 000 px/s vers le haut et 200 px/s vers l'extérieur. Vers le bas en l'air : 800 px/s vers le bas (p. 7). **Hugo (20/12) : pour le coup vers le bas, l'attaquant est en l'air ; Bas + coup au sol donne un coup normal ; la cible tombe tout droit, sans vitesse horizontale** | Rien | 16 |
+| Coup chargé | « maintenir Action jusqu'à 0,6 s multiplie la projection jusqu'à 1,8, mais on avance à moitié vitesse et on est visible en train de charger » (p. 7). **Hugo (20/12) : jusqu'à 0,6 s, linéaire de ×1 à ×1,8 ; le coup ne part pas tout seul, il faut lâcher le bouton ; au maximum la charge est gardée tant qu'on tient ; mi-vitesse au sol comme en l'air ; le coup chargé peut être paré** | Mécanisme de la demi-vitesse (T1) | 6 |
+| Parade | Fenêtre 7 (120 ms) ; ratée : 18 « vulnérable » (300 ms) (p. 7). **Hugo (20/12) : même bouton qu'au Sabre (clic droit / B), le bouton du dash ne fait rien ; on ne bouge pas pendant une parade ratée ; coup et parade au même instant : la parade part ; on ne peut pas parer de dos** | Rien | 7 c, 13, 21 a, 21 b |
+| Parade réussie | « L'attaquant est projeté à sa place » (p. 7). **Hugo (20/12) : l'attaquant paré reçoit la projection qu'aurait reçue sa victime, dans le sens opposé, sans étourdissement** | Récupération du coup de l'attaquant paré | 7 a |
+| Accroche au rebord | « un joueur qui tombe près du bord s'y accroche automatiquement jusqu'à 1 s, puis remonte avec Saut. Un coup vers le bas le décroche. » (p. 7). **Hugo (20/12) : accroche à 24 px du flanc, de 16 px au-dessus à 48 px au-dessous du dessus de la plateforme ; au bout d'1 s le joueur lâche ; accroche interdite 0,5 s après un coup ; la remontée compte comme le premier saut, le double saut reste disponible ; pas d'accroche sous la plateforme** | Autres coups et rétrécissement qui décrochent (P : oui) | 8, 19 |
+| Autres effets | La fiche ne dit rien de l'arrêt sur image, de l'invincibilité ni de l'étourdissement. **Hugo (20/12) : l'action d'une cible touchée est annulée ; perte de contrôle en l'air de 0,3 s** | Arrêt sur image : non demandé (P : aucun) | 9, 21 c |
+| Éliminés | « Les éliminés regardent simplement la fin de la manche » (p. 7). **Hugo (20/12) : éclatement en traits à l'élimination ; marge visible pour les voir tomber** | Rien dans la simulation (corps figé) ; affichage | 11 |
+| Déconnexion | « un bot simple reprend le stickman […] Les autres peuvent voter une pause » (p. 7). **Hugo (20/12) : le bot reprend tout de suite ; vote de pause de 60 s au plus ; on n'attend pas un joueur éliminé ; la manche continue avec le bot, les points du bot comptent pour le joueur parti ; aucune pénalité au départ ; arrêter la partie pour tous toléré dans le prototype seulement** | Mécanisme (point 12 de la partie A) ; hors de `sb_sim` pour l'instant | 22, 24 |
+| Réseau | « rollback à 8 joueurs, avec les mêmes réglages que le sabre » (p. 7) : 2 images de délai, 8 de prédiction (p. 6). **Hugo (20/12) : rollback partout, plan B seulement là où il ne tient pas, jeu par jeu ; essai d'autres réglages avant le plan B** (ADR 0016) | Rien ; ADR 0014 | 27, 30, 31 |
 
-Trois règles seulement sont entièrement fixées : le nombre de joueurs, la fin à 70 s et l'égalité de deux chutes à la même image. Aucune ne fait un jeu à elle seule.
+Après le 20 décembre, la fiche et Hugo fixent toutes les règles du Last Stand, sauf les points listés dans « Questions ouvertes ». Le tableau ne contient plus de (P) tranché : ceux qui restent sont écrits « P » dans la colonne de droite.
 
 ### Ce qui est codable aujourd'hui
 
-Question posée : la tâche peut-elle être codée **en entier** avec les seules valeurs de la fiche, sans aucun choix (P) ?
+Question posée : la tâche peut-elle être codée **en entier** avec les valeurs de la fiche et les réponses de Hugo du 20/12, sans aucun choix (P) ?
 
-| Tâche | Verdict | Ce qui bloque |
+| Tâche | Verdict (20/12) | Ce qui reste |
 |---|---|---|
-| 11, squelette | **Non** | H1 (égalités), H2 (kit), H3 (période, répartition, annonce), H12 et T7 (cadre, donc bas de l'écran), H14 (ordre des départs). Sans question : formule et regard des départs, épaisseur et hauteur de la plateforme, accroche sous la plateforme. Sans hauteur ni cadre, on ne peut même pas poser un joueur sur la plateforme |
-| 12, coups | **Non** | Tâche 11 ; H4, H5, H9 ; H1 pour le bonus. Sans question : vitesse remplacée ou ajoutée, « en l'air » de qui, sens de « chute » |
-| 13, parade | **Non** | Tâche 12 ; H7. Sans question : le bouton |
-| 14, accroche | **Non** | Tâche 12 ; H8 : aucune distance n'est dans la fiche |
-| 15, coup chargé | **Non** | Tâche 12 ; H6 ; T1 (et le kit ne se touche pas cette session) |
-| 16, `sb_replay` | **En partie** | Aucune valeur de design : le numéro 2, les options vides et la plage de 2 à 8 viennent de la fiche et du point 10. Mais la variante du Roi a besoin du type `PlatformKing`, donc de la tâche 11. Seule la plage de joueurs par jeu (`player_range`, `GamePlayerRange`, bac à sable et Sabre inchangés, anciens fichiers relus) est codable seule. Sa dépendance à la tâche 8 de la spec 005 est levée (`docs/a-relire-hugo.md`) |
-| 21, match entier et fichiers figés | **Non** | Tâches 11 à 16 ; « règles finales » ; sa partie déconnexion suppose une politique que Tom a écartée |
+| 11, squelette | **Oui, après deux petites décisions** | Formule des positions de départ et regard du joueur central ; dimensions du cadre élargi et bas de l'écran ; définition de « quitté la plateforme » pour le départage ; mécanisme de la coupure du bunnyhop et de l'accroche sous la plateforme (Tom, point 7) |
+| 12, coups | **Oui** | Tâche 11 ; dimensions des zones haute et basse ; ce que la perte de contrôle de 18 pas interdit |
+| 13, parade | **Oui** | Tâche 12 ; récupération de l'attaquant paré |
+| 14, accroche | **Oui** | Tâche 12 ; valeurs de Hugo (à ajuster en test) |
+| 15, coup chargé | **Oui, après T1** | Tâche 12 ; mécanisme de la demi-vitesse (T1) |
+| 16, `sb_replay` | **Oui** | Tâche 11 pour la variante `PlatformKing` ; la plage de joueurs par jeu (`player_range`, `GamePlayerRange`) est codable seule. Sa dépendance à la tâche 8 de la spec 005 est levée (`docs/a-relire-hugo.md`) |
+| 21, match entier et fichiers figés | **Non** | Tâches 11 à 16 ; sa partie déconnexion suppose le bot (tâche 25 à écrire, Hugo réponses 22 et 24), pas la fin de partie |
 
-**Aucune tâche de règles ne passe.** La seule pièce codable sans prendre un choix (P) est la moitié générique de la tâche 16, qui n'a pas d'utilisateur tant que le Roi n'existe pas. Écrire à part les constantes fixées (6, 4, 12, 7, 18, 36, 180, 4 200) donnerait du code mort : non recommandé.
+Les règles ne bloquent plus. Seules deux décisions de Tom (T1, mécanisme du kit pour le bunnyhop et l'accroche sous la plateforme) et les points ouverts ci-dessous retiennent encore le code.
 
-Le plus court chemin vers la tâche 11 : les réponses à H1, H2, H3, H12, H14 et T7, plus les quatre manques sans question (départs, épaisseur, hauteur, accroche sous la plateforme).
+Le plus court chemin vers la tâche 11 : la décision de Tom sur le mécanisme du kit, plus les trois petits trous (positions de départ, cadre élargi, définition de la sortie de plateforme).
 
 ## Alternatives écartées
 
@@ -144,31 +146,45 @@ Le plus court chemin vers la tâche 11 : les réponses à H1, H2, H3, H12, H14 e
 ## Conséquences
 
 - Facile : `godot-dev` connaît la forme de la plateforme et de la bande annoncée avant les règles ; aucune réponse de Hugo sur le rétrécissement ne change `PlatformView`. Le kit, `Arena` et les types de l'ADR 0006 ne bougent pas. Les duels et leurs replays ne changent pas.
-- Difficile : le pont a un troisième jeu à distinguer et un solide à dessiner depuis une vue. Les vues par joueur ne sont pas fixées : `godot-dev` ne peut pas commencer les poses avant les réponses.
+- Difficile : le pont a un troisième jeu à distinguer et un solide à dessiner depuis une vue. Les vues par joueur ne sont pas fixées : `godot-dev` peut commencer les poses depuis les réponses de Hugo du 20/12, sauf les points ouverts (zones haute et basse des coups, récupération de l'attaquant paré).
 - Risque accepté : un bac à sable sur `ArenaId::Platform` est valide et inutile (rien de solide).
-- Non tranché, à écrire dans la spec avant la tâche 11 : un bord qui disparaît sous les pieds laisse-t-il la tolérance de bord du kit (5 images) ? Selon que le jeu relit ou non les contacts après le changement, la réponse diffère.
+- Hugo a répondu (20/12, réponse 20) : le délai de grâce pour sauter (coyote, environ 0,1 s) s'applique aussi quand le sol disparaît. Reste à écrire dans la spec avant la tâche 11 : la valeur exacte (la tolérance de bord du kit est de 5 images) et si le jeu relit les contacts après le changement de largeur, car la réponse en dépend.
 - Chaque réglage du Roi après le replay figé montera `SIM_VERSION` et réenregistrera tous les fichiers figés, ceux du bac à sable et du Sabre compris (ADR 0009, conséquences).
 
 ## Questions ouvertes
 
-Les questions H1 à H14 et T1 à T11 de la spec 006 restent posées telles quelles. S'y ajoutent celles que la spec ne pose pas.
+Les questions H1 à H14 de la spec 006 sont tranchées par Hugo le 20/12/2026 (réponses recopiées dans la spec). T1 à T11 restent posées, sauf T7 (tranchée sur le principe par la réponse 11) et T10 (principe tranché par la réponse 22 c). Les questions que la spec ne posait pas sont ci-dessous, avec la réponse de Hugo.
 
-Pour Hugo :
+Pour Hugo (toutes répondues le 20/12/2026 ; réponses du PDF « Questions pour Hugo » n° 12 à 21) :
 
 - Bouton de la parade au Roi : la fiche n'en nomme aucun, et la p. 1 ne connaît que quatre boutons. Le bouton parade de l'ADR 0013, ou Défense, libre puisque le dash est coupé ?
+  **Réponse de Hugo (20/12)** : le même bouton qu'au Sabre (clic droit / B) ; le bouton du dash ne fait rien. (Réponse 13.)
 - La projection remplace-t-elle la vitesse de la cible, ou s'y ajoute-t-elle ?
+  **Réponse de Hugo (20/12)** : elle remplace la vitesse que le joueur avait. (Réponse 14.)
 - « Coup normal (poussée horizontale) » et « 900 px/s vers l'extérieur et 300 px/s vers le haut » : la ligne « Projection » du tableau est-elle bien le coup normal ?
+  **Réponse de Hugo (20/12)** : oui, 900 px/s vers l'extérieur et 300 px/s vers le haut sont bien les valeurs du coup normal. (Réponse 15.)
 - « Coup vers le bas en l'air » : est-ce l'attaquant qui est en l'air ? Que donne Bas avec Action au sol ? La cible garde-t-elle sa vitesse horizontale ?
+  **Réponse de Hugo (20/12)** : pour le coup vers le bas, c'est l'attaquant qui est en l'air ; Bas + coup au sol donne un coup normal ; la cible tombe tout droit, sans vitesse horizontale. (Réponse 16.)
 - « Dans les 3 s avant sa chute » : la chute est-elle l'élimination ou le moment où le joueur quitte la plateforme ?
+  **Réponse de Hugo (20/12)** : les 3 s sont comptées jusqu'au passage sous l'écran (l'élimination) ; un coup paré ne compte pas comme une touche ; **une parade qui fait tomber l'attaquant rapporte le bonus à celui qui a paré (Hugo)**. (Réponse 17.)
 - Départs « à égale distance » : avec un joueur sur chaque bord ou non ? Vers où regardent-ils ?
+  **Réponse de Hugo (20/12)** : places tirées au sort (le même tirage partout), à égale distance, avec un espace libre aux deux bouts ; tout le monde regarde vers le centre au départ. (Réponse 12.) Reste ouvert : la formule exacte, et le regard d'un joueur posé au centre.
 - Épaisseur de la plateforme et hauteur de son dessus dans le cadre : elles règlent le temps de chute avant l'élimination.
+  **Réponse de Hugo (20/12)** : 16 px d'épaisseur, dessus à 560 px du haut de l'écran, valeurs à ajuster en test. (Réponse 18.)
 - Tolérance de bord quand le sol disparaît sous les pieds à un rétrécissement.
+  **Réponse de Hugo (20/12)** : le délai de grâce pour sauter (coyote, environ 0,1 s) s'applique aussi quand le sol disparaît. (Réponse 20.)
 - Choix (P) de la spec sans question : déplacement libre pendant une parade ratée ; Action et parade au même pas ; action de la cible annulée par un coup ; départage du « dernier touché » entre deux attaquants du même pas.
+  **Réponse de Hugo (20/12)** : a) on ne bouge pas pendant une parade ratée ; b) coup et parade appuyés au même instant : la parade part ; c) l'action d'une cible touchée est annulée ; d) deux attaquants qui touchent en même temps ont tous les deux le bonus. (Réponse 21.)
 
 Pour Tom :
 
-- Accroche sous la plateforme : filtrage de l'entrée malgré son trou, ou drapeau dans `KitTuning` (à voir avec T1) ?
+- Accroche sous la plateforme : Hugo l'interdit (réponse 19, 20/12). Moyen : filtrage de l'entrée malgré son trou, ou drapeau dans `KitTuning` (à voir avec T1) ? Même question pour le bunnyhop coupé (réponse 2).
 - Noms proposés : `games/platform.rs`, `PlatformKing`, `ArenaId::Platform = 3`, `GamePlayerRange`.
 - Liste de la procédure de l'ADR 0002 (accepté) : une note pour y ajouter `platform.sbr` et `FROZEN_PLATFORM_RUN` au moment de la tâche 21 ?
-- La spec 006 se contredit : son en-tête dit qu'aucune règle qui dépend d'un (P) n'est codée avant Hugo, sa section « Questions pour Hugo » dit que tout est codé au plus simple en attendant. La consigne du 19 décembre suit l'en-tête ; la spec est à corriger.
-- La tâche 21 et le critère 25 supposent une partie qui continue après une déconnexion : à réécrire depuis le choix de l'option 3.
+- ~~La spec 006 se contredit (en-tête contre section « Questions pour Hugo »).~~ Corrigé le 20/12/2026 : l'en-tête et la section disent maintenant la même règle (une règle tranchée par Hugo se code avec sa valeur ; un (P) restant se code seulement s'il est écrit dans la spec et copié dans `docs/decisions-jour.md`).
+- La tâche 21 et le critère 25 supposaient une partie qui continue après une déconnexion : Hugo a tranché le 20/12 (réponses 22 et 24) : un bot reprend, la manche continue, les points du bot comptent pour le joueur parti, et l'arrêt de la partie pour tous n'est toléré que dans le prototype. Le critère 25 est marqué en conséquence ; la tâche 25 (bot) est à spécifier.
+- Le point 12 de la partie A (« le jeu ne sait rien du réseau ») est à revoir avec le bot.
+- Enchaînement de 3 manches avec points cumulés (Hugo, réponse 10) : dans quel jalon, et où vit le cumul (hors de `sb_sim` ?) ?
+- Cadre élargi (réponse 11) : dimensions, écart à l'ADR 0003 (T7).
+
+Points ouverts pour Hugo après le 20/12 : survivants à 70 s (« pas d'égalité » les vise-t-il ?) ; positions de départ et regard du joueur central ; dimensions des zones haute et basse des coups ; ce que la perte de contrôle en l'air de 0,3 s interdit ; récupération de l'attaquant paré ; définition de « quitté la plateforme le plus tard » ; bot quand il reste moins de 2 humains.
