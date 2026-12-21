@@ -333,12 +333,12 @@ func _start_steam_duel(peer: String) -> bool:
 	return true
 
 
-## Groupe de 2 à 8 joueurs en ligne, avec le bac à sable comme jeu (spec 006, critère 37), après
+## Groupe de 2 à 8 joueurs en ligne à Last Stand (spec 006, critère 37), après
 ## `--` : `--room=udp --slot=<n> --local=<ip:port> --peers=<ip:port>,<ip:port>,...` sur un PC
 ## (`--peers` : les adresses de tous les joueurs, la vôtre comprise, dans l'ordre des
 ## emplacements, la même liste sur chaque instance), ou `--room=steam --ids=<id>,<id>,...` /
 ## `--ids-file=<fichier>` entre plusieurs PC (`--room=steam` seul donne l'identifiant Steam du
-## joueur). Comme pour le duel : ce script lit les arguments et les passe au pont, qui vérifie
+## joueur). `--room-game=sandbox` joue au bac à sable à la place (essais et mesures). Comme pour le duel : ce script lit les arguments et les passe au pont, qui vérifie
 ## tout et décide ; un refus laisse le jeu local. Rend vrai si la partie est lancée.
 func _start_room_from_arguments(args: PackedStringArray) -> bool:
 	var mode := _argument(args, "room")
@@ -348,13 +348,14 @@ func _start_room_from_arguments(args: PackedStringArray) -> bool:
 				_room_refused("--room sans valeur : --room=udp ou --room=steam est attendu")
 				return false
 		return false
+	var game := _argument(args, "room-game")
 	if mode == "steam":
-		return _start_steam_room(_argument(args, "ids"), _argument(args, "ids-file"))
+		return _start_steam_room(_argument(args, "ids"), _argument(args, "ids-file"), game)
 	if mode != "udp":
 		_room_refused("--room=%s : --room=udp ou --room=steam est attendu" % mode)
 		return false
 	var result := Launch.room_udp(_sim, _argument(args, "slot"), _argument(args, "local"),
-			_argument(args, "peers"))
+			_argument(args, "peers"), game)
 	if not result["ok"]:
 		_room_refused(result["message"])
 		return false
@@ -365,8 +366,8 @@ func _start_room_from_arguments(args: PackedStringArray) -> bool:
 
 
 ## Groupe par Steam (même présentation que le duel : l'identifiant du joueur local reste affiché).
-func _start_steam_room(ids: String, ids_file: String) -> bool:
-	var result := Launch.room_steam(_sim, ids, ids_file)
+func _start_steam_room(ids: String, ids_file: String, game: String) -> bool:
+	var result := Launch.room_steam(_sim, ids, ids_file, game)
 	if not result["ok"]:
 		_room_refused(result["message"])
 		return false
@@ -582,7 +583,8 @@ func _process(delta: float) -> void:
 			_count(counts, &"glissade")
 		if _sim.take_footstep_sound(slot):
 			_count(counts, &"pas")
-		# Sabre : un son au début du coup, d'une parade dans le vide, d'un étourdissement. Le choc
+		# Un son au début du coup (Sabre et Last Stand). Sabre seulement : parade dans le vide,
+		# étourdissement et choc. Le choc
 		# est vu par les deux combattants : un seul son pour la paire.
 		if _sim.take_attack_sound(slot):
 			_count(counts, &"coup")
@@ -592,8 +594,8 @@ func _process(delta: float) -> void:
 			_count(counts, &"etourdi")
 		if _sim.take_clash_sound(slot):
 			counts[&"choc"] = 1
-		# Touche qui gagne la manche : le ding et l'élimination partent avec le son de touche,
-		# une seule fois même si les deux combattants sont éliminés au même pas.
+		# Touche qui gagne la manche (Sabre) ou joueur éliminé (Last Stand) : le ding et
+		# l'élimination partent une seule fois même si plusieurs joueurs le sont au même pas.
 		if _sim.take_elimination_sound(slot):
 			eliminated = true
 	if eliminated:
@@ -601,7 +603,9 @@ func _process(delta: float) -> void:
 		counts[&"ding"] = 1
 		counts[&"elimination"] = 1
 	_fire_all(counts)
-	if eliminated:
+	# « K.O. ! » finit une manche de Sabre ; jusqu'à 7 fois par manche de Last Stand, ce serait
+	# trop (H).
+	if eliminated and _sim.last_stand_hud().is_empty():
 		_sounds.speak(&"ko")
 	var match_sounds := _sim.take_match_sounds()
 	# Le match fini a sa victoire : elle remplace le son de fin de manche, qui tombe au même pas.
@@ -615,6 +619,8 @@ func _process(delta: float) -> void:
 		_round_start_sounds_played += 1
 		_fire(&"depart", 1)
 		_sounds.speak(&"partez")
+	if match_sounds.get("shrink", false):
+		_sounds.play(&"retrecissement")
 	if match_sounds.get("sudden_death", false):
 		_sounds.speak(&"mort_subite")
 	if match_sounds.get("over", false):

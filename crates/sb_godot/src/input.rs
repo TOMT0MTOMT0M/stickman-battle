@@ -1219,4 +1219,78 @@ mod tests {
         assert!(keyboard.len() > 100);
         assert_eq!(keyboard, run_gamepad(&script));
     }
+
+    // Spec 006, critère 36 : les commandes de Last Stand. Coup normal, vers le haut, vers le bas
+    // (en l'air ; au sol, Bas donne un coup normal : critère 11), charge tenue puis relâchée, parade : les mêmes entrées au clavier-souris et à la manette, et
+    // le jeu fait ce qui est demandé, à l'identique.
+    #[test]
+    fn the_last_stand_commands_read_the_same_on_both_devices() {
+        use sb_sim::{ContenderAction, LastStand, MiniGame, Strike};
+
+        let hold = |script: &mut Vec<Command>, steps: usize| {
+            script.extend(std::iter::repeat_n(Command::Step, steps));
+        };
+        // (saut d'abord, direction, pas tenus) de chaque coup, puis de quoi revenir au repos.
+        let strikes = [
+            (false, Move::Neutral, 1),
+            (false, Move::Up, 1),
+            (false, Move::Down, 1),
+            (true, Move::Down, 1),
+            (false, Move::Neutral, 40),
+            (false, Move::Up, 20),
+        ];
+        let mut script = Vec::new();
+        for (jump, direction, steps) in strikes {
+            if jump {
+                script.push(Command::Jump(true));
+                hold(&mut script, 8);
+                script.push(Command::Jump(false));
+            }
+            script.push(Command::Move(direction));
+            script.push(Command::Action(true));
+            hold(&mut script, steps);
+            script.push(Command::Action(false));
+            hold(&mut script, 10);
+            script.push(Command::Move(Move::Neutral));
+            hold(&mut script, 30);
+        }
+        script.push(Command::Parry(true));
+        hold(&mut script, 2);
+        script.push(Command::Parry(false));
+        hold(&mut script, 40);
+        // Appui et relâchement entre deux pas : le coup part quand même.
+        script.extend([Command::Action(true), Command::Action(false)]);
+        hold(&mut script, 30);
+
+        let keyboard = run_keyboard(&script);
+        assert_eq!(keyboard, run_gamepad(&script));
+
+        let mut game = LastStand::new(2, 1);
+        let (mut struck, mut parries, mut before) = (Vec::new(), 0, ContenderAction::Neutral);
+        for input in keyboard {
+            game.advance(&[input, StepInput::default()]);
+            let c = game.contender_view(0);
+            if c.action != before {
+                match c.action {
+                    ContenderAction::Active => struck.push((c.strike, c.held_steps)),
+                    ContenderAction::Parry => parries += 1,
+                    _ => {}
+                }
+            }
+            before = c.action;
+        }
+        assert_eq!(
+            struck,
+            [
+                (Strike::Normal, 1),
+                (Strike::Up, 1),
+                (Strike::Normal, 1),
+                (Strike::Down, 1),
+                (Strike::Normal, 40),
+                (Strike::Up, 20),
+                (Strike::Normal, 0),
+            ]
+        );
+        assert_eq!(parries, 1);
+    }
 }

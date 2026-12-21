@@ -236,6 +236,33 @@ func _run() -> void:
 			_expect("criterion 41 keyboard step %d" % i, keyboard[i], expected[i])
 			_expect("criterion 41 gamepad step %d" % i, gamepad[i], expected[i])
 
+	# Spec 006, critère 36 : les trois coups, la charge tenue et la parade de Last Stand, aux mêmes
+	# pas au clavier-souris et à la manette. (h, v, action, parade) de chaque pas.
+	var fight := ["action_down", "step", "action_up", "step",
+			"up", "action_down", "step", "action_up", "step",
+			"down", "action_down", "step", "action_up", "step",
+			"neutral", "action_down", "step", "step", "step", "right", "step", "action_up", "step",
+			"neutral", "parry_down", "step", "step", "parry_up", "step"]
+	var wanted := [
+		[0, 0, "PH", ""], [0, 0, "", ""],
+		[0, -1, "PH", ""], [0, -1, "", ""],
+		[0, 1, "PH", ""], [0, 1, "", ""],
+		[0, 0, "PH", ""], [0, 0, "H", ""], [0, 0, "H", ""], [1, 0, "H", ""], [1, 0, "", ""],
+		[0, 0, "", "PH"], [0, 0, "", "H"], [0, 0, "", ""],
+	]
+	for use_pad in [false, true]:
+		var device := "gamepad" if use_pad else "keyboard"
+		var read := await _scripted(use_pad, fight)
+		if read.size() != wanted.size():
+			printerr("FAIL last stand commands: size ", read.size(), " on ", device)
+			failures += 1
+			continue
+		for i in wanted.size():
+			var want := _si(wanted[i][0], wanted[i][1], "", wanted[i][2], "")
+			want["parry_pressed"] = wanted[i][3].contains("P")
+			want["parry_held"] = wanted[i][3].contains("H")
+			_expect("last stand %s step %d" % [device, i], read[i], want)
+
 	# Perte du focus : tout repasse à faux, appui en attente compris, et plus rien n'est lu
 	# jusqu'au retour du focus.
 	_key(KEY_D, true)
@@ -338,21 +365,26 @@ const MOVES := {
 	"neutral": [[], 0.0, 0.0],
 	"right": [[KEY_D], 1.0, 0.0],
 	"left": [[KEY_A], -1.0, 0.0],
+	"up": [[KEY_W], 0.0, -1.0],
+	"down": [[KEY_S], 0.0, 1.0],
 	"up_right": [[KEY_D, KEY_W], 0.8, -0.8],
 	"down_left": [[KEY_A, KEY_S], -0.7, 0.7],
 }
 
 
+## La suite du critère 41.
+const PLAN := [
+	"step", "right", "step", "jump_down", "step", "step", "jump_up", "up_right",
+	"defense_down", "defense_up", "step", "left", "neutral", "action_down", "step", "step",
+	"down_left", "action_up", "step",
+]
+
+
 ## Même suite de commandes que le test Rust, jouée au clavier ou à la manette. Chaque commande
 ## dure une image ; "step" lit un pas.
-func _scripted(use_pad: bool) -> Array:
+func _scripted(use_pad: bool, plan := PLAN) -> Array:
 	var out: Array = []
 	var held: Array = []
-	var plan := [
-		"step", "right", "step", "jump_down", "step", "step", "jump_up", "up_right",
-		"defense_down", "defense_up", "step", "left", "neutral", "action_down", "step", "step",
-		"down_left", "action_up", "step",
-	]
 	for cmd in plan:
 		if cmd == "step":
 			out.append(reader.take_step())
@@ -377,6 +409,10 @@ func _scripted(use_pad: bool) -> Array:
 					_mouse(MOUSE_BUTTON_LEFT, true) if not use_pad else _pad(JOY_BUTTON_X, true)
 				"action_up":
 					_mouse(MOUSE_BUTTON_LEFT, false) if not use_pad else _pad(JOY_BUTTON_X, false)
+				"parry_down":
+					_mouse(MOUSE_BUTTON_RIGHT, true) if not use_pad else _pad(JOY_BUTTON_B, true)
+				"parry_up":
+					_mouse(MOUSE_BUTTON_RIGHT, false) if not use_pad else _pad(JOY_BUTTON_B, false)
 				"defense_down":
 					_key(KEY_SHIFT, true) if not use_pad else _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 				"defense_up":

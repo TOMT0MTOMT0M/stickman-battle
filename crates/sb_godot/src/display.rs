@@ -9,7 +9,7 @@ use crate::anim_kit::{self, Animator, Kit};
 use crate::duel;
 use crate::duel_steam;
 use crate::game_loop::StepError;
-use crate::host::{Host, Shown, Start};
+use crate::host::{ContenderSound, Host, Shown, Start};
 use crate::input_reader::InputReader;
 use crate::last_stand_display;
 use crate::online_loop::OnlineStatus;
@@ -228,7 +228,7 @@ impl SimDisplay {
             // Désynchronisation ou erreur de session : l'écran d'erreur, comme pour une panique.
             Ok(_) if self.host.is_online() && self.host.failure().is_some() => {
                 godot_error!(
-                    "sb_godot: the online duel stopped: {}",
+                    "sb_godot: the online game stopped: {}",
                     self.host.failure().unwrap_or_default()
                 );
                 false
@@ -446,17 +446,24 @@ impl SimDisplay {
         self.steam_outcome(result, false)
     }
 
-    /// Lance un groupe de 2 à 8 joueurs en UDP sur la boucle locale, avec le bac à sable comme jeu
-    /// (`--room=udp --slot --local --peers`, spec 006 critère 37, `room.rs`) : les trois textes de
-    /// la ligne de commande, tels quels. `peers` liste les adresses de tous les joueurs, dans
-    /// l'ordre des emplacements. Même retour et mêmes garanties que `start_duel_udp`.
+    /// Lance un groupe de 2 à 8 joueurs en UDP sur la boucle locale (`--room=udp --slot --local
+    /// --peers --room-game`, spec 006 critère 37, `room.rs`) : les textes de la ligne de commande,
+    /// tels quels. `peers` liste les adresses de tous les joueurs, dans l'ordre des emplacements ;
+    /// `game` vide : Last Stand. Même retour et mêmes garanties que `start_duel_udp`.
     #[func]
-    fn start_room_udp(&mut self, slot: GString, local: GString, peers: GString) -> VarDictionary {
+    fn start_room_udp(
+        &mut self,
+        slot: GString,
+        local: GString,
+        peers: GString,
+        #[opt(default = "")] game: GString,
+    ) -> VarDictionary {
         let result = room::start_udp(
             &mut self.host,
             &slot.to_string(),
             &local.to_string(),
             &peers.to_string(),
+            &game.to_string(),
         );
         if result.is_ok() {
             self.provoke_panic = false;
@@ -467,11 +474,21 @@ impl SimDisplay {
 
     /// Lance un groupe par Steam (`--room=steam --ids=<liste>` ou `--ids-file=<fichier>`, spec 006
     /// critère 37, `room.rs`), ou, sans liste, initialise Steam pour donner l'identifiant du joueur
-    /// local. Même retour que `start_duel_steam` : `ok`, `message`, `duel` (vrai si la partie
+    /// local. `game` : comme `start_room_udp`. Même retour que `start_duel_steam` : `ok`, `message`, `duel` (vrai si la partie
     /// locale est remplacée) et `steam_id`.
     #[func]
-    fn start_room_steam(&mut self, ids: GString, ids_file: GString) -> VarDictionary {
-        let result = room::start_steam(&mut self.host, &ids.to_string(), &ids_file.to_string());
+    fn start_room_steam(
+        &mut self,
+        ids: GString,
+        ids_file: GString,
+        #[opt(default = "")] game: GString,
+    ) -> VarDictionary {
+        let result = room::start_steam(
+            &mut self.host,
+            &ids.to_string(),
+            &ids_file.to_string(),
+            &game.to_string(),
+        );
         self.steam_outcome(result, true)
     }
 
@@ -565,12 +582,17 @@ impl SimDisplay {
         let (Some(status), Some(online)) = (self.host.online_status(), self.host.online()) else {
             return d;
         };
-        let hud = online_texts::hud_for(
+        let mut hud = online_texts::hud_for(
             &status,
             online.local_slot(),
             online.ping_ms(),
             online.group_view(),
         );
+        if self.host.online_round_settled()
+            && let Some(banner) = online_texts::after_round_banner(&status, online.group_view())
+        {
+            hud.banner = banner;
+        }
         d.set("online", true);
         d.set("ping", &GString::from(&hud.ping).to_variant());
         d.set("ping_warning", hud.warning.is_some());
@@ -686,18 +708,20 @@ impl SimDisplay {
         due
     }
 
-    /// Vrai une seule fois par touche reçue par le joueur `slot` (`hit_at`, Sabre) : le son de
+    /// Vrai une seule fois par touche reçue par le joueur `slot` (`hit_at`) : le son de
     /// touche doit partir maintenant. Même règle que le dash refusé (ADR 0006, ADR 0011).
     #[func]
     fn take_hit_sound(&mut self, slot: i64) -> bool {
-        self.take_fighter_sound(slot, |f| f.hit_at, |m| &mut m.hit)
+        self.take_contender_sound(slot, ContenderSound::Hit)
+            || self.take_fighter_sound(slot, |f| f.hit_at, |m| &mut m.hit)
     }
 
-    /// Vrai une seule fois par parade réussie du joueur `slot` (`parried_at`, Sabre) : le son de
+    /// Vrai une seule fois par parade réussie du joueur `slot` (`parried_at`) : le son de
     /// parade doit partir maintenant. Même règle que le dash refusé.
     #[func]
     fn take_parry_sound(&mut self, slot: i64) -> bool {
-        self.take_fighter_sound(slot, |f| f.parried_at, |m| &mut m.parry)
+        self.take_contender_sound(slot, ContenderSound::Parry)
+            || self.take_fighter_sound(slot, |f| f.parried_at, |m| &mut m.parry)
     }
 
     /// Vrai une seule fois par saut neuf du joueur `slot` (passage à la pose `Jump`,
@@ -722,9 +746,13 @@ impl SimDisplay {
     }
 
     /// Vrai une seule fois par touche qui gagne la manche, reçue par le joueur `slot` : le ding
-    /// et le son d'élimination doivent partir maintenant, avec le son de touche (Sabre).
+    /// et le son d'élimination doivent partir maintenant, avec le son de touche (Sabre). Au Last
+    /// Stand : l'élimination du joueur `slot`, une fois son pas confirmé.
     #[func]
     fn take_elimination_sound(&mut self, slot: i64) -> bool {
+        if self.take_contender_sound(slot, ContenderSound::Elimination) {
+            return true;
+        }
         let (Some(f), Some(sabre), Ok(i)) = (
             self.fighter_of(slot),
             self.host.sabre(),
@@ -745,7 +773,8 @@ impl SimDisplay {
     /// ou arrêt sur image à neutre ou fini), `round_start` (passage de neutre à combat, la
     /// première manche comprise), `ready` (début d'un neutre), `sudden_death` (première vue de la
     /// mort subite) et `over` (le match est fini). Lu une fois par image. Le neutre ne dure que
-    /// 24 pas : il n'y a pas de décompte.
+    /// 24 pas : il n'y a pas de décompte. Au Last Stand, seuls `shrink` (annonce d'un
+    /// rétrécissement) et `sudden_death` existent.
     #[func]
     fn take_match_sounds(&mut self) -> VarDictionary {
         let due = self.host.take_match_sounds();
@@ -755,6 +784,7 @@ impl SimDisplay {
         d.set("ready", due.ready);
         d.set("sudden_death", due.sudden_death);
         d.set("over", due.over);
+        d.set("shrink", due.shrink);
         d
     }
 
@@ -788,10 +818,11 @@ impl SimDisplay {
         )
     }
 
-    /// Vrai une seule fois par coup de sabre du joueur `slot` (début de l'action `Active`).
+    /// Vrai une seule fois par coup du joueur `slot` (début de l'action `Active`).
     #[func]
     fn take_attack_sound(&mut self, slot: i64) -> bool {
-        self.take_fighter_sound(slot, view::attack_signal, |m| &mut m.attack)
+        self.take_contender_sound(slot, ContenderSound::Strike)
+            || self.take_fighter_sound(slot, view::attack_signal, |m| &mut m.attack)
     }
 
     /// Vrai une seule fois par parade dans le vide du joueur `slot` (début de `ParryMissed`).
@@ -1734,6 +1765,10 @@ impl SimDisplay {
         let due = self.host.signal_due(mark(&mut marks), number(&v));
         self.host.sound_marks[i] = marks;
         due
+    }
+
+    fn take_contender_sound(&mut self, slot: i64, sound: ContenderSound) -> bool {
+        usize::try_from(slot).is_ok_and(|slot| self.host.take_contender_sound(slot, sound))
     }
 
     /// Lit le numéro de pas d'un signal du combattant `slot` et dit s'il faut jouer le son.

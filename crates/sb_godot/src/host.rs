@@ -15,6 +15,7 @@ use sb_replay::{Game, GameSetup, Header};
 use sb_sim::{Arena, ArenaId, LastStand, PlayerView, Sabre, StepInput};
 
 use crate::game_loop::{FrameLoop, StepError};
+use crate::last_stand_display::{self, SettledMark};
 use crate::online_loop::{OnlineLoop, OnlineStatus};
 use crate::recording::Recording;
 use crate::replaying::{self, PlayState, PlaybackSession};
@@ -23,7 +24,7 @@ use crate::replaying::{self, PlayState, PlaybackSession};
 const STOPPED: &str = "Rien ne repart : la simulation est arrêtée, relancez le jeu.";
 
 /// Refus d'une touche pendant un duel en ligne.
-const ONLINE_REFUSAL: &str = "{key} est indisponible pendant un duel en ligne.";
+const ONLINE_REFUSAL: &str = "{key} est indisponible pendant une partie en ligne.";
 
 /// Graine du Sabre local (F4) : fixe, écrite ici (H). Le Sabre n'a pas de hasard de jeu à ce
 /// stade, la graine ne sert qu'à nommer le replay.
@@ -128,6 +129,15 @@ pub struct SoundMarks {
     pub stunned: u32,
 }
 
+/// Les sons propres à un joueur de Last Stand (`Host::take_contender_sound`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContenderSound {
+    Strike,
+    Hit,
+    Parry,
+    Elimination,
+}
+
 /// Les sons du match à jouer à cette image (`Host::take_match_sounds`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MatchSounds {
@@ -136,6 +146,15 @@ pub struct MatchSounds {
     pub ready: bool,
     pub sudden_death: bool,
     pub over: bool,
+    /// Last Stand : l'annonce d'un rétrécissement de la plateforme.
+    pub shrink: bool,
+}
+
+/// Sons de la manche de Last Stand qui attendent un pas confirmé.
+#[derive(Clone, Copy, Debug, Default)]
+struct RoundMarks {
+    shrink: SettledMark,
+    sudden_death: SettledMark,
 }
 
 #[derive(Debug, Default)]
@@ -156,6 +175,7 @@ pub struct Host {
     pub sound_marks: Vec<SoundMarks>,
     /// Repères des sons du match (fin de manche, départ), pour la partie affichée.
     pub match_marks: crate::view::MatchMarks,
+    round_marks: RoundMarks,
     /// Change chaque fois que la partie affichée change (nouvelle partie, début ou fin d'une
     /// relecture) : Godot relit alors le cadre et les solides (ADR 0006, section 4).
     epoch: u32,
@@ -198,6 +218,7 @@ impl Host {
         self.failure = None;
         self.sound_marks = vec![SoundMarks::default(); start.players];
         self.match_marks = crate::view::MatchMarks::default();
+        self.round_marks = RoundMarks::default();
         self.epoch = self.epoch.wrapping_add(1);
         true
     }
@@ -221,10 +242,10 @@ impl Host {
             return Some(STOPPED.to_owned());
         }
         if self.replay.is_some() {
-            return Some("Pas de duel pendant une relecture : F6 d'abord.".to_owned());
+            return Some("Pas de partie en ligne pendant une relecture : F6 d'abord.".to_owned());
         }
         if self.online_active() {
-            return Some("Un duel est déjà en cours.".to_owned());
+            return Some("Une partie en ligne est déjà en cours.".to_owned());
         }
         None
     }
@@ -240,6 +261,7 @@ impl Host {
         let players = online.game().map_or(0, Shown::player_count);
         self.sound_marks = vec![SoundMarks::default(); players];
         self.match_marks = crate::view::MatchMarks::default();
+        self.round_marks = RoundMarks::default();
         self.online = Some(online);
         self.lp = None;
         self.epoch = self.epoch.wrapping_add(1);
@@ -336,13 +358,13 @@ impl Host {
         let online = self.online.as_ref()?;
         if online.status() == OnlineStatus::Synchronizing {
             return Some(
-                "Rien n'est écrit : le duel se synchronise, aucun pas n'est encore confirmé.",
+                "Rien n'est écrit : la partie se synchronise, aucun pas n'est encore confirmé.",
             );
         }
         match online.recording() {
             Some(recording) if recording.step_count() > 0 => None,
-            Some(_) => Some("Rien n'est écrit : aucun pas du duel n'est encore confirmé."),
-            None => Some("Rien n'est écrit : ce duel n'est pas enregistré."),
+            Some(_) => Some("Rien n'est écrit : aucun pas de la partie n'est encore confirmé."),
+            None => Some("Rien n'est écrit : cette partie n'est pas enregistrée."),
         }
     }
 
@@ -576,10 +598,83 @@ impl Host {
         }
     }
 
+    /// Dernier pas du jeu affiché qui ne changera plus : le dernier confirmé en ligne, tous hors
+    /// ligne et en relecture.
+    fn settled_step(&self) -> u32 {
+        match (&self.replay, &self.online) {
+            (None, Some(online)) => online.confirmed_step(),
+            _ => u32::MAX,
+        }
+    }
+
+    /// La manche en ligne est-elle finie pour de bon, classement confirmé (Last Stand) ? Un départ
+    /// ne change alors plus rien.
+    pub fn online_round_settled(&self) -> bool {
+        self.online.is_some()
+            && self.last_stand().is_some_and(|last_stand| {
+                let over_at = last_stand.round_view().over_at;
+                over_at != 0 && over_at <= self.settled_step()
+            })
+    }
+
+    /// Ce que le joueur `slot` de Last Stand fait entendre à cette image, chaque son une seule
+    /// fois par événement. Coup, touche et parade partent à la prédiction, avec la règle de
+    /// `signal_due` (ADR 0011) ; l'élimination attend que son pas soit confirmé (8 pas au plus) :
+    /// elle ne sonne jamais pour une chute que la correction annule. Rien hors de Last Stand.
+    pub fn take_contender_sound(&mut self, slot: usize, sound: ContenderSound) -> bool {
+        let (Some(last_stand), Some(mut marks)) =
+            (self.last_stand(), self.sound_marks.get(slot).copied())
+        else {
+            return false;
+        };
+        let contenders: Vec<_> = (0..last_stand.player_count())
+            .map(|slot| last_stand.contender_view(slot))
+            .collect();
+        let Some(c) = contenders.get(slot) else {
+            return false;
+        };
+        let due = match sound {
+            ContenderSound::Strike => {
+                let online = self.replay.is_none() && self.online.is_some();
+                self.signal_due(
+                    &mut marks.attack,
+                    last_stand_display::strike_signal(c, online),
+                )
+            }
+            ContenderSound::Hit => {
+                // Le repère avance aussi pour un recul de parade : il ne sonnera pas plus tard.
+                self.signal_due(&mut marks.hit, c.hit_at)
+                    && !last_stand_display::knocked_by_parry(&contenders, slot)
+            }
+            ContenderSound::Parry => self.signal_due(&mut marks.parry, c.parried_at),
+            ContenderSound::Elimination => {
+                c.eliminated_at <= self.settled_step()
+                    && crate::view::refusal_sound_due(&mut marks.elimination, c.eliminated_at)
+            }
+        };
+        self.sound_marks[slot] = marks;
+        due
+    }
+
     /// Sons du match à jouer maintenant, chacun vrai une seule fois par événement réel, avec la
-    /// règle de `signal_due` (ADR 0006 hors ligne, ADR 0011 en ligne). Tout est faux hors du
-    /// Sabre.
+    /// règle de `signal_due` (ADR 0006 hors ligne, ADR 0011 en ligne). Au Last Stand, seuls
+    /// `shrink` et `sudden_death` existent, sur des pas confirmés. Tout est faux au bac à sable.
     pub fn take_match_sounds(&mut self) -> MatchSounds {
+        if let Some(last_stand) = self.last_stand() {
+            let round = last_stand.round_view();
+            let change_at = last_stand.platform_view().change_at;
+            let step = sb_sim::MiniGame::step(last_stand);
+            let settled = self.settled_step();
+            return MatchSounds {
+                shrink: self.round_marks.shrink.due(change_at, step, settled),
+                sudden_death: self.round_marks.sudden_death.due(
+                    u32::from(round.sudden_death && round.in_play > 1),
+                    step,
+                    settled,
+                ),
+                ..MatchSounds::default()
+            };
+        }
         let Some(m) = self.sabre().map(sb_sim::Sabre::match_view) else {
             return MatchSounds::default();
         };
@@ -591,6 +686,7 @@ impl Host {
             ready: self.signal_due(&mut marks.ready, s.ready),
             sudden_death: self.signal_due(&mut marks.sudden, s.sudden),
             over: self.signal_due(&mut marks.over, s.over),
+            shrink: false,
         };
         self.match_marks = marks;
         due
@@ -655,13 +751,20 @@ impl Host {
         if self.replay.is_some() {
             return Err("Une relecture est déjà en cours.".to_owned());
         }
-        if self.online.is_some() {
+        // Une partie en ligne finie sans erreur (un joueur est parti) laisse la place à la
+        // relecture, dès qu'il y a un fichier à lire (H).
+        let ended = matches!(
+            self.online_status(),
+            Some(OnlineStatus::Disconnected { .. })
+        );
+        if self.online.is_some() && !ended {
             return Err(ONLINE_REFUSAL.replace("{key}", "F6"));
         }
-        if self
-            .lp
-            .as_ref()
-            .is_none_or(|lp| lp.session.game().is_none())
+        if !ended
+            && self
+                .lp
+                .as_ref()
+                .is_none_or(|lp| lp.session.game().is_none())
         {
             return Err(STOPPED.to_owned());
         }
@@ -671,7 +774,19 @@ impl Host {
         let message = format!("Relecture de {}.", session.file());
         self.sound_marks = vec![SoundMarks::default(); session.players()];
         self.match_marks = crate::view::MatchMarks::default();
+        self.round_marks = RoundMarks::default();
         self.replay = Some(session);
+        if ended {
+            // La fin de la relecture relance une partie locale : du même jeu si l'hôte n'en a
+            // jamais eu.
+            let players = self.online.take().map_or(0, |online| online.players());
+            let start = match self.game_id() {
+                Some(sb_replay::LAST_STAND_GAME_ID) => Start::last_stand(players),
+                Some(sb_replay::SABRE_GAME_ID) => Start::sabre(),
+                _ => Start::sandbox(1, 1, ArenaId::TestArena),
+            };
+            self.last_start.get_or_insert(start);
+        }
         self.epoch = self.epoch.wrapping_add(1);
         Ok(message)
     }
@@ -1508,3 +1623,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod last_stand_online_tests;

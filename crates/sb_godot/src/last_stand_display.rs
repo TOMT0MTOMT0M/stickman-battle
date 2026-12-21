@@ -9,7 +9,7 @@
 //!
 //! Le signe **(H)** marque un choix d'affichage que la spec ne tranche pas.
 
-use sb_sim::{ContenderView, PlatformView, RoundView, STEPS_PER_SECOND};
+use sb_sim::{ContenderAction, ContenderView, PlatformView, RoundView, STEPS_PER_SECOND};
 
 use crate::view::{Px, PxRect, units_to_px};
 
@@ -151,6 +151,62 @@ pub fn hud(round: &RoundView, contenders: &[ContenderView]) -> Hud {
         banner,
         banner_slot,
         ranking,
+    }
+}
+
+/// Numéro de pas du coup en cours : le premier pas où il touche (`Active`), puis le premier de
+/// sa récupération, 0 hors d'un coup. `Active` ne dure que 4 pas : un rollback peut le découvrir
+/// déjà passé, et le son part alors à la récupération au lieu d'être perdu. En ligne seulement :
+/// les deux numéros sont à moins de 9 pas, donc un seul son par coup (ADR 0011). Hors ligne
+/// (`online` faux), la règle de l'ADR 0006 jouerait les deux : seul `Active` compte.
+/// Les trois coups et la charge relâchée ont le même son provisoire (H).
+pub fn strike_signal(c: &ContenderView, online: bool) -> u32 {
+    match c.action {
+        ContenderAction::Active => c.action_since,
+        ContenderAction::Recovery if online => c.action_since,
+        _ => 0,
+    }
+}
+
+/// Le dernier recul du joueur `slot` vient-il seulement de parades ? Le simulateur le note alors
+/// comme une touche (`hit_at`), mais il n'a pas de son de touche : celui de la parade suffit.
+pub fn knocked_by_parry(contenders: &[ContenderView], slot: usize) -> bool {
+    let c = &contenders[slot];
+    c.hit_at != 0
+        && contenders
+            .iter()
+            .enumerate()
+            .filter(|&(author, _)| c.hit_by & (1 << author) != 0)
+            .all(|(_, author)| author.parried_at == c.hit_at)
+}
+
+/// Repère d'un événement de la manche qui n'a pas de numéro de pas dans la vue : il part une
+/// fois, quand le pas où il a été vu la première fois est confirmé (`due`). Une prédiction
+/// démentie l'efface avant : aucun son pour un événement annulé.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SettledMark {
+    /// Clé de l'événement en vue (0 : aucun), et pas où il a été vu en premier.
+    seen: (u32, u32),
+    /// Clé du dernier événement joué.
+    played: u32,
+}
+
+impl SettledMark {
+    /// `key` : ce qui distingue l'événement affiché (0 : aucun) ; `step` : pas affiché ;
+    /// `settled` : dernier pas qui ne changera plus.
+    pub fn due(&mut self, key: u32, step: u32, settled: u32) -> bool {
+        if key == 0 {
+            self.seen = (0, 0);
+            return false;
+        }
+        if self.seen.0 != key {
+            self.seen = (key, step);
+        }
+        if key == self.played || self.seen.1 > settled {
+            return false;
+        }
+        self.played = key;
+        true
     }
 }
 

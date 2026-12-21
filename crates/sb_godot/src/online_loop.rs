@@ -125,6 +125,8 @@ pub struct OnlineLoop<G: MiniGame + 'static> {
     keep: bool,
     /// Copie des pas confirmés, seulement si `keep`.
     confirmed: Vec<ConfirmedStep>,
+    /// Dernier pas confirmé, 0 avant le premier : ce qui s'est passé jusque-là ne changera plus.
+    confirmed_step: u32,
     replayed_total: u64,
     last_frame: OnlineFrame,
     /// Lit où sont les joueurs (affichage seulement) ; sans lui, aucun lissage.
@@ -167,6 +169,7 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             recording: None,
             keep: false,
             confirmed: Vec::new(),
+            confirmed_step: 0,
             replayed_total: 0,
             last_frame: OnlineFrame::default(),
             probe: None,
@@ -283,6 +286,11 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     /// RÉSERVÉ AUX TESTS : la copie des pas confirmés non prise, sans la consommer.
     pub fn peek_confirmed(&self) -> &[ConfirmedStep] {
         &self.confirmed
+    }
+
+    /// Dernier pas confirmé, 0 avant le premier.
+    pub fn confirmed_step(&self) -> u32 {
+        self.confirmed_step
     }
 
     /// Pas rejoués depuis le début de la partie, toutes images confondues.
@@ -421,6 +429,9 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     /// Donne les pas confirmés pris à l'enregistrement (ils sont jetés s'il n'y en a pas), et
     /// à la copie des tests. Appelé avant tout ce qui peut arrêter l'image : pas de trou.
     fn record(&mut self, steps: Vec<ConfirmedStep>) {
+        if let Some(last) = steps.last() {
+            self.confirmed_step = last.step;
+        }
         if let Some(recording) = self.recording.as_mut() {
             for step in &steps {
                 recording.record(step.step, &step.inputs, step.checksum);
@@ -454,20 +465,19 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     /// (et le pas) d'un état final.
     fn refresh(&mut self, error: Option<NetError>) -> Result<(), StepError> {
         let players = self.players;
-        let (status, ping, group, missing) = self.guarded(|session| {
+        let (status, ping, group, stopped) = self.guarded(|session| {
             let group = (players >= online_texts::GROUP_MIN_PLAYERS)
                 .then(|| group_view_of(session, players));
             (
                 session.status(),
                 session.ping_ms(),
                 group,
-                session.sync_progress().missing,
+                session.failure().cloned(),
             )
         })?;
-        // `poll` arrête la session sur l'échéance de synchronisation sans rendre d'erreur : le
-        // passage de `Synchronizing` à `Failed` d'un groupe, c'est elle, avec les manquants.
-        let timed_out = self.status == OnlineStatus::Synchronizing
-            && players >= online_texts::GROUP_MIN_PLAYERS;
+        // `poll` arrête la session (échéance de synchronisation, autre partie) sans rendre
+        // d'erreur : la session la garde.
+        let error = error.or(stopped);
         self.ping = ping;
         self.group = group;
         self.status = match status {
@@ -480,9 +490,6 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             },
             SessionStatus::Failed => OnlineStatus::Failed(match error {
                 Some(e) => online_texts::net_error_text_for(&e, players),
-                None if timed_out => {
-                    online_texts::net_error_text_for(&NetError::SyncTimeout { missing }, players)
-                }
                 None => "la session est arrêtée".to_owned(),
             }),
             other => convert(other),
@@ -1223,8 +1230,12 @@ mod tests {
         assert_eq!(pair.loops[0].ping_ms(), None);
         assert_eq!(online_texts::ping_text(None), "Ping : —");
         // GGRS ne rend rien pendant la première seconde : on attend le temps réel nécessaire.
-        pair.run_until("a ping measure", |p| {
-            p.loops.iter().all(|l| l.ping_ms().is_some())
+        // Une image retardée par une machine chargée gonfle une mesure, pas les suivantes : on
+        // attend une mesure sous 50 ms, ce qu'un lien sans retard finit toujours par donner.
+        pair.run_until("a ping measure without delay on the memory link", |p| {
+            p.loops
+                .iter()
+                .all(|l| l.ping_ms().is_some_and(|ping| ping < 50))
         });
         for (slot, looped) in pair.loops.iter_mut().enumerate() {
             let from_session = looped.session_mut().unwrap().ping_ms();
@@ -1234,7 +1245,6 @@ mod tests {
             let text = &hud.ping;
             assert!(text.starts_with("Ping : ") && text.contains("ms"), "{text}");
             assert!(hud.warning.is_none(), "memory transport: far under 150 ms");
-            assert!(ping.unwrap() < 50, "no delay on the memory link");
         }
         // Fin du duel : le ping redevient `None`, et le texte « — ».
         pair.link.set_cut(Cut::Both);

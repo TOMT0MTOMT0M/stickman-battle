@@ -1,12 +1,14 @@
 extends SceneTree
 ## Tâche 20 (spec 006, critères 35 et 37). Un seul processus Godot, trois hôtes (trois SimDisplay)
-## reliés par UDP sur 127.0.0.1, le bac à sable comme jeu, avec des entrées différentes.
+## reliés par UDP sur 127.0.0.1, à Last Stand, avec des entrées différentes.
 ##
 ## 1. Arguments : un argument manquant ou invalide, une liste qui ne colle pas avec `--local`, une
 ##    adresse hors de la boucle locale, un port pris donnent un message et laissent le jeu local,
 ##    sans partie à moitié lancée (par main.gd, comme à la ligne de commande).
 ## 2. Groupe à 3 : synchronisation (texte « n sur 2 prêts », ping « — »), puis TARGET_STEPS pas
 ##    confirmés sur les trois hôtes avec la même somme à chaque pas, un ping par pair.
+## 3. Deux hôtes qui ne lancent pas le même jeu (`--room-game`) : refus des deux côtés pendant la
+##    poignée de main, texte clair, aucun pas joué.
 ##
 ## Borné par un nombre d'images (MAX_FRAMES), jamais par une durée : la poignée de main a besoin
 ## de temps réel (renvois de GGRS), on le laisse passer par une courte pause par image tant que la
@@ -99,6 +101,10 @@ func _sums(sim: SimDisplay) -> Dictionary:
 func _run() -> void:
 	await _run_arguments()
 	await _run_room()
+	await _run_two_games()
+	# Le temps de libérer les scènes et leurs sons : pas d'avertissement de fuite à la sortie.
+	for i in 30:
+		await process_frame
 	_finish()
 
 
@@ -120,6 +126,7 @@ func _run_arguments() -> void:
 		["the same address twice", ["--room=udp", "--slot=0", "--local=" + addrs[0], "--peers=%s,%s" % [addrs[0], addrs[0]]]],
 		["port 0", ["--room=udp", "--slot=0", "--local=127.0.0.1:0", "--peers=127.0.0.1:0,%s" % addrs[1]]],
 		["off the loopback", ["--room=udp", "--slot=0", "--local=" + addrs[0], "--peers=%s,192.168.1.9:%d" % [addrs[0], ports[1]]]],
+		["unknown game", ["--room=udp", "--slot=0", "--local=" + addrs[0], "--peers=" + peers, "--room-game=sabre"]],
 		["unknown mode", ["--room=carrier-pigeon"]],
 		["valueless", ["--room"]],
 		["steam without the feature or with a bad list", ["--room=steam", "--ids=1,2,3"]],
@@ -186,7 +193,7 @@ func _run_room() -> void:
 		var sim := hosts[slot]
 		sim.test_keep_confirmed()
 		_check(sim.online_local_slot() == slot, "host %d has its slot" % slot)
-		_check(sim.player_count() == PLAYERS and sim.game_id() == 0, "host %d plays the sandbox with 3 players" % slot)
+		_check(sim.player_count() == PLAYERS and sim.game_id() == 2, "host %d plays Last Stand with 3 players" % slot)
 		var hud := sim.online_hud()
 		_check(hud.get("online", false) and hud["ping"] == "Ping max : —" and not hud["ping_warning"],
 				"no ping before a measure: %s" % hud.get("ping", "?"))
@@ -258,3 +265,45 @@ func _run_room() -> void:
 	# finir entre deux lectures) : il est seulement signalé, jamais exigé.
 	print("partial synchronization text seen: ", seen_partial)
 	main_a.queue_free()
+
+
+## J1 lance Last Stand, J2 le bac à sable : chacun apprend que l'autre joue à autre chose.
+func _run_two_games() -> void:
+	var main := await _new_main()
+	var other := SimDisplay.new()
+	var launched := false
+	for attempt in 3:
+		var addrs := _addresses(_free_ports(2))
+		var peers := ",".join(addrs)
+		other = SimDisplay.new()
+		launched = other.start_room_udp("1", addrs[1], peers, "sandbox")["ok"] \
+				and main._start_room_from_arguments(PackedStringArray(["--room=udp", "--slot=0",
+						"--local=" + addrs[0], "--peers=" + peers]))
+		if launched:
+			break
+	_check(launched and main._sim.game_id() == 2 and other.game_id() == 0, "two hosts, two games")
+	# Le relevé s'écrit à l'arrêt : dans un dossier à ce test, jamais dans celui du joueur.
+	var dir := ProjectSettings.globalize_path("user://room_udp_two_games_%d" % OS.get_process_id())
+	main._sim.configure_report(dir, "")
+	other.configure_report(dir, "")
+	for frame in MAX_FRAMES:
+		# Un hôte arrêté n'avance plus : une ligne d'erreur chacun (godot-smoke.sh en attend deux).
+		if main._sim.online_status() != "failed":
+			main._process(STEP)
+		if other.online_status() != "failed":
+			other.update(STEP, null)
+		await process_frame
+		if main._sim.online_status() == "failed" and other.online_status() == "failed":
+			break
+		OS.delay_msec(1)
+	for entry in [[main._sim, "J2 joue au bac à sable, vous jouez à Last Stand."],
+			[other, "J1 joue à Last Stand, vous jouez au bac à sable."]]:
+		var sim: SimDisplay = entry[0]
+		_check(sim.online_status() == "failed" and entry[1] in sim.failure_message(),
+				"the refusal is clear: %s" % sim.failure_message())
+		_check(sim.online_confirmed_steps() == 0 and sim.step_count() == 0, "no step was played")
+	var reports := DirAccess.get_files_at(dir) if DirAccess.dir_exists_absolute(dir) else PackedStringArray()
+	for name in reports:
+		DirAccess.remove_absolute(dir + "/" + name)
+	DirAccess.remove_absolute(dir)
+	main.queue_free()
