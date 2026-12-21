@@ -75,7 +75,9 @@ var screen_size_override := Vector2i.ZERO
 var window_size_override := Vector2i.ZERO
 
 ## Liaisons par périphérique (Touches.KEYBOARD, Touches.GAMEPAD) : toujours complètes.
-var _bindings := {}
+## Remplies dès la déclaration : une scène peut les lire avant le `_ready` de cet autoload
+## (tests lancés par `--script`).
+var _bindings := {"keyboard": Touches.defaults("keyboard"), "gamepad": Touches.defaults("gamepad")}
 var _move := Touches.DEFAULT_MOVE
 var _dead_zone := Touches.DEAD_ZONE_DEFAULT
 ## Ce qui est affiché et appliqué.
