@@ -49,6 +49,7 @@ func _new_sabre() -> void:
 	_main._after_new_game()
 	for key in _main._sounds.played:
 		_main._sounds.played[key] = 0
+	_main._sounds.announcements.clear()
 	for counter in ["_jump_sounds_played", "_landing_sounds_played", "_dash_sounds_played",
 			"_elimination_sounds_played", "_round_end_sounds_played", "_round_start_sounds_played",
 			"_hit_sounds_played", "_parry_sounds_played"]:
@@ -68,6 +69,8 @@ func _run() -> void:
 	_buses()
 	_routing()
 	_voices()
+	_burst()
+	_announcer_queue()
 	await _movement()
 	await _sabre_actions()
 	await _announcer_and_match()
@@ -102,9 +105,20 @@ func _buses() -> void:
 	var compressor: AudioEffectCompressor = null
 	var music_bus := AudioServer.get_bus_index(&"Musique")
 	for i in AudioServer.get_bus_effect_count(music_bus):
-		if AudioServer.get_bus_effect(music_bus, i) is AudioEffectCompressor:
-			compressor = AudioServer.get_bus_effect(music_bus, i)
+		var effect := AudioServer.get_bus_effect(music_bus, i)
+		if effect is AudioEffectCompressor and effect.sidechain == &"Effets":
+			compressor = effect
 	_check(compressor != null, "Musique: a compressor")
+	# The music also steps back under the announcer: a second compressor keyed on that bus.
+	var under_voice: AudioEffectCompressor = null
+	for i in AudioServer.get_bus_effect_count(music_bus):
+		var effect := AudioServer.get_bus_effect(music_bus, i)
+		if effect is AudioEffectCompressor and effect.sidechain == &"Annonceur":
+			under_voice = effect
+	_check(under_voice != null, "Musique: a compressor keyed on the announcer bus")
+	if under_voice != null:
+		var cut := (-1.0 - under_voice.threshold) * (1.0 - 1.0 / under_voice.ratio)
+		_check(cut > 0.0 and cut <= 4.0, "the voice takes at most 4 dB off the music: %s" % cut)
 	if compressor != null:
 		_check(compressor.sidechain == &"Effets", "sidechain on the effects bus")
 		_check(compressor.ratio >= 2.0 and compressor.ratio <= 3.0, "ratio 2 to 3: %s" % compressor.ratio)
@@ -134,9 +148,9 @@ func _routing() -> void:
 		var player: AudioStreamPlayer = _main._sounds.get_node("Sound_%s" % name)
 		_check(player.max_polyphony >= 8 and player.bus == &"Effets" and player.stream != null,
 				"%s: 8 at once, effects bus, loaded" % name)
-	for key in GameSounds.VOICES:
-		var voice: AudioStreamPlayer = _main._sounds.get_node("Voice_%s" % key)
-		_check(voice.bus == &"Annonceur", "voice %s is on the announcer bus" % key)
+	for i in 2:
+		var voice: AudioStreamPlayer = _main._sounds.get_node("Voice_%d" % i)
+		_check(voice.bus == &"Annonceur", "announcer player %d is on the announcer bus" % i)
 	# The footsteps vary (3 files, pitch +-5 %), the combat sounds never do.
 	var steps: AudioStreamRandomizer = _main._sounds.get_node("Sound_pas").stream
 	_check(steps.streams_count == 3 and is_equal_approx(steps.random_pitch, 1.05), "3 footsteps, +-5 %")
@@ -308,13 +322,17 @@ func _announcer_and_match() -> void:
 	var rounds: int = _main._round_start_sounds_played
 	_check(rounds >= 2, "at least 2 rounds: %d" % rounds)
 	print("match: %d rounds, %d K.O., %d touches" % [rounds, _played("voice:ko"), _main._hit_sounds_played])
-	_check(_played("voice:prets") == rounds, "Ready? before each round: %d for %d" % [_played("voice:prets"), rounds])
+	_check(_played("voice:prets") == 1, "Ready? only at the first round: %d" % _played("voice:prets"))
 	_check(_played("voice:ko") == rounds and _main._elimination_sounds_played == rounds,
 			"K.O. and the ding with each winning touch: %d, %d for %d" % [_played("voice:ko"),
 			_main._elimination_sounds_played, rounds])
 	_check(_main._round_end_sounds_played == rounds - 1, "the last round end is the victory: %d" % _main._round_end_sounds_played)
 	_check(_played("victoire") == 1 and _played("voice:victoire") == 1, "one victory, in sound and voice")
 	_check(_played("voice:mort_subite") == 0, "no sudden death")
+	var log: Array[Dictionary] = _main._sounds.announcements
+	_no_overlap(log)
+	_check(log[-1]["key"] == &"victoire" and log[-2]["key"] == &"ko" and log[-1]["start"] >= log[-2]["end"] - 0.001,
+			"Victory! waits for the end of K.O.")
 	_check(_main._hit_sounds_played >= 3, "touches were heard: %d" % _main._hit_sounds_played)
 	# In English and Spanish too.
 	for lang in ["en", "es"]:
@@ -331,6 +349,7 @@ func _announcer_and_match() -> void:
 	_check(_played("voice:mort_subite") == 1, "Sudden death! announced once: %d" % _played("voice:mort_subite"))
 	await _frames(100)
 	_check(_played("voice:mort_subite") == 1, "still once")
+	_no_overlap(_main._sounds.announcements)
 
 
 # --- musique ---
@@ -358,6 +377,76 @@ func _music_and_tension() -> void:
 	_check(_phase() == 2, "the next round (neutral phase)")
 	_check(_music.current == &"combat", "the next round: the combat loop again (%s)" % _music.current)
 	_check(_music.starts == starts_before + 2, "one more start for the way back")
+	# A match decided in sudden death: the match is over, no tension left.
+	_music.match_update(0, true, 0)
+	_check(_music.current == &"tension", "sudden death: tension")
+	_music.match_update(0, true, 3)
+	_check(_music.current == &"combat", "the match is over (Over): back to the combat loop, no tension")
+	_music.match_update(0, true, 0)
+	_check(_music.current == &"tension", "sudden death again: tension")
+
+
+## 8 jumps in the same frame: one launch, raised by min(3, 10 log10 n) dB, not 8 added in phase.
+func _burst() -> void:
+	_check(is_equal_approx(GameSounds.burst_boost_db(1), 0.0), "one instance: no boost")
+	_check(is_equal_approx(GameSounds.burst_boost_db(2), 3.0) and is_equal_approx(GameSounds.burst_boost_db(8), 3.0),
+			"2 and 8 instances: +3 dB")
+	_main.launches.clear()
+	_main._fire_all({&"saut": 8, &"touche": 2, &"parade": 1})
+	_check(_main.launches[&"saut"] == 1 and is_equal_approx(_main.last_boost_db[&"saut"], 3.0),
+			"8 jumps in one frame: one launch at +3 dB")
+	_check(is_equal_approx(_main._jump_player.volume_db, 3.0), "the player is raised by 3 dB")
+	_check(_main.launches[&"touche"] == 1 and _main.launches[&"parade"] == 1, "one launch each")
+	_check(is_equal_approx(_main._parry_player.volume_db, 0.0), "a single event is not raised")
+	var launches_before: int = _main._sounds.launches[&"pas"]
+	_main._fire_all({&"pas": 8, &"coup": 8, &"choc": 1})
+	_check(_main._sounds.launches[&"pas"] == launches_before + 1, "8 footsteps in one frame: one launch")
+	_check(is_equal_approx(_main._sounds.get_node("Sound_pas").volume_db, -4.0 + 3.0), "footsteps: -4 dB base, +3 dB")
+	_check(is_equal_approx(_main._sounds.get_node("Sound_coup").volume_db, 3.0), "8 strokes: +3 dB")
+	_check(is_equal_approx(_main._sounds.get_node("Sound_choc").volume_db, 0.0), "one clash: no boost")
+	_check(_main._sounds.played[&"coup"] >= 8, "all 8 events are counted")
+	# The next frame with one event goes back to the base level.
+	_main._fire_all({&"saut": 1})
+	_check(is_equal_approx(_main._jump_player.volume_db, 0.0), "the boost does not stick")
+	_new_sabre()
+
+
+## Two announcements never play at once, except during the 30 ms fade of one that "Go!" cuts.
+func _no_overlap(log: Array[Dictionary]) -> void:
+	for i in range(1, log.size()):
+		var before := log[i - 1]
+		var after := log[i]
+		var overlap: float = before["end"] - after["start"]
+		var allowed: float = GameSounds.CUT_FADE_S + 0.001 if after["key"] == &"partez" else 0.001
+		_check(overlap <= allowed, "%s then %s overlap by %s s" % [before["key"], after["key"], overlap])
+
+
+func _announcer_queue() -> void:
+	var voice: Node = _main._sounds
+	voice.reset_announcer()
+	voice.announcements.clear()
+	voice.speak(&"ko")
+	voice.advance(0.1)
+	voice.speak(&"victoire")
+	voice.speak(&"mort_subite")  # the newest waiting one replaces the older one
+	voice.advance(0.1)
+	_check(voice.announcements.size() == 1, "the others wait for the end of K.O.")
+	voice.advance(1.0)
+	_check(voice.announcements.size() == 2 and voice.announcements[1]["key"] == &"mort_subite",
+			"then the most recent one plays, the older one is dropped")
+	voice.advance(0.1)
+	voice.speak(&"partez")  # always on time, cuts the one in progress
+	_check(voice.announcements.size() == 3 and voice.announcements[2]["key"] == &"partez", "Go! plays at once")
+	_check(is_equal_approx(voice.announcements[1]["end"] - voice.announcements[2]["start"], GameSounds.CUT_FADE_S),
+			"the cut announcement fades out in 30 ms")
+	voice.advance(3.0)
+	_check(voice.announcements.size() == 3, "nothing is left waiting after Go!")
+	voice.speak(&"victoire")
+	voice.advance(0.01)
+	voice.speak(&"ko")
+	voice.advance(2.0)
+	_check(voice.announcements.size() == 5 and voice.announcements[4]["key"] == &"ko", "an idle announcer starts at once")
+	_no_overlap(voice.announcements)
 
 
 func _menu_music() -> void:

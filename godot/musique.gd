@@ -26,6 +26,7 @@ const SILENT_DB := -60.0
 ## `MatchPhase` du pont : seuls le combat et l'arrêt sur image comptent pour la tension.
 const PHASE_FIGHTING := 0
 const PHASE_HIT_STOP := 1
+const PHASE_OVER := 3
 
 ## Piste en cours (&"menu", &"combat", &"tension", ou &"" avant la première).
 var current: StringName = &""
@@ -92,11 +93,14 @@ func play_track(track: StringName, fade := FADE_S) -> void:
 
 
 ## La vue du match, à chaque image de la partie : tension quand il reste 600 pas ou moins à la
-## manche (en combat ou arrêt sur image) ou en mort subite, combat sinon (la manche suivante
-## aussi). Hors du Sabre (pas de manche), la scène ne l'appelle pas : la piste de combat reste.
+## manche (en combat ou arrêt sur image) ou en mort subite, combat sinon (la phase `Over` aussi,
+## la manche suivante comprise). Hors du Sabre (pas de manche), la scène ne l'appelle pas : la piste de combat reste.
 func match_update(round_steps_left: int, sudden_death: bool, phase: int) -> void:
 	var fighting := phase == PHASE_FIGHTING or phase == PHASE_HIT_STOP
-	if sudden_death or (fighting and round_steps_left <= TENSION_STEPS):
+	# Le match est fini : la mort subite qui vient de s'y décider ne laisse pas la tension.
+	if phase == PHASE_OVER:
+		play_track(&"combat", FADE_S)
+	elif sudden_death or (fighting and round_steps_left <= TENSION_STEPS):
 		play_track(&"tension", TENSION_FADE_S)
 	else:
 		play_track(&"combat", FADE_S)

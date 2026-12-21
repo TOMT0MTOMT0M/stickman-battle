@@ -85,6 +85,11 @@ var _round_start_player := AudioStreamPlayer.new()
 ## Sons du sabre, du mouvement et annonceur de la spec 012 (game_sounds.gd) : coup, parade ratée,
 ## choc, étourdi, double saut, glissade, saut mural, pas, victoire et voix.
 var _sounds := GameSounds.new()
+## Les lecteurs de ce script, par nom de son (`_route_players`), et ce que `_fire` en a fait :
+## nombre de lancements réels et dernière montée de niveau en dB, par son (lus par les tests).
+var _owned := {}
+var launches := {}
+var last_boost_db := {}
 ## Nombre de sons de mouvement, d'élimination, de fin de manche et de départ lancés (lus par les
 ## tests). Un ding et un son d'élimination partent ensemble : un seul compte.
 var _jump_sounds_played := 0
@@ -488,6 +493,7 @@ func _start_game(arena: int) -> void:
 ## Après une partie neuve décidée par le pont (F2, F4) : arène du bac à sable, cadre, solides,
 ## caméra. `_arena` ne suit que le bac à sable (0 arène de test, 1 piste).
 func _after_new_game() -> void:
+	_sounds.reset_announcer()
 	_arena = _sim.sandbox_arena()
 	_read_arena()
 	_update_camera()
@@ -523,6 +529,7 @@ func _process(delta: float) -> void:
 	if not _sim.update(delta, _reader):
 		_stop_on_crash()
 		return
+	_sounds.advance(delta)
 	# Début ou fin d'une relecture : une autre arène peut être affichée.
 	if _sim.view_epoch() != _view_epoch:
 		_read_arena()
@@ -532,67 +539,70 @@ func _process(delta: float) -> void:
 	_banner_label.text = _sim.playback_banner()
 	_banner_label.visible = not _banner_label.text.is_empty()
 	var eliminated := false
-	var clashed := false
+	# Événements de cette image, par son : plusieurs joueurs au même pas ne lancent qu'un son,
+	# monté de min(3, 10 log10 n) dB (`_fire_all`).
+	var counts := {}
 	for slot in _sim.player_count():
 		if _sim.take_dash_refused_sound(slot):
 			_refusal_sounds_played += 1
-			_sound_player.play()
+			_count(counts, &"refus")
 		# Touche et parade : le pont applique la même règle (une fois par événement, ADR 0011).
 		if _sim.take_hit_sound(slot):
 			_hit_sounds_played += 1
-			_hit_player.play()
+			_count(counts, &"touche")
 		if _sim.take_parry_sound(slot):
 			_parry_sounds_played += 1
-			_parry_player.play()
+			_count(counts, &"parade")
 		# Mouvement : même règle, un son par saut, atterrissage ou dash réel (ADR 0011).
 		if _sim.take_jump_sound(slot):
 			_jump_sounds_played += 1
-			_jump_player.play()
+			_count(counts, &"saut")
 		if _sim.take_landing_sound(slot):
 			_landing_sounds_played += 1
-			_landing_player.play()
+			_count(counts, &"atterrissage")
 		if _sim.take_dash_sound(slot):
 			_dash_sounds_played += 1
-			_dash_player.play()
+			_count(counts, &"dash")
 		if _sim.take_double_jump_sound(slot):
-			_sounds.play(&"double_saut")
+			_count(counts, &"double_saut")
 		if _sim.take_wall_jump_sound(slot):
-			_sounds.play(&"saut_mural")
+			_count(counts, &"saut_mural")
 		if _sim.take_slide_sound(slot):
-			_sounds.play(&"glissade")
+			_count(counts, &"glissade")
 		if _sim.take_footstep_sound(slot):
-			_sounds.play(&"pas")
+			_count(counts, &"pas")
 		# Sabre : un son au début du coup, d'une parade dans le vide, d'un étourdissement. Le choc
 		# est vu par les deux combattants : un seul son pour la paire.
 		if _sim.take_attack_sound(slot):
-			_sounds.play(&"coup")
+			_count(counts, &"coup")
 		if _sim.take_parry_missed_sound(slot):
-			_sounds.play(&"parade_ratee")
+			_count(counts, &"parade_ratee")
 		if _sim.take_stunned_sound(slot):
-			_sounds.play(&"etourdi")
+			_count(counts, &"etourdi")
 		if _sim.take_clash_sound(slot):
-			clashed = true
+			counts[&"choc"] = 1
 		# Touche qui gagne la manche : le ding et l'élimination partent avec le son de touche,
 		# une seule fois même si les deux combattants sont éliminés au même pas.
 		if _sim.take_elimination_sound(slot):
 			eliminated = true
-	if clashed:
-		_sounds.play(&"choc")
 	if eliminated:
 		_elimination_sounds_played += 1
-		_ding_player.play()
-		_elimination_player.play()
+		counts[&"ding"] = 1
+		counts[&"elimination"] = 1
+	_fire_all(counts)
+	if eliminated:
 		_sounds.speak(&"ko")
 	var match_sounds := _sim.take_match_sounds()
 	# Le match fini a sa victoire : elle remplace le son de fin de manche, qui tombe au même pas.
 	if match_sounds.get("round_end", false) and not match_sounds.get("over", false):
 		_round_end_sounds_played += 1
-		_round_end_player.play()
-	if match_sounds.get("ready", false):
+		_fire(&"fin_de_manche", 1)
+	# « Prêts ? » seulement à la première manche : aux suivantes, le K.O. occupe déjà le temps.
+	if match_sounds.get("ready", false) and _sim.match_view().get("round", 1) <= 1:
 		_sounds.speak(&"prets")
 	if match_sounds.get("round_start", false):
 		_round_start_sounds_played += 1
-		_round_start_player.play()
+		_fire(&"depart", 1)
 		_sounds.speak(&"partez")
 	if match_sounds.get("sudden_death", false):
 		_sounds.speak(&"mort_subite")
@@ -777,6 +787,10 @@ func _randomized(paths: Array) -> AudioStreamRandomizer:
 ## Effets ; au moins 4 sons à la fois sur la touche et la parade, 8 sur le mouvement. Aucun ne
 ## dépend du temps du moteur : ni pause, ni hauteur changée.
 func _route_players() -> void:
+	_owned = {&"refus": _sound_player, &"touche": _hit_player, &"parade": _parry_player,
+			&"saut": _jump_player, &"atterrissage": _landing_player, &"dash": _dash_player,
+			&"ding": _ding_player, &"elimination": _elimination_player,
+			&"fin_de_manche": _round_end_player, &"depart": _round_start_player}
 	for player: AudioStreamPlayer in [_sound_player, _hit_player, _parry_player, _jump_player,
 			_landing_player, _dash_player, _ding_player, _elimination_player, _round_end_player,
 			_round_start_player]:
@@ -801,3 +815,26 @@ func _update_music() -> void:
 	var m := _sim.match_view()
 	if not m.is_empty():
 		music.match_update(m["round_steps_left"], m["sudden_death"], m["phase"])
+
+
+func _count(counts: Dictionary, key: StringName) -> void:
+	counts[key] = counts.get(key, 0) + 1
+
+
+## Lance chaque son de `counts` (nom -> nombre d'événements de l'image) : un seul lancement par
+## son, quel que soit le nombre de joueurs (8 sauts au même pas), monté de min(3, 10 log10 n) dB.
+func _fire_all(counts: Dictionary) -> void:
+	for key in counts:
+		_fire(key, counts[key])
+
+
+func _fire(key: StringName, count: int) -> void:
+	if _owned.has(key):
+		var player: AudioStreamPlayer = _owned[key]
+		var boost := GameSounds.burst_boost_db(count)
+		launches[key] = launches.get(key, 0) + 1
+		last_boost_db[key] = boost
+		player.volume_db = boost
+		player.play()
+	else:
+		_sounds.play(key, count)

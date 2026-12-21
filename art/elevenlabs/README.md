@@ -109,7 +109,12 @@ La langue de l'annonceur est `TranslationServer.get_locale()` (fr, en ou es, ang
 
 ### Bus (`godot/default_bus_layout.tres`)
 
-`Master` (limiteur dur à -0,5 dB, filet de sécurité qui n'agit que si 8 joueurs déclenchent tout en même temps), puis `Musique`, `Effets` et `Annonceur` dessous. `Musique` porte un compresseur en sidechain sur `Effets` (ratio 2,5, attaque 0,5 ms, relâchement 150 ms, seuil -6 dB : 3 dB de réduction au plus pour un pic de combat à -1 dB), pour que la musique s'efface sous les coups. Les curseurs de volume (spec 008, n° 67) agiront sur ces bus.
+`Master` (limiteur dur à -0,5 dB, filet de sécurité qui n'agit que si 8 joueurs déclenchent tout en même temps), puis `Musique`, `Effets` et `Annonceur` dessous. `Musique` porte un compresseur en sidechain sur `Effets` (ratio 2,5, attaque 0,5 ms, relâchement 150 ms, seuil -6 dB : 3 dB de réduction au plus pour un pic de combat à -1 dB), pour que la musique s'efface sous les coups. Un second compresseur de `Musique`, en sidechain sur `Annonceur` (ratio 2,5, seuil -6 dB, relâchement 250 ms), baisse la musique d'environ 3 dB sous les annonces. Les curseurs de volume (spec 008, n° 67) agiront sur ces bus.
+
+### Annonceur et sons simultanés
+
+- Un seul canal d'annonceur avec une file d'une place : « Partez ! » part toujours à l'heure et fond l'annonce en cours en 30 ms ; les autres attendent la fin de la précédente, la plus récente remplaçant celle qui attend. « Prêts ? » n'est dit qu'à la première manche. « Victoire ! » attend la fin du K.O.
+- Plusieurs joueurs qui déclenchent le même son dans la même image (8 sauts) : un seul lancement, monté de min(3, 10·log10 n) dB, au lieu de n instances additionnées en phase.
 
 ### Timing
 
