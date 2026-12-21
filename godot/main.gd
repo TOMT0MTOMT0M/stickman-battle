@@ -107,6 +107,11 @@ var _sabre_hud: Node2D
 var _online_hud: Node2D
 ## Vitesse horizontale du joueur 0 en px/s, en haut à gauche (F3). Outil de mise au point.
 var _speed_label := Label.new()
+## FPS affichés en bas à droite si l'option du même nom est active (reglages.gd). Gris
+## d'interface, comme F3 : ni danger, ni objectif.
+var _stats_label := Label.new()
+## Instant (ms) de la dernière mise à jour du texte : quatre fois par seconde, pour qu'il se lise.
+var _stats_at_ms := 0
 ## Message de F5 (chemin du fichier, ou pourquoi rien n'est écrit), en bas à gauche. Gris
 ## d'interface, comme F3 : ni danger, ni objectif.
 var _notice_label := Label.new()
@@ -187,7 +192,7 @@ func _ready() -> void:
 		# ici : sans ce `free`, Godot signale des objets perdus à la sortie.
 		for orphan in [_sound_player, _hit_player, _parry_player, _jump_player, _landing_player,
 				_dash_player, _ding_player, _elimination_player, _round_end_player,
-				_round_start_player, _sounds, _speed_label, _notice_label,
+				_round_start_player, _sounds, _speed_label, _stats_label, _notice_label,
 				_kit_label, _banner_label, _steam_label]:
 			orphan.free()
 		get_tree().change_scene_to_file.call_deferred("res://menus/menu_root.tscn")
@@ -217,6 +222,13 @@ func _ready() -> void:
 	_speed_label.add_theme_font_size_override("font_size", 36)
 	_speed_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_speed_label)
+	_stats_label.visible = false
+	_stats_label.position = Vector2(32, 1022)
+	_stats_label.custom_minimum_size = Vector2(1856, 0)
+	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_stats_label.add_theme_font_size_override("font_size", 26)
+	_stats_label.add_theme_color_override("font_color", BODY_BOX)
+	hud.add_child(_stats_label)
 	_notice_label.visible = false
 	_notice_label.position = Vector2(32, 940)
 	_notice_label.custom_minimum_size = Vector2(1856, 0)
@@ -521,6 +533,7 @@ func _process(delta: float) -> void:
 	if _quit_after_reached():
 		get_tree().quit()
 		return
+	_update_stats()
 	if _notice_label.visible and Time.get_ticks_msec() >= _notice_until_ms:
 		_notice_label.visible = false
 	if _kit_label.visible and Time.get_ticks_msec() >= _kit_until_ms:
@@ -676,10 +689,29 @@ func _input(event: InputEvent) -> void:
 		elif event.physical_keycode == KEY_F7:
 			_next_anim_kit()
 		elif event.physical_keycode == KEY_F11:
-			# Plein écran fenêtré (réglage de project.godot) ou fenêtre.
-			var window := get_window()
-			var full := window.mode == Window.MODE_FULLSCREEN
-			window.mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
+			# Plein écran fenêtré (réglage de project.godot) ou fenêtre. L'option « plein écran »
+			# des réglages suit, et s'enregistre : une seule vérité (spec 008, tâche 18).
+			var settings := get_node_or_null(^"/root/Reglages")
+			if settings != null:
+				settings.toggle_fullscreen()
+			else:
+				var window := get_window()
+				var full := window.mode == Window.MODE_FULLSCREEN
+				window.mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
+
+
+## Option « afficher les FPS » (reglages.gd) : le nombre d'images par seconde, en bas à droite.
+## Affichage seulement, la simulation ne le lit pas.
+func _update_stats() -> void:
+	var settings := get_node_or_null(^"/root/Reglages")
+	var wanted: bool = settings != null and settings.get_value(&"show_fps")
+	_stats_label.visible = wanted
+	if not wanted:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _stats_at_ms >= 250:
+		_stats_at_ms = now
+		_stats_label.text = "%d FPS" % roundi(Engine.get_frames_per_second())
 
 
 ## F5 : le pont écrit la partie en cours, depuis son début, dans le dossier des replays (toute la

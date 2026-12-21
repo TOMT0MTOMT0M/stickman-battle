@@ -510,3 +510,28 @@ Hugo a répondu aux 44 questions du PDF « Questions pour Hugo, deuxième série
 - **Budget** (n° 41) : 30 € au plus pour les sons et la musique, ressources gratuites pour l'instant. Les sons provisoires ElevenLabs (plan gratuit, PR 112) restent à régénérer avant Steam.
 - **Relecture** (n° 43 et 44) : Hugo relit seulement les règles des jeux, pas le code ; voir la section « Comment Hugo relit » de `docs/a-relire-hugo.md`.
 - **Trous restants** : écrits comme questions ouvertes dans les specs 006 (mort subite : plafond, cumul avec la charge ; bandes des coups haut et bas ; cadre exact), 007 (gris et couronne, temps du créateur), 008 (couleurs des modes daltoniens, convertisseur de sensibilité, majorité de la revanche) et 009 (murs : poussée d'un joueur, opacité de l'invincibilité).
+
+## 21 décembre 2026 : options Son et Image (spec 008, tâche 18, première tranche)
+
+L'entrée OPTIONS du menu principal et du menu de partie ouvre une liste de rubriques : SON, IMAGE, RÉINITIALISER. Contenu décidé par Hugo (réponses 57 et 67) ; tout s'applique tout de suite. Ce qui n'est pas dans cette tranche (touches, sensibilité, zone morte, daltonisme, lisibilité, sons d'alerte renforcés) n'est pas affiché.
+
+- **Réglages** : l'autoload `godot/reglages.gd` (`Reglages`) lit `user://settings.cfg` (`ConfigFile`) au démarrage, avec ou sans menus. Fichier absent, abîmé ou valeur hors bornes ou d'un autre type : valeur par défaut, valeur par valeur, sans plantage. Valeurs par défaut = le jeu d'avant : volumes à 100 % (0 dB), plein écran, synchronisation verticale, pas de limite, FPS cachés, ping affiché. En `--headless` : rien ne s'écrit, rien ne touche la fenêtre.
+- **Son** : quatre volumes de 0 à 100 % par pas de 10 sur `Master`, `Musique`, `Effets`, `Annonceur`. À 0 le bus est coupé (`mute`), à 100 il est à 0 dB. Un changement du volume des effets rejoue le son `menu_deplacement` existant au nouveau niveau ; aucun son créé.
+- **Image** : plein écran, résolution, synchronisation verticale, limite de FPS (30, 60, 120, 144, 240, sans limite), affichage des FPS, affichage du ping.
+- **Simulation** : la limite de FPS ne change pas la vitesse du jeu. Le test `the_simulation_runs_at_60_steps_a_second_whatever_the_frame_rate` (`crates/sb_godot/src/host.rs`) donne 60 pas par seconde à 30, 60, 144 et 240 images par seconde.
+- **Fichiers** : écrans `godot/menus/screens/options_*.tscn`, ligne `godot/menus/menu_option_row.gd`, page `godot/menus/options_page.gd`, test `godot/tests/menu_options_test.gd` (jamais le vrai fichier : `use_test_path`).
+
+Choix que la spec ne tranche pas (H) :
+
+1. **(H) Trois écrans** : une liste de rubriques (SON, IMAGE, RÉINITIALISER) puis une page par rubrique, plutôt qu'une seule page à onglets. Retour revient sur la rubrique ouverte, puis sur OPTIONS.
+2. **(H) Réinitialiser** : un bouton sur la liste des rubriques, qui remet Son et Image ensemble, sans confirmation (tout se refait en quelques touches). Il affiche une ligne de confirmation.
+3. **(H) Pas de 10 %** pour les volumes ; les volumes s'arrêtent à 0 et à 100 (ils ne bouclent pas), les listes de choix (taille, limite de FPS) bouclent.
+4. **(H) « La liste boucle »** : entre les lignes, le bord de liste suit le réglage unique `MenuStack.WRAP_FOCUS` (aujourd'hui : s'arrête), comme tous les écrans (critère 7, question H3).
+5. **(H) Résolution** : tailles proposées 1280 x 720, 1280 x 800, 1366 x 768, 1600 x 900, 1920 x 1080, 2560 x 1440, 3840 x 2160, seulement celles qui tiennent dans la zone utile de l'écran. En plein écran la ligne est grisée mais garde le focus (la navigation ne change pas quand une valeur change) et ses changements sont ignorés. Quitter le plein écran recentre la fenêtre à la taille choisie.
+6. **(H) Arguments de lancement** : `--windowed`, `--fullscreen`, `--maximized`, `--resolution`, `--position` (et leurs formes courtes) gagnent sur l'option enregistrée tant que le joueur ne change pas lui-même le plein écran (F11 ou l'option) ; l'option affiche alors l'état réel de la fenêtre. Sans fichier de réglages, la fenêtre reste ce que le projet et les arguments ont fait.
+7. **(H) F11** : appelle le même code que l'option (`toggle_fullscreen`), donc l'option suit et s'enregistre.
+8. **(H) FPS et ping** : les FPS sont un petit texte gris en bas à droite (rafraîchi quatre fois par seconde). Le ping de `online_hud.gd` était déjà permanent pendant un duel (spec 003, critère 48) : l'option le rend cachable, affiché par défaut ; l'avertissement de ping élevé reste affiché dans tous les cas.
+9. **(H) Menu de partie** : OPTIONS entre REPRENDRE et QUITTER (l'entrée s'appelle encore « RETOUR AU MENU » dans le code provisoire). La partie en ligne continue pendant ce temps (rien n'est mis en pause).
+10. **(H) Textes** : noms de rubriques et de réglages sans marque (ils viennent de Hugo) ; OUI, NON, SANS LIMITE, RÉINITIALISER, CHANGER et les sous-titres sont marqués PROVISOIRE. Barre d'aide : nouvelle action « CHANGER » (Gauche/Droite, ou la croix).
+
+Non vérifié par un lancement de Godot (Tom jouait sur le PC) : voir le rapport de la tâche.

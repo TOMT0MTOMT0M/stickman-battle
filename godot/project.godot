@@ -32,6 +32,8 @@ driver/output_latency=10
 
 ; Nœud persistant : la boucle des menus ne redémarre pas d'un écran à l'autre (spec 012).
 Musique="*res://musique.gd"
+; Réglages du joueur (son, image) : lus au démarrage, avec ou sans menus (spec 008, tâche 18).
+Reglages="*res://reglages.gd"
 
 [importer_defaults]
 

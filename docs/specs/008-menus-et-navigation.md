@@ -251,7 +251,7 @@ Les réponses de Hugo du 20/12 lèvent les dépendances H1 à H19 du tableau ci-
 | 15 | Écran titre | `godot-dev` | 2 à 4, H1, H2, nom et logo | 1/2 j | critère 37 ; captures relues par Hugo |
 | 16 | Menu principal | `godot-dev` | 2 à 4, H1, H18 | 1/2 j | critère 38 ; captures |
 | 17 | Langue et drapeau | `godot-dev` | 4, H8, T6 | 1/2 j | critère 39 |
-| 18 | Options, première tranche (son, image, VSync, limiteur) | `godot-dev` | 14, H15 | 1/2 j | critère 40 ; à découper ensuite |
+| 18 | Options, première tranche (son, image, VSync, limiteur) | `godot-dev` | 14, H15 | 1/2 j | critère 40 ; à découper ensuite. **Première tranche faite le 21/12 (Son et Image, sans ADR 14 : réglages en `ConfigFile`, voir `docs/decisions-jour.md`)** ; reste touches, sensibilité, zone morte, daltonisme, lisibilité, sons d'alerte |
 | 19 | Menu de partie réel | `godot-dev` | 8, H5, H7 | 1/2 j | critère 46 |
 | 20 | Sons, musique, transitions | `godot-dev` | H11, H12 | à découper | critère 45 |
 | 21 | Écrans après un jeu, Solo, profil, pass, tuto | `godot-dev` | spec Soirée, spec 007, H6, H18, H19 | à découper | critères 42 à 44 |

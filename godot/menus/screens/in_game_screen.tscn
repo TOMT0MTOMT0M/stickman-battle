@@ -63,6 +63,12 @@ layout_mode = 2
 text = "IN_GAME_RESUME"
 alignment = 0
 
+[node name="Options" type="Button" parent="List"]
+custom_minimum_size = Vector2(0, 90)
+layout_mode = 2
+text = "MAIN_OPTIONS"
+alignment = 0
+
 [node name="Leave" type="Button" parent="List"]
 custom_minimum_size = Vector2(0, 90)
 layout_mode = 2
