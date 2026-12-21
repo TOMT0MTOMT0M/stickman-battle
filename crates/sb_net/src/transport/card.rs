@@ -17,6 +17,12 @@
 //!   par pair (donc jamais de va-et-vient). Si elles se perdent toutes, il lui reste l'échéance
 //!   de la poignée de main (`GROUP_SYNC_TIMEOUT`).
 //!
+//! - **Un pair resté dans la partie d'avant** renvoie ses entrées jusqu'à 60 s à qui relance le
+//!   jeu. GGRS les prendrait pour celles de la nouvelle partie, et paniquerait sur leur grand
+//!   numéro d'image. Un message en jeu n'est donc rendu que s'il vient de la session (l'en-tête
+//!   de GGRS) dont la dernière poignée de main portait la bonne carte. Rien de légitime ne se
+//!   perd : un pair n'entre en jeu qu'après nos réponses à ses demandes, donc après sa carte.
+//!
 //! La carte commence par `MAGIC`, qu'aucun message de GGRS ne peut porter (le numéro de variante
 //! y serait hors limites) : une version du jeu d'avant la carte la jette comme illisible.
 //! `PROTOCOL` en est le dernier octet : à augmenter quand le format des messages ou les réglages
@@ -174,6 +180,11 @@ fn is_handshake(message: &[u8]) -> bool {
     matches!(message.get(2..6), Some([0 | 1, 0, 0, 0]))
 }
 
+/// The number a GGRS session draws for itself, at the head of each of its messages.
+fn session_of(message: &[u8]) -> Option<[u8; 2]> {
+    message.first_chunk().copied()
+}
+
 /// What a packet of a known peer brings.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Incoming {
@@ -181,7 +192,7 @@ pub(crate) enum Incoming {
     Unreadable,
     /// The same card alone: nothing to do.
     SameMatch,
-    /// Another match, already said to that peer.
+    /// Another match, already said to that peer, or a message left from a previous one: dropped.
     Refused,
     /// Another match, seen for the first time: send it `farewell` (`FAREWELLS` times).
     RefusedNow,
@@ -214,13 +225,33 @@ impl MatchCheck {
 #[derive(Default)]
 pub(crate) struct CardGate {
     card: Option<(MatchCard, MatchCheck)>,
+    /// The session of each peer whose last handshake had the right card.
+    sessions: RefCell<Vec<(PeerId, [u8; 2])>>,
 }
 
 impl CardGate {
     pub(crate) fn require(&mut self, card: MatchCard) -> MatchCheck {
         let check = MatchCheck::default();
         self.card = Some((card, check.clone()));
+        self.sessions.borrow_mut().clear();
         check
+    }
+
+    /// Notes the session of `from`, which has just shown the right card.
+    fn greet(&self, from: PeerId, session: Option<[u8; 2]>) {
+        let Some(session) = session else { return };
+        let mut sessions = self.sessions.borrow_mut();
+        match sessions.iter_mut().find(|(peer, _)| *peer == from) {
+            Some((_, known)) => *known = session,
+            None => sessions.push((from, session)),
+        }
+    }
+
+    fn greeted(&self, from: PeerId, session: Option<[u8; 2]>) -> bool {
+        self.sessions
+            .borrow()
+            .iter()
+            .any(|&(peer, known)| peer == from && Some(known) == session)
     }
 
     /// `wire::encode`, with the card before a handshake message.
@@ -265,6 +296,9 @@ impl CardGate {
                 Incoming::Message(_) if is_handshake(packet) => {
                     refused(MatchDifference::Version(None))
                 }
+                Incoming::Message(_) if !self.greeted(from, session_of(packet)) => {
+                    Incoming::Refused
+                }
                 other => other,
             },
             Prefix::OtherProtocol => refused(MatchDifference::Version(None)),
@@ -272,7 +306,13 @@ impl CardGate {
             Prefix::Card(theirs, rest) => match card.difference(&theirs) {
                 Some(difference) => refused(difference),
                 None if rest.is_empty() => Incoming::SameMatch,
-                None if is_handshake(rest) => whole(rest),
+                None if is_handshake(rest) => {
+                    let read = whole(rest);
+                    if matches!(read, Incoming::Message(_)) {
+                        self.greet(from, session_of(rest));
+                    }
+                    read
+                }
                 None => Incoming::Unreadable,
             },
         }
@@ -292,6 +332,16 @@ pub(crate) mod tests {
         players: 8,
         seed: 0x0123_4567_89ab_cdef,
     };
+
+    /// The session number of `handshake`.
+    const SESSION: u16 = 7;
+
+    /// An `Input` message of the session `session`.
+    fn input(session: u16) -> Message {
+        let mut bytes = input_bytes(2, &[5, 6, 7]);
+        bytes[..2].copy_from_slice(&session.to_le_bytes());
+        bincode::deserialize(&bytes).expect("an Input message")
+    }
 
     /// A `SyncRequest` (variant 0) or a `SyncReply` (variant 1).
     pub(crate) fn handshake(variant: u8) -> Message {
@@ -333,13 +383,36 @@ pub(crate) mod tests {
             assert!(decode(&sent).is_none(), "an older build drops it");
             assert_eq!(gate.read(B, &sent), Incoming::Message(message));
         }
-        let input: Message = bincode::deserialize(&input_bytes(2, &[5, 6, 7])).unwrap();
-        for message in [message(5), input] {
+        for message in [message(SESSION), input(SESSION)] {
             let raw = bincode::serialize(&message).unwrap();
             assert_eq!(bytes(&gate, &message), raw);
             assert_eq!(gate.read(B, &raw), Incoming::Message(message));
         }
         assert_eq!(gate.read(B, &gate.farewell()), Incoming::SameMatch);
+        assert!(check.others().is_empty());
+    }
+
+    // Un pair encore dans la partie d'avant : ses messages en jeu n'arrivent pas à la session, ni
+    // avant sa carte, ni après s'ils viennent de son ancienne session. Ce n'est pas un refus : il
+    // peut relancer et jouer.
+    #[test]
+    fn a_message_left_from_a_previous_match_never_reaches_the_session() {
+        let (gate, check) = gate(CARD);
+        let raw = |message: &Message| bincode::serialize(message).unwrap();
+        let (old, new) = (input(SESSION + 1), input(SESSION));
+        assert_eq!(gate.read(B, &raw(&old)), Incoming::Refused);
+        assert_eq!(gate.read(B, &raw(&new)), Incoming::Refused);
+        // Une carte seule ne dit pas la session.
+        assert_eq!(gate.read(B, &gate.farewell()), Incoming::SameMatch);
+        assert_eq!(gate.read(B, &raw(&new)), Incoming::Refused);
+
+        let hello = bytes(&gate, &handshake(0));
+        assert_eq!(gate.read(B, &hello), Incoming::Message(handshake(0)));
+        assert_eq!(gate.read(B, &raw(&old)), Incoming::Refused);
+        assert_eq!(gate.read(B, &raw(&new)), Incoming::Message(new.clone()));
+        // La carte d'un pair ne vaut pas pour un autre.
+        let other = PeerId(B.0 + 1);
+        assert_eq!(gate.read(other, &raw(&new)), Incoming::Refused);
         assert!(check.others().is_empty());
     }
 

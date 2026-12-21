@@ -173,3 +173,35 @@ fn a_late_machine_learns_the_refusal() {
     assert_eq!(refusal(&first), MatchDifference::Game { here: 2, there: 0 });
     assert_eq!(refusal(&late), MatchDifference::Game { here: 0, there: 2 });
 }
+
+// Rejouer : la première machine quitte et relance pendant que l'autre est encore dans la partie
+// d'avant, qui lui renvoie ses entrées. Elles n'atteignent pas la nouvelle session (GGRS y
+// paniquerait sur leur numéro d'image), qui attend, puis joue quand l'autre relance aussi.
+#[test]
+fn a_machine_left_in_the_previous_match_does_not_break_the_next_one() {
+    let ((a, at_a), (b, at_b)) = (socket(), socket());
+    let mut previous = [side(0, a, at_b, Some(CARD)), side(1, b, at_a, Some(CARD))];
+    // Au-delà des 128 images que GGRS garde par joueur.
+    play(&mut previous, |sessions| {
+        sessions.iter().all(|s| s.counters().new_steps >= 300)
+    });
+    let [first, mut left] = previous;
+    drop(first);
+    let again = UdpPeerSocket::bind(at_a).expect("the port just freed");
+    let mut first = side(0, again, at_b, Some(CARD));
+    // GGRS renvoie les entrées sans réponse toutes les 200 ms.
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(700) {
+        let _ = left.advance(StepInput::default());
+        first.poll();
+        assert_eq!(first.status(), SessionStatus::Synchronizing);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    drop(left);
+    let again = UdpPeerSocket::bind(at_b).expect("the port just freed");
+    let mut sessions = [first, side(1, again, at_a, Some(CARD))];
+    play(&mut sessions, |sessions| {
+        sessions.iter().all(|s| s.counters().new_steps >= 60)
+    });
+    assert!(sessions.iter().all(|s| s.failure().is_none()));
+}
