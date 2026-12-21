@@ -13,8 +13,15 @@ const LIST := {
 	&"duel_steam": "res://menus/screens/duel_steam_screen.tscn",
 	&"room_udp": "res://menus/screens/room_udp_screen.tscn",
 	&"room_steam": "res://menus/screens/room_steam_screen.tscn",
-	# PROVISIONAL (task 8): opened by MenuRoot over a running game (Escape or Start).
+	# Task 18: the options (the list of rubriques, then the sound and image pages). Opened from the
+	# main menu and from the in-game menu.
+	&"options": "res://menus/screens/options_screen.tscn",
+	&"options_sound": "res://menus/screens/options_sound_screen.tscn",
+	&"options_image": "res://menus/screens/options_image_screen.tscn",
+	# Tasks 8 and 19: opened by MenuRoot over a running game (Escape or Start).
 	&"in_game": "res://menus/screens/in_game_screen.tscn",
+	# Task 19: asked by the in-game menu before leaving a game (Hugo, answer 59).
+	&"quit_confirm": "res://menus/screens/quit_confirm_screen.tscn",
 	# PROVISIONAL (task 9): opened by MenuRoot when an online game is over (or stopped on an error).
 	&"game_over": "res://menus/screens/game_over_screen.tscn",
 }

@@ -52,7 +52,7 @@ func _init() -> void:
 	await _discover()
 	for id in MenuScreens.LIST:
 		cells[id] = {}
-		_check(paths.has(id) or id in [&"in_game", &"game_over"],
+		_check(paths.has(id) or id in [&"in_game", &"game_over", &"quit_confirm"],
 				"screen %s is reachable from the root through its buttons (or is a game screen)" % id)
 	for id in MenuScreens.LIST:
 		for mode in MODES:
@@ -287,7 +287,19 @@ func _discover() -> void:
 func _context(id: StringName, mode: String) -> Dictionary:
 	var menu: Node
 	var origin: Control = null
-	if id == &"in_game":
+	if id == &"quit_confirm":
+		# Over the in-game menu: its "leave" button asks first.
+		var below := await _context(&"in_game", mode)
+		if below.is_empty():
+			return {}
+		menu = below["menu"]
+		await process_frame
+		var leave: Control = below["screen"].get_node("List/Leave")
+		leave.grab_focus()
+		await process_frame
+		origin = _focus()
+		await _activate(mode, leave)
+	elif id == &"in_game":
 		menu = await _open_menu()
 		var to_launch: Array = paths.get(&"launch", [])
 		await _replay(menu, to_launch, to_launch.size())
@@ -437,8 +449,8 @@ func _walk(label: String, mode: String, controls: Array[Control]) -> int:
 		var by_stick: Array[Control] = [start]
 		for i in controls.size() + 1:
 			await _stick("down")
-			if _focus() == by_stick[-1]:
-				break
+			if _focus() == by_stick[-1] or by_stick.has(_focus()):
+				break  # stopped at the end, or wrapped to the first
 			by_stick.append(_focus())
 		_check(by_stick == chain, "%s: the left stick walks the same chain as the D-pad" % label)
 		await _stick("up")
@@ -485,12 +497,16 @@ func _walk(label: String, mode: String, controls: Array[Control]) -> int:
 		_check(unique, "%s: Tab reaches every control once in %d presses" % [label, controls.size() - 1])
 		var last: Control = seen[-1]
 		await _key(KEY_TAB)
-		_check(_focus() == last, "%s: Tab stops on the last control (WRAP_FOCUS is %s)" % [label, MenuStack.WRAP_FOCUS])
+		_check(_focus() == (start if MenuStack.WRAP_FOCUS else last),
+				"%s: Tab at the last control follows WRAP_FOCUS (%s)" % [label, MenuStack.WRAP_FOCUS])
+		last.grab_focus()
+		await process_frame
 		for k in controls.size() - 1:
 			await _key(KEY_TAB, true)
 		_check(_focus() == start, "%s: Shift+Tab walks back to the first control in %d presses" % [label, controls.size() - 1])
 		await _key(KEY_TAB, true)
-		_check(_focus() == start, "%s: Shift+Tab stops on the first control" % label)
+		_check(_focus() == (last if MenuStack.WRAP_FOCUS else start),
+				"%s: Shift+Tab at the first control follows WRAP_FOCUS" % label)
 	return reached
 
 
@@ -546,7 +562,7 @@ func _back(label: String, mode: String, ctx: Dictionary) -> String:
 	_check_after_back(label, ctx)
 	# Again, down to the root: no more presses than the depth, and nothing more on the root.
 	var presses := 1
-	if id not in [&"in_game", &"game_over"]:
+	if id not in [&"in_game", &"game_over", &"quit_confirm"]:
 		while _ids(menu).size() > 1 and presses <= before.size():
 			await _cancel(mode)
 			presses += 1
@@ -630,7 +646,7 @@ func _mouse_back(label: String, id: StringName, button_paths: Array[NodePath]) -
 		var left: bool = not is_instance_valid(ctx["screen"]) or not ctx["screen"].is_inside_tree()
 		if left:
 			ways.append(String(button_name))
-			if id not in [&"in_game", &"game_over"] or button_name != &"Leave":
+			if button_name != &"Quit" and (id != &"game_over" or button_name != &"Leave"):
 				_check_after_back("%s: click on %s" % [label, button_name], ctx)
 		await _close(ctx["menu"])
 	var ctx := await _context(id, "mouse")

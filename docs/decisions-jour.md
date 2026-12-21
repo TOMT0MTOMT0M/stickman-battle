@@ -312,7 +312,7 @@ Essayés avec Godot 4.7.2 en `--headless` (tests `menu_screens_test.gd` et `menu
 - **`Input.parse_input_event` en `--headless`** : confirmé, à condition d'appeler `Input.flush_buffered_events()` (sinon l'événement attend l'image suivante). Des `InputEventAction` (`ui_up`, `ui_cancel`...) font bouger le focus de l'interface et sortent en `_unhandled_input`. Les touches (`InputEventKey`, `keycode` et `physical_keycode` posés) marchent aussi.
 - **Ordre des `_input` et `set_input_as_handled`** : confirmé. Un `_input` de la racine du menu qui avale un événement l'empêche d'arriver à l'interface et à `_unhandled_input`.
 - **Écho** : écart. Le `BaseButton` de Godot ignore déjà l'écho de `ui_accept`, et `is_action_pressed` ignore l'écho de `ui_cancel` : le critère 8 tiendrait sans l'avalement de la racine. Gardé quand même (ADR, point 4) ; le test le voit avec une sonde en `_unhandled_input`. Les flèches ne sont pas avalées : leur écho déplace le focus (répétition dans une liste).
-- **Bords** : sans réglage, le focus s'arrête en haut et en bas d'une liste verticale (`VBoxContainer`). `WRAP_FOCUS` (dans `menu_stack.gd`, `false`, provisoire en attendant H3) pose `focus_neighbor_top` du premier et `focus_neighbor_bottom` du dernier contrôle de chaque écran (ordre de l'arbre) ; le test lit la constante et échoue si elle est ignorée. Seuls haut et bas sont réglés.
+- **Bords** : sans réglage, le focus s'arrête en haut et en bas d'une liste verticale (`VBoxContainer`). `WRAP_FOCUS` (dans `menu_stack.gd` ; `false` et provisoire à l'époque, **`true` depuis le 21/12 : Hugo a tranché, réponse 55, les listes bouclent**) pose `focus_neighbor_top` du premier et `focus_neighbor_bottom` du dernier contrôle de chaque écran (ordre de l'arbre) ; le test lit la constante et échoue si elle est ignorée. Seuls haut et bas sont réglés.
 - **`change_scene_to_file.call_deferred` depuis `_ready`** : confirmé (`MenuRoot` devient la scène courante). Point nouveau : les nœuds que `main.gd` crée comme valeurs initiales de champs (labels, lecteurs audio) ne sont jamais dans l'arbre dans cette branche, et Godot les signale en objets perdus à la sortie (`ERROR`/`WARNING`, ce que `godot-smoke.sh` lit comme un échec). La branche `--menu` de `_ready` les libère avant de partir.
 - **`_wants_menu`** est `static` : les tests l'appellent sans construire `main.gd` (qui laisserait les mêmes nœuds perdus).
 
@@ -510,6 +510,49 @@ Hugo a répondu aux 44 questions du PDF « Questions pour Hugo, deuxième série
 - **Budget** (n° 41) : 30 € au plus pour les sons et la musique, ressources gratuites pour l'instant. Les sons provisoires ElevenLabs (plan gratuit, PR 112) restent à régénérer avant Steam.
 - **Relecture** (n° 43 et 44) : Hugo relit seulement les règles des jeux, pas le code ; voir la section « Comment Hugo relit » de `docs/a-relire-hugo.md`.
 - **Trous restants** : écrits comme questions ouvertes dans les specs 006 (mort subite : plafond, cumul avec la charge ; bandes des coups haut et bas ; cadre exact), 007 (gris et couronne, temps du créateur), 008 (couleurs des modes daltoniens, convertisseur de sensibilité, majorité de la revanche) et 009 (murs : poussée d'un joueur, opacité de l'invincibilité).
+
+## 21 décembre 2026 : options Son et Image (spec 008, tâche 18, première tranche)
+
+L'entrée OPTIONS du menu principal et du menu de partie ouvre une liste de rubriques : SON, IMAGE, RÉINITIALISER. Contenu décidé par Hugo (réponses 57 et 67) ; tout s'applique tout de suite. Ce qui n'est pas dans cette tranche (touches, sensibilité, zone morte, daltonisme, lisibilité, sons d'alerte renforcés) n'est pas affiché.
+
+- **Réglages** : l'autoload `godot/reglages.gd` (`Reglages`) lit `user://settings.cfg` (`ConfigFile`) au démarrage, avec ou sans menus. Fichier absent, abîmé ou valeur hors bornes ou d'un autre type : valeur par défaut, valeur par valeur, sans plantage. Valeurs par défaut = le jeu d'avant : volumes à 100 % (0 dB), plein écran, synchronisation verticale, pas de limite, FPS cachés, ping affiché. En `--headless` : rien ne s'écrit, rien ne touche la fenêtre, et le vrai fichier n'est pas lu (les réglages d'un PC n'influencent pas les tests). Un fichier abîmé (octets de contrôle, lignes qui ne sont pas de ce format) est refusé avant `ConfigFile`, qui écrirait une erreur.
+- **Son** : quatre volumes de 0 à 100 % par pas de 10 sur `Master`, `Musique`, `Effets`, `Annonceur`. À 0 le bus est coupé (`mute`), à 100 il est à 0 dB. Un changement du volume des effets rejoue le son `menu_deplacement` existant au nouveau niveau ; aucun son créé.
+- **Image** : plein écran, résolution, synchronisation verticale, limite de FPS (30, 60, 120, 144, 240, sans limite), affichage des FPS, affichage du ping.
+- **Simulation** : la limite de FPS ne change pas la vitesse du jeu. Le test `the_simulation_runs_at_60_steps_a_second_whatever_the_frame_rate` (`crates/sb_godot/src/host.rs`) donne 60 pas par seconde à 30, 60, 144 et 240 images par seconde.
+- **Fichiers** : écrans `godot/menus/screens/options_*.tscn`, ligne `godot/menus/menu_option_row.gd`, page `godot/menus/options_page.gd`, test `godot/tests/menu_options_test.gd` (jamais le vrai fichier : `use_test_path`).
+
+Choix que la spec ne tranche pas (H) :
+
+1. **(H) Trois écrans** : une liste de rubriques (SON, IMAGE, RÉINITIALISER) puis une page par rubrique, plutôt qu'une seule page à onglets. Retour revient sur la rubrique ouverte, puis sur OPTIONS.
+2. **(H) Réinitialiser** : un bouton sur la liste des rubriques, qui remet Son et Image ensemble, sans confirmation (tout se refait en quelques touches). Il affiche une ligne de confirmation.
+3. **(H) Pas de 10 %** pour les volumes ; ils s'arrêtent à 0 et à 100 (ils ne bouclent pas), les listes de choix (taille, limite de FPS) bouclent.
+4. **Listes bouclantes** (plus un choix (H)) : Hugo a tranché (réponse 55 ; spec 008, critère 7). `MenuStack.WRAP_FOCUS` passe à `true` : Bas sur la dernière ligne ramène à la première, et Haut sur la première à la dernière, aussi avec Tab. Les tests de menus lisent la constante ; `menu_sounds_test.gd` et `menu_traversal_test.gd` (Tab, bâton gauche) ont été adaptés à une liste qui boucle. Les volumes, eux, s'arrêtent à 0 et à 100 ; les listes de choix (taille, limite) bouclent.
+5. **(H) Résolution** : tailles proposées 1280 x 720, 1280 x 800, 1366 x 768, 1600 x 900, 1920 x 1080, 2560 x 1440, 3840 x 2160, seulement celles qui tiennent dans la zone utile de l'écran. En plein écran la ligne est grisée mais garde le focus (la navigation ne change pas quand une valeur change) et ses changements sont ignorés. Quitter le plein écran recentre la fenêtre à la taille choisie, barre de titre comprise dans l'écran utilisable : les tailles proposées tiennent avec une barre de 48 px (mesurée sur la vraie fenêtre ensuite), donc sur un écran de 1366 x 768 on propose 1280 x 720 mais pas 1366 x 768.
+6. **(H) Arguments de lancement** : `--windowed`, `--fullscreen`, `--maximized`, `--resolution`, `--position` (et leurs formes courtes), `--disable-vsync` et `--max-fps` gagnent sur l'option enregistrée tant que le joueur ne change pas lui-même ce réglage (F11 ou l'option pour la fenêtre). L'option affiche alors l'état réel (une limite hors de la liste, comme `--max-fps=45`, se montre « sans limite »). **Cet état imposé n'est jamais écrit dans `settings.cfg`** : le fichier garde le choix du joueur (`_stored`). Sans fichier de réglages, la fenêtre reste ce que le projet et les arguments ont fait.
+7. **(H) F11** : appelle le même code que l'option (`toggle_fullscreen`), donc l'option suit et s'enregistre.
+8. **(H) FPS et ping** : les FPS sont un petit texte gris en bas à droite (rafraîchi quatre fois par seconde). Le ping de `online_hud.gd` était déjà permanent pendant un duel (spec 003, critère 48) : l'option le rend cachable, affiché par défaut ; l'avertissement de ping élevé reste affiché dans tous les cas.
+9. **(H) Menu de partie** : OPTIONS entre REPRENDRE et QUITTER (l'entrée s'appelle encore « RETOUR AU MENU » dans le code provisoire). La partie en ligne continue pendant ce temps (rien n'est mis en pause).
+10. **(H) Textes** : noms de rubriques et de réglages sans marque (ils viennent de Hugo) ; OUI, NON, SANS LIMITE, RÉINITIALISER, CHANGER et les sous-titres sont marqués PROVISOIRE. Barre d'aide : nouvelle action « CHANGER » (Gauche/Droite, ou la croix).
+
+Constats du premier lancement réel (Godot 4.7.2, écran 1920 x 1080) :
+
+- **F11 ne quittait pas le plein écran** (défaut d'avant cette tâche) : Godot reprenait une fenêtre de 1920 x 1080, qui couvre tout l'écran et que Windows garde en plein écran. `project.godot` donne maintenant 1280 x 720 à la fenêtre hors plein écran (`window_width_override`).
+- **Taille enregistrée trop grande** (1920 x 1080 sur cet écran) : la ligne et la fenêtre prennent la plus grande taille proposée qui tient ; le choix reste dans le fichier.
+- **F11 sur l'écran titre** ouvrait le menu principal au lieu de basculer : F11 n'est plus « n'importe quelle touche ».
+- **Options par-dessus une partie** : les plateformes claires traversaient le texte ; les options posent le voile du menu de partie.
+- **(H)** `--windowed` seul ne sort pas du plein écran avec `window/size/mode=3` : constaté, non traité.
+
+## 21 décembre 2026 : menu Échap (spec 008, tâche 19, critère 46)
+
+Reprendre, Options, Quitter la partie (Hugo, réponses 57 et 59, série 2, n° 38 et 39). Godot dit au pont qu'un menu est ouvert (`SimDisplay.set_menu_open`) et le pont décide (`Host::is_paused`) : hors ligne et en relecture, plus aucun pas n'avance ; en ligne la partie continue, le stickman ne reçoit plus de commandes et sa chute continue.
+
+- **La pause ne change rien à la simulation ni aux replays** : c'est seulement l'absence de pas. Le temps passé en pause n'est pas rattrapé. Test `a_game_paused_in_the_middle_plays_back_identically`.
+- **« Demander une pause »** (vote en party privée) : pas codé, il dépend des lobbies (noté dans la spec).
+- **Forfait et bot au départ** (réponse 59) : côté réseau, pas fait ici. Aujourd'hui les autres voient une déconnexion (pause puis forfait). Le texte de confirmation ne promet donc ni forfait ni bot.
+- **(H) Confirmation** : écran « QUITTER LA PARTIE ? », « NON, RESTER » (focus) puis « OUI, QUITTER » ; Retour vaut non. Elle est demandée aussi au bac à sable, hors ligne. L'écran de fin de partie n'en demande pas.
+- **(H) Sous-titre** : « La partie est en pause. » hors ligne, « La partie continue pendant ce menu. » en ligne.
+- **(H) Animations** : en pause, l'horloge d'animation s'arrête avec la partie ; la musique continue.
+
 
 ## 21 décembre 2026 : spec 006 validée par Tom, choix (P) du Last Stand
 
