@@ -32,21 +32,22 @@
 //!
 //! **Déconnexion** (comportement du prototype, critère 25) : un joueur coupé en pleine manche, ou
 //! déjà éliminé, finit la session de tout le groupe, sans erreur, et tous nomment ce joueur. Les
-//! pas confirmés d'avant restent ceux de la partie jouée d'une traite. Horloge à la main, comme
-//! `group_disconnect.rs`.
+//! pas confirmés d'avant restent ceux de la partie jouée d'une traite. Liens lents et à pertes
+//! (`CUT_LINK`) ; des rollbacks traversent la coupure (compté chez ceux qui restent). Les délais
+//! de déconnexion suivent une horloge à la main, comme `group_disconnect.rs`.
 
 mod common;
 
 use std::time::{Duration, Instant};
 
-use common::group::{GROUP_IDS, Group};
+use common::group::{FRAME, GROUP_IDS, Group};
 use common::last_stand::round::{Event, count, named};
 use common::last_stand::{Crossed, Round, crossed, last_stand_probe, whole_round};
 use common::sync::{SyncSettings, assert_not_idle, run_sync_test, straight_sums};
 use sb_net::transport::memory::LinkSettings;
 use sb_net::{INPUT_DELAY, MAX_PREDICTION, SessionClock, SessionSettings, SessionStatus};
 use sb_replay::GameSetup;
-use sb_sim::{LastStand, MiniGame};
+use sb_sim::{LastStand, MiniGame, StepInput};
 
 const GAME_SEED: u64 = 0x5eed_0621;
 
@@ -72,6 +73,15 @@ const LINK: LinkSettings = LinkSettings {
 /// The link from the last slot to slot 0.
 const SLOW_LINK: LinkSettings = LinkSettings {
     delay_tours: 8,
+    jitter_tours: 2,
+    loss_percent: 5,
+};
+
+/// Every link of the games where a player is cut off: slow enough for an input to arrive 3 to 7
+/// steps after the step it is for, so that the corrections of the steps just before the cut come
+/// after it.
+const CUT_LINK: LinkSettings = LinkSettings {
+    delay_tours: 5,
     jitter_tours: 2,
     loss_percent: 5,
 };
@@ -318,6 +328,10 @@ const MAX_TOURS: usize = 20_000;
 /// `cut_at` steps: the session ends for the whole group (behaviour of the prototype), without an
 /// error, everyone else naming `cut`; the steps confirmed before are those of the round played
 /// straight through, and nothing moves afterwards.
+///
+/// On slow and lossy links (`CUT_LINK`). The rollbacks cross the cut: after it, with the inputs
+/// of the cut player missing for good, at least one of the others loads a state from before the
+/// cut and replays from there.
 fn a_cut_player_ends_the_round(round: &Round, players: usize, cut: usize, cut_at: u32) {
     let context = format!("Last Stand, {players} players, slot {cut} cut at step {cut_at}");
     let clock = SessionClock::manual();
@@ -326,14 +340,13 @@ fn a_cut_player_ends_the_round(round: &Round, players: usize, cut: usize, cut_at
         disconnect_timeout: DISCONNECT_TIMEOUT,
         ..SessionSettings::group()
     };
-    // Aucune perte : rien n'attend un renvoi de GGRS, cadencé par l'horloge réelle.
     let mut group = Group::with_settings(
         LastStand::new(players, GAME_SEED),
         players,
         round.inputs.clone(),
         LinkSettings {
             loss_percent: 0,
-            ..LINK
+            ..CUT_LINK
         },
         MESH_SEED,
         settings,
@@ -341,13 +354,19 @@ fn a_cut_player_ends_the_round(round: &Round, players: usize, cut: usize, cut_at
     for side in &mut group.sides {
         side.session.set_clock(clock.clone());
     }
+    // Les pertes après la poignée de main seulement, comme dans `play_round`.
     group.synchronize(SYNC_TOURS);
+    group.mesh.set_defaults(CUT_LINK).unwrap();
     let tours_until = |group: &mut Group<LastStand>, done: &dyn Fn(&Group<LastStand>) -> bool| {
         for _ in 0..MAX_TOURS {
             if done(group) {
                 return;
             }
-            group.tour(u32::MAX);
+            let progress = group.tour(u32::MAX);
+            if !progress && group.mesh.in_flight() == 0 {
+                // Seul le renvoi de GGRS, après 200 ms d'horloge réelle, débloque la suite.
+                std::thread::sleep(FRAME);
+            }
         }
         panic!("{context}: not done after {MAX_TOURS} tours");
     };
@@ -355,18 +374,42 @@ fn a_cut_player_ends_the_round(round: &Round, players: usize, cut: usize, cut_at
         group.sides.iter().all(|side| side.step() >= cut_at)
     });
     group.mesh.set_end_cut(GROUP_IDS[cut], true).unwrap();
-    // Fenêtre pleine partout : chacun attend.
+    let at_cut: Vec<u32> = group.sides.iter().map(|side| side.step()).collect();
+    let rollbacks_at_cut: Vec<usize> = group
+        .sides
+        .iter()
+        .map(|side| side.log.borrow().rollbacks().len())
+        .collect();
+    let lost_at_cut = group.link_totals().lost;
+    assert!(lost_at_cut > 0, "{context}: no message lost");
+    // Fenêtre pleine partout, et tout ce qui pouvait arriver des autres est arrivé, renvois
+    // compris : chacun n'attend plus que le joueur coupé.
     tours_until(&mut group, &|group| {
-        group
-            .sides
-            .iter()
-            .all(|side| !side.session.waiting_for().is_empty())
+        group.sides.iter().enumerate().all(|(slot, side)| {
+            let waited = side.session.waiting_for();
+            if slot == cut {
+                !waited.is_empty()
+            } else {
+                waited == [cut]
+            }
+        })
     });
-    for (slot, side) in group.sides.iter().enumerate() {
-        if slot != cut {
-            assert_eq!(side.session.waiting_for(), [cut], "{context}: side {slot}");
-        }
-    }
+    // Un rollback traverse la coupure s'il a lieu après elle et recharge un état d'avant : il
+    // rejoue des pas simulés quand le joueur coupé était encore là.
+    let crossing: Vec<usize> = (0..players)
+        .map(|slot| {
+            let rollbacks = group.sides[slot].log.borrow().rollbacks();
+            rollbacks[rollbacks_at_cut[slot]..]
+                .iter()
+                .filter(|rollback| rollback.from <= at_cut[slot])
+                .count()
+        })
+        .collect();
+    let among_the_others = crossing.iter().sum::<usize>() - crossing[cut];
+    assert!(
+        among_the_others > 0,
+        "{context}: no rollback crossed the cut"
+    );
     clock.advance(DISCONNECT_TIMEOUT);
     let steps: Vec<u32> = group.sides.iter().map(|side| side.step()).collect();
     for _ in 0..20 {
@@ -392,7 +435,41 @@ fn a_cut_player_ends_the_round(round: &Round, players: usize, cut: usize, cut_at
         checked,
         &context,
     );
-    println!("{context}: ended at steps {steps:?}, {common} confirmed in common");
+    println!(
+        "{context}: cut at steps {at_cut:?}, ended at steps {steps:?}, {common} confirmed in \
+         common; {lost_at_cut} messages lost before the cut; rollbacks across it: {crossing:?}"
+    );
+}
+
+/// Whether at least two players other than `cut` change their inputs on step `cut_at` - 3, and
+/// again on one of the two next ones: without that, no prediction is wrong there and nothing has
+/// to be replayed. On `CUT_LINK` these inputs arrive after the cut, and before the others stop on
+/// a full window, about 3 steps after it.
+fn busy_cut(round: &Round, players: usize, cut: usize, cut_at: u32) -> bool {
+    // What a session predicts from an input: the same buttons held, none pressed.
+    let held = |mut input: StepInput| {
+        for button in [
+            &mut input.action,
+            &mut input.jump,
+            &mut input.defense,
+            &mut input.parry,
+        ] {
+            button.pressed = false;
+        }
+        input
+    };
+    // `received[i]` is played by step `i + 1`.
+    let changes = |slot: usize, step: u32| {
+        let index = step as usize - 1;
+        round.received[index][slot] != held(round.received[index - 1][slot])
+    };
+    (0..players)
+        .filter(|&slot| slot != cut)
+        .filter(|&slot| {
+            changes(slot, cut_at - 3) && (changes(slot, cut_at - 2) || changes(slot, cut_at - 1))
+        })
+        .count()
+        >= 2
 }
 
 // Critère 25, prototype : à 3, 5 et 8 joueurs, un joueur en jeu coupé pendant que des coups et des
@@ -401,17 +478,17 @@ fn a_cut_player_ends_the_round(round: &Round, players: usize, cut: usize, cut_at
 fn a_player_cut_off_in_the_middle_of_a_round_ends_it_for_everyone() {
     for players in [3, 5, 8] {
         let round = round_of(players, 0);
-        // Just after a knockback of the second half of the round before the sudden death.
-        let hit = (1000..round.events.len())
-            .find(|&index| round.events[index] & Event::Knockback.mask() != 0)
-            .expect("a knockback after step 1 000");
-        let cut_at = u32::try_from(hit).unwrap() + 2;
-        let cut = (0..players)
-            .find(|&slot| {
-                let out = round.end.contender_view(slot).eliminated_at;
-                out == 0 || out > cut_at + 60
+        // Just after a knockback of the middle of the round, a player in play cut while at least
+        // two of the others change their inputs: what the rollbacks correct across the cut.
+        let (cut, cut_at) = (1000..round.events.len())
+            .filter(|&index| round.events[index] & Event::Knockback.mask() != 0)
+            .flat_map(|index| (2..=6).map(move |after| u32::try_from(index).unwrap() + after))
+            .flat_map(|cut_at| (0..players).map(move |cut| (cut, cut_at)))
+            .find(|&(cut, cut_at)| {
+                let out = round.end.contender_view(cut).eliminated_at;
+                (out == 0 || out > cut_at + 60) && busy_cut(&round, players, cut, cut_at)
             })
-            .expect("a player in play");
+            .expect("a knockback after step 1 000, others pressing");
         a_cut_player_ends_the_round(&round, players, cut, cut_at);
     }
 }
@@ -428,5 +505,8 @@ fn an_eliminated_player_who_leaves_ends_the_round_too() {
         .min()
         .unwrap();
     assert!(out_at + 100 < round.over_at);
-    a_cut_player_ends_the_round(&round, players, cut, out_at + 60);
+    let cut_at = (out_at + 60..round.over_at)
+        .find(|&step| busy_cut(&round, players, cut, step))
+        .expect("others pressing");
+    a_cut_player_ends_the_round(&round, players, cut, cut_at);
 }

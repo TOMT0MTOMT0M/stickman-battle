@@ -11,6 +11,8 @@
 //!   `MemoryMesh::next_tour`. Chaque bout reçoit l'entrée tirée de son emplacement, n'avance
 //!   dans les entrées tirées que si `advance` la dit prise, et donne un piège sur une image
 //!   déjà servie (`common/duel.rs`).
+//! - À la demande, un bout suit le conseil d'attente de GGRS comme la boucle du jeu
+//!   (`follow_advice`), et un bout part après les autres (`start_late`).
 //! - À la fin, `assert_confirmed_steps` compare, sur chaque bout, ce que le jeu a reçu et calculé à
 //!   la partie jouée d'une traite, les pas de `take_confirmed` entre eux et à cette partie, et
 //!   les replays enregistrés par `sb_replay` : N fichiers égaux octet pour octet, qui se
@@ -29,7 +31,7 @@ use sb_sim::{MiniGame, StepInput};
 use super::duel::{Logged, Network, Side, SideStats, in_game, record_players};
 
 /// One frame of the game, 1/60 s.
-const FRAME: Duration = Duration::from_nanos(16_666_667);
+pub const FRAME: Duration = Duration::from_nanos(16_666_667);
 
 /// Identifiers of the machines of a group of 8, sorted: slot `i` is `GROUP_IDS[i]`. Spread like
 /// Steam identifiers, not consecutive.
@@ -63,6 +65,33 @@ pub struct Group<G: MiniGame + 'static, N: Network = MemoryMesh> {
     pub inputs: Vec<Vec<StepInput>>,
     /// Longest lead of one side over another, in steps, after a call.
     pub max_lead: u32,
+    /// Whether the sides follow the wait advice of GGRS (`Session::skip_frames`) as the loop of the
+    /// game does (`online_loop.rs` of `sb_godot`): that many frames with a `poll` and no
+    /// `advance`. False by default: the advice is then never read.
+    pub follow_advice: bool,
+    /// What each side waited, by slot.
+    pub waits: Vec<Waits>,
+}
+
+/// The frames a side spent without a new step, once in game.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Waits {
+    /// Frames skipped on the advice of GGRS, and those of the last advice still to skip.
+    pub skipped: u64,
+    skip_left: u32,
+    /// Longest run of frames without a new step, skipped or blocked, and the current one.
+    pub longest: u64,
+    current: u64,
+    /// Tours left before the side starts to play (`Group::start_late`).
+    late_left: u32,
+}
+
+impl Waits {
+    /// Counts a frame in game.
+    fn frame(&mut self, new_step: bool) {
+        self.current = if new_step { 0 } else { self.current + 1 };
+        self.longest = self.longest.max(self.current);
+    }
 }
 
 impl<G: MiniGame + 'static> Group<G, MemoryMesh> {
@@ -168,11 +197,42 @@ impl<G: MiniGame + 'static, N: Network> Group<G, N> {
             sides,
             inputs,
             max_lead: 0,
+            follow_advice: false,
+            waits: vec![Waits::default(); players],
         }
     }
 
     pub fn players(&self) -> usize {
         self.sides.len()
+    }
+
+    /// Side `slot` only polls during the next `tours` tours: a machine that starts playing after
+    /// the others. Not counted in its waits.
+    pub fn start_late(&mut self, slot: usize, tours: u32) {
+        self.waits[slot].late_left = tours;
+    }
+
+    /// Whether side `slot` lets this tour pass without calling `advance`: it starts late, or
+    /// follows the advice of GGRS, read after a `poll` as the loop of the game does.
+    fn lets_pass(&mut self, slot: usize) -> bool {
+        let (side, waits) = (&mut self.sides[slot], &mut self.waits[slot]);
+        if waits.late_left > 0 {
+            waits.late_left -= 1;
+            side.session.poll();
+            return true;
+        }
+        if !self.follow_advice || !in_game(side.session.status()) {
+            return false;
+        }
+        side.session.poll();
+        waits.skip_left = waits.skip_left.max(side.session.skip_frames());
+        if waits.skip_left == 0 {
+            return false;
+        }
+        waits.skip_left -= 1;
+        waits.skipped += 1;
+        waits.frame(false);
+        true
     }
 
     /// One tour: every side below `target` plays, the others poll. Returns whether a side
@@ -190,12 +250,25 @@ impl<G: MiniGame + 'static, N: Network> Group<G, N> {
                 );
                 continue;
             }
+            if self.lets_pass(slot) {
+                continue;
+            }
             let side = &mut self.sides[slot];
+            let running = in_game(side.session.status());
             let next =
                 self.inputs.get(side.cursor).unwrap_or_else(|| {
                     panic!("side {slot} has used all {} inputs", self.inputs.len())
                 })[slot];
-            progress |= side.play(slot, next).new_step;
+            let new_step = side.play(slot, next).new_step;
+            progress |= new_step;
+            if running {
+                let waits = &mut self.waits[slot];
+                waits.frame(new_step);
+                if self.follow_advice {
+                    let advice = self.sides[slot].session.skip_frames();
+                    waits.skip_left = waits.skip_left.max(advice);
+                }
+            }
             let steps = self.sides.iter().map(Side::step);
             let (low, high) = steps.fold((u32::MAX, 0), |(low, high), step| {
                 (low.min(step), high.max(step))
