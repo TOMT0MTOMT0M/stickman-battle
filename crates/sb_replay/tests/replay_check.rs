@@ -10,7 +10,9 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use common::{frozen_path, reference};
-use sb_replay::{CheckStatus, Replay, USAGE, check_replay_bytes, replay_check};
+use sb_replay::{
+    CheckStatus, Limits, Replay, USAGE, check_replay_bytes, replay_check, verify_replay,
+};
 use sb_sim::StepInput;
 
 fn frozen_bytes() -> Vec<u8> {
@@ -92,6 +94,33 @@ fn the_frozen_sabre_replay_is_identical() {
              Points de contrôle : {}, tous les 60 pas\n\
              Résultat : identique\n",
             steps.div_ceil(60)
+        )
+    );
+}
+
+// Spec 006, critère 21 : le replay figé de Last Stand passe `replay-check`.
+#[test]
+fn the_frozen_last_stand_replay_is_identical() {
+    let bytes = std::fs::read(frozen_path("last_stand.sbr")).unwrap();
+    let steps = Replay::from_bytes(&bytes).unwrap().step_count();
+    let run = verify_replay(&bytes, Limits::UNLIMITED).unwrap();
+    let places: Vec<String> = run.ranking.iter().map(u8::to_string).collect();
+    assert_eq!(places.len(), 8);
+    let report = check_replay_bytes("last_stand.sbr", &bytes);
+    assert_eq!(report.status, CheckStatus::Identical, "{}", report.text);
+    assert_eq!(
+        report.text,
+        format!(
+            "Fichier : last_stand.sbr\n\
+             Jeu : Last Stand\n\
+             Arène : cadre du Last Stand\n\
+             Joueurs : 8\n\
+             Pas : {steps}\n\
+             Points de contrôle : {}, tous les 60 pas\n\
+             Résultat : identique\n\
+             Classement : {}\n",
+            steps.div_ceil(60),
+            places.join(", ")
         )
     );
 }

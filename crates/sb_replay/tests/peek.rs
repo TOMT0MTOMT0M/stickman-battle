@@ -16,7 +16,7 @@ use sb_sim::SIM_VERSION;
 const SIM_VERSION_AT: usize = 6;
 const GAME_AT: usize = 10;
 
-const ACCEPTED: [&str; 3] = ["arena.sbr", "track.sbr", "sabre.sbr"];
+const ACCEPTED: [&str; 4] = ["arena.sbr", "track.sbr", "sabre.sbr", "last_stand.sbr"];
 
 fn frozen(file: &str) -> Vec<u8> {
     let path = frozen_path(file);

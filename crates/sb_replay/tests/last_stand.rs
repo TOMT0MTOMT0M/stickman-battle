@@ -1,8 +1,8 @@
 //! Replays de Last Stand (spec 006, critère 21, tâche 16 ; ADR 0015, point 10) : jeu 2, options
 //! vides, de 2 à 8 joueurs. Une partie s'écrit, se relit et se rejoue avec les mêmes sommes et le
 //! même classement ; un autre nombre de joueurs est refusé partout, sans panique ; l'en-tête seul,
-//! le fantôme, `replay-check` et `record-verify` connaissent le jeu. Le replay figé et la somme
-//! figée du jeu viennent avec la tâche 21.
+//! le fantôme, `replay-check` et `record-verify` connaissent le jeu. Le replay figé
+//! (`last_stand.sbr`, tâche 21) est dans `frozen_replays.rs`.
 
 use std::path::PathBuf;
 use std::process::Command;

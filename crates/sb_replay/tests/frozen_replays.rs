@@ -20,6 +20,12 @@
 //! de dos, qui ne pare pas (spec 005, critère 6), et le test vérifie que le combat reprend sur
 //! place après chaque touche qui ne finit pas la manche (critère 14).
 //!
+//! **Last Stand** (spec 006, critère 21, tâche 21) : `last_stand.sbr`, une manche entière à 8
+//! joueurs jusqu'à la mort subite et à la fin, puis 60 pas, intervalle par défaut. C'est la manche
+//! à 8 joueurs de `FROZEN_LAST_STAND_RUN` (`sb_sim`) : ses entrées viennent du même pilote
+//! (`crates/sb_sim/tests/last_stand/round.rs`), qui les tire en lisant la partie. Le test vérifie
+//! dans les vues, pas après pas, qu'elle traverse toutes les règles.
+//!
 //! Pour chaque fichier, le test le lit, le rejoue à l'identique (la CI le lance sous Windows et
 //! Linux, en debug et en release ; `replay_check.rs` le passe aussi à `replay-check`), puis
 //! vérifie qu'il est octet pour octet ce que redonnerait un enregistrement des mêmes entrées avec
@@ -28,8 +34,8 @@
 //! **Régénérer** après un changement voulu d'une règle ou d'une valeur, dans cet ordre
 //! (procédure de `SIM_VERSION`, ADR 0002) : monter `sb_sim::SIM_VERSION`, réenregistrer le
 //! replay de référence de `sb_sim` (`SB_SIM_RECORD_REPLAY=1 cargo test -p sb_sim --test
-//! reference_replay`), recopier les valeurs figées des parties longues (`FROZEN_LONG_RUN` et
-//! `FROZEN_SABRE_RUN`, que leurs messages d'échec affichent), puis :
+//! reference_replay`), recopier les valeurs figées des parties longues (`FROZEN_LONG_RUN`,
+//! `FROZEN_SABRE_RUN` et `FROZEN_LAST_STAND_RUN`, que leurs messages d'échec affichent), puis :
 //!
 //! ```text
 //! SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays
@@ -37,7 +43,7 @@
 //!
 //! Ce n'est pas un test désactivé : avec la variable, les mêmes tests réécrivent les fichiers
 //! `tests/data/*.sbr` (ceux du bac à sable à partir du replay de référence de `sb_sim`, celui du
-//! Sabre à partir du script), puis font toutes les vérifications habituelles. Seule la valeur
+//! Sabre à partir du script, celui de Last Stand à partir du pilote), puis font toutes les vérifications habituelles. Seule la valeur
 //! `1` enregistre, et jamais quand la variable `CI` est définie. Pour ne réécrire qu'une partie,
 //! filtrer par nom de test (`… --test frozen_replays sabre`). Les fichiers sont binaires
 //! (`*.sbr binary` dans `.gitattributes`) : relire leur taille et la sortie de `replay-check`
@@ -55,7 +61,14 @@
 
 mod common;
 
-use common::{FROZEN_PLAYERS, SESSIONS, frozen_inputs, frozen_path, frozen_recording, reference};
+#[path = "../../sb_sim/tests/last_stand/round.rs"]
+mod round;
+
+use common::{
+    FROZEN_PLAYERS, SESSIONS, frozen_inputs, frozen_path, frozen_recording, record_with_simulation,
+    reference,
+};
+use round::{Event, Events, count, events, named, round_inputs};
 use sb_replay::{
     Advance, CheckStatus, DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Playback, Recorder,
     Replay, ReplayError, Verdict, check_replay_bytes,
@@ -71,7 +84,7 @@ const RECORD_VAR: &str = "SB_REPLAY_RECORD";
 const PROCEDURE: &str = "If the simulation changed on purpose: bump sb_sim::SIM_VERSION \
      (ADR 0002), record the reference replay of sb_sim again (SB_SIM_RECORD_REPLAY=1 cargo test \
      -p sb_sim --test reference_replay), copy the frozen values of the long runs \
-     (FROZEN_LONG_RUN, FROZEN_SABRE_RUN), then the frozen replays of sb_replay \
+     (FROZEN_LONG_RUN, FROZEN_SABRE_RUN, FROZEN_LAST_STAND_RUN), then the frozen replays of sb_replay \
      (SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays). If not, the \
      simulation changed by mistake: it is no longer deterministic or a rule moved.";
 
@@ -712,5 +725,104 @@ fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
         report.text,
         "Fichier : sabre-sim2.sbr\n\
          Refusé : enregistré avec la version 2 de la simulation, ce build a la version 9\n"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Last Stand (spec 006, criterion 21).
+
+const LAST_STAND_FILE: &str = "last_stand.sbr";
+
+/// The 8-player round of `FROZEN_LAST_STAND_RUN` (`crates/sb_sim/tests/last_stand.rs`): seed of
+/// the game, seed of the pilot.
+const LAST_STAND_SEED: u64 = 0x5eed_0021;
+const LAST_STAND_PILOT_SEED: u64 = 2;
+
+/// A round longer than this is stuck.
+const LAST_STAND_MAX_STEPS: usize = 12_000;
+
+fn last_stand_header() -> Header {
+    Header {
+        game: GameSetup::LastStand,
+        players: FROZEN_PLAYERS,
+        seed: LAST_STAND_SEED,
+        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+    }
+}
+
+/// What the frozen replay of Last Stand must be with the current simulation: the round of the
+/// pilot, recorded.
+fn last_stand_recording() -> Replay {
+    let (inputs, over_at) = round_inputs(
+        usize::from(FROZEN_PLAYERS),
+        LAST_STAND_SEED,
+        LAST_STAND_PILOT_SEED,
+        0,
+        AFTER_OVER,
+        LAST_STAND_MAX_STEPS,
+    );
+    assert_ne!(over_at, 0, "the round of the pilot is not over");
+    record_with_simulation(last_stand_header(), &inputs)
+}
+
+// Critère 21 : le replay figé de Last Stand se rejoue à l'identique ; il traverse toutes les
+// règles, lues dans les vues ; il n'a de classement qu'à partir de la fin de la manche ; il est
+// octet pour octet un nouvel enregistrement du pilote.
+#[test]
+fn the_frozen_last_stand_replay_plays_back_identical_and_goes_through_the_rules() {
+    let fresh = last_stand_recording().to_bytes();
+    let (bytes, replay) = read_frozen(LAST_STAND_FILE, &fresh);
+    assert_eq!(*replay.header(), last_stand_header(), "{LAST_STAND_FILE}");
+
+    let mut playback = Playback::from_replay(replay.clone()).unwrap();
+    let mut seen: Vec<Events> = Vec::new();
+    loop {
+        match playback.advance() {
+            Advance::Played { .. } | Advance::Checked { .. } => {}
+            Advance::Diverged(divergence) => panic!(
+                "{LAST_STAND_FILE}: the frozen replay diverges with the current simulation: \
+                 {divergence}.\n{PROCEDURE}"
+            ),
+            Advance::Over => break,
+        }
+        let game = playback.game().as_last_stand().unwrap();
+        seen.push(events(game));
+        assert_eq!(
+            game.ranking().is_empty(),
+            game.round_view().over_at == 0,
+            "step {}",
+            game.step()
+        );
+    }
+    assert_eq!(playback.verdict(), Some(Verdict::Identical));
+    let counts = count(&seen);
+    println!(
+        "{LAST_STAND_FILE}: {}; {} steps, {} bytes, {} checkpoints",
+        named(&counts),
+        replay.step_count(),
+        bytes.len(),
+        replay.checkpoints().len()
+    );
+
+    let end = playback.game().as_last_stand().unwrap();
+    assert_eq!(end.step(), end.round_view().over_at + AFTER_OVER);
+    let mut places = end.ranking();
+    places.sort_unstable();
+    assert!(places.iter().copied().eq(1..=FROZEN_PLAYERS), "{places:?}");
+    for (event, count) in Event::ALL.iter().zip(counts) {
+        assert!(
+            count > 0,
+            "{LAST_STAND_FILE}: no {event:?} any more: if a rule of Last Stand changed on \
+             purpose, choose another seed of the pilot. {PROCEDURE}"
+        );
+    }
+
+    assert!(
+        bytes == fresh,
+        "{LAST_STAND_FILE}: the frozen replay plays back identical, but is not the one a new \
+         recording of the pilot gives ({} bytes, new recording {} bytes): the pilot or the \
+         recording changed. {PROCEDURE}",
+        bytes.len(),
+        fresh.len()
     );
 }
