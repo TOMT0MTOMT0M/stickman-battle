@@ -175,8 +175,16 @@ pub(crate) const SHEET_TUNING: KitTuning = KitTuning {
 
 impl KitTuning {
     /// Horizontal speed that the input can reach (`run_speed_percent`): 540 px/s at 100, exact
-    /// in units, 270 px/s at 50.
+    /// in units, 270 px/s at 50. (H, spec 006, task 15) The other speeds of the kit do not follow
+    /// the percentage: a ground slide still needs 378 px/s to start, so none starts from a run at
+    /// 50 %, and a wall jump still leaves at 600 px/s, kept in the air above the reduced speed
+    /// like any speed above the running speed.
     pub(crate) fn top_speed(self) -> i32 {
+        debug_assert!(
+            (1..=100).contains(&self.run_speed_percent),
+            "run_speed_percent out of 1..=100: {}",
+            self.run_speed_percent
+        );
         percent(RUN_SPEED, self.run_speed_percent)
     }
 }

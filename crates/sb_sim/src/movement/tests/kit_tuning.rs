@@ -473,7 +473,7 @@ fn each_field_at_its_default_changes_nothing() {
     for seed in [11, 12] {
         let reference = drawn_run(seed, SHEET_TUNING, steps);
         assert_eq!(drawn_run(seed, defaults, steps), reference, "seed {seed}");
-        for changed in [CHARGE, NO_HOP] {
+        for changed in [CHARGE, NO_HOP, NO_HANG] {
             assert_ne!(drawn_run(seed, changed, steps), reference, "{changed:?}");
         }
     }
@@ -509,5 +509,58 @@ fn tuned_kit_runs_are_deterministic() {
             .map(player_sum)
             .collect();
         assert_eq!(first, second, "seed {seed}");
+    }
+}
+
+// Rollback : le Last Stand change de réglage d'un pas à l'autre (début et fin de charge). Le
+// réglage est un argument du pas, jamais une mémoire : une partie dont le réglage alterne (30 pas
+// de charge, 30 pas sans) donne le même état à chaque pas jouée d'une traite ou reprise depuis une
+// copie de l'état à n'importe quel pas, comme après un chargement.
+#[test]
+fn a_tuning_that_changes_between_steps_replays_the_same_from_a_saved_state() {
+    let arena = ArenaId::Sabre;
+    let obstacles = obstacles_of(arena);
+    let tuning_at = |t: u32| {
+        if (t / 30) % 2 == 0 {
+            LAST_STAND_CHARGE
+        } else {
+            SHEET_TUNING
+        }
+    };
+    for seed in [5, 6] {
+        let mut rng = Rng::from_seed(seed);
+        let mut inputs = Vec::new();
+        let mut last = StepInput::default();
+        for _ in 0..1200 {
+            last = draw_input(&mut rng, last);
+            inputs.push(last);
+        }
+        let mut start = PlayerState::spawned(arena.data().spawn, 0);
+        detect_surfaces(&mut start, &obstacles);
+        let play = |from: &PlayerState, first: u32| {
+            let mut p = from.clone();
+            let mut rec = Vec::new();
+            for t in first..=1200 {
+                let input = inputs[usize::try_from(t - 1).unwrap()];
+                move_player(&mut p, &input, t, &obstacles, tuning_at(t));
+                rec.push(p.clone());
+            }
+            rec
+        };
+        let straight = play(&start, 1);
+        assert_ne!(
+            straight,
+            drawn_run(seed, SHEET_TUNING, 1200),
+            "the tuning is read"
+        );
+        for resume in [29, 30, 31, 59, 60, 61, 500, 1199] {
+            let saved = &straight[usize::try_from(resume - 1).unwrap()];
+            let again = play(saved, resume + 1);
+            assert_eq!(
+                again.as_slice(),
+                &straight[usize::try_from(resume).unwrap()..],
+                "seed {seed}, resumed after step {resume}"
+            );
+        }
     }
 }
