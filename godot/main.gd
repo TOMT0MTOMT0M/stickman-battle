@@ -164,6 +164,10 @@ var _launch := {}
 ## Faux tant qu'un écran de menu est ouvert par-dessus la partie : les touches de développement
 ## (F1 à F7) sont alors ignorées. F11 reste à cette scène. Posé par MenuRoot (ADR 0018, point 4).
 var keys_enabled := true
+## Table des touches donnée au lecteur la dernière fois : il n'est rappelé que si elle change,
+## car `set_bindings` relâche toutes les touches à chaque appel accepté (F11 ou un volume changé
+## en partie ne doivent rien relâcher).
+var _pushed_bindings: Array = []
 
 
 ## `--menu` ouvre le menu à la place de la partie directe. Les arguments de lancement
@@ -272,6 +276,10 @@ func _ready() -> void:
 	hud.add_child(_online_hud)
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_bands.color = BACKGROUND
+	_push_controls()
+	var settings := get_node_or_null(^"/root/Reglages")
+	if settings != null:
+		settings.changed.connect(_on_setting_changed)
 	_show_box = "--box" in OS.get_cmdline_user_args()
 	if _adopted:
 		_after_new_game()
@@ -293,6 +301,28 @@ func _ready() -> void:
 	# Pour voir l'écran d'erreur : la simulation panique exprès au premier pas.
 	if "--provoke-panic" in OS.get_cmdline_user_args():
 		_sim.debug_provoke_panic()
+
+
+## Les touches et la zone morte des réglages (ADR 0020), données au lecteur d'entrées.
+func _push_controls() -> void:
+	var settings := get_node_or_null(^"/root/Reglages")
+	if settings == null:
+		return
+	var keyboard: Dictionary = settings.bindings("keyboard")
+	var gamepad: Dictionary = settings.bindings("gamepad")
+	gamepad["move"] = settings.move()
+	if [keyboard, gamepad] != _pushed_bindings:
+		if _reader.set_bindings(keyboard, gamepad):
+			_pushed_bindings = [keyboard, gamepad]
+		else:
+			push_error("the input reader refused the key bindings: %s %s" % [keyboard, gamepad])
+	# Sans effet si la valeur ne change pas.
+	_reader.set_dead_zone(settings.dead_zone())
+
+
+func _on_setting_changed(key: StringName) -> void:
+	if key in [&"bindings", &"move", &"dead_zone"]:
+		_push_controls()
 
 
 ## Duel en ligne (critères 45 et 55), après `--` : `--duel=udp --slot=<0|1> --local=<ip:port>

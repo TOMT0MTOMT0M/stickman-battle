@@ -41,7 +41,7 @@ func start(new_device: String, new_action: StringName) -> void:
 	_held_triggers.clear()
 	for pad in DEVICE_COUNT:
 		for axis in Touches.TRIGGER_AXES:
-			if Input.get_joy_axis(pad, axis) >= TRIGGER_THRESHOLD:
+			if Input.get_joy_axis(pad, axis) > TRIGGER_THRESHOLD:
 				_held_triggers[[pad, axis]] = true
 	active = true
 	waiting = Input.is_anything_pressed()
@@ -118,7 +118,7 @@ func _binding_of(event: InputEvent) -> String:
 			return ""
 		return Touches.make("button", event.button_index)
 	if event is InputEventJoypadMotion and event.axis in Touches.TRIGGER_AXES:
-		if event.axis_value >= TRIGGER_THRESHOLD and not _held_triggers.has([event.device, event.axis]):
+		if event.axis_value > TRIGGER_THRESHOLD and not _held_triggers.has([event.device, event.axis]):
 			# Une seule fois par appui.
 			_held_triggers[[event.device, event.axis]] = true
 			return Touches.make("axis", event.axis)
@@ -127,7 +127,7 @@ func _binding_of(event: InputEvent) -> String:
 
 ## Une gâchette revenue au repos peut être capturée de nouveau.
 func _note_trigger(event: InputEvent) -> void:
-	if event is InputEventJoypadMotion and event.axis_value < TRIGGER_THRESHOLD:
+	if event is InputEventJoypadMotion and event.axis_value <= TRIGGER_THRESHOLD:
 		_held_triggers.erase([event.device, event.axis])
 
 

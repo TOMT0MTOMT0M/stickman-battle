@@ -94,8 +94,8 @@ static func refusal(device: String, action: StringName, binding: String) -> Stri
 		if type == "key":
 			if code == 0:
 				return NO_POSITION
-			# Les codes des touches tiennent sur 23 bits (les touches sans caractère ont le 22e).
-			return RESERVED if code in RESERVED_KEYS or code >= (1 << 23) else &""
+			# Au-delà de KEY_UNKNOWN, le pont refuse la table entière.
+			return RESERVED if code in RESERVED_KEYS or code >= KEY_UNKNOWN else &""
 		if type == "mouse":
 			if code in WHEEL_BUTTONS:
 				return WHEEL

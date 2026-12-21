@@ -50,6 +50,8 @@ run --script res://tests/nom_touche_test.gd || exit 1
 run --script res://tests/key_capture_test.gd || exit 1
 # Page TOUCHES (spec 008, tâches 28 et 29).
 run --script res://tests/controls_screen_test.gd || exit 1
+# Touches et Pause dans une partie (spec 008, tâche 26).
+run --script res://tests/controls_game_test.gd || exit 1
 run --script res://tests/skeleton_test.gd || exit 1
 run --script res://tests/anim_kit_test.gd || exit 1
 run --script res://tests/game_loop_test.gd || exit 1

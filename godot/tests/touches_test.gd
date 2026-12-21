@@ -15,6 +15,7 @@ func _init() -> void:
 	_repairs()
 	_scalars()
 	await _defaults_give_the_same_steps()
+	await _the_bridge_defaults_are_these()
 	if failures == 0:
 		print("touches ok")
 	quit(1 if failures > 0 else 0)
@@ -169,27 +170,74 @@ func _defaults_give_the_same_steps() -> void:
 	await process_frame
 	for node in [reader, other]:
 		node.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
-	if not other.has_method("set_bindings"):
-		print("touches: set_bindings is not in the bridge yet, defaults not compared")
-	else:
-		_check(other.set_bindings(_strings(Touches.defaults("keyboard")), _strings(Touches.defaults("gamepad"))), "the bridge accepts the defaults")
-		for action in Touches.ACTIONS["keyboard"]:
+	var gamepad := _strings(Touches.defaults("gamepad"))
+	gamepad["move"] = Touches.DEFAULT_MOVE
+	_check(other.set_bindings(_strings(Touches.defaults("keyboard")), gamepad), "the bridge accepts the defaults")
+	for device in Touches.ACTIONS:
+		for action in Touches.ACTIONS[device]:
 			if action == &"pause":
 				continue
-			var event := _event(Touches.defaults("keyboard")[action])
-			event.pressed = true
-			Input.parse_input_event(event)
-			Input.flush_buffered_events()
+			var binding: String = Touches.DEFAULTS[device][action]
+			_send(binding, true)
 			var a: Dictionary = reader.take_step()
-			_check(a == other.take_step(), "%s by the default key: same step" % action)
-			_check(a.values().any(func(v): return v is bool and v or v is int and v != 0), "%s does something" % action)
-			event.pressed = false
-			Input.parse_input_event(event)
-			Input.flush_buffered_events()
+			_check(a == other.take_step(), "%s by %s: same step" % [action, binding])
+			_send(binding, false)
 			_check(reader.take_step() == other.take_step(), "%s released: same step" % action)
 	for node in [reader, other]:
 		root.remove_child(node)
 		node.free()
+
+
+## A reader that was never given a table answers to the default binding of `touches.gd` with the
+## very command of that action: the two lists of defaults are the same.
+func _the_bridge_defaults_are_these() -> void:
+	var reader: Node = ClassDB.instantiate(&"InputReader")
+	root.add_child(reader)
+	await process_frame
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	var expected := {
+		&"left": ["h", -1], &"right": ["h", 1], &"up": ["v", -1], &"down": ["v", 1],
+		&"jump": ["jump_held", true], &"action": ["action_held", true],
+		&"defense": ["defense_held", true], &"parry": ["parry_held", true],
+	}
+	for device in Touches.ACTIONS:
+		for action in Touches.ACTIONS[device]:
+			if action == &"pause":
+				continue
+			var binding: String = Touches.DEFAULTS[device][action]
+			_send(binding, true)
+			var step: Dictionary = reader.take_step()
+			_check(step[expected[action][0]] == expected[action][1], "bridge default: %s is %s (%s)" % [binding, action, step])
+			_send(binding, false)
+			reader.take_step()
+	# The default move is the left stick, with the default dead zone.
+	_stick(float(Touches.DEAD_ZONE_DEFAULT) / 100.0 - 0.02)
+	await process_frame
+	_check(reader.take_step()["h"] == 0, "below the default dead zone")
+	_stick(float(Touches.DEAD_ZONE_DEFAULT) / 100.0 + 0.02)
+	await process_frame
+	_check(reader.take_step()["h"] == 1, "beyond the default dead zone")
+	_stick(0.0)
+	root.remove_child(reader)
+	reader.free()
+
+
+func _send(binding: String, down: bool) -> void:
+	var event := _event(binding)
+	if event is InputEventJoypadMotion:
+		event.axis_value = 1.0 if down else 0.0
+	else:
+		event.pressed = down
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _stick(x: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.axis = JOY_AXIS_LEFT_X
+	event.axis_value = x
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 
 
 func _strings(table: Dictionary) -> Dictionary:
@@ -205,6 +253,14 @@ func _event(binding: String) -> InputEvent:
 		var mouse := InputEventMouseButton.new()
 		mouse.button_index = parsed["code"]
 		return mouse
+	if parsed["type"] == "button":
+		var button := InputEventJoypadButton.new()
+		button.button_index = parsed["code"]
+		return button
+	if parsed["type"] == "axis":
+		var motion := InputEventJoypadMotion.new()
+		motion.axis = parsed["code"]
+		return motion
 	var key := InputEventKey.new()
 	key.physical_keycode = parsed["code"]
 	key.keycode = parsed["code"]
