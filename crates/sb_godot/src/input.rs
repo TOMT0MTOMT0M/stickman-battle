@@ -461,6 +461,14 @@ impl InputAccumulator {
         self.latched = latched;
     }
 
+    /// Une gâchette tenue à la reprise de la lecture (menu fermé) : elle ne compte pas comme un
+    /// nouvel appui avant d'être repassée sous le seuil.
+    pub fn latch_trigger(&mut self, device: DeviceId, axis: PadAxis) {
+        if !self.latched.contains(&(device, axis)) {
+            self.latched.push((device, axis));
+        }
+    }
+
     // ---- Clavier et souris ----
 
     /// Une touche, par son code physique. Sans effet si la table ne l'emploie pas.
@@ -1431,6 +1439,17 @@ mod tests {
             let pad = Some((bindings.movement, bindings.gamepad));
             assert_eq!(gestures(acc, bindings.keyboard, pad), expected);
         }
+    }
+
+    #[test]
+    fn a_latched_trigger_needs_a_new_pull() {
+        let mut acc = InputAccumulator::default();
+        acc.latch_trigger(0, PadAxis::Trigger);
+        acc.pad_axis(0, PadAxis::Trigger, 0.9);
+        assert_eq!(acc.take_step().defense, NONE);
+        acc.pad_axis(0, PadAxis::Trigger, 0.0);
+        acc.pad_axis(0, PadAxis::Trigger, 0.9);
+        assert_eq!(acc.take_step().defense, PRESSED_HELD);
     }
 
     #[test]

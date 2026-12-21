@@ -6,6 +6,7 @@ extends SceneTree
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const Launch := preload("res://launch.gd")
+const KeyCapture := preload("res://menus/key_capture.gd")
 const TEST_PATH := "user://test_controls_game.cfg"
 
 var failures := 0
@@ -37,6 +38,8 @@ func _init() -> void:
 	await _pause_key()
 	await _pause_on_a_menu_key()
 	await _pause_on_gamepad()
+	await _a_trigger_held_through_the_menu()
+	await _pause_trigger_is_never_stale()
 	menu.leave_game()
 	root.remove_child(menu)
 	menu.free()
@@ -203,4 +206,59 @@ func _pause_on_gamepad() -> void:
 	await _button(JOY_BUTTON_A)
 	_check(_ids() == [&"in_game", &"options"], "A validates in the menu (%s)" % [_ids()])
 	menu.stack().reset()
+	settings.reset_controls()
+
+
+# A trigger still held when the menu closes is not a new press (held before, or pulled inside).
+func _a_trigger_held_through_the_menu() -> void:
+	var rt := JOY_AXIS_TRIGGER_RIGHT
+	for pulled_before in [true, false]:
+		if pulled_before:
+			await _trigger(rt, 1.0)
+		await _tap(KEY_ESCAPE)
+		if not pulled_before:
+			await _trigger(rt, 1.0)
+		await _tap(KEY_ESCAPE)
+		reader.take_step()
+		_send_trigger(rt, 0.95)
+		var step: Dictionary = reader.take_step()
+		_check(not step["defense_pressed"] and not step["defense_held"], "held through the menu: no new dash (%s)" % pulled_before)
+		_send_trigger(rt, 0.0)
+		_send_trigger(rt, 1.0)
+		_check(reader.take_step()["defense_pressed"], "a new pull dashes")
+		await _trigger(rt, 0.0)
+
+
+func _send_trigger(axis: int, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	_send(event)
+
+
+# The Pause trigger released while a capture ate its events, or a pad unplugged while it was
+# pulled: the next pull still counts.
+func _pause_trigger_is_never_stale() -> void:
+	var lt := JOY_AXIS_TRIGGER_LEFT
+	settings.set_binding("gamepad", &"pause", "axis:%d" % lt)
+	await _trigger(lt, 1.0)
+	_check(_ids() == [&"in_game"], "the pull opens")
+	var capture: Node = KeyCapture.new()
+	menu.add_child(capture)
+	capture.start("keyboard", &"jump")
+	await _trigger(lt, 0.0)
+	capture.cancel()
+	menu.remove_child(capture)
+	capture.free()
+	await _tap(KEY_ESCAPE)
+	_check(_ids().is_empty(), "closed")
+	await _trigger(lt, 1.0)
+	_check(_ids() == [&"in_game"], "released during a capture: the next pull opens (%s)" % [_ids()])
+	await _tap(KEY_ESCAPE)
+	# Unplugged while pulled: no release event ever comes.
+	Input.joy_connection_changed.emit(0, false)
+	await _trigger(lt, 1.0)
+	_check(_ids() == [&"in_game"], "after unplugging, the next pull opens (%s)" % [_ids()])
+	await _trigger(lt, 0.0)
+	await _tap(KEY_ESCAPE)
 	settings.reset_controls()

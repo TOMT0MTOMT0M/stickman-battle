@@ -20,7 +20,8 @@ const TRIGGER_THRESHOLD := 0.5
 const DEVICE_COUNT := 8
 
 var active := false
-## Vrai tant que quelque chose est encore tenu : la touche qui a validé la ligne n'est pas prise.
+## Vrai tant que ce qui a validé la ligne (`ui_accept` ou un clic) est encore tenu : il n'est pas
+## pris pour la nouvelle touche. Un stick ou une autre touche tenus ne bloquent rien.
 var waiting := false
 var device := Touches.KEYBOARD
 var action := &""
@@ -44,7 +45,16 @@ func start(new_device: String, new_action: StringName) -> void:
 			if Input.get_joy_axis(pad, axis) > TRIGGER_THRESHOLD:
 				_held_triggers[[pad, axis]] = true
 	active = true
-	waiting = Input.is_anything_pressed()
+	waiting = _validation_held()
+
+
+static func _validation_held() -> bool:
+	if Input.is_action_pressed(&"ui_accept"):
+		return true
+	for button in Touches.MOUSE_BUTTONS:
+		if Input.is_mouse_button_pressed(button):
+			return true
+	return false
 
 
 func cancel() -> void:
@@ -61,7 +71,7 @@ func _finish(binding: String) -> void:
 func _process(delta: float) -> void:
 	if not active:
 		return
-	if waiting and not Input.is_anything_pressed():
+	if waiting and not _validation_held():
 		waiting = false
 	remaining -= delta
 	if remaining <= 0.0:
@@ -81,7 +91,7 @@ func _input(event: InputEvent) -> void:
 			cancel()
 		return
 	if waiting:
-		waiting = Input.is_anything_pressed()
+		waiting = _validation_held()
 		return
 	var binding := _binding_of(event)
 	if binding.is_empty():

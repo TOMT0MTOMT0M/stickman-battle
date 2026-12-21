@@ -227,6 +227,17 @@ func _keys_in_the_file() -> void:
 	file.close()
 	settings.load_file()
 	_check(settings.bindings("keyboard") == defaults_kb, "binary content: the defaults")
+	# A BOM, an accent in a hand-written comment (UTF-8 or not): nothing is lost.
+	var accents := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	accents.store_buffer(PackedByteArray([0xEF, 0xBB, 0xBF]))
+	accents.store_string("; réglé à la main\n[sound]\n; ")
+	accents.store_buffer(PackedByteArray([0xE9, 0xFF]))
+	accents.store_string("\nmusic=40\n[keyboard]\njump=\"key:69\"\n")
+	accents.close()
+	settings.reset_values()
+	settings.load_file()
+	_check(settings.get_value(&"volume_music") == 40 and settings.binding_of("keyboard", &"jump") == "key:69",
+			"a BOM and accents lose nothing")
 	# The options list's reset leaves the keys; the page's reset brings them back.
 	settings.set_binding("keyboard", &"jump", "key:69")
 	settings.set_dead_zone(30)

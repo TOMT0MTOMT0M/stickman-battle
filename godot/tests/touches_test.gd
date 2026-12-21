@@ -50,7 +50,8 @@ func _defaults() -> void:
 
 func _parse_and_refusals() -> void:
 	_check(Touches.parse("key:32") == {"type": "key", "code": 32}, "a key is read")
-	for bad in ["", "key", "key:", "key:-1", "key:+3", "wheel:1", "key:1:2", "key:x", 12, null]:
+	for bad in ["", "key", "key:", "key:-1", "key:+3", "key:032", "key:04194305", "key:-0",
+			"button:06", "mouse:00", "wheel:1", "key:1:2", "key:x", 12, null]:
 		_check(Touches.parse(bad).is_empty(), "%s is not a binding" % str(bad))
 	var kb := "keyboard"
 	for code in [KEY_F1, KEY_F5, KEY_F11, KEY_F12, KEY_TAB, KEY_ALT, KEY_META, KEY_CAPSLOCK,
@@ -78,6 +79,9 @@ func _parse_and_refusals() -> void:
 func _swaps() -> void:
 	var kb := "keyboard"
 	var table := Touches.defaults(kb)
+	# Une écriture détournée d'une touche prise ou réservée est refusée.
+	for twisted in ["key:032", "key:04194305"]:
+		_check(not Touches.swap(kb, table, &"jump", twisted)["ok"], "%s is refused" % twisted)
 	# Sur une touche libre : rien d'autre ne bouge.
 	var free := Touches.swap(kb, table, &"jump", "key:%d" % KEY_E)
 	_check(free["ok"] and free["other"] == &"" and free["table"][&"jump"] == "key:%d" % KEY_E, "a free key is just taken")

@@ -32,6 +32,7 @@ func _init() -> void:
 	await _refusals()
 	await _move_and_dead_zone()
 	await _reset_all()
+	await _with_the_mouse()
 	await _leaving()
 	root.remove_child(menu)
 	menu.free()
@@ -190,6 +191,56 @@ func _reset_all() -> void:
 	_check(settings.bindings("keyboard") == Touches.defaults("keyboard") and settings.bindings("gamepad") == Touches.defaults("gamepad")
 			and settings.dead_zone() == 25, "TOUT RÉINITIALISER: both devices and the dead zone")
 	_check(_value(&"jump") == "ESPACE" and _message().contains("origine"), "the page shows it: %s" % _message())
+
+
+func _to_window(point: Vector2) -> Vector2:
+	return root.get_final_transform() * point
+
+
+func _hover(control: Control) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = _to_window(control.get_global_rect().get_center())
+	event.global_position = event.position
+	event.relative = Vector2(20, 20)
+	_send(event)
+	await process_frame
+
+
+func _click(control: Control, button := MOUSE_BUTTON_LEFT) -> void:
+	await _hover(control)
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = _to_window(control.get_global_rect().get_center())
+		event.global_position = event.position
+		event.button_index = button
+		event.pressed = down
+		event.button_mask = (1 << (button - 1)) if down else 0
+		_send(event)
+	await process_frame
+
+
+# Task 28, the mouse alone: hover, a click on a row, a mouse button captured, the reset clicked.
+func _with_the_mouse() -> void:
+	# From the gamepad page: the first motion brings the keyboard and mouse page.
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _hover(page.rows[&"jump"])
+	_check(_shown() == KEYBOARD_ROWS, "the mouse shows the keyboard page")
+	await process_frame
+	for id in [&"left", &"parry", &"jump", &"reset"]:
+		await _hover(page.rows[id])
+		_check(_focus() == page.rows[id], "hover gives the focus to %s" % id)
+	await _click(page.rows[&"jump"])
+	_check(page.capturing == &"jump", "a click on the row starts the capture, not captured itself")
+	_check(settings.binding_of("keyboard", &"jump") == "key:32", "nothing bound by the validating click")
+	await _click(page.rows[&"jump"], MOUSE_BUTTON_MIDDLE)
+	_check(page.capturing == &"" and settings.binding_of("keyboard", &"jump") == "mouse:3", "the middle click is captured")
+	await _click(page.rows[&"action"])
+	await _click(page.rows[&"action"], MOUSE_BUTTON_RIGHT)
+	_check(settings.binding_of("keyboard", &"action") == "mouse:2" and settings.binding_of("keyboard", &"parry") == "mouse:1",
+			"a right click is captured and swapped")
+	_check(menu.stack().top() == page, "and the page stays")
+	await _click(page.rows[&"reset"])
+	_check(settings.bindings("keyboard") == Touches.defaults("keyboard"), "a click on TOUT RÉINITIALISER")
 
 
 func _leaving() -> void:

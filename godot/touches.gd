@@ -74,7 +74,11 @@ static func parse(binding) -> Dictionary:
 		return {}
 	var parts: PackedStringArray = binding.split(":")
 	if parts.size() != 2 or parts[0] not in ["key", "mouse", "button", "axis"] \
-			or not parts[1].is_valid_int() or parts[1].begins_with("-") or parts[1].begins_with("+"):
+			or not parts[1].is_valid_int() or parts[1].begins_with("-"):
+		return {}
+	# Une seule écriture par nombre : « key:032 » passerait sinon pour une autre touche que
+	# « key:32 », et « key:04194305 » contournerait la réservation d'Échap.
+	if parts[1] != str(int(parts[1])):
 		return {}
 	return {"type": parts[0], "code": int(parts[1])}
 

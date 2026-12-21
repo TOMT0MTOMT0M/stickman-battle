@@ -47,7 +47,10 @@ use godot::obj::EngineEnum;
 use godot::prelude::*;
 use sb_sim::{Horizontal, StepInput, Vertical};
 
-use crate::input::{Bindings, InputAccumulator, PadAxis, PadButton};
+use crate::input::{Bindings, InputAccumulator, PadAxis, PadButton, TRIGGER_THRESHOLD};
+
+/// Manettes examinées à la reprise (Godot les numérote de 0 à 7).
+const PAD_COUNT: i32 = 8;
 
 /// Lit clavier, souris et manette ; `take_step` rend les entrées du prochain pas.
 #[derive(GodotClass)]
@@ -135,6 +138,22 @@ fn set_suspension(acc: &mut InputAccumulator, flag: &mut bool, suspended: bool) 
 }
 
 impl InputReader {
+    /// À la reprise, les gâchettes encore tirées (tenues pendant le menu) sont retenues : leur
+    /// prochain frémissement n'est pas un appui. Lu dans `Input`, que la suspension n'arrête pas.
+    fn latch_held_triggers(&mut self) {
+        let input = Input::singleton();
+        for device in 0..PAD_COUNT {
+            for (joy_axis, axis) in [
+                (JoyAxis::TRIGGER_LEFT, PadAxis::LeftTrigger),
+                (JoyAxis::TRIGGER_RIGHT, PadAxis::Trigger),
+            ] {
+                if input.get_joy_axis(device, joy_axis) > TRIGGER_THRESHOLD {
+                    self.acc.latch_trigger(device, axis);
+                }
+            }
+        }
+    }
+
     fn handle_event(&mut self, event: Gd<InputEvent>) {
         let event = match event.try_cast::<InputEventKey>() {
             Ok(key) => return self.handle_key(&key),
@@ -245,7 +264,11 @@ impl InputReader {
     /// tant qu'un écran est ouvert (ADR 0018, point 4).
     #[func]
     fn set_suspended(&mut self, suspended: bool) {
+        let resuming = self.suspended && !suspended;
         set_suspension(&mut self.acc, &mut self.suspended, suspended);
+        if resuming {
+            self.latch_held_triggers();
+        }
     }
 
     /// Vue lisible du prochain pas, pour les scripts de test. `h` : -1 gauche, 1 droite ;

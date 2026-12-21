@@ -227,11 +227,18 @@ func load_file() -> void:
 	if not FileAccess.file_exists(path):
 		return
 	var bytes := FileAccess.get_file_as_bytes(path)
-	# Du texte simple seulement (ASCII, sans octet de contrôle) : sinon le décodage et ConfigFile
-	# écriraient des erreurs sur un fichier abîmé.
-	for code in bytes:
-		if code > 126 or code < 9 or (code > 13 and code < 32):
+	# BOM UTF-8 (ajouté par certains éditeurs) : sauté.
+	if bytes.size() >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
+		bytes = bytes.slice(3)
+	# Un octet de contrôle : ce n'est pas du texte, tout est par défaut. Un accent (commentaire
+	# ajouté à la main) ne rend pas le fichier illisible : remplacé par « ? », car le décodage d'un
+	# encodage inattendu écrirait des erreurs.
+	for i in bytes.size():
+		var code := bytes[i]
+		if code < 9 or (code > 13 and code < 32) or code == 127:
 			return
+		if code > 127:
+			bytes[i] = 63
 	# ConfigFile écrit une erreur sur un fichier abîmé : on ne lui donne que les lignes qu'il sait
 	# lire, les autres sont perdues seules.
 	var text := readable_text(bytes.get_string_from_ascii())

@@ -66,6 +66,10 @@ func _ready() -> void:
 	_stack.menu = self
 	_stack.changed.connect(_isolate_game)
 	_stack.changed.connect(_on_stack_changed)
+	# Events eaten by a key capture never reach `_is_pause_press`: what it remembers of the
+	# triggers is read again whenever a screen opens or closes, and forgotten with an unplugged pad.
+	_stack.changed.connect(_read_triggers)
+	Input.joy_connection_changed.connect(_forget_pad)
 	_setup_sounds()
 	# The menu loop is the autoload's: it does not restart when a screen replaces another, nor
 	# when the player comes back from a game (see Musique).
@@ -384,6 +388,21 @@ func _is_pause_press(event: InputEvent) -> bool:
 			_pulled.erase(id)
 		return crossed and gamepad.get("type") == "axis" and event.axis == gamepad["code"]
 	return false
+
+
+## The triggers pulled right now, from the engine.
+func _read_triggers() -> void:
+	_pulled.clear()
+	for device in 8:
+		for axis in Touches.TRIGGER_AXES:
+			if Input.get_joy_axis(device, axis) > 0.5:
+				_pulled[[device, axis]] = true
+
+
+func _forget_pad(device: int, connected: bool) -> void:
+	if not connected:
+		for axis in Touches.TRIGGER_AXES:
+			_pulled.erase([device, axis])
 
 
 ## True if the menus use this event themselves.

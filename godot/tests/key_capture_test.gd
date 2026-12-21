@@ -26,6 +26,7 @@ func _init() -> void:
 	capture.done.connect(func(binding): results.append(binding))
 	capture.refused.connect(func(reason, _binding): refusals.append(reason))
 	await _start_waits_for_release()
+	await _a_held_stick_blocks_nothing()
 	await _other_device_is_ignored()
 	await _cancel()
 	await _pause_row()
@@ -137,6 +138,38 @@ func _start_waits_for_release() -> void:
 	_still_listening("an echo")
 	await _tap(KEY_E)
 	_expect("key:%d" % KEY_E, "the next press")
+
+
+# Un stick tenu (ou qui dérive) au-delà de 0,5, ou une autre touche tenue : la capture n'attend
+# pas. Seul ce qui valide une ligne est attendu (A, Entrée, clic).
+func _a_held_stick_blocks_nothing() -> void:
+	await _axis(JOY_AXIS_LEFT_X, 1.0)
+	_key(KEY_M)
+	_check(Input.is_anything_pressed(), "something is held")
+	_begin("keyboard", &"jump")
+	_check(not capture.waiting, "a held stick and another key: no waiting")
+	await _tap(KEY_E)
+	_expect("key:%d" % KEY_E, "a key with the stick held")
+	_begin("gamepad", &"jump")
+	await _press(JOY_BUTTON_X)
+	_expect("button:2", "a button with the stick held")
+	_key(KEY_M, false)
+	await _axis(JOY_AXIS_LEFT_X, 0.0)
+	# What validates is waited for, and not taken.
+	_button(JOY_BUTTON_A)
+	_begin("gamepad", &"jump")
+	_check(capture.waiting, "A held: waiting")
+	_button(JOY_BUTTON_A, false)
+	await process_frame
+	_still_listening("A released")
+	capture.cancel()
+	_mouse(MOUSE_BUTTON_LEFT)
+	_begin("keyboard", &"jump")
+	_check(capture.waiting, "a click held: waiting")
+	_mouse(MOUSE_BUTTON_LEFT, false)
+	await process_frame
+	_still_listening("click released")
+	capture.cancel()
 
 
 # Périphérique : celui qui a ouvert la capture ; l'autre est ignoré.
