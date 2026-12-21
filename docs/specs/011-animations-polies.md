@@ -12,7 +12,7 @@ Sources : `docs/animations/refs-gemini/selection.md` (poses à reprendre, image 
 
 - Toute modification de `crates/sb_sim`, `sb_net`, `sb_replay` : pas de nouvelle pose de simulation, pas de nouveau champ de vue, pas de montée de `SIM_VERSION`.
 - Une pose montrée **avant** l'action (accroupi avant le saut, armé avant le dash) : la pose change à l'image où la touche est pressée (guide, « Animations »). L'anticipation des planches devient un écrasement ou un étirement **au début** de l'action.
-- Ce qui attend Hugo : salto du double saut, validation de l'ADR 0019 (dessin hors de la boîte), garde à mains nues du désarmé (voir les questions).
+- Tranché par Hugo le 21/12 : pas de salto au double saut (cosmétique plus tard), désarmé mains basses (voir les questions).
 - La respiration et la garde n'utilisent aucune planche ; la mort en éclats, les fantômes, les menus ne changent pas.
 - Nouveaux sons, nouvelles couleurs.
 
@@ -27,7 +27,7 @@ Les poses sont des fonctions pures de la vue et du pas (comme aujourd'hui), dans
 3. **Arrêt** (codé) : quand `Idle` suit `Run`, pied planté devant et buste en arrière (`run-stop` 2 et 3), retour vers l'avant au-delà de la verticale, puis pose debout, le tout en 3 à 6 images.
 4. **Saut** (codé) : étirement au départ avec les bras en haut (`idle-jump` 3 à 5) ; sommet plus suspendu et détendu que la planche (6 à 8 refaites) ; jambes qui cherchent le sol en descente.
 5. **Atterrissage** (codé) : l'écrasement (`fall-land` 6, `idle-jump` 11 : accroupi, buste penché, mains vers le sol) tombe à l'image du contact, puis retour debout avec un petit dépassement, dans les 4 à 6 images du guide.
-6. **Double saut** (codé) : boule serrée dès la première image, genoux contre la poitrine, bras autour des genoux (`jump-double` 4 et 5), puis réouverture étirée (9 et 10). (P) Pas de salto complet tant que Hugo n'a pas répondu (question 1).
+6. **Double saut** (codé) : boule serrée dès la première image, genoux contre la poitrine, bras autour des genoux (`jump-double` 4 et 5), puis réouverture étirée (9 et 10). Pas de salto (Hugo, 21/12).
 7. **Dash** (codé) : une seule ligne du talon à la tête, jambes serrées et tendues, bras rabattus le long du corps (`idle-dash` 3 à 7), freinage net à la fin (8). Inclinaison des planches : le dessin peut sortir de la boîte (ADR 0019, Tom, 21/12), dans la limite de la boîte élargie.
 8. **Glissade au sol** (codé) : accroupi bas et compact, pied devant (`run-slide` 4 à 8), jambe avant tendue comme sur la planche, dans la boîte élargie (ADR 0019) ; relevé direct en course (9 et 10).
 9. **Glissade au mur** (codé) : main plaquée et bras libre ouvert vers le vide (`wall-slide-jump` 1 à 5), mais jambes qui pendent le long du mur, juste fléchies (pas de pieds à plat contre le mur). **Saut mural** : ramassé (6 et 7) au premier instant, puis poussée diagonale bras lancés (8 à 10).
@@ -36,14 +36,14 @@ Les poses sont des fonctions pures de la vue et du pas (comme aujourd'hui), dans
 **Duel au sabre** (lame de 48 px, 58 px pour le plongeant ; garde du jeu inchangée)
 
 11. **Préparation** (codé) : épée tirée loin en arrière, corps armé (`garde-coup` 2 et 3), toujours distincte de la garde.
-12. **Coup** (codé) : jambes en fente et buste penché de `garde-coup` 5 à 7, **en gardant le bras validé par Hugo** (main devant l'épaule, plus bas, bras plié). (P) Une traînée claire (#D9DEE8, faible opacité) d'une ou deux images derrière la lame, jamais gris foncé, jamais dans les couleurs réservées. Récupération qui revient proprement en garde (8 à 11).
+12. **Coup** (codé) : jambes en fente et buste penché de `garde-coup` 5 à 7, **en gardant le bras validé par Hugo** (main devant l'épaule, plus bas, bras plié). Une traînée claire (gardée, courte : Hugo, 21/12) (#D9DEE8, faible opacité) d'une ou deux images derrière la lame, jamais gris foncé, jamais dans les couleurs réservées. Récupération qui revient proprement en garde (8 à 11).
 13. **Parade** (codé) : lame verticale d'un coup (`garde-parade` 2 à 5), plus le léger pas en arrière du guide.
 14. **Parade ratée** (codé) : déséquilibre léger vers l'avant, lame qui part vers le bas (`parade-ratee` 5 à 7, en plus doux) ; **pieds immobiles** (série 2 de Hugo, n° 7) ; bras libre à 6 px au plus hors de la boîte.
 15. **Étourdi** (codé) : épée arrachée à l'impact (`coup-etourdi` 3), puis déséquilibre figé, lame basse en arrière (4 à 10), avec un recul de tête un peu plus fort à l'impact. Ne ressemble jamais à une préparation.
 16. **Choc** (codé) : lame arrêtée net puis corps qui part en arrière (`garde-choc` 2 à 5) pendant la glissade du choc.
 17. **Plongeant** (codé) : prise à deux mains au sommet (`saut-plongeant` 4), lame le long de l'avant, pointe sous les pieds, jamais à travers le corps (5 à 9) ; réception accroupie (10) si la vue la donne.
 18. **Touché** (codé) : tête en arrière et buste qui recule à l'impact, puis repoussé, jambe levée (`touche` 2 à 4). Le flash blanc et le clignotement restent ceux déjà codés.
-19. **Désarmé** (codé, mais non branché : la vue n'a pas d'état « désarmé », seule la fonction de pose et la planche existent) : épée arrachée, bras projeté (`desarme` 3), puis il titube (4 à 7). (P) Ensuite, pose debout sans épée, mains basses ; pas de poings levés (question 3).
+19. **Désarmé** (codé, mais non branché : la vue n'a pas d'état « désarmé », seule la fonction de pose et la planche existent) : épée arrachée, bras projeté (`desarme` 3), puis il titube (4 à 7). Ensuite, pose debout sans épée, mains basses ; pas de poings levés (Hugo, 21/12).
 
 **Pour tout**
 
@@ -86,10 +86,12 @@ Ni la simulation, ni GGRS, ni les replays ne changent : `cargo test -p sb_sim` e
 
 ## Questions pour Hugo
 
-1. **Double saut** : la planche ajoute un salto complet après la boule. Le garde-t-on, ou la boule seule ? (P) boule seule.
-2. **Dessin hors de la boîte** : Tom a décidé le 21/12 (ADR 0019) que le dessin peut dépasser la boîte pendant le mouvement, hors Sabre, ce qui revient sur ton choix du 17/12 pour le dash. D'accord ? Et pour Last Stand : boîte stricte comme au Sabre (P) ?
-3. **Désarmé** : la planche finit sur une garde à poings levés, qui laisse croire qu'on peut se battre sans épée. La garde-t-on ? (P) debout, mains basses.
-4. **Traînée du coup** : une traînée claire d'une ou deux images derrière la lame, à garder ? (P) oui, discrète.
+Réponses de Hugo du 21/12/2026 (relecture des 10 PR) :
+
+1. **Double saut** : la boule seule, pas de salto (le salto pourra devenir un cosmétique plus tard).
+2. **Dessin hors de la boîte (ADR 0019)** : validé. Pendant le mouvement, dans les jeux sans coups, le dessin peut dépasser la boîte de collision ; au Sabre et à Last Stand, la boîte reste stricte.
+3. **Désarmé** : mains basses.
+4. **Traînée du coup** : gardée, courte (2 pas, comme codé).
 
 ## Questions pour Tom
 

@@ -855,7 +855,7 @@ pub(crate) fn pose_rig_wide(a: &Anim, shape: &Shape) -> Rig {
 
 /// (H) Dash : une seule ligne du talon à la tête, jambes serrées et tendues, bras rabattus le
 /// long du corps (`idle-dash` 3 à 7). Vers l'avant, l'inclinaison est la plus forte que la boîte
-/// debout de 28 x 96 laisse (ADR 0003, ADR 0019, à valider par Hugo) : [`DASH_LEAN`]. Au dernier pas,
+/// debout de 28 x 96 laisse (ADR 0003, ADR 0019, validé par Hugo le 21/12) : [`DASH_LEAN`]. Au dernier pas,
 /// freinage net, buste en arrière, pied planté devant (8).
 #[allow(clippy::needless_range_loop)]
 fn dash_rig(a: &Anim) -> Rig {
