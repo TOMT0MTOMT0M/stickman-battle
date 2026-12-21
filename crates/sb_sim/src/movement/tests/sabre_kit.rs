@@ -28,6 +28,7 @@ const SHEET_VALUES: KitTuning = KitTuning {
     run_speed_percent: 100,
     bunnyhop: true,
     ceiling_hang: true,
+    air_control: true,
 };
 /// Feet of a standing player whose head touches the underside of the ceiling of the sabre
 /// arena (y = 16 px).

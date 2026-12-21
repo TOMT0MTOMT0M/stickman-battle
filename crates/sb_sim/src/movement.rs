@@ -162,6 +162,12 @@ pub(crate) struct KitTuning {
     /// criterion 3, ADR 0015 point 7): the underside of a solid is then an ordinary ceiling,
     /// the reduced gravity at the apex and the held jump work as without a hang.
     pub(crate) ceiling_hang: bool,
+    /// Air control (criterion 2 of spec 001): in the air, the horizontal speed follows the
+    /// input by 135 px/s per step, and is braked by as much without a direction. Cut at Last
+    /// Stand during the 18 steps of loss of control after a hit (spec 006 criterion 12, H): the
+    /// horizontal speed is then kept as it is in the air, whatever the input; on the ground the
+    /// kit brakes as usual. True everywhere else.
+    pub(crate) air_control: bool,
 }
 
 /// The values of the prototype sheets, those of the sandbox: a dash cooldown of 90 images
@@ -171,6 +177,7 @@ pub(crate) const SHEET_TUNING: KitTuning = KitTuning {
     run_speed_percent: 100,
     bunnyhop: true,
     ceiling_hang: true,
+    air_control: true,
 };
 
 impl KitTuning {
@@ -814,6 +821,9 @@ fn ground_within_buffer(player: &PlayerState, obstacles: &Obstacles) -> bool {
 /// Bunnyhop cut (`tuning.bunnyhop` false, spec 006 criterion 3): no landing window, the excess
 /// falls on the ground from the first step after the landing, direction held, and the normal
 /// braking applies without a direction.
+///
+/// Air control cut (`tuning.air_control` false, spec 006 criterion 12): in the air, the speed
+/// is kept, neither braked nor steered; the excess above 864 px/s does not fall either.
 fn horizontal_speed(
     player: &PlayerState,
     input: &StepInput,
@@ -822,7 +832,7 @@ fn horizontal_speed(
     tuning: KitTuning,
 ) -> i32 {
     let v = player.vel.x;
-    if player.wall_jump_left > 0 {
+    if player.wall_jump_left > 0 || (!tuning.air_control && !player.on_ground) {
         return v;
     }
     let sign = match input.direction.horizontal {
