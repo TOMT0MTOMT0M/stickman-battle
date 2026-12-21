@@ -7,6 +7,9 @@ extends Node
 ## Stockage : un `ConfigFile` dans `user://settings.cfg`. Fichier absent, abîmé ou valeur hors
 ## bornes : valeur par défaut, sans plantage. Les valeurs par défaut donnent le jeu d'avant les
 ## options (volumes à 100 %, plein écran fenêtré, synchronisation verticale, pas de limite).
+## Touches (ADR 0020, spec 008, tâche 24) : une ligne par action dans `[keyboard]` et `[gamepad]`,
+## plus `move` et `dead_zone`, et `[file] version=1`. Les règles (échange, réparation) sont dans
+## `touches.gd`. Une ligne illisible est ignorée seule ; un contenu binaire donne les défauts.
 ## En `--headless` rien ne touche à la fenêtre, rien ne s'écrit et le vrai fichier n'est pas lu
 ## (les réglages d'un PC n'influencent pas les tests).
 ##
@@ -16,8 +19,12 @@ extends Node
 ## fichier : on écrit ce que le joueur a choisi (`_stored`), pas ce que l'argument a imposé.
 
 const DEFAULT_PATH := "user://settings.cfg"
+const Touches := preload("res://touches.gd")
+## Version du format : absente = 1. Elle ne monte que si le sens d'une clé change.
+const FILE_VERSION := 1
 
-## Une valeur a changé (menu, F11, réinitialisation).
+## Une valeur a changé (menu, F11, réinitialisation). Pour les touches : `bindings`, `move` ou
+## `dead_zone`.
 signal changed(key: StringName)
 
 ## Les bus audio réglés par les volumes (default_bus_layout.tres).
@@ -65,6 +72,10 @@ var _window_free := false
 ## Taille de l'écran utilisable, fixée par les tests ; (0, 0) = la lire sur l'écran.
 var screen_size_override := Vector2i.ZERO
 
+## Liaisons par périphérique (Touches.KEYBOARD, Touches.GAMEPAD) : toujours complètes.
+var _bindings := {}
+var _move := Touches.DEFAULT_MOVE
+var _dead_zone := Touches.DEAD_ZONE_DEFAULT
 ## Ce qui est affiché et appliqué.
 var _values := {}
 ## Ce qui s'écrit dans le fichier : la valeur du joueur, jamais un état imposé par un argument.
@@ -170,7 +181,15 @@ func reset_values() -> void:
 	for key in FIELDS:
 		_values[key] = FIELDS[key][2]
 	_stored = _values.duplicate()
+	_reset_controls_values()
 	apply_all()
+
+
+func _reset_controls_values() -> void:
+	for device in Touches.ACTIONS:
+		_bindings[device] = Touches.defaults(device)
+	_move = Touches.DEFAULT_MOVE
+	_dead_zone = Touches.DEAD_ZONE_DEFAULT
 
 
 ## Lit le fichier. Un fichier absent ou abîmé laisse les valeurs par défaut ; une valeur hors
@@ -180,6 +199,7 @@ func load_file() -> void:
 	for key in FIELDS:
 		_values[key] = FIELDS[key][2]
 	_stored = _values.duplicate()
+	_reset_controls_values()
 	if not FileAccess.file_exists(path):
 		return
 	var bytes := FileAccess.get_file_as_bytes(path)
@@ -188,10 +208,9 @@ func load_file() -> void:
 	for code in bytes:
 		if code > 126 or code < 9 or (code > 13 and code < 32):
 			return
-	var text := bytes.get_string_from_ascii()
-	# ConfigFile écrit une erreur sur un fichier abîmé : on ne lui donne que ce qu'il sait lire.
-	if not looks_valid(text):
-		return
+	# ConfigFile écrit une erreur sur un fichier abîmé : on ne lui donne que les lignes qu'il sait
+	# lire, les autres sont perdues seules.
+	var text := readable_text(bytes.get_string_from_ascii())
 	var file := ConfigFile.new()
 	if file.parse(text) != OK:
 		return
@@ -200,16 +219,44 @@ func load_file() -> void:
 		if file.has_section_key(field[0], field[1]):
 			_stored[key] = sanitize(key, file.get_value(field[0], field[1], field[2]))
 	_values = _stored.duplicate()
+	for device in Touches.ACTIONS:
+		var table := {}
+		for action in Touches.ACTIONS[device]:
+			if file.has_section_key(device, action):
+				table[action] = file.get_value(device, action)
+		_bindings[device] = Touches.repair(device, table)
+	_move = Touches.sanitize_move(file.get_value(Touches.GAMEPAD, "move", Touches.DEFAULT_MOVE))
+	_dead_zone = Touches.sanitize_dead_zone(
+			file.get_value(Touches.GAMEPAD, "dead_zone", Touches.DEAD_ZONE_DEFAULT))
 
 
-## Vrai si `text` ne contient que des lignes que ce fichier écrit : vide, commentaire,
-## `[section]`, `nom=nombre`, `nom=true|false` ou `nom="texte"`.
+## Une ligne que ce fichier sait relire : vide, commentaire, `[section]`, `nom=nombre`,
+## `nom=true|false` ou `nom="texte"`.
+const _LINE := '^\\s*(;.*|\\[[a-z_]+\\]|[a-z_]+\\s*=\\s*(-?[0-9]+(\\.[0-9]+)?|true|false|"[^"\\\\]*"))?\\s*$'
+
+
+## Vrai si `text` ne contient que des lignes que ce fichier écrit.
 static func looks_valid(text: String) -> bool:
-	var line_ok := RegEx.create_from_string('^\\s*(;.*|\\[[a-z_]+\\]|[a-z_]+\\s*=\\s*(-?[0-9]+(\\.[0-9]+)?|true|false|"[^"]*"))?\\s*$')
+	var line_ok := RegEx.create_from_string(_LINE)
 	for line in text.split("\n"):
 		if line_ok.search(line) == null:
 			return false
 	return true
+
+
+## `text` sans les lignes illisibles. Après un titre de section abîmé, les lignes suivantes sont
+## ignorées jusqu'au prochain titre lisible : elles iraient sinon dans la section précédente.
+static func readable_text(text: String) -> String:
+	var line_ok := RegEx.create_from_string(_LINE)
+	var kept: PackedStringArray = []
+	var skipping := false
+	for line in text.split("\n"):
+		var readable := line_ok.search(line) != null
+		if line.strip_edges().begins_with("["):
+			skipping = not readable
+		if readable and not skipping:
+			kept.append(line)
+	return "\n".join(kept)
 
 
 ## Écrit le fichier. Faux si les écritures sont coupées ou si l'écriture échoue (rien d'autre :
@@ -218,12 +265,18 @@ func save_file() -> bool:
 	if not writes_enabled:
 		return false
 	var file := ConfigFile.new()
+	file.set_value("file", "version", FILE_VERSION)
 	for key in FIELDS:
 		var field: Array = FIELDS[key]
 		var value = _stored[key]
 		if value is Vector2i:
 			value = "%dx%d" % [value.x, value.y]
 		file.set_value(field[0], field[1], value)
+	for device in Touches.ACTIONS:
+		for action in Touches.ACTIONS[device]:
+			file.set_value(device, action, _bindings[device][action])
+	file.set_value(Touches.GAMEPAD, "move", _move)
+	file.set_value(Touches.GAMEPAD, "dead_zone", _dead_zone)
 	return file.save(path) == OK
 
 
@@ -279,7 +332,62 @@ func set_value(key: StringName, raw) -> void:
 	changed.emit(key)
 
 
-## Remet toutes les valeurs par défaut, les applique et les enregistre.
+## --- Touches (ADR 0020) ---
+
+## La table d'un périphérique (action -> liaison), une copie.
+func bindings(device: String) -> Dictionary:
+	return (_bindings[device] as Dictionary).duplicate()
+
+
+func binding_of(device: String, action: StringName) -> String:
+	return _bindings[device].get(action, "")
+
+
+func move() -> String:
+	return _move
+
+
+func dead_zone() -> int:
+	return _dead_zone
+
+
+## Donne `binding` à `action` avec les règles de `Touches.swap`, dont le dictionnaire est rendu.
+## La table change seulement si `ok`.
+func set_binding(device: String, action: StringName, binding: String) -> Dictionary:
+	var result := Touches.swap(device, _bindings[device], action, binding)
+	if result["ok"] and result["table"] != _bindings[device]:
+		_bindings[device] = result["table"]
+		save_file()
+		changed.emit(&"bindings")
+	return result
+
+
+func set_move(raw) -> void:
+	var value := Touches.sanitize_move(raw)
+	if value != _move:
+		_move = value
+		save_file()
+		changed.emit(&"move")
+
+
+func set_dead_zone(raw) -> void:
+	var value := Touches.sanitize_dead_zone(raw)
+	if value != _dead_zone:
+		_dead_zone = value
+		save_file()
+		changed.emit(&"dead_zone")
+
+
+## « TOUT RÉINITIALISER » de la page TOUCHES : les deux périphériques, le déplacement et la zone
+## morte. Le RÉINITIALISER de la liste des options (`reset_all`) n'y touche pas.
+func reset_controls() -> void:
+	_reset_controls_values()
+	save_file()
+	for key in [&"bindings", &"move", &"dead_zone"]:
+		changed.emit(key)
+
+
+## Remet toutes les valeurs par défaut, les applique et les enregistre. Pas les touches.
 func reset_all() -> void:
 	_window_free = true
 	_imposed.clear()
