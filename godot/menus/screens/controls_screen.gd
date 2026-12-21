@@ -36,6 +36,13 @@ func _ready() -> void:
 	for id in ROWS:
 		var row := _add_row(id, MenuOptionRow.KIND_BINDING)
 		row.pressed.connect(_start_capture.bind(id))
+	# Gamepad only (task 29): the move and the dead zone.
+	var move := _add_row(&"move", MenuOptionRow.KIND_CHOICE)
+	move.stepped.connect(func(_direction): _toggle_move())
+	move.pressed.connect(_toggle_move)
+	var dead := _add_row(&"dead_zone", MenuOptionRow.KIND_SLIDER)
+	dead.stepped.connect(func(direction): _set_dead_zone(_settings.dead_zone() + direction * Touches.DEAD_ZONE_STEP))
+	dead.picked.connect(_pick_dead_zone)
 	var reset := Button.new()
 	reset.name = "Reset"
 	reset.custom_minimum_size = Vector2(0, ROW_HEIGHT)
@@ -100,6 +107,8 @@ func _label(id: StringName) -> String:
 		&"defense": return tr(&"CTL_DASH")
 		&"parry": return tr(&"CTL_PARRY")
 		&"pause": return tr(&"CTL_PAUSE")
+		&"move": return tr(&"CTL_MOVE")
+		&"dead_zone": return tr(&"CTL_DEAD_ZONE")
 	return String(id)
 
 
@@ -112,6 +121,8 @@ func help_actions() -> Array:
 	if capturing != &"":
 		# Confirm and back are not true during a capture: the message line says how to leave.
 		return []
+	if device() == Touches.GAMEPAD:
+		return [&"choose", &"change", &"confirm", &"back"]
 	return [&"choose", &"confirm", &"back"]
 
 
@@ -155,6 +166,13 @@ func refresh() -> void:
 			row.show_value(tr(&"CTL_PRESS_BUTTON") if shown == Touches.GAMEPAD else tr(&"CTL_PRESS_KEY"))
 		else:
 			row.show_value(_name(table[id]))
+	var pad := shown == Touches.GAMEPAD
+	rows[&"move"].visible = pad
+	rows[&"dead_zone"].visible = pad
+	rows[&"move"].show_value(tr(&"CTL_MOVE_DPAD") if _settings.move() == "dpad" else tr(&"CTL_MOVE_STICK"))
+	var dead: int = _settings.dead_zone()
+	rows[&"dead_zone"].show_value("%d %%" % dead,
+			float(dead - Touches.DEAD_ZONE_MIN) / (Touches.DEAD_ZONE_MAX - Touches.DEAD_ZONE_MIN))
 	$Sub.text = tr(&"CTL_SUB_GAMEPAD") if shown == Touches.GAMEPAD else tr(&"CTL_SUB_KEYBOARD")
 	# A row of the other device had the focus: the first row of this one.
 	if focused != null and is_ancestor_of(focused) and not focused.is_visible_in_tree():
@@ -218,6 +236,23 @@ func _refuse(reason: StringName, binding: String, id: StringName, holder: String
 	_show_message(text)
 	if menu != null and menu.has_method("refused"):
 		menu.refused()
+
+
+func _toggle_move() -> void:
+	if _settings != null:
+		_settings.set_move(Touches.MOVES[1 - Touches.MOVES.find(_settings.move())])
+		_sound(&"move")
+
+
+## Stops at both ends.
+func _set_dead_zone(percent: int) -> void:
+	if _settings != null:
+		_settings.set_dead_zone(clampi(percent, Touches.DEAD_ZONE_MIN, Touches.DEAD_ZONE_MAX))
+
+
+func _pick_dead_zone(fraction: float) -> void:
+	var span := Touches.DEAD_ZONE_MAX - Touches.DEAD_ZONE_MIN
+	_set_dead_zone(Touches.DEAD_ZONE_MIN + int(roundf(fraction * span / Touches.DEAD_ZONE_STEP)) * Touches.DEAD_ZONE_STEP)
 
 
 func _reset_controls() -> void:

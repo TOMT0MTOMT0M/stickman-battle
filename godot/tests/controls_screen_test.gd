@@ -30,6 +30,7 @@ func _init() -> void:
 	await _rows_follow_the_device()
 	await _capture_and_swap()
 	await _refusals()
+	await _move_and_dead_zone()
 	await _reset_all()
 	await _leaving()
 	root.remove_child(menu)
@@ -156,6 +157,30 @@ func _refusals() -> void:
 	_check(settings.binding_of("keyboard", &"pause") == "key:%d" % KEY_ESCAPE and settings.binding_of("keyboard", &"left") == "key:65",
 			"nothing changes")
 	_check(_message() == "PAUSE ne peut pas prendre A : GAUCHE l'utilise, et ÉCHAP reste réservée au menu.", "held: %s" % _message())
+
+
+# Task 29: gamepad only; 10 to 60 by 5, stops at both ends; the move is one of two.
+func _move_and_dead_zone() -> void:
+	await _key(KEY_DOWN)
+	_check(not page.rows[&"move"].visible and not page.rows[&"dead_zone"].visible, "not on the keyboard page")
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	_check(page.rows[&"move"].visible and page.rows[&"dead_zone"].visible, "on the gamepad page")
+	page.rows[&"move"].grab_focus()
+	_check(_value(&"move") == "STICK GAUCHE", "the left stick")
+	await _pad(JOY_BUTTON_DPAD_RIGHT)
+	_check(settings.move() == "dpad" and _value(&"move") == "CROIX", "Right: the d-pad")
+	await _pad(JOY_BUTTON_A)
+	_check(settings.move() == "left_stick", "A: back to the stick")
+	page.rows[&"dead_zone"].grab_focus()
+	_check(_value(&"dead_zone") == "25 %", "25 %")
+	await _pad(JOY_BUTTON_DPAD_RIGHT)
+	_check(settings.dead_zone() == 30 and _value(&"dead_zone") == "30 %", "by 5")
+	for i in 12:
+		await _pad(JOY_BUTTON_DPAD_RIGHT)
+	_check(settings.dead_zone() == 60, "stops at 60")
+	for i in 14:
+		await _pad(JOY_BUTTON_DPAD_LEFT)
+	_check(settings.dead_zone() == 10, "stops at 10")
 
 
 func _reset_all() -> void:

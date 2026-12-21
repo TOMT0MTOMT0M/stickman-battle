@@ -555,3 +555,19 @@ msgstr "%s est réservée. Essaie une autre touche."
 #. PROVISOIRE
 msgid "CTL_REFUSED_RESTART"
 msgstr "%s est gardée pour recommencer. Essaie une autre touche."
+
+#. PROVISOIRE
+msgid "CTL_MOVE"
+msgstr "DÉPLACEMENT"
+
+#. PROVISOIRE
+msgid "CTL_MOVE_STICK"
+msgstr "STICK GAUCHE"
+
+#. PROVISOIRE
+msgid "CTL_MOVE_DPAD"
+msgstr "CROIX"
+
+#. PROVISOIRE
+msgid "CTL_DEAD_ZONE"
+msgstr "ZONE MORTE DU STICK"
