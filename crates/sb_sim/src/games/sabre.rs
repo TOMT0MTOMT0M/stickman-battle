@@ -759,6 +759,10 @@ impl Sabre {
 /// place never drifts, the speed is constant to one unit, and the walls are exactly 400 px apart
 /// at the 600th step, never closer.
 fn wall_faces(wall_steps: u16) -> (i32, i32) {
+    debug_assert!(
+        wall_steps <= WALLS_ADVANCE_STEPS,
+        "{wall_steps} steps of advance"
+    );
     let offset = WALL_TRAVEL * i32::from(wall_steps) / i32::from(WALLS_ADVANCE_STEPS);
     (
         SABRE_INNER_LEFT_PX * UNITS_PER_PIXEL + offset,
@@ -1005,10 +1009,12 @@ impl Fighter {
 
     /// A wall that overlaps the box of the fighter pushes it out, towards the middle, through
     /// the solids (spec 009 criterion 5, P question 5 bis: the wall pushes, like the side of the
-    /// arena that it is). Nothing to do when no wall overlaps it: the kit never enters a solid.
-    /// The speed is kept; the kit stops it against the wall at the next step if it goes on
-    /// towards it.
+    /// arena that it is). The speed is kept; the kit stops it against the wall at the next step
+    /// if it goes on towards it. When no wall overlaps it (the kit never enters a solid), only
+    /// its contacts are read again: a wall that just came exactly against it touches it, so that
+    /// a jump at the next step is a wall jump. (Not `push_x` with 0: it would reset `rem_x`.)
     fn leave_walls(&mut self, solids: &[Rect; 4]) {
+        let obstacles = Obstacles { solids };
         let b = self.body.body_box();
         let (left, right) = (solids[LEFT_WALL].max.x, solids[RIGHT_WALL].min.x);
         let d = if b.min.x < left {
@@ -1016,9 +1022,10 @@ impl Fighter {
         } else if b.max.x > right {
             right - b.max.x
         } else {
+            detect_surfaces(&mut self.body, &obstacles);
             return;
         };
-        push_x(&mut self.body, &Obstacles { solids }, d);
+        push_x(&mut self.body, &obstacles, d);
     }
 
     /// The fighter is neutral at `step` once its timed action that ends before `step` has

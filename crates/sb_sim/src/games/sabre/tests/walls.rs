@@ -308,6 +308,68 @@ fn a_moved_wall_stops_the_clash_slide() {
     assert_eq!(game.fighters[0].recoil_left, 0);
 }
 
+// Un mur qui arrive pile au contact d'un joueur, sans le chevaucher, le touche dès la fin du pas
+// (contacts relus) : en l'air, un saut au pas suivant est un saut mural, pas un double saut.
+#[test]
+fn a_wall_that_just_reaches_a_fighter_touches_it() {
+    let half = BODY_WIDTH / 2;
+    let mut game = Sabre::new(2, 3);
+    idle_until(&mut game, FIRST_MOVE + 100);
+    let n = walls(&game).advance_steps;
+    let (now, _) = wall_faces(n);
+    let (next, _) = wall_faces(n + 1);
+    assert!(next > now);
+    // In the air, at rest, exactly `next - now` units from the wall.
+    game.place(
+        0,
+        Vec2 {
+            x: now + (next - now) + half,
+            y: FLOOR - 100 * PX,
+        },
+    );
+    assert!(!body(&game, 0).wall_left);
+    game.advance(&[idle(); 2]);
+    let p = body(&game, 0);
+    assert_eq!(at(&game).0, next);
+    assert_eq!(p.body_box().min.x, next, "exactly in contact, not pushed");
+    assert!(p.wall_left && !p.on_ground, "the wall touches it");
+    game.advance(&[with_jump(N, PRESS), idle()]);
+    let p = body(&game, 0);
+    // 8 at the wall jump, 7 at the end of its step.
+    assert_eq!(p.wall_jump_left, WALL_JUMP_STEPS - 1, "a wall jump");
+    assert!(p.vel.x > 0 && p.vel.y < 0);
+    assert_eq!(p.facing, Facing::Right);
+}
+
+// Seule une touche arrête les murs : une parade réussie (pas 1 900) et un choc (pas 1 959) pendant
+// leur avance ne remettent pas le compte à 0, les murs avancent d'un pas à chacun des pas 1 891 à
+// 1 970.
+#[test]
+fn a_parry_or_a_clash_does_not_stop_the_walls() {
+    for a in 0..2 {
+        let d = 1 - a;
+        let mut game = Sabre::new(2, 3);
+        idle_until(&mut game, 1891);
+        close_in(&mut game, a, NEAR);
+        for t in 1891..=1970_u32 {
+            let inputs = match t {
+                1891 => pair(a, attack(), idle()),
+                1897 => pair(a, idle(), parry(HIGH)),
+                1950 => [attack(); 2],
+                _ => [idle(); 2],
+            };
+            game.advance(&inputs);
+            let w = walls(&game);
+            assert_eq!(u32::from(w.advance_steps), t - 1824, "{a} step {t}");
+            assert_eq!(w.quiet_steps, 1800, "{a} step {t}");
+        }
+        assert_eq!(game.fighter_view(d).parried_at, 1900, "{a}: parried");
+        assert_eq!(game.fighter_view(a).clashed_at, 1959, "{a}: clash");
+        assert_eq!(signals(&game, a).3, 3);
+        assert_eq!(signals(&game, d).3, 3);
+    }
+}
+
 /// Movement inputs drawn from `rng`, with no attack and no parry, so that nobody is touched and
 /// the walls go to the end: runs, jumps, dashes, slides.
 fn wander(rng: &mut Rng, last: [StepInput; 2]) -> [StepInput; 2] {
