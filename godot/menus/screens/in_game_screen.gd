@@ -1,7 +1,9 @@
 extends "res://menus/menu_dev_screen.gd"
-## PROVISIONAL in-game menu (spec 008, task 8; its real content waits for Hugo, H5). Opened by
-## MenuRoot over a running game, on a veil made of a theme colour. The game is NOT paused: online
-## it never waits (GDD). Three entries: resume (close this screen), options (spec 008, answer 57: the game goes on behind them) and leave the game.
+## The in-game menu (spec 008, tasks 8 and 19; Hugo, answers 57 and 59, series 2, 38 and 39).
+## Opened by MenuRoot over a running game, on a veil made of a theme colour. Three entries: resume
+## (close this screen), options, and leave the game, which asks first. What the menu does to the
+## game is the bridge's decision: offline it pauses, online it goes on (the stickman gets no more
+## commands, its fall continues). "Ask for a pause" (private party, a vote) waits for the lobbies.
 
 @onready var _resume: Button = $List/Resume
 @onready var _options: Button = $List/Options
@@ -11,9 +13,13 @@ extends "res://menus/menu_dev_screen.gd"
 func _ready() -> void:
 	super()
 	$Veil.color = MenuTheme.VEIL
+	# The subtitle says which of the two it is.
+	var game_sim = menu.get("sim") if menu != null else null
+	if game_sim != null and game_sim.has_method("can_pause") and game_sim.can_pause():
+		$Sub.text = tr(&"IN_GAME_PAUSED")
 	_resume.pressed.connect(func(): menu.close_game_menu())
 	_options.pressed.connect(func(): menu.push(&"options"))
-	_leave.pressed.connect(func(): menu.leave_game())
+	_leave.pressed.connect(func(): menu.push(&"quit_confirm"))
 
 
 func initial_focus() -> Control:

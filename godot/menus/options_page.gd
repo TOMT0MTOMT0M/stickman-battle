@@ -74,7 +74,7 @@ func refresh() -> void:
 			&"fullscreen", &"vsync", &"show_fps", &"show_ping":
 				row.show_value(tr(&"OPT_ON") if value else tr(&"OPT_OFF"))
 			&"resolution":
-				var shown: Vector2i = _settings.effective_resolution()
+				var shown: Vector2i = _settings.shown_resolution()
 				row.show_value("%d x %d" % [shown.x, shown.y])
 				# Only a window has a size: greyed (and unchanged) in full screen.
 				row.greyed = _settings.get_value(&"fullscreen")
@@ -87,7 +87,7 @@ func next_value(key: StringName, direction: int) -> Variant:
 	var value = _settings.get_value(key)
 	if key == &"resolution":
 		# From the size the row shows.
-		value = _settings.effective_resolution()
+		value = _settings.shown_resolution()
 	match key:
 		&"volume_master", &"volume_music", &"volume_effects", &"volume_announcer":
 			return clampi(value + direction * _settings.VOLUME_STEP, 0, 100)

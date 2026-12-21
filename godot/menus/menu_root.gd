@@ -247,6 +247,9 @@ func _isolate_game() -> void:
 	if reader != null:
 		reader.set_suspended(open)
 	game.keys_enabled = not open
+	# The bridge decides what an open menu does to the game: pause offline, nothing online.
+	if sim != null and sim.has_method("set_menu_open"):
+		sim.set_menu_open(open)
 
 
 ## The end of a game (ADR 0018, point 7): `disconnected` opens the end screen once, over the online
