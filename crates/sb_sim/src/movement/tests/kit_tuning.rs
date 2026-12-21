@@ -29,6 +29,11 @@ const NO_HANG: KitTuning = KitTuning {
     ceiling_hang: false,
     ..SHEET_TUNING
 };
+/// The kit of Last Stand during the 18 steps after a hit (spec 006 criterion 12, H).
+const NO_AIR_CONTROL: KitTuning = KitTuning {
+    air_control: false,
+    ..SHEET_TUNING
+};
 /// The kit of Last Stand during a charge: everything cut (spec 006 criteria 3 and 14).
 const LAST_STAND_CHARGE: KitTuning = KitTuning {
     run_speed_percent: 50,
@@ -469,11 +474,12 @@ fn each_field_at_its_default_changes_nothing() {
         run_speed_percent: 100,
         bunnyhop: true,
         ceiling_hang: true,
+        air_control: true,
     };
     for seed in [11, 12] {
         let reference = drawn_run(seed, SHEET_TUNING, steps);
         assert_eq!(drawn_run(seed, defaults, steps), reference, "seed {seed}");
-        for changed in [CHARGE, NO_HOP, NO_HANG] {
+        for changed in [CHARGE, NO_HOP, NO_HANG, NO_AIR_CONTROL] {
             assert_ne!(drawn_run(seed, changed, steps), reference, "{changed:?}");
         }
     }
@@ -492,6 +498,43 @@ fn the_ceiling_hang_field_is_read() {
             inp(N, HOLD)
         });
         assert_eq!(rec[1].hanging, hangs);
+    }
+}
+
+// Contrôle en l'air coupé (spec 006, critère 12, H) : en l'air, la vitesse horizontale est
+// gardée telle quelle, sans direction (au lieu du freinage de 135 px/s par image), avec la
+// direction opposée et au-dessus de 864 px/s ; au sol, le freinage reste. Avec le contrôle, le
+// même départ freine.
+#[test]
+fn the_air_control_field_is_read() {
+    for s in [1, -1] {
+        for (h, vx) in [(N, 600), (towards(-s), 600), (towards(s), 200), (N, 1200)] {
+            let start = placed(ArenaId::TestTrack, 2000, 300, s * vx * PX);
+            let kept = run_tuned(
+                ArenaId::TestTrack,
+                start.clone(),
+                NO_AIR_CONTROL,
+                1,
+                8,
+                |_| inp(h, NONE),
+            );
+            assert!(kept[1..].iter().all(|p| !p.on_ground));
+            assert!(
+                kept[1..].iter().all(|p| p.vel.x == s * vx * PX),
+                "{s} {h:?} {vx}"
+            );
+            let steered = run_tuned(ArenaId::TestTrack, start, SHEET_TUNING, 1, 1, |_| {
+                inp(h, NONE)
+            });
+            assert_ne!(steered[1].vel.x, s * vx * PX, "{s} {h:?} {vx}");
+        }
+        // On the ground, without a direction: the usual braking, 180 px/s per step.
+        let start = placed(ArenaId::TestTrack, 2000, FLOOR_TOP_PX, s * 540 * PX);
+        let rec = run_tuned(ArenaId::TestTrack, start, NO_AIR_CONTROL, 1, 1, |_| {
+            inp(N, NONE)
+        });
+        assert!(rec[1].on_ground);
+        assert_eq!(rec[1].vel.x, s * (540 * PX - GROUND_ACCEL));
     }
 }
 

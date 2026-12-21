@@ -145,6 +145,12 @@ fn creation_from_2_to_8_players_follows_the_contract() {
                     left_platform_at: 0,
                     pushes: 0,
                     place: 0,
+                    action: ContenderAction::Neutral,
+                    action_since: 0,
+                    strike: Strike::Normal,
+                    knocked_left: 0,
+                    hit_at: 0,
+                    hit_by: 0,
                 }
             );
         }
@@ -678,11 +684,17 @@ fn sudden_death_multiplier_from_the_step() {
     ] {
         assert_eq!(knockback_permille(step), permille, "{step}");
     }
-    // No cap, and no overflow up to the last step a u32 can count.
-    assert_eq!(
-        knockback_permille(u32::MAX),
-        1500 + 250 * ((u32::MAX - 4200) / 300)
-    );
+    // The cap: × 10 from step 14 400 (P, Tom, 21/12), up to the last step a u32 can count.
+    for (step, permille) in [
+        (14_099, 9500),
+        (14_100, 9750),
+        (14_399, 9750),
+        (14_400, 10_000),
+        (20_000, 10_000),
+        (u32::MAX, 10_000),
+    ] {
+        assert_eq!(knockback_permille(step), permille, "{step}");
+    }
 }
 
 // La manche continue à 70 s avec plusieurs joueurs en jeu : la vue passe en mort subite au pas
@@ -1134,6 +1146,14 @@ fn every_field_changes_the_checksum() {
         left_platform_at: _,
         pushes: _,
         place: _,
+        action: _,
+        action_since: _,
+        action_end: _,
+        strike: _,
+        struck: _,
+        knocked_left: _,
+        hit_at: _,
+        hit_by: _,
     } = &base.players[0];
     let PlayerState {
         prev_pos: _,
@@ -1188,6 +1208,29 @@ fn every_field_changes_the_checksum() {
         }),
         ("pushes", |c| c.pushes += 1),
         ("place", |c| c.place += 1),
+        ("action", |c| {
+            c.action = if c.action == ContenderAction::Recovery {
+                ContenderAction::Active
+            } else {
+                ContenderAction::Recovery
+            };
+        }),
+        ("action_since", |c| c.action_since += 1),
+        ("action_since high byte", |c| c.action_since += 1 << 24),
+        ("action_end", |c| c.action_end += 1),
+        ("action_end high byte", |c| c.action_end += 1 << 24),
+        ("strike", |c| {
+            c.strike = if c.strike == Strike::Up {
+                Strike::Down
+            } else {
+                Strike::Up
+            };
+        }),
+        ("struck", |c| c.struck ^= 1 << 7),
+        ("knocked_left", |c| c.knocked_left += 1),
+        ("hit_at", |c| c.hit_at += 1),
+        ("hit_at high byte", |c| c.hit_at += 1 << 24),
+        ("hit_by", |c| c.hit_by ^= 1 << 7),
     ];
     let body_changes: Vec<Change<PlayerState>> = vec![
         ("prev_pos.x", |p| p.prev_pos.x += 1),
@@ -1277,6 +1320,14 @@ fn checksum_follows_the_order_of_adr_0002() {
     game.players[2].left_platform_at = 0x0a0b_0c0d;
     game.players[0].pushes = 7;
     game.players[2].place = 3;
+    game.players[0].action = ContenderAction::Recovery;
+    game.players[1].action_since = 0x1112_1314;
+    game.players[2].action_end = 0x2122_2324;
+    game.players[0].strike = Strike::Down;
+    game.players[1].struck = 0b101;
+    game.players[2].knocked_left = 17;
+    game.players[0].hit_at = 0x3132_3334;
+    game.players[1].hit_by = 0b100;
     game.over_at = 0x0506_0708;
     let mut sum = Checksum::new();
     sum.write_u32(game.step);
@@ -1291,6 +1342,14 @@ fn checksum_follows_the_order_of_adr_0002() {
         sum.write_u32(c.left_platform_at);
         sum.write_u8(c.pushes);
         sum.write_u8(c.place);
+        sum.write_u8(c.action as u8);
+        sum.write_u32(c.action_since);
+        sum.write_u32(c.action_end);
+        sum.write_u8(c.strike as u8);
+        sum.write_u8(c.struck);
+        sum.write_u8(c.knocked_left);
+        sum.write_u32(c.hit_at);
+        sum.write_u8(c.hit_by);
     }
     for b in [0x08, 0x07, 0x06, 0x05] {
         sum.write_u8(b);
@@ -1425,3 +1484,5 @@ fn drawn_runs_are_deterministic_at_2_3_5_and_8_players() {
         }
     }
 }
+
+mod strikes;
