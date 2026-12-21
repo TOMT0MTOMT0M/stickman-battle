@@ -1242,6 +1242,40 @@ impl SimDisplay {
         d
     }
 
+    /// Une image d'une scène jouée d'avance, pour les planches de capture « polies » (spec 011) :
+    /// le même assemblage que le jeu (animateur du kit, `anim_kit::compose`), un pas par appel
+    /// de l'animateur, du pas 0 au pas `step`. `seq` : `respiration`, `depart`, `arret`,
+    /// `saut`, `double`, `dash`, `glissade`, `mur`, `plafond`. Le dictionnaire porte aussi
+    /// `pose` (index de la pose, -1 si la scène est inconnue).
+    #[func]
+    fn preview_motion(seq: GString, step: i64, kit: GString) -> VarDictionary {
+        let Some(kit) = Kit::from_name(&kit.to_string()) else {
+            return VarDictionary::new();
+        };
+        let seq = seq.to_string();
+        let last = u32::try_from(step.max(0)).unwrap_or(0);
+        let mut an = Animator::default();
+        let origin = Px { x: 0.0, y: 0.0 };
+        let mut shown = None;
+        for s in 0..=last {
+            let Some(a) = motion_script(&seq, s) else {
+                let mut d = VarDictionary::new();
+                d.set("pose", -1_i64);
+                return d;
+            };
+            let at = 1000 + s;
+            let rig = an.advance(f64::from(s), kit, &a, at, origin);
+            shown = Some((a, rig, at));
+        }
+        let Some((a, rig, at)) = shown else {
+            return VarDictionary::new();
+        };
+        let (sk, _) = anim_kit::compose(kit, Some(rig), None, &a, None, false, at);
+        let mut d = skeleton_to_dict(&sk, origin);
+        d.set("pose", a.pose as i64);
+        d
+    }
+
     /// Remplissage du trait pour une recharge restante de `cooldown` pas (planches de capture et
     /// tests ; même calcul que `player_recharge_fill`).
     #[func]
@@ -1499,6 +1533,62 @@ fn polyline(points: &[Px], origin: Px) -> PackedVector2Array {
         })
         .collect();
     PackedVector2Array::from(shifted.as_slice())
+}
+
+/// Les scènes de `preview_motion` : la vue (pose, âge, atterrissage) au pas `s` de la scène.
+fn motion_script(seq: &str, s: u32) -> Option<skeleton::Anim> {
+    use sb_sim::Pose;
+    let anim = |pose: Pose, age: u32, land_age: Option<u32>, vertical: i8| skeleton::Anim {
+        pose,
+        right: true,
+        age,
+        land_age,
+        dash_forward: true,
+        dash_vertical: vertical,
+    };
+    // Tranches `(pose, durée)` jouées l'une après l'autre ; la dernière dure toujours.
+    let timeline: &[(Pose, u32)] = match seq {
+        "respiration" => &[(Pose::Idle, 0)],
+        "depart" => &[(Pose::Idle, 2), (Pose::Run, 0)],
+        "arret" => &[(Pose::Run, 8), (Pose::Idle, 0)],
+        "saut" => &[
+            (Pose::Idle, 2),
+            (Pose::Jump, 22),
+            (Pose::Fall, 12),
+            (Pose::Land, 6),
+            (Pose::Idle, 0),
+        ],
+        "double" => &[
+            (Pose::Idle, 2),
+            (Pose::Jump, 8),
+            (Pose::DoubleJump, 26),
+            (Pose::Fall, 0),
+        ],
+        "dash" => &[(Pose::Idle, 2), (Pose::Dash, 9), (Pose::Idle, 0)],
+        "glissade" => &[(Pose::Run, 4), (Pose::Slide, 30), (Pose::Run, 0)],
+        "mur" => &[
+            (Pose::Fall, 2),
+            (Pose::WallSlide, 20),
+            (Pose::WallJump, 14),
+            (Pose::Fall, 0),
+        ],
+        "plafond" => &[(Pose::Jump, 2), (Pose::Ceiling, 44), (Pose::Fall, 0)],
+        _ => return None,
+    };
+    let mut rest = s;
+    let mut landed_at = None;
+    for (i, &(pose, len)) in timeline.iter().enumerate() {
+        let last = i + 1 == timeline.len();
+        if pose == Pose::Land {
+            landed_at = Some(s - rest);
+        }
+        if last || rest < len {
+            let land_age = landed_at.map(|t| s - t);
+            return Some(anim(pose, rest, land_age, 0));
+        }
+        rest -= len;
+    }
+    None
 }
 
 /// Squelette en dictionnaire pour GDScript, déplacé en `origin` (milieu des pieds).

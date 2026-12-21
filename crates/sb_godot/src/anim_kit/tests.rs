@@ -205,7 +205,9 @@ fn key_poses_keep_their_arms_within_six_pixels_and_need_no_guard() {
         for pose in ALL_POSES {
             for right in [true, false] {
                 for (fwd, v) in [(true, 0), (true, -1), (true, 1), (false, -1), (false, 1)] {
-                    for age in [0u32, 1, 2, 3, 5, 20, 30] {
+                    for age in [
+                        0u32, 1, 2, 3, 4, 5, 6, 8, 11, 12, 14, 16, 18, 20, 30, 60, 119,
+                    ] {
                         let a = Anim {
                             dash_forward: fwd,
                             dash_vertical: v,
@@ -962,6 +964,296 @@ fn the_lunge_is_for_standing_poses_only() {
                     assert!(got > 0.0, "{kit:?} {pose:?} {action:?}");
                 } else {
                     assert_eq!(got, 0.0, "{kit:?} {pose:?} {action:?}");
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- animations polies (spec 011)
+
+/// Dessin d'un `Rig` d'un stickman tourné vers la droite, sans écrasement.
+fn drawn(r: &Rig) -> Skeleton {
+    skeleton_of_rig(r, true, 0.0, 1.0)
+}
+
+/// Joue `Run` puis `Idle` dans l'animateur et rend, pour chaque quart de pas après l'arrêt,
+/// la pose dessinée.
+fn stop_frames(kit: Kit, before: Pose) -> Vec<(f64, Rig, bool)> {
+    let mut an = Animator::default();
+    let at = p(0.0, 0.0);
+    let run = Anim {
+        age: 40,
+        ..anim(before, true)
+    };
+    let mut now = 0.0;
+    for step in 0..8 {
+        an.advance(now, kit, &Anim { age: step, ..run }, 100 + step, at);
+        now += 1.0;
+    }
+    let idle = Anim {
+        age: 0,
+        ..anim(Pose::Idle, true)
+    };
+    let mut out = Vec::new();
+    for q in 0..28 {
+        let t = now + f64::from(q) * 0.25;
+        let a = Anim {
+            age: (f64::from(q) * 0.25) as u32,
+            ..idle
+        };
+        let since = 108;
+        let r = an.advance(t, kit, &a, since + a.age, at);
+        out.push((t - now, r, an.stopping(t)));
+    }
+    out
+}
+
+#[test]
+fn the_stop_pose_follows_a_run_only() {
+    for kit in Kit::ALL {
+        let plain = key_rig(
+            &Anim {
+                age: 0,
+                ..anim(Pose::Idle, true)
+            },
+            kit,
+        );
+        // Après une course : le buste part en arrière du repos, puis revient au-delà de la
+        // verticale (au-delà de l'inclinaison du repos), puis se pose.
+        let frames = stop_frames(kit, Pose::Run);
+        let leans: Vec<f64> = frames.iter().map(|(_, r, _)| r.lean).collect();
+        assert!(
+            leans.iter().any(|&l| l < plain.lean - 0.05),
+            "{kit:?}: buste en arrière: {leans:?}"
+        );
+        assert!(
+            leans.iter().any(|&l| l > plain.lean + 0.03),
+            "{kit:?}: retour vers l'avant: {leans:?}"
+        );
+        // Un pied planté devant au début de l'arrêt.
+        assert!(
+            frames
+                .iter()
+                .any(|(_, r, _)| r.feet[1].x > plain.feet[1].x + 0.8),
+            "{kit:?}: pied devant"
+        );
+        // Fini en 6 pas au plus, ensuite la pose debout, sans reste.
+        let last = frames.last().unwrap().1;
+        assert!(
+            frames[0].2 && !frames.last().unwrap().2,
+            "{kit:?}: arrêt en cours puis fini"
+        );
+        assert!((last.lean - plain.lean).abs() < 1e-6, "{kit:?}: {last:?}");
+        // Jamais après `Land` ni après `Dash` : seulement la pose debout (transition ordinaire,
+        // qui ne passe pas par l'arrêt : le buste ne part pas en arrière).
+        for before in [Pose::Land, Pose::Dash, Pose::Fall, Pose::Slide] {
+            let others = stop_frames(kit, before);
+            assert!(
+                others.iter().all(|(_, _, stopping)| !stopping),
+                "{kit:?} après {before:?}: pas de pose d'arrêt"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_stop_lasts_three_to_six_steps_and_is_flagged_by_the_animator() {
+    for kit in Kit::ALL {
+        let mut an = Animator::default();
+        let at = p(0.0, 0.0);
+        let run = Anim {
+            age: 9,
+            ..anim(Pose::Run, true)
+        };
+        an.advance(0.0, kit, &run, 109, at);
+        assert!(!an.stopping(0.0));
+        let idle = Anim {
+            age: 0,
+            ..anim(Pose::Idle, true)
+        };
+        an.advance(1.0, kit, &idle, 110, at);
+        assert!(an.stopping(1.0), "{kit:?}");
+        assert!(an.stopping(1.0 + 2.9));
+        assert!(!an.stopping(1.0 + skeleton::STOP_STEPS), "{kit:?}");
+        assert!((3.0..=6.0).contains(&skeleton::STOP_STEPS));
+        // Repartir en course efface l'arrêt.
+        an.advance(2.0, kit, &run, 111, at);
+        assert!(!an.stopping(2.0));
+    }
+}
+
+#[test]
+fn the_stop_rig_is_a_pure_function_and_stays_in_the_box() {
+    let base = key_rig(
+        &Anim {
+            age: 0,
+            ..anim(Pose::Idle, true)
+        },
+        Kit::Souple,
+    );
+    let mut age = 0.0;
+    while age < skeleton::STOP_STEPS + 1.0 {
+        let a = skeleton::stop_rig(&base, age);
+        assert_eq!(a, skeleton::stop_rig(&base, age), "age {age}");
+        assert!(finite(&a));
+        for right in [true, false] {
+            let sk = skeleton_of_rig(&a, right, 0.0, 1.0);
+            assert!(sk.body_inside_box(HEIGHT_BOX), "age {age}: {sk:?}");
+            assert!(arms_within_limit(&sk, HEIGHT_BOX), "age {age}");
+        }
+        age += 0.25;
+    }
+    assert_eq!(skeleton::stop_rig(&base, skeleton::STOP_STEPS), base);
+}
+
+const HEIGHT_BOX: f64 = skeleton::HEIGHT;
+
+#[test]
+fn breathing_keeps_the_feet_still_and_the_chest_within_two_px() {
+    for kit in Kit::ALL {
+        let rigs: Vec<Rig> = (0..skeleton::BREATH_CYCLE_STEPS + 5)
+            .map(|age| {
+                key_rig(
+                    &Anim {
+                        age,
+                        ..anim(Pose::Idle, true)
+                    },
+                    kit,
+                )
+            })
+            .collect();
+        let first = drawn(&rigs[0]);
+        let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+        let mut arms_moved = false;
+        for r in &rigs {
+            let sk = drawn(r);
+            // Pieds (cheville et bout) et hanche : exactement fixes.
+            for k in 0..2 {
+                for j in 2..4 {
+                    let (u, v) = (sk.legs[k][j], first.legs[k][j]);
+                    assert!(
+                        (u.x - v.x).abs() < 1e-9 && (u.y - v.y).abs() < 1e-9,
+                        "{kit:?}: pied"
+                    );
+                }
+            }
+            lo = lo.min(sk.torso[1].y);
+            hi = hi.max(sk.torso[1].y);
+            arms_moved |= sk.arms[1][2] != first.arms[1][2];
+        }
+        assert!(hi - lo >= 1.0, "{kit:?}: la poitrine bouge ({})", hi - lo);
+        assert!(hi - lo <= 2.0, "{kit:?}: au plus 2 px ({})", hi - lo);
+        assert!(arms_moved, "{kit:?}: les bras oscillent");
+        // Cycle de 2 s : le dessin revient à l'identique.
+        assert_eq!(
+            drawn(&rigs[0]),
+            drawn(&rigs[skeleton::BREATH_CYCLE_STEPS as usize])
+        );
+    }
+}
+
+#[test]
+fn the_double_jump_is_a_ball_from_the_very_first_image_under_every_kit() {
+    for kit in Kit::ALL {
+        for age in 0..skeleton::BALL_STEPS {
+            let sk = drawn(&key_rig(
+                &Anim {
+                    age,
+                    ..anim(Pose::DoubleJump, true)
+                },
+                kit,
+            ));
+            assert!(sk.body_inside_box(skeleton::HEIGHT));
+            for leg in sk.legs {
+                // Genoux au-dessus des hanches : contre la poitrine.
+                assert!(leg[1].y < leg[0].y - 5.0, "{kit:?} age {age}");
+            }
+        }
+        // Puis la réouverture étire le corps : plus de boule, tête plus haute.
+        let ball = drawn(&key_rig(
+            &Anim {
+                age: 0,
+                ..anim(Pose::DoubleJump, true)
+            },
+            kit,
+        ));
+        let open = drawn(&key_rig(
+            &Anim {
+                age: 40,
+                ..anim(Pose::DoubleJump, true)
+            },
+            kit,
+        ));
+        assert!(open.head.y < ball.head.y - 20.0, "{kit:?}");
+    }
+}
+
+#[test]
+fn every_new_pose_is_a_pure_function_of_the_view_and_the_step() {
+    let frames: Vec<Anim> = ALL_POSES
+        .into_iter()
+        .flat_map(|pose| {
+            (0..70).map(move |age| Anim {
+                age,
+                land_age: (age % 7 < 6).then_some(age % 7),
+                dash_vertical: (age % 3) as i8 - 1,
+                ..anim(pose, age % 2 == 0)
+            })
+        })
+        .collect();
+    for kit in Kit::ALL {
+        let first: Vec<Rig> = frames.iter().map(|a| key_rig(a, kit)).collect();
+        // Rappelées après d'autres vues, dans l'ordre inverse : même résultat.
+        let again: Vec<Rig> = frames.iter().rev().map(|a| key_rig(a, kit)).collect();
+        for (i, r) in first.iter().enumerate() {
+            assert_eq!(*r, again[frames.len() - 1 - i], "{kit:?} {:?}", frames[i]);
+            assert!(finite(r));
+        }
+        for a in &frames {
+            let (s1, _) = compose(kit, None, None, a, None, false, 500);
+            let _other = compose(kit, None, None, &anim(Pose::Run, true), None, false, 3);
+            let (s2, _) = compose(kit, None, None, a, None, false, 500);
+            assert_eq!(s1, s2, "{kit:?} {a:?}");
+        }
+    }
+}
+
+#[test]
+fn the_new_movement_poses_stay_in_their_box_plus_six_px_under_every_kit() {
+    // Boîte debout 28 x 96 (dash compris), 28 x 48 en glissade : corps dedans, bras à 6 px au plus.
+    for kit in Kit::ALL {
+        for pose in [
+            Pose::Idle,
+            Pose::Run,
+            Pose::Jump,
+            Pose::DoubleJump,
+            Pose::Fall,
+            Pose::Land,
+            Pose::Dash,
+            Pose::Slide,
+            Pose::WallSlide,
+            Pose::WallJump,
+            Pose::Ceiling,
+        ] {
+            for age in 0..60u32 {
+                for right in [true, false] {
+                    for land_age in [None, Some(0), Some(3)] {
+                        let a = Anim {
+                            age,
+                            land_age,
+                            ..anim(pose, right)
+                        };
+                        let sk = skeleton::skeleton_of_rig(
+                            &key_rig(&a, kit),
+                            right,
+                            skeleton::squash_with(&a, &kit.body_shape()),
+                            kit.body_shape().squash_min,
+                        );
+                        let h = box_height(pose);
+                        assert!(sk.body_inside_box(h), "{kit:?} {a:?}");
+                        assert!(arms_within_limit(&sk, h), "{kit:?} {a:?}");
+                    }
                 }
             }
         }

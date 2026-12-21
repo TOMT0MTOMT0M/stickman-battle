@@ -22,16 +22,16 @@ Les poses sont des fonctions pures de la vue et du pas (comme aujourd'hui), dans
 
 **Mouvement**
 
-1. **Respiration** à l'arrêt : la poitrine monte et descend de 1 à 2 px et les bras oscillent un peu, sur un cycle de 2 s environ ; les pieds ne bougent pas. Elle s'efface dès qu'une autre pose commence.
-2. **Départ de course** : les premières images de `Run` prennent la poussée de `idle-run` 1 à 3 (buste très penché, bras lancés), puis le cycle reprend les poses de contact et de pleine foulée (4, 5, 8, 9). Les passages sont interpolés par le kit, sans reprendre 6, 10 et 11. Le cycle boucle sans saut.
-3. **Arrêt** : quand `Idle` suit `Run`, pied planté devant et buste en arrière (`run-stop` 2 et 3), retour vers l'avant au-delà de la verticale, puis pose debout, le tout en 3 à 6 images.
-4. **Saut** : étirement au départ avec les bras en haut (`idle-jump` 3 à 5) ; sommet plus suspendu et détendu que la planche (6 à 8 refaites) ; jambes qui cherchent le sol en descente.
-5. **Atterrissage** : l'écrasement (`fall-land` 6, `idle-jump` 11 : accroupi, buste penché, mains vers le sol) tombe à l'image du contact, puis retour debout avec un petit dépassement, dans les 4 à 6 images du guide.
-6. **Double saut** : boule serrée dès la première image, genoux contre la poitrine, bras autour des genoux (`jump-double` 4 et 5), puis réouverture étirée (9 et 10). (P) Pas de salto complet tant que Hugo n'a pas répondu (question 1).
-7. **Dash** : une seule ligne du talon à la tête, jambes serrées et tendues, bras rabattus le long du corps (`idle-dash` 3 à 7), freinage net à la fin (8). (P) Inclinaison la plus forte qui garde le dessin dans la boîte debout (28 × 96, ADR 0003), avec le dépassement de 6 px permis aux bras.
-8. **Glissade au sol** : accroupi bas et compact, pied devant (`run-slide` 4 à 8), jambe avant repliée pour rester dans 28 × 48 (+ 6 px pour les bras) ; relevé direct en course (9 et 10).
-9. **Glissade au mur** : main plaquée et bras libre ouvert vers le vide (`wall-slide-jump` 1 à 5), mais jambes qui pendent le long du mur, juste fléchies (pas de pieds à plat contre le mur). **Saut mural** : ramassé (6 et 7) au premier instant, puis poussée diagonale bras lancés (8 à 10).
-10. **Accroche au plafond** : pendu bras tendus (la tête n'est plus contre le plafond), main qui avance attrape le plafond plus loin, jambes en balancier avec du retard (`ceiling-hang` 1 à 9) ; lâcher (10).
+1. **Respiration** (codé) à l'arrêt : la poitrine monte et descend de 1 à 2 px et les bras oscillent un peu, sur un cycle de 2 s environ ; les pieds ne bougent pas. Elle s'efface dès qu'une autre pose commence.
+2. **Départ de course** (codé) : les premières images de `Run` prennent la poussée de `idle-run` 1 à 3 (buste très penché, bras lancés), puis le cycle reprend les poses de contact et de pleine foulée (4, 5, 8, 9). Les passages sont interpolés par le kit, sans reprendre 6, 10 et 11. Le cycle boucle sans saut.
+3. **Arrêt** (codé) : quand `Idle` suit `Run`, pied planté devant et buste en arrière (`run-stop` 2 et 3), retour vers l'avant au-delà de la verticale, puis pose debout, le tout en 3 à 6 images.
+4. **Saut** (codé) : étirement au départ avec les bras en haut (`idle-jump` 3 à 5) ; sommet plus suspendu et détendu que la planche (6 à 8 refaites) ; jambes qui cherchent le sol en descente.
+5. **Atterrissage** (codé) : l'écrasement (`fall-land` 6, `idle-jump` 11 : accroupi, buste penché, mains vers le sol) tombe à l'image du contact, puis retour debout avec un petit dépassement, dans les 4 à 6 images du guide.
+6. **Double saut** (codé) : boule serrée dès la première image, genoux contre la poitrine, bras autour des genoux (`jump-double` 4 et 5), puis réouverture étirée (9 et 10). (P) Pas de salto complet tant que Hugo n'a pas répondu (question 1).
+7. **Dash** (codé) : une seule ligne du talon à la tête, jambes serrées et tendues, bras rabattus le long du corps (`idle-dash` 3 à 7), freinage net à la fin (8). (P) Inclinaison la plus forte qui garde le dessin dans la boîte debout (28 × 96, ADR 0003), avec le dépassement de 6 px permis aux bras.
+8. **Glissade au sol** (codé) : accroupi bas et compact, pied devant (`run-slide` 4 à 8), jambe avant repliée pour rester dans 28 × 48 (+ 6 px pour les bras) ; relevé direct en course (9 et 10).
+9. **Glissade au mur** (codé) : main plaquée et bras libre ouvert vers le vide (`wall-slide-jump` 1 à 5), mais jambes qui pendent le long du mur, juste fléchies (pas de pieds à plat contre le mur). **Saut mural** : ramassé (6 et 7) au premier instant, puis poussée diagonale bras lancés (8 à 10).
+10. **Accroche au plafond** (codé) : pendu bras tendus (la tête n'est plus contre le plafond), main qui avance attrape le plafond plus loin, jambes en balancier avec du retard (`ceiling-hang` 1 à 9) ; lâcher (10).
 
 **Duel au sabre** (lame de 48 px, 58 px pour le plongeant ; garde du jeu inchangée)
 

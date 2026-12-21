@@ -284,6 +284,10 @@ pub fn move_roles(pose: Pose) -> [Role; 7] {
     }
 }
 
+/// Rôles pendant l'arrêt (`Idle` après `Run`, spec 011, critère 3) : tout le corps suit vite, pour
+/// que le pied planté et le buste en arrière se lisent dès le premier pas.
+pub const STOP_ROLES: [Role; 7] = [P, P, P, P, S, S, S];
+
 /// Changement de sens du dessin sans changement de pose (fiches : `ROLE_TURN`).
 pub const TURN_ROLES: [Role; 7] = [P, P, P, S, X, X, X];
 
@@ -725,6 +729,9 @@ pub struct Animator {
     free_kit: Kit,
     /// Dernière position des pieds vue (px), pour reconnaître une téléportation.
     last_feet: Option<Px>,
+    /// Instant (en pas d'affichage) où un `Idle` a suivi un `Run` : l'arrêt est en cours
+    /// (spec 011, critère 3). Hors de l'arrêt, `None`.
+    stop_started: Option<f64>,
 }
 
 impl Default for Animator {
@@ -744,6 +751,7 @@ impl Default for Animator {
             free_started: 0.0,
             free_kit: Kit::default(),
             last_feet: None,
+            stop_started: None,
         }
     }
 }
@@ -769,6 +777,13 @@ impl Animator {
         self.shown.as_ref()
     }
 
+    /// L'arrêt (`Idle` après `Run`) est-il en cours à l'instant `now` ?
+    #[cfg(test)]
+    pub fn stopping(&self, now: f64) -> bool {
+        self.stop_started
+            .is_some_and(|t0| now - t0 < skeleton::STOP_STEPS)
+    }
+
     /// Position affichée du bras libre, relative à l'épaule (Sabre).
     pub fn free_hand(&self) -> Option<Px> {
         self.free_key.map(|_| self.free_shown)
@@ -777,7 +792,7 @@ impl Animator {
     /// Avance le corps à l'instant `now` (en pas d'affichage) vers la pose clé de `a`. `step` : le
     /// pas affiché, `feet` : la position des pieds en px. Rend la pose à dessiner.
     pub fn advance(&mut self, now: f64, kit: Kit, a: &Anim, step: u32, feet: Px) -> Rig {
-        let target = skeleton::pose_rig(a, &kit.body_shape());
+        let mut target = skeleton::pose_rig(a, &kit.body_shape());
         let key = MoveKey {
             pose: a.pose,
             since: step.saturating_sub(a.age),
@@ -793,6 +808,7 @@ impl Animator {
                 // Premier dessin, ou réapparition : la pose clé tout de suite.
                 self.key = Some(key);
                 self.kit = kit;
+                self.stop_started = None;
                 self.from = target;
                 self.roles = TURN_ROLES;
                 self.started = now - 1000.0;
@@ -814,9 +830,21 @@ impl Animator {
             } else {
                 move_roles(key.pose)
             };
+            // L'arrêt : seulement un `Idle` qui suit un `Run` (jamais après `Land` ou `Dash`).
+            self.stop_started = (old.pose == Pose::Run && key.pose == Pose::Idle).then_some(now);
+            if self.stop_started.is_some() {
+                self.roles = STOP_ROLES;
+            }
             self.started = now;
             self.key = Some(key);
             self.kit = kit;
+        }
+        if key.pose != Pose::Idle {
+            self.stop_started = None;
+        }
+        if let Some(t0) = self.stop_started {
+            // Le but bouge pendant l'arrêt : pied planté, retour vers l'avant, puis debout.
+            target = skeleton::stop_rig(&target, now - t0);
         }
         let out = blend_rig(kit, &self.from, &target, &self.roles, now - self.started);
         self.shown = Some(out);

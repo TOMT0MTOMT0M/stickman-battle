@@ -193,13 +193,19 @@ fn dash_directions_look_different_from_each_other_and_from_other_poses() {
             skeleton(&Anim {
                 dash_forward,
                 dash_vertical,
+                // Pendant le dash (9 pas) ; le dernier pas est le freinage, commun aux directions.
+                age: 3,
                 ..anim(Pose::Dash)
             })
         })
         .collect();
     for (i, d) in dashes.iter().enumerate() {
         for other in &dashes[i + 1..] {
-            assert!(max_gap(d, other) >= 4.0);
+            assert!(
+                max_gap(d, other) >= 4.0,
+                "dash {i}: gap {}",
+                max_gap(d, other)
+            );
         }
         for pose in ALL_POSES.into_iter().filter(|&q| q != Pose::Dash) {
             assert!(
@@ -539,8 +545,10 @@ fn double_jump_knees_are_against_the_chest() {
     // Critère 35, « en boule » : les genoux sont au-dessus des hanches et au-dessous des
     // épaules, le tout dans la boîte.
     for right in [true, false] {
+        // Dès la première image (spec 011, critère 6) : la boule n'attend pas.
         let sk = skeleton(&Anim {
             right,
+            age: 0,
             ..anim(Pose::DoubleJump)
         });
         assert!(sk.body_inside_box(HEIGHT));

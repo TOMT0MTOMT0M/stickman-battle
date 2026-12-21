@@ -86,6 +86,22 @@ pub const SQUASH_MIN_HEIGHT: f64 = 0.78;
 pub const RUN_CYCLE_STEPS: u32 = 24;
 /// (H) Cycle de l'accroche au plafond, main sur main : 40 pas.
 pub const HANG_CYCLE_STEPS: u32 = 40;
+/// (H) Respiration à l'arrêt : cycle de 120 pas (2 s). La poitrine descend de 1,5 px au plus
+/// (la hanche s'abaisse, les genoux fléchissent : jamais plus haut que la pose debout, qui
+/// remplit la boîte), les pieds ne bougent pas
+/// (spec 011, critère 1).
+pub const BREATH_CYCLE_STEPS: u32 = 120;
+const BREATH_DEPTH: f64 = 1.5;
+/// (H) Départ de course : poussée de `idle-run` 1 à 3, fondue dans le cycle sur 5 pas.
+pub const RUN_START_STEPS: u32 = 5;
+/// (H) Arrêt : 5 pas (guide : 3 à 6 images), sur l'animateur (voir [`stop_rig`]).
+pub const STOP_STEPS: f64 = 5.0;
+/// (H) Double saut : boule pendant 12 pas, puis réouverture étirée sur 6 pas (`jump-double` 9 et
+/// 10). Pas de salto (P : question 1 pour Hugo).
+pub const BALL_STEPS: u32 = 12;
+pub const REOPEN_STEPS: u32 = 6;
+/// (H) Atterrissage : retour debout sur 6 pas, comme `LAND_POSE_STEPS`, avec un dépassement.
+pub const LAND_RISE_STEPS: u32 = 6;
 
 /// Durées et ampleur de l'étirement et de l'écrasement : ce que les kits d'animation font varier
 /// (`anim_kit.rs`). `Shape::DEFAULT` : les valeurs ci-dessus, utilisées par les planches et les
@@ -369,6 +385,53 @@ fn phase(age: u32, cycle: u32) -> f64 {
     std::f64::consts::TAU * f64::from(age % cycle) / f64::from(cycle)
 }
 
+/// (H) Poussée du départ de course : buste penché de 0,34 rad (la tête reste dans la boîte),
+/// jambe arrière tendue loin derrière, genou avant relevé, bras lancés en opposition.
+fn run_start_rig() -> Rig {
+    let mut r = rig(hip_at(-11.2, 31.0), 0.38);
+    r.feet = [p(-11.5, ANKLE_Y), p(3.0, ANKLE_Y - 9.0)];
+    let s = r.shoulder();
+    r.hands = [p(s.x - 13.0, s.y + 5.0), p(s.x + 12.0, s.y + 8.0)];
+    r
+}
+
+/// (H) Arrêt (spec 011, critère 3) : la pose du pas `age` (fractionnaire, 0 = premier pas
+/// après la course) rend le chemin de `run-stop` 2, 3 puis 4 : pied planté devant, buste en
+/// arrière, bras devant ; retour vers l'avant au-delà de la verticale ; pose debout `base`.
+/// Fonction pure de l'âge : c'est l'animateur qui sait que l'arrêt suit une course (voir
+/// `Animator::advance`). Au-delà de [`STOP_STEPS`], rend `base` tel quel.
+pub(crate) fn stop_rig(base: &Rig, age: f64) -> Rig {
+    if age >= STOP_STEPS {
+        return *base;
+    }
+    let planted = {
+        let mut r = rig(hip_at(3.0, 33.5), -0.13);
+        r.feet = [p(-5.5, ANKLE_Y), p(6.3, ANKLE_Y)];
+        let s = r.shoulder();
+        r.hands = [p(s.x + 12.0, s.y + 12.0), p(s.x + 16.0, s.y + 15.0)];
+        r
+    };
+    let back = {
+        let mut r = rig(hip_at(1.0, 34.0), -0.07);
+        r.feet = [p(-5.0, ANKLE_Y), p(5.0, ANKLE_Y)];
+        let s = r.shoulder();
+        r.hands = [p(s.x + 5.0, s.y + 24.0), p(s.x + 9.0, s.y + 24.0)];
+        r
+    };
+    let over = {
+        let mut r = *base;
+        r.lean = 0.09;
+        r
+    };
+    if age <= 2.0 {
+        Rig::lerp(&planted, &back, age / 2.0)
+    } else if age <= 3.5 {
+        Rig::lerp(&back, &over, (age - 2.0) / 1.5)
+    } else {
+        Rig::lerp(&over, base, (age - 3.5) / (STOP_STEPS - 3.5))
+    }
+}
+
 /// (H) Chaque pose, tournée vers la droite. Les angles et les longueurs sont des choix de dessin
 /// ; seules les proportions du guide et la boîte les contraignent.
 #[allow(clippy::needless_range_loop)] // deux membres, `k` donne aussi la phase
@@ -376,8 +439,18 @@ pub(crate) fn pose_rig(a: &Anim, shape: &Shape) -> Rig {
     let stretch = stretch_with(a, shape);
     match a.pose {
         Pose::Idle => {
-            let mut r = rig(hip_at(0.0, 34.7), 0.04);
+            // Respiration : la poitrine descend puis remonte de 1,5 px au plus, les bras
+            // oscillent un peu, les pieds et la hanche restent fixes. Elle commence au repos
+            // (âge 0) et s'efface d'elle-même dès qu'une autre pose commence.
+            let breath = 0.5 - 0.5 * phase(a.age, BREATH_CYCLE_STEPS).cos();
+            let mut r = rig(hip_at(0.0, 34.7 - BREATH_DEPTH * breath), 0.04);
             r.feet = [p(-4.0, ANKLE_Y), p(4.0, ANKLE_Y)];
+            let swing = phase(a.age, BREATH_CYCLE_STEPS).sin();
+            let s = r.shoulder();
+            r.hands = [
+                p(s.x - 2.0 - 1.2 * breath, s.y + 30.2 + 0.8 * swing),
+                p(s.x + 3.0 + 1.2 * breath, s.y + 30.2 - 0.8 * swing),
+            ];
             r
         }
         Pose::Run => {
@@ -393,138 +466,238 @@ pub(crate) fn pose_rig(a: &Anim, shape: &Shape) -> Rig {
                     s.y + 16.0 - 5.0 * arm.cos().max(0.0),
                 );
             }
-            r
+            if a.age < RUN_START_STEPS {
+                // Départ : poussée, buste très penché, jambe arrière tendue, bras lancés
+                // (`idle-run` 1 à 3), fondue dans le cycle.
+                let w = 1.0 - f64::from(a.age) / f64::from(RUN_START_STEPS);
+                Rig::lerp(&r, &run_start_rig(), w)
+            } else {
+                r
+            }
         }
         Pose::Jump => {
             let settled = {
-                let mut r = rig(hip_at(0.0, 33.0), 0.0);
-                r.feet = [p(-3.5, ANKLE_Y - 6.0), p(3.0, ANKLE_Y - 2.0)];
+                // Sommet suspendu et détendu : bras mi-levés et ouverts, genoux souples, jambes
+                // qui pendent un peu (spec 011, critère 4 ; `idle-jump` 6 à 8 refaits).
+                let mut r = rig(hip_at(0.0, 34.0), 0.03);
+                r.feet = [p(-3.5, ANKLE_Y - 4.0), p(3.0, ANKLE_Y - 1.5)];
                 let s = r.shoulder();
-                r.hands = [p(s.x + 9.0, s.y - 27.0), p(s.x + 16.0, s.y - 24.0)];
+                r.hands = [p(s.x - 14.0, s.y - 26.0), p(s.x + 16.0, s.y - 24.0)];
                 r
             };
             let stretched = {
                 let mut r = rig(hip_at(0.0, 35.2), 0.0);
                 r.feet = [p(-0.8, ANKLE_Y), p(0.8, ANKLE_Y)];
                 let s = r.shoulder();
-                r.hands = [p(s.x + 1.0, s.y - 26.5), p(s.x + 4.5, s.y - 26.5)];
+                r.hands = [p(s.x - 9.0, s.y - 28.5), p(s.x + 10.0, s.y - 28.0)];
                 r
             };
             Rig::lerp(&settled, &stretched, stretch)
         }
         Pose::DoubleJump => {
-            // Boule serrée : genoux contre la poitrine, torse et cou ramassés, tête rentrée,
-            // bras refermés autour des genoux. Un peu plus compacte que le saut du sol pour se
-            // lire dès la première image (Hugo, 20/12).
-            let mut r = rig(p(-11.0, -36.0), 0.5);
-            r.head_lean = 0.3;
-            r.torso_scale = 0.5;
-            r.neck_scale = 0.4;
-            r.feet = [p(-8.0, -33.0), p(-6.0, -31.0)];
-            r.hands = [p(4.0, -47.0), p(7.0, -42.0)];
-            r
+            // Boule serrée dès la première image : genoux contre la poitrine, torse et cou
+            // ramassés, tête rentrée, bras refermés autour des genoux (`jump-double` 4 et 5 ;
+            // Hugo, 20/12). Puis réouverture étirée, bras en haut (9 et 10). Pas de salto (P).
+            let mut ball = rig(p(-11.0, -36.0), 0.5);
+            ball.head_lean = 0.3;
+            ball.torso_scale = 0.5;
+            ball.neck_scale = 0.4;
+            ball.feet = [p(-8.0, -33.0), p(-6.0, -31.0)];
+            ball.hands = [p(4.0, -47.0), p(7.0, -42.0)];
+            if a.age < BALL_STEPS {
+                ball
+            } else {
+                // Ouverture en deux temps (la boule se déplie, puis l'étirement) : un mélange
+                // direct ferait sortir les genoux de la boîte.
+                let mut half = rig(hip_at(-8.0, 30.0), 0.22);
+                half.torso_scale = 0.85;
+                half.neck_scale = 0.8;
+                half.feet = [p(-6.0, ANKLE_Y - 7.0), p(0.0, ANKLE_Y - 5.0)];
+                let s = half.shoulder();
+                half.hands = [p(s.x + 4.0, s.y - 6.0), p(s.x + 9.0, s.y - 10.0)];
+                let mut open = rig(hip_at(0.0, 35.0), 0.02);
+                open.feet = [p(-2.5, ANKLE_Y - 3.0), p(1.5, ANKLE_Y - 1.0)];
+                let s = open.shoulder();
+                open.hands = [p(s.x - 9.0, s.y - 28.5), p(s.x + 10.0, s.y - 28.0)];
+                let x = (f64::from(a.age - BALL_STEPS + 1) / f64::from(REOPEN_STEPS)).min(1.0);
+                if x < 0.5 {
+                    Rig::lerp(&ball, &half, x * 2.0)
+                } else {
+                    Rig::lerp(&half, &open, (x - 0.5) * 2.0)
+                }
+            }
         }
         Pose::Fall => {
-            // Bras écartés en l'air, jambes pendantes de part et d'autre.
+            // Bras écartés en l'air ; en descente, les jambes cherchent le sol : une devant,
+            // une derrière, de plus en plus tendues vers lui (critère 4).
+            let reach = (f64::from(a.age) / 8.0).min(1.0);
             let mut r = rig(hip_at(0.0, 33.5), -0.08);
-            r.feet = [p(-5.0, ANKLE_Y - 1.0), p(3.0, ANKLE_Y - 2.0)];
+            r.feet = [
+                p(lerp(-5.0, -7.0, reach), ANKLE_Y - lerp(1.0, 0.0, reach)),
+                p(lerp(3.0, 6.0, reach), ANKLE_Y - lerp(2.0, 0.5, reach)),
+            ];
             let s = r.shoulder();
-            r.hands = [p(s.x - 13.5, s.y - 8.0), p(s.x + 15.0, s.y - 12.0)];
+            r.hands = [
+                p(s.x - 13.5, s.y - lerp(8.0, 13.0, reach)),
+                p(s.x + 15.0, s.y - lerp(12.0, 16.0, reach)),
+            ];
             r
         }
         Pose::Land => {
-            // Accroupi, les mains vers le sol.
-            let mut r = rig(hip_at(-8.0, 20.0), 0.2);
-            r.feet = [p(-4.0, ANKLE_Y), p(3.0, ANKLE_Y)];
-            let s = r.shoulder();
-            r.hands = [p(s.x + 8.0, s.y + 30.0), p(s.x + 14.0, s.y + 30.0)];
-            r
+            // Contact : accroupi, buste penché, mains vers le sol (`fall-land` 6). Puis retour
+            // debout en `LAND_RISE_STEPS` pas, avec un petit dépassement (buste un peu en
+            // arrière, bras ballants) avant la pose debout que l'animateur rattrape.
+            let crouch = {
+                let mut r = rig(hip_at(-9.0, 20.0), 0.3);
+                r.feet = [p(-4.0, ANKLE_Y), p(3.0, ANKLE_Y)];
+                let s = r.shoulder();
+                r.hands = [p(s.x + 8.0, s.y + 30.0), p(s.x + 14.0, s.y + 30.0)];
+                r
+            };
+            let overshoot = {
+                let mut r = rig(hip_at(0.0, 34.7), -0.05);
+                r.feet = [p(-4.0, ANKLE_Y), p(4.0, ANKLE_Y)];
+                let s = r.shoulder();
+                r.hands = [p(s.x - 5.0, s.y + 29.0), p(s.x + 1.0, s.y + 29.5)];
+                r
+            };
+            let x = (f64::from(a.age) / f64::from(LAND_RISE_STEPS - 1)).min(1.0);
+            // Sortie rapide au début (le sol repousse), douce à la fin.
+            Rig::lerp(&crouch, &overshoot, 1.0 - (1.0 - x) * (1.0 - x))
         }
         Pose::Dash => dash_rig(a),
         Pose::Slide => {
-            // Accroupi très bas, compact, pieds devant : pas plus large qu'un stickman debout.
-            let mut r = rig(p(-6.0, -9.0), 0.1);
-            r.torso_scale = 0.4;
+            // Accroupi bas et compact, buste penché en avant, une jambe devant repliée (genou
+            // levé) pour rester dans 28 x 48, l'autre dessous (`run-slide` 4 à 8). Rien de
+            // plus large qu'un stickman debout.
+            let mut r = rig(p(-9.0, -10.0), 0.35);
+            r.torso_scale = 0.45;
             r.neck_scale = 1.0;
-            r.head_lean = 0.2;
-            r.feet = [p(4.5, ANKLE_Y), p(6.0, ANKLE_Y)];
+            r.head_lean = 0.15;
+            r.feet = [p(-1.5, ANKLE_Y), p(6.3, ANKLE_Y)];
             let s = r.shoulder();
-            r.hands = [p(s.x + 16.0, s.y + 14.0), p(s.x + 20.0, s.y + 10.0)];
+            r.hands = [p(s.x + 13.0, s.y + 16.0), p(s.x + 17.0, s.y + 13.0)];
             r
         }
         Pose::WallSlide => {
-            // De côté, le mur à droite (+14), une main contre lui, l'autre bras pend.
+            // De côté, le mur à droite (+14) : une main plaquée contre lui, l'autre bras ouvert
+            // vers le vide ; les jambes pendent le long du mur, juste fléchies, sans pieds à
+            // plat contre lui (`wall-slide-jump` 1 à 5, corrigé).
             let mut r = rig(hip_at(-1.0, 33.5), 0.0);
-            r.feet = [p(-5.0, ANKLE_Y - 1.0), p(2.0, ANKLE_Y - 3.0)];
+            r.feet = [p(-5.5, ANKLE_Y - 2.0), p(0.5, ANKLE_Y - 5.0)];
             let s = r.shoulder();
             r.hands = [
-                p(s.x - 2.0, s.y + 28.0),
+                p(s.x - 17.0, s.y + 20.0),
                 p(WALL_HAND_X, s.y - WALL_HAND_RISE),
             ];
             r
         }
         Pose::WallJump => {
-            // Poussée franche hors du mur (à gauche, -14) : une jambe tendue vers le mur.
-            let settled = {
-                let mut r = rig(hip_at(-8.0, 32.5), 0.22);
+            // Ramassé au premier instant contre le mur (à gauche, -14), puis poussée
+            // diagonale, bras lancés (`wall-slide-jump` 6 à 10). `stretch` : 1 au départ.
+            let thrown = {
+                let mut r = rig(hip_at(-8.0, 32.5), 0.26);
                 r.feet = [p(-11.0, ANKLE_Y - 9.0), p(-4.0, ANKLE_Y - 10.0)];
                 let s = r.shoulder();
-                r.hands = [p(s.x + 8.0, s.y - 26.0), p(s.x + 14.0, s.y - 22.0)];
+                r.hands = [p(s.x - 4.0, s.y - 28.0), p(s.x + 14.0, s.y - 26.0)];
                 r
             };
-            let stretched = {
-                let mut r = rig(hip_at(-4.0, 35.0), 0.12);
-                r.feet = [p(-9.0, ANKLE_Y - 1.0), p(-7.0, ANKLE_Y)];
+            let gathered = {
+                let mut r = rig(hip_at(-7.0, 24.0), 0.3);
+                r.torso_scale = 0.9;
+                r.feet = [p(-9.0, ANKLE_Y - 3.0), p(-2.0, ANKLE_Y - 1.0)];
                 let s = r.shoulder();
-                r.hands = [p(s.x + 5.0, s.y - 26.0), p(s.x + 8.0, s.y - 25.0)];
+                r.hands = [p(s.x + 4.0, s.y + 12.0), p(s.x + 9.0, s.y + 8.0)];
                 r
             };
-            Rig::lerp(&settled, &stretched, stretch)
+            Rig::lerp(&thrown, &gathered, stretch * stretch)
         }
         Pose::Ceiling => {
-            // Suspendu par les mains au plafond (haut de la boîte, y = -96), main sur main.
+            // Pendu bras tendus au plafond (haut de la boîte, y = -96) : les mains avancent
+            // l'une après l'autre et vont attraper le plafond plus loin, les jambes se
+            // balancent avec du retard (`ceiling-hang` 1 à 9).
             let phi = phase(a.age, HANG_CYCLE_STEPS);
-            let mut r = rig(p(-1.5, -HEIGHT + 30.0 + TORSO_LENGTH), 0.03 * phi.sin());
+            let mut r = rig(p(-4.5, -HEIGHT + 29.5 + TORSO_LENGTH), 0.015 * phi.sin());
             let s = r.shoulder();
             r.hands = [
-                p(s.x + 12.0 + 5.0 * phi.sin(), -HEIGHT),
-                p(s.x + 12.0 - 5.0 * phi.sin(), -HEIGHT),
+                p(s.x - 7.5 + 3.5 * phi.sin(), -HEIGHT),
+                p(s.x + 7.5 - 3.5 * phi.sin(), -HEIGHT),
             ];
-            r.feet = [p(-9.0, ANKLE_Y - 2.0), p(-5.0, ANKLE_Y - 6.0)];
+            let lag = phi - 1.0;
+            r.feet = [
+                p(
+                    -6.0 - 5.0 * lag.sin(),
+                    ANKLE_Y - 0.5 - 1.5 * (1.0 + lag.cos()),
+                ),
+                p(
+                    -4.5 - 5.0 * lag.sin(),
+                    ANKLE_Y - 2.5 - 1.5 * (1.0 + lag.cos()),
+                ),
+            ];
             r
         }
     }
 }
 
-/// (H) Dash : corps tendu en une ligne, penché vers l'avant au plus de 0,2 rad pour rester dans la
-/// boîte (guide de style : « l'inclinaison du dessin est limitée »), bras en arrière (ils ont
-/// le droit de sortir), jambes serrées.
+/// (H) Dash : une seule ligne du talon à la tête, jambes serrées et tendues, bras rabattus le
+/// long du corps (`idle-dash` 3 à 7). Vers l'avant, l'inclinaison est la plus forte que la boîte
+/// debout de 28 x 96 laisse (ADR 0003, P : question 2 pour Hugo) : [`DASH_LEAN`]. Au dernier pas,
+/// freinage net, buste en arrière, pied planté devant (8).
 #[allow(clippy::needless_range_loop)]
 fn dash_rig(a: &Anim) -> Rig {
-    let dx = if a.dash_forward { 1.0 } else { 0.0 };
+    if a.dash_forward {
+        if a.age >= DASH_BRAKE_AGE {
+            let mut r = rig(hip_at(1.0, 33.5), -0.12);
+            r.feet = [p(-4.0, ANKLE_Y), p(6.3, ANKLE_Y)];
+            let s = r.shoulder();
+            r.hands = [p(s.x + 10.0, s.y + 14.0), p(s.x + 14.0, s.y + 16.0)];
+            return r;
+        }
+        // Diagonale vers le bas : un peu moins penché, le talon plus près du centre.
+        let down = a.dash_vertical > 0;
+        let (lean, heel_x) = if down {
+            (0.05, -6.0)
+        } else {
+            (DASH_LEAN, DASH_HEEL_X)
+        };
+        let up = upward(lean);
+        let heel = p(heel_x, ANKLE_Y);
+        let mut r = rig(add(heel, scale(up, LEG_LENGTH)), lean);
+        r.feet = [p(heel.x, ANKLE_Y), p(heel.x + 0.8, ANKLE_Y - 0.2)];
+        let s = r.shoulder();
+        let side = p(-up.y, up.x);
+        for k in 0..2 {
+            let sign = if k == 0 { -1.0 } else { 1.0 };
+            r.hands[k] = if a.dash_vertical < 0 {
+                // Diagonale vers le haut : les bras partent devant, vers le haut.
+                add(add(s, p(12.0, -27.0)), p(sign * 1.5, 0.0))
+            } else {
+                // Bras le long du torse, vers les hanches, un peu écartés pour voir les deux.
+                add(add(s, scale(up, -31.0)), scale(side, sign * 1.6))
+            };
+        }
+        return r;
+    }
+    // Dash vertical : debout, jambes serrées, bras en V derrière.
     let dy = f64::from(a.dash_vertical);
-    let mut r = rig(hip_at(-5.0 * dx, 35.0), 0.2 * dx);
-    r.feet = [
-        p(r.hip.x - 2.0 * dx - 0.6, ANKLE_Y - dx),
-        p(r.hip.x - 2.0 * dx + 0.6, ANKLE_Y),
-    ];
+    let mut r = rig(hip_at(0.0, 35.0), 0.0);
+    r.feet = [p(-0.6, ANKLE_Y), p(0.6, ANKLE_Y)];
     let s = r.shoulder();
-    // Sens du mouvement, normalisé ; les bras vont à l'opposé.
-    let norm = (dx * dx + dy * dy).sqrt().max(1e-6);
-    let trail = p(-dx / norm, -dy / norm);
-    // Bras en V derrière le corps quand le dash est vertical, presque parallèles sinon.
-    let spread = if dx == 0.0 { 9.0 } else { 3.0 };
-    // (P) Bras ramenés quand le dash va vers l'avant (horizontal ou en diagonale), pour que les mains restent à 6 px au plus de
-    // la boîte (kits d'animation, spec 004). La fiche donne 24,5 px ; mesuré sur ce squelette, il
-    // faut 21,5 px avec l'ancien torse ; 20,4 px avec le torse raccourci de 15 % (spec 005), l'épaule est alors à 1 px en avant.
-    let trail_len = if dx != 0.0 { 20.4 } else { 29.0 };
-    let side = p(-trail.y, trail.x);
+    let norm = dy.abs().max(1e-6);
+    let trail = p(0.0, -dy / norm);
     for k in 0..2 {
         let sign = if k == 0 { -1.0 } else { 1.0 };
-        r.hands[k] = add(add(s, scale(trail, trail_len)), scale(side, sign * spread));
+        r.hands[k] = add(add(s, scale(trail, 29.0)), p(sign * 9.0, 0.0));
     }
     r
 }
+
+/// (H) Inclinaison du dash vers l'avant, en radians, et x du talon : la ligne talon-tête la plus
+/// penchée qui reste dans 28 x 96 (tête disque comprise, mesuré par le test de la boîte).
+const DASH_LEAN: f64 = 0.19;
+const DASH_HEEL_X: f64 = -11.6;
+/// Âge (en pas) du dernier pas du dash : le freinage.
+const DASH_BRAKE_AGE: u32 = 8;
 
 /// Construit le squelette de `a`, tourné vers la droite ou la gauche, écrasement compris. Poses
 /// clés, sans kit d'animation (planches, tests).

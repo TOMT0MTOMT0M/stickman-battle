@@ -92,15 +92,17 @@ Les animations sont nerveuses : la pose change dès l’image où la touche est 
 
 | Animation | Durée | Ce qui doit se lire | Correction notée sur les planches |
 | --- | --- | --- | --- |
-| Course | continue, pleine vitesse en 3 images | Direction et vitesse | — |
-| Saut | 21 images de montée, étirement 4 à 6 | Corps tendu, bras vers le haut | — |
-| Double saut | — | Boule (genoux contre la poitrine), nettement différente du premier saut, bien visible dès son premier instant (Hugo, 20/12) | — |
-| Atterrissage | 4 à 6 images | Écrasement, mains vers le sol | — |
-| Dash | 9 images (150 ms), recharge 90 images | Corps tendu en une ligne dans la direction, bras en arrière, jambes serrées, 3 bouffées de poussière grises (question S7, hors du jalon 1), trait de recharge sous les pieds, avec un contour sombre pour se voir sur le sol clair (Hugo, 20/12) | Même boîte de collision que debout, 28 × 96 : l’inclinaison du dessin est limitée pour que le corps reste dedans (ADR 0003) |
-| Glissade le long d’un mur | tant qu’on pousse vers le mur | De côté, la main plaquée contre le mur, de la poussière qui part du mur, on descend (Hugo, 20/12) | Sur la planche, il est face au mur comme s’il grimpait : à éviter |
-| Saut mural | direction vers le mur ignorée 8 images | Poussée franche hors du mur | — |
-| Accroche au plafond | jusqu’à 60 images | Suspendu, déplacement main sur main | La planche est statique : il faut le mouvement de main |
-| Glissade au sol | 30 images, puis freinage | Accroupi très bas, compact, pieds devant, pas plus large qu’un stickman debout | La première planche le montrait couché : refusé |
+| Respiration (à l’arrêt) | cycle de 120 images (2 s) | La poitrine descend et remonte de 1,5 px, les bras oscillent un peu, les pieds ne bougent pas (spec 011) | — |
+| Course | continue, pleine vitesse en 3 images | Direction et vitesse. Départ : poussée, buste très penché, jambe arrière tendue, bras lancés, fondus dans le cycle sur 5 images (spec 011) | — |
+| Arrêt (après une course seulement) | 5 images | Pied planté devant, buste en arrière, bras devant, retour vers l’avant au-delà de la verticale, puis debout (spec 011) | Jamais après un atterrissage ou un dash |
+| Saut | 21 images de montée, étirement 4 à 6 | Corps tendu, bras en V vers le haut, puis sommet suspendu et détendu (bras ouverts, genoux souples), jambes qui cherchent le sol en descente (spec 011) | — |
+| Double saut | — | Boule (genoux contre la poitrine), nettement différente du premier saut, bien visible dès son premier instant (Hugo, 20/12). Boule tenue 12 images, puis réouverture étirée sur 6 images, bras en V (spec 011). (P) Pas de salto | Le salto de la planche attend Hugo |
+| Atterrissage | 4 à 6 images | Écrasement dès l’image du contact (accroupi, buste penché, mains vers le sol), puis retour debout avec un petit dépassement (buste un peu en arrière, bras ballants), spec 011 | — |
+| Dash | 9 images (150 ms), recharge 90 images | Corps tendu en une ligne du talon à la tête, jambes serrées et tendues, bras rabattus le long du corps, freinage net à la dernière image (spec 011), 3 bouffées de poussière grises (question S7, hors du jalon 1), trait de recharge sous les pieds, avec un contour sombre pour se voir sur le sol clair (Hugo, 20/12) | Même boîte de collision que debout, 28 × 96 : l’inclinaison du dessin (0,19 rad) est la plus forte qui garde le corps dedans (ADR 0003) ; (P) pas de dash couché, question pour Hugo |
+| Glissade le long d’un mur | tant qu’on pousse vers le mur | De côté, la main plaquée contre le mur, le bras libre ouvert vers le vide, les jambes qui pendent juste fléchies, de la poussière qui part du mur, on descend (Hugo, 20/12 ; spec 011) | Sur la planche, il est face au mur, pieds à plat, comme s’il grimpait : à éviter |
+| Saut mural | direction vers le mur ignorée 8 images | Ramassé au premier instant, puis poussée franche hors du mur, bras lancés en V (spec 011) | — |
+| Accroche au plafond | jusqu’à 60 images | Suspendu bras tendus, la main qui avance va attraper le plafond plus loin, jambes en balancier avec du retard (spec 011) | La planche est statique : il faut le mouvement de main |
+| Glissade au sol | 30 images, puis freinage | Accroupi très bas, compact, buste penché, un pied devant et la jambe repliée, pas plus large qu’un stickman debout (28 × 48, spec 011) | La première planche le montrait couché : refusé |
 
 ### Duel au sabre
 
