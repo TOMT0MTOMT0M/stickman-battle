@@ -60,6 +60,12 @@ static func draw_blade(canvas: CanvasItem, skeleton: Dictionary, color: Color) -
 	if not skeleton.has("blade"):
 		return
 	var width: float = skeleton["blade_width"]
+	# (P) Traînée du coup (spec 011) : arc clair à faible opacité derrière la lame, sur les deux
+	# premiers pas du coup ; couleur et opacité viennent du pont, jamais décidées ici.
+	if skeleton.has("trail"):
+		var trail_color: Color = skeleton["trail_color"]
+		trail_color.a = float(skeleton["trail_alpha"]) * color.a
+		canvas.draw_polyline(skeleton["trail"], trail_color, width * 1.6, true)
 	stroke(canvas, skeleton["blade"], width, color)
 	stroke(canvas, skeleton["crossguard"], width, color)
 

@@ -35,15 +35,15 @@ Les poses sont des fonctions pures de la vue et du pas (comme aujourd'hui), dans
 
 **Duel au sabre** (lame de 48 px, 58 px pour le plongeant ; garde du jeu inchangée)
 
-11. **Préparation** : épée tirée loin en arrière, corps armé (`garde-coup` 2 et 3), toujours distincte de la garde.
-12. **Coup** : jambes en fente et buste penché de `garde-coup` 5 à 7, **en gardant le bras validé par Hugo** (main devant l'épaule, plus bas, bras plié). (P) Une traînée claire (#D9DEE8, faible opacité) d'une ou deux images derrière la lame, jamais gris foncé, jamais dans les couleurs réservées. Récupération qui revient proprement en garde (8 à 11).
-13. **Parade** : lame verticale d'un coup (`garde-parade` 2 à 5), plus le léger pas en arrière du guide.
-14. **Parade ratée** : déséquilibre léger vers l'avant, lame qui part vers le bas (`parade-ratee` 5 à 7, en plus doux) ; **pieds immobiles** (série 2 de Hugo, n° 7) ; bras libre à 6 px au plus hors de la boîte.
-15. **Étourdi** : épée arrachée à l'impact (`coup-etourdi` 3), puis déséquilibre figé, lame basse en arrière (4 à 10), avec un recul de tête un peu plus fort à l'impact. Ne ressemble jamais à une préparation.
-16. **Choc** : lame arrêtée net puis corps qui part en arrière (`garde-choc` 2 à 5) pendant la glissade du choc.
-17. **Plongeant** : prise à deux mains au sommet (`saut-plongeant` 4), lame le long de l'avant, pointe sous les pieds, jamais à travers le corps (5 à 9) ; réception accroupie (10) si la vue la donne.
-18. **Touché** : tête en arrière et buste qui recule à l'impact, puis repoussé, jambe levée (`touche` 2 à 4). Le flash blanc et le clignotement restent ceux déjà codés.
-19. **Désarmé** : épée arrachée, bras projeté (`desarme` 3), puis il titube (4 à 7). (P) Ensuite, pose debout sans épée, mains basses ; pas de poings levés (question 3).
+11. **Préparation** (codé) : épée tirée loin en arrière, corps armé (`garde-coup` 2 et 3), toujours distincte de la garde.
+12. **Coup** (codé) : jambes en fente et buste penché de `garde-coup` 5 à 7, **en gardant le bras validé par Hugo** (main devant l'épaule, plus bas, bras plié). (P) Une traînée claire (#D9DEE8, faible opacité) d'une ou deux images derrière la lame, jamais gris foncé, jamais dans les couleurs réservées. Récupération qui revient proprement en garde (8 à 11).
+13. **Parade** (codé) : lame verticale d'un coup (`garde-parade` 2 à 5), plus le léger pas en arrière du guide.
+14. **Parade ratée** (codé) : déséquilibre léger vers l'avant, lame qui part vers le bas (`parade-ratee` 5 à 7, en plus doux) ; **pieds immobiles** (série 2 de Hugo, n° 7) ; bras libre à 6 px au plus hors de la boîte.
+15. **Étourdi** (codé) : épée arrachée à l'impact (`coup-etourdi` 3), puis déséquilibre figé, lame basse en arrière (4 à 10), avec un recul de tête un peu plus fort à l'impact. Ne ressemble jamais à une préparation.
+16. **Choc** (codé) : lame arrêtée net puis corps qui part en arrière (`garde-choc` 2 à 5) pendant la glissade du choc.
+17. **Plongeant** (codé) : prise à deux mains au sommet (`saut-plongeant` 4), lame le long de l'avant, pointe sous les pieds, jamais à travers le corps (5 à 9) ; réception accroupie (10) si la vue la donne.
+18. **Touché** (codé) : tête en arrière et buste qui recule à l'impact, puis repoussé, jambe levée (`touche` 2 à 4). Le flash blanc et le clignotement restent ceux déjà codés.
+19. **Désarmé** (codé, mais non branché : la vue n'a pas d'état « désarmé », seule la fonction de pose et la planche existent) : épée arrachée, bras projeté (`desarme` 3), puis il titube (4 à 7). (P) Ensuite, pose debout sans épée, mains basses ; pas de poings levés (question 3).
 
 **Pour tout**
 

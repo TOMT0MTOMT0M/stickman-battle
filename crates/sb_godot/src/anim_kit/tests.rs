@@ -879,7 +879,9 @@ fn accents_keep_the_body_in_the_box_and_the_blade_on_its_key_pose() {
                 (anim(Pose::Idle, right), FighterAction::Active, false, 100),
                 (anim(Pose::Run, right), FighterAction::Active, false, 101),
                 (anim(Pose::Idle, right), FighterAction::Recovery, false, 100),
-                (anim(Pose::Idle, right), FighterAction::Stunned, false, 100),
+                // Âge 3 : la lame de l'étourdi garde sa pose sonnée (avant, elle variait avec l'âge
+                // de l'impact, `DISARM_JERK_STEPS` pas de moins).
+                (anim(Pose::Idle, right), FighterAction::Stunned, false, 103),
             ];
             for (a, action, air, step) in cases {
                 let f = fighter(action, 100);
@@ -1456,5 +1458,587 @@ fn the_wide_stop_plants_the_foot_far_ahead() {
         assert!(planted.feet[1].x > base.feet[1].x + 12.0, "{kit:?}");
         let sk = skeleton_of_rig(&planted, true, 0.0, 1.0);
         assert!(sk.body_inside_box_of(skeleton::HEIGHT, skeleton::WIDE_HALF_WIDTH));
+    }
+}
+
+// ---------------------------------------------------------------- poses du sabre (spec 011, tâche 3)
+
+const ALL_ACTIONS: [FighterAction; 7] = [
+    FighterAction::Neutral,
+    FighterAction::Preparation,
+    FighterAction::Active,
+    FighterAction::Recovery,
+    FighterAction::Parry,
+    FighterAction::ParryMissed,
+    FighterAction::Stunned,
+];
+
+/// Une vue du combattant au pas 100 + `age` : action commencée au pas 100, touche et choc à la
+/// demande (`hit` et `clash` : âge de l'événement, `None` = jamais).
+fn view_at(action: FighterAction, hit: Option<u32>, clash: Option<u32>) -> FighterView {
+    FighterView {
+        hit_at: hit.map_or(0, |a| 100 + a),
+        clashed_at: clash.map_or(0, |a| 100 + a),
+        ..fighter(action, 100)
+    }
+}
+
+/// Tous les dessins du sabre qu'on peut voir : noyau commun des tests de cette section.
+fn sabre_frames(
+    kit: Kit,
+    pose: Pose,
+    right: bool,
+    mut each: impl FnMut(&str, &Skeleton, &sabre_display::Blade, &FighterView, bool),
+) {
+    for action in ALL_ACTIONS {
+        for (hit, clash) in [(None, None), (Some(0), None), (None, Some(0))] {
+            for age in [0u32, 1, 2, 3, 4, 6, 9, 14, 20, 29] {
+                let a = Anim {
+                    age: 30,
+                    ..anim(pose, right)
+                };
+                let air = sabre_display::airborne(pose);
+                let f = view_at(action, hit, clash);
+                let (sk, blade) = compose(kit, None, None, &a, Some(&f), air, 100 + age);
+                let name =
+                    format!("{kit:?} {pose:?} {action:?} age {age} hit {hit:?} clash {clash:?}");
+                each(&name, &sk, &blade.expect("blade"), &f, air);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_sabre_poses_keep_the_strict_box_plus_six_px_for_the_arms_under_every_kit() {
+    // ADR 0019, point 4 : au Sabre la boîte reste stricte, mouvement compris. Les 6 px de
+    // dépassement valent pour le bras libre ; le bras de la lame est exempt (portée du coup).
+    for kit in Kit::ALL {
+        for pose in ALL_POSES {
+            for right in [true, false] {
+                sabre_frames(kit, pose, right, |name, sk, _, _, _| {
+                    let h = box_height(pose);
+                    assert!(sk.body_inside_box(h), "{name}");
+                    let free = Skeleton {
+                        arms: [sk.arms[0]; 2],
+                        ..*sk
+                    };
+                    assert!(arms_within_limit(&free, h), "{name}: {:?}", sk.arms[0]);
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn a_missed_parry_keeps_the_feet_still_for_its_18_steps_whatever_the_body_was_doing() {
+    // Série 2 de Hugo, n° 7 : pieds immobiles. Les pieds ne dépendent ni de l'âge, ni du kit de
+    // départ (course, respiration), ni de la touche reçue.
+    for kit in Kit::ALL {
+        for right in [true, false] {
+            let feet = |pose: Pose, body_age: u32, age: u32, hit: Option<u32>| {
+                let a = Anim {
+                    age: body_age,
+                    ..anim(pose, right)
+                };
+                let f = view_at(FighterAction::ParryMissed, hit, None);
+                let (sk, _) = compose(kit, None, None, &a, Some(&f), false, 100 + age);
+                [sk.legs[0][2], sk.legs[0][3], sk.legs[1][2], sk.legs[1][3]]
+            };
+            let reference = feet(Pose::Idle, 30, 0, None);
+            for age in 0..18 {
+                for (pose, body_age, hit) in [
+                    (Pose::Idle, 30, None),
+                    (Pose::Idle, 77, None),
+                    (Pose::Run, 3, None),
+                    (Pose::Run, 17, None),
+                    (Pose::Idle, 30, Some(age.min(4))),
+                ] {
+                    for (got, want) in feet(pose, body_age, age, hit).iter().zip(reference) {
+                        assert!(
+                            (got.x - want.x).abs() < 1e-9 && (got.y - want.y).abs() < 1e-9,
+                            "{kit:?} right={right} {pose:?} {body_age} age {age}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_planted_feet_are_only_for_a_standing_body_and_the_stunned_are_planted_too() {
+    for kit in Kit::ALL {
+        let acc = |pose: Pose, action: FighterAction| {
+            accents(
+                kit,
+                &anim(pose, true),
+                Some(&fighter(action, 100)),
+                sabre_display::airborne(pose),
+                100,
+            )
+        };
+        assert_eq!(
+            acc(Pose::Idle, FighterAction::ParryMissed).planted,
+            Some(Planted::Missed)
+        );
+        assert_eq!(
+            acc(Pose::Idle, FighterAction::Stunned).planted,
+            Some(Planted::Stunned)
+        );
+        // En l'air : les jambes du saut.
+        for pose in [Pose::Jump, Pose::Fall, Pose::DoubleJump, Pose::WallJump] {
+            for action in [FighterAction::ParryMissed, FighterAction::Stunned] {
+                assert_eq!(acc(pose, action).planted, None, "{pose:?} {action:?}");
+            }
+        }
+        for action in ALL_ACTIONS {
+            if !matches!(action, FighterAction::ParryMissed | FighterAction::Stunned) {
+                assert_eq!(acc(Pose::Idle, action).planted, None, "{action:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_air_keeps_the_jump_legs_under_every_sabre_action() {
+    // Cas limite de la spec : préparation, coup et parade en l'air gardent les jambes du saut.
+    for kit in Kit::ALL {
+        for pose in [Pose::Jump, Pose::Fall] {
+            for action in ALL_ACTIONS {
+                for hit in [None, Some(0)] {
+                    let a = anim(pose, true);
+                    let f = view_at(action, hit, None);
+                    let (sk, _) = compose(kit, None, None, &a, Some(&f), true, 105);
+                    let calm = view_at(FighterAction::Neutral, None, None);
+                    let (base, _) = compose(kit, None, None, &a, Some(&calm), true, 105);
+                    // Les pieds (cheville et orteil) gardent la pose du saut ; la hanche peut suivre
+                    // le recul du buste.
+                    for k in 0..2 {
+                        for (got, want) in sk.legs[k][2..].iter().zip(&base.legs[k][2..]) {
+                            assert!(
+                                (got.x - want.x).abs() < 1e-9 && (got.y - want.y).abs() < 1e-9,
+                                "{kit:?} {pose:?} {action:?} hit {hit:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn point_to_segment(q: Px, a: Px, b: Px) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let n = (dx * dx + dy * dy).max(1e-12);
+    let t = (((q.x - a.x) * dx + (q.y - a.y) * dy) / n).clamp(0.0, 1.0);
+    (q.x - (a.x + t * dx)).hypot(q.y - (a.y + t * dy))
+}
+
+/// Plus petite distance entre la lame et le corps (tête, cou, torse, jambes ; pas les bras, qui
+/// tiennent la lame ou n'ont rien à voir avec elle).
+fn blade_body_gap(sk: &Skeleton, b: &sabre_display::Blade) -> f64 {
+    let mut best = f64::INFINITY;
+    let mut take = |q: Px| best = best.min(point_to_segment(q, b.hilt, b.tip));
+    take(sk.head);
+    for seg in [sk.neck, sk.torso] {
+        for t in 0..=8 {
+            let k = f64::from(t) / 8.0;
+            take(p(
+                seg[0].x + (seg[1].x - seg[0].x) * k,
+                seg[0].y + (seg[1].y - seg[0].y) * k,
+            ));
+        }
+    }
+    for leg in &sk.legs {
+        for w in leg.windows(2) {
+            for t in 0..=8 {
+                let k = f64::from(t) / 8.0;
+                take(p(
+                    w[0].x + (w[1].x - w[0].x) * k,
+                    w[0].y + (w[1].y - w[0].y) * k,
+                ));
+            }
+        }
+    }
+    best
+}
+
+#[test]
+fn no_sabre_pose_puts_the_blade_through_the_body() {
+    // Règle de la spec 011 : la lame ne traverse jamais le corps. Distance minimale entre la lame
+    // et la tête, le cou, le torse ou une jambe : plus que le demi-trait (2 px), sous les 3 kits,
+    // sol et air, avec touche et choc.
+    let mut worst = f64::INFINITY;
+    for kit in Kit::ALL {
+        for pose in [Pose::Idle, Pose::Run, Pose::Jump, Pose::Fall] {
+            for right in [true, false] {
+                sabre_frames(kit, pose, right, |name, sk, blade, f, air| {
+                    // Le fondu de 3 pas de la préparation au sol (spec 009, `EASE_STEPS`) passe un
+                    // instant par la verticale, au-dessus de l'épaule : seuls ses pas
+                    // intermédiaires sont exemptés.
+                    let easing =
+                        !air && f.action == FighterAction::Preparation && name.contains("age 1 ")
+                            || name.contains("age 2 ")
+                                && !air
+                                && f.action == FighterAction::Preparation;
+                    if easing {
+                        return;
+                    }
+                    let gap = blade_body_gap(sk, blade);
+                    worst = worst.min(gap);
+                    assert!(
+                        gap >= STROKE / 2.0,
+                        "{name}: blade {gap:.2} px from the body"
+                    );
+                });
+            }
+        }
+    }
+    eprintln!("worst blade-to-body gap: {worst:.2} px");
+}
+
+#[test]
+fn the_validated_strike_arm_is_unchanged_and_the_blade_is_48_px() {
+    // Bras validé par Hugo (spec 009, réponse 74) : main devant l'épaule (24, 4), plus bas que
+    // l'épaule, bras plié ; lame à 5 degrés. Ces nombres sont ceux d'avant la spec 011.
+    for kit in Kit::ALL {
+        for right in [true, false] {
+            let a = anim(Pose::Idle, right);
+            let sign = if right { 1.0 } else { -1.0 };
+            let key = skeleton::skeleton(&a);
+            let f = view_at(FighterAction::Active, None, None);
+            for age in 0..3 {
+                let (sk, blade) = compose(kit, None, None, &a, Some(&f), false, 100 + age);
+                let blade = blade.unwrap();
+                let shoulder = key.arms[1][0];
+                assert!((blade.hilt.x - (shoulder.x + 24.0 * sign)).abs() < 1e-9);
+                assert!((blade.hilt.y - (shoulder.y + 4.0)).abs() < 1e-9);
+                let len = (blade.tip.x - blade.hilt.x).hypot(blade.tip.y - blade.hilt.y);
+                assert!((len - 48.0).abs() < 1e-9, "{len}");
+                let angle = (blade.tip.y - blade.hilt.y).atan2((blade.tip.x - blade.hilt.x) * sign);
+                assert!((angle.to_degrees() - 5.0).abs() < 1e-9);
+                // La main de la lame est celle de la pose clé : bras plié, main sous l'épaule.
+                assert_eq!(sk.arms[1][2], blade.hilt);
+                let (elbow, _) = skeleton::two_bone(
+                    p(shoulder.x * sign, shoulder.y),
+                    p(blade.hilt.x * sign, blade.hilt.y),
+                    skeleton::ARM_LENGTH,
+                    1.0,
+                );
+                assert!(elbow.y >= shoulder.y - 2.0, "elbow not raised");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_plunge_blade_is_58_px_and_never_crosses_the_torso() {
+    // Critère 17 : 58 px ; prise à deux mains au sommet (préparation), puis lame le long de
+    // l'avant, pointe sous les pieds, sans croiser le torse.
+    for kit in Kit::ALL {
+        for pose in [Pose::Jump, Pose::DoubleJump, Pose::Fall, Pose::WallJump] {
+            for right in [true, false] {
+                for action in [
+                    FighterAction::Preparation,
+                    FighterAction::Active,
+                    FighterAction::Recovery,
+                ] {
+                    for age in [0u32, 3, 8, 14] {
+                        let a = Anim {
+                            age: 12,
+                            ..anim(pose, right)
+                        };
+                        let f = view_at(action, None, None);
+                        let (sk, blade) = compose(kit, None, None, &a, Some(&f), true, 100 + age);
+                        let b = blade.unwrap();
+                        let len = (b.tip.x - b.hilt.x).hypot(b.tip.y - b.hilt.y);
+                        assert!((len - 58.0).abs() < 1e-9, "{len}");
+                        assert!(
+                            blade_body_gap(&sk, &b) >= 8.0,
+                            "{kit:?} {pose:?} {action:?}"
+                        );
+                        if action != FighterAction::Preparation {
+                            let lowest = sk
+                                .legs
+                                .iter()
+                                .flatten()
+                                .map(|q| q.y)
+                                .fold(f64::MIN, f64::max);
+                            assert!(
+                                b.tip.y > lowest + 2.0,
+                                "{kit:?} {pose:?} {action:?} tip under the feet"
+                            );
+                            // Le long de l'avant : devant le torse, jamais de son côté.
+                            let sign = if right { 1.0 } else { -1.0 };
+                            assert!((b.hilt.x - sk.torso[1].x) * sign > 10.0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sabre_poses_are_pure_functions_of_the_view_and_the_step() {
+    // Même vue, même pas : même dessin, appelé deux fois et après un tout autre dessin.
+    for kit in Kit::ALL {
+        for action in ALL_ACTIONS {
+            for air in [false, true] {
+                let pose = if air { Pose::Fall } else { Pose::Idle };
+                let a = anim(pose, true);
+                let f = view_at(action, Some(1), Some(2));
+                let draw = || {
+                    (100..125)
+                        .map(|s| compose(kit, None, None, &a, Some(&f), air, s))
+                        .collect::<Vec<_>>()
+                };
+                let first = draw();
+                // Un tout autre combattant entre-temps.
+                let other = view_at(FighterAction::Stunned, Some(0), None);
+                let _ = compose(
+                    kit,
+                    None,
+                    None,
+                    &anim(Pose::Run, false),
+                    Some(&other),
+                    false,
+                    400,
+                );
+                let _ = sabre_display::slash_trail(&other, false, 401, &first[0].1.unwrap());
+                assert_eq!(first, draw(), "{kit:?} {action:?} air={air}");
+                let again = accents(kit, &a, Some(&f), air, 110);
+                let _ = accents(kit, &a, Some(&other), false, 900);
+                assert_eq!(again, accents(kit, &a, Some(&f), air, 110));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_armed_body_the_back_step_and_the_off_balance_move_the_body_their_way() {
+    let r = key_rig(&anim(Pose::Idle, true), Kit::Souple);
+    let armed = with_accents(
+        &r,
+        &Accents {
+            armed: 1.0,
+            ..Accents::default()
+        },
+    );
+    assert!(
+        armed.feet[0].x < r.feet[0].x && armed.feet[1].x > r.feet[1].x && armed.hip.y > r.hip.y
+    );
+    let back = with_accents(
+        &r,
+        &Accents {
+            back_step: 1.0,
+            ..Accents::default()
+        },
+    );
+    assert!(back.hip.x < r.hip.x && back.feet.iter().zip(r.feet).all(|(b, a)| b.x < a.x));
+    let off = with_accents(
+        &r,
+        &Accents {
+            off_balance: 1.0,
+            planted: Some(Planted::Missed),
+            ..Accents::default()
+        },
+    );
+    assert!(off.lean > r.lean + 0.1 && off.head_lean > r.head_lean && off.hip.x > r.hip.x);
+    let stagger = with_accents(
+        &r,
+        &Accents {
+            stagger: 1.0,
+            planted: Some(Planted::Stunned),
+            ..Accents::default()
+        },
+    );
+    assert!(
+        stagger.lean > r.lean + 0.1,
+        "bent forward once the shock has passed"
+    );
+}
+
+#[test]
+fn the_armed_stance_the_back_step_and_the_stagger_follow_the_view() {
+    for kit in Kit::ALL {
+        let a = anim(Pose::Idle, true);
+        let at = |action, age: u32| accents(kit, &a, Some(&fighter(action, 100)), false, 100 + age);
+        // Préparation : s'arme en `EASE_STEPS` pas puis tient.
+        assert_eq!(at(FighterAction::Preparation, 0).armed, 0.0);
+        assert_eq!(
+            at(FighterAction::Preparation, sabre_display::EASE_STEPS).armed,
+            1.0
+        );
+        assert_eq!(at(FighterAction::Preparation, 8).armed, 1.0);
+        // Parade : pas en arrière pendant ses 7 pas, rien ensuite.
+        for age in 0..kit.back_step_curve().len() as u32 {
+            assert!(
+                at(FighterAction::Parry, age).back_step > 0.0,
+                "{kit:?} {age}"
+            );
+        }
+        assert!(
+            kit.back_step_curve().len() <= 8,
+            "no longer than the parry plus its end"
+        );
+        assert_eq!(at(FighterAction::Parry, 12).back_step, 0.0);
+        // Étourdi : le choc recule d'abord, le buste penché vient après.
+        assert_eq!(at(FighterAction::Stunned, 0).stagger, 0.0);
+        assert_eq!(at(FighterAction::Stunned, 6).stagger, 1.0);
+        assert!(at(FighterAction::Stunned, 0).shock > at(FighterAction::Stunned, 6).shock);
+        // Ces accents n'existent qu'avec leur action.
+        for action in [
+            FighterAction::Neutral,
+            FighterAction::Active,
+            FighterAction::Recovery,
+        ] {
+            let x = at(action, 1);
+            assert_eq!(
+                (x.armed, x.back_step, x.off_balance, x.stagger),
+                (0.0, 0.0, 0.0, 0.0)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_hit_throws_the_head_back_then_fades_and_lifts_a_leg_only_on_the_ground() {
+    for kit in Kit::ALL {
+        let a = anim(Pose::Idle, true);
+        let f = |hit_age: Option<u32>| view_at(FighterAction::Neutral, hit_age, None);
+        let hurt = |hit_age: Option<u32>, step: u32, air: bool, pose: Pose| {
+            accents(kit, &anim(pose, true), Some(&f(hit_age)), air, step)
+        };
+        // Jamais touché : rien. Avant l'événement (rollback) : rien.
+        assert_eq!(hurt(None, 100, false, Pose::Idle).hurt, 0.0);
+        assert_eq!(hurt(Some(5), 100, false, Pose::Idle).hurt, 0.0);
+        let curve = kit.hurt_curve();
+        assert_eq!(hurt(Some(0), 100, false, Pose::Idle).hurt, curve[0]);
+        assert_eq!(
+            hurt(Some(0), 100 + curve.len() as u32, false, Pose::Idle).hurt,
+            0.0
+        );
+        assert!(hurt(Some(0), 100, false, Pose::Idle).hurt_legs);
+        assert!(
+            !hurt(Some(0), 100, true, Pose::Fall).hurt_legs,
+            "air: jump legs"
+        );
+        // Effet : tête et buste en arrière, un pied levé ; en l'air, pas de jambe.
+        let r = key_rig(&a, kit);
+        let on = with_accents(&r, &hurt(Some(0), 100, false, Pose::Idle));
+        assert!(on.head_lean < r.head_lean - 0.1 && on.lean < r.lean && on.hip.x < r.hip.x);
+        assert!(on.feet[1].y < r.feet[1].y - 3.0);
+        let air = with_accents(&r, &hurt(Some(0), 100, true, Pose::Fall));
+        assert_eq!(air.feet, r.feet);
+        // Pendant une préparation, le recul est réduit (la lame est derrière la tête).
+        let prep = FighterView {
+            hit_at: 100,
+            ..fighter(FighterAction::Preparation, 100)
+        };
+        let k = accents(kit, &a, Some(&prep), false, 100).hurt;
+        assert!(k < curve[0] && k > 0.0);
+    }
+}
+
+#[test]
+fn the_disarmed_pose_ends_standing_with_low_hands_and_never_raised_fists() {
+    for kit in Kit::ALL {
+        for right in [true, false] {
+            let a = anim(Pose::Idle, right);
+            let reference = disarmed_skeleton(kit, &a, 3);
+            assert_eq!(reference, disarmed_skeleton(kit, &a, 3), "pure");
+            for age in 0..40 {
+                let sk = disarmed_skeleton(kit, &a, age);
+                assert!(sk.body_inside_box(HEIGHT), "{kit:?} age {age}");
+                assert!(arms_within_limit(&sk, HEIGHT), "{kit:?} age {age}");
+            }
+            // (P) Debout, mains basses : sous la ceinture, pas de poings levés à la fin.
+            let end = disarmed_skeleton(kit, &a, 20);
+            for arm in end.arms {
+                assert!(arm[2].y > arm[0].y + 25.0, "{kit:?}: hand low");
+            }
+            // Au début, le bras est projeté (désarmé 3) : une main au moins plus haut que la hanche.
+            let start = disarmed_skeleton(kit, &a, 0);
+            assert!(start.arms.iter().any(|arm| arm[2].y < arm[0].y + 5.0));
+        }
+    }
+}
+
+#[test]
+fn the_slash_trail_is_light_short_and_only_for_the_strike_on_the_ground() {
+    let blade = sabre_display::Blade {
+        hilt: p(24.0, -72.0),
+        tip: p(71.8, -68.0),
+        crossguard: [p(0.0, 0.0), p(0.0, 0.0)],
+    };
+    let f = fighter(FighterAction::Active, 100);
+    let shown: Vec<_> = (98..106)
+        .map(|s| sabre_display::slash_trail(&f, false, s, &blade).map(|t| t.alpha))
+        .collect();
+    // Active dure 3 pas ; la traînée n'en dure que deux, la première plus marquée.
+    assert_eq!(shown[..2], [None, None], "before the strike");
+    assert!(shown[2].is_some() && shown[3].is_some());
+    assert_eq!(shown[4..], [None, None, None, None]);
+    assert!(shown[2] > shown[3]);
+    for t in [&shown[2], &shown[3]] {
+        assert!(t.unwrap() <= 0.5, "faint");
+    }
+    // Pas en l'air, pas pour une autre action.
+    assert!(sabre_display::slash_trail(&f, true, 100, &blade).is_none());
+    for action in ALL_ACTIONS
+        .into_iter()
+        .filter(|a| *a != FighterAction::Active)
+    {
+        let o = fighter(action, 100);
+        assert!(
+            sabre_display::slash_trail(&o, false, 100, &blade).is_none(),
+            "{action:?}"
+        );
+    }
+    // Clair, ni gris ni couleur réservée : bleu pâle (#D9DEE8), canaux hauts, bleu >= rouge.
+    let [r, g, b] = sabre_display::TRAIL_COLOR;
+    assert_eq!([r, g, b], [0xD9, 0xDE, 0xE8]);
+    assert!(
+        r.min(g).min(b) > 0xC0 && b >= r,
+        "light and not orange or yellow"
+    );
+    // L'arc part de la lame levée et finit sur la pointe ; il reste devant la main.
+    let t = sabre_display::slash_trail(&f, false, 100, &blade).unwrap();
+    assert_eq!(t.points.len(), sabre_display::TRAIL_POINTS);
+    let end = t.points.last().unwrap();
+    assert!((end.x - blade.tip.x).abs() < 1.0 && (end.y - blade.tip.y).abs() < 1.0);
+    assert!(
+        t.points.iter().all(|q| q.x >= blade.hilt.x - 1e-9),
+        "never behind the hand"
+    );
+}
+
+#[test]
+fn the_stunned_body_never_looks_like_a_preparation() {
+    // Le corps aussi : à aucun âge de l'étourdi le dessin n'est celui d'une préparation.
+    for kit in Kit::ALL {
+        let a = anim(Pose::Idle, true);
+        let (prep, _) = compose(
+            kit,
+            None,
+            None,
+            &a,
+            Some(&fighter(FighterAction::Preparation, 100)),
+            false,
+            110,
+        );
+        for age in 0..30 {
+            let (stun, _) = compose(
+                kit,
+                None,
+                None,
+                &a,
+                Some(&fighter(FighterAction::Stunned, 100)),
+                false,
+                100 + age,
+            );
+            assert!(max_gap(&prep, &stun) > 6.0, "{kit:?} age {age}");
+        }
     }
 }

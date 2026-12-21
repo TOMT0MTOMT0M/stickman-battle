@@ -1039,6 +1039,9 @@ impl SimDisplay {
             d.set("blade", &polyline(&[b.hilt, b.tip], feet).to_variant());
             d.set("crossguard", &polyline(&b.crossguard, feet).to_variant());
             d.set("blade_width", sabre_display::BLADE_WIDTH);
+            if let Some(f) = fighter.as_ref() {
+                set_trail(&mut d, f, sabre_display::airborne(v.pose), step, &b, feet);
+            }
         }
         d
     }
@@ -1271,6 +1274,80 @@ impl SimDisplay {
             d.set("blade", &polyline(&[b.hilt, b.tip], origin).to_variant());
             d.set("crossguard", &polyline(&b.crossguard, origin).to_variant());
             d.set("blade_width", sabre_display::BLADE_WIDTH);
+        }
+        d
+    }
+
+    /// Une image d'un combattant du Sabre à l'âge `age` de son état, pour les planches de capture
+    /// « polies » (spec 011). `scene` : `preparation`, `coup`, `recuperation`, `parade`,
+    /// `parade-ratee`, `etourdi`, `choc`, `plongeant-haut`, `plongeant`, `touche`, `desarme`.
+    /// `kit` : nom du kit. Même assemblage que le jeu (`anim_kit::compose`) ; le désarmé n'a pas
+    /// encore d'état dans la vue (`anim_kit::disarmed_skeleton`). Dictionnaire vide si la scène
+    /// est inconnue.
+    #[func]
+    fn preview_sabre_pose(scene: GString, age: i64, right: bool, kit: GString) -> VarDictionary {
+        use sb_sim::{FighterAction as A, FighterView};
+        let Some(kit) = Kit::from_name(&kit.to_string()) else {
+            return VarDictionary::new();
+        };
+        let age = u32::try_from(age.max(0)).unwrap_or(0);
+        let scene = scene.to_string();
+        let origin = Px { x: 0.0, y: 0.0 };
+        let still = skeleton::Anim {
+            pose: sb_sim::Pose::Idle,
+            right,
+            age: 30,
+            land_age: None,
+            dash_forward: false,
+            dash_vertical: 0,
+        };
+        if scene == "desarme" {
+            let sk = anim_kit::disarmed_skeleton(kit, &still, age);
+            return skeleton_to_dict(&sk, origin);
+        }
+        // (action, en l'air, pas de la touche, pas du choc)
+        let (action, air, hit, clash) = match scene.as_str() {
+            "preparation" => (A::Preparation, false, 0, 0),
+            "coup" => (A::Active, false, 0, 0),
+            "recuperation" => (A::Recovery, false, 0, 0),
+            "parade" => (A::Parry, false, 0, 0),
+            "parade-ratee" => (A::ParryMissed, false, 0, 0),
+            "etourdi" => (A::Stunned, false, 0, 0),
+            "choc" => (A::Recovery, false, 0, 100),
+            "plongeant-haut" => (A::Preparation, true, 0, 0),
+            "plongeant" => (A::Active, true, 0, 0),
+            "touche" => (A::Neutral, false, 100, 0),
+            _ => return VarDictionary::new(),
+        };
+        let f = FighterView {
+            action,
+            action_since: 100,
+            touches_left: 3,
+            rounds_won: 0,
+            hit_at: hit,
+            parried_at: 0,
+            clashed_at: clash,
+            dash_rest_left: 0,
+            dash_cooldown_max: 60,
+            invincible_left: 0,
+        };
+        let a = skeleton::Anim {
+            pose: if air {
+                sb_sim::Pose::Jump
+            } else {
+                sb_sim::Pose::Idle
+            },
+            age: if air { 12 } else { 30 },
+            ..still
+        };
+        let step = 100 + age;
+        let (sk, blade) = anim_kit::compose(kit, None, None, &a, Some(&f), air, step);
+        let mut d = skeleton_to_dict(&sk, origin);
+        if let Some(b) = blade {
+            d.set("blade", &polyline(&[b.hilt, b.tip], origin).to_variant());
+            d.set("crossguard", &polyline(&b.crossguard, origin).to_variant());
+            d.set("blade_width", sabre_display::BLADE_WIDTH);
+            set_trail(&mut d, &f, air, step, &b, origin);
         }
         d
     }
@@ -1555,6 +1632,23 @@ fn outcome(result: Result<String, String>) -> VarDictionary {
 
 fn rgb(c: [u8; 3]) -> Color {
     Color::from_rgba8(c[0], c[1], c[2], 255)
+}
+
+/// La traînée du coup (spec 011, critère 12), si elle est à dessiner à ce pas : `trail` (ligne
+/// brisée), `trail_alpha` et `trail_color` dans le dictionnaire du squelette.
+fn set_trail(
+    d: &mut VarDictionary,
+    f: &sb_sim::FighterView,
+    airborne: bool,
+    step: u32,
+    blade: &sabre_display::Blade,
+    origin: Px,
+) {
+    if let Some(t) = sabre_display::slash_trail(f, airborne, step, blade) {
+        d.set("trail", &polyline(&t.points, origin).to_variant());
+        d.set("trail_alpha", t.alpha);
+        d.set("trail_color", rgb(sabre_display::TRAIL_COLOR));
+    }
 }
 
 fn polyline(points: &[Px], origin: Px) -> PackedVector2Array {
