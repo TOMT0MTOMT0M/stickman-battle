@@ -134,6 +134,11 @@ func _run() -> void:
 		DirAccess.remove_absolute(file)
 	DirAccess.remove_absolute(dir)
 
+	# No sound left playing at exit (a stream still in use is reported as a lost resource).
+	main.silence()
+	for i in 40:
+		await process_frame
+
 	if _failed:
 		quit(1)
 	else:

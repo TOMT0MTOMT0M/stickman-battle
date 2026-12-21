@@ -19,7 +19,13 @@ const SOUND_FILES := {
 	&"move": "res://sons/menu_deplacement.wav",
 	&"confirm": "res://sons/menu_valider.wav",
 	&"back": "res://sons/menu_retour.wav",
+	# The refusal of a launch (the bridge said no): a soft buzz, never a loud one.
+	&"error": "res://sons/menu_erreur.wav",
+	# One screen replaces another (a screen opens or closes while another stays under it).
+	&"transition": "res://sons/menu_transition.wav",
 }
+## Bus of the menu sounds (default_bus_layout.tres).
+const BUS_EFFECTS := &"Effets"
 ## Screens that close on back while alone on the stack (the end prompt, the in-game menu).
 const CLOSING_ALONE := [&"game_over", &"in_game"]
 
@@ -27,6 +33,9 @@ const CLOSING_ALONE := [&"game_over", &"in_game"]
 signal sound_played(sound: StringName)
 
 var _players := {}
+## Number of screens on the stack after the last change, to tell a screen that opens or closes
+## (transition) from the stack that empties or fills (a game starts or ends: silent).
+var _depth := 0
 ## What the last real event of this frame was, so a focus change gets at most one sound: &"move"
 ## (navigation key or mouse hover), &"confirm", &"back", or &"" (the code moved the focus: silent).
 ## Cleared at the end of the frame.
@@ -49,7 +58,11 @@ func _ready() -> void:
 	_stack.host = _ui_root
 	_stack.menu = self
 	_stack.changed.connect(_isolate_game)
+	_stack.changed.connect(_on_stack_changed)
 	_setup_sounds()
+	# The menu loop is the autoload's: it does not restart when a screen replaces another, nor
+	# when the player comes back from a game (see Musique).
+	_music_to(&"menu")
 	_setup_input()
 	_stack.push(MenuScreens.ROOT)
 
@@ -58,12 +71,36 @@ func _setup_sounds() -> void:
 	for sound in SOUND_FILES:
 		var player := AudioStreamPlayer.new()
 		player.name = "Sound_%s" % sound
+		player.bus = BUS_EFFECTS
+		player.process_mode = Node.PROCESS_MODE_ALWAYS
+		player.max_polyphony = 2
 		var path: String = SOUND_FILES[sound]
 		if ResourceLoader.exists(path):
 			player.stream = load(path) as AudioStream
 		add_child(player)
 		_players[sound] = player
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+
+
+## A launch was refused (the bridge's message is on the screen): the soft buzz, once.
+func refused() -> void:
+	_play(&"error")
+
+
+## A screen opened or closed over another one still on the stack: the slide sound. Filling an
+## empty stack (the root screen, the in-game menu) and emptying it (a game starts) stay silent.
+func _on_stack_changed() -> void:
+	var depth: int = _stack.depth()
+	if _depth >= 1 and depth >= 1 and depth != _depth:
+		_play(&"transition")
+	_depth = depth
+
+
+## Asks the music autoload for `track` (nothing if the project does not load it).
+func _music_to(track: StringName) -> void:
+	var music := get_node_or_null(^"/root/Musique")
+	if music != null:
+		music.play_track(track)
 
 
 func _exit_tree() -> void:
@@ -162,6 +199,7 @@ func start_game(display: SimDisplay, result: Dictionary) -> Node:
 	_game_host.add_child(game)
 	_background.visible = false
 	_ended = false
+	_music_to(&"combat")
 	return game
 
 
@@ -189,6 +227,7 @@ func leave_game() -> void:
 	_game_host.remove_child(gone)
 	gone.queue_free()
 	_background.visible = true
+	_music_to(&"menu")
 	_stack.push(MenuScreens.ROOT)
 
 

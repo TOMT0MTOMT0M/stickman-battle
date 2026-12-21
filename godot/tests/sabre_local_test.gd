@@ -171,6 +171,10 @@ func _run() -> void:
 	_key(KEY_F4)
 	_check(main._arena == 1 and sim.game_id() == 0, "F4 there and back keeps the track")
 
+	# Same as game_loop_test.gd: no sound left playing at exit.
+	main.silence()
+	for i in 40:
+		await _frame(main)
 	_clean(dir)
 	if _failed:
 		quit(1)

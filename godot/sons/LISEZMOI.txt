@@ -1,2 +1,7 @@
 Sons provisoires generes avec elevenlabs.io (plan gratuit) : usage non commercial seulement.
 Ne pas les mettre dans une version Steam : voir art/elevenlabs/README.md.
+
+Import (spec 012) : les .wav sont importes en PCM sans compression (compress/mode=0), pour qu'aucun
+decodage ne retarde l'attaque ; les trois musiques .ogg bouclent (loop=true). Les fichiers .import
+sont versionnes avec les sons.
+Branchement, bus et niveaux : tableau "Sons et branchement" de art/elevenlabs/README.md.

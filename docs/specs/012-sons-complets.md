@@ -31,10 +31,10 @@ Le jeu montre des traits sur un fond sombre ; le son reprend cette matière au l
 1. **Catalogue** : `art/elevenlabs/prompts.json` décrit chaque son (famille, prompt, durée, niveau, variantes, boucle), avec la direction commune ; `generate.py` sait générer des boucles et des voix.
 2. **Pas de saturation** : chaque fichier gardé a une crête vraie sous −1 dBFS ; aucun candidat écrêté dans la source (plus de 0,05 % d'échantillons à pleine échelle) ou trop compressé (facteur de crête sous 9 dB pour un effet, 8 dB pour la musique) n'est gardé.
 3. **Gains** : niveaux par famille réglés sur la sonie (LUFS, EBU R128 sur la durée du son) et bornés par la crête : combat le plus fort, puis partie et annonceur, puis mouvement, puis menus ; musique sous les effets. Le tableau des niveaux est dans le README.
-4. **Timing** : l'attaque de chaque son de combat est à moins de 2 ms du début du fichier, et il atteint −6 dB de sa crête en 5 ms au plus (sauf les souffles et la chute) ; le son part au pas où l'événement est prédit (ADR 0011) ; plusieurs touches rapprochées ne se coupent pas entre elles (polyphonie).
+4. **Timing** : l'attaque de chaque son de combat est à moins de 2 ms du début du fichier, et il atteint −6 dB de sa crête en 5 ms au plus (sauf les souffles et la chute) ; le son part au pas où l'événement est prédit (ADR 0011) ; plusieurs touches rapprochées ne se coupent pas entre elles (polyphonie). **Branchement codé le 21/12** (tâche 3) : polyphonie 4 (combat) et 8 (mouvement), latence de sortie 10 ms, aucun lecteur lié à `Engine.time_scale` ; les mesures d'attaque des fichiers sont celles de la tâche 2.
 5. **Choix** : le choix entre candidats est fait sur des mesures (attaque, crête, sonie, facteur de crête, brillance, durée) et listé dans le README ; une page d'écoute permet à Tom et Hugo de le changer.
-6. **Branchement** : chaque son a son déclencheur dans le jeu, sans doublon sous rollback (ADR 0011) ; bus Musique, Effets, Annonceur sous Master (n° 67) ; musique en boucle sans coupure, couche de tension dans les 10 dernières secondes d'une manche.
-7. **Annonceur** : « Prêts ? », « Partez ! », « K.O. ! », « Mort subite ! », « Victoire ! », « Record ! » dans les trois langues ; la langue suit celle du jeu.
+6. **Branchement** : chaque son a son déclencheur dans le jeu, sans doublon sous rollback (ADR 0011) ; bus Musique, Effets, Annonceur sous Master (n° 67) ; musique en boucle sans coupure, couche de tension dans les 10 dernières secondes d'une manche. **Codé le 21/12** (tâche 3) : tout sauf ce que le tableau « Sons et branchement » de `art/elevenlabs/README.md` marque « Non » (désarmé, plongeant, décompte, objectif, joueur qui rejoint : pas d'état ou d'événement à brancher).
+7. **Annonceur** : « Prêts ? », « Partez ! », « K.O. ! », « Mort subite ! », « Victoire ! », « Record ! » dans les trois langues ; la langue suit celle du jeu. **Codé le 21/12** (tâche 3), sauf « Record ! » : il n'y a pas de record sur `main`.
 
 ## Cas limites
 
@@ -43,6 +43,20 @@ Le jeu montre des traits sur un fond sombre ; le son reprend cette matière au l
 - **Fichier absent** : le son produit par le code (ou le silence) le remplace, sans erreur.
 - **Deux joueurs qui sautent au même pas** : deux sons, sans saturation (crête du mixage sous 0 dB avec 8 joueurs).
 - **Musique entre deux écrans** : pas de redémarrage de la boucle des menus d'un écran à l'autre.
+
+## Choix
+
+Techniques, durables, qui ne sont pas dans un ADR (tâche 3, 21 décembre 2026) :
+
+- **Bus** (`godot/default_bus_layout.tres`) : `Master`, puis `Musique`, `Effets`, `Annonceur` dessous (n° 67). Chaque lecteur est sur son bus. Les menus sont sur `Effets`. Master porte un limiteur dur à -0,5 dB, filet de sécurité pour 8 joueurs qui déclenchent tout ensemble : les niveaux des fichiers sont réglés pour qu'il n'agisse jamais en jeu normal.
+- **Sidechain** : `Musique` porte un compresseur dont le sidechain est le bus `Effets` (ratio 2,5, attaque 0,5 ms, relâchement 150 ms, seuil -6 dB : au plus 3 dB de réduction pour un pic de combat à -1 dB). La musique s'efface sous les coups sans pomper.
+- **Autoload `Musique`** (`godot/musique.gd`) : un nœud persistant, donc la boucle des menus survit au changement de scène et d'écran. Un lecteur par piste, une seule jouée à la fois, fondus de 0,5 s (menus, combat) et 0,25 s (tension), insensibles à `Engine.time_scale`. La tension commence à `round_steps_left` ≤ 600 en combat ou arrêt sur image, ou en mort subite ; la manche suivante (phase neutre) ramène le combat. Sans affichage, les pistes ne sont pas jouées (un flux lu à la sortie compte comme une fuite) : l'état (`current`, `starts`) reste exact pour les tests.
+- **Effets en PCM** : `compress/mode=0` pour tous les `.wav` (réglé aussi dans `importer_defaults` de `project.godot`), pour qu'aucun décodage ne retarde l'attaque. Les `.import` sont versionnés.
+- **Un lecteur par son** : une annonce ne coupe pas la précédente (« Prêts ? » dure plus que la phase neutre de 24 pas), une touche ne coupe pas un coup.
+- **Victoire à la place de la fin de manche** : quand le match passe à `Over`, `victoire.wav` et « Victoire ! » remplacent `fin_de_manche.wav`, qui tombe au même pas.
+- **Choc** : les deux combattants portent `clashed_at` ; `main.gd` ne joue qu'un son si l'un des deux le signale.
+- **Pas de course** : contact de pied à l'âge 6, 18, 30... de la pose `Run` (quart et trois quarts du cycle de 24 pas du dessin), numéro de pas = `pose_since` + âge du contact.
+- **Double saut et saut mural** ont leur propre son : le son de saut ne part plus que pour la pose `Jump`.
 
 ## Tests attendus
 

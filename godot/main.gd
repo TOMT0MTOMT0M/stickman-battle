@@ -30,6 +30,7 @@ const GRID_STEP_PX := 200.0
 const StickmanDraw := preload("res://stickman_draw.gd")
 const RefusalSound := preload("res://refusal_sound.gd")
 const SabreSounds := preload("res://sabre_sounds.gd")
+const GameSounds := preload("res://game_sounds.gd")
 ## Sons provisoires générés avec ElevenLabs (art/elevenlabs/README.md) ; sans le fichier, le son
 ## produit par le code reste en place.
 const HIT_SOUND := "res://sons/touche.wav"
@@ -46,6 +47,12 @@ const LANDING_SOUNDS := ["res://sons/atterrissage_1.wav", "res://sons/atterrissa
 		"res://sons/atterrissage_3.wav"]
 const DASH_SOUNDS := ["res://sons/dash_1.wav", "res://sons/dash_2.wav"]
 const MOVEMENT_PITCH := 1.05
+## Bus des sons de partie (default_bus_layout.tres) : effets sous Master, annonceur à part.
+const BUS_EFFECTS := &"Effets"
+## Polyphonie (spec 012, critère 4) : une touche n'en coupe pas une autre. Combat : au moins 4 ;
+## mouvement : 8.
+const COMBAT_POLYPHONY := 4
+const MOVEMENT_POLYPHONY := 8
 const SabreHud := preload("res://sabre_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
 const Launch := preload("res://launch.gd")
@@ -75,6 +82,9 @@ var _ding_player := AudioStreamPlayer.new()
 var _elimination_player := AudioStreamPlayer.new()
 var _round_end_player := AudioStreamPlayer.new()
 var _round_start_player := AudioStreamPlayer.new()
+## Sons du sabre, du mouvement et annonceur de la spec 012 (game_sounds.gd) : coup, parade ratée,
+## choc, étourdi, double saut, glissade, saut mural, pas, victoire et voix.
+var _sounds := GameSounds.new()
 ## Nombre de sons de mouvement, d'élimination, de fin de manche et de départ lancés (lus par les
 ## tests). Un ding et un son d'élimination partent ensemble : un seul compte.
 var _jump_sounds_played := 0
@@ -172,7 +182,7 @@ func _ready() -> void:
 		# ici : sans ce `free`, Godot signale des objets perdus à la sortie.
 		for orphan in [_sound_player, _hit_player, _parry_player, _jump_player, _landing_player,
 				_dash_player, _ding_player, _elimination_player, _round_end_player,
-				_round_start_player, _speed_label, _notice_label,
+				_round_start_player, _sounds, _speed_label, _notice_label,
 				_kit_label, _banner_label, _steam_label]:
 			orphan.free()
 		get_tree().change_scene_to_file.call_deferred("res://menus/menu_root.tscn")
@@ -193,6 +203,8 @@ func _ready() -> void:
 	for player in [_jump_player, _landing_player, _dash_player, _ding_player, _elimination_player,
 			_round_end_player, _round_start_player]:
 		add_child(player)
+	_route_players()
+	add_child(_sounds)
 	var hud := CanvasLayer.new()
 	hud.layer = 15
 	add_child(hud)
@@ -247,6 +259,12 @@ func _ready() -> void:
 		_start_room_from_arguments(OS.get_cmdline_user_args())
 	_choose_anim_kit_from_arguments(OS.get_cmdline_user_args())
 	_configure_report_from_arguments(OS.get_cmdline_user_args())
+	# Lancée sans le menu : la musique de combat démarre ici. Lancée par le menu, c'est le menu qui
+	# la demande (MenuRoot.start_game).
+	if not _adopted:
+		var music := _music()
+		if music != null:
+			music.play_track(&"combat")
 	# Pour voir l'écran d'erreur : la simulation panique exprès au premier pas.
 	if "--provoke-panic" in OS.get_cmdline_user_args():
 		_sim.debug_provoke_panic()
@@ -489,6 +507,7 @@ func _read_arena() -> void:
 func silence() -> void:
 	for player in get_children().filter(func(n): return n is AudioStreamPlayer):
 		player.stream = null
+	_sounds.silence()
 
 
 func _process(delta: float) -> void:
@@ -513,6 +532,7 @@ func _process(delta: float) -> void:
 	_banner_label.text = _sim.playback_banner()
 	_banner_label.visible = not _banner_label.text.is_empty()
 	var eliminated := false
+	var clashed := false
 	for slot in _sim.player_count():
 		if _sim.take_dash_refused_sound(slot):
 			_refusal_sounds_played += 1
@@ -534,21 +554,52 @@ func _process(delta: float) -> void:
 		if _sim.take_dash_sound(slot):
 			_dash_sounds_played += 1
 			_dash_player.play()
+		if _sim.take_double_jump_sound(slot):
+			_sounds.play(&"double_saut")
+		if _sim.take_wall_jump_sound(slot):
+			_sounds.play(&"saut_mural")
+		if _sim.take_slide_sound(slot):
+			_sounds.play(&"glissade")
+		if _sim.take_footstep_sound(slot):
+			_sounds.play(&"pas")
+		# Sabre : un son au début du coup, d'une parade dans le vide, d'un étourdissement. Le choc
+		# est vu par les deux combattants : un seul son pour la paire.
+		if _sim.take_attack_sound(slot):
+			_sounds.play(&"coup")
+		if _sim.take_parry_missed_sound(slot):
+			_sounds.play(&"parade_ratee")
+		if _sim.take_stunned_sound(slot):
+			_sounds.play(&"etourdi")
+		if _sim.take_clash_sound(slot):
+			clashed = true
 		# Touche qui gagne la manche : le ding et l'élimination partent avec le son de touche,
 		# une seule fois même si les deux combattants sont éliminés au même pas.
 		if _sim.take_elimination_sound(slot):
 			eliminated = true
+	if clashed:
+		_sounds.play(&"choc")
 	if eliminated:
 		_elimination_sounds_played += 1
 		_ding_player.play()
 		_elimination_player.play()
+		_sounds.speak(&"ko")
 	var match_sounds := _sim.take_match_sounds()
-	if match_sounds.get("round_end", false):
+	# Le match fini a sa victoire : elle remplace le son de fin de manche, qui tombe au même pas.
+	if match_sounds.get("round_end", false) and not match_sounds.get("over", false):
 		_round_end_sounds_played += 1
 		_round_end_player.play()
+	if match_sounds.get("ready", false):
+		_sounds.speak(&"prets")
 	if match_sounds.get("round_start", false):
 		_round_start_sounds_played += 1
 		_round_start_player.play()
+		_sounds.speak(&"partez")
+	if match_sounds.get("sudden_death", false):
+		_sounds.speak(&"mort_subite")
+	if match_sounds.get("over", false):
+		_sounds.play(&"victoire")
+		_sounds.speak(&"victoire")
+	_update_music()
 	# Même image, même alpha : la caméra est placée après la mise à jour et avant le dessin, et
 	# force_update_scroll() l'applique tout de suite (sinon elle serait dessinée avec une image
 	# de retard). Le stickman est lu avec le même alpha dans _draw().
@@ -720,3 +771,33 @@ func _randomized(paths: Array) -> AudioStreamRandomizer:
 		if ResourceLoader.exists(path):
 			stream.add_stream(-1, load(path))
 	return stream
+
+
+## Bus et polyphonie des lecteurs de ce script (spec 012, critères 4 et 6) : tous sur le bus
+## Effets ; au moins 4 sons à la fois sur la touche et la parade, 8 sur le mouvement. Aucun ne
+## dépend du temps du moteur : ni pause, ni hauteur changée.
+func _route_players() -> void:
+	for player: AudioStreamPlayer in [_sound_player, _hit_player, _parry_player, _jump_player,
+			_landing_player, _dash_player, _ding_player, _elimination_player, _round_end_player,
+			_round_start_player]:
+		player.bus = BUS_EFFECTS
+		player.process_mode = Node.PROCESS_MODE_ALWAYS
+		player.max_polyphony = COMBAT_POLYPHONY
+	for player: AudioStreamPlayer in [_sound_player, _jump_player, _landing_player, _dash_player]:
+		player.max_polyphony = MOVEMENT_POLYPHONY
+
+
+## L'autoload Musique, ou null s'il n'existe pas (un script de test qui ne le charge pas).
+func _music() -> Node:
+	return get_node_or_null(^"/root/Musique")
+
+
+## Donne la vue du match à la musique : tension dans les 10 dernières secondes ou en mort subite.
+## Sans manche (bac à sable), la piste de combat reste.
+func _update_music() -> void:
+	var music := _music()
+	if music == null:
+		return
+	var m := _sim.match_view()
+	if not m.is_empty():
+		music.match_update(m["round_steps_left"], m["sudden_death"], m["phase"])

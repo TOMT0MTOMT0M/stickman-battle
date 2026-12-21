@@ -188,6 +188,10 @@ func _run() -> void:
 
 	_clean(dir)
 	_check(not DirAccess.dir_exists_absolute(dir), "nothing left behind")
+	# No sound left playing at exit (a stream still in use is reported as a lost resource).
+	main.silence()
+	for i in 40:
+		await process_frame
 	if _failed:
 		quit(1)
 	else:

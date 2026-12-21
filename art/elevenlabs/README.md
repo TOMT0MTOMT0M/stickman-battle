@@ -64,19 +64,59 @@ Le tri est fait sur des mesures : attaque à moins de 15 ms quand c'est possible
 
 ## Sons et branchement
 
-| Son | Fichier(s) | Branché ? |
-|---|---|---|
-| Touche | `touche.wav` | Oui (`take_hit_sound`) |
-| Parade | `parade.wav` | Oui (`take_parry_sound`) |
-| Dash refusé | `dash_refuse.wav` | Oui (`take_dash_refused_sound`) |
-| Ding d'élimination ou de point | `elimination_ding.wav` | Oui (`take_elimination_sound`, touche qui gagne la manche au Sabre) |
-| Élimination (grave, éclatement) | `elimination.wav` | Oui (`take_elimination_sound`, avec le ding) |
-| Saut, atterrissage, dash | `saut_1..3`, `atterrissage_1..3`, `dash_1..2` | Oui (`take_jump_sound`, `take_landing_sound`, `take_dash_sound` ; une variante au hasard, hauteur ±5 %) |
-| Décompte, départ, fin de manche | `decompte`, `depart`, `fin_de_manche` | `depart` et `fin_de_manche` : oui (`take_match_sounds`). `decompte` : non, le neutre ne dure que 24 pas |
-| Objectif (Parkour) | `objectif.wav` | Non : pas de Parkour sur `main` |
-| Menus (déplacement, valider, retour) | `menu_deplacement`, `menu_valider`, `menu_retour` | Oui (`MenuRoot`, 19 décembre 2026) |
+Spec 012, tâche 3 (21 décembre 2026). Chaque son part au pas où le pont le signale, une fois par événement et sans doublon sous rollback (ADR 0011) ; `main.gd` le joue dans le même `_process` que l'image de ce pas. Tous les fichiers sont des WAV PCM sans compression (`compress/mode=0`, aucun décodage avant l'attaque), sauf les trois musiques, en Ogg Vorbis avec `loop=true`.
 
-Si un fichier manque, `main.gd` garde le son produit par le code.
+| Son | Fichier(s) | Branché ? | Déclencheur (pont : `display.rs`, signal : `view.rs`) | Bus |
+|---|---|---|---|---|
+| Touche | `touche.wav` | Oui | `take_hit_sound` (`hit_at`) | Effets |
+| Parade | `parade.wav` | Oui | `take_parry_sound` (`parried_at`) | Effets |
+| Coup de sabre | `coup.wav` | Oui | `take_attack_sound` (début de `Active`) | Effets |
+| Parade dans le vide | `parade_ratee.wav` | Oui | `take_parry_missed_sound` (début de `ParryMissed`) | Effets |
+| Choc de lames | `choc.wav` | Oui | `take_clash_sound` (`clashed_at`, un seul son pour les deux combattants) | Effets |
+| Étourdi | `etourdi.wav` | Oui | `take_stunned_sound` (début de `Stunned`) | Effets |
+| Désarmé | `desarme.wav` | Non | la vue de `main` n'a pas d'état « désarmé » distinct de `Stunned` (même numéro, même événement : l'épée arrachée est déjà `etourdi`) | |
+| Plongeant | `plongeant.wav` | Non | le plongeon n'existe pas dans la vue ni dans la simulation | |
+| Dash refusé | `dash_refuse.wav` | Oui | `take_dash_refused_sound` | Effets |
+| Ding d'élimination ou de point | `elimination_ding.wav` | Oui | `take_elimination_sound` (touche qui gagne la manche) | Effets |
+| Élimination (grave, éclatement) | `elimination.wav` | Oui | idem, avec le ding | Effets |
+| Saut | `saut_1..3` | Oui | `take_jump_sound` (pose `Jump` seule) ; variante au hasard, hauteur ±5 % | Effets |
+| Double saut | `double_saut.wav` | Oui | `take_double_jump_sound` (pose `DoubleJump`) | Effets |
+| Saut mural | `saut_mural.wav` | Oui | `take_wall_jump_sound` (pose `WallJump`) | Effets |
+| Glissade | `glissade.wav` | Oui | `take_slide_sound` (début de `Slide`) | Effets |
+| Atterrissage | `atterrissage_1..3` | Oui | `take_landing_sound` (`landed_at`) ; variante, ±5 % | Effets |
+| Dash | `dash_1..2` | Oui | `take_dash_sound` (pose `Dash`) ; variante, ±5 % | Effets |
+| Pas de course | `pas_1..3` | Oui | `take_footstep_sound` : un pas par contact de pied du cycle de course (`RUN_CYCLE_STEPS` = 24, donc tous les 12 pas, le premier à l'âge 6 de la pose `Run`) ; variante, ±5 %, -4 dB | Effets |
+| Fin de manche | `fin_de_manche.wav` | Oui | `take_match_sounds` (`round_end`) ; remplacé par la victoire quand le match finit | Effets |
+| Départ de manche | `depart.wav` | Oui | `take_match_sounds` (`round_start`) | Effets |
+| Victoire | `victoire.wav` | Oui | `take_match_sounds` (`over`, le match passe à `Over`) | Effets |
+| Décompte | `decompte.wav` | Non | la phase `Neutral` ne dure que 24 pas (0,4 s) : trois temps n'y tiennent pas, et « Prêts ? » puis « Partez ! » l'occupent déjà | |
+| Objectif (Parkour) | `objectif.wav` | Non | pas de Parkour sur `main` | |
+| Menus : déplacement, valider, retour | `menu_deplacement`, `menu_valider`, `menu_retour` | Oui | `MenuRoot` (focus, validation, retour) | Effets |
+| Menu : refus | `menu_erreur.wav` | Oui | `MenuRoot.refused()`, appelé quand un lancement est refusé par le pont (`menu_dev_screen.gd::_try_launch`) | Effets |
+| Menu : glissement | `menu_transition.wav` | Oui | `MenuRoot`, à chaque écran qui s'ouvre ou se ferme au-dessus d'un autre (pas quand la pile se vide ou se remplit) | Effets |
+| Joueur qui rejoint | `joueur_rejoint.wav` | Non | aucun événement « un joueur rejoint le salon » n'existe côté menu ni pont : le lancement en ligne démarre la partie d'un coup, sans salon visible | |
+| Musique des menus | `musique_menu.ogg` | Oui | autoload `Musique`, demandée par `MenuRoot` ; ne redémarre pas d'un écran à l'autre | Musique |
+| Musique de combat | `musique_combat.ogg` | Oui | `Musique`, dès qu'une partie commence (fondu 0,5 s) et à chaque manche suivante | Musique |
+| Musique de tension | `musique_tension.ogg` | Oui | `Musique.match_update` : `round_steps_left` ≤ 600 en combat, ou mort subite (fondu 0,25 s) | Musique |
+| « Prêts ? » | `annonce_prets_{fr,en,es}` | Oui | `take_match_sounds` (`ready`, début de `Neutral`) | Annonceur |
+| « Partez ! » | `annonce_partez_*` | Oui | `take_match_sounds` (`round_start`) | Annonceur |
+| « K.O. ! » | `annonce_ko_*` | Oui | `take_elimination_sound`, avec le ding | Annonceur |
+| « Mort subite ! » | `annonce_mort_subite_*` | Oui | `take_match_sounds` (`sudden_death`, première vue de la mort subite) | Annonceur |
+| « Victoire ! » | `annonce_victoire_*` | Oui | `take_match_sounds` (`over`) | Annonceur |
+| « Record ! » | `annonce_record_*` | Non | il n'y a pas de record sur `main` (Parkour) | |
+
+La langue de l'annonceur est `TranslationServer.get_locale()` (fr, en ou es, anglais sinon). Si un fichier manque, `main.gd` garde le son produit par le code (touche, parade, dash refusé) ou le silence, sans erreur.
+
+### Bus (`godot/default_bus_layout.tres`)
+
+`Master` (limiteur dur à -0,5 dB, filet de sécurité qui n'agit que si 8 joueurs déclenchent tout en même temps), puis `Musique`, `Effets` et `Annonceur` dessous. `Musique` porte un compresseur en sidechain sur `Effets` (ratio 2,5, attaque 0,5 ms, relâchement 150 ms, seuil -6 dB : 3 dB de réduction au plus pour un pic de combat à -1 dB), pour que la musique s'efface sous les coups. Les curseurs de volume (spec 008, n° 67) agiront sur ces bus.
+
+### Timing
+
+- Le son part dans le `_process` de l'image du pas, comme l'image : aucune file d'attente.
+- `audio/driver/output_latency` = 10 ms (15 par défaut).
+- Polyphonie : 4 voix sur la touche, la parade, le choc, le coup et l'étourdi ; 8 sur le mouvement. Une touche n'en coupe pas une autre.
+- Aucun lecteur ne dépend du temps du moteur : `process_mode` toujours actif, `pitch_scale` à 1, fondus de musique qui ignorent `Engine.time_scale`. L'arrêt sur image est une phase de la simulation, pas une pause de Godot : il ne touche pas aux sons.
 
 ## Sources
 

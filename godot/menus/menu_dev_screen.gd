@@ -79,6 +79,9 @@ func _try_launch(attempt: Callable, button: Control) -> bool:
 		menu.start_game(sim, result)
 		return true
 	_show_message(str(result.get("message", "")))
+	# A refusal (not the Steam identifier alone, which is `ok`): the soft buzz.
+	if not result.get("ok", false) and menu.has_method("refused"):
+		menu.refused()
 	button.grab_focus()
 	return false
 

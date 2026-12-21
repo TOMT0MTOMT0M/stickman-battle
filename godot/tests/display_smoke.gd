@@ -50,6 +50,11 @@ func _run() -> void:
 	_check(sim.start(8, 1, 0), "8 players accepted")
 	_check(sim.player_count() == 8, "8 players created")
 
+	# No sound left playing at exit (a stream still in use is reported as a lost resource).
+	main.silence()
+	for i in 40:
+		await _frame(main, 0.0)
+
 	if _failed:
 		quit(1)
 	else:
