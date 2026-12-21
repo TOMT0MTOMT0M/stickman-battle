@@ -12,7 +12,7 @@ const Touches := preload("res://touches.gd")
 ## La capture est finie : la liaison choisie, ou "" (annulée, rien ne change).
 signal done(binding: String)
 ## Une touche refusée (raison de `Touches.refusal`) ; la capture continue.
-signal refused(reason: StringName)
+signal refused(reason: StringName, binding: String)
 
 ## Sans appui pendant ce temps, la capture s'annule (H, ADR 0020).
 const TIMEOUT := 5.0
@@ -89,7 +89,7 @@ func _input(event: InputEvent) -> void:
 	remaining = TIMEOUT
 	var reason := Touches.refusal(device, action, binding)
 	if reason != &"":
-		refused.emit(reason)
+		refused.emit(reason, binding)
 		return
 	_finish(binding)
 

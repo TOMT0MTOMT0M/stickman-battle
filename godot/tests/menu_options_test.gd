@@ -463,9 +463,12 @@ func _pages_with_three_devices() -> void:
 	var hub: Control = stack.top()
 	_check(hub.get_node_or_null("Veil") == null, "no veil without a game")
 	_check(_focus() == hub.get_node("List/Sound"), "the first rubrique has the focus")
-	# Down, Down: Image, Reset; the edge of the list follows MenuStack.WRAP_FOCUS (true: it wraps).
+	# Down three times: Image, Controls, Reset; the edge of the list follows MenuStack.WRAP_FOCUS
+	# (true: it wraps).
 	await _key(KEY_DOWN)
 	_check(_focus() == hub.get_node("List/Image"), "Down: the image rubrique")
+	await _key(KEY_DOWN)
+	_check(_focus() == hub.get_node("List/Controls"), "Down: the controls rubrique")
 	await _key(KEY_DOWN)
 	_check(_focus() == hub.get_node("List/Reset"), "Down: reset")
 	await _key(KEY_DOWN)

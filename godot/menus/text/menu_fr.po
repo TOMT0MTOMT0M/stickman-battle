@@ -458,3 +458,100 @@ msgstr "PALETTE %s"
 
 msgid "BIND_PAD_BUTTON"
 msgstr "BOUTON %s"
+
+# Page TOUCHES (spec 008, tâches 28 et 29). « Se déplacer, Sauter, Action, Défense » viennent du
+# schéma de commandes du GDD (p. 5) ; les phrases sont provisoires.
+msgid "OPT_CONTROLS"
+msgstr "TOUCHES"
+
+#. PROVISOIRE
+msgid "CTL_SUB_KEYBOARD"
+msgstr "Clavier et souris. Choisis une ligne pour changer sa touche."
+
+#. PROVISOIRE
+msgid "CTL_SUB_GAMEPAD"
+msgstr "Manette. Choisis une ligne pour changer son bouton."
+
+#. PROVISOIRE
+msgid "CTL_LEFT"
+msgstr "GAUCHE"
+
+#. PROVISOIRE
+msgid "CTL_RIGHT"
+msgstr "DROITE"
+
+#. PROVISOIRE
+msgid "CTL_UP"
+msgstr "HAUT"
+
+#. PROVISOIRE
+msgid "CTL_DOWN"
+msgstr "BAS"
+
+#. PROVISOIRE
+msgid "CTL_JUMP"
+msgstr "SAUTER"
+
+#. PROVISOIRE
+msgid "CTL_ACTION"
+msgstr "ACTION"
+
+#. PROVISOIRE
+msgid "CTL_DASH"
+msgstr "DASH"
+
+#. PROVISOIRE
+msgid "CTL_PARRY"
+msgstr "PARER"
+
+#. PROVISOIRE
+msgid "CTL_PAUSE"
+msgstr "PAUSE"
+
+#. PROVISOIRE
+msgid "CTL_RESET"
+msgstr "TOUT RÉINITIALISER"
+
+#. PROVISOIRE
+msgid "CTL_RESET_DONE"
+msgstr "Toutes les touches sont revenues à leurs valeurs d'origine."
+
+#. PROVISOIRE
+msgid "CTL_PRESS_KEY"
+msgstr "APPUIE SUR UNE TOUCHE"
+
+#. PROVISOIRE
+msgid "CTL_PRESS_BUTTON"
+msgstr "APPUIE SUR UN BOUTON"
+
+#. PROVISOIRE
+msgid "CTL_WAIT"
+msgstr "Nouvelle touche pour %s. Annuler : %s ou %s, ou attendre 5 secondes."
+
+#. PROVISOIRE
+msgid "CTL_WAIT_PAUSE"
+msgstr "Nouvelle touche pour %s. Touche d'origine : %s ou %s. Annuler : attendre 5 secondes."
+
+#. PROVISOIRE
+msgid "CTL_SWAPPED"
+msgstr "%s a pris %s, %s a pris %s."
+
+#. PROVISOIRE
+msgid "CTL_HELD"
+msgstr "%s ne peut pas prendre %s : %s l'utilise, et %s reste réservée au menu."
+
+#. PROVISOIRE
+msgid "CTL_REFUSED_WHEEL"
+msgstr "La molette ne peut pas servir de touche de jeu. Essaie une autre."
+
+#. PROVISOIRE
+msgid "CTL_REFUSED_UNKNOWN"
+msgstr "Cette touche ne peut pas être utilisée. Essaie une autre."
+
+#. PROVISOIRE
+msgid "CTL_REFUSED_RESERVED"
+msgstr "%s est réservée. Essaie une autre touche."
+
+#. PROVISOIRE
+msgid "CTL_REFUSED_RESTART"
+msgstr "%s est gardée pour recommencer. Essaie une autre touche."

@@ -60,6 +60,12 @@ layout_mode = 2
 text = "OPT_IMAGE"
 alignment = 0
 
+[node name="Controls" type="Button" parent="List"]
+custom_minimum_size = Vector2(0, 76)
+layout_mode = 2
+text = "OPT_CONTROLS"
+alignment = 0
+
 [node name="Reset" type="Button" parent="List"]
 custom_minimum_size = Vector2(0, 76)
 layout_mode = 2

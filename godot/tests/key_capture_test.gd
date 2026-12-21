@@ -24,7 +24,7 @@ func _init() -> void:
 	capture = KeyCapture.new()
 	menu.add_child(capture)
 	capture.done.connect(func(binding): results.append(binding))
-	capture.refused.connect(func(reason): refusals.append(reason))
+	capture.refused.connect(func(reason, _binding): refusals.append(reason))
 	await _start_waits_for_release()
 	await _other_device_is_ignored()
 	await _cancel()
