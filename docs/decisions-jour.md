@@ -764,7 +764,7 @@ Mesures dérangées : d'autres compilations tournaient sur le PC (charge de 30 �
 | Soirée à 8 (`docs/playtests/soiree-8-last-stand.md`) | Valable avec au moins 3 parties comptées, les 8 relevés et 8 réponses écrites ; ordre des réglages à essayer avant le plan B ; question sur le lag posée en dernier | À fixer par Tom et Hugo |
 | Lecture des relevés | `scripts/dev/playtest-reports.sh`, un tableau de G1 à G6 | Lire les fichiers à la main |
 
-**Bloque la soirée** : `--room` lance encore le bac à sable. Last Stand en ligne n'est pas branché dans le pont (`room_header`, `crates/sb_godot/src/room.rs`).
+**Ne bloque plus la soirée** : `--room` lance Last Stand depuis les tâches 20 et 22, faites le même jour. Il manque l'essai Steam à 2 PC, puis à plus de 2.
 
 ## 21 décembre 2026 : touches, côté Godot (spec 008, tâches 23 à 29), points codés au plus simple (H)
 

@@ -6,8 +6,8 @@ Feuille de route de la soirée du jalon 4 (spec 006, critères 39 et 40). Elle s
 
 | Point | État au 21/12/2026 | Bloque |
 |---|---|---|
-| **Last Stand en ligne** | `--room=udp` et `--room=steam` lancent le **bac à sable** (`room_header`, `crates/sb_godot/src/room.rs`). Last Stand ne se lance qu'en local (F8, écran de lancement) | **Oui** : sans lui, pas de soirée Last Stand |
-| Poses des coups, de la charge, de la parade, de l'accroche (tâches 18 et 19) | Pas faites | **Oui pour juger le jeu** : on ne parera pas un coup qu'on ne voit pas. Non pour juger le réseau |
+| **Last Stand en ligne** | Fait le 21/12 (tâches 20 et 22) : `--room=udp` et `--room=steam` lancent Last Stand de 2 à 8. Essayé en UDP sur un seul PC, jamais entre deux machines | Non |
+| Poses des coups, de la charge, de la parade, de l'accroche (tâches 18 et 19) | Faites le 21/12, à juger en mouvement | Non |
 | Steam à 2 PC | Essai de `docs/duel-a-la-main.md` jamais rapporté | Oui : palier A |
 | Steam à plus de 2 PC | Jamais essayé | Paliers B et C |
 | Bot de remplacement (tâche 25) | Pas fait : un départ finit la partie de tous | Non : toléré dans le prototype (Hugo, réponse 22) |
