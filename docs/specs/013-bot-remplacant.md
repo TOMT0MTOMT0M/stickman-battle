@@ -340,6 +340,16 @@ Ordre utile : 1, 2, 3, puis **3b avant toute autre tâche réseau** ; 6 assez t�
 - Les images 0 et 1 ne sont jamais envoyées par GGRS (délai d'entrée) : le comblement doit les compter vides, pas manquantes.
 - L'enveloppe doit décoder les entrées de tous les pairs. `bitfield-rle` n'est pas une dépendance directe de `sb_net` : le test a son propre décodeur (une trentaine de lignes), sans borne contre un message hostile. Celui de production devra en avoir une.
 
+**À régler avant la tâche 4** (seconde relecture du 21 décembre, par lecture du code, sans essai). Le comblement et le marqueur tiennent. Les règles d'un **éliminé encore connecté** ne suffisent pas :
+
+- **A. Éliminé servi par une partie seulement des machines** (lien coupé, ou abandon à 100 par une seule). Il reste bloqué, mais accuse encore les autres : sa file dépasse 128 en 2,1 s environ et GGRS panique chez lui, contre le critère 12. Règle à écrire : il surveille son propre retard et finit avec un message clair bien avant 128.
+- **B. Lien unique coupé entre un éliminé et un joueur en jeu.** « Le plus grand emplacement part » peut sortir le joueur en jeu. Règle à écrire : l'éliminé cède toujours.
+- **C. Départ juste après l'élimination.** Un rapport qui contient les entrées vides fabriquées semble contredire celui d'une machine qui tient les vraies : la partie s'arrêterait à tort. Règle à écrire : un rapport ne porte que des entrées réellement reçues.
+- **D. Rafale de pertes à sens unique.** GGRS ne décode que contre les 16 dernières images reçues : l'éliminé pourrait rester figé. Essai à ajouter : sens éliminé vers machine coupé 30 à 60 tours.
+- **Statut d'un éliminé abandonné** : dire s'il entre dans `G`, et si l'on attend encore son rapport.
+
+Les tâches 4 et 5 dépendent aussi de 3b. Le décodeur borné va avec la tâche 8, qui filtre aussi une `QualityReply` avec `pong = 0` : elle fait paniquer GGRS chez celui qui la reçoit, aujourd'hui déjà.
+
 **Non couvert.**
 
 - La négociation elle-même (rapports perdus, `G` qui grandit, ordres d'arrivée, deux machines qui décident en même temps) : l'arbitre du test est unique et fiable. Tâche 4.
@@ -356,6 +366,7 @@ Ordre utile : 1, 2, 3, puis **3b avant toute autre tâche réseau** ; 6 assez t�
 3. **Partition du groupe** : deux résultats possibles pour une même partie, à régler avant un classement en ligne.
 4. **Bot différent selon la version du jeu** : désynchronisation détectée, mais partie perdue.
 5. **Faux départs** : 3 s de silence suffisent à remplacer un joueur définitivement.
+6. **Joueur hostile** : il peut arrêter la partie quand il veut, avec deux versions de ses entrées. Ce n'est pas pire qu'aujourd'hui, où un simple départ arrête tout. Un survivant peut aussi mentir sur les dernières entrées du partant sans être vu. Accepté dans le prototype.
 
 ## Questions pour Hugo
 

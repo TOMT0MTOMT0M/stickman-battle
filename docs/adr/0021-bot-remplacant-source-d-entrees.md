@@ -30,6 +30,8 @@ L'expérience `crates/sb_net/tests/injection_experiment.rs` exécute les points 
 
 L'expérience a aussi montré qu'**une désynchronisation annoncée avec un joueur parti doit être ignorée** : il a pu confirmer des pas avec des entrées que personne d'autre n'a.
 
+**Avant de passer à « Accepté »** : écrire les règles manquantes de l'éliminé encore connecté (point 4 ; spec 013, « À régler avant la tâche 4 »), ou retirer ce point ; avoir la CI verte sous Windows et Linux. La décision sera revue si la tranche verticale (3b) ou le premier essai Steam (8b) échoue.
+
 ## Alternatives écartées
 
 - **Bot dans l'état et dans `advance`.** On perd un bot avec mémoire et un replay qui montre la reprise. Il coûterait un champ d'état, une information réseau dans la simulation, une montée de `SIM_VERSION`, et des replays cassés à chaque réglage du bot.
