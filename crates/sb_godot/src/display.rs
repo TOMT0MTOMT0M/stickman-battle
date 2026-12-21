@@ -11,6 +11,7 @@ use crate::duel_steam;
 use crate::game_loop::StepError;
 use crate::host::{Host, Shown, Start};
 use crate::input_reader::InputReader;
+use crate::last_stand_display;
 use crate::online_loop::OnlineStatus;
 use crate::online_texts;
 use crate::recording;
@@ -77,7 +78,29 @@ impl SimDisplay {
         outcome(result)
     }
 
-    /// Jeu affiché : 0 bac à sable, 1 Sabre (numéros de l'en-tête des replays), -1 sans partie.
+    /// F8 : lance un Last Stand local de `players` joueurs (2 à 8 ; le joueur 1 aux commandes, les
+    /// autres sans entrée), ou revient au bac à sable si le Last Stand est affiché. Dictionnaire :
+    /// `ok` et `message`. Refusé pendant une relecture et hors de 2 à 8 joueurs.
+    #[func]
+    fn toggle_last_stand(&mut self, players: i64) -> VarDictionary {
+        let result = match usize::try_from(players) {
+            Ok(players) => self.host.toggle_last_stand(players),
+            Err(_) => Err(format!(
+                "F8 : {players} joueurs, un nombre positif est attendu."
+            )),
+        };
+        self.provoke_panic &= result.is_err();
+        outcome(result)
+    }
+
+    /// Nombre de joueurs du Last Stand local quand rien ne le précise (8).
+    #[func]
+    fn default_last_stand_players() -> i64 {
+        crate::host::LOCAL_LAST_STAND_PLAYERS as i64
+    }
+
+    /// Jeu affiché : 0 bac à sable, 1 Sabre, 2 Last Stand (numéros de l'en-tête des replays), -1
+    /// sans partie.
     #[func]
     fn game_id(&self) -> i64 {
         self.host.game_id().map_or(-1, i64::from)
@@ -790,6 +813,88 @@ impl SimDisplay {
         self.take_fighter_sound(slot, view::stunned_signal, |m| &mut m.stunned)
     }
 
+    /// Zoom du jeu affiché : celui de l'ADR 0003, ou 110/96 au Last Stand (exception de l'ADR :
+    /// son cadre de 1 676 × 943 px tient en entier à l'écran).
+    #[func]
+    fn game_zoom(&self) -> f64 {
+        if self.host.last_stand().is_some() {
+            last_stand_display::zoom()
+        } else {
+            view::zoom()
+        }
+    }
+
+    /// Plateforme du Last Stand à dessiner, lue dans la vue du dernier pas et interpolée avec
+    /// l'alpha du dessin ; Godot la relit à chaque image. Dictionnaire : `platform` (Rect2),
+    /// `bands` (Array de Rect2 : ce qui disparaît au prochain palier, vide hors annonce) et
+    /// `band_color` (rouge-orangé à 30 %). Vide hors du Last Stand.
+    #[func]
+    fn last_stand_platform(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(last_stand) = self.host.last_stand() else {
+            return d;
+        };
+        let shown = last_stand_display::shown_platform(&last_stand.platform_view(), self.alpha());
+        let mut bands = Array::<Rect2>::new();
+        for band in shown.bands {
+            bands.push(rect2(band));
+        }
+        let [r, g, b] = last_stand_display::ANNOUNCE_COLOR;
+        d.set("platform", rect2(shown.body));
+        d.set("bands", &bands.to_variant());
+        d.set(
+            "band_color",
+            Color::from_rgba(
+                f32::from(r) / 255.0,
+                f32::from(g) / 255.0,
+                f32::from(b) / 255.0,
+                last_stand_display::ANNOUNCE_ALPHA as f32,
+            ),
+        );
+        d
+    }
+
+    /// Textes de la manche du Last Stand : `clock` (temps restant, ou « MORT SUBITE »),
+    /// `sudden_death` (bool), `in_play` (« 5 joueurs en jeu »), `banner` et `banner_slot` (le
+    /// gagnant à la fin de la manche, -1 sinon), `ranking` (à la fin : un tableau de
+    /// `{place, slot}`, de la première place à la dernière). Vide hors du Last Stand.
+    #[func]
+    fn last_stand_hud(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(last_stand) = self.host.last_stand() else {
+            return d;
+        };
+        let contenders: Vec<_> = (0..last_stand.player_count())
+            .map(|slot| last_stand.contender_view(slot))
+            .collect();
+        let h = last_stand_display::hud(&last_stand.round_view(), &contenders);
+        d.set("clock", &GString::from(&h.clock).to_variant());
+        d.set("sudden_death", h.sudden_death);
+        d.set("in_play", &GString::from(&h.in_play).to_variant());
+        d.set("banner", &GString::from(&h.banner).to_variant());
+        d.set("banner_slot", h.banner_slot.map_or(-1, |s| s as i64));
+        let mut ranking = Array::<VarDictionary>::new();
+        for (place, slot) in h.ranking {
+            let mut line = VarDictionary::new();
+            line.set("place", i64::from(place));
+            line.set("slot", slot as i64);
+            ranking.push(&line);
+        }
+        d.set("ranking", &ranking.to_variant());
+        d
+    }
+
+    /// Faut-il dessiner le joueur `slot` ? Faux pour un joueur éliminé du Last Stand (son
+    /// éclatement en traits est une tâche à part) ; vrai partout ailleurs.
+    #[func]
+    fn player_drawn(&self, slot: i64) -> bool {
+        let (Some(last_stand), Ok(slot)) = (self.host.last_stand(), usize::try_from(slot)) else {
+            return true;
+        };
+        slot >= last_stand.player_count()
+            || last_stand_display::is_drawn(&last_stand.contender_view(slot))
+    }
+
     /// Cadre de l'arène (zone que la caméra peut montrer), en px de simulation.
     #[func]
     fn frame_px(&self) -> Rect2 {
@@ -818,6 +923,10 @@ impl SimDisplay {
             return Vector2::ZERO;
         };
         let frame = view::rect_to_px(game.arena().frame);
+        // Last Stand : cadre fixe, la caméra ne suit personne (ADR 0003, exception).
+        if self.host.last_stand().is_some() {
+            return vector(last_stand_display::camera_center(frame));
+        }
         let visible = Px {
             x: f64::from(visible.x),
             y: f64::from(visible.y),
@@ -1543,13 +1652,11 @@ impl SimDisplay {
         (slot < game.player_count()).then(|| game.view(slot))
     }
 
-    /// La vue du combattant `slot`, au Sabre seulement.
     /// Ce jeu a-t-il des coups ? Alors son dessin reste dans la boîte stricte du corps (ADR 0019,
     /// point 4) ; sans coups, il peut sortir dans la boîte élargie pendant le mouvement. Un seul
-    /// endroit à changer par jeu : Last Stand, quand il existera dans le code, s'ajoute ici
-    /// (`|| self.host.last_stand().is_some()`).
+    /// endroit à changer par jeu : le Sabre et le Last Stand (Hugo, ADR 0019).
     fn has_strikes(&self) -> bool {
-        self.host.sabre().is_some()
+        self.host.has_strikes()
     }
 
     fn fighter_of(&self, slot: i64) -> Option<sb_sim::FighterView> {

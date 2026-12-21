@@ -510,3 +510,131 @@ Hugo a répondu aux 44 questions du PDF « Questions pour Hugo, deuxième série
 - **Budget** (n° 41) : 30 € au plus pour les sons et la musique, ressources gratuites pour l'instant. Les sons provisoires ElevenLabs (plan gratuit, PR 112) restent à régénérer avant Steam.
 - **Relecture** (n° 43 et 44) : Hugo relit seulement les règles des jeux, pas le code ; voir la section « Comment Hugo relit » de `docs/a-relire-hugo.md`.
 - **Trous restants** : écrits comme questions ouvertes dans les specs 006 (mort subite : plafond, cumul avec la charge ; bandes des coups haut et bas ; cadre exact), 007 (gris et couronne, temps du créateur), 008 (couleurs des modes daltoniens, convertisseur de sensibilité, majorité de la revanche) et 009 (murs : poussée d'un joueur, opacité de l'invincibilité).
+
+## 21 décembre 2026 : spec 006 validée par Tom, choix (P) du Last Stand
+
+Tom valide la spec 006 et la partie A de l'ADR 0015. Décisions :
+
+- **Kit (T1)** : `KitTuning` gagne un pourcentage de la vitesse de course (100 partout ailleurs, 50 pendant la charge du Last Stand) et deux drapeaux, bunnyhop et accroche au plafond, actifs partout sauf au Last Stand. Le dash reste coupé par filtrage de Défense.
+- **Cadre (T7)** : 1 676 × 943 px de simulation ; dessus de la plateforme à 560 px ; bas éliminatoire à 943 px (ADR 0003 mis à jour).
+- **Noms** : `games/last_stand.rs`, `LastStand`, `ArenaId::LastStand`, `last_stand.sbr`, `FROZEN_LAST_STAND_RUN`.
+- **`SIM_VERSION`** : de 8 à 9 avec les règles du Last Stand.
+
+Choix (P) codés tels qu'écrits dans la spec 006 :
+
+- Mort subite : le multiplicateur se multiplie avec celui de la charge et vaut aussi pour la projection renvoyée sur un attaquant paré (critère 7). **Mise à jour après la relecture de la PR #128 (P, Tom, 21/12)** : il est plafonné à 10 000 ‰ (×10), atteint au pas 14 400. Sans plafond, après 45 à 80 min de mort subite, un coup enverrait un joueur au-delà d'un `i32` en position (ni borne sur les côtés, ni plafond à la vitesse de montée) et tous les pairs paniqueraient. Avec la charge (×1,8), le maximum est ×18 : 18 000 px/s pour le coup vers le haut, sommet à environ 50 000 px, loin de tout débordement.
+- Coups haut et bas : bandes de 90 px de large et 48 px d'épaisseur, juste au-dessus de la tête et juste sous les pieds ; elles ne touchent pas un corps à leur propre hauteur (critère 11).
+- Aucune limite sur les côtés ni en haut : seul le bas du cadre élimine (critère 8).
+- Tout coup qui touche un joueur accroché le décroche ; un rétrécissement le décroche aussi (critère 18).
+- Pas d'arrêt sur image après un coup (critère 19).
+- Charge en l'air (choix confié par Tom, après la PR 126) : au-dessus de la demi-vitesse, le joueur qui charge freine jusqu'à 270 px/s avec la décélération en l'air du kit ; au sol, le kit freine déjà avec sa décélération au sol ; pas de glissade lancée pendant la charge (critère 14, tâche 15).
+- Plusieurs attaquants sur la même cible au même pas : chaque coup est lu sur l'état d'avant le pas, la dernière projection écrite (ordre des emplacements) l'emporte sur la vitesse (cas limites).
+- Dessus de la plateforme à 560 px, à régler en test (point ouvert 6 de Hugo).
+- Hors `sb_sim`, toujours ouverts : bot et deux sorties au même pas (tâche 25), joueur éliminé qui quitte (T10), CI du test UDP à 8 (T4), limites chiffrées (T5), plan B (T6, ADR 0016), soirée (T8), regroupement des montées de version (T11), enchaînement des 3 manches.
+
+## 21 décembre 2026 : Last Stand, tâche 11 (squelette), points codés au plus simple (H)
+
+Points que ni la spec 006 ni l'ADR 0015 ne tranchent, codés au plus simple dans `crates/sb_sim/src/games/last_stand.rs` :
+
+- **Plateforme calculée depuis le pas** : aucun champ `ledge` dans l'état (l'ADR 0015, point 3, en esquissait un). La largeur ne dépend que du numéro du pas, comme le multiplicateur de la mort subite ; `PlatformView` garde la forme de l'ADR, `prev_*` toujours égal à la largeur courante (rétrécissement d'un coup).
+- **Sol qui disparaît** : le jeu ne relit pas les contacts après un palier. Le contact de la fin du pas 599 sert au pas 600 (saut du sol encore possible à ce pas), le sol est perdu à la fin du pas 600, puis le délai de grâce du kit couvre les pas 601 à 605, comme une marche hors du bord (question laissée ouverte par l'ADR 0015, Conséquences).
+- **Joueur du centre** : son côté est tiré après les places ; 0 regarde à gauche, 1 à droite. Les places sont tirées par Fisher-Yates depuis la droite, un tirage par place sauf la première.
+- **Tirage du départage** : consommé seulement s'il reste une égalité après la sortie de la plateforme et les poussées (Fisher-Yates sur le groupe à égalité).
+- **Fin de manche** : la plateforme, le temps restant et le multiplicateur restent ceux du pas de la fin ; aucune bande annoncée après la fin.
+- **`bounds` de `ArenaId::LastStand`** : le cadre ; le jeu ne le lit pas, il élimine sous le bas du cadre (943 px).
+- **`sb_replay`** : `arena_number(LastStand)` vaut 3 (le compilateur le réclame) ; `arena_from_number(3)` reste `None` jusqu'à la tâche 16.
+
+## 21 décembre 2026 : Last Stand, tâche 12 (coups), points codés au plus simple (H)
+
+Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codés dans `crates/sb_sim/src/games/last_stand.rs` :
+
+- **Contrôle en l'air coupé pendant les 18 pas** : en plus de l'entrée vide, le kit reçoit un réglage `KitTuning::air_control = false` (nouveau champ, vrai partout ailleurs : aucune somme existante ne change). En l'air, la vitesse horizontale de la projection est gardée au lieu d'être freinée de 135 px/s par pas. Sans cela, l'entrée vide freine exactement comme la direction opposée tenue et la perte de contrôle ne sert à rien. Mesure (test d'information, coup normal ×1) : 217 px parcourus en 18 pas sur la plateforme et 270 px en l'air, contre 50 px avec le freinage du kit.
+- **Projection vers le haut d'une cible au sol** : son contact au sol est effacé au pas de la touche, et la sortie de la plateforme comptée à ce pas. Sinon, le kit freinerait la projection de 180 px/s au sol au pas suivant, avant le décollage.
+- **Coup vers le bas « en l'air »** : lu à la fin du déplacement du pas de l'appui, comme le reste des actions.
+- **Zone sur « toute la hauteur du corps »** : la boîte courante de l'attaquant (48 px s'il glisse au sol). Les bandes haute et basse partent du haut et du bas de cette boîte. Rectangles semi-ouverts : une boîte qui affleure la zone n'est pas touchée. Une tête qui dépasse d'une unité dans la bande haute est touchée.
+- **Saut gardé en mémoire et saut mural** : effacés à la touche, comme pour l'étourdi du Sabre. Sinon, ils feraient sauter ou garder l'ancienne vitesse sans entrée.
+- **Poussées du pas d'élimination** : elles sont comptées avant le départage de ce pas. Un attaquant qui tombe au même pas que sa cible est donc classé devant elle.
+- **Débordement** : chaque composante d'une projection est plafonnée à 2^29 unités par seconde. C'est une garde, pas une règle : avec le plafond de la mort subite (×10) et la charge (×1,8), une projection ne dépasse jamais 18 000 px/s, et la garde n'est jamais atteinte en partie. Le produit passe par un entier de 64 bits saturé.
+
+## 21 décembre 2026 : Last Stand, tâche 13 (parade), points codés au plus simple (H)
+
+Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codés dans `crates/sb_sim/src/games/last_stand.rs` :
+
+- **Perte de contrôle de l'attaquant paré** : il subit aussi les 18 pas du critère 12 (entrée vide, contrôle en l'air coupé), sans que son coup soit annulé : il va au bout de sa récupération. Le critère 19 dit que cette perte « n'est pas un étourdissement au sens du Sabre ». Sans elle, le kit freinerait tout de suite en l'air la projection renvoyée : il ne resterait qu'environ 50 px.
+- **Sens de la projection renvoyée** : celle qu'aurait reçue la victime, horizontale inversée (vers le dos de l'attaquant), verticale gardée. Coup normal paré : 900 px/s vers l'arrière et 300 px/s vers le haut ; coup vers le haut : 200 px/s vers l'arrière et 1 000 px/s vers le haut ; coup vers le bas : 800 px/s vers le bas, tout droit. La mort subite s'y applique (P du critère 7). Conséquence : l'attaquant dont le coup vers le bas est paré part vers le bas, comme sa victime ; à côté de la plateforme, la parade le rapproche de l'élimination. **Question à poser à Hugo : doit-il partir vers le haut ?** (Spec 006, critère 16 et point ouvert 7.)
+- **« Le parant regarde l'attaquant »** : le milieu de l'attaquant est du côté de son regard. À la même abscisse (un coup vers le bas ou vers le haut juste au-dessus ou en dessous), la parade marche quel que soit le regard.
+- **Fin de la parade réussie** : le parant est neutre au pas suivant (convention de la spec) et retient le pas de son dernier renvoi (`parried_at`, dans la vue).
+- **Plusieurs auteurs au même pas** : un attaquant paré et touché par un tiers au même pas a les deux pour derniers touchants. Comme entre attaquants (P), le plus grand emplacement donne la vitesse. Seule la touche annule son action. Un parant touché de dos au même pas pare quand même les coups qu'il regarde, et sa parade est annulée par la touche.
+- **Parade ratée** : au premier pas après la fenêtre, la vitesse horizontale passe à 0. Le saut gardé en mémoire et le saut mural sont effacés, comme au Sabre. Ensuite, le kit reçoit l'entrée vide pendant 18 pas.
+- **Éliminé pendant sa parade** : son action reste figée, comme celle d'un éliminé pendant un coup. Il n'a ni parade ratée ni renvoi, et un coup sur lui n'a aucun effet.
+
+## 21 décembre 2026 : Last Stand, tâche 14 (accroche au rebord), points codés au plus simple (H)
+
+Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codés dans `crates/sb_sim/src/games/last_stand.rs` :
+
+- **Une seule accroche par passage en l'air** : sans cela, un joueur qui lâche au bout de 60 pas, encore dans la zone, se raccrocherait aussitôt. Elle se recharge en se posant sur la plateforme et à chaque coup reçu. Une remontée ne la recharge pas.
+- **Renvoi de parade** : il compte comme un coup reçu. Il décroche l'attaquant accroché, lui interdit l'accroche pendant 30 pas et la recharge ensuite.
+- **Pendant l'accroche, seul l'appui sur Saut agit** : Action, parade et direction sont ignorées, sans mémoire, dès le pas de l'accroche. Au pas du lâcher (le 61e), tout rejoue ; Saut y est l'appui ordinaire du kit (saut contre le flanc ou double saut), plus une remontée.
+- **Action commencée avant l'accroche** : le critère 18 n'exige pas l'état neutre. Le joueur s'accroche donc aussi pendant un coup, une fenêtre de parade ou une parade ratée, et l'action va à son terme. Seule exception (tâche 15) : un coup dont Action est encore tenue à la fin de sa préparation, ou pendant sa charge, est perdu. Pendant une parade ratée, Saut est ignoré aussi.
+- **Hauteur de l'accroche** : le joueur est collé au flanc (24 px au plus d'un coup), à la hauteur où il se trouve.
+- **Remontée** : le premier saut du kit (1 131 px/s, environ 200 px). Depuis le bas de la zone (tête 48 px sous le dessus), les pieds passent environ 55 px au-dessus de la plateforme : la direction tenue vers elle suffit à s'y poser. Sans direction, il retombe le long du flanc.
+- **Remontée tête sous le dessous de la plateforme** (haut de la boîte à plus de 16 px sous le dessus) : la direction est ignorée jusqu'à ce que la tête touche le flanc, deux pas au plus. Sans cela, tenir la direction vers la plateforme faisait passer le joueur dessous, et sa tête butait. Si un palier retire le flanc avant ce contact, la direction agit dès le pas du palier. Aucun champ ne sépare cette remontée d'un vrai saut contre le flanc : c'est la vitesse horizontale qui le fait, nulle pour la remontée, jamais nulle pour le saut (600 px/s, freinés jusqu'à 270 px/s pendant une charge), qui garde son comportement.
+- **Saut pressé au pas exact d'un palier** : le palier décroche d'abord, puis le kit joue un pas ordinaire avec les contacts de la fin du pas d'avant, comme pour le sol qui disparaît. Ce n'est donc pas une remontée : saut contre le flanc si le haut de la boîte était à moins de 16 px sous le dessus, double saut sinon.
+- **Double saut** : rechargé par l'accroche à toute hauteur, même s'il avait déjà servi, comme par tout contact avec un mur dans le kit.
+- **Pose** : le kit n'en a pas pour l'accroche, il reste sur `Fall`. Godot lit `ledge_side` et `ledge_since` dans la vue.
+
+Questions ouvertes (Hugo) :
+
+- Bas doit-il faire lâcher avant les 60 pas ? Aujourd'hui, non.
+- Un coup normal donné depuis la plateforme ne couvre que ce qui dépasse au-dessus d'elle : il touche un joueur accroché seulement si sa tête dépasse (haut de la boîte entre 16 px au-dessus et le dessus, soit un quart de la zone). Plus bas, il faut le coup vers le bas, donné en l'air. Est-ce voulu ?
+- L'accroche pendant une parade ratée ou la récupération d'un coup doit-elle rester permise ?
+
+## 21 décembre 2026 : Last Stand, tâche 15 (coup chargé), points codés au plus simple (H)
+
+Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codés dans `crates/sb_sim/src/games/last_stand.rs` et `crates/sb_sim/src/movement.rs` :
+
+- **Accroche au rebord, Action tenue** : le coup ne part jamais tant qu'Action est tenue (critère 13). Un joueur accroché à la fin de sa préparation (accroche à ce pas comprise) ou pendant sa charge perd donc son coup et redevient neutre, sans coup.
+- **Accroche au rebord, Action relâchée** : le coup part. Relâchée pendant la préparation, accroché ou non : au pas P + 6, sans charge. Relâchée pendant la charge, au pas même de l'accroche : à ce pas, avec sa charge.
+- **Accroche finie avant la fin de la préparation** (remontée ou palier) : les pas tenus pendant l'accroche comptent et la charge commence au pas P + 6, comme d'habitude.
+- **Action relâchée puis pressée de nouveau pendant la préparation** : le relâchement compte, le coup part sans charge. Un nouvel appui entre deux pas compte aussi comme un relâchement (ADR 0006, section 2).
+- **Nouvel appui pendant la charge, bouton vu tenu à chaque pas** : il compte aussi comme un relâchement (même règle). Le coup part à ce pas, avec les pas tenus jusque-là ; le nouvel appui est ignoré, sans mémoire.
+- **Parade pressée pendant la charge, ou au pas du relâchement** : ignorée, sans mémoire, comme pendant un coup.
+- **Glissade en cours au début de la charge** : elle finit au premier pas de la charge, comme si Bas était relâché, et le joueur freine jusqu'à 270 px/s. Sinon, glisser avant de charger garderait 540 px/s pendant les 30 images de la glissade, soit toute la charge.
+- **Saut mural pendant la charge** : il part à 600 px/s et freine dès son pas (465, 330, puis 270 px/s). Ses 8 images ignorent toujours les directions ; sa hauteur ne change pas.
+- **Direction du coup** : celle de l'appui, gardée pendant toute la charge. Un coup vers le bas chargé en l'air reste un coup vers le bas s'il est relâché au sol.
+- **Réglages du kit** : `KitTuning` gagne `air_excess_kept` et `ground_slide`, vrais partout ailleurs : aucune somme existante ne change. Au sol, la charge freine avec la décélération au sol du kit (4 000 px/s², direction tenue).
+
+Questions ouvertes (Hugo) :
+
+- Un coup vers le bas chargé en l'air puis relâché au sol frappe sous la plateforme : il ne touche presque personne. Est-ce voulu, ou doit-il devenir un coup normal ?
+- Un joueur qui charge peut se retourner, et le coup part du côté où il regarde au relâchement. Est-ce voulu ?
+
+## 21 décembre 2026 : Last Stand, tâche 16 (replays), points codés au plus simple (H)
+
+Points que ni la spec 006, ni l'ADR 0015 ne tranchent, codés dans `crates/sb_replay` et `crates/sb_godot/src/replaying.rs` :
+
+- **Arène 3 relue** : `arena_from_number(3)` rend le cadre de Last Stand. Un replay de bac à sable dans ce cadre devient lisible, ce que l'ADR 0015 accepte (« valide et inutile », rien de solide). Avant, il s'écrivait mais ne se relisait pas. Aucun menu ni aucune touche n'y mène.
+- **Classement dans `replay-check`** : une ligne « Classement : » suit « Résultat : identique », pour Last Stand seulement ; le texte des autres jeux ne change pas. C'est la place de chaque joueur dans l'ordre des emplacements, comme dans `record-verify`, et « aucun » si la manche n'est pas finie. Rien n'est affiché en cas d'écart.
+- **1 joueur** : refusé par `GamePlayerRange` (« 1 joueur pour le jeu 2, qui en demande de 2 à 8 »). 9 joueurs gardent l'erreur existante (« 9 joueurs, attendu de 1 à 8 »), vérifiée avant.
+- **Relecture dans Godot** : un replay de Last Stand y était refusé avec un texte jusqu'à la tâche 17. Depuis la tâche 17, le refus et son test sont retirés : F6 rejoue un Last Stand comme un Sabre (F5 l'enregistre, F6 le rejoue).
+
+## 21 décembre 2026 : Last Stand, tâche 17 (hôte à N joueurs, caméra, plateforme, HUD), points codés au plus simple (H)
+
+Points que ni la spec 006, ni les ADR 0003, 0005, 0015 et 0019 ne tranchent, codés dans `crates/sb_godot` et `godot/` :
+
+- **Touche F8** (touche de développement libre : F1 à F7 et F11 sont prises) : lance un Last Stand local, ou revient au dernier bac à sable s'il est affiché. Le nombre de joueurs vient de l'argument `--last-stand-players=<n>` après `--` (2 à 8, **8 par défaut**) : on change de nombre sans recompiler. Hors de 2 à 8 : refus avec un message, rien n'est touché. Le joueur 1 est aux commandes, les autres n'ont pas d'entrée (comme F4 au Sabre). F4 depuis le Last Stand lance un Sabre ; F8 depuis le Sabre lance un Last Stand ; F2 y est refusé.
+- **Graine du Last Stand local** : 1, fixe (`LOCAL_LAST_STAND_SEED`). Elle tire les places et le regard du joueur du centre : deux lancements locaux donnent la même manche.
+- **Zoom 110/96** : c'est l'exception de l'ADR 0003. Le pont donne le zoom du jeu affiché (`game_zoom`) et `main.gd` le relit avec le cadre à chaque changement de partie (y compris le début et la fin d'une relecture). Le cadre de 1 676 × 943 px tient alors dans les 1 920 × 1 080 px de l'écran : la caméra reste au milieu du cadre et ne suit personne.
+- **Fond** : le fond sombre commun (`#1E2230`), pas le prune ni le vert sapin du guide de style, qui restent à trancher. Pas de repères de défilement (la grille des autres jeux) : le cadre est fixe.
+- **Bande annoncée** : rouge-orangé `#FF5A1F` à 30 % d'opacité, dessinée par-dessus la plateforme, de chaque bord au bord annoncé ; opacité fixe pendant toute l'annonce (pas de clignotement). C'est la seule place de cette teinte dans ce jeu.
+- **Plateforme** : bords interpolés entre `prev_*` et le dernier pas avec l'alpha du dessin, comme les murs du Sabre. Le palier est instantané : `prev_*` vaut déjà `left`/`right`, il n'y a rien à lisser.
+- **Joueur éliminé** : plus dessiné du tout (ni stickman, ni trait). Son éclatement en traits est la tâche 19.
+- **Pas de trait de recharge** : le Last Stand n'a pas de dash (critère 34), le dessin du trait est coupé pour ce jeu.
+- **HUD** : temps restant « m:ss » en haut au centre, en gris ; « MORT SUBITE » à sa place, en blanc, à 70 s s'il reste plusieurs survivants (critère 35, (P) : à la place du temps) ; en dessous, « n joueurs en jeu ». Le guide de style dit « au centre, en grand » pour la mort subite : non codé ici, le haut de l'écran suit le critère 35 et la tâche. Les textes sont écrits en français dans le pont (`last_stand_display.rs`), comme ceux du Sabre ; le fichier `.po` ne sert qu'aux menus.
+- **Fin de manche** : grand texte « JOUEUR n GAGNE » dans la couleur du gagnant, puis une ligne par joueur « 1.  J3 », « 2.  J5 »... de la première place à la dernière, chacune dans la couleur du joueur. Rien de plus (pas de points, pas de manche suivante : le groupe est la tâche 20 et suivantes).
+- **Poses** : les poses du kit, sans coup, charge, parade, accroche ni projeté : ce sont les tâches 18 et 19. Aucun sabre n'est dessiné, aucune barre de touches.
+- **Sons** : ceux du mouvement partent comme au bac à sable (ils lisent `PlayerView`). Aucun son du Sabre ne part (leurs lectures passent par `FighterView` et `MatchView`, vides ici) ; les sons propres au Last Stand sont hors tâche.
+- **Rapport en ligne** : `online_report` écrit `last_stand` à la place de `sandbox` pour ce jeu. Le jeu en ligne à N reste la tâche 20 : rien n'est branché.
+- **Captures** : `godot/tools/capture_last_stand.gd`, images dans `target/captures-last-stand/` (hors de git). À 70 s, un groupe immobile n'a plus que deux survivants (les autres tombent aux rétrécissements) : la capture de la mort subite montre donc 2 joueurs en jeu.
+- **Bouton « LAST STAND LOCAL   (OUTIL DE DEV) »** (demande de Tom, commit séparé) : sous le Sabre local de l'écran de lancement, clé `LAUNCH_LAST_STAND` (marque PROVISOIRE comme celle du Sabre), dans le groupe `Launch.GROUP`, par `_try_launch` et un `SimDisplay` neuf : le bouton ouvre donc toujours le Last Stand (F8 bascule, le bouton jamais). Nombre de joueurs : `Launch.last_stand_players()` (`--last-stand-players=<n>`, 8 par défaut), partagé avec F8 ; un refus du pont s'affiche comme les autres refus du menu. **Non lancé** : tout ce commit est écrit sans avoir tourné dans Godot (Tom jouait sur ce PC) ; tests complétés : `menu_launch_test.gd`, `menu_return_test.gd`.
+- **Corrections de relecture (non lancées dans Godot)** : le classement de fin tient au-dessus des têtes (titre à y = 230, 8 lignes de 26 pt tous les 32 px de 285 à 509, calculé) ; tests écrits pour les retours de cadre et de zoom (menu : Last Stand puis bac à sable, Sabre, Last Stand ; F4 depuis le Last Stand ; F6 d'un replay de bac à sable depuis le Last Stand et l'inverse), les sons communs après une élimination, et la boucle de `main.gd` à 2, 3 et 5 joueurs ; test de l'hôte aux pas 599, 600 et 601 ; `guide-de-style.md` ligne 135 alignée sur la spec (mort subite en haut à la place du temps), question posée à Hugo.

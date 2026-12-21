@@ -18,6 +18,9 @@
 //! [`verify_replay_with`], [`VerifiedRun`]) sur ce même rejeu gardé.
 //! Spec 007, tâche 5 (ADR 0017) : l'outil `record-verify` ([`record_verify`], binaire
 //! `src/bin/record-verify.rs`).
+//!
+//! Spec 006, tâche 16 (ADR 0015, point 10) : Last Stand est le jeu 2, de 2 à 8 joueurs
+//! ([`GameSetup::player_range`]).
 
 mod check;
 mod error;
@@ -39,7 +42,10 @@ pub use format::{
     Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, Header, InputRun, MAGIC, MAX_RUN_LENGTH, Replay,
     ReplayInfo, checkpoint_steps,
 };
-pub use game::{Game, GameSetup, SABRE_GAME_ID, SANDBOX_GAME_ID, arena_from_number, arena_number};
+pub use game::{
+    Game, GameSetup, LAST_STAND_GAME_ID, SABRE_GAME_ID, SANDBOX_GAME_ID, arena_from_number,
+    arena_number,
+};
 pub use ghost::{Ghost, GhostStatus};
 pub use playback::{
     Advance, Divergence, MAX_PLAYBACK_STEPS, Playback, Verdict, play_back, play_back_with,
@@ -86,13 +92,16 @@ mod tests {
             sb_sim::ArenaId::TestArena,
             sb_sim::ArenaId::TestTrack,
             sb_sim::ArenaId::Sabre,
+            sb_sim::ArenaId::LastStand,
         ] {
             assert_eq!(arena_number(arena), arena as u8);
             assert_eq!(arena_from_number(arena_number(arena)), Some(arena));
         }
         // Spec 003, criterion 2: the arena of the sabre is number 2.
         assert_eq!(arena_number(sb_sim::ArenaId::Sabre), 2);
-        for number in 3..=u8::MAX {
+        // ADR 0015, point 6: the frame of Last Stand is number 3.
+        assert_eq!(arena_number(sb_sim::ArenaId::LastStand), 3);
+        for number in 4..=u8::MAX {
             assert_eq!(arena_from_number(number), None);
         }
     }

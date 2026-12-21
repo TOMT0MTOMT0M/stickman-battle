@@ -54,6 +54,7 @@ const BUS_EFFECTS := &"Effets"
 const COMBAT_POLYPHONY := 4
 const MOVEMENT_POLYPHONY := 8
 const SabreHud := preload("res://sabre_hud.gd")
+const LastStandHud := preload("res://last_stand_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
 const Launch := preload("res://launch.gd")
 
@@ -62,7 +63,8 @@ var _zoom: float = SimDisplay.display_zoom()
 var _show_box := false
 ## 0 = arène de test, 1 = piste de test (SimDisplay.start). F2 passe de l'une à l'autre.
 var _arena := 0
-## Lus une seule fois au lancement (ADR 0006, section 4), puis seulement dessinés.
+## Lus une seule fois au lancement (ADR 0006, section 4), puis seulement dessinés. Le zoom est
+## celui du jeu affiché (SimDisplay.game_zoom) : 110/96 au Last Stand, relu avec le cadre.
 var _frame := Rect2()
 var _solids: Array[Rect2] = []
 ## Pose lue (SimDisplay.player_pose) pour chaque stickman au dernier dessin : skeleton_test.gd
@@ -103,6 +105,9 @@ var _hit_sounds_played := 0
 var _parry_sounds_played := 0
 ## Scores, chrono et textes du Sabre, sur le calque d'interface (sabre_hud.gd).
 var _sabre_hud: Node2D
+## Temps, joueurs en jeu et classement du Last Stand, sur le calque d'interface
+## (last_stand_hud.gd).
+var _last_stand_hud: Node2D
 ## Ping et textes d'état du duel en ligne (online_hud.gd), vides hors d'un duel.
 var _online_hud: Node2D
 ## Vitesse horizontale du joueur 0 en px/s, en haut à gauche (F3). Outil de mise au point.
@@ -247,6 +252,9 @@ func _ready() -> void:
 	_sabre_hud = SabreHud.new()
 	_sabre_hud.sim = _sim
 	hud.add_child(_sabre_hud)
+	_last_stand_hud = LastStandHud.new()
+	_last_stand_hud.sim = _sim
+	hud.add_child(_last_stand_hud)
 	_online_hud = OnlineHud.new()
 	_online_hud.sim = _sim
 	hud.add_child(_online_hud)
@@ -503,6 +511,8 @@ func _after_new_game() -> void:
 ## change (ADR 0006, section 4). Les solides sont aussi relus à chaque image, pour les murs du
 ## Sabre qui bougent (spec 009, critère 5).
 func _read_arena() -> void:
+	_zoom = _sim.game_zoom()
+	_camera.zoom = Vector2(_zoom, _zoom)
 	_frame = _sim.frame_px()
 	_solids = _sim.solids_px()
 	_view_epoch = _sim.view_epoch()
@@ -619,6 +629,7 @@ func _process(delta: float) -> void:
 	# image, à la place que donne le pont (même alpha que les stickmen).
 	_solids = _sim.solids_px()
 	_sabre_hud.queue_redraw()
+	_last_stand_hud.queue_redraw()
 	_online_hud.queue_redraw()
 	_speed_label.text = "%d px/s" % roundi(absf(_sim.player_velocity_px(0).x))
 	queue_redraw()
@@ -664,6 +675,13 @@ func _input(event: InputEvent) -> void:
 		elif event.physical_keycode == KEY_F4 and not _crashed:
 			# Sabre local, ou retour au bac à sable : le pont décide, ici on relit et on affiche.
 			var result := Launch.sabre_local(_sim)
+			_show_notice(result["message"])
+			if result["ok"]:
+				_after_new_game()
+		elif event.physical_keycode == KEY_F8 and not _crashed:
+			# Last Stand local (2 à 8 joueurs, `--last-stand-players=<n>`, 8 par défaut), ou retour
+			# au bac à sable : le pont décide, ici on relit et on affiche.
+			var result := Launch.last_stand_local(_sim, Launch.last_stand_players())
 			_show_notice(result["message"])
 			if result["ok"]:
 				_after_new_game()
@@ -728,14 +746,27 @@ func _show_kit(text: String) -> void:
 
 func _draw() -> void:
 	draw_rect(_frame, BACKGROUND)
-	var x := _frame.position.x + GRID_STEP_PX
-	while x < _frame.end.x:
-		draw_line(Vector2(x, _frame.position.y), Vector2(x, _frame.end.y), GRID, 2.0 / _zoom)
-		x += GRID_STEP_PX
+	# Last Stand : plateforme et bande annoncée, relues dans la vue à chaque image. Le cadre est
+	# fixe, donc sans repères de défilement.
+	var last_stand := _sim.last_stand_platform()
+	if last_stand.is_empty():
+		var x := _frame.position.x + GRID_STEP_PX
+		while x < _frame.end.x:
+			draw_line(Vector2(x, _frame.position.y), Vector2(x, _frame.end.y), GRID, 2.0 / _zoom)
+			x += GRID_STEP_PX
 	for solid in _solids:
 		draw_rect(solid, SOLID)
+	if not last_stand.is_empty():
+		draw_rect(last_stand["platform"], SOLID)
+		# Par-dessus la plateforme : le rouge-orangé à 30 % ne sert qu'à cette annonce.
+		for band: Rect2 in last_stand["bands"]:
+			draw_rect(band, last_stand["band_color"])
 	_drawn_pose.resize(_sim.player_count())
 	for slot in _sim.player_count():
+		# Un joueur éliminé du Last Stand n'est plus dessiné.
+		if not _sim.player_drawn(slot):
+			_drawn_pose[slot] = -1
+			continue
 		# Pose et taille de boîte du dernier pas, position interpolée (critère 38) : tout est lu
 		# dans le pont, rien n'est décidé ici.
 		_drawn_pose[slot] = _sim.player_pose(slot)
@@ -757,9 +788,11 @@ func _draw() -> void:
 		StickmanDraw.draw_touch_bar(self, _sim.player_touch_bar(slot), _sim.slot_color(slot),
 				TOUCH_LOST)
 		var flashing := _sim.player_dash_flash_gray(slot)
-		StickmanDraw.draw_recharge_bar(self, _sim.player_recharge_bar_px(slot),
-				_sim.player_recharge_fill(slot), SimDisplay.stroke_px(), _bar_color(slot, flashing),
-				FLASH_GRAY_EMPTY if flashing else _sim.slot_far_color(slot))
+		# Pas de dash au Last Stand : pas de trait de recharge.
+		if last_stand.is_empty():
+			StickmanDraw.draw_recharge_bar(self, _sim.player_recharge_bar_px(slot),
+					_sim.player_recharge_fill(slot), SimDisplay.stroke_px(), _bar_color(slot, flashing),
+					FLASH_GRAY_EMPTY if flashing else _sim.slot_far_color(slot))
 		if _show_box:
 			draw_rect(_sim.player_box_px(slot), BODY_BOX, false, 2.0 / _zoom)
 
