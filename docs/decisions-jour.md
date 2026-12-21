@@ -681,3 +681,19 @@ Points que ni la spec 006, ni les ADR 0003, 0005, 0015 et 0019 ne tranchent, cod
 - **Captures** : `godot/tools/capture_last_stand.gd`, images dans `target/captures-last-stand/` (hors de git). À 70 s, un groupe immobile n'a plus que deux survivants (les autres tombent aux rétrécissements) : la capture de la mort subite montre donc 2 joueurs en jeu.
 - **Bouton « LAST STAND LOCAL   (OUTIL DE DEV) »** (demande de Tom, commit séparé) : sous le Sabre local de l'écran de lancement, clé `LAUNCH_LAST_STAND` (marque PROVISOIRE comme celle du Sabre), dans le groupe `Launch.GROUP`, par `_try_launch` et un `SimDisplay` neuf : le bouton ouvre donc toujours le Last Stand (F8 bascule, le bouton jamais). Nombre de joueurs : `Launch.last_stand_players()` (`--last-stand-players=<n>`, 8 par défaut), partagé avec F8 ; un refus du pont s'affiche comme les autres refus du menu. **Non lancé** : tout ce commit est écrit sans avoir tourné dans Godot (Tom jouait sur ce PC) ; tests complétés : `menu_launch_test.gd`, `menu_return_test.gd`.
 - **Corrections de relecture (non lancées dans Godot)** : le classement de fin tient au-dessus des têtes (titre à y = 230, 8 lignes de 26 pt tous les 32 px de 285 à 509, calculé) ; tests écrits pour les retours de cadre et de zoom (menu : Last Stand puis bac à sable, Sabre, Last Stand ; F4 depuis le Last Stand ; F6 d'un replay de bac à sable depuis le Last Stand et l'inverse), les sons communs après une élimination, et la boucle de `main.gd` à 2, 3 et 5 joueurs ; test de l'hôte aux pas 599, 600 et 601 ; `guide-de-style.md` ligne 135 alignée sur la spec (mort subite en haut à la place du temps), question posée à Hugo.
+
+## 21 décembre 2026 : touches, côté Godot (spec 008, tâches 23 à 29), points codés au plus simple (H)
+
+Points que ni la spec 008 ni l'ADR 0020 ne tranchent :
+
+- **Noms des actions** (H) : GAUCHE, DROITE, HAUT, BAS, SAUTER, ACTION, DASH, PARER, PAUSE, DÉPLACEMENT, ZONE MORTE DU STICK. Tous les textes de la page sont provisoires.
+- **R et Y** (H) : réservées pour Recommencer, refusées à la capture avec une ligne, pour toutes les actions.
+- **TOUT RÉINITIALISER** (H) : un seul appui, sans demande de confirmation.
+- **Molette** : refusée (question H1 de l'ADR encore ouverte chez Hugo).
+- **Pause sur une touche des menus** (H) : elle ouvre le menu de partie ; dans ce menu, les flèches, Entrée, A, les clics gauche et droit gardent leur rôle de menu et ne le ferment pas. Échap et Start le ferment toujours.
+- **Capture** (H) : Échap au clavier et Start à la manette annulent quel que soit le périphérique de la capture (sur la ligne Pause : ils rendent la touche par défaut de ce périphérique). La barre d'aide est cachée pendant la capture.
+- **Voile de la page en partie** (H) : 93 % au lieu de 78 % sur la seule page TOUCHES, les plateformes traversaient le texte.
+- **Manette PlayStation** (H) : reconnue par son nom (« PS3 », « PS4 », « PS5 », « DualShock », « DualSense », « Sony », « PlayStation »), celui de la dernière manette utilisée.
+- **Pont sans affichage** : `keyboard_get_label_from_physical` n'existe pas en `--headless` (une erreur est écrite) : elle n'y est pas appelée, la lettre QWERTY de la position est rendue. Avec une fenêtre sur un clavier AZERTY, la position A rend « Q ».
+- **Langues** : le catalogue reste en français seul (T6) ; l'anglais et l'espagnol demandés par la tâche 25 ne sont pas écrits.
+- **Ligne abîmée** : après un titre de section illisible, les lignes suivantes sont ignorées jusqu'au prochain titre, pour ne pas tomber dans la section précédente.

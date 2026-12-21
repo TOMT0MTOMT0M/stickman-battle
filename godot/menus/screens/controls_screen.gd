@@ -14,9 +14,6 @@ const NomTouche := preload("res://nom_touche.gd")
 const ROW_HEIGHT := 60.0
 const ROW_SIZE := 36
 const ROW_SIZE_SELECTED := 42
-## Over a game, this dense page needs a darker veil than the other screens: the platforms crossed
-## the dim text.
-const VEIL_ALPHA := 0.93
 
 ## Row ids, in the order of the page. An action shows on the devices whose table has it.
 const ROWS := [&"left", &"right", &"up", &"down", &"jump", &"action", &"defense", &"parry",
@@ -58,7 +55,7 @@ func _ready() -> void:
 	_veil_over_game()
 	var veil := get_node_or_null(^"Veil") as ColorRect
 	if veil != null:
-		veil.color = Color(MenuTheme.BACKGROUND, VEIL_ALPHA)
+		veil.color = MenuTheme.VEIL_DENSE
 	_capture = KeyCapture.new()
 	_capture.name = "KeyCapture"
 	# The last child of the menu root: it sees every event first (see key_capture.gd).
