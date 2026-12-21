@@ -586,3 +586,21 @@ Questions ouvertes (Hugo) :
 - Bas doit-il faire lâcher avant les 60 pas ? Aujourd'hui, non.
 - Un coup normal donné depuis la plateforme ne couvre que ce qui dépasse au-dessus d'elle : il touche un joueur accroché seulement si sa tête dépasse (haut de la boîte entre 16 px au-dessus et le dessus, soit un quart de la zone). Plus bas, il faut le coup vers le bas, donné en l'air. Est-ce voulu ?
 - L'accroche pendant une parade ratée ou la récupération d'un coup doit-elle rester permise ?
+
+## 21 décembre 2026 : Last Stand, tâche 15 (coup chargé), points codés au plus simple (H)
+
+Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codés dans `crates/sb_sim/src/games/last_stand.rs` et `crates/sb_sim/src/movement.rs` :
+
+- **Accroche au rebord pendant la charge** : la charge est perdue, sans coup. Une préparation ou un coup déjà partis vont à leur terme ; Action est ignorée pendant l'accroche, donc un coup dont la préparation finit accroché part sans charge, même bouton tenu (accroche au premier pas de charge comprise).
+- **Action relâchée puis pressée de nouveau pendant la préparation** : le relâchement compte, le coup part sans charge. Un nouvel appui entre deux pas compte aussi comme un relâchement (ADR 0006, section 2).
+- **Nouvel appui pendant la charge, bouton vu tenu à chaque pas** : rien ne change. Le critère 13 ne lit que `held` : le coup part au pas où Action n'est plus tenue.
+- **Parade pressée pendant la charge, ou au pas du relâchement** : ignorée, sans mémoire, comme pendant un coup.
+- **Glissade en cours au début de la charge** : elle finit au premier pas de la charge, comme si Bas était relâché, et le joueur freine jusqu'à 270 px/s. Sinon, glisser avant de charger garderait 540 px/s pendant les 30 images de la glissade, soit toute la charge.
+- **Saut mural pendant la charge** : il part à 600 px/s et freine dès son pas (465, 330, puis 270 px/s). Ses 8 images ignorent toujours les directions ; sa hauteur ne change pas.
+- **Direction du coup** : celle de l'appui, gardée pendant toute la charge. Un coup vers le bas chargé en l'air reste un coup vers le bas s'il est relâché au sol.
+- **Réglages du kit** : `KitTuning` gagne `air_excess_kept` et `ground_slide`, vrais partout ailleurs : aucune somme existante ne change. Au sol, la charge freine avec la décélération au sol du kit (4 000 px/s², direction tenue).
+
+Questions ouvertes (Hugo) :
+
+- Un coup vers le bas chargé en l'air puis relâché au sol frappe sous la plateforme : il ne touche presque personne. Est-ce voulu, ou doit-il devenir un coup normal ?
+- Un joueur qui charge peut se retourner, et le coup part du côté où il regarde au relâchement. Est-ce voulu ?
