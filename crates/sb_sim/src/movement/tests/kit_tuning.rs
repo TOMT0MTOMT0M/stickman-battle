@@ -521,7 +521,7 @@ fn a_tuning_that_changes_between_steps_replays_the_same_from_a_saved_state() {
     let arena = ArenaId::Sabre;
     let obstacles = obstacles_of(arena);
     let tuning_at = |t: u32| {
-        if (t / 30) % 2 == 0 {
+        if (t / 30).is_multiple_of(2) {
             LAST_STAND_CHARGE
         } else {
             SHEET_TUNING
