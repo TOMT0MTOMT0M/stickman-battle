@@ -72,8 +72,10 @@ const CHECK_DISTANCES: [usize; 2] = [2, 7];
 
 const INPUT_DELAYS: [usize; 2] = [0, 2];
 
-/// Seed of the inputs of the match, which read the game.
-const MATCH_DRAW_SEED: u64 = 2040;
+/// Seed of the inputs of the match, which read the game. 2057 since spec 009, task 1 (frozen
+/// stun, clash slide, invincibility lost by attacking): with 2040, the match had no successful
+/// parry any more.
+const MATCH_DRAW_SEED: u64 = 2057;
 
 /// Most steps drawn for the match: it must be over before.
 const MATCH_MAX_STEPS: usize = 6000;
@@ -196,7 +198,8 @@ struct Seen {
     /// Invincibilities given after a touch: `invincible_left` from 0 to more (spec 005
     /// criterion 16).
     invincibilities: u32,
-    /// Fighting steps where a fighter is invincible.
+    /// Fighting steps where a fighter is invincible: `invincible_left` not 0 at their start, and
+    /// no attack launched at this step (`launches_attack`, spec 009 criterion 3).
     invincible_steps: u32,
     /// Fighting steps where the active hit of one reaches the body of the other, invincible
     /// (`reaches`): the hit does nothing, checked when counted.
@@ -207,6 +210,23 @@ struct Seen {
     rounds: u32,
     /// Step at which the phase became `Over`.
     over_at: Option<u32>,
+}
+
+/// The fighter launches an attack at step `t` (spec 009 criterion 3, answer 90): it enters
+/// `Preparation` at `t`, or it presses Action at `t`, from a state an attack may start from, and
+/// is touched at `t` (the touch cancels the attack that just started, so the views only show the
+/// touch). Its invincibility ends at `t`: a hit may touch it at this very step.
+fn launches_attack(before: &FighterView, after: &FighterView, input: &StepInput, t: u32) -> bool {
+    (after.action == FighterAction::Preparation && after.action_since == t)
+        || (input.action.pressed
+            && after.hit_at == t
+            && matches!(
+                before.action,
+                FighterAction::Neutral
+                    | FighterAction::Recovery
+                    | FighterAction::ParryMissed
+                    | FighterAction::Stunned
+            ))
 }
 
 /// Plays a new sabre game straight through with `received`, the inputs as the game receives
@@ -234,8 +254,12 @@ fn seen(received: &[Vec<StepInput>]) -> (Seen, Vec<u8>) {
                 u32::from(before.invincible_left == 0 && after.invincible_left > 0);
             seen.clashes += u32::from(after.clashed_at == t);
             seen.rounds += u32::from(after.rounds_won - before.rounds_won);
-            // Invincible at this fighting step: `invincible_left` was not 0 at its start.
-            if fighting && before.invincible_left > 0 {
+            // Invincible at this fighting step: `invincible_left` was not 0 at its start, and no
+            // attack launched at this step, which ends the invincibility (spec 009 criterion 3).
+            if fighting
+                && before.invincible_left > 0
+                && !launches_attack(before, &after, &inputs[slot], t)
+            {
                 seen.invincible_steps += 1;
                 let other = 1 - slot;
                 if game.fighter_view(other).action == FighterAction::Active

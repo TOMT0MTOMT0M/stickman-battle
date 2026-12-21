@@ -773,11 +773,18 @@ impl SimDisplay {
         ))
     }
 
-    /// Solides de l'arène, en px de simulation.
+    /// Solides de l'arène, en px de simulation. Au Sabre, les murs bougent (spec 009, critère
+    /// 5) : ce sont ceux du dernier pas lus dans la vue des murs, faces intérieures interpolées
+    /// avec l'alpha du dessin (`view::sabre_solids`) ; Godot les relit à chaque image.
     #[func]
     fn solids_px(&self) -> Array<Rect2> {
         let mut out = Array::new();
-        if let Some(game) = self.game() {
+        if let Some(sabre) = self.host.sabre() {
+            let shown = view::sabre_solids(&sabre.solids(), &sabre.walls_view(), self.alpha());
+            for solid in shown {
+                out.push(rect2(solid));
+            }
+        } else if let Some(game) = self.game() {
             for solid in game.arena().solids {
                 out.push(rect2(view::rect_to_px(*solid)));
             }
