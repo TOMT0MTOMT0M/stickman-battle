@@ -151,6 +151,7 @@ fn describe_header(text: &mut String, replay: &Replay) {
                 ArenaId::TestArena => "arène de test",
                 ArenaId::TestTrack => "piste de test",
                 ArenaId::Sabre => "arène du sabre",
+                ArenaId::LastStand => "cadre du Last Stand",
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }

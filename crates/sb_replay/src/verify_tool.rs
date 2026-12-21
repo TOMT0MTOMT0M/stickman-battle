@@ -142,6 +142,7 @@ fn describe_info(text: &mut String, info: &ReplayInfo, accepted: bool) {
                 ArenaId::TestArena => "arène de test",
                 ArenaId::TestTrack => "piste de test",
                 ArenaId::Sabre => "arène du sabre",
+                ArenaId::LastStand => "cadre du Last Stand",
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }

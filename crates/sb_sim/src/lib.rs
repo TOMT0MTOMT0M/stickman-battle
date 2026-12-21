@@ -20,6 +20,7 @@ mod sandbox;
 mod trig;
 
 pub use arena::{Arena, ArenaId};
+pub use games::last_stand::{ContenderView, LastStand, PlatformView, RoundView};
 pub use games::sabre::{FighterAction, FighterView, MatchPhase, MatchView, Sabre, WallsView};
 pub use geom::{Rect, Vec2};
 pub use input::{Button, Direction, Horizontal, StepInput, Vertical};
@@ -55,8 +56,10 @@ pub const MAX_PLAYERS: usize = 8;
 /// wall while hanging), which also changes the sums of the sandbox; 6 since spec 009, task 6
 /// (the missed parry is immobile); 7 since spec 009, task 2 (the walls of the sabre duel close
 /// in); 8 since the walls start again after 600 fighting steps without a touch, not 1 800 (Hugo,
-/// 21/12, question 8).
-pub const SIM_VERSION: u32 = 8;
+/// 21/12, question 8); 9 since spec 006, task 11 (the rules of Last Stand, decided by Tom on 21/12:
+/// no checksum of the sandbox nor of the sabre duel changes, the frozen files only carry the new
+/// version).
+pub const SIM_VERSION: u32 = 9;
 
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.

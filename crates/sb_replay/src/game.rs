@@ -172,6 +172,9 @@ pub fn arena_number(arena: ArenaId) -> u8 {
         ArenaId::TestArena => 0,
         ArenaId::TestTrack => 1,
         ArenaId::Sabre => 2,
+        // Spec 006, task 11: the number of `ArenaId::LastStand` (ADR 0015 point 6). Reading it
+        // back (`arena_from_number`) and the game itself come with task 16.
+        ArenaId::LastStand => 3,
     }
 }
 
