@@ -5,7 +5,7 @@
 //! sort, kit sans dash ni bunnyhop ni accroche au plafond, plateforme qui rétrécit par paliers
 //! avec son annonce, élimination sous le bas du cadre, classement sans égalité, mort subite (son
 //! multiplicateur seulement : il ne s'appliquera qu'avec les coups, tâche 12), somme et vues.
-//! La parade, l'accroche au rebord et la charge viennent avec les tâches 13 à 15.
+//! L'accroche au rebord et la charge viennent avec les tâches 14 et 15.
 //!
 //! Tâche 12, les coups (critères 10 à 12, 17 et 19, et l'application du multiplicateur du
 //! critère 7) :
@@ -44,6 +44,31 @@
 //! - Les corps se traversent : se poser sur un joueur n'a aucun effet. Aucun arrêt sur image
 //!   (P), aucune invincibilité.
 //!
+//! Tâche 13, la parade (critères 15 et 16, et sa part des critères 7 et 17) :
+//! - Parade pressée (`parry.pressed`, jamais `held` seul) en état neutre, au sol ou en l'air,
+//!   immobile ou en mouvement, hors de la perte de contrôle : fenêtre aux pas 100 à 106 pour un
+//!   appui au pas 100, déplacement libre. Action et parade pressées au même pas : la parade part.
+//!   Défense ne fait toujours rien. Pressée dans un autre état : ignorée, sans mémoire.
+//! - Parade ratée (fenêtre finie sans rien parer) : pas 107 à 124, sans pouvoir bouger : le kit
+//!   reçoit l'entrée vide et la vitesse horizontale passe à 0 au pas 107 ; en l'air, le joueur
+//!   tombe tout droit, comme au Sabre. Neutre au pas 125. Un coup reçu l'annule, comme toute
+//!   action.
+//! - Parade réussie : un contact donné pendant la fenêtre à un parant qui regarde l'attaquant
+//!   (le milieu de l'attaquant du côté de son regard, ou (H) à la même abscisse) est paré, tous
+//!   ceux d'un même pas. Le parant n'est pas touché ; il est neutre au pas suivant et retient le
+//!   pas de ce renvoi. L'attaquant reçoit la projection qu'aurait reçue sa victime, l'horizontale
+//!   inversée (H : la verticale gardée), mort subite comprise, sans étourdissement ; son coup
+//!   continue jusqu'au bout de sa récupération. (H) Il perd aussi le contrôle pendant 18 pas,
+//!   comme une cible touchée (critère 12) : ce n'est pas un étourdissement au sens du Sabre
+//!   (critère 19), et sans elle le kit freinerait la projection renvoyée tout de suite en l'air.
+//! - Un coup paré n'est pas une touche : le parant garde son dernier touché. Le parant devient
+//!   le dernier touchant de l'attaquant paré, fenêtre de 180 pas comprise (critère 17).
+//! - (H) Plusieurs auteurs d'une projection au même pas (attaquants et parants mêlés) : le plus
+//!   grand emplacement donne la vitesse, comme entre attaquants (P) ; seule une vraie touche
+//!   annule l'action. Un parant touché de dos au même pas pare quand même ceux qu'il regarde.
+//! - Un joueur éliminé pendant sa parade : tout s'arrête avec lui (action figée, ni parade
+//!   ratée, ni renvoi).
+//!
 //! Cadre (Tom, 21/12, T7) : 1 676 × 943 px de simulation. Plateforme de départ de 1 400 px de
 //! large et 16 px d'épaisseur, centrée en x, dessus à 560 px (Hugo, 20/12, réponse 18). Rien
 //! d'autre n'est solide. Un joueur dont la boîte est entièrement sous 943 px est éliminé ; aucune
@@ -59,14 +84,15 @@
 //! Ordre d'un pas (ADR 0015 point 9) : `step += 1` ; manche finie : seul le pas avance, chaque
 //! corps reçoit `prev_pos = pos` ; sinon, la plateforme de ce pas (le palier dû à ce pas, avant
 //! tout déplacement) ; chaque joueur en jeu, dans l'ordre des emplacements, entrée filtrée
-//! (Défense retirée : pas de dash ; entrée vide pendant la perte de contrôle) puis kit contre la
-//! seule plateforme, et la sortie de la plateforme s'il l'a quittée à ce pas ; un éliminé garde
-//! son corps figé ; puis les actions de chaque joueur en jeu (fin des actions minutées, nouveau
-//! coup) ; puis les coups, résolus pour tous à la fois ; puis les éliminations de ce pas, toutes
-//! à la fois, avec leurs poussées ; puis la fin de la manche. Aucun résultat ne dépend de l'ordre
-//! des emplacements, sauf la vitesse d'une cible frappée par plusieurs attaquants au même pas
-//! (P ci-dessus) : le déplacement et les actions ne lisent que le joueur et la plateforme, les
-//! contacts sont tous lus avant leurs effets.
+//! (Défense retirée : pas de dash ; entrée vide pendant la perte de contrôle et la parade ratée)
+//! puis kit contre la seule plateforme, et la sortie de la plateforme s'il l'a quittée à ce pas ;
+//! un éliminé garde son corps figé ; puis les actions de chaque joueur en jeu (fin des actions
+//! minutées, nouvelle parade ou nouveau coup) ; puis les coups et les parades, résolus pour tous
+//! à la fois ; puis les éliminations de ce pas, toutes à la fois, avec leurs poussées ; puis la
+//! fin de la manche. Aucun résultat ne dépend de l'ordre des emplacements, sauf la vitesse d'un
+//! joueur projeté par plusieurs auteurs au même pas (P ci-dessus) : le déplacement et les
+//! actions ne lisent que le joueur et la plateforme, les contacts sont tous lus avant leurs
+//! effets.
 //!
 //! Sol qui disparaît (Hugo, 20/12, réponse 20 ; série 2, n° 25) : le jeu ne relit pas les
 //! contacts après un palier (H). Comme pour le kit partout ailleurs, le contact détecté à la fin
@@ -200,12 +226,17 @@ const KNOCKBACK_GUARD: u64 = 1 << 29;
 /// Steps of loss of control after a hit, 18 (0.3 s, criterion 12).
 const KNOCKED_STEPS: u8 = 18;
 
+/// Parry window (criterion 15, convention): steps 100 to 106 for a parry pressed at step 100.
+const PARRY_STEPS: u32 = 7;
+
+/// Missed parry (criterion 15, convention): vulnerable and immobile at steps 107 to 124.
+const PARRY_MISSED_STEPS: u32 = 18;
+
 /// A player eliminated at most 180 steps (3 s) after the last hit it received gives a push to
 /// the authors of that hit (criterion 17).
 const BONUS_STEPS: u32 = 180;
 
-/// What a player of Last Stand does, besides moving (criterion 10). Numbers never change; the
-/// parry (task 13) will add its own after them.
+/// What a player of Last Stand does, besides moving (criteria 10 and 15). Numbers never change.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContenderAction {
@@ -213,6 +244,10 @@ pub enum ContenderAction {
     Preparation = 1,
     Active = 2,
     Recovery = 3,
+    /// Parry window, 7 steps (criterion 15): 100 to 106 for a parry pressed at step 100.
+    Parry = 4,
+    /// Missed parry, 18 steps without moving (criterion 15): 107 to 124.
+    ParryMissed = 5,
 }
 
 /// The three strikes, by the vertical direction held at the press (criterion 11). Numbers never
@@ -279,8 +314,12 @@ pub struct ContenderView {
     /// Step of the last hit received, 0 = never (criterion 17).
     pub hit_at: u32,
     /// Authors of the last hit received, one bit per slot (bit 0: slot 0): several when they hit
-    /// at the same step. 0 = never hit.
+    /// at the same step. 0 = never hit. A player whose strike was parried counts the players
+    /// who parried it among them (criterion 17).
     pub hit_by: u8,
+    /// Step of the last successful parry made (the last strike sent back), 0 = never
+    /// (criterion 16).
+    pub parried_at: u32,
 }
 
 /// Everything Godot may read about the round.
@@ -323,6 +362,7 @@ struct Contender {
     knocked_left: u8,
     hit_at: u32,
     hit_by: u8,
+    parried_at: u32,
 }
 
 /// Last Stand. Its state is a few hundred bytes for 8 players, the `Vec` included (criterion 20).
@@ -406,6 +446,7 @@ impl LastStand {
                 knocked_left: 0,
                 hit_at: 0,
                 hit_by: 0,
+                parried_at: 0,
             });
         }
         Self {
@@ -447,6 +488,7 @@ impl LastStand {
             knocked_left,
             hit_at,
             hit_by,
+            parried_at,
         } = self.players[slot];
         ContenderView {
             eliminated_at,
@@ -459,6 +501,7 @@ impl LastStand {
             knocked_left,
             hit_at,
             hit_by,
+            parried_at,
         }
     }
 
@@ -584,16 +627,29 @@ impl LastStand {
         }
     }
 
-    /// The strikes of this step, resolved for all at once (criteria 10 to 12 and 17, ADR 0015
-    /// point 9). Every contact is read first, on the state after the moves and the actions;
-    /// then the effects. An active strike of a player in play touches each player in play whose
-    /// box overlaps its zone, once per strike. Each target gets the knockback of its attacker,
-    /// the one of the greatest slot when several hit it at this step (P: the last one written
-    /// in slot order wins), loses its action and its control for 18 steps, and keeps this step
-    /// and all its attackers as its last hit. Two players hitting each other are both touched.
+    /// The strikes of this step, resolved for all at once (criteria 10 to 12, 16 and 17, ADR
+    /// 0015 point 9). Every contact is read first, on the state after the moves and the actions;
+    /// then the effects. An active strike of a player in play gives a contact to each player in
+    /// play whose box overlaps its zone, once per strike.
+    ///
+    /// A contact on a player in its parry window that faces the attacker is parried (criterion
+    /// 16), every one of them when several strikes reach it at the same step: the parrying
+    /// player is not touched, its parry ends (neutral from the next step) and it keeps this step
+    /// as its last parry; the attacker gets the knockback its target would have got, the other
+    /// way, and goes on to the end of its recovery. Any other contact touches: the target gets
+    /// the knockback of its attacker and loses its action.
+    ///
+    /// Either way, the player knocked back loses its control for 18 steps and keeps this step
+    /// and the authors of its knockback (its attackers, or the players who parried it) as its
+    /// last hit (criterion 17). (H) When several of them knock a player back at the same step,
+    /// the one of the greatest slot gives the speed (P: the last one written in slot order
+    /// wins), whether it struck or parried; the action is lost only if a strike touched it. Two
+    /// players hitting each other are both touched.
     fn resolve_strikes(&mut self, step: u32) {
-        // Read: who touches whom, and the knockback each attacker gives.
+        // Read: who touches whom, who parries whom, and the knockback each attacker gives.
         let mut touched_by = [0u8; MAX_PLAYERS];
+        let mut parried_by = [0u8; MAX_PLAYERS];
+        let mut contacts = [0u8; MAX_PLAYERS];
         let mut knockbacks = [Vec2::default(); MAX_PLAYERS];
         let permille = knockback_permille(step);
         for (a, attacker) in self.players.iter().enumerate() {
@@ -607,7 +663,12 @@ impl LastStand {
                     && attacker.struck & bit(t) == 0
                     && zone.overlaps(&target.body.body_box())
                 {
-                    touched_by[t] |= bit(a);
+                    contacts[a] |= bit(t);
+                    if target.parries(attacker) {
+                        parried_by[a] |= bit(t);
+                    } else {
+                        touched_by[t] |= bit(a);
+                    }
                 }
             }
             knockbacks[a] = knockback(
@@ -617,20 +678,33 @@ impl LastStand {
                 UNCHARGED_PERMILLE,
             );
         }
-        // Write. (Task 13: a target that parries its attacker will not be touched; the
-        // attacker gets the opposite knockback and goes on to the end of its recovery.)
-        for (t, &by) in touched_by.iter().enumerate() {
+        // Write. A parried contact is the contact of the strike with that target too: it never
+        // touches it afterwards.
+        let parrying = parried_by.iter().fold(0u8, |all, &by| all | by);
+        for (p, c) in self.players.iter_mut().enumerate() {
+            c.struck |= contacts[p];
+            if parrying & bit(p) != 0 {
+                c.parried_at = step;
+                // The parry ends: neutral from the next step (convention). (H) A strike from
+                // behind that touches it at this step cancels it at this step instead (`knock`
+                // below), as any action; the strikes it faces are parried all the same.
+                if touched_by[p] == 0 {
+                    c.set_neutral(step + 1);
+                }
+            }
+            let by = touched_by[p] | parried_by[p];
             if by == 0 {
                 continue;
             }
-            for (a, attacker) in self.players.iter_mut().enumerate() {
-                if by & bit(a) != 0 {
-                    attacker.struck |= bit(t);
-                }
-            }
-            // The greatest slot among the attackers.
+            // The greatest slot among the authors gives the speed: an attacker its knockback,
+            // a player who parried the strike of `p` that knockback the other way.
             let last = usize::try_from(7 - by.leading_zeros()).expect("a slot");
-            self.players[t].knock(knockbacks[last], by, step);
+            let velocity = if touched_by[p] & bit(last) != 0 {
+                knockbacks[last]
+            } else {
+                sent_back(knockbacks[p])
+            };
+            c.knock(velocity, by, step, touched_by[p] != 0);
         }
     }
 
@@ -702,6 +776,19 @@ impl MiniGame for LastStand {
             // Loss of control after a hit (criterion 12): the empty input, and (H) no air
             // control, so that the knockback carries the player in the air.
             *knocked = c.knocked_left > 0;
+            // Missed parry (criterion 15, Hugo, 20/12, answer 21 a): immobile for its 18 steps
+            // (107 to 124 for a parry pressed at step 100). `act` starts it after the moves, at
+            // the step after the window: its first step is read here, and `freeze` stops at once
+            // what the kit would still do by itself. The kit gets the empty input: on the
+            // ground, the player does not move; in the air, it falls straight, as in the Sabre.
+            let missed = match c.action {
+                ContenderAction::Parry => step > c.action_end,
+                ContenderAction::ParryMissed => step <= c.action_end,
+                _ => false,
+            };
+            if c.action == ContenderAction::Parry && step > c.action_end {
+                c.freeze();
+            }
             let (kit_input, tuning) = if *knocked {
                 (
                     StepInput::default(),
@@ -710,6 +797,8 @@ impl MiniGame for LastStand {
                         ..LAST_STAND_TUNING
                     },
                 )
+            } else if missed {
+                (StepInput::default(), LAST_STAND_TUNING)
             } else {
                 // Defense does nothing (criterion 3): the kit never starts a dash.
                 (
@@ -773,16 +862,31 @@ impl Contender {
                 ContenderAction::Active => {
                     self.begin(ContenderAction::Recovery, step, RECOVERY_STEPS);
                 }
-                ContenderAction::Recovery => self.set_neutral(step),
+                ContenderAction::Recovery | ContenderAction::ParryMissed => self.set_neutral(step),
+                // The window closed without parrying: 18 steps without moving (criterion 15).
+                ContenderAction::Parry => {
+                    self.begin(ContenderAction::ParryMissed, step, PARRY_MISSED_STEPS);
+                }
                 ContenderAction::Neutral => {}
             }
         }
+        if self.action != ContenderAction::Neutral || knocked {
+            // Action or parry pressed in another state, or during the loss of control: ignored,
+            // with no memory (criteria 10, 12 and 15).
+            return;
+        }
+        // Parry (criterion 15): on the press of its button only, never on the button held alone
+        // (ADR 0013), in the neutral state, on the ground or in the air, still or moving. Action
+        // pressed at the same step: the parry wins (Hugo, 20/12, answer 21 b). The moves stay
+        // free in the window, as in the Sabre.
+        if input.parry.pressed {
+            self.begin(ContenderAction::Parry, step, PARRY_STEPS);
+            return;
+        }
         // Strike: Action pressed in the neutral state, on the ground or in the air, out of the
-        // loss of control; pressed otherwise, it is ignored, with no memory. The direction is
-        // read at the press; Down only in the air (H: at the end of the move of this step),
-        // Down on the ground gives the normal strike. (Task 13: the parry pressed at the same
-        // step wins, criterion 15.)
-        if self.action == ContenderAction::Neutral && !knocked && input.action.pressed {
+        // loss of control. The direction is read at the press; Down only in the air (H: at the
+        // end of the move of this step), Down on the ground gives the normal strike.
+        if input.action.pressed {
             self.strike = match input.direction.vertical {
                 Vertical::Up => Strike::Up,
                 Vertical::Down if !self.body.on_ground => Strike::Down,
@@ -791,6 +895,31 @@ impl Contender {
             self.struck = 0;
             self.begin(ContenderAction::Preparation, step, PREPARATION_STEPS);
         }
+    }
+
+    /// In its parry window and facing `attacker` (criterion 16: no parry from behind): the
+    /// middle of the attacker is on the side the player faces, or (H) at the same x, right
+    /// above or under it. The window is read after the actions of the step: a parry pressed at
+    /// this step already parries, a window closed at the previous step no longer does.
+    fn parries(&self, attacker: &Contender) -> bool {
+        let (me, them) = (self.body.pos.x, attacker.body.pos.x);
+        self.action == ContenderAction::Parry
+            && match self.body.facing {
+                Facing::Right => them >= me,
+                Facing::Left => them <= me,
+            }
+    }
+
+    /// At the start of a missed parry (criterion 15), what the kit would still do by itself with
+    /// the empty input is stopped, as in the Sabre: the horizontal speed goes to 0 (in the air,
+    /// the player falls straight); a jump kept in the buffer and the 8 images of a wall jump are
+    /// dropped, since they would jump or keep a speed with no input. The vertical speed is kept:
+    /// gravity goes on. (No dash in Last Stand.)
+    fn freeze(&mut self) {
+        let body = &mut self.body;
+        body.vel.x = 0;
+        body.buffer_left = 0;
+        body.wall_jump_left = 0;
     }
 
     /// Starts `action` at `step`, for `steps` steps.
@@ -829,15 +958,18 @@ impl Contender {
         }
     }
 
-    /// Hit at `step` by the players of `by` (criteria 12 and 17): the speed is replaced by
-    /// `velocity`, the action is cancelled, 18 steps of loss of control follow. (H) A jump kept
+    /// Knocked back at `step` by the players of `by` (criteria 12, 16 and 17): the speed is
+    /// replaced by `velocity`, 18 steps of loss of control follow. `touched`: a strike touched
+    /// the player, whose action is cancelled; otherwise its strike was parried, and it goes on
+    /// to the end of its recovery (criterion 16; H: the 18 steps of loss of control apply to
+    /// it too, without them the knockback sent back would be braked at once by the kit). (H) A jump kept
     /// in the buffer and the 8 images of a wall jump are dropped, like the frozen fighter of the
     /// Sabre: the first would jump without an input, the second would keep the old speed and
     /// facing. (H) A knockback upwards lifts a target standing on the platform off it at this
     /// step: its ground contact is dropped and the platform counts as left at this step
     /// (criterion 9). Otherwise the kit would read the contact of this step at the next one and
     /// brake the knockback by 180 px/s on the ground before the body leaves it.
-    fn knock(&mut self, velocity: Vec2, by: u8, step: u32) {
+    fn knock(&mut self, velocity: Vec2, by: u8, step: u32, touched: bool) {
         self.body.vel = velocity;
         self.body.buffer_left = 0;
         self.body.wall_jump_left = 0;
@@ -845,7 +977,7 @@ impl Contender {
             self.body.on_ground = false;
             self.left_platform_at = step;
         }
-        if self.action != ContenderAction::Neutral {
+        if touched && self.action != ContenderAction::Neutral {
             self.set_neutral(step);
         }
         self.knocked_left = KNOCKED_STEPS;
@@ -868,6 +1000,7 @@ impl Contender {
             knocked_left,
             hit_at,
             hit_by,
+            parried_at,
         } = self;
         body.write_to(sum);
         sum.write_u32(*eliminated_at);
@@ -882,6 +1015,7 @@ impl Contender {
         sum.write_u8(*knocked_left);
         sum.write_u32(*hit_at);
         sum.write_u8(*hit_by);
+        sum.write_u32(*parried_at);
     }
 }
 
@@ -914,6 +1048,13 @@ pub(crate) fn knockback(
         },
         y: scale(vertical),
     }
+}
+
+/// The knockback `v` that a target would have got, sent back to its attacker by a parry
+/// (criterion 16): the other way, towards the back of the attacker; the vertical component,
+/// up or down whatever the facing, is kept (H). The sudden death and the charge are in `v`.
+fn sent_back(v: Vec2) -> Vec2 {
+    Vec2 { x: -v.x, y: v.y }
 }
 
 /// `v` × `a` / 1 000 × `b` / 1 000, rounded to the nearest unit, the halves away from 0

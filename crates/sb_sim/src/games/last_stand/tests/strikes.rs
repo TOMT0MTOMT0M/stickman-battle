@@ -7,7 +7,7 @@
 use super::*;
 
 /// Action pressed, with `vertical` held.
-fn strike(vertical: Vertical) -> StepInput {
+pub(super) fn strike(vertical: Vertical) -> StepInput {
     StepInput {
         direction: Direction {
             horizontal: N,
@@ -19,7 +19,7 @@ fn strike(vertical: Vertical) -> StepInput {
 }
 
 /// Feet at `dx`, `dy` px from the middle of the top of the platform (y downwards).
-fn at(dx: i32, dy: i32) -> Vec2 {
+pub(super) fn at(dx: i32, dy: i32) -> Vec2 {
     Vec2 {
         x: MIDDLE_X + px(dx),
         y: PLATFORM_TOP + px(dy),
@@ -28,7 +28,7 @@ fn at(dx: i32, dy: i32) -> Vec2 {
 
 /// `players` players: slot 0 at `at(0, 0)` facing right, the others far on the left, out of
 /// reach, facing right too.
-fn duel(players: usize, seed: u64) -> LastStand {
+pub(super) fn duel(players: usize, seed: u64) -> LastStand {
     let mut game = steady(players, seed);
     for slot in 0..players {
         game.place(slot, at(-500, 0));
@@ -39,7 +39,7 @@ fn duel(players: usize, seed: u64) -> LastStand {
 }
 
 /// Plays one step with `inputs` for the slots it names, the empty input for the others.
-fn play(game: &mut LastStand, inputs: &[(usize, StepInput)]) {
+pub(super) fn play(game: &mut LastStand, inputs: &[(usize, StepInput)]) {
     let mut all = vec![idle(); game.player_count()];
     for &(slot, input) in inputs {
         all[slot] = input;
@@ -47,11 +47,11 @@ fn play(game: &mut LastStand, inputs: &[(usize, StepInput)]) {
     game.advance(&all);
 }
 
-fn view(game: &LastStand, slot: usize) -> ContenderView {
+pub(super) fn view(game: &LastStand, slot: usize) -> ContenderView {
     game.contender_view(slot)
 }
 
-fn velocity(out: i32, vertical: i32) -> Vec2 {
+pub(super) fn velocity(out: i32, vertical: i32) -> Vec2 {
     Vec2 {
         x: out * PX,
         y: vertical * PX,
