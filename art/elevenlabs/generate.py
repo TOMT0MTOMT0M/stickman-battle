@@ -197,7 +197,7 @@ def score(m: dict, sound: dict, cfg: dict) -> float:
     """Plus haut = meilleur. Combat et menus : attaque la plus franche ; musique : dynamique et
     jointure ; voix : la voix préférée (la première) ; le reste : la dynamique la plus naturelle."""
     if sound["kind"] == "voice":
-        return -float(m["file"].split("-v")[-1].split(".")[0])
+        return 1.0 if int(m["file"].split("-v")[-1].split(".")[0]) == cfg["announcer_voice"] else 0.0
     if sound["kind"] == "music":
         return m["crest"] - (m["seam"] or 0) / 2
     if sound["family"] in ("combat", "menus") or (sound["family"] == "partie" and sound["duration"] <= 0.7):

@@ -13,6 +13,8 @@
     "musique":   {"lufs": -21, "ceiling": -2.0, "_doc": "sonie intégrée, sous les effets"}
   },
   "min_crest": {"sfx": 8.0, "voice": 8.0, "music": 8.0},
+  "_announcer_voice": "Indice dans voices de la voix de l'annonceur, la même pour toutes les annonces. Daniel : Brian traîne en français et en espagnol (1,5 à 2,5 s pour « Prêts ? », contre 0,3 à 0,6 s).",
+  "announcer_voice": 1,
   "voices": [
     {"id": "nPczCjzI2devNBz1zQrb", "name": "Brian (grave, posé)"},
     {"id": "onwK4e9ZLuTAKqWW03F9", "name": "Daniel (présentateur, sobre)"}
