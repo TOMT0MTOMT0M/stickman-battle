@@ -646,6 +646,210 @@ fn the_push_goes_to_the_parrying_player_179_180_not_181() {
     }
 }
 
+// Un seul coup normal, trois cibles au même pas : deux parants qui regardent l'attaquant et un
+// joueur qui ne pare pas. Les deux parants sont les derniers touchants de l'attaquant, le
+// troisième est touché ; le coup retient les trois. Si l'attaquant tombe dans les 180 pas, chaque
+// parant a sa poussée, le troisième joueur rien. À 8 joueurs, plusieurs répartitions des rôles.
+#[test]
+fn one_strike_parried_twice_and_touching_a_third_player() {
+    for (a, p1, p2, t) in [(0, 1, 2, 3), (3, 2, 1, 0), (7, 0, 5, 6), (1, 7, 4, 0)] {
+        let name = (a, p1, p2, t);
+        let mut game = duel(8, 31);
+        for slot in 0..8 {
+            game.place(slot, at(-500, 0));
+        }
+        for (slot, x, facing) in [
+            (a, 0, Facing::Right),
+            (p1, 50, Facing::Left),
+            (p2, 70, Facing::Left),
+            (t, 85, Facing::Left),
+        ] {
+            game.place(slot, at(x, 0));
+            game.players[slot].body.facing = facing;
+        }
+        play(&mut game, &[(a, strike(Vertical::None))]);
+        idle_until(&mut game, 5);
+        play(&mut game, &[(p1, parry()), (p2, parry())]);
+        idle_until(&mut game, 8);
+
+        let v = view(&game, a);
+        assert_eq!((v.hit_at, v.hit_by), (7, bit(p1) | bit(p2)), "{name:?}");
+        assert_eq!((v.knocked_left, v.parried_at), (18, 0));
+        assert_eq!(action(&game, a), (ContenderAction::Active, 7));
+        assert_eq!(game.players[a].struck, bit(p1) | bit(p2) | bit(t));
+        assert_eq!(body(&game, a).vel, velocity(-900, -300));
+        for p in [p1, p2] {
+            let v = view(&game, p);
+            assert_eq!((v.parried_at, v.hit_at, v.hit_by), (7, 0, 0), "{name:?}");
+            assert_eq!(action(&game, p), (ContenderAction::Neutral, 8));
+            assert_eq!(body(&game, p).vel, Vec2::default());
+        }
+        let v = view(&game, t);
+        assert_eq!((v.hit_at, v.hit_by, v.parried_at), (7, bit(a), 0));
+        assert_eq!(v.knocked_left, 18);
+        assert_eq!(body(&game, t).vel, velocity(900, -300));
+
+        game.place(a, at(0, 0));
+        for (after, pushes) in [(179, 1), (180, 1), (181, 0)] {
+            let mut game = game.clone();
+            idle_until(&mut game, 7 + after);
+            above_the_line(&mut game, a, FIRST_FALL);
+            play(&mut game, &[]);
+            assert_eq!(view(&game, a).eliminated_at, 7 + after);
+            for slot in 0..8 {
+                let expected = if slot == p1 || slot == p2 { pushes } else { 0 };
+                assert_eq!(
+                    view(&game, slot).pushes,
+                    expected,
+                    "{name:?} {after} {slot}"
+                );
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rollback : une prédiction fausse, puis l'état rechargé et les vraies entrées rejouées.
+
+/// The inputs of slot 1 at the steps named, nothing at the others.
+type Script = [(u32, StepInput)];
+
+/// Plays the next step of the exchange: slot 0 pressed its strike at step 1 (contact at step 7),
+/// slot 1 follows `script`.
+fn scripted(game: &mut LastStand, script: &Script) {
+    let step = game.step() + 1;
+    let mut inputs = Vec::new();
+    if step == 1 {
+        inputs.push((0, strike(Vertical::None)));
+    }
+    inputs.extend(
+        script
+            .iter()
+            .filter(|(at, _)| *at == step)
+            .map(|&(_, i)| (1, i)),
+    );
+    play(game, &inputs);
+}
+
+/// Who the contact of step 7 knocked back: the attacker (parried) or slot 1 (touched).
+fn assert_contact_at_7(game: &LastStand, parried: bool, name: &str) {
+    let (a, d) = (view(game, 0), view(game, 1));
+    let expected = if parried {
+        ((7, 0b10), (0, 0), 7)
+    } else {
+        ((0, 0), (7, 0b01), 0)
+    };
+    assert_eq!(
+        ((a.hit_at, a.hit_by), (d.hit_at, d.hit_by), d.parried_at),
+        expected,
+        "{name}"
+    );
+}
+
+// Le vrai cas en ligne : l'appui (jamais prédit) ou la direction de l'adversaire arrive en retard.
+// La branche mal prédite passe le contact du pas 7 et le résout à l'envers (touche au lieu d'une
+// parade, ou l'inverse) ; l'état rechargé par `clone_from` puis les vraies entrées redonnent, pas
+// après pas, l'état et la somme de la partie jouée d'une traite.
+#[test]
+fn a_mispredicted_parry_is_corrected_by_the_rollback() {
+    let press: &Script = &[(5, parry())];
+    let turn_left: &Script = &[(5, parry()), (6, go(L))];
+    let turn_right: &Script = &[(5, parry()), (6, go(R))];
+    // Name, facing of slot 1 at the start, one script whose contact is parried, one whose
+    // contact touches, last step they share.
+    let cases = [
+        ("press", Facing::Left, press, &[] as &Script, 4),
+        ("facing it late", Facing::Right, turn_left, press, 5),
+        ("turning its back", Facing::Left, press, turn_right, 5),
+    ];
+    for (name, facing, parried, touched, shared) in cases {
+        let mut start = duel(2, 22);
+        start.place(1, at(50, 0));
+        start.players[1].body.facing = facing;
+        for (real, wrong, parries) in [(parried, touched, true), (touched, parried, false)] {
+            // `straight[k]`: the state at the end of step k, played in one go.
+            let mut game = start.clone();
+            let mut straight = vec![game.clone()];
+            for _ in 1..=60 {
+                scripted(&mut game, real);
+                straight.push(game.clone());
+            }
+            assert_contact_at_7(&straight[7], parries, name);
+            for saved_at in 0..=shared {
+                for wrong_until in [7, 8, 12, 30] {
+                    let mut game = start.clone();
+                    for _ in 1..=saved_at {
+                        scripted(&mut game, real);
+                    }
+                    let saved = game.clone();
+                    while game.step() < wrong_until {
+                        scripted(&mut game, wrong);
+                    }
+                    assert_contact_at_7(&game, !parries, name);
+                    game.clone_from(&saved);
+                    assert_eq!(game.step(), saved_at);
+                    for expected in &straight[saved_at as usize + 1..] {
+                        scripted(&mut game, real);
+                        assert_eq!(game, *expected, "{name} {parries} {saved_at} {wrong_until}");
+                        assert_eq!(game.checksum(), expected.checksum());
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Copie prise entre la parade (pas 7) et la chute de l'attaquant paré, 179, 180 ou 181 pas après :
+// une branche mal prédite où il saute (il n'est pas éliminé au bon pas), puis l'état rechargé et
+// les vraies entrées : même élimination, même poussée du parant (aucune à 181), mêmes sommes.
+// Rien n'est posé à la main après la copie : l'attaquant tombe de lui-même.
+#[test]
+fn the_push_of_a_parry_survives_a_rollback_before_the_fall() {
+    for (after, pushes) in [(179u32, 1), (180, 1), (181, 0)] {
+        let out = 7 + after;
+        // The height, beside the platform, from which the attacker is eliminated at step `out`.
+        let start = (0..400)
+            .map(|k| {
+                let mut game = exchange(4, 1, 5, Facing::Left);
+                game.place(0, at(-900, -10 * k));
+                game
+            })
+            .find(|start| {
+                let mut game = start.clone();
+                idle_until(&mut game, out + 1);
+                view(&game, 0).eliminated_at == out
+            })
+            .expect("a height");
+        assert_eq!(view(&start, 0).hit_by, 0b10);
+        let mut game = start.clone();
+        let mut straight = vec![game.clone()];
+        while game.step() < out + 20 {
+            play(&mut game, &[]);
+            straight.push(game.clone());
+        }
+        assert_eq!(view(&game, 1).pushes, pushes, "{after}");
+        let at_step = |step: u32| &straight[(step - 7) as usize];
+        for saved_at in [7, 8, 25, 100, out - 1] {
+            let saved = at_step(saved_at).clone();
+            let mut game = saved.clone();
+            let jump = with_jump(N, PRESS);
+            while game.step() < out {
+                play(&mut game, &[(0, jump)]);
+            }
+            assert_eq!(view(&game, 0).eliminated_at, 0, "{after} {saved_at}");
+            assert_eq!(view(&game, 1).pushes, 0);
+            game.clone_from(&saved);
+            for step in saved_at + 1..=out + 20 {
+                play(&mut game, &[]);
+                assert_eq!(game, *at_step(step), "{after} {saved_at} {step}");
+                assert_eq!(game.checksum(), at_step(step).checksum());
+            }
+            assert_eq!(view(&game, 0).eliminated_at, out);
+            assert_eq!(view(&game, 1).pushes, pushes, "{after} {saved_at}");
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Joueur éliminé pendant sa parade : tout s'arrête avec lui. Sa parade reste figée (ni parade
 // ratée, ni renvoi), ses entrées sont ignorées, un coup sur lui n'a aucun effet.
@@ -685,7 +889,8 @@ fn a_player_eliminated_during_its_parry_stops_there() {
 // ---------------------------------------------------------------------------------------------
 // Critère 20 avec la parade : parties tirées où ont lieu des parades réussies et ratées ;
 // déterminisme long, et reprise depuis une copie prise juste avant la première parade réussie et
-// une autre prise à la fin de son pas. Après chaque copie, une parade réussie au moins.
+// une autre prise à la fin de son pas. Après chaque copie, une parade réussie au moins, et le
+// début d'une parade ratée au moins.
 
 /// Inputs drawn as in the drawn runs, with more strikes and more parries, players turned towards
 /// the middle now and then; recorded for each step.
@@ -719,13 +924,14 @@ fn record_parries(players: usize, seed: u64, steps: u32) -> Vec<Vec<StepInput>> 
 }
 
 /// A drawn run: its inputs, the state at the end of each step (`states[k]` after step k), the
-/// steps of its successful parries (one per parrying player) and the count of missed parries.
+/// steps of its successful parries (one per parrying player) and the first steps of its missed
+/// parries.
 struct ParryRun {
     seed: u64,
     inputs: Vec<Vec<StepInput>>,
     states: Vec<LastStand>,
     parries: Vec<u32>,
-    missed: u32,
+    missed: Vec<u32>,
 }
 
 fn drawn_parries(players: usize, seed: u64) -> ParryRun {
@@ -736,7 +942,7 @@ fn drawn_parries(players: usize, seed: u64) -> ParryRun {
         inputs: Vec::new(),
         states: vec![game.clone()],
         parries: Vec::new(),
-        missed: 0,
+        missed: Vec::new(),
     };
     for i in &inputs {
         game.advance(i);
@@ -747,7 +953,7 @@ fn drawn_parries(players: usize, seed: u64) -> ParryRun {
                 run.parries.push(step);
             }
             if v.action == ContenderAction::ParryMissed && v.action_since == step {
-                run.missed += 1;
+                run.missed.push(step);
             }
         }
         run.states.push(game.clone());
@@ -769,12 +975,12 @@ fn replay_sums(game: &mut LastStand, inputs: &[Vec<StepInput>]) -> Vec<u64> {
 #[test]
 fn parries_replay_the_same_from_copies_around_a_parry() {
     for players in [2, 3, 5, 8] {
-        // The first seed whose run has missed parries and two successful ones at two different
-        // steps, the first one after step 1.
+        // The first seed whose run has two successful parries at two different steps, the first
+        // one after step 1, and a missed parry that starts after the first successful one.
         let run = (1..120)
             .map(|seed| drawn_parries(players, seed))
             .find(|run| {
-                run.missed > 0
+                run.missed.last() > run.parries.first()
                     && run.parries.first().is_some_and(|&p| p >= 2)
                     && run.parries.last() > run.parries.first()
             })
@@ -789,9 +995,10 @@ fn parries_replay_the_same_from_copies_around_a_parry() {
         let end = states.last().unwrap().clone();
         let first = parries[0];
         std::println!(
-            "{players} players, seed {seed}: {} successful parries (first at {first}), {missed} \
+            "{players} players, seed {seed}: {} successful parries (first at {first}), {} \
              missed, over at {}",
             parries.len(),
+            missed.len(),
             end.round_view().over_at
         );
 
@@ -805,6 +1012,10 @@ fn parries_replay_the_same_from_copies_around_a_parry() {
             assert!(
                 parries.iter().any(|&p| p > copy_step),
                 "{players} players, copy at {copy_step}: a successful parry after it"
+            );
+            assert!(
+                missed.iter().any(|&m| m > copy_step),
+                "{players} players, copy at {copy_step}: a missed parry starts after it"
             );
             let mut resumed = copy.clone();
             let tail = replay_sums(&mut resumed, &inputs[k..]);

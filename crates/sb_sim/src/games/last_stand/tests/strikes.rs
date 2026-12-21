@@ -799,7 +799,7 @@ struct DrawnRun {
     inputs: Vec<Vec<StepInput>>,
     /// `states[k]`: the state at the end of step k.
     states: Vec<LastStand>,
-    /// Step of each hit, one per target.
+    /// Step of each hit, one per target touched by a strike (a parried attacker is not).
     hits: Vec<u32>,
     /// Hits of each strike (normal, up, down), one per attacker.
     kinds: [u32; 3],
@@ -827,9 +827,18 @@ fn drawn_strikes(players: usize, seed: u64) -> DrawnRun {
             if v.hit_at != step {
                 continue;
             }
-            run.hits.push(step);
+            // An author that parried at this step sent a strike back, it struck nobody: a
+            // parrying player has no active strike.
+            let mut touched = false;
             for a in (0..players).filter(|&a| v.hit_by & bit(a) != 0) {
-                run.kinds[game.contender_view(a).strike as usize] += 1;
+                let author = game.contender_view(a);
+                if author.parried_at != step {
+                    run.kinds[author.strike as usize] += 1;
+                    touched = true;
+                }
+            }
+            if touched {
+                run.hits.push(step);
             }
         }
         if total_pushes(&game) > pushes_before && run.first_push.is_none() {

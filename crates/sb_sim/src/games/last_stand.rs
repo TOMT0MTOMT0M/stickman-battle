@@ -187,8 +187,11 @@ const SUDDEN_DEATH_RAISE_STEPS: u32 = 300;
 ///   at most), 648 000 px, about 166 million units;
 /// - strike down: 14 400 px/s, braked at once to the fall cap of 1 500 px/s by the kit.
 ///
-/// A hit replaces the speed and never adds to it: only a chain of more than 160 strikes up at
-/// × 18, each from a player under the target, could lift a body out of an `i32`.
+/// A knockback replaces the speed and never adds to it, sent back by a parry or not (same
+/// magnitude): only a chain of more than 160 knockbacks of the strike up at × 18, each received
+/// near the apex of the previous one, could lift a body out of an `i32`. Each one needs another
+/// player within reach at that height: under the target of a strike up, or above the attacker
+/// whose strike up is parried.
 const SUDDEN_DEATH_MAX_PERMILLE: u32 = 10_000;
 
 /// A strike (criterion 10): 6 steps of preparation, 4 active steps, 12 steps of recovery.
@@ -303,7 +306,10 @@ pub struct ContenderView {
     pub place: u8,
     /// What the player does (criterion 10).
     pub action: ContenderAction,
-    /// Step at which the action started (the press for `Preparation`).
+    /// Step at which the action started (the press for `Preparation`). After a successful parry,
+    /// it is the first step of `Neutral`, the step after the parry: at the end of the step of
+    /// the parry, it is one more than the current step, as in the Sabre. The display must guard
+    /// `step - action_since` (saturating subtraction).
     pub action_since: u32,
     /// The strike in progress, or the last one: kept until the next press (criterion 11).
     pub strike: Strike,
