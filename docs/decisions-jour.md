@@ -638,3 +638,42 @@ Points que ni la spec 006, ni les ADR 0003, 0005, 0015 et 0019 ne tranchent, cod
 - **Captures** : `godot/tools/capture_last_stand.gd`, images dans `target/captures-last-stand/` (hors de git). À 70 s, un groupe immobile n'a plus que deux survivants (les autres tombent aux rétrécissements) : la capture de la mort subite montre donc 2 joueurs en jeu.
 - **Bouton « LAST STAND LOCAL   (OUTIL DE DEV) »** (demande de Tom, commit séparé) : sous le Sabre local de l'écran de lancement, clé `LAUNCH_LAST_STAND` (marque PROVISOIRE comme celle du Sabre), dans le groupe `Launch.GROUP`, par `_try_launch` et un `SimDisplay` neuf : le bouton ouvre donc toujours le Last Stand (F8 bascule, le bouton jamais). Nombre de joueurs : `Launch.last_stand_players()` (`--last-stand-players=<n>`, 8 par défaut), partagé avec F8 ; un refus du pont s'affiche comme les autres refus du menu. **Non lancé** : tout ce commit est écrit sans avoir tourné dans Godot (Tom jouait sur ce PC) ; tests complétés : `menu_launch_test.gd`, `menu_return_test.gd`.
 - **Corrections de relecture (non lancées dans Godot)** : le classement de fin tient au-dessus des têtes (titre à y = 230, 8 lignes de 26 pt tous les 32 px de 285 à 509, calculé) ; tests écrits pour les retours de cadre et de zoom (menu : Last Stand puis bac à sable, Sabre, Last Stand ; F4 depuis le Last Stand ; F6 d'un replay de bac à sable depuis le Last Stand et l'inverse), les sons communs après une élimination, et la boucle de `main.gd` à 2, 3 et 5 joueurs ; test de l'hôte aux pas 599, 600 et 601 ; `guide-de-style.md` ligne 135 alignée sur la spec (mort subite en haut à la place du temps), question posée à Hugo.
+
+## 21 décembre 2026 : Last Stand, tâches 21, 23 et 24 (match à 8 sous rollback, mesures, soirée), points codés au plus simple (H)
+
+Une manche entière de Last Stand tient sous rollback à 3, 5 et 8 joueurs, en mémoire, avec les réglages de l'ADR 0010. Aucun défaut trouvé dans les règles, le rollback ni les replays. Rien n'a été joué entre deux machines.
+
+**Mesures de Last Stand à 8** (release, 3 600 pas ; remplacent celles du bac à sable du 19 décembre) :
+
+| Mesure | Bon | Moyen | Mauvais | Limite |
+|---|---|---|---|---|
+| Fenêtre pleine, pire machine, médiane de 20 tirages du réseau (min à max) | 0,01 % (0 à 0,05) | 0,6 % (0,4 à 1,5) | 14 % (13,9 à 16,2) | 1 %, 5 %, aucune |
+| La même, tirage du test, 12 exécutions | 0 % | 0,47 % | 14,5 % (14,3 à 14,6) | 1 %, 5 %, aucune |
+| Pas rejoués par seconde, moyenne des 8 (pire machine) | 44 (95) | 140 (192) | 239 (245) | aucune |
+| Profondeur maximale de rollback | 6 | 7 | 7 | 8 (fenêtre) |
+| Plus longue attente, au rythme réel | 0 | 0,2 s | 0,6 s | aucune |
+| Débit envoyé, pire machine, au rythme réel, sans en-têtes | 44 ko/s | 51 ko/s | 58 ko/s | 65,5 ko/s (64 Kio/s) |
+
+| Coût à 8, médiane de 30 exécutions (min à max) | Release | Limite |
+|---|---|---|
+| Rollback complet : 1 chargement, 8 sauvegardes, 9 pas | 12,8 µs (12,3 à 18,7) | 2 ms |
+| Image sans rollback | 1,7 µs (1,5 à 2,3) | 2 ms |
+
+Mesures dérangées : d'autres compilations tournaient sur le PC (charge de 30 à 100 %). Les durées sont donc plutôt gonflées ; les comptes ne dépendent presque pas de la charge.
+
+**À savoir** : avec les en-têtes UDP (calcul, environ 940 messages par seconde), les trois profils passent les 64 Kio/s (environ 69, 75 et 82 Kio/s). La limite se juge aujourd'hui sans en-têtes (T5).
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Entrées des manches de test | Un pilote qui lit la partie et vise à atteindre la mort subite avec au moins 2 survivants, un seul fichier pour trois crates (`crates/sb_sim/tests/last_stand/round.rs`) | Entrées tirées sans regarder la partie : tout le monde tombe avant 20 s |
+| `FROZEN_LAST_STAND_RUN` | 4 manches entières (2, 3, 5 et 8 joueurs), plus 60 pas après la fin ; la manche à 8 est aussi `last_stand.sbr` | Une seule manche à 8 |
+| Taille de `last_stand.sbr` | 82 Ko (le pilote change souvent de touche) ; les deux tests qui abîment un fichier octet par octet gardent les trois petits fichiers | Un pilote plus calme, un fichier plus petit |
+| « Un rollback a traversé un événement » | Il charge un état d'avant, rejoue le pas et y revoit l'événement de la manche confirmée. Pour les coups, la charge, la parade et la projection, le test exige aussi au moins un premier passage faux, corrigé | Compter seulement les pas rejoués |
+| Maillages joués | 3 à 3 joueurs, 2 à 5, 1 à 8 : un seul maillage à 3 joueurs ne rejoue la fin de manche qu'une à quatre fois | Un seul maillage, test moins sûr |
+| Conducteur des tests de groupe | Quand tout attend la relance de GGRS (200 ms), il dort une image par tour au lieu de 1 ms : l'attente compte 12 appels comme en jeu, au lieu de 200. Limites inchangées | Garder 1 ms : 2 tirages sur 12 du profil « moyen » dépassaient 5 % pour cette seule raison |
+| Mesure au rythme réel | Test ignoré par défaut (plus d'une minute), à lancer à la main avant la soirée | Le lancer en CI |
+| Limite de 2 ms | Sur la médiane, en release seulement ; 10e et 90e centiles affichés | Limite sur le 90e centile : instable en CI |
+| Soirée à 8 (`docs/playtests/soiree-8-last-stand.md`) | Valable avec au moins 3 parties comptées, les 8 relevés et 8 réponses écrites ; ordre des réglages à essayer avant le plan B ; question sur le lag posée en dernier | À fixer par Tom et Hugo |
+| Lecture des relevés | `scripts/dev/playtest-reports.sh`, un tableau de G1 à G6 | Lire les fichiers à la main |
+
+**Bloque la soirée** : `--room` lance encore le bac à sable. Last Stand en ligne n'est pas branché dans le pont (`room_header`, `crates/sb_godot/src/room.rs`).

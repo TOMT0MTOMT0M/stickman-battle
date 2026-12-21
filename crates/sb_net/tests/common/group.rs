@@ -28,6 +28,9 @@ use sb_sim::{MiniGame, StepInput};
 
 use super::duel::{Logged, Network, Side, SideStats, in_game, record_players};
 
+/// One frame of the game, 1/60 s.
+const FRAME: Duration = Duration::from_nanos(16_666_667);
+
 /// Identifiers of the machines of a group of 8, sorted: slot `i` is `GROUP_IDS[i]`. Spread like
 /// Steam identifiers, not consecutive.
 pub const GROUP_IDS: [PeerId; 8] = [
@@ -216,14 +219,15 @@ impl<G: MiniGame + 'static, N: Network> Group<G, N> {
 
     /// Tours until every side has simulated `target` steps. When a tour simulates nothing and
     /// nothing is on its way, GGRS waits for its resend timer (200 ms of real time): the loop
-    /// then sleeps 1 ms per tour. Panics after `deadline` of real time.
+    /// then sleeps one frame per tour, so that this wait lasts as many calls as in the game (a
+    /// dozen), where a shorter sleep would count it as up to 200 blocked calls. Panics after `deadline` of real time.
     pub fn play_until(&mut self, target: u32, deadline: Duration) {
         let start = Instant::now();
         let mut tour = 0;
         while self.sides.iter().any(|side| side.step() < target) {
             let progress = self.tour(target);
             if !progress && self.mesh.in_flight() == 0 {
-                std::thread::sleep(Duration::from_millis(1));
+                std::thread::sleep(FRAME);
             }
             assert!(
                 start.elapsed() < deadline,

@@ -1,7 +1,9 @@
-//! Mesures du lag à 8 joueurs (spec 006, critère 24 ; tâche 23), **sur le bac à sable** : le Roi
-//! de la plateforme n'existe pas encore (ses règles attendent Hugo). Ces chiffres ne valent pas
-//! pour le Roi : son état, ses entrées et son coût par pas seront autres. À refaire sur le Roi
-//! quand il existera.
+//! Mesures du lag à 8 joueurs (spec 006, critères 24 et 28 ; tâche 23), sur **Last Stand** avec les
+//! règles finales, et sur le bac à sable, mesuré avant lui et gardé pour comparer.
+//!
+//! Last Stand joue les 3 600 premiers pas d'une manche du pilote (`common/last_stand.rs`). Ce
+//! pilote change ses touches plus souvent qu'un joueur, et les éliminés continuent d'appuyer : la
+//! part de prédictions fausses, donc de pas rejoués, est plutôt majorée.
 //!
 //! Trois profils de réseau sur le maillage en mémoire (`MemoryMesh`), le même sur les 56 liens
 //! dirigés une fois les 8 bouts synchronisés. Le retard est compté en tours : un tour est un
@@ -13,7 +15,7 @@
 //! - « mauvais » : 6 tours (117 ms), gigue 3, perte 5 %.
 //!
 //! Réglages de l'ADR 0010 (délai d'entrée de 2 images, 8 images de prédiction), 3 600 pas
-//! d'entrées tirées (une minute de jeu), conduite de `common/group.rs`. La poignée de main se
+//! (une minute de jeu), conduite de `common/group.rs`. La poignée de main se
 //! fait avec le retard et la gigue du profil, sans perte (comme `group_session.rs` : pendant la
 //! poignée de main, une demande perdue n'est relancée qu'après 200 ms d'horloge réelle).
 //!
@@ -37,26 +39,34 @@
 //! de qualité, relances après 200 ms) sur l'horloge réelle : la suite des envois, donc celle des
 //! pertes tirées, peut changer un peu d'une exécution à l'autre, et les chiffres avec elle.
 //!
-//! Biais connu de la fenêtre pleine : quand toutes les fenêtres sont pleines et que rien n'est en
-//! route (des pertes au mauvais moment), seule la relance de GGRS après 200 ms d'horloge réelle
-//! débloque la partie ; `Group::play_until` dort alors 1 ms par tour. Une telle attente compte
-//! environ 200 appels bloqués ici, contre une douzaine à 60 images par seconde sur une vraie
-//! machine. La part de fenêtre pleine du profil « mauvais » est donc surestimée ; celle des
-//! profils « bon » et « moyen » n'a pas eu de telle attente aux essais (plus longue attente de
-//! quelques appels).
+//! Attente et horloge réelle : quand toutes les fenêtres sont pleines et que rien n'est en route
+//! (des pertes au mauvais moment), seule la relance de GGRS après 200 ms d'horloge réelle débloque
+//! la partie. `Group::play_until` dort alors une image par tour : l'attente compte une douzaine
+//! d'appels, comme en jeu. Jusqu'au 21 décembre 2026 il dormait 1 ms, et la même attente comptait
+//! environ 200 appels : la part de fenêtre pleine était surestimée (« mauvais » : 17 % au lieu de
+//! 14 %) et un seul blocage aurait suffi à faire passer « moyen » au-dessus de sa limite.
+//!
+//! `last_stand_paced_at_60_frames_per_second` contrôle ce conducteur : il joue les trois profils au
+//! rythme réel, un tour toutes les 1/60 s. Il dure plus d'une minute : ignoré par défaut, à lancer à
+//! la main avec `cargo test --release -p sb_net --test group_measures -- --ignored --nocapture`.
 
 mod common;
 
 use common::group::Group;
+use common::last_stand::whole_round;
 use common::sync::{delayed, straight_sums};
 use common::{DRAWN_SEED, DRAWN_STEPS, drawn_inputs};
 use sb_net::transport::memory::LinkSettings;
 use sb_net::{FPS, INPUT_DELAY, MAX_PREDICTION, SessionCounters};
 use sb_replay::GameSetup;
-use sb_sim::{ArenaId, MAX_PLAYERS, Sandbox};
-use std::time::Duration;
+use sb_sim::{ArenaId, LastStand, MAX_PLAYERS, MiniGame, Sandbox, StepInput};
+use std::time::{Duration, Instant};
 
-/// Seed of the sandbox. These measures are on the sandbox, not on the King of the platform.
+/// Seeds of Last Stand and of its pilot: a round longer than the steps measured.
+const LAST_STAND_SEED: u64 = 0x5eed_0621;
+const PILOT_SEED: u64 = 8;
+
+/// Seed of the sandbox.
 const SANDBOX_SEED: u64 = 0x5eed_0023;
 
 /// Arena of the sandbox measured.
@@ -182,19 +192,79 @@ fn percent(part: u64, whole: u64) -> String {
     format!("{}.{:02} %", hundredths / 100, hundredths % 100)
 }
 
-/// Plays a group of 8 sandboxes on `profile`, checks the confirmed steps, prints the measures
-/// and holds the limits.
-fn measure(profile: &Profile) {
-    let context = format!(
-        "sandbox (not the King), {PLAYERS} players, {}",
-        profile.name
-    );
+/// How the tours follow one another.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pace {
+    /// As fast as the machine allows, but for the waits on the resend timer of GGRS.
+    Free,
+    /// One tour every 1/60 s of real time, as in the game.
+    Real,
+}
+
+/// Plays the group until every side has simulated `TARGET_STEPS` steps, one tour every 1/60 s.
+/// Returns the tours that started more than a frame late, on a machine busy with something else.
+fn play_paced<G: MiniGame + 'static>(group: &mut Group<G>) -> u32 {
+    let frame = Duration::from_secs(1) / u32::try_from(FPS).unwrap();
+    let start = Instant::now();
+    let (mut tour, mut late) = (0, 0);
+    while group.sides.iter().any(|side| side.step() < TARGET_STEPS) {
+        let due = frame * tour;
+        match due.checked_sub(start.elapsed()) {
+            Some(early) => std::thread::sleep(early),
+            None => late += u32::from(start.elapsed() > due + frame),
+        }
+        group.tour(TARGET_STEPS);
+        tour += 1;
+        assert!(start.elapsed() < DEADLINE, "stuck after {tour} tours");
+    }
+    late
+}
+
+/// 8 sandboxes on `profile`, with drawn inputs.
+fn measure_sandbox(profile: &Profile) {
     let inputs = drawn_inputs(DRAWN_SEED, PLAYERS, TARGET_STEPS as usize + 1);
+    let setup = GameSetup::Sandbox { arena: ARENA };
+    let game = Sandbox::new(PLAYERS, SANDBOX_SEED, ARENA);
+    measure(
+        game,
+        ("sandbox", setup, SANDBOX_SEED),
+        inputs,
+        profile,
+        Pace::Free,
+    );
+}
+
+/// 8 players of Last Stand on `profile`, on the first steps of a round of the pilot.
+fn measure_last_stand(profile: &Profile, pace: Pace) {
+    let mut inputs = whole_round(PLAYERS, LAST_STAND_SEED, PILOT_SEED, 0).inputs;
+    assert!(
+        inputs.len() > TARGET_STEPS as usize,
+        "the round is too short"
+    );
+    inputs.truncate(TARGET_STEPS as usize + 1);
+    let game = LastStand::new(PLAYERS, LAST_STAND_SEED);
+    let name = match pace {
+        Pace::Free => "Last Stand",
+        Pace::Real => "Last Stand at 60 frames per second",
+    };
+    let setup = (name, GameSetup::LastStand, LAST_STAND_SEED);
+    measure(game, setup, inputs, profile, pace);
+}
+
+/// Plays a group of 8 on `profile`, checks the confirmed steps, prints the measures and holds the
+/// limits.
+fn measure<G: MiniGame + 'static>(
+    new_game: G,
+    (name, setup, seed): (&str, GameSetup, u64),
+    inputs: Vec<Vec<StepInput>>,
+    profile: &Profile,
+    pace: Pace,
+) {
+    let context = format!("{name}, {PLAYERS} players, {}", profile.name);
     let expected = delayed(&inputs, INPUT_DELAY);
-    let sandbox = || Sandbox::new(PLAYERS, SANDBOX_SEED, ARENA);
-    let sums = straight_sums(&mut sandbox(), &expected);
+    let sums = straight_sums(&mut new_game.clone(), &expected);
     let mut group = Group::new(
-        sandbox(),
+        new_game,
         PLAYERS,
         inputs,
         LinkSettings {
@@ -211,15 +281,16 @@ fn measure(profile: &Profile) {
         .map(|side| side.session.counters())
         .collect();
     group.mesh.set_defaults(profile.link).unwrap();
-    group.play_until(TARGET_STEPS, DEADLINE);
+    match pace {
+        Pace::Free => group.play_until(TARGET_STEPS, DEADLINE),
+        Pace::Real => {
+            let late = play_paced(&mut group);
+            println!("group-measures: {context}: {late} tours more than a frame late");
+        }
+    }
 
-    let common = group.assert_confirmed_steps(
-        GameSetup::Sandbox { arena: ARENA },
-        SANDBOX_SEED,
-        (&expected, &sums),
-        CHECKED_STEPS,
-        &context,
-    );
+    let common =
+        group.assert_confirmed_steps(setup, seed, (&expected, &sums), CHECKED_STEPS, &context);
     let measures: Vec<SideMeasure> = group
         .sides
         .iter()
@@ -309,21 +380,51 @@ fn measure(profile: &Profile) {
     }
 }
 
-// Critère 24, profil « bon », sur le bac à sable (pas le Roi).
+// Critères 24 et 28, profil « bon », sur Last Stand.
 #[test]
-fn sandbox_not_king_eight_players_on_a_good_network() {
-    measure(&GOOD);
+fn last_stand_eight_players_on_a_good_network() {
+    measure_last_stand(&GOOD, Pace::Free);
 }
 
-// Critère 24, profil « moyen », sur le bac à sable (pas le Roi).
+// Critères 24 et 28, profil « moyen », sur Last Stand.
 #[test]
-fn sandbox_not_king_eight_players_on_a_medium_network() {
-    measure(&MEDIUM);
+fn last_stand_eight_players_on_a_medium_network() {
+    measure_last_stand(&MEDIUM, Pace::Free);
 }
 
-// Critère 24, profil « mauvais », sur le bac à sable (pas le Roi) : mesuré, sans limite
-// (ni fenêtre pleine, ni débit).
+// Critère 24, profil « mauvais », sur Last Stand : mesuré, sans limite (ni fenêtre pleine, ni
+// débit).
 #[test]
-fn sandbox_not_king_eight_players_on_a_bad_network() {
-    measure(&BAD);
+fn last_stand_eight_players_on_a_bad_network() {
+    measure_last_stand(&BAD, Pace::Free);
+}
+
+// Critères 24 et 28 au rythme réel, les trois profils en même temps : mêmes limites.
+#[test]
+#[ignore = "one minute of real time: to run by hand for the measures (module doc)"]
+fn last_stand_paced_at_60_frames_per_second() {
+    std::thread::scope(|scope| {
+        for profile in [&GOOD, &MEDIUM, &BAD] {
+            scope.spawn(|| measure_last_stand(profile, Pace::Real));
+        }
+    });
+}
+
+// Critère 24, profil « bon », sur le bac à sable.
+#[test]
+fn sandbox_eight_players_on_a_good_network() {
+    measure_sandbox(&GOOD);
+}
+
+// Critère 24, profil « moyen », sur le bac à sable.
+#[test]
+fn sandbox_eight_players_on_a_medium_network() {
+    measure_sandbox(&MEDIUM);
+}
+
+// Critère 24, profil « mauvais », sur le bac à sable : mesuré, sans limite (ni fenêtre pleine, ni
+// débit).
+#[test]
+fn sandbox_eight_players_on_a_bad_network() {
+    measure_sandbox(&BAD);
 }
