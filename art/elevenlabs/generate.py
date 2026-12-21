@@ -49,13 +49,14 @@ TTS_API = "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3
 SFX_MODEL = "eleven_text_to_sound_v2"
 TTS_MODEL = "eleven_multilingual_v2"
 CREDITS_PER_SECOND = 40
-# Source saturée : décodée au-delà de la pleine échelle, plus de 5 % des échantillons actifs à moins
-# de 6 dB de la crête, ET entassée contre sa crête (audio.pile_ratio au-dessus de 1). Les seuls
-# débordements du MP3 ne suffisent pas : presque toutes les sources en ont, l'API rend des niveaux
-# au-delà de 0 dBFS qu'on ramène sans perte. Un souffle est dense par nature, sans s'entasser.
+# Source saturée : plus de 5 % des échantillons actifs à moins de 6 dB de la crête ET entassée contre
+# sa crête (audio.pile_ratio au-dessus de 1), que la crête dépasse 0 dBFS ou non. Les débordements du
+# MP3 au-delà de 0 dBFS ne prouvent rien : presque toutes les sources en ont (l'API rend des niveaux
+# au-delà de la pleine échelle, qu'on ramène sans perte en flottants). Un souffle est dense par
+# nature, sans s'entasser.
 SATURATED_DENSITY = 0.05
-# Sons de combat qui montent par nature (souffles, chute) : pas d'exigence d'attaque.
-SLOW_ATTACK = ("coup", "plongeant", "elimination")
+# Souffles de combat (coup, plongeant) : ils montent par nature, pas d'exigence d'attaque.
+SLOW_ATTACK = ("coup", "plongeant")
 # Combat : seuil d'attaque à 18 dB sous la crête (au lieu de 30) ; un frottement qui précède le
 # claquement est coupé, le coup tombe sur le premier échantillon.
 COMBAT_ONSET_DB = 18.0
@@ -180,7 +181,7 @@ def candidates(sid: str) -> list[dict]:
 
 
 def rejected(m: dict, sound: dict, cfg: dict) -> str | None:
-    if m["source_peak"] > 1.0 and m["source_density"] > SATURATED_DENSITY and m["source_pile"] > 1.0:
+    if m["source_density"] > SATURATED_DENSITY and m["source_pile"] > 1.0:
         return "source saturée"
     if m["crest"] < cfg["min_crest"][sound["kind"]]:
         return "trop compressé ou saturé"

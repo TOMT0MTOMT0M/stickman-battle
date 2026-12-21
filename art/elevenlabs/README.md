@@ -32,16 +32,16 @@ Sonie mesurée avec le filtre K de l'EBU R128 : la plus forte sur 100 ms pour un
 
 | Famille | Sonie visée | Plafond de crête vraie | Sens |
 |---|---|---|---|
-| Combat | −13 LUFS (100 ms) | −1 dBTP | décide de la manche, au-dessus de tout |
-| Partie | −16 | −1 | départ, fin, victoire |
-| Annonceur | −15 | −1 | au niveau de la partie |
-| Mouvement | −25 | −3 | présent mais discret |
-| Menus | −27 | −6 | discrets |
-| Musique | −21 LUFS intégrés | −2 | sous les effets |
+| Combat | −13 LUFS (100 ms) | −1 dBTP | décide de la manche, au-dessus de tout ; plafonné par sa crête, jamais sous −19 |
+| Partie | −20 | −1 | départ, fin, victoire |
+| Annonceur | −19 | −1 | au niveau de la partie, sous le combat |
+| Mouvement | −22 | −3 | présent mais discret |
+| Menus | −24 | −6 | discrets |
+| Musique | −26 LUFS intégrés | −2 | sous les effets |
 
 ## Choix (spec 012, critère 5)
 
-Un candidat est écarté si sa source est **saturée** (décodée au-delà de la pleine échelle, plus de 5 % des échantillons actifs à moins de 6 dB de la crête, et entassée contre sa crête : plus d'échantillons entre 0,9 et 1 fois la crête qu'entre 0,8 et 0,9), s'il est **trop compressé** (facteur de crête sous 8 dB), vide, ou si une boucle **claque à la jointure**. Parmi les autres : combat, menus et signaux courts de partie, l'attaque la plus franche (temps pour arriver à −6 dB de la crête ; au combat, plus de 5 ms écarte le candidat, sauf pour les souffles et la chute) puis la dynamique ; boucles, la dynamique puis la jointure ; voix, celle de l'annonceur (`announcer_voice` : Daniel, la même pour toutes les annonces ; Brian traîne en français et en espagnol) ; le reste, la dynamique la plus naturelle. Le détail du choix, son par son, est dans `choix.md`. **Personne n'a encore écouté ces sons** : Tom et Hugo changent un choix à l'oreille avec `out/ecoute.html`.
+Un candidat est écarté si sa source est **saturée** (plus de 5 % des échantillons actifs à moins de 6 dB de la crête, et entassée contre sa crête : plus d'échantillons entre 0,9 et 1 fois la crête qu'entre 0,8 et 0,9 ; les débordements du MP3 au-delà de 0 dBFS ne comptent pas, presque toutes les sources en ont), s'il est **trop compressé** (facteur de crête sous 8 dB), vide, ou si une boucle **claque à la jointure**. Parmi les autres : combat, menus et signaux courts de partie, l'attaque la plus franche (temps pour arriver à −6 dB de la crête ; au combat, plus de 5 ms écarte le candidat, sauf pour les souffles : coup et plongeant) puis la dynamique ; boucles, la dynamique puis la jointure ; voix, celle de l'annonceur (`announcer_voice` : Daniel, la même pour toutes les annonces ; Brian traîne en français et en espagnol) ; le reste, la dynamique la plus naturelle. Le détail du choix, son par son, est dans `choix.md`. **Personne n'a encore écouté ces sons** : Tom et Hugo changent un choix à l'oreille avec `out/ecoute.html`.
 
 ## Règles suivies
 

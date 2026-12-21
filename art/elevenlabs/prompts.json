@@ -6,11 +6,11 @@
   },
   "families": {
     "combat":    {"lufs": -13, "ceiling": -1.0, "_doc": "ce qui décide de la manche, au-dessus de tout"},
-    "partie":    {"lufs": -16, "ceiling": -1.0, "_doc": "départ, fin, victoire"},
-    "annonceur": {"lufs": -15, "ceiling": -1.0, "_doc": "voix, au niveau de la partie"},
-    "mouvement": {"lufs": -25, "ceiling": -3.0, "_doc": "présent mais discret (GDD, paquet 37)"},
-    "menus":     {"lufs": -27, "ceiling": -6.0, "_doc": "discrets"},
-    "musique":   {"lufs": -21, "ceiling": -2.0, "_doc": "sonie intégrée, sous les effets"}
+    "partie":    {"lufs": -20, "ceiling": -1.0, "_doc": "départ, fin, victoire"},
+    "annonceur": {"lufs": -19, "ceiling": -1.0, "_doc": "voix, au niveau de la partie"},
+    "mouvement": {"lufs": -22, "ceiling": -3.0, "_doc": "présent mais discret (GDD, paquet 37)"},
+    "menus":     {"lufs": -24, "ceiling": -6.0, "_doc": "discrets"},
+    "musique":   {"lufs": -26, "ceiling": -2.0, "_doc": "sonie intégrée, sous les effets"}
   },
   "min_crest": {"sfx": 8.0, "voice": 8.0, "music": 8.0},
   "_announcer_voice": "Indice dans voices de la voix de l'annonceur, la même pour toutes les annonces. Daniel : Brian traîne en français et en espagnol (1,5 à 2,5 s pour « Prêts ? », contre 0,3 à 0,6 s).",

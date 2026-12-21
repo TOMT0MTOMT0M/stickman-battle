@@ -44,8 +44,21 @@ class GameSounds(unittest.TestCase):
                 self.assertLessEqual(m["true_peak"], fam["ceiling"] + 0.3)
                 loud = m["lufs_i"] if s["kind"] == "music" else m["lufs_100ms"]
                 self.assertLessEqual(loud, fam["lufs"] + 0.7)
-                self.assertGreaterEqual(loud, fam["lufs"] - 14)
+                self.assertGreaterEqual(loud, fam["lufs"] - 6)
                 self.assertGreaterEqual(m["crest"], CFG["min_crest"][s["kind"]] - 0.5)
+
+    def test_combat_stays_above_the_match_and_the_announcer_and_music_below_the_effects(self):
+        """Hiérarchie (critère 3) : chaque son de combat, même plafonné par sa crête, est au moins
+        aussi fort que la cible de la partie et de l'annonceur ; la musique (sonie intégrée) est
+        sous la cible la plus basse des effets."""
+        fams = CFG["families"]
+        floor = max(fams["partie"]["lufs"], fams["annonceur"]["lufs"])
+        for s, p in files():
+            if s["family"] == "combat":
+                with self.subTest(p.name):
+                    self.assertGreaterEqual(audio.measure(audio.decode(p, 1))["lufs_100ms"], floor)
+        lowest_effect = min(f["lufs"] for k, f in fams.items() if k != "musique")
+        self.assertLess(fams["musique"]["lufs"], lowest_effect)
 
     def test_combat_sounds_hit_on_the_first_milliseconds(self):
         for s, p in files():
