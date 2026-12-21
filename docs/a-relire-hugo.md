@@ -134,3 +134,7 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 131 | 21 décembre 2026 | **règles** (Last Stand, coup chargé) | Spec 006 tâche 15 : charge de ×1 à ×1,8 en 0,6 s, mi-vitesse au sol et en l'air, coup au relâchement seulement. Questions 5 à 7 du PDF. |
 | 132 | 21 décembre 2026 | replays (Last Stand) | Spec 006 tâche 16 : les parties de Last Stand s'enregistrent et se rejouent, de 2 à 8 joueurs. |
 | 133 | 21 décembre 2026 | affichage (Last Stand) | Spec 006 tâche 17 : Last Stand jouable à l'écran en local (touche F8 ou menu), huit couleurs, temps, mort subite et classement. Les poses propres au jeu manquent encore. Questions 13 et 15 du PDF. |
+| 134 | 21 décembre 2026 | menus (options) | Spec 008 : options Son et Image enregistrées, F11 pour le plein écran. |
+| 135 | 21 décembre 2026 | décision (ADR 0020) | Réglages et remappage des touches. Accepté par Tom pour les touches ; couleurs et traits épais encore ouverts. Questions H1 à H6. |
+| 136 | 21 décembre 2026 | docs | Ajout des PR 115 à 133 à cette liste. |
+| 138 | 21 décembre 2026 | menus (menu Échap) | Spec 008 : pause hors ligne, partie qui continue en ligne, confirmation avant de quitter. |
