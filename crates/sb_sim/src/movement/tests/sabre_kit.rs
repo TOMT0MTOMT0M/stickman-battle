@@ -18,7 +18,17 @@ use crate::sandbox::move_player;
 
 const SABRE: ArenaId = ArenaId::Sabre;
 /// Dash cooldown of the sabre duel, 1 s (ADR 0009 point 3).
-const SABRE_TUNING: KitTuning = KitTuning { dash_cooldown: 60 };
+const SABRE_TUNING: KitTuning = KitTuning {
+    dash_cooldown: 60,
+    ..SHEET_TUNING
+};
+/// The sheet values written out field by field, so that a change of `SHEET_TUNING` shows.
+const SHEET_VALUES: KitTuning = KitTuning {
+    dash_cooldown: 90,
+    run_speed_percent: 100,
+    bunnyhop: true,
+    ceiling_hang: true,
+};
 /// Feet of a standing player whose head touches the underside of the ceiling of the sabre
 /// arena (y = 16 px).
 const CEILING_FEET: i32 = 16 * PX + BODY_HEIGHT;
@@ -69,7 +79,7 @@ fn dash_towards(h: Horizontal) -> StepInput {
 #[test]
 fn the_sheet_tuning_keeps_the_values_of_the_sheets() {
     assert_eq!(DASH_COOLDOWN_STEPS, 90);
-    assert_eq!(SHEET_TUNING, KitTuning { dash_cooldown: 90 });
+    assert_eq!(SHEET_TUNING, SHEET_VALUES);
 }
 
 // Critère 1 : la recharge vient du réglage. Dash au pas 300 ; avec 60, appui refusé au pas
@@ -138,7 +148,7 @@ fn drawn_kit_run(seed: u64, tuning: KitTuning, steps: u32) -> Vec<PlayerState> {
 #[test]
 fn the_sandbox_plays_the_sheet_tuning() {
     let steps = 3600;
-    let rec = drawn_kit_run(11, KitTuning { dash_cooldown: 90 }, steps);
+    let rec = drawn_kit_run(11, SHEET_VALUES, steps);
     let mut rng = Rng::from_seed(11);
     let mut game = Sandbox::new(1, 0, SABRE);
     let mut last = StepInput::default();
