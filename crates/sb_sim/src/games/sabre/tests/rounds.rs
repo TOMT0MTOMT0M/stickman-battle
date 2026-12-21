@@ -347,9 +347,9 @@ fn the_match_goes_to_the_first_to_3_rounds() {
 // ---------------------------------------------------------------------------------------------
 // Spec 005, critère 18 et cas limites « touche en mort subite ou dernière touche d'une manche » :
 // la manche finit comme avant, sans invincibilité ; la manche suivante part des places de départ,
-// avec le neutre de 24 pas, et personne n'est invincible, pas même l'attaquant qui l'était encore
-// (H : son reste d'invincibilité disparaît avec la manche). Touche au pas 100 portée par un
-// attaquant invincible (elle compte) : arrêt sur image aux pas 101 à 104, manche comptée et
+// avec le neutre de 24 pas, et personne n'est invincible. Touche au pas 100 portée par un
+// attaquant qui était invincible (elle compte ; son attaque a mis fin à son invincibilité, spec
+// 009 critère 3, cas limite de la spec 005) : arrêt sur image aux pas 101 à 104, manche comptée et
 // replacement au pas 105, neutre aux pas 105 à 128, combat au pas 129 ; le match fini (`Over` au
 // pas 105) ne laisse personne invincible non plus.
 #[test]
@@ -373,7 +373,11 @@ fn a_new_round_starts_at_the_starts_with_no_invincibility() {
                 100,
                 "{case:?}: the touch counts"
             );
-            assert_eq!(game.fighter_view(a).invincible_left, 30, "{case:?}");
+            assert_eq!(
+                game.fighter_view(a).invincible_left,
+                0,
+                "{case:?}: it attacked"
+            );
             assert_eq!(game.fighter_view(d).invincible_left, 0, "{case:?}");
             pause(&mut game, 101, 105);
             let m = game.match_view();
@@ -617,9 +621,12 @@ fn a_tie_on_the_clock_starts_the_sudden_death() {
         game.advance(&[idle(); 2]);
         let sudden = mv(MatchPhase::Fighting, 25, 1, 0, true, 255);
         assert_eq!(game.match_view(), sudden);
-        // The fight goes on: the inputs move the fighters; the clock stays at 0.
+        // The fight goes on: the inputs move the fighters; the clock stays at 0. Each one goes
+        // towards the middle: since spec 009, task 2, the walls 400 px apart pushed both against
+        // them.
         let before = game.clone();
-        game.advance(&pair(a, go(R, Vertical::None), idle()));
+        let inwards = if a == 0 { R } else { L };
+        game.advance(&pair(a, go(inwards, Vertical::None), idle()));
         assert_eq!(game.match_view(), sudden);
         assert_ne!(body(&game, a).pos, body(&before, a).pos);
         idle_until(&mut game, 3000);

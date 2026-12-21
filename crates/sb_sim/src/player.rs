@@ -111,6 +111,16 @@ pub struct PlayerState {
     pub(crate) low_box: bool,
     /// Steps of the slide during which its speed is still kept, 30 at the start, 0 = braking.
     pub(crate) slide_left: u8,
+    /// The slide in progress is a real one (answer 93 of Hugo, spec 009 criterion 6): it did not
+    /// start from Down held without a break since the step of the last landing (or before), so
+    /// it was started while running, and is not the slide taken again at the landing of a jump
+    /// with Down held. Only a jump from a real slide gets the + 15 % of the slide jump. Decided at
+    /// the start of the slide from `down_since_landing`; false out of a slide.
+    pub(crate) real_slide: bool,
+    /// Down has been held at every step since the step of the last landing, that one included
+    /// (spec 009 criterion 6): set at the end of a step that lands to "Down held at this step",
+    /// then false at the end of the first step without Down. False at a spawn.
+    pub(crate) down_since_landing: bool,
     /// Slide cooldown (criterion 19): 24 at the end of a slide, lowered by 1 at the end of each
     /// step, this one included; a new slide needs 0.
     pub(crate) slide_cooldown: u8,
@@ -177,6 +187,8 @@ impl PlayerState {
             sliding: false,
             low_box: false,
             slide_left: 0,
+            real_slide: false,
+            down_since_landing: false,
             slide_cooldown: 0,
             wall_jump_left: 0,
             hanging: false,
@@ -271,6 +283,8 @@ impl PlayerState {
             sliding,
             low_box,
             slide_left,
+            real_slide,
+            down_since_landing,
             slide_cooldown,
             wall_jump_left,
             hanging,
@@ -301,6 +315,8 @@ impl PlayerState {
         sum.write_bool(*sliding);
         sum.write_bool(*low_box);
         sum.write_u8(*slide_left);
+        sum.write_bool(*real_slide);
+        sum.write_bool(*down_since_landing);
         sum.write_u8(*slide_cooldown);
         sum.write_u8(*wall_jump_left);
         sum.write_bool(*hanging);

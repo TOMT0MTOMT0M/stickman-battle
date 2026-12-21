@@ -456,7 +456,8 @@ fn track_start(s: i32) -> Sandbox {
 
 // Chaîne de 4 sauts de glissade sur la piste, Bas et la direction tenus du début à la fin :
 // `Slide` à chaque pas, des glissades au sol, des sauts, des vols et des atterrissages. Vitesses
-// de départ 621, 714, 821 puis 864 px/s, comme avant la règle (« Effets à connaître »).
+// de départ 621 (+ 15 %, vraie glissade), puis 670, 724 et 782 px/s (+ 8 % du bunnyhop : réponse
+// 93 de Hugo, spec 009 tâche 3).
 #[test]
 fn a_chain_of_four_slide_jumps_stays_in_slide_from_start_to_end() {
     for s in [1, -1] {
@@ -467,7 +468,7 @@ fn a_chain_of_four_slide_jumps_stays_in_slide_from_start_to_end() {
             .iter()
             .map(|&t| rec[usize::try_from(t).unwrap()].vel.x.abs() / PX)
             .collect();
-        assert_eq!(speeds, [621, 714, 821, 864], "{s}");
+        assert_eq!(speeds, [621, 670, 724, 782], "{s}");
         for (t, p) in rec.iter().enumerate().skip(1) {
             assert_eq!(p.pose, Pose::Slide, "{s} step {t}: {p:?}");
         }
@@ -604,8 +605,10 @@ fn movement_print(pose_blind: bool) -> (u64, Vec<PlayerState>, [u32; 2]) {
 }
 
 /// Value of `movement_print(false)` computed on `main` at 8d7cba4, before the slide pose in
-/// the air: the movement did not change by a single unit.
-const MOVEMENT_PRINT_BEFORE: u64 = 0xc0ea_19e0_dbd5_6f61;
+/// the air: the movement did not change by a single unit. Computed again for spec 009, task 3,
+/// whose answers 93 (slide jump) and 94 (hang) change the movement on purpose: the slide pose
+/// still never changes it (the blind run below).
+const MOVEMENT_PRINT_BEFORE: u64 = 0xfbd7_f3f1_629a_0917;
 
 // Mouvement strictement inchangé : positions, restes, vitesses, boîte, contacts, compteurs et
 // fenêtres, pas à pas, identiques à ceux calculés sur `main` avant la règle (somme figée), et

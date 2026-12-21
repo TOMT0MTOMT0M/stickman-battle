@@ -146,6 +146,7 @@ Pour Hugo :
     **Réponse de Hugo (20/12)** : (réponse 22) le bot reprend le stickman tout de suite ; vote de pause possible, 60 s au plus ; on n'attend pas un joueur déjà éliminé ; les points gagnés par le bot comptent pour le joueur parti (Hugo) ; arrêter la partie pour tout le monde n'est toléré que dans le prototype.
 3. Que vaut une manche coupée par un départ : annulée, rejouée, ou classée au dernier pas vérifié ? Que faire d'un joueur qui quitte pour annuler une manche qu'il perd ?
     **Réponse de Hugo (20/12)** : (réponse 24) la manche continue avec le bot ; aucune pénalité pour celui qui quitte : « tu quittes tant pis » (Hugo). Ce n'est ni annulée, ni rejouée, ni classée au dernier pas vérifié.
+    **Réponse de Hugo (20/12, 2e série, n° 26)** : s'il reste moins de 2 humains, la manche s'arrête et le dernier humain gagne ; les autres sont classés dans l'ordre de sortie (choix B). Cela complète la réponse 24 : le bot ne tient pas la partie seul. Écrit dans la spec 006 (critère 25, tâche 25).
 4. Un joueur au-dessus de 150 ms compte-t-il dans le jugement « sans lag gênant » ? Est-il seulement averti (Étude game feel, p. 3), ou peut-il être refusé ?
     **Réponse de Hugo (20/12)** : (réponse 25) un joueur à plus de 150 ms n'est pas compté pour juger le lag, et il est seulement averti (pas refusé).
 5. Quand un joueur lague, que préfère le jeu : tout le monde attend (rollback), ou lui seul est corrigé (plan B) ?

@@ -6,7 +6,7 @@
 
 use sb_sim::{
     FighterView, MatchPhase, MatchView, PlayerView, Pose, Rect, STEPS_PER_SECOND, UNITS_PER_PIXEL,
-    Vec2,
+    Vec2, WallsView,
 };
 
 /// Zoom d'affichage de l'ADR 0003 : le stickman de 96 px de simulation mesure 130 px à l'écran.
@@ -66,6 +66,26 @@ pub fn interpolated_pos(view: &PlayerView, alpha: f64) -> Px {
         x: prev.x + (pos.x - prev.x) * alpha,
         y: prev.y + (pos.y - prev.y) * alpha,
     }
+}
+
+/// Solides du Sabre à dessiner (spec 009, critère 5) : ceux du dernier pas (`Sabre::solids` :
+/// mur de gauche, mur de droite, plafond, sol), la face intérieure de chaque mur interpolée entre
+/// le pas précédent et le dernier, comme `interpolated_pos`. Lecture seule de la vue : aucune
+/// règle ici.
+pub fn sabre_solids(solids: &[Rect; 4], walls: &WallsView, alpha: f64) -> [PxRect; 4] {
+    let alpha = alpha.clamp(0.0, 1.0);
+    let lerp = |prev: i32, now: i32| {
+        let (prev, now) = (units_to_px(prev), units_to_px(now));
+        prev + (now - prev) * alpha
+    };
+    let mut out = solids.map(rect_to_px);
+    let left = lerp(walls.prev_left, walls.left);
+    out[0].size.x = left - out[0].pos.x;
+    let right = lerp(walls.prev_right, walls.right);
+    let end = out[1].pos.x + out[1].size.x;
+    out[1].pos.x = right;
+    out[1].size.x = end - right;
+    out
 }
 
 /// Boîte du corps : position interpolée (milieu des pieds), taille du dernier pas.
@@ -268,6 +288,56 @@ mod tests {
     use sb_sim::{ArenaId, BODY_HEIGHT, BODY_WIDTH, Direction, Facing, Pose, SLIDE_HEIGHT};
 
     const NO_OFFSET: Px = Px { x: 0.0, y: 0.0 };
+
+    // Spec 009, critère 5 : les murs du Sabre sont dessinés à leur place du moment, lue dans la
+    // vue des murs à chaque pas, face intérieure interpolée ; plafond et sol ne bougent pas.
+    // Partie jouée sans touche jusqu'à l'avance des murs : au départ, les solides sont ceux de
+    // l'arène ; pendant l'avance, chaque face va de la place du pas précédent à celle du pas.
+    #[test]
+    fn sabre_walls_are_drawn_where_the_view_puts_them() {
+        use sb_sim::{MiniGame, Sabre, StepInput};
+        let mut game = Sabre::new(2, 3);
+        let arena: Vec<PxRect> = ArenaId::Sabre
+            .data()
+            .solids
+            .iter()
+            .map(|r| rect_to_px(*r))
+            .collect();
+        let shown = sabre_solids(&game.solids(), &game.walls_view(), 0.5);
+        assert_eq!(shown.as_slice(), arena.as_slice(), "at the start");
+        while game.walls_view().advance_steps < 300 {
+            game.advance(&[StepInput::default(); 2]);
+        }
+        let w = game.walls_view();
+        assert!(w.prev_left < w.left && w.prev_right > w.right);
+        for (alpha, left, right) in [
+            (0.0, w.prev_left, w.prev_right),
+            (1.0, w.left, w.right),
+            (2.0, w.left, w.right),
+        ] {
+            let shown = sabre_solids(&game.solids(), &w, alpha);
+            assert_eq!(shown[0].pos.x, 0.0);
+            assert_eq!(
+                shown[0].pos.x + shown[0].size.x,
+                units_to_px(left),
+                "{alpha}"
+            );
+            assert_eq!(shown[1].pos.x, units_to_px(right), "{alpha}");
+            assert_eq!(shown[1].pos.x + shown[1].size.x, 1312.0, "{alpha}");
+            assert_eq!(&shown[2..], &arena[2..], "ceiling and floor");
+        }
+        let half = sabre_solids(&game.solids(), &w, 0.5);
+        let mid = (units_to_px(w.prev_left) + units_to_px(w.left)) / 2.0;
+        assert!((half[0].size.x - mid).abs() < 1e-9);
+        // The walls at 400 px: 456 and 856 px.
+        while game.walls_view().advance_steps < 600 {
+            game.advance(&[StepInput::default(); 2]);
+        }
+        game.advance(&[StepInput::default(); 2]);
+        let shown = sabre_solids(&game.solids(), &game.walls_view(), 0.3);
+        assert_eq!(shown[0].size.x, 456.0);
+        assert_eq!(shown[1].pos.x, 856.0);
+    }
 
     fn px(v: i32) -> i32 {
         v * UNITS_PER_PIXEL

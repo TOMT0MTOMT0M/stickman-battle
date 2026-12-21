@@ -2,6 +2,15 @@
 
 Hugo n'est pas disponible jusqu'au lundi 21 décembre 2026. D'ici là, Tom est le seul relecteur. Cette liste se complète à chaque fusion, une ligne par PR. Les PR 12 à 18 ont été fusionnées pendant la nuit du 17 au 18 décembre, sans relecture humaine.
 
+## Comment Hugo relit
+
+Décidé par Hugo le 20 décembre 2026 (2e série de réponses, n° 43 et 44, `docs/questions/2026-12-20-reponses-hugo-serie2.md`) :
+
+- **Il relit seulement ce qui touche aux règles des jeux, pas le code.** Les PR de type « règles » de la liste ci-dessous sont à lui ; les PR de réseau, d'outillage, de tests ou de docs sans règle n'ont pas besoin de sa relecture.
+- **PR 115 à 119 : un résumé en français.** Tom fournit les descriptions de ces PR, Claude en fait un résumé en français (ce qui change pour le joueur, pas le code), et Hugo valide.
+- **La centaine de PR déjà fusionnées** (12 à 114) : on ne regarde que celles qui changent des règles (type « règles » ci-dessous), sans relire le reste.
+- **Fiche du Sabre et guide de style** : Tom les exporte en PDF ; Claude les résume à Hugo en un seul paquet, et Hugo corrige (n° 43).
+
 Les PR marquées « règles » changent le comportement du jeu : ce sont celles à relire en premier. Les choix faits sans source sont dans `docs/decisions-nuit.md`, avec leur alternative.
 
 | PR | Fusionnée le | Type | Ce qu'elle change |

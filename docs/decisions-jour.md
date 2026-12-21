@@ -38,7 +38,7 @@ Tom a demandé d'enchaîner le jalon 3 sans attendre. La fiche du Sabre ne tranc
 | Feinte « + 6 images » | Chaque changement de garde ajoute 6 images au reste de la préparation ; nombre de feintes illimité | La préparation repart ; une feinte par attaque |
 | Niveau du coup | Garde au premier pas actif, gardée 3 pas | Garde relue à chaque pas actif |
 | Zone de coup | 110 px devant le milieu du corps ; moitié haute ou basse de la boîte debout, depuis les pieds de l'attaquant | Autres mesures |
-| Se déplacer pendant une attaque ou après une parade ratée | Libre | Immobile |
+| Se déplacer pendant une attaque ou après une parade ratée (périmé depuis la série 2, n° 7 pour la parade ratée : immobile ; libre pendant l'attaque confirmé, n° 6) | Libre | Immobile |
 | Joueur désarmé | Immobile de lui-même (le kit reçoit l'entrée vide), pour que le contre soit garanti comme le dit la fiche | Libre de bouger, sans dash |
 | « Devant soi » | La zone de coup suit le regard du kit : reculer retourne le joueur | Regard verrouillé sur l'adversaire |
 | Sens des reculs | Bloc : dans le sens où regarde l'attaquant. Choc : chacun à l'opposé de son regard | D'après les positions |
@@ -66,7 +66,7 @@ Tom a demandé d'enchaîner le jalon 3 sans attendre. La fiche du Sabre ne tranc
 | Saut mural au pas suivant un bloc contre un mur | Vaut en l'air et hors dash : au sol le kit donne un saut normal, et pendant un dash le kit refuse le saut mural (règles du kit, non modifiées) | Changer le kit pour le Sabre |
 | Après la fin du match | La simulation ne fait plus qu'avancer son compteur | — |
 | Actions écrites par une parade réussie ou un choc (provisoire) | Écrites dès la résolution du pas de la parade ou du choc, avec `action_since` = pas suivant, leur premier pas (comme `phase_since`) : à la fin du pas 103, l'attaquant paré est déjà `Disarmed` depuis 104 et le défenseur `Neutral` depuis 104. Conséquence d'affichage : les vues montrent le désarmé et la récupération du choc dès le pas de la résolution, une image avant la convention (la touche, elle, garde `action_since` = pas de la touche) | Coup actif et parade gardés jusqu'à la fin du pas 103, changement au pas 104 (un champ de plus dans l'état) |
-| Déplacement pendant la fenêtre de parade (provisoire) | Libre, dash compris, comme pendant la parade ratée : le kit ne reçoit l'entrée vide que pendant le temps mort et le désarmement (ADR 0009) | Immobile pendant la fenêtre, ou sans dash |
+| Déplacement pendant la fenêtre de parade (provisoire) | Libre, dash compris, comme pendant la parade ratée (périmé depuis la série 2, n° 7 : la parade ratée est immobile) : le kit ne reçoit l'entrée vide que pendant le temps mort et le désarmement (ADR 0009) | Immobile pendant la fenêtre, ou sans dash |
 | Parade pendant un dash (provisoire) | Permise : un dash n'est pas un temps mort (comme l'attaque). Pendant le temps mort, la parade n'agit pas (critère 8) : une fenêtre ouverte avant ne pare plus dès que le temps mort commence, le coup touche | La fenêtre pare jusqu'au bout, temps mort compris |
 | Temps mort du défenseur après une parade réussie (provisoire) | Remis à 0, pour que le contre pressé au pas suivant parte toujours (critère 21) | Le temps mort court toujours : contre non garanti après un dash |
 | Désarmé en plein dash (provisoire) | Le dash s'arrête net (compteur et vitesse à 0, sans temps mort après, le désarmement dure plus longtemps) : le désarmé reste à portée du contre. Fait dans le Sabre, sans toucher au kit | Le dash se finit (jusqu'à 8 pas) : le désarmé peut traverser l'adversaire et sortir de portée |
@@ -499,3 +499,14 @@ Branchement des fichiers de `godot/sons/` (`art/elevenlabs/README.md`) sur les �
 ## 20 décembre 2026 : réponses de Hugo aux 104 questions
 
 Hugo a répondu aux 104 questions du PDF du 19 décembre (`docs/questions/2026-12-20-reponses-hugo.md`). Les choix provisoires (H) et (P) de ce journal qu'il a tranchés sont reportés dans les specs 001 à 008, les ADR 0015 à 0018, `docs/questions/2026-12-17-contradictions.md` et `docs/guide-de-style.md`, marqués « (Hugo, 20/12) ». La fiche du Sabre à jour est `docs/fiche-sabre.md`. Ce qui change dans le code déjà écrit (Sabre, kit de mouvement, affichage) est dans la spec 009. Le tableau en fin de `docs/questions/2026-12-20-reponses-hugo.md` dit où chaque réponse est appliquée.
+
+## 20 décembre 2026 : réponses de Hugo aux 44 questions de la 2e série
+
+Hugo a répondu aux 44 questions du PDF « Questions pour Hugo, deuxième série » (`docs/questions/2026-12-20-reponses-hugo-serie2.md`). Règle de Hugo : une question qu'il ne commente pas vaut accord avec la proposition ; ses corrections sont marquées « (Hugo) ». Elles sont reportées dans les specs 001, 003, 004, 005, 006, 007, 008 et 009, les ADR 0015 à 0018, `docs/fiche-sabre.md` et `docs/guide-de-style.md`, marquées « (Hugo, 20/12, série 2, n° N) ». Le tableau en fin du fichier des réponses dit où chaque n° est appliqué.
+
+- **Changements de règle** : mort subite à Last Stand (n° 18, remplace la première place partagée à 70 s) ; parade ratée immobile au Sabre (n° 7) ; lame du plongeant à 58 px (n° 12) ; pas de fantôme « créateur » (n° 32) ; fantômes sans blanc ni doré, record du monde gris avec une couronne (n° 15) ; contour « c'est toi » blanc (n° 17).
+- **Murs du Sabre** (n° 1 et 2) : règles chiffrées écrites dans la spec 009, la tâche 2 n'est plus bloquée.
+- **Choix (P) ou (H) confirmés** : n° 3 à 6, 8, 10, 19 à 26, 28 à 31, 36 à 40.
+- **Budget** (n° 41) : 30 € au plus pour les sons et la musique, ressources gratuites pour l'instant. Les sons provisoires ElevenLabs (plan gratuit, PR 112) restent à régénérer avant Steam.
+- **Relecture** (n° 43 et 44) : Hugo relit seulement les règles des jeux, pas le code ; voir la section « Comment Hugo relit » de `docs/a-relire-hugo.md`.
+- **Trous restants** : écrits comme questions ouvertes dans les specs 006 (mort subite : plafond, cumul avec la charge ; bandes des coups haut et bas ; cadre exact), 007 (gris et couronne, temps du créateur), 008 (couleurs des modes daltoniens, convertisseur de sensibilité, majorité de la revanche) et 009 (murs : poussée d'un joueur, opacité de l'invincibilité).
