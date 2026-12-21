@@ -15,7 +15,7 @@ use crate::collision::detect_surfaces;
 use crate::rng::Rng;
 use crate::sandbox::move_player;
 
-/// Half of the running speed, 270 px/s: the charge of Last Stand (criterion 14).
+/// Half of the running speed, 270 px/s (criterion 14): `run_speed_percent` alone.
 const HALF: i32 = 270 * PX;
 const CHARGE: KitTuning = KitTuning {
     run_speed_percent: 50,
@@ -34,9 +34,21 @@ const NO_AIR_CONTROL: KitTuning = KitTuning {
     air_control: false,
     ..SHEET_TUNING
 };
-/// The kit of Last Stand during a charge: everything cut (spec 006 criteria 3 and 14).
+/// The excess braked in the air, alone (criterion 14).
+const NO_AIR_EXCESS: KitTuning = KitTuning {
+    air_excess_kept: false,
+    ..SHEET_TUNING
+};
+/// The ground slide cut, alone (criterion 14).
+const NO_SLIDE: KitTuning = KitTuning {
+    ground_slide: false,
+    ..SHEET_TUNING
+};
+/// The kit of Last Stand during a charge (spec 006 criteria 3 and 14).
 const LAST_STAND_CHARGE: KitTuning = KitTuning {
     run_speed_percent: 50,
+    air_excess_kept: false,
+    ground_slide: false,
     bunnyhop: false,
     ceiling_hang: false,
     ..SHEET_TUNING
@@ -236,6 +248,109 @@ fn above_half_speed_the_rules_above_540_apply() {
             vx_of(&rec[1..]),
             [103_680, HALF, 34_560, 0, 0].map(|v| s * v)
         );
+    }
+}
+
+// Critère 14 (choix confié par Tom, 21/12) : `air_excess_kept` à faux, la vitesse en l'air freine de
+// 135 px/s par image jusqu'à la vitesse de course du réglage, au-dessus de 864 px/s compris, pas
+// d'un saut compris ; au sol, rien ne change. Les 8 images d'un saut mural freinent aussi,
+// directions ignorées. Une vitesse sous la vitesse de course n'est pas touchée.
+#[test]
+fn the_excess_is_braked_in_the_air() {
+    for s in [1, -1] {
+        let h = towards(s);
+        for (tuning, start, expected) in [
+            (LAST_STAND_CHARGE, 540, [405, 270, 270, 270]),
+            (LAST_STAND_CHARGE, 1000, [865, 730, 595, 460]),
+            (NO_AIR_EXCESS, 600, [540, 540, 540, 540]),
+            (NO_AIR_EXCESS, 1000, [865, 730, 595, 540]),
+        ] {
+            let air = placed(ArenaId::TestTrack, 2000, 300, s * start * PX);
+            let rec = run_tuned(ArenaId::TestTrack, air, tuning, 1, 4, |_| inp(h, NONE));
+            assert_eq!(vx_of(&rec[1..]), expected.map(|v| s * v * PX), "{start}");
+        }
+        for vx in [0, s * RUN_SPEED] {
+            let ground = placed(ArenaId::TestTrack, 2000, FLOOR_TOP_PX, vx);
+            let run = |tuning| {
+                run_tuned(ArenaId::TestTrack, ground.clone(), tuning, 1, 6, |_| {
+                    inp(h, NONE)
+                })
+            };
+            let braked = KitTuning {
+                air_excess_kept: false,
+                ..CHARGE
+            };
+            assert_eq!(run(braked), run(CHARGE), "the ground: nothing changes");
+        }
+        // The step of a jump from the ground counts as the air.
+        let ground = placed(ArenaId::TestTrack, 2000, FLOOR_TOP_PX, s * RUN_SPEED);
+        let rec = run_tuned(ArenaId::TestTrack, ground, LAST_STAND_CHARGE, 1, 2, |t| {
+            inp(h, if t == 1 { TAP } else { NONE })
+        });
+        assert_eq!(vx_of(&rec[1..]), [405 * PX, HALF].map(|v| s * v));
+
+        // The 8 images of a wall jump, the direction held against the speed.
+        for (vx, expected) in [(600, [465, 330, 270, 270]), (200, [200; 4])] {
+            let mut wall_jump = placed(ArenaId::TestTrack, 2000, 300, s * vx * PX);
+            wall_jump.wall_jump_left = WALL_JUMP_STEPS;
+            let rec = run_tuned(
+                ArenaId::TestTrack,
+                wall_jump,
+                LAST_STAND_CHARGE,
+                1,
+                4,
+                |_| inp(towards(-s), NONE),
+            );
+            assert_eq!(vx_of(&rec[1..]), expected.map(|v| s * v * PX), "{vx}");
+        }
+    }
+}
+
+// Critère 14 : `ground_slide` à faux, aucune glissade ne commence, Bas tenu à 540 px/s ; (H) celle
+// qui est en cours finit comme si Bas était relâché : debout, recharge de 24 images. Atterri d'un
+// saut de glissade, Bas tenu, la pose est celle de la course, pas celle d'une glissade à venir.
+#[test]
+fn the_ground_slide_cut() {
+    for s in [1, -1] {
+        let h = towards(s);
+        let start = placed(ArenaId::TestTrack, 2000, FLOOR_TOP_PX, s * RUN_SPEED);
+        let down = |_| with_down(h, NONE);
+        let rec = run_tuned(ArenaId::TestTrack, start.clone(), NO_SLIDE, 1, 40, down);
+        let runs = run_tuned(ArenaId::TestTrack, start.clone(), NO_SLIDE, 1, 40, |_| {
+            inp(h, NONE)
+        });
+        assert!(rec[1..].iter().all(|p| !p.sliding && !p.low_box));
+        assert_eq!(rec[40].pos, runs[40].pos);
+
+        let slides = run_tuned(ArenaId::TestTrack, start.clone(), SHEET_TUNING, 1, 5, down);
+        assert!(slides[5].sliding);
+        let cut = run_tuned(ArenaId::TestTrack, slides[5].clone(), NO_SLIDE, 6, 6, down);
+        let released = run_tuned(
+            ArenaId::TestTrack,
+            slides[5].clone(),
+            SHEET_TUNING,
+            6,
+            6,
+            |_| inp(h, NONE),
+        );
+        assert_eq!(cut[6], released[6]);
+        assert!(!cut[6].sliding && !cut[6].low_box);
+        assert_eq!(cut[6].slide_cooldown, SLIDE_COOLDOWN_STEPS - 1);
+
+        let hop = |t| with_down(h, if t == 3 { TAP } else { NONE });
+        let rec = run_tuned(ArenaId::TestTrack, start, SHEET_TUNING, 1, 60, hop);
+        let landing = (4..=60).find(|&t| rec[t].on_ground).unwrap();
+        assert_eq!(rec[landing].pose, Pose::Slide);
+        let l = u32::try_from(landing).unwrap();
+        let cut = run_tuned(
+            ArenaId::TestTrack,
+            rec[landing - 1].clone(),
+            NO_SLIDE,
+            l,
+            l,
+            hop,
+        );
+        assert_eq!(cut[landing].pose, Pose::Run);
     }
 }
 
@@ -472,6 +587,8 @@ fn each_field_at_its_default_changes_nothing() {
     let defaults = KitTuning {
         dash_cooldown: DASH_COOLDOWN_STEPS,
         run_speed_percent: 100,
+        air_excess_kept: true,
+        ground_slide: true,
         bunnyhop: true,
         ceiling_hang: true,
         air_control: true,
@@ -479,7 +596,14 @@ fn each_field_at_its_default_changes_nothing() {
     for seed in [11, 12] {
         let reference = drawn_run(seed, SHEET_TUNING, steps);
         assert_eq!(drawn_run(seed, defaults, steps), reference, "seed {seed}");
-        for changed in [CHARGE, NO_HOP, NO_HANG, NO_AIR_CONTROL] {
+        for changed in [
+            CHARGE,
+            NO_AIR_EXCESS,
+            NO_SLIDE,
+            NO_HOP,
+            NO_HANG,
+            NO_AIR_CONTROL,
+        ] {
             assert_ne!(drawn_run(seed, changed, steps), reference, "{changed:?}");
         }
     }

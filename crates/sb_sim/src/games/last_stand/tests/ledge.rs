@@ -35,7 +35,7 @@ fn beside(platform: &Rect, side: LedgeSide, gap: i32, top: i32) -> Vec2 {
 
 /// Puts slot 0 still in the air so that its next step, a fall from rest, ends exactly at
 /// `beside(platform of that step, side, gap, top)`.
-fn drop_to(game: &mut LastStand, side: LedgeSide, gap: i32, top: i32) {
+pub(super) fn drop_to(game: &mut LastStand, side: LedgeSide, gap: i32, top: i32) {
     let platform = platform_at(game.step() + 1);
     game.place(0, beside(&platform, side, gap, top - FIRST_FALL));
 }
