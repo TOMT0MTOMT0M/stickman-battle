@@ -52,14 +52,16 @@ static func duel_steam(sim: SimDisplay, peer: String) -> Dictionary:
 	return sim.start_duel_steam(peer)
 
 
-## UDP group of 2 to 8 on the loopback; `peers` lists every address, in slot order. {ok, message}.
-static func room_udp(sim: SimDisplay, slot: String, local: String, peers: String) -> Dictionary:
-	return sim.start_room_udp(slot, local, peers)
+## UDP group of 2 to 8 on the loopback; `peers` lists every address, in slot order. `game`: text
+## of `--room-game`, empty for Last Stand (the menus never give it). {ok, message}.
+static func room_udp(sim: SimDisplay, slot: String, local: String, peers: String,
+		game := "") -> Dictionary:
+	return sim.start_room_udp(slot, local, peers, game)
 
 
 ## Steam group from a list of identifiers or a file of identifiers. Same result as `duel_steam`.
-static func room_steam(sim: SimDisplay, ids: String, ids_file: String) -> Dictionary:
-	return sim.start_room_steam(ids, ids_file)
+static func room_steam(sim: SimDisplay, ids: String, ids_file: String, game := "") -> Dictionary:
+	return sim.start_room_steam(ids, ids_file, game)
 
 
 ## True if the result is a game that started: `ok`, and `duel` when the bridge says it (an

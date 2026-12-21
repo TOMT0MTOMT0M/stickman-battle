@@ -16,6 +16,9 @@
 //!   l'ensemble, ou sans identifiant Steam, est jeté. Chaque cas est compté. À un seul pair,
 //!   c'est exactement le filtre du duel de la spec 003.
 //!
+//! La carte de partie d'un groupe (module `card`) s'ajoute devant les messages de la poignée de
+//! main, et seulement si `require_card` est appelé.
+//!
 //! Ce module ne protège pas GGRS de lui-même : un message `Input` bien formé peut toujours faire
 //! paniquer son décodage des entrées (ADR 0010 pour l'UDP, ADR 0012 pour Steam).
 
@@ -24,6 +27,7 @@ use ggrs::Message;
 
 use sb_sim::MAX_PLAYERS;
 
+use super::card::{CardGate, Incoming, MatchCard, MatchCheck};
 use crate::PeerId;
 
 /// Longest packet sent or read, in bytes: the receive buffer of the `UdpNonBlockingSocket` of
@@ -60,6 +64,9 @@ pub struct TransportStats {
     /// On Windows, also a datagram longer than the buffer, which the system drops. Steam never
     /// reports a receive error.
     pub receive_failed: u64,
+    /// Packets from a peer in another match (`transport::card`): dropped. Always 0 without a
+    /// card, so in a duel.
+    pub other_match: u64,
 }
 
 /// `bincode::serialize` options (fixed-size integers, little endian), bounded to `MAX_PACKET`
@@ -113,6 +120,10 @@ pub(crate) struct PeerSet {
     /// Reused serialization buffer.
     out: Vec<u8>,
     stats: TransportStats,
+    /// The match of a group; none for a duel.
+    gate: CardGate,
+    /// Peers to tell that they are in another match, by rank.
+    farewells: Vec<usize>,
 }
 
 #[cfg_attr(not(feature = "steam"), allow(dead_code))]
@@ -135,7 +146,20 @@ impl PeerSet {
             peers: sorted,
             out: Vec::with_capacity(MAX_PACKET),
             stats: TransportStats::default(),
+            gate: CardGate::default(),
+            farewells: Vec::new(),
         })
+    }
+
+    /// Plays only with peers of the match `card` (`transport::card`).
+    pub(crate) fn require_card(&mut self, card: MatchCard) -> MatchCheck {
+        self.gate.require(card)
+    }
+
+    /// The ranks of the peers `incoming` just refused, and the packet to send them
+    /// (`card::FAREWELLS` times each). Empties the list.
+    pub(crate) fn take_farewells(&mut self) -> (Vec<usize>, Vec<u8>) {
+        (std::mem::take(&mut self.farewells), self.gate.farewell())
     }
 
     /// The set of one peer: a duel. The Steam socket builds every set, a duel's included, with
@@ -171,7 +195,7 @@ impl PeerSet {
             self.stats.unknown_peer += 1;
             return None;
         }
-        if !encode(message, &mut self.out) {
+        if !self.gate.encode(message, &mut self.out) {
             self.stats.too_large += 1;
             return None;
         }
@@ -195,20 +219,24 @@ impl PeerSet {
         from: Option<PeerId>,
         packet: &[u8],
     ) -> Option<(PeerId, Message)> {
-        let Some(peer) = from.filter(|&peer| self.contains(peer)) else {
+        let Some((peer, rank)) = from.and_then(|peer| Some((peer, self.position(peer)?))) else {
             self.stats.unknown_source += 1;
             return None;
         };
-        match decode(packet) {
-            Some(message) => {
+        match self.gate.read(peer, packet) {
+            Incoming::Message(message) => {
                 self.stats.received += 1;
-                Some((peer, message))
+                return Some((peer, message));
             }
-            None => {
-                self.stats.unreadable += 1;
-                None
+            Incoming::Unreadable => self.stats.unreadable += 1,
+            Incoming::SameMatch => {}
+            Incoming::Refused => self.stats.other_match += 1,
+            Incoming::RefusedNow => {
+                self.stats.other_match += 1;
+                self.farewells.push(rank);
             }
         }
+        None
     }
 }
 
@@ -451,5 +479,37 @@ pub(crate) mod tests {
                 ..TransportStats::default()
             }
         );
+    }
+
+    // Un groupe (`transport::card`) : un pair d'une autre partie n'arrive jamais à la session,
+    // est compté, et reçoit un adieu une seule fois. Le même match passe.
+    #[test]
+    fn a_peer_set_with_a_card_refuses_another_match_once() {
+        use crate::transport::card::tests::{CARD, handshake};
+        let peers = seven();
+        let mut here = PeerSet::new(&peers).unwrap();
+        let check = here.require_card(CARD);
+        let mut same = PeerSet::one(B);
+        same.require_card(CARD);
+        let mut other = PeerSet::one(B);
+        other.require_card(MatchCard { game: 1, ..CARD });
+        let good = same.outgoing(&handshake(0), B).unwrap().to_vec();
+        let bad = other.outgoing(&handshake(0), B).unwrap().to_vec();
+
+        assert_eq!(
+            here.incoming(Some(peers[0]), &good),
+            Some((peers[0], handshake(0)))
+        );
+        assert_eq!(here.incoming(Some(peers[1]), &bad), None);
+        assert_eq!(here.incoming(Some(peers[1]), &bad), None);
+        let (ranks, farewell) = here.take_farewells();
+        assert_eq!(ranks, [here.position(peers[1]).unwrap()]);
+        assert!(here.take_farewells().0.is_empty());
+        assert_eq!(check.others().len(), 1);
+        assert_eq!((here.stats().received, here.stats().other_match), (1, 2));
+        // L'adieu dit la différence à l'autre bout.
+        let there = other.require_card(MatchCard { game: 1, ..CARD });
+        assert_eq!(other.incoming(Some(B), &farewell), None);
+        assert_eq!(there.others().len(), 1);
     }
 }

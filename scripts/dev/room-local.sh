@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Essai d'un groupe de N instances du jeu sur ce PC, en UDP sur 127.0.0.1 (spec 006, tâche 22).
-# Le jeu est le bac à sable. Outil de développement : rien ici n'est lancé par la CI.
+# Le jeu est Last Stand (ROOM_GAME=sandbox pour le bac à sable). Outil de développement : rien ici n'est lancé par la CI.
 #
 # Usage : scripts/dev/room-local.sh [--headless] <N> <dossier de sortie> [pas]
 #   N        2 à 8 instances (une par emplacement, J1 à JN)
@@ -50,7 +50,7 @@ flags=()
 if [ "$headless" -eq 1 ]; then flags+=(--headless); fi
 for ((i = 0; i < players; i++)); do
   timeout -k 5 "$limit" "$GODOT4_BIN" "${flags[@]}" --path godot -- \
-    --room=udp --slot="$i" --local="127.0.0.1:$((base + i))" --peers="$peers" \
+    --room=udp --room-game="${ROOM_GAME:-last-stand}" --slot="$i" --local="127.0.0.1:$((base + i))" --peers="$peers" \
     --report-file="$out/releve-slot$i.txt" --quit-after="$steps" \
     > "$out/log-slot$i.txt" 2>&1 &
   pids+=($!)

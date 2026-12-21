@@ -1,5 +1,5 @@
-//! N `Session` en pair à pair sur le maillage en mémoire (spec 006, critère 23, partie bac à
-//! sable ; tâche 5) : 3, 5 et 8 joueurs, avec les réglages de l'ADR 0010 (délai d'entrée de
+//! N `Session` en pair à pair sur le maillage en mémoire (spec 006, critère 23) : le bac à
+//! sable (tâche 5) et Last Stand (tâche 20) à 3, 5 et 8 joueurs, avec les réglages de l'ADR 0010 (délai d'entrée de
 //! 2 images, 8 images de prédiction) et 3 600 pas d'entrées tirées, une par emplacement.
 //! Conduite : `common/group.rs`.
 //!
@@ -28,11 +28,11 @@ use std::time::{Duration, Instant};
 
 use common::group::{GROUP_IDS, Group};
 use common::sync::{delayed, straight_sums};
-use common::{DRAWN_SEED, DRAWN_STEPS, drawn_inputs};
+use common::{DRAWN_SEED, DRAWN_STEPS, drawn_fight, drawn_inputs};
 use sb_net::transport::memory::LinkSettings;
 use sb_net::{FPS, INPUT_DELAY, MAX_PREDICTION};
 use sb_replay::GameSetup;
-use sb_sim::{ArenaId, Sandbox, StepInput};
+use sb_sim::{ArenaId, LastStand, MiniGame, Sandbox, StepInput};
 
 const GAME_SEED: u64 = 0x5eed_0006;
 
@@ -66,30 +66,22 @@ const SLOW_LINK: LinkSettings = LinkSettings {
     loss_percent: 5,
 };
 
-fn sandbox(players: usize, arena: ArenaId) -> Sandbox {
-    Sandbox::new(players, GAME_SEED, arena)
-}
-
 /// Inputs and checksums of every step the drawn inputs reach, from a game played straight
 /// through: beyond any step a side simulates.
-fn truth(
-    players: usize,
-    arena: ArenaId,
-    inputs: &[Vec<StepInput>],
-) -> (Vec<Vec<StepInput>>, Vec<u64>) {
+fn truth<G: MiniGame>(mut game: G, inputs: &[Vec<StepInput>]) -> (Vec<Vec<StepInput>>, Vec<u64>) {
     let expected = delayed(inputs, INPUT_DELAY);
-    let sums = straight_sums(&mut sandbox(players, arena), &expected);
+    let sums = straight_sums(&mut game, &expected);
     (expected, sums)
 }
 
 /// Synchronizes and plays one group, then checks criterion 23 and prints the measures.
-fn play_group(players: usize, arena: ArenaId) {
-    let context = format!("{players} players, {arena:?}");
+fn play_group<G: MiniGame + 'static>(game: G, setup: GameSetup, inputs: Vec<Vec<StepInput>>) {
+    let players = inputs[0].len();
+    let context = format!("{players} players, {setup:?}");
     let started = Instant::now();
-    let inputs = drawn_inputs(DRAWN_SEED, players, TARGET_STEPS as usize + 1);
-    let (expected, sums) = truth(players, arena, &inputs);
+    let (expected, sums) = truth(game.clone(), &inputs);
     let mut group = Group::new(
-        sandbox(players, arena),
+        game,
         players,
         inputs,
         LinkSettings {
@@ -119,7 +111,7 @@ fn play_group(players: usize, arena: ArenaId) {
     group.play_until(TARGET_STEPS, DEADLINE);
 
     group.assert_confirmed(
-        GameSetup::Sandbox { arena },
+        setup,
         GAME_SEED,
         (&expected, &sums),
         CHECKED_STEPS,
@@ -193,20 +185,59 @@ fn play_group(players: usize, arena: ArenaId) {
     }
 }
 
+fn play_sandbox(players: usize, arena: ArenaId) {
+    play_group(
+        Sandbox::new(players, GAME_SEED, arena),
+        GameSetup::Sandbox { arena },
+        drawn_inputs(DRAWN_SEED, players, TARGET_STEPS as usize + 1),
+    );
+}
+
+/// Last Stand past the end of the round: `drawn_fight` finishes it well before `CHECKED_STEPS`.
+fn play_last_stand(players: usize) {
+    play_group(
+        LastStand::new(players, GAME_SEED),
+        GameSetup::LastStand,
+        drawn_fight(
+            DRAWN_SEED,
+            LastStand::new(players, GAME_SEED),
+            players,
+            TARGET_STEPS as usize + 1,
+        ),
+    );
+}
+
 // Critère 23 (bac à sable) : 3 joueurs, dans l'arène.
 #[test]
 fn three_players_in_the_arena() {
-    play_group(3, ArenaId::TestArena);
+    play_sandbox(3, ArenaId::TestArena);
 }
 
 // Critère 23 (bac à sable) : 5 joueurs, sur la piste.
 #[test]
 fn five_players_on_the_track() {
-    play_group(5, ArenaId::TestTrack);
+    play_sandbox(5, ArenaId::TestTrack);
 }
 
 // Critère 23 (bac à sable) : 8 joueurs, dans l'arène.
 #[test]
 fn eight_players_in_the_arena() {
-    play_group(8, ArenaId::TestArena);
+    play_sandbox(8, ArenaId::TestArena);
+}
+
+// Critère 23 (Last Stand) : 3, 5 et 8 joueurs. Ce que les entrées font passer (coups, charges,
+// parades, touches, éliminations) est vérifié dans `sync_test.rs`.
+#[test]
+fn three_players_at_the_last_stand() {
+    play_last_stand(3);
+}
+
+#[test]
+fn five_players_at_the_last_stand() {
+    play_last_stand(5);
+}
+
+#[test]
+fn eight_players_at_the_last_stand() {
+    play_last_stand(8);
 }

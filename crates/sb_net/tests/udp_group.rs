@@ -1,5 +1,6 @@
 //! Huit `Session` reliées par le transport UDP sur la boucle locale, dans un même processus
-//! (spec 006, critère 29) : le bac à sable à 8 joueurs, les entrées tirées et les réglages de
+//! (spec 006, critère 29) : le bac à sable, puis Last Stand avec la carte de partie des groupes
+//! (`transport::card`), à 8 joueurs, les entrées tirées et les réglages de
 //! l'ADR 0010. Conduite : `common/group.rs`, la même que pour le maillage en mémoire.
 //!
 //! Chaque machine a son socket, lié à `127.0.0.1`, port 0 (le système choisit un port libre,
@@ -13,7 +14,7 @@
 //! très probablement avant qu'un autre bout en ait besoin, donc le test n'affirme rien sur les
 //! prédictions fausses ni les rollbacks (prouvés en mémoire, `group_session.rs`).
 //!
-//! Le temps est réel. La durée est courte (quelques centaines de pas) pour rester rapide en CI ;
+//! Le temps est réel. La durée est courte (300 et 600 pas) pour rester rapide en CI ;
 //! les délais limites sont des garde-fous larges, pas des seuils de réussite, et aucune boucle ne
 //! réessaie. La durée affichée est une mesure.
 //!
@@ -33,22 +34,23 @@ use std::time::{Duration, Instant};
 use common::duel::{Network, in_game};
 use common::group::{GROUP_IDS, Group};
 use common::sync::{delayed, straight_sums};
-use common::{DRAWN_SEED, drawn_inputs};
+use common::{DRAWN_SEED, drawn_fight, drawn_inputs};
 use ggrs::{Message, NonBlockingSocket};
+use sb_net::transport::card::MatchCard;
 use sb_net::transport::udp::{UdpPeerSocket, UdpStats};
 use sb_net::{INPUT_DELAY, MAX_PREDICTION, PeerId};
 use sb_replay::GameSetup;
-use sb_sim::{ArenaId, Sandbox};
+use sb_sim::{ArenaId, LastStand, MiniGame, SIM_VERSION, Sandbox, StepInput};
 
 const PLAYERS: usize = 8;
 
 const GAME_SEED: u64 = 0x5eed_0029;
 
-/// Steps checked against a game played straight through: short, the real clock runs.
-const CHECKED_STEPS: usize = 300;
+/// Steps of Last Stand checked against a game played straight through (criterion 29).
+const LAST_STAND_STEPS: usize = 600;
 
-/// Steps each side simulates, so that the checked ones are confirmed (`common/group.rs`).
-const TARGET_STEPS: u32 = (CHECKED_STEPS + MAX_PREDICTION) as u32;
+/// Steps of the sandbox checked: short, the real clock runs.
+const SANDBOX_STEPS: usize = 300;
 
 /// Real time after which the handshake, the game or the last receptions are declared stuck: a
 /// guard far above the second or so they take, not a measure.
@@ -94,8 +96,9 @@ impl NonBlockingSocket<PeerId> for Counted {
 }
 
 /// `PLAYERS` UDP sockets on free loopback ports, side `i` on `sockets[i]`, each knowing the 7
-/// others as `GROUP_IDS[j]`; with their addresses and the handles of their statistics.
-fn sockets() -> (Vec<Counted>, Vec<SocketAddr>, Vec<Rc<Cell<UdpStats>>>) {
+/// others as `GROUP_IDS[j]`; with their addresses and the handles of their statistics. With
+/// `card`, every socket requires it.
+fn sockets(card: Option<MatchCard>) -> (Vec<Counted>, Vec<SocketAddr>, Vec<Rc<Cell<UdpStats>>>) {
     let mut sockets: Vec<UdpPeerSocket> = (0..PLAYERS)
         .map(|_| UdpPeerSocket::bind(loopback(0)).expect("a free port"))
         .collect();
@@ -104,6 +107,9 @@ fn sockets() -> (Vec<Counted>, Vec<SocketAddr>, Vec<Rc<Cell<UdpStats>>>) {
         .map(|socket| socket.local_addr().unwrap())
         .collect();
     for (side, socket) in sockets.iter_mut().enumerate() {
+        if let Some(card) = card {
+            socket.require_card(card);
+        }
         for (slot, &address) in addresses.iter().enumerate() {
             if slot != side {
                 socket.add_peer(GROUP_IDS[slot], address).unwrap();
@@ -124,22 +130,23 @@ fn sockets() -> (Vec<Counted>, Vec<SocketAddr>, Vec<Rc<Cell<UdpStats>>>) {
     (counted, addresses, stats)
 }
 
-// Critère 29 : 8 sockets UDP sur 127.0.0.1, une table de 7 pairs chacun, finissent la poignée de
-// main et jouent le bac à sable à 8 ; leurs pas confirmés sont identiques, égaux à la partie
-// jouée d'une traite, et leurs replays égaux octet pour octet. Les paquets de l'inconnu sont
-// jetés et comptés par chaque bout.
-#[test]
-fn eight_sessions_over_the_loopback_play_the_same_confirmed_steps() {
-    let context = "8 players, UDP on the loopback";
+/// Critère 29 : 8 sockets UDP sur 127.0.0.1, une table de 7 pairs chacun, finissent la poignée
+/// de main et jouent `checked` pas ; leurs pas confirmés sont identiques, égaux à la partie jouée
+/// d'une traite, et leurs replays égaux octet pour octet. Les paquets de l'inconnu sont jetés et
+/// comptés par chaque bout.
+fn eight_play<G: MiniGame + 'static>(
+    game: G,
+    setup: GameSetup,
+    inputs: Vec<Vec<StepInput>>,
+    checked: usize,
+    card: Option<MatchCard>,
+) {
+    let context = &format!("8 players, UDP on the loopback, {setup:?}");
+    let target = steps_to_play(checked);
     let started = Instant::now();
-    let inputs = drawn_inputs(DRAWN_SEED, PLAYERS, TARGET_STEPS as usize + 1);
     let expected = delayed(&inputs, INPUT_DELAY);
-    let sums = straight_sums(
-        &mut Sandbox::new(PLAYERS, GAME_SEED, ArenaId::TestArena),
-        &expected,
-    );
-    let game = Sandbox::new(PLAYERS, GAME_SEED, ArenaId::TestArena);
-    let (sockets, addresses, stats) = sockets();
+    let sums = straight_sums(&mut game.clone(), &expected);
+    let (sockets, addresses, stats) = sockets(card);
     let mut group = Group::from_sockets(game, inputs, Loopback, sockets);
     assert_eq!(group.players(), PLAYERS);
 
@@ -181,9 +188,9 @@ fn eight_sessions_over_the_loopback_play_the_same_confirmed_steps() {
     let (sync_tours, synchronized) = (tour, started.elapsed());
 
     let start = Instant::now();
-    while group.sides.iter().any(|side| side.step() < TARGET_STEPS) {
+    while group.sides.iter().any(|side| side.step() < target) {
         spray(tour);
-        if !group.tour(TARGET_STEPS) {
+        if !group.tour(target) {
             std::thread::sleep(Duration::from_millis(1));
         }
         tour += 1;
@@ -199,15 +206,7 @@ fn eight_sessions_over_the_loopback_play_the_same_confirmed_steps() {
     }
     let played = started.elapsed();
 
-    group.assert_confirmed_steps(
-        GameSetup::Sandbox {
-            arena: ArenaId::TestArena,
-        },
-        GAME_SEED,
-        (&expected, &sums),
-        CHECKED_STEPS,
-        context,
-    );
+    group.assert_confirmed_steps(setup, GAME_SEED, (&expected, &sums), checked, context);
     for (slot, side) in group.sides.iter().enumerate() {
         assert!(
             in_game(side.session.status()),
@@ -221,7 +220,7 @@ fn eight_sessions_over_the_loopback_play_the_same_confirmed_steps() {
     // même temps peut envoyer vers un port relâché que le système vient de redonner à un bout.
     let start = Instant::now();
     while (0..PLAYERS).any(|side| stats[side].get().unknown_source < sent[side]) {
-        group.tour(TARGET_STEPS);
+        group.tour(target);
         assert!(
             start.elapsed() < DEADLINE,
             "{context}: sent {sent:?}, counted {:?}",
@@ -251,7 +250,7 @@ fn eight_sessions_over_the_loopback_play_the_same_confirmed_steps() {
     let rollbacks: usize = group.sides.iter().map(|side| side.stats.rollbacks).sum();
     let full_windows: usize = group.sides.iter().map(|side| side.stats.blocked).sum();
     eprintln!(
-        "{context}: synchronized in {sync_tours} tours and {synchronized:?}, {TARGET_STEPS} steps \
+        "{context}: synchronized in {sync_tours} tours and {synchronized:?}, {target} steps \
          played in {:?}, {:?} in all, {tour} tours; longest lead {} steps, {rollbacks} rollbacks, \
          {full_windows} calls with a full window, {sent_total} packets sent in the mesh; \
          stranger packets {sent:?}",
@@ -266,4 +265,46 @@ fn eight_sessions_over_the_loopback_play_the_same_confirmed_steps() {
             stats.get()
         );
     }
+}
+
+/// Steps each side simulates, so that `checked` are confirmed (`common/group.rs`).
+fn steps_to_play(checked: usize) -> u32 {
+    u32::try_from(checked + MAX_PREDICTION).unwrap()
+}
+
+#[test]
+fn eight_sessions_over_the_loopback_play_the_same_confirmed_steps() {
+    let arena = ArenaId::TestArena;
+    eight_play(
+        Sandbox::new(PLAYERS, GAME_SEED, arena),
+        GameSetup::Sandbox { arena },
+        drawn_inputs(
+            DRAWN_SEED,
+            PLAYERS,
+            steps_to_play(SANDBOX_STEPS) as usize + 1,
+        ),
+        SANDBOX_STEPS,
+        None,
+    );
+}
+
+#[test]
+fn eight_sessions_over_the_loopback_play_the_last_stand() {
+    eight_play(
+        LastStand::new(PLAYERS, GAME_SEED),
+        GameSetup::LastStand,
+        drawn_fight(
+            DRAWN_SEED,
+            LastStand::new(PLAYERS, GAME_SEED),
+            PLAYERS,
+            steps_to_play(LAST_STAND_STEPS) as usize + 1,
+        ),
+        LAST_STAND_STEPS,
+        Some(MatchCard {
+            game: 2,
+            sim_version: SIM_VERSION,
+            players: 8,
+            seed: GAME_SEED,
+        }),
+    );
 }

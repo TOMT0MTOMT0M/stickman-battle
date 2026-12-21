@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use sb_net::transport::card::MatchDifference;
 use sb_net::{GROUP_SYNC_TIMEOUT, NetError, PeerLink, PeerView, SyncProgress};
 
 use crate::online_loop::OnlineStatus;
@@ -216,6 +217,36 @@ pub fn group_banner(status: &OnlineStatus, group: &GroupView) -> Banner {
     Banner { text, slot }
 }
 
+/// Un joueur part, ou ne répond plus, alors que la manche est finie et ses pas confirmés : le
+/// classement affiché ne changera pas. Ni forfait ni fin de partie à annoncer, à 2 joueurs comme
+/// à plus. `None` : rien à dire, l'état a son texte ordinaire.
+pub fn after_round_banner(status: &OnlineStatus, group: Option<&GroupView>) -> Option<Banner> {
+    let (slot, known, verb) = match status {
+        OnlineStatus::Interrupted { slot, .. } => (
+            *slot,
+            group.map(|g| &g.interrupted),
+            ["ne répond plus", "ne répondent plus"],
+        ),
+        OnlineStatus::Disconnected { slot } => (
+            *slot,
+            group.map(|g| &g.disconnected),
+            ["est parti", "sont partis"],
+        ),
+        _ => return None,
+    };
+    let who = known
+        .filter(|slots| !slots.is_empty())
+        .map_or_else(|| vec![slot], Vec::clone);
+    let verb = verb[usize::from(who.len() > 1)];
+    Some(Banner {
+        text: format!(
+            "{} {verb}. La manche est finie, le classement reste.",
+            slot_names(&who)
+        ),
+        slot: None,
+    })
+}
+
 /// Ce qu'il faut écrire au milieu de l'écran.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Banner {
@@ -285,16 +316,87 @@ pub fn net_error_text_for(error: &NetError, players: usize) -> String {
             "une déconnexion n'a pas été lue avant un pas confirmé".to_owned()
         }
         NetError::SyncTimeout { .. } => "la synchronisation n'a pas abouti à temps".to_owned(),
+        NetError::OtherMatch { others } => other_match_text(others),
     }
 }
 
-/// Désynchronisation d'un groupe : sans « adversaire ». Une liste de joueurs différente d'une
-/// machine à l'autre n'est pas détectée au lancement (ADR 0014) : elle se voit ici.
+/// Nom d'un jeu à l'écran, d'après son numéro d'en-tête.
+pub fn game_title(game: u8) -> String {
+    match game {
+        sb_replay::SANDBOX_GAME_ID => "Bac à sable".to_owned(),
+        sb_replay::SABRE_GAME_ID => "Sabre".to_owned(),
+        sb_replay::LAST_STAND_GAME_ID => "Last Stand".to_owned(),
+        other => format!("Jeu n° {other}"),
+    }
+}
+
+/// Le même nom dans une phrase : « au bac à sable », « à Last Stand ».
+fn playing(game: u8) -> String {
+    match game {
+        sb_replay::SANDBOX_GAME_ID => "au bac à sable".to_owned(),
+        sb_replay::SABRE_GAME_ID => "au Sabre".to_owned(),
+        other => format!("à {}", game_title(other)),
+    }
+}
+
+/// Des machines ne jouent pas à la même partie : la première chose à corriger (version, puis jeu,
+/// puis nombre de joueurs, puis liste), les joueurs qui diffèrent, et quoi faire.
+fn other_match_text(others: &[(usize, MatchDifference)]) -> String {
+    let rank = |difference: &MatchDifference| match difference {
+        MatchDifference::Version(_) => 0,
+        MatchDifference::Game { .. } => 1,
+        MatchDifference::Players { .. } => 2,
+        MatchDifference::Seed => 3,
+    };
+    let Some((_, first)) = others.iter().min_by_key(|(_, difference)| rank(difference)) else {
+        return "les machines ne jouent pas à la même partie".to_owned();
+    };
+    let slots: Vec<usize> = others
+        .iter()
+        .filter(|(_, difference)| difference == first)
+        .map(|&(slot, _)| slot)
+        .collect();
+    let who = slot_names(&slots);
+    let (has, plays, waits) = if slots.len() == 1 {
+        ("n'a", "joue", "attend")
+    } else {
+        ("n'ont", "jouent", "attendent")
+    };
+    match *first {
+        MatchDifference::Version(versions) => {
+            let detail = match versions {
+                Some((here, there)) => format!(" (règles {there}, ici {here})"),
+                None => String::new(),
+            };
+            format!(
+                "{who} {has} pas la même version du jeu{detail}. Installez la même version sur \
+                 toutes les machines, puis relancez."
+            )
+        }
+        MatchDifference::Game { here, there } => format!(
+            "{who} {plays} {}, vous jouez {}. Lancez le même jeu sur toutes les machines \
+             (--room-game).",
+            playing(there),
+            playing(here)
+        ),
+        MatchDifference::Players { here, there } => format!(
+            "{who} {waits} une partie à {there} joueurs, vous à {here} joueurs. Donnez la même \
+             liste de joueurs à toutes les machines, puis relancez."
+        ),
+        MatchDifference::Seed => format!(
+            "{who} {has} pas la même liste de joueurs que vous. Donnez la même liste à toutes les \
+             machines, puis relancez."
+        ),
+    }
+}
+
+/// Désynchronisation d'un groupe : sans « adversaire ». Un autre jeu, une autre version des règles
+/// ou une autre liste sont refusés avant le départ (`other_match_text`) : ce n'est donc plus la
+/// cause à chercher ici.
 fn group_desync_text(step: u32) -> String {
     format!(
         "Désynchronisation : les machines du groupe ne calculent plus la même partie (contrôle \
-         du pas {step}). Cause possible : la liste des joueurs (identifiants ou adresses) n'est \
-         pas la même sur toutes les machines."
+         du pas {step})."
     )
 }
 
@@ -610,8 +712,9 @@ mod tests {
     #[test]
     fn group_errors_do_not_speak_of_an_opponent() {
         let desync = net_error_text_for(&NetError::Desync { step: 120 }, 8);
+        // Une liste différente est refusée avant le départ : ce n'est plus la cause à donner ici.
         assert!(
-            desync.contains("120") && desync.contains("liste des joueurs"),
+            desync.contains("120") && !desync.contains("liste"),
             "{desync}"
         );
         let screen = error_text_for(&OnlineStatus::Desynchronized { step: 120 }, 3).unwrap();
@@ -636,5 +739,72 @@ mod tests {
         );
         let one = net_error_text_for(&NetError::SyncTimeout { missing: vec![1] }, 3);
         assert!(one.ends_with("J2 n'a pas répondu"), "{one}");
+    }
+
+    // Tâche 20 : la poignée de main refuse une autre partie, et le texte dit qui, en quoi et quoi
+    // faire, en commençant par la version. Le texte est le même à 2 joueurs et à 8.
+    #[test]
+    fn another_match_is_refused_with_who_what_and_what_to_do() {
+        let text = |others: Vec<(usize, MatchDifference)>| {
+            let error = NetError::OtherMatch { others };
+            let text = net_error_text_for(&error, 2);
+            assert_eq!(text, net_error_text_for(&error, 8));
+            text
+        };
+        let game = MatchDifference::Game { here: 2, there: 0 };
+        assert_eq!(
+            text(vec![(2, game)]),
+            "J3 joue au bac à sable, vous jouez à Last Stand. Lancez le même jeu sur toutes les \
+             machines (--room-game)."
+        );
+        assert_eq!(
+            text(vec![(1, game), (4, MatchDifference::Version(Some((9, 8))))]),
+            "J5 n'a pas la même version du jeu (règles 8, ici 9). Installez la même version sur \
+             toutes les machines, puis relancez."
+        );
+        let two = text(vec![
+            (1, MatchDifference::Version(None)),
+            (4, MatchDifference::Version(None)),
+        ]);
+        assert!(
+            two.starts_with("J2 et J5 n'ont pas la même version du jeu. "),
+            "{two}"
+        );
+        let players = text(vec![(0, MatchDifference::Players { here: 8, there: 3 })]);
+        assert!(
+            players.starts_with("J1 attend une partie à 3 joueurs, vous à 8 joueurs."),
+            "{players}"
+        );
+        let list = text(vec![(6, MatchDifference::Seed)]);
+        assert!(
+            list.starts_with("J7 n'a pas la même liste de joueurs que vous."),
+            "{list}"
+        );
+    }
+
+    // Une fois la manche finie et confirmée, un départ n'annonce ni forfait ni fin de partie, à 2
+    // joueurs comme à plus. La désynchronisation garde son écran.
+    #[test]
+    fn after_the_round_a_departure_keeps_the_ranking() {
+        let gone = OnlineStatus::Disconnected { slot: 1 };
+        let banner = after_round_banner(&gone, None).unwrap();
+        assert_eq!(
+            banner.text,
+            "J2 est parti. La manche est finie, le classement reste."
+        );
+        assert_eq!(banner.slot, None);
+        let mut group = view(5, &[]);
+        group.disconnected = vec![1, 3];
+        let text = after_round_banner(&gone, Some(&group)).unwrap().text;
+        assert!(text.starts_with("J2 et J4 sont partis."), "{text}");
+        let silent = OnlineStatus::Interrupted {
+            slot: 2,
+            remaining: Duration::from_secs(40),
+        };
+        let text = after_round_banner(&silent, None).unwrap().text;
+        assert!(text.starts_with("J3 ne répond plus."), "{text}");
+        assert!(after_round_banner(&OnlineStatus::Running, Some(&group)).is_none());
+        let desync = OnlineStatus::Desynchronized { step: 10 };
+        assert!(after_round_banner(&desync, None).is_none());
     }
 }

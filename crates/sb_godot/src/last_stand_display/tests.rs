@@ -184,3 +184,38 @@ fn the_views_of_a_real_round_give_a_platform_that_shrinks_and_an_announcement() 
         assert!(after.bands.is_empty() || game.platform_view().change_at != 0);
     }
 }
+
+// Sons qui attendent un pas confirmé : une fois, jamais avant, et rien si l'événement disparaît.
+#[test]
+fn a_settled_mark_plays_once_and_only_when_confirmed() {
+    let mut mark = SettledMark::default();
+    assert!(!mark.due(0, 500, 500), "no event");
+    assert!(!mark.due(600, 541, 535), "seen, not confirmed yet");
+    assert!(!mark.due(600, 545, 540));
+    assert!(
+        mark.due(600, 546, 541),
+        "the step where it was seen is confirmed"
+    );
+    assert!(!mark.due(600, 580, 575), "once");
+    // Prédit, puis annulé par une correction avant d'être confirmé : aucun son.
+    assert!(!mark.due(1200, 1141, 1136));
+    assert!(!mark.due(0, 1142, 1141));
+    assert!(!mark.due(0, 1150, 1149));
+    // Hors ligne tout est confirmé : tout de suite.
+    assert!(mark.due(1200, 1300, u32::MAX));
+}
+
+// Un attaquant paré recule (`hit_at`) sans qu'un coup l'ait touché : pas de son de touche. Un
+// vrai coup au même pas qu'une parade en garde un.
+#[test]
+fn a_parried_attacker_is_not_heard_as_hit() {
+    let mut cs = [contender(0, 0); 3];
+    assert!(!knocked_by_parry(&cs, 0), "never hit");
+    cs[0].hit_at = 100;
+    cs[0].hit_by = 0b010;
+    assert!(!knocked_by_parry(&cs, 0), "hit by J2");
+    cs[1].parried_at = 100;
+    assert!(knocked_by_parry(&cs, 0), "parried by J2");
+    cs[0].hit_by = 0b110;
+    assert!(!knocked_by_parry(&cs, 0), "parried by J2, hit by J3");
+}

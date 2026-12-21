@@ -89,7 +89,7 @@ Spec 012, tâche 3 (21 décembre 2026). Chaque son part au pas où le pont le si
 | Fin de manche | `fin_de_manche.wav` | Oui | `take_match_sounds` (`round_end`) ; remplacé par la victoire quand le match finit | Effets |
 | Départ de manche | `depart.wav` | Oui | `take_match_sounds` (`round_start`) | Effets |
 | Victoire | `victoire.wav` | Oui | `take_match_sounds` (`over`, le match passe à `Over`) | Effets |
-| Décompte | `decompte.wav` | Non | la phase `Neutral` ne dure que 24 pas (0,4 s) : trois temps n'y tiennent pas, et « Prêts ? » puis « Partez ! » l'occupent déjà | |
+| Décompte | `decompte.wav` | Oui, provisoire | Last Stand : `take_match_sounds` (`shrink`, annonce d'un rétrécissement). Pas de décompte au Sabre : la phase `Neutral` ne dure que 24 pas (0,4 s), « Prêts ? » et « Partez ! » l'occupent déjà | Effets |
 | Objectif (Parkour) | `objectif.wav` | Non | pas de Parkour sur `main` | |
 | Menus : déplacement, valider, retour | `menu_deplacement`, `menu_valider`, `menu_retour` | Oui | `MenuRoot` (focus, validation, retour) | Effets |
 | Menu : refus | `menu_erreur.wav` | Oui | `MenuRoot.refused()`, appelé quand un lancement est refusé par le pont (`menu_dev_screen.gd::_try_launch`) | Effets |
@@ -104,6 +104,8 @@ Spec 012, tâche 3 (21 décembre 2026). Chaque son part au pas où le pont le si
 | « Mort subite ! » | `annonce_mort_subite_*` | Oui | `take_match_sounds` (`sudden_death`, première vue de la mort subite) | Annonceur |
 | « Victoire ! » | `annonce_victoire_*` | Oui | `take_match_sounds` (`over`) | Annonceur |
 | « Record ! » | `annonce_record_*` | Non | il n'y a pas de record sur `main` (Parkour) | |
+
+Last Stand (spec 006, tâche 20, provisoire) réemploie `coup`, `touche`, `parade`, `elimination` avec son ding, `decompte` et « Mort subite ! », sans « K.O. ! ». En ligne, coup, touche et parade partent à la prédiction (ADR 0011) ; élimination, rétrécissement et mort subite attendent que leur pas soit confirmé.
 
 La langue de l'annonceur est `TranslationServer.get_locale()` (fr, en ou es, anglais sinon). Si un fichier manque, `main.gd` garde le son produit par le code (touche, parade, dash refusé) ou le silence, sans erreur.
 
