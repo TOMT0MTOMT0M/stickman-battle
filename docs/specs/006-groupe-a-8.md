@@ -326,6 +326,9 @@ Les tâches 7 et 11 à 16, 21 touchent aux règles ou au réseau : relecture par
 6. Hauteur du dessus de la plateforme : 560 px du haut avait été fixé pour un cadre de 797 px (chute d'environ 237 px avant l'élimination). Avec un cadre d'environ 943 px (110 px par stickman), la chute passe à environ 383 px, soit plus de temps avant l'élimination et plus de temps pour revenir. Garde-t-on 560 px, ou la plateforme est-elle recalée pour garder environ 237 px de chute ? (Pas de (P) : la valeur reste 560 px, à régler en test, tant que Hugo n'a pas répondu.)
 5. Le bot dans le classement de sortie : un joueur remplacé par un bot compte-t-il comme « sorti » (P : non, il reste classé selon le jeu du bot) ?
 7. **À poser à Hugo** : projection renvoyée par une parade « dans le sens opposé » (critère 16). Codé au plus simple (H) : l'horizontale est inversée, la verticale gardée. L'attaquant d'un coup vers le bas paré part donc vers le bas à 800 px/s, comme sa victime. Doit-il partir vers le haut ?
+8. **À poser à Hugo** : Bas doit-il faire lâcher un joueur accroché avant les 60 pas (critère 18) ? Codé au plus simple (H) : non, seul Saut agit pendant l'accroche.
+9. **À poser à Hugo** : un coup normal donné depuis la plateforme ne couvre que ce qui dépasse au-dessus d'elle. Il ne touche donc un joueur accroché que si sa tête dépasse (haut de la boîte au-dessus du dessus de la plateforme, soit un quart de la zone d'accroche) ; plus bas, il faut un coup vers le bas, donné en l'air (critères 10, 11 et 18). Est-ce voulu ?
+10. **À poser à Hugo** : l'accroche pendant une parade ratée ou la récupération d'un coup doit-elle rester permise ? Codé au plus simple (H) : oui, le critère 18 n'exige pas l'état neutre, et l'action va à son terme.
 
 ## Questions pour Tom
 

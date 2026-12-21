@@ -81,7 +81,8 @@
 //!   200 px : depuis le bas de la zone, les pieds passent 56 px au-dessus de la plateforme) ;
 //!   direction lue à ce pas, comme pour tout saut, (H) sauf si la tête est encore sous le dessous
 //!   de la plateforme : elle est ignorée jusqu'à ce que la tête touche le flanc (deux pas au
-//!   plus), sans quoi la tenir vers la plateforme ferait passer dessous. Le double saut reste disponible : (H)
+//!   plus), sans quoi la tenir vers la plateforme ferait passer dessous ; si un palier retire le
+//!   flanc entre-temps, elle agit dès le pas du palier. Le double saut reste disponible : (H)
 //!   l'accroche le recharge à toute hauteur, comme tout contact avec un mur dans le kit.
 //! - (H) Rien d'autre n'agit pendant l'accroche : Action, parade et direction sont ignorées, sans
 //!   mémoire. Un coup ou une parade commencés avant l'accroche vont à leur terme (leur
@@ -89,7 +90,10 @@
 //! - Pas d'accroche pendant les 30 pas qui suivent un coup reçu (101 à 130 pour un coup au pas
 //!   100), (H) ni après un coup renvoyé par une parade.
 //! - Tout coup reçu décroche (P), projection normale ; (H) une projection renvoyée par une parade
-//!   aussi. Un rétrécissement décroche (P) dès son pas, avant tout déplacement.
+//!   aussi. Un rétrécissement décroche (P) dès son pas, avant tout déplacement. (H) Ce pas est
+//!   un pas ordinaire du kit, avec les contacts de la fin du pas d'avant, comme pour le sol qui
+//!   disparaît : Saut pressé à ce pas n'est pas une remontée, mais un saut contre le flanc si le
+//!   haut de la boîte était à moins de 16 px sous le dessus, un double saut sinon.
 //! - (H) Une seule accroche par passage en l'air, sans quoi un joueur qui lâche se raccrocherait
 //!   aussitôt : elle se recharge en se posant sur la plateforme et à chaque coup reçu.
 //! - Un joueur accroché n'est pas sur la plateforme : sa dernière sortie ne change pas.
@@ -948,8 +952,13 @@ impl MiniGame for LastStand {
                     tuning,
                 )
             };
+            if shrinks {
+                c.end_straight_climb();
+            }
             // Hanging from the ledge (criterion 18): after its 60 steps, or when the platform
-            // shrinks at this step (P), the player lets go and this step is an ordinary one. Else
+            // shrinks at this step (P), the player lets go and this step is an ordinary one, (H)
+            // read by the kit with the contacts of the end of the previous step: a jump pressed
+            // now is a wall jump off the flank it touched, else the double jump. Else
             // only Jump acts: it climbs with the first jump of the kit; without it, the body does
             // not move and the kit does not run.
             if c.ledge_since != 0 {
@@ -1195,13 +1204,26 @@ impl Contender {
     /// under its top), a direction held towards it would carry the player under the platform,
     /// against its underside. The images without direction of a wall jump, here with no
     /// horizontal speed, keep it straight up; the kit ends them as soon as the box touches the
-    /// flank it faces, after two steps at most.
+    /// flank it faces, after two steps at most. If the platform shrinks before that contact,
+    /// `end_straight_climb` ends them.
     fn climb(&mut self) {
         self.ledge_since = 0;
         let body = &mut self.body;
         body.coyote_left = 1;
         if !body.wall_left && !body.wall_right {
             body.wall_jump_left = WALL_JUMP_STEPS;
+        }
+    }
+
+    /// At the step where the platform shrinks, before the move: a climb still straight up under
+    /// the underside (`climb`) has lost the flank whose contact would give the direction back,
+    /// so it gets it back at this very step. (H) No field tells such a climb from a real wall
+    /// jump, but their speed does: no horizontal speed for the climb, 600 px/s kept during all
+    /// its images for the wall jump, which a collision ends in the kit at the step that stops
+    /// it. The wall jump goes on.
+    fn end_straight_climb(&mut self) {
+        if self.body.vel.x == 0 {
+            self.body.wall_jump_left = 0;
         }
     }
 
