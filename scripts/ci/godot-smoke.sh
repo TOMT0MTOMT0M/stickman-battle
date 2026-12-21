@@ -43,6 +43,8 @@ run --script res://tests/bridge_smoke.gd || exit 1
 run --script res://tests/display_smoke.gd || exit 1
 run --quit-after 10 || exit 1
 run --script res://tests/input_reader_test.gd || exit 1
+# Règles des touches en fonctions pures (ADR 0020, spec 008, tâche 23).
+run --script res://tests/touches_test.gd || exit 1
 run --script res://tests/skeleton_test.gd || exit 1
 run --script res://tests/anim_kit_test.gd || exit 1
 run --script res://tests/game_loop_test.gd || exit 1
