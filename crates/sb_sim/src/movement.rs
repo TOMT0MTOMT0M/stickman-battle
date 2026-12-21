@@ -147,13 +147,47 @@ pub(crate) const HANG_STEPS: u8 = 60;
 pub(crate) struct KitTuning {
     /// Dash cooldown in steps, set at the step of a dash (criterion 12 of spec 001).
     pub(crate) dash_cooldown: u8,
+    /// Percentage of the running speed that the input can reach, on the ground as in the air
+    /// (spec 006 criterion 14, T1): the target of the accelerations is 540 px/s × this / 100,
+    /// in units. The accelerations do not change; above that speed the body follows the rules
+    /// of the kit above 540 px/s (`horizontal_speed`). 100 everywhere but during the charge of
+    /// Last Stand (50). The jumps keep their height. At most 100.
+    pub(crate) run_speed_percent: u32,
+    /// Bunnyhop (criteria 16 and 17 of spec 001): the + 8 % of a jump in the 5 images after a
+    /// landing, and the landing window where the excess above the running speed is kept on the
+    /// ground. Cut at Last Stand (spec 006 criterion 3, T1). The slide jump (+ 15 %, spec 009
+    /// criterion 20) is not a bunnyhop and stays.
+    pub(crate) bunnyhop: bool,
+    /// Hanging from a ceiling (criterion 23 of spec 001). Cut at Last Stand (spec 006
+    /// criterion 3, ADR 0015 point 7): the underside of a solid is then an ordinary ceiling,
+    /// the reduced gravity at the apex and the held jump work as without a hang.
+    pub(crate) ceiling_hang: bool,
 }
 
 /// The values of the prototype sheets, those of the sandbox: a dash cooldown of 90 images
-/// (1.5 s).
+/// (1.5 s), the full running speed, the bunnyhop and the ceiling hang.
 pub(crate) const SHEET_TUNING: KitTuning = KitTuning {
     dash_cooldown: DASH_COOLDOWN_STEPS,
+    run_speed_percent: 100,
+    bunnyhop: true,
+    ceiling_hang: true,
 };
+
+impl KitTuning {
+    /// Horizontal speed that the input can reach (`run_speed_percent`): 540 px/s at 100, exact
+    /// in units, 270 px/s at 50. (H, spec 006, task 15) The other speeds of the kit do not follow
+    /// the percentage: a ground slide still needs 378 px/s to start, so none starts from a run at
+    /// 50 %, and a wall jump still leaves at 600 px/s, kept in the air above the reduced speed
+    /// like any speed above the running speed.
+    pub(crate) fn top_speed(self) -> i32 {
+        debug_assert!(
+            (1..=100).contains(&self.run_speed_percent),
+            "run_speed_percent out of 1..=100: {}",
+            self.run_speed_percent
+        );
+        percent(RUN_SPEED, self.run_speed_percent)
+    }
+}
 
 /// What the jump phase of a step did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,7 +277,7 @@ pub(crate) fn step(
     // Jumps, the wall jump included. A jump during the dash is a dash-jump, which ends the dash
     // (criterion 14). A jump from the ground while sliding is a slide jump (criterion 20).
     let was_sliding = player.sliding;
-    let jump = jumps(player, input, obstacles, room, step);
+    let jump = jumps(player, input, obstacles, room, step, tuning);
     let slide_jump = jump == Jump::Ground && was_sliding;
     if jump != Jump::None {
         player.dash_left = 0;
@@ -251,7 +285,7 @@ pub(crate) fn step(
     let dashing = player.dash_left > 0;
 
     // Hanging from the ceiling (criterion 23): gravity cut, speed brought back to 380 px/s.
-    hang(player, input, obstacles, jump, dashing);
+    hang(player, input, obstacles, jump, dashing, tuning);
     // v0 is the speed after the dash, the jumps and the hang (ADR 0002).
     let v0 = player.vel;
 
@@ -275,7 +309,7 @@ pub(crate) fn step(
         let x = if player.sliding {
             slide_speed(player, cramped)
         } else {
-            horizontal_speed(player, input, jump, step)
+            horizontal_speed(player, input, jump, step, tuning)
         };
         // Wall slide: the contacts of the end of the previous step, the direction of this one.
         let cap = if wall_sliding(player, input) {
@@ -572,13 +606,16 @@ fn slide_jump(v: i32) -> i32 {
 /// Where the standing box does not fit (`room` false), no jump at all: the press is dropped,
 /// not kept in memory (spec, edge cases). A jump from a slide ends it and stands the box up; from
 /// a real slide (`real_slide`), it gives + 15 % instead of the bunnyhop bonus (criterion 20, (H)
-/// no stacking), otherwise the bunnyhop bonus if any (answer 93).
+/// no stacking), otherwise the bunnyhop bonus if any (answer 93) and if `tuning` allows it. A
+/// real slide jump is not a bunnyhop: it keeps its + 15 % with the bunnyhop cut (T1 of spec
+/// 006, the ground slide is kept at Last Stand).
 fn jumps(
     player: &mut PlayerState,
     input: &StepInput,
     obstacles: &Obstacles,
     room: bool,
     step: u32,
+    tuning: KitTuning,
 ) -> Jump {
     let pressed = input.jump.pressed && room;
     let dashing = player.dash_left > 0;
@@ -630,7 +667,7 @@ fn jumps(
             if real_slide {
                 // Slide jump (criterion 20); (H) the bunnyhop bonus does not stack.
                 player.vel.x = slide_jump(player.vel.x);
-            } else if landed_within(player, step, BUNNYHOP_STEPS) {
+            } else if tuning.bunnyhop && landed_within(player, step, BUNNYHOP_STEPS) {
                 // Bunnyhop: a jump from the ground in the 5 images after the landing, the
                 // buffer included (criterion 16). (H) The bonus applies to the speed of the
                 // moment, not to the landing speed: below 540 px/s, the run may have sped up
@@ -680,14 +717,21 @@ fn jumps(
 /// - (H) Letting go keeps the horizontal speed as it is (criterion 23): the air rules apply
 ///   from that step on, as after any jump (towards 540 px/s with a direction, braking
 ///   without).
+///
+/// With the hang cut (`tuning.ceiling_hang` false, spec 006), the stickman never hangs: the
+/// head stops against the ceiling as against any surface, and nothing else changes, the
+/// reduced gravity at the apex and the held jump included (ADR 0015 point 7). (H) The 380 px/s
+/// of the hang do not follow `run_speed_percent`: no game cuts the speed with the hang on.
 fn hang(
     player: &mut PlayerState,
     input: &StepInput,
     obstacles: &Obstacles,
     jump: Jump,
     dashing: bool,
+    tuning: KitTuning,
 ) {
-    player.hanging = jump == Jump::None
+    player.hanging = tuning.ceiling_hang
+        && jump == Jump::None
         && !dashing
         && input.jump.held
         && player.on_ceiling
@@ -758,7 +802,25 @@ fn ground_within_buffer(player: &PlayerState, obstacles: &Obstacles) -> bool {
 ///
 /// During the 8 images of a wall jump, the speed is kept: 600 px/s away from the wall (spec,
 /// edge cases), a double jump included.
-fn horizontal_speed(player: &PlayerState, input: &StepInput, jump: Jump, step: u32) -> i32 {
+///
+/// Reduced running speed (`tuning.run_speed_percent`, spec 006 criterion 14): the 540 px/s
+/// above become `tuning.top_speed()`, everywhere, the accelerations unchanged. Above it, the
+/// rules above 540 px/s apply as they are: on the ground, direction held, the excess falls by
+/// 4 000 px/s² down to the reduced speed. (H) In the air, the threshold of 864 px/s is the cap
+/// of the bunnyhop, not the running speed, and does not change: direction held, a speed
+/// between the reduced speed and 864 px/s is kept until the landing, without a direction it
+/// is braked by 135 px/s per step.
+///
+/// Bunnyhop cut (`tuning.bunnyhop` false, spec 006 criterion 3): no landing window, the excess
+/// falls on the ground from the first step after the landing, direction held, and the normal
+/// braking applies without a direction.
+fn horizontal_speed(
+    player: &PlayerState,
+    input: &StepInput,
+    jump: Jump,
+    step: u32,
+    tuning: KitTuning,
+) -> i32 {
     let v = player.vel.x;
     if player.wall_jump_left > 0 {
         return v;
@@ -768,28 +830,26 @@ fn horizontal_speed(player: &PlayerState, input: &StepInput, jump: Jump, step: u
         Horizontal::Left => -1,
         Horizontal::Right => 1,
     };
+    let top = tuning.top_speed();
     let ground = player.on_ground;
-    if sign != 0 && v * sign > RUN_SPEED {
+    let window = |images| tuning.bunnyhop && landed_within(player, step, images);
+    if sign != 0 && v * sign > top {
         if ground && jump == Jump::None {
-            if landed_within(player, step, GROUND_EXCESS_FROM_IMAGE - 1) {
+            if window(GROUND_EXCESS_FROM_IMAGE - 1) {
                 v
             } else {
-                approach(v, sign * RUN_SPEED, GROUND_EXCESS_DECEL)
+                approach(v, sign * top, GROUND_EXCESS_DECEL)
             }
         } else if v * sign > AIR_EXCESS_FROM {
             approach(v, sign * AIR_EXCESS_FROM, AIR_EXCESS_DECEL)
         } else {
             v
         }
-    } else if sign == 0
-        && ground
-        && v.abs() > RUN_SPEED
-        && landed_within(player, step, BUNNYHOP_STEPS)
-    {
+    } else if sign == 0 && ground && v.abs() > top && window(BUNNYHOP_STEPS) {
         v
     } else {
         let accel = if ground { GROUND_ACCEL } else { AIR_ACCEL };
-        approach(v, sign * RUN_SPEED, accel)
+        approach(v, sign * top, accel)
     }
 }
 

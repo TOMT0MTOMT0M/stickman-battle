@@ -1161,3 +1161,6 @@ mod slide_pose;
 
 /// Tests of task 1a of spec 003: kit values set by each game, kit in the arena of the sabre.
 mod sabre_kit;
+
+/// Tests of task T1 of spec 006: running speed percentage, bunnyhop and ceiling hang flags.
+mod kit_tuning;
