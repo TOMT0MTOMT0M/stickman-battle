@@ -5,7 +5,44 @@
 //! sort, kit sans dash ni bunnyhop ni accroche au plafond, plateforme qui rétrécit par paliers
 //! avec son annonce, élimination sous le bas du cadre, classement sans égalité, mort subite (son
 //! multiplicateur seulement : il ne s'appliquera qu'avec les coups, tâche 12), somme et vues.
-//! Les coups, la parade, l'accroche au rebord et la charge viennent avec les tâches 12 à 15.
+//! La parade, l'accroche au rebord et la charge viennent avec les tâches 13 à 15.
+//!
+//! Tâche 12, les coups (critères 10 à 12, 17 et 19, et l'application du multiplicateur du
+//! critère 7) :
+//! - Action pressée en état neutre, au sol ou en l'air, hors de la perte de contrôle : coup
+//!   pressé au pas 100, préparation aux pas 100 à 105, actif aux pas 106 à 109, récupération aux
+//!   pas 110 à 121, neutre au pas 122. Pressée dans un autre état : ignorée, sans mémoire. Le
+//!   déplacement reste libre pendant le coup.
+//! - La direction est lue au pas de l'appui : Haut donne le coup vers le haut ; Bas, si
+//!   l'attaquant est en l'air à la fin du déplacement de ce pas (H), le coup vers le bas ; sinon
+//!   le coup normal (Bas au sol compris). Zone : 90 px du milieu du corps vers le regard du pas
+//!   du contact ; toute la hauteur de la boîte pour le coup normal ; une bande de 48 px juste
+//!   au-dessus de la tête pour le coup haut, juste sous les pieds pour le coup bas (P : elles ne
+//!   touchent pas un corps à leur propre hauteur). Rectangles semi-ouverts : une boîte qui
+//!   affleure la zone n'est pas touchée.
+//! - Un coup touche chaque cible au plus une fois, plusieurs cibles possibles. Au pas du
+//!   contact, la vitesse de la cible est remplacée par la projection, dans le sens où regarde
+//!   l'attaquant, multipliée par la mort subite (entier de 64 bits, arrondi à l'unité la plus
+//!   proche) ; son action est annulée ; elle perd le contrôle pendant les 18 pas suivants (101 à
+//!   118 pour un contact au pas 100) : le kit reçoit l'entrée vide (ni course, ni saut, ni
+//!   double saut, ni retournement), aucun coup ne part, et (H) le contrôle en l'air du kit est
+//!   coupé : la vitesse horizontale est gardée en l'air au lieu d'être freinée (sans quoi une
+//!   projection de 900 px/s s'arrêterait en 7 pas, comme avec la direction opposée tenue). La
+//!   gravité continue ; au sol, le kit freine comme d'habitude. Au pas 119, elle rejoue. (H)
+//!   Une projection vers le haut décolle tout de suite une cible posée sur la plateforme : son
+//!   contact au sol est effacé et la sortie de la plateforme comptée au pas de la touche, sans
+//!   quoi le kit freinerait la projection de 180 px/s au sol au pas suivant.
+//! - Résolution (ADR 0015 point 9) : tous les contacts du pas sont lus avant le moindre effet,
+//!   sur l'état d'après les déplacements et les actions ; deux joueurs qui se frappent au même
+//!   pas sont touchés tous les deux, sans choc. Plusieurs attaquants sur une même cible : la
+//!   dernière projection écrite, dans l'ordre des emplacements (celle du plus grand), l'emporte
+//!   (P) ; tous sont retenus comme derniers touchants.
+//! - Dernier touché : chaque joueur retient le pas du dernier coup reçu et ses auteurs. Éliminé
+//!   au plus 180 pas après ce coup (contact au pas 100, éliminé à la fin du pas 280 au plus
+//!   tard), il rapporte une poussée à chacun d'eux, même éliminé depuis. (H) Les poussées d'un
+//!   pas d'élimination sont comptées avant le départage de ce pas.
+//! - Les corps se traversent : se poser sur un joueur n'a aucun effet. Aucun arrêt sur image
+//!   (P), aucune invincibilité.
 //!
 //! Cadre (Tom, 21/12, T7) : 1 676 × 943 px de simulation. Plateforme de départ de 1 400 px de
 //! large et 16 px d'épaisseur, centrée en x, dessus à 560 px (Hugo, 20/12, réponse 18). Rien
@@ -22,10 +59,14 @@
 //! Ordre d'un pas (ADR 0015 point 9) : `step += 1` ; manche finie : seul le pas avance, chaque
 //! corps reçoit `prev_pos = pos` ; sinon, la plateforme de ce pas (le palier dû à ce pas, avant
 //! tout déplacement) ; chaque joueur en jeu, dans l'ordre des emplacements, entrée filtrée
-//! (Défense retirée : pas de dash) puis kit contre la seule plateforme, et la sortie de la
-//! plateforme s'il l'a quittée à ce pas ; un éliminé garde son corps figé ; puis les éliminations
-//! de ce pas, toutes à la fois ; puis la fin de la manche. Aucun résultat ne dépend de l'ordre des
-//! emplacements : chaque joueur ne lit que son corps et la plateforme.
+//! (Défense retirée : pas de dash ; entrée vide pendant la perte de contrôle) puis kit contre la
+//! seule plateforme, et la sortie de la plateforme s'il l'a quittée à ce pas ; un éliminé garde
+//! son corps figé ; puis les actions de chaque joueur en jeu (fin des actions minutées, nouveau
+//! coup) ; puis les coups, résolus pour tous à la fois ; puis les éliminations de ce pas, toutes
+//! à la fois, avec leurs poussées ; puis la fin de la manche. Aucun résultat ne dépend de l'ordre
+//! des emplacements, sauf la vitesse d'une cible frappée par plusieurs attaquants au même pas
+//! (P ci-dessus) : le déplacement et les actions ne lisent que le joueur et la plateforme, les
+//! contacts sont tous lus avant leurs effets.
 //!
 //! Sol qui disparaît (Hugo, 20/12, réponse 20 ; série 2, n° 25) : le jeu ne relit pas les
 //! contacts après un palier (H). Comme pour le kit partout ailleurs, le contact détecté à la fin
@@ -46,7 +87,7 @@ use crate::arena::{
 use crate::checksum::Checksum;
 use crate::collision::{Obstacles, detect_surfaces};
 use crate::geom::{Rect, Vec2};
-use crate::input::{Button, StepInput};
+use crate::input::{Button, StepInput, Vertical};
 use crate::movement::{KitTuning, SHEET_TUNING};
 use crate::player::{Facing, PlayerState, PlayerView};
 use crate::rng::Rng;
@@ -108,6 +149,67 @@ const SUDDEN_DEATH_PERMILLE: u32 = 1500;
 const SUDDEN_DEATH_RAISE_PERMILLE: u32 = 250;
 const SUDDEN_DEATH_RAISE_STEPS: u32 = 300;
 
+/// A strike (criterion 10): 6 steps of preparation, 4 active steps, 12 steps of recovery.
+const PREPARATION_STEPS: u32 = 6;
+const ACTIVE_STEPS: u32 = 4;
+const RECOVERY_STEPS: u32 = 12;
+
+/// Reach of a strike, from the middle of the body towards the facing, 90 px (criterion 10).
+const STRIKE_REACH: i32 = 90 * PX;
+
+/// Thickness of the bands of the strikes up and down, 48 px (criterion 11, Hugo, 20/12, series
+/// 2, no. 21; P: bands of 90 × 48 px, just above the head and just under the feet).
+const BAND: i32 = 48 * PX;
+
+/// Knockback of the normal strike: 900 px/s outwards and 300 px/s upwards (criterion 12).
+const NORMAL_OUT: i32 = 900 * PX;
+const NORMAL_UP: i32 = 300 * PX;
+/// Knockback of the strike up: 1 000 px/s upwards and 200 px/s outwards.
+const UP_UP: i32 = 1000 * PX;
+const UP_OUT: i32 = 200 * PX;
+/// Knockback of the strike down: 800 px/s downwards, no horizontal speed.
+const DOWN_DOWN: i32 = 800 * PX;
+
+/// Multiplier of a strike that is not charged, in thousandths. The charge (task 15, criterion
+/// 13) gives 1 000 to 1 800 instead; both multipliers multiply (P, criterion 7).
+const UNCHARGED_PERMILLE: u32 = 1000;
+
+/// Guard against an overflow of the kit (`integrate_axis` holds up to 2^30 units per second):
+/// each component of a knockback is capped at 2^29 units per second, 2 097 152 px/s. Not a
+/// rule: the sudden death only gets there after about 11 hours.
+const KNOCKBACK_GUARD: u64 = 1 << 29;
+
+/// Steps of loss of control after a hit, 18 (0.3 s, criterion 12).
+const KNOCKED_STEPS: u8 = 18;
+
+/// A player eliminated at most 180 steps (3 s) after the last hit it received gives a push to
+/// the authors of that hit (criterion 17).
+const BONUS_STEPS: u32 = 180;
+
+/// What a player of Last Stand does, besides moving (criterion 10). Numbers never change; the
+/// parry (task 13) will add its own after them.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContenderAction {
+    Neutral = 0,
+    Preparation = 1,
+    Active = 2,
+    Recovery = 3,
+}
+
+/// The three strikes, by the vertical direction held at the press (criterion 11). Numbers never
+/// change.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Strike {
+    /// No vertical direction, or Down on the ground: the whole height of the body.
+    Normal = 0,
+    /// Up: the band above the head.
+    Up = 1,
+    /// Down in the air: the band under the feet.
+    Down = 2,
+}
+
 /// The platform at the end of the last step, read by Godot at each image (ADR 0015 point 5).
 /// Units, y downwards, like `PlayerView`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,10 +243,26 @@ pub struct ContenderView {
     pub eliminated_at: u32,
     /// Step at the end of which the player last left the platform, 0 = never (criterion 9).
     pub left_platform_at: u32,
-    /// Hits that made someone fall (criterion 9); 0 until the hits exist (task 12).
+    /// Hits that made someone fall (criteria 9 and 17): a player eliminated at most 180 steps
+    /// after the last hit it received gives one to each author of that hit.
     pub pushes: u8,
     /// Place in the round, 1 is first; 0 while it is not known yet.
     pub place: u8,
+    /// What the player does (criterion 10).
+    pub action: ContenderAction,
+    /// Step at which the action started (the press for `Preparation`).
+    pub action_since: u32,
+    /// The strike in progress, or the last one: kept until the next press (criterion 11).
+    pub strike: Strike,
+    /// Steps of loss of control to come (criterion 12): 18 at the end of the step of a hit
+    /// received, lowered by 1 at the end of each step that follows; the player does nothing at a
+    /// step that starts with it above 0 (101 to 118 for a hit at step 100).
+    pub knocked_left: u8,
+    /// Step of the last hit received, 0 = never (criterion 17).
+    pub hit_at: u32,
+    /// Authors of the last hit received, one bit per slot (bit 0: slot 0): several when they hit
+    /// at the same step. 0 = never hit.
+    pub hit_by: u8,
 }
 
 /// Everything Godot may read about the round.
@@ -174,6 +292,18 @@ struct Contender {
     left_platform_at: u32,
     pushes: u8,
     place: u8,
+    action: ContenderAction,
+    action_since: u32,
+    /// Last step of the current timed action (`Preparation`, `Active`, `Recovery`): the next
+    /// step starts the following one. 0 in `Neutral`.
+    action_end: u32,
+    strike: Strike,
+    /// Targets already touched by the current strike, one bit per slot: a strike touches each
+    /// one once (criterion 10). Back to 0 at each press.
+    struck: u8,
+    knocked_left: u8,
+    hit_at: u32,
+    hit_by: u8,
 }
 
 /// Last Stand. Its state is a few hundred bytes for 8 players, the `Vec` included (criterion 20).
@@ -249,6 +379,14 @@ impl LastStand {
                 left_platform_at: 0,
                 pushes: 0,
                 place: 0,
+                action: ContenderAction::Neutral,
+                action_since: 0,
+                action_end: 0,
+                strike: Strike::Normal,
+                struck: 0,
+                knocked_left: 0,
+                hit_at: 0,
+                hit_by: 0,
             });
         }
         Self {
@@ -282,12 +420,26 @@ impl LastStand {
             left_platform_at,
             pushes,
             place,
+            action,
+            action_since,
+            action_end: _,
+            strike,
+            struck: _,
+            knocked_left,
+            hit_at,
+            hit_by,
         } = self.players[slot];
         ContenderView {
             eliminated_at,
             left_platform_at,
             pushes,
             place,
+            action,
+            action_since,
+            strike,
+            knocked_left,
+            hit_at,
+            hit_by,
         }
     }
 
@@ -364,6 +516,19 @@ impl LastStand {
             return;
         }
         let fallen = &mut fallen[..count];
+        // The pushes of this step first (criterion 17): each fallen player hit at most 180 steps
+        // ago gives one to each author of that hit, eliminated or not. (H) They count in the tie
+        // break of this very step.
+        for &slot in fallen.iter() {
+            let Contender { hit_at, hit_by, .. } = self.players[slot];
+            if hit_at != 0 && step - hit_at <= BONUS_STEPS {
+                for (author, c) in self.players.iter_mut().enumerate() {
+                    if hit_by & bit(author) != 0 {
+                        c.pushes = c.pushes.saturating_add(1);
+                    }
+                }
+            }
+        }
         // Best first: left the platform later, then more pushes; the slot only makes the order
         // total before the draw shuffles each group still tied.
         let key = |c: &Contender| {
@@ -397,6 +562,56 @@ impl LastStand {
                     c.place = 1;
                 }
             }
+        }
+    }
+
+    /// The strikes of this step, resolved for all at once (criteria 10 to 12 and 17, ADR 0015
+    /// point 9). Every contact is read first, on the state after the moves and the actions;
+    /// then the effects. An active strike of a player in play touches each player in play whose
+    /// box overlaps its zone, once per strike. Each target gets the knockback of its attacker,
+    /// the one of the greatest slot when several hit it at this step (P: the last one written
+    /// in slot order wins), loses its action and its control for 18 steps, and keeps this step
+    /// and all its attackers as its last hit. Two players hitting each other are both touched.
+    fn resolve_strikes(&mut self, step: u32) {
+        // Read: who touches whom, and the knockback each attacker gives.
+        let mut touched_by = [0u8; MAX_PLAYERS];
+        let mut knockbacks = [Vec2::default(); MAX_PLAYERS];
+        let permille = knockback_permille(step);
+        for (a, attacker) in self.players.iter().enumerate() {
+            if attacker.eliminated_at != 0 || attacker.action != ContenderAction::Active {
+                continue;
+            }
+            let zone = attacker.strike_zone();
+            for (t, target) in self.players.iter().enumerate() {
+                if t != a
+                    && target.eliminated_at == 0
+                    && attacker.struck & bit(t) == 0
+                    && zone.overlaps(&target.body.body_box())
+                {
+                    touched_by[t] |= bit(a);
+                }
+            }
+            knockbacks[a] = knockback(
+                attacker.strike,
+                attacker.body.facing,
+                permille,
+                UNCHARGED_PERMILLE,
+            );
+        }
+        // Write. (Task 13: a target that parries its attacker will not be touched; the
+        // attacker gets the opposite knockback and goes on to the end of its recovery.)
+        for (t, &by) in touched_by.iter().enumerate() {
+            if by == 0 {
+                continue;
+            }
+            for (a, attacker) in self.players.iter_mut().enumerate() {
+                if by & bit(a) != 0 {
+                    attacker.struck |= bit(t);
+                }
+            }
+            // The greatest slot among the attackers.
+            let last = usize::try_from(7 - by.leading_zeros()).expect("a slot");
+            self.players[t].knock(knockbacks[last], by, step);
         }
     }
 
@@ -458,25 +673,50 @@ impl MiniGame for LastStand {
         // The platform of this step: a change due at this step comes before any move.
         let solids = [platform_at(step)];
         let obstacles = Obstacles { solids: &solids };
-        for (c, input) in self.players.iter_mut().zip(inputs) {
+        let mut knocked = [false; MAX_PLAYERS];
+        for ((c, input), knocked) in self.players.iter_mut().zip(inputs).zip(&mut knocked) {
             if c.eliminated_at != 0 {
                 // Frozen, inputs ignored (criterion 8).
                 c.body.prev_pos = c.body.pos;
                 continue;
             }
-            // Defense does nothing (criterion 3): the kit never starts a dash.
-            let kit_input = StepInput {
-                defense: Button::default(),
-                ..*input
+            // Loss of control after a hit (criterion 12): the empty input, and (H) no air
+            // control, so that the knockback carries the player in the air.
+            *knocked = c.knocked_left > 0;
+            let (kit_input, tuning) = if *knocked {
+                (
+                    StepInput::default(),
+                    KitTuning {
+                        air_control: false,
+                        ..LAST_STAND_TUNING
+                    },
+                )
+            } else {
+                // Defense does nothing (criterion 3): the kit never starts a dash.
+                (
+                    StepInput {
+                        defense: Button::default(),
+                        ..*input
+                    },
+                    LAST_STAND_TUNING,
+                )
             };
             let was_on_platform = c.body.on_ground;
-            move_player(&mut c.body, &kit_input, step, &obstacles, LAST_STAND_TUNING);
+            move_player(&mut c.body, &kit_input, step, &obstacles, tuning);
             // The platform is the only solid: a ground lost is the platform left (criterion 9,
             // the last exit counts).
             if was_on_platform && !c.body.on_ground {
                 c.left_platform_at = step;
             }
+            c.knocked_left = c.knocked_left.saturating_sub(1);
         }
+        // The actions, once everyone has moved; each one only reads its own player.
+        for ((c, input), &knocked) in self.players.iter_mut().zip(inputs).zip(&knocked) {
+            if c.eliminated_at == 0 {
+                c.act(input, knocked, step);
+            }
+        }
+        self.resolve_strikes(step);
         self.eliminate(step);
     }
 
@@ -501,6 +741,99 @@ impl MiniGame for LastStand {
 }
 
 impl Contender {
+    /// The actions of a step, once everyone has moved: end of a timed action, new strike
+    /// (criteria 10 and 11). `knocked`: the step started in the loss of control (criterion 12).
+    fn act(&mut self, input: &StepInput, knocked: bool, step: u32) {
+        // The step after the last one of a timed action starts the next one.
+        if step > self.action_end {
+            match self.action {
+                // (Task 15: a charged strike, Action still held, waits here for the release.)
+                ContenderAction::Preparation => {
+                    self.begin(ContenderAction::Active, step, ACTIVE_STEPS);
+                }
+                ContenderAction::Active => {
+                    self.begin(ContenderAction::Recovery, step, RECOVERY_STEPS);
+                }
+                ContenderAction::Recovery => self.set_neutral(step),
+                ContenderAction::Neutral => {}
+            }
+        }
+        // Strike: Action pressed in the neutral state, on the ground or in the air, out of the
+        // loss of control; pressed otherwise, it is ignored, with no memory. The direction is
+        // read at the press; Down only in the air (H: at the end of the move of this step),
+        // Down on the ground gives the normal strike. (Task 13: the parry pressed at the same
+        // step wins, criterion 15.)
+        if self.action == ContenderAction::Neutral && !knocked && input.action.pressed {
+            self.strike = match input.direction.vertical {
+                Vertical::Up => Strike::Up,
+                Vertical::Down if !self.body.on_ground => Strike::Down,
+                Vertical::Down | Vertical::None => Strike::Normal,
+            };
+            self.struck = 0;
+            self.begin(ContenderAction::Preparation, step, PREPARATION_STEPS);
+        }
+    }
+
+    /// Starts `action` at `step`, for `steps` steps.
+    fn begin(&mut self, action: ContenderAction, step: u32, steps: u32) {
+        self.action = action;
+        self.action_since = step;
+        self.action_end = step + steps - 1;
+    }
+
+    /// Back to the neutral state at `step`.
+    fn set_neutral(&mut self, step: u32) {
+        self.action = ContenderAction::Neutral;
+        self.action_since = step;
+        self.action_end = 0;
+    }
+
+    /// Zone of the strike (criteria 10 and 11): 90 px from the middle of the body towards the
+    /// facing; the height of the box for the normal strike, the 48 px just above the head for
+    /// the strike up, the 48 px just under the feet for the strike down. Half-open, like every
+    /// `Rect`.
+    fn strike_zone(&self) -> Rect {
+        let b = self.body.body_box();
+        let x = self.body.pos.x;
+        let (x0, x1) = match self.body.facing {
+            Facing::Right => (x, x + STRIKE_REACH),
+            Facing::Left => (x - STRIKE_REACH, x),
+        };
+        let (y0, y1) = match self.strike {
+            Strike::Normal => (b.min.y, b.max.y),
+            Strike::Up => (b.min.y - BAND, b.min.y),
+            Strike::Down => (b.max.y, b.max.y + BAND),
+        };
+        Rect {
+            min: Vec2 { x: x0, y: y0 },
+            max: Vec2 { x: x1, y: y1 },
+        }
+    }
+
+    /// Hit at `step` by the players of `by` (criteria 12 and 17): the speed is replaced by
+    /// `velocity`, the action is cancelled, 18 steps of loss of control follow. (H) A jump kept
+    /// in the buffer and the 8 images of a wall jump are dropped, like the frozen fighter of the
+    /// Sabre: the first would jump without an input, the second would keep the old speed and
+    /// facing. (H) A knockback upwards lifts a target standing on the platform off it at this
+    /// step: its ground contact is dropped and the platform counts as left at this step
+    /// (criterion 9). Otherwise the kit would read the contact of this step at the next one and
+    /// brake the knockback by 180 px/s on the ground before the body leaves it.
+    fn knock(&mut self, velocity: Vec2, by: u8, step: u32) {
+        self.body.vel = velocity;
+        self.body.buffer_left = 0;
+        self.body.wall_jump_left = 0;
+        if self.body.on_ground && velocity.y < 0 {
+            self.body.on_ground = false;
+            self.left_platform_at = step;
+        }
+        if self.action != ContenderAction::Neutral {
+            self.set_neutral(step);
+        }
+        self.knocked_left = KNOCKED_STEPS;
+        self.hit_at = step;
+        self.hit_by = by;
+    }
+
     fn write_to(&self, sum: &mut Checksum) {
         let Contender {
             body,
@@ -508,13 +841,73 @@ impl Contender {
             left_platform_at,
             pushes,
             place,
+            action,
+            action_since,
+            action_end,
+            strike,
+            struck,
+            knocked_left,
+            hit_at,
+            hit_by,
         } = self;
         body.write_to(sum);
         sum.write_u32(*eliminated_at);
         sum.write_u32(*left_platform_at);
         sum.write_u8(*pushes);
         sum.write_u8(*place);
+        sum.write_u8(*action as u8);
+        sum.write_u32(*action_since);
+        sum.write_u32(*action_end);
+        sum.write_u8(*strike as u8);
+        sum.write_u8(*struck);
+        sum.write_u8(*knocked_left);
+        sum.write_u32(*hit_at);
+        sum.write_u8(*hit_by);
     }
+}
+
+/// Bit of `slot` in a set of slots.
+fn bit(slot: usize) -> u8 {
+    1 << slot
+}
+
+/// Knockback of `strike` given by an attacker facing `facing` (criterion 12), multiplied by
+/// the sudden death and the charge (criteria 7 and 13), in units per second, y downwards:
+/// normal 900 outwards and 300 up, up 200 outwards and 1 000 up, down 800 down, in px/s.
+/// "Outwards" is where the attacker faces.
+pub(crate) fn knockback(
+    strike: Strike,
+    facing: Facing,
+    sudden_permille: u32,
+    charge_permille: u32,
+) -> Vec2 {
+    let (out, vertical) = match strike {
+        Strike::Normal => (NORMAL_OUT, -NORMAL_UP),
+        Strike::Up => (UP_OUT, -UP_UP),
+        Strike::Down => (0, DOWN_DOWN),
+    };
+    let scale = |v: i32| scaled(v, sudden_permille, charge_permille);
+    let x = scale(out);
+    Vec2 {
+        x: match facing {
+            Facing::Right => x,
+            Facing::Left => -x,
+        },
+        y: scale(vertical),
+    }
+}
+
+/// `v` × `a` / 1 000 × `b` / 1 000, rounded to the nearest unit, the halves away from 0
+/// (criteria 7 and 13): the result is the same to the left and to the right. Capped by
+/// `KNOCKBACK_GUARD`. The product goes through a 64-bit integer, saturated: a real knockback
+/// stays far under 2^63, and a saturated product is above the guard anyway.
+fn scaled(v: i32, a: u32, b: u32) -> i32 {
+    let product = u64::from(v.unsigned_abs())
+        .saturating_mul(u64::from(a))
+        .saturating_mul(u64::from(b));
+    let magnitude = (product.saturating_add(500_000) / 1_000_000).min(KNOCKBACK_GUARD);
+    let magnitude = i32::try_from(magnitude).expect("capped at 2^29");
+    if v < 0 { -magnitude } else { magnitude }
 }
 
 /// Multiplier of the knockbacks at `step`, in thousandths (criterion 7): 1 000 before step

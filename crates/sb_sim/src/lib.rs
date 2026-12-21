@@ -20,7 +20,9 @@ mod sandbox;
 mod trig;
 
 pub use arena::{Arena, ArenaId};
-pub use games::last_stand::{ContenderView, LastStand, PlatformView, RoundView};
+pub use games::last_stand::{
+    ContenderAction, ContenderView, LastStand, PlatformView, RoundView, Strike,
+};
 pub use games::sabre::{FighterAction, FighterView, MatchPhase, MatchView, Sabre, WallsView};
 pub use geom::{Rect, Vec2};
 pub use input::{Button, Direction, Horizontal, StepInput, Vertical};

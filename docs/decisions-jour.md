@@ -542,3 +542,15 @@ Points que ni la spec 006 ni l'ADR 0015 ne tranchent, codés au plus simple dans
 - **Fin de manche** : la plateforme, le temps restant et le multiplicateur restent ceux du pas de la fin ; aucune bande annoncée après la fin.
 - **`bounds` de `ArenaId::LastStand`** : le cadre ; le jeu ne le lit pas, il élimine sous le bas du cadre (943 px).
 - **`sb_replay`** : `arena_number(LastStand)` vaut 3 (le compilateur le réclame) ; `arena_from_number(3)` reste `None` jusqu'à la tâche 16.
+
+## 21 décembre 2026 : Last Stand, tâche 12 (coups), points codés au plus simple (H)
+
+Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codés dans `crates/sb_sim/src/games/last_stand.rs` :
+
+- **Contrôle en l'air coupé pendant les 18 pas** : en plus de l'entrée vide, le kit reçoit un réglage `KitTuning::air_control = false` (nouveau champ, vrai partout ailleurs : aucune somme existante ne change). En l'air, la vitesse horizontale de la projection est gardée au lieu d'être freinée de 135 px/s par pas. Sans cela, l'entrée vide freine exactement comme la direction opposée tenue et la perte de contrôle ne sert à rien. Mesure (test d'information, coup normal ×1) : 217 px parcourus en 18 pas sur la plateforme et 270 px en l'air, contre 50 px avec le freinage du kit.
+- **Projection vers le haut d'une cible au sol** : son contact au sol est effacé au pas de la touche, et la sortie de la plateforme comptée à ce pas. Sinon, le kit freinerait la projection de 180 px/s au sol au pas suivant, avant le décollage.
+- **Coup vers le bas « en l'air »** : lu à la fin du déplacement du pas de l'appui, comme le reste des actions.
+- **Zone sur « toute la hauteur du corps »** : la boîte courante de l'attaquant (48 px s'il glisse au sol). Les bandes haute et basse partent du haut et du bas de cette boîte. Rectangles semi-ouverts : une boîte qui affleure la zone n'est pas touchée. Une tête qui dépasse d'une unité dans la bande haute est touchée.
+- **Saut gardé en mémoire et saut mural** : effacés à la touche, comme pour l'étourdi du Sabre. Sinon, ils feraient sauter ou garder l'ancienne vitesse sans entrée.
+- **Poussées du pas d'élimination** : elles sont comptées avant le départage de ce pas. Un attaquant qui tombe au même pas que sa cible est donc classé devant elle.
+- **Débordement** : chaque composante d'une projection est plafonnée à 2^29 unités par seconde. C'est une garde, pas une règle : la mort subite n'y arrive qu'après environ 11 h. Le produit passe par un entier de 64 bits saturé.
