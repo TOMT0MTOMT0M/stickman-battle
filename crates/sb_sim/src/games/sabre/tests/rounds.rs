@@ -621,9 +621,12 @@ fn a_tie_on_the_clock_starts_the_sudden_death() {
         game.advance(&[idle(); 2]);
         let sudden = mv(MatchPhase::Fighting, 25, 1, 0, true, 255);
         assert_eq!(game.match_view(), sudden);
-        // The fight goes on: the inputs move the fighters; the clock stays at 0.
+        // The fight goes on: the inputs move the fighters; the clock stays at 0. Each one goes
+        // towards the middle: since spec 009, task 2, the walls 400 px apart pushed both against
+        // them.
         let before = game.clone();
-        game.advance(&pair(a, go(R, Vertical::None), idle()));
+        let inwards = if a == 0 { R } else { L };
+        game.advance(&pair(a, go(inwards, Vertical::None), idle()));
         assert_eq!(game.match_view(), sudden);
         assert_ne!(body(&game, a).pos, body(&before, a).pos);
         idle_until(&mut game, 3000);

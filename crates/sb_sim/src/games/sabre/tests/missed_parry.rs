@@ -186,9 +186,9 @@ fn play_missed(game: &mut Sabre, a: usize, from: u32, to: u32) -> Vec<u64> {
 }
 
 // Déterminisme (spec 009, tâche 6) : même graine et mêmes entrées, deux exécutions donnent les mêmes
-// sommes pas après pas, à travers une parade ratée immobile qui finit touchée. Rollback au milieu
-// de la parade ratée (après le pas 104) : sauvegarde, autre branche de 20 pas, restauration,
-// reprise à l'identique.
+// sommes pas après pas, à travers une parade ratée immobile qui finit touchée. Rollback juste avant
+// le premier pas de la parade ratée (après le pas 101, dernier pas de la fenêtre) et au milieu
+// (après le pas 104) : sauvegarde, autre branche de 20 pas, restauration, reprise à l'identique.
 #[test]
 fn a_missed_parry_is_deterministic_and_survives_a_rollback() {
     for a in 0..2 {
@@ -201,16 +201,22 @@ fn a_missed_parry_is_deterministic_and_survives_a_rollback() {
         // The defender missed its parry, stayed in reach and was touched at step 109.
         assert_eq!(signals(&first, d), (109, 0, 0, 2), "{a}");
 
-        let mut game = duel(a, 95, NEAR);
-        play_missed(&mut game, a, 95, 104);
-        assert_eq!(action_of(&game, d), (FighterAction::ParryMissed, 102));
-        let saved = game.clone();
-        for _ in 0..20 {
-            game.advance(&[wild(R), wild(L)]);
+        for (saved_after, action) in [
+            (101, (FighterAction::Parry, 95)),
+            (104, (FighterAction::ParryMissed, 102)),
+        ] {
+            let mut game = duel(a, 95, NEAR);
+            play_missed(&mut game, a, 95, saved_after);
+            assert_eq!(action_of(&game, d), action, "{a} {saved_after}");
+            let saved = game.clone();
+            for _ in 0..20 {
+                game.advance(&[wild(R), wild(L)]);
+            }
+            game = saved;
+            let rest = play_missed(&mut game, a, saved_after + 1, 130);
+            let skip = usize::try_from(saved_after - 94).unwrap();
+            assert_eq!(rest, sums[skip..], "{a} saved after {saved_after}");
+            assert_eq!(game, first);
         }
-        game = saved;
-        let rest = play_missed(&mut game, a, 105, 130);
-        assert_eq!(rest, sums[10..], "{a}");
-        assert_eq!(game, first);
     }
 }
