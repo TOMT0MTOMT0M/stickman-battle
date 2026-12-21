@@ -70,7 +70,7 @@ Précisions données ensuite par Tom, le même soir :
 4 bis. Le bloc automatique disparaît (critère 17 de la spec 003) : un coup qui donne un contact hors d'une parade touche. Le recul de 120 px du bloc disparaît avec lui.
 5. La parade pare un coup qui donne un contact pendant sa fenêtre de 7 pas.
 6. La parade ne pare pas de dos : si le défenseur regarde dans le même sens que l'attaquant au pas du contact, le coup touche, même pendant la fenêtre.
-7. Une parade ratée laisse vulnérable 18 pas, comme aujourd'hui.
+7. Une parade ratée laisse vulnérable 18 pas, comme aujourd'hui. **Elle rend aussi immobile (Hugo, 20/12, série 2, n° 7 ; à coder, spec 009, tâche 6)** : le déplacement libre d'aujourd'hui disparaît.
 
 **Attaquant paré : étourdi**
 
@@ -82,14 +82,14 @@ Précisions données ensuite par Tom, le même soir :
 10. Le format des entrées gagne un quatrième bouton, la parade (ADR à écrire, bits libres de l'ADR 0006). Les replays existants du bac à sable restent lisibles.
 11. La parade s'ouvre sur l'appui du bouton (`parry.pressed`, jamais sur le bouton seulement tenu : ADR 0013), que le joueur tienne une direction ou non, au sol comme en l'air, en état neutre et hors temps mort du dash.
 12. Commandes : parade sur clic droit et, à la manette, B ; dash sur Maj et gâchette droite (Hugo, 20/12, question 5). Le dash garde ses règles (recharge de 60 pas, temps mort de 6 pas).
-13. Parade et dash pressés au même pas : la parade l'emporte (P).
+13. Parade et dash pressés au même pas : la parade l'emporte (Hugo, 20/12, série 2, n° 5 : confirmé ; ce n'est plus un choix provisoire).
 
 **Après une touche**
 
 14. Après une touche qui ne finit pas la manche, aucun joueur n'est déplacé : positions et sens gardés. Le neutre de 24 pas disparaît.
 15. L'arrêt sur image de 4 pas est gardé (Hugo, 20/12, réponse 90), puis le combat reprend aussitôt. Les attaques en cours sont annulées, comme aujourd'hui.
 16. Le joueur touché est invincible 30 pas (0,5 s) à la reprise : aucun coup ne le touche. Il peut se déplacer et parer. **Attaquer met fin à son invincibilité** (Hugo, 20/12, question 4 ; à coder). L'arrêt sur image de 4 pas (0,07 s) est gardé.
-17. L'invincibilité se voit : le joueur clignote pendant ces 30 pas (P : forme), sans rouge-orangé (danger) ni jaune (objectifs).
+17. L'invincibilité se voit : pendant ces 30 pas, le joueur passe en semi-transparence 10 fois par seconde, sans couleur : ni rouge-orangé (danger) ni jaune (objectifs) (Hugo, 20/12, série 2, n° 9). Le code de la tâche 7 fait déjà 3 pas atténué puis 3 pas plein, soit 10 fois par seconde ; la règle est confirmée, et l'opacité de 35 % du pas atténué reste un choix provisoire (P) : Hugo n'a pas donné de valeur (question ouverte, spec 009).
 18. Au début d'une manche, les deux joueurs partent toujours de leurs places de départ, avec le neutre de 24 pas, sans invincibilité.
 
 **Simulation fiable**
@@ -148,6 +148,10 @@ Les tâches 2 à 5 et 8 touchent aux règles ou au format des entrées : relectu
    **Réponse de Hugo (20/12, n° 92)** : inchangé, sauf sa pose, à refaire (la lame traverse le corps, réponse 74).
 7. **Lame entre deux poses.** Aujourd'hui la lame saute d'une pose à l'autre (sauf au début de la préparation), pour montrer le moment exact de chaque action. Veux-tu un fondu de la lame sur les retours à la garde, au risque de brouiller la lecture du timing ?
    **Réponse de Hugo (20/12, n° 79)** : non, la lame saute d'une pose à l'autre, sans fondu.
+8. **Parade et dash au même instant (critère 13, choix provisoire).** La parade l'emporte ?
+   **Réponse de Hugo (20/12, série 2, n° 5)** : oui, si parade et dash sont pressés au même instant, la parade part.
+9. **Invincibilité visible (critère 17, choix provisoire).** Quelle forme ?
+   **Réponse de Hugo (20/12, série 2, n° 9)** : le joueur invincible passe en semi-transparence 10 fois par seconde, sans couleur. Reste ouvert : le niveau d'opacité (35 % dans le code, P).
 
 ## Questions pour Tom
 

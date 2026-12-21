@@ -14,7 +14,7 @@ Valeurs mesurées sur la planche 01b, la référence retenue par Tom.
 
 | Élément | Valeur | Remarque |
 | --- | --- | --- |
-| Hauteur à l’écran | 130 px en 1080p | 96 px de simulation × zoom 130/96 (ADR 0003) |
+| Hauteur à l’écran | 130 px en 1080p | 96 px de simulation × zoom 130/96 (ADR 0003). Exception Last Stand : 110 px (zoom 110/96), pour garder une marge d'environ 10 % de chaque côté de la plateforme (Hugo, 20/12, série 2, n° 20) |
 | Trait | environ 4,5 % de la hauteur, soit 6 px | Arrondi aux extrémités, épaisseur constante |
 | Tête | disque plein, diamètre environ 18 % de la hauteur | Identique dans toutes les poses |
 | Cou | environ 6 % | Un vrai trait visible entre tête et épaules |
@@ -27,7 +27,7 @@ Valeurs mesurées sur la planche 01b, la référence retenue par Tom.
 
 ### Couleurs des joueurs
 
-En vision normale, toutes les têtes sont rondes. En mode daltonien, chaque couleur a sa forme de tête, répartie pour que deux couleurs qui se confondent n’aient jamais la même forme. La forme suit la couleur choisie au lobby, pas le numéro de joueur : J1 à J8 désignent ici les couleurs (ADR 0005).
+En vision normale, toutes les têtes sont rondes. En mode daltonien, chaque couleur a sa forme de tête (les trois modes sont protanopie, deutéranopie et tritanopie ; chacun change la palette des joueurs et la teinte du danger, et les formes de tête restent en plus : Hugo, 20/12, série 2, n° 34), répartie pour que deux couleurs qui se confondent n’aient jamais la même forme. La forme suit la couleur choisie au lobby, pas le numéro de joueur : J1 à J8 désignent ici les couleurs (ADR 0005).
 
 | Joueur | Couleur | Code | Tête en mode daltonien |
 | --- | --- | --- | --- |
@@ -52,7 +52,7 @@ Chacun choisit sa couleur au lobby, premier arrivé premier servi.
 | Objectif, cible | jaune | #FFD23F |
 | Interface | blanc et gris | — |
 
-Le joueur peut choisir la teinte du danger dans les options (rubrique daltonisme), mais une seule à la fois : la règle « une seule teinte réservée au danger » reste vraie (Hugo, 20/12, réponse 67). Le rouge-orangé reste celle par défaut.
+Le joueur peut choisir la teinte du danger dans les options (rubrique daltonisme ; chacun des trois modes en change aussi la teinte, série 2, n° 34), mais une seule à la fois : la règle « une seule teinte réservée au danger » reste vraie (Hugo, 20/12, réponse 67). Le rouge-orangé reste celle par défaut.
 
 Le rouge-orangé vire à l’olive pour un daltonien rouge-vert : c’est pour ça que le danger garde toujours une forme à lui. Le remplissage seul d’une alerte paraît brun sur le fond sombre et saumon sur le blanc, d’où le contour plein.
 
@@ -110,15 +110,15 @@ Le duel repose sur la lecture des poses : un joueur doit distinguer en un coup d
 | --- | --- | --- |
 | Garde (une seule) | instantanée | Main de la lame sous l'épaule, lame en oblique devant le corps, pointe vers l'adversaire. Il n'y a plus de garde haute ni de garde basse (spec 005) |
 | Préparation | 9 images (150 ms) | Épée tirée loin en arrière par-dessus l'épaule, corps armé. Différente de la garde. Part de la garde sans saut de la lame |
-| Coup | 3 images actives, puis 15 de récupération | Coup à hauteur de tête et de buste (zone sur la moitié haute du corps). **Pose à refaire** : les bras sont bizarres et trop hauts (Hugo, 20/12) |
+| Coup | 3 images actives, puis 15 de récupération | Coup à hauteur de tête et de buste (zone sur la moitié haute du corps). Pose refaite (les bras étaient bizarres et trop hauts) : validée par Hugo (20/12, série 2, n° 11) |
 | Parade | fenêtre de 7 images | Lame verticale devant le corps, léger recul |
 | Étourdi (attaquant paré) | 30 images (500 ms), **figé sur place** | Déséquilibre net, distinct de toutes les autres poses. Ne doit jamais ressembler à une préparation |
-| Parade ratée | 18 images vulnérable | Déséquilibre léger. Bras libre à 6 px au plus hors de la boîte |
-| Invincible (après une touche) | 30 images | Le joueur clignote, sans rouge-orangé ni jaune. Attaquer met fin à l'invincibilité |
-| Attaque plongeante | en l'air | Lame tenue à deux mains vers le bas, sous les pieds. **Pose à refaire** : la lame traverse le corps (Hugo, 20/12) |
+| Parade ratée | 18 images vulnérable, **immobile** (Hugo, 20/12, série 2, n° 7) | Déséquilibre léger. Bras libre à 6 px au plus hors de la boîte |
+| Invincible (après une touche) | 30 images | Le joueur passe en semi-transparence 10 fois par seconde (cycle de 6 images), sans couleur : ni rouge-orangé ni jaune (Hugo, 20/12, série 2, n° 9). Attaquer met fin à l'invincibilité |
+| Attaque plongeante | en l'air | Lame tenue à deux mains vers le bas, sous les pieds, **lame de 58 px** (seule exception aux 48 px, Hugo, 20/12, série 2, n° 12). Pose refaite (la lame traversait le corps) : validée par Hugo (série 2, n° 11) |
 | Choc | recul de 150 px de simulation | Les deux lames se heurtent, les deux reculent en glissade rapide vers l'arrière. Recul du buste (0,10 rad) et de la tête (0,06 rad) |
 
-Lame de 48 px de simulation. Elle saute d'une pose à l'autre, sans fondu, pour montrer l'instant exact de chaque action (sauf au début de la préparation). Les bras libres dépassent de la boîte de 6 px au plus. Trois accents d'animation sont gardés : une poussée avant le saut, une fente pendant l'attaque, un choc au désarmement (Hugo, 20/12, réponses 74 à 79). Il n'y a plus de feinte ni de bloc. Règles complètes : `docs/fiche-sabre.md`.
+Lame de 48 px de simulation, sauf pour l'attaque plongeante (58 px). Elle saute d'une pose à l'autre, sans fondu, pour montrer l'instant exact de chaque action (sauf au début de la préparation). Les bras libres dépassent de la boîte de 6 px au plus. Trois accents d'animation sont gardés tels quels : une poussée avant le saut (qui reste discrète), une fente pendant l'attaque, un choc au désarmement (Hugo, 20/12, réponses 74 à 79 ; série 2, n° 13). Les retouches du trait de recharge du dash, de la boule du double saut et de la glissade au mur sont validées (série 2, n° 14). Il n'y a plus de feinte ni de bloc. Règles complètes : `docs/fiche-sabre.md`.
 
 ### Coups, touches et morts
 
@@ -128,6 +128,7 @@ Lame de 48 px de simulation. Elle saute d'une pose à l'autre, sans fondu, pour 
 | Coup qui gagne la manche | Ralenti de 0,5 s, plus un « ding » aigu |
 | Coup chargé (Last Stand) | La puissance monte pendant 36 images, puis reste au maximum tant qu'on tient ; le coup part au relâchement du bouton. Avance à demi-vitesse, pose de charge bien visible (accroupi, bras tiré en arrière) |
 | Bord qui va disparaître (Last Stand) | Rouge-orangé pâle (30 %) pendant la seconde qui précède le palier, palier final à 300 px compris |
+| Mort subite (Last Stand) | À 70 s, s'il reste plusieurs survivants : annonce « MORT SUBITE » et la musique monte (Hugo). Placement au centre, en grand, et texte blanc (jamais rouge-orangé : le rouge-orangé reste le danger) : (P), Hugo ne les a pas précisés. Les coups repoussent plus fort (×1,5 puis +0,25 toutes les 5 s) (Hugo, 20/12, série 2, n° 18) |
 | Élimination (Last Stand) | Une marge visible autour de la plateforme laisse voir le joueur tomber ; il éclate en traits comme à la mort |
 | Accroche au rebord (Last Stand) | Jusqu’à 60 images, suspendu d’une main au bord |
 | Mort | Image 0 : vraie pose d’impact (recul, tête en arrière) et flash blanc. Puis le corps éclate en ses propres traits (tête, torse, membres coupés aux articulations), qui s’éparpillent et ont totalement disparu à 500 ms. Les débris gardent la couleur du joueur et ne touchent rien. Son grave |
@@ -136,9 +137,9 @@ Lame de 48 px de simulation. Elle saute d'une pose à l'autre, sans fondu, pour 
 ### Fantômes et replays
 
 - Les fantômes (Flow) sont vraiment semi-transparents, pas seulement assombris, pour qu’on comprenne qu’on ne peut pas les toucher.
-- Un seul fantôme à la fois, choisi par le joueur ; par défaut son record, sinon le record du monde. Couleur : **blanc** pour son propre record, **la couleur du pote** pour le record d'un pote, **doré** pour le record du monde (Hugo, 20/12, réponses 44 et 45). Une option affiche les noms. Il reste à l'arrivée quand il a fini.
-- En course à plusieurs, on voit les autres joueurs en direct, avec une transparence légère, sans contact (Hugo, 20/12, réponse 52).
-- **À trancher** : le doré du record du monde est proche du jaune réservé aux objectifs, et le blanc du record proche du blanc cassé des plateformes. La transparence suffit-elle à les distinguer, ou faut-il une autre teinte ?
+- Un seul fantôme à la fois, choisi par le joueur ; par défaut son record ; sans record perso, le meilleur temps des potes, et aucun fantôme s'il n'y en a pas (Hugo, 20/12, série 2, n° 27). Couleur (Hugo, 20/12, série 2, n° 15, qui remplace les réponses 44 et 45) : **son record et celui d'un pote prennent la couleur du joueur à qui ils appartiennent, en transparence** ; **le record du monde est gris neutre, avec une petite couronne au-dessus de la tête**. On n'utilise plus ni blanc ni doré. Une option affiche les noms. Il reste à l'arrivée quand il a fini. Pas de fantôme « créateur » (n° 32).
+- En course à plusieurs, on voit les autres joueurs en direct, à 60 % d'opacité, sans contact (Hugo, 20/12, réponse 52 ; série 2, n° 16).
+- La question « doré contre jaune » et « blanc contre blanc cassé » est réglée : plus de doré ni de blanc pour les fantômes, donc aucune confusion avec le jaune des objectifs ni avec le blanc cassé des plateformes. Le gris neutre du record du monde est hors de la palette des joueurs (ADR 0005) ; sa valeur et la taille de la couronne restent à fixer (spec 007, questions ouvertes). Son propre fantôme a la même couleur que son stickman : seule la transparence (35 %) les distingue, à juger à la main.
 
 ## Interface
 
@@ -147,12 +148,12 @@ L’interface est blanche et grise sur fond sombre, entièrement navigable à la
 ### Règles communes
 
 - **Sélection évidente** : l’élément sélectionné est plus grand, en blanc pur, avec une barre épaisse à gauche ; les autres sont plus petits et atténués en gris clair. La même règle vaut pour tous les contrôles : cases à cocher, sélecteurs, champs de saisie, listes, lignes de joueurs (Hugo, 20/12).
-- **« C'est toi »** : un contour cyan autour de sa propre ligne (salon, classements). Ce n'est pas la sélection.
-- **Transitions** : glissement de 0,2 s entre les menus, fondu au noir pour entrer dans un jeu. Pas de flou ni de particules.
+- **« C'est toi »** : un contour **blanc** autour de sa propre ligne (salon, classements) (Hugo, 20/12, série 2, n° 17 ; il avait dit cyan à la réponse 61). Ce n'est pas la sélection : la sélection est plus grande, avec la barre épaisse à gauche. Le blanc pur est déjà dans la palette de l'interface.
+- **Transitions** : glissement de 0,2 s entre les menus, fondu au noir de 0,3 s pour entrer dans un jeu (Hugo, 20/12, série 2, n° 42). Pas de flou ni de particules.
 - **Icônes de touches** : elles suivent le dernier appareil utilisé (clavier-souris ou manette), sans jamais mélanger les deux sur un même écran. Pack gratuit de Kenney : Xbox, PlayStation, clavier-souris (Hugo, 20/12).
 - **Barre d’aide** (« Ⓐ VALIDER Ⓑ RETOUR ») en bas, en gris clair sur le fond sombre.
 - **Un joueur est toujours représenté par sa couleur**, et par sa forme de tête en mode daltonien. Sa couleur ne disparaît jamais, même sur une ligne mise en avant.
-- **Trois langues** : français, anglais, espagnol. Les libellés doivent tenir dans leur version la plus longue.
+- **Trois langues** : français, anglais, espagnol. Les libellés doivent tenir dans leur version la plus longue. Si Steam est dans une autre langue, le jeu se met en anglais (Hugo, 20/12, série 2, n° 36). Un texte non validé garde la marque « PROVISOIRE » jusqu'à ce que Hugo le valide (n° 40).
 - **Police** : sans-serif arrondie et grasse (écran titre et menu), provisoire jusqu’au nom final.
 
 ### Écrans
@@ -172,12 +173,12 @@ L’interface est blanche et grise sur fond sombre, entièrement navigable à la
 | --- | --- |
 | Flow | Chrono à la milliseconde en haut au centre, écart avec le fantôme dessous à chaque point de passage, affiché 2 s, médailles en haut à droite (temps du créateur caché « ??? » tant qu’on n’a pas l’or), trait de recharge du dash sous le stickman |
 | Sword Art | Score des manches en haut au centre, barre de vie de 3 segments au-dessus de chaque joueur |
-| Last Stand | Temps restant et numéro de manche en haut au centre |
+| Last Stand | Temps restant et numéro de manche en haut au centre ; à 70 s, s'il reste plusieurs survivants, l'annonce « MORT SUBITE » s'affiche (Hugo, 20/12, série 2, n° 18) ; qu'elle prenne la place du temps est un choix (P) |
 | Tous | Rien d’autre sur l’aire de jeu |
 
 ### Écrans encore sans maquette
 
-Solo (records en trois classements : les siens, les amis, le monde), profil, pass cosmétique, options (son, image, touches, sensibilité, mode daltonien) et récapitulatif de fin de soirée (XP gagnée, défis du jour).
+Solo (records en trois classements : les siens, les amis, le monde), profil, pass cosmétique, options (son, image, touches, sensibilité, mode daltonien ; la « config low » y entre : dans Image une partie « Lisibilité » avec l'épaisseur des traits et le fond clair ou sombre, dans Son des sons d'alerte renforcés ; les trois modes daltoniens sont protanopie, deutéranopie et tritanopie ; une seule sensibilité pour Flick, OneTap et Arcane, avec un convertisseur depuis la sensibilité CS ou Valorant : Hugo, 20/12, série 2, n° 33 à 35) et récapitulatif de fin de soirée (XP gagnée, défis du jour).
 
 ## Maquettes de référence
 
