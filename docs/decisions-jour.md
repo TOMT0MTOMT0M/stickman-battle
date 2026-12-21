@@ -510,3 +510,23 @@ Hugo a répondu aux 44 questions du PDF « Questions pour Hugo, deuxième série
 - **Budget** (n° 41) : 30 € au plus pour les sons et la musique, ressources gratuites pour l'instant. Les sons provisoires ElevenLabs (plan gratuit, PR 112) restent à régénérer avant Steam.
 - **Relecture** (n° 43 et 44) : Hugo relit seulement les règles des jeux, pas le code ; voir la section « Comment Hugo relit » de `docs/a-relire-hugo.md`.
 - **Trous restants** : écrits comme questions ouvertes dans les specs 006 (mort subite : plafond, cumul avec la charge ; bandes des coups haut et bas ; cadre exact), 007 (gris et couronne, temps du créateur), 008 (couleurs des modes daltoniens, convertisseur de sensibilité, majorité de la revanche) et 009 (murs : poussée d'un joueur, opacité de l'invincibilité).
+
+## 21 décembre 2026 : spec 006 validée par Tom, choix (P) du Last Stand
+
+Tom valide la spec 006 et la partie A de l'ADR 0015. Décisions :
+
+- **Kit (T1)** : `KitTuning` gagne un pourcentage de la vitesse de course (100 partout ailleurs, 50 pendant la charge du Last Stand) et deux drapeaux, bunnyhop et accroche au plafond, actifs partout sauf au Last Stand. Le dash reste coupé par filtrage de Défense.
+- **Cadre (T7)** : 1 676 × 943 px de simulation ; dessus de la plateforme à 560 px ; bas éliminatoire à 943 px (ADR 0003 mis à jour).
+- **Noms** : `games/last_stand.rs`, `LastStand`, `ArenaId::LastStand`, `last_stand.sbr`, `FROZEN_LAST_STAND_RUN`.
+- **`SIM_VERSION`** : de 8 à 9 avec les règles du Last Stand.
+
+Choix (P) codés tels qu'écrits dans la spec 006 :
+
+- Mort subite : le multiplicateur se multiplie avec celui de la charge, sans plafond, et vaut aussi pour la projection renvoyée sur un attaquant paré (critère 7).
+- Coups haut et bas : bandes de 90 px de large et 48 px d'épaisseur, juste au-dessus de la tête et juste sous les pieds ; elles ne touchent pas un corps à leur propre hauteur (critère 11).
+- Aucune limite sur les côtés ni en haut : seul le bas du cadre élimine (critère 8).
+- Tout coup qui touche un joueur accroché le décroche ; un rétrécissement le décroche aussi (critère 18).
+- Pas d'arrêt sur image après un coup (critère 19).
+- Plusieurs attaquants sur la même cible au même pas : chaque coup est lu sur l'état d'avant le pas, la dernière projection écrite (ordre des emplacements) l'emporte sur la vitesse (cas limites).
+- Dessus de la plateforme à 560 px, à régler en test (point ouvert 6 de Hugo).
+- Hors `sb_sim`, toujours ouverts : bot et deux sorties au même pas (tâche 25), joueur éliminé qui quitte (T10), CI du test UDP à 8 (T4), limites chiffrées (T5), plan B (T6, ADR 0016), soirée (T8), regroupement des montées de version (T11), enchaînement des 3 manches.
