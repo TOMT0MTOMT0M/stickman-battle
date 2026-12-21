@@ -214,8 +214,9 @@ static SABRE_ARENA: Arena = Arena {
 
 // Frame of Last Stand (spec 006 criterion 4, T7 decided by Tom on 21/12, ADR 0003): 1 676 ×
 // 943 px, for stickmen of 110 px on screen and a visible margin around the platform. The
-// platform shrinks during the round: it is in the state of the game (`games::last_stand`), so
-// the arena has no solid (ADR 0015 point 6). The bottom of the frame is the line under which a
+// platform shrinks during the round: the game builds it at each step from the step number
+// (`games::last_stand::platform_at`), never from the arena, so the arena has no solid (ADR 0015
+// point 6). The bottom of the frame is the line under which a
 // player is eliminated; nothing limits the sides nor the top.
 pub(crate) const LAST_STAND_WIDTH_PX: i32 = 1676;
 pub(crate) const LAST_STAND_HEIGHT_PX: i32 = 943;
