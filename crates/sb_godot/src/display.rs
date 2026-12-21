@@ -1225,9 +1225,33 @@ impl SimDisplay {
         d
     }
 
+    /// Éclatement en traits d'un éliminé du Last Stand (spec 006, critère 34) : `lines` (tableau
+    /// de `PackedVector2Array`), `head`, `head_radius`, `stroke` et `alpha`, aux coordonnées de
+    /// l'arène. Vide s'il est en jeu, une fois l'effet fini, et hors du Last Stand. Relu dans
+    /// l'état à chaque image : un rollback qui annule l'élimination efface l'effet.
+    #[func]
+    fn player_burst(&self, slot: i64) -> VarDictionary {
+        let (Some(last_stand), Ok(i)) = (self.host.last_stand(), usize::try_from(slot)) else {
+            return VarDictionary::new();
+        };
+        if i >= last_stand.player_count() {
+            return VarDictionary::new();
+        }
+        let burst = last_stand_poses::burst(
+            &last_stand.contender_view(i),
+            &last_stand.player_view(i),
+            sb_sim::MiniGame::step(last_stand),
+            self.alpha(),
+            view::rect_to_px(last_stand.arena().frame),
+        );
+        burst.map_or_else(VarDictionary::new, |b| burst_to_dict(&b))
+    }
+
     /// Pose d'un joueur du Last Stand relative au milieu des pieds, sans partie (planches de
     /// capture ; même code que le jeu). `state` : 0 neutre, 1 préparation, 2 charge, 3 coup,
-    /// 4 récupération. `strike` : 0 normal, 1 haut, 2 bas. `value` : pas tenus (charge, coup).
+    /// 4 récupération, 5 parade, 6 parade ratée, 7 projeté, 8 projeté droit vers le bas,
+    /// 9 accroché. `strike` : 0 normal, 1 haut, 2 bas. `value` : pas tenus (charge, coup), ou
+    /// dessus de la plateforme au-dessus des pieds, en px négatifs (accroche).
     #[func]
     fn preview_last_stand_skeleton(
         state: i64,
@@ -1236,7 +1260,7 @@ impl SimDisplay {
         airborne: bool,
         value: i64,
     ) -> VarDictionary {
-        use sb_sim::{ContenderAction as A, Facing, Pose, Strike};
+        use sb_sim::{ContenderAction as A, Facing, LedgeSide, Pose, Strike};
         let mut v = sb_sim::LastStand::new(2, 1).player_view(0);
         v.facing = if right { Facing::Right } else { Facing::Left };
         v.pose = if airborne { Pose::Fall } else { Pose::Idle };
@@ -1255,15 +1279,53 @@ impl SimDisplay {
             2 => A::Charging,
             3 => A::Active,
             4 => A::Recovery,
+            5 => A::Parry,
+            6 => A::ParryMissed,
             _ => A::Neutral,
         };
         c.action_since = 100;
         c.held_steps = u32::try_from(value).unwrap_or(0);
+        match state {
+            7 => {
+                c.knocked_left = 18;
+                v.vel.x = if right { -1 } else { 1 };
+            }
+            8 => {
+                c.knocked_left = 18;
+                v.vel.y = 1;
+            }
+            9 => {
+                c.ledge_side = if right {
+                    LedgeSide::Left
+                } else {
+                    LedgeSide::Right
+                };
+            }
+            _ => {}
+        }
         let a = skeleton::anim_of(&v, 120);
-        let (sk, fist) = last_stand_poses::compose(Kit::default(), None, &a, &v, &c, 120);
+        let (sk, fist) =
+            last_stand_poses::compose(Kit::default(), None, &a, &v, &c, 120, value as f64);
         let mut d = skeleton_to_dict(&sk, Px { x: 0.0, y: 0.0 });
         set_fist(&mut d, fist, Px { x: 0.0, y: 0.0 });
         d
+    }
+
+    /// Éclatement à l'âge `age` d'un joueur dont le corps est à `x` px (planches de capture),
+    /// aux coordonnées de l'arène du Last Stand. Même dictionnaire que `player_burst`.
+    #[func]
+    fn preview_last_stand_burst(x: i64, age: i64) -> VarDictionary {
+        let game = sb_sim::LastStand::new(2, 1);
+        let mut v = game.player_view(0);
+        v.pos.x = i32::try_from(x)
+            .unwrap_or(0)
+            .saturating_mul(sb_sim::UNITS_PER_PIXEL);
+        let mut c = game.contender_view(0);
+        c.eliminated_at = 100;
+        let step = 100 + u32::try_from(age).unwrap_or(0);
+        let frame = view::rect_to_px(game.arena().frame);
+        last_stand_poses::burst(&c, &v, step, 0.0, frame)
+            .map_or_else(VarDictionary::new, |b| burst_to_dict(&b))
     }
 
     /// Flash blanc d'une image sur le joueur touché (critère 43) : vrai au pas où la touche est
@@ -1827,6 +1889,8 @@ impl SimDisplay {
             .ok()
             .filter(|&i| i < last_stand.player_count())?;
         let rig = self.animators.get(i).and_then(|an| an.shown().copied());
+        let ledge_y =
+            view::units_to_px(last_stand.platform_view().top) - view::units_to_px(v.pos.y);
         let (sk, fist) = last_stand_poses::compose(
             self.anim_kit,
             rig,
@@ -1834,6 +1898,7 @@ impl SimDisplay {
             v,
             &last_stand.contender_view(i),
             step,
+            ledge_y,
         );
         let mut d = skeleton_to_dict(&sk, feet);
         set_fist(&mut d, fist, feet);
@@ -1918,6 +1983,22 @@ fn set_fist(d: &mut VarDictionary, fist: Option<last_stand_poses::Fist>, origin:
         );
         d.set("fist_radius", f.radius);
     }
+}
+
+fn burst_to_dict(b: &last_stand_poses::Burst) -> VarDictionary {
+    let origin = Px { x: 0.0, y: 0.0 };
+    let lines: VarArray = b
+        .lines
+        .iter()
+        .map(|l| polyline(l, origin).to_variant())
+        .collect();
+    let mut d = VarDictionary::new();
+    d.set("lines", &lines.to_variant());
+    d.set("head", vector(b.head));
+    d.set("head_radius", skeleton::HEAD_RADIUS);
+    d.set("stroke", skeleton::STROKE);
+    d.set("alpha", b.alpha);
+    d
 }
 
 fn polyline(points: &[Px], origin: Px) -> PackedVector2Array {

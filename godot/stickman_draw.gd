@@ -38,6 +38,19 @@ static func draw_fist(canvas: CanvasItem, skeleton: Dictionary, color: Color) ->
 		canvas.draw_circle(skeleton["fist"], skeleton["fist_radius"], color)
 
 
+## Éclatement en traits d'un éliminé du Last Stand (SimDisplay.player_burst) : ses propres traits
+## qui s'éparpillent, dans sa couleur, effacés par le pont (`alpha`). Vide : rien à tracer.
+static func draw_burst(canvas: CanvasItem, burst: Dictionary, color: Color) -> void:
+	if burst.is_empty():
+		return
+	var tint := color
+	tint.a *= float(burst["alpha"])
+	var width: float = burst["stroke"]
+	for line: PackedVector2Array in burst["lines"]:
+		canvas.draw_line(line[0], line[1], tint, width, true)
+	canvas.draw_circle(burst["head"], burst["head_radius"], tint)
+
+
 ## Contour sombre du trait de recharge : le fond de l'arène, pour que le trait se lise aussi sur
 ## le sol clair (#F2F2F2). `OUTLINE_PX` en plus de chaque côté, en px de simulation.
 const RECHARGE_OUTLINE := Color("#1E2230")

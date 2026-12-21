@@ -639,13 +639,17 @@ Points que ni la spec 006, ni les ADR 0003, 0005, 0015 et 0019 ne tranchent, cod
 - **Bouton « LAST STAND LOCAL   (OUTIL DE DEV) »** (demande de Tom, commit séparé) : sous le Sabre local de l'écran de lancement, clé `LAUNCH_LAST_STAND` (marque PROVISOIRE comme celle du Sabre), dans le groupe `Launch.GROUP`, par `_try_launch` et un `SimDisplay` neuf : le bouton ouvre donc toujours le Last Stand (F8 bascule, le bouton jamais). Nombre de joueurs : `Launch.last_stand_players()` (`--last-stand-players=<n>`, 8 par défaut), partagé avec F8 ; un refus du pont s'affiche comme les autres refus du menu. **Non lancé** : tout ce commit est écrit sans avoir tourné dans Godot (Tom jouait sur ce PC) ; tests complétés : `menu_launch_test.gd`, `menu_return_test.gd`.
 - **Corrections de relecture (non lancées dans Godot)** : le classement de fin tient au-dessus des têtes (titre à y = 230, 8 lignes de 26 pt tous les 32 px de 285 à 509, calculé) ; tests écrits pour les retours de cadre et de zoom (menu : Last Stand puis bac à sable, Sabre, Last Stand ; F4 depuis le Last Stand ; F6 d'un replay de bac à sable depuis le Last Stand et l'inverse), les sons communs après une élimination, et la boucle de `main.gd` à 2, 3 et 5 joueurs ; test de l'hôte aux pas 599, 600 et 601 ; `guide-de-style.md` ligne 135 alignée sur la spec (mort subite en haut à la place du temps), question posée à Hugo.
 
-## 21 décembre 2026 : Last Stand, tâche 18 (poses des coups et de la charge), points codés au plus simple (H)
+## 21 décembre 2026 : Last Stand, tâches 18 et 19 (poses), points codés au plus simple (H)
 
 Points que ni la spec 006, ni le guide de style, ni l'ADR 0019 ne tranchent, codés dans `crates/sb_godot/src/last_stand_poses.rs` et `godot/` :
 
-- **Priorité** : la pose de l'action en cours remplace celle du kit.
+- **Priorité** : éliminé, puis accroché, puis projeté (perte de contrôle), puis l'action en cours.
 - **Disque au bout du membre** : un disque de la couleur du joueur au poing (au pied pour le coup vers le bas) pendant le coup actif, et au poing pendant la charge. Il grossit avec la charge (rayon 2,5 à 5 px), le corps descend et le bras recule ; à pleine charge, il tremble de 0,7 px.
 - **Charge** : la hauteur du poing tiré dit le coup qui vient (bas derrière : haut ; levé derrière : bas ; entre les deux : normal). La force plafonne à l'écran à 36 pas tenus, comme le guide.
 - **Portée non dessinée** : le dessin reste dans la boîte (28 px, plus 6 px de bras). Rien ne montre les 90 px du coup ni les bandes de 48 px (question pour Hugo).
 - **Préparation** : elle s'installe en 3 pas depuis la pose du kit, comme au Sabre. La récupération se tient jusqu'au bout, sans fondu vers le neutre.
 - **En course**, les jambes continuent leur cycle sous le coup et la charge ; **en glissade**, seuls les bras changent.
+- **Projeté** : sens pris de la vitesse (le dos devant) ; envoyé droit vers le bas, bras et jambes restent en l'air.
+- **Accroche** : la main va à l'angle de la plateforme. Quand le joueur s'est accroché bas (dessus de la plateforme jusqu'à 144 px au-dessus des pieds, soit 48 px au-dessus de la tête), la main monte au plus haut que la boîte permet (101 px) contre le flanc et peut rester jusqu'à 26 px sous lui : le bras ne s'allonge pas hors de la boîte (question pour Hugo).
+- **Éclatement** : 30 pas (500 ms), effacement sur les 12 derniers ; 11 morceaux (tête, cou, torse, bras et jambes en deux). Le corps étant sous le cadre, la gerbe part du bord bas, à sa verticale (à 90 px au moins des côtés), et remonte dans la marge. Calculé depuis `eliminated_at` seul : un rollback qui annule l'élimination l'efface.
+- **Pas de flash blanc ni de son** à la touche ou à l'élimination : hors de ces tâches.

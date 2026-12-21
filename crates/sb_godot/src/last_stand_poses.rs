@@ -1,9 +1,10 @@
-//! Poses du Last Stand (spec 006, tâche 18, critère 34) : préparation, coup et récupération des
-//! trois coups, et charge.
+//! Poses du Last Stand (spec 006, tâches 18 et 19, critère 34) : préparation, coup et
+//! récupération des trois coups, charge, parade, parade ratée, projeté, accroche au rebord et
+//! éclatement d'un éliminé.
 //!
 //! Fonctions pures, sans Godot. Tout se lit dans `ContenderView`, `PlayerView`, le dessus de la
 //! plateforme et le numéro du pas affiché : aucune mémoire, aucun événement vu une seule fois.
-//! Un rollback qui annule une action annule donc son dessin (ADR 0011).
+//! Un rollback qui annule une action ou une élimination annule donc son dessin (ADR 0011).
 //! Aucune règle ici : les zones de coup et les durées restent dans `sb_sim` ; les deux nombres
 //! de la charge ci-dessous ne servent qu'à doser le dessin.
 //!
@@ -12,12 +13,12 @@
 //!
 //! Le signe **(H)** marque un choix d'affichage que ni la spec ni le guide ne tranchent.
 
-use sb_sim::{ContenderAction, ContenderView, Facing, PlayerView, Pose, Strike};
+use sb_sim::{ContenderAction, ContenderView, Facing, LedgeSide, PlayerView, Pose, Strike};
 
 use crate::anim_kit::{self, Kit};
 use crate::sabre_display;
 use crate::skeleton::{self, ANKLE_Y, Anim, BOX_WIDTH, Rig, Skeleton, p};
-use crate::view::Px;
+use crate::view::{Px, PxRect, units_to_px};
 
 /// Pas tenus où la charge commence à monter à l'écran, et pas qu'elle met à plafonner (guide de
 /// style : « la puissance monte pendant 36 images »). Dosage du dessin seulement.
@@ -32,6 +33,9 @@ const FIST_GAIN: f64 = 1.5;
 const CHARGE_FIST: f64 = 2.5;
 /// (H) Tremblement à pleine charge, en px, un côté puis l'autre tous les 2 pas.
 const TREMBLE: f64 = 0.7;
+/// La main d'un joueur accroché ne monte pas plus haut : la boîte, plus les 6 px des bras.
+const HANG_HAND_TOP: f64 = -101.0;
+
 /// Ce qui est montré à la place de la pose du kit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shown {
@@ -41,24 +45,43 @@ pub enum Shown {
     Charging(Strike),
     Active(Strike),
     Recovery(Strike),
+    Parry,
+    ParryMissed,
+    /// Projeté ; `straight_down` : il tombe droit, sans vitesse horizontale.
+    Knocked {
+        straight_down: bool,
+    },
+    Hang(LedgeSide),
 }
 
-/// Quel état montrer.
-pub fn shown(c: &ContenderView) -> Shown {
+/// Quel état montrer. L'accroche passe avant la perte de contrôle, qui passe avant l'action.
+pub fn shown(c: &ContenderView, v: &PlayerView) -> Shown {
+    if c.ledge_side != LedgeSide::None {
+        return Shown::Hang(c.ledge_side);
+    }
+    if c.knocked_left > 0 {
+        return Shown::Knocked {
+            straight_down: v.vel.x == 0 && v.vel.y > 0,
+        };
+    }
     match c.action {
         ContenderAction::Neutral => Shown::Kit,
         ContenderAction::Preparation => Shown::Preparation(c.strike),
         ContenderAction::Charging => Shown::Charging(c.strike),
         ContenderAction::Active => Shown::Active(c.strike),
         ContenderAction::Recovery => Shown::Recovery(c.strike),
-        ContenderAction::Parry | ContenderAction::ParryMissed => Shown::Kit,
+        ContenderAction::Parry => Shown::Parry,
+        ContenderAction::ParryMissed => Shown::ParryMissed,
     }
 }
 
-/// Sens du dessin : un coup part du côté du regard.
+/// Sens du dessin. Un coup part du côté du regard ; un accroché regarde la plateforme ; un
+/// projeté fait face à celui qui l'envoie (il part le dos devant).
 pub fn drawn_right(shown: Shown, v: &PlayerView, a: &Anim) -> bool {
     match shown {
         Shown::Kit => a.right,
+        Shown::Hang(side) => side == LedgeSide::Left,
+        Shown::Knocked { .. } if v.vel.x != 0 => v.vel.x < 0,
         _ => v.facing == Facing::Right,
     }
 }
@@ -191,6 +214,88 @@ fn charge_key(strike: Strike, level: f64, airborne: bool) -> Key {
     }
 }
 
+fn defence_key(shown: Shown, airborne: bool) -> Option<Key> {
+    let feet = |ground: [Px; 2]| {
+        if airborne {
+            [q(-8.0, -9.0), q(0.0, -5.0)]
+        } else {
+            ground
+        }
+    };
+    Some(match shown {
+        // Les deux avant-bras dressés devant le visage, buste un peu en arrière.
+        Shown::Parry => Key {
+            hip: q(-3.0, -39.0),
+            lean: -0.04,
+            hands: [q(14.0, -5.0), q(19.0, -13.0)],
+            feet: feet(STANCE),
+            elbows: [1.0, 1.0],
+        },
+        // Emporté vers l'avant : buste cassé, un bras pend devant, l'autre derrière.
+        Shown::ParryMissed => Key {
+            hip: q(-10.0, -36.0),
+            lean: 0.34,
+            hands: [q(-17.0, -3.0), q(13.0, 24.0)],
+            feet: feet(WIDE_STANCE),
+            elbows: [1.0, 1.0],
+        },
+        // Envoyé en arrière (vers -x) : corps arqué, hanche devant, tête renversée, bras et
+        // jambes à la traîne.
+        Shown::Knocked {
+            straight_down: false,
+        } => Key {
+            hip: q(8.0, -42.0),
+            lean: -0.3,
+            hands: [q(18.0, 6.0), q(17.0, -16.0)],
+            feet: [q(-10.0, -14.0), q(-4.0, -5.0)],
+            elbows: [0.4, 0.4],
+        },
+        // Envoyé droit vers le bas : bras et jambes restent en l'air.
+        Shown::Knocked {
+            straight_down: true,
+        } => Key {
+            hip: q(-3.0, -40.0),
+            lean: -0.02,
+            hands: [q(-16.0, -22.0), q(16.0, -23.0)],
+            feet: [q(-11.0, -12.0), q(2.0, -6.0)],
+            elbows: [-1.0, 1.0],
+        },
+        _ => return None,
+    })
+}
+
+/// Suspendu d'une main au rebord. `ledge_y` : dessus de la plateforme, au-dessus des pieds
+/// (négatif). La main proche va à l'angle ; s'il est plus haut que la boîte ne le permet, elle
+/// monte le plus haut possible contre le flanc.
+fn hang_key(ledge_y: f64) -> Key {
+    const HIP: Px = q(4.0, -41.0);
+    const LEAN: f64 = -0.12;
+    let shoulder = Rig {
+        hip: HIP,
+        lean: LEAN,
+        head_lean: 0.0,
+        torso_scale: 1.0,
+        neck_scale: 1.0,
+        hands: [q(0.0, 0.0); 2],
+        feet: [q(0.0, 0.0); 2],
+        elbows: [1.0; 2],
+    }
+    .shoulder();
+    let hand_y = HANG_HAND_TOP
+        .clamp(ledge_y, ledge_y + 16.0)
+        .max(HANG_HAND_TOP);
+    Key {
+        hip: HIP,
+        lean: LEAN,
+        hands: [
+            q(-8.0, 29.0),
+            q(BOX_WIDTH / 2.0 + 1.0 - shoulder.x, hand_y - shoulder.y),
+        ],
+        feet: [q(-10.0, -4.0), q(-2.0, -7.0)],
+        elbows: [1.0, 1.0],
+    }
+}
+
 /// Le disque au bout du membre qui frappe ou qui charge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fist {
@@ -199,13 +304,21 @@ pub struct Fist {
 }
 
 /// La pose à dessiner pour l'état `shown`, à partir de la pose du kit `base` (tournée vers la
-/// droite).
-fn rig_of(shown: Shown, base: &Rig, a: &Anim, c: &ContenderView, step: u32) -> Option<Rig> {
+/// droite). `ledge_y` ne sert qu'à l'accroche.
+fn rig_of(
+    shown: Shown,
+    base: &Rig,
+    a: &Anim,
+    c: &ContenderView,
+    step: u32,
+    ledge_y: f64,
+) -> Option<Rig> {
     let airborne = sabre_display::airborne(a.pose) || a.pose == Pose::WallSlide;
     let key = match shown {
         Shown::Kit => return None,
+        Shown::Hang(_) => hang_key(ledge_y),
         Shown::Charging(strike) => charge_key(strike, charge_level(c.held_steps), airborne),
-        _ => strike_key(shown, airborne)?,
+        _ => strike_key(shown, airborne).or_else(|| defence_key(shown, airborne))?,
     };
     let mut r = Rig {
         hip: key.hip,
@@ -217,12 +330,15 @@ fn rig_of(shown: Shown, base: &Rig, a: &Anim, c: &ContenderView, step: u32) -> O
         feet: key.feet,
         elbows: key.elbows,
     };
+    if matches!(shown, Shown::Hang(_)) {
+        r.head_lean = -0.15;
+    }
     // En course, les jambes continuent leur cycle sous le coup ; en glissade, tout le bas du
     // corps reste celui de la glissade (boîte de 48 px).
-    if a.pose == Pose::Run {
+    if a.pose == Pose::Run && !matches!(shown, Shown::ParryMissed | Shown::Knocked { .. }) {
         r.feet = base.feet;
     }
-    if a.pose == Pose::Slide {
+    if a.pose == Pose::Slide && !matches!(shown, Shown::Hang(_)) {
         r = *base;
     }
     let s = r.shoulder();
@@ -263,7 +379,8 @@ fn fist_of(shown: Shown, sk: &Skeleton, c: &ContenderView) -> Option<Fist> {
 }
 
 /// Le stickman d'un joueur du Last Stand à cet instant. `rig` : la pose animée du kit (`None` :
-/// la pose clé).
+/// la pose clé) ; `ledge_y` : dessus de la plateforme, moins la hauteur des pieds (px).
+#[allow(clippy::too_many_arguments)]
 pub fn compose(
     kit: Kit,
     rig: Option<Rig>,
@@ -271,9 +388,10 @@ pub fn compose(
     v: &PlayerView,
     c: &ContenderView,
     step: u32,
+    ledge_y: f64,
 ) -> (Skeleton, Option<Fist>) {
-    let shown = shown(c);
-    let (mut sk, fist) = compose_raw(kit, rig, a, v, c, step);
+    let shown = shown(c, v);
+    let (mut sk, fist) = compose_raw(kit, rig, a, v, c, step, ledge_y);
     if shown != Shown::Kit {
         anim_kit::fit_in_box_of(&mut sk, anim_kit::box_height(a.pose), BOX_WIDTH / 2.0, None);
     }
@@ -290,6 +408,7 @@ pub fn compose(
 
 /// [`compose`] sans le garde-fou de la boîte (les tests vérifient que les poses y tiennent
 /// d'elles-mêmes).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn compose_raw(
     kit: Kit,
     rig: Option<Rig>,
@@ -297,22 +416,124 @@ pub(crate) fn compose_raw(
     v: &PlayerView,
     c: &ContenderView,
     step: u32,
+    ledge_y: f64,
 ) -> (Skeleton, Option<Fist>) {
-    let shown = shown(c);
+    let shown = shown(c, v);
     let shape = kit.body_shape();
     let base = rig.unwrap_or_else(|| skeleton::pose_rig(a, &shape));
-    let Some(posed) = rig_of(shown, &base, a, c, step) else {
+    let Some(posed) = rig_of(shown, &base, a, c, step, ledge_y) else {
         let (sk, _) = anim_kit::compose(kit, rig, None, a, None, false, step);
         return (sk, None);
     };
-    let sk = skeleton::skeleton_of_rig(
-        &posed,
-        drawn_right(shown, v, a),
-        skeleton::squash_with(a, &shape),
-        shape.squash_min,
-    );
+    let squash = if matches!(shown, Shown::Hang(_)) {
+        0.0
+    } else {
+        skeleton::squash_with(a, &shape)
+    };
+    let sk = skeleton::skeleton_of_rig(&posed, drawn_right(shown, v, a), squash, shape.squash_min);
     let fist = fist_of(shown, &sk, c);
     (sk, fist)
+}
+
+// ---------------------------------------------------------------- éclatement
+
+/// Durée de l'éclatement, en pas (guide de style : « totalement disparu à 500 ms »).
+pub const BURST_STEPS: u32 = 30;
+/// (H) Vitesse de chaque morceau (px par pas, vers le haut négatif) et sa rotation (radians par
+/// pas) : la tête d'abord, puis cou, torse, bras et jambes. Une gerbe qui remonte du bord.
+const BURST_PIECES: [(f64, f64, f64); 11] = [
+    (0.6, -17.0, 0.0),
+    (-2.5, -13.0, 0.25),
+    (1.5, -11.0, -0.18),
+    (-6.5, -12.5, -0.3),
+    (-8.0, -8.5, 0.35),
+    (6.0, -13.5, 0.28),
+    (8.5, -9.0, -0.33),
+    (-4.0, -15.5, 0.22),
+    (-5.0, -6.5, -0.27),
+    (4.5, -16.0, -0.24),
+    (3.5, -7.0, 0.31),
+];
+const BURST_GRAVITY: f64 = 0.7;
+/// (H) Part des vitesses horizontales ci-dessus : la gerbe reste dans l'image près d'un bord.
+const BURST_SPREAD: f64 = 0.6;
+/// (H) Le centre de l'éclatement reste à cette distance au moins des côtés du cadre.
+const BURST_MARGIN: f64 = 90.0;
+/// Âge à partir duquel les morceaux s'effacent.
+const BURST_FADE_FROM: f64 = 18.0;
+
+/// Les morceaux d'un stickman qui éclate, en px de simulation (coordonnées de l'arène).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Burst {
+    pub head: Px,
+    pub lines: Vec<[Px; 2]>,
+    pub alpha: f64,
+}
+
+/// L'éclatement d'un éliminé à l'instant affiché, `None` s'il est en jeu ou une fois fini.
+/// Fonction du seul état : un rollback qui annule l'élimination (`eliminated_at` à 0) l'efface,
+/// un rollback qui la confirme ne le rejoue pas. Le corps est sous le cadre à cet instant : la
+/// gerbe part du bord bas, à sa verticale, et remonte dans la marge.
+pub fn burst(
+    c: &ContenderView,
+    v: &PlayerView,
+    step: u32,
+    alpha: f64,
+    frame: PxRect,
+) -> Option<Burst> {
+    if c.eliminated_at == 0 {
+        return None;
+    }
+    let age = f64::from(step.checked_sub(c.eliminated_at)?) + alpha.clamp(0.0, 1.0);
+    if age >= f64::from(BURST_STEPS) {
+        return None;
+    }
+    let left = frame.pos.x + BURST_MARGIN;
+    let right = frame.pos.x + frame.size.x - BURST_MARGIN;
+    let origin = p(
+        units_to_px(v.pos.x).clamp(left, right),
+        frame.pos.y + frame.size.y,
+    );
+    let body = skeleton::skeleton(&Anim {
+        pose: Pose::Jump,
+        right: v.facing == Facing::Right,
+        age: skeleton::STRETCH_STEPS,
+        land_age: None,
+        dash_forward: false,
+        dash_vertical: 0,
+    });
+    let limbs = body.arms.iter().map(|l| &l[..]);
+    let limbs = limbs.chain(body.legs.iter().map(|l| &l[..3]));
+    let mut segments = vec![body.neck, body.torso];
+    segments.extend(limbs.flat_map(|l| l.windows(2).map(|w| [w[0], w[1]])));
+
+    let fly = |point: Px, (vx, vy, _): (f64, f64, f64)| {
+        p(
+            origin.x + point.x + BURST_SPREAD * vx * age,
+            origin.y + point.y * 0.5 + vy * age + 0.5 * BURST_GRAVITY * age * age,
+        )
+    };
+    let lines = segments
+        .iter()
+        .zip(&BURST_PIECES[1..])
+        .map(|(&[a, b], &piece)| {
+            let middle = p((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+            let (sin, cos) = (piece.2 * age).sin_cos();
+            let at = fly(middle, piece);
+            let half = p((b.x - a.x) / 2.0, (b.y - a.y) / 2.0);
+            let turned = p(half.x * cos - half.y * sin, half.x * sin + half.y * cos);
+            [
+                p(at.x - turned.x, at.y - turned.y),
+                p(at.x + turned.x, at.y + turned.y),
+            ]
+        })
+        .collect();
+    let fade = (age - BURST_FADE_FROM).max(0.0) / (f64::from(BURST_STEPS) - BURST_FADE_FROM);
+    Some(Burst {
+        head: fly(body.head, BURST_PIECES[0]),
+        lines,
+        alpha: 1.0 - fade,
+    })
 }
 
 #[cfg(test)]
