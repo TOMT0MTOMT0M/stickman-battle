@@ -152,6 +152,8 @@ fn creation_from_2_to_8_players_follows_the_contract() {
                     hit_at: 0,
                     hit_by: 0,
                     parried_at: 0,
+                    ledge_side: LedgeSide::None,
+                    ledge_since: 0,
                 }
             );
         }
@@ -1156,6 +1158,8 @@ fn every_field_changes_the_checksum() {
         hit_at: _,
         hit_by: _,
         parried_at: _,
+        ledge_since: _,
+        ledge_used: _,
     } = &base.players[0];
     let PlayerState {
         prev_pos: _,
@@ -1249,6 +1253,9 @@ fn every_field_changes_the_checksum() {
         ("hit_by", |c| c.hit_by ^= 1 << 7),
         ("parried_at", |c| c.parried_at += 1),
         ("parried_at high byte", |c| c.parried_at += 1 << 24),
+        ("ledge_since", |c| c.ledge_since += 1),
+        ("ledge_since high byte", |c| c.ledge_since += 1 << 24),
+        ("ledge_used", |c| c.ledge_used = !c.ledge_used),
     ];
     let body_changes: Vec<Change<PlayerState>> = vec![
         ("prev_pos.x", |p| p.prev_pos.x += 1),
@@ -1347,6 +1354,8 @@ fn checksum_follows_the_order_of_adr_0002() {
     game.players[0].hit_at = 0x3132_3334;
     game.players[1].hit_by = 0b100;
     game.players[2].parried_at = 0x4142_4344;
+    game.players[0].ledge_since = 0x5152_5354;
+    game.players[1].ledge_used = true;
     game.over_at = 0x0506_0708;
     let mut sum = Checksum::new();
     sum.write_u32(game.step);
@@ -1370,6 +1379,8 @@ fn checksum_follows_the_order_of_adr_0002() {
         sum.write_u32(c.hit_at);
         sum.write_u8(c.hit_by);
         sum.write_u32(c.parried_at);
+        sum.write_u32(c.ledge_since);
+        sum.write_u8(u8::from(c.ledge_used));
     }
     for b in [0x08, 0x07, 0x06, 0x05] {
         sum.write_u8(b);
@@ -1505,5 +1516,6 @@ fn drawn_runs_are_deterministic_at_2_3_5_and_8_players() {
     }
 }
 
+mod ledge;
 mod parry;
 mod strikes;

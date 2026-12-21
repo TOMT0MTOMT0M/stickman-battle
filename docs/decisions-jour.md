@@ -567,3 +567,24 @@ Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codé
 - **Plusieurs auteurs au même pas** : un attaquant paré et touché par un tiers au même pas a les deux pour derniers touchants. Comme entre attaquants (P), le plus grand emplacement donne la vitesse. Seule la touche annule son action. Un parant touché de dos au même pas pare quand même les coups qu'il regarde, et sa parade est annulée par la touche.
 - **Parade ratée** : au premier pas après la fenêtre, la vitesse horizontale passe à 0. Le saut gardé en mémoire et le saut mural sont effacés, comme au Sabre. Ensuite, le kit reçoit l'entrée vide pendant 18 pas.
 - **Éliminé pendant sa parade** : son action reste figée, comme celle d'un éliminé pendant un coup. Il n'a ni parade ratée ni renvoi, et un coup sur lui n'a aucun effet.
+
+## 21 décembre 2026 : Last Stand, tâche 14 (accroche au rebord), points codés au plus simple (H)
+
+Points que ni la spec 006, ni l'ADR 0015, ni les (P) du jour ne tranchent, codés dans `crates/sb_sim/src/games/last_stand.rs` :
+
+- **Une seule accroche par passage en l'air** : sans cela, un joueur qui lâche au bout de 60 pas, encore dans la zone, se raccrocherait aussitôt. Elle se recharge en se posant sur la plateforme et à chaque coup reçu. Une remontée ne la recharge pas.
+- **Renvoi de parade** : il compte comme un coup reçu. Il décroche l'attaquant accroché, lui interdit l'accroche pendant 30 pas et la recharge ensuite.
+- **Pendant l'accroche, seul l'appui sur Saut agit** : Action, parade et direction sont ignorées, sans mémoire, dès le pas de l'accroche. Au pas du lâcher (le 61e), tout rejoue ; Saut y est l'appui ordinaire du kit (saut contre le flanc ou double saut), plus une remontée.
+- **Action commencée avant l'accroche** : le critère 18 n'exige pas l'état neutre. Le joueur s'accroche donc aussi pendant un coup, une fenêtre de parade ou une parade ratée, et l'action va à son terme. Pendant une parade ratée, Saut est ignoré aussi.
+- **Hauteur de l'accroche** : le joueur est collé au flanc (24 px au plus d'un coup), à la hauteur où il se trouve.
+- **Remontée** : le premier saut du kit (1 131 px/s, environ 200 px). Depuis le bas de la zone (tête 48 px sous le dessus), les pieds passent environ 55 px au-dessus de la plateforme : la direction tenue vers elle suffit à s'y poser. Sans direction, il retombe le long du flanc.
+- **Remontée tête sous le dessous de la plateforme** (haut de la boîte à plus de 16 px sous le dessus) : la direction est ignorée jusqu'à ce que la tête touche le flanc, deux pas au plus. Sans cela, tenir la direction vers la plateforme faisait passer le joueur dessous, et sa tête butait. Si un palier retire le flanc avant ce contact, la direction agit dès le pas du palier. Aucun champ ne sépare cette remontée d'un vrai saut contre le flanc : c'est la vitesse horizontale qui le fait, nulle pour la remontée, 600 px/s pour le saut, qui garde son comportement.
+- **Saut pressé au pas exact d'un palier** : le palier décroche d'abord, puis le kit joue un pas ordinaire avec les contacts de la fin du pas d'avant, comme pour le sol qui disparaît. Ce n'est donc pas une remontée : saut contre le flanc si le haut de la boîte était à moins de 16 px sous le dessus, double saut sinon.
+- **Double saut** : rechargé par l'accroche à toute hauteur, même s'il avait déjà servi, comme par tout contact avec un mur dans le kit.
+- **Pose** : le kit n'en a pas pour l'accroche, il reste sur `Fall`. Godot lit `ledge_side` et `ledge_since` dans la vue.
+
+Questions ouvertes (Hugo) :
+
+- Bas doit-il faire lâcher avant les 60 pas ? Aujourd'hui, non.
+- Un coup normal donné depuis la plateforme ne couvre que ce qui dépasse au-dessus d'elle : il touche un joueur accroché seulement si sa tête dépasse (haut de la boîte entre 16 px au-dessus et le dessus, soit un quart de la zone). Plus bas, il faut le coup vers le bas, donné en l'air. Est-ce voulu ?
+- L'accroche pendant une parade ratée ou la récupération d'un coup doit-elle rester permise ?
