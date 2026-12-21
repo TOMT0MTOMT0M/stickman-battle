@@ -7,7 +7,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use sb_replay::{Advance, Divergence, Game, GameSetup, Playback, Replay, Verdict};
+use sb_replay::{Advance, Divergence, Game, Playback, Replay, Verdict};
 
 use crate::view::StepClock;
 
@@ -55,13 +55,6 @@ impl PlaybackSession {
             )
         };
         let replay = Replay::from_bytes(bytes).map_err(|_| refused())?;
-        // Last Stand n'a pas encore d'affichage (spec 006, tâche 17) : sa relecture est refusée.
-        if replay.header().game == GameSetup::LastStand {
-            return Err(format!(
-                "Relecture impossible : {name} est refusé.\n\
-                 Refusé : Last Stand ne s'affiche pas encore dans le jeu"
-            ));
-        }
         let playback = Playback::from_replay(replay).map_err(|_| refused())?;
         // Un replay de 0 pas est déjà fini : rien à jouer.
         let state = if playback.is_over() {
@@ -244,7 +237,7 @@ pub fn latest_replay(dir: &Path) -> Result<Option<PathBuf>, String> {
 pub(crate) mod tests {
     use super::*;
     use crate::recording::{Recording, file_name};
-    use sb_replay::{Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, Header};
+    use sb_replay::{Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header};
     use sb_sim::{ArenaId, Button, MiniGame, StepInput};
 
     const STEP: f64 = 1.0 / 60.0;
@@ -323,35 +316,6 @@ pub(crate) mod tests {
             Some(dir.join(file_name(100, 2)))
         );
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    // Spec 006, tâche 16 : sans affichage du jeu (tâche 17), un Last Stand valide est refusé avec
-    // un texte, jamais une panique ; un Last Stand abîmé garde son propre refus.
-    #[test]
-    fn a_last_stand_replay_is_refused_with_a_text() {
-        let h = Header {
-            game: GameSetup::LastStand,
-            players: 8,
-            ..header(ArenaId::TestArena)
-        };
-        let mut game = Game::from_header(&h).unwrap();
-        let mut rec = Recording::new(h).unwrap();
-        for s in 0..90 {
-            let inputs = [input_at(s); 8];
-            game.advance(&inputs);
-            rec.record(game.step(), &inputs, game.checksum());
-        }
-        let mut bytes = rec.replay().unwrap().to_bytes();
-        assert_eq!(
-            PlaybackSession::from_bytes("t.sbr", &bytes).unwrap_err(),
-            "Relecture impossible : t.sbr est refusé.\n\
-             Refusé : Last Stand ne s'affiche pas encore dans le jeu"
-        );
-        bytes.pop();
-        assert_eq!(
-            PlaybackSession::from_bytes("t.sbr", &bytes).unwrap_err(),
-            "Relecture impossible : t.sbr est refusé.\nRefusé : fichier tronqué"
-        );
     }
 
     #[test]

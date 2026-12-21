@@ -24,6 +24,12 @@ static func sabre_local(sim: SimDisplay) -> Dictionary:
 	return sim.toggle_sabre()
 
 
+## Local Last Stand of `players` (2 to 8), or back to the sandbox if it is shown (what F8 does).
+## {ok, message}.
+static func last_stand_local(sim: SimDisplay, players: int) -> Dictionary:
+	return sim.toggle_last_stand(players)
+
+
 ## UDP duel on the loopback. The three texts are the command line ones, as is. {ok, message}.
 static func duel_udp(sim: SimDisplay, slot: String, local: String, peer: String) -> Dictionary:
 	return sim.start_duel_udp(slot, local, peer)
