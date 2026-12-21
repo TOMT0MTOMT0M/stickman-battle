@@ -1001,3 +1001,184 @@ mod tests {
         assert_eq!(stunned_signal(&f), 70);
     }
 }
+
+// Sons du Sabre et règles de la spec 009 (Hugo, 20/12) : l'étourdi est figé, la parade ratée est
+// immobile, les murs se referment. Aucun son de mouvement (pas, glissade, saut, atterrissage) ne
+// part pendant l'étourdi ni pendant la parade ratée, même direction et saut tenus, ni quand un mur
+// pousse un combattant immobile. Partie jouée par les seules entrées, comme en ligne.
+#[cfg(test)]
+mod sabre_sound_rules {
+    use super::*;
+    use sb_sim::{
+        Button, Direction, FighterAction, Horizontal, MiniGame, Sabre, StepInput, Vertical,
+    };
+
+    const PRESS: Button = Button {
+        pressed: true,
+        held: true,
+    };
+
+    fn go(h: Horizontal) -> StepInput {
+        StepInput {
+            direction: Direction {
+                horizontal: h,
+                vertical: Vertical::None,
+            },
+            ..StepInput::default()
+        }
+    }
+
+    fn toward(game: &Sabre, slot: usize) -> Horizontal {
+        if game.player_view(1 - slot).pos.x > game.player_view(slot).pos.x {
+            Horizontal::Right
+        } else {
+            Horizontal::Left
+        }
+    }
+
+    /// Les numéros des sons de mouvement du joueur `slot` au pas `step`.
+    fn movement_marks(game: &Sabre, slot: usize, step: u32) -> [u32; 6] {
+        let v = game.player_view(slot);
+        [
+            footstep_signal(&v, step),
+            slide_signal(&v),
+            jump_signal(&v),
+            double_jump_signal(&v),
+            wall_jump_signal(&v),
+            landing_signal(&v),
+        ]
+    }
+
+    /// Avance d'un pas ; rend le numéro du pas joué.
+    fn advance(game: &mut Sabre, step: &mut u32, inputs: [StepInput; 2]) -> u32 {
+        game.advance(&inputs);
+        *step += 1;
+        *step
+    }
+
+    /// Une suite de `steps` pas où `slot` tient la direction `h` et le saut : ses sons de
+    /// mouvement ne changent pas et sa pose n'est jamais la course, tant que dure `action`.
+    fn frozen_while(game: &mut Sabre, step: &mut u32, slot: usize, action: FighterAction) -> u32 {
+        let h_input = StepInput {
+            jump: PRESS,
+            ..go(toward(game, slot))
+        };
+        let before = movement_marks(game, slot, *step);
+        let mut frozen = 0;
+        while game.fighter_view(slot).action == action {
+            let mut inputs = [StepInput::default(); 2];
+            inputs[slot] = h_input;
+            let t = advance(game, step, inputs);
+            if game.fighter_view(slot).action != action {
+                break;
+            }
+            frozen += 1;
+            assert_ne!(
+                game.player_view(slot).pose,
+                Pose::Run,
+                "{action:?} step {t}"
+            );
+            let now = movement_marks(game, slot, t);
+            assert_eq!(now[0], 0, "{action:?} step {t}: no footstep");
+            assert_eq!(
+                now[1..],
+                before[1..],
+                "{action:?} step {t}: no movement sound"
+            );
+            assert!(frozen < 60, "{action:?} never ends");
+        }
+        frozen
+    }
+
+    #[test]
+    fn sabre_movement_sounds_follow_stun_missed_parry_and_walls() {
+        let mut game = Sabre::new(2, 7);
+        let mut step = 0;
+        while step < 30 {
+            advance(&mut game, &mut step, [StepInput::default(); 2]);
+        }
+        // Les deux courent l'un vers l'autre jusqu'à 80 px.
+        let gap = |g: &Sabre| (g.player_view(0).pos.x - g.player_view(1).pos.x).abs();
+        while gap(&game) > 80 * UNITS_PER_PIXEL {
+            let inputs = [go(toward(&game, 0)), go(toward(&game, 1))];
+            advance(&mut game, &mut step, inputs);
+            assert!(step < 600, "they never meet");
+        }
+        // 0 attaque, 1 pare 6 pas plus tard : la touche tombe dans la fenêtre, 0 est étourdi.
+        let attack = StepInput {
+            action: PRESS,
+            ..StepInput::default()
+        };
+        advance(&mut game, &mut step, [attack, StepInput::default()]);
+        for _ in 0..5 {
+            advance(&mut game, &mut step, [StepInput::default(); 2]);
+        }
+        let parry = StepInput {
+            parry: PRESS,
+            ..StepInput::default()
+        };
+        advance(&mut game, &mut step, [StepInput::default(), parry]);
+        while game.fighter_view(0).action != FighterAction::Stunned {
+            advance(&mut game, &mut step, [StepInput::default(); 2]);
+            assert!(step < 900, "the attacker is never stunned");
+        }
+        assert_ne!(stunned_signal(&game.fighter_view(0)), 0, "the stun sound");
+        let frozen = frozen_while(&mut game, &mut step, 0, FighterAction::Stunned);
+        assert!(frozen >= 25, "stunned for {frozen} steps");
+
+        // 1 court et pare dans le vide : 18 pas de parade ratée, sans un pas ni une glissade.
+        for _ in 0..40 {
+            advance(&mut game, &mut step, [StepInput::default(); 2]);
+        }
+        let away = match toward(&game, 1) {
+            Horizontal::Right => Horizontal::Left,
+            _ => Horizontal::Right,
+        };
+        for _ in 0..20 {
+            advance(&mut game, &mut step, [StepInput::default(), go(away)]);
+        }
+        assert_eq!(game.player_view(1).pose, Pose::Run);
+        let run_parry = StepInput {
+            parry: PRESS,
+            ..go(away)
+        };
+        advance(&mut game, &mut step, [StepInput::default(), run_parry]);
+        while game.fighter_view(1).action == FighterAction::Parry {
+            advance(&mut game, &mut step, [StepInput::default(), go(away)]);
+        }
+        assert_eq!(game.fighter_view(1).action, FighterAction::ParryMissed);
+        assert_ne!(parry_missed_signal(&game.fighter_view(1)), 0);
+        let frozen = frozen_while(&mut game, &mut step, 1, FighterAction::ParryMissed);
+        assert_eq!(
+            frozen, 17,
+            "the 18 steps of a missed parry, the first one included"
+        );
+
+        // Chacun court jusqu'à son mur, puis reste immobile : les murs le poussent sans son.
+        for _ in 0..200 {
+            let inputs = [go(Horizontal::Left), go(Horizontal::Right)];
+            advance(&mut game, &mut step, inputs);
+        }
+        for _ in 0..30 {
+            advance(&mut game, &mut step, [StepInput::default(); 2]);
+        }
+        let start = [0, 1].map(|s| movement_marks(&game, s, step));
+        let x0 = [0, 1].map(|s| game.player_view(s).pos.x);
+        while game.walls_view().advance_steps < 600 {
+            let t = advance(&mut game, &mut step, [StepInput::default(); 2]);
+            for (s, marks) in start.iter().enumerate() {
+                assert_eq!(
+                    &movement_marks(&game, s, t),
+                    marks,
+                    "{s} step {t}: no sound"
+                );
+            }
+            assert!(game.ranking().is_empty(), "the round goes on");
+        }
+        let x1 = [0, 1].map(|s| game.player_view(s).pos.x);
+        assert!(
+            x1[0] > x0[0] && x1[1] < x0[1],
+            "the walls pushed both: {x0:?} {x1:?}"
+        );
+    }
+}

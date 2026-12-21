@@ -1827,10 +1827,14 @@ mod tests {
     }
 
     /// Deux combattants qui s'approchent puis frappent exactement au même pas : des chocs de lames.
-    fn clash_script(pair: &mut Pair<Game>, t: usize) {
+    fn clash_script(pair: &mut Pair<Game>, _t: usize) {
         use crate::host::Shown;
         let game = pair.loops[0].game().unwrap();
         let x = [game.view(0).pos.x / 256, game.view(1).pos.x / 256];
+        // L'appui suit le pas de chaque hôte, et non le tour : sous le retard du lien, les deux
+        // hôtes n'en sont pas au même pas au même tour, et des coups décalés d'un pas donnent une
+        // touche (le premier actif touche, règles de la spec 009), jamais un choc.
+        let next = [0, 1].map(|s| pair.loops[s].game().unwrap().step() + 1);
         for (slot, acc) in pair.acc.iter_mut().enumerate() {
             let (me, other) = (x[slot], x[1 - slot]);
             let toward = if other > me {
@@ -1844,7 +1848,7 @@ mod tests {
             acc.set(
                 Control::Action,
                 binding::MOUSE_LEFT,
-                !approach && t % 17 < 2,
+                !approach && next[slot] % 17 == 0,
             );
         }
     }
