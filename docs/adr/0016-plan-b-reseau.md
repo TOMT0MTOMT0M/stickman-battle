@@ -3,7 +3,7 @@
 > **Nom du jeu (Hugo, 20/12/2026)** : le « Roi de la plateforme » s'appelle désormais **« Last Stand »**. Les nouvelles phrases disent « Last Stand » ; les anciennes gardent « Roi ».
 
 - Statut : Proposé (écrit en autonomie le 19 décembre 2026). **Mise à jour du 20 décembre 2026 : Hugo a répondu aux questions pour Hugo n° 1 à 10 de cet ADR (réponses 22 à 25 et 27 à 32 du PDF « Questions pour Hugo ») et validé les seuils.** La bascule vers le plan B se décide toujours après la soirée de test ; Tom n'a pas encore relu cet ADR.
-- Date : 2026-12-19 (mis à jour le 2026-12-20)
+- Date : 2026-12-19 (mis à jour le 2026-12-20, puis le 2026-12-21 avec les mesures sur Last Stand)
 - Décideurs : Hugo et Tom ensemble (spec 006, critère 40, questions H13 et T6)
 
 ## Contexte
@@ -16,17 +16,32 @@ Trois faits mettent le plan B sur la table. Aucun ne vient d'une soirée.
 2. **Une déconnexion finit la partie de tous.** L'expérience de la tâche 6 (`docs/specs/006-experience-deconnexion.md`) montre qu'avec GGRS 0.13.0, continuer à N après une déconnexion fait paniquer GGRS chez les survivants dès que leurs liens n'ont pas la même latence, et à coup sûr quand un seul lien est coupé. Décision de Tom du 19 décembre 2026 (note datée de l'ADR 0014 et `docs/decisions-jour.md`, PR 80) : à N joueurs, une déconnexion finit la session pour tout le groupe. Une soirée à 8 s'arrête donc pour un seul départ. Le GDD demande autre chose : « Un joueur déconnecté est remplacé par un bot le temps du jeu, et les autres choisissent de faire une pause jusqu'à son retour ou de continuer sans lui » (p. 3). **Hugo a tranché le 20/12/2026 (réponses 22 et 24) : le bot reprend le stickman tout de suite, vote de pause de 60 s au plus, la manche continue, aucune pénalité pour celui qui part ; arrêter la partie pour tous n'est toléré que dans le prototype.**
 3. **Un maillage de 28 liens.** Chaque machine parle aux 7 autres, sans relais des entrées. La partie ne démarre que si les 28 liens se synchronisent (délai maximal de 30 s, spec 006, critère 26). Un seul lien coupé entre deux joueurs suffit à finir la partie des 8. Le relais Steam n'a jamais porté plus de 2 PC chez nous.
 
-**Ce qui est mesuré** (tâche 23, PR 79, chiffres de `docs/decisions-jour.md`). Sur le **bac à sable**, pas sur le Roi (il n'existe pas) ; réseau simulé en mémoire ; 8 joueurs, 3 600 pas, 2 images de délai, 8 de prédiction ; une seule exécution en release.
+**Ce qui est mesuré sur Last Stand** (tâche 23, 21 décembre 2026, `crates/sb_net/tests/group_measures.rs` et `rollback_cost.rs`). Règles finales, entrées d'un pilote qui joue la manche ; réseau simulé en mémoire ; 8 joueurs, 3 600 pas, 2 images de délai, 8 de prédiction ; release. Médiane de 20 tirages du réseau, avec le minimum et le maximum. Aucune erreur ni désynchronisation.
+
+| Profil (retard à sens unique, perte) | Appels sans nouveau pas, pire machine | Pas rejoués/s, moyenne des 8 machines | Profondeur max | Plus longue attente | Débit envoyé, pire machine |
+|---|---|---|---|---|---|
+| bon (33 ms, 1 %) | 0,01 % (0 à 0,05) | 40 (34 à 57) | 7 | aucune | 44 ko/s |
+| moyen (67 ms, 2 %) | 0,6 % (0,4 à 1,5) | 137 (134 à 140) | 7 | 0,2 s | 51 ko/s |
+| mauvais (117 ms, 5 %) | **14 %** (13,9 à 16,2) | 239 (237 à 240) | 7 | 0,6 s | 58 ko/s |
+
+L'attente la plus longue et le débit viennent de 3 exécutions à 60 images par seconde, sur un seul tirage ; elles redonnent 0 %, 0,5 % et 14 % d'attente. Rollback complet de Last Stand à 8 : 12,8 µs (médiane de 30 exécutions, de 12,3 à 18,7) ; image sans rollback : 1,7 µs. Limite : 2 ms. Le PC compilait autre chose pendant les mesures : les durées sont un peu gonflées, les comptes ne le sont pas.
+
+Deux choses changent par rapport aux mesures du 19 décembre :
+
+- **Les 14 % de « mauvais » sont réels.** Le conducteur de test comptait un blocage de 200 ms pour 200 appels au lieu d'une douzaine ; il est corrigé, et la surestimation n'était que de 17 au lieu de 14 %. À environ 233 ms de ping et 5 % de perte, le rollback à 8 attend trop, près de trois fois le maximum de 5 %.
+- **Les en-têtes pèsent deux fois plus que prévu ici.** Chaque machine envoie environ 940 messages par seconde (deux par image et par pair, plus les rapports de GGRS), pas 420 ; l'essai à 8 instances du 19 décembre en montrait déjà 950. En-têtes UDP/IPv4 compris, soit environ 26 ko/s de plus (calcul), les trois profils passent les 64 Kio/s : environ 69, 75 et 82 Kio/s. Sans en-têtes, tous restent dessous.
+
+**Mesures du 19 décembre, sur le bac à sable** (PR 79, chiffres de `docs/decisions-jour.md`), gardées pour comparer ; une seule exécution en release.
 
 | Profil (retard à sens unique, perte) | Appels sans nouveau pas (fenêtre pleine) | Pas rejoués/s par machine | Profondeur max | Débit envoyé par machine |
 |---|---|---|---|---|
 | bon (33 ms, 1 %) | 0 % | 58 (pire machine 118) | 6 | 43 ko/s |
 | moyen (67 ms, 2 %) | 0,4 % (pire 0,5 %) | 167 (pire 230) | 7 | 51 ko/s |
-| mauvais (117 ms, 5 %) | 15 à 17 %, surestimé par le conducteur de test | 290 | 7 | 58 ko/s |
+| mauvais (117 ms, 5 %) | 15 à 17 %, surestimé par le conducteur de test (14 % après correction) | 290 | 7 | 58 ko/s |
 
-Rollback complet à 8 (1 chargement, 8 sauvegardes, 9 pas) : 11 µs. Image sans rollback : 1,5 µs. Limite : 2 ms. Le débit compte les octets sérialisés, sans en-têtes UDP ni Steam. En aller-retour, si les deux sens se valent, les profils font environ 67, 133 et 233 ms de ping (calcul) : « moyen » est juste sous l'alerte de 150 ms de l'Étude game feel (p. 3), « mauvais » au-dessus.
+Rollback complet du bac à sable à 8 (1 chargement, 8 sauvegardes, 9 pas) : 11 µs. Image sans rollback : 1,5 µs. Le débit compte les octets sérialisés, sans en-têtes UDP ni Steam. En aller-retour, si les deux sens se valent, les profils font environ 67, 133 et 233 ms de ping (calcul) : « moyen » est juste sous l'alerte de 150 ms de l'Étude game feel (p. 3), « mauvais » au-dessus.
 
-**Jamais mesuré** : le Roi, le vrai ping, la gigue et la perte entre joueurs, le relais Steam à plus de 2 pairs, plus de 2 PC, le ressenti.
+**Jamais mesuré** : Last Stand en ligne avec des joueurs, le vrai ping, la gigue et la perte entre joueurs, le relais Steam à plus de 2 pairs, plus de 2 PC, le ressenti.
 
 Pourquoi maintenant : la spec 006 veut cet ADR **avant** la soirée, pour que la décision soit prête (T6). Le lobby du jalon 6, chaque jeu de classe C et le test FPS de l'ADR 0004 (« en rollback à 8 ») s'appuient sur ce choix.
 
@@ -56,12 +71,12 @@ Les 8 relevés d'une même partie se lisent ensemble : une attente peut ne touch
 | # | Grandeur | Tient si (hypothèse) | Pèse pour la bascule si (hypothèse) | D'où vient le chiffre |
 |---|---|---|---|---|
 | S1 | G7, désynchronisation | 0 sur toute la soirée | — : c'est un bogue, on corrige et on refait la soirée | Critère 40 de la spec 006 ; ADR 0002 (jamais de reprise sur un état douteux) |
-| S2 | G1, part d'attente, parties où tous les pings restent sous 150 ms | 1 % au plus sur chaque machine (environ 0,7 s sur une manche de 70 s) (Hugo, 20/12, réponse 23 : « 1 % d'attente ») | plus de 5 % sur une machine (environ 3,5 s par manche) (Hugo, 20/12 : « 5 % au maximum ») | Limites du critère 24 de la spec 006, qui fixe 1 % pour le profil « bon » et 5 % pour « moyen » ; **Hugo les a confirmées comme seuils de jugement.** Mesure : 0 % (« bon ») et 0,4 % (« moyen ») sur le bac à sable en mémoire, 15 à 17 % surestimés en « mauvais ». Manche de 70 s : spec 006, critère 7 |
+| S2 | G1, part d'attente, parties où tous les pings restent sous 150 ms | 1 % au plus sur chaque machine (environ 0,7 s sur une manche de 70 s) (Hugo, 20/12, réponse 23 : « 1 % d'attente ») | plus de 5 % sur une machine (environ 3,5 s par manche) (Hugo, 20/12 : « 5 % au maximum ») | Limites du critère 24 de la spec 006, qui fixe 1 % pour le profil « bon » et 5 % pour « moyen » ; **Hugo les a confirmées comme seuils de jugement.** Mesure sur Last Stand en mémoire, pire machine : 0,01 % (« bon »), 0,6 % (« moyen », 1,5 % au pire tirage), 14 % (« mauvais »). Manche de 70 s : spec 006, critère 7 |
 | S3 | G2 et G3, pause d'une seconde ou plus, hors départ réel, pings sous 150 ms | **au plus 1 accroc visible par manche** (Hugo, 20/12, réponse 23 ; remplace « aucune ») | plus de 1 accroc visible par manche (Hugo, 20/12) | 1 s est le signal d'interruption, le moment où le jeu affiche qu'il attend un joueur (ADR 0010, point 3 ; ADR 0014, point 1) |
-| S4 | G5, ping | **ping maximal de 150 ms** (Hugo, 20/12, réponse 23) : sert de périmètre à S2 et S3. **Un joueur à plus de 150 ms n'est pas compté pour juger le lag et il est seulement averti, jamais refusé** (Hugo, 20/12, réponse 25) | pas de chiffre pour « trop de parties avec un lien au-dessus » (reste ouvert) | « un avertissement si un joueur dépasse environ 150 ms » (Étude game feel, p. 3) ; « Alerte dans le lobby au-delà de 150 ms de ping » (GDD, p. 4). La mesure va dans ce sens : presque aucune attente à environ 133 ms de ping, 15 à 17 % à environ 233 ms |
-| S5 | G4 et G10, corrections visibles | personne ne dit « c'est du hasard » ni ne cite une téléportation ; **moins de 2 joueurs sur 8 citent du lag** (Hugo, 20/12, réponse 23) | **2 joueurs sur 8 ou plus citent du lag : ce n'est pas jouable** (Hugo, 20/12). Pas de chiffre pour les pas rejoués par seconde : aucun lien connu avec le ressenti | « Personne dans le groupe ne dit "c'est du hasard" après un Roi de la plateforme » (Étude game feel, p. 3, point 4). 58 à 290 pas rejoués/s mesurés : à comparer, pas à juger seuls |
-| S6 | Coût du pas (critère 28, à refaire sur le Roi) | médiane sous 2 ms | au-dessus de 2 ms | Limite du critère 28 (T5). Mesure : 11 µs sur le bac à sable, environ 180 fois sous la limite. Le calcul n'est pas un argument aujourd'hui |
-| S7 | G6, débit | 64 Kio/s au plus par machine | pas seul : valeur de surveillance | Limite (H) du critère 28. Mesure : 43 à 58 ko/s sans en-têtes. Avec 60 messages par seconde et par pair (spec 006), 420 en-têtes UDP/IPv4 par seconde ajoutent environ 12 ko/s (calcul, non mesuré) : « mauvais » passerait la limite. En-tête du relais Steam inconnu |
+| S4 | G5, ping | **ping maximal de 150 ms** (Hugo, 20/12, réponse 23) : sert de périmètre à S2 et S3. **Un joueur à plus de 150 ms n'est pas compté pour juger le lag et il est seulement averti, jamais refusé** (Hugo, 20/12, réponse 25) | pas de chiffre pour « trop de parties avec un lien au-dessus » (reste ouvert) | « un avertissement si un joueur dépasse environ 150 ms » (Étude game feel, p. 3) ; « Alerte dans le lobby au-delà de 150 ms de ping » (GDD, p. 4). La mesure va dans ce sens : 0,6 % d'attente à environ 133 ms de ping, 14 % à environ 233 ms |
+| S5 | G4 et G10, corrections visibles | personne ne dit « c'est du hasard » ni ne cite une téléportation ; **moins de 2 joueurs sur 8 citent du lag** (Hugo, 20/12, réponse 23) | **2 joueurs sur 8 ou plus citent du lag : ce n'est pas jouable** (Hugo, 20/12). Pas de chiffre pour les pas rejoués par seconde : aucun lien connu avec le ressenti | « Personne dans le groupe ne dit "c'est du hasard" après un Roi de la plateforme » (Étude game feel, p. 3, point 4). 40 à 239 pas rejoués/s mesurés sur Last Stand : à comparer, pas à juger seuls |
+| S6 | Coût du pas (critère 28, refait sur Last Stand le 21/12) | médiane sous 2 ms | au-dessus de 2 ms | Limite du critère 28 (T5). Mesure : 13 µs sur Last Stand, environ 150 fois sous la limite (0,15 ms en debug). Le calcul n'est pas un argument aujourd'hui |
+| S7 | G6, débit | 64 Kio/s au plus par machine | pas seul : valeur de surveillance | Limite (H) du critère 28. Mesure sur Last Stand : 44 à 58 ko/s sans en-têtes, sous la limite (65,5 ko/s). Environ 940 messages par seconde et par machine ajoutent environ 26 ko/s d'en-têtes UDP/IPv4 (calcul) : avec eux, les trois profils passent la limite. En-tête du relais Steam inconnu |
 | S8 | G8, partie arrêtée par un départ subi | aucune hors prototype (Hugo, 20/12, réponse 22 e : l'arrêt pour tous n'est toléré que dans le prototype ; réponse 24 : la manche continue avec le bot) | toute partie coupée après le prototype | Le GDD veut que la partie continue (p. 3). Toute partie coupée est un écart au GDD |
 | S9 | G9, lancement à 8 | chaque lancement se synchronise sous 30 s | pas de chiffre | 30 s : délai maximal (P) du critère 26 |
 
@@ -123,14 +138,15 @@ Aucune n'est écartée. Chacune dit ce qu'elle règle et ce qu'on perd.
 - **Décider après la soirée, sans rien écrire avant** : on perd une soirée qui relève les bons chiffres. Écartée, car sans seuils posés à l'avance on juge après coup, et les relevés manquants (G7 à G10) ne se rattrapent pas.
 - **Coder le plan B tout de suite** : on perd du temps si le rollback tient. Écartée : 15 à 20 tâches sur une décision qui n'est pas prise, et le comparatif ne le prévoit que « si les tests à 8 échouent » (p. 3).
 - **Décider sur le ressenti seul, sans relevé** : on perd un jugement simple. Écartée, car « lag gênant » ne dit pas si la gêne vient d'une attente (le plus lent), d'une correction (le rollback) ou d'un lien : le plan B ne soigne pas les trois de la même façon.
-- **Décider sur les mesures en mémoire seules** : on perd une décision sans attendre huit PC. Écartée : ni le Roi, ni le vrai ping, ni le relais Steam n'y sont, et le profil « mauvais » est surestimé.
+- **Décider sur les mesures en mémoire seules** : on perd une décision sans attendre huit PC. Écartée : ni les joueurs, ni le vrai ping, ni le relais Steam n'y sont.
 - **Serveur dédié** : il règle l'équité et le départ de l'hôte. Écartée par le GDD : aucun serveur à payer (p. 28).
 
 ## Conséquences
 
 - Facile : la soirée a une liste de choses à relever et une grille de lecture ; la décision peut se prendre en une séance. La question de la déconnexion peut être posée à Hugo sans attendre la soirée.
 - Facile : si la bascule est décidée, le périmètre est borné à `sb_net`, parce que le pont et la simulation ne connaissent pas GGRS.
-- Difficile : Hugo a validé les seuils le 20/12 mais Tom ne les a pas encore relus, et quelques lignes n'ont toujours pas de chiffre (S4, S5 pour les pas rejoués). Les mesures viennent du bac à sable, en mémoire, d'une seule exécution.
+- Difficile : Hugo a validé les seuils le 20/12 mais Tom ne les a pas encore relus, et quelques lignes n'ont toujours pas de chiffre (S4, S5 pour les pas rejoués). Les mesures sur Last Stand viennent d'un réseau simulé en mémoire et d'un pilote, pas de joueurs.
+- Facile : la feuille de route de la soirée (étapes, relevés, seuils, grille, tableaux à remplir) est dans `docs/playtests/soiree-8-last-stand.md`.
 - Difficile : le relevé ne porte pas tout (G7 à G10 à la main). Une soirée sans notes ne permet pas de décider.
 - À corriger ailleurs, hors de cet ADR : les critères 25 et 40 de la spec 006 disaient « les 7 autres continuent », ce que la décision de Tom du 19 décembre 2026 démentait. Mis à jour le 20/12/2026 : le bot de Hugo (réponses 22 et 24) est la règle voulue, l'arrêt pour tous reste celui du prototype.
 - Si la bascule est décidée : un ADR de la session à hôte, qui complète les ADR 0010 et 0014 (Proposés). Les ADR 0001 et 0004 (Acceptés) parlent de rollback pour les jeux à 8 : ils ne sont pas modifiés ici ; le nouvel ADR dira ce qu'il remplace.
@@ -165,7 +181,7 @@ Pour Hugo :
 Pour Tom :
 
 1. (T6) Qui tranche en cas de désaccord entre Hugo et Tom, et la grille du point 4 convient-elle ?
-2. (T5) Les limites de 2 ms, de 64 Kio/s et les trois profils restent-ils ? Le débit se juge-t-il avec ou sans en-têtes ?
+2. (T5) Les limites de 2 ms, de 64 Kio/s et les trois profils restent-ils ? Le débit se juge-t-il avec ou sans en-têtes ? (21/12 : sans, tout tient ; avec, les trois profils passent les 64 Kio/s.)
 3. Fait-on une soirée « réseau seul » sur le bac à sable à 8, sans attendre le Roi ? Elle donnerait G1 à G9, pas les trois questions.
 4. Ajoute-t-on au relevé l'état final de la session, sa durée, le nombre de pauses et le temps de synchronisation, ou les note-t-on à la main ?
 5. Les critères 25 et 40 de la spec 006 sont à réécrire après la décision sur la déconnexion : par qui, avant la soirée ? (Hugo a décidé le 20/12 : bot, réponses 22 et 24 ; les critères portent une note en ce sens, la réécriture complète suit la spec du bot, tâche 25.)
@@ -173,4 +189,4 @@ Pour Tom :
 7. Si la bascule est décidée : migration d'hôte dans la première version ou non (Hugo, 20/12, réponse 29 : non, terminer la manche suffit ; l'hôte change à chaque manche, réponse 28) ? Quelle tolérance côté hôte (entrée datée à l'arrivée, ou acceptée n pas en retard) ?
 8. Le test FPS de l'ADR 0004 (« en rollback à 8 ») attend-il cette décision ?
 9. Le relais Steam limite-t-il le débit ou le nombre de sessions par joueur ? Non vérifié.
-10. Le conducteur de test surestime le profil « mauvais » : le corrige-t-on avant la soirée, pour avoir un point de comparaison ?
+10. Le conducteur de test surestime le profil « mauvais » : le corrige-t-on avant la soirée, pour avoir un point de comparaison ? **Fait le 21/12** (tâche 23) : 14 % au lieu de 17 %.
