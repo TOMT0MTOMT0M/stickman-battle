@@ -542,6 +542,18 @@ Constats du premier lancement réel (Godot 4.7.2, écran 1920 x 1080) :
 - **Options par-dessus une partie** : les plateformes claires traversaient le texte ; les options posent le voile du menu de partie.
 - **(H)** `--windowed` seul ne sort pas du plein écran avec `window/size/mode=3` : constaté, non traité.
 
+## 21 décembre 2026 : menu Échap (spec 008, tâche 19, critère 46)
+
+Reprendre, Options, Quitter la partie (Hugo, réponses 57 et 59, série 2, n° 38 et 39). Godot dit au pont qu'un menu est ouvert (`SimDisplay.set_menu_open`) et le pont décide (`Host::is_paused`) : hors ligne et en relecture, plus aucun pas n'avance ; en ligne la partie continue, le stickman ne reçoit plus de commandes et sa chute continue.
+
+- **La pause ne change rien à la simulation ni aux replays** : c'est seulement l'absence de pas. Le temps passé en pause n'est pas rattrapé. Test `a_game_paused_in_the_middle_plays_back_identically`.
+- **« Demander une pause »** (vote en party privée) : pas codé, il dépend des lobbies (noté dans la spec).
+- **Forfait et bot au départ** (réponse 59) : côté réseau, pas fait ici. Aujourd'hui les autres voient une déconnexion (pause puis forfait). Le texte de confirmation ne promet donc ni forfait ni bot.
+- **(H) Confirmation** : écran « QUITTER LA PARTIE ? », « NON, RESTER » (focus) puis « OUI, QUITTER » ; Retour vaut non. Elle est demandée aussi au bac à sable, hors ligne. L'écran de fin de partie n'en demande pas.
+- **(H) Sous-titre** : « La partie est en pause. » hors ligne, « La partie continue pendant ce menu. » en ligne.
+- **(H) Animations** : en pause, l'horloge d'animation s'arrête avec la partie ; la musique continue.
+
+
 ## 21 décembre 2026 : spec 006 validée par Tom, choix (P) du Last Stand
 
 Tom valide la spec 006 et la partie A de l'ADR 0015. Décisions :
