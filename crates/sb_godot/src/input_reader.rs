@@ -1,17 +1,53 @@
 //! Lecteur d'entrées côté Godot (tâche 10) : traduit les événements d'entrée en appels à
 //! `InputAccumulator`, sans décider de rien. Toute la logique est dans `input.rs`.
 //! Le branchement dans la scène principale et la boucle à 60 pas viennent à la tâche 11.
+//!
+//! # Table des touches (ADR 0020)
+//!
+//! `set_bindings(keyboard: Dictionary, gamepad: Dictionary) -> bool` et
+//! `set_dead_zone(percent: int)`. Clés et valeurs sont des `String` (ou `StringName`).
+//!
+//! Table par défaut, celle d'un lecteur sans aucun appel :
+//!
+//! | Action | `keyboard` | | `gamepad` | |
+//! |---|---|---|---|---|
+//! | `left` | `"key:65"` | A (Q en AZERTY) | par `move` | |
+//! | `right` | `"key:68"` | D | par `move` | |
+//! | `up` | `"key:87"` | W (Z en AZERTY) | par `move` | |
+//! | `down` | `"key:83"` | S | par `move` | |
+//! | `jump` | `"key:32"` | Espace | `"button:0"` | A |
+//! | `action` | `"mouse:1"` | clic gauche | `"button:2"` | X |
+//! | `defense` | `"key:4194325"` | les deux Maj | `"axis:5"` | gâchette droite |
+//! | `parry` | `"mouse:2"` | clic droit | `"button:1"` | B |
+//! | `move` | | | `"left_stick"` | ou `"dpad"` |
+//!
+//! Valeurs acceptées :
+//! - clavier : `"key:N"`, code physique de Godot, `0 < N < KEY_UNKNOWN` ; `"mouse:N"`, N parmi
+//!   1, 2, 3, 8, 9 (pas la molette) ;
+//! - manette : `"button:N"`, `0 <= N <= 20` sauf la croix (11 à 14) ; `"axis:4"` ou `"axis:5"`,
+//!   les gâchettes ; `move` vaut `"left_stick"` ou `"dpad"`.
+//!
+//! Il faut les huit actions dans `keyboard`, et `jump`, `action`, `defense`, `parry` et `move`
+//! dans `gamepad`. `pause` et `restart` peuvent y être : Godot les lit, le pont les passe sans les
+//! contrôler. Toute autre clé, une valeur hors format ou une liaison en double sur un même
+//! périphérique refuse les deux tables en bloc (`false`), et rien ne change. Les touches réservées
+//! (F1 à F12, Échap, Start...) sont l'affaire de Godot.
+//!
+//! Une table acceptée relâche tout, même identique à la précédente : ne la pousser qu'au
+//! démarrage et quand elle change. `set_dead_zone` ramène la valeur entre 10 et 60 (25 par
+//! défaut) et ne relâche que si elle change.
 
 use godot::classes::notify::NodeNotification;
 use godot::classes::{
     Input, InputEvent, InputEventJoypadButton, InputEventJoypadMotion, InputEventKey,
     InputEventMouseButton, Node,
 };
-use godot::global::{JoyAxis, JoyButton, Key, MouseButton};
+use godot::global::JoyAxis;
+use godot::obj::EngineEnum;
 use godot::prelude::*;
 use sb_sim::{Horizontal, StepInput, Vertical};
 
-use crate::input::{Control, InputAccumulator, PadAxis, PadButton, binding};
+use crate::input::{Bindings, InputAccumulator, PadAxis, PadButton};
 
 /// Lit clavier, souris et manette ; `take_step` rend les entrées du prochain pas.
 #[derive(GodotClass)]
@@ -117,56 +153,41 @@ impl InputReader {
         }
     }
 
-    /// ZQSD par position physique (WASD en QWERTY), Espace, Maj.
+    /// Par position physique : la lettre gravée ne compte pas.
     /// Les deux Maj comptent pour une seule touche : quand elles sont tenues ensemble, Windows
     /// peut ne signaler que le second relâchement, et une liaison par côté resterait enfoncée.
     fn handle_key(&mut self, key: &Gd<InputEventKey>) {
         if key.is_echo() {
             return;
         }
-        let down = key.is_pressed();
-        match key.get_physical_keycode() {
-            Key::A => self.acc.set(Control::Left, binding::DIRECTION_KEYS, down),
-            Key::D => self.acc.set(Control::Right, binding::DIRECTION_KEYS, down),
-            Key::W => self.acc.set(Control::Up, binding::DIRECTION_KEYS, down),
-            Key::S => self.acc.set(Control::Down, binding::DIRECTION_KEYS, down),
-            Key::SPACE => self.acc.set(Control::Jump, binding::SPACE, down),
-            Key::SHIFT => self.acc.set(Control::Defense, binding::SHIFT, down),
-            _ => {}
-        }
+        self.acc
+            .key(key.get_physical_keycode().ord(), key.is_pressed());
     }
 
     fn handle_mouse(&mut self, mouse: &Gd<InputEventMouseButton>) {
-        let down = mouse.is_pressed();
-        match mouse.get_button_index() {
-            MouseButton::LEFT => self.acc.set(Control::Action, binding::MOUSE_LEFT, down),
-            MouseButton::RIGHT => self.acc.set(Control::Parry, binding::MOUSE_RIGHT, down),
-            _ => {}
-        }
+        self.acc
+            .mouse(mouse.get_button_index().ord(), mouse.is_pressed());
     }
 
-    /// A saute, X agit, B pare (positions Xbox ; Godot les nomme pareil sur les autres manettes).
     fn handle_pad_button(&mut self, button: &Gd<InputEventJoypadButton>) {
-        let device = button.get_device();
-        let down = button.is_pressed();
-        match button.get_button_index() {
-            JoyButton::A => self.acc.pad_button(device, PadButton::A, down),
-            JoyButton::X => self.acc.pad_button(device, PadButton::X, down),
-            JoyButton::B => self.acc.pad_button(device, PadButton::B, down),
-            _ => {}
-        }
+        self.acc.pad_button(
+            button.get_device(),
+            PadButton(button.get_button_index().ord()),
+            button.is_pressed(),
+        );
     }
 
-    /// Stick gauche (deux axes) et gâchette droite (axe, vue comme un bouton de dash).
+    /// Stick gauche (deux axes) et gâchettes (un axe chacune, vue comme un bouton).
     fn handle_pad_axis(&mut self, motion: &Gd<InputEventJoypadMotion>) {
-        let device = motion.get_device();
-        let value = motion.get_axis_value();
-        match motion.get_axis() {
-            JoyAxis::LEFT_X => self.acc.pad_axis(device, PadAxis::StickX, value),
-            JoyAxis::LEFT_Y => self.acc.pad_axis(device, PadAxis::StickY, value),
-            JoyAxis::TRIGGER_RIGHT => self.acc.pad_axis(device, PadAxis::Trigger, value),
-            _ => {}
-        }
+        let axis = match motion.get_axis() {
+            JoyAxis::LEFT_X => PadAxis::StickX,
+            JoyAxis::LEFT_Y => PadAxis::StickY,
+            JoyAxis::TRIGGER_LEFT => PadAxis::LeftTrigger,
+            JoyAxis::TRIGGER_RIGHT => PadAxis::Trigger,
+            _ => return,
+        };
+        self.acc
+            .pad_axis(motion.get_device(), axis, motion.get_axis_value());
     }
 
     /// Entrées du prochain pas. Utilisée par la boucle de la tâche 11.
@@ -175,8 +196,51 @@ impl InputReader {
     }
 }
 
+/// Les paires d'un dictionnaire ; `None` si une clé ou une valeur n'est pas un texte.
+fn text_entries(table: &VarDictionary) -> Option<Vec<(String, String)>> {
+    let text = |v: Variant| {
+        v.try_to::<GString>()
+            .map(|s| s.to_string())
+            .or_else(|_| v.try_to::<StringName>().map(|s| s.to_string()))
+            .ok()
+    };
+    table
+        .iter_shared()
+        .map(|(k, v)| Some((text(k)?, text(v)?)))
+        .collect()
+}
+
+fn borrowed(entries: &[(String, String)]) -> Vec<(&str, &str)> {
+    entries
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect()
+}
+
 #[godot_api]
 impl InputReader {
+    /// Remplace la table des touches (format en tête de fichier) et relâche tout. Faux : table
+    /// refusée en bloc, l'ancienne reste et rien n'est relâché.
+    #[func]
+    fn set_bindings(&mut self, keyboard: VarDictionary, gamepad: VarDictionary) -> bool {
+        let parsed = text_entries(&keyboard)
+            .zip(text_entries(&gamepad))
+            .and_then(|(k, g)| Bindings::parse(&borrowed(&k), &borrowed(&g)));
+        match parsed {
+            Some(bindings) => {
+                self.acc.set_bindings(bindings);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Zone morte du stick en pour cent, ramenée entre 10 et 60.
+    #[func]
+    fn set_dead_zone(&mut self, percent: i64) {
+        self.acc.set_dead_zone(percent);
+    }
+
     /// Suspend (vrai) ou reprend (faux) la lecture des entrées : appelé par le menu seulement,
     /// tant qu'un écran est ouvert (ADR 0018, point 4).
     #[func]
@@ -218,7 +282,33 @@ impl InputReader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::binding;
+    use crate::input::{Control, binding, key};
+    use godot::global::{JoyButton, Key, MouseButton};
+
+    #[test]
+    fn the_numbers_of_the_table_are_those_of_godot() {
+        for (ours, godot) in [
+            (key::A, Key::A),
+            (key::D, Key::D),
+            (key::W, Key::W),
+            (key::S, Key::S),
+            (key::SPACE, Key::SPACE),
+            (key::SHIFT, Key::SHIFT),
+            (key::UNKNOWN, Key::UNKNOWN),
+        ] {
+            assert_eq!(ours, godot.ord());
+        }
+        assert_eq!(MouseButton::LEFT.ord(), 1);
+        assert_eq!(MouseButton::RIGHT.ord(), 2);
+        assert_eq!(MouseButton::XBUTTON2.ord(), 9);
+        assert_eq!(PadButton::A.0, JoyButton::A.ord());
+        assert_eq!(PadButton::B.0, JoyButton::B.ord());
+        assert_eq!(PadButton::X.0, JoyButton::X.ord());
+        assert_eq!(JoyButton::DPAD_UP.ord(), 11);
+        assert_eq!(JoyButton::DPAD_RIGHT.ord(), 14);
+        assert_eq!(JoyAxis::TRIGGER_LEFT.ord(), 4);
+        assert_eq!(JoyAxis::TRIGGER_RIGHT.ord(), 5);
+    }
 
     #[test]
     fn reads_only_when_focused_and_not_suspended() {
