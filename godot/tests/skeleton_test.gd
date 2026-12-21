@@ -91,7 +91,7 @@ func _run() -> void:
 		var feet := sim.player_feet_px(0)
 		var drawn := sim.player_skeleton(0)
 		var right := sim.player_draw_dir(0) > 0
-		var preview := SimDisplay.preview_skeleton(pose, right, sim.player_pose_age(0),
+		var preview := SimDisplay.preview_skeleton_wide(pose, right, sim.player_pose_age(0),
 				sim.player_landed_age(0), sim.player_dash_dir(0))
 		# Le dessin passe par le kit d'animation (souple par défaut) : une fois la transition finie
 		# (12 pas dans la pose, ni étirement ni écrasement), il est exactement la pose clé du

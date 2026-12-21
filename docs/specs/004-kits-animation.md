@@ -67,7 +67,7 @@ Les trois kits partagent les mêmes poses clés (vérifié : la section « Poses
 - **Changement de sens sans changement de pose** (demi-tour en courant) : l'image à l'écran est conservée (le dessin se retourne en miroir), puis une transition courte rejoint la pose du nouveau sens.
 - **Glissade** : la boîte passe à 48 px dès le premier pas ; le garde-fou ramène le corps dans la boîte basse même au premier pas.
 - **Dépassement** : le kit souple et le kit lourd peuvent dépasser un peu la pose clé (ressort) ; le garde-fou de la boîte s'applique aussi à ce dépassement.
-- **Parade ratée, désarmé** : le bras libre est ramené à 6 px de la boîte, plus près qu'aujourd'hui (voir « Questions pour Hugo »).
+- **Parade ratée, désarmé** : le bras libre est ramené à 6 px de la boîte, plus près qu'aujourd'hui (validé par Hugo le 20/12, réponse 76).
 - **Raccord bras-corps de la lame** : la main de la lame se pose à « épaule de la pose clé + décalage », pas sur l'épaule animée ; le bras part de l'épaule animée. Si la main est hors de portée de cette épaule, l'avant-bras s'allonge d'autant (la lame ne bouge jamais).
 - **Horloge** : un `delta` qui n'est pas un nombre fini compte pour 0.
 - **Coup plongeant** (coup en l'air) : les deux mains tiennent la lame, rôle exact, aucune transition.
@@ -97,11 +97,20 @@ Les trois kits partagent les mêmes poses clés (vérifié : la section « Poses
 
 Chaque point est codé au plus simple, marqué (H) et listé dans `docs/decisions-jour.md`.
 
+**Hugo a répondu le 20 décembre 2026** (`docs/questions/2026-12-20-reponses-hugo.md`, n° 74 à 78, et n° 80 pour le dessin des poses de mouvement). Ce qui reste à faire est dans la spec 009. La 2e série (20/12) valide les poses refaites, la lame de 58 px du plongeant, les accents et les retouches des poses de mouvement (n° 11 à 14).
+
 - Les kits supposent des poses du Sabre que le GDD ne donne pas : les poses de `sabre_display.rs` (écrites pour la spec 003) sont gardées, et la lame fait 48 px, pas les 44 px de la fiche. Quelle longueur de lame et quelles poses ?
+  **Réponse de Hugo (20/12, n° 74)** : la lame fait 48 px. Les poses de la planche sont gardées, sauf deux à refaire : « coup » (les bras sont bizarres et trop hauts) et « plongeant » (la lame traverse le corps).
+  **2e série (20/12, n° 11 et 12)** : les poses garde, coup et plongeant refaites sont validées ; la lame du plongeant fait 58 px, seule exception aux 48 px.
 - Quatre retouches de bras dans les poses de mouvement, pour tenir la limite de 6 px hors de la boîte : saut montant (mains à 26,5 px de l'épaule au lieu de 31), chute (main éloignée à 13,5 px au lieu de 15), saut mural (mains à 26 et 25 px au lieu de 30 et 29), dash vers l'avant (bras ramenés à 21,5 px au lieu de 29 ; la fiche dit 24,5 px, qui ne tient pas sur ce squelette). Hugo valide-t-il ces silhouettes ?
+  **Réponse de Hugo (20/12, n° 75)** : oui, les bras raccourcis sont validés.
 - Les bras libres ne dépassent la boîte que de 6 px (règle de lisibilité à 8 joueurs de la fiche). La main libre de la parade ratée et du désarmement partait jusqu'à 9,5 px plus loin : le geste « bras jeté en arrière » est donc moins ample. Garder les 6 px, ou autoriser plus pour ces deux états ?
+  **Réponse de Hugo (20/12, n° 76)** : on garde 6 px au plus, y compris pour ces deux états.
 - Faut-il un recul du buste et de la tête au bloc encaissé et au choc (les fiches le proposent, 3 à 6 pas) ? Le recul est de 0,10 rad pour le buste, 0,06 pour la tête et 1,5 px pour la hanche, au pas du bloc ou du choc.
+  **Réponse de Hugo (20/12, n° 77)** : oui, avec les valeurs actuelles. (Le bloc n'existe plus depuis la spec 005 : le recul ne joue plus qu'au choc.)
 - Les fiches ajoutent des accents (poussée avant un saut, fente d'une attaque, choc du désarmement) qui animent des états que le GDD ne décrit pas : laissés de côté, à décider avec les poses du Sabre.
+  **2e série (20/12, n° 13 et 14)** : les trois accents restent tels quels et la poussée reste discrète (n° 13) ; les retouches du trait de recharge du dash, de la boule du double saut et de la glissade au mur sont validées (n° 14).
+  **Réponse de Hugo (20/12, n° 78)** : on garde les trois accents : poussée avant le saut, fente pendant l'attaque, choc au désarmement. Ils sont à coder (spec 009) ; la première question pour Tom ci-dessous (historique des vues) dit s'ils demandent l'anneau de vues.
 
 ## Questions pour Tom
 

@@ -499,8 +499,9 @@ func _after_new_game() -> void:
 	_update_camera()
 
 
-## Cadre et solides de la partie affichée (celle du joueur, ou la relecture), relus seulement
-## quand elle change (ADR 0006, section 4).
+## Cadre et solides de la partie affichée (celle du joueur, ou la relecture), relus quand elle
+## change (ADR 0006, section 4). Les solides sont aussi relus à chaque image, pour les murs du
+## Sabre qui bougent (spec 009, critère 5).
 func _read_arena() -> void:
 	_frame = _sim.frame_px()
 	_solids = _sim.solids_px()
@@ -614,6 +615,9 @@ func _process(delta: float) -> void:
 	# force_update_scroll() l'applique tout de suite (sinon elle serait dessinée avec une image
 	# de retard). Le stickman est lu avec le même alpha dans _draw().
 	_update_camera()
+	# Murs du Sabre (spec 009, critère 5) : ils bougent, donc les solides sont relus à chaque
+	# image, à la place que donne le pont (même alpha que les stickmen).
+	_solids = _sim.solids_px()
 	_sabre_hud.queue_redraw()
 	_online_hud.queue_redraw()
 	_speed_label.text = "%d px/s" % roundi(absf(_sim.player_velocity_px(0).x))
@@ -749,6 +753,7 @@ func _draw() -> void:
 		blade_color.a *= alpha
 		StickmanDraw.draw_skeleton(self, skeleton, body_color, far_color)
 		StickmanDraw.draw_blade(self, skeleton, blade_color)
+		StickmanDraw.draw_wall_dust(self, _sim.player_wall_dust(slot))
 		StickmanDraw.draw_touch_bar(self, _sim.player_touch_bar(slot), _sim.slot_color(slot),
 				TOUCH_LOST)
 		var flashing := _sim.player_dash_flash_gray(slot)

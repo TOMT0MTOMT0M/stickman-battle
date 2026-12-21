@@ -35,7 +35,7 @@ impl Replay { pub fn peek(bytes: &[u8]) -> Result<ReplayInfo, ReplayError>; }
 - `peek` fait exactement les deux premières étapes de `from_bytes` : structure entière (plages et points de contrôle compris), puis empreinte du fichier. Il rend les champs **tels qu'ils sont écrits**, sans aucun contrôle de contenu : version de simulation, jeu, options, nombre de joueurs et bits d'entrée ne sont pas jugés.
 - Garantie, à tester sur tout fichier : `peek` et `from_bytes` rendent la même erreur pour un refus de structure ou d'empreinte ; si `peek` réussit et que `from_bytes` refuse, c'est un refus de contenu ; si `from_bytes` réussit, les champs de `peek` sont ceux du `Replay`.
 - `format_version` vaut toujours `FORMAT_VERSION` aujourd'hui : une autre version est refusée (`UnknownFormatVersion`), sa structure étant inconnue. Le champ existe pour le jour où deux versions se liront.
-- `same_rules(info.sim_version)` devient la question publique « ce build peut-il rejouer ce fichier ? ». `from_bytes` garde son refus `SimVersion { recorded, expected }`, à la même place et avant tout pas. `peek` ne décide rien : ce que devient un record ou un fantôme d'une autre version reste ouvert (spec 007, H14 et T7).
+- `same_rules(info.sim_version)` devient la question publique « ce build peut-il rejouer ce fichier ? ». `from_bytes` garde son refus `SimVersion { recorded, expected }`, à la même place et avant tout pas. `peek` ne décide rien : ce que devient un record ou un fantôme d'une autre version est décidé par Hugo et Tom (voir « Décisions de Hugo (20/12) » plus bas : le classement repart à zéro, l'ancien temps reste marqué « ancienne version »).
 - Coût : le fichier est lu en entier (temps et mémoire proportionnels à sa taille). À l'appelant de borner la taille d'un fichier qui ne vient pas de lui.
 
 ### 2. Refus unique : `Refusal`
@@ -107,7 +107,7 @@ impl<G: MiniGame> Ghost<G> {
 | `Failed` | dernier pas entier | `None` | rien | rien |
 
 - **Panique contenue.** Chaque pas rejoué passe par une seule fonction privée qui appelle `Playback::advance` sous `catch_unwind(AssertUnwindSafe(..))`. Après une panique, le jeu à moitié calculé est **détruit**, pas seulement caché (ADR 0002) ; le replay est gardé, `total_steps()` répond encore. Le crochet de panique du processus n'est pas touché : le message s'écrit toujours sur la sortie d'erreur. `Failed` porte le pas qui a paniqué, soit le dernier pas entier plus un (`Playback::advance` n'a pas encore avancé son compteur), et le texte.
-- **Ce que le fantôme rend à l'affichage** : le jeu rejoué, rien d'autre. Pour un `Ghost<Game>`, ce sont les lectures existantes (`as_sandbox()` puis `view(slot)`, `as_sabre()` et ses vues), tous les emplacements d'un replay à plusieurs joueurs étant lisibles. Qui est dessiné, avec quelle couleur, quelle opacité, et ce qu'on montre après `Finished`, `Diverged` ou `Failed` appartient à la piste design.
+- **Ce que le fantôme rend à l'affichage** : le jeu rejoué, rien d'autre. Pour un `Ghost<Game>`, ce sont les lectures existantes (`as_sandbox()` puis `view(slot)`, `as_sabre()` et ses vues), tous les emplacements d'un replay à plusieurs joueurs étant lisibles. Qui est dessiné, avec quelle couleur, quelle opacité, et ce qu'on montre après `Finished`, `Diverged` ou `Failed` appartient à la piste design (décisions de Hugo du 20/12 plus bas : un seul fantôme, couleurs, reste à l'arrivée).
 - **Construction.** `Ghost` contient un `Playback<G>`. `Playback` gagne une seule méthode, `into_replay(self) -> Replay`, pour repartir sans copie ; rien d'autre n'y change et ses tests passent tels quels.
 - **Coût**, calculé à partir des types, à mesurer au critère 19. Mémoire : le replay décodé (par plage, 32 octets plus 10 par joueur, contre 2 plus 2 par joueur dans le fichier ; 24 octets par point de contrôle) et deux états du jeu, le courant et celui du pas 0, chacun sous le plafond de 4 Ko de l'ADR 0002. Temps : un pas de fantôme coûte un pas de simulation et une somme de l'état ; un `rewind()` coûte un clone ; un retour au pas `n` coûte un clone et `n` pas. L'ADR 0008 donne « quelques millisecondes » pour 3 600 pas ; ce chiffre n'a pas été remesuré.
 
@@ -156,6 +156,17 @@ Les codes sont ceux de `replay-check` ; la sortie standard ne porte qu'un résul
 | 5 | `record_verify`, `VerifyReport`, `VerifyStatus`, `src/bin/record-verify.rs` |
 | 6 | Tests de non-régression et mesure (critères 14, 15, 17 à 19) |
 
+## Décisions de Hugo (20/12/2026)
+
+Hugo a répondu aux questions H11 à H14 et H18 de la spec 007 (réponses 44 à 47 et 51 de `reponses-hugo-104.md`). Elles ne changent ni les interfaces ni le format de cet ADR ; elles fixent ce que la piste design en fait. Hugo appelle le jeu de course « Flow ».
+
+- **Un seul fantôme** à la fois, choisi par le joueur ; par défaut son record (réponse 44) ; sans record perso, le meilleur temps des potes, et aucun fantôme s'il n'y en a pas (2e série, n° 27 ; le record du monde n'existe pas au prototype). `Ghost` reste une valeur de l'appelant : l'appelant en tient un seul.
+- **Couleurs** (réponse 45, **remplacée le 20/12 par la 2e série, n° 15**) : son record et celui d'un pote prennent la couleur du joueur à qui ils appartiennent, en transparence ; le record du monde est gris neutre avec une petite couronne ; plus de blanc ni de doré. Pas de fantôme « créateur » (n° 32). Ni `Ghost` ni la simulation ne portent de couleur (voir « Ce que le fantôme rend à l'affichage ») : le choix est côté Godot.
+- **Le fantôme reste à l'arrivée** (réponse 46) : c'est le statut `Finished` qui tient « l'état du dernier pas » (tableau des statuts), sans changer de comportement.
+- **Après un réglage ou un changement de version** (réponse 47) : le classement repart à zéro et l'ancien temps reste dans le profil, marqué « ancienne version ». Le replay d'une autre `SIM_VERSION` reste refusé avant tout pas (`Format(SimVersion { .. })`) : on ne garde donc que le **temps**, jamais un fantôme rejouable. `peek` sert à lire la version d'un ancien fichier pour la marque « ancienne version » ; il ne rejoue rien. Tant que le profil n'existe pas, ce temps est gardé sans être montré (2e série, n° 28, A).
+- **Record non vérifié caché** (réponse 51) : un fichier dont `verify_replay` rend un `Refusal`, ou dont le temps recalculé diffère du score annoncé, n'est jamais affiché ni utilisé comme fantôme. Cela répond à la question 5 plus bas pour le comportement visible, sans imposer le type (le choix d'un `Ghost` créé seulement depuis un `VerifiedRun` reste à Tom).
+- **Prototype : seulement le classement des potes** (réponse 48) ; le record du monde, défaut du fantôme sans record perso, n'existe donc pas encore ; sans record perso, on montre le meilleur temps des potes, sinon aucun fantôme (2e série, n° 27 ; trou de la spec 007 réglé).
+
 ## Écarts avec le bloc de signatures de la spec 007
 
 - `ReplayInfo` gagne `checkpoint_interval` : l'en-tête est rendu en entier.
@@ -194,4 +205,4 @@ Pour Tom :
 4. **Code de sortie d'une panique.** 2 comme les autres refus, ou un code à part, puisque c'est notre bogue et pas celui du fichier ?
 5. **Vérifier avant de montrer.** La spec demande qu'un fantôme reçu ne soit montré qu'après `verify_replay` (critère 39). Le type doit-il l'imposer (un `Ghost` ne se crée qu'à partir d'un `VerifiedRun`), ou la règle reste-t-elle chez l'appelant ?
 
-Pour Hugo : rien dans cet ADR. Ce qui le concerne reste dans la spec 007 (H11 à H14, H18).
+Pour Hugo : rien de nouveau. Il a répondu le 20/12 à H11 à H14 et H18 (spec 007, « Décisions de Hugo (20/12/2026) » ci-dessus), puis aux trous 1 à 7 dans la 2e série (n° 15, 16, 27 à 32) ; ceux qui restent sont dans la spec 007.

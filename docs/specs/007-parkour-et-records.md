@@ -1,6 +1,8 @@
 # 007 — Jalon 5 : Parkour et records
 
-> **Statut** : écrite en autonomie le 19 décembre 2026 par l'architecte. **Validée par Tom le 19 décembre 2026** ; les questions pour Hugo restent ouvertes, et la piste design les attend. Exception décidée par Tom : le jalon 4 n'est pas « fini » (les règles du Roi attendent Hugo), on prépare quand même le jalon 5. Seule la **piste technique** (tâches 1 à 6, `sb_replay` seulement, aucune décision de game design) peut partir avant la validation. Tout le reste attend la validation de cette spec et les réponses de Hugo. Aucun choix provisoire n'est pris à sa place : un critère qui dépend d'une question ouverte est marqué « attend Hn » ou « attend Tn » et n'est pas codé avant la réponse.
+> **Nom du jeu (Hugo, 20/12)** : Hugo appelle ce jeu de course **« Flow »**. Les phrases nouvelles de cette spec disent « Flow » ; le titre, le nom du fichier, les identifiants et le nom de module restent « parkour » tant que l'ADR du jeu n'en décide pas autrement (aucun renommage ici).
+
+> **Statut** : écrite en autonomie le 19 décembre 2026 par l'architecte. **Validée par Tom le 19 décembre 2026**. **Hugo a répondu le 20 décembre 2026** aux questions H1 à H18 (réponses 34 à 51 de `reponses-hugo-104.md`) et confirmé le point S2 (réponse 52) : les choix y sont marqués « (Hugo, 20/12) » et les questions plus bas portent sa réponse. Il reste des trous écrits comme questions ouvertes (section « Trous après les réponses de Hugo »). Exception décidée par Tom : le jalon 4 n'est pas « fini » (les règles du Roi attendent Hugo), on prépare quand même le jalon 5. Seule la **piste technique** (tâches 1 à 6, `sb_replay` seulement, aucune décision de game design) peut partir avant la validation. Tout le reste attend la validation de cette spec et les réponses de Hugo. Aucun choix provisoire n'est pris à sa place : un critère qui dépend d'une question ouverte est marqué « attend Hn » ou « attend Tn » et n'est pas codé avant la réponse. Les « attend Hn » de H1 à H18 sont levés par les réponses de Hugo du 20/12. Les trous 1 à 7 sont tranchés par la 2e série (n° 15, 16, 27 à 32, `docs/questions/2026-12-20-reponses-hugo-serie2.md`) : seuls les points restés ouverts, en fin de section « Trous », subsistent.
 
 ## But
 
@@ -16,7 +18,7 @@ Sources (page entre parenthèses) :
 - ADR 0002, 0003, 0004, 0005, 0006, 0008 (Proposé), 0012 (Proposé) ; specs 002 et 006 (forme et vocabulaire).
 - Documentation Steamworks des classements (lue le 19 décembre 2026) et code de `steamworks` 0.13.1 dans le registre local de Cargo (lu le même jour, hors du dépôt) : voir le tableau ci-dessous.
 
-**Nom du jeu.** La fiche dit « Parkour chrono », le GDD (p. 8 et 15) et le guide de style « Flow ». Cette spec garde le nom de la fiche ; le nom du module est choisi par l'ADR du jeu.
+**Nom du jeu.** La fiche dit « Parkour chrono », le GDD (p. 8 et 15) et le guide de style « Flow ». **Hugo, 20/12 : le jeu s'appelle « Flow ».** Cette spec garde le nom de la fiche dans ses fichiers et identifiants ; le nom du module est choisi par l'ADR du jeu.
 
 Vocabulaire : celui des specs 002 et 006 (pas, somme, empreinte, entrées tirées). Un **essai** est une course du départ à l'arrivée ou à la mort. Un **record** est le meilleur temps d'un joueur sur un parcours, avec le replay de cet essai. Un **fantôme** est l'affichage d'un essai enregistré, rejoué à côté de la partie en cours, sans contact. Le **résultat vérifié** est ce que la simulation calcule en rejouant un replay, par opposition au résultat **annoncé** (le score écrit dans un classement). **(H)** sur une limite chiffrée marque une valeur technique de test, à resserrer après mesure ; ce n'est jamais une valeur de jeu.
 
@@ -48,11 +50,11 @@ La fiche (p. 3) mesure le temps « à la milliseconde » et demande, quand le st
 
 ## Hors périmètre
 
-- Jalon 6 : lobby à code, menus, enchaînement des jeux, points, barème, podium, écran des règles. Ici, un lancement et des touches provisoires (H17).
-- Le versus du Parkour (2 à 8) : checkpoints, mort qui renvoie au checkpoint, touche de retour au checkpoint, 15 s pour finir, classement à la distance, joueur déconnecté, format « 90 s d'essais » en soirée (S2), fantômes des autres en direct, et le réseau de classe A (position et pose 20 fois par seconde, 100 ms de retard lissé). Le PDF des jalons ne le cite pas au jalon 5 (« record solo ») ; le jalon 6 en aura besoin pour enchaîner les 3 jeux. Ambigu : H16 et T9. S'il entre, il a sa propre spec.
+- Jalon 6 : lobby à code, menus, enchaînement des jeux, points, barème, podium, écran des règles. Ici, un lancement et des touches provisoires (ok, Hugo, 20/12, réponse 50 : « Recommencer » = R au clavier, Y à la manette).
+- Flow à plusieurs (2 à 8) : checkpoints, mort qui renvoie au checkpoint, touche de retour au checkpoint, 15 s pour finir, classement à la distance, joueur déconnecté, format « 90 s d'essais » en soirée (S2), les autres en direct, et le réseau de classe A (position et pose 20 fois par seconde, 100 ms de retard lissé). **Tranché par Hugo (réponse 49, 20/12) : il viendra à l'étape des menus (jalon 6), pas au jalon 5.** Il a sa propre spec (T9). **Règles confirmées par Hugo (réponse 52, 20/12)**, à reprendre dans cette spec future : en course à plusieurs on voit les autres en direct, avec une transparence légère et sans contact ; en soirée, 90 s d'essais (5 400 pas) ; en course libre, 1 course, puis 15 s (900 pas) pour finir. La valeur chiffrée de la « transparence légère » n'est pas donnée (question ouverte, voir les trous).
 - Éditeur de parcours, parcours du jour, objets cachés (fiche, p. 4 : exclus ou « plus tard »). Les 8 parcours de la sortie.
 - Défi de la semaine, titres, carte de profil, saisons, classements séparés par périphérique (GDD, p. 6 et 8). Anti-triche au-delà du rejeu des entrées (GDD, p. 29).
-- Replays de soirée, mode Entraînement, options (dont l'option « noms sur les fantômes » dans un menu : ici une touche provisoire, H17).
+- Replays de soirée, mode Entraînement, options (dont l'option « noms sur les fantômes » dans un menu : ici une touche provisoire, ok (Hugo, 20/12, réponse 50)).
 - Décor « toits de ville », sons définitifs, voix « Record ! ».
 - Toute valeur du kit de mouvement. La zone de coup du Sabre. Toute montée de version de crate ou de Godot. Bevy.
 - Un autre identifiant Steam que 480, une page Steam, un compte développeur. Lancer Steam ou écrire dans un classement Steam depuis une tâche automatique : jamais.
@@ -120,37 +122,37 @@ pub fn verify_replay(bytes: &[u8], limits: Limits) -> Result<VerifiedRun, Refusa
 **Non-régression de la piste technique**
 
 17. Aucun test ne dépend de l'horloge réelle. Aucune nouvelle valeur figée : les résultats attendus sont recalculés à partir des fichiers figés existants, et la procédure de `SIM_VERSION` (ADR 0002) ne gagne aucune étape.
-18. `sb_sim` n'est pas modifié (diff vide), `SIM_VERSION` reste à 3, `Cargo.lock` ne change pas, `sb_replay` ne dépend toujours que de `sb_sim`. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` et les garde-fous passent, sous Windows et Linux, en debug et en release pour `sb_replay`.
+18. `sb_sim` n'est pas modifié (diff vide), `SIM_VERSION` reste à 3 (ou à la valeur laissée par la spec 009, si elle passe avant), `Cargo.lock` ne change pas, `sb_replay` ne dépend toujours que de `sb_sim`. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` et les garde-fous passent, sous Windows et Linux, en debug et en release pour `sb_replay`.
 19. Mesure affichée, sans limite affirmée, en release : coût d'un pas de fantôme à 8 joueurs et d'une vérification de 2 700 pas (H ; 45 s, la durée du plus long parcours de la fiche). Chiffres notés dans la PR.
 
 ### Le jeu (`sb_sim`) — attend la validation
 
-20. Le jeu se crée en solo sur l'un des 3 parcours et suit le contrat `MiniGame`, avec le kit de mouvement complet des fiches (`SHEET_TUNING`). Les sommes figées du bac à sable et du Sabre ne bougent pas ; les garde-fous passent. (Fiche, p. 3.) Plus d'un joueur : attend H16.
-21. Compte à rebours de 180 pas (3 s) ; le chrono part au premier pas simulé après le « Go » (fiche, p. 3). Ce que peut faire le stickman pendant le compte à rebours : attend H4.
-22. Le temps est un entier de millisecondes, calculé sans flottant selon la section « Le temps, sans flottant ». Testable dès que la formule existe : même temps sous Windows et Linux, en debug et en release ; franchir plus tôt ne donne jamais un temps plus grand ; une arrivée pile en fin de pas donne la valeur attendue par l'arrondi ; le temps tient en `i32`. Forme de l'arrivée : attend H3. Arrondi : attend T4.
+20. Le jeu se crée en solo sur l'un des 3 parcours et suit le contrat `MiniGame`, avec le kit de mouvement complet des fiches (`SHEET_TUNING`). Les sommes figées du bac à sable et du Sabre ne bougent pas ; les garde-fous passent. (Fiche, p. 3.) Plus d'un joueur : à l'étape des menus (Hugo, 20/12, réponse 49), spec à part.
+21. Compte à rebours de 180 pas (3 s) ; le chrono part au premier pas simulé après le « Go » (fiche, p. 3). **Le stickman est figé pendant le compte à rebours ; si une touche est tenue, il part dès le « Go » (Hugo, 20/12, réponse 37).** Sur une relance après une mort : pas de compte à rebours, le chrono démarre au premier mouvement (critère 24).
+22. Le temps est un entier de millisecondes, calculé sans flottant selon la section « Le temps, sans flottant ». Testable dès que la formule existe : même temps sous Windows et Linux, en debug et en release ; franchir plus tôt ne donne jamais un temps plus grand ; une arrivée pile en fin de pas donne la valeur attendue par l'arrondi ; le temps tient en `i32`. Forme de l'arrivée : **ligne verticale (Hugo, 20/12, réponse 36)** ; **l'arrivée compte à reculons, par le haut et en plein dash : toute traversée de la ligne compte, quel que soit le regard (Hugo, 20/12, série 2, n° 30)**. Arrondi du temps : vers le bas (Tom, 19/12, T4).
 23. Toucher un danger ou sortir des limites de mort tue au pas même (fiche, p. 3). Le contact est celui de la boîte du corps (ADR 0003, point 4) ; les limites sont écrites dans le parcours, en unités (Tom, 17 décembre).
-24. Solo : aucun checkpoint. Une mort ou Recommencer relance au départ en moins de 60 pas, sans menu (fiche, p. 3 ; GDD, p. 6). Recommencer n'est pas un des boutons de jeu (fiche, p. 1) : il n'entre pas dans `StepInput`. Délai exact et compte à rebours à la relance : attend H5.
-25. Arrivée et danger touchés au même pas : attend H6. Ce que fait le jeu après l'arrivée : attend H7. Durée maximale d'un essai : attend H8.
-26. Parcours : 3 fichiers texte dans le dépôt (fiche, p. 4), lus par un analyseur qui refuse un fichier faux en donnant la ligne. Contenu des parcours : attend H1 (dessins), H2 (éléments), H9 (temps), H10 (points de passage). Mécanisme (compilés ou chargés) : attend T5.
-27. Chaque parcours a une route sûre et une route rapide qui demande bunnyhop, dash-saut et passage au plafond (fiche, p. 4) : deux replays figés par parcours, joués par un pilote comme le replay de référence, finissent tous les deux, le rapide en moins de temps. Attend H1.
+24. Solo : aucun checkpoint. Une mort ou Recommencer relance au départ en moins de 60 pas, sans menu (fiche, p. 3 ; GDD, p. 6). Recommencer n'est pas un des boutons de jeu (fiche, p. 1) : il n'entre pas dans `StepInput`. **On peut rejouer 0,3 s (18 pas) après une mort, sans compte à rebours ; le chrono démarre au premier mouvement (Hugo, 20/12, réponse 38).** **Après un Recommencer volontaire (touche R ou Y), on peut rejouer 0,3 s (18 pas) plus tard, comme après une mort ; pendant le premier compte à rebours (les 3 s du départ), Recommencer ne fait rien (Hugo, 20/12, série 2, n° 29).**
+25. **Arrivée et danger touchés au même pas : l'essai est réussi (Hugo, 20/12, réponse 39).** **Après l'arrivée : en solo, le jeu attend « Recommencer » ; en soirée, il relance tout seul (Hugo, 20/12, réponse 40).** **Durée maximale d'un essai solo : 5 minutes (18 000 pas), au bout desquelles l'essai est relancé (Hugo, 20/12, réponse 41).** La mémoire de l'enregistrement est bornée par cette durée.
+26. Parcours : 3 fichiers texte dans le dépôt (fiche, p. 4), lus par un analyseur qui refuse un fichier faux en donnant la ligne. Contenu des parcours : **les 3 parcours seront décrits avec Claude dans le projet d'ici le 31/12, Claude faisant les schémas (Hugo, 20/12, réponse 34)** ; **au début seulement des blocs et des piques immobiles, les dangers mobiles viendront ensuite ; un parcours peut dépasser la hauteur d'un écran, avec une caméra qui suit aussi en vertical (Hugo, 20/12, réponse 35)** ; temps de médailles : critère 33 ; points de passage : critère 32. Mécanisme : compilés dans le jeu (Tom, T5).
+27. Chaque parcours a une route sûre et une route rapide qui demande bunnyhop, dash-saut et passage au plafond (fiche, p. 4) : deux replays figés par parcours, joués par un pilote comme le replay de référence, finissent tous les deux, le rapide en moins de temps. Attend la description des parcours (Hugo, d'ici le 31/12).
 28. Replays : le Parkour prend un nouveau numéro de jeu (le 2 reste au Roi, T10) ; ses options disent le parcours et permettent de refuser le replay d'un parcours modifié (T5). `verify_replay` et `record-verify` rendent le temps vérifié et refusent un essai qui n'atteint pas l'arrivée. Les fichiers existants se relisent sans changement. `SIM_VERSION` monte selon la procédure, complétée dans l'ADR du jeu.
 
 ### Record solo et fantômes en jeu — attend la validation
 
-29. Chaque essai est enregistré depuis son premier pas (fiche, p. 4). À l'arrivée, si le temps vérifié bat le record local du parcours, le replay est écrit sous `user://`, jamais sans être passé par `verify_replay`. Tout cela marche sans Steam (build par défaut).
-30. Au lancement, un record local d'une autre `SIM_VERSION` ou d'un parcours modifié est refusé avec un message, sans panique. Ce que le joueur garde de ce record : attend H14 et T7.
-31. Le fantôme est semi-transparent (35 %, guide de style), ne montre que la couleur du joueur (fiche, p. 3), ne touche rien et repart du départ avec chaque essai. Quel fantôme : attend H11. Sa couleur : attend H12. Ce qu'il fait une fois arrivé : attend H13.
-32. Aux points de passage, l'écart avec son record s'affiche en direct (« −0,32 s », fiche, p. 3). Les temps de passage du record viennent du rejeu de son replay, pas d'un fichier à part. Attend H10.
-33. Chaque parcours affiche 4 temps à battre ; le temps du créateur reste caché tant qu'on n'a pas l'or (fiche, p. 3). Attend H9.
-34. Affichage : chrono à la milliseconde en haut au centre (guide de style), dangers en rouge-orangé avec une forme reconnaissable (ADR 0005, point 4), arrivée en jaune (GDD, p. 3), caméra qui suit (GDD, p. 3 ; ADR 0003). Aucun script de `godot/` ne calcule un temps ni ne lit un replay. Caméra verticale : attend H2.
-35. Jouable à la manette comme au clavier-souris ; Recommencer est remappable (fiche, p. 1). Touches par défaut et lancement provisoire : attend H17.
+29. Chaque essai est enregistré depuis son premier pas (fiche, p. 4). À l'arrivée, si le temps vérifié bat le record local du parcours, le replay est écrit sous `user://`, jamais sans être passé par `verify_replay`. Tout cela marche sans Steam (build par défaut). Un record dont le replay est refusé à la vérification n'est jamais affiché : **record non vérifié caché (Hugo, 20/12, réponse 51)**.
+30. Au lancement, un record local d'une autre `SIM_VERSION` ou d'un parcours modifié est refusé avec un message, sans panique. **Après un réglage, le classement repart à zéro ; l'ancien temps reste dans le profil, marqué « ancienne version » (Hugo, 20/12, réponse 47 ; classement par version : Tom, T7).** Son replay ne se rejoue plus (ADR 0008) : seul le temps est gardé, sans fantôme. **Tant que le Profil n'existe pas, l'ancien temps est gardé sans être montré (Hugo, 20/12, série 2, n° 28, choix A)**, dans le même fichier local que les records ; il est montré, marqué « ancienne version », quand le Profil existera.
+31. Le fantôme est semi-transparent (35 %, guide de style), ne touche rien et repart du départ avec chaque essai. **Un seul fantôme à la fois, choisi par le joueur ; par défaut son record (Hugo, 20/12, réponse 44) ; sans record perso, le meilleur temps des potes, et aucun fantôme s'il n'y en a pas (Hugo, 20/12, série 2, n° 27 : le record du monde n'existe pas au prototype).** **Couleur (Hugo, 20/12, série 2, n° 15, remplace la réponse 45) : son record et celui d'un pote prennent la couleur du joueur à qui ils appartiennent, en transparence ; le record du monde est gris neutre, avec une petite couronne au-dessus de la tête. On n'utilise plus ni blanc ni doré.** **Le fantôme reste à l'arrivée (Hugo, 20/12, réponse 46).** **Pas de fantôme « créateur » (Hugo, 20/12, série 2, n° 32).** La fiche (p. 3) disait « ne montre que la couleur du joueur » : la série 2 la reprend pour ces cas. **En Flow à plusieurs, les autres joueurs sont à 60 % d'opacité (Hugo, 20/12, série 2, n° 16)**, sans contact ; le fantôme reste à 35 % (guide de style).
+32. Aux points de passage, l'écart avec son record s'affiche en direct (« −0,32 s », fiche, p. 3), et **reste affiché 2 s (120 pas)**. **Hugo place 3 à 5 points de passage sur ses dessins par parcours (Hugo, 20/12, réponse 43).** Les temps de passage du record viennent du rejeu de son replay, pas d'un fichier à part.
+33. Chaque parcours affiche 4 temps à battre ; le temps du créateur reste caché tant qu'on n'a pas l'or (fiche, p. 3). **Temps du créateur = le meilleur temps de Hugo ou de Tom ; or = +10 %, argent = +25 %, bronze = +50 % de ce temps (Hugo, 20/12, réponse 42).** Ces temps seront ajustés après les tests. **Les temps de médaille sont arrondis au centième de seconde, vers le haut (Hugo, 20/12, série 2, n° 31)** (par exemple 20,001 s donne 20,01 s ; calcul en entiers, ADR 0002). **Il n'y a pas de fantôme du créateur** (série 2, n° 32) : seul son temps compte, celui de la meilleure course de Hugo ou de Tom.
+34. Affichage : chrono à la milliseconde en haut au centre (guide de style), dangers en rouge-orangé avec une forme reconnaissable (ADR 0005, point 4), arrivée en jaune (GDD, p. 3), caméra qui suit (GDD, p. 3 ; ADR 0003). Aucun script de `godot/` ne calcule un temps ni ne lit un replay. **Caméra verticale : oui, un parcours peut dépasser la hauteur d'un écran (Hugo, 20/12, réponse 35).**
+35. Jouable à la manette comme au clavier-souris ; Recommencer est remappable (fiche, p. 1 ; Hugo, 20/12, réponse 68). **Touches provisoires ok ; « Recommencer » = R au clavier, Y à la manette (Hugo, 20/12, réponse 50).**
 
 ### Classement Steam — attend la validation
 
 36. Rien de Steam hors de `sb_net`, derrière la feature `steam`, app 480 seulement. Le build par défaut et la CI ne lient pas Steam. Tout test qui demande Steam est marqué `#[ignore]` « à la main » et n'est jamais compté comme vérifié.
 37. Partie sans Steam, testée : nom du classement, score égal au temps vérifié en millisecondes (le plus petit gagne), décodage d'une entrée, refus. Attend T2 et T7.
 38. Le meilleur essai est envoyé avec son score, et son replay y est attaché pour qu'on puisse l'affronter (fiche, p. 4). Attend T2 et T3.
-39. Le fantôme d'une entrée téléchargée n'est montré qu'après `verify_replay`, et seulement si le temps recalculé est égal au score annoncé (fiche, p. 4 : « record suspect »). Tableaux affichés : attend H15. Sort d'une entrée refusée : attend H18 et T8. Chemin du fichier : attend T3.
+39. Le fantôme d'une entrée téléchargée n'est montré qu'après `verify_replay`, et seulement si le temps recalculé est égal au score annoncé (fiche, p. 4 : « record suspect »). **Tableaux affichés au prototype : seulement le classement des potes (Hugo, 20/12, réponse 48).** **Entrée refusée : le record non vérifié est caché (Hugo, 20/12, réponse 51).** Chemin du fichier : attend T3.
 40. À la main, le concours : deux PC au moins, un compte Steam par PC. A fait un temps, B le voit, télécharge son fantôme et court contre lui. Attend T2 et T11.
 41. Aucune version de crate ni de Godot ne monte. Dans `Cargo.lock`, aucune entrée existante ne change.
 
@@ -160,7 +162,7 @@ pub fn verify_replay(bytes: &[u8], limits: Limits) -> Result<VerifiedRun, Refusa
 |---|---|
 | `advance_to` au-delà du dernier pas | Joue jusqu'au dernier pas, statut `Finished` |
 | `advance_to` vers un pas déjà passé | Retour au pas 0 puis rejeu jusqu'au pas demandé |
-| Fantôme plus court ou plus long que l'essai en cours | Le lecteur rend `Finished` et garde le dernier état ; ce qu'on dessine alors : attend H13 |
+| Fantôme plus court ou plus long que l'essai en cours | Le lecteur rend `Finished` et garde le dernier état ; **le fantôme reste à l'arrivée (Hugo, 20/12, réponse 46)** |
 | Replay à plusieurs joueurs lu comme fantôme | Tous les emplacements sont lisibles dans `game()` ; l'appelant choisit lesquels dessiner |
 | Point de contrôle faux en cours de lecture | `Diverged`, état figé au pas de l'écart, plus aucun pas joué |
 | Panique de la simulation pendant un fantôme ou une vérification | Contenue : `Failed` ou `Refusal::Panicked`. La partie en cours n'est pas touchée |
@@ -171,14 +173,14 @@ pub fn verify_replay(bytes: &[u8], limits: Limits) -> Result<VerifiedRun, Refusa
 | Entrées modifiées, points de contrôle d'origine | Refus `Diverged`, ou accepté si l'état ne change à aucun pas, avec le résultat des entrées du fichier |
 | Entrées modifiées, tout recalculé | Accepté : limite connue (critère 15) |
 | Deux arrivées à la même milliseconde | Égalité (fiche, p. 4) |
-| Arrivée et danger au même pas | Attend H6 |
-| Recommencer pendant le compte à rebours, ou au pas de l'arrivée | Attend H5 et H7 |
-| Arrivée franchie à reculons, par le haut, ou en plein dash | La fraction se calcule sur le déplacement du pas ; ce qui compte comme « franchir » : attend H3 |
-| Essai qui ne finit jamais (joueur parti) | Attend H8 ; la mémoire de l'enregistrement est bornée dans tous les cas |
+| Arrivée et danger au même pas | **Essai réussi (Hugo, 20/12, réponse 39)** |
+| Recommencer pendant le compte à rebours, ou au pas de l'arrivée | Au pas de l'arrivée : en solo le jeu attend Recommencer (réponse 40). Pendant le premier compte à rebours : Recommencer ne fait rien (Hugo, 20/12, série 2, n° 29). Après un Recommencer volontaire : rejouable 0,3 s plus tard |
+| Arrivée franchie à reculons, par le haut, ou en plein dash | La fraction se calcule sur le déplacement du pas ; l'arrivée est une ligne verticale (réponse 36) ; toute traversée compte, à reculons, par le haut ou en plein dash (Hugo, 20/12, série 2, n° 30) |
+| Essai qui ne finit jamais (joueur parti) | Un essai solo est relancé au bout de 5 minutes (18 000 pas ; Hugo, 20/12, réponse 41) ; la mémoire de l'enregistrement est bornée dans tous les cas |
 | Fichier de parcours modifié après un record | Le replay est refusé avec une raison claire, sans rejouer de travers (T5) |
 | Steam absent, non lancé, ou build sans la feature | Le solo, le record local et le fantôme de son record marchent ; le classement dit qu'il n'est pas disponible |
 | Envoi du score qui échoue | Le record local est gardé ; nouvelle tentative : à écrire dans l'ADR du classement |
-| Entrée de classement sans fichier, ou au fichier refusé | Pas de fantôme ; affichage de la ligne : attend H18 |
+| Entrée de classement sans fichier, ou au fichier refusé | Pas de fantôme ; record non vérifié caché (Hugo, 20/12, réponse 51) |
 | Classement de l'app 480 déjà rempli par des inconnus | Attend T2 |
 
 ## Tests attendus
@@ -188,6 +190,7 @@ pub fn verify_replay(bytes: &[u8], limits: Limits) -> Result<VerifiedRun, Refusa
 - **Vérification**, `crates/sb_replay/tests/verify.rs` : critères 9, 12, 14, 15. **Outil**, `crates/sb_replay/tests/record_verify.rs` : critère 16, sur un fichier figé, sur `sabre-sim2.sbr` et sur un fichier abîmé.
 - **Replays de référence existants** : `arena.sbr`, `track.sbr`, `sabre.sbr` et `sabre-sim2.sbr` ne sont ni modifiés ni réenregistrés ; `tests/frozen_replays.rs`, `tests/format.rs` et `tests/replay_check.rs` passent sans changement.
 - **Déterminisme** : les tests de `sb_sim` ne changent pas pour la piste technique. Pour le Parkour (après validation) : même graine et mêmes entrées donnent le même état et le même temps ; une partie longue à sommes figées dans `crates/sb_sim/tests/` ; temps identiques sous Windows et Linux, en debug et en release.
+- **Règles de la 2e série** (après validation) : n° 28, un record d'une ancienne version est gardé sans être montré ; n° 29, rejouable 0,3 s (18 pas) après un Recommencer volontaire, et Recommencer sans effet pendant le premier compte à rebours ; n° 30, une arrivée franchie à reculons, par le haut ou en plein dash compte ; n° 31, temps de médaille arrondis au centième vers le haut (20,001 s donne 20,01 s) ; n° 15 et 16, couleur, transparence du fantôme et du record du monde, opacité de 60 % des autres joueurs, lues par des fonctions pures de `sb_godot`, testées sans Godot.
 - **Synchronisation GGRS** (après validation) : le Parkour solo ne passe pas par GGRS, mais le contrat veut un état qui se clone et se restaure. Une `SyncTestSession` sur le Parkour le prouve, dans `crates/sb_net/tests/`.
 - **Replays de référence du Parkour** (après validation) : deux fichiers figés par parcours (route sûre, route rapide) dans `crates/sb_replay/tests/data/`, rejoués par la CI ; leur temps vérifié est figé dans le test.
 - **Parcours** (après validation) : analyseur testé sur des fichiers justes et faux ; chaque parcours du dépôt se charge, a un départ libre posé sur un solide et une arrivée atteignable (prouvé par ses replays).
@@ -215,6 +218,8 @@ Ce que cette piste ne donne pas : un « record ». Sans Parkour, il n'y a ni arr
 
 ### Piste design : attend la validation de la spec et les réponses citées
 
+> Les réponses de Hugo du 20/12 lèvent toutes les dépendances H1 à H18 de ce tableau, avec ces réserves : la tâche 13 attend en plus les 3 descriptions de parcours (d'ici le 31/12) ; les tâches 18 et 23 n'attendent plus le « record du monde » (2e série, n° 27 : sans record perso, le meilleur temps des potes, sinon aucun fantôme ; n° 15 : record du monde gris avec couronne, sans effet au prototype) ; la tâche 17 n'attend plus l'endroit de l'ancien temps (n° 28, A : gardé sans être montré tant que le Profil n'existe pas) ; le versus (2 à 8) n'est dans aucune tâche : spec à part à l'étape des menus.
+
 | # | Tâche | Agent | Dépend de | Taille (≤ 1/2 journée) | Vérification |
 |---|---|---|---|---|---|
 | 7 | ADR « Parkour chrono dans `sb_sim` » : module, état, essai et relance, compte à rebours, formule du temps, résultat exposé, numéro de jeu, procédure de `SIM_VERSION` | `architecte` | H3 à H8, T4, T6, T10 | 1/2 j | ADR relu par Tom et Hugo |
@@ -238,26 +243,68 @@ Ce que cette piste ne donne pas : un « record ». Sans Parkour, il n'y a ni arr
 
 ## Questions pour Hugo
 
-Chaque critère cité attend la réponse ; rien n'est décidé à ta place.
+Hugo a répondu le 20/12 (réponses 34 à 52 de `reponses-hugo-104.md`) ; chaque réponse est sous sa question et reportée dans les critères.
 
 1. **Dessins.** Les 3 parcours (environ 20, 30 et 45 s, route sûre et route rapide) sont « à dessiner d'ici janvier » (fiche, p. 4) : quand seront-ils prêts ?
+   **Réponse de Hugo (20/12)** : Les 3 parcours seront décrits avec Claude dans le projet d'ici le 31/12 (Claude fait les schémas). (Réponse 34)
 2. **Éléments d'un parcours.** Au prototype, un parcours contient-il seulement des solides et des dangers fixes, ou aussi des dangers mobiles (GDD, p. 15), et dépasse-t-il la hauteur d'un écran (caméra qui suit aussi en vertical) ?
+   **Réponse de Hugo (20/12)** : Au début, seulement des blocs et des piques immobiles. Les dangers mobiles viendront ensuite. Un parcours peut être plus haut qu'un écran, avec une caméra qui suit aussi verticalement. (Réponse 35)
 3. **Arrivée.** L'arrivée est-elle une ligne verticale que l'avant du corps franchit, ou une zone (le drapeau) que le corps doit toucher ?
+   **Réponse de Hugo (20/12)** : L'arrivée est une ligne verticale. (Réponse 36)
 4. **Compte à rebours.** Pendant les 3 s, le stickman est-il figé, et une direction ou un saut tenus au « Go » partent-ils au premier pas ?
+   **Réponse de Hugo (20/12)** : Le stickman est figé pendant le compte à rebours. Il part dès le « Go » si on tient une touche. (Réponse 37)
 5. **Relance en solo.** Après une mort ou Recommencer, combien d'images avant de rejouer, et y a-t-il un nouveau compte à rebours (3 s ne tiennent pas dans « moins d'une seconde ») ?
+   **Réponse de Hugo (20/12)** : On peut rejouer 0,3 s après une mort (18 pas), sans compte à rebours. Le chrono démarre au premier mouvement. (Réponse 38)
 6. **Arrivée et danger au même pas.** Si le stickman franchit l'arrivée et touche un danger au même pas, l'essai est-il réussi ou mort ?
+   **Réponse de Hugo (20/12)** : Arrivée et pique au même instant : l'essai est réussi. (Réponse 39)
 7. **Après l'arrivée.** Le jeu attend-il Recommencer, ou relance-t-il seul un nouvel essai ?
+   **Réponse de Hugo (20/12)** : En solo, le jeu attend « Recommencer ». En soirée, il relance tout seul. (Réponse 40)
 8. **Durée d'un essai.** Un essai solo a-t-il une durée maximale, au-delà de laquelle il est relancé ou ne compte plus ?
+   **Réponse de Hugo (20/12)** : Un essai solo est relancé au bout de 5 minutes (18 000 pas). (Réponse 41)
 9. **Médailles.** Qui fixe les 4 temps de chaque parcours (bronze, argent, or, créateur), et quand ?
+   **Réponse de Hugo (20/12)** : Le temps du créateur est le meilleur temps de Hugo ou de Tom. L'or est à +10 %, l'argent à +25 % et le bronze à +50 %. Ces temps seront ajustés après les tests. (Réponse 42)
 10. **Points de passage.** Les places-tu sur tes dessins, et combien de temps l'écart « −0,32 s » reste-t-il à l'écran ?
+   **Réponse de Hugo (20/12)** : Hugo place 3 à 5 points de passage sur ses dessins. L'écart reste affiché 2 s (120 pas). (Réponse 43)
 11. **Quel fantôme.** Au jalon 5, le joueur choisit-il un seul fantôme parmi son record, celui d'un pote et le record du monde (GDD, p. 15 ; guide de style), et lequel est montré sans rien choisir ?
+   **Réponse de Hugo (20/12)** : Un seul fantôme, choisi par le joueur. Par défaut, c'est son record, ou le record du monde s'il n'en a pas. (Réponse 44)
+   **Complétée par Hugo (20/12, série 2, n° 27)** : sans record perso, on montre le meilleur temps des potes, et aucun fantôme s'il n'y en a pas.
 12. **Couleur du fantôme.** De quelle couleur est le fantôme d'un record (le sien, celui d'un pote), puisqu'en solo personne n'a choisi de couleur ?
+   **Réponse de Hugo (20/12)** : Son propre record est blanc, celui d'un pote prend la couleur du pote, et le record du monde est doré. (Réponse 45)
+   **Remplacée par Hugo (20/12, série 2, n° 15)** : son record et celui d'un pote prennent la couleur du joueur, en transparence ; le record du monde est gris neutre, avec une petite couronne au-dessus de la tête ; on n'utilise plus ni blanc ni doré.
 13. **Fantôme arrivé.** Une fois son parcours fini, le fantôme reste-t-il à l'arrivée ou disparaît-il ?
+   **Réponse de Hugo (20/12)** : Le fantôme reste à l'arrivée. (Réponse 46)
 14. **Records après un réglage.** Quand une valeur du kit ou un parcours change, les records et fantômes d'avant sont-ils effacés (ils ne peuvent plus être rejoués, ADR 0008) ?
+   **Réponse de Hugo (20/12)** : Après un réglage, le classement repart à zéro. L'ancien temps reste dans le profil, marqué « ancienne version ». (Réponse 47)
 15. **Tableaux du jalon 5.** Le « classement Steam » montre-t-il les trois tableaux (les siens, les amis, le monde ; GDD, p. 8) ou seulement les amis, le GDD (p. 29) excluant le classement mondial du prototype ?
+   **Réponse de Hugo (20/12)** : Prototype : seulement le classement des potes. (Réponse 48)
 16. **Versus.** Le versus du Parkour (2 à 8, checkpoints, 15 s pour finir) fait-il partie du jalon 5, ou attend-il le jalon 6 ?
+   **Réponse de Hugo (20/12)** : Le Flow à plusieurs viendra à l'étape des menus. (Réponse 49)
 17. **Lancement et touches provisoires.** Le choix du parcours, du fantôme et de l'affichage des noms peut-il passer par des touches provisoires en attendant les menus du jalon 6, et sur quelle touche et quel bouton de manette met-on Recommencer ?
+   **Réponse de Hugo (20/12)** : Les touches provisoires sont ok. « Recommencer » = R au clavier, Y à la manette. (Réponse 50)
 18. **Record refusé.** Une entrée dont le replay manque ou est refusé à la vérification est-elle cachée, ou affichée avec une marque ?
+   **Réponse de Hugo (20/12)** : Un record non vérifié est caché. (Réponse 51)
+
+**Point S2 (réponse 52, hors liste H1 à H18).** Course à plusieurs : confirmé.
+   **Réponse de Hugo (20/12)** : Confirmé. En course à plusieurs, on voit les autres en direct, **avec une transparence légère (Hugo)** et sans contact. En soirée : 90 s d'essais (5 400 pas). En course libre : 1 course, puis 15 s (900 pas) pour finir. (Réponse 52 ; effet : « Hors périmètre », Flow à plusieurs.)
+
+### Trous après les réponses de Hugo (questions ouvertes)
+
+Rien n'est inventé : ces points ne sont pas dans les réponses. Les sept trous de la première série ont reçu leur réponse le 20/12 (2e série, `docs/questions/2026-12-20-reponses-hugo-serie2.md`) :
+
+1. **Record du monde.** **Réponse de Hugo (n° 27 et 15)** : sans record perso, on montre le meilleur temps des potes, et aucun fantôme s'il n'y en a pas. Le record du monde est gris neutre avec une petite couronne ; plus de doré ni de blanc, ce qui règle aussi la question doré contre jaune (guide de style).
+2. **Où garder l'ancien temps.** **Réponse de Hugo (n° 28, A)** : l'ancien temps est gardé sans être montré tant que le Profil n'existe pas.
+3. **Recommencer volontaire.** **Réponse de Hugo (n° 29)** : a) après un Recommencer volontaire, on peut rejouer 0,3 s plus tard ; b) pendant le premier compte à rebours, Recommencer ne fait rien.
+4. **Franchissement de l'arrivée.** **Réponse de Hugo (n° 30)** : l'arrivée compte à reculons, par le haut et en plein dash.
+5. **Arrondi des médailles.** **Réponse de Hugo (n° 31)** : arrondis au centième, vers le haut.
+6. **Transparence légère** des autres joueurs en course à plusieurs. **Réponse de Hugo (n° 16)** : 60 % d'opacité.
+7. **Temps du créateur.** **Réponse de Hugo (n° 32)** : pas de fantôme « créateur » ; le temps du créateur reste la meilleure course de Hugo ou de Tom.
+
+Restent ouverts après la 2e série (aucun ne bloque la piste technique) :
+
+- **Gris et couronne du record du monde** : valeur du gris neutre (hors de la palette des joueurs, ADR 0005) et taille de la couronne ; sans effet tant qu'il n'y a pas de record du monde (le prototype n'a que le classement des potes).
+- **Fantôme de son propre record** : il prend la couleur du joueur, donc la même que son stickman ; seule la transparence (35 %) les distingue. À juger à la main.
+- **Enregistrement du temps du créateur** : la meilleure course de Hugo ou de Tom est-elle un replay vérifié rangé avec le parcours dans le dépôt (P) ?
+- **Arrondi des médailles** : « au centième, vers le haut » en secondes ; le chrono (millisecondes) et le stockage (entier de ms) restent ceux du critère 22.
 
 ## Questions pour Tom
 
@@ -267,9 +314,9 @@ Chaque critère cité attend la réponse ; rien n'est décidé à ta place.
 4. **Arrondi du temps.** De la fraction de pas à la milliseconde, arrondit-on vers le bas, au plus proche ou vers le haut ?
 5. **Parcours en fichiers texte.** Compilés dans le jeu (constantes comme les arènes, couverts par `SIM_VERSION`, il faut recompiler pour essayer un changement) ou chargés au lancement (essai immédiat, mais empreinte du parcours dans chaque replay et une arène qui n'est plus une constante, ADR 0006) ?
 6. **Temps dans le contrat.** Le temps d'un jeu « record » s'ajoute-t-il au trait `MiniGame` (ADR 0006 accepté, donc un nouvel ADR) ou reste-t-il une lecture propre au jeu, reliée dans `sb_replay::Game` ?
-7. **Classement et versions.** Un classement par `SIM_VERSION` et par état du parcours, donc remis à zéro à chaque réglage : d'accord (lié à H14) ?
+7. **Classement et versions.** Un classement par `SIM_VERSION` et par état du parcours, donc remis à zéro à chaque réglage : d'accord (lié à H14) ? *Confirmé par Hugo (réponse 47, 20/12) : le classement repart à zéro, l'ancien temps reste marqué « ancienne version ».*
 8. **Qui vérifie.** Sans serveur, chaque jeu vérifie un replay téléchargé avant de l'afficher, et `record-verify` sert pour un record suspect ; une entrée refusée reste dans le classement Steam. Suffisant pour le prototype ?
-9. **Versus.** Si Hugo met le versus au jalon 5 (H16), l'écris-tu dans une spec à part (réseau de classe A, sans GGRS) ?
+9. **Versus.** Si Hugo met le versus au jalon 5 (H16), l'écris-tu dans une spec à part (réseau de classe A, sans GGRS) ? *Tranché par Hugo (réponse 49, 20/12) : le Flow à plusieurs vient à l'étape des menus, pas au jalon 5 ; sa spec à part reste à écrire.*
 10. **Numéro de jeu.** Le 2 reste réservé au Roi (spec 006, tâche 16, pas encore codée) et le Parkour prend le 3 : d'accord ?
 11. **Le concours.** Combien de PC et de comptes Steam (un par joueur, build avec la feature `steam`, même source), et quand ?
 12. **Limites (H).** Taille maximale d'un fichier de fantôme téléchargé et nombre de pas maximal d'un record : valeurs choisies à la tâche 4 et notées dans `docs/decisions-jour.md`, ou les fixes-tu ?

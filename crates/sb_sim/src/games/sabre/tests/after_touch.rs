@@ -6,7 +6,7 @@
 //! Numéros de pas de la convention : touche au pas 100, arrêt sur image aux pas 101 à 104, combat
 //! au pas 105 ; le joueur touché est invincible aux pas 105 à 134 (`invincible_left` vaut 30 après
 //! les pas 100 à 104, 1 après le pas 133, 0 après le pas 134) ; un coup le touche de nouveau au pas
-//! 135.
+//! 135. Depuis la spec 009 (critère 3), il perd son invincibilité au pas où il attaque.
 
 use super::*;
 
@@ -202,49 +202,92 @@ fn a_hit_touches_again_from_step_135() {
     }
 }
 
-// (P) L'invincible se déplace, attaque et pare. Cas limite : sa touche compte. (H) Son
-// invincibilité ne baisse pas pendant l'arrêt sur image de sa touche : touche portée au pas 114,
-// 20 pas à venir, encore 20 pendant l'arrêt sur image (pas 115 à 118), 19 après le pas 119 ; il
-// reste invincible jusqu'au pas 138 (30 pas de combat en tout). L'autre est invincible aux pas 119
-// à 148.
+// Spec 009, critère 3 (réponse 90) : l'invincible se déplace et pare sans perdre son
+// invincibilité ; elle baisse comme sans rien faire (20 pas à venir après le pas 114). Il attaque
+// au pas 105 : son invincibilité tombe à 0 dès ce pas, et sa touche au pas 114 compte (cas limite
+// de la spec 005). L'autre est alors invincible aux pas 119 à 148.
 #[test]
-fn the_invincible_one_moves_attacks_parries_and_its_touch_counts() {
+fn the_invincible_one_keeps_it_moving_and_parrying_and_loses_it_attacking() {
     for a in 0..2 {
         let d = 1 - a;
-        // It moves.
+        let towards = towards_attacker(a);
+        // It moves: runs and jumps from step 105 to step 114.
         let mut moving = touch_at_100(a);
         hold_until(&mut moving, 105, [idle(); 2]);
         let before = body(&moving, d).pos;
-        moving.advance(&pair(d, go(towards_attacker(a), Vertical::None), idle()));
+        moving.advance(&pair(d, with_jump(towards, PRESS), idle()));
+        hold_until(&mut moving, 115, pair(d, with_jump(towards, HOLD), idle()));
         assert_ne!(body(&moving, d).pos, before, "{a}");
-        // It parries.
+        assert_eq!(invincible(&moving, d), 20, "{a}: kept while moving");
+        // It parries at step 105: kept, through the window and the missed parry.
         let mut parrying = touch_at_100(a);
         hold_until(&mut parrying, 105, [idle(); 2]);
         parrying.advance(&pair(d, parry(Vertical::None), idle()));
         assert_eq!(action_of(&parrying, d), (FighterAction::Parry, 105));
+        assert_eq!(invincible(&parrying, d), 29, "{a}: kept while parrying");
+        hold_until(&mut parrying, 115, [idle(); 2]);
+        assert_eq!(action_of(&parrying, d), (FighterAction::ParryMissed, 112));
+        assert_eq!(invincible(&parrying, d), 20, "{a}");
 
-        // It attacks at step 105 and touches at step 114.
+        // It attacks at step 105: invincibility at 0 from this step; touch at step 114.
         let mut game = touch_at_100(a);
         hold_until(&mut game, 105, [idle(); 2]);
+        assert_eq!(invincible(&game, d), 30);
         game.advance(&pair(d, attack(), idle()));
+        assert_eq!(action_of(&game, d), (FighterAction::Preparation, 105));
+        assert_eq!(
+            invincible(&game, d),
+            0,
+            "{a}: lost at the step the attack starts"
+        );
         hold_until(&mut game, 115, [idle(); 2]);
         assert_eq!(signals(&game, a), (114, 0, 0, 2), "{a}: the touch counts");
-        assert_eq!((invincible(&game, d), invincible(&game, a)), (20, 30));
+        assert_eq!((invincible(&game, d), invincible(&game, a)), (0, 30));
         for _ in 115..=118 {
             game.advance(&[idle(); 2]);
-            assert_eq!((invincible(&game, d), invincible(&game, a)), (20, 30));
+            assert_eq!((invincible(&game, d), invincible(&game, a)), (0, 30));
         }
         game.advance(&[idle(); 2]);
         assert_eq!(game.match_view().phase, MatchPhase::Fighting);
-        assert_eq!((invincible(&game, d), invincible(&game, a)), (19, 29));
-        hold_until(&mut game, 138, [idle(); 2]);
-        assert_eq!(invincible(&game, d), 1, "{a}: step 138 is its last one");
-        game.advance(&[idle(); 2]);
-        assert_eq!(invincible(&game, d), 0);
+        assert_eq!((invincible(&game, d), invincible(&game, a)), (0, 29));
         hold_until(&mut game, 148, [idle(); 2]);
         assert_eq!(invincible(&game, a), 1, "{a}: step 148 is its last one");
         game.advance(&[idle(); 2]);
         assert_eq!(invincible(&game, a), 0);
+    }
+}
+
+// Spec 009, critère 3 : l'attaque fait perdre l'invincibilité au pas même où elle part. Coup de
+// l'attaquant actif aux pas 114 à 116 (pressé au pas 105) ; le touché, encore invincible, presse
+// Action au pas 114 (sa préparation commence) : le coup le touche au pas 114. Sans son attaque, le
+// même coup ne fait rien. Échange des emplacements.
+#[test]
+fn a_hit_touches_the_invincible_one_at_the_step_its_attack_starts() {
+    for a in 0..2 {
+        let d = 1 - a;
+        for attacks in [true, false] {
+            let mut start = touch_at_100(a);
+            hold_until(&mut start, 105, [idle(); 2]);
+            let at_114 = if attacks {
+                pair(a, idle(), attack())
+            } else {
+                [idle(); 2]
+            };
+            let game = assert_swap(
+                &start,
+                115,
+                [idle(); 2],
+                &[(105, pair(a, attack(), idle())), (114, at_114)],
+            );
+            if attacks {
+                assert_eq!(signals(&game, d), (114, 0, 0, 1), "{a}");
+                assert_eq!(game.match_view().phase, MatchPhase::HitStop);
+            } else {
+                assert_eq!(signals(&game, d), (100, 0, 0, 2), "{a}");
+                assert_eq!(invincible(&game, d), 20);
+                assert_eq!(game.match_view().phase, MatchPhase::Fighting);
+            }
+        }
     }
 }
 
@@ -268,15 +311,16 @@ fn a_parry_parries_nothing_while_invincible() {
     }
 }
 
-// (H) Deux coups vivants dont seul celui de l'invincible donne un contact : c'est un choc, comme
-// sans invincibilité (critère 23 de la spec 003) ; le coup de l'autre, sur l'invincible, n'y est
-// pour rien. Attaques pressées au même pas 105 : choc au pas 114.
+// Attaques pressées au même pas 105, dont celle de l'invincible : son invincibilité tombe à 0
+// (spec 009, critère 3), et les deux coups font un choc ordinaire au pas 114 (critère 23 de la
+// spec 003). Un invincible n'a jamais de coup vivant : son attaque y a mis fin.
 #[test]
-fn the_hit_of_the_invincible_one_still_clashes() {
+fn the_hit_of_the_invincible_one_clashes_as_any_other() {
     for a in 0..2 {
         let mut game = touch_at_100(a);
         hold_until(&mut game, 105, [idle(); 2]);
         game.advance(&[attack(), attack()]);
+        assert_eq!(invincible(&game, 1 - a), 0, "{a}");
         hold_until(&mut game, 115, [idle(); 2]);
         for slot in 0..2 {
             assert_eq!(game.fighter_view(slot).clashed_at, 114, "{a} slot {slot}");
@@ -326,10 +370,12 @@ fn play(inputs: &[[StepInput; 2]]) -> (Sabre, Vec<u64>) {
 }
 
 // Même graine, mêmes entrées : deux exécutions donnent les mêmes sommes, pas après pas, à travers
-// des touches et des invincibilités (le test le vérifie dans les vues).
+// des touches et des invincibilités (le test le vérifie dans les vues). Tirage 6 depuis la spec
+// 009, tâche 6 : avec la parade ratée immobile, le tirage 5 ne donnait plus que 55 pas
+// d'invincibilité (60 au moins demandés).
 #[test]
 fn touches_and_invincibility_are_deterministic() {
-    let inputs = close_fight(5, 1500);
+    let inputs = close_fight(6, 1500);
     let (game, sums) = play(&inputs);
     let (again, sums_again) = play(&inputs);
     assert_eq!(sums, sums_again);

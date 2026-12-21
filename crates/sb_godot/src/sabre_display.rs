@@ -20,7 +20,8 @@ use crate::view::Px;
 
 /// Longueur de la lame, de la garde à la pointe, en px de simulation.
 pub const BLADE_LENGTH: f64 = 48.0;
-/// Lame de l'attaque plongeante : assez longue pour dépasser les pieds.
+/// Longueur de la lame du coup plongeant, seule exception aux 48 px (Hugo, 20/12, réponse 12) :
+/// 58 px, pour que la pointe passe nettement sous les pieds.
 pub const PLUNGE_BLADE_LENGTH: f64 = 58.0;
 /// Demi-largeur de la garde (la petite barre en travers de la lame).
 pub const CROSSGUARD_HALF: f64 = 5.0;
@@ -94,20 +95,26 @@ fn guard_grip() -> Grip {
     grip(p(16.0, 14.0), -50.0)
 }
 
-/// Préparation : lame tirée en arrière, main près de l'épaule, lame par-dessus, pointe en l'air
-/// et en arrière (elle part de la garde et recule sans croiser le corps).
+/// Préparation (spec 011, critère 11 ; `garde-coup` 2 et 3) : épée tirée loin en arrière, main
+/// derrière l'épaule, lame vers l'arrière et vers le haut (212 degrés), à bonne distance
+/// de la tête (elle part de la garde et recule sans croiser le corps). Le corps s'arme de son
+/// côté (jambes écartées, hanche basse : `anim_kit::Accents::armed`).
 fn preparation_grip() -> Grip {
     Grip {
         far: p(12.0, -6.0),
-        ..grip(p(-8.0, 0.0), 235.0)
+        ..grip(p(-9.0, -1.0), 212.0)
     }
 }
 
-/// Coup : lame tendue devant, à hauteur de tête.
+/// Coup (spec 009, réponse 74) : lame tendue devant, à hauteur de la gorge et du buste, un peu
+/// descendante. Le coup porte sur la moitié haute du corps : la main est devant l'épaule, un peu
+/// plus bas, le bras plié naturellement (avant, elle était au-dessus de l'épaule, coude levé). Le
+/// bras libre pend, main basse derrière la hanche (le coude derrière, pas relevé : avant, le bras
+/// jeté en arrière faisait un crochet à hauteur de la tête).
 fn active_grip() -> Grip {
     Grip {
-        far: p(-10.0, 2.0),
-        ..grip(p(30.0, -8.0), 8.0)
+        far: p(-8.0, 22.0),
+        ..grip(p(24.0, 4.0), 5.0)
     }
 }
 
@@ -121,31 +128,90 @@ fn parry_grip() -> Grip {
     grip(p(22.0, 6.0), -90.0)
 }
 
-/// Parade ratée : déséquilibre, la lame part vers le sol devant, l'autre bras se jette en arrière.
+/// Parade ratée (spec 011, critère 14 ; `parade-ratee` 5 à 7, en plus doux) : la lame part vers
+/// le bas devant (62 degrés), le bras libre se jette en arrière sans trop s'ouvrir (il reste à
+/// 6 px de la boîte au plus). Les pieds, eux, ne bougent pas (`Accents::planted`).
 fn parry_missed_grip() -> Grip {
     Grip {
-        far: p(-22.0, -14.0),
-        ..grip(p(30.0, 10.0), 82.0)
+        far: p(-16.0, -2.0),
+        ..grip(p(26.0, 12.0), 62.0)
     }
 }
 
-/// Étourdi (spec 005, critère 9) : « sonné ». Le bras de l'épée est lâche, main basse près de la
-/// hanche, la lame pend presque à la verticale, pointe vers le sol et un peu en arrière (100
-/// degrés) ; l'autre bras pend aussi, sans force. Aucune autre pose n'a la lame qui pend : la
-/// parade ratée la jette vers le sol mais devant, main loin du corps, bras libre jeté en arrière.
+/// Nombre de pas, au début de l'étourdi, où l'épée est « arrachée » avant de retomber d'un coup
+/// (le bras de la lame est exact à chaque pas : pas de fondu, qui ferait traverser le corps à la
+/// lame).
+pub const DISARM_JERK_STEPS: u32 = 3;
+
+/// Étourdi, à l'impact (spec 011, critère 15 ; `coup-etourdi` 3) : l'épée est arrachée, la main
+/// monte devant et la lame part en l'air vers l'avant (-60 degrés), le bras libre est jeté en
+/// arrière. Le corps part en arrière, loin de la lame, donc elle ne le croise pas.
+fn stunned_jerk_grip() -> Grip {
+    Grip {
+        far: p(-14.0, -8.0),
+        ..grip(p(18.0, -10.0), -60.0)
+    }
+}
+
+/// Étourdi, une fois sonné (spec 005, critère 9 ; spec 011, critère 15, `coup-etourdi` 4 à 10) :
+/// la main est basse, derrière la hanche, la lame traîne vers le sol et vers l'arrière (150 degrés)
+/// et le bras libre pend devant, plié. Aucune autre pose n'a la lame basse en arrière : la
+/// préparation la lève (220 degrés), la parade ratée la jette vers le sol devant. Ce n'est donc
+/// jamais une préparation.
 fn stunned_grip() -> Grip {
     Grip {
-        far: p(-3.0, 30.0),
-        ..grip(p(6.0, 26.0), 100.0)
+        far: p(12.0, 12.0),
+        ..grip(p(-14.0, 27.0), 158.0)
     }
 }
 
-/// Attaque plongeante : lame tenue à deux mains vers le bas, sous les pieds.
+/// L'étourdi à l'âge `age` (pas depuis `action_since`) : arraché à l'impact, puis retombé.
+fn stunned_grip_at(age: u32) -> Grip {
+    if age < DISARM_JERK_STEPS {
+        stunned_jerk_grip()
+    } else {
+        stunned_grip()
+    }
+}
+
+/// Désarmé (spec 011, critère 19 ; `desarme` 3 à 7 ; (P) pas de poings levés) : pas de lame ; les
+/// mains, relatives à l'épaule et tournées vers la droite, au pas `age` après l'arrachement. Le
+/// bras est d'abord projeté (`desarme` 3), puis il retombe : debout, mains basses. Pas encore
+/// branché : la simulation n'a pas d'état « désarmé » (l'étourdi garde l'épée), voir la spec 011.
+pub fn disarmed_hands(age: u32) -> [Px; 2] {
+    let t = (f64::from(age) / 6.0).min(1.0);
+    let thrown = [p(-14.0, -10.0), p(20.0, -14.0)];
+    let low = [p(-2.0, 30.0), p(3.0, 30.0)];
+    [0, 1].map(|k| {
+        p(
+            lerp(thrown[k].x, low[k].x, t),
+            lerp(thrown[k].y, low[k].y, t),
+        )
+    })
+}
+
+/// Attaque plongeante (spec 009, réponse 74) : lame tenue à deux mains vers le bas, verticale.
+/// Les mains sont devant le corps et bas, au bout du bras, pour que la lame descende le long de la
+/// ligne de l'avant sans croiser le torse ni les jambes, et dépasse sous les pieds. (Avant, les
+/// mains étaient sous l'épaule, dans l'axe du corps : la lame traversait les jambes.)
 fn plunge_grip() -> Grip {
     Grip {
-        near: p(4.0, 26.0),
-        far: p(4.0, 26.0),
+        near: p(22.0, 22.0),
+        far: p(22.0, 22.0),
         dir: unit(90.0),
+        length: PLUNGE_BLADE_LENGTH,
+    }
+}
+
+/// Plongeant, préparation (spec 011, critère 17 ; `saut-plongeant` 4) : prise à deux mains au
+/// sommet, devant le corps à hauteur de ceinture, lame levée vers l'avant (-62 degrés). Elle
+/// s'éloigne du corps et de la tête ; au coup (`Active`) elle bascule le long de l'avant, pointe
+/// sous les pieds ([`plunge_grip`]).
+fn plunge_raised_grip() -> Grip {
+    Grip {
+        near: p(16.0, 8.0),
+        far: p(16.0, 8.0),
+        dir: unit(-62.0),
         length: PLUNGE_BLADE_LENGTH,
     }
 }
@@ -168,7 +234,11 @@ fn attacking(action: FighterAction) -> bool {
 
 fn grip_of(f: &FighterView, airborne: bool, step: u32) -> Grip {
     if airborne && attacking(f.action) {
-        return plunge_grip();
+        return if f.action == FighterAction::Preparation {
+            plunge_raised_grip()
+        } else {
+            plunge_grip()
+        };
     }
     match f.action {
         FighterAction::Neutral => guard_grip(),
@@ -181,7 +251,7 @@ fn grip_of(f: &FighterView, airborne: bool, step: u32) -> Grip {
         FighterAction::Recovery => recovery_grip(),
         FighterAction::Parry => parry_grip(),
         FighterAction::ParryMissed => parry_missed_grip(),
-        FighterAction::Stunned => stunned_grip(),
+        FighterAction::Stunned => stunned_grip_at(step.saturating_sub(f.action_since)),
     }
 }
 
@@ -266,6 +336,52 @@ pub fn arm_sabre(
             )),
         ],
     }
+}
+
+// ---------------------------------------------------------------- traînée du coup
+
+/// (P) Traînée du coup (spec 011, critère 12) : un arc clair derrière la lame, sur les deux
+/// premiers pas du coup. Couleur [`TRAIL_COLOR`] à faible opacité : jamais grise, jamais rouge-orangé
+/// (danger) ni jaune (objectifs). Choix provisoire à valider par Hugo.
+pub const TRAIL_COLOR: [u8; 3] = [0xD9, 0xDE, 0xE8];
+/// Opacité de la traînée au premier et au deuxième pas du coup ; ensuite elle a disparu.
+pub const TRAIL_ALPHA: [f64; 2] = [0.35, 0.2];
+/// Nombre de points de l'arc.
+pub const TRAIL_POINTS: usize = 7;
+/// Où la lame était, en degrés, au début du balayage (levée devant, avant de s'abaisser).
+const TRAIL_FROM_DEGREES: f64 = -62.0;
+
+/// La traînée : une ligne brisée relative au milieu des pieds, et son opacité.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trail {
+    pub points: Vec<Px>,
+    pub alpha: f64,
+}
+
+/// La traînée du coup à ce pas, `None` hors des deux premiers pas de `Active` ou en l'air (le
+/// plongeant n'en a pas). Fonction de la vue, du pas et de la lame seulement. L'arc est centré sur
+/// la main ; il part de la lame levée et finit sur la pointe, donc il ne traverse pas le corps.
+pub fn slash_trail(f: &FighterView, airborne: bool, step: u32, blade: &Blade) -> Option<Trail> {
+    if airborne || f.action != FighterAction::Active {
+        return None;
+    }
+    let age = usize::try_from(step.checked_sub(f.action_since)?).ok()?;
+    let alpha = *TRAIL_ALPHA.get(age)?;
+    let (dx, dy) = (blade.tip.x - blade.hilt.x, blade.tip.y - blade.hilt.y);
+    let radius = dx.hypot(dy);
+    let end = dy.atan2(dx.abs()).to_degrees();
+    let side = if dx >= 0.0 { 1.0 } else { -1.0 };
+    let points = (0..TRAIL_POINTS)
+        .map(|i| {
+            let k = i as f64 / (TRAIL_POINTS - 1) as f64;
+            let r = (lerp(TRAIL_FROM_DEGREES, end, k)).to_radians();
+            p(
+                blade.hilt.x + side * r.cos() * radius,
+                blade.hilt.y + r.sin() * radius,
+            )
+        })
+        .collect();
+    Some(Trail { points, alpha })
 }
 
 // ---------------------------------------------------------------- flash, barre de touches

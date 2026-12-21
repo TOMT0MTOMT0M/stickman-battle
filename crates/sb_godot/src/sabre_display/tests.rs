@@ -181,28 +181,52 @@ fn a_parry_holds_the_blade_vertical_in_front_of_the_body() {
 }
 
 #[test]
-fn a_stunned_fighter_hangs_the_blade_and_both_arms_limp() {
-    // Spec 005, critère 9 : « sonné ».
+fn a_stunned_fighter_drags_the_blade_low_behind_him_and_never_looks_like_a_preparation() {
+    // Spec 005, critère 9 (« sonné ») puis spec 011, critère 15 : la lame traîne basse en
+    // arrière (avant : pendue à la verticale, bras libre pendant).
     let b = blade_of(&doing(FighterAction::Stunned), 109);
-    assert!(
-        direction(&b).y > 0.95,
-        "blade hangs down: {:?}",
-        direction(&b)
-    );
+    let d = direction(&b);
+    assert!(d.x < -0.7 && d.y > 0.3, "blade low and behind: {d:?}");
     let sk0 = body(true);
     assert!(b.hilt.y > sk0.arms[1][0].y + 20.0, "hand low");
+    assert!(b.hilt.x < sk0.arms[1][0].x, "hand behind the hip line");
     let mut sk = body(true);
     arm(
         &mut sk,
         true,
         &doing(FighterAction::Stunned),
         false,
-        0,
+        109,
         None,
     );
-    // Bras libre pendant : la main sous l'épaule, pas jetée en arrière.
-    assert!(sk.arms[0][2].y > sk.arms[0][0].y + 20.0);
-    assert!((sk.arms[0][2].x - sk.arms[0][0].x).abs() < 15.0);
+    // Bras libre devant, plié, sous l'épaule : pas levé comme pour une préparation.
+    assert!(sk.arms[0][2].x > sk.arms[0][0].x + 5.0);
+    assert!(sk.arms[0][2].y > sk.arms[0][0].y);
+    // Jamais une préparation : la lame de la préparation est levée (pointe au-dessus de la main).
+    let prep = blade_of(&doing(FighterAction::Preparation), 109);
+    assert!(prep.tip.y < prep.hilt.y && b.tip.y > b.hilt.y);
+    for age in 0..40 {
+        let b = blade_of(&doing(FighterAction::Stunned), 100 + age);
+        assert!(
+            (direction(&b).x - direction(&prep).x).hypot(direction(&b).y - direction(&prep).y)
+                > 0.5,
+            "age {age}"
+        );
+    }
+}
+
+#[test]
+fn the_stunned_blade_is_knocked_up_at_the_impact_then_drops_in_one_step() {
+    // `coup-etourdi` 3 : épée arrachée (main levée devant, pointe en l'air) pendant
+    // `DISARM_JERK_STEPS` pas, puis la pose sonnée. Pas de fondu : il ferait traverser le corps
+    // à la lame.
+    for age in 0..DISARM_JERK_STEPS {
+        let b = blade_of(&doing(FighterAction::Stunned), 100 + age);
+        assert!(b.tip.y < b.hilt.y - 20.0, "age {age}: knocked up");
+    }
+    let after = blade_of(&doing(FighterAction::Stunned), 100 + DISARM_JERK_STEPS);
+    assert!(after.tip.y > after.hilt.y);
+    assert_eq!(after, blade_of(&doing(FighterAction::Stunned), 100 + 29));
 }
 
 #[test]
@@ -274,26 +298,60 @@ fn the_invincibility_blink_reads_from_the_view_only() {
 }
 
 #[test]
+fn the_invincibility_blink_makes_ten_cycles_per_second_without_any_tint() {
+    // 3 pas atténué + 3 pas plein = 6 pas ; 60 pas/s / 6 = 10 cycles par seconde.
+    assert_eq!(i32::from(BLINK_PHASE_STEPS) * 2 * 10, STEPS_PER_SECOND);
+    let inv = |n: u8| FighterView {
+        invincible_left: n,
+        ..fighter()
+    };
+    // Sur une seconde pleine (60 pas d'invincibilité) : 10 passages plein -> atténué.
+    let dim: Vec<bool> = (1..=60u8).rev().map(|n| invincible_dim(&inv(n))).collect();
+    let edges = dim.windows(2).filter(|w| !w[0] && w[1]).count() + usize::from(dim[0]);
+    assert_eq!(edges, 10);
+    assert_eq!(dim.iter().filter(|&&d| d).count(), 30);
+    // Sans teinte : le pont n'expose qu'une opacité (`blink_alpha`), jamais une couleur.
+    assert_eq!(blink_alpha(&inv(60)), BLINK_DIM_ALPHA);
+    assert_eq!(blink_alpha(&inv(57)), 1.0);
+    // Opacité du pas atténué : 35 %, choix provisoire (spec 009, critère 12).
+    assert_eq!(BLINK_DIM_ALPHA, 0.35);
+}
+
+#[test]
 fn a_missed_parry_points_the_blade_at_the_ground() {
+    // Spec 011, critère 14 : « en plus doux » que les 82 degrés d'avant (0,99) : 62 degrés.
     let b = blade_of(&doing(FighterAction::ParryMissed), 0);
-    assert!(direction(&b).y > 0.9);
+    assert!(direction(&b).y > 0.8 && direction(&b).x > 0.3);
     let parry = blade_of(&doing(FighterAction::Parry), 0);
     assert_ne!(b, parry);
 }
 
 #[test]
 fn a_plunging_attack_holds_the_blade_down_with_both_hands_below_the_feet() {
-    for action in [
-        FighterAction::Preparation,
-        FighterAction::Active,
-        FighterAction::Recovery,
-    ] {
-        let mut sk = body(true);
+    // Spec 011, critère 17 : la préparation tient la lame levée vers l'avant (`saut-plongeant` 4) ;
+    // le coup et la récupération la tiennent le long de l'avant, pointe sous les pieds.
+    for action in [FighterAction::Active, FighterAction::Recovery] {
+        let mut sk = key_body(Pose::Fall, true);
         let b = arm(&mut sk, true, &doing(action), true, 200, None);
         assert_eq!(sk.arms[0][2], sk.arms[1][2], "two hands on the hilt");
         assert!((b.tip.x - b.hilt.x).abs() < 1e-9 && b.tip.y > b.hilt.y);
-        assert!(b.tip.y > 0.0, "below the feet: {}", b.tip.y);
+        assert!(
+            b.tip.y > lowest_foot(&sk) + 1.0,
+            "below the feet: {}",
+            b.tip.y
+        );
     }
+    let mut sk = key_body(Pose::Fall, true);
+    let b = arm(
+        &mut sk,
+        true,
+        &doing(FighterAction::Preparation),
+        true,
+        200,
+        None,
+    );
+    assert_eq!(sk.arms[0][2], sk.arms[1][2], "two hands at the apex");
+    assert!(b.tip.y < b.hilt.y && b.tip.x > b.hilt.x, "raised, forward");
     // Sans attaque en l'air, ou au sol : pas de plongeon.
     for (action, air) in [
         (FighterAction::Neutral, true),
@@ -474,4 +532,176 @@ fn a_phase_or_action_that_starts_after_the_displayed_step_does_not_underflow() {
         ..fighter()
     };
     assert!(!hit_flash(&hit, 100));
+}
+
+// ---------------------------------------------------------------- poses refaites (spec 009, n° 74)
+
+fn distance_to_segment(q: Px, a: Px, b: Px) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let t = (((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    (q.x - (a.x + t * dx)).hypot(q.y - (a.y + t * dy))
+}
+
+/// Plus petite distance entre la lame et le corps (tête, cou, torse, jambes), sans les bras.
+fn blade_to_body(sk: &Skeleton, b: &Blade) -> f64 {
+    let mut pts = vec![sk.head];
+    for seg in [sk.neck, sk.torso] {
+        for t in 0..=8 {
+            let k = f64::from(t) / 8.0;
+            pts.push(p(
+                seg[0].x + (seg[1].x - seg[0].x) * k,
+                seg[0].y + (seg[1].y - seg[0].y) * k,
+            ));
+        }
+    }
+    for leg in &sk.legs {
+        for w in leg.windows(2) {
+            for t in 0..=8 {
+                let k = f64::from(t) / 8.0;
+                pts.push(p(
+                    w[0].x + (w[1].x - w[0].x) * k,
+                    w[0].y + (w[1].y - w[0].y) * k,
+                ));
+            }
+        }
+    }
+    pts.iter()
+        .map(|&q| distance_to_segment(q, b.hilt, b.tip))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Le point le plus bas des jambes (y vers le bas : le plus grand y).
+fn lowest_foot(sk: &Skeleton) -> f64 {
+    sk.legs
+        .iter()
+        .flatten()
+        .map(|q| q.y)
+        .fold(f64::MIN, f64::max)
+}
+
+fn key_body(pose: Pose, right: bool) -> Skeleton {
+    skeleton(&Anim {
+        pose,
+        right,
+        age: 30,
+        land_age: None,
+        dash_forward: false,
+        dash_vertical: 0,
+    })
+}
+
+#[test]
+fn every_blade_is_48_px_long_except_the_plunge_which_is_58() {
+    let actions = [
+        FighterAction::Neutral,
+        FighterAction::Preparation,
+        FighterAction::Active,
+        FighterAction::Recovery,
+        FighterAction::Parry,
+        FighterAction::ParryMissed,
+        FighterAction::Stunned,
+    ];
+    for air in [false, true] {
+        for action in actions {
+            let b = blade_of_air(&doing(action), air);
+            let len = (b.tip.x - b.hilt.x).hypot(b.tip.y - b.hilt.y);
+            // Seule exception : l'attaque en l'air (plongeant), 58 px.
+            let plunging = air
+                && matches!(
+                    action,
+                    FighterAction::Preparation | FighterAction::Active | FighterAction::Recovery
+                );
+            let expected = if plunging { 58.0 } else { 48.0 };
+            assert!((len - expected).abs() < 1e-9, "{action:?} air={air} {len}");
+        }
+    }
+    assert_eq!(BLADE_LENGTH, 48.0);
+    assert_eq!(PLUNGE_BLADE_LENGTH, 58.0);
+}
+
+fn blade_of_air(f: &FighterView, air: bool) -> Blade {
+    arm(&mut body(true), true, f, air, 300, None)
+}
+
+#[test]
+fn the_strike_stays_on_the_upper_half_of_the_body_with_the_hand_below_the_shoulder_line_of_the_head()
+ {
+    for right in [true, false] {
+        for pose in [Pose::Idle, Pose::Run] {
+            let mut sk = key_body(pose, right);
+            let shoulder_y = sk.arms[1][0].y;
+            let head_y = sk.head.y;
+            let b = arm(
+                &mut sk,
+                right,
+                &doing(FighterAction::Active),
+                false,
+                300,
+                None,
+            );
+            let sign = if right { 1.0 } else { -1.0 };
+            // Hauteur de tête et de buste : ni au-dessus de la tête, ni sous la ceinture.
+            for q in [b.hilt, b.tip] {
+                assert!(
+                    q.y > head_y - 4.0 && q.y < shoulder_y + 30.0,
+                    "{pose:?} y={}",
+                    q.y
+                );
+            }
+            // La main est devant, au bout d'un bras plié : pas au-dessus de l'épaule.
+            assert!(sk.arms[1][2].y >= shoulder_y, "hand not above the shoulder");
+            assert!(sk.arms[1][1].y >= shoulder_y - 2.0, "elbow not raised");
+            assert!((b.tip.x - b.hilt.x) * sign > 40.0, "blade forward");
+            // Le bras libre ne part pas haut non plus.
+            assert!(sk.arms[0][2].y >= shoulder_y - 2.0);
+        }
+    }
+}
+
+#[test]
+fn the_plunging_blade_stays_out_of_the_body_and_ends_below_the_feet() {
+    for right in [true, false] {
+        for pose in [Pose::Jump, Pose::DoubleJump, Pose::Fall, Pose::WallJump] {
+            for action in [
+                FighterAction::Preparation,
+                FighterAction::Active,
+                FighterAction::Recovery,
+            ] {
+                let mut sk = key_body(pose, right);
+                let b = arm(&mut sk, right, &doing(action), true, 300, None);
+                let gap = blade_to_body(&sk, &b);
+                assert!(
+                    gap >= 8.0,
+                    "{pose:?} {action:?} right={right}: blade {gap} px from the body"
+                );
+                if action == FighterAction::Preparation {
+                    // Lame levée au sommet : loin du corps, pointe en l'air.
+                    assert!(b.tip.y < b.hilt.y, "{pose:?}: raised at the apex");
+                } else {
+                    assert!(
+                        b.tip.y > lowest_foot(&sk) + 2.0,
+                        "{pose:?} {action:?}: tip {} not under the feet",
+                        b.tip.y
+                    );
+                    assert!(b.tip.y > b.hilt.y);
+                }
+                // Les deux mains tiennent la poignée.
+                assert_eq!(sk.arms[0][2], sk.arms[1][2]);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_old_plunge_did_cross_the_body_and_the_new_one_does_not() {
+    // Garde-fou du test précédent : le même calcul de distance voit bien une lame dans l'axe du
+    // corps (les mains sous l'épaule, comme avant la spec 009).
+    let sk = key_body(Pose::Fall, true);
+    let x = sk.torso[0].x;
+    let through = Blade {
+        hilt: p(x, sk.torso[1].y + 20.0),
+        tip: p(x, 30.0),
+        crossguard: [p(0.0, 0.0), p(0.0, 0.0)],
+    };
+    assert!(blade_to_body(&sk, &through) < 8.0);
 }

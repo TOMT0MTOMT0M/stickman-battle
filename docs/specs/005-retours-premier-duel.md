@@ -8,6 +8,8 @@ Sources : le compte rendu du playtest, la fiche du Sabre (`docs/gdd/Fiches du pr
 
 **Fiche du Sabre.** `CLAUDE.md` : toute nouvelle règle de jeu va d'abord dans le GDD ou les fiches, puis dans le code. Ces règles s'écartent de la fiche. D'après Tom, Hugo les a validées au playtest : le code part, et Hugo met la fiche à jour ensuite (`docs/gdd/` est en lecture seule pour les agents).
 
+**Réponses de Hugo du 20 décembre 2026** (`docs/questions/2026-12-20-reponses-hugo.md`, n° 79, 85, 88 à 92). Elles sont reportées ci-dessous, marquées « (Hugo, 20/12) ». Deux changent une règle déjà codée : l'étourdi est figé sur place (critère 8) et attaquer met fin à l'invincibilité (critère 16, cas limite « touche pendant l'invincibilité »). Ces changements sont à coder (spec 009). La fiche du Sabre à jour est `docs/fiche-sabre.md` (réponse 88).
+
 ## Ce que le jeu fait aujourd'hui
 
 | Retour | Aujourd'hui | Où |
@@ -64,30 +66,30 @@ Précisions données ensuite par Tom, le même soir :
 
 **Une seule défense : la parade**
 
-4. Une seule garde : la garde basse, le niveau d'une attaque et la feinte disparaissent (critères 11 à 14 de la spec 003). La direction verticale ne fait plus rien au Sabre. La zone de coup est celle de l'ancienne garde haute, la moitié haute de la boîte (P : ou toute la hauteur, question 1).
+4. Une seule garde : la garde basse, le niveau d'une attaque et la feinte disparaissent (critères 11 à 14 de la spec 003). La direction verticale ne fait plus rien au Sabre. La zone de coup est celle de l'ancienne garde haute : la moitié haute de la boîte, 110 px à partir du milieu du corps ; un joueur en glissade passe dessous (Hugo, 20/12, question 1).
 4 bis. Le bloc automatique disparaît (critère 17 de la spec 003) : un coup qui donne un contact hors d'une parade touche. Le recul de 120 px du bloc disparaît avec lui.
 5. La parade pare un coup qui donne un contact pendant sa fenêtre de 7 pas.
 6. La parade ne pare pas de dos : si le défenseur regarde dans le même sens que l'attaquant au pas du contact, le coup touche, même pendant la fenêtre.
-7. Une parade ratée laisse vulnérable 18 pas, comme aujourd'hui.
+7. Une parade ratée laisse vulnérable 18 pas, comme aujourd'hui. **Elle rend aussi immobile (Hugo, 20/12, série 2, n° 7 ; codé, spec 009, tâche 6)** : le déplacement libre d'aujourd'hui disparaît.
 
 **Attaquant paré : étourdi**
 
-8. Un attaquant paré est étourdi 30 pas (0,5 s) au lieu de 24 : il ne peut ni attaquer, ni parer, ni dasher (P : il peut se déplacer et sauter, comme le désarmé d'aujourd'hui).
+8. Un attaquant paré est étourdi 30 pas (0,5 s) au lieu de 24 : il ne peut ni attaquer, ni parer, ni dasher. **Il est figé sur place : il ne se déplace pas et ne saute pas, pour que le contre soit garanti (Hugo, 20/12, question 3 ; change le choix provisoire « il peut se déplacer et sauter », à coder).**
 9. L'étourdissement a sa pose, distincte de toutes les autres, lue dans la vue du jeu.
 
 **Parade sur sa propre commande**
 
 10. Le format des entrées gagne un quatrième bouton, la parade (ADR à écrire, bits libres de l'ADR 0006). Les replays existants du bac à sable restent lisibles.
 11. La parade s'ouvre sur l'appui du bouton (`parry.pressed`, jamais sur le bouton seulement tenu : ADR 0013), que le joueur tienne une direction ou non, au sol comme en l'air, en état neutre et hors temps mort du dash.
-12. Commandes : parade sur clic droit et, à la manette, B ; dash sur Maj et gâchette droite (P : la manette n'a pas été précisée). Le dash garde ses règles (recharge de 60 pas, temps mort de 6 pas).
-13. Parade et dash pressés au même pas : la parade l'emporte (P).
+12. Commandes : parade sur clic droit et, à la manette, B ; dash sur Maj et gâchette droite (Hugo, 20/12, question 5). Le dash garde ses règles (recharge de 60 pas, temps mort de 6 pas).
+13. Parade et dash pressés au même pas : la parade l'emporte (Hugo, 20/12, série 2, n° 5 : confirmé ; ce n'est plus un choix provisoire).
 
 **Après une touche**
 
 14. Après une touche qui ne finit pas la manche, aucun joueur n'est déplacé : positions et sens gardés. Le neutre de 24 pas disparaît.
-15. L'arrêt sur image de 4 pas est gardé (P : règle de game feel du GDD), puis le combat reprend aussitôt. Les attaques en cours sont annulées, comme aujourd'hui.
-16. Le joueur touché est invincible 30 pas (0,5 s) à la reprise : aucun coup ne le touche. (P : il peut se déplacer, attaquer et parer pendant ce temps.)
-17. L'invincibilité se voit : le joueur clignote pendant ces 30 pas (P : forme), sans rouge-orangé (danger) ni jaune (objectifs).
+15. L'arrêt sur image de 4 pas est gardé (Hugo, 20/12, réponse 90), puis le combat reprend aussitôt. Les attaques en cours sont annulées, comme aujourd'hui.
+16. Le joueur touché est invincible 30 pas (0,5 s) à la reprise : aucun coup ne le touche. Il peut se déplacer et parer. **Attaquer met fin à son invincibilité** (Hugo, 20/12, question 4 ; à coder). L'arrêt sur image de 4 pas (0,07 s) est gardé.
+17. L'invincibilité se voit : pendant ces 30 pas, le joueur passe en semi-transparence 10 fois par seconde, sans couleur : ni rouge-orangé (danger) ni jaune (objectifs) (Hugo, 20/12, série 2, n° 9). Le code de la tâche 7 fait déjà 3 pas atténué puis 3 pas plein, soit 10 fois par seconde ; la règle est confirmée, et l'opacité de 35 % du pas atténué reste un choix provisoire (P) : Hugo n'a pas donné de valeur (question ouverte, spec 009).
 18. Au début d'une manche, les deux joueurs partent toujours de leurs places de départ, avec le neutre de 24 pas, sans invincibilité.
 
 **Simulation fiable**
@@ -97,7 +99,7 @@ Précisions données ensuite par Tom, le même soir :
 
 ## Cas limites
 
-- Touche pendant l'invincibilité de l'attaquant : la touche compte.
+- Touche pendant l'invincibilité de l'attaquant : la touche compte ; l'invincibilité a pris fin dès le début de son attaque (Hugo, 20/12, question 4).
 - Deux touches au même pas (coups croisés) : les deux joueurs perdent une touche et sont tous deux invincibles 30 pas.
 - Coup sur un joueur invincible : aucun effet, ni touche ni recul ; l'attaque continue jusqu'à sa récupération.
 - Touche en mort subite ou dernière touche d'une manche : la manche finit, comme aujourd'hui ; pas d'invincibilité.
@@ -133,12 +135,23 @@ Les tâches 2 à 5 et 8 touchent aux règles ou au format des entrées : relectu
 ## Questions pour Hugo
 
 1. **Zone de coup avec une seule garde.** La moitié haute de la boîte, comme l'ancienne garde haute, ou toute la hauteur du corps ? Un coup passe-t-il au-dessus d'un adversaire qui glisse ?
+   **Réponse de Hugo (20/12, n° 85)** : la moitié haute du corps, sur 110 px à partir du milieu du corps. Un joueur en glissade passe dessous.
 2. **Fiche du Sabre.** À mettre à jour avec ces règles : une garde, pas de bloc, parade sur sa touche, étourdi 0,5 s, pas de replacement, invincibilité 0,5 s.
+   **Réponse de Hugo (20/12, n° 88)** : Tom (ou Claude Code) met à jour la fiche du Sabre et le guide de style, et Hugo relit. Fait : `docs/fiche-sabre.md` et `docs/guide-de-style.md`.
 3. **Étourdi.** Peut-il se déplacer et sauter pendant ses 30 pas, ou est-il figé sur place ?
+   **Réponse de Hugo (20/12, n° 89)** : l'attaquant paré est figé pendant 0,5 s : le contre est garanti.
 4. **Invincible.** Peut-il attaquer et parer pendant ses 30 pas ? L'arrêt sur image de 4 pas reste-t-il ?
+   **Réponse de Hugo (20/12, n° 90)** : le joueur invincible peut bouger et parer, mais attaquer met fin à son invincibilité. L'arrêt sur image de 0,07 s est gardé.
 5. **Manette.** Parade sur B et dash sur la gâchette droite : d'accord ?
+   **Réponse de Hugo (20/12, n° 91)** : oui, parade sur B, dash sur la gâchette droite.
 6. **Coup plongeant.** Il reste tel quel ?
+   **Réponse de Hugo (20/12, n° 92)** : inchangé, sauf sa pose, à refaire (la lame traverse le corps, réponse 74).
 7. **Lame entre deux poses.** Aujourd'hui la lame saute d'une pose à l'autre (sauf au début de la préparation), pour montrer le moment exact de chaque action. Veux-tu un fondu de la lame sur les retours à la garde, au risque de brouiller la lecture du timing ?
+   **Réponse de Hugo (20/12, n° 79)** : non, la lame saute d'une pose à l'autre, sans fondu.
+8. **Parade et dash au même instant (critère 13, choix provisoire).** La parade l'emporte ?
+   **Réponse de Hugo (20/12, série 2, n° 5)** : oui, si parade et dash sont pressés au même instant, la parade part.
+9. **Invincibilité visible (critère 17, choix provisoire).** Quelle forme ?
+   **Réponse de Hugo (20/12, série 2, n° 9)** : le joueur invincible passe en semi-transparence 10 fois par seconde, sans couleur. Reste ouvert : le niveau d'opacité (35 % dans le code, P).
 
 ## Questions pour Tom
 

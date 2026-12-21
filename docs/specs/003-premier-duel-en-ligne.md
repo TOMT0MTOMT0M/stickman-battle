@@ -1,5 +1,7 @@
 # 003 — Jalon 3 : premier duel en ligne
 
+> **Règles du Sabre remplacées.** Les règles de combat de cette spec (gardes haute et basse, feinte, niveau du coup, zone basse, bloc automatique, désarmé de 24 pas, replacement et neutre après une touche, critères 11, 13 à 15, 17, 19 et 21, convention des images et cas limite « Action et Défense au même pas ») sont remplacées par la spec 005 et les réponses de Hugo du 20 décembre 2026 (spec 009). Les règles à jour du Sabre sont dans `docs/fiche-sabre.md`. Cette spec reste la référence pour la session en ligne, le rollback et Steam.
+
 ## But
 
 Deux PC jouent au Duel au sabre via Steam (identifiant de test 480), avec le ping affiché. Tout ce qui peut l'être est prouvé sans Steam : le Sabre dans la simulation, une vraie session pair à pair de GGRS avec des prédictions fausses, le rollback dans le jeu lancé par Godot, et des replays faits des seules images confirmées. Le vrai duel entre deux PC reste une vérification à la main de Tom et Hugo.
@@ -17,7 +19,7 @@ L'image 1 d'une action est le pas où elle se déclenche (spec 001). Tous les ex
 - **Parade** pressée au pas 100 : fenêtre aux pas 100 à 106 (7). Ratée : vulnérable aux pas 107 à 124 (18), état neutre au pas 125. Réussie au pas 103 : le défenseur est neutre au pas 104, l'attaquant est désarmé aux pas 104 à 127 (24) et neutre au pas 128.
 - **Choc** au pas 100 : les deux sont en récupération aux pas 101 à 115 (15), neutres au pas 116.
 - **Dash** déclenché au pas 100 : dash aux pas 100 à 108, temps mort aux pas 109 à 114 (6). Si un dash-saut met fin au dash au pas 104, le temps mort couvre les pas 105 à 110 : il commence au pas qui suit le dernier pas de dash.
-- **Début du match** : neutre aux pas 1 à 24, combat à partir du pas 25 (H).
+- **Début du match** : neutre aux pas 1 à 24, combat à partir du pas 25 (Hugo, 20/12, réponse 87).
 - **Touche** au pas 100 qui ne finit pas la manche : arrêt sur image aux pas 101 à 104 (4). Au pas 105, les deux joueurs sont replacés ; neutre aux pas 105 à 128 (24) ; combat au pas 129.
 - **Touche** au pas 100 qui finit la manche : même arrêt sur image. Au pas 105, la manche est comptée, les touches reviennent à 3, le chrono à 2 700, `round` augmente ; neutre aux pas 105 à 128 ; combat au pas 129.
 - **Touche** au pas 100 qui finit le match : même arrêt sur image. Au pas 105, la phase passe à `Over` et `ranking()` se remplit.
@@ -42,23 +44,23 @@ En phase `HitStop`, `Neutral` ou `Over`, le kit ne tourne pas, les entrées sont
 ### Kit et arène (`sb_sim`, ADR 0009)
 
 1. `movement::step` reçoit un `KitTuning` (recharge du dash en pas). Le bac à sable passe 90. Ses sommes ne changent pas : `FROZEN_LONG_RUN`, le replay de référence et les replays figés de `sb_replay` passent sans être réenregistrés.
-2. Arène `ArenaId::Sabre` (numéro 2), en px depuis le coin haut gauche, solides de 16 px d'épaisseur : mur gauche de x = 0 à 16, mur droit de x = 1 296 à 1 312, plafond de y = 0 à 16, sol de y = 616 à 632, chacun sur toute la longueur de son côté. L'intérieur fait donc 1 280 × 600 px. `frame` et `bounds` vont de (0, 0) à (1 312, 632). `Arena` ne change pas : son champ `spawn` vaut le milieu du sol (656, 616) ; les deux places de départ du Sabre sont des constantes du module du Sabre. Le bac à sable accepte cette arène comme les autres, et `sb_replay` connaît son numéro (H).
+2. Arène `ArenaId::Sabre` (numéro 2), en px depuis le coin haut gauche, solides de 16 px d'épaisseur : mur gauche de x = 0 à 16, mur droit de x = 1 296 à 1 312, plafond de y = 0 à 16, sol de y = 616 à 632, chacun sur toute la longueur de son côté. L'intérieur fait donc 1 280 × 600 px. `frame` et `bounds` vont de (0, 0) à (1 312, 632). `Arena` ne change pas : son champ `spawn` vaut le milieu du sol (656, 616) ; les deux places de départ du Sabre sont des constantes du module du Sabre. Le bac à sable accepte cette arène comme les autres, et `sb_replay` connaît son numéro (H). Arène de 1 280 × 600 px confirmée (Hugo, 20/12, série 2, n° 8). Cette arène est constante tant que les murs mobiles n'existent pas ; avec eux (spec 009, tâche 2), les murs ne sont plus une arène lue une fois : ils changent au cours de la manche et Godot les lit dans la vue à chaque pas.
 3. Dans cette arène, le saut mural marche sur les deux murs et l'accroche marche au plafond (tests avec le kit, depuis le sol).
 
 ### Sabre : contrat, entrées, temps mort
 
 4. `Sabre::new(players, seed)` suit la convention de création de l'ADR 0006 et panique si `players` n'est pas 2. Il suit le contrat `MiniGame`. `StepInput`, `PlayerView`, `Pose`, `Arena` et le trait ne changent pas. Les vues `FighterView` et `MatchView` ont les champs de l'ADR 0009.
-5. Places de départ : pieds au sol (y = 616), x = 456 pour l'emplacement 0 et x = 856 pour l'emplacement 1, soit 440 et 840 px depuis la face intérieure du mur gauche, à 400 px l'un de l'autre. Le joueur 0 regarde à droite, le joueur 1 à gauche (H).
-6. Le kit complet s'applique à chaque combattant en phase de combat (course, sauts, saut mural, accroche, glissade), avec une recharge du dash de 60 images. Les stickmen se traversent (H). La glissade au sol reste active (H).
-7. Défense pressée avec une direction horizontale (diagonales comprises, H) est un dash du kit. Défense pressée sans direction horizontale n'est jamais donnée au kit.
-8. Temps mort du dash : 6 images à partir du pas qui suit le dernier pas de dash (convention). Pendant ce temps, le kit reçoit l'entrée vide, et le combattant ne peut ni lancer une attaque, ni parer, ni dasher, ni bloquer (H). Une attaque déjà lancée continue. Le temps mort est un compteur à part (`dash_rest_left`), pas une valeur de `FighterAction`.
+5. Places de départ : pieds au sol (y = 616), x = 456 pour l'emplacement 0 et x = 856 pour l'emplacement 1, soit 440 et 840 px depuis la face intérieure du mur gauche, à 400 px l'un de l'autre. Le joueur 0 regarde à droite, le joueur 1 à gauche (Hugo, 20/12, série 2, n° 8 : départ à 400 px l'un de l'autre, face à face, confirmés).
+6. Le kit complet s'applique à chaque combattant en phase de combat (course, sauts, saut mural, accroche, glissade), avec une recharge du dash de 60 images. Les stickmen se traversent (Hugo, 20/12, réponse 82). La glissade au sol reste active (Hugo, 20/12, réponses 99 et 104).
+7. Défense pressée avec une direction horizontale (diagonales comprises, Hugo, 20/12, réponse 84) est un dash du kit. Défense pressée sans direction horizontale n'est jamais donnée au kit.
+8. Temps mort du dash : 6 images à partir du pas qui suit le dernier pas de dash (convention). Pendant ce temps, le kit reçoit l'entrée vide, et le combattant ne peut ni lancer une attaque, ni parer, ni dasher, ni bloquer (Hugo, 20/12, réponse 84 : le temps mort bloque tout). Une attaque déjà lancée continue. Le temps mort est un compteur à part (`dash_rest_left`), pas une valeur de `FighterAction`.
 9. État du Sabre : 4 096 octets au plus, clonable, tout dans la somme de contrôle (ADR 0002). Mêmes graine et entrées : mêmes sommes à chaque pas, sous Windows et Linux, en debug et en release.
 10. `sb_replay` connaît le jeu numéro 1 (Sabre, options vides). Un replay du Sabre s'écrit, se relit et se rejoue à l'identique. Refus de contenu ajoutés, chacun avec son test : options non vides pour le Sabre (erreur existante de longueur d'options, à sa place existante, donc avant le nombre de joueurs) ; nombre de joueurs qui n'est pas celui du jeu (nouvelle erreur, qui donne le jeu, le nombre attendu et le nombre lu), contrôlé après « nombre de joueurs hors de 1 à 8 ». Les mêmes refus valent à l'enregistrement et à la création du jeu. `replay-check` affiche le jeu.
 
 ### Sabre : garde, attaque, bloc, touche
 
 11. Garde : basse tant que Bas est tenu, haute sinon (H). Le changement est immédiat.
-12. Attaque : Action pressée en état neutre, hors temps mort, lance la préparation, le coup actif et la récupération de la convention. Possible au sol et en l'air. Le déplacement reste libre pendant l'attaque (H). Action pressée dans un autre état est ignorée, sans mémoire (H).
+12. Attaque : Action pressée en état neutre, hors temps mort, lance la préparation, le coup actif et la récupération de la convention. Possible au sol et en l'air. Le déplacement reste libre pendant l'attaque (Hugo, 20/12, série 2, n° 6 : confirmé). Action pressée dans un autre état est ignorée, sans mémoire (H).
 13. Feinte : chaque changement de garde pendant la préparation ajoute 6 images à la préparation restante et fait repartir `action_since` (convention) ; l'attaque frappera au niveau de la garde du premier pas actif. Pas de limite au nombre de feintes (H).
 14. Niveau du coup : celui de la garde au premier pas actif, gardé pour les 3 pas (H).
 15. Zone de coup, pendant les pas actifs : rectangle de 110 px de large devant le combattant, à partir du milieu de son corps, du côté où il regarde (`facing` du kit, H). En hauteur, la moitié haute de la boîte debout pour un coup haut, la moitié basse pour un coup bas, mesurées depuis les pieds de l'attaquant (H). Il y a contact quand la zone chevauche la boîte du corps de l'adversaire (28 × 96, ou 28 × 48 en glissade). Un coup bas passe donc sous un adversaire dont les pieds sont à 48 px ou plus au-dessus de ceux de l'attaquant ; un coup haut touche un joueur en l'air à sa portée ; une attaque lancée en l'air suit l'attaquant (attaque plongeante).
@@ -71,14 +73,14 @@ En phase `HitStop`, `Neutral` ou `Over`, le kit ne tourne pas, les entrées sont
 
 20. Parade : Défense pressée sans direction horizontale, en état neutre, hors temps mort, ouvre la fenêtre de 7 images, au sol comme en l'air (H). Un coup qui donnerait un contact pendant la fenêtre est paré, quel que soit son niveau (H) : l'attaquant est désarmé, `parried_at` du défenseur prend le pas courant, le défenseur redevient neutre au pas suivant.
 21. Désarmé : pendant 24 images, le combattant ne peut ni attaquer, ni parer, ni bloquer, et le kit reçoit l'entrée vide : il ne se déplace plus de lui-même (H). Le contre est garanti : une attaque du défenseur pressée au pas qui suit la parade, à portée, touche avant la fin du désarmement.
-22. Parade ratée : si la fenêtre se ferme sans avoir paré, 18 images vulnérable : ni attaque, ni parade, ni bloc ; déplacement libre (H).
-23. Deux coups actifs au même pas, dont au moins un donne un contact (H) : au même niveau, c'est un choc. Personne n'est touché, chacun recule de 150 px à l'opposé du sens où il regarde (H, même déplacement que le bloc), `clashed_at` prend le pas courant pour les deux, et les deux passent en récupération (convention, H). À des niveaux différents, chaque coup est résolu à part : celui qui donne un contact touche (H : la fiche dit « les deux sont touchés », ce qui suppose les deux à portée).
+22. Parade ratée : si la fenêtre se ferme sans avoir paré, 18 images vulnérable : ni attaque, ni parade, ni bloc, et **immobile : le joueur ne se déplace pas, ne saute pas et ne dashe pas, comme à Last Stand (Hugo, 20/12, série 2, n° 7 ; change l'ancien « déplacement libre (H) », codé : spec 009, tâche 6)**. Le kit reçoit l'entrée vide, comme pour le désarmement (critère 21) ; en l'air, la gravité continue et le joueur tombe sans contrôle (provisoire (P) : Hugo a dit seulement « immobile, comme à Last Stand » ; même règle que l'étourdi ; question 6 de la spec 009).
+23. Deux coups actifs au même pas, dont au moins un donne un contact (H) : au même niveau, c'est un choc. Personne n'est touché, chacun recule de 150 px à l'opposé du sens où il regarde (même déplacement que le bloc ; **Hugo, 20/12, réponse 101 : le recul est une glissade rapide vers l'arrière, pas un déplacement d'un coup, à coder, spec 009**), `clashed_at` prend le pas courant pour les deux, et les deux passent en récupération (convention ; Hugo, 20/12, réponse 86). À des niveaux différents, chaque coup est résolu à part : celui qui donne un contact touche (Hugo, 20/12, réponse 86 : chaque coup est jugé seul). Depuis la spec 005, il n'y a plus qu'un niveau.
 24. Ordre de résolution d'un contact : parade, puis choc, puis bloc, puis touche. La résolution traite les deux joueurs en même temps : dans chaque test d'un cas simultané, échanger les deux emplacements (états, positions et entrées) donne exactement le résultat échangé.
 
 ### Sabre : manches et match
 
 25. Une manche se gagne en retirant ses 3 touches à l'adversaire. Le match va au premier à 3 manches ; `ranking()` rend alors `[1, 2]` ou `[2, 1]` et la phase passe à `Over` (convention) ; avant, il est vide. Après la fin, `advance` ne fait qu'augmenter le pas (H).
-26. Chrono : 2 700 pas par manche, décomptés seulement en phase de combat (H). À zéro, celui qui a le plus de touches restantes gagne la manche (convention). À égalité, mort subite : plus de chrono, la prochaine touche gagne la manche.
+26. Chrono : 2 700 pas par manche, décomptés seulement en phase de combat, donc arrêtés pendant l'arrêt sur image (Hugo, 20/12, réponse 87). À zéro, celui qui a le plus de touches restantes gagne la manche (convention). À égalité, mort subite : plus de chrono, la prochaine touche gagne la manche.
 27. Début du match, manche suivante et manche nulle suivent la convention. Deux touches au même pas qui mettent les deux joueurs à 0 touche, ou deux touches au même pas en mort subite : manche nulle, rejouée (H).
 28. Un replay figé du Sabre (`crates/sb_replay/tests/data/sabre.sbr`) est rejoué par la CI sous Windows et Linux, en debug et en release. Ses entrées viennent d'un script écrit dans le test ; il contient au moins une touche, un bloc, une parade réussie suivie d'un contre, une parade ratée, un choc, une feinte, une manche gagnée au chrono et une fin de match, ce que le test vérifie dans les vues. Régénération par variable d'environnement, jamais en CI, décrite dans l'en-tête du test et ajoutée à la procédure de `SIM_VERSION` (ADR 0002, commentaire de la constante).
 
@@ -186,19 +188,43 @@ Trois files qui ne touchent pas les mêmes fichiers : simulation (1a à 5), rés
 
 Aucune ne bloque le code : chaque point est codé au plus simple, marqué (H), et listé dans `docs/decisions-jour.md` avec son alternative.
 
+**Hugo a répondu à toutes le 20 décembre 2026** (`docs/questions/2026-12-20-reponses-hugo.md`, réponses 26, 33, 82 à 87 et 99 à 103). Les règles à jour du Sabre sont dans `docs/fiche-sabre.md`.
+
 - Les deux stickmen se traversent-ils, ou se bloquent-ils ?
+  **Réponse de Hugo (20/12, n° 82)** : ils se traversent.
 - Garde : Bas tenu pour la garde basse, ou Haut et Bas qui basculent une garde qui reste ? La glissade au sol (Bas en courant) reste-t-elle au Sabre ?
+  **Réponse de Hugo (20/12, n° 99)** : dépassé. Il n'y a plus qu'une garde, et la glissade est gardée au Sabre.
 - « Devant soi » : la zone de coup suit le regard du kit, donc reculer retourne le joueur et son sabre. Faut-il un regard verrouillé sur l'adversaire ?
+  **Réponse de Hugo (20/12, n° 83)** : pas de regard verrouillé (« bizarre pour se déplacer ») : reculer retourne le joueur et son sabre.
 - Dash : les diagonales comptent-elles comme « gauche/droite » ? Que bloque exactement le temps mort de 6 images ?
+  **Réponse de Hugo (20/12, n° 84)** : une diagonale compte comme un dash dans la direction horizontale tenue. Le temps mort de 6 pas (0,1 s) bloque tout : attaque, parade et nouveau dash.
 - Feinte : « + 6 images » s'ajoute au reste de la préparation, ou la préparation repart ? Combien de feintes par attaque ?
+  **Réponse de Hugo (20/12, n° 100)** : dépassé. Il n'y a plus de changement de garde, donc plus de feinte.
 - Zone de coup : d'où partent les 110 px, et quelle hauteur couvre chaque niveau ?
+  **Réponse de Hugo (20/12, n° 85)** : 110 px à partir du milieu du corps, sur la moitié haute du corps. Un joueur en glissade passe dessous.
 - Bloc : faut-il faire face à l'attaquant ? Bloque-t-on pendant sa propre attaque ? Les reculs de 120 et 150 px sont-ils immédiats ou une vitesse, et dans quel sens ?
+  **Réponse de Hugo (20/12, n° 101)** : dépassé pour le bloc, qui n'existe plus. Le recul du choc est de 150 px, en glissade rapide vers l'arrière de chacun (une vitesse, pas un déplacement immédiat).
 - Choc : faut-il qu'un des deux coups porte ? Que deviennent les deux joueurs ensuite ? À des niveaux différents, les deux sont-ils touchés même hors de portée ?
+  **Réponse de Hugo (20/12, n° 86)** : il y a choc si au moins un des deux coups touche. Les deux joueurs passent en récupération. Chaque coup est jugé seul.
 - Parade : pare-t-elle les deux niveaux ? En l'air ? Le joueur désarmé est-il immobile (choix fait ici, pour garantir le contre) ? Peut-on bouger après une parade ratée ?
+  **Réponse de Hugo (20/12, n° 102)** : dépassé. Il n'y a plus de niveaux, et l'attaquant paré est figé 0,5 s (réponse 89, spec 005).
 - Après une touche : replacés aux places de départ, ou écartés de 400 px autour de l'endroit de la touche ?
+  **Réponse de Hugo (20/12, n° 103)** : dépassé. Aucun replacement après une touche : le joueur touché est invincible 0,5 s et la manche continue.
 - Double touche qui finit la manche pour les deux, durée du neutre au début du match et entre deux manches, chrono pendant l'arrêt sur image.
+  **Réponse de Hugo (20/12, n° 87)** : 0,4 s (24 pas) de calme au début du match et entre deux manches. Le chrono de la manche s'arrête pendant l'arrêt sur image. (La double touche ne peut plus arriver depuis la spec 005.)
 - Déconnexion : la fiche dit pause puis forfait à 60 s « s'il ne revient pas ». Ici la pause est l'arrêt de la partie des deux côtés, la partie reprend seule si le réseau revient avant 60 s, et chaque joueur resté en ligne voit sa victoire par forfait à 60 s ; relancer le jeu ne permet pas de revenir. Suffisant pour le prototype ?
+  **Réponse de Hugo (20/12, n° 33)** : oui, une pause de 60 s puis un forfait suffisent pour le prototype. Quitter volontairement par le menu est en revanche un forfait immédiat, après confirmation (réponse 59, spec 008).
 - Avertissement de ping au-dessus de 150 ms : où, tant qu'il n'y a pas de lobby ?
+  **Réponse de Hugo (20/12, n° 26)** : en haut à droite pendant le jeu (là où il est aujourd'hui), puis aussi dans le salon quand il existera.
+
+Points marqués (H) confirmés dans la série 2 (`docs/questions/2026-12-20-reponses-hugo-serie2.md`) :
+
+- Le déplacement est-il libre pendant sa propre attaque (critère 12) ?
+  **Réponse de Hugo (20/12, série 2, n° 6)** : oui, on garde le déplacement libre pendant sa propre attaque.
+- Le joueur peut-il bouger pendant une parade ratée (critère 22) ?
+  **Réponse de Hugo (20/12, série 2, n° 7)** : non, il est immobile pendant une parade ratée, comme à Last Stand. Changement de règle, codé (spec 009, tâche 6).
+- Arène et places de départ (critères 2 et 5) ?
+  **Réponse de Hugo (20/12, série 2, n° 8)** : arène de 1 280 × 600 px, départ à 400 px, face à face. Confirmé.
 
 ## Questions pour Tom
 

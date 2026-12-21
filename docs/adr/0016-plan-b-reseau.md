@@ -1,7 +1,9 @@
 # 0016 — Plan B réseau : critères de bascule et esquisse
 
-- Statut : Proposé (écrit en autonomie le 19 décembre 2026 ; **rien n'est décidé ici** : les seuils sont des hypothèses à valider par Hugo et Tom, la bascule se décide après la soirée de test)
-- Date : 2026-12-19
+> **Nom du jeu (Hugo, 20/12/2026)** : le « Roi de la plateforme » s'appelle désormais **« Last Stand »**. Les nouvelles phrases disent « Last Stand » ; les anciennes gardent « Roi ».
+
+- Statut : Proposé (écrit en autonomie le 19 décembre 2026). **Mise à jour du 20 décembre 2026 : Hugo a répondu aux questions pour Hugo n° 1 à 10 de cet ADR (réponses 22 à 25 et 27 à 32 du PDF « Questions pour Hugo ») et validé les seuils.** La bascule vers le plan B se décide toujours après la soirée de test ; Tom n'a pas encore relu cet ADR.
+- Date : 2026-12-19 (mis à jour le 2026-12-20)
 - Décideurs : Hugo et Tom ensemble (spec 006, critère 40, questions H13 et T6)
 
 ## Contexte
@@ -11,7 +13,7 @@ Le GDD laisse la classe C ouverte : « À trancher : rollback à 8 joueurs, ou h
 Trois faits mettent le plan B sur la table. Aucun ne vient d'une soirée.
 
 1. **Le plus lent des 7 arrête tout le groupe.** L'image confirmée de GGRS est le minimum sur tous les joueurs (ADR 0014, contexte). Un seul pair en retard remplit la fenêtre de prédiction (8 images, 133 ms) des 8 machines : c'est la pause. « Celui qui a le pire ping fixe la quantité de rollback pour tout le monde » (`docs/recherches-2026-12.md`).
-2. **Une déconnexion finit la partie de tous.** L'expérience de la tâche 6 (`docs/specs/006-experience-deconnexion.md`) montre qu'avec GGRS 0.13.0, continuer à N après une déconnexion fait paniquer GGRS chez les survivants dès que leurs liens n'ont pas la même latence, et à coup sûr quand un seul lien est coupé. Décision de Tom du 19 décembre 2026 (note datée de l'ADR 0014 et `docs/decisions-jour.md`, PR 80) : à N joueurs, une déconnexion finit la session pour tout le groupe. Une soirée à 8 s'arrête donc pour un seul départ. Le GDD demande autre chose : « Un joueur déconnecté est remplacé par un bot le temps du jeu, et les autres choisissent de faire une pause jusqu'à son retour ou de continuer sans lui » (p. 3).
+2. **Une déconnexion finit la partie de tous.** L'expérience de la tâche 6 (`docs/specs/006-experience-deconnexion.md`) montre qu'avec GGRS 0.13.0, continuer à N après une déconnexion fait paniquer GGRS chez les survivants dès que leurs liens n'ont pas la même latence, et à coup sûr quand un seul lien est coupé. Décision de Tom du 19 décembre 2026 (note datée de l'ADR 0014 et `docs/decisions-jour.md`, PR 80) : à N joueurs, une déconnexion finit la session pour tout le groupe. Une soirée à 8 s'arrête donc pour un seul départ. Le GDD demande autre chose : « Un joueur déconnecté est remplacé par un bot le temps du jeu, et les autres choisissent de faire une pause jusqu'à son retour ou de continuer sans lui » (p. 3). **Hugo a tranché le 20/12/2026 (réponses 22 et 24) : le bot reprend le stickman tout de suite, vote de pause de 60 s au plus, la manche continue, aucune pénalité pour celui qui part ; arrêter la partie pour tous n'est toléré que dans le prototype.**
 3. **Un maillage de 28 liens.** Chaque machine parle aux 7 autres, sans relais des entrées. La partie ne démarre que si les 28 liens se synchronisent (délai maximal de 30 s, spec 006, critère 26). Un seul lien coupé entre deux joueurs suffit à finir la partie des 8. Le relais Steam n'a jamais porté plus de 2 PC chez nous.
 
 **Ce qui est mesuré** (tâche 23, PR 79, chiffres de `docs/decisions-jour.md`). Sur le **bac à sable**, pas sur le Roi (il n'existe pas) ; réseau simulé en mémoire ; 8 joueurs, 3 600 pas, 2 images de délai, 8 de prédiction ; une seule exécution en release.
@@ -45,28 +47,28 @@ Pourquoi maintenant : la spec 006 veut cet ADR **avant** la soirée, pour que la
 | G7 | Désynchronisations | écran d'erreur, à la main : partie, pas |
 | G8 | Parties arrêtées par une déconnexion | à la main : partie, pas, départ voulu (test du critère 40) ou subi |
 | G9 | Lancements | à la main : temps de synchronisation à 8, lancements qui échouent au délai de 30 s |
-| G10 | Les trois questions | « qu'est-ce qui était fun, qu'est-ce qui était frustrant, est-ce qu'on relance ? » (Équipe, outils et jalons, p. 2), plus le nombre de joueurs qui citent d'eux-mêmes le lag, une pause, une téléportation ou une partie coupée, et qui disent « c'est du hasard » (Étude game feel, p. 3, point 4) |
+| G10 | Les questions | « qu'est-ce qui était fun, qu'est-ce qui était frustrant, est-ce qu'on relance ? » (Équipe, outils et jalons, p. 2), **plus la question « as-tu senti du lag ? »** (Hugo, 20/12, réponse 32), plus le nombre de joueurs qui citent d'eux-mêmes le lag, une pause, une téléportation ou une partie coupée, et qui disent « c'est du hasard » (Étude game feel, p. 3, point 4) |
 
 Les 8 relevés d'une même partie se lisent ensemble : une attente peut ne toucher qu'une machine.
 
-**3. Seuils proposés.** Tous sont des **hypothèses**, à valider ou à changer par Hugo et Tom avant la soirée (H13, T6). « Tient » : le rollback passe sur ce point. « Pèse pour la bascule » : un argument, pas un déclencheur. Quand aucune source ne donne de chiffre, il n'y en a pas : la case renvoie à une question.
+**3. Seuils.** Hugo a validé ou fixé les seuils le 20/12/2026 (réponses 23 et 25, marquées « Hugo, 20/12 » ci-dessous) ; Tom doit encore les relire (T6). « Tient » : le rollback passe sur ce point. « Pèse pour la bascule » : un argument, pas un déclencheur. Les seuils que Hugo n'a pas touchés restent des hypothèses.
 
 | # | Grandeur | Tient si (hypothèse) | Pèse pour la bascule si (hypothèse) | D'où vient le chiffre |
 |---|---|---|---|---|
 | S1 | G7, désynchronisation | 0 sur toute la soirée | — : c'est un bogue, on corrige et on refait la soirée | Critère 40 de la spec 006 ; ADR 0002 (jamais de reprise sur un état douteux) |
-| S2 | G1, part d'attente, parties où tous les pings restent sous 150 ms | 1 % au plus sur chaque machine (environ 0,7 s sur une manche de 70 s) | plus de 5 % sur une machine (environ 3,5 s par manche) | Limites (H) du critère 24 de la spec 006, qui fixe 1 % pour le profil « bon » et 5 % pour « moyen », pas un seuil de bascule : les reprendre ici est une proposition. Mesure : 0 % (« bon ») et 0,4 % (« moyen ») sur le bac à sable en mémoire, 15 à 17 % surestimés en « mauvais ». Manche de 70 s : spec 006, critère 7 |
-| S3 | G2 et G3, pause d'une seconde ou plus, hors départ réel, pings sous 150 ms | aucune | pas de chiffre : aucune source (question Hugo 1) | 1 s est le signal d'interruption, le moment où le jeu affiche qu'il attend un joueur (ADR 0010, point 3 ; ADR 0014, point 1) |
-| S4 | G5, ping | sert de périmètre à S2 et S3 : 150 ms | pas de chiffre pour « trop de parties avec un lien au-dessus » (question Hugo 4) | « un avertissement si un joueur dépasse environ 150 ms » (Étude game feel, p. 3) ; « Alerte dans le lobby au-delà de 150 ms de ping » (GDD, p. 4). La mesure va dans ce sens : presque aucune attente à environ 133 ms de ping, 15 à 17 % à environ 233 ms |
-| S5 | G4 et G10, corrections visibles | personne ne dit « c'est du hasard » ni ne cite une téléportation | pas de chiffre : aucun lien connu entre pas rejoués par seconde et ressenti (question Hugo 1) | « Personne dans le groupe ne dit "c'est du hasard" après un Roi de la plateforme » (Étude game feel, p. 3, point 4). 58 à 290 pas rejoués/s mesurés : à comparer, pas à juger seuls |
+| S2 | G1, part d'attente, parties où tous les pings restent sous 150 ms | 1 % au plus sur chaque machine (environ 0,7 s sur une manche de 70 s) (Hugo, 20/12, réponse 23 : « 1 % d'attente ») | plus de 5 % sur une machine (environ 3,5 s par manche) (Hugo, 20/12 : « 5 % au maximum ») | Limites du critère 24 de la spec 006, qui fixe 1 % pour le profil « bon » et 5 % pour « moyen » ; **Hugo les a confirmées comme seuils de jugement.** Mesure : 0 % (« bon ») et 0,4 % (« moyen ») sur le bac à sable en mémoire, 15 à 17 % surestimés en « mauvais ». Manche de 70 s : spec 006, critère 7 |
+| S3 | G2 et G3, pause d'une seconde ou plus, hors départ réel, pings sous 150 ms | **au plus 1 accroc visible par manche** (Hugo, 20/12, réponse 23 ; remplace « aucune ») | plus de 1 accroc visible par manche (Hugo, 20/12) | 1 s est le signal d'interruption, le moment où le jeu affiche qu'il attend un joueur (ADR 0010, point 3 ; ADR 0014, point 1) |
+| S4 | G5, ping | **ping maximal de 150 ms** (Hugo, 20/12, réponse 23) : sert de périmètre à S2 et S3. **Un joueur à plus de 150 ms n'est pas compté pour juger le lag et il est seulement averti, jamais refusé** (Hugo, 20/12, réponse 25) | pas de chiffre pour « trop de parties avec un lien au-dessus » (reste ouvert) | « un avertissement si un joueur dépasse environ 150 ms » (Étude game feel, p. 3) ; « Alerte dans le lobby au-delà de 150 ms de ping » (GDD, p. 4). La mesure va dans ce sens : presque aucune attente à environ 133 ms de ping, 15 à 17 % à environ 233 ms |
+| S5 | G4 et G10, corrections visibles | personne ne dit « c'est du hasard » ni ne cite une téléportation ; **moins de 2 joueurs sur 8 citent du lag** (Hugo, 20/12, réponse 23) | **2 joueurs sur 8 ou plus citent du lag : ce n'est pas jouable** (Hugo, 20/12). Pas de chiffre pour les pas rejoués par seconde : aucun lien connu avec le ressenti | « Personne dans le groupe ne dit "c'est du hasard" après un Roi de la plateforme » (Étude game feel, p. 3, point 4). 58 à 290 pas rejoués/s mesurés : à comparer, pas à juger seuls |
 | S6 | Coût du pas (critère 28, à refaire sur le Roi) | médiane sous 2 ms | au-dessus de 2 ms | Limite du critère 28 (T5). Mesure : 11 µs sur le bac à sable, environ 180 fois sous la limite. Le calcul n'est pas un argument aujourd'hui |
 | S7 | G6, débit | 64 Kio/s au plus par machine | pas seul : valeur de surveillance | Limite (H) du critère 28. Mesure : 43 à 58 ko/s sans en-têtes. Avec 60 messages par seconde et par pair (spec 006), 420 en-têtes UDP/IPv4 par seconde ajoutent environ 12 ko/s (calcul, non mesuré) : « mauvais » passerait la limite. En-tête du relais Steam inconnu |
-| S8 | G8, partie arrêtée par un départ subi | aucune | pas de chiffre : c'est d'abord une question de design (questions Hugo 2 et 3) | Le GDD veut que la partie continue (p. 3). Toute partie coupée est un écart au GDD |
+| S8 | G8, partie arrêtée par un départ subi | aucune hors prototype (Hugo, 20/12, réponse 22 e : l'arrêt pour tous n'est toléré que dans le prototype ; réponse 24 : la manche continue avec le bot) | toute partie coupée après le prototype | Le GDD veut que la partie continue (p. 3). Toute partie coupée est un écart au GDD |
 | S9 | G9, lancement à 8 | chaque lancement se synchronise sous 30 s | pas de chiffre | 30 s : délai maximal (P) du critère 26 |
 
 **4. Lecture proposée.** La décision tient en deux questions. La seconde n'a pas besoin de la soirée.
 
 - **Le rollback à 8 est-il jouable ?** S2 à S5 et S9 : seule la soirée le dit.
-- **Finir la partie de tous quand un joueur part est-il acceptable ?** Le fait est connu depuis la tâche 6. La réponse est à Hugo (H10).
+- **Finir la partie de tous quand un joueur part est-il acceptable ?** Le fait est connu depuis la tâche 6. **Réponse de Hugo (20/12, réponse 22 e) : seulement dans le prototype.** La colonne « Fin pour tous acceptable » ne vaut donc que pour le prototype ; ensuite c'est « refusée » : bot, manche qui continue.
 
 | | Fin pour tous acceptable | Fin pour tous refusée |
 |---|---|---|
@@ -75,16 +77,17 @@ Les 8 relevés d'une même partie se lisent ensemble : une attente peut ne touch
 
 **5. Qui décide, et quand.**
 
-- Avant la soirée : Hugo et Tom relisent cet ADR, valident ou changent les seuils. Hugo est indisponible jusqu'au lundi 21 décembre 2026 (`CLAUDE.md`).
+- Avant la soirée : Hugo a validé les seuils le 20/12/2026 (réponses 23 et 25) ; Tom relit cet ADR. Hugo était indisponible jusqu'au lundi 21 décembre 2026 (`CLAUDE.md`) ; ses réponses sont arrivées avant.
 - Paliers : 2 PC, puis 3 ou 4 PC (critère 39). Leurs relevés donnent un premier signal, pas la décision.
 - Après la soirée à 8 (critère 40) : Hugo et Tom décident ensemble, sur les 8 relevés et les trois questions. La décision s'écrit dans `docs/decisions-jour.md` et dans cet ADR, qui passe alors à Accepté (on reste en rollback) ou est complété par l'ADR du plan B.
-- La soirée attend le Roi, dont les règles attendent Hugo. Voir la question Tom 3.
+- La soirée attend le Last Stand ; ses règles sont tranchées par Hugo depuis le 20/12 (spec 006). Voir la question Tom 3.
+- **Hôte du plan B (Hugo, 20/12, réponse 28)** : le rôle de l'hôte tourne à chaque manche, pour être « le plus équitable possible ». Cela retient l'option B de la question 6 ci-dessous.
 
 **6. Esquisse du plan B** (à préciser par son ADR ; aucun nom n'est fixé).
 
 *Ce qui change : `sb_net` seulement, et pour la classe C seulement.*
 
-- **Une étoile au lieu d'un maillage.** Une connexion par joueur, vers l'hôte : 7 liens au lieu de 28. L'hôte est l'un des joueurs. Aucun serveur : « le jeu ne peut pas payer de serveurs » (GDD, p. 28).
+- **Une étoile au lieu d'un maillage.** Une connexion par joueur, vers l'hôte : 7 liens au lieu de 28. L'hôte est l'un des joueurs et **change à chaque manche** (Hugo, 20/12, réponse 28) : l'étoile se refait entre deux manches, ce qui demande un protocole de changement d'hôte propre, à écrire dans l'ADR du plan B. Aucun serveur : « le jeu ne peut pas payer de serveurs » (GDD, p. 28).
 - **L'hôte fait autorité sur les entrées.** Chaque client envoie ses entrées à l'hôte. L'hôte fixe, pour chaque pas, l'entrée de chaque joueur, et diffuse cette suite. Il n'attend personne : une entrée qui n'est pas arrivée à temps est remplacée (dernière entrée tenue, sans appui inventé, comme `HeldPredictor`). Le joueur lent est corrigé chez lui ; les 7 autres ne s'arrêtent plus.
 - **Prédiction locale.** Chaque client joue son entrée tout de suite et prédit celles des autres, puis recharge et rejoue quand la suite de l'hôte le dément : le même enchaînement sauvegarde, chargement, avance qu'aujourd'hui (ADR 0007), sans les types de GGRS. « Le tireur voit sa touche tout de suite » (Étude game feel, p. 3) reste vrai.
 - **Un réglage de tolérance.** L'hôte accepte une entrée jusqu'à n pas en retard et rejoue lui-même (n grand : proche du rollback d'aujourd'hui, plus équitable) ou la date à son arrivée (n = 0 : plus simple, l'hôte est très avantagé). La valeur est à mesurer.
@@ -100,10 +103,10 @@ Les 8 relevés d'une même partie se lisent ensemble : une attente peut ne touch
 
 *Ce que le plan B coûte au jeu.*
 
-- **Équité.** L'hôte a zéro ping : ses entrées ne sont jamais remplacées, les autres le sont selon leur lien. « Un modèle à hôte est plus simple mais moins équitable » (GDD, p. 27), dans un jeu où « le skill décide » (p. 1) et qui n'a que le mode classé.
+- **Équité.** L'hôte a zéro ping : ses entrées ne sont jamais remplacées, les autres le sont selon leur lien. Hugo accepte cet avantage si l'hôte change à chaque manche (réponse 28), ce qui le répartit sur les manches mais ne le supprime pas dans une manche. « Un modèle à hôte est plus simple mais moins équitable » (GDD, p. 27), dans un jeu où « le skill décide » (p. 1) et qui n'a que le mode classé.
 - **L'hôte devient le point faible.** Son lien et sa machine comptent pour tous. Deux clients se voient à travers lui : deux trajets au lieu d'un, donc plus de corrections entre eux qu'en maillage.
-- **Départ de l'hôte.** Sans migration, il finit la partie de tous : un joueur sur 8 au lieu de n'importe lequel. Avec migration, les survivants doivent s'entendre sur le dernier pas confirmé : le problème d'accord de la tâche 6 revient, dans un protocole à nous, et seulement quand l'hôte part. Le GDD écrit, pour le lobby : « Si l'hôte quitte, un nouvel hôte prend le relais et l'ancien peut revenir » (p. 3).
-- **Un seul modèle réseau perdu.** Deux sessions à maintenir et à tester (comparatif, p. 2), et chaque jeu de classe C à essayer sur la seconde.
+- **Départ de l'hôte.** **Hugo (20/12, réponse 29) : terminer la manche suffit pour commencer ; la migration d'hôte n'est pas exigée dans la première version.** Sans migration, il finit la partie de tous : un joueur sur 8 au lieu de n'importe lequel (la manche suivante aurait de toute façon un nouvel hôte, réponse 28). Cela tient avec le principe de Hugo (réponse 22) seulement pour le prototype : à terme le bot reprend aussi le rôle de l'hôte. Avec migration, les survivants doivent s'entendre sur le dernier pas confirmé : le problème d'accord de la tâche 6 revient, dans un protocole à nous, et seulement quand l'hôte part. Le GDD écrit, pour le lobby : « Si l'hôte quitte, un nouvel hôte prend le relais et l'ancien peut revenir » (p. 3).
+- **Un seul modèle réseau perdu.** Deux sessions à maintenir et à tester (comparatif, p. 2), et chaque jeu de classe C à essayer sur la seconde. Hugo veut un plan B jeu par jeu (réponse 30) : deux modèles peuvent donc coexister dans la même classe C, et la soirée choisit le modèle par jeu.
 - **Du temps.** Le jalon 4 n'est pas « fini » tant que la session de l'hôte n'a pas passé sa propre soirée.
 
 ## Options intermédiaires
@@ -111,9 +114,9 @@ Les 8 relevés d'une même partie se lisent ensemble : une attente peut ne touch
 Aucune n'est écartée. Chacune dit ce qu'elle règle et ce qu'on perd.
 
 1. **Copie corrigée de GGRS pour la déconnexion** (`[patch.crates-io]`). Règle : la partie des autres continue. Ne règle pas : le plus lent arrête tout le monde, les 28 liens. Coût (expérience de la tâche 6) : plus que « quelques lignes » ; il faut garder plus d'états sauvegardés ou borner l'avance d'un survivant bloqué, et accepter le rejeu de pas déjà confirmés (`ConfirmedStepReplayed`). On perd une dépendance figée et non modifiée (ADR 0002) : une copie à maintenir, ses tests à écrire, une décision d'équipe.
-2. **Garder le rollback et accepter la fin de partie.** Rien à écrire : c'est l'état d'aujourd'hui. On perd la règle du GDD (p. 3), et n'importe quel joueur peut couper la partie des 7 autres, exprès ou non. Ce qui limite la perte : une manche du Roi dure 70 s au plus, et le lobby du jalon 6 pourrait relancer une session sans le joueur parti. La perte serait alors une manche, pas la soirée. Ce que vaut une manche coupée est une question de design (question Hugo 3).
+2. **Garder le rollback et accepter la fin de partie.** (Hugo, 20/12 : acceptable pour le prototype seulement, réponse 22 e ; c'est le rollback qu'il veut partout, réponse 27.) Rien à écrire : c'est l'état d'aujourd'hui. On perd la règle du GDD (p. 3), et n'importe quel joueur peut couper la partie des 7 autres, exprès ou non. Ce qui limite la perte : une manche du Roi dure 70 s au plus, et le lobby du jalon 6 pourrait relancer une session sans le joueur parti. La perte serait alors une manche, pas la soirée. Ce que vaut une manche coupée est une question de design (question Hugo 3).
 3. **Relais des entrées par un hôte sans autorité.** Les messages de GGRS passent par un joueur qui les retransmet tels quels : une connexion par joueur, 7 liens. Règle : les 28 sessions du relais Steam, et la coupure d'un seul lien entre deux joueurs. Ne règle pas : GGRS attend toujours le plus lent, et la déconnexion finit toujours la partie. On perd le trajet direct (deux trajets entre deux clients, donc plus de rollbacks), le départ de l'hôte coupe tout le monde, et l'hôte envoie environ 7 fois plus : 49 flux au lieu de 7, soit 300 à 400 ko/s (calcul d'après 43 à 58 ko/s pour 7 flux). C'est le coût d'une étoile sans son bénéfice principal.
-4. **Régler avant de basculer** : fenêtre de prédiction plus longue (moins d'attentes, rollbacks plus profonds, donc corrections plus visibles) ou délai d'entrée plus long (moins de corrections, commandes moins vives : l'Étude game feel fixe 2 images, p. 3). Peu de code. Ne règle pas la déconnexion. Ces réglages sont ceux du Sabre, repris pour le Roi (spec 006) : les changer est une question pour Hugo (question 9).
+4. **Régler avant de basculer** (Hugo, 20/12, réponse 31 : on essaie d'abord d'autres réglages de délai) : fenêtre de prédiction plus longue (moins d'attentes, rollbacks plus profonds, donc corrections plus visibles) ou délai d'entrée plus long (moins de corrections, commandes moins vives : l'Étude game feel fixe 2 images, p. 3). Peu de code. Ne règle pas la déconnexion. Ces réglages sont ceux du Sabre, repris pour le Last Stand (spec 006) : Hugo accepte de les changer avant le plan B (question 9, réponse 31).
 
 ## Alternatives écartées
 
@@ -127,9 +130,9 @@ Aucune n'est écartée. Chacune dit ce qu'elle règle et ce qu'on perd.
 
 - Facile : la soirée a une liste de choses à relever et une grille de lecture ; la décision peut se prendre en une séance. La question de la déconnexion peut être posée à Hugo sans attendre la soirée.
 - Facile : si la bascule est décidée, le périmètre est borné à `sb_net`, parce que le pont et la simulation ne connaissent pas GGRS.
-- Difficile : aucun seuil ne vaut tant que Hugo et Tom ne l'ont pas validé, et plusieurs lignes n'ont pas de chiffre. Les mesures viennent du bac à sable, en mémoire, d'une seule exécution.
+- Difficile : Hugo a validé les seuils le 20/12 mais Tom ne les a pas encore relus, et quelques lignes n'ont toujours pas de chiffre (S4, S5 pour les pas rejoués). Les mesures viennent du bac à sable, en mémoire, d'une seule exécution.
 - Difficile : le relevé ne porte pas tout (G7 à G10 à la main). Une soirée sans notes ne permet pas de décider.
-- À corriger ailleurs, hors de cet ADR : les critères 25 et 40 de la spec 006 disent encore que « les 7 autres continuent », ce que la décision de Tom du 19 décembre 2026 dément.
+- À corriger ailleurs, hors de cet ADR : les critères 25 et 40 de la spec 006 disaient « les 7 autres continuent », ce que la décision de Tom du 19 décembre 2026 démentait. Mis à jour le 20/12/2026 : le bot de Hugo (réponses 22 et 24) est la règle voulue, l'arrêt pour tous reste celui du prototype.
 - Si la bascule est décidée : un ADR de la session à hôte, qui complète les ADR 0010 et 0014 (Proposés). Les ADR 0001 et 0004 (Acceptés) parlent de rollback pour les jeux à 8 : ils ne sont pas modifiés ici ; le nouvel ADR dira ce qu'il remplace.
 - Risque accepté : écrire une esquisse qui ne servira peut-être pas.
 
@@ -138,15 +141,26 @@ Aucune n'est écartée. Chacune dit ce qu'elle règle et ce qu'on perd.
 Pour Hugo :
 
 1. (H13) Les seuils S2 (1 % et 5 % d'attente) et S3 (aucune pause d'une seconde) conviennent-ils ? Quels chiffres pour les cases vides : combien de pauses par manche, combien de joueurs sur 8 qui citent le lag ou une téléportation ?
+    **Réponse de Hugo (20/12)** : (réponse 23) les seuils proposés sont ok : 1 % d'attente, 5 % au maximum. Au plus 1 accroc visible par manche. Ping maximal de 150 ms. Si 2 joueurs sur 8 ou plus citent du lag, ce n'est pas jouable. Reporté dans S2 à S5.
 2. (H10) Finir la partie de tous quand un joueur part : acceptable pour un jeu de groupe, pour le prototype seulement, ou jamais ? Le GDD (p. 3) prévoit un bot, puis pause ou suite sans lui.
+    **Réponse de Hugo (20/12)** : (réponse 22) le bot reprend le stickman tout de suite ; vote de pause possible, 60 s au plus ; on n'attend pas un joueur déjà éliminé ; les points gagnés par le bot comptent pour le joueur parti (Hugo) ; arrêter la partie pour tout le monde n'est toléré que dans le prototype.
 3. Que vaut une manche coupée par un départ : annulée, rejouée, ou classée au dernier pas vérifié ? Que faire d'un joueur qui quitte pour annuler une manche qu'il perd ?
+    **Réponse de Hugo (20/12)** : (réponse 24) la manche continue avec le bot ; aucune pénalité pour celui qui quitte : « tu quittes tant pis » (Hugo). Ce n'est ni annulée, ni rejouée, ni classée au dernier pas vérifié.
+    **Réponse de Hugo (20/12, 2e série, n° 26)** : s'il reste moins de 2 humains, la manche s'arrête et le dernier humain gagne ; les autres sont classés dans l'ordre de sortie (choix B). Cela complète la réponse 24 : le bot ne tient pas la partie seul. Écrit dans la spec 006 (critère 25, tâche 25).
 4. Un joueur au-dessus de 150 ms compte-t-il dans le jugement « sans lag gênant » ? Est-il seulement averti (Étude game feel, p. 3), ou peut-il être refusé ?
+    **Réponse de Hugo (20/12)** : (réponse 25) un joueur à plus de 150 ms n'est pas compté pour juger le lag, et il est seulement averti (pas refusé).
 5. Quand un joueur lague, que préfère le jeu : tout le monde attend (rollback), ou lui seul est corrigé (plan B) ?
+    **Réponse de Hugo (20/12)** : (réponse 27) A partout (rollback). Le plan B n'est utilisé que là où A ne tient pas.
 6. L'avantage de l'hôte (zéro ping) est-il acceptable en mode classé ? À quelles conditions : hôte tiré avec la graine, hôte qui change à chaque manche, hôte au meilleur ping ?
+    **Réponse de Hugo (20/12)** : (réponse 28) le rôle de l'hôte tourne à chaque manche, pour être « le plus équitable possible » (option B).
 7. Départ de l'hôte : la fin de la manche est-elle acceptable dans une première version du plan B, ou la migration (GDD, p. 3) est-elle exigée d'entrée ?
+    **Réponse de Hugo (20/12)** : (réponse 29) terminer la manche suffit pour commencer (option A).
 8. La bascule vaut-elle pour toute la classe C d'un coup, ou jeu par jeu ? Le GDD (p. 27) dit que Golf et Pétanque tolèrent plus de latence et que Mini-foot est le cas le plus dur.
+    **Réponse de Hugo (20/12)** : (réponse 30) le plan B s'applique jeu par jeu (option B).
 9. Peut-on changer les réglages du groupe (2 images de délai, 8 de prédiction) avant de basculer, ou sont-ils fixés comme au Sabre ?
+    **Réponse de Hugo (20/12)** : (réponse 31) on essaie d'abord d'autres réglages de délai (option A).
 10. Les trois questions de la soirée suffisent-elles, en comptant ce que les joueurs disent d'eux-mêmes, ou ajoute-t-on une question directe sur le lag ?
+    **Réponse de Hugo (20/12)** : (réponse 32) on ajoute la question « as-tu senti du lag ? ».
 
 Pour Tom :
 
@@ -154,9 +168,9 @@ Pour Tom :
 2. (T5) Les limites de 2 ms, de 64 Kio/s et les trois profils restent-ils ? Le débit se juge-t-il avec ou sans en-têtes ?
 3. Fait-on une soirée « réseau seul » sur le bac à sable à 8, sans attendre le Roi ? Elle donnerait G1 à G9, pas les trois questions.
 4. Ajoute-t-on au relevé l'état final de la session, sa durée, le nombre de pauses et le temps de synchronisation, ou les note-t-on à la main ?
-5. Les critères 25 et 40 de la spec 006 sont à réécrire après la décision sur la déconnexion : par qui, avant la soirée ?
+5. Les critères 25 et 40 de la spec 006 sont à réécrire après la décision sur la déconnexion : par qui, avant la soirée ? (Hugo a décidé le 20/12 : bot, réponses 22 et 24 ; les critères portent une note en ce sens, la réécriture complète suit la spec du bot, tâche 25.)
 6. Ouvre-t-on l'étude d'une copie corrigée de GGRS (version figée, ADR 0002) ? Fortress Rollback, cité dans `docs/recherches-2026-12.md`, n'a pas été évalué sur ce point.
-7. Si la bascule est décidée : migration d'hôte dans la première version ou non ? Quelle tolérance côté hôte (entrée datée à l'arrivée, ou acceptée n pas en retard) ?
+7. Si la bascule est décidée : migration d'hôte dans la première version ou non (Hugo, 20/12, réponse 29 : non, terminer la manche suffit ; l'hôte change à chaque manche, réponse 28) ? Quelle tolérance côté hôte (entrée datée à l'arrivée, ou acceptée n pas en retard) ?
 8. Le test FPS de l'ADR 0004 (« en rollback à 8 ») attend-il cette décision ?
 9. Le relais Steam limite-t-il le débit ou le nombre de sessions par joueur ? Non vérifié.
 10. Le conducteur de test surestime le profil « mauvais » : le corrige-t-on avant la soirée, pour avoir un point de comparaison ?

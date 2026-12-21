@@ -193,13 +193,19 @@ fn dash_directions_look_different_from_each_other_and_from_other_poses() {
             skeleton(&Anim {
                 dash_forward,
                 dash_vertical,
+                // Pendant le dash (9 pas) ; le dernier pas est le freinage, commun aux directions.
+                age: 3,
                 ..anim(Pose::Dash)
             })
         })
         .collect();
     for (i, d) in dashes.iter().enumerate() {
         for other in &dashes[i + 1..] {
-            assert!(max_gap(d, other) >= 4.0);
+            assert!(
+                max_gap(d, other) >= 4.0,
+                "dash {i}: gap {}",
+                max_gap(d, other)
+            );
         }
         for pose in ALL_POSES.into_iter().filter(|&q| q != Pose::Dash) {
             assert!(
@@ -539,8 +545,10 @@ fn double_jump_knees_are_against_the_chest() {
     // Critère 35, « en boule » : les genoux sont au-dessus des hanches et au-dessous des
     // épaules, le tout dans la boîte.
     for right in [true, false] {
+        // Dès la première image (spec 011, critère 6) : la boule n'attend pas.
         let sk = skeleton(&Anim {
             right,
+            age: 0,
             ..anim(Pose::DoubleJump)
         });
         assert!(sk.body_inside_box(HEIGHT));
@@ -638,4 +646,72 @@ fn slide_pose_kept_in_the_air_is_drawn_on_the_feet() {
         game.advance(&[down_right(false)]);
     }
     assert!(air_steps > 30, "{air_steps} steps in the air");
+}
+
+#[test]
+fn wall_dust_is_only_during_the_wall_slide_and_has_three_puffs_at_most() {
+    for pose in [Pose::Idle, Pose::Run, Pose::WallJump, Pose::Fall] {
+        assert!(wall_dust(&anim(pose), 0.0).is_empty(), "{pose:?}");
+    }
+    for age in [0, 1, 8, 20, 90] {
+        let puffs = wall_dust(
+            &Anim {
+                age,
+                ..anim(Pose::WallSlide)
+            },
+            0.5,
+        );
+        assert!(
+            puffs.len() <= WALL_DUST_PUFFS,
+            "{} puffs at {age}",
+            puffs.len()
+        );
+        assert!(!puffs.is_empty());
+    }
+}
+
+#[test]
+fn wall_dust_comes_from_the_wall_side_and_is_a_pure_function_of_the_age() {
+    let slide = |right, age| Anim {
+        right,
+        age,
+        ..anim(Pose::WallSlide)
+    };
+    // Dès le premier pas il y a de la poussière, du côté du mur, et à gauche c'est le miroir.
+    let (r, l) = (
+        wall_dust(&slide(true, 0), 0.0),
+        wall_dust(&slide(false, 0), 0.0),
+    );
+    assert_eq!(r.len(), l.len());
+    for ((a, ra), (b, rb)) in r.iter().zip(&l) {
+        assert!(a.x > 0.0 && (a.x + b.x).abs() < 1e-9 && a.y == b.y && ra == rb);
+    }
+    // Rien ne se souvient d'un appel à l'autre : après des âges croissants puis un âge plus
+    // ancien, le résultat d'un âge est celui de son premier appel.
+    let first: Vec<_> = (0..60u32)
+        .map(|age| wall_dust(&slide(true, age), 0.25))
+        .collect();
+    for age in [59u32, 3, 30, 3, 0, 44] {
+        assert_eq!(
+            wall_dust(&slide(true, age), 0.25),
+            first[age as usize],
+            "age {age}"
+        );
+    }
+}
+
+#[test]
+fn wall_slide_hand_is_flat_on_the_wall_and_the_arm_stays_within_six_px() {
+    for right in [true, false] {
+        let sk = skeleton(&Anim {
+            right,
+            ..anim(Pose::WallSlide)
+        });
+        let side = if right { 1.0 } else { -1.0 };
+        let hand = sk.arms[1][2];
+        assert!(hand.x * side >= BOX_WIDTH / 2.0 - 0.5, "hand at {hand:?}");
+        for q in sk.arms.iter().flatten() {
+            assert!(q.x.abs() <= BOX_WIDTH / 2.0 + 6.0, "arm point {q:?}");
+        }
+    }
 }
