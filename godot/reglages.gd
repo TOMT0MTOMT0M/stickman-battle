@@ -310,6 +310,21 @@ func resolution_options() -> Array[Vector2i]:
 	return out
 
 
+## La taille réellement donnée à la fenêtre et montrée par l'écran des options : celle du joueur
+## si elle tient à l'écran, sinon la plus grande proposée qui ne la dépasse pas. Le choix du
+## joueur reste dans le fichier.
+func effective_resolution() -> Vector2i:
+	var wanted: Vector2i = _values[&"resolution"]
+	var options := resolution_options()
+	if options.has(wanted):
+		return wanted
+	var best := options[0]
+	for size in options:
+		if size.x <= wanted.x and size.y <= wanted.y:
+			best = size
+	return best
+
+
 func _screen_room() -> Vector2i:
 	if screen_size_override != Vector2i.ZERO:
 		return screen_size_override
@@ -370,8 +385,7 @@ func _apply_window() -> void:
 		return
 	if window.mode != Window.MODE_WINDOWED:
 		window.mode = Window.MODE_WINDOWED
-	var size: Vector2i = _values[&"resolution"]
-	window.size = size
+	window.size = effective_resolution()
 	_fit_window()
 
 
@@ -387,8 +401,9 @@ func _fit_window() -> void:
 	if measured != Vector2i.ZERO:
 		decoration = measured
 	var usable := DisplayServer.screen_get_usable_rect(window.current_screen)
-	var size: Vector2i = _values[&"resolution"]
+	var size := effective_resolution()
 	window.size = Vector2i(mini(size.x, usable.size.x - decoration.x), mini(size.y, usable.size.y - decoration.y))
 	var outer := window.size + decoration
-	# La barre est au-dessus de la zone de jeu : la fenêtre « utile » commence après elle.
-	window.position = usable.position + (usable.size - outer) / 2 + Vector2i(decoration.x / 2, decoration.y)
+	# `position` est le coin de la zone de jeu : la barre et la bordure sont au-dessus et à gauche.
+	var frame := window.position - window.get_position_with_decorations()
+	window.position = usable.position + (usable.size - outer) / 2 + frame

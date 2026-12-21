@@ -534,4 +534,10 @@ Choix que la spec ne tranche pas (H) :
 9. **(H) Menu de partie** : OPTIONS entre REPRENDRE et QUITTER (l'entrée s'appelle encore « RETOUR AU MENU » dans le code provisoire). La partie en ligne continue pendant ce temps (rien n'est mis en pause).
 10. **(H) Textes** : noms de rubriques et de réglages sans marque (ils viennent de Hugo) ; OUI, NON, SANS LIMITE, RÉINITIALISER, CHANGER et les sous-titres sont marqués PROVISOIRE. Barre d'aide : nouvelle action « CHANGER » (Gauche/Droite, ou la croix).
 
-Non vérifié par un lancement de Godot (Tom jouait sur le PC) : voir le rapport de la tâche.
+Constats du premier lancement réel (Godot 4.7.2, écran 1920 x 1080) :
+
+- **F11 ne quittait pas le plein écran** (défaut d'avant cette tâche) : Godot reprenait une fenêtre de 1920 x 1080, qui couvre tout l'écran et que Windows garde en plein écran. `project.godot` donne maintenant 1280 x 720 à la fenêtre hors plein écran (`window_width_override`).
+- **Taille enregistrée trop grande** (1920 x 1080 sur cet écran) : la ligne et la fenêtre prennent la plus grande taille proposée qui tient ; le choix reste dans le fichier.
+- **F11 sur l'écran titre** ouvrait le menu principal au lieu de basculer : F11 n'est plus « n'importe quelle touche ».
+- **Options par-dessus une partie** : les plateformes claires traversaient le texte ; les options posent le voile du menu de partie.
+- **(H)** `--windowed` seul ne sort pas du plein écran avec `window/size/mode=3` : constaté, non traité.

@@ -34,6 +34,7 @@ func _ready() -> void:
 		$List.add_child(row)
 		rows[StringName(key)] = row
 	super()
+	_veil_over_game()
 	if _settings != null:
 		_settings.changed.connect(func(_key): refresh())
 	refresh()
@@ -73,7 +74,8 @@ func refresh() -> void:
 			&"fullscreen", &"vsync", &"show_fps", &"show_ping":
 				row.show_value(tr(&"OPT_ON") if value else tr(&"OPT_OFF"))
 			&"resolution":
-				row.show_value("%d x %d" % [value.x, value.y])
+				var shown: Vector2i = _settings.effective_resolution()
+				row.show_value("%d x %d" % [shown.x, shown.y])
 				# Only a window has a size: greyed (and unchanged) in full screen.
 				row.greyed = _settings.get_value(&"fullscreen")
 			&"fps_limit":
@@ -83,6 +85,9 @@ func refresh() -> void:
 ## The value that follows `key` in `direction`, from what the setting holds now.
 func next_value(key: StringName, direction: int) -> Variant:
 	var value = _settings.get_value(key)
+	if key == &"resolution":
+		# From the size the row shows.
+		value = _settings.effective_resolution()
 	match key:
 		&"volume_master", &"volume_music", &"volume_effects", &"volume_announcer":
 			return clampi(value + direction * _settings.VOLUME_STEP, 0, 100)
@@ -92,22 +97,14 @@ func next_value(key: StringName, direction: int) -> Variant:
 			return _loop(_settings.FPS_LIMITS, value, direction)
 		&"resolution":
 			if _settings.get_value(&"fullscreen"):
-				return value
+				return _settings.get_value(key)
 			return _loop(_settings.resolution_options(), value, direction)
 	return value
 
 
-## The element after (or before) `current` in `list`, looping. A `current` that is not in the list
-## (a window size saved on a bigger screen) starts from the nearest smaller element.
+## The element after (or before) `current` in `list`, looping (`current` is in the list).
 static func _loop(list: Array, current, direction: int) -> Variant:
-	var index := list.find(current)
-	if index < 0:
-		index = 0
-		for i in list.size():
-			if list[i] is Vector2i and list[i].x <= current.x and list[i].y <= current.y:
-				index = i
-		return list[index]
-	return list[posmod(index + direction, list.size())]
+	return list[posmod(maxi(list.find(current), 0) + direction, list.size())]
 
 
 func _on_stepped(direction: int, key: StringName) -> void:

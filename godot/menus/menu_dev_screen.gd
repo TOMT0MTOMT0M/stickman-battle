@@ -61,6 +61,20 @@ func _style_button(button: Button, bold: Font) -> void:
 	button.mouse_entered.connect(func(): if can_focus(button): button.grab_focus())
 
 
+## Over a running game, the same veil as the in-game menu, behind everything: without it the
+## game's light platforms cross the text. Nothing is added when there is no game.
+func _veil_over_game() -> void:
+	if menu == null or menu.get("game") == null:
+		return
+	var veil := ColorRect.new()
+	veil.name = "Veil"
+	veil.color = MenuTheme.VEIL
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(veil)
+	move_child(veil, 0)
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
 ## Shows a bridge message as is (not translated, not rewritten); an empty text hides the line.
 func _show_message(text: String) -> void:
 	MenuText.show_raw($Message, text)

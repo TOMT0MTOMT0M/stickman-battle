@@ -136,6 +136,20 @@ func _bounds_and_files() -> void:
 	_check(settings.get_value(&"volume_effects") == 55 and not settings.get_value(&"vsync") and settings.get_value(&"show_fps"), "the good values stay")
 	_check(settings.get_value(&"fullscreen") == true and settings.get_value(&"resolution") == Vector2i(1920, 1080)
 			and settings.get_value(&"fps_limit") == 0, "the other bad values go back to the default")
+	# What the game itself writes is accepted back, every setting away from its default.
+	var chosen := {&"volume_master": 0, &"volume_music": 10, &"volume_effects": 50, &"volume_announcer": 90,
+			&"fullscreen": false, &"resolution": Vector2i(1280, 720), &"vsync": false, &"fps_limit": 240,
+			&"show_fps": true, &"show_ping": false}
+	_check(chosen.size() == settings.FIELDS.size(), "every setting is in the round trip")
+	settings.reset_values()
+	for key in chosen:
+		settings.set_value(key, chosen[key])
+	var written := FileAccess.get_file_as_string(TEST_PATH)
+	_check(settings.looks_valid(written), "ConfigFile.save writes what looks_valid accepts: %s" % written)
+	settings.reset_values()
+	settings.load_file()
+	for key in chosen:
+		_check(settings.get_value(key) == chosen[key], "%s written by the game is read back (%s)" % [key, settings.get_value(key)])
 	# No file at all.
 	DirAccess.remove_absolute(TEST_PATH)
 	settings.load_file()
@@ -173,6 +187,10 @@ func _launch_arguments_and_resolutions() -> void:
 	_check(list.has(Vector2i(1280, 720)) and not list.has(Vector2i(1366, 768)) and not list.has(Vector2i(1280, 800)),
 			"a title bar of 40 px: 1280 x 720 fits on 1366 x 768, 1366 x 768 itself does not")
 	settings.decoration = Vector2i.ZERO
+	# A saved size that does not fit: the row and the window take the largest one that does.
+	settings.screen_size_override = Vector2i(1366, 768)
+	_check(settings.get_value(&"resolution") == Vector2i(1920, 1080) and settings.effective_resolution() == Vector2i(1366, 768),
+			"a saved size that is too big falls back to the largest that fits (%s)" % settings.effective_resolution())
 	settings.screen_size_override = Vector2i(800, 600)
 	_check(not settings.resolution_options().is_empty(), "a tiny screen still gets a list")
 	settings.screen_size_override = Vector2i.ZERO
@@ -330,6 +348,7 @@ func _f11_agrees() -> void:
 	var menu := await _open_menu()
 	var before: bool = settings.get_value(&"fullscreen")
 	await _key(KEY_F11)
+	_check(menu.stack().ids() == [&"title"], "F11 is not the title screen's \"any key\"")
 	_check(settings.get_value(&"fullscreen") == not before, "F11 changes the fullscreen option")
 	_check(FileAccess.file_exists(TEST_PATH), "F11 saved the option")
 	settings.load_file()
@@ -359,6 +378,7 @@ func _pages_with_three_devices() -> void:
 	await _key(KEY_ENTER)
 	_check(stack.ids() == [&"title", &"main_menu", &"options"], "OPTIONS opens the options (no more coming soon): %s" % [stack.ids()])
 	var hub: Control = stack.top()
+	_check(hub.get_node_or_null("Veil") == null, "no veil without a game")
 	_check(_focus() == hub.get_node("List/Sound"), "the first rubrique has the focus")
 	# Down, Down: Image, Reset; the edge of the list follows MenuStack.WRAP_FOCUS (true: it wraps).
 	await _key(KEY_DOWN)
@@ -528,6 +548,7 @@ func _from_the_in_game_menu() -> void:
 	var steps_before: int = menu.sim.recorded_steps()
 	await _key(KEY_ENTER)
 	_check(stack.ids() == [&"in_game", &"options"], "OPTIONS opens over the in-game menu: %s" % [stack.ids()])
+	_check(stack.top().get_node_or_null("Veil") != null, "over a game the options have the veil")
 	for i in 5:
 		await process_frame
 		OS.delay_msec(20)
@@ -539,6 +560,7 @@ func _from_the_in_game_menu() -> void:
 	await _key(KEY_RIGHT)
 	await _key(KEY_ENTER)
 	_check(stack.ids() == [&"in_game", &"options", &"options_sound"], "Enter opens the sound page over the game: %s" % [stack.ids()])
+	_check(stack.top().get_node_or_null("Veil") != null, "and so has the sound page")
 	for code in [KEY_LEFT, KEY_RIGHT, KEY_SPACE, KEY_D, KEY_DOWN, KEY_UP]:
 		await _key(code)
 	for button in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_A, JOY_BUTTON_DPAD_DOWN]:

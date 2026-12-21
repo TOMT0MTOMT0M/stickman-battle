@@ -2,7 +2,7 @@ extends "res://menus/menu_screen.gd"
 ## Title screen (mock-up 09, spec 008 task 15): the logo and "press any key". Any new key press,
 ## gamepad button or mouse click opens the main menu, once. A key held since before the screen
 ## opened sends only echoes, which are ignored. Back (ui_cancel) does nothing here and does not
-## count as "any key" either.
+## count as "any key" either, nor does F11 (it is the full screen key, handled by MenuRoot).
 
 const MenuTheme := preload("res://menus/menu_theme.gd")
 
@@ -27,7 +27,7 @@ func _input(event: InputEvent) -> void:
 
 static func _is_fresh_press(event: InputEvent) -> bool:
 	if event is InputEventKey:
-		return event.pressed and not event.echo
+		return event.pressed and not event.echo and event.physical_keycode != KEY_F11
 	if event is InputEventMouseButton:
 		# The wheel is sent as a pressed mouse button: scrolling is not a press.
 		return event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]

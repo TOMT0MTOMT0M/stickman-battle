@@ -14,6 +14,11 @@ window/size/viewport_width=1920
 window/size/viewport_height=1080
 ; Plein écran fenêtré au lancement (3 = Window.MODE_FULLSCREEN). F11 dans main.gd repasse en fenêtre.
 window/size/mode=3
+; Taille de la fenêtre quand on quitte le plein écran. Sans elle, Godot reprend 1920 x 1080 : sur
+; un écran 1080p la « fenêtre » couvre tout l'écran et Windows la garde en plein écran (F11 ne
+; faisait rien).
+window/size/window_width_override=1280
+window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
