@@ -32,7 +32,9 @@ pub fn record(arena: ArenaId, seed: u64) -> Recording {
         ArenaId::TestArena => arena_tour(&mut pilot),
         ArenaId::TestTrack => track_tour(&mut pilot),
         // The reference replay tours the two test arenas only (spec 002).
-        ArenaId::Sabre => unreachable!("no reference tour in the arena of the sabre"),
+        ArenaId::Sabre | ArenaId::LastStand => {
+            unreachable!("no reference tour in the arena of a game")
+        }
     }
     pilot.recording
 }

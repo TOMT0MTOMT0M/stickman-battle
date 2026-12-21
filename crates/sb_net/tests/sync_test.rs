@@ -368,7 +368,9 @@ fn the_drawn_inputs_reach_the_poses_of_the_kit() {
             let expected: Vec<u8> = match arena {
                 ArenaId::TestArena => (0..=10).collect(),
                 ArenaId::TestTrack => (0..=7).collect(),
-                ArenaId::Sabre => unreachable!("only the two test arenas are drawn here"),
+                ArenaId::Sabre | ArenaId::LastStand => {
+                    unreachable!("only the two test arenas are drawn here")
+                }
             };
             let reached: Vec<u8> = poses_reached(arena, players).into_iter().collect();
             assert_eq!(reached, expected, "{arena:?}, {players} players");
