@@ -340,6 +340,7 @@ impl Host {
             status: &status,
             disconnected: &disconnected,
             confirmed_steps: online.recording().map_or(0, Recording::step_count),
+            unplayed: online.unplayed(),
         };
         Some(crate::report::render(&info, online.counters().as_ref()))
     }

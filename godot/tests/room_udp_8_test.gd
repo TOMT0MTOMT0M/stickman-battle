@@ -253,6 +253,8 @@ func _check_reports(hosts: Array[SimDisplay]) -> void:
 		_check(values.get("players", "") == "8", "host %d: 8 players" % slot)
 		_check(values.get("local_slot", "") == str(slot), "host %d: local slot" % slot)
 		_check(int(values.get("confirmed_steps", "0")) >= TARGET_STEPS, "host %d: confirmed steps" % slot)
+		for name in ["skipped_steps", "dropped_steps"]:
+			_check(values.get(name, "").is_valid_int(), "host %d: %s is counted" % [slot, name])
 		_check(int(values.get("new_steps", "0")) >= TARGET_STEPS, "host %d: new steps" % slot)
 		_check(peers_seen.size() == PLAYERS - 1, "host %d: 7 peers (%d)" % [slot, peers_seen.size()])
 		_check(not peers_seen.has("peer%d.sent" % slot), "host %d: not its own slot among the peers" % slot)
