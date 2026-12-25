@@ -23,7 +23,7 @@ Avant de rendre le lot, dans tous les cas où du Rust change : `cargo fmt --all`
 
 ## Ce qu'on ne fait pas pour un lot
 
-- Relancer toute la suite en `--release`, le test long à 8 joueurs ou la mesure du coût de rollback « pour être sûr » : la CI le fait au passage quotidien. En local, une fois par demi-journée au plus, par `dir-qualite`.
+- Relancer toute la suite en `--release`, le test long à 8 joueurs ou la mesure du coût de rollback « pour être sûr » : la CI le fait au passage quotidien. En local, `dir-qualite` lance les tests en version optimisée à chaque paquet intégré à la branche du jour (environ deux minutes).
 - Rejouer la preuve d'un autre lot.
 - Affaiblir un test pour qu'il passe, ou modifier la CI pour faire passer un lot.
 
