@@ -587,15 +587,19 @@ msgstr "PULSA UN BOTÓN"
 
 #. PROVISOIRE
 msgid "CTL_WAIT"
-msgstr "Nueva tecla para %s. Para cancelar: %s o %s, o espera 5 segundos."
+msgstr "Nueva tecla para %s. Para cancelar: %s, o espera 5 segundos."
 
 #. PROVISOIRE
 msgid "CTL_WAIT_GAMEPAD"
-msgstr "Nuevo botón para %s. Para cancelar: %s o %s, o espera 5 segundos."
+msgstr "Nuevo botón para %s. Para cancelar: %s, o espera 5 segundos."
 
 #. PROVISOIRE
 msgid "CTL_WAIT_PAUSE"
-msgstr "Nueva tecla para %s. Tecla de origen: %s o %s. Para cancelar: espera 5 segundos."
+msgstr "Nueva tecla para %s. Tecla de origen: %s. Para cancelar: espera 5 segundos."
+
+#. PROVISOIRE
+msgid "CTL_WAIT_PAUSE_GAMEPAD"
+msgstr "Nuevo botón para %s. Botón de origen: %s. Para cancelar: espera 5 segundos."
 
 #. PROVISOIRE
 msgid "CTL_SWAPPED"

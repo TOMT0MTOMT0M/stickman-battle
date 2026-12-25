@@ -12,6 +12,7 @@ const MenuTheme := preload("res://menus/menu_theme.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 const Launch := preload("res://launch.gd")
 const InputSource := preload("res://menus/input_source.gd")
+const MenuVeil := preload("res://menus/menu_veil.gd")
 
 const SIZE_TITLE := 72
 const SIZE_SUB := 28
@@ -66,13 +67,11 @@ func _style_button(button: Button, bold: Font) -> void:
 func _veil_over_game() -> void:
 	if menu == null or menu.get("game") == null:
 		return
-	var veil := ColorRect.new()
+	var veil := MenuVeil.new()
 	veil.name = "Veil"
 	veil.color = MenuTheme.VEIL
-	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(veil)
 	move_child(veil, 0)
-	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
 ## Shows a bridge message as is (not translated, not rewritten); an empty text hides the line.

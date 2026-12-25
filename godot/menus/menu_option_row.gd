@@ -5,8 +5,8 @@ extends Button
 ## and reports: `stepped` and `picked` are answered by the page, which writes the setting.
 ##
 ## Colours of the theme only (no danger red-orange, no objective yellow): the value is dim, white
-## on the focused row, grey when the row is greyed (it still takes the focus, so the walk of the
-## page does not change when a value changes).
+## on the focused row. A greyed row stays dim even when focused and has no triangles (it still takes
+## the focus, so the walk of the page does not change when a value changes).
 
 const MenuTheme := preload("res://menus/menu_theme.gd")
 
@@ -33,7 +33,7 @@ var value_label := ""
 ## 0.0 to 1.0, for a slider.
 var fraction := 0.0
 var _dragging := false
-## Greyed: the value is drawn in the disabled colour and changes are ignored.
+## Greyed: the value stays dim, without triangles, and changes are ignored.
 var greyed := false:
 	set(value):
 		greyed = value
@@ -55,9 +55,7 @@ func show_value(label: String, new_fraction := 0.0) -> void:
 
 
 func _color() -> Color:
-	if greyed:
-		return MenuTheme.DISABLED
-	return MenuTheme.SELECTED if has_focus() else MenuTheme.TEXT_DIM
+	return MenuTheme.SELECTED if has_focus() and not greyed else MenuTheme.TEXT_DIM
 
 
 func _draw() -> void:
