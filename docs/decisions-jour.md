@@ -852,20 +852,88 @@ ADR 0023 (spec 007, tâche 7), accepté par le producteur à la place de Tom le 
 
 À confirmer par Hugo à son retour, début janvier 2027 : les lignes (P). Le coin de pique d'abord : après la tâche 11, le changer monte `SIM_VERSION` et refait les replays figés ; dès qu'il existe des records (tâche 17), il les efface aussi.
 
-## 25 décembre 2026 : langue des menus (spec 008, tâche 17, critère 39), choix provisoires (P)
+## 25 décembre 2026 : spec 013 et ADR 0021 complétés (éliminé encore connecté), en autonomie
 
-Textes anglais et espagnols dans `godot/menus/text/`, tous marqués PROVISOIRE (validation de Hugo et relecture humaine) :
+Docs seulement : rien n'est codé, rien n'a été lancé par l'architecte (statut de la spec et de l'ADR plus bas). Les règles ajoutées viennent d'une lecture de GGRS 0.13.0 et de l'essai de la tâche 1 ; les tâches 1b et 1c les essaient avant le code.
 
-| Point | Choix provisoire | Alternative |
-|---|---|---|
-| Valider le drapeau (P) | Passe à la langue suivante : français, anglais, espagnol, puis retour | Une petite liste des trois langues |
-| Sans choix du joueur (P) | Français tant que la détection par Steam n'est pas branchée ; la fonction `MenuText.language_for` est prête (langue connue gardée, autre langue : anglais) | L'anglais dans un build sans Steam, le (P) de la spec |
-| Drapeau de l'anglais (P) | Royaume-Uni | États-Unis |
-| HUD et messages du pont (P) | Restent en français pour l'instant | Les traduire dans le lot qui touche au pont |
-| Couleurs des drapeaux (P) | Vraies couleurs, rouge et jaune compris (drapeau espagnol) : un drapeau n'est ni un danger ni un objectif, et il n'est que sur le menu principal. Espagne sans les armoiries | Drapeaux aux couleurs atténuées, ou le code de la langue (FR, EN, ES) |
-| Atteindre le drapeau (P) | Droite depuis une entrée ; gauche ou bas ramène à l'entrée quittée ; haut et droite ne bougent pas. La liste des cinq entrées boucle sans lui ; Tab l'atteint, après OPTIONS | Haut depuis la première entrée, ce qui casserait la boucle |
-| Aspect du drapeau (P) | 96 × 64 au repos, sans atténuation (le jaune espagnol atténué tirait sur l'orange du danger) ; 120 × 80 quand il est sélectionné, avec le nom de la langue à gauche et, à gauche du nom, la barre épaisse des boutons (pas de contour blanc : il veut dire « c'est toi ») | Nom toujours affiché |
-| RÉINITIALISER et la langue (P) | Les boutons de réinitialisation des options et des touches ne changent pas la langue | RÉINITIALISER revient au français |
-| Message à l'écran au changement (P) | Seuls OPTIONS et TOUCHES effacent leur ligne de message | La réécrire dans la nouvelle langue |
-| Carte de fin de partie (H) | Remontée de 10 px : elle dépassait d'1 px en bas de la fenêtre, dans les trois langues | Réduire sa hauteur |
-| Annonceur sans choix enregistré (P) | Il parle maintenant français, même sur un PC réglé dans une autre langue | Suivre la langue du système tant que la détection par Steam n'est pas branchée |
+Une seconde passe, le même jour, a corrigé le texte après relecture et trié les questions. Les deux PDF de Hugo ont été lus : fiches p. 6 et 7, GDD p. 3, 4, 20 et 26.
+
+**Statut.** Spec 013 validée et ADR 0021 accepté par le producteur à la place de Tom (25/12/2026), à relire par Hugo à son retour. Tom a délégué cette validation et confirmé la délégation le même jour (relayé par le producteur) ; il n'a pas relu lui-même. Règles « à prouver » : tâches 1b et 1c d'abord.
+
+**Pris par le producteur (P), à confirmer par Hugo à son retour** (spec 013, même titre ; 25/12/2026). Hugo est absent jusqu'au début de janvier 2027. Chaque choix tient dans une fonction ou une constante à part (tâches 9, 11, 16).
+
+| n° | Sujet | Choix (P) | Alternative |
+| --- | --- | --- | --- |
+| 2 | « Moins de 2 humains » : qui compte | Les joueurs connectés, éliminés compris | Seulement ceux encore en jeu : la manche s'arrête dès qu'il reste un seul humain en jeu |
+| 3 | Le dernier humain était déjà éliminé | Il gagne quand même (réponse n° 26 à la lettre), si le dernier départ est un `Leave` (n° 10) | Il garde sa place d'éliminé |
+| 4 | Ordre de sortie des autres | Ceux encore en jeu (bot, ou joueur qui vient de partir) d'abord, le dernier parti devant ; puis les éliminés, le dernier éliminé devant | Le seul ordre des éliminations |
+| 8 | Un seul lien coupé : qui sort | Entre deux joueurs en jeu, le plus grand emplacement. Entre un joueur en jeu et un éliminé, l'éliminé cède | Une règle tirée du jeu (le moins bien placé), au risque que les deux sortent ; ou la seule règle des emplacements, où un joueur en jeu peut devenir un bot à cause d'un spectateur |
+| 10 | Le dernier départ (écart avec la réponse n° 26 de Hugo) | Quand on passe de 2 humains à 1, seul ce dernier départ établi compte. Par `Leave` : le joueur restant gagne. Par silence, sans avoir quitté : « Connexion perdue », sans vainqueur ni classement. Raison : on ne peut pas savoir lequel des deux est en panne | La victoire au joueur restant dans les deux cas |
+| 13 | Le dernier autre humain est un éliminé qui perd le spectacle sans l'avoir voulu | La manche s'arrête et le joueur restant gagne | La manche va à son terme contre les bots |
+
+Effet du n° 13 sur les deux spectateurs du n° 12 : un bot, un joueur en jeu, deux éliminés qui regardent, et le lien entre les deux éliminés tombe. Les deux sortent, le joueur en jeu reste seul humain, sa manche s'arrête et il gagne, pour un lien qui ne le concernait pas. Seule l'option (b) du n° 12 l'évite.
+
+Ce que coûte l'écart du n° 10 : si le dernier adversaire plante vraiment, le joueur restant n'a pas de victoire. Une manche qui finit pendant ce silence est retenue, puis jetée (spec 013, critère 16 ter).
+
+**Pris en provisoire, à corriger par Hugo** (spec 013, même titre ; détails à régler en jouant).
+
+| n° | Sujet | Choix (P) | Alternative |
+| --- | --- | --- | --- |
+| 5 | Niveau du bot | Il revient sur la plateforme et donne des coups normaux ; il ne charge pas et ne pare pas | Un bot qui pare et charge : des points donnés à un absent |
+| 6 | Marque et texte du remplacement | Marque « BOT » près du nom ; « J3 est parti, un bot le remplace » | Un autre texte, ou une autre marque |
+| 11 | Texte de l'éliminé qui perd le spectacle | Le même que pour le joueur exclu (tâche 17) | Un texte à part, qui dit que la partie continue sans lui |
+
+**Questions ouvertes pour Hugo, aucune réponse prise** (spec 013, « Change les règles ou le ressenti »). Aucune ne bloque une tâche.
+
+| n° | Question | Ce que fait le code en attendant |
+| --- | --- | --- |
+| 1 | Combien de temps attend-on un joueur muet avant de le remplacer pour de bon : 3 s (gel de 3 à 4,5 s pour tous, puis remplacement définitif) ou 10 s. Hugo a dit « tout de suite » (n° 22) | 3 s, valeur de travail, une constante |
+| 7 | Retour du joueur : la fiche p. 7 (bot jusqu'à la fin du jeu) ou le GDD p. 3 (pause jusqu'à son retour) ; et au jeu suivant | La spec est écrite sans retour : écart avec le GDD |
+| 12 | Deux éliminés dont le lien mutuel tombe : les deux perdent le spectacle, ou seul le plus grand emplacement (seuil de plus, abandon à 115) | Les deux sortent : c'est ce que donnent les règles sans rien ajouter |
+| 14 | L'éliminé qui a perdu le spectacle, aux manches suivantes : un bot à sa place, ou il reprend sa place | Rien : l'enchaînement des manches est au jalon 6 |
+
+La question 9 est retirée : la fiche p. 7 (« jusqu'à la fin du jeu ») et le GDD p. 20 (3 manches) y répondent.
+
+**Tranché par le producteur à la place de Tom (25/12/2026)** (spec 013, n° 1, 4 et 10), avec l'alternative écartée :
+
+| n° | Tranché | Alternative écartée |
+| --- | --- | --- |
+| 1 | Le mécanisme réseau en bloc : oui (messages de GGRS fabriqués, canal de groupe, `bot_input` et `is_active` au contrat `MiniGame`) | Une copie corrigée de GGRS : dépendance à maintenir, essais à refaire |
+| 4 | Partition en deux moitiés : oui dans le prototype, à revoir avant tout classement en ligne | Exiger une majorité : une coupure à 4 contre 4 arrête tout le monde |
+| 10 | Un éliminé qui regarde tient 1,67 s, un joueur en jeu 3 s : oui | Renvoyer nous-mêmes nos entrées au-delà des 128 de GGRS : une tâche d'essai et une tâche de code |
+
+Le reste est sous « Pris, réversible » dans la spec, et repris ci-dessous.
+
+**Choix techniques (P), pris et réversibles**
+
+| Sujet | Choix (P) | Alternative |
+| --- | --- | --- |
+| Statut de l'éliminé abandonné | Il entre dans `G` comme un joueur muet ; personne n'attend plus son rapport ; il reçoit `Excluded` | Abandon local : deux listes de survivants, éliminé à moitié servi |
+| Éliminé servi par une partie des machines (A) | Garde de file : sa machine finit avec une erreur nommée si un message porterait l'écart au-delà de 112 images (panique de GGRS à 127) | Laisser le pont attraper la panique : erreur sans nom |
+| Lien coupé avec un éliminé (B) | Celui qui doit céder attend avant d'accuser : 30 images entre joueurs en jeu, 60 pour un éliminé face à un joueur en jeu. Deux éliminés s'abandonnent l'un l'autre à 100, avant cet arbitrage | Tous accusent au même moment : accusations croisées, les deux sortent |
+| Départ juste après l'élimination (C) | Un rapport ne porte que des entrées réellement reçues, gardées à part de ce que GGRS a reçu | Rapports tirés de GGRS, comme dans l'essai : arrêt à tort |
+| Rafale de pertes à sens unique (D) | Accusé répété toutes les 8 images sans accusé parti | Abandon dès 16 images sans accusé : spectacle coupé à la moindre gigue |
+| Retard d'un éliminé, pour le rattrapage | Plus petite dernière image reçue d'une vraie machine en jeu, moins l'image courante. S'il n'en reste aucune : la plus grande image vue chez un autre survivant | Aucun rattrapage dans le second cas : les éliminés ne finissent pas au même moment |
+| Abandon et fin de manche | Départ établi : un joueur ne sort du compte des humains qu'à son `Leave`, ou après un silence complet de 3 s. L'abandon à 100 ne finit donc aucune manche | Accusés fabriqués sans `G` jusqu'au délai de silence : un état de plus, rapport attendu 1,3 s de plus |
+| Avant la tâche 11 | Moins de 2 humains : arrêt nommé, sans vainqueur ni classement. Il reste utile : les tâches 7b à 10 sont fusionnées avant la 11, qui le remplace | Rien : la session continue seule |
+| Sens unique entre un éliminé et un joueur en jeu, jeu figé par un autre départ | Accepté : l'éliminé qui n'entend plus le joueur en jeu l'accuse à 3 s + 1 s, et le joueur en jeu sort | Le second détecteur de la ligne suivante |
+| Coupure à sens unique | Celui qu'on n'entend plus sort, même au plus petit emplacement | Un second détecteur, pour que le plus grand emplacement cède toujours |
+| Lien coupé avant toute confirmation de l'élimination | Accepté : le joueur en jeu peut devenir un bot, l'éliminé reste | Un tiers refuse l'accusation : `G` ne grandit plus par simple union |
+| Garde de file sans abandon | Deux pauses de 70 pas rapprochées dépassent 112 : même fin nommée | Aucune : sans la garde, GGRS panique |
+| Filtre de `QualityReply` | Sorti de la spec 013, vers la spec 014 (décision du producteur) | Le garder dans la tâche 8 : la panique attendrait le bot |
+| Décodeur borné | Tâche 3a, à part, avant la tranche verticale 3b | Dans 3b : plus d'une demi-journée |
+| `is_active` de Last Stand | `over_at == 0 && eliminated_at == 0` : faux pour tous dès la fin de la manche. La session distingue « éliminé confirmé » et « manche finie » par `ranking()` ; le classement sorti est acquis. Accepté : un vainqueur figé plus de 1,67 s avant d'avoir confirmé la fin finit exclu | `is_active` vrai après la fin pour ceux encore en jeu : un vainqueur parti fige 3 s une scène finie |
+| Résultat retenu à la fin d'une manche | Jusqu'à l'accusé d'un autre humain sur nos entrées du pas de fin | Jusqu'à un simple message reçu : deux vainqueurs quand un seul sens est coupé |
+| Deux départs établis au même passage, dont un silence | Le silence compte : « Connexion perdue » | Le `Leave` compte : une victoire donnée dans le doute |
+| Enveloppes de jeu (tâche 2) | `Game` (`sb_replay`) et `Logged` (tests de `sb_net`) transmettent `bot_input` et `is_active` | Aucune : sinon elles prennent les valeurs par défaut sans erreur |
+| Découpage | Tâches 1b, 1c (essai seulement), 3a, 7b et 10b ajoutées ; 3b dépend de 3a ; 4 et 5 dépendent de 3b ; 9 et 10 dépendent de 7b ; 9 dépend de 10 ; 11 dépend de 10 | Tout coder dans les tâches 3b, 7 et 10 : plus d'une demi-journée |
+
+**Relu dans le code, sans rien lancer**
+
+- GGRS 0.13.0 : 128 entrées sans accusé avant déconnexion (`PENDING_OUTPUT_SIZE`), 128 entrées en file avant un `assert!` (`INPUT_QUEUE_LENGTH`), 16 images de référence au décodage (`2 * max_prediction`).
+- `QualityReply` avec un `pong` nul ou vieux de plus de 19,9 heures : d'après le code, `ping * fps` déborde un `i32` chez celui qui la reçoit, et le dépôt compile avec `overflow-checks = true`. Cette lecture n'a rien exécuté. Depuis, `dir-reseau` a montré la panique en duel, en debug et en release (`protocol.rs:303`), et confirmé la borne de 19,9 h en debug (71 582 790 ms) : c'est leur mesure. Le filtre est sorti de la spec 013, vers la spec 014.
+- GGRS 0.13.0, `p2p_session.rs` : `set_last_confirmed_frame` passe avant `advance_frame`. L'image `c` relue après l'appel peut donc valoir 1 de plus que celle dont GGRS s'est servi.
+- Essai de la tâche 1 : les deux pauses de 70 pas sont à 70 passages d'écart (`a_late_spectator_catches_up`). Rapprochées à 10, le retard passerait 127 : à essayer en tâche 1b.
+- CI : l'essai `injection_experiment.rs` tourne en debug et en release, sous Windows et Linux ; aucun cas n'est `#[ignore]` ; en debug, à 8 joueurs, un cas sur trois des séries longues.
+
+**Textes dépassés corrigés** : « Rien n'est codé » (la tâche 1 est fusionnée, PR 140 dans la PR 143) et « la CI n'a pas encore tourné » (verte sur la PR 143 et sur `main`).

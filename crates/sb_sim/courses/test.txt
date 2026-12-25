@@ -1,0 +1,18 @@
+# Exemple pour l'ADR 0022. Pas un parcours de Hugo.
+course 1
+id 255
+name Exemple
+frame 0 0 2400 897
+bounds 0 -600 2400 897
+start 120 781
+solid 0 781 800 797
+solid 800 881 960 897
+spikes 800 857 960 881 up
+solid 960 781 1500 797
+solid 1100 693 1260 709
+solid 1440 489 1700 505
+solid 1640 781 2400 797
+gate 700 -600 897
+gate 1300 -600 897
+gate 1800 -600 897
+finish 2300 -600 897
