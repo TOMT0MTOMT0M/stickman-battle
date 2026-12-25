@@ -7,7 +7,7 @@
 # Checkpoints: "sum <step> <state> <digest>", every 10 steps and after the last one:
 #   checksum of the state after <step>, FNV-1a 64 of the checksums of each step since the
 #   previous line (little-endian bytes), <step> included.
-sim_version 9
+sim_version 10
 arena TestArena
 players 1
 seed 12

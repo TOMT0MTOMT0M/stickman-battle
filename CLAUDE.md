@@ -41,9 +41,10 @@ GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier
 ## Façon de travailler
 
 - Toute tâche part d'une spec dans `docs/specs/`. S'il n'y en a pas : `/spec`.
-- Une branche et une PR par tâche. Jamais de commit direct sur `main`.
-- Une PR qui touche aux règles d'un jeu ou au réseau est relue par l'autre membre de l'équipe.
-- Jusqu'au début de janvier 2027 (date de retour à confirmer par Tom), Hugo n'est pas disponible : Tom est le seul relecteur. Chaque PR fusionnée sans Hugo est ajoutée à `docs/a-relire-hugo.md` au moment de la fusion, une ligne par PR.
+- Une tâche = un lot = une branche locale, dans un arbre fourni par l'application ; les nouveaux lots partent du bout de la branche du jour. Dans la journée : aucun push, aucune PR, aucune attente de la CI GitHub ; la preuve d'un lot se fait en local (décision de Tom du 25 décembre 2026, détail : `docs/studio/README.md`, règle 10).
+- GitHub une fois par 24 heures : un push de la branche du jour (`jour/AAAA-MM-JJ`), une PR vers `main`, une CI, fusion si elle est verte sur Windows et Linux. Jamais de commit direct sur `main`, jamais de push forcé.
+- Un lot qui touche aux règles d'un jeu ou au réseau est relu par l'autre membre de l'équipe.
+- Jusqu'au début de janvier 2027 (date de retour à confirmer par Tom), Hugo n'est pas disponible : Tom est le seul relecteur. Chaque lot intégré sans Hugo est ajouté à `docs/a-relire-hugo.md` au passage quotidien, sur la branche du jour, une ligne par lot.
 - La version de Godot et celle de chaque crate sont figées : ne jamais les monter sans accord de l'équipe.
 - Les jalons du prototype sont dans docs/gdd/Equipe outils et jalons.pdf. On passe au suivant quand le précédent est « fini ».
 - Toute décision technique durable : un ADR via `/adr`.
@@ -53,7 +54,7 @@ GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier
 ## Studio (plusieurs chantiers de front)
 
 - Pour une longue session à plusieurs chantiers : un producteur et jusqu'à quatre directions (`dir-regles`, `dir-reseau`, `dir-ecran`, `dir-qualite`). Charte : `docs/studio/README.md`. Ouverture : `/studio`, depuis une session ouverte dans `T:\stick`.
-- Le studio ne change aucune règle ci-dessus : spec validée par Tom, une branche et une PR par tâche, relecture. Le producteur fusionne les PR vertes et relues (décision de Tom du 25 décembre 2026) ; fusionner n'est pas valider une spec ou un ADR.
+- Le studio ne change aucune règle ci-dessus : spec validée par Tom, une branche locale par tâche, relecture. Le producteur fait intégrer à la branche du jour les lots relus et prouvés, et fait le passage quotidien par GitHub (décision de Tom du 25 décembre 2026) ; intégrer ou fusionner n'est pas valider une spec ou un ADR.
 - Une direction dirige et ne code pas ; elle ne change jamais la branche de l'arbre principal. Ses tableaux de travail sont dans `.studio/` (hors de git).
 - Skills du studio : `/fin-de-lot`, `/preuve`, `/cloture`, `/retours-de-jeu`, `/eclaireur`. Agents en plus : `juge` (ce qui se voit ou s'entend), `eclaireur` (une question, pas de code).
 - Fini veut dire aussi : branché dans le jeu, et ce qui n'a pas été joué à la main est dit.
