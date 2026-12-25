@@ -71,7 +71,7 @@ func _draw() -> void:
 				HORIZONTAL_ALIGNMENT_LEFT, right - track.end.x - 24.0, VALUE_SIZE, color)
 		return
 	# A choice: the value between two small triangles ("Left" and "Right" change it).
-	var arrows := not greyed and kind != KIND_BINDING
+	var arrows := has_arrows()
 	var middle := size.y / 2.0
 	var text_left := right - VALUE_WIDTH + 40.0
 	var text_width := VALUE_WIDTH - 80.0
@@ -85,6 +85,11 @@ func _draw() -> void:
 		var right_x := text_left + text_width + 20.0
 		draw_colored_polygon(PackedVector2Array([Vector2(right_x, middle - half), Vector2(right_x, middle + half),
 				Vector2(right_x + half, middle)]), color)
+
+
+## True if the triangles of a choice are drawn: not on a key binding nor on a greyed row.
+func has_arrows() -> bool:
+	return kind == KIND_CHOICE and not greyed
 
 
 ## The bar of a slider, in the coordinates of the row.

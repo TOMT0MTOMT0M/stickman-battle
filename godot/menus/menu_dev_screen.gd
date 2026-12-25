@@ -63,13 +63,14 @@ func _style_button(button: Button, bold: Font) -> void:
 
 
 ## Over a running game, the same veil as the in-game menu, behind everything: without it the
-## game's light platforms cross the text. Nothing is added when there is no game.
-func _veil_over_game() -> void:
+## game's light platforms cross the text. `color` is darker on the pages whose labels need it.
+## Nothing is added when there is no game.
+func _veil_over_game(color := MenuTheme.VEIL) -> void:
 	if menu == null or menu.get("game") == null:
 		return
 	var veil := MenuVeil.new()
 	veil.name = "Veil"
-	veil.color = MenuTheme.VEIL
+	veil.color = color
 	add_child(veil)
 	move_child(veil, 0)
 

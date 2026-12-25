@@ -34,7 +34,7 @@ func _ready() -> void:
 		$List.add_child(row)
 		rows[StringName(key)] = row
 	super()
-	_veil_over_game()
+	_veil_over_game(MenuTheme.VEIL_DENSE)
 	if _settings != null:
 		_settings.changed.connect(func(_key): refresh())
 	refresh()

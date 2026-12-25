@@ -6,7 +6,11 @@ extends ColorRect
 ## The veil is a child of its screen: its offsets are what is missing between the screen's rectangle
 ## and the window. They are computed again when the screen moves (a slide, menu_transitions.gd), so
 ## the veil never moves on screen, and when the window changes size. In a 16:9 window and with the
-## screen at its place they are all zero.
+## screen at its place they are all zero. Along an axis where the window is larger than the zone,
+## the veil also overflows the window by one unit on each side: an odd size puts the zone on half a
+## unit, and rounding must not leave a column of the game.
+
+const BLEED := 1.0
 
 
 func _ready() -> void:
@@ -26,7 +30,9 @@ func fit() -> void:
 	var screen := get_parent() as Control
 	var window := get_viewport_rect()
 	var zone := screen.get_global_rect()
-	offset_left = window.position.x - zone.position.x
-	offset_top = window.position.y - zone.position.y
-	offset_right = window.end.x - zone.end.x
-	offset_bottom = window.end.y - zone.end.y
+	var bleed := Vector2(0.0 if is_equal_approx(window.size.x, zone.size.x) else BLEED,
+			0.0 if is_equal_approx(window.size.y, zone.size.y) else BLEED)
+	offset_left = window.position.x - zone.position.x - bleed.x
+	offset_top = window.position.y - zone.position.y - bleed.y
+	offset_right = window.end.x - zone.end.x + bleed.x
+	offset_bottom = window.end.y - zone.end.y + bleed.y

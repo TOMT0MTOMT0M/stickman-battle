@@ -12,7 +12,7 @@ extends "res://menus/menu_dev_screen.gd"
 
 func _ready() -> void:
 	super()
-	_veil_over_game()
+	_veil_over_game(MenuTheme.VEIL_DENSE)
 	_sound.pressed.connect(func(): menu.push(&"options_sound"))
 	_image.pressed.connect(func(): menu.push(&"options_image"))
 	_controls.pressed.connect(func(): menu.push(&"options_controls"))

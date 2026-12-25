@@ -52,12 +52,9 @@ func _ready() -> void:
 	$List.add_child(reset)
 	rows[&"reset"] = reset
 	super()
-	_veil_over_game()
-	var veil := get_node_or_null(^"Veil") as ColorRect
-	if veil != null:
-		# Full: the list is too dense to be read over the platforms. The in-game menu and the other
-		# pages keep showing the game.
-		veil.color = MenuTheme.BACKGROUND
+	# Full: the list is too dense to be read over the platforms. The in-game menu and the other
+	# pages keep showing the game.
+	_veil_over_game(MenuTheme.BACKGROUND)
 	_capture = KeyCapture.new()
 	_capture.name = "KeyCapture"
 	# The last child of the menu root: it sees every event first (see key_capture.gd).

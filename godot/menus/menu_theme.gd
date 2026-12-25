@@ -26,7 +26,7 @@ const SELECTED := Color("#FFFFFF")
 # The veil of the in-game menu over the game: the background colour, translucent (dark enough to
 # read the entries, light enough to see the game).
 const VEIL := Color(BACKGROUND, 0.78)
-# Darker, for a page dense with text (the controls page): the platforms crossed the dim text.
+# Darker, for the options pages over a game (OPTIONS, sound, image): the platforms crossed the labels.
 const VEIL_DENSE := Color(BACKGROUND, 0.93)
 ## The fade into a game (spec 008, criterion 45): plain black, no colour with a meaning.
 const FADE := Color(0.0, 0.0, 0.0)
