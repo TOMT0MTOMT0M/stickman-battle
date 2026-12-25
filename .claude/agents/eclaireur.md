@@ -37,3 +37,5 @@ Une note courte dans `.studio/eclaireur/<sujet>.md`, et la même chose en répon
 4. **Ce que tu ferais à la place de la direction**, en une ligne, et le piège à éviter.
 
 Si tu ne trouves pas, dis-le et dis où tu as cherché. « Je ne sais pas, voici ce qui est exclu » vaut mieux qu'une piste inventée.
+
+En session de studio, avant toute compilation, suite de tests ou export : prends une place avec `mkdir T:/stick/.studio/verrou-lourd` (sinon `verrou-lourd-2`, jamais celle-ci si `T:/stick/.studio/TOM-JOUE` existe, et alors aucune fenêtre de jeu ni son). Les deux prises : réessaie toutes les 30 à 60 s sans rien compiler. Écris `qui.txt` dedans (direction, branche, heure) et rends la place (`rm -r`) dès la fin, même en cas d'échec.

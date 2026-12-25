@@ -10,7 +10,7 @@ Chaque message reçu par une session lui fait relire tout son contexte. La règl
 ## 1. Le lot est-il fini ?
 
 1. **Conforme à sa tâche** : les critères de réussite visés par la tâche sont couverts par un test, les cas limites aussi. La preuve du lot a tourné dans l'arbre de l'agent (`/preuve`), et son verdict est dit avec le lot.
-2. **Relu** : `reviewer` contre la spec. Règles d'un jeu, rollback ou réseau : relecture à trois, ou relecture unique Sonnet si la session est en mode économe. Les points retenus sont corrigés ; ceux qu'on écarte sont dits avec le lot, avec la raison.
+2. **Relu** : `reviewer` contre la spec. Une seule relecture Sonnet par lot ; à trois seulement si le lot change les règles d'un jeu ou le cœur du réseau (session GGRS, rollback, format des paquets). Les points retenus sont corrigés ; ceux qu'on écarte sont dits avec le lot, avec la raison.
 3. **Branché dans le jeu** : on y arrive par le menu ou par un argument de lancement dit avec le lot. Si le branchement est chez une autre direction : écris-lui le point exact (fichier, fonction) dans son tableau, et marque le lot « pas branché » dans le tien.
 4. **Vu ou entendu**, pour ce qui se voit ou s'entend : capture regardée par toi, `juge` passé si c'est un gros lot visible.
 5. **Documenté sur la même branche** : spec mise à jour si le lot s'en écarte, fiche si une règle a bougé (jamais `docs/gdd/`), `.studio/choix-p/<branche>.md` (hors de git) pour tout choix pris sans source, avec son alternative, `SIM_VERSION` et replay de référence si une règle change.
@@ -30,7 +30,7 @@ Chaque message reçu par une session lui fait relire tout son contexte. La règl
 
 ## 4. Une ligne au producteur
 
-`Lot <quoi> : branche <b>, commit <sha>, spec <n> tâche <n>, prouvé en local : <commandes>, relu : <qui>, branché : <oui/non>, joué : <oui/non>`
+`Lot <quoi> : branche <b>, commit <sha>, spec <n> tâche <n>, prouvé en local : <commandes>, pas lancé : <quoi>, relu : <qui>, branché : <oui/non>, joué : <oui/non>`
 
 Rien d'autre. Pas d'accusé de réception, pas de récit. Blocage : une ligne qui dit ce qui bloque et ce que tu proposes.
 
@@ -40,4 +40,4 @@ Supprime l'arbre de l'agent (`git worktree remove <chemin>`, `--force` seulement
 
 ## Contexte à 70 %, ou fin de chantier
 
-Plus rien qui tourne, tableau à jour, correctifs hors branche rangés et notés dans le tableau, puis une ligne « à vider » au producteur. Tu repartiras du tableau, mémoire vide.
+Plus rien qui tourne, tableau à jour, correctifs hors branche rangés et notés dans le tableau, puis « prêt pour la remise à zéro » au producteur. Même chose après un changement de méthode et à chaque point d'étape (charte, « Méthode depuis le 25 décembre 2026 au soir »). Tu repartiras de « Reprise à neuf », mémoire vide.
