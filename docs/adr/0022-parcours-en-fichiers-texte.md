@@ -6,7 +6,7 @@
 
 ## Contexte
 
-Le jalon 5 demande 3 parcours de Flow (spec 007, critères 20 à 28 et 32 à 34). Hugo les décrit d'ici le 31/12/2026, avec des schémas. La tâche 9 (analyseur) et la tâche 13 (transcription) ont besoin d'un format fixé avant. Déjà tranché, non rouvert ici : 3 fichiers texte dans le dépôt, compilés dans le jeu et couverts par `SIM_VERSION` (Tom, T5) ; blocs et piques immobiles seulement ; arrivée en ligne verticale ; 3 à 5 points de passage ; limites de mort écrites dans le parcours ; un parcours peut dépasser un écran en hauteur ; l'analyseur refuse un fichier faux en donnant la ligne ; jeu numéro 3 ; un classement par `SIM_VERSION` et par état du parcours (T7).
+Le jalon 5 demande 3 parcours de Flow (spec 007, critères 20 à 28 et 32 à 34). Les 3 descriptions de Hugo, avec des schémas, étaient prévues pour le 31/12/2026. Hugo est absent jusqu'au début de janvier 2027 : cette date n'est plus sûre, elles viendront à son retour, sans nouvelle date promise. La tâche 9 (analyseur) et la tâche 13 (transcription) ont besoin d'un format fixé avant. Déjà tranché, non rouvert ici : 3 fichiers texte dans le dépôt, compilés dans le jeu et couverts par `SIM_VERSION` (Tom, T5) ; blocs et piques immobiles seulement ; arrivée en ligne verticale ; 3 à 5 points de passage ; limites de mort écrites dans le parcours ; un parcours peut dépasser un écran en hauteur ; l'analyseur refuse un fichier faux en donnant la ligne ; jeu numéro 3 ; un classement par `SIM_VERSION` et par état du parcours (T7).
 
 Contraintes lues dans le code : `sb_sim` est `no_std` avec `alloc`, sans flottant ni `HashMap`, et `unsafe_code` y est interdit (`Cargo.toml`). Une arène est une constante `&'static Arena` et l'état n'en garde que le numéro (ADR 0006, section 4). `Rect` a un minimum inclus et un maximum exclu, et deux boîtes bord à bord ne se chevauchent pas (`geom.rs`). Le replay de référence (`crates/sb_sim/tests/reference_replay/arena.txt`) est le précédent pour un format texte : un mot puis des champs, `#` en début de ligne pour un commentaire.
 
@@ -40,6 +40,7 @@ Fichiers : `crates/sb_sim/courses/test.txt` d'abord (parcours de test, `id 255`)
 - **Points de passage** : l'analyseur en accepte de 0 à 5 (les essais de la tâche 9 n'en ont pas besoin). Un test de contenu exige 3 à 5 pour les parcours de Hugo.
 - **Caméra** : le fichier ne donne que `frame`. Le suivi, vertical compris, reste dans Godot (tâche 15).
 - **Version du format** : elle monte quand un mot s'ajoute ou change de sens (dangers mobiles, point de passage horizontal).
+- **Checkpoints de la course à plusieurs** (fiche, p. 3) : ils ne sont pas dans le format 1, car la spec 007 les renvoie à une spec à part. Un `gate` ne sert qu'à l'écart avec le record.
 
 Exemple complet. **Exemple, pas un parcours de Hugo.** Un sol, une fosse de 160 px avec des piques au fond, une dalle basse à passer en glissade, puis un vide de 140 px sous un plafond où s'accrocher.
 
@@ -139,7 +140,7 @@ Hors de l'analyseur, dans le script de build, sans numéro de ligne : fichier il
 
 - **Hors du fichier de géométrie, hors de l'empreinte, hors de `sb_sim`.** Régler une médaille ne change ni une somme, ni une empreinte, ni `SIM_VERSION` : aucun record n'est touché.
 - **Une table Rust dans `sb_replay`**, à côté de `verify_replay` : par parcours, le temps du créateur en millisecondes, avec la `SIM_VERSION` et l'empreinte sur lesquelles il a été couru. Les trois médailles se calculent en entiers depuis ce temps (+10 %, +25 %, +50 %, au centième vers le haut : Hugo, réponse 42 et série 2, n° 31).
-- Une ligne de la table ne vaut que pour sa version et son empreinte. Après un réglage, le parcours n'a plus de temps du créateur tant que Hugo ou Tom n'a pas recouru. La CI ne bloque pas en attendant. Proposition (P), question ouverte de la spec 007 : ce temps vient d'un replay rangé dans le dépôt, et un test contrôle que la table dit le temps vérifié de ce replay.
+- Une ligne de la table ne vaut que pour sa version et son empreinte. Après un réglage, le parcours n'a plus de temps du créateur tant que Hugo ou Tom n'a pas recouru. Ce que le jeu montre alors est une question pour Hugo. La CI ne bloque pas en attendant. Proposition (P), question ouverte de la spec 007 : ce temps vient d'un replay rangé dans le dépôt, et un test contrôle que la table dit le temps vérifié de ce replay.
 
 ## Alternatives écartées
 
@@ -191,22 +192,28 @@ Repères utiles. « Calculé » : refait à la main sur les formules de `movemen
 | Double saut pris au sommet, 540 px/s | calculé : 621 px tapé (69 pas, 1,15 s), 648 px tenu (72 pas, 1,2 s) | sauts de 1 131 puis 1 012 px/s |
 | Saut mural | calculé : 172 px de haut, 80 px d'écart imposé pendant 8 pas (0,13 s) | 1 050 px/s vers le haut, 600 vers l'extérieur |
 | Passage bas | entre 48 et 96 px de haut : glissade obligatoire (72 px dans l'arène de test) | `arena.rs` |
-| Épaisseur d'un bloc | 16 px dans les arènes, choix provisoire, à confirmer par Hugo | `arena.rs` |
+| Épaisseur d'un bloc | 16 px dans les arènes ; pris en provisoire (P) quand le schéma ne la dit pas | `arena.rs` |
 | Longueur à la course simple | 10 800 px en 20 s, 16 200 en 30 s, 24 300 en 45 s | 540 px/s × durée |
 | Série de bunnyhops, saut de glissade, délai de grâce | à mesurer | |
 
 ## Questions
 
-**Pour Tom**
+**Pour Tom** (difficile à défaire, ou change ce que vit le joueur)
 1. Un script de build dans `sb_sim` : d'accord ? Recommandation : oui. Repli : fichier généré commité.
-2. `SIM_VERSION` monte à chaque retouche d'un parcours (T5 à la lettre). Cela remet à zéro les 3 parcours, périme aussi tous les replays du bac à sable, du Sabre et de Last Stand, et demande tout le réenregistrement de l'ADR 0002 (replay de référence, parties longues figées, replays figés de `sb_replay`). Recommandation : garder au prototype, regrouper les retouches en une montée, revoir avant les 8 parcours de la sortie.
-3. Limites (H) : 100 000 px, 1 000 blocs, 1 000 zones de piques, 4 096 lignes, 200 octets par ligne, nom de 40 caractères. Recommandation : les prendre, resserrer après mesure.
-4. Table des temps du créateur dans `sb_replay` : d'accord ? Recommandation : oui.
-5. Le parcours de test reste-t-il dans le binaire après l'arrivée des 3 parcours ? Recommandation : oui, absent du choix du joueur : les replays figés des tâches 10 à 12 en dépendent.
+2. `SIM_VERSION` monte à chaque retouche d'un parcours (T5 à la lettre). Cela remet à zéro les records des 3 parcours, périme aussi tous les replays du bac à sable, du Sabre et de Last Stand, et demande tout le réenregistrement de l'ADR 0002 (replay de référence, parties longues figées, replays figés de `sb_replay`). Recommandation : garder au prototype, regrouper les retouches en une montée, revoir avant les 8 parcours de la sortie.
 
-**Pour Hugo**
-1. L'arrivée et les points de passage vont-ils de tout en haut à tout en bas, ou ont-ils un haut et un bas ? Un segment plus court laisse passer au-dessus sans compter : le chrono ne s'arrête pas. Recommandation : de tout en haut à tout en bas, sauf si le parcours repasse au-dessus de sa propre ligne. Et un point de passage dans une montée reste-t-il une ligne verticale ? Recommandation : oui au prototype.
-2. La zone mortelle est-elle tout le rectangle des piques, ou plus petite que le dessin ? Recommandation : tout le rectangle, à juger en jouant.
-3. « Ajustés après les tests » : règle-t-on chaque médaille à la main, les pourcentages, ou seulement le temps du créateur ? Recommandation : seulement le temps du créateur.
-4. Après un réglage du parcours, que montre-t-on tant que le créateur n'a pas recouru ? Recommandation : aucune médaille.
-5. La durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la route rapide ? Sans recommandation : c'est son choix.
+**Pris, réversible** (Tom peut les changer sans rien casser)
+- Limites (H) : 100 000 px, 1 000 blocs, 1 000 zones de piques, 5 points de passage, 4 096 lignes, 200 octets par ligne, nom de 40 caractères. À resserrer après mesure.
+- Table des temps du créateur dans `sb_replay`, remplie depuis un replay rangé dans le dépôt (le point (P) de la spec 007).
+- Le parcours de test (`id 255`) reste dans le binaire après l'arrivée des 3 parcours, absent du choix du joueur : les replays figés des tâches 10 à 12 en dépendent.
+
+**Pris en provisoire (P), à corriger par Hugo** (détails à régler en jouant ; chacun est dans `docs/decisions-jour.md`)
+- L'arrivée et les points de passage vont du haut au bas des limites de mort. Autre choix : un haut et un bas donnés par Hugo ; on peut alors passer au-dessus sans arrêter le chrono.
+- Un point de passage dans une montée reste une ligne verticale. Autre choix : une ligne horizontale, donc un mot nouveau et le format numéro 2.
+- La zone mortelle est tout le rectangle des piques. Autre choix : une zone plus petite que le dessin.
+- Un bloc sans épaisseur cotée sur le schéma fait 16 px, comme dans les arènes. Autre choix : la valeur que Hugo donne.
+
+**Pour Hugo** (change les règles ou le ressenti : aucune réponse n'est prise à sa place)
+1. « Ajustés après les tests » : règle-t-on chaque médaille à la main, les pourcentages, ou seulement le temps du créateur ? Recommandation : seulement le temps du créateur. Bloque la tâche 16 (forme de la table des médailles), pas les tâches 9 à 15.
+2. Après un réglage du parcours, que montre-t-on tant que le créateur n'a pas recouru ? Recommandation : aucune médaille. Bloque la tâche 16 seulement.
+3. La durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la route rapide ? Sans recommandation : c'est son choix. Ne bloque aucun code ; il faut la réponse avant de fixer la longueur des 3 parcours (tâche 13).
