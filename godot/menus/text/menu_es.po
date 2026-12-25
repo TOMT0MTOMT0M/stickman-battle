@@ -30,6 +30,10 @@ msgid "LAUNCH_LAST_STAND"
 msgstr "LAST STAND LOCAL   (HERRAMIENTA DEV)"
 
 #. PROVISOIRE
+msgid "LAUNCH_FLOW"
+msgstr "FLOW SOLO   (HERRAMIENTA DEV)"
+
+#. PROVISOIRE
 msgid "LAUNCH_DUEL_STEAM"
 msgstr "DUELO STEAM"
 
@@ -570,6 +574,10 @@ msgid "CTL_PAUSE"
 msgstr "PAUSA"
 
 #. PROVISOIRE
+msgid "CTL_RESTART"
+msgstr "REINICIAR"
+
+#. PROVISOIRE
 msgid "CTL_RESET"
 msgstr "RESTABLECER TODO"
 
@@ -620,10 +628,6 @@ msgstr "No puedes usar esta tecla. Prueba otra."
 #. PROVISOIRE
 msgid "CTL_REFUSED_RESERVED"
 msgstr "%s está reservada. Prueba otra tecla."
-
-#. PROVISOIRE
-msgid "CTL_REFUSED_RESTART"
-msgstr "%s se guarda para reiniciar. Prueba otra tecla."
 
 #. PROVISOIRE
 msgid "CTL_MOVE"

@@ -5,6 +5,7 @@ mod duel;
 // mémoire) : le binaire refuse `--duel=steam` avant lui.
 #[cfg_attr(not(feature = "steam"), allow(dead_code))]
 mod duel_steam;
+mod flow_display;
 mod game_loop;
 mod host;
 mod input;
@@ -14,6 +15,8 @@ mod last_stand_poses;
 mod last_stand_script;
 mod online_loop;
 mod online_texts;
+mod parkour_display;
+mod parkour_host;
 mod recording;
 mod replaying;
 mod report;

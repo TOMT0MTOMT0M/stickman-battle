@@ -1,0 +1,214 @@
+extends Node2D
+## Flow (parkour chrono) en solo : dessine le parcours, le stickman et le HUD, et transmet les
+## entrées à FlowDisplay. Aucune règle ici : le compte à rebours, la mort, la relance et le temps
+## viennent de la simulation. Lancé par `--flow`, par F9 ou par le menu (JOUER EN LIGNE).
+
+## Posé par MenuRoot quand la partie vient du menu : F9 rend alors la main au menu.
+signal closed
+
+const Main := preload("res://main.gd")
+const StickmanDraw := preload("res://stickman_draw.gd")
+const GameSounds := preload("res://game_sounds.gd")
+const RefusalSound := preload("res://refusal_sound.gd")
+const ParkourHud := preload("res://parkour_hud.gd")
+const Touches := preload("res://touches.gd")
+const NomTouche := preload("res://nom_touche.gd")
+const FINISH_WIDTH := 8.0
+
+var sim := FlowDisplay.new()
+## Vrai quand MenuRoot a instancié la scène.
+var adopted := false
+## Faux tant qu'un écran de menu est ouvert par-dessus (MenuRoot).
+var keys_enabled := true
+var _zoom: float = SimDisplay.display_zoom()
+var _frame := Rect2()
+var _solids: Array[Rect2] = []
+var _teeth: Array[PackedVector2Array] = []
+var _finish := PackedVector2Array()
+var _crashed := false
+var _sounds := GameSounds.new()
+## Lecteurs des sons de mouvement de main.gd, par nom ; les autres sont dans game_sounds.gd.
+var _players := {}
+## Sons demandés depuis le début, par nom (lu par les tests).
+var launches := {}
+var _hud: Node2D
+var _pushed_bindings: Array = []
+var _trigger_down := {}
+
+@onready var _camera: Camera2D = $Camera
+@onready var _bands: Node2D = $BandsLayer/Bands
+@onready var _reader: Node = $InputReader
+@onready var _error_label: Label = $ErrorLayer/ErrorLabel
+
+
+func _ready() -> void:
+	if not sim.start(FlowDisplay.test_course()):
+		push_error("FlowDisplay.start refused the course")
+	_frame = sim.frame_px()
+	_solids = sim.solids_px()
+	_teeth = sim.spike_teeth_px()
+	_finish = sim.finish_line_px()
+	_camera.zoom = Vector2(_zoom, _zoom)
+	_bands.color = Main.BACKGROUND
+	_add_player(&"saut", Main.JUMP_SOUNDS, null)
+	_add_player(&"atterrissage", Main.LANDING_SOUNDS, null)
+	_add_player(&"dash", Main.DASH_SOUNDS, null)
+	_add_player(&"refus", [Main.DASH_REFUSED_SOUND], RefusalSound.make())
+	add_child(_sounds)
+	var layer := CanvasLayer.new()
+	layer.layer = 15
+	add_child(layer)
+	_hud = ParkourHud.new()
+	_hud.sim = sim
+	layer.add_child(_hud)
+	_push_controls()
+	var settings := get_node_or_null(^"/root/Reglages")
+	if settings != null:
+		settings.changed.connect(func(_key): _push_controls())
+	var music := get_node_or_null(^"/root/Musique")
+	if music != null and not adopted:
+		music.play_track(&"combat")
+	_update_camera()
+
+
+## Un lecteur sur le bus des effets : une variante au hasard, ou le son de secours.
+func _add_player(name: StringName, paths: Array, fallback: AudioStream) -> void:
+	var stream := AudioStreamRandomizer.new()
+	stream.random_pitch = Main.MOVEMENT_PITCH
+	for path in paths:
+		if ResourceLoader.exists(path):
+			stream.add_stream(-1, load(path))
+	var player := AudioStreamPlayer.new()
+	player.stream = stream if stream.streams_count > 0 else fallback
+	player.bus = Main.BUS_EFFECTS
+	player.max_polyphony = Main.MOVEMENT_POLYPHONY
+	add_child(player)
+	_players[name] = player
+
+
+## Les touches des réglages pour le lecteur, et le nom de Recommencer pour le HUD.
+func _push_controls() -> void:
+	var keyboard := _bindings("keyboard")
+	var gamepad := _bindings("gamepad")
+	var settings := get_node_or_null(^"/root/Reglages")
+	_hud.restart_keys = "%s / %s" % [NomTouche.name_of(_restart_binding("keyboard"), false),
+			NomTouche.name_of(_restart_binding("gamepad"), false)]
+	if settings == null:
+		return
+	gamepad["move"] = settings.move()
+	if [keyboard, gamepad] != _pushed_bindings and _reader.set_bindings(keyboard, gamepad):
+		_pushed_bindings = [keyboard, gamepad]
+	_reader.set_dead_zone(settings.dead_zone())
+
+
+func _bindings(device: String) -> Dictionary:
+	var settings := get_node_or_null(^"/root/Reglages")
+	return Touches.defaults(device) if settings == null else settings.bindings(device)
+
+
+func _restart_binding(device: String) -> String:
+	return _bindings(device)[&"restart"]
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_F11:
+			var settings := get_node_or_null(^"/root/Reglages")
+			if settings != null:
+				settings.toggle_fullscreen()
+			return
+		if event.physical_keycode == KEY_F9 and keys_enabled:
+			if adopted:
+				closed.emit()
+			else:
+				get_tree().change_scene_to_file.call_deferred("res://main.tscn")
+			return
+	# Lu même menu ouvert : il suit les gâchettes.
+	if _is_restart_press(event) and keys_enabled:
+		sim.request_restart()
+
+
+## Un nouvel appui sur la touche ou le bouton de Recommencer. Recommencer n'est pas une touche de
+## jeu : il ne passe pas par le lecteur d'entrées (ADR 0020).
+func _is_restart_press(event: InputEvent) -> bool:
+	var keyboard := Touches.parse(_restart_binding("keyboard"))
+	var gamepad := Touches.parse(_restart_binding("gamepad"))
+	if event is InputEventKey:
+		return event.pressed and not event.echo and keyboard.get("type") == "key" \
+				and event.physical_keycode == keyboard["code"]
+	if event is InputEventMouseButton:
+		return event.pressed and keyboard.get("type") == "mouse" and event.button_index == keyboard["code"]
+	if event is InputEventJoypadButton:
+		return event.pressed and gamepad.get("type") == "button" and event.button_index == gamepad["code"]
+	if event is InputEventJoypadMotion and event.axis in Touches.TRIGGER_AXES:
+		# Le franchissement de 0,5, une seule fois, comme dans le pont.
+		var id := [event.device, event.axis]
+		var pulled: bool = event.axis_value > 0.5
+		var crossed: bool = pulled and not _trigger_down.has(id)
+		if pulled:
+			_trigger_down[id] = true
+		else:
+			_trigger_down.erase(id)
+		return crossed and gamepad.get("type") == "axis" and event.axis == gamepad["code"]
+	return false
+
+
+func _process(delta: float) -> void:
+	if _crashed:
+		return
+	if not sim.update(delta, _reader):
+		_crashed = true
+		_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelancez le jeu." \
+				% sim.failure_message()
+		_error_label.visible = true
+		return
+	_sounds.advance(delta)
+	for sound in sim.take_sounds():
+		var key := StringName(sound)
+		launches[key] = launches.get(key, 0) + 1
+		if _players.has(key):
+			_players[key].play()
+		else:
+			_sounds.play(key, 1)
+	_update_camera()
+	_hud.queue_redraw()
+	queue_redraw()
+
+
+func _update_camera() -> void:
+	_camera.position = sim.camera_center_px(_bands.zone_size() / _zoom)
+	_camera.force_update_scroll()
+
+
+## Pour les tests : retire tous les flux (voir main.gd).
+func silence() -> void:
+	for player: AudioStreamPlayer in _players.values():
+		player.stream = null
+	_sounds.silence()
+
+
+func _draw() -> void:
+	draw_rect(_frame, Main.BACKGROUND)
+	# Repères du fond dans les deux sens : la caméra suit aussi en hauteur.
+	var x := _frame.position.x + Main.GRID_STEP_PX
+	while x < _frame.end.x:
+		draw_line(Vector2(x, _frame.position.y), Vector2(x, _frame.end.y), Main.GRID, 2.0 / _zoom)
+		x += Main.GRID_STEP_PX
+	var y := _frame.position.y + Main.GRID_STEP_PX
+	while y < _frame.end.y:
+		draw_line(Vector2(_frame.position.x, y), Vector2(_frame.end.x, y), Main.GRID, 2.0 / _zoom)
+		y += Main.GRID_STEP_PX
+	if _finish.size() == 2:
+		# La ligne peut monter au-dessus du cadre (limites de mort) : la caméra la coupe.
+		draw_line(_finish[0], _finish[1], FlowDisplay.finish_color(), FINISH_WIDTH)
+	for solid in _solids:
+		draw_rect(solid, Main.SOLID)
+	for tooth in _teeth:
+		draw_colored_polygon(tooth, FlowDisplay.spike_color())
+	var color := SimDisplay.slot_color(0)
+	StickmanDraw.draw_skeleton(self, sim.player_skeleton(), color, SimDisplay.slot_far_color(0))
+	StickmanDraw.draw_wall_dust(self, sim.player_wall_dust())
+	var flashing := sim.player_dash_flash_gray()
+	StickmanDraw.draw_recharge_bar(self, sim.player_recharge_bar_px(), sim.player_recharge_fill(),
+			SimDisplay.stroke_px(), Main.FLASH_GRAY if flashing else color,
+			Main.FLASH_GRAY_EMPTY if flashing else SimDisplay.slot_far_color(0))

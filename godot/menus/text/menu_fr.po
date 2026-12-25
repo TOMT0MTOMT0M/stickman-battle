@@ -32,6 +32,10 @@ msgstr "SABRE LOCAL   (OUTIL DE DEV)"
 msgid "LAUNCH_LAST_STAND"
 msgstr "LAST STAND LOCAL   (OUTIL DE DEV)"
 
+#. PROVISOIRE
+msgid "LAUNCH_FLOW"
+msgstr "FLOW SOLO   (OUTIL DE DEV)"
+
 # Outil de développement : les modes en réseau, à saisir à la main.
 #. PROVISOIRE
 msgid "LAUNCH_DUEL_STEAM"
@@ -520,6 +524,10 @@ msgid "CTL_PAUSE"
 msgstr "PAUSE"
 
 #. PROVISOIRE
+msgid "CTL_RESTART"
+msgstr "RECOMMENCER"
+
+#. PROVISOIRE
 msgid "CTL_RESET"
 msgstr "TOUT RÉINITIALISER"
 
@@ -570,10 +578,6 @@ msgstr "Cette touche ne peut pas être utilisée. Essaie une autre."
 #. PROVISOIRE
 msgid "CTL_REFUSED_RESERVED"
 msgstr "%s est réservée. Essaie une autre touche."
-
-#. PROVISOIRE
-msgid "CTL_REFUSED_RESTART"
-msgstr "%s est gardée pour recommencer. Essaie une autre touche."
 
 #. PROVISOIRE
 msgid "CTL_MOVE"

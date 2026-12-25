@@ -89,6 +89,8 @@ run --script res://tests/playback_test.gd || exit 1
 run --script res://tests/sabre_local_test.gd || exit 1
 # Last Stand local à 8 joueurs (spec 006, tâche 17) : F8, cadre fixe, plateforme, HUD, replay F5/F6.
 run --script res://tests/last_stand_local_test.gd || exit 1
+# Flow en solo (spec 007, tâches 15 et 16) : compte à rebours, mort, relance, arrivée, Recommencer.
+run --script res://tests/flow_solo_test.gd || exit 1
 # Sons de la spec 012 : bus, routage, déclencheurs, annonceur, musique (une quarantaine de secondes).
 run --script res://tests/sounds_test.gd || exit 1
 # `--duel=steam` refusé sans jamais initialiser Steam (critère 55) : sans la feature, le message

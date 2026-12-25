@@ -51,6 +51,7 @@ var _cause := &""
 var _pulled := {}
 
 const MainScene := preload("res://main.tscn")
+const FlowScene := preload("res://flow.tscn")
 
 ## The scene of the running game (main.tscn, adopted) and its display; null without a game.
 var game: Node = null
@@ -273,11 +274,39 @@ func start_game(display: SimDisplay, result: Dictionary) -> Node:
 	game = MainScene.instantiate()
 	game.adopt_display(display, result)
 	sim = display
+	game.flow_requested.connect(_swap_to_flow, CONNECT_DEFERRED)
 	_game_host.add_child(game)
 	_background.visible = false
 	_ended = false
 	_music_to(&"combat")
 	return game
+
+
+## Flow en solo (JOUER EN LIGNE, outil de développement) : sa scène, avec le même fondu et le même
+## menu de partie que les autres jeux.
+func launch_flow() -> void:
+	if not _transitions.is_fading():
+		_transitions.fade_then(start_flow)
+
+
+func start_flow() -> Node:
+	assert(game == null, "a game is already running")
+	_stack.reset()
+	game = FlowScene.instantiate()
+	game.adopted = true
+	sim = game.sim
+	game.closed.connect(leave_game, CONNECT_DEFERRED)
+	_game_host.add_child(game)
+	_background.visible = false
+	_ended = false
+	_music_to(&"combat")
+	return game
+
+
+## F9 dans une partie lancée par le menu.
+func _swap_to_flow() -> void:
+	leave_game()
+	start_flow()
 
 
 ## --- In-game menu and leaving the game (ADR 0018, points 4 and 7; spec 008, tasks 8 and 9) ---

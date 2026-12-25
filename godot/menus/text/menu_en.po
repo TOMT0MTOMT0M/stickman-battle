@@ -30,6 +30,10 @@ msgid "LAUNCH_LAST_STAND"
 msgstr "LOCAL LAST STAND   (DEV TOOL)"
 
 #. PROVISOIRE
+msgid "LAUNCH_FLOW"
+msgstr "FLOW SOLO   (DEV TOOL)"
+
+#. PROVISOIRE
 msgid "LAUNCH_DUEL_STEAM"
 msgstr "STEAM DUEL"
 
@@ -570,6 +574,10 @@ msgid "CTL_PAUSE"
 msgstr "PAUSE"
 
 #. PROVISOIRE
+msgid "CTL_RESTART"
+msgstr "RESTART"
+
+#. PROVISOIRE
 msgid "CTL_RESET"
 msgstr "RESET EVERYTHING"
 
@@ -620,10 +628,6 @@ msgstr "You can't use this key. Try another one."
 #. PROVISOIRE
 msgid "CTL_REFUSED_RESERVED"
 msgstr "%s is reserved. Try another key."
-
-#. PROVISOIRE
-msgid "CTL_REFUSED_RESTART"
-msgstr "%s is kept for restarting. Try another key."
 
 #. PROVISOIRE
 msgid "CTL_MOVE"

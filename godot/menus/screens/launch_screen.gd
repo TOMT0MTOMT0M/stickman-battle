@@ -8,6 +8,7 @@ extends "res://menus/menu_dev_screen.gd"
 @onready var _sandbox: Button = $List/Sandbox
 @onready var _sabre: Button = $List/Sabre
 @onready var _last_stand: Button = $List/LastStand
+@onready var _flow: Button = $List/Flow
 @onready var _back: Button = $List/Back
 
 ## What each network entry opens: button name -> screen id.
@@ -16,7 +17,7 @@ const FORMS := {&"DuelSteam": &"duel_steam", &"RoomUdp": &"room_udp", &"RoomStea
 
 func _ready() -> void:
 	super()
-	for button in [_sandbox, _sabre, _last_stand]:
+	for button in [_sandbox, _sabre, _last_stand, _flow]:
 		button.add_to_group(Launch.GROUP)
 	_sandbox.pressed.connect(func(): _try_launch(func(sim): return Launch.sandbox(sim, 0), _sandbox))
 	_sabre.pressed.connect(func(): _try_launch(Launch.sabre_local, _sabre))
@@ -24,6 +25,7 @@ func _ready() -> void:
 	# sandbox, as F8 does from inside a Last Stand). Same player count as F8.
 	_last_stand.pressed.connect(func(): _try_launch(
 			func(sim): return Launch.last_stand_local(sim, Launch.last_stand_players()), _last_stand))
+	_flow.pressed.connect(func(): menu.launch_flow())
 	for name in FORMS:
 		get_node("List/%s" % name).pressed.connect(func(): menu.push(FORMS[name]))
 	_back.pressed.connect(func(): menu.pop())

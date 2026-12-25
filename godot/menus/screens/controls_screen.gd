@@ -10,14 +10,14 @@ const KeyCapture := preload("res://menus/key_capture.gd")
 const Touches := preload("res://touches.gd")
 const NomTouche := preload("res://nom_touche.gd")
 
-## Rows are smaller than on the other menu screens: ten of them and a message line must fit.
-const ROW_HEIGHT := 60.0
+## Rows are smaller than on the other menu screens: eleven of them and a message line must fit.
+const ROW_HEIGHT := 54.0
 const ROW_SIZE := 36
 const ROW_SIZE_SELECTED := 42
 
 ## Row ids, in the order of the page. An action shows on the devices whose table has it.
 const ROWS := [&"left", &"right", &"up", &"down", &"jump", &"action", &"defense", &"parry",
-		&"pause"]
+		&"restart", &"pause"]
 
 var _settings: Node
 var _source: Node
@@ -119,6 +119,7 @@ func _label(id: StringName) -> String:
 		&"action": return tr(&"CTL_ACTION")
 		&"defense": return tr(&"CTL_DASH")
 		&"parry": return tr(&"CTL_PARRY")
+		&"restart": return tr(&"CTL_RESTART")
 		&"pause": return tr(&"CTL_PAUSE")
 		&"move": return tr(&"CTL_MOVE")
 		&"dead_zone": return tr(&"CTL_DEAD_ZONE")
@@ -246,8 +247,6 @@ func _refuse(reason: StringName, binding: String, id: StringName, holder: String
 			text = tr(&"CTL_REFUSED_WHEEL")
 		Touches.NO_POSITION:
 			text = tr(&"CTL_REFUSED_UNKNOWN")
-		Touches.RESTART:
-			text = tr(&"CTL_REFUSED_RESTART") % _name(binding)
 		_:
 			text = tr(&"CTL_REFUSED_RESERVED") % _name(binding)
 	_show_message(text)
