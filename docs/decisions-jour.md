@@ -783,3 +783,38 @@ Points que ni la spec 008 ni l'ADR 0020 ne tranchent :
 - **Pont sans affichage** : `keyboard_get_label_from_physical` n'existe pas en `--headless` (une erreur est écrite) : elle n'y est pas appelée, la lettre QWERTY de la position est rendue. Avec une fenêtre sur un clavier AZERTY, la position A rend « Q ».
 - **Langues** : le catalogue reste en français seul (T6) ; l'anglais et l'espagnol demandés par la tâche 25 ne sont pas écrits.
 - **Ligne abîmée** : après un titre de section illisible, les lignes suivantes sont ignorées jusqu'au prochain titre, pour ne pas tomber dans la section précédente.
+
+## 25 décembre 2026 : spec 013 et ADR 0021 complétés (éliminé encore connecté), en autonomie
+
+Docs seulement : rien n'est codé, rien n'a été lancé. La spec 013 et l'ADR 0021 restent « Proposé ». Les règles ajoutées viennent d'une lecture de GGRS 0.13.0 et de l'essai de la tâche 1 ; les tâches 1b et 1c les essaient avant le code.
+
+**Ce que voit un joueur : choix (P), à confirmer par Hugo** (spec 013, questions 1, 8, 11 et 12)
+
+| Sujet | Choix (P) | Alternative |
+| --- | --- | --- |
+| Délai de silence avant qu'un joueur soit remplacé | 3 s. Pendant l'attente, le jeu est figé pour tous après 8 images ; un éliminé muet ne fige rien. Pas moins de 1,7 s, pour une raison technique | 10 s : pardonne plus de coupures, fige les autres d'autant |
+| Lien coupé entre un joueur en jeu et un éliminé qui regarde | L'éliminé cède toujours : il perd le spectacle, le joueur en jeu continue, aucun bot | La seule règle des emplacements : le joueur en jeu peut être remplacé par un bot à cause d'un spectateur |
+| Éliminé dont la machine ne répond plus pendant 100 images (1,67 s), ou qu'un joueur en jeu ne peut plus joindre | Il perd le spectacle, avec un message ; les autres ne voient rien (déjà dans la spec, précisé) | Aucune : sans les entrées d'un joueur en jeu, sa partie ne peut plus avancer |
+| Texte de l'éliminé qui perd le spectacle | Le même que pour le joueur exclu (tâche 17) | Un texte à part, qui dit que la partie continue sans lui |
+| Deux éliminés dont le lien mutuel est coupé | Les deux perdent le spectacle | Seul le plus grand emplacement, au prix d'un seuil de plus |
+| Gel en plus quand le joueur muet a le plus petit emplacement | 30 images (0,5 s) de plus que le délai de silence, pour qu'un seul des deux joueurs sorte sur un lien coupé | Aucune attente : sur un lien coupé, les deux joueurs sont remplacés |
+
+**Choix techniques (P), pour Tom** (spec 013, questions 9 à 12)
+
+| Sujet | Choix (P) | Alternative |
+| --- | --- | --- |
+| Statut de l'éliminé abandonné | Il entre dans `G` comme un joueur muet ; personne n'attend plus son rapport ; il reçoit `Excluded` | Abandon local : deux listes de survivants, éliminé à moitié servi |
+| Éliminé servi par une partie des machines (A) | Garde de file : sa machine finit avec une erreur nommée si un message porterait l'écart au-delà de 112 images (panique de GGRS à 127) | Laisser le pont attraper la panique : erreur sans nom |
+| Lien coupé avec un éliminé (B) | Celui qui doit céder attend avant d'accuser : 30 images entre joueurs de même état, 60 pour un éliminé face à un joueur en jeu | Tous accusent au même moment : accusations croisées, les deux sortent |
+| Départ juste après l'élimination (C) | Un rapport ne porte que des entrées réellement reçues, gardées à part de ce que GGRS a reçu | Rapports tirés de GGRS, comme dans l'essai : arrêt à tort |
+| Rafale de pertes à sens unique (D) | Accusé répété toutes les 8 images sans accusé parti | Abandon dès 16 images sans accusé : spectacle coupé à la moindre gigue |
+| Retard d'un éliminé, pour le rattrapage | Plus petite dernière image reçue d'une vraie machine, moins l'image courante | Aucune : l'essai le lisait sur une autre machine |
+| Découpage | Tâches 1b, 1c (essai seulement) et 10b ajoutées ; 4 et 5 dépendent de 3b ; 9 dépend de 10 | Tout coder dans la tâche 10 : plus d'une demi-journée |
+
+**Relu dans le code, sans rien lancer**
+
+- GGRS 0.13.0 : 128 entrées sans accusé avant déconnexion (`PENDING_OUTPUT_SIZE`), 128 entrées en file avant un `assert!` (`INPUT_QUEUE_LENGTH`), 16 images de référence au décodage (`2 * max_prediction`).
+- `QualityReply` avec un `pong` nul ou vieux de plus de 19,9 heures : d'après le code, `ping * fps` déborde un `i32` chez celui qui la reçoit, et le dépôt compile avec `overflow-checks = true`. Jamais exécuté. Reste dans la tâche 8 ; la sortir de là est la question 9 pour Tom.
+- CI : l'essai `injection_experiment.rs` tourne en debug et en release, sous Windows et Linux ; aucun cas n'est `#[ignore]` ; en debug, à 8 joueurs, un cas sur trois des séries longues.
+
+**Textes dépassés corrigés** : « Rien n'est codé » (la tâche 1 est fusionnée, PR 140 dans la PR 143) et « la CI n'a pas encore tourné » (verte sur la PR 143 et sur `main`).
