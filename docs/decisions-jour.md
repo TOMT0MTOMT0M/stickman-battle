@@ -1181,3 +1181,16 @@ Pris là où l'ADR 0023 se tait. `SIM_VERSION` passe à 10 : les replays enregis
 | (P) Temps d'arrivée | La formule telle quelle, même s'il est plus petit que le dernier temps de passage (possible seulement si un point de passage est posé après l'arrivée et franchi au même pas) | Prendre le plus grand des deux |
 | (P) Essais figés des tests | Quatre essais à graine qui vont jusqu'à l'arrivée et un qui meurt sur les piques, joués par un pilote partagé avec `sb_net` | Un script fixe, plus court, qui couvre moins de mouvements |
 | (P) Cartes d'exemple des tests de `sb_net` | `sim_version: 9` y reste (valeurs arbitraires) | Les passer à 10 |
+
+## 26 décembre 2026 : nouvelles arènes (spec 016), choix provisoires (P)
+
+Validés par le producteur à la place de Tom, à confirmer par Hugo à son retour. Seules les données des Corniches et du Toit suspendu existent ; le jeu ne permet pas encore de jouer dessus.
+
+| N° | Choix provisoire | Alternative |
+|---|---|---|
+| 1 | Plusieurs arènes au Sabre, alors que la fiche n'en prévoit qu'une « pour le moment » | Garder la seule arène plate en classé |
+| 2 | Étages à Last Stand, alors que la fiche la dit plate « pour l'instant » | Garder la seule plateforme plate |
+| 3 | Les étages rétrécissent avec la plateforme et disparaissent avant la mort subite | Étages fixes |
+| 4 | Accroche aux seuls bouts au-dessus du vide | Accroche à tous les bords |
+| 7 | Arène choisie dans l'écran où l'on lance la partie (SOLO en local), la même pour tous en ligne ; « Au hasard » (tiré de la graine, à parts égales) en local seulement pour commencer, en ligne plus tard | Tirage obligatoire à chaque match, ou une arène par manche |
+| 8 | Se suspendre sous les poutres du Sabre | Plafond de l'arène seulement |
