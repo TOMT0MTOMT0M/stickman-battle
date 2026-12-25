@@ -344,13 +344,13 @@ func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 		# `--duel` sans valeur : un oubli, pas l'absence de duel.
 		for arg in args:
 			if arg == "--duel" or arg == "--duel=":
-				_duel_refused("--duel sans valeur : --duel=udp ou --duel=steam est attendu")
+				_bad_mode(_duel_refused, "--duel has no value (udp or steam)")
 				return false
 		return false
 	if mode == "steam":
 		return _start_steam_duel(_argument(args, "peer"))
 	if mode != "udp":
-		_duel_refused("--duel=%s : --duel=udp ou --duel=steam est attendu" % mode)
+		_bad_mode(_duel_refused, "--duel=%s (udp or steam expected)" % mode)
 		return false
 	var result := Launch.duel_udp(_sim, _argument(args, "slot"), _argument(args, "local"),
 			_argument(args, "peer"))
@@ -394,14 +394,14 @@ func _start_room_from_arguments(args: PackedStringArray) -> bool:
 	if mode.is_empty():
 		for arg in args:
 			if arg == "--room" or arg == "--room=":
-				_room_refused("--room sans valeur : --room=udp ou --room=steam est attendu")
+				_bad_mode(_room_refused, "--room has no value (udp or steam)")
 				return false
 		return false
 	var game := _argument(args, "room-game")
 	if mode == "steam":
 		return _start_steam_room(_argument(args, "ids"), _argument(args, "ids-file"), game)
 	if mode != "udp":
-		_room_refused("--room=%s : --room=udp ou --room=steam est attendu" % mode)
+		_bad_mode(_room_refused, "--room=%s (udp or steam expected)" % mode)
 		return false
 	var result := Launch.room_udp(_sim, _argument(args, "slot"), _argument(args, "local"),
 			_argument(args, "peers"), game)
@@ -446,6 +446,14 @@ func _show_adopted_launch() -> void:
 	if not message.is_empty():
 		print(message)
 		_show_notice(message)
+
+
+## Mode de partie en ligne illisible sur la ligne de commande : le détail va à la console, l'écran
+## dit au joueur quoi faire.
+func _bad_mode(refused: Callable, detail: String) -> void:
+	printerr(detail)
+	refused.call("ce mode de jeu n'existe pas. Fermez le jeu, relancez-le et choisissez "
+			+ "« Jouer en ligne » dans le menu.")
 
 
 func _room_refused(message: String) -> void:

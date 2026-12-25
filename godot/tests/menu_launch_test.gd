@@ -339,7 +339,7 @@ func _group_udp() -> void:
 	# 2. Corrected, but the port is taken: refused with the bridge's text.
 	_fill(screen, good)
 	var busy: Dictionary = Launch.room_udp(SimDisplay.new(), "0", addrs[0], peers)
-	_check(not busy["ok"] and "lier" in busy["message"], "the bridge says the port is taken: %s" % busy["message"])
+	_check(not busy["ok"] and "déjà pris" in busy["message"], "the bridge says the port is taken: %s" % busy["message"])
 	await _expect_refusal(menu, screen, busy["message"], "port taken")
 	# 3. The port is free again (the holder is dropped): the same values start the group. Nothing
 	# stayed bound by the refusals, or this would be refused too.

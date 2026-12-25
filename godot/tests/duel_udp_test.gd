@@ -206,6 +206,7 @@ func _run_arguments() -> void:
 		_check(sim.online_status() == "offline" and sim.view_epoch() == epoch, "%s: no duel is started" % case[0])
 		_check(main._error_label.visible and main._error_label.text.begins_with("Duel refusé : "),
 				"%s: a message is shown: %s" % [case[0], main._error_label.text])
+		_check(not ("--" in main._error_label.text), "%s: no launch argument on screen: %s" % [case[0], main._error_label.text])
 		_check(not main._hud.visible, "%s: nothing of the game is shown" % case[0])
 		var steps := sim.step_count()
 		await _frame(main)
@@ -226,7 +227,7 @@ func _run_arguments() -> void:
 	var second := SimDisplay.new()
 	_check(second.start(1, 1, 0), "the second host starts a local game")
 	var taken := second.start_duel_udp("1", local, "127.0.0.1:%d" % ports[1])
-	_check(not taken["ok"] and "lier" in taken["message"], "a taken port is refused: %s" % taken["message"])
+	_check(not taken["ok"] and "déjà pris" in taken["message"], "a taken port is refused: %s" % taken["message"])
 	_check(second.online_status() == "offline" and second.player_count() > 0, "the second host stays local")
 	# Un duel en cours ne se remplace pas, et rien n'est lié pour rien.
 	var again := first.start_duel_udp("0", "127.0.0.1:%d" % ports[1], local)

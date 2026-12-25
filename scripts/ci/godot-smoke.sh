@@ -58,7 +58,7 @@ run_expecting_panic() {
 # Deux hôtes qui lancent deux jeux différents : chacun écrit une ligne ERROR attendue, le refus de
 # la poignée de main. Exactement deux, et aucune autre ligne ERROR ou WARNING.
 run_expecting_two_refusals() {
-  local out status refusal='^ERROR: sb_godot: the online game stopped: .*Lancez le même jeu'
+  local out status refusal='^ERROR: sb_godot: the online game stopped: .*le même jeu'
   out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
   status=$?
   printf '%s\n' "$out"
@@ -72,7 +72,7 @@ run_expecting_two_refusals() {
 # différents. Exactement ces six lignes ERROR, et aucune autre ligne ERROR ou WARNING.
 run_expecting_refusals_and_panics() {
   local out status panic='^ERROR: \[panic .*online_loop\.rs' stopped='^ERROR: sb_godot: the simulation panicked'
-  local refusal='^ERROR: sb_godot: the online game stopped: .*Lancez le même jeu'
+  local refusal='^ERROR: sb_godot: the online game stopped: .*le même jeu'
   out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
   status=$?
   printf '%s\n' "$out"

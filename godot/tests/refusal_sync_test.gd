@@ -80,6 +80,10 @@ func _sync_panic() -> void:
 	_check(sim.online_refused() and main._refused and not main._crashed, "a panic while synchronizing is a refusal")
 	_check(main._error_label.visible and main._error_label.text == sim.failure_message()
 			and not main._hud.visible, "only the bridge's text: %s" % main._error_label.text)
+	_check(main._error_label.text.begins_with("Duel refusé : "), "a duel says so: %s" % main._error_label.text)
+	_check("Fermez-le, puis relancez-le." in main._error_label.text
+			and not ("panic" in main._error_label.text), "a sentence for the player, not the panic: %s"
+			% main._error_label.text)
 	_check(music.current == &"menu", "without the menu, the menu track after a refusal: %s" % music.current)
 	main.queue_free()
 	await process_frame
@@ -115,10 +119,22 @@ func _refusal_by_menu() -> void:
 	_check(main._error_label.visible and main._error_label.text == sim.failure_message()
 			and not main._error_label.text.begins_with(CRASH_PREFIX),
 			"the bridge's text as is: %s" % main._error_label.text)
+	_check(main._error_label.text.begins_with("Partie en ligne refusée : ")
+			and not ("--" in main._error_label.text),
+			"a group of two is not a duel, and no argument: %s" % main._error_label.text)
 	_check(music.current == &"menu", "by the menu, the menu track after a refusal: %s" % music.current)
 	_check(menu.stack().ids() == [&"game_over"], "the way back to the menu is offered: %s" % [menu.stack().ids()])
 	if menu.stack().ids() == [&"game_over"]:
-		var back: Button = menu.stack().top().get_node("Card/Box/Back")
+		var screen: Control = menu.stack().top()
+		var back: Button = screen.get_node("Card/Box/Back")
+		var message: Label = screen.get_node("Card/Box/Message")
+		for i in 3:
+			await process_frame
+		_check(message.visible and message.text == sim.failure_message()
+				and not main.get_node("ErrorLayer").visible, "the message is in the card, once")
+		var card: Control = screen.get_node("Card")
+		var off := card.get_global_rect().get_center() - root.get_visible_rect().get_center()
+		_check(off.length() < 4.0, "the card is in the middle (off by %s)" % off)
 		_check(root.gui_get_focus_owner() == back, "the button has the focus")
 		back.pressed.emit()
 		await process_frame

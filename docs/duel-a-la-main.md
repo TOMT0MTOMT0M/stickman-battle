@@ -182,9 +182,8 @@ ping. Si ce test ne passe pas, le jeu ne passera pas non plus : voir « Si ça n
 ```
 
 Attendu : le jeu s'ouvre sur l'arène de test ; en haut à droite, `Votre identifiant Steam :
-7656119...` ; en bas, `Votre identifiant Steam : ... Donnez-le à l'autre joueur, puis relancez le
-jeu avec --duel=steam --peer=<son identifiant>.` La même chose s'écrit dans PowerShell : copiez-la
-de là. Fermez le jeu (croix de la fenêtre).
+7656119...` ; en bas, `Votre identifiant Steam : ... Donnez-le à l'autre joueur, tapez le sien dans
+« Duel Steam », puis lancez.` L'identifiant s'écrit aussi dans PowerShell : copiez-le de là. Fermez le jeu (croix de la fenêtre).
 
 ## 7. Lancer le duel
 
@@ -288,11 +287,11 @@ sans cocher cette liste ligne par ligne : tout est à vérifier avec la version 
 | [ ] | F5 (critère 47) | Pendant la synchronisation, `Rien n'est écrit…` ; en jeu, `Replay enregistré : …`, et `replay-check` accepte le fichier |
 | [ ] | F2, F4, F6, F8 | Refusés avec `… est indisponible pendant une partie en ligne.` |
 | [ ] | Coupure (critère 49) | Fermer un jeu : pause et compte à rebours chez l'autre, puis `Victoire par forfait` à 60 s |
-| [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé : --peer=abc : identifiant Steam illisible…`, ni arène ni jeu derrière, le message reste |
+| [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé : identifiant Steam « abc » illisible…`, ni arène ni jeu derrière, le message reste |
 | [ ] | Son propre identifiant | `Duel refusé : C'est votre propre identifiant Steam : il faut celui de l'autre joueur.` |
-| [ ] | Deux versions différentes par Steam (critère 58) | Un PC avec une version aux règles différentes, qui a déjà cette vérification : aucun duel, l'arène se ferme et `Versions différentes : votre adversaire a les règles N, vous les règles M…` reste seul sur les **deux** écrans |
+| [ ] | Deux versions différentes par Steam (critère 58) | Un PC avec une version aux règles différentes, qui a déjà cette vérification : aucun duel, l'arène se ferme et `Duel refusé : votre adversaire a les règles N, vous les règles M…` reste seul sur les **deux** écrans |
 | [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé : Steam n'est pas lancé, ou ce jeu ne le joint pas : lancez Steam, connectez-vous, puis relancez le jeu (Steam : …).`, ni arène ni jeu derrière, le message reste |
-| [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé : ce binaire est compilé sans Steam. …` (puis refaire les étapes 3 et 4) |
+| [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé : cette version du jeu ne contient pas Steam : …` (puis refaire les étapes 3 et 4) |
 
 ## Jouer seul sur un PC
 
@@ -374,7 +373,7 @@ et `git log -1 --oneline` des deux PC.
 erreurs de `main.gd`) : la bibliothèque Steam n'est pas à côté du jeu, ou le jeu n'est pas
 compilé. Refaire les étapes 3 et 4 dans l'ordre, puis l'import de l'étape 4.
 
-**`Duel refusé : ce binaire est compilé sans Steam`** : un `cargo build` sans
+**`Duel refusé : cette version du jeu ne contient pas Steam`** : un `cargo build` sans
 `--features steam` est passé après l'étape 3. Refaire les étapes 3 et 4.
 
 **`Steam n'est pas lancé, ou ce jeu ne le joint pas`** : lancer Steam, se connecter, attendre que
@@ -384,11 +383,11 @@ la fenêtre de Steam soit prête, puis relancer le jeu. Steam ne doit pas être 
 cela continue, ajouter Spacewar à votre bibliothèque Steam (gratuit) : dans le navigateur, ouvrir
 `steam://install/480`, accepter dans Steam, puis relancer le jeu. Noter que cela a été nécessaire.
 
-**`identifiant Steam illisible` ou `ce n'est pas l'identifiant Steam 64 bits d'un joueur`** :
+**`identifiant Steam « … » illisible` ou `« … » n'est pas l'identifiant Steam d'un joueur`** :
 l'identifiant doit faire 17 chiffres (en général `7656119…`). Le « code ami » de Steam (8 à 10
 chiffres) ne convient pas. Reprendre celui de l'étape 5a ou 6.
 
-**`Versions différentes : votre adversaire a les règles N, vous les règles M`** : les deux PC n'ont
+**`Duel refusé : votre adversaire a les règles N, vous les règles M`** : les deux PC n'ont
 pas la même version du jeu, le duel ne démarre pas. Mettre les deux à jour (étape 2, puis 3 et 4),
 relancer les deux. Face à une version trop ancienne pour le vérifier, un seul joueur lit ce message
 (sans les numéros) ; l'autre reste sur `Synchronisation avec l'adversaire…`. C'est pareil, même entre

@@ -36,6 +36,7 @@ use sb_sim::{ArenaId, MAX_PLAYERS};
 use crate::duel::{game_tracks, match_card};
 use crate::duel_steam::{SteamStarted, steam_id_shape_ok};
 use crate::host::Host;
+use crate::host::internal_refusal;
 use crate::online_loop::OnlineLoop;
 use crate::online_texts::game_title;
 use crate::recording::Recording;
@@ -52,7 +53,7 @@ pub fn room_game(text: &str) -> Result<GameSetup, String> {
             arena: ArenaId::TestArena,
         }),
         other => Err(format!(
-            "--room-game={other} : last-stand (le jeu par défaut) ou sandbox est attendu"
+            "jeu de groupe « {other} » inconnu : « last-stand » (par défaut) ou « sandbox »"
         )),
     }
 }
@@ -84,7 +85,7 @@ impl RoomUdpArgs {
         let slot = match slot.trim() {
             "" => {
                 return Err(format!(
-                    "--slot manque : un nombre de 0 à {} est attendu",
+                    "il manque votre emplacement : un nombre de 0 à {}",
                     count - 1
                 ));
             }
@@ -94,18 +95,18 @@ impl RoomUdpArgs {
                 .filter(|&slot| slot < count)
                 .ok_or_else(|| {
                     format!(
-                        "--slot={text} : un nombre de 0 à {} est attendu (--peers liste {count} \
-                         joueurs)",
+                        "emplacement « {text} » : un nombre de 0 à {} est attendu ({count} joueurs \
+                         dans la liste des adresses)",
                         count - 1
                     )
                 })?,
         };
         let local_text = local.trim();
-        let local = address("--local", local_text)?;
+        let local = address("votre adresse", local_text)?;
         if peers[slot] != local {
             return Err(format!(
-                "--local={local} n'est pas l'adresse de l'emplacement {slot} dans --peers \
-                 ({}) : --peers liste les adresses de tous les joueurs, la vôtre comprise, dans \
+                "votre adresse ({local}) n'est pas celle de l'emplacement {slot} dans la liste \
+                 ({}) : la liste donne les adresses de tous les joueurs, la vôtre comprise, dans \
                  l'ordre des emplacements",
                 peers[slot]
             ));
@@ -118,20 +119,20 @@ impl RoomUdpArgs {
 fn address(name: &str, text: &str) -> Result<SocketAddr, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err(format!("{name} manque : une adresse ip:port est attendue"));
+        return Err(format!("il manque {name} (ip:port)"));
     }
     let address: SocketAddr = text.parse().map_err(|_| {
         format!(
-            "{name}={text} : adresse illisible, ip:port est attendu (par exemple 127.0.0.1:7000)"
+            "{name} « {text} » est illisible : ip:port est attendu (par exemple 127.0.0.1:7000)"
         )
     })?;
     if address.port() == 0 {
-        return Err(format!("{name}={text} : le port doit être fixe, pas 0"));
+        return Err(format!("{name} « {text} » : le port doit être fixe, pas 0"));
     }
     if !address.ip().is_loopback() {
         return Err(format!(
-            "{name}={text} : seule la boucle locale (127.0.0.1 ou [::1]) est acceptée en UDP ; \
-             un groupe sur plusieurs PC passe par Steam (--room=steam)"
+            "{name} « {text} » : seule la boucle locale (127.0.0.1 ou [::1]) est acceptée ici. \
+             Entre plusieurs PC, choisissez « Groupe Steam » dans le menu."
         ));
     }
     Ok(address)
@@ -141,34 +142,34 @@ fn address(name: &str, text: &str) -> Result<SocketAddr, String> {
 fn address_list(text: &str) -> Result<Vec<SocketAddr>, String> {
     if text.trim().is_empty() {
         return Err(
-            "--peers manque : la liste des adresses ip:port de tous les joueurs, séparées par des \
+            "il manque la liste des adresses ip:port de tous les joueurs, séparées par des \
              virgules, dans l'ordre des emplacements"
                 .to_owned(),
         );
     }
     let list = text
         .split(',')
-        .map(|item| address("--peers", item))
+        .map(|item| address("une adresse de la liste", item))
         .collect::<Result<Vec<_>, _>>()?;
     if list.len() < 2 {
-        return Err("--peers : au moins 2 adresses sont attendues (la vôtre comprise)".to_owned());
+        return Err("la liste doit contenir au moins 2 adresses, la vôtre comprise".to_owned());
     }
     if list.len() > MAX_PLAYERS {
         return Err(format!(
-            "--peers : {} adresses, {MAX_PLAYERS} au plus (la vôtre comprise)",
+            "la liste contient {} adresses : {MAX_PLAYERS} au plus, la vôtre comprise",
             list.len()
         ));
     }
     if let Some(other) = list.iter().find(|a| a.is_ipv4() != list[0].is_ipv4()) {
         return Err(format!(
-            "--peers : {} et {other} ne sont pas de la même famille d'adresses (IPv4 ou IPv6)",
+            "les adresses {} et {other} ne sont pas de la même famille (IPv4 ou IPv6)",
             list[0]
         ));
     }
     for (index, one) in list.iter().enumerate() {
         if list[..index].contains(one) {
             return Err(format!(
-                "--peers : l'adresse {one} figure deux fois, chaque joueur a la sienne"
+                "l'adresse {one} figure deux fois dans la liste, chaque joueur a la sienne"
             ));
         }
     }
@@ -191,10 +192,12 @@ fn launch_udp_with(
 ) -> Result<OnlineLoop<Game>, String> {
     let players = args.peers.len();
     let header = room_header(setup, players, ROOM_SEED);
-    let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
+    let game = Game::from_header(&header).map_err(internal_refusal)?;
     let mut socket = UdpPeerSocket::bind(args.local).map_err(|error| {
+        eprintln!("sb_godot: cannot bind {}: {error}", args.local);
         format!(
-            "impossible de lier {} (port déjà pris, ou adresse absente de cette machine) : {error}",
+            "impossible d'utiliser l'adresse {} : le port est déjà pris, ou l'adresse n'est pas \
+             sur ce PC. Changez-la, puis relancez.",
             args.local
         )
     })?;
@@ -206,9 +209,7 @@ fn launch_udp_with(
         .filter(|&(s, _)| s != args.slot)
     {
         let peer = PeerId(slot as u64);
-        socket
-            .add_peer(peer, *address)
-            .map_err(|error| format!("adresse de J{} refusée : {error}", slot + 1))?;
+        socket.add_peer(peer, *address).map_err(internal_refusal)?;
         remote.push((slot, peer));
     }
     let check = socket.require_card(card(&header));
@@ -220,9 +221,9 @@ fn launch_udp_with(
         socket,
         SessionSettings::group(),
     )
-    .map_err(|error| format!("groupe refusé : {error}"))?;
+    .map_err(internal_refusal)?;
     session.watch_match(check);
-    let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
+    let recording = Recording::new(header).map_err(internal_refusal)?;
     Ok(OnlineLoop::new(session)
         .with_recording(recording)
         .with_smoothing(game_tracks))
@@ -270,29 +271,33 @@ impl RoomRequest {
         let file = ids_file.trim();
         if !file.is_empty() && !ids.trim().is_empty() {
             return Err(
-                "--ids et --ids-file ensemble : une seule des deux listes est permise".to_owned(),
+                "deux listes de joueurs données à la fois : une seule est permise".to_owned(),
             );
         }
         if file.is_empty() {
             return Self::from_texts(ids, None);
         }
-        let contents = std::fs::read_to_string(file)
-            .map_err(|error| format!("--ids-file={file} : fichier illisible ({error})"))?;
+        let contents = std::fs::read_to_string(file).map_err(|error| {
+            eprintln!("sb_godot: cannot read {file}: {error}");
+            format!("fichier des identifiants « {file} » illisible")
+        })?;
         Self::from_texts(ids, Some(&contents))
     }
 
     /// Même lecture à partir du texte de `--ids` ou du contenu du fichier.
     pub fn from_texts(ids: &str, file_contents: Option<&str>) -> Result<Self, String> {
         let list = match file_contents {
-            Some(contents) => parse_id_file(contents).map_err(|e| format!("--ids-file : {e}"))?,
+            Some(contents) => {
+                parse_id_file(contents).map_err(|e| format!("fichier des identifiants, {e}"))?
+            }
             None if ids.trim().is_empty() => return Ok(RoomRequest::ShowOwnId),
-            None => parse_id_list(ids).map_err(|e| format!("--ids : {e}"))?,
+            None => parse_id_list(ids).map_err(|e| e.to_string())?,
         };
         if let Some(wrong) = list.iter().find(|id| !steam_id_shape_ok(id.0)) {
             return Err(format!(
-                "{} n'est pas l'identifiant Steam 64 bits d'un joueur (17 chiffres, en général \
-                 7656119…). Le code ami de Steam ne convient pas : prenez l'identifiant affiché \
-                 par le jeu de chaque joueur lancé avec --room=steam sans --ids.",
+                "{} n'est pas l'identifiant Steam d'un joueur (17 chiffres, en général \
+                 7656119…). Le code ami de Steam ne convient pas : chaque joueur obtient le bon \
+                 avec « Afficher mon identifiant Steam » dans « Groupe Steam ».",
                 wrong.0
             ));
         }
@@ -335,9 +340,9 @@ pub fn launch_steam<S: RoomSide>(
 ) -> Result<(OnlineLoop<Game>, RoomPairing), String> {
     let pairing = RoomPairing::new(steam.local_id(), ids).map_err(|error| error.to_string())?;
     let header = room_header(setup, pairing.players(), pairing.seed);
-    let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
+    let game = Game::from_header(&header).map_err(internal_refusal)?;
     let session = steam.session(game, &pairing, match_card(&header))?;
-    let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
+    let recording = Recording::new(header).map_err(internal_refusal)?;
     Ok((
         OnlineLoop::new(session)
             .with_recording(recording)
@@ -363,9 +368,9 @@ pub fn start_with<S: RoomSide>(
         RoomRequest::ShowOwnId => {
             return Ok(SteamStarted {
                 message: format!(
-                    "Votre identifiant Steam : {}. Donnez-le aux autres joueurs, puis relancez le \
-                     jeu avec --room=steam --ids=<identifiants de tous les joueurs, le vôtre \
-                     compris, séparés par des virgules>.",
+                    "Votre identifiant Steam : {}. Donnez-le aux autres joueurs, entrez dans \
+                     « Groupe Steam » les identifiants de tous les joueurs, le vôtre compris, \
+                     séparés par des virgules, puis lancez.",
                     local_id.0
                 ),
                 local_id,
@@ -442,7 +447,7 @@ impl RoomSide for sb_net::transport::steam::SteamClient {
             socket,
             SessionSettings::group(),
         )
-        .map_err(|error| format!("groupe refusé : {error}"))?;
+        .map_err(internal_refusal)?;
         session.watch_match(check);
         Ok(session)
     }
@@ -502,15 +507,15 @@ mod tests {
     #[test]
     fn a_missing_or_invalid_argument_names_itself() {
         let three = format!("{A},{B},{C}");
-        assert!(refused("", A, &three).contains("--slot"));
-        assert!(refused("3", A, &three).contains("--slot=3"));
-        assert!(refused("-1", A, &three).contains("--slot"));
-        assert!(refused("x", A, &three).contains("--slot=x"));
-        assert!(refused("0", "", &three).contains("--local"));
-        assert!(refused("0", "nope", &three).contains("--local=nope"));
-        assert!(refused("0", A, "").contains("--peers"));
-        assert!(refused("0", A, &format!("{A},")).contains("--peers"));
-        assert!(refused("0", A, &format!("{A},nope:1")).contains("--peers=nope:1"));
+        assert!(refused("", A, &three).contains("votre emplacement"));
+        assert!(refused("3", A, &three).contains("emplacement « 3 »"));
+        assert!(refused("-1", A, &three).contains("emplacement « -1 »"));
+        assert!(refused("x", A, &three).contains("emplacement « x »"));
+        assert!(refused("0", "", &three).contains("votre adresse"));
+        assert!(refused("0", "nope", &three).contains("votre adresse « nope »"));
+        assert!(refused("0", A, "").contains("la liste des adresses"));
+        assert!(refused("0", A, &format!("{A},")).contains("une adresse de la liste"));
+        assert!(refused("0", A, &format!("{A},nope:1")).contains("« nope:1 »"));
         assert!(refused("0", A, A).contains("au moins 2"));
     }
 
@@ -521,7 +526,7 @@ mod tests {
             refused("1", A, &three).contains("emplacement 1"),
             "slot 1 is B, not A"
         );
-        assert!(refused("0", "127.0.0.1:47009", &three).contains("--local"));
+        assert!(refused("0", "127.0.0.1:47009", &three).contains("votre adresse"));
         assert!(refused("0", A, &format!("{A},{A},{B}")).contains("deux fois"));
         assert!(refused("0", A, &format!("{A},127.0.0.1:0")).contains("port"));
         assert!(refused("0", A, &format!("{A},[::1]:47002")).contains("famille"));
@@ -535,8 +540,8 @@ mod tests {
             refused("0", "0.0.0.0:47001", &format!("0.0.0.0:47001,{B}")).contains("0.0.0.0:47001")
         );
         assert!(refused("0", A, &format!("{A},192.168.1.6:47002")).contains("Steam"));
-        assert!(refused("0", A, &format!("{A},10.0.0.2:47002,{C}")).contains("--peers=10.0.0.2"));
-        assert!(refused("0", "[::]:47001", "[::]:47001,[::1]:47002").contains("--"));
+        assert!(refused("0", A, &format!("{A},10.0.0.2:47002,{C}")).contains("« 10.0.0.2"));
+        assert!(refused("0", "[::]:47001", "[::]:47001,[::1]:47002").contains("boucle locale"));
         assert!(
             RoomUdpArgs::parse("0", "127.0.0.2:47001", "127.0.0.2:47001,127.1.2.3:47002").is_ok()
         );
@@ -550,7 +555,7 @@ mod tests {
         let args = RoomUdpArgs::parse("0", &addrs[0], &list(&addrs)).unwrap();
         let error = launch_udp(&args, GameSetup::LastStand).expect_err("the port is taken");
         assert!(
-            error.contains("lier") && error.contains(&addrs[0]),
+            error.contains("déjà pris") && error.contains(&addrs[0]),
             "{error}"
         );
     }
@@ -596,7 +601,7 @@ mod tests {
         // Pas de seconde partie pendant la première, et pas de socket lié pour rien.
         let error = start_udp(&mut host, "1", &others[0], &with_taken, "").unwrap_err();
         assert!(
-            error.contains("--local") || error.contains("déjà"),
+            error.contains("votre adresse") || error.contains("déjà"),
             "{error}"
         );
         let error = start_udp(&mut host, "0", &others[0], &fine, "").unwrap_err();
@@ -648,8 +653,8 @@ mod tests {
     #[test]
     fn bad_steam_lists_are_refused_with_the_argument_named() {
         let err = |ids: &str| RoomRequest::from_texts(ids, None).unwrap_err();
-        assert!(err("abc,def").contains("--ids"));
-        assert!(err(&format!("{},", id(1).0)).contains("--ids"));
+        assert!(err("abc,def").contains("abc"));
+        assert!(err(&format!("{},", id(1).0)).contains("identifiant vide"));
         assert!(err(&format!("{},12345", id(1).0)).contains("12345"));
         assert!(err(&format!("{}", id(1).0)).contains("trop courte"));
         assert!(err(&format!("{0},{1},{0}", id(1).0, id(2).0)).contains("deux fois"));
@@ -657,14 +662,14 @@ mod tests {
         assert!(err(&nine.join(",")).contains("trop longue"));
         let error = RoomRequest::from_texts("", Some("bad line\n")).unwrap_err();
         assert!(
-            error.contains("--ids-file") && error.contains("ligne 1"),
+            error.contains("fichier des identifiants") && error.contains("ligne 1"),
             "{error}"
         );
         let both = RoomRequest::read(&id(1).0.to_string(), "some-file").unwrap_err();
-        assert!(both.contains("ensemble"), "{both}");
+        assert!(both.contains("à la fois"), "{both}");
         let missing = RoomRequest::read("", "this-file-does-not-exist.txt").unwrap_err();
         assert!(
-            missing.contains("--ids-file=this-file-does-not-exist.txt"),
+            missing.contains("« this-file-does-not-exist.txt »"),
             "{missing}"
         );
     }
@@ -783,7 +788,7 @@ mod tests {
         assert_eq!(sandbox.game_id(), sb_replay::SANDBOX_GAME_ID);
         let error = room_game("sabre").unwrap_err();
         assert!(
-            error.contains("--room-game=sabre") && error.contains("last-stand"),
+            error.contains("« sabre »") && error.contains("last-stand"),
             "{error}"
         );
         // Un jeu inconnu est refusé avant de lier le socket ou de toucher à l'hôte.

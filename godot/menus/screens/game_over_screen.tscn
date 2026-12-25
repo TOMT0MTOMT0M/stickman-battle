@@ -25,6 +25,16 @@ mouse_filter = 2
 text = "GAME_OVER_TEXT"
 vertical_alignment = 1
 
+[node name="Message" type="Label" parent="Card/Box"]
+visible = false
+custom_minimum_size = Vector2(1400, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 36
+horizontal_alignment = 1
+autowrap_mode = 3
+auto_translate_mode = 2
+
 [node name="Back" type="Button" parent="Card/Box"]
 layout_mode = 2
 text = "GAME_OVER_BACK"

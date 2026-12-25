@@ -553,7 +553,8 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             self.ping = None;
             // Désynchronisation ou erreur de session : l'écran d'erreur, comme pour une panique.
             if self.failure.is_none() {
-                self.failure = online_texts::error_text_for(&self.status, players);
+                self.failure =
+                    online_texts::error_text_for(&self.status, players, self.duel, self.started);
             }
         }
         Ok(())
@@ -571,7 +572,12 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         self.ping = None;
         self.waiting = false;
         self.frozen = true;
-        self.failure = Some(message.clone());
+        // Avant le premier pas, c'est un refus : le joueur lit une phrase, la console le détail.
+        self.failure = Some(if self.started {
+            message.clone()
+        } else {
+            online_texts::sync_panic_text(self.duel)
+        });
         self.status = OnlineStatus::Failed(message.clone());
         StepError::Panicked(message)
     }
@@ -2519,11 +2525,12 @@ mod tests {
         assert_eq!(online.status(), OnlineStatus::Synchronizing);
         clock.advance(GROUP_SYNC_TIMEOUT + Duration::from_secs(1));
         online.run_frame(STEP, StepInput::default).unwrap();
-        let expected = "la synchronisation n'a pas abouti en 30 s : J2 et J3 n'ont pas répondu";
+        let expected = "J2 et J3 n'ont pas répondu en 30 s. Vérifiez que chaque joueur a lancé \
+                        la partie, puis relancez-la.";
         assert_eq!(online.status(), OnlineStatus::Failed(expected.to_owned()));
         assert_eq!(
             online.failure(),
-            Some(format!("Erreur de la partie en ligne : {expected}").as_str())
+            Some(format!("Partie en ligne refusée : {expected}").as_str())
         );
         assert!(online.refused(), "no step was ever played");
     }
