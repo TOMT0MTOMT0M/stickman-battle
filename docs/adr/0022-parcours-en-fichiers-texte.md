@@ -1,6 +1,6 @@
 # 0022 : Parcours en fichiers texte
 
-- Statut : Proposé (spec 007, tâche 8 ; à relire par Tom)
+- Statut : Accepté par le producteur à la place de Tom (25/12/2026), sur une délégation de Tom que le producteur rapporte ; points (P) à confirmer par Hugo à son retour (spec 007, tâche 8)
 - Date : 2026-12-25
 - Décideurs : Tom (tech lead), Hugo pour les questions de design listées en bas
 
@@ -134,13 +134,13 @@ Hors de l'analyseur, dans le script de build, sans numéro de ligne : fichier il
 
 - La zone mortelle est le **rectangle écrit** dans la ligne `spikes`, aligné sur les axes. Le dessin des pointes (Godot) tient dans ce rectangle.
 - Le contact est celui du critère 23 et de l'ADR 0003, point 4 : la **boîte du corps** (28 × 96 px debout, 28 × 48 en glissade) **chevauche** la zone, au sens de `Rect::overlaps`. Bord à bord ne compte pas, comme pour un bloc. Une zone de piques n'est pas solide.
-- Le moment du contrôle dans le pas, et l'ordre avec l'arrivée (« arrivée et pique au même pas : réussi »), reviennent à l'ADR 0023. Repère pour lui : la plus grande vitesse lue dans le kit est 1 600 px/s, soit 26,7 px par pas, moins que la largeur du corps (28 px). Sur un seul axe, un contrôle sur la boîte en fin de pas ne saute donc aucune zone. En diagonale, il peut manquer le coin d'une zone que la boîte n'a frôlé qu'en cours de pas : l'ADR 0023 dit si c'est accepté.
+- Le moment du contrôle dans le pas, et l'ordre avec l'arrivée (« arrivée et pique au même pas : réussi »), reviennent à l'ADR 0023. Repère pour lui (corrigé le 25/12 avec l'ADR 0023) : le plus grand déplacement en un pas n'est pas celui du dash à plat (1 600 px/s, 26,7 px) mais celui d'un dash-saut avec correction de coin, 6 784 + 1 024 = 7 808 unités (30,5 px), majoré par 7 851 (30,7 px) : c'est plus que la largeur du corps (28 px), donc, sur x, un contrôle sur la boîte en fin de pas peut sauter une zone de moins de 2,7 px de large, ce que couvre le test de contenu « zones d'au moins 4 px » de l'ADR 0023 (point 3) ; sur y (26,7 px au plus, boîte de 48 px au moins), il n'en saute aucune. En diagonale, il peut manquer le coin d'une zone que la boîte n'a frôlé qu'en cours de pas : l'ADR 0023 (point 3) l'accepte, en choix (P) du producteur.
 
 ### 6. Les temps de médaille et le temps du créateur
 
 - **Hors du fichier de géométrie, hors de l'empreinte, hors de `sb_sim`.** Régler une médaille ne change ni une somme, ni une empreinte, ni `SIM_VERSION` : aucun record n'est touché.
 - **Une table Rust dans `sb_replay`**, à côté de `verify_replay` : par parcours, le temps du créateur en millisecondes, avec la `SIM_VERSION` et l'empreinte sur lesquelles il a été couru. Les trois médailles se calculent en entiers depuis ce temps (+10 %, +25 %, +50 %, au centième vers le haut : Hugo, réponse 42 et série 2, n° 31).
-- Une ligne de la table ne vaut que pour sa version et son empreinte. Après un réglage, le parcours n'a plus de temps du créateur tant que Hugo ou Tom n'a pas recouru. Ce que le jeu montre alors est une question pour Hugo. La CI ne bloque pas en attendant. Proposition (P), question ouverte de la spec 007 : ce temps vient d'un replay rangé dans le dépôt, et un test contrôle que la table dit le temps vérifié de ce replay.
+- Une ligne de la table ne vaut que pour sa version et son empreinte. Après un réglage, le parcours n'a plus de temps du créateur tant que Hugo ou Tom n'a pas recouru. Le jeu ne montre alors aucune médaille (P, pris par le producteur, à confirmer par Hugo). La CI ne bloque pas en attendant. Proposition (P), question ouverte de la spec 007 : ce temps vient d'un replay rangé dans le dépôt, et un test contrôle que la table dit le temps vérifié de ce replay.
 
 ## Alternatives écartées
 
@@ -198,9 +198,9 @@ Repères utiles. « Calculé » : refait à la main sur les formules de `movemen
 
 ## Questions
 
-**Pour Tom** (difficile à défaire, ou change ce que vit le joueur)
-1. Un script de build dans `sb_sim` : d'accord ? Recommandation : oui. Repli : fichier généré commité.
-2. `SIM_VERSION` monte à chaque retouche d'un parcours (T5 à la lettre). Cela remet à zéro les records des 3 parcours, périme aussi tous les replays du bac à sable, du Sabre et de Last Stand, et demande tout le réenregistrement de l'ADR 0002 (replay de référence, parties longues figées, replays figés de `sb_replay`). Recommandation : garder au prototype, regrouper les retouches en une montée, revoir avant les 8 parcours de la sortie.
+**Tranché par le producteur à la place de Tom (25/12/2026)** (difficile à défaire, ou change ce que vit le joueur)
+1. Un script de build dans `sb_sim` : **oui**. Repli si besoin : fichier généré commité.
+2. `SIM_VERSION` monte à chaque retouche d'un parcours (T5 à la lettre). Cela remet à zéro les records des 3 parcours, périme aussi tous les replays du bac à sable, du Sabre et de Last Stand, et demande tout le réenregistrement de l'ADR 0002 (replay de référence, parties longues figées, replays figés de `sb_replay`). **Gardé au prototype**, les retouches regroupées en une montée ; à revoir avant les 8 parcours de la sortie.
 
 **Pris, réversible** (Tom peut les changer sans rien casser)
 - Limites (H) : 100 000 px, 1 000 blocs, 1 000 zones de piques, 5 points de passage, 4 096 lignes, 200 octets par ligne, nom de 40 caractères. À resserrer après mesure.
@@ -213,7 +213,9 @@ Repères utiles. « Calculé » : refait à la main sur les formules de `movemen
 - La zone mortelle est tout le rectangle des piques. Autre choix : une zone plus petite que le dessin.
 - Un bloc sans épaisseur cotée sur le schéma fait 16 px, comme dans les arènes. Autre choix : la valeur que Hugo donne.
 
-**Pour Hugo** (change les règles ou le ressenti : aucune réponse n'est prise à sa place)
-1. « Ajustés après les tests » : règle-t-on chaque médaille à la main, les pourcentages, ou seulement le temps du créateur ? Recommandation : seulement le temps du créateur. Bloque la tâche 16 (forme de la table des médailles), pas les tâches 9 à 15.
-2. Après un réglage du parcours, que montre-t-on tant que le créateur n'a pas recouru ? Recommandation : aucune médaille. Bloque la tâche 16 seulement.
-3. La durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la route rapide ? Sans recommandation : c'est son choix. Ne bloque aucun code ; il faut la réponse avant de fixer la longueur des 3 parcours (tâche 13).
+**Pris par le producteur (P), à confirmer par Hugo** (changent les règles ou le ressenti ; la tâche 16 n'attend plus Hugo)
+- « Ajustés après les tests » : seul le temps du créateur se règle à la main ; les trois médailles en découlent (+10 %, +25 %, +50 %, réponse 42). Autre choix : régler chaque médaille, ou les pourcentages, parcours par parcours.
+- Après un réglage du parcours : aucune médaille tant que le créateur n'a pas recouru. Autre choix : garder les anciennes médailles, marquées comme anciennes.
+
+**Pour Hugo** (reste ouverte : aucune réponse n'est prise à sa place)
+1. La durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la route rapide ? Sans recommandation : c'est son choix. Ne bloque aucun code ; il faut la réponse avant de fixer la longueur des 3 parcours (tâche 13).
