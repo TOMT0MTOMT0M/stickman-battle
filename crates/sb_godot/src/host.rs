@@ -12,7 +12,7 @@
 use std::path::Path;
 
 use sb_replay::{Game, GameSetup, Header};
-use sb_sim::{Arena, ArenaId, LastStand, PlayerView, Sabre, StepInput};
+use sb_sim::{Arena, ArenaId, LastStand, Parkour, PlayerView, Sabre, StepInput};
 
 use crate::game_loop::{FrameLoop, StepError};
 use crate::last_stand_display::{self, SettledMark};
@@ -90,6 +90,7 @@ impl Shown for Game {
             Game::Sandbox(sandbox) => sandbox.player_count(),
             Game::Sabre(_) => Sabre::PLAYERS,
             Game::LastStand(last_stand) => last_stand.player_count(),
+            Game::Parkour(_) => Parkour::PLAYERS,
         }
     }
 
@@ -98,6 +99,7 @@ impl Shown for Game {
             Game::Sandbox(sandbox) => sandbox.arena(),
             Game::Sabre(sabre) => sabre.arena(),
             Game::LastStand(last_stand) => last_stand.arena(),
+            Game::Parkour(parkour) => &parkour.course().arena,
         }
     }
 
@@ -106,6 +108,10 @@ impl Shown for Game {
             Game::Sandbox(sandbox) => sandbox.view(slot),
             Game::Sabre(sabre) => sabre.player_view(slot),
             Game::LastStand(last_stand) => last_stand.player_view(slot),
+            Game::Parkour(parkour) => {
+                assert!(slot < Parkour::PLAYERS, "no player {slot} in the Parkour");
+                parkour.player_view()
+            }
         }
     }
 }
@@ -462,13 +468,14 @@ impl Host {
         self.sabre().is_some() || self.last_stand().is_some()
     }
 
-    /// Le jeu affiché : numéro du jeu de l'en-tête (0 bac à sable, 1 Sabre, 2 Last Stand),
-    /// `None` sans partie.
+    /// Le jeu affiché : numéro du jeu de l'en-tête (0 bac à sable, 1 Sabre, 2 Last Stand,
+    /// 3 Parkour), `None` sans partie.
     pub fn game_id(&self) -> Option<u8> {
         Some(match self.game()? {
             Game::Sandbox(_) => sb_replay::SANDBOX_GAME_ID,
             Game::Sabre(_) => sb_replay::SABRE_GAME_ID,
             Game::LastStand(_) => sb_replay::LAST_STAND_GAME_ID,
+            Game::Parkour(_) => sb_replay::PARKOUR_GAME_ID,
         })
     }
 
