@@ -20,14 +20,17 @@
 //! record ; son temps ne sert qu'à devenir un `old` quand le replay ne se rejoue plus.
 //!
 //! Le fichier est écrit à côté (`.tmp`) puis renommé : une écriture qui échoue laisse l'ancien.
-//! Un fichier abîmé ou au record refusé est copié (`.damaged`) avant d'être remplacé, et un
-//! fichier qui existe mais ne se lit pas n'est jamais remplacé.
+//! Un fichier abîmé, trop gros ou au record refusé est copié (`.damaged`) avant d'être remplacé.
+//! Ne sont jamais remplacés : un fichier qui existe mais ne se lit pas, un format inconnu et un
+//! record d'une `SIM_VERSION` plus grande que celle-ci. Un record pas encore écrit est retenté à
+//! chaque arrivée.
 
 // Not plugged into the screen yet (spec 007, task 15, written in parallel).
 #![cfg_attr(not(test), allow(dead_code))]
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::io::{ErrorKind, Write as _};
+use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use sb_replay::{
@@ -39,6 +42,11 @@ use crate::recording::Recording;
 
 /// First line of a record file.
 const FORMAT_LINE: &str = "sb-parkour-record 1";
+/// Start of that line whatever the format number.
+const FORMAT_PREFIX: &[u8] = b"sb-parkour-record ";
+
+/// No record file comes near this size: the longest run is under 200 kB.
+const MAX_FILE_BYTES: u64 = 1 << 20;
 
 /// How many `.damaged` names are tried before giving up.
 const MAX_DAMAGED_COPIES: u32 = 100;
@@ -46,6 +54,8 @@ const MAX_DAMAGED_COPIES: u32 = 100;
 const DAMAGED: &str = "Fichier de record abîmé : aucun record affiché.";
 const OUTDATED: &str =
     "Record d'une ancienne version du jeu ou du parcours : le classement repart à zéro.";
+const NEWER: &str = "Record écrit par une version plus récente du jeu : il n'est pas affiché et \
+                     le fichier n'est pas modifié.";
 
 /// A verified record, the only kind the screen ever sees.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +94,10 @@ pub enum RunOutcome {
     Refused(String),
 }
 
-/// A time of another version of the simulation or of the course.
+/// Old times: the best one in milliseconds per (simulation version, course print).
+type OldTimes = BTreeMap<(u32, u64), i32>;
+
+/// A time as written in a line of the file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct OldTime {
     sim_version: u32,
@@ -108,6 +121,8 @@ enum Disk {
     KeepCopy,
     /// It exists but cannot be read: never replace it.
     Unreadable,
+    /// Written by a newer game: never replace it.
+    Newer,
 }
 
 /// The local record of one course, and the recording of the run going on.
@@ -116,8 +131,10 @@ pub struct ParkourRecords {
     course: CourseId,
     path: PathBuf,
     record: Option<LocalRecord>,
-    old: Vec<OldTime>,
+    old: OldTimes,
     disk: Disk,
+    /// `record` is not in the file yet.
+    unsaved: bool,
     notice: Option<String>,
     /// `None` only if the recorder refuses the header.
     attempt: Option<Recording>,
@@ -131,8 +148,9 @@ impl ParkourRecords {
             course,
             path: dir.join(file_name(course)),
             record: None,
-            old: Vec::new(),
+            old: OldTimes::new(),
             disk: Disk::Replaceable,
+            unsaved: false,
             notice: None,
             attempt: new_attempt(course),
         };
@@ -197,31 +215,45 @@ impl ParkourRecords {
     /// Keeps `run`, already verified, if it beats the record.
     fn offer(&mut self, run: LocalRecord) -> RunOutcome {
         if self.disk == Disk::Unreadable {
-            // The file may be readable now: its record counts.
-            let session = self.record.take();
-            self.load();
-            if let Some(session) = session
-                && self
-                    .record
-                    .as_ref()
-                    .is_none_or(|r| session.time_ms < r.time_ms)
-            {
-                self.record = Some(session);
-            }
+            self.reload();
         }
         let time_ms = run.time_ms;
         let previous_ms = self.record.as_ref().map(|record| record.time_ms);
-        if let Some(record_ms) = previous_ms
-            && time_ms >= record_ms
-        {
-            return RunOutcome::NoRecord { time_ms, record_ms };
+        let beaten = previous_ms.is_none_or(|record_ms| time_ms < record_ms);
+        if beaten {
+            self.record = Some(run);
+            self.unsaved = true;
         }
-        let not_saved = self.save(&run).err();
-        self.record = Some(run);
-        RunOutcome::NewRecord {
-            time_ms,
-            previous_ms,
-            not_saved,
+        // A record not written yet is tried again, whatever this run is worth.
+        let not_saved = if self.unsaved {
+            self.save().err()
+        } else {
+            None
+        };
+        match previous_ms {
+            Some(record_ms) if !beaten => RunOutcome::NoRecord { time_ms, record_ms },
+            _ => RunOutcome::NewRecord {
+                time_ms,
+                previous_ms,
+                not_saved,
+            },
+        }
+    }
+
+    /// Reads again a file that could not be read: its record counts, and the one of this session
+    /// only replaces it if it is faster.
+    fn reload(&mut self) {
+        let session = self.record.take();
+        self.load();
+        if let Some(session) = session
+            && self
+                .record
+                .as_ref()
+                .is_none_or(|read| session.time_ms < read.time_ms)
+        {
+            self.record = Some(session);
+        } else {
+            self.unsaved = false;
         }
     }
 
@@ -230,7 +262,7 @@ impl ParkourRecords {
         self.old.clear();
         self.notice = None;
         self.disk = Disk::Replaceable;
-        let bytes = match std::fs::read(&self.path) {
+        let bytes = match read_capped(&self.path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == ErrorKind::NotFound => return,
             Err(error) => {
@@ -239,7 +271,16 @@ impl ParkourRecords {
                 return;
             }
         };
-        let Some((old, best)) = std::str::from_utf8(&bytes).ok().and_then(parse) else {
+        if is_of_another_format(&bytes) {
+            self.disk = Disk::Newer;
+            self.notice = Some(NEWER.to_owned());
+            return;
+        }
+        let parsed = Some(&bytes)
+            .filter(|bytes| bytes.len() as u64 <= MAX_FILE_BYTES)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .and_then(parse);
+        let Some((old, best)) = parsed else {
             self.disk = Disk::KeepCopy;
             self.notice = Some(DAMAGED.to_owned());
             return;
@@ -248,6 +289,11 @@ impl ParkourRecords {
             keep_old(&mut self.old, time);
         }
         let Some(best) = best else { return };
+        if best.time.sim_version > SIM_VERSION {
+            self.disk = Disk::Newer;
+            self.notice = Some(NEWER.to_owned());
+            return;
+        }
         if best.time.sim_version != SIM_VERSION || best.time.print != self.course.data().print {
             keep_old(&mut self.old, best.time);
             self.notice = Some(OUTDATED.to_owned());
@@ -269,12 +315,23 @@ impl ParkourRecords {
         ));
     }
 
-    /// Writes the file with `run` as the record. On an error, the file of before is still there.
-    fn save(&mut self, run: &LocalRecord) -> Result<(), String> {
-        if self.disk == Disk::Unreadable {
-            return Err("le fichier de record existant est illisible".to_owned());
+    /// Writes the file with `record`. On an error, the file of before is still there.
+    fn save(&mut self) -> Result<(), String> {
+        match self.disk {
+            Disk::Unreadable => {
+                return Err("le fichier de record existant est illisible".to_owned());
+            }
+            Disk::Newer => {
+                return Err(
+                    "le fichier de record vient d'une version plus récente du jeu".to_owned(),
+                );
+            }
+            Disk::Replaceable | Disk::KeepCopy => {}
         }
-        let text = render(&self.old, self.course, run);
+        let Some(record) = &self.record else {
+            return Ok(());
+        };
+        let text = render(&self.old, self.course, record);
         let dir = self.path.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir)
             .map_err(|error| format!("dossier {} impossible ({error})", dir.display()))?;
@@ -286,6 +343,8 @@ impl ParkourRecords {
         let replaced = written.and_then(|()| {
             if self.disk == Disk::KeepCopy {
                 keep_copy(&self.path)?;
+                // One copy is enough, even if the rename fails.
+                self.disk = Disk::Replaceable;
             }
             std::fs::rename(&temporary, &self.path)
         });
@@ -296,7 +355,7 @@ impl ParkourRecords {
                 self.path.display()
             ));
         }
-        self.disk = Disk::Replaceable;
+        self.unsaved = false;
         Ok(())
     }
 }
@@ -317,14 +376,33 @@ fn new_attempt(course: CourseId) -> Option<Recording> {
 }
 
 /// One old time per version of the simulation and of the course: the best one.
-fn keep_old(old: &mut Vec<OldTime>, time: OldTime) {
-    match old
-        .iter_mut()
-        .find(|o| (o.sim_version, o.print) == (time.sim_version, time.print))
-    {
-        Some(same) => same.time_ms = same.time_ms.min(time.time_ms),
-        None => old.push(time),
-    }
+fn keep_old(old: &mut OldTimes, time: OldTime) {
+    let best = old
+        .entry((time.sim_version, time.print))
+        .or_insert(time.time_ms);
+    *best = time.time_ms.min(*best);
+}
+
+/// The file, cut after one byte more than [`MAX_FILE_BYTES`].
+fn read_capped(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// A record file whose first line gives another format number. Read from the bytes: nothing is
+/// known of what follows.
+fn is_of_another_format(bytes: &[u8]) -> bool {
+    let first = bytes
+        .split(|&byte| byte == b'\n')
+        .next()
+        .unwrap_or_default();
+    first
+        .strip_prefix(FORMAT_PREFIX)
+        .is_some_and(|number| !number.is_empty() && number.iter().all(u8::is_ascii_digit))
+        && first != FORMAT_LINE.as_bytes()
 }
 
 /// Copies `path` under the first free `.damaged` name.
@@ -338,14 +416,10 @@ fn keep_copy(path: &Path) -> std::io::Result<()> {
     Err(std::io::Error::other("trop de copies de fichiers abîmés"))
 }
 
-fn render(old: &[OldTime], course: CourseId, best: &LocalRecord) -> String {
+fn render(old: &OldTimes, course: CourseId, best: &LocalRecord) -> String {
     let mut text = format!("{FORMAT_LINE}\n");
-    for time in old {
-        let _ = writeln!(
-            text,
-            "old {} {:016x} {}",
-            time.sim_version, time.print, time.time_ms
-        );
+    for ((sim_version, print), time_ms) in old {
+        let _ = writeln!(text, "old {sim_version} {print:016x} {time_ms}");
     }
     let _ = write!(
         text,
