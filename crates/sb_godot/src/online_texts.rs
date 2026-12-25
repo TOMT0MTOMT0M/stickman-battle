@@ -390,6 +390,44 @@ fn other_match_text(others: &[(usize, MatchDifference)]) -> String {
     }
 }
 
+/// Le même refus dans un duel lancé par `--duel` (spec 003, critère 58) : une seule machine en
+/// face, « votre adversaire », et aucun argument de groupe. Un groupe de 2 joueurs (`--room`) garde
+/// `other_match_text`, dont les noms (J1, J2) et `--room-game` sont les siens.
+pub fn duel_other_match_text(others: &[(usize, MatchDifference)]) -> String {
+    let Some(&(_, difference)) = others.first() else {
+        return "les deux PC ne jouent pas à la même partie".to_owned();
+    };
+    match difference {
+        MatchDifference::Version(versions) => {
+            let detail = match versions {
+                Some((here, there)) => {
+                    format!("votre adversaire a les règles {there}, vous les règles {here}")
+                }
+                None => "votre adversaire n'a pas la même version que vous".to_owned(),
+            };
+            format!(
+                "Versions différentes : {detail}. Mettez le jeu à jour sur les deux PC, puis \
+                 relancez."
+            )
+        }
+        MatchDifference::Game { here, there } => format!(
+            "Jeux différents : votre adversaire joue {}, vous jouez {}. Lancez le même jeu sur \
+             les deux PC.",
+            playing(there),
+            playing(here)
+        ),
+        MatchDifference::Players { here, there } => format!(
+            "Parties différentes : votre adversaire attend une partie à {there} joueurs, vous à \
+             {here} joueurs. Lancez le même duel sur les deux PC."
+        ),
+        MatchDifference::Seed => {
+            "Parties différentes : votre adversaire n'attend pas le même duel \
+             que vous. Vérifiez l'adversaire donné sur chaque PC, puis relancez les deux jeux."
+                .to_owned()
+        }
+    }
+}
+
 /// Désynchronisation d'un groupe : sans « adversaire ». Un autre jeu, une autre version des règles
 /// ou une autre liste sont refusés avant le départ (`other_match_text`) : ce n'est donc plus la
 /// cause à chercher ici.
@@ -742,7 +780,8 @@ mod tests {
     }
 
     // Tâche 20 : la poignée de main refuse une autre partie, et le texte dit qui, en quoi et quoi
-    // faire, en commençant par la version. Le texte est le même à 2 joueurs et à 8.
+    // faire, en commençant par la version. Le texte d'un groupe (`--room`) est le même à 2 joueurs et à
+    // 8 ; celui du duel (`--duel`) est dans le test suivant.
     #[test]
     fn another_match_is_refused_with_who_what_and_what_to_do() {
         let text = |others: Vec<(usize, MatchDifference)>| {
@@ -780,6 +819,43 @@ mod tests {
             list.starts_with("J7 n'a pas la même liste de joueurs que vous."),
             "{list}"
         );
+    }
+
+    // Spec 003, critère 58 : les mêmes refus dans un duel.
+    #[test]
+    fn a_duel_refusal_speaks_of_the_opponent() {
+        let cases = [
+            (
+                MatchDifference::Version(Some((10, 9))),
+                "Versions différentes : votre adversaire a les règles 9, vous les règles 10. \
+                 Mettez le jeu à jour sur les deux PC, puis relancez.",
+            ),
+            (
+                MatchDifference::Version(None),
+                "Versions différentes : votre adversaire n'a pas la même version que vous. Mettez \
+                 le jeu à jour sur les deux PC, puis relancez.",
+            ),
+            (
+                MatchDifference::Game { here: 1, there: 2 },
+                "Jeux différents : votre adversaire joue à Last Stand, vous jouez au Sabre. Lancez \
+                 le même jeu sur les deux PC.",
+            ),
+            (
+                MatchDifference::Players { here: 2, there: 3 },
+                "Parties différentes : votre adversaire attend une partie à 3 joueurs, vous à 2 \
+                 joueurs. Lancez le même duel sur les deux PC.",
+            ),
+            (
+                MatchDifference::Seed,
+                "Parties différentes : votre adversaire n'attend pas le même duel que vous. \
+                 Vérifiez l'adversaire donné sur chaque PC, puis relancez les deux jeux.",
+            ),
+        ];
+        for (difference, expected) in cases {
+            for slot in [0, 1] {
+                assert_eq!(duel_other_match_text(&[(slot, difference)]), expected);
+            }
+        }
     }
 
     // Une fois la manche finie et confirmée, un départ n'annonce ni forfait ni fin de partie, à 2
