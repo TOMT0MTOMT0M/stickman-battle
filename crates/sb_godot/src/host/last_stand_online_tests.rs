@@ -44,6 +44,20 @@ struct Room {
     mesh: MemoryMesh,
     hosts: Vec<Host>,
     heard: Vec<Heard>,
+    /// Chez chaque hôte, chaque changement du repère de flash, dans l'ordre.
+    marks: Vec<Vec<MarkChange>>,
+}
+
+/// Le repère de flash d'un joueur a changé chez un hôte.
+#[derive(Clone, Copy, Debug)]
+struct MarkChange {
+    player: usize,
+    before: u32,
+    mark: u32,
+    /// Le joueur s'est allumé à ce changement.
+    lit: bool,
+    /// Dernier pas confirmé de l'hôte à ce moment.
+    confirmed: u32,
 }
 
 fn room(players: usize, seed: u64) -> Room {
@@ -89,6 +103,7 @@ fn room(players: usize, seed: u64) -> Room {
         mesh,
         hosts,
         heard: vec![Heard::default(); players],
+        marks: vec![Vec::new(); players],
     }
 }
 
@@ -97,6 +112,7 @@ impl Room {
     fn frame(&mut self, who: usize, script: &mut impl FnMut(usize, &LastStand) -> StepInput) {
         for (slot, host) in self.hosts.iter_mut().enumerate().take(who) {
             let input = script(slot, host.last_stand().unwrap());
+            let before: Vec<_> = host.hit_flashes.iter().map(HitFlash::probe).collect();
             host.update(STEP, || input).unwrap();
             let heard = &mut self.heard[slot];
             for player in 0..host.sound_marks.len() {
@@ -107,6 +123,20 @@ impl Room {
                 if take(ContenderSound::Elimination) == 1 {
                     let step = host.last_stand().unwrap().step();
                     heard.eliminations.push((player, step));
+                }
+            }
+            let confirmed = host.online().unwrap().confirmed_step();
+            for (player, (flash, old)) in host.hit_flashes.iter().zip(before).enumerate() {
+                let (mark, from) = flash.probe();
+                let lit = from != 0 && from != old.1;
+                if lit || mark != old.0 {
+                    self.marks[slot].push(MarkChange {
+                        player,
+                        before: old.0,
+                        mark,
+                        lit,
+                        confirmed,
+                    });
                 }
             }
             let round = host.take_match_sounds();
@@ -148,6 +178,11 @@ impl Room {
 /// Les événements réels de la partie de cet hôte : chaque numéro de pas distinct, d'après les pas
 /// confirmés. `(coups, touches, parades, éliminations, annonces, morts subites)`.
 fn real(host: &Host, players: usize, seed: u64) -> [usize; 6] {
+    real_events(host, players, seed).map(|set| set.len())
+}
+
+/// Les mêmes événements, chacun `(joueur, pas)`.
+fn real_events(host: &Host, players: usize, seed: u64) -> [BTreeSet<(usize, u32)>; 6] {
     let mut game = LastStand::new(players, seed);
     let mut seen: [BTreeSet<(usize, u32)>; 6] = Default::default();
     let mut announced = 0;
@@ -183,7 +218,95 @@ fn real(host: &Host, players: usize, seed: u64) -> [usize; 6] {
             seen[5].insert((0, 1));
         }
     }
-    seen.map(|set| set.len())
+    seen
+}
+
+/// Chaque allumage et chaque touche réelle rangés dans une catégorie.
+#[derive(Debug, Default)]
+struct Sorted {
+    /// Touches réelles allumées à leur pas exact.
+    exact: usize,
+    /// Touches réelles allumées sous un autre numéro, à 8 pas au plus, avant sa correction.
+    moved: usize,
+    /// Touches réelles sans flash à elles : à 8 pas ou moins de la précédente (limite de la règle).
+    within_window: usize,
+    /// Secondes allumages d'une touche annulée puis rétablie.
+    relit: usize,
+    /// Allumages d'un numéro encore prédit, ensuite annulé par une correction.
+    cancelled: usize,
+    /// Allumages d'un numéro au-delà du dernier pas confirmé de la partie : non jugeables.
+    unsettled: usize,
+    /// Ce que rien n'explique.
+    unexplained: Vec<String>,
+}
+
+fn near(a: u32, b: u32) -> bool {
+    a.abs_diff(b) <= crate::smoothing::SIGNAL_WINDOW_STEPS
+}
+
+fn sort_flashes(
+    host: &Host,
+    changes: &[MarkChange],
+    players: usize,
+    seed: u64,
+    sorted: &mut Sorted,
+) {
+    let real = &real_events(host, players, seed)[1];
+    let last = host.peek_confirmed().last().map_or(0, |s| s.step);
+    let lit = || changes.iter().filter(|c| c.lit);
+    for &(player, at) in real {
+        let lightings: Vec<usize> = (0..changes.len())
+            .filter(|&i| {
+                let c = changes[i];
+                c.lit && c.player == player && c.mark == at
+            })
+            .collect();
+        if lightings.is_empty() {
+            let close = |c: &&MarkChange| c.player == player && near(c.mark, at);
+            if lit()
+                .filter(close)
+                .any(|c| !real.contains(&(player, c.mark)))
+            {
+                sorted.moved += 1;
+            } else if lit().any(|c| close(&c))
+                || changes.iter().any(|c| {
+                    c.player == player && c.mark == at && c.before != 0 && near(c.before, at)
+                })
+            {
+                sorted.within_window += 1;
+            } else {
+                sorted
+                    .unexplained
+                    .push(format!("J{player} hit at {at}: never lit"));
+            }
+            continue;
+        }
+        sorted.exact += 1;
+        // Rallumé : le repère doit être redescendu quand la touche était encore prédite.
+        for pair in lightings.windows(2) {
+            let cancelled = changes[pair[0] + 1..pair[1]].iter().any(|c| {
+                c.player == player && c.mark < at && !near(c.mark, at) && c.confirmed < at
+            });
+            if cancelled {
+                sorted.relit += 1;
+            } else {
+                sorted
+                    .unexplained
+                    .push(format!("J{player} hit at {at}: lit twice"));
+            }
+        }
+    }
+    for c in lit().filter(|c| !real.contains(&(c.player, c.mark))) {
+        if c.mark > last {
+            sorted.unsettled += 1;
+        } else if c.mark > c.confirmed {
+            sorted.cancelled += 1;
+        } else {
+            sorted
+                .unexplained
+                .push(format!("lit for a confirmed step without a hit: {c:?}"));
+        }
+    }
 }
 
 /// Chaque joueur va vers le plus proche, reste loin des bords, et frappe, charge ou pare en
@@ -248,11 +371,15 @@ fn last_stand_sounds_follow_the_real_events_under_rollback() {
     let _alone = alone();
     let players = 3;
     let (mut heard, mut truth) = ([0usize; 6], [0usize; 6]);
+    let mut sorted = Sorted::default();
     let (mut replayed, mut latest) = (0, 0);
     for seed in 1..=4 {
         let mut room = room(players, seed);
         room.synchronize();
         room.play_to(1500, &mut fighter);
+        for (host, changes) in room.hosts.iter().zip(&room.marks) {
+            sort_flashes(host, changes, players, seed, &mut sorted);
+        }
         for (host, one) in room.hosts.iter().zip(&room.heard) {
             assert_eq!(host.online_status(), Some(OnlineStatus::Running));
             replayed += host.online().unwrap().replayed_total();
@@ -286,6 +413,7 @@ fn last_stand_sounds_follow_the_real_events_under_rollback() {
         }
     }
     println!("heard {heard:?}, real {truth:?}, {replayed} steps replayed, latest {latest}");
+    assert_sorted(&sorted, truth[1]);
     assert!(replayed > 0, "real rollbacks");
     assert!(
         latest <= 9,
@@ -299,15 +427,45 @@ fn last_stand_sounds_follow_the_real_events_under_rollback() {
     // ont été mesurées sur 20 passages, d'où la borne d'un quart (et deux de plus,
     // pour les événements rares).
     for (name, i) in [("strikes", 0), ("hits", 1), ("parries", 2)] {
-        let ghosts = heard[i].saturating_sub(truth[i]);
-        let lost = truth[i].saturating_sub(heard[i]);
-        assert!(
-            ghosts.max(lost) <= truth[i] / 4 + 2,
-            "{name}: {} heard for {} real",
-            heard[i],
-            truth[i]
-        );
+        assert_follows(name, heard[i], truth[i]);
     }
+}
+
+fn assert_follows(name: &str, shown: usize, real: usize) {
+    assert!(
+        shown.abs_diff(real) <= real / 4 + 2,
+        "{name}: {shown} for {real} real"
+    );
+}
+
+/// Chaque touche réelle est dans une catégorie, et rien n'est inexpliqué.
+fn assert_sorted(sorted: &Sorted, truth: usize) {
+    println!("{truth} real hits: {sorted:?}");
+    assert!(sorted.unexplained.is_empty(), "{sorted:#?}");
+    assert_eq!(
+        sorted.exact + sorted.moved + sorted.within_window,
+        truth,
+        "{sorted:?}"
+    );
+    assert!(sorted.exact > 0, "{sorted:?}");
+}
+
+// Le même tri des flashs à 8 joueurs.
+#[test]
+fn last_stand_flashes_follow_the_real_hits_at_8_players() {
+    let _alone = alone();
+    let (players, seed) = (8, 1);
+    let mut room = room(players, seed);
+    room.synchronize();
+    room.play_to(900, &mut fighter);
+    let mut sorted = Sorted::default();
+    let mut truth = 0;
+    for (host, changes) in room.hosts.iter().zip(&room.marks) {
+        sort_flashes(host, changes, players, seed, &mut sorted);
+        truth += real(host, players, seed)[1];
+    }
+    assert!(truth > 0, "the script hits");
+    assert_sorted(&sorted, truth);
 }
 
 // Une manche où personne ne bouge : les cinq rétrécissements et la mort subite s'annoncent une
