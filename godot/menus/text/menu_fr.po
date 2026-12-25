@@ -11,11 +11,11 @@ msgstr ""
 
 #. PROVISOIRE
 msgid "LAUNCH_TITLE"
-msgstr "LANCEMENT"
+msgstr "JOUER EN LIGNE"
 
 #. PROVISOIRE
 msgid "LAUNCH_SUBTITLE"
-msgstr "Écran provisoire de développement. Le jeu final se jouera en ligne seulement."
+msgstr "Choisissez un jeu."
 
 # Outil de développement : le GDD veut un jeu en ligne uniquement.
 #. PROVISOIRE
@@ -25,25 +25,25 @@ msgstr "BAC À SABLE   (OUTIL DE DEV)"
 # Outil de développement : le GDD veut un jeu en ligne uniquement.
 #. PROVISOIRE
 msgid "LAUNCH_SABRE"
-msgstr "SABRE LOCAL   (OUTIL DE DEV)"
+msgstr "ENTRAÎNEMENT SABRE"
 
 # Outil de développement : le GDD veut un jeu en ligne uniquement.
 #. PROVISOIRE
 msgid "LAUNCH_LAST_STAND"
-msgstr "LAST STAND LOCAL   (OUTIL DE DEV)"
+msgstr "ENTRAÎNEMENT LAST STAND"
 
 # Outil de développement : les modes en réseau, à saisir à la main.
 #. PROVISOIRE
 msgid "LAUNCH_DUEL_STEAM"
-msgstr "DUEL STEAM"
+msgstr "SABRE, duel à 2"
 
 #. PROVISOIRE
 msgid "LAUNCH_ROOM_UDP"
-msgstr "GROUPE UDP LOCAL"
+msgstr "GROUPE UDP LOCAL   (OUTIL DE DEV)"
 
 #. PROVISOIRE
 msgid "LAUNCH_ROOM_STEAM"
-msgstr "GROUPE STEAM"
+msgstr "LAST STAND, 2 à 8"
 
 #. PROVISOIRE
 msgid "LAUNCH_BACK"
@@ -114,11 +114,11 @@ msgstr "Identifiant copié dans le presse-papiers."
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_TITLE"
-msgstr "DUEL STEAM"
+msgstr "SABRE"
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_SUBTITLE"
-msgstr "Provisoire. Donnez votre identifiant à l'autre joueur, tapez le sien, puis lancez."
+msgstr "Donnez votre identifiant à l'autre joueur, collez le sien, puis lancez."
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_PEER_LABEL"
@@ -130,11 +130,11 @@ msgstr "identifiant de l'autre joueur"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_TITLE"
-msgstr "GROUPE STEAM"
+msgstr "LAST STAND"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_SUBTITLE"
-msgstr "Provisoire. La même liste sur chaque machine, vous compris."
+msgstr "Donnez votre identifiant, collez la même liste sur chaque PC (vous compris), puis lancez."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_LABEL"
