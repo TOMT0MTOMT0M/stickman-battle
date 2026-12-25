@@ -664,13 +664,14 @@ impl Host {
     }
 
     /// Après une image en ligne : repère les touches de l'état affiché, y compris celles qu'une
-    /// correction vient de faire découvrir. Une partie finie est figée : plus de flash, sinon un
-    /// joueur resterait blanc.
+    /// correction vient de faire découvrir. Une partie finie est figée, et une partie interrompue
+    /// peut l'être jusqu'au forfait : plus de flash, sinon un joueur resterait blanc.
     fn watch_hit_flashes(&mut self) {
         let Some(online) = &self.online else {
             return;
         };
-        let over = online.status().is_final();
+        let status = online.status();
+        let frozen = status.is_final() || matches!(status, OnlineStatus::Interrupted { .. });
         let mut flashes = std::mem::take(&mut self.hit_flashes);
         let step = self.game().map_or(0, sb_sim::MiniGame::step);
         if let Some(last_stand) = self.last_stand() {
@@ -678,14 +679,14 @@ impl Host {
                 .map(|i| last_stand.contender_view(i))
                 .collect();
             for (slot, (flash, c)) in flashes.iter_mut().zip(&contenders).enumerate() {
-                let shows = !over
+                let shows = !frozen
                     && last_stand_display::is_drawn(c)
-                    && !last_stand_display::knocked_by_parry(&contenders, slot);
+                    && !last_stand_display::knocked_by_parry_since(&contenders, slot);
                 flash.observe(c.hit_at, shows, step);
             }
         } else if let Some(sabre) = self.sabre() {
             for (slot, flash) in flashes.iter_mut().enumerate().take(Sabre::PLAYERS) {
-                flash.observe(sabre.fighter_view(slot).hit_at, !over, step);
+                flash.observe(sabre.fighter_view(slot).hit_at, !frozen, step);
             }
         }
         self.hit_flashes = flashes;

@@ -44,6 +44,9 @@ struct Room {
     mesh: MemoryMesh,
     hosts: Vec<Host>,
     heard: Vec<Heard>,
+    /// Flashs de touche montrés par chaque hôte, et les joueurs blancs à sa dernière image.
+    flashes: Vec<usize>,
+    lit: Vec<[bool; sb_sim::MAX_PLAYERS]>,
 }
 
 fn room(players: usize, seed: u64) -> Room {
@@ -89,6 +92,8 @@ fn room(players: usize, seed: u64) -> Room {
         mesh,
         hosts,
         heard: vec![Heard::default(); players],
+        flashes: vec![0; players],
+        lit: vec![Default::default(); players],
     }
 }
 
@@ -108,6 +113,11 @@ impl Room {
                     let step = host.last_stand().unwrap().step();
                     heard.eliminations.push((player, step));
                 }
+            }
+            for (player, lit) in self.lit[slot].iter_mut().enumerate() {
+                let on = host.player_hit_flash(player);
+                self.flashes[slot] += usize::from(on && !*lit);
+                *lit = on;
             }
             let round = host.take_match_sounds();
             heard.shrinks += usize::from(round.shrink);
@@ -248,11 +258,13 @@ fn last_stand_sounds_follow_the_real_events_under_rollback() {
     let _alone = alone();
     let players = 3;
     let (mut heard, mut truth) = ([0usize; 6], [0usize; 6]);
+    let mut flashes = 0;
     let (mut replayed, mut latest) = (0, 0);
     for seed in 1..=4 {
         let mut room = room(players, seed);
         room.synchronize();
         room.play_to(1500, &mut fighter);
+        flashes += room.flashes.iter().sum::<usize>();
         for (host, one) in room.hosts.iter().zip(&room.heard) {
             assert_eq!(host.online_status(), Some(OnlineStatus::Running));
             replayed += host.online().unwrap().replayed_total();
@@ -286,6 +298,8 @@ fn last_stand_sounds_follow_the_real_events_under_rollback() {
         }
     }
     println!("heard {heard:?}, real {truth:?}, {replayed} steps replayed, latest {latest}");
+    println!("{flashes} flashes for {} real hits", truth[1]);
+    assert_follows("flashes", flashes, truth[1]);
     assert!(replayed > 0, "real rollbacks");
     assert!(
         latest <= 9,
@@ -299,15 +313,34 @@ fn last_stand_sounds_follow_the_real_events_under_rollback() {
     // ont été mesurées sur 20 passages, d'où la borne d'un quart (et deux de plus,
     // pour les événements rares).
     for (name, i) in [("strikes", 0), ("hits", 1), ("parries", 2)] {
-        let ghosts = heard[i].saturating_sub(truth[i]);
-        let lost = truth[i].saturating_sub(heard[i]);
-        assert!(
-            ghosts.max(lost) <= truth[i] / 4 + 2,
-            "{name}: {} heard for {} real",
-            heard[i],
-            truth[i]
-        );
+        assert_follows(name, heard[i], truth[i]);
     }
+}
+
+fn assert_follows(name: &str, shown: usize, real: usize) {
+    assert!(
+        shown.abs_diff(real) <= real / 4 + 2,
+        "{name}: {shown} for {real} real"
+    );
+}
+
+// La même comparaison pour les flashs à 8 joueurs.
+#[test]
+fn last_stand_flashes_follow_the_real_hits_at_8_players() {
+    let _alone = alone();
+    let (players, seed) = (8, 1);
+    let mut room = room(players, seed);
+    room.synchronize();
+    room.play_to(900, &mut fighter);
+    let truth: usize = room
+        .hosts
+        .iter()
+        .map(|host| real(host, players, seed)[1])
+        .sum();
+    let flashes: usize = room.flashes.iter().sum();
+    println!("{flashes} flashes for {truth} real hits");
+    assert!(truth > 0, "the script hits");
+    assert_follows("flashes", flashes, truth);
 }
 
 // Une manche où personne ne bouge : les cinq rétrécissements et la mort subite s'annoncent une

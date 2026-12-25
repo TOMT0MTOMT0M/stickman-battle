@@ -220,6 +220,34 @@ fn a_parried_attacker_is_not_heard_as_hit() {
     assert!(!knocked_by_parry(&cs, 0), "parried by J2, hit by J3");
 }
 
+// Pour le flash en ligne, une parade plus récente d'un auteur du recul vaut encore.
+#[test]
+fn a_later_parry_keeps_the_knockback_a_parry_knockback() {
+    let mut cs = [contender(0, 0); 3];
+    assert!(!knocked_by_parry_since(&cs, 0), "never hit");
+    cs[0].hit_at = 100;
+    cs[0].hit_by = 0b010;
+    cs[1].parried_at = 90;
+    assert!(
+        !knocked_by_parry_since(&cs, 0),
+        "hit by J2, who parried before"
+    );
+    cs[1].parried_at = 130;
+    assert!(knocked_by_parry_since(&cs, 0), "J2 has parried again");
+    assert!(
+        !knocked_by_parry(&cs, 0),
+        "the sound and offline rule is unchanged"
+    );
+    // Plusieurs auteurs au même pas : paré par J2, touché par J3, c'est une touche.
+    cs[0].hit_by = 0b110;
+    for parried_at in [0, 90] {
+        cs[2].parried_at = parried_at;
+        assert!(!knocked_by_parry_since(&cs, 0), "hit by J3: {parried_at}");
+    }
+    cs[2].parried_at = 100;
+    assert!(knocked_by_parry_since(&cs, 0), "parried by both");
+}
+
 /// The slots that flash at each step of a scripted round, as (step, slots).
 fn flashes(s: &crate::last_stand_script::Script) -> Vec<(u32, Vec<usize>)> {
     s.frames
