@@ -465,6 +465,8 @@ func _remembered_entries() -> void:
 		var button: Button = screen.get_node("Form/Launch")
 		_check(field.text == typed and field.editable, "%s: the field is filled with the accepted entry" % id)
 		_check(_focus() == button, "%s: the focus is on the launch button" % id)
+		_check(&"confirm" in screen.help_actions() and not &"next" in screen.help_actions(),
+				"%s: the help bar says Enter validates" % id)
 		var presses := [0]
 		button.pressed.connect(func(): presses[0] += 1)
 		await _enter()

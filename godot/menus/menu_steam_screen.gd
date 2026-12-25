@@ -38,6 +38,14 @@ func initial_focus() -> Control:
 	return _entry_field() if _entry_field().text.is_empty() else _launch_button
 
 
+## A filled field opens on Launch: Enter then launches, it does not go to the next control.
+func help_actions() -> Array:
+	var actions := super()
+	if not _entry_field().text.is_empty():
+		actions[actions.find(&"next")] = &"confirm"
+	return actions
+
+
 ## The field of the screen: the opponent, or the list of the group.
 func _entry_field() -> LineEdit:
 	return null
