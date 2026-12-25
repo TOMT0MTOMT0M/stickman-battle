@@ -6,7 +6,8 @@ x>0 : right
 x>200 ground : dash
 t>5 : jump
 ground : down
-x>1600 : level jump
+x>1600 : jump
+t>0 : level
 ground : jump
 
 # Choix 1 : par la cave (sûre), ou deux plafonds de suite (rapide).
@@ -34,7 +35,8 @@ x>7130 ground ready : dash
 t>5 : jump
 t>30 falling : jump
 x>8450 ground : down
-x>8960 : level jump
+x>8960 : jump
+t>0 : level
 t>30 falling : jump
 ground : jump
 

@@ -9,7 +9,7 @@
 | Parcours | Longueur | Visé | Route sûre | Route rapide | Ce qu'on y apprend |
 |---|---|---|---|---|---|
 | 1. Premiers bonds | 10 800 px | 20 s | 21,7 s | 13,7 s | Courir, sauter, double saut |
-| 2. Dash et glissade | 15 400 px | 30 s | 31,5 s | 21,5 s | Dash, glissade, dash vers le haut |
+| 2. Dash et glissade | 15 400 px | 30 s | 31,5 s | 21,3 s | Dash, glissade, dash vers le haut |
 | 3. Tout enchaîner | 18 300 px | 45 s | 46,2 s | 29,4 s | Tout, dans une tour et une descente plus hautes qu'un écran |
 
 **Ces temps sont ceux de pilotes automatiques** : ils ne ratent rien et n'hésitent jamais. Un humain sera plus lent, surtout aux premiers essais. Personne n'a encore joué ces parcours à la main.
@@ -36,7 +36,13 @@ Dans tout ce document, les positions sont en px de simulation depuis le bord gau
 | 6 500 à 9 800, **choix 2** | Courir dans la vallée, sauter trois rangées de piques, remonter par deux corniches | Dash-saut et double saut jusqu'à l'îlot (vide de 1 000 px), bunnyhop et double saut par-dessus le second (880 px) |
 | 9 800 à 10 800, commun | Une dernière fosse de 200 px, l'arrivée | Pareil |
 
-**Endroits dangereux** : les piques hautes sous le plafond (3 330 à 3 550), à passer accroché ; les fosses entre les piliers (4 950 à 6 300) ; les trois rangées de la vallée, à partir de 7 620.
+**Endroits dangereux** (toutes les piques du parcours) :
+
+- les deux fosses du début : 800 à 960 et 1 900 à 2 140 ;
+- les piques hautes sous le plafond, à passer accroché : 3 330 à 3 550 (route rapide) ;
+- les quatre fosses autour des piliers : entre 4 950 et 6 300 ;
+- les trois rangées de la vallée : 7 620 à 7 760, 8 060 à 8 220, 8 560 à 8 720 ;
+- la dernière fosse : 10 100 à 10 300.
 
 **Temps aux points de passage**, en secondes. Sûre : 4,07 ; 9,34 ; 12,90 ; 19,59. Rapide : 2,25 ; 5,61 ; 9,03 ; 12,41.
 
@@ -48,14 +54,20 @@ Dans tout ce document, les positions sont en px de simulation depuis le bord gau
 |---|---|---|
 | 0 à 2 900, commun | Un passage bas, une fosse de 400 px | Dash-saut, glissade, saut de glissade |
 | 2 900 à 5 100, **choix 1** | Trois corniches en zigzag, puis par-dessus la tour | Glisser sous les corniches, sauter, s'accrocher sous la tour au-dessus des piques |
-| 5 100 à 6 800, commun | Glisser, sauter un bloc, glisser | Pareil, avec des sauts de glissade |
+| 5 100 à 6 800, commun | Glisser, sauter un bloc, glisser | Pareil, chaque glissade finie par un saut de glissade |
 | 6 800 à 8 300, **choix 2** | Deux corniches, puis un double saut jusqu'en haut du mur (480 px) | Saut, double saut et dash vers le haut contre le mur |
 | 8 300 à 12 600, **choix 3** | La vallée : deux rangées de piques, deux passages bas, deux corniches | Trois grands vides d'îlot en îlot : dash-saut, puis deux bunnyhops, avec double saut |
-| 12 600 à 15 400, commun | Descendre du mur, une fosse de 420 px, un passage bas | Pareil |
+| 12 600 à 15 400, commun | Descendre du mur, une fosse de 420 px, un passage bas | Pareil, en bunnyhop puis en saut de glissade |
 
-**Endroits dangereux** : les piques sous la tour (3 750 à 3 990) ; les 400 px de piques de la vallée (10 460 à 10 860), à passer au dash ou au double saut ; la fosse qui suit la descente du mur (13 260 à 13 680).
+**Endroits dangereux** (toutes les piques du parcours) :
 
-**Temps aux points de passage**, en secondes. Sûre : 4,33 ; 9,86 ; 17,48 ; 26,38. Rapide : 2,54 ; 6,60 ; 12,87 ; 17,90.
+- la fosse du début : 1 800 à 2 200 ;
+- les piques sous la tour, à passer accroché : 3 750 à 3 990 (route rapide) ;
+- la première rangée de la vallée : 9 420 à 9 580 ;
+- la seconde, 400 px de piques, à passer au dash ou au double saut : 10 460 à 10 860 ;
+- la fosse qui suit la descente du mur : 13 260 à 13 680.
+
+**Temps aux points de passage**, en secondes. Sûre : 4,33 ; 9,86 ; 17,48 ; 26,38. Rapide : 2,54 ; 6,60 ; 12,76 ; 17,78.
 
 ## Parcours 3 : Tout enchaîner
 
@@ -63,7 +75,7 @@ Dans tout ce document, les positions sont en px de simulation depuis le bord gau
 
 | Où | Route sûre | Route rapide |
 |---|---|---|
-| 0 à 2 400, commun | Une fosse de 440 px au dash, un passage bas | Dash-saut, glissade, bunnyhop |
+| 0 à 2 400, commun | Une fosse de 440 px au dash, un passage bas | Dash-saut, glissade, saut de glissade, bunnyhop |
 | 2 400 à 5 200, **choix 1** | La cave : un passage bas, des piques, deux corniches | Deux plafonds de suite, un seul appui au sol entre les deux |
 | 5 200 à 7 400, **choix 2** | Sept corniches en zigzag, puis sauter par-dessus le trou de la cheminée | La cheminée : sept sauts muraux entre deux murs, au-dessus de piques |
 | 7 400 à 10 900, **choix 3** | La vallée haute : piques, passage bas, 400 px de piques, deux corniches | Dash-saut, glissade sur l'îlot, saut de glissade |
@@ -72,9 +84,20 @@ Dans tout ce document, les positions sont en px de simulation depuis le bord gau
 | 14 600 à 17 300, **choix 5** | La dernière cave | Dash-saut jusqu'à l'îlot, puis le plafond au-dessus des piques |
 | 17 300 à 18 300, commun | Une fosse de 160 px, l'arrivée | Pareil |
 
-**Endroits dangereux** : les deux massifs de piques sous les plafonds (3 130 à 4 040) ; le trou de la cheminée en haut de la tour (6 300 à 6 440), sur la route sûre : il se saute, et les sauts muraux permettent d'en ressortir ; les murs du puits (11 740 à 11 960) ; les piques sous le dernier plafond (16 180 à 16 400).
+**Endroits dangereux** (toutes les piques du parcours) :
 
-**Temps aux points de passage**, en secondes. Sûre : 10,38 ; 18,09 ; 26,14 ; 34,78 ; 38,42. Rapide : 6,65 ; 11,68 ; 16,16 ; 20,19 ; 23,67.
+- la fosse du début : 700 à 1 140 ;
+- les deux massifs de piques sous les plafonds : 3 130 à 3 350 et 3 820 à 4 040 (route rapide) ;
+- les piques de la première cave : 3 900 à 4 040 (route sûre) ;
+- le fond de la cheminée : 6 300 à 6 440. Sur la route sûre, son trou s'ouvre en haut de la tour : il se saute, et les sauts muraux permettent d'en ressortir ;
+- les deux rangées de la vallée haute : 8 030 à 8 190, puis 9 000 à 9 400 ;
+- les murs du puits : entre 11 740 et 11 960 (route rapide) ;
+- les quatre fosses autour des piliers : entre 12 900 et 14 300 ;
+- les piques de la dernière cave : 15 720 à 15 880 (route sûre) ;
+- les piques sous le dernier plafond : 16 180 à 16 400 (route rapide) ;
+- la dernière fosse : 17 500 à 17 660.
+
+**Temps aux points de passage**, en secondes. Sûre : 10,38 ; 18,09 ; 26,14 ; 34,78 ; 38,42. Rapide : 6,65 ; 11,68 ; 16,16 ; 20,18 ; 23,66.
 
 ## Le kit mesuré, qui a servi à dessiner
 
@@ -87,7 +110,7 @@ Mesuré dans la simulation, sur un sol plat, du saut jusqu'au retour au sol. « 
 | Dash au sol | 240 px |
 | Dash-saut | 845 px ; 1 234 px avec le double saut au sommet |
 | Bunnyhops à la suite depuis la course | 583, 629, 680, 734, 793, 856 puis 864 px/s : sept sauts pour le maximum |
-| Saut de glissade | 540 px/s deviennent 621 |
+| Saut de glissade (Bas encore tenu au moment du saut) | 540 px/s deviennent 621, sans dépasser 864. Dans le parcours 3, le pilote arrive déjà à 864 : le saut garde la vitesse, il n'en ajoute pas |
 | Accroche au plafond | 380 px en 1 s, sous un plafond à 276 px du sol |
 | Saut mural dans la cheminée (140 px de large) | 172 px de haut tous les 20 pas (0,33 s) |
 
@@ -96,7 +119,7 @@ Mesuré dans la simulation, sur un sol plat, du saut jusqu'au retour au sol. « 
 1. **La durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ?** Pris ici (P) : la sûre.
 2. Les trois idées, les noms, et l'ordre : 1 = sauter, 2 = dash et glissade, 3 = tout enchaîner.
 3. La route rapide gagne un tiers du temps environ. Est-ce le bon écart ?
-4. **Les techniques avancées sont la façon la plus simple de tenir la route rapide, pas la seule.** Une recherche automatique, qui joue mieux qu'un humain, traverse les parcours 1 et 2 sans dash ni accroche, avec des doubles sauts et des bunnyhops placés à l'image près. Est-ce gênant ?
+4. **Les techniques avancées sont la façon la plus simple de tenir la route rapide, pas la seule.** Un petit programme d'essai, qui n'est pas dans le dépôt, a cherché tout seul des trajets en essayant des milliers de suites de touches : il traverse les parcours 1 et 2 sans dash ni accroche, avec des sauts placés à l'image près (il n'a pas trouvé de trajet complet sur le parcours 3). Est-ce gênant ?
 5. Le saut mural sert dans la route rapide du parcours 3 (la cheminée). La fiche ne le cite pas parmi les techniques de la route rapide.
 6. Les points de passage : 4, 4 et 5, sur les parties communes.
 7. Sortir par le haut ne tue qu'à 600 px au-dessus de l'image. Un mur ferme le bord gauche, derrière le départ.

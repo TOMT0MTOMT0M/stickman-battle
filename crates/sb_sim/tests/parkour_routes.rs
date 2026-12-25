@@ -13,7 +13,8 @@ use std::fmt::Write as _;
 
 use route::Route;
 use sb_sim::{
-    CourseId, MAX_GATES, MiniGame, PARKOUR_SOLO_SEED, Parkour, Pose, RunStatus, UNITS_PER_PIXEL,
+    CourseId, MAX_GATES, MiniGame, PARKOUR_SOLO_SEED, Parkour, Pose, RunStatus, SLIDE_HEIGHT,
+    UNITS_PER_PIXEL,
 };
 
 struct Routes {
@@ -59,13 +60,15 @@ struct Run {
     dash_jump: bool,
     bunnyhop: bool,
     wall_jump: bool,
+    slide_jump: bool,
 }
 
 /// Plays `text` on `course` until the finish line, and checks that nothing else ends the run.
 fn play(course: CourseId, name: &str, text: &str) -> Run {
     let mut game = Parkour::new(Parkour::PLAYERS, PARKOUR_SOLO_SEED, course);
     let mut route = Route::parse(text);
-    let (mut ceiling, mut dash_jump, mut bunnyhop, mut wall_jump) = (false, false, false, false);
+    let (mut ceiling, mut dash_jump, mut bunnyhop) = (false, false, false);
+    let (mut wall_jump, mut slide_jump) = (false, false);
     let mut trace = String::from("step,x,y,height,pose\n");
     while game.run_view().status == RunStatus::Running {
         let before = game.player_view();
@@ -81,6 +84,13 @@ fn play(course: CourseId, name: &str, text: &str) -> Run {
                 && game.step() - before.landed_at <= 5
                 && me.vel.x.abs() > RUN_SPEED;
         }
+        // The slide pose with the standing box is the one of a slide jump: Down held on the step
+        // of the jump. Let go on that step, the slide ends first and the jump is an ordinary one.
+        slide_jump |= input.jump.pressed
+            && before.pose == Pose::Slide
+            && before.body_size.y == SLIDE_HEIGHT
+            && me.pose == Pose::Slide
+            && me.body_size.y > SLIDE_HEIGHT;
         let px = |units: i32| units.div_euclid(UNITS_PER_PIXEL);
         writeln!(
             trace,
@@ -121,6 +131,7 @@ fn play(course: CourseId, name: &str, text: &str) -> Run {
         dash_jump,
         bunnyhop,
         wall_jump,
+        slide_jump,
     }
 }
 
@@ -147,11 +158,23 @@ fn only_the_fast_routes_need_the_advanced_techniques() {
     for routes in &ROUTES {
         let course = routes.course;
         let safe = play(course, "safe", routes.safe);
-        let used = [safe.ceiling, safe.dash_jump, safe.bunnyhop, safe.wall_jump];
-        assert_eq!(used, [false; 4], "{course:?}, safe");
+        let used = [
+            safe.ceiling,
+            safe.dash_jump,
+            safe.bunnyhop,
+            safe.wall_jump,
+            safe.slide_jump,
+        ];
+        assert_eq!(used, [false; 5], "{course:?}, safe");
         let fast = play(course, "fast", routes.fast);
         let used = [fast.ceiling, fast.dash_jump, fast.bunnyhop];
         assert_eq!(used, [true; 3], "{course:?}, fast");
+        // The low passages of courses 2 and 3, and the shaft of course 3, climbed from wall to
+        // wall.
+        let slides = matches!(course, CourseId::Two | CourseId::Three);
+        assert!(fast.slide_jump || !slides, "{course:?}, slide jump");
+        let shaft = course == CourseId::Three;
+        assert!(fast.wall_jump || !shaft, "{course:?}, wall jump");
     }
 }
 
