@@ -24,7 +24,8 @@ use crate::skeleton::{self, ANKLE_Y, Anim, BOX_WIDTH, Rig, Skeleton, p};
 use crate::view::{Px, PxRect, units_to_px};
 
 /// (H) Pas pendant lesquels la pose de parade reste après une parade réussie (`parried_at`) :
-/// la vue repasse à `Neutral` au pas même de la parade.
+/// la vue repasse à `Neutral` au pas même de la parade. À l'arrêt et à l'atterrissage, tout le
+/// corps ; en mouvement, les bras seuls ; accroché, le bras libre.
 const PARRY_HOLD: u32 = 8;
 /// (H) La préparation s'installe en 3 pas depuis la pose du kit, comme au Sabre.
 const EASE_STEPS: f64 = 3.0;
@@ -48,6 +49,8 @@ pub enum Shown {
     Active(Strike),
     Recovery(Strike),
     Parry,
+    /// Parade réussie en mouvement : les bras en garde par-dessus le corps du kit.
+    ParryOnTheMove,
     ParryMissed,
     /// Projeté, en l'air.
     Knocked(Knock),
@@ -56,7 +59,8 @@ pub enum Shown {
     Hang(LedgeSide),
     /// Accroché pendant les pas actifs de son coup : le coup se voit, une main tient le rebord.
     HangStrike(LedgeSide, Strike),
-    /// Accroché pendant la fenêtre d'une parade commencée avant : un bras pare, une main tient.
+    /// Accroché pendant la fenêtre d'une parade commencée avant, ou juste après une parade
+    /// réussie : un bras pare, une main tient.
     HangParry(LedgeSide),
 }
 
@@ -93,6 +97,14 @@ fn knocked(v: &PlayerView) -> Shown {
 /// par la simulation (coup, charge, parade, projeté) laissent la pose générale (H).
 pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown {
     let ledge = c.ledge_side;
+    // La garde tenue ne vaut que pour le neutre qui suit directement la parade : un neutre revenu
+    // plus tard (coup annulé à l'accroche) ne la fait pas réapparaître. L'action lancée entre-temps
+    // change `action_since`.
+    let parried = c.parried_at != 0
+        && c.action_since == c.parried_at + 1
+        && step
+            .checked_sub(c.parried_at)
+            .is_some_and(|age| age < PARRY_HOLD);
     if !over && c.action == ContenderAction::Active {
         return if ledge == LedgeSide::None {
             Shown::Active(c.strike)
@@ -101,7 +113,8 @@ pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown 
         };
     }
     if ledge != LedgeSide::None {
-        return if !over && c.action == ContenderAction::Parry {
+        let held = parried && c.action == ContenderAction::Neutral;
+        return if !over && (c.action == ContenderAction::Parry || held) {
             Shown::HangParry(ledge)
         } else {
             Shown::Hang(ledge)
@@ -114,15 +127,10 @@ pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown 
         return knocked(v);
     }
     match c.action {
-        ContenderAction::Neutral => {
-            // Un joueur qui bouge ne doit pas avoir l'air de parer encore.
-            let parried = c.parried_at != 0
-                && matches!(v.pose, Pose::Idle | Pose::Land)
-                && step
-                    .checked_sub(c.parried_at)
-                    .is_some_and(|age| age < PARRY_HOLD);
-            if parried { Shown::Parry } else { Shown::Kit }
-        }
+        ContenderAction::Neutral if !parried => Shown::Kit,
+        // Un joueur qui bouge garde les jambes et le buste de son mouvement.
+        ContenderAction::Neutral if matches!(v.pose, Pose::Idle | Pose::Land) => Shown::Parry,
+        ContenderAction::Neutral => Shown::ParryOnTheMove,
         ContenderAction::Preparation => Shown::Preparation(c.strike),
         ContenderAction::Charging => Shown::Charging(c.strike),
         ContenderAction::Active => Shown::Active(c.strike),
@@ -137,7 +145,7 @@ pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown 
 /// la plateforme.
 pub fn drawn_right(shown: Shown, v: &PlayerView, a: &Anim) -> bool {
     match shown {
-        Shown::Kit => a.right,
+        Shown::Kit | Shown::ParryOnTheMove => a.right,
         Shown::Hang(side) | Shown::HangStrike(side, _) | Shown::HangParry(side) => {
             side == LedgeSide::Left
         }
@@ -306,14 +314,15 @@ fn defence_key(shown: Shown, airborne: bool) -> Option<Key> {
             feet: feet(WIDE_STANCE),
             elbows: [1.0, 1.0],
         },
-        // Envoyé en arrière (vers -x) : corps arqué, hanche devant, tête renversée, bras et
-        // jambes à la traîne.
+        // Envoyé en arrière (vers -x) : corps arqué, hanche devant, tête renversée, jambes à la
+        // traîne. (H) Bras ouverts et détendus, l'un vers l'avant, l'autre derrière et vers le bas,
+        // mains sous les épaules : rien devant le visage, qu'on lirait comme une garde.
         Shown::Knocked(Knock::Backward) => Key {
             hip: q(8.0, -42.0),
             lean: -0.3,
-            hands: [q(18.0, 6.0), q(17.0, -16.0)],
+            hands: [q(-13.0, 23.0), q(20.0, 7.0)],
             feet: [q(-10.0, -14.0), q(-4.0, -5.0)],
-            elbows: [0.4, 0.4],
+            elbows: [0.5, 0.5],
         },
         // Touché dans le dos : poitrine devant, bras et jambes à la traîne.
         Shown::Knocked(Knock::Forward) => Key {
@@ -373,6 +382,44 @@ fn hang_key(ledge_y: f64) -> Key {
     }
 }
 
+/// (H) Main de la garde d'un accroché, par rapport à l'épaule.
+const HANG_GUARD: Px = q(11.0, -10.0);
+/// (H) Mains de la garde en chute, au menton, coudes sous les épaules : la chute normale a déjà
+/// les bras levés, la garde haute s'y confondrait.
+const FALL_GUARD: [Px; 2] = [q(9.0, -3.0), q(13.0, -6.0)];
+
+/// (H) Coude et main de la garde au mur, par rapport à l'épaule : deux os de 15,8 px.
+const WALL_GUARD_ELBOW: Px = q(11.0, 11.3);
+const WALL_GUARD_HAND: Px = q(9.0, -4.4);
+
+/// Les bras de la garde sur un squelette déjà tracé, vers le regard ; jambes, buste et tête ne
+/// bougent pas. Contre un mur, une main reste plaquée et l'autre bras pare, coude sorti et
+/// avant-bras dressé sans recouvrir le mur, du côté du regard (le mur) : on ne pare pas de dos (H).
+fn raise_guard(sk: &mut Skeleton, v: &PlayerView) {
+    let Some(guard) = defence_key(Shown::Parry, false) else {
+        return;
+    };
+    let shoulder = sk.torso[1];
+    let side = if v.facing == Facing::Right { 1.0 } else { -1.0 };
+    let hands = if v.pose == Pose::Fall {
+        FALL_GUARD
+    } else {
+        guard.hands
+    };
+    let at = |q: Px| p(shoulder.x + side * q.x, shoulder.y + q.y);
+    if v.pose == Pose::WallSlide {
+        // La main au mur reste, portée par le bras éloigné ; le bras proche, devant, pare.
+        sk.arms[0] = sk.arms[1];
+        sk.arms[1] = [shoulder, at(WALL_GUARD_ELBOW), at(WALL_GUARD_HAND)];
+        return;
+    }
+    for k in 0..2 {
+        let (elbow, hand) =
+            skeleton::two_bone(p(0.0, 0.0), hands[k], skeleton::ARM_LENGTH, guard.elbows[k]);
+        sk.arms[k] = [shoulder, at(elbow), at(hand)];
+    }
+}
+
 /// Le disque au bout du membre qui frappe ou qui charge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fist {
@@ -392,13 +439,14 @@ fn rig_of(
 ) -> Option<Rig> {
     let airborne = sabre_display::airborne(a.pose) || a.pose == Pose::WallSlide;
     let key = match shown {
-        Shown::Kit => return None,
+        Shown::Kit | Shown::ParryOnTheMove => return None,
         Shown::Hang(_) => hang_key(ledge_y),
-        // La pose d'accroche, un bras dressé au-dessus du rebord ; l'autre main le tient. La
-        // garde de la parade debout se confondrait ici avec le bras qui tient (H).
+        // La pose d'accroche : une main tient toujours le rebord, l'autre bras monte en garde à
+        // hauteur du visage, coude bas, du côté du regard (la plateforme) ; pas plus haut que la
+        // tête, sinon on lit une remontée (H).
         Shown::HangParry(_) => {
             let mut key = hang_key(ledge_y);
-            key.hands = [key.hands[1], q(9.0, -28.0)];
+            key.hands = [key.hands[1], HANG_GUARD];
             key.elbows = [key.elbows[1], 1.0];
             key
         }
@@ -542,7 +590,10 @@ pub(crate) fn compose_raw(
     let shape = kit.body_shape();
     let base = rig.unwrap_or_else(|| skeleton::pose_rig(a, &shape));
     let Some(posed) = rig_of(shown, &base, a, c, step, ledge_y) else {
-        let (sk, _) = anim_kit::compose(kit, rig, None, a, None, false, step);
+        let (mut sk, _) = anim_kit::compose(kit, rig, None, a, None, false, step);
+        if shown == Shown::ParryOnTheMove {
+            raise_guard(&mut sk, v);
+        }
         return (sk, None);
     };
     let squash = if is_hanging(shown) {

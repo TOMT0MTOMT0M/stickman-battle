@@ -12,11 +12,17 @@ extends "res://menus/menu_dev_screen.gd"
 
 func _ready() -> void:
 	super()
-	_veil_over_game()
+	_veil_over_game(MenuTheme.VEIL_DENSE)
 	_sound.pressed.connect(func(): menu.push(&"options_sound"))
 	_image.pressed.connect(func(): menu.push(&"options_image"))
 	_controls.pressed.connect(func(): menu.push(&"options_controls"))
 	_reset.pressed.connect(_reset_all)
+
+
+## A message of the previous language goes away when the language changes.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_show_message("")
 
 
 func initial_focus() -> Control:

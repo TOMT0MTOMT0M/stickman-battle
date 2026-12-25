@@ -50,10 +50,10 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the rounds of `ROUNDS`, for `SIM_VERSION` 9: number of players, step at
-/// which the round ends, checksum of the state after the last step (`AFTER_OVER` steps later),
-/// and `digest` of the checksums, one per step. The same on Windows and Linux, in debug and in
-/// release (spec 006, criterion 20).
+/// Frozen values of the rounds of `ROUNDS`, for `SIM_VERSION` 10 (the same as for 9: spec 007
+/// task 11 only adds the Parkour): number of players, step at which the round ends, checksum of
+/// the state after the last step (`AFTER_OVER` steps later), and `digest` of the checksums, one
+/// per step. The same on Windows and Linux, in debug and in release (spec 006, criterion 20).
 ///
 /// After a change of the rules of Last Stand (bump `SIM_VERSION`, ADR 0002 and ADR 0015 point
 /// 11), the failure message of `whole_rounds_are_deterministic_and_frozen` prints the new values
@@ -129,7 +129,7 @@ fn whole_rounds_are_deterministic_and_frozen() {
     }
 
     assert_eq!(
-        SIM_VERSION, 9,
+        SIM_VERSION, 10,
         "new simulation version: freeze the new values below"
     );
     let new_values: String = actual

@@ -9,23 +9,23 @@ But : Tom peut jouer, et une session neuve peut repartir demain sans rien demand
 
 ## Pour une direction
 
-1. Ne lance plus rien. Chaque agent en cours : il finit dans le quart d'heure, ou il s'arrête et dépose ce qu'il a sur sa branche (commit « WIP » poussé, noté dans le tableau, pas de PR).
+1. Ne lance plus rien. Chaque agent en cours : il finit dans le quart d'heure, ou il s'arrête et dépose ce qu'il a sur sa branche (commit « WIP » local, noté dans le tableau, rien de poussé).
 2. Chaque lot fini passe par `/fin-de-lot`.
 3. Aucune commande de fond, aucune attente, aucune fenêtre de jeu ouverte par toi ou tes agents.
-4. Arbres des PR fusionnées : supprimés.
-5. Tableau « Reprise à neuf » à jour, puis une ligne au producteur : `clos : <n> PR ouvertes, <n> fusionnées, reste : <le premier lot de la prochaine session>`.
+4. Arbres des lots intégrés : supprimés.
+5. Tableau « Reprise à neuf » à jour, puis une ligne au producteur : `clos : <n> lots pas intégrés, <n> intégrés, reste : <le premier lot de la prochaine session>`.
 
 ## Pour `dir-qualite`, en plus
 
-- L'ordre de fusion conseillé des PR vertes et relues, et les conflits prévisibles.
-- Une fois les fusions faites : quel commit de `main` est bon à jouer, la CI de ce commit, et **comment le lancer** (commande ou raccourci, arguments, ce qui demande deux PC).
+- Les lots prêts réunis dans la branche du jour (`git merge --no-ff`), les contrôles en local après chaque paquet, et les conflits.
+- Une fois l'intégration faite : quel commit de la branche du jour est bon à jouer, les contrôles passés sur ce commit, et **comment le lancer** (commande ou raccourci, arguments, ce qui demande deux PC).
 - La liste de ce qui n'a jamais été joué à la main, à jour.
-- Les lignes manquantes de `docs/a-relire-hugo.md`.
+- Au passage quotidien, sur la branche du jour : les choix de `.studio/choix-p/` reportés dans `docs/decisions-jour.md`, et les lignes manquantes de `docs/a-relire-hugo.md`, une par lot intégré.
 
 ## Pour le producteur
 
 1. **Vérifie toi-même, sans demander aux directions** : les sessions n'ont plus de tâche en cours ; sur la machine, plus de processus de jeu ni de compilation lancé par le studio. N'arrête que ce que le studio a lancé.
-2. Fusions : celles que Tom a autorisées, dans l'ordre de `dir-qualite`. Les autres sont listées pour lui.
-3. Le rapport, par une PR de docs écrite dans un arbre à part (l'arbre principal ne change pas de branche) : `docs/rapport-jour.md` sur le modèle des précédents (ce qui est fini, ce qui ne l'est pas, les réserves, les PR fusionnées et ouvertes, les décisions prises, ce qui attend Hugo, ce qui attend Tom). Franc : « rien n'a été joué à la main » s'écrit en tête si c'est le cas.
+2. Intégration : fais intégrer les lots relus et prouvés. Les autres sont listés pour Tom. Le passage par GitHub, une fois par 24 heures, quand Tom dit qu'il éteint le PC, sinon au point d'étape du soir, rapport compris : push de la branche du jour, PR vers `main`, CI, fusion si elle est verte sur Windows et Linux (décision de Tom du 25 décembre 2026).
+3. Le rapport, sur une branche de docs écrite dans un arbre à part, puis intégrée à la branche du jour (l'arbre principal ne change pas de branche) : `docs/rapport-jour.md` sur le modèle des précédents (ce qui est fini, ce qui ne l'est pas, les réserves, les lots intégrés et ceux qui ne le sont pas, les décisions prises, ce qui attend Hugo, ce qui attend Tom). Franc : « rien n'a été joué à la main » s'écrit en tête si c'est le cas.
 4. À Tom, court : ce qu'il peut jouer et comment, ce qu'il doit décider, ce que Hugo doit voir.
 5. Les directions restent ouvertes si la session reprend dans la journée. Sinon, propose à Tom de les archiver ; ne le fais que sur son oui.

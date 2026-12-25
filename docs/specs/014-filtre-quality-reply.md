@@ -34,7 +34,9 @@ L'écart entre debug et release sous la borne vient sans doute du moment où par
 
 GGRS a corrigé la multiplication sur sa branche principale ([PR 126](https://github.com/gschup/ggrs/pull/126), 30 novembre 2026), dans aucune version publiée à ce jour. Notre version est figée, et l'avance n'y est toujours pas bornée : le filtre reste utile.
 
-**Somme de contrôle fausse, vue par lecture et pas encore exécutée.** `on_checksum_report` (l. 803 à 806) calcule « image annoncée moins 310 » dès que 32 sommes d'un pair sont en attente. 32 rapports d'images lointaines et distinctes, puis un rapport de l'image `i32::MIN`, font déborder la soustraction : même arrêt que `pong = 0`. L'essai ne l'a pas montré, car il renvoyait toujours la même image. La tâche 1 le montre d'abord.
+**Somme de contrôle fausse, vue par lecture puis montrée par la tâche 1.** `on_checksum_report` (l. 803 à 806) calcule « image annoncée moins 310 » dès que 32 sommes d'un pair sont en attente. Plus de 32 rapports d'images distinctes que GGRS garde en attente, puis un rapport de l'image `i32::MIN`, font déborder la soustraction : même arrêt que `pong = 0` (`protocol.rs:805`, « attempt to subtract with overflow », en debug et en release). L'essai ne l'a pas montré, car il renvoyait toujours la même image.
+
+**Sommes d'images lointaines, vues par lecture (relecture de la tâche 1).** Au même endroit, GGRS ne jette que les images plus anciennes que « image annoncée moins 310 ». Des images lointaines en ordre décroissant (`i32::MAX`, puis `i32::MAX − 1`…) restent donc toutes, et GGRS reparcourt sa table à chaque rapport et à chaque pas : la mémoire grossit et la partie ralentit. Le ralentissement n'a pas été mesuré.
 
 **Horloge qui recule, sans tricheur, vue par lecture et jamais exécutée.** `network_stats` (l. 308 à 314) soustrait l'heure de création de la session à l'heure courante, dans un entier sans signe. Si l'horloge du PC **recule** avant cette heure (réglage à la main, remise à l'heure), la soustraction déborde et GGRS panique. `Session` appelle cette fonction à trois endroits : `ping_ms`, `peers` et `sample_pings`, ce dernier à chaque image. Le cas est rare, surtout possible en début de partie.
 
@@ -44,14 +46,16 @@ Les trois premières règles s'appliquent entre le transport et GGRS, dans l'env
 
 1. **Réponse au ping** (`QualityReply`). Le `pong` est **ramené** entre `maintenant − 2 s` et `maintenant`. « Maintenant » est l'horloge que lit GGRS (`SystemTime`), lue à la réception.
 2. **Rapport d'avance** (`QualityReport`). L'avance est **ramenée** entre −20 et 20 images. Le reste du message ne change pas : GGRS y répond, et l'autre garde sa mesure de ping.
-3. **Somme de contrôle** (`ChecksumReport`). Une image négative n'existe pas : le message est **jeté**.
+3. **Somme de contrôle** (`ChecksumReport`). `S` est la première image du dernier message d'entrées que **nous** avons envoyé à ce pair (`start_frame`). Le message est gardé si son image est entre `S − 512` et `S + 128`, bornes comprises, et **jeté** sinon. Il est jeté aussi si l'image est négative, ou si aucun message d'entrées n'est encore parti vers ce pair. (P)
 4. **Horloge qui recule.** Les trois appels à `network_stats` passent par une seule garde de `Session` : tant que l'horloge est avant l'heure de création de la session, GGRS n'est pas interrogé et le ping est absent, comme pendant la première seconde. Cette heure est lue **après** `start_p2p_session`, sinon elle pourrait précéder celle de GGRS.
 
-**Ramener plutôt que jeter.** Un joueur honnête n'est jamais privé d'un message. Avec un aller-retour de plus de 2 s, son ping s'affiche à 2 s et l'alerte de ping élevé vient quand même ; jeté, il resterait à 0.
+**Ramener plutôt que jeter.** Avec les règles 1 et 2, un joueur honnête n'est jamais privé d'un message. Avec un aller-retour de plus de 2 s, son ping s'affiche à 2 s et l'alerte de ping élevé vient quand même ; jeté, il resterait à 0.
 
 **Pourquoi 2 s.** Une partie dont l'aller-retour dure 2 s est déjà bloquée (fenêtre de 8 images, délai d'entrée de 2). L'erreur sur l'avance ne dépasse pas 60 images, jusqu'à la mesure suivante (200 ms).
 
 **Pourquoi 20 images.** L'avance honnête vaut environ la moitié de l'aller-retour en images, plus ou moins 10. À 300 ms, elle atteint 19. GGRS fait sauter à la machine en avance la moitié de l'écart, au plus une fois toutes les 60 images. Une avance fausse, répétée sans arrêt, coûte donc au pire 10 à 14 pas tous les 60 (calculé, non mesuré). À 60 images, ce serait une trentaine, et la victime paraîtrait responsable du ralentissement.
+
+**Pourquoi cette fenêtre d'images.** Lu dans GGRS 0.13.0. En haut : un pair n'annonce qu'une image confirmée, donc dont il a reçu notre entrée ; un message d'entrées en porte 129 au plus, et sa première image ne recule jamais. En bas : un pair annonce une image dès qu'elle est confirmée, et GGRS ne garde nos propres sommes que sur 310 images environ. Un rapport honnête n'est donc jeté que s'il arrive avec plus de 7 s de retard, et il ne serait comparé à rien. La borne vient de ce que nous envoyons, pas de l'image que le pair dit avoir reçue (`ack_frame`) : un tricheur la choisit. N'accepter que des images croissantes jetterait un rapport honnête arrivé dans le désordre.
 
 ## Hors périmètre
 
@@ -67,8 +71,8 @@ Dans les tests de session, l'injecteur reprend le `magic` relevé dans un vrai m
 1. Une `Session` qui reçoit `pong = 0` d'un pair en jeu ne panique pas et continue au moins 600 pas ; les deux machines ont les mêmes sommes. Le même test, sans le filtre, échoue sur la panique de `protocol.rs:303` ; la PR en donne la sortie.
 2. Le critère 1 tient à 3 joueurs, et quand le paquet arrive pendant la poignée de main.
 3. Une `Session` qui reçoit une seule avance de 32 767 saute au plus 10 pas, à 2 et 3 joueurs. Le même test échoue sans le filtre.
-4. Une `Session` qui reçoit 32 sommes d'images lointaines et distinctes, puis une somme de l'image `i32::MIN` ne panique pas et continue. Le même test échoue sans le filtre, ou bien la PR dit que la panique lue n'existe pas.
-5. Aux bornes : un `pong` égal à maintenant ou vieux de 2 s exactement ne change pas ; 1 ms de plus d'un côté ou de l'autre est ramené à la borne ; 0 et la plus grande valeur d'un `u128` aussi, sans débordement. Une avance de −20 ou 20 ne change pas ; −21, 21 et les deux extrêmes d'un `i16` sont ramenés. Une somme de l'image 0 passe ; −1 et `i32::MIN` sont jetés.
+4. Une `Session` qui reçoit plus de 32 sommes d'images distinctes, dans la fenêtre et que GGRS garde en attente, puis une somme de l'image `i32::MIN` ne panique pas et continue. Sans la règle 3, le même test échoue à chaque fois sur la panique de `protocol.rs:805`. Une rafale de sommes d'images lointaines, en ordre décroissant, est jetée en entier : GGRS n'en reçoit aucune, et la partie continue. Une vraie désynchronisation reste détectée.
+5. Aux bornes : un `pong` égal à maintenant ou vieux de 2 s exactement ne change pas ; 1 ms de plus d'un côté ou de l'autre est ramené à la borne ; 0 et la plus grande valeur d'un `u128` aussi, sans débordement. Une avance de −20 ou 20 ne change pas ; −21, 21 et les deux extrêmes d'un `i16` sont ramenés. Une somme de l'image `S − 512` ou `S + 128` passe ; une image de plus d'un côté ou de l'autre est jetée, comme −1, `i32::MIN` et toute image avant notre premier message d'entrées. Aucun calcul ne déborde aux extrêmes d'un `i32`.
 6. Tout autre message, et tout message dans les bornes, arrive à GGRS **octet pour octet** identique.
 7. Sans paquet faux, sur 600 pas, rien n'est ramené ni jeté, sans délai puis avec 150 ms d'aller-retour et 5 % de pertes. La PR donne la plus grande avance vue.
 8. `SessionCounters` compte par emplacement les messages ramenés (`corrected`) et jetés (`dropped`), et son relevé en texte les écrit. Ils restent comptés comme reçus. Le test du relevé change de nombre de lignes pour cette raison.
@@ -84,7 +88,9 @@ Dans les tests de session, l'injecteur reprend le `magic` relevé dans un vrai m
 | L'horloge du PC avance d'un coup entre la question et la réponse | Ping de 2 s jusqu'à la mesure suivante ; sans le filtre, un saut de plus de 19,9 h ferait paniquer sans tricheur |
 | L'horloge recule de quelques millisecondes | Une réponse partie avant le recul est ramenée à maintenant : ping de 0 jusqu'à la mesure suivante |
 | Horloge avant 1970 | GGRS panique de lui-même (`expect`) : non couvert |
-| Rafale de faux paquets | Tous ramenés ou jetés, et comptés ; `MAX_PACKETS_PER_RECEIVE` borne déjà le travail par image |
+| Rafale de faux paquets | Tous ramenés ou jetés, et comptés. `MAX_PACKETS_PER_RECEIVE` borne chaque réception (UDP, Steam), pas le travail d'une image affichée : le pont fait un `poll`, puis un `advance` par pas dû, et chacun reçoit. GGRS reparcourt en plus sa table de sommes à chaque rapport une fois 32 sommes en attente ; la règle 3 borne cette table à moins de 1 000 images par pair |
+| Somme honnête en retard de plus de 7 s environ | Jetée et comptée ; GGRS n'aurait plus rien à quoi la comparer |
+| Machine honnête qui se fige un instant | Des mesures peuvent être ramenées, chez elle et chez les autres : `corrected` n'est pas une preuve de triche |
 | Mesures fausses mais dans les bornes, répétées | La partie peut ralentir, au pire de 10 à 14 pas tous les 60. À revoir avec le classement |
 | Expéditeur hors de la partie | Jeté plus bas (`wire.rs` par Steam, `udp.rs` en UDP) ou ignoré par GGRS en mémoire ; ni ramené ni compté ici |
 
@@ -114,6 +120,7 @@ La tâche 1 passe avant la tâche 3b de la spec 013, dont l'enveloppe se pose au
 | 3 | Comment reconnaître une vraie réponse | Son âge, sans mémoire | Garder les heures envoyées et n'accepter qu'elles : plus strict, mais un état par pair, et rien contre un saut d'horloge |
 | 4 | Plus grande avance crue | 20 images (H) | 60 : ne touche aucun joueur honnête sous 1,7 s, mais laisse un tricheur ralentir la partie d'un tiers ou plus |
 | 5 | Que faire du tricheur | Corriger et compter | Arrêter la partie avec une erreur nommée |
+| 6 | Images crues d'une somme de contrôle | De `S − 512` à `S + 128`, autour de nos propres envois | Rejeter seulement les images négatives : la table de GGRS peut alors grossir sans fin |
 
 ## Questions pour Hugo
 

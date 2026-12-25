@@ -11,20 +11,27 @@ extends Node
 ## plus `move` et `dead_zone`, et `[file] version=1`. Les règles (échange, réparation) sont dans
 ## `touches.gd`. Une ligne illisible est ignorée seule ; un contenu binaire donne les défauts.
 ## En `--headless` rien ne touche à la fenêtre, rien ne s'écrit et le vrai fichier n'est pas lu
-## (les réglages d'un PC n'influencent pas les tests).
+## (les réglages d'un PC n'influencent pas les tests). Pareil pour un outil (`res://tools/`), avec
+## ou sans fenêtre.
 ##
 ## Arguments de lancement : `--windowed` (et les autres arguments de fenêtre), `--disable-vsync` et
 ## `--max-fps` gagnent sur l'option enregistrée tant que le joueur ne change pas lui-même ce
 ## réglage. L'option montre alors l'état réel, et cet état imposé n'est jamais écrit dans le
 ## fichier : on écrit ce que le joueur a choisi (`_stored`), pas ce que l'argument a imposé.
+##
+## Deux fenêtres du jeu sur un même PC partagent le fichier : une écriture repart du fichier sur
+## disque et n'y change que ce que cette fenêtre a changé (`_pending`). Les touches d'un
+## périphérique forment un seul bloc, à cause des échanges. Le même réglage changé des deux côtés :
+## la dernière écriture gagne. Une fenêtre n'applique pas en direct les changements de l'autre.
 
 const DEFAULT_PATH := "user://settings.cfg"
 const Touches := preload("res://touches.gd")
+const MenuText := preload("res://menus/menu_text.gd")
 ## Version du format : absente = 1. Elle ne monte que si le sens d'une clé change.
 const FILE_VERSION := 1
 
 ## Une valeur a changé (menu, F11, réinitialisation). Pour les touches : `bindings`, `move` ou
-## `dead_zone`.
+## `dead_zone` ; pour la langue : `language`.
 signal changed(key: StringName)
 
 ## Les bus audio réglés par les volumes (default_bus_layout.tres).
@@ -80,12 +87,27 @@ var window_size_override := Vector2i.ZERO
 var _bindings := {"keyboard": Touches.defaults("keyboard"), "gamepad": Touches.defaults("gamepad")}
 var _move := Touches.DEFAULT_MOVE
 var _dead_zone := Touches.DEAD_ZONE_DEFAULT
+## Langue choisie par le joueur avec le drapeau, "" tant qu'il n'a rien choisi (spec 008,
+## critère 39). Hors de FIELDS : RÉINITIALISER ne change pas la langue.
+var _language := ""
+## Fonctions que les tests remplacent. La langue du système : "" sans affichage, pour que les tests
+## et la CI restent en français. La langue de Steam n'ouvre jamais Steam (`steam_language` du pont).
+var system_locale: Callable = func() -> String:
+	return system_language_for(DisplayServer.get_name())
+var steam_language: Callable = func() -> String: return SimDisplay.steam_language()
+## Langue de Steam notée lors d'une partie ("" sinon), enregistrée à part du choix du joueur.
+var _noted_steam := ""
+## Langue détectée, figée à la lecture du fichier : elle ne change pas en cours de session.
+var _detected := ""
 ## Ce qui est affiché et appliqué.
 var _values := {}
 ## Ce qui s'écrit dans le fichier : la valeur du joueur, jamais un état imposé par un argument.
 var _stored := {}
 ## Réglages dont la valeur affichée vient d'un argument de lancement.
 var _imposed := {}
+## Ce que cette fenêtre a changé et pas encore écrit : clés de FIELDS, `keyboard`, `gamepad` (le
+## bloc des touches), `move`, `dead_zone`, `language`.
+var _pending := {}
 ## Place que prend la barre de titre autour d'une fenêtre, en px, pour ne proposer que des tailles
 ## dont la barre reste visible. Mesurée sur la vraie fenêtre une fois en mode fenêtre ; les tests
 ## la fixent.
@@ -93,11 +115,11 @@ var decoration := Vector2i(0, 48)
 
 
 func _ready() -> void:
-	var headless := DisplayServer.get_name() == "headless"
-	writes_enabled = not headless
-	video_enabled = not headless
+	var isolated := DisplayServer.get_name() == "headless" or runs_a_tool(OS.get_cmdline_args())
+	writes_enabled = not isolated
+	video_enabled = not isolated
 	var had_file := false
-	if headless:
+	if isolated:
 		reset_values()
 	else:
 		had_file = FileAccess.file_exists(path)
@@ -117,6 +139,20 @@ func _ready() -> void:
 				int(ProjectSettings.get_setting("display/window/size/mode", 0)) >= Window.MODE_FULLSCREEN))
 	start_with(args, had_file, actual)
 	apply_all()
+
+
+## Vrai si le jeu est lancé sur une scène ou un script de `res://tools/` (captures, mesures) : les
+## réglages du joueur ne sont alors ni lus ni écrits.
+static func runs_a_tool(args: PackedStringArray) -> bool:
+	for arg in args:
+		if arg.begins_with("res://tools/") or arg.begins_with("tools/"):
+			return true
+	return false
+
+
+## La langue du système, "" pour l'affichage `headless`.
+static func system_language_for(display_name: String) -> String:
+	return "" if display_name == "headless" else OS.get_locale()
 
 
 ## Décide ce que les arguments de lancement imposent. `actual` : l'état réel au lancement
@@ -201,11 +237,16 @@ func use_test_path(test_path: String) -> void:
 ## Remet les valeurs par défaut en mémoire et les applique (sans rien écrire).
 func reset_values() -> void:
 	_imposed.clear()
+	_pending.clear()
 	_values.clear()
 	for key in FIELDS:
 		_values[key] = FIELDS[key][2]
 	_stored = _values.duplicate()
 	_reset_controls_values()
+	_language = ""
+	_noted_steam = ""
+	_detected = ""
+	_apply_language()
 	apply_all()
 
 
@@ -217,8 +258,18 @@ func _reset_controls_values() -> void:
 
 
 ## Lit le fichier. Un fichier absent ou abîmé laisse les valeurs par défaut ; une valeur hors
-## bornes ou d'un mauvais type revient à la sienne.
+## bornes ou d'un mauvais type revient à la sienne. La langue est décidée ici et appliquée tout de
+## suite : le premier écran (et l'annonceur, avec ou sans menus) la voit.
 func load_file() -> void:
+	_pending.clear()
+	_language = ""
+	_noted_steam = ""
+	_read_file()
+	_detected = _noted_steam if not _noted_steam.is_empty() else str(system_locale.call())
+	_apply_language()
+
+
+func _read_file() -> void:
 	_values.clear()
 	for key in FIELDS:
 		_values[key] = FIELDS[key][2]
@@ -226,24 +277,13 @@ func load_file() -> void:
 	_reset_controls_values()
 	if not FileAccess.file_exists(path):
 		return
-	var bytes := FileAccess.get_file_as_bytes(path)
-	# BOM UTF-8 (ajouté par certains éditeurs) : sauté.
-	if bytes.size() >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
-		bytes = bytes.slice(3)
-	# Un octet de contrôle : ce n'est pas du texte, tout est par défaut. Un accent (commentaire
-	# ajouté à la main) ne rend pas le fichier illisible : remplacé par « ? », car le décodage d'un
-	# encodage inattendu écrirait des erreurs.
-	for i in bytes.size():
-		var code := bytes[i]
-		if code < 9 or (code > 13 and code < 32) or code == 127:
-			return
-		if code > 127:
-			bytes[i] = 63
+	var content = _file_text()
+	if content == null:
+		return
 	# ConfigFile écrit une erreur sur un fichier abîmé : on ne lui donne que les lignes qu'il sait
 	# lire, les autres sont perdues seules.
-	var text := readable_text(bytes.get_string_from_ascii())
 	var file := ConfigFile.new()
-	if file.parse(text) != OK:
+	if file.parse(readable_text(content)) != OK:
 		return
 	for key in FIELDS:
 		var field: Array = FIELDS[key]
@@ -256,9 +296,35 @@ func load_file() -> void:
 			if file.has_section_key(device, action):
 				table[action] = file.get_value(device, action)
 		_bindings[device] = Touches.repair(device, table)
+	_language = _language_code(file.get_value("game", "language", ""))
+	_noted_steam = _language_code(file.get_value("game", "steam_language", ""))
 	_move = Touches.sanitize_move(file.get_value(Touches.GAMEPAD, "move", Touches.DEFAULT_MOVE))
 	_dead_zone = Touches.sanitize_dead_zone(
 			file.get_value(Touches.GAMEPAD, "dead_zone", Touches.DEAD_ZONE_DEFAULT))
+
+
+## Le texte du fichier, ou null s'il ne s'ouvre pas, ne se lit pas en entier ou n'est pas du texte.
+func _file_text() -> Variant:
+	var source := FileAccess.open(path, FileAccess.READ)
+	if source == null:
+		return null
+	var length := source.get_length()
+	var bytes := source.get_buffer(length)
+	if bytes.size() != length:
+		return null
+	# BOM UTF-8 (ajouté par certains éditeurs) : sauté.
+	if bytes.size() >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
+		bytes = bytes.slice(3)
+	# Un octet de contrôle : ce n'est pas du texte, tout est par défaut. Un accent (commentaire
+	# ajouté à la main) ne rend pas le fichier illisible : remplacé par « ? », car le décodage d'un
+	# encodage inattendu écrirait des erreurs.
+	for i in bytes.size():
+		var code := bytes[i]
+		if code < 9 or (code > 13 and code < 32) or code == 127:
+			return null
+		if code > 127:
+			bytes[i] = 63
+	return bytes.get_string_from_ascii()
 
 
 ## Une ligne que ce fichier sait relire : vide, commentaire, `[section]`, `nom=nombre`,
@@ -290,11 +356,14 @@ static func readable_text(text: String) -> String:
 	return "\n".join(kept)
 
 
-## Écrit le fichier. Faux si les écritures sont coupées ou si l'écriture échoue (rien d'autre :
-## le jeu continue).
+## Écrit le fichier : ce qui est sur disque, avec les changements de cette fenêtre par-dessus. Ce
+## que le disque n'a pas (fichier absent ou abîmé, ligne perdue) vient de la mémoire. Faux si les
+## écritures sont coupées ou si l'écriture échoue (les changements restent à écrire, le jeu
+## continue).
 func save_file() -> bool:
 	if not writes_enabled:
 		return false
+	var disk := _disk_file()
 	var file := ConfigFile.new()
 	file.set_value("file", "version", FILE_VERSION)
 	for key in FIELDS:
@@ -302,13 +371,59 @@ func save_file() -> bool:
 		var value = _stored[key]
 		if value is Vector2i:
 			value = "%dx%d" % [value.x, value.y]
-		file.set_value(field[0], field[1], value)
+		file.set_value(field[0], field[1], _to_write(disk, field[0], field[1], key, value))
 	for device in Touches.ACTIONS:
+		var table := _block_to_write(disk, device)
 		for action in Touches.ACTIONS[device]:
-			file.set_value(device, action, _bindings[device][action])
-	file.set_value(Touches.GAMEPAD, "move", _move)
-	file.set_value(Touches.GAMEPAD, "dead_zone", _dead_zone)
-	return file.save(path) == OK
+			file.set_value(device, action, table[action])
+	for entry in [["language", &"language", _language], ["steam_language", &"steam_language", _noted_steam]]:
+		var code = _to_write(disk, "game", entry[0], entry[1], entry[2])
+		if not (code is String and code.is_empty()):
+			file.set_value("game", entry[0], code)
+	file.set_value(Touches.GAMEPAD, "move", _to_write(disk, Touches.GAMEPAD, "move", &"move", _move))
+	file.set_value(Touches.GAMEPAD, "dead_zone",
+			_to_write(disk, Touches.GAMEPAD, "dead_zone", &"dead_zone", _dead_zone))
+	# Les lignes que cette version ne connaît pas sont gardées.
+	for section in disk.get_sections():
+		for name in disk.get_section_keys(section):
+			if not file.has_section_key(section, name):
+				file.set_value(section, name, disk.get_value(section, name))
+	if file.save(path) != OK:
+		return false
+	_pending.clear()
+	return true
+
+
+## Les lignes lisibles du fichier sur disque ; vide s'il est absent ou illisible.
+func _disk_file() -> ConfigFile:
+	var file := ConfigFile.new()
+	if not FileAccess.file_exists(path):
+		return file
+	var content = _file_text()
+	if content == null or file.parse(readable_text(content)) != OK:
+		return ConfigFile.new()
+	return file
+
+
+## `mine` si cette fenêtre a changé `id` ou si le disque ne l'a pas, sinon la valeur du disque.
+func _to_write(disk: ConfigFile, section: String, name: String, id: StringName, mine) -> Variant:
+	if not _pending.has(id) and disk.has_section_key(section, name):
+		return disk.get_value(section, name)
+	return mine
+
+
+## La table des touches d'un périphérique à écrire : celle de cette fenêtre si elle l'a changée,
+## sinon celle du disque. Des lignes perdues sont complétées par les siennes ; si le mélange n'est
+## pas une table valide (deux actions sur une touche), la sienne est écrite en entier.
+func _block_to_write(disk: ConfigFile, device: String) -> Dictionary:
+	var mine: Dictionary = _bindings[device]
+	if _pending.has(StringName(device)):
+		return mine
+	var merged := mine.duplicate()
+	for action in Touches.ACTIONS[device]:
+		if disk.has_section_key(device, action):
+			merged[action] = disk.get_value(device, action)
+	return merged if Touches.repair(device, merged) == merged else mine
 
 
 ## `raw` ramené à une valeur permise de `key`, ou à sa valeur par défaut.
@@ -357,11 +472,70 @@ func set_value(key: StringName, raw) -> void:
 	_values[key] = value
 	_stored[key] = value
 	_imposed.erase(key)
+	_pending[key] = true
 	if key == &"fullscreen" or key == &"resolution":
 		_window_free = true
 	apply(key)
 	save_file()
 	changed.emit(key)
+
+
+## --- Langue (spec 008, critère 39) ---
+
+## La langue des textes : le choix du joueur, sinon la langue de Steam notée lors d'une partie
+## précédente, sinon celle du système (voir `MenuText.language_for`).
+func language() -> String:
+	return MenuText.language_for(_detected, _language)
+
+
+## Lit la langue de Steam (au retour d'une partie et à la fermeture du jeu) et la note si elle a
+## changé. Ni appliquée ni signalée : elle servira au prochain lancement.
+func remember_steam_language() -> void:
+	var code := _language_code(steam_language.call())
+	if code.is_empty() or code == _noted_steam or not writes_enabled:
+		return
+	if _write_noted_steam(code):
+		_noted_steam = code
+
+
+## Relit le fichier sur disque (une autre fenêtre du jeu a pu le changer depuis le lancement) et n'y
+## change que `game/steam_language`. Un fichier qui existe sans être lisible en entier n'est pas
+## touché ; un fichier absent est créé avec cette seule clé. Faux si le fichier ne la porte pas.
+func _write_noted_steam(code: String) -> bool:
+	var file := ConfigFile.new()
+	if FileAccess.file_exists(path):
+		var content = _file_text()
+		if content == null or not looks_valid(content) or file.parse(content) != OK:
+			return false
+		if _language_code(file.get_value("game", "steam_language", "")) == code:
+			return true
+	file.set_value("game", "steam_language", code)
+	return file.save(path) == OK
+
+
+## `raw` si c'est une de nos langues, "" sinon.
+static func _language_code(raw) -> String:
+	return raw if raw is String and raw in MenuText.LANGUAGES else ""
+
+
+func _exit_tree() -> void:
+	remember_steam_language()
+
+
+## Le choix du joueur ("fr", "en" ou "es") : appliqué à chaud, enregistré, signalé. Un autre code
+## est ignoré.
+func set_language(code: String) -> void:
+	if code not in MenuText.LANGUAGES or code == _language:
+		return
+	_language = code
+	_pending[&"language"] = true
+	_apply_language()
+	save_file()
+	changed.emit(&"language")
+
+
+func _apply_language() -> void:
+	MenuText.set_language(language())
 
 
 ## --- Touches (ADR 0020) ---
@@ -389,6 +563,7 @@ func set_binding(device: String, action: StringName, binding: String) -> Diction
 	var result := Touches.swap(device, _bindings[device], action, binding)
 	if result["ok"] and result["table"] != _bindings[device]:
 		_bindings[device] = result["table"]
+		_pending[StringName(device)] = true
 		save_file()
 		changed.emit(&"bindings")
 	return result
@@ -398,6 +573,7 @@ func set_move(raw) -> void:
 	var value := Touches.sanitize_move(raw)
 	if value != _move:
 		_move = value
+		_pending[&"move"] = true
 		save_file()
 		changed.emit(&"move")
 
@@ -406,6 +582,7 @@ func set_dead_zone(raw) -> void:
 	var value := Touches.sanitize_dead_zone(raw)
 	if value != _dead_zone:
 		_dead_zone = value
+		_pending[&"dead_zone"] = true
 		save_file()
 		changed.emit(&"dead_zone")
 
@@ -414,6 +591,10 @@ func set_dead_zone(raw) -> void:
 ## morte. Le RÉINITIALISER de la liste des options (`reset_all`) n'y touche pas.
 func reset_controls() -> void:
 	_reset_controls_values()
+	for device in Touches.ACTIONS:
+		_pending[StringName(device)] = true
+	_pending[&"move"] = true
+	_pending[&"dead_zone"] = true
 	save_file()
 	for key in [&"bindings", &"move", &"dead_zone"]:
 		changed.emit(key)
@@ -426,6 +607,8 @@ func reset_all() -> void:
 	for key in FIELDS:
 		_values[key] = FIELDS[key][2]
 	_stored = _values.duplicate()
+	for key in FIELDS:
+		_pending[key] = true
 	apply_all()
 	save_file()
 	for key in FIELDS:

@@ -2,10 +2,14 @@
 //! soirée : un compteur par ligne, emplacements seulement, jamais d'identifiant Steam.
 //!
 //! Les messages et octets de chaque pair sont comptés sous GGRS, par une enveloppe du socket
-//! donné à `Session::new` (`Counted`) : elle ne fait que compter ce qui passe, sans rien changer
-//! ni retenir. Les octets sont ceux du message sérialisé par `bincode`, la forme que l'UDP et
-//! Steam envoient (`transport::wire`) et que le maillage en mémoire compte. Un seul fil (ADR
-//! 0010) : partage avec la session par `Rc<RefCell<_>>`.
+//! donné à `Session::new` (`Counted`). Les octets sont ceux du message sérialisé par `bincode`,
+//! la forme que l'UDP et Steam envoient (`transport::wire`) et que le maillage en mémoire compte.
+//! Un seul fil (ADR 0010) : partage avec la session par `Rc<RefCell<_>>`.
+//!
+//! L'enveloppe passe tout tel quel, sauf les mesures fausses d'un pair (spec 014) : avant GGRS,
+//! elle ramène à la borne ou jette ce que décide le filtre (`filter::rule`), et le compte
+//! (`corrected`, `dropped`). Elle est au-dessus de tous les transports (mémoire, UDP, Steam) : la
+//! règle vaut pour tous.
 //!
 //! La même enveloppe relève, pour chaque pair, la dernière de ses entrées dont GGRS accuse
 //! réception (`acked_frame`) : c'est ce qui permet à la session de dire quel joueur un blocage
@@ -14,12 +18,13 @@
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ggrs::{Frame, Message, NonBlockingSocket};
 use sb_sim::MAX_PLAYERS;
 
 use crate::PeerId;
+use crate::filter::{Ruling, rule};
 
 /// What a session did since it was created (spec 006, criterion 27). Read with
 /// `Session::counters`; `Display` gives the text log, one counter per line.
@@ -63,9 +68,20 @@ pub struct PeerCounters {
     /// Messages handed to the socket for this peer, and their bytes once serialized.
     pub sent: u64,
     pub sent_bytes: u64,
-    /// Messages the socket gave from this peer, and their bytes once serialized.
+    /// Messages the socket gave from this peer, and their bytes once serialized, those corrected
+    /// or dropped included.
     pub received: u64,
     pub received_bytes: u64,
+    /// Messages of this peer whose measure was out of bounds and brought back to the bound
+    /// before GGRS read it (spec 014): a round trip over 2 s, a reply from the future, or a
+    /// frame advantage over 20. Not a proof of cheating: an honest machine that freezes for a
+    /// moment gives some, on its own counters and on those of the others, and so does a very bad
+    /// link, a clock set during the game, or an honest player a cheater has misled.
+    pub corrected: u64,
+    /// Messages of this peer that GGRS never read (spec 014): checksums of a frame the peer
+    /// cannot have confirmed, or so old that nothing is left to compare it with. An honest peer
+    /// gives one only if a report takes more than 7 s to arrive.
+    pub dropped: u64,
 }
 
 impl fmt::Display for SessionCounters {
@@ -91,6 +107,8 @@ impl fmt::Display for SessionCounters {
             writeln!(f, "peer{slot}.sent_bytes {}", peer.sent_bytes)?;
             writeln!(f, "peer{slot}.received {}", peer.received)?;
             writeln!(f, "peer{slot}.received_bytes {}", peer.received_bytes)?;
+            writeln!(f, "peer{slot}.corrected {}", peer.corrected)?;
+            writeln!(f, "peer{slot}.dropped {}", peer.dropped)?;
         }
         Ok(())
     }
@@ -103,6 +121,8 @@ pub(crate) struct PeerTraffic {
     pub sent_bytes: u64,
     pub received: u64,
     pub received_bytes: u64,
+    pub corrected: u64,
+    pub dropped: u64,
 }
 
 /// What `Counted` counted, by slot.
@@ -114,11 +134,14 @@ pub(crate) struct Traffic {
     /// highest `ack_frame` sent to it (see `acked_frame`). `None` before the first
     /// acknowledgement.
     pub acked_input_frame: [Option<Frame>; MAX_PLAYERS],
+    /// First frame of the last input message sent to each peer: the checksums it announces are
+    /// judged around it (`filter`). `None` before the first one.
+    pub sent_input_start: [Option<Frame>; MAX_PLAYERS],
 }
 
 /// Bytes of the header of a GGRS message in `bincode`: its magic number (`u16`), then the index
 /// of its kind (`u32`).
-const HEADER_BYTES: usize = 6;
+pub(crate) const HEADER_BYTES: usize = 6;
 
 /// Indexes of the kinds `Input` and `InputAck` among the kinds of GGRS 0.13.0 messages
 /// (`MessageBody`).
@@ -146,9 +169,6 @@ pub(crate) fn acked_frame(bytes: &[u8]) -> Option<Frame> {
     let body = bytes.get(HEADER_BYTES..)?;
     match u32::from_le_bytes(kind.try_into().ok()?) {
         INPUT_KIND => {
-            // État de connexion de chaque joueur, demande de déconnexion, première image portée,
-            // image accusée.
-            type InputHead = (Vec<(bool, Frame)>, bool, Frame, Frame);
             let (_, _, _, ack_frame): InputHead = bincode::deserialize(body).ok()?;
             Some(ack_frame)
         }
@@ -157,7 +177,23 @@ pub(crate) fn acked_frame(bytes: &[u8]) -> Option<Frame> {
     }
 }
 
-/// The socket of a session, counting what passes through it, per slot.
+/// Fields of an input message before its inputs: connection status of each player, disconnection
+/// request, first frame carried (`start_frame`), frame acknowledged (`ack_frame`).
+type InputHead = (Vec<(bool, Frame)>, bool, Frame, Frame);
+
+/// The first frame whose input `message` carries, for an input message GGRS sends; `None` for any
+/// other kind. Same reading, and same coupling to the pinned GGRS, as `acked_frame`.
+fn input_start(bytes: &[u8]) -> Option<Frame> {
+    if bytes.get(2..HEADER_BYTES)? != INPUT_KIND.to_le_bytes() {
+        return None;
+    }
+    let (_, _, start_frame, _): InputHead =
+        bincode::deserialize(bytes.get(HEADER_BYTES..)?).ok()?;
+    Some(start_frame)
+}
+
+/// The socket of a session, counting what passes through it, per slot, and keeping the forged
+/// measures of the peers away from GGRS (`filter`).
 pub(crate) struct Counted<S> {
     inner: S,
     /// `(slot, peer)` of every remote player.
@@ -184,9 +220,12 @@ impl<S> Counted<S> {
     }
 }
 
-/// Bytes of `message` once serialized as the transports send it (`bincode::serialize`).
-fn size(message: &Message) -> u64 {
-    bincode::serialized_size(message).unwrap_or(0)
+/// The clock GGRS measures round trips with (`millis_since_epoch` of `network/protocol.rs`), not
+/// the one of the session. 0 before 1970, where GGRS itself panics.
+pub(crate) fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis())
 }
 
 impl<S: NonBlockingSocket<PeerId>> NonBlockingSocket<PeerId> for Counted<S> {
@@ -201,23 +240,48 @@ impl<S: NonBlockingSocket<PeerId>> NonBlockingSocket<PeerId> for Counted<S> {
                 let acked = &mut traffic.acked_input_frame[slot];
                 *acked = Some(acked.map_or(frame, |acked| acked.max(frame)));
             }
+            if let Some(start) = input_start(&bytes) {
+                traffic.sent_input_start[slot] = Some(start);
+            }
         }
         self.inner.send_to(msg, addr);
     }
 
     fn receive_all_messages(&mut self) -> Vec<(PeerId, Message)> {
-        let messages = self.inner.receive_all_messages();
-        let mut traffic = self.traffic.borrow_mut();
-        for (from, message) in &messages {
-            match self.slot_of(*from) {
-                Some(slot) => {
-                    let peer = &mut traffic.by_slot[slot];
-                    peer.received += 1;
-                    peer.received_bytes += size(message);
-                }
-                None => traffic.unknown_received += 1,
-            }
+        let mut messages = self.inner.receive_all_messages();
+        if messages.is_empty() {
+            return messages;
         }
+        // Lue après la réception : une réponse honnête n'est jamais dans le futur.
+        let now = now_ms();
+        let mut traffic = self.traffic.borrow_mut();
+        messages.retain_mut(|(from, message)| {
+            let Some(slot) = self.slot_of(*from) else {
+                traffic.unknown_received += 1;
+                return true;
+            };
+            let bytes = bincode::serialize(message).unwrap_or_default();
+            let sent_start = traffic.sent_input_start[slot];
+            let peer = &mut traffic.by_slot[slot];
+            peer.received += 1;
+            peer.received_bytes += u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+            let corrected = match rule(&bytes, now, sent_start) {
+                Ruling::Keep => return true,
+                Ruling::Correct(corrected) => bincode::deserialize(&corrected).ok(),
+                Ruling::Drop => None,
+            };
+            match corrected {
+                Some(corrected) => {
+                    *message = corrected;
+                    peer.corrected += 1;
+                    true
+                }
+                None => {
+                    peer.dropped += 1;
+                    false
+                }
+            }
+        });
         messages
     }
 }
@@ -250,6 +314,8 @@ mod tests {
                     sent_bytes: 200,
                     received: 11,
                     received_bytes: 220,
+                    corrected: 3,
+                    dropped: 2,
                 },
                 PeerCounters {
                     slot: 2,
@@ -259,7 +325,7 @@ mod tests {
         };
         let text = counters.to_string();
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 10 + 2 * 7);
+        assert_eq!(lines.len(), 10 + 2 * 9);
         for line in &lines {
             assert_eq!(line.split(' ').count(), 2, "{line:?}");
         }
@@ -273,8 +339,12 @@ mod tests {
             "peer0.last_ping_ms 33",
             "peer0.max_ping_ms 50",
             "peer0.received_bytes 220",
+            "peer0.corrected 3",
+            "peer0.dropped 2",
             "peer2.last_ping_ms none",
             "peer2.sent 0",
+            "peer2.corrected 0",
+            "peer2.dropped 0",
         ] {
             assert!(lines.contains(&expected), "{expected:?} in {text}");
         }
@@ -296,8 +366,9 @@ mod tests {
         }
     }
 
-    // L'enveloppe passe tout tel quel et compte par emplacement, en octets de `bincode` ; un
-    // expéditeur inconnu est compté à part, et son message passe quand même (GGRS l'ignore).
+    // Sans mesure fausse, l'enveloppe passe tout tel quel et compte par emplacement, en octets de
+    // `bincode` ; un expéditeur inconnu est compté à part, et son message passe quand même (GGRS
+    // l'ignore).
     #[test]
     fn the_counting_socket_counts_by_slot_and_changes_nothing() {
         use crate::transport::wire::tests::{input_bytes, message};
@@ -342,10 +413,136 @@ mod tests {
                 sent_bytes: bytes,
                 received: 2,
                 received_bytes: bytes + input_size,
+                ..PeerTraffic::default()
             }
         );
         assert_eq!(traffic.by_slot[1], PeerTraffic::default());
         assert_eq!(traffic.unknown_received, 1);
+    }
+
+    // Spec 014, critères 6 et 8 : les mesures fausses d'un pair sont ramenées ou jetées et
+    // comptées à son emplacement, toujours comptées comme reçues ; les messages dans les bornes, de
+    // chaque sorte, passent octet pour octet, et ceux d'un inconnu ne sont ni jugés ni comptés ici.
+    #[test]
+    fn forged_measures_of_a_peer_are_corrected_or_dropped_and_counted() {
+        use crate::filter::tests::{checksum, reply, report};
+        use crate::transport::wire::tests::{input_bytes, message};
+        let parse = |bytes: &[u8]| -> Message { bincode::deserialize(bytes).unwrap() };
+        let bytes = |message: &Message| bincode::serialize(message).unwrap();
+        let sync = |kind: u8| parse(&[1, 0, kind, 0, 0, 0, 9, 9, 9, 9]);
+        let (honest, cheater, stranger) = (PeerId(10), PeerId(20), PeerId(99));
+
+        // Une réponse partie il y a 1 s : loin des deux bornes, même sur une machine lente.
+        let now = now_ms();
+        let kept = [
+            sync(0),
+            sync(1),
+            parse(&input_bytes(2, &[5, 6, 7])),
+            parse(&input_ack(-1)),
+            parse(&report(20, 0)),
+            parse(&report(-20, u128::MAX)),
+            parse(&reply(now - 1_000)),
+            parse(&checksum(u128::MAX, 0)),
+            parse(&checksum(1, 7 + 128)),
+            message(1),
+        ];
+        let forged = [
+            reply(0),
+            reply(u128::MAX),
+            report(i16::MAX, 7),
+            checksum(1, i32::MIN),
+            checksum(1, -1),
+            checksum(1, 7 + 129),
+        ];
+        let from = |peer: PeerId, messages: &[Message]| -> Vec<(PeerId, Message)> {
+            messages.iter().map(|m| (peer, m.clone())).collect()
+        };
+        let forged: Vec<Message> = forged.iter().map(|bytes| parse(bytes)).collect();
+        let incoming = [
+            from(honest, &kept),
+            from(cheater, &forged),
+            from(stranger, &forged),
+        ]
+        .concat();
+        let fixed = Fixed {
+            sent: Vec::new(),
+            incoming,
+        };
+        let (mut socket, traffic) = Counted::new(fixed, &[(1, honest), (2, cheater)]);
+        // Nos entrées à partir de l'image 7, à chacun : les sommes se jugent autour.
+        let inputs = parse(&input_acking(3, -1));
+        socket.send_to(&inputs, &honest);
+        socket.send_to(&inputs, &cheater);
+        let received = socket.receive_all_messages();
+        let of = |peer: PeerId| -> Vec<Vec<u8>> {
+            let mine = received.iter().filter(|(from, _)| *from == peer);
+            mine.map(|(_, message)| bytes(message)).collect()
+        };
+        assert_eq!(of(honest), kept.iter().map(bytes).collect::<Vec<_>>());
+        assert_eq!(of(stranger), forged.iter().map(bytes).collect::<Vec<_>>());
+
+        let after = now_ms();
+        let pongs = of(cheater);
+        assert_eq!(pongs.len(), 3);
+        let pong = |bytes: &[u8]| u128::from_le_bytes(bytes[HEADER_BYTES..].try_into().unwrap());
+        assert!((now - 2_000..=after - 2_000).contains(&pong(&pongs[0])));
+        assert!((now..=after).contains(&pong(&pongs[1])));
+        assert_eq!(pongs[2], report(20, 7));
+
+        let traffic = traffic.borrow();
+        let size = |messages: &[Message]| messages.iter().map(|m| bytes(m).len() as u64).sum();
+        assert_eq!(
+            traffic.by_slot[1],
+            PeerTraffic {
+                sent: 1,
+                sent_bytes: size(std::slice::from_ref(&inputs)),
+                received: 10,
+                received_bytes: size(&kept),
+                ..PeerTraffic::default()
+            }
+        );
+        assert_eq!(
+            traffic.by_slot[2],
+            PeerTraffic {
+                sent: 1,
+                sent_bytes: size(std::slice::from_ref(&inputs)),
+                received: 6,
+                received_bytes: size(&forged),
+                corrected: 3,
+                dropped: 3,
+            }
+        );
+        assert_eq!(traffic.unknown_received, 6);
+    }
+
+    // Spec 014, critère 4 : une rafale de sommes d'images lointaines, en ordre décroissant, que GGRS
+    // garderait toutes. Rien de ce que rend l'enveloppe, donc de ce que lit GGRS, n'en vient, avant
+    // comme après nos premières entrées ; nos entrées à un autre pair n'y changent rien.
+    #[test]
+    fn a_burst_of_far_checksums_never_reaches_ggrs() {
+        use crate::filter::tests::checksum;
+        let parse = |bytes: &[u8]| -> Message { bincode::deserialize(bytes).unwrap() };
+        let (cheater, other) = (PeerId(10), PeerId(20));
+        let burst = || -> Vec<(PeerId, Message)> {
+            let far = (0..64).map(|i| parse(&checksum(0, i32::MAX - i)));
+            far.map(|message| (cheater, message)).collect()
+        };
+        let fixed = Fixed {
+            sent: Vec::new(),
+            incoming: burst(),
+        };
+        let (mut socket, traffic) = Counted::new(fixed, &[(1, cheater), (2, other)]);
+        let start = |traffic: &Rc<RefCell<Traffic>>| traffic.borrow().sent_input_start;
+        socket.send_to(&parse(&input_acking(3, 41)), &other);
+        socket.send_to(&parse(&input_ack(41)), &cheater);
+        assert_eq!(start(&traffic)[..3], [None, None, Some(7)]);
+        assert_eq!(socket.receive_all_messages(), vec![]);
+        socket.send_to(&parse(&input_acking(3, 41)), &cheater);
+        assert_eq!(start(&traffic)[..3], [None, Some(7), Some(7)]);
+        socket.inner.incoming = burst();
+        assert_eq!(socket.receive_all_messages(), vec![]);
+        let peer = traffic.borrow().by_slot[1];
+        assert_eq!((peer.received, peer.dropped), (128, 128));
     }
 
     /// `bincode` form of a GGRS input message with `statuses` connection statuses, acknowledging
@@ -369,6 +566,74 @@ mod tests {
         let mut out = vec![1, 0, 3, 0, 0, 0];
         out.extend_from_slice(&ack_frame.to_le_bytes());
         out
+    }
+
+    // Les champs `start_frame` et `ack_frame` contre des messages d'entrées que deux sessions
+    // s'envoient, lus par leur forme `Debug`. Seuls ceux dont les deux diffèrent prouvent quelque
+    // chose : avec un lien retardé, presque tous.
+    #[test]
+    fn the_input_start_and_ack_are_those_of_messages_made_by_ggrs() {
+        use crate::filter::tests::Recorded;
+        use crate::transport::memory::{LinkSettings, MemoryLink};
+        use crate::{Session, SessionSettings};
+        use sb_sim::{ArenaId, Sandbox, StepInput};
+
+        let field = |text: &str, name: &str| -> Frame {
+            let after = text.split_once(name).expect("the field").1;
+            let digits = after.split([',', ' ']).next().unwrap();
+            digits.parse().expect("a frame")
+        };
+        let ids = [PeerId(10), PeerId(20)];
+        let slow = LinkSettings {
+            delay_tours: 3,
+            ..LinkSettings::default()
+        };
+        let (link, a, b) = MemoryLink::new(ids, slow, 1);
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut sessions: Vec<Session<Sandbox>> = [a, b]
+            .into_iter()
+            .enumerate()
+            .map(|(slot, inner)| {
+                let other = 1 - slot;
+                let socket = Recorded {
+                    inner,
+                    sent: Rc::clone(&sent),
+                };
+                Session::new(
+                    Sandbox::new(2, 1, ArenaId::TestArena),
+                    2,
+                    slot,
+                    &[(other, ids[other])],
+                    socket,
+                    SessionSettings::default(),
+                )
+                .unwrap()
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        let mut differing = 0;
+        while differing < 100 {
+            assert!(start.elapsed() < Duration::from_secs(60), "{differing}");
+            for session in &mut sessions {
+                session.advance(StepInput::default()).unwrap();
+                session.take_confirmed();
+            }
+            link.next_tour();
+            std::thread::sleep(Duration::from_millis(5));
+            for message in sent.borrow_mut().drain(..) {
+                let bytes = bincode::serialize(&message).unwrap();
+                let text = format!("{message:?}");
+                if !text.contains("Input(Input {") {
+                    assert_eq!(input_start(&bytes), None, "{text}");
+                    continue;
+                }
+                let start_frame = field(&text, "start_frame: ");
+                let ack_frame = field(&text, "ack_frame: ");
+                assert_eq!(input_start(&bytes), Some(start_frame), "{text}");
+                assert_eq!(acked_frame(&bytes), Some(ack_frame), "{text}");
+                differing += u32::from(start_frame != ack_frame);
+            }
+        }
     }
 
     // Tâche 7 de la spec 006 : la dernière entrée de chaque pair que GGRS a reçue se lit dans

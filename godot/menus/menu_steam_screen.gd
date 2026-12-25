@@ -50,5 +50,17 @@ func _after_attempt(result: Dictionary) -> void:
 	if id.is_empty():
 		return
 	steam_id = id
-	MenuText.show_raw(_own_id, tr(&"STEAM_OWN_ID") % id)
+	_write_id()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_write_id()
+
+
+## The two texts written by code once the bridge gave the identifier.
+func _write_id() -> void:
+	if steam_id.is_empty():
+		return
+	MenuText.show_raw(_own_id, tr(&"STEAM_OWN_ID") % steam_id)
 	_show_id.text = tr(&"STEAM_COPY_ID")

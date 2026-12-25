@@ -178,8 +178,8 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the long run, for `SIM_VERSION` 9 (the same as for 5: spec 009, tasks 6 and 2 and the walls restart
-/// only change the sabre duel, spec 006 task 11 only adds Last Stand; spec 009, task 3: the slide jump and the hang change the sandbox;
+/// Frozen values of the long run, for `SIM_VERSION` 10 (the same as for 5: spec 009, tasks 6 and 2 and the walls restart
+/// only change the sabre duel, spec 006 task 11 only adds Last Stand, spec 007 task 11 the Parkour; spec 009, task 3: the slide jump and the hang change the sandbox;
 /// versions 3 and 4 kept the values of version 2): checksum of the
 /// state after step 3 600, and `digest` of the 3 600 checksums, one per step. The same on Windows and Linux,
 /// in debug and in release (criterion 26), with 8 players, as the CI checks.
@@ -269,7 +269,7 @@ fn long_run_with_eight_players_is_deterministic() {
 
     // Frozen values, the same on every platform and in every build.
     assert_eq!(
-        SIM_VERSION, 9,
+        SIM_VERSION, 10,
         "new simulation version: freeze the new values below"
     );
     let new_values: String = actual

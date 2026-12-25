@@ -438,6 +438,9 @@ func _walk(label: String, mode: String, controls: Array[Control]) -> int:
 	var order: Array[Control] = [start]
 	var moved_off: Dictionary = {}
 	# One long press of "down" first: each control once, no loop before all were reached.
+	# The loop of "down" holds the list of the screen: a control of MenuStack.OUTSIDE_LIST (the
+	# language flag) is beside it, reached by the other directions (the whole walk below).
+	var listed := controls.filter(func(c: Control) -> bool: return not c.is_in_group(MenuStack.OUTSIDE_LIST))
 	var chain: Array[Control] = [start]
 	for i in controls.size() + 2:
 		await _nav(mode, "down")
@@ -445,7 +448,8 @@ func _walk(label: String, mode: String, controls: Array[Control]) -> int:
 		if f == chain[-1]:
 			break
 		if chain.has(f):
-			_check(MenuStack.WRAP_FOCUS and chain.size() == controls.size(),
+			_check(MenuStack.WRAP_FOCUS and chain.size() == listed.size()
+					and listed.all(func(c: Control) -> bool: return chain.has(c)),
 					"%s: down came back to %s before every control was reached" % [label, f.name])
 			break
 		chain.append(f)

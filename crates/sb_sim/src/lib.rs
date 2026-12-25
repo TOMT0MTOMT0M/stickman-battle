@@ -22,13 +22,18 @@ mod trig;
 
 pub use arena::{Arena, ArenaId};
 pub use course::text::{
-    CourseError, CourseErrorKind, CourseText, TextGate, TextPoint, TextRect, TextSpikes,
+    CourseError, CourseErrorKind, CourseText, MAX_GATES, TextGate, TextPoint, TextRect, TextSpikes,
     parse as parse_course, print as course_print,
 };
 pub use course::{Course, CourseId, Gate, Side, Spikes};
 pub use games::last_stand::{
     CHARGE_STEPS as LAST_STAND_CHARGE_STEPS, ContenderAction, ContenderView, LastStand, LedgeSide,
     PREPARATION_STEPS as LAST_STAND_PREPARATION_STEPS, PlatformView, RoundView, Strike,
+};
+pub use games::parkour::{
+    COUNTDOWN_STEPS as PARKOUR_COUNTDOWN_STEPS, MAX_RUN_STEPS, Parkour, ParkourSolo,
+    RESTART_STEPS as PARKOUR_RESTART_STEPS, RunStatus, RunView, SOLO_SEED as PARKOUR_SOLO_SEED,
+    SoloPhase, SoloTick,
 };
 pub use games::sabre::{FighterAction, FighterView, MatchPhase, MatchView, Sabre, WallsView};
 pub use geom::{Rect, Vec2};
@@ -53,16 +58,20 @@ pub const MAX_PLAYERS: usize = 8;
 /// previous version invalid. Bump it with any such change, record the reference replay again
 /// (`crates/sb_sim/tests/reference_replay.rs`), which stores the version it was recorded
 /// with, copy the new frozen values of the long runs (`FROZEN_LONG_RUN`,
-/// `crates/sb_sim/tests/determinism.rs`, `FROZEN_SABRE_RUN`, `crates/sb_sim/tests/sabre.rs`, and
-/// `FROZEN_LAST_STAND_RUN`, `crates/sb_sim/tests/last_stand.rs`, which their failure messages
-/// print), then record the frozen replays of `sb_replay` again
+/// `crates/sb_sim/tests/determinism.rs`, `FROZEN_SABRE_RUN`, `crates/sb_sim/tests/sabre.rs`,
+/// `FROZEN_LAST_STAND_RUN`, `crates/sb_sim/tests/last_stand.rs`, and `FROZEN_PARKOUR_RUN`,
+/// `crates/sb_sim/tests/parkour.rs`, which their failure messages print), copy the new prints of
+/// the courses only if a course changed (`FROZEN_COURSE_PRINTS`, `crates/sb_sim/src/course.rs`,
+/// ADR 0022 point 4), then record the frozen replays of `sb_replay` again
 /// (`SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays`): those of the sandbox
 /// from the new reference replay, that of the sabre duel (`sabre.sbr`) from its script, and that of
 /// Last Stand (`last_stand.sbr`) from its pilot.
 /// Recording without bumping it still passes the tests: the review has to see it. Since the
 /// frozen replay of the sabre duel (spec 003, task 5), this holds for its rules too (ADR 0009
 /// point 9), and since that of Last Stand (spec 006, task 21), for the rules of Last Stand (ADR
-/// 0015 point 11). 3 since spec 005, task 3 (the parry on its own button, the stun of 30 steps); 4 since
+/// 0015 point 11). For the Parkour (ADR 0023 point 9), it covers its state, its checksum, the order
+/// of its step, the crossing of a line, the time and the spikes, not `ParkourSolo`, which stays out
+/// of the replays. 3 since spec 005, task 3 (the parry on its own button, the stun of 30 steps); 4 since
 /// spec 009, task 1 (the frozen stun, the invincibility lost by attacking, the clash slide); 5
 /// since spec 009, task 3 (+ 15 % only for the jump out of a real slide, no hang recharge by a
 /// wall while hanging), which also changes the sums of the sandbox; 6 since spec 009, task 6
@@ -70,11 +79,17 @@ pub const MAX_PLAYERS: usize = 8;
 /// in); 8 since the walls start again after 600 fighting steps without a touch, not 1 800 (Hugo,
 /// 21/12, question 8); 9 since spec 006, task 11 (the rules of Last Stand, decided by Tom on 21/12:
 /// no checksum of the sandbox nor of the sabre duel changes, the frozen files only carry the new
+/// version); 10 since spec 007, task 11 (the rules of the Parkour, ADR 0023: no checksum of the
+/// sandbox, of the sabre duel nor of Last Stand changes, the frozen files only carry the new
 /// version).
-pub const SIM_VERSION: u32 = 9;
+pub const SIM_VERSION: u32 = 10;
 
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.
+///
+/// `bot_input` and `is_active` have default values (spec 013, choice 1), and a missing one is not
+/// an error: a type that wraps a game has to forward both, or the bot of that game never plays
+/// and its eliminated players are never seen.
 pub trait MiniGame: Clone {
     /// One simulation step. `inputs[slot]` ; panics if the length is not the player count.
     fn advance(&mut self, inputs: &[StepInput]);
@@ -82,5 +97,21 @@ pub trait MiniGame: Clone {
     fn step(&self) -> u32;
     fn checksum(&self) -> u64;
     /// `ranking()[slot]` = place, 1 is first, ties share a place. Empty until the game is over.
+    /// A run of the parkour that ends without reaching the finish line is over and stays
+    /// without a ranking (ADR 0023, point 6).
     fn ranking(&self) -> Vec<u8>;
+    /// The input a bot would play in `slot` at the next step, from the current state only: same
+    /// state, same input, and calling it changes nothing. The caller gives it to `advance` in
+    /// place of the input of the player who left; the game does not know which slots are bots.
+    /// By default, the empty input, whatever `slot` is.
+    fn bot_input(&self, _slot: usize) -> StepInput {
+        StepInput::default()
+    }
+    /// False once the inputs of `slot` change nothing any more, for ever: it never becomes true
+    /// again along one sequence of inputs. Inputs ignored only for a while leave it true. Under
+    /// rollback, a predicted state may answer false, then true once corrected: only keep the
+    /// answer of a confirmed state. By default, always true, whatever `slot` is.
+    fn is_active(&self, _slot: usize) -> bool {
+        true
+    }
 }

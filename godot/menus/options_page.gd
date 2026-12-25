@@ -34,10 +34,18 @@ func _ready() -> void:
 		$List.add_child(row)
 		rows[StringName(key)] = row
 	super()
-	_veil_over_game()
+	_veil_over_game(MenuTheme.VEIL_DENSE)
 	if _settings != null:
 		_settings.changed.connect(func(_key): refresh())
 	refresh()
+
+
+## The labels and values are written by code: written again when the language changes.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		for key in rows:
+			rows[key].text = _label(key)
+		refresh()
 
 
 ## The label of a row, translated (the keys are written out so the sweep of menu_text_test.gd

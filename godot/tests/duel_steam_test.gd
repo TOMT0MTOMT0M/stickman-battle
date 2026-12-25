@@ -49,6 +49,7 @@ func _run() -> void:
 				"%s: the message says why: %s" % [case[0], text])
 		_check(not main._steam_label.visible, "%s: no Steam identifier is shown" % case[0])
 		await process_frame
+	_check(SimDisplay.steam_language() == "", "Steam was never opened: no Steam language")
 	if _failed:
 		quit(1)
 	else:

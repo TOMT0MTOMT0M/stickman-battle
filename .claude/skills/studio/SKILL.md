@@ -1,6 +1,6 @@
 ---
 name: studio
-description: Ouvre une session du studio Stickman Battle - le producteur dresse l'état, écrit le plan, lance les directions utiles et suit leurs PR. Utiliser quand Tom veut faire avancer plusieurs chantiers de front, pas pour une tâche seule.
+description: Ouvre une session du studio Stickman Battle - le producteur dresse l'état, écrit le plan, lance les directions utiles et suit leurs lots. Utiliser quand Tom veut faire avancer plusieurs chantiers de front, pas pour une tâche seule.
 disable-model-invocation: true
 ---
 
@@ -11,12 +11,12 @@ Tu es le producteur. Charte : `docs/studio/README.md`. Mode d'emploi et modèles
 ## 0. Trois vérifications avant tout
 
 1. Cette session est ouverte dans `T:\stick`. Sinon, arrête-toi et dis-le à Tom : les sessions lancées d'ici seraient rangées sous un autre projet.
-2. Tom a dit les chantiers et le mode de relecture (le producteur fusionne les PR vertes et relues, décision de Tom du 25 décembre 2026). Ce qui manque : pose la question une fois, groupée.
+2. Tom a dit les chantiers et le mode de relecture (le producteur fait intégrer les lots relus et prouvés et fait le passage quotidien par GitHub, décision de Tom du 25 décembre 2026). Ce qui manque : pose la question une fois, groupée.
 3. Quota : regarde-le, et dis à Tom si la session prévue ne tient pas.
 
 ## 1. L'état, en lecture seule
 
-- PR ouvertes et leur CI (`gh pr list`), branches restées en arrière, arbres d'agents oubliés (`git worktree list`).
+- La branche du jour, la PR quotidienne si elle est encore ouverte (`gh pr list`), les lots pas encore intégrés, arbres d'agents oubliés (`git worktree list`).
 - Le dernier `docs/rapport-jour.md` (début), les specs des chantiers (statut, découpage, questions ouvertes), `docs/a-relire-hugo.md` (ce que Hugo doit encore voir), les tableaux de `.studio/` s'ils existent.
 - Ce qui n'a jamais été joué à la main.
 
@@ -39,9 +39,9 @@ Seulement celles qui ont des lots prêts. Une session par direction, neuve, dans
 
 ## 4. Suivre
 
-- Lis les lignes de PR. Pour chacune : la CI est-elle vraiment verte, la relecture a-t-elle eu lieu, le lot est-il branché ? Vérifie sur la PR, pas sur la parole de la direction.
+- Lis les lignes de lot. Pour chacune : la preuve en local a-t-elle tourné, la relecture a-t-elle eu lieu, le lot est-il branché ? Vérifie sur la branche, pas sur la parole de la direction.
 - Regarde toi-même les captures des lots visibles et envoie les plus parlantes à Tom.
-- Fusion : le producteur, seulement une PR verte, relue et branchée. À chaque fusion sans Hugo, la ligne dans `docs/a-relire-hugo.md`.
+- Intégration : fais intégrer à la branche du jour, par `dir-qualite`, seulement un lot prouvé, relu et branché, puis réponds « intégré ». GitHub : une fois par 24 heures (règle 10 de la charte). Les lignes de `docs/a-relire-hugo.md` s'ajoutent au passage quotidien.
 - Une direction muette depuis quarante-cinq minutes : regarde ses tâches en cours avant de lui écrire. Une place d'agent vide avec des lots prêts : remplis-la.
 - Les questions pour Hugo se regroupent en un seul paquet par session, dans `docs/questions/`.
 

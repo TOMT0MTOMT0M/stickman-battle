@@ -68,7 +68,9 @@
 //!   session, puis `Ok` même pendant la poignée de main, avec l'aller-retour à 0 tant qu'aucune
 //!   mesure n'a eu lieu : les rapports de qualité ne partent qu'en jeu, toutes les 200 ms. Rien
 //!   ne distingue « pas encore mesuré » d'une mesure de 0 ms. `NotSynchronized` une fois le pair
-//!   déconnecté ;
+//!   déconnecté. L'âge de la session y est « heure courante moins heure de création »
+//!   (`SystemTime`), dans un entier sans signe : une horloge du PC revenue avant la création fait
+//!   paniquer GGRS. `Session::network_stats` ne l'interroge alors pas (spec 014, règle 4) ;
 //! - coupure d'un seul sens : le bout qui reçoit encore (rapports de qualité, maintien, renvois
 //!   d'entrées) ne voit jamais d'interruption, seulement sa fenêtre pleine, et ne déclare la
 //!   déconnexion que quand l'autre bout, déconnecté de son côté, se tait : vers deux fois le
@@ -131,13 +133,13 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ggrs::{
-    DesyncDetection, Frame, GgrsError, GgrsEvent, GgrsRequest, InputStatus, NonBlockingSocket,
-    P2PSession, PlayerType, SessionBuilder, SessionState,
+    DesyncDetection, Frame, GgrsError, GgrsEvent, GgrsRequest, InputStatus, NetworkStats,
+    NonBlockingSocket, P2PSession, PlayerType, SessionBuilder, SessionState,
 };
 use sb_sim::{MAX_PLAYERS, MiniGame, StepInput};
 
 use crate::MAX_PREDICTION;
-use crate::counters::{Counted, PeerCounters, SessionCounters, Traffic};
+use crate::counters::{Counted, PeerCounters, SessionCounters, Traffic, now_ms};
 use crate::input::NetInput;
 use crate::rollback::{PeerId, Request, RollbackError, SbConfig, apply_requests_observed};
 use crate::transport::card::{MatchCheck, MatchDifference};
@@ -455,6 +457,8 @@ pub struct Session<G: MiniGame + 'static> {
     players: usize,
     local: usize,
     session: P2PSession<SbConfig<G>>,
+    /// When the session was created, in milliseconds since 1970 (`network_stats`).
+    created_ms: u128,
     /// `(slot, peer)` of every remote player.
     peers: Vec<(usize, PeerId)>,
     /// Silent machines: slot, instant GGRS signalled it, time left then before disconnection.
@@ -580,6 +584,8 @@ impl<G: MiniGame + 'static> Session<G> {
         }
         let (socket, traffic) = Counted::new(socket, peers);
         let session = builder.start_p2p_session(socket).map_err(setup)?;
+        // Lue après : GGRS a pris la sienne pour chaque pair pendant `start_p2p_session`.
+        let created_ms = now_ms();
         let mut tracks: Vec<PeerTrack> = peers
             .iter()
             .map(|&(slot, _)| PeerTrack {
@@ -598,6 +604,7 @@ impl<G: MiniGame + 'static> Session<G> {
             players,
             local,
             session,
+            created_ms,
             peers: peers.to_vec(),
             interrupted: Vec::new(),
             disconnected: None,
@@ -824,7 +831,8 @@ impl<G: MiniGame + 'static> Session<G> {
 
     /// Round trip to the other machine measured by GGRS, in milliseconds; with several, the
     /// longest. Only in game (`Running` or `Interrupted`): `None` during the handshake, during
-    /// the first second of the session, and once it is over (failure, desync, disconnection).
+    /// the first second of the session, once it is over (failure, desync, disconnection), and
+    /// while the clock of the PC is set back before the creation of the session.
     ///
     /// Known limit: GGRS measures the first round trip only once in game (a quality report every
     /// 200 ms), and gives 0 until then; this method cannot tell that 0 from a measured one. It
@@ -836,7 +844,7 @@ impl<G: MiniGame + 'static> Session<G> {
         }
         self.peers
             .iter()
-            .filter_map(|&(slot, _)| self.session.network_stats(slot).ok())
+            .filter_map(|&(slot, _)| self.network_stats(slot))
             .map(|stats| u32::try_from(stats.ping).unwrap_or(u32::MAX))
             .max()
     }
@@ -910,7 +918,7 @@ impl<G: MiniGame + 'static> Session<G> {
                     }
                 };
                 let stats = (in_game && link != PeerLink::Disconnected)
-                    .then(|| self.session.network_stats(slot).ok())
+                    .then(|| self.network_stats(slot))
                     .flatten();
                 PeerView {
                     slot,
@@ -987,10 +995,22 @@ impl<G: MiniGame + 'static> Session<G> {
                         sent_bytes: bytes.sent_bytes,
                         received: bytes.received,
                         received_bytes: bytes.received_bytes,
+                        corrected: bytes.corrected,
+                        dropped: bytes.dropped,
                     }
                 })
                 .collect(),
         }
+    }
+
+    /// What GGRS measured about the player of `slot`, `None` when it gives nothing. The only
+    /// call to its `network_stats`, which panics on a clock before the creation of the session
+    /// (spec 014, rule 4): GGRS is not asked then.
+    fn network_stats(&self, slot: usize) -> Option<NetworkStats> {
+        if !stats_readable(now_ms(), self.created_ms) {
+            return None;
+        }
+        self.session.network_stats(slot).ok()
     }
 
     fn is_over(&self) -> bool {
@@ -1026,11 +1046,13 @@ impl<G: MiniGame + 'static> Session<G> {
         if self.is_over() || self.session.current_state() != SessionState::Running {
             return;
         }
-        for track in &mut self.tracks {
-            if self.disconnected_slots.contains(&track.slot) {
+        for index in 0..self.tracks.len() {
+            let slot = self.tracks[index].slot;
+            if self.disconnected_slots.contains(&slot) {
                 continue;
             }
-            if let Ok(stats) = self.session.network_stats(track.slot) {
+            if let Some(stats) = self.network_stats(slot) {
+                let track = &mut self.tracks[index];
                 let ping = u32::try_from(stats.ping).unwrap_or(u32::MAX);
                 track.last_ping_ms = Some(ping);
                 track.max_ping_ms = Some(track.max_ping_ms.map_or(ping, |max| max.max(ping)));
@@ -1346,6 +1368,13 @@ fn unread_disconnection<G: MiniGame + 'static>(
     } else {
         DisconnectedInput::Reported(slots)
     })
+}
+
+/// Whether GGRS can be asked about its peers: not while the clock (`now_ms`, milliseconds since
+/// 1970, `SystemTime`) is before the creation of the session. Its `network_stats` subtracts its
+/// own creation time from the clock, unsigned: 1 ms before is enough to panic.
+fn stats_readable(now_ms: u128, created_ms: u128) -> bool {
+    now_ms >= created_ms
 }
 
 /// `players` from 1 to `MAX_PLAYERS`, `local` among them, one peer for every other slot.
@@ -2014,6 +2043,62 @@ mod tests {
         );
         assert_eq!(session.status(), SessionStatus::Synchronizing);
         assert_eq!(session.ping_ms(), None);
+    }
+
+    // Spec 014, critère 9 : la décision, sur les heures qu'on lui donne.
+    #[test]
+    fn ggrs_is_not_asked_before_the_creation_of_the_session() {
+        let created = 1_798_156_800_000;
+        for now in [0, created - 3_600_000, created - 1] {
+            assert!(!stats_readable(now, created), "{now}");
+        }
+        for now in [created, created + 1, u128::MAX] {
+            assert!(stats_readable(now, created), "{now}");
+        }
+    }
+
+    // Critère 9, sur une session en jeu : une horloge avant la création se simule en repoussant
+    // l'heure de création, l'horloge du PC n'étant jamais touchée. Les trois lectures (`ping_ms`,
+    // `peers`, relevé des compteurs) n'ont plus de ping, puis le retrouvent.
+    #[test]
+    fn a_clock_behind_the_creation_hides_the_ping_until_it_has_passed_again() {
+        let (link, a, b) = sockets();
+        let new = |local: usize, socket| {
+            let other = 1 - local;
+            let peers = [(other, PeerId(other as u64))];
+            DuelSession::new(sandbox(), 2, local, &peers, socket, DuelSettings::default()).unwrap()
+        };
+        let mut sessions = [new(0, a), new(1, b)];
+        let tour = |sessions: &mut [DuelSession<Sandbox>; 2]| {
+            for session in sessions {
+                session.advance(StepInput::default()).unwrap();
+            }
+            link.next_tour();
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let start = Instant::now();
+        while sessions[0].ping_ms().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(60), "no ping");
+            tour(&mut sessions);
+        }
+
+        let created = sessions[0].created_ms;
+        sessions[0].created_ms = now_ms() + 3_600_000;
+        sessions[0].tracks[0].last_ping_ms = None;
+        sessions[0].tracks[0].max_ping_ms = None;
+        tour(&mut sessions);
+        assert_eq!(sessions[0].status(), SessionStatus::Running);
+        assert_eq!(sessions[0].ping_ms(), None);
+        let peer = sessions[0].peers()[0];
+        assert_eq!((peer.ping_ms, peer.frames_behind), (None, None));
+        let counted = sessions[0].counters().peers[0];
+        assert_eq!((counted.last_ping_ms, counted.max_ping_ms), (None, None));
+
+        sessions[0].created_ms = created;
+        tour(&mut sessions);
+        assert!(sessions[0].ping_ms().is_some());
+        assert!(sessions[0].peers()[0].ping_ms.is_some());
+        assert!(sessions[0].counters().peers[0].last_ping_ms.is_some());
     }
 
     // Une session neuve : pas de ping (GGRS n'a pas de mesure pendant la première seconde), pas
