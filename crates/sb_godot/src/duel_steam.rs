@@ -181,8 +181,8 @@ pub const fn steam_build() -> bool {
 }
 
 /// Langue du joueur ("fr", "en" ou "es") lue la dernière fois que Steam a été ouvert (duel,
-/// groupe ou affichage de l'identifiant), ou "" : Steam pas encore ouvert, Steam en erreur, ou
-/// binaire sans la feature `steam`. **Aucun appel à Steam** : lire la langue ne l'ouvre jamais,
+/// groupe ou affichage de l'identifiant), ou "" : Steam jamais ouvert avec succès dans ce
+/// lancement, ou binaire sans la feature `steam`. **Aucun appel à Steam** : lire la langue ne l'ouvre jamais,
 /// pour que les amis du joueur ne le voient pas en jeu dès le lancement (ADR 0012).
 /// `steam_language()` rend "" tant que Steam n'a pas été ouvert pour une partie ; le menu
 /// choisit alors la langue (spec 008, tâche 17).

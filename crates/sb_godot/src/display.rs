@@ -556,7 +556,7 @@ impl SimDisplay {
     }
 
     /// Langue du joueur lue chez Steam (spec 008, critère 39) : "fr", "en" ou "es", ou "" tant
-    /// que Steam n'a pas été ouvert par une partie, en cas d'erreur ou sans la feature `steam`.
+    /// que Steam n'a pas été ouvert avec succès dans ce lancement, ou sans la feature `steam`.
     /// N'appelle jamais Steam (`duel_steam.rs`).
     #[func]
     fn steam_language() -> GString {
