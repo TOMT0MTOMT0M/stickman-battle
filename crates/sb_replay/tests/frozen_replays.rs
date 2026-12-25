@@ -248,7 +248,7 @@ fn the_frozen_replays_play_back_identical_and_match_a_new_recording() {
 // de deux combattants immobiles et neutres, à portée l'un de l'autre (`Scene::Close`), puis
 // appuie à des pas fixés, comptés depuis le début de la scène. Les pas des actions sont ceux de
 // la convention de la spec 003 : préparation de 9 pas, coup actif de 3, récupération de 15 ;
-// fenêtre de parade de 7, parade ratée de 18 ; étourdi 30 (spec 005, critère 8). La parade se
+// fenêtre de parade de 14, parade ratée de 18 ; étourdi 30 (spec 005, critère 8). La parade se
 // fait sur son propre bouton (spec 005, critère 11). Une seule garde, ni bloc ni feinte (spec
 // 005, critères 4 et 4 bis). Après une touche qui ne finit pas la manche, les combattants restent
 // où ils sont et le touché est invincible 30 pas (spec 005, critères 14 à 16) : `Vulnerable`

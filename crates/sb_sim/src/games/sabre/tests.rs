@@ -2714,12 +2714,17 @@ fn towards_attacker(a: usize) -> Horizontal {
 
 // (H) Une fenêtre ouverte avant le temps mort ne pare pas pendant le temps mort (critère 8) :
 // parade pressée au pas 100, dash-saut vers l'attaquant au pas 101 (le dash finit à ce pas, temps
-// mort aux pas 102 à 107), coup qui porte au pas 102 : touche. Sans le dash, le même coup est paré.
+// mort aux pas 102 à 107), coup qui porte au premier ou au dernier pas du temps mort (102, 107) :
+// touche. La fenêtre dure plus que le temps mort : elle pare de nouveau aux pas 108 à 113 (spec 005,
+// critère 6 bis, (P)). Sans le dash, les mêmes coups sont parés.
 #[test]
 fn a_parry_window_does_not_parry_during_a_rest() {
     for a in 0..2 {
         let d = 1 - a;
-        for dashed in [true, false] {
+        for (contact, dashed) in [102, 107, 108, 113]
+            .map(|c| [(c, true), (c, false)])
+            .concat()
+        {
             let mut game = duel(a, 93, NEAR);
             let second = if dashed {
                 let dash_jump = StepInput {
@@ -2735,7 +2740,7 @@ fn a_parry_window_does_not_parry_during_a_rest() {
                 102,
                 [idle(); 2],
                 &[
-                    (93, pair(a, attack(), idle())),
+                    (contact - 9, pair(a, attack(), idle())),
                     (100, pair(a, idle(), parry(HIGH))),
                     (101, second),
                 ],
@@ -2744,13 +2749,15 @@ fn a_parry_window_does_not_parry_during_a_rest() {
             assert_eq!(game.fighter_view(d).dash_rest_left > 0, dashed);
             // Back in reach, still (the dash-jump took it away).
             close_in(&mut game, a, NEAR);
-            let game = assert_swap(&game, 103, [idle(); 2], &[]);
-            let expected = if dashed {
-                (102, 0, 0, 2)
+            let strike = [(contact - 9, pair(a, attack(), idle()))];
+            let game = assert_swap(&game, contact + 1, [idle(); 2], &strike);
+            let expected = if dashed && contact <= 107 {
+                (contact, 0, 0, 2)
             } else {
-                (0, 102, 0, 3)
+                (0, contact, 0, 3)
             };
-            assert_eq!(signals(&game, d), expected, "{a} dashed {dashed}");
+            let what = std::format!("{a} dashed {dashed} contact {contact}");
+            assert_eq!(signals(&game, d), expected, "{what}");
         }
     }
 }
