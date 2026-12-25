@@ -844,7 +844,7 @@ Une seconde passe, le même jour, a corrigé le texte après relecture et trié 
 | --- | --- | --- | --- |
 | 2 | « Moins de 2 humains » : qui compte | Les joueurs connectés, éliminés compris | Seulement ceux encore en jeu : la manche s'arrête dès qu'il reste un seul humain en jeu |
 | 3 | Le dernier humain était déjà éliminé | Il gagne quand même (réponse n° 26 à la lettre), si le dernier départ est un `Leave` (n° 10) | Il garde sa place d'éliminé |
-| 4 | Ordre de sortie des autres | Les bots encore en jeu d'abord, le dernier parti devant ; puis les éliminés, le dernier éliminé devant | Le seul ordre des éliminations |
+| 4 | Ordre de sortie des autres | Ceux encore en jeu (bot, ou joueur qui vient de partir) d'abord, le dernier parti devant ; puis les éliminés, le dernier éliminé devant | Le seul ordre des éliminations |
 | 8 | Un seul lien coupé : qui sort | Entre deux joueurs en jeu, le plus grand emplacement. Entre un joueur en jeu et un éliminé, l'éliminé cède | Une règle tirée du jeu (le moins bien placé), au risque que les deux sortent ; ou la seule règle des emplacements, où un joueur en jeu peut devenir un bot à cause d'un spectateur |
 | 10 | Le dernier départ (écart avec la réponse n° 26 de Hugo) | Quand on passe de 2 humains à 1, seul ce dernier départ établi compte. Par `Leave` : le joueur restant gagne. Par silence, sans avoir quitté : « Connexion perdue », sans vainqueur ni classement. Raison : on ne peut pas savoir lequel des deux est en panne | La victoire au joueur restant dans les deux cas |
 | 13 | Le dernier autre humain est un éliminé qui perd le spectacle sans l'avoir voulu | La manche s'arrête et le joueur restant gagne | La manche va à son terme contre les bots |
