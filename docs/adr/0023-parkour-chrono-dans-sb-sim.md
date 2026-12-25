@@ -64,7 +64,7 @@ pub struct RunView { pub status: RunStatus, pub elapsed_ms: i32, pub gates_passe
 
 1. **Kit** : `move_player` avec les `solids` du parcours et `SHEET_TUNING`, comme le bac à sable.
 2. **Limites** : `Arena::is_out` sur la boîte de fin de pas : `OutOfBounds`, et le pas s'arrête là. Un stickman hors des limites en fin de pas est mort, quoi qu'il ait traversé pendant ce pas, par le côté, le haut ou le bas (P). C'est la seule règle cohérente avec la condition de hauteur du point 4, qui se lit sur la boîte de fin de pas.
-3. **Points de passage** : tant que le point numéro `gates_passed` est traversé à ce pas (point 4), son temps est écrit et l'on passe au suivant. Un temps de passage n'est jamais plus petit que le précédent : on garde le plus grand des deux.
+3. **Points de passage** : tant que le point numéro `gates_passed` est traversé à ce pas (point 4), son temps est écrit et l'on passe au suivant. Un temps de passage n'est jamais plus petit que le précédent : on garde le plus grand des deux. Un point posé juste après l'arrivée et franchi au même pas peut avoir un temps plus grand que le temps final : le record reste juste, et un test de contenu l'interdit (point 12).
 4. **Arrivée** : si elle est traversée, `status = Finished`, `time_ms` = le temps du point 5, et le pas s'arrête là. **Arrivée et pique au même pas : réussi** (réponse 39), sans comparer les instants à l'intérieur du pas.
 5. **Piques**, dans une fonction à part, `spikes_hit` : la boîte de fin de pas chevauche une zone (`Rect::overlaps`, `geom.rs:43-48` ; bord à bord ne tue pas) : `Spiked`. **Seule la fin de pas compte** (pris par le producteur, (P)) : un coin de zone frôlé en diagonale au milieu d'un pas ne tue pas. Cela peut se voir sur un écran rapide : Godot dessine le trajet droit entre deux pas, et le dessin peut passer dans le coin d'une pique sans mort, sur un pas au plus. C'est une exception à « toucher un danger tue » (critère 23).
 6. **Durée** : si l'essai court encore et que `step` vaut 18 000 : `TimedOut`. Une arrivée au pas 18 000 compte.
@@ -75,7 +75,7 @@ Au pas même de la fin, `prev_pos` reste celui du kit : ce pas s'affiche comme l
 
 Pendant un pas, le corps est supposé aller en ligne droite de `prev_pos` à `pos` (spec 007, « Le temps, sans flottant »). Seul x sert à la fraction. Notations en unités : `a = prev_pos.x`, `b = pos.x`, `H = BODY_WIDTH / 2 = 3 584`, ligne en `X` de `top` à `bottom`.
 
-- **Condition de hauteur** : la boîte de fin de pas a au moins une unité de hauteur en commun avec le segment (`box.min.y < bottom` et `top < box.max.y`). Sinon, pas de traversée à ce pas.
+- **Condition de hauteur** : la boîte de fin de pas a au moins une unité de hauteur en commun avec le segment (`box.min.y < bottom` et `top < box.max.y`). Sinon, pas de traversée à ce pas. Conséquence sur un segment court : un corps qui passe en diagonale par-dessus un bout de la ligne en cours de pas, et la dépasse, n'est pas compté, au pas suivant non plus (P). Une ligne de haut en bas n'est pas concernée. Un test de contenu ferme les deux bouts d'une arrivée courte (point 12).
 - **Venue de la gauche** (`a + H < X`) : traversée si `b + H >= X`. `g = X − (a + H)`, `d = b − a`.
 - **Venue de la droite** (`a − H > X`) : traversée si `b − H <= X`. `g = (a − H) − X`, `d = a − b`.
 - **Déjà à cheval sur `X` au début du pas** (ni l'un ni l'autre) : traversée si la boîte touche encore la ligne en fin de pas (`b − H <= X <= b + H`). Elle compte en fin de pas : `g = d = 1`.
@@ -179,7 +179,7 @@ pub fn verify_record(bytes: &[u8], limits: Limits) -> Result<VerifiedRecord, Rec
 | 22 | 11 | Table du point 5 ; ordre gardé sur des `(k, g, d)` tirés à graine fixe ; arrivée à reculons, par le haut d'un segment court, en plein dash, ligne passée en entier en un pas ; résultat en `i32` |
 | 25 | 11 | Arrivée et pique au même pas : réussi ; **arrivée et sortie des limites au même pas, par le côté, le haut et le bas : mort** ; **Recommencer au pas de l'arrivée : `Finished`, temps gardé** ; après la fin, `advance` augmente `step` et met `prev_pos = pos`, rien d'autre ; 18 000 pas ; arrivée au pas 18 000 ; `ranking()` |
 | 28 | 12 | Aller-retour des 9 octets ; chaque refus du point 8, son texte et son ordre (un Sabre de plus de 18 000 pas rend `NotARecordGame`) ; anciens fichiers relus sans changement ; temps de `verify_record` égal à une simulation directe ; essai mort : code 2 ; sorties de `replay-check` des autres jeux inchangées |
-| Contenu | 13 | Par parcours : zones de piques d'au moins 4 px ; aucun bord de bloc à moins de 31 px de l'arrivée ; 3 à 5 points de passage |
+| Contenu | 13 | Par parcours : zones de piques d'au moins 4 px ; aucun bord de bloc à moins de 31 px de l'arrivée ; aucun point de passage à moins de 31 px au-delà de l'arrivée ; chaque bout d'une arrivée courte est au bord des limites, ou pris dans un bloc (faces comprises) qui s'étend sur 31 px de chaque côté de la ligne (H), sinon l'analyseur refuse le parcours ; 3 à 5 points de passage |
 | Déterminisme | 11, 14 | `FROZEN_PARKOUR_RUN` ; mêmes valeurs sous Windows et Linux, en debug et en release ; `SyncTestSession` sur `Parkour` |
 
 ## Alternatives écartées
@@ -222,6 +222,7 @@ pub fn verify_record(bytes: &[u8], limits: Limits) -> Result<VerifiedRecord, Rec
 - Regard au départ : à droite, comme partout. Autre choix : vers le premier point de passage, ou écrit dans le fichier du parcours (format numéro 2).
 - Points de passage comptés dans l'ordre : un point manqué n'affiche plus d'écart pour les suivants. Autre choix : chaque point compte seul.
 - Arrivée et sortie des limites au même pas : mort, par les quatre côtés (la réponse 39 ne parle que de la pique). Autre choix : réussi.
+- Arrivée courte dépassée en diagonale par-dessus un bout, en cours de pas : pas comptée (point 4). Autre choix : compter tout le trajet, pour suivre à la lettre la réponse n° 30 (« toute traversée compte ») ; il change `crossing`, donc `SIM_VERSION` et les records.
 - Pendant les 18 pas, le stickman reste là où il est mort ; au bout des 5 minutes, relance comme après une mort. Autre choix : retour immédiat au départ.
 
 **Pris par le producteur (P), à confirmer par Hugo** (changent les règles ou le ressenti ; l'architecte les avait laissés en questions et recommandait l'autre choix)

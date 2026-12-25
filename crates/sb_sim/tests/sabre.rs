@@ -327,7 +327,7 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the long run, for `SIM_VERSION` 9 (spec 009, task 2 and the walls restart; the same for 8, spec 006 task 11 only adds Last Stand; draw seed 2029 since task 2):
+/// Frozen values of the long run, for `SIM_VERSION` 10 (spec 009, task 2 and the walls restart; the same for 8, spec 006 task 11 only adds Last Stand, spec 007 task 11 the Parkour; draw seed 2029 since task 2):
 /// checksum of the state after the last step, `digest` of the checksums, one per step, and the
 /// matches over. The same on Windows and Linux, in debug and in release (criterion 9). Version 3
 /// was recorded again without a bump by spec 005, tasks 4 (a single guard) and 5 (no replacement
@@ -385,7 +385,7 @@ fn long_run_is_deterministic_and_frozen() {
     assert_eq!(live, end);
 
     assert_eq!(
-        SIM_VERSION, 9,
+        SIM_VERSION, 10,
         "new simulation version: freeze the new values below"
     );
     let actual = (end.game.checksum(), digest(&sums), end.played);
