@@ -21,8 +21,9 @@
 //!   l'éliminé encore connecté. `Excluded` n'existe pas ici : la garde est essayée seule.
 //! - `Fault` retire une pièce du mécanisme à la fois : chaque témoin doit échouer, et comme prévu.
 //!
-//! Rien n'affirme un temps. L'horloge réelle de GGRS (relances toutes les 200 ms) ne change que le
-//! nombre de tours, et avec des pertes l'écart obtenu, jamais ce qui est affirmé.
+//! Rien n'affirme un temps. L'horloge réelle de GGRS (relances toutes les 200 ms) change le nombre
+//! de tours, avec des pertes l'écart obtenu, et sur un lien lent le tour où part un accusé répété
+//! (`a_cut_on_slow_links_holds`) : là, le test affirme une plage, pas un nombre.
 
 mod common;
 
@@ -82,7 +83,7 @@ const QUEUE_LIMIT: Frame = 112;
 /// Rule D: tours without a message carrying an acknowledgement before the envelope repeats it.
 /// Tours, not frames of the session: a machine that is stuck has no new frame (see
 /// `Fault::RepeatByFrame`).
-const REPEAT_ACK_AFTER: u64 = 8;
+const REPEAT_ACK_AFTER: u64 = 4;
 
 /// Most frames two survivors can be apart on the leaver's inputs: the least served one, at `a`,
 /// has sent its own inputs through `a + 8 + 2`; the leaver goes 8 frames past them, and sends 2
@@ -673,7 +674,7 @@ enum Fault {
     NoQueueGuard,
     /// No rule D: only GGRS acknowledges.
     NoRepeatedAck,
-    /// Rule D counts 8 frames of the session instead of 8 tours.
+    /// Rule D counts in frames of the session instead of tours.
     RepeatByFrame,
 }
 
@@ -2900,11 +2901,11 @@ fn cut_for_a_while(players: usize, rank: usize, from_spectator: bool) -> Scenari
     guarded(scenario, vec![cut(from, to, tours)])
 }
 
-/// Most inputs of the player the spectator left unacknowledged. Not less than the cut lasted:
-/// it did cut, and the player played on meanwhile.
-fn assert_unacked(outcome: &Outcome, tours: u32, expected: Frame) {
-    assert!(outcome.most_unacked >= tours as Frame, "{}", outcome.name);
-    assert_eq!(outcome.most_unacked, expected, "{}", outcome.name);
+/// Most inputs of the player the spectator left unacknowledged. Not less than the cut lasted: it
+/// did cut, and the player played on meanwhile. Under the limit: `assert_watched`.
+fn assert_unacked(outcome: &Outcome, tours: u32) {
+    let name = &outcome.name;
+    assert!(outcome.most_unacked >= tours as Frame, "{name}");
 }
 
 /// Rule D: the player gets again a reference the spectator still has.
@@ -2918,13 +2919,18 @@ fn a_spectator_cut_from_a_player_catches_up() {
             let outcome = measured(cut_for_a_while(players, rank, true));
             outcome.assert_watched();
             assert!(outcome.repeated > 0);
-            let (tours, expected) = [(30, 35), (45, 51), (60, 67)][rank];
-            assert_unacked(&outcome, tours, expected);
+            let (tours, expected) = [(30, 35), (45, 51), (60, 63)][rank];
+            assert_unacked(&outcome, tours);
+            // L'horloge de GGRS n'y peut rien : la machine coupée accuse d'avance les entrées de
+            // l'éliminé. Sans délai, il n'a plus rien à relancer dès qu'il est bloqué.
+            assert_eq!(outcome.most_unacked, expected, "{}", outcome.name);
         }
     }
 }
 
-/// Nothing is sent to the player any more, and the spectator ignores what it sends: it stays
+/// Nothing is sent to the player any more, and the spectator ignores what it sends. GGRS will not
+/// send its inputs again either, with an acknowledgement, after 200 ms: the player acknowledged
+/// them all in advance. So this does not depend on the speed of the machine. The spectator stays
 /// frozen, the player gives it up at 100, then its own guard stops it, `Excluded` missing.
 #[test]
 fn without_the_repeated_acknowledgement_the_spectator_stays_frozen() {
@@ -2937,7 +2943,7 @@ fn without_the_repeated_acknowledgement_the_spectator_stays_frozen() {
     }
 }
 
-/// Counted in frames of the session, the 8 frames never pass: once stuck, the spectator plays
+/// Counted in frames of the session, the 4 frames never pass: once stuck, the spectator plays
 /// none. The shortest cut already loses it.
 #[test]
 fn a_repetition_counted_in_frames_of_the_session_never_comes() {
@@ -2960,7 +2966,8 @@ fn a_player_cut_from_the_spectator_needs_no_repetition() {
             for fault in [Fault::None, Fault::NoRepeatedAck] {
                 let outcome = measured(cut_for_a_while(players, rank, false).with(fault));
                 outcome.assert_watched();
-                assert_unacked(&outcome, tours, expected);
+                assert_unacked(&outcome, tours);
+                assert_eq!(outcome.most_unacked, expected, "{}", outcome.name);
             }
         }
     }
@@ -2968,16 +2975,24 @@ fn a_player_cut_from_the_spectator_needs_no_repetition() {
 
 /// The longest cut, each direction in turn, on links with a delay of 5 tours: the
 /// acknowledgements come back later still, and stay under the limit. No loss here: with losses
-/// the count depends on the draw and on the real clock of GGRS (measured by hand, see the spec).
+/// the count depends on the draw (measured by hand, see the spec).
+///
+/// From the spectator, a range and not a number: for a few tours after it gets stuck, it waits
+/// for the acknowledgement of its own last inputs. If GGRS sends them again just then, 200 ms
+/// after the last input it read, the repetition starts again from there, and the first one to
+/// pass after the cut comes a few tours earlier or later.
 #[test]
 fn a_cut_on_slow_links_holds() {
-    for (from_spectator, expected) in [(true, 80), (false, 78)] {
+    for from_spectator in [true, false] {
         let mut scenario = cut_for_a_while(3, 2, from_spectator);
         scenario.name += ", delay 5";
         scenario.link.delay_tours = 5;
         let outcome = measured(scenario);
         outcome.assert_watched();
-        assert_unacked(&outcome, 60, expected);
+        assert_unacked(&outcome, 60);
+        if !from_spectator {
+            assert_eq!(outcome.most_unacked, 78);
+        }
     }
 }
 

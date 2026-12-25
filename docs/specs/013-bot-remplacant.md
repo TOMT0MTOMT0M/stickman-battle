@@ -591,11 +591,12 @@ Les tâches 4 et 5 dépendent aussi de 3b (tableau du découpage mis à jour).
 ## Tâche 1b : résultat
 
 - Date : 2026-12-25. Test : `crates/sb_net/tests/injection_experiment.rs`, dernière partie. Aucun code de production touché, aucune version changée. Les règles sont actives dans les nouveaux scénarios seulement (`guarded`) ; ceux de la tâche 1 gardent leurs résultats.
-- **Verdict.** En mémoire, avec GGRS 0.13.0 et aux seuils de la spec (112 et 8) : la règle A tient ; **la règle D n'est prouvée que sans perte**. Avec une coupure de 60 tours, 5 tours de retard, 3 de gigue et 20 % de pertes, 8 parties sur 600 abandonnent l'éliminé à tort à 3 joueurs, 0 sur 600 à 5 (« Marge de la règle D », plus bas). Chaque témoin échoue comme prévu.
-- **Une précision est nécessaire pour D** : les 8 images se comptent en **passages**, pas en images de la session. Comptées en images de la session, elles ne passent jamais : un éliminé bloqué n'en joue plus.
+- **Verdict.** En mémoire, avec GGRS 0.13.0, garde à 112 et accusé répété toutes les 4 : la règle A tient ; **la règle D n'est prouvée que sans perte**. Avec une coupure de 60 tours, 5 tours de retard, 3 de gigue et 20 % de pertes, aucune partie sur 1 200 n'abandonne l'éliminé à tort, mais le maximum est à 97 pour un seuil de 100 (« Marge de la règle D », plus bas). Chaque témoin échoue comme prévu.
+- **Tranché le 25 décembre par le producteur (P) : accusé répété tous les 4 passages, seuils 100 et 112 inchangés.** L'essai jouait 8 d'abord ; il joue 4.
+- **Une précision est nécessaire pour D** : les 4 images se comptent en **passages**, pas en images de la session. Comptées en images de la session, elles ne passent jamais : un éliminé bloqué n'en joue plus.
 - **La garde est essayée seule** : l'essai n'a ni `Excluded` ni `Leave`. La machine s'arrête avec une erreur nommée ; toutes les autres l'abandonnent à 100 (vérifié) et continuent.
 
-**Montage.** Celui de la tâche 1. L'éliminé est à l'emplacement 1, éliminé au pas 80 ; coupures et pauses commencent au pas 150. L'enveloppe lit les entrées de tous les pairs. L'écart de la règle A se calcule sur la dernière image que GGRS **saura décoder** : le reste ne lui apporte rien. « Rattrape » veut dire : mêmes pas que la référence jusqu'au bout, 4 pas de retard au plus quand les autres finissent, abandonné par personne. Sauf mention, le lien est sans délai ni perte. Tous les nombres du premier tableau sont affirmés par les tests ; ils ne changent pas quand chaque tour est ralenti assez pour que les relances de GGRS (200 ms) tombent pendant les coupures (à la main, à 3 et 5 joueurs).
+**Montage.** Celui de la tâche 1. L'éliminé est à l'emplacement 1, éliminé au pas 80 ; coupures et pauses commencent au pas 150. L'enveloppe lit les entrées de tous les pairs. L'écart de la règle A se calcule sur la dernière image que GGRS **saura décoder** : le reste ne lui apporte rien. « Rattrape » veut dire : mêmes pas que la référence jusqu'au bout, 4 pas de retard au plus quand les autres finissent, abandonné par personne. Sauf mention, le lien est sans délai ni perte. Les nombres du premier tableau sont affirmés par les tests, sauf un, marqué « relevé » (« Horloge réelle », plus bas).
 
 | Cas | Joueurs | Résultat |
 | --- | --- | --- |
@@ -603,12 +604,14 @@ Les tâches 4 et 5 dépendent aussi de 3b (tableau du découpage mis à jour).
 | Éliminé figé deux fois 70 pas, à 10 passages d'écart | 3, 5, 8 | La garde l'arrête ; aucune machine n'avait compté 100 |
 | Les mêmes pauses, à 26 puis 27 passages d'écart | 3 | À 26 la garde l'arrête encore ; à 27 il rattrape (écart de 112) |
 | Les mêmes pauses, à 70 passages d'écart | 3, 5, 8 | La garde ne se déclenche pas (écart de 73), il rattrape |
-| Sens éliminé vers machine coupé 30, 45, 60 tours | 3, 5, 8 | Il rattrape ; au plus 35, 51 et 67 entrées sans accusé |
+| Sens éliminé vers machine coupé 30, 45, 60 tours | 3, 5, 8 | Il rattrape ; au plus 35, 51 et 63 entrées sans accusé |
 | Sens machine vers éliminé coupé 30, 45, 60 tours, avec puis sans la règle D | 3, 5, 8 | Il rattrape dans les deux cas ; au plus 33, 48 et 63 entrées sans accusé |
-| Coupure de 60 tours sur un lien à 5 tours de retard, chaque sens | 3 | Il rattrape ; au plus 80 (sens éliminé vers machine) et 78 entrées sans accusé |
+| Coupure de 60 tours sur un lien à 5 tours de retard, chaque sens | 3 | Il rattrape. Sens machine vers éliminé : au plus 78 entrées sans accusé. L'autre sens : 78 à 81, relevé ; le test affirme une plage, au moins 60 et moins de 100 |
 | Les deux règles, retard de 2 tours, gigue de 3, 20 % de pertes, sans coupure | 3, 5 | Tient, aucune des deux ne gêne |
 
-Le nombre d'entrées sans accusé n'est jamais plus petit que la durée de la coupure : elle a mordu, et la machine coupée a continué à jouer.
+Le nombre d'entrées sans accusé n'est jamais plus petit que la durée de la coupure : elle a mordu, et la machine coupée a continué à jouer. À 8, sans perte, sens éliminé vers machine : 35, 51 et 67 ; 80 à 85 avec 5 tours de retard. Les autres nombres étaient les mêmes.
+
+**Horloge réelle.** GGRS relance ses entrées, avec un accusé, 200 ms réelles après la dernière entrée lue, s'il en a en attente. Cas et témoins rejoués à la main en release à 3, 5 et 8 joueurs, chaque tour ralenti de 0, 1, 3, 6, 12, 20 puis 210 ms (à 210, GGRS relance à chaque tour s'il le peut). Un seul nombre bouge : l'éliminé coupé sur un lien à 5 tours de retard. Pendant quelques tours après son blocage, il attend encore l'accusé de ses dernières entrées ; une relance à ce moment décale l'accusé répété. Sans délai, la machine coupée a déjà accusé ces entrées d'avance : rien à relancer. Aucun témoin ne réussit à tort, même à 210 ms.
 
 **Témoins.** Une seule combinaison par nombre de joueurs.
 
@@ -619,7 +622,7 @@ Le nombre d'entrées sans accusé n'est jamais plus petit que la durée de la co
 | Accusé répété, sens éliminé vers machine | 3 : 30 tours ; 5 : 45 tours ; 8 : 60 tours | Il reste figé, la machine coupée l'abandonne à 100, seule ; puis sa garde l'arrête, faute d'`Excluded` |
 | Accusé répété compté en images de la session, même sens | 3 : 30 tours | Aucun accusé répété ne part, même échec |
 
-**Marge de la règle D, avec des pertes.** Mesuré à la main en release, non gardé en test. Sens éliminé vers machine coupé 60 tours, 5 tours de retard, 3 de gigue, 20 % de pertes, 600 graines par ligne. « À tort » : une machine compte 100 entrées sans accusé alors que l'éliminé est là.
+**Marge de la règle D, avec des pertes.** Mesuré à la main en release, non gardé en test ; c'est ce qui justifie le 4. Sens éliminé vers machine coupé 60 tours, 5 tours de retard, 3 de gigue, 20 % de pertes, 600 graines par ligne. « À tort » : une machine compte 100 entrées sans accusé alors que l'éliminé est là.
 
 | Joueurs | Accusé répété toutes les | Médiane | 99e centile | Maximum | Abandons à tort |
 | --- | --- | --- | --- | --- | --- |
@@ -628,7 +631,7 @@ Le nombre d'entrées sans accusé n'est jamais plus petit que la durée de la co
 | 5 | 8 | 77 | 93 | 96 | 0 sur 600 |
 | 5 | 4 | 76 | 84 | 90 | 0 sur 600 |
 
-Répéter toutes les 4 réduit le risque, sans l'annuler. Le seuil de 8 n'est pas changé ici : à trancher avant la tâche 10b. Aucune partie n'a échoué autrement.
+Répéter toutes les 4 réduit le risque, sans l'annuler. Aucune partie n'a échoué autrement.
 
 **Appris, pour les tâches 10 et 10b.**
 
@@ -652,7 +655,7 @@ Répéter toutes les 4 réduit le risque, sans l'annuler. Le seuil de 8 n'est pa
 - Une coupure avec des pertes : mesurée à la main, pas gardée en test.
 - Linux et la CI : tout a tourné sur une seule machine Windows.
 
-**Durée de l'essai**, sur la machine de Tom : 23 à 24 s en debug et 9 à 10 s en release pour 52 tests, contre 21,0 s et 7,9 s pour les 42 de la tâche 1. Tout est joué en release. En debug, à 8 joueurs, deux séries sont réduites : les coupures (60 tours seulement) et « ne sert plus » (un sens seulement).
+**Durée de l'essai**, sur la machine de Tom : environ 23 s en debug et 10 s en release pour 52 tests (58 s en debug pendant une compilation complète, sans échec), contre 21,0 s et 7,9 s pour les 42 de la tâche 1. Tout est joué en release. En debug, à 8 joueurs, deux séries sont réduites : les coupures (60 tours seulement) et « ne sert plus » (un sens seulement).
 
 ## Risques
 
