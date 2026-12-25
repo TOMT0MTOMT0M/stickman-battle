@@ -4,14 +4,17 @@
 //! ici, et rien n'est modifié tant que tout n'est pas valide (pas de duel à moitié lancé).
 //!
 //! Les deux bouts doivent avoir les mêmes réglages de session et la même graine (GGRS ne le
-//! vérifie pas) : ils sont écrits ici, dans le pont, pas dans les arguments.
+//! vérifie pas) : ils sont écrits ici, dans le pont, pas dans les arguments. Ils doivent aussi
+//! avoir la même version du jeu : chaque socket exige la carte de la partie (`match_card`), et deux
+//! machines qui diffèrent sont refusées des deux côtés avant le premier pas (critère 58).
 
 use std::net::SocketAddr;
 
+use sb_net::transport::card::{CardSocket, MatchCard};
 use sb_net::transport::udp::UdpPeerSocket;
 use sb_net::{DuelSession, DuelSettings, PeerId};
 use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header};
-use sb_sim::Sabre;
+use sb_sim::{SIM_VERSION, Sabre};
 
 use crate::host::{Host, Shown};
 use crate::online_loop::OnlineLoop;
@@ -37,6 +40,40 @@ pub fn sabre_header(seed: u64) -> Header {
         seed,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
     }
+}
+
+/// Ce que toutes les machines d'une partie doivent avoir en commun, d'après son en-tête : la carte
+/// d'un duel comme celle d'un groupe (`room.rs`), en UDP comme par Steam.
+pub fn match_card(header: &Header) -> MatchCard {
+    MatchCard {
+        game: header.game.game_id(),
+        sim_version: SIM_VERSION,
+        players: header.players,
+        seed: header.seed,
+    }
+}
+
+/// La session d'un duel sur `socket`, UDP ou Steam : elle ne joue qu'avec une machine qui a la même
+/// `card`, et s'arrête sur `NetError::OtherMatch` devant une autre (critère 58).
+pub fn card_session(
+    game: Game,
+    local_slot: usize,
+    peer: (usize, PeerId),
+    mut socket: impl CardSocket,
+    card: MatchCard,
+) -> Result<DuelSession<Game>, String> {
+    let check = socket.require_card(card);
+    let mut session = DuelSession::new(
+        game,
+        Sabre::PLAYERS,
+        local_slot,
+        &[peer],
+        socket,
+        duel_settings(),
+    )
+    .map_err(|error| format!("duel refusé : {error}"))?;
+    session.watch_match(check);
+    Ok(session)
 }
 
 /// Arguments d'un duel en UDP, lus et vérifiés.
@@ -103,6 +140,15 @@ fn address(name: &str, text: &str) -> Result<SocketAddr, String> {
 /// un port pris donne une erreur et rien n'est gardé. La poignée de main commence au premier
 /// appel de la boucle.
 pub fn launch_udp(args: UdpArgs) -> Result<OnlineLoop<Game>, String> {
+    launch_udp_with(args, match_card)
+}
+
+/// `launch_udp`, avec la carte que rend `card` : le jeu n'y passe que `match_card`. Les tests y
+/// donnent celle d'une autre version ; privée, donc rien ne la règle dans le jeu livré.
+fn launch_udp_with(
+    args: UdpArgs,
+    card: impl FnOnce(&Header) -> MatchCard,
+) -> Result<OnlineLoop<Game>, String> {
     let header = sabre_header(DUEL_SEED);
     let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
     let mut socket = UdpPeerSocket::bind(args.local).map_err(|error| {
@@ -116,19 +162,12 @@ pub fn launch_udp(args: UdpArgs) -> Result<OnlineLoop<Game>, String> {
     socket
         .add_peer(peer, args.peer)
         .map_err(|error| format!("adresse de l'adversaire refusée : {error}"))?;
-    let session = DuelSession::new(
-        game,
-        Sabre::PLAYERS,
-        args.slot,
-        &[(remote_slot, peer)],
-        socket,
-        duel_settings(),
-    )
-    .map_err(|error| format!("duel refusé : {error}"))?;
+    let session = card_session(game, args.slot, (remote_slot, peer), socket, card(&header))?;
     // L'enregistrement part avec la session, au pas 0 : il reçoit les pas confirmés dès le pas 1
     // (tâche 13), même celui d'avant une panique ou une erreur.
     let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
     Ok(OnlineLoop::new(session)
+        .with_duel_texts()
         .with_recording(recording)
         .with_smoothing(game_tracks))
 }
@@ -164,6 +203,8 @@ pub fn game_tracks(game: &Game) -> Vec<Track> {
 
 #[cfg(test)]
 mod tests {
+    use sb_sim::{Horizontal, MiniGame, StepInput};
+
     use super::*;
 
     const LOCAL: &str = "127.0.0.1:47001";
@@ -279,5 +320,119 @@ mod tests {
             assert_eq!(online.local_slot(), Some(slot));
             assert!(online.game().and_then(Game::as_sabre).is_some());
         }
+    }
+
+    /// Deux duels en UDP reliés, chacun avec la carte de `cards`. Un port sondé peut être repris par
+    /// un autre test avant d'être lié : cinq essais.
+    fn two_duels(cards: [fn(&Header) -> MatchCard; 2]) -> [OnlineLoop<Game>; 2] {
+        let mut last = String::new();
+        for _ in 0..5 {
+            let probes =
+                [0, 1].map(|_| UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap());
+            let addresses = probes.each_ref().map(|socket| socket.local_addr().unwrap());
+            drop(probes);
+            let launch = |slot: usize| {
+                let args = UdpArgs {
+                    slot,
+                    local: addresses[slot],
+                    peer: addresses[1 - slot],
+                };
+                launch_udp_with(args, cards[slot])
+            };
+            match (launch(0), launch(1)) {
+                (Ok(a), Ok(b)) => {
+                    return [a, b].map(|mut online| {
+                        online.keep_confirmed(true);
+                        online
+                    });
+                }
+                (Err(error), _) | (_, Err(error)) => last = error,
+            }
+        }
+        panic!("{last}");
+    }
+
+    /// Conduit les deux duels jusqu'à `done`.
+    fn run_until(loops: &mut [OnlineLoop<Game>; 2], done: impl Fn(&[OnlineLoop<Game>; 2]) -> bool) {
+        let start = std::time::Instant::now();
+        while !done(loops) {
+            for (slot, online) in loops.iter_mut().enumerate() {
+                online.run_frame(1.0 / 60.0, || walk(slot)).unwrap();
+            }
+            assert!(
+                start.elapsed().as_secs() < 30,
+                "stuck: {:?}",
+                loops.each_ref().map(OnlineLoop::status)
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    fn walk(slot: usize) -> StepInput {
+        let mut input = StepInput::default();
+        input.direction.horizontal = [Horizontal::Right, Horizontal::Left][slot];
+        input
+    }
+
+    fn step(online: &OnlineLoop<Game>) -> u32 {
+        online.game().map_or(0, MiniGame::step)
+    }
+
+    // Critère 58 : avec la même version, le duel démarre et les sommes sont égales.
+    #[test]
+    fn the_same_version_plays_the_same_udp_duel() {
+        let mut loops = two_duels([match_card; 2]);
+        run_until(&mut loops, |loops| {
+            assert!(!loops.iter().any(OnlineLoop::refused));
+            loops
+                .iter()
+                .all(|online| online.confirmed_step() >= 200 || online.status().is_final())
+        });
+        let confirmed = loops.each_mut().map(OnlineLoop::take_confirmed);
+        let common = confirmed[0].len().min(confirmed[1].len());
+        assert!(common >= 200, "only {common} common confirmed steps");
+        assert_eq!(confirmed[0][..common], confirmed[1][..common]);
+    }
+
+    /// La carte d'un jeu d'une version des règles en arrière.
+    fn older(header: &Header) -> MatchCard {
+        MatchCard {
+            sim_version: SIM_VERSION - 1,
+            ..match_card(header)
+        }
+    }
+
+    // Critère 58 : refus des deux côtés avant le premier pas, chacun avec les deux versions.
+    #[test]
+    fn two_versions_never_enter_a_udp_duel() {
+        let mut loops = two_duels([match_card, older]);
+        run_until(&mut loops, |loops| {
+            loops
+                .iter()
+                .all(|online| online.status().is_final() || step(online) >= 60)
+        });
+        assert_eq!(
+            loops.each_ref().map(step),
+            [0, 0],
+            "steps played by two versions of the game: {:?}",
+            loops.each_ref().map(OnlineLoop::status)
+        );
+        assert_eq!(loops.each_ref().map(OnlineLoop::refused), [true; 2]);
+        let text = |there: u32, here: u32| {
+            format!(
+                "Erreur du duel en ligne : Versions différentes : votre adversaire a les règles \
+                 {there}, vous les règles {here}. Mettez le jeu à jour sur les deux PC, puis \
+                 relancez."
+            )
+        };
+        assert_eq!(
+            loops
+                .each_ref()
+                .map(|online| online.failure().map(str::to_owned)),
+            [
+                Some(text(SIM_VERSION - 1, SIM_VERSION)),
+                Some(text(SIM_VERSION, SIM_VERSION - 1)),
+            ]
+        );
     }
 }
