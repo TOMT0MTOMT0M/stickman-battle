@@ -222,6 +222,9 @@ func quit_game() -> void:
 ## The mouse over a control selects it, on every screen (Hugo, answer 56). Only a real motion does:
 ## a screen that opens or changes under a still (or hidden) cursor keeps its focus.
 func _select_hovered() -> void:
+	# A key or a button pressed since the motion, in the same frame: it has the last word.
+	if _source.keys_last:
+		return
 	var hovered := get_viewport().gui_get_hovered_control()
 	var top: Control = _stack.top()
 	if top != null and hovered != null and top.is_ancestor_of(hovered) and MenuScreen.can_focus(hovered):

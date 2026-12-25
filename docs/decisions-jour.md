@@ -790,3 +790,4 @@ Points que ni la spec 008 ni l'ADR 0020 ne tranchent :
 - **ZQSD** (H) : ajoutés aux actions `ui_*` par position physique ; la barre d'aide garde « Haut/Bas ». Dans un champ de texte, ce sont des lettres ; un caractère tapé dans un champ atteint avec les flèches ouvre la saisie.
 - **Survol** (H) : il sélectionne aussi les champs de texte, seulement sur un vrai mouvement de souris, sans bouton tenu.
 - **Curseur** (H) : un mouvement de moins de 2 px par événement ne le fait pas revenir (même seuil que le dernier périphérique).
+- **Pause sur Z, Q, S ou D** (H) : la touche ouvre le menu de partie mais ne le ferme plus, car elle y est une touche de menu, comme les flèches ; Échap et Start le ferment toujours.

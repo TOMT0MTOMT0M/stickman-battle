@@ -22,6 +22,7 @@ func _init() -> void:
 	await _letters_walk_the_lists()
 	await _letters_type_in_a_field()
 	await _letters_stay_capturable()
+	await _held_letters()
 	await _cursor_and_hover()
 	if failures == 0:
 		print("menu keys ok")
@@ -273,6 +274,80 @@ func _letters_stay_capturable() -> void:
 	await _close(menu)
 
 
+# --- criterion 8: held letters and arrows (real echoes) ---
+
+func _echoes(code: Key, count: int, unicode := 0) -> void:
+	for i in count:
+		_key_event(code, true, true, unicode)
+		await process_frame
+
+
+func _held_letters() -> void:
+	# A letter held to scroll walks into a field: nothing is written, nothing is edited.
+	for id in [&"duel_steam", &"room_udp", &"room_steam"]:
+		var menu := await _open([&"main_menu", &"launch", id])
+		var screen: Control = menu.stack().top()
+		var field: LineEdit
+		for code in [KEY_S, KEY_W]:
+			var letter: String = "s" if code == KEY_S else "z"
+			var side := SIDE_BOTTOM if code == KEY_S else SIDE_TOP
+			# A button whose neighbour in that direction is a field.
+			var from: Control = null
+			for button: Button in screen.find_children("*", "Button", true, false):
+				button.grab_focus()
+				await _key(KEY_DOWN)
+				await _key(KEY_UP)
+				var next := button.find_valid_focus_neighbor(side)
+				if next is LineEdit:
+					from = button
+					field = next
+					break
+			_check(from != null, "%s: a button leads to a field going %s" % [id, letter])
+			if from == null:
+				continue
+			from.grab_focus()
+			await process_frame
+			field.text = ""
+			_key_event(code, true, false, letter.unicode_at(0))
+			await process_frame
+			_check(_focus() == field, "%s: %s walks into the field" % [id, letter])
+			await _echoes(code, 1, letter.unicode_at(0))
+			_check(field.text.is_empty(), "%s: a held %s writes nothing (%s)" % [id, letter, field.text])
+			_check(not field.is_editing(), "%s: a held %s does not start the edition" % [id, letter])
+			await _echoes(code, 3, letter.unicode_at(0))
+			_check(field.text.is_empty(), "%s: still nothing after more echoes (%s)" % [id, field.text])
+			_key_event(code, false)
+			await process_frame
+		# During a real edition a held letter repeats.
+		field.grab_focus()
+		field.edit()
+		field.text = ""
+		_key_event(KEY_S, true, false, "s".unicode_at(0))
+		await _echoes(KEY_S, 3, "s".unicode_at(0))
+		_key_event(KEY_S, false)
+		_check(field.text == "ssss" and _focus() == field, "%s: a held letter repeats in an edition (%s)" % [id, field.text])
+		await _close(menu)
+	# A captured key still held: its echoes do not leave the row.
+	var settings := root.get_node_or_null(^"Reglages")
+	var menu := await _open([&"options", &"options_controls"])
+	var row: Control = menu.stack().top().rows[&"jump"]
+	for code in [KEY_S, KEY_W, KEY_DOWN, KEY_UP]:
+		row.grab_focus()
+		await process_frame
+		await _key(KEY_ENTER)
+		await process_frame
+		_key_event(code, true)
+		await process_frame
+		await _echoes(code, 3)
+		_check(_focus() == row, "%d captured and held: the focus stays on the row" % code)
+		_key_event(code, false)
+		await process_frame
+		await _key(code)
+		_check(_focus() != row, "%d released: it navigates again" % code)
+	settings.reset_controls()
+	await _close(menu)
+
+
 # --- criterion 9 (answer 56): the cursor and the hover ---
 
 func _cursor_and_hover() -> void:
@@ -299,6 +374,19 @@ func _cursor_and_hover() -> void:
 	_check(_focus() == entries[4], "a screen that reopens under a hidden cursor keeps its focus")
 	await _motion(center)
 	_check(not source.cursor_hidden and _focus() == over, "a real motion brings the cursor back and selects")
+	# The mouse, then an arrow in the same frame: the arrow keeps the focus.
+	entries[0].grab_focus()
+	var motion := InputEventMouseMotion.new()
+	motion.position = root.get_final_transform() * center
+	motion.global_position = motion.position
+	motion.relative = Vector2(20.0, 20.0)
+	_send(motion)
+	_key_event(KEY_DOWN, true)
+	_key_event(KEY_DOWN, false)
+	await process_frame
+	await process_frame
+	_check(source.cursor_hidden and _focus() != over, "a key after the motion, same frame: the hover takes nothing")
+	await _motion(center)
 	await _pad(JOY_BUTTON_DPAD_UP)
 	_check(source.cursor_hidden, "a gamepad button hides the cursor")
 	await _button(Vector2(1900.0, 20.0), MOUSE_BUTTON_LEFT)

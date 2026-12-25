@@ -28,6 +28,9 @@ var action := &""
 var remaining := 0.0
 ## [manette, axe] des gâchettes tirées au départ : elles doivent repasser au repos.
 var _held_triggers := {}
+## Dernière touche prise par une capture et pas encore relâchée : ses répétitions restent
+## avalées, sinon une touche de menu tenue (flèches, ZQSD) quitterait la ligne.
+var _held_key := KEY_NONE
 
 
 func _ready() -> void:
@@ -79,8 +82,16 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and _held_key != KEY_NONE and event.physical_keycode == _held_key:
+		if not event.pressed or (not event.echo and not active):
+			_held_key = KEY_NONE
+		elif event.echo:
+			get_viewport().set_input_as_handled()
+			return
 	if not active:
 		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		_held_key = event.physical_keycode
 	get_viewport().set_input_as_handled()
 	_note_trigger(event)
 	if _is_cancel(event):

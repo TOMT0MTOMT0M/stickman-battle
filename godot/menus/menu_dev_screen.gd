@@ -138,8 +138,9 @@ func _move(from: Control, side: Side) -> void:
 func _field_input(event: InputEvent, field: LineEdit) -> void:
 	if event is InputEventKey:
 		# A field reached with the arrows is selected but not being edited: a typed character starts
-		# the edition, and the field takes it.
-		if event.pressed and event.unicode > 32 and field.editable and not field.is_editing():
+		# the edition, and the field takes it. Not an echo: a letter held to scroll the list may
+		# walk into a field, and must write nothing there.
+		if event.pressed and not event.echo and event.unicode > 32 and field.editable and not field.is_editing():
 			field.edit()
 		# ZQSD are letters here, never navigation: the arrows leave the field.
 		if event.physical_keycode in InputSource.LETTER_BINDINGS.values():
