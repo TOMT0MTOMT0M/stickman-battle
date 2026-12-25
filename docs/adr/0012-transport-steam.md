@@ -69,3 +69,7 @@ Ajouté à la tâche 16 (spec 003, critères 55 et 56). Ce qui est écrit plus h
 ## Langue du joueur (25 décembre 2026)
 
 Complément pour la spec 008, critère 39. La langue est notée quand Steam s'ouvre pour autre chose (duel, groupe, affichage de l'identifiant) : `sb_net` garde le seul code du jeu (`fr`, `en` ou `es`), et `steam_language()` du pont le rend sans appeler Steam. Elle n'est jamais demandée au lancement : sous l'identifiant 480, ouvrir Steam montrerait le joueur « en jeu sur Spacewar » à ses amis, même en partie locale. `steam_language()` rend "" tant que Steam n'a pas été ouvert pour une partie ; le menu choisit alors la langue (spec 008, tâche 17). La détection dès le lancement attend notre propre identifiant d'application.
+
+## Revanche (25 décembre 2026)
+
+Le client Steam ne vit plus seulement dans le socket : la boucle en ligne le garde aussi, avec de quoi relancer, et le passe au match suivant (ADR 0011, « Revanche en ligne »). Un seul client par processus, un seul socket à la fois ; Steam s'arrête quand la partie est quittée. Prouvé avec un faux Steam seulement : à essayer entre deux PC.

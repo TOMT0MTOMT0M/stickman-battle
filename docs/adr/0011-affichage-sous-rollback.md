@@ -48,6 +48,18 @@ Cet ADR précise l'ADR 0006 sur ces deux points sans le remplacer.
 
  sur ces deux points sans le remplacer.
 
+## Revanche en ligne (25 décembre 2026)
+
+Spec 008, critère 31 bis. Code : `rematch.rs` (vote et graine, fonctions pures), `host/rematch.rs` (fermeture et relance). Rien ne change dans `sb_net` ni `sb_sim`.
+
+- **Le vote passe par les entrées.** Après la fin, la simulation est figée mais la session avance toujours. Une fois la fin confirmée, le pont n'envoie plus les touches du joueur : il envoie l'entrée vide, puis l'entrée convenue de son choix, à chaque pas. Chacun compte les votes dans les pas **confirmés**, donc tous comptent la même chose au même pas.
+- **Une seule borne, 11 pas** (`MAX_PREDICTION + INPUT_DELAY + 1`) : une machine qui a confirmé le pas `c` date son entrée du pas `c + 10` au plus. Les votes ne sont donc lus qu'à partir de `fin + 11` (aucune touche de jeu ne peut plus y arriver), et doivent tenir 6 pas de suite. L'enregistrement s'arrête au pas `fin + 10`.
+- **Décision** : un départ l'emporte ; l'accord de tous au pas `a` devient une décision au pas `a + 17`, le temps qu'un « Retour au menu » choisi avant de lire l'accord soit arrivé chez tous.
+- **Fermeture** : qui a confirmé `décision + 11` sait que tous ont lu la décision, et ferme sa session. S'il manque à une autre machine ces derniers pas (paquets perdus), elle connaît déjà la décision : après 2 s sans nouveau pas confirmé, elle change aussi de match.
+- **Relance** : la même fonction de lancement, avec la graine suivante (SplitMix64 de la graine d'avant et du numéro de la revanche). La carte de partie sépare les deux sessions. Une machine en retard répond avec sa carte de l'ancien match : la session d'une revanche ne surveille donc pas les cartes différentes, elle les jette et attend, 10 s au plus.
+- **Steam** : ce qui relance garde le client ouvert d'un match à l'autre (ADR 0012) ; l'ancien socket est fermé avant d'ouvrir le nouveau.
+- Écarté : un message de vote à part (demande un canal fiable dans `sb_net`) ; garder l'ancienne session ouverte à côté de la nouvelle (deux sockets actifs).
+
 ## Alternatives écartées
 
 - **Lisser dans la simulation** (position visuelle dans l'état) : on perd un pont plus simple. Écartée, car l'état grossit et l'affichage entrerait dans la somme de contrôle.
