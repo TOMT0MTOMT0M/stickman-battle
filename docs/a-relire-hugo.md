@@ -2,6 +2,14 @@
 
 Hugo n'est pas disponible jusqu'au début de janvier 2027 (date de retour à confirmer par Tom). D'ici là, Tom est le seul relecteur. Cette liste se complète à chaque fusion, une ligne par PR. Les PR 12 à 18 ont été fusionnées pendant la nuit du 17 au 18 décembre, sans relecture humaine.
 
+**Depuis le 25 décembre 2026, le producteur du studio (une session Claude) valide des specs et des ADR à la place de Tom, sur une délégation de Tom qu'il rapporte, et prend en provisoire certaines réponses qui reviennent à Hugo.** Hugo les confirme ou les corrige à son retour. À voir en premier :
+
+1. **Spec 013 (bot remplaçant)**, « Questions pour Hugo » : six réponses prises à la place de Hugo (n° 2, 3, 4, 8, 10 et 13, option (a) à chaque fois). La n° 10 s'écarte de sa réponse n° 26. Quatre questions restent ouvertes (n° 1, 7, 12 et 14). À savoir aussi : une partie commencée à 2 joueurs s'arrête comme aujourd'hui, sans bot.
+2. **ADR 0023 (parcours chronométré)** : deux réponses prises à sa place. Une direction gardée appuyée pendant la mort fait repartir seul après 0,3 s ; frôler un coin de pique en diagonale ne tue pas.
+3. **ADR 0022 (format des parcours)** : deux réponses prises à sa place, sur le réglage des médailles. Une question ouverte, à trancher avant de dessiner les parcours : la durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ?
+
+Les petits réglages pris en provisoire, à corriger en jouant, sont dans `docs/decisions-jour.md`, sections du 25 décembre, marqués (P).
+
 ## Comment Hugo relit
 
 Décidé par Hugo le 20 décembre 2026 (2e série de réponses, n° 43 et 44, `docs/questions/2026-12-20-reponses-hugo-serie2.md`) :
@@ -149,6 +157,13 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 145 | 25 décembre 2026 | docs | Marche à suivre pour jouer à la version actuelle, dont seul sur un PC et Last Stand en ligne. Aucun code, aucune règle de jeu changée. |
 | 146 | 25 décembre 2026 | docs (spec 008) | Découpage de la navigation à finir (tâche 37) et des transitions (tâche 38). Cinq questions pour Hugo : durée totale du fondu, sens du glissement, retour d'un jeu vers le menu, ZQSD ou touches remappées dans les menus, curseur caché aussi en partie. |
 | 147 | 25 décembre 2026 | menus (navigation) | Spec 008 tâche 37 : on peut quitter depuis l'écran titre (avec confirmation), parcourir les menus au ZQSD, et le curseur se cache au clavier et à la manette. Pas une règle de jeu ; textes provisoires. |
+| 148 | 25 décembre 2026 | docs (ADR 0022, parcours) | Spec 007 tâche 8 : les parcours de Flow s'écrivent dans des fichiers texte. L'ADR contient la liste de ce que Hugo doit donner pour chaque parcours. Accepté ensuite par le producteur (PR 155). Rien à jouer. |
 | 149 | 25 décembre 2026 | docs (méthode) | Dans le studio, le producteur fusionne les PR vertes et relues ; fusionner ne valide ni une spec ni un ADR. Absence de Hugo notée jusqu'au début de janvier 2027. Aucun code, aucune règle de jeu. |
 | 150 | 25 décembre 2026 | docs | Lignes 145 à 147 de cette liste et introduction à jour. Rien à relire. |
 | 151 | 25 décembre 2026 | menus (transitions) | Spec 008 tâche 38 : les écrans de menu glissent en 0,2 s et l'image passe au noir en 0,3 s avant un jeu. Pas une règle de jeu. Réponses provisoires aux questions de la 146, à confirmer : les 0,3 s ne couvrent que le passage au noir (le jeu apparaît ensuite d'un coup) ; l'écran arrive par la droite à l'ouverture et par la gauche au retour ; le menu Échap s'ouvre sans glisser ; retour d'un jeu au menu sans fondu. En plus : une direction gardée pendant le noir ne compte pas dans la partie. Tableau du 25 décembre dans `docs/decisions-jour.md`. Rien n'a été joué à la main, ni essayé par Steam avec les 0,3 s de noir. |
+| 152 | 25 décembre 2026 | docs | Lignes 149 à 151 de cette liste. Rien à relire. |
+| 153 | 25 décembre 2026 | docs | Rapport du jour refait, à l'état du 25 décembre. Rien à relire. |
+| 154 | 25 décembre 2026 | docs, **règles** (bot remplaçant, spec) | Spec 013 validée et ADR 0021 accepté par le producteur à la place de Tom. Qui gagne et qui sort quand des joueurs partent : six réponses à confirmer, quatre questions ouvertes. Aucun code ; les règles réseau ajoutées restent à prouver par un essai. |
+| 155 | 25 décembre 2026 | docs, **règles** (parcours, ADR) | Spec 007 tâche 7 : ADR 0023 accepté par le producteur à la place de Tom. Départ, mort, arrivée et mesure du temps d'un parcours : deux réponses à confirmer. Corrige l'ADR 0022 : déplacement maximal de 30,7 px par pas, donc des piques d'au moins 4 px. Aucun code. |
+| 157 | 25 décembre 2026 | simulation (outil) | Spec 007 tâche 9 : le jeu sait lire les fichiers de parcours, et un parcours mal écrit ne compile pas. Aucun mini-jeu ne s'en sert encore, aucune règle changée. Rien à jouer. |
+| 158 | 25 décembre 2026 | docs (réseau) | Spec 014 : empêcher un joueur qui triche d'arrêter la partie d'un autre avec un faux paquet. Aucun code, pas une règle de jeu. |

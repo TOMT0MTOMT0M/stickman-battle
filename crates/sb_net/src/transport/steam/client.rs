@@ -6,6 +6,9 @@
 //!   Steam n'est pas lancé, elle rend une `SteamError` lisible, sans panique. Une fois par
 //!   processus, tôt : `init_app` écrit les variables d'environnement `SteamAppId` et
 //!   `SteamGameId` du processus (`std::env::set_var`, dans `steamworks`).
+//! - **Langue** (spec 008, critère 39) : quand `init` réussit, la langue que Steam donne pour le
+//!   jeu est traduite (`game_language`) et notée (`noted_language`, `steam.rs`). Rien d'autre
+//!   n'ouvre Steam pour elle.
 //! - **Transport** (`SteamPeerSocket`) : `ISteamNetworkingMessages`, envoi non fiable sans
 //!   attente (`UNRELIABLE_NO_NAGLE`) avec relance d'une session cassée
 //!   (`AUTO_RESTART_BROKEN_SESSION`), canal 0, de 1 à 7 pairs : un seul socket pour les N − 1
@@ -35,7 +38,10 @@ use steamworks::networking_messages::NetworkingMessages;
 use steamworks::networking_types::{NetworkingIdentity, SendFlags};
 use steamworks::{Client, SteamAPIInitError, SteamId};
 
-use super::{STEAM_APP_ID, SessionGate, SocketPeersError, room_peer_ids, socket_peers};
+use super::{
+    LANGUAGE, STEAM_APP_ID, SessionGate, SocketPeersError, game_language, room_peer_ids,
+    socket_peers,
+};
 use crate::PeerId;
 use crate::transport::card::{FAREWELLS, MatchCard, MatchCheck};
 use crate::transport::pairing::RoomPairing;
@@ -116,6 +122,7 @@ impl SteamClient {
     pub fn init() -> Result<Self, SteamError> {
         let client = Client::init_app(STEAM_APP_ID)?;
         client.networking_utils().init_relay_network_access();
+        LANGUAGE.note(game_language(&client.apps().current_game_language()));
         Ok(SteamClient { client })
     }
 
