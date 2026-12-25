@@ -12,6 +12,7 @@ const MenuTheme := preload("res://menus/menu_theme.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 const Launch := preload("res://launch.gd")
 const InputSource := preload("res://menus/input_source.gd")
+const MenuVeil := preload("res://menus/menu_veil.gd")
 
 const SIZE_TITLE := 72
 const SIZE_SUB := 28
@@ -62,17 +63,16 @@ func _style_button(button: Button, bold: Font) -> void:
 
 
 ## Over a running game, the same veil as the in-game menu, behind everything: without it the
-## game's light platforms cross the text. Nothing is added when there is no game.
-func _veil_over_game() -> void:
+## game's light platforms cross the text. `color` is darker on the pages whose labels need it.
+## Nothing is added when there is no game.
+func _veil_over_game(color := MenuTheme.VEIL) -> void:
 	if menu == null or menu.get("game") == null:
 		return
-	var veil := ColorRect.new()
+	var veil := MenuVeil.new()
 	veil.name = "Veil"
-	veil.color = MenuTheme.VEIL
-	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.color = color
 	add_child(veil)
 	move_child(veil, 0)
-	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
 ## Shows a bridge message as is (not translated, not rewritten); an empty text hides the line.

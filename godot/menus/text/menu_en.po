@@ -587,15 +587,19 @@ msgstr "PRESS A BUTTON"
 
 #. PROVISOIRE
 msgid "CTL_WAIT"
-msgstr "New key for %s. To cancel: %s or %s, or wait 5 seconds."
+msgstr "New key for %s. To cancel: %s, or wait 5 seconds."
 
 #. PROVISOIRE
 msgid "CTL_WAIT_GAMEPAD"
-msgstr "New button for %s. To cancel: %s or %s, or wait 5 seconds."
+msgstr "New button for %s. To cancel: %s, or wait 5 seconds."
 
 #. PROVISOIRE
 msgid "CTL_WAIT_PAUSE"
-msgstr "New key for %s. Default key: %s or %s. To cancel: wait 5 seconds."
+msgstr "New key for %s. Default key: %s. To cancel: wait 5 seconds."
+
+#. PROVISOIRE
+msgid "CTL_WAIT_PAUSE_GAMEPAD"
+msgstr "New button for %s. Default button: %s. To cancel: wait 5 seconds."
 
 #. PROVISOIRE
 msgid "CTL_SWAPPED"
