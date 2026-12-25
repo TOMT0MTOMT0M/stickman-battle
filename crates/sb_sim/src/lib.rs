@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 mod arena;
 mod checksum;
 mod collision;
+mod course;
 mod games;
 mod geom;
 mod input;
@@ -20,6 +21,10 @@ mod sandbox;
 mod trig;
 
 pub use arena::{Arena, ArenaId};
+pub use course::text::{
+    CourseError, CourseErrorKind, CourseText, TextGate, TextPoint, TextRect, TextSpikes,
+    parse as parse_course, print as course_print,
+};
 pub use games::last_stand::{
     CHARGE_STEPS as LAST_STAND_CHARGE_STEPS, ContenderAction, ContenderView, LastStand, LedgeSide,
     PREPARATION_STEPS as LAST_STAND_PREPARATION_STEPS, PlatformView, RoundView, Strike,
