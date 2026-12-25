@@ -222,7 +222,7 @@ impl<S> Counted<S> {
 
 /// The clock GGRS measures round trips with (`millis_since_epoch` of `network/protocol.rs`), not
 /// the one of the session. 0 before 1970, where GGRS itself panics.
-fn now_ms() -> u128 {
+pub(crate) fn now_ms() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis())
@@ -566,6 +566,74 @@ mod tests {
         let mut out = vec![1, 0, 3, 0, 0, 0];
         out.extend_from_slice(&ack_frame.to_le_bytes());
         out
+    }
+
+    // Les champs `start_frame` et `ack_frame` contre des messages d'entrées que deux sessions
+    // s'envoient, lus par leur forme `Debug`. Seuls ceux dont les deux diffèrent prouvent quelque
+    // chose : avec un lien retardé, presque tous.
+    #[test]
+    fn the_input_start_and_ack_are_those_of_messages_made_by_ggrs() {
+        use crate::filter::tests::Recorded;
+        use crate::transport::memory::{LinkSettings, MemoryLink};
+        use crate::{Session, SessionSettings};
+        use sb_sim::{ArenaId, Sandbox, StepInput};
+
+        let field = |text: &str, name: &str| -> Frame {
+            let after = text.split_once(name).expect("the field").1;
+            let digits = after.split([',', ' ']).next().unwrap();
+            digits.parse().expect("a frame")
+        };
+        let ids = [PeerId(10), PeerId(20)];
+        let slow = LinkSettings {
+            delay_tours: 3,
+            ..LinkSettings::default()
+        };
+        let (link, a, b) = MemoryLink::new(ids, slow, 1);
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let mut sessions: Vec<Session<Sandbox>> = [a, b]
+            .into_iter()
+            .enumerate()
+            .map(|(slot, inner)| {
+                let other = 1 - slot;
+                let socket = Recorded {
+                    inner,
+                    sent: Rc::clone(&sent),
+                };
+                Session::new(
+                    Sandbox::new(2, 1, ArenaId::TestArena),
+                    2,
+                    slot,
+                    &[(other, ids[other])],
+                    socket,
+                    SessionSettings::default(),
+                )
+                .unwrap()
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        let mut differing = 0;
+        while differing < 100 {
+            assert!(start.elapsed() < Duration::from_secs(60), "{differing}");
+            for session in &mut sessions {
+                session.advance(StepInput::default()).unwrap();
+                session.take_confirmed();
+            }
+            link.next_tour();
+            std::thread::sleep(Duration::from_millis(5));
+            for message in sent.borrow_mut().drain(..) {
+                let bytes = bincode::serialize(&message).unwrap();
+                let text = format!("{message:?}");
+                if !text.contains("Input(Input {") {
+                    assert_eq!(input_start(&bytes), None, "{text}");
+                    continue;
+                }
+                let start_frame = field(&text, "start_frame: ");
+                let ack_frame = field(&text, "ack_frame: ");
+                assert_eq!(input_start(&bytes), Some(start_frame), "{text}");
+                assert_eq!(acked_frame(&bytes), Some(ack_frame), "{text}");
+                differing += u32::from(start_frame != ack_frame);
+            }
+        }
     }
 
     // Tâche 7 de la spec 006 : la dernière entrée de chaque pair que GGRS a reçue se lit dans
