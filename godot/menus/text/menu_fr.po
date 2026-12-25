@@ -590,3 +590,16 @@ msgstr "CROIX"
 #. PROVISOIRE
 msgid "CTL_DEAD_ZONE"
 msgstr "ZONE MORTE DU STICK"
+
+# Résultat d'un match local (réponse 58).
+#. PROVISOIRE
+msgid "RESULT_REMATCH"
+msgstr "REVANCHE"
+
+#. PROVISOIRE
+msgid "RESULT_CHANGE_GAME"
+msgstr "CHANGER DE JEU"
+
+#. PROVISOIRE
+msgid "RESULT_MAIN_MENU"
+msgstr "RETOUR AU MENU"

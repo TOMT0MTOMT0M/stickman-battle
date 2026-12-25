@@ -50,9 +50,10 @@ run_expecting_panic() {
   status=$?
   printf '%s\n' "$out"
   [ "$status" -eq 0 ] || return 1
-  [ "$(grep -cE '^ERROR: \[panic .*sandbox\.rs' <<< "$out")" -eq 1 ] || return 1
+  local where=${PANIC_FILE:-sandbox}'\.rs'
+  [ "$(grep -cE "^ERROR: \[panic .*$where" <<< "$out")" -eq 1 ] || return 1
   [ "$(grep -c 'the simulation panicked' <<< "$out")" -eq 1 ] || return 1
-  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE 'the simulation panicked|^ERROR: \[panic .*sandbox\.rs'
+  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE "the simulation panicked|^ERROR: \[panic .*$where"
 }
 
 # Deux hôtes qui lancent deux jeux différents : chacun écrit une ligne ERROR attendue, le refus de
@@ -155,6 +156,11 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_pause_test.gd |
   exit 1
 }
 export -f run_expecting_panic
+# Résultat d'un match local : joue de vrais matchs, et provoque une panique exprès.
+PANIC_FILE=last_stand timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_result_test.gd || {
+  echo "menu_result_test.gd failed or timed out" >&2
+  exit 1
+}
 timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_return_test.gd || {
   echo "menu_return_test.gd failed or timed out" >&2
   exit 1
