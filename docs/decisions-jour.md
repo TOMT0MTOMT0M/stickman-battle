@@ -783,3 +783,24 @@ Points que ni la spec 008 ni l'ADR 0020 ne tranchent :
 - **Pont sans affichage** : `keyboard_get_label_from_physical` n'existe pas en `--headless` (une erreur est écrite) : elle n'y est pas appelée, la lettre QWERTY de la position est rendue. Avec une fenêtre sur un clavier AZERTY, la position A rend « Q ».
 - **Langues** : le catalogue reste en français seul (T6) ; l'anglais et l'espagnol demandés par la tâche 25 ne sont pas écrits.
 - **Ligne abîmée** : après un titre de section illisible, les lignes suivantes sont ignorées jusqu'au prochain titre, pour ne pas tomber dans la section précédente.
+
+## 25 décembre 2026 : ADR 0022, parcours en fichiers texte, choix provisoires
+
+ADR 0022 au statut Proposé (spec 007, tâche 8). Rien n'est codé. Les choix (P) attendent Hugo, les valeurs (H) sont techniques et attendent Tom.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| (P) Arrivée et points de passage | Segments verticaux `x y0 y1`, bornés par les limites de mort ; tracés du haut au bas de ces limites sauf demande de Hugo | Segment court donné par Hugo : on peut passer au-dessus sans que ça compte |
+| (P) Point de passage dans une montée | Ligne verticale aussi | Ligne horizontale : un mot nouveau, format numéro 2 |
+| (P) Zone mortelle des piques | Tout le rectangle écrit ; bord à bord ne tue pas | Zone plus petite que le dessin |
+| (P) Temps du créateur | Vient d'un replay rangé dans le dépôt ; vaut pour une `SIM_VERSION` et une empreinte ; table dans `sb_replay` | Temps écrit à la main, gardé après un réglage |
+| (P) Médailles sans temps du créateur | Aucune médaille montrée | Garder les anciens temps en attendant |
+| (P) Ce qu'on ajuste après les tests | Seulement le temps du créateur, les pourcentages de Hugo restent | Chaque médaille réglée à la main |
+| (H) Coordonnées | Entre −100 000 et 100 000 px | Plus large : marge plus faible sous la limite d'un `i32` |
+| (H) Nombres | 1 000 blocs, 1 000 zones de piques, 5 points de passage, 4 096 lignes, 200 octets par ligne | À resserrer après mesure du coût d'un pas |
+| (H) En-tête | `id` de 1 à 255, nom de 1 à 40 caractères | Autres bornes, sans effet sur le jeu |
+| (H) Blocs et piques dans le cadre | Un bloc ou une zone de piques qui dépasse du cadre de la caméra est refusé | Les laisser dépasser |
+| (H) Ordre des blocs | Triés par l'analyseur : l'ordre des lignes est sans effet sur l'empreinte | Ordre du fichier gardé dans l'empreinte, par prudence |
+| (H) Parcours de test | `id 255`, seul parcours de la liste au début, jamais proposé au joueur | Attendre les parcours de Hugo |
+
+Repères calculés à la main pour Hugo, à vérifier en jeu (tableau de l'ADR) : saut en courant de 414 px tenu et 387 px tapé, saut à 864 px/s de 619 à 662 px, dash-saut de 845 à 888 px, double saut au sommet de 621 à 648 px, saut mural de 172 px de haut.
