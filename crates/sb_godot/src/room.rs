@@ -6,7 +6,7 @@
 //! les mesures (H) ; `--room-game=last-stand` dit le défaut en toutes lettres.
 //!
 //! Tous les joueurs doivent jouer à la même partie : chaque socket exige la carte de la partie
-//! (`room_card` : jeu, version des règles, nombre de joueurs, graine). Une machine qui diffère est
+//! (`duel::match_card` : jeu, version des règles, nombre de joueurs, graine). Une machine qui diffère est
 //! refusée pendant la poignée de main, avant le premier pas, avec un texte qui dit en quoi
 //! (`online_texts::net_error_text_for`).
 //!
@@ -31,9 +31,9 @@ use sb_net::transport::pairing::{PairingError, RoomPairing, parse_id_file, parse
 use sb_net::transport::udp::UdpPeerSocket;
 use sb_net::{PeerId, Session, SessionSettings};
 use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header};
-use sb_sim::{ArenaId, MAX_PLAYERS, SIM_VERSION};
+use sb_sim::{ArenaId, MAX_PLAYERS};
 
-use crate::duel::game_tracks;
+use crate::duel::{game_tracks, match_card};
 use crate::duel_steam::{SteamStarted, steam_id_shape_ok};
 use crate::host::Host;
 use crate::online_loop::OnlineLoop;
@@ -54,16 +54,6 @@ pub fn room_game(text: &str) -> Result<GameSetup, String> {
         other => Err(format!(
             "--room-game={other} : last-stand (le jeu par défaut) ou sandbox est attendu"
         )),
-    }
-}
-
-/// Ce que toutes les machines du groupe doivent avoir en commun, d'après l'en-tête de la partie.
-pub fn room_card(header: &Header) -> MatchCard {
-    MatchCard {
-        game: header.game.game_id(),
-        sim_version: SIM_VERSION,
-        players: header.players,
-        seed: header.seed,
     }
 }
 
@@ -189,6 +179,16 @@ fn address_list(text: &str) -> Result<Vec<SocketAddr>, String> {
 /// pris donne une erreur et rien n'est gardé. La poignée de main commence au premier appel de la
 /// boucle.
 pub fn launch_udp(args: &RoomUdpArgs, setup: GameSetup) -> Result<OnlineLoop<Game>, String> {
+    launch_udp_with(args, setup, match_card)
+}
+
+/// `launch_udp`, avec la carte que rend `card` : le jeu n'y passe que `match_card`, les tests celle
+/// d'une autre version (comme `duel.rs`).
+fn launch_udp_with(
+    args: &RoomUdpArgs,
+    setup: GameSetup,
+    card: impl FnOnce(&Header) -> MatchCard,
+) -> Result<OnlineLoop<Game>, String> {
     let players = args.peers.len();
     let header = room_header(setup, players, ROOM_SEED);
     let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
@@ -211,7 +211,7 @@ pub fn launch_udp(args: &RoomUdpArgs, setup: GameSetup) -> Result<OnlineLoop<Gam
             .map_err(|error| format!("adresse de J{} refusée : {error}", slot + 1))?;
         remote.push((slot, peer));
     }
-    let check = socket.require_card(room_card(&header));
+    let check = socket.require_card(card(&header));
     let mut session = Session::new(
         game,
         players,
@@ -336,7 +336,7 @@ pub fn launch_steam<S: RoomSide>(
     let pairing = RoomPairing::new(steam.local_id(), ids).map_err(|error| error.to_string())?;
     let header = room_header(setup, pairing.players(), pairing.seed);
     let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
-    let session = steam.session(game, &pairing, room_card(&header))?;
+    let session = steam.session(game, &pairing, match_card(&header))?;
     let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
     Ok((
         OnlineLoop::new(session)
@@ -852,6 +852,52 @@ mod tests {
             assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
             assert_eq!(host.online_confirmed_steps(), 0);
             assert!(host.recording_refusal().is_some());
+        }
+    }
+
+    // Un groupe de 3 dont J3 a une version des règles en arrière : refus sur les trois machines avant
+    // le premier pas, avec le texte du groupe.
+    #[test]
+    fn a_group_with_another_version_is_refused_everywhere() {
+        let older = |header: &Header| MatchCard {
+            sim_version: sb_sim::SIM_VERSION - 1,
+            ..match_card(header)
+        };
+        let mut hosts = [Host::default(), Host::default(), Host::default()];
+        // Un port sondé peut être repris par un autre test : cinq essais.
+        let loops = (0..5)
+            .find_map(|_| {
+                let addrs = free_addrs(3);
+                (0..3)
+                    .map(|slot| {
+                        let args =
+                            RoomUdpArgs::parse(&slot.to_string(), &addrs[slot], &list(&addrs))?;
+                        if slot == 2 {
+                            launch_udp_with(&args, GameSetup::LastStand, older)
+                        } else {
+                            launch_udp(&args, GameSetup::LastStand)
+                        }
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .ok()
+            })
+            .expect("three free ports");
+        for (host, online) in hosts.iter_mut().zip(loops) {
+            assert!(!host.online_refused(), "offline");
+            host.start_online(online).unwrap();
+            assert!(!host.online_refused(), "synchronizing");
+        }
+        until_stopped(&mut hosts);
+        for (host, who) in hosts.iter().zip([
+            "J3 n'a pas la même version du jeu",
+            "J3 n'a pas la même version du jeu",
+            "pas la même version du jeu",
+        ]) {
+            let text = host.failure().unwrap();
+            assert!(text.contains(who), "{text}");
+            assert!(!text.contains("adversaire"), "{text}");
+            assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
+            assert!(host.online_refused());
         }
     }
 

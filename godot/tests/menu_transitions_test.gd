@@ -283,6 +283,7 @@ func _fade_from_the_launch_screen() -> void:
 	menu.push(&"main_menu")
 	menu.push(&"launch")
 	await process_frame
+	menu.stack().top().get_node("List/Sandbox").grab_focus()
 	_mark()
 	_key(KEY_ENTER)
 	_check(menu.is_entering_game() and menu.game == null, "Enter starts the fade, not yet the game")

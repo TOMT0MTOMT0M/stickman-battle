@@ -38,6 +38,7 @@ func _init() -> void:
 	_defaults_and_buses()
 	_bounds_and_files()
 	_keys_in_the_file()
+	_steam_entries()
 	_launch_arguments_and_resolutions()
 	_fps_and_vsync_are_applied()
 	_arguments_win_and_are_never_saved()
@@ -49,7 +50,7 @@ func _init() -> void:
 	DirAccess.remove_absolute(TEST_PATH)
 	_check(FileAccess.get_modified_time(settings.DEFAULT_PATH) == real_time and FileAccess.file_exists(settings.DEFAULT_PATH) == real_exists,
 			"the real settings file was not touched")
-	_check(sections_done == 10, "every part of the test ran to its end (%d of 10)" % sections_done)
+	_check(sections_done == 11, "every part of the test ran to its end (%d of 11)" % sections_done)
 	if failures == 0:
 		print("menu options ok")
 	quit(1 if failures > 0 else 0)
@@ -253,6 +254,58 @@ func _keys_in_the_file() -> void:
 			and settings.get_value(&"volume_music") == 30, "reset_controls: the keys only")
 	settings.reset_all()
 	sections_done += 1
+
+
+## Criterion 47: the last accepted Steam entries. Every identifier here is made up.
+func _steam_entries() -> void:
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.use_test_path(TEST_PATH)
+	settings.remember_duel_peer("  11111111111111111 ")
+	var next := _next_start()
+	_check(next.duel_peer() == "11111111111111111" and next.group_ids() == "",
+			"the duel entry is kept without its outer spaces, the group one stays empty")
+	next.free()
+	settings.remember_group_ids("22222222222222222, 33333333333333333")
+	next = _next_start()
+	_check(next.duel_peer() == "11111111111111111" and next.group_ids() == "22222222222222222, 33333333333333333",
+			"duel and group are two separate values")
+	next.free()
+	for bad in ["", "   ", "abc", "1111\"1111", "1".repeat(300)]:
+		settings.remember_duel_peer(bad)
+		settings.remember_group_ids(bad)
+	_check(settings.duel_peer() == "11111111111111111" and settings.group_ids() == "22222222222222222, 33333333333333333",
+			"an entry that could not be read back replaces nothing")
+	# A pasted list: the bridge takes any blank between the identifiers.
+	for blank in ["\u00a0", "\n", "\r\n", "\t"]:
+		var spaces := " ".repeat(blank.length())
+		settings.remember_group_ids("%s44444444444444444,%s55555555555555555%s" % [blank, blank, blank])
+		next = _next_start()
+		_check(next.group_ids() == "44444444444444444,%s55555555555555555" % spaces,
+				"a pasted blank is kept as a space and read back (%s)" % blank.c_escape())
+		next.free()
+	settings.remember_group_ids("22222222222222222, 33333333333333333")
+	settings.reset_all()
+	next = _next_start()
+	_check(settings.duel_peer() == "11111111111111111" and next.duel_peer() == "11111111111111111"
+			and next.group_ids() == "22222222222222222, 33333333333333333", "RESET keeps both")
+	next.free()
+	for bad in ['"abc"', '"%s"' % "1".repeat(300), '12', 'true', '"1111']:
+		_write("[sound]\nmusic=40\n[steam]\nduel_peer=%s\ngroup_ids=%s\n" % [bad, bad])
+		next = _next_start()
+		_check(next.duel_peer() == "" and next.group_ids() == "" and next.get_value(&"volume_music") == 40,
+				"a damaged entry gives an empty field, the rest is read (%s)" % bad.left(12))
+		next.free()
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.use_test_path(TEST_PATH)
+	sections_done += 1
+
+
+## What a game started now would read.
+func _next_start() -> Node:
+	var next: Node = load("res://reglages.gd").new()
+	next.use_test_path(TEST_PATH)
+	next.load_file()
+	return next
 
 
 func _write(text: String) -> void:

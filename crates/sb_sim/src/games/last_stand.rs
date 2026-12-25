@@ -182,6 +182,8 @@ use crate::sandbox::move_player;
 use crate::{MAX_PLAYERS, MiniGame, UNITS_PER_PIXEL};
 use alloc::vec::Vec;
 
+mod bot;
+
 const PX: i32 = UNITS_PER_PIXEL;
 
 /// Kit values of Last Stand (spec 006 criterion 3, T1 decided by Tom on 21/12): no bunnyhop,
@@ -1027,6 +1029,12 @@ impl MiniGame for LastStand {
     fn is_active(&self, slot: usize) -> bool {
         // The slot first: `over_at` alone would hide a wrong one.
         self.players[slot].eliminated_at == 0 && self.over_at == 0
+    }
+
+    /// The bot that takes over the player of `slot` (spec 013, choice 4): it survives; it does not
+    /// strike yet (task 13). Panics if `slot` is not below the player count.
+    fn bot_input(&self, slot: usize) -> StepInput {
+        bot::input(self, slot)
     }
 }
 

@@ -117,6 +117,10 @@ Vocabulaire. Un **écran** est une scène d'interface placée dans la pile. La *
 27. Aucun appel Steam à l'ouverture d'un écran : seul l'appui sur une entrée Steam appelle le pont. Dans un build sans la feature `steam`, les entrées Steam restent présentes et affichent le message du pont.
 28. Champs de saisie : un champ ne piège jamais le focus (`ui_up`, `ui_down` et `ui_cancel` en sortent, au clavier comme à la manette), et la valeur peut venir du presse-papiers. La saisie de texte à la manette n'est pas résolue ici : T8.
 
+**Jeux en ligne nommés et identifiants Steam retenus** (source : Tom, retour de jeu du 25/12)
+
+47. L'écran « Jouer en ligne » (racine du critère 22) propose, dans cet ordre : « Sabre, duel à 2 » (écran du duel Steam, focus initial), « Last Stand, 2 à 8 » (écran du groupe Steam), « Entraînement Sabre », « Entraînement Last Stand » (on y est seul aux commandes), les outils de développement (bac à sable, groupe UDP local, marqués « outil de dev »), « Retour ». Dans le jeu exporté (`OS.has_feature("template")`), les outils de développement n'existent pas. Les deux écrans Steam portent le nom de leur jeu en titre et disent en une phrase quoi faire. Les écrans « duel Steam » et « groupe Steam » sont préremplis avec la dernière saisie **acceptée** de chacun, deux valeurs séparées. Acceptée : le pont a répondu `ok` et une partie commence (`duel` vrai) avec un champ non vide. Un refus, « Voir mon identifiant » et un lancement champ vide n'écrivent rien. Rangement dans `user://settings.cfg` (`[steam] duel_peer`, `group_ids`), saisie telle que tapée sans les espaces autour ; hors des réglages, donc RÉINITIALISER ne l'efface pas ; ni lu ni écrit sans affichage. Valeur illisible, trop longue ou avec d'autres caractères que chiffres, « + », virgules et blancs : champ vide. Le champ reste modifiable ; rempli, le focus initial est sur le bouton de lancement, vide, sur le champ. Ces identifiants sont personnels : ni la console, ni un relevé, ni un test, ni une doc ne les reçoivent de ce code. Test : `menu_options_test.gd`, `settings_two_windows_test.gd`, `menu_launch_test.gd` (faux résultat du pont, identifiants inventés ; les deux jeux ouvrent leur écran ; jeu exporté imposé par le paramètre d'écran `exported`).
+
 **Retour au menu**
 
 29. Menu de partie : Échap, pendant une partie, ouvre un écran par-dessus sans arrêter ni mettre en pause la partie en ligne (GDD p. 4). Depuis la tâche 19 : « Reprendre », « Options » et « Quitter la partie » (avec confirmation). **Contenu réel (Hugo, 20/12, réponse 57 ; « Quitter » = quitter la partie, pas le jeu, Hugo, 20/12, série 2, n° 38, choix A) : Reprendre, Options et Quitter, plus « Demander une pause » en party privée (vote à la majorité, 60 s au plus, soit 3 600 pas) ; hors ligne, Échap met le jeu en pause.** Pas de pause décidée côté Godot : le vote et la pause hors ligne sont des règles du pont (tâche 19).
@@ -250,7 +254,7 @@ Les réponses de Hugo du 20/12 lèvent les dépendances H1 à H19 du tableau ci-
 | 14 | ADR « réglages et remappage des touches » : stockage, lecture par le pont, conflits de touches. **Écrit le 21/12 : ADR 0020, statut « Accepté » pour les touches (points 1 à 7 et zone morte), points 9 et 10 en attente** ; suite découpée dans « Suite des options » | `architecte` | H15, H16, H17 | 1/2 j | relu par Tom et Hugo |
 | 15 | Écran titre | `godot-dev` | 2 à 4, H1, H2, nom et logo | 1/2 j | critère 37 ; captures relues par Hugo |
 | 16 | Menu principal | `godot-dev` | 2 à 4, H1, H18 | 1/2 j | critère 38 ; captures |
-| 17 | Langue et drapeau | `godot-dev` | 4, H8, T6 | 1/2 j | critère 39. **Fait le 25/12 (PR 156), sauf la détection de la langue** : trois catalogues, drapeau sélectionnable au menu principal, changement tout de suite, choix enregistré. Textes anglais et espagnols PROVISOIRES (Hugo valide, relecture humaine avant le Playtest). Reste : la langue au premier lancement |
+| 17 | Langue et drapeau | `godot-dev` | 4, H8, T6 | 1/2 j | critère 39. **Fait le 25/12 (PR 156 et `feat/008-langue-detectee`)** : trois catalogues, drapeau sélectionnable au menu principal, changement tout de suite, choix enregistré. Textes anglais et espagnols PROVISOIRES (Hugo valide, relecture humaine avant le Playtest). La langue au premier lancement est codée aussi (`6cd8340`) |
 | 18 | Options, première tranche (son, image, VSync, limiteur) | `godot-dev` | 14, H15 | 1/2 j | critère 40 ; à découper ensuite. **Première tranche faite le 21/12 (Son et Image, sans ADR 14 : réglages en `ConfigFile`, voir `docs/decisions-jour.md`)** ; reste touches, sensibilité, zone morte, daltonisme, lisibilité, sons d'alerte |
 | 19 | Menu de partie réel | `godot-dev` | 8, H5, H7 | 1/2 j | critère 46. **Fait le 21/12, sauf « Demander une pause »** : le vote en party privée dépend des lobbies (tâche 13), à faire avec eux ; règle du pont, 60 s au plus (3 600 pas). Le forfait immédiat et le bot au départ volontaire (réponse 59) sont côté réseau et ne sont pas faits : aujourd'hui les autres voient une déconnexion |
 | 20 | Sons, musique, transitions. **Transitions : tâche 38.** Sons de menu et musique : codés le 21/12 (spec 012) ; ce qui reste est suivi dans la spec 012 | `godot-dev` | H11, H12 | à découper | critère 45 |
@@ -327,6 +331,14 @@ Points à poser à Hugo (aucune réponse prise à sa place) :
 4. Tâche 37 : si le joueur remappe ses touches de déplacement, les menus suivent-ils, ou restent-ils sur ZQSD (réponse 56) ? La tâche garde ZQSD par position physique.
 5. Tâche 37 : le curseur doit-il aussi se cacher pendant une partie ? La réponse 56 ne le dit pas. La tâche ne touche que les menus.
 
+### Jeux en ligne nommés et identifiants Steam retenus (25/12)
+
+Source : Tom, retour de jeu du 25/12 (`docs/playtests/2026-12-25-duel-steam-avec-un-ami.md`, retour 3).
+
+| # | Tâche | Agent | Fichiers | Dépend de | Taille | Vérification |
+|---|---|---|---|---|---|---|
+| 39 | Nommer les jeux sur « Jouer en ligne » et sur les deux écrans Steam, retirer les outils de développement du jeu exporté ; retenir le dernier identifiant Steam accepté (duel) et la dernière liste acceptée (groupe), préremplir et donner le focus au lancement (critère 47) | `godot-dev` | `godot/reglages.gd`, `godot/menus/menu_steam_screen.gd`, les écrans Steam et de lancement, catalogues `.po`, tests | 7 | 1/4 j | les trois scripts du critère 47 sans affichage ; à la main : relancer un duel Steam à deux PC |
+
 ## Questions pour Hugo
 
 Hugo a répondu le 20/12 (réponses 53 à 73 de `reponses-hugo-104.md`) ; chaque réponse est sous sa question et reportée dans les critères et dans « Décisions de Hugo ».
@@ -400,7 +412,7 @@ Restent ouverts après la 2e série (aucun ne bloque la piste technique) :
 - **Lisibilité** : valeurs de l'épaisseur des traits (au-delà de 6 px) et de la teinte du fond clair ; le fond clair doit rester compatible avec « sol blanc cassé » du guide (une couleur = un sens).
 - **Sensibilité** : le détail du convertisseur (le jeu de départ, CS ou Valorant, est choisi par le joueur ? facteur exact) ; le GDD ne donne pas de plage.
 - **Revanche à plusieurs** : « majorité » = plus de la moitié des joueurs présents ? Que devient la revanche si un joueur est déjà parti ? Combien de temps pour répondre ?
-- **Langue au premier lancement** : (P, tranché par le producteur le 25/12) choix du joueur, puis langue de Steam si elle est connue, puis langue du système, l'anglais si elle n'est ni fr, ni en, ni es. Le jeu n'ouvre jamais Steam pour la lire. Alternative : français au premier lancement. Pas encore codé : lot de branchement de `dir-ecran`, après les PR 156 et 159
+- **Langue au premier lancement** : (P, tranché par le producteur le 25/12) choix du joueur, puis langue de Steam si elle est connue, puis langue du système, l'anglais si elle n'est ni fr, ni en, ni es. Le jeu n'ouvre jamais Steam pour la lire. Alternative : français au premier lancement. **Codé le 25/12** (`feat/008-langue-detectee`, `6cd8340`, dans la branche du jour) : la langue de Steam est notée au retour d'une partie et sert au lancement suivant ; pas essayé avec une vraie partie Steam
 
 ## Questions pour Tom
 

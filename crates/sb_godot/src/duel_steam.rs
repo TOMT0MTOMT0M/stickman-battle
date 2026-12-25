@@ -10,6 +10,9 @@
 //! `--duel=steam` sans `--peer` n'ouvre pas de duel : il initialise Steam pour afficher
 //! l'identifiant du joueur local, celui qu'il donne à l'autre joueur (critère 55).
 //!
+//! La session n'accepte qu'un adversaire qui a la même carte de partie (`duel::match_card`, critère
+//! 58) : une autre version du jeu est refusée des deux côtés avant le premier pas.
+//!
 //! Emplacement et graine viennent de `SteamPairing` (ADR 0012, point 4) : les deux machines les
 //! calculent sans rien échanger. Réglages de session, boucle en ligne, textes, ping et
 //! enregistrement sont ceux de l'UDP.
@@ -18,11 +21,12 @@
 //! comment compiler. La partie qui appelle Steam (`SteamSide` pour `SteamClient`) est derrière la
 //! feature ; le reste est testé sans Steam, avec le transport en mémoire à la place du relais.
 
+use sb_net::transport::card::MatchCard;
 use sb_net::transport::steam::SteamPairing;
 use sb_net::{DuelSession, PeerId};
 use sb_replay::Game;
 
-use crate::duel::sabre_header;
+use crate::duel::{match_card, sabre_header};
 use crate::host::Host;
 use crate::online_loop::OnlineLoop;
 use crate::recording::Recording;
@@ -83,11 +87,17 @@ impl SteamRequest {
 
 /// Ce qui ouvre un duel par Steam : le vrai client Steam (feature `steam`), ou le transport en
 /// mémoire dans les tests. `session` crée la session sur son transport, avec l'emplacement et
-/// l'adversaire de `pairing` et les réglages du pont.
+/// l'adversaire de `pairing` et les réglages du pont, et seulement avec une machine qui a la même
+/// `card`.
 pub trait SteamSide {
     /// Identifiant Steam 64 bits du joueur connecté.
     fn local_id(&self) -> PeerId;
-    fn session(&self, game: Game, pairing: &SteamPairing) -> Result<DuelSession<Game>, String>;
+    fn session(
+        &self,
+        game: Game,
+        pairing: &SteamPairing,
+        card: MatchCard,
+    ) -> Result<DuelSession<Game>, String>;
 }
 
 /// Un lancement réussi : le texte à afficher et l'identifiant Steam du joueur local.
@@ -99,12 +109,9 @@ pub struct SteamStarted {
     pub duel: bool,
 }
 
-/// Refus d'un adversaire qui est le joueur local.
-fn own_id_refusal(peer: PeerId) -> String {
-    format!(
-        "--peer={} est votre propre identifiant Steam : donnez celui de l'autre joueur.",
-        peer.0
-    )
+/// Refus d'un adversaire qui est le joueur local (critère 59).
+fn own_id_refusal() -> String {
+    "C'est votre propre identifiant Steam : il faut celui de l'autre joueur.".to_owned()
 }
 
 /// Le Sabre à 2 joueurs sous une session Steam, prêt à être confié à l'hôte : emplacement et
@@ -113,12 +120,17 @@ pub fn launch_steam<S: SteamSide>(
     steam: &S,
     peer: PeerId,
 ) -> Result<(OnlineLoop<Game>, SteamPairing), String> {
-    let pairing = SteamPairing::new(steam.local_id(), peer).ok_or_else(|| own_id_refusal(peer))?;
+    let pairing = SteamPairing::new(steam.local_id(), peer).ok_or_else(own_id_refusal)?;
     let header = sabre_header(pairing.seed);
     let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
-    let session = steam.session(game, &pairing)?;
+    let session = steam.session(game, &pairing, match_card(&header))?;
     let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
-    Ok((OnlineLoop::new(session).with_recording(recording), pairing))
+    Ok((
+        OnlineLoop::new(session)
+            .with_duel_texts()
+            .with_recording(recording),
+        pairing,
+    ))
 }
 
 /// Tout le lancement, Steam fourni par `init`, appelé seulement si les arguments sont lus et
@@ -194,29 +206,26 @@ pub fn steam_language() -> &'static str {
 #[cfg(feature = "steam")]
 pub(crate) mod real {
     use sb_net::DuelSession;
+    use sb_net::transport::card::MatchCard;
     use sb_net::transport::steam::{SteamClient, SteamError, SteamPairing};
     use sb_replay::Game;
-    use sb_sim::Sabre;
 
     use super::{SteamSide, own_id_refusal};
-    use crate::duel::duel_settings;
+    use crate::duel::card_session;
 
     impl SteamSide for SteamClient {
         fn local_id(&self) -> sb_net::PeerId {
             SteamClient::local_id(self)
         }
 
-        fn session(&self, game: Game, pairing: &SteamPairing) -> Result<DuelSession<Game>, String> {
+        fn session(
+            &self,
+            game: Game,
+            pairing: &SteamPairing,
+            card: MatchCard,
+        ) -> Result<DuelSession<Game>, String> {
             let socket = self.socket(pairing.peer.1).map_err(|e| error_text(&e))?;
-            DuelSession::new(
-                game,
-                Sabre::PLAYERS,
-                pairing.local_slot,
-                &[pairing.peer],
-                socket,
-                duel_settings(),
-            )
-            .map_err(|error| format!("duel refusé : {error}"))
+            card_session(game, pairing.local_slot, pairing.peer, socket, card)
         }
     }
 
@@ -243,7 +252,7 @@ pub(crate) mod real {
                  Steam est lancé et connecté, puis relancez le jeu",
                 detail,
             ),
-            SteamError::SelfAsPeer(peer) => return own_id_refusal(*peer),
+            SteamError::SelfAsPeer(_) => return own_id_refusal(),
         };
         match detail.trim() {
             "" => format!("{sentence}."),
@@ -274,20 +283,23 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     use sb_net::transport::memory::{LinkSettings, MemoryLink, MemorySocket};
+    use sb_net::transport::udp::UdpPeerSocket;
     use sb_sim::{Sabre, StepInput};
 
     use super::*;
-    use crate::duel::duel_settings;
+    use crate::duel::{card_session, duel_settings};
 
     // Identifiants de forme Steam (univers public, compte individuel), inventés pour le test.
     const LOW: PeerId = PeerId(0x0110_0001_0000_0001);
     const HIGH: PeerId = PeerId(0x0110_0001_0000_0002);
     const STEP: f64 = 1.0 / 60.0;
 
-    /// Un faux Steam : un identifiant et un bout du transport en mémoire à la place du relais.
+    /// Un faux Steam : un identifiant et un bout du transport en mémoire à la place du relais. Ce
+    /// transport ne lit pas de carte : la carte reçue du lancement est gardée pour le test.
     struct FakeSteam {
         id: PeerId,
         socket: RefCell<Option<MemorySocket>>,
+        card: Cell<Option<MatchCard>>,
     }
 
     impl SteamSide for FakeSteam {
@@ -295,7 +307,13 @@ mod tests {
             self.id
         }
 
-        fn session(&self, game: Game, pairing: &SteamPairing) -> Result<DuelSession<Game>, String> {
+        fn session(
+            &self,
+            game: Game,
+            pairing: &SteamPairing,
+            card: MatchCard,
+        ) -> Result<DuelSession<Game>, String> {
+            self.card.set(Some(card));
             let socket = self
                 .socket
                 .borrow_mut()
@@ -319,6 +337,7 @@ mod tests {
         let fake = |id, socket| FakeSteam {
             id,
             socket: RefCell::new(Some(socket)),
+            card: Cell::new(None),
         };
         (link, fake(LOW, low), fake(HIGH, high))
     }
@@ -466,8 +485,10 @@ mod tests {
         let mut host = sabre_host();
         let epoch = host.epoch();
         let error = start_with(&mut host, SteamRequest::Duel(LOW), || Ok(low)).unwrap_err();
-        assert!(error.contains("votre propre identifiant"), "{error}");
-        assert!(error.contains(&LOW.0.to_string()), "{error}");
+        assert_eq!(
+            error,
+            "C'est votre propre identifiant Steam : il faut celui de l'autre joueur."
+        );
         assert!(!host.is_online() && host.lp().is_some());
         assert_eq!(host.epoch(), epoch);
     }
@@ -540,6 +561,97 @@ mod tests {
         for (a, b) in confirmed[0].iter().zip(&confirmed[1]) {
             assert_eq!(a.step, b.step);
             assert_eq!(a.checksum, b.checksum, "step {}", a.step);
+        }
+    }
+
+    // Critère 58 : le lancement donne à la session la carte du Sabre à 2 avec la graine de
+    // l'appariement, la même des deux côtés.
+    #[test]
+    fn a_launch_gives_the_session_the_card_of_the_match() {
+        let (_link, low, high) = linked();
+        let (_, pairing) = launch_steam(&low, HIGH).unwrap();
+        launch_steam(&high, LOW).unwrap();
+        let card = MatchCard {
+            game: sb_replay::SABRE_GAME_ID,
+            sim_version: sb_sim::SIM_VERSION,
+            players: 2,
+            seed: pairing.seed,
+        };
+        assert_eq!(low.card.get(), Some(card));
+        assert_eq!(high.card.get(), Some(card));
+    }
+
+    /// Un faux Steam dont le relais est un socket UDP, qui lit les cartes comme celui de Steam,
+    /// et dont le jeu a les règles `sim_version`.
+    struct UdpSteam {
+        id: PeerId,
+        socket: RefCell<Option<UdpPeerSocket>>,
+        sim_version: u32,
+    }
+
+    impl SteamSide for UdpSteam {
+        fn local_id(&self) -> PeerId {
+            self.id
+        }
+
+        fn session(
+            &self,
+            game: Game,
+            pairing: &SteamPairing,
+            card: MatchCard,
+        ) -> Result<DuelSession<Game>, String> {
+            let socket = self.socket.take().ok_or("socket already taken")?;
+            let card = MatchCard {
+                sim_version: self.sim_version,
+                ..card
+            };
+            card_session(game, pairing.local_slot, pairing.peer, socket, card)
+        }
+    }
+
+    // Critère 58 : le lancement par Steam arrête les deux duels de versions différentes avant le
+    // premier pas, avec le texte du duel. La session est ouverte par `card_session`, comme avec le
+    // vrai client ; seul le socket n'est pas celui de Steam.
+    #[test]
+    fn two_versions_never_enter_a_steam_duel() {
+        let mut sockets =
+            [0, 1].map(|_| UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap());
+        let addresses = sockets.each_ref().map(|s| s.local_addr().unwrap());
+        sockets[0].add_peer(HIGH, addresses[1]).unwrap();
+        sockets[1].add_peer(LOW, addresses[0]).unwrap();
+        let [low, high] = sockets;
+        let fake = |id, socket, sim_version| UdpSteam {
+            id,
+            socket: RefCell::new(Some(socket)),
+            sim_version,
+        };
+        let mut hosts = [sabre_host(), sabre_host()];
+        start_with(&mut hosts[0], SteamRequest::Duel(HIGH), || {
+            Ok(fake(LOW, low, 9))
+        })
+        .unwrap();
+        start_with(&mut hosts[1], SteamRequest::Duel(LOW), || {
+            Ok(fake(HIGH, high, 10))
+        })
+        .unwrap();
+        let start = std::time::Instant::now();
+        while hosts.iter().any(Host::online_active) {
+            for host in &mut hosts {
+                host.update(STEP, StepInput::default).unwrap();
+            }
+            assert!(start.elapsed().as_secs() < 30, "the duels never stopped");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        for (host, [there, here]) in hosts.iter().zip([[10, 9], [9, 10]]) {
+            let text = host.failure().unwrap();
+            assert!(
+                text.contains(&format!(
+                    "votre adversaire a les règles {there}, vous les règles {here}."
+                )),
+                "{text}"
+            );
+            assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
+            assert!(host.online_refused());
         }
     }
 

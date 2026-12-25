@@ -11,11 +11,11 @@ msgstr ""
 
 #. PROVISOIRE
 msgid "LAUNCH_TITLE"
-msgstr "LANZAMIENTO"
+msgstr "JUGAR ONLINE"
 
 #. PROVISOIRE
 msgid "LAUNCH_SUBTITLE"
-msgstr "Pantalla temporal de desarrollo. El juego final será solo online."
+msgstr "Elige un juego."
 
 #. PROVISOIRE
 msgid "LAUNCH_SANDBOX"
@@ -23,11 +23,11 @@ msgstr "SANDBOX   (HERRAMIENTA DEV)"
 
 #. PROVISOIRE
 msgid "LAUNCH_SABRE"
-msgstr "SABLE LOCAL   (HERRAMIENTA DEV)"
+msgstr "ENTRENAMIENTO SABRE"
 
 #. PROVISOIRE
 msgid "LAUNCH_LAST_STAND"
-msgstr "LAST STAND LOCAL   (HERRAMIENTA DEV)"
+msgstr "ENTRENAMIENTO LAST STAND"
 
 #. PROVISOIRE
 msgid "LAUNCH_FLOW"
@@ -35,15 +35,15 @@ msgstr "FLOW SOLO   (HERRAMIENTA DEV)"
 
 #. PROVISOIRE
 msgid "LAUNCH_DUEL_STEAM"
-msgstr "DUELO STEAM"
+msgstr "SABRE, duelo a 2"
 
 #. PROVISOIRE
 msgid "LAUNCH_ROOM_UDP"
-msgstr "GRUPO UDP LOCAL"
+msgstr "GRUPO UDP LOCAL   (HERRAMIENTA DEV)"
 
 #. PROVISOIRE
 msgid "LAUNCH_ROOM_STEAM"
-msgstr "GRUPO STEAM"
+msgstr "LAST STAND, de 2 a 8"
 
 #. PROVISOIRE
 msgid "LAUNCH_BACK"
@@ -119,11 +119,11 @@ msgstr "ID copiado al portapapeles."
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_TITLE"
-msgstr "DUELO STEAM"
+msgstr "SABRE"
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_SUBTITLE"
-msgstr "Temporal. Pasa tu ID al otro jugador, escribe el suyo y lanza."
+msgstr "Pasa tu ID al otro jugador, pega el suyo y lanza."
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_PEER_LABEL"
@@ -135,11 +135,11 @@ msgstr "el ID del otro jugador"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_TITLE"
-msgstr "GRUPO STEAM"
+msgstr "LAST STAND"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_SUBTITLE"
-msgstr "Temporal. La misma lista en cada máquina, contigo dentro."
+msgstr "Pasa tu ID, pega la misma lista en cada PC (tú incluido) y lanza."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_LABEL"
