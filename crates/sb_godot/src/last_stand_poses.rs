@@ -97,7 +97,11 @@ fn knocked(v: &PlayerView) -> Shown {
 /// par la simulation (coup, charge, parade, projeté) laissent la pose générale (H).
 pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown {
     let ledge = c.ledge_side;
+    // La garde tenue ne vaut que pour le neutre qui suit directement la parade : un neutre revenu
+    // plus tard (coup annulé à l'accroche) ne la fait pas réapparaître. L'action lancée entre-temps
+    // change `action_since`.
     let parried = c.parried_at != 0
+        && c.action_since == c.parried_at + 1
         && step
             .checked_sub(c.parried_at)
             .is_some_and(|age| age < PARRY_HOLD);
@@ -377,23 +381,40 @@ fn hang_key(ledge_y: f64) -> Key {
     }
 }
 
+/// (H) Main de la garde d'un accroché, par rapport à l'épaule.
+const HANG_GUARD: Px = q(11.0, -10.0);
+/// (H) Mains de la garde en chute, au menton, coudes sous les épaules : la chute normale a déjà
+/// les bras levés, la garde haute s'y confondrait.
+const FALL_GUARD: [Px; 2] = [q(9.0, -3.0), q(13.0, -6.0)];
+
+/// (H) Coude et main de la garde au mur, par rapport à l'épaule : deux os de 15,8 px.
+const WALL_GUARD_ELBOW: Px = q(11.0, 11.3);
+const WALL_GUARD_HAND: Px = q(9.0, -4.4);
+
 /// Les bras de la garde sur un squelette déjà tracé, vers le regard ; jambes, buste et tête ne
-/// bougent pas. Contre un mur, la main proche reste plaquée : seul l'autre bras pare (H).
+/// bougent pas. Contre un mur, une main reste plaquée et l'autre bras pare, coude sorti et
+/// avant-bras dressé sans recouvrir le mur, du côté du regard (le mur) : on ne pare pas de dos (H).
 fn raise_guard(sk: &mut Skeleton, v: &PlayerView) {
     let Some(guard) = defence_key(Shown::Parry, false) else {
         return;
     };
     let shoulder = sk.torso[1];
     let side = if v.facing == Facing::Right { 1.0 } else { -1.0 };
-    let arms = if v.pose == Pose::WallSlide { 1 } else { 2 };
-    for k in 0..arms {
-        let (elbow, hand) = skeleton::two_bone(
-            p(0.0, 0.0),
-            guard.hands[k],
-            skeleton::ARM_LENGTH,
-            guard.elbows[k],
-        );
-        let at = |q: Px| p(shoulder.x + side * q.x, shoulder.y + q.y);
+    let hands = if v.pose == Pose::Fall {
+        FALL_GUARD
+    } else {
+        guard.hands
+    };
+    let at = |q: Px| p(shoulder.x + side * q.x, shoulder.y + q.y);
+    if v.pose == Pose::WallSlide {
+        // La main au mur reste, portée par le bras éloigné ; le bras proche, devant, pare.
+        sk.arms[0] = sk.arms[1];
+        sk.arms[1] = [shoulder, at(WALL_GUARD_ELBOW), at(WALL_GUARD_HAND)];
+        return;
+    }
+    for k in 0..2 {
+        let (elbow, hand) =
+            skeleton::two_bone(p(0.0, 0.0), hands[k], skeleton::ARM_LENGTH, guard.elbows[k]);
         sk.arms[k] = [shoulder, at(elbow), at(hand)];
     }
 }
@@ -419,11 +440,12 @@ fn rig_of(
     let key = match shown {
         Shown::Kit | Shown::ParryOnTheMove => return None,
         Shown::Hang(_) => hang_key(ledge_y),
-        // La pose d'accroche, un bras dressé au-dessus du rebord ; l'autre main le tient. La
-        // garde de la parade debout se confondrait ici avec le bras qui tient (H).
+        // La pose d'accroche : une main tient toujours le rebord, l'autre bras monte en garde à
+        // hauteur du visage, coude bas, du côté du regard (la plateforme) ; pas plus haut que la
+        // tête, sinon on lit une remontée (H).
         Shown::HangParry(_) => {
             let mut key = hang_key(ledge_y);
-            key.hands = [key.hands[1], q(9.0, -28.0)];
+            key.hands = [key.hands[1], HANG_GUARD];
             key.elbows = [key.elbows[1], 1.0];
             key
         }

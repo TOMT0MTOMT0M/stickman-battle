@@ -872,6 +872,7 @@ const MOVING: [Pose; 7] = [
 fn just_parried(ago: u32) -> ContenderView {
     let mut c = contender(ContenderAction::Neutral, Strike::Normal);
     c.parried_at = STEP - ago;
+    c.action_since = c.parried_at + 1;
     c
 }
 
@@ -891,10 +892,18 @@ fn a_successful_parry_on_the_move_changes_the_arms_only() {
             assert_eq!(with.torso, without.torso, "{pose:?} {facing:?}");
             assert_eq!(with.neck, without.neck, "{pose:?} {facing:?}");
             assert_eq!(with.head, without.head, "{pose:?} {facing:?}");
-            // The near arm holds the wall; every other arm guards in front, above the hip.
+            // One hand stays on the wall; every other arm guards in front, above the hip.
             let guarding: &[usize] = if pose == Pose::WallSlide {
-                assert_eq!(with.arms[1], without.arms[1]);
-                &[0]
+                assert_eq!(with.arms[0], without.arms[1]);
+                // The guarding forearm stands up and stays clear of the wall.
+                let [_, elbow, hand] = with.arms[1];
+                assert!(hand.y < elbow.y);
+                let clear = BOX_WIDTH / 2.0 - STROKE / 2.0;
+                assert!(
+                    elbow.x.abs() <= clear && hand.x.abs() <= clear,
+                    "{facing:?}"
+                );
+                &[1]
             } else {
                 &[0, 1]
             };
@@ -945,5 +954,122 @@ fn a_successful_parry_on_the_ledge_keeps_one_hand_on_it() {
         assert_eq!(guard.arms[0][2], hang.arms[1][2], "{side:?}");
         assert_eq!(guard.legs, hang.legs, "{side:?}");
         assert_eq!(guard.torso, hang.torso, "{side:?}");
+    }
+}
+
+#[test]
+fn a_neutral_that_does_not_follow_the_parry_shows_no_guard() {
+    // Parry, then an action cancelled by the simulation (a strike held at the grab of the ledge):
+    // back to neutral within the 8 steps, without the guard.
+    let mut c = just_parried(5);
+    c.action_since = STEP;
+    for pose in [Pose::Idle, Pose::Run, Pose::Fall] {
+        assert_eq!(
+            shown(&c, &view(pose, Facing::Right), STEP, false),
+            Shown::Kit
+        );
+    }
+    c.ledge_side = LedgeSide::Left;
+    let v = view(Pose::Fall, Facing::Right);
+    assert_eq!(shown(&c, &v, STEP, false), Shown::Hang(LedgeSide::Left));
+}
+
+#[test]
+fn a_strike_or_a_charge_after_a_parry_replaces_the_guard() {
+    for tap in [true, false] {
+        let (mut s, a, b) = duel();
+        let from = s.frames.len();
+        for i in 0..30 {
+            let mut mine = input(0, 0);
+            if i == 0 {
+                mine.action = PRESS;
+            }
+            let mut theirs = input(-1, 0);
+            if i == 3 {
+                theirs.parry = PRESS;
+            }
+            // The parrier strikes two steps after its parry, a tap or a held charge.
+            if i == 8 {
+                theirs.action = PRESS;
+            }
+            if i > 8 && !tap {
+                theirs.action = HELD;
+            }
+            s.step(&[(a, mine), (b, theirs)]);
+        }
+        let hit = from + 6;
+        assert_eq!(s.frames[hit].players[b].1.parried_at, s.frames[hit].step);
+        let states = timeline(&s, b, hit);
+        assert_eq!(states[0], Shown::ParryOnTheMove, "{states:?}");
+        assert_eq!(states[1], Shown::ParryOnTheMove, "{states:?}");
+        assert!(
+            states[2..]
+                .iter()
+                .all(|&x| !matches!(x, Shown::Parry | Shown::ParryOnTheMove)),
+            "{states:?}"
+        );
+        let n = Strike::Normal;
+        assert_eq!(states[2], Shown::Preparation(n), "{states:?}");
+        assert_eq!(states.contains(&Shown::Charging(n)), !tap, "{states:?}");
+    }
+}
+
+#[test]
+fn the_guard_follows_a_grab_and_a_let_go_of_the_ledge() {
+    let ages = [0, 1, 2, 3, 4, 5, 6, 7];
+    let v = view(Pose::Fall, Facing::Right);
+    for ago in ages {
+        let mut c = just_parried(ago);
+        for (side, expected) in [
+            (LedgeSide::None, Shown::ParryOnTheMove),
+            (LedgeSide::Left, Shown::HangParry(LedgeSide::Left)),
+            (LedgeSide::None, Shown::ParryOnTheMove),
+        ] {
+            c.ledge_side = side;
+            assert_eq!(shown(&c, &v, STEP, false), expected, "{ago}");
+        }
+    }
+}
+
+#[test]
+fn a_guard_on_a_wall_jump_or_a_slide_against_the_facing_faces_the_attacker() {
+    let calm = contender(ContenderAction::Neutral, Strike::Normal);
+    for pose in [Pose::WallJump, Pose::Slide] {
+        for facing in [Facing::Right, Facing::Left] {
+            let side = if facing == Facing::Right { 1.0 } else { -1.0 };
+            let mut v = view(pose, facing);
+            v.pose_since = STEP - 3;
+            v.vel.x = if facing == Facing::Right { -900 } else { 900 };
+            assert_ne!(skeleton::anim_of(&v, STEP).right, facing == Facing::Right);
+            let with = drawn(&just_parried(0), &v, 0.0).0;
+            let without = drawn(&calm, &v, 0.0).0;
+            assert_eq!(with.legs, without.legs, "{pose:?} {facing:?}");
+            assert_eq!(with.torso, without.torso, "{pose:?} {facing:?}");
+            assert_eq!(with.head, without.head, "{pose:?} {facing:?}");
+            for [shoulder, _, hand] in with.arms {
+                assert!(side * (hand.x - shoulder.x) > 0.0, "{pose:?} {facing:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_fall_guard_is_low_and_the_ledge_guard_stays_under_the_head_top() {
+    for facing in [Facing::Right, Facing::Left] {
+        let v = view(Pose::Fall, facing);
+        let sk = drawn(&just_parried(0), &v, 0.0).0;
+        for [shoulder, elbow, hand] in sk.arms {
+            assert!(elbow.y > shoulder.y, "{facing:?}");
+            // At the chin: between the shoulder and the middle of the head.
+            assert!(hand.y <= shoulder.y && hand.y > sk.head.y, "{facing:?}");
+        }
+    }
+    for side in [LedgeSide::Left, LedgeSide::Right] {
+        let mut c = just_parried(0);
+        c.ledge_side = side;
+        let sk = drawn(&c, &view(Pose::Fall, Facing::Right), -86.0).0;
+        let [_, elbow, hand] = sk.arms[1];
+        assert!(hand.y < elbow.y, "{side:?}");
+        assert!(hand.y > sk.head.y - skeleton::HEAD_RADIUS, "{side:?}");
     }
 }
