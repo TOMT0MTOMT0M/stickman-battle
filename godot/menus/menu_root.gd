@@ -6,6 +6,7 @@ const MenuStack := preload("res://menus/menu_stack.gd")
 const MenuScreens := preload("res://menus/menu_screens.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 const InputSource := preload("res://menus/input_source.gd")
+const MenuScreen := preload("res://menus/menu_screen.gd")
 const HelpBar := preload("res://menus/menu_help_bar.gd")
 const Touches := preload("res://touches.gd")
 
@@ -55,6 +56,10 @@ var game: Node = null
 ## Typed loosely on purpose: the end-of-game rule only needs `online_status`, `failure_message` and
 ## `write_report_on_exit`, so a test can give it a fake that returns each final state.
 var sim = null
+## What closes the program once the player confirmed (a test puts its own, to stay alive).
+var quit_call := func(): get_tree().quit()
+## The last device and the cursor (input_source.gd).
+var _source: Node
 ## True once the end-of-game screen was opened for this game (it opens once).
 var _ended := false
 
@@ -190,6 +195,9 @@ func _setup_input() -> void:
 	var source := InputSource.new()
 	source.name = "InputSource"
 	add_child(source)
+	_source = source
+	InputSource.bind_letter_keys()
+	_stack.changed.connect(func(): source.menus_open = not _stack.is_empty())
 	var bar := HelpBar.new()
 	_ui_root.add_child(bar)
 	bar.setup(_stack, source)
@@ -201,6 +209,26 @@ func push(id: StringName, params := {}) -> Control:
 
 func pop() -> bool:
 	return _stack.pop()
+
+
+## Closes the program (confirmed on the quit_game screen) the way closing the window does: every
+## node gets the close request first (main.gd writes the report of an online game on it), which
+## `SceneTree.quit` alone would not send.
+func quit_game() -> void:
+	get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
+	quit_call.call()
+
+
+## The mouse over a control selects it, on every screen (Hugo, answer 56). Only a real motion does:
+## a screen that opens or changes under a still (or hidden) cursor keeps its focus.
+func _select_hovered() -> void:
+	# A key or a button pressed since the motion, in the same frame: it has the last word.
+	if _source.keys_last:
+		return
+	var hovered := get_viewport().gui_get_hovered_control()
+	var top: Control = _stack.top()
+	if top != null and hovered != null and top.is_ancestor_of(hovered) and MenuScreen.can_focus(hovered):
+		hovered.grab_focus()
 
 
 ## A game starts: `display` was launched by a function of launch.gd and `result` is what it
@@ -317,6 +345,11 @@ func ui_root() -> Control:
 ## gamepad sends none. Arrows keep Godot's repeat (scrolling a list). Exception: a character typed
 ## in a text field repeats (a held Space is a space there, not a validation).
 func _input(event: InputEvent) -> void:
+	# Deferred: the interface has not moved its hover yet. Queued before `_listen`, so the sound of
+	# this focus change is still known. A held button is a drag (a slider), not a hover.
+	if event is InputEventMouseMotion and event.button_mask == 0 and event.relative != Vector2.ZERO \
+			and _source != null and not _source.keys_last:
+		_select_hovered.call_deferred()
 	if _pause_key(event):
 		return
 	_listen(event)
@@ -423,7 +456,7 @@ func _typing() -> bool:
 
 ## A right click (a new press) is back on every screen but the root, and only while a screen is
 ## open: during a game with no menu it is the game's own button and the menus ignore it. The root
-## screen keeps its own rule (any click opens the main menu), and a right click on a text field
+## screen reads it itself (it asks to quit the game), and a right click on a text field
 ## stays with the field (its context menu: copy, paste), so it never traps or steals the focus.
 func _is_back_click(event: InputEvent) -> bool:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):

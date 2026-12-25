@@ -206,6 +206,14 @@ msgid "QUIT_CONFIRM_LEAVE"
 msgstr "OUI, QUITTER"
 
 #. PROVISOIRE
+msgid "QUIT_GAME_TITLE"
+msgstr "QUITTER LE JEU ?"
+
+#. PROVISOIRE
+msgid "QUIT_GAME_TEXT"
+msgstr "Tu veux vraiment partir ?"
+
+#. PROVISOIRE
 msgid "IN_GAME_RESUME"
 msgstr "REPRENDRE"
 
