@@ -209,10 +209,9 @@ pub(crate) mod real {
     use sb_net::transport::card::MatchCard;
     use sb_net::transport::steam::{SteamClient, SteamError, SteamPairing};
     use sb_replay::Game;
-    use sb_sim::Sabre;
 
     use super::{SteamSide, own_id_refusal};
-    use crate::duel::duel_settings;
+    use crate::duel::card_session;
 
     impl SteamSide for SteamClient {
         fn local_id(&self) -> sb_net::PeerId {
@@ -225,19 +224,8 @@ pub(crate) mod real {
             pairing: &SteamPairing,
             card: MatchCard,
         ) -> Result<DuelSession<Game>, String> {
-            let mut socket = self.socket(pairing.peer.1).map_err(|e| error_text(&e))?;
-            let check = socket.require_card(card);
-            let mut session = DuelSession::new(
-                game,
-                Sabre::PLAYERS,
-                pairing.local_slot,
-                &[pairing.peer],
-                socket,
-                duel_settings(),
-            )
-            .map_err(|error| format!("duel refusé : {error}"))?;
-            session.watch_match(check);
-            Ok(session)
+            let socket = self.socket(pairing.peer.1).map_err(|e| error_text(&e))?;
+            card_session(game, pairing.local_slot, pairing.peer, socket, card)
         }
     }
 
@@ -299,7 +287,7 @@ mod tests {
     use sb_sim::{Sabre, StepInput};
 
     use super::*;
-    use crate::duel::duel_settings;
+    use crate::duel::{card_session, duel_settings};
 
     // Identifiants de forme Steam (univers public, compte individuel), inventés pour le test.
     const LOW: PeerId = PeerId(0x0110_0001_0000_0001);
@@ -612,27 +600,18 @@ mod tests {
             pairing: &SteamPairing,
             card: MatchCard,
         ) -> Result<DuelSession<Game>, String> {
-            let mut socket = self.socket.take().ok_or("socket already taken")?;
-            let check = socket.require_card(MatchCard {
+            let socket = self.socket.take().ok_or("socket already taken")?;
+            let card = MatchCard {
                 sim_version: self.sim_version,
                 ..card
-            });
-            let mut session = DuelSession::new(
-                game,
-                Sabre::PLAYERS,
-                pairing.local_slot,
-                &[pairing.peer],
-                socket,
-                duel_settings(),
-            )
-            .map_err(|error| format!("duel refusé : {error}"))?;
-            session.watch_match(check);
-            Ok(session)
+            };
+            card_session(game, pairing.local_slot, pairing.peer, socket, card)
         }
     }
 
     // Critère 58 : le lancement par Steam arrête les deux duels de versions différentes avant le
-    // premier pas, avec le texte du duel. Seul le socket n'est pas celui de Steam.
+    // premier pas, avec le texte du duel. La session est ouverte par `card_session`, comme avec le
+    // vrai client ; seul le socket n'est pas celui de Steam.
     #[test]
     fn two_versions_never_enter_a_steam_duel() {
         let mut sockets =

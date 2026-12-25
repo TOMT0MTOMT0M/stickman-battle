@@ -16,7 +16,7 @@
 //!   l'ensemble, ou sans identifiant Steam, est jeté. Chaque cas est compté. À un seul pair,
 //!   c'est exactement le filtre du duel de la spec 003.
 //!
-//! La carte de partie d'un groupe (module `card`) s'ajoute devant les messages de la poignée de
+//! La carte de partie d'un groupe ou d'un duel (module `card`) s'ajoute devant les messages de la poignée de
 //! main, et seulement si `require_card` est appelé.
 //!
 //! Ce module ne protège pas GGRS de lui-même : un message `Input` bien formé peut toujours faire
@@ -65,8 +65,7 @@ pub struct TransportStats {
     /// reports a receive error.
     pub receive_failed: u64,
     /// Packets from a peer in another match, or left from a previous one (`transport::card`):
-    /// dropped. Always 0 without a
-    /// card, so in a duel.
+    /// dropped. Always 0 without a card.
     pub other_match: u64,
 }
 

@@ -17,7 +17,7 @@
 //! - **L'autre bout l'apprend aussi** : `FAREWELLS` cartes seules lui partent, une seule fois
 //!   par pair (donc jamais de va-et-vient). Si elles se perdent toutes, il lui reste l'échéance
 //!   de la poignée de main (`GROUP_SYNC_TIMEOUT`). Un duel n'a pas d'échéance : il reste en
-//!   synchronisation jusqu'à ce que le joueur ferme.
+//!   synchronisation, sans explication, jusqu'à ce que son adversaire relance.
 //!
 //! - **Un pair resté dans la partie d'avant** renvoie ses entrées jusqu'à 60 s à qui relance le
 //!   jeu. GGRS les prendrait pour celles de la nouvelle partie, et paniquerait sur leur grand
@@ -28,7 +28,8 @@
 //! La carte commence par `MAGIC`, qu'aucun message de GGRS ne peut porter (le numéro de variante
 //! y serait hors limites) : une version du jeu d'avant la carte la jette comme illisible.
 //! `PROTOCOL` en est le dernier octet : à augmenter quand le format des messages ou les réglages
-//! d'un groupe (`SessionSettings::group`) changent sans que `SIM_VERSION` change.
+//! d'un groupe ou d'un duel (`SessionSettings::group`, `SessionSettings::default`) changent sans
+//! que `SIM_VERSION` change.
 //!
 //! La graine d'un groupe Steam est une empreinte des identifiants : elle sert à comparer, et
 //! n'apparaît ni dans `MatchDifference`, ni dans un `Debug`.
@@ -37,14 +38,14 @@ use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 
-use ggrs::Message;
+use ggrs::{Message, NonBlockingSocket};
 
 use super::wire::{decode, encode};
 use crate::PeerId;
 
 const MAGIC: [u8; 7] = *b"SB-ROOM";
 
-/// Version of what a group exchanges beside the rules: message format and session settings.
+/// Version of what a group or a duel exchanges beside the rules: message format and session settings.
 pub const PROTOCOL: u8 = 1;
 
 /// Length of a card on the wire: magic, protocol, game, rules, players, seed.
@@ -73,6 +74,12 @@ impl fmt::Debug for MatchCard {
             .field("players", &self.players)
             .finish_non_exhaustive()
     }
+}
+
+/// A socket that plays only with peers of its match: what a duel and a group give to a session.
+pub trait CardSocket: NonBlockingSocket<PeerId> + 'static {
+    /// Requires `card` of every peer. Give what it returns to `Session::watch_match`.
+    fn require_card(&mut self, card: MatchCard) -> MatchCheck;
 }
 
 /// The first thing that differs between this machine and another, in the order to fix them.

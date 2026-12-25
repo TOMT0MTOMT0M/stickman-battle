@@ -298,9 +298,9 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         self.status.clone()
     }
 
-    /// La partie s'est arrêtée sur une erreur sans avoir joué un seul pas (critère 58) : autre
-    /// version, autre partie, échéance de la poignée de main, ou panique pendant celle-ci. Le texte
-    /// est celui de `failure`.
+    /// La partie s'est arrêtée sur une erreur sans qu'aucun pas ait été demandé au jeu (spec 003,
+    /// critère 58) : autre version, autre partie, échéance de la poignée de main, ou panique pendant
+    /// celle-ci. Le texte est celui de `failure`.
     pub fn refused(&self) -> bool {
         !self.started && matches!(self.status, OnlineStatus::Failed(_))
     }
@@ -388,7 +388,12 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                 continue;
             }
             // Avant l'entrée et l'appel : un premier pas qui échoue est une erreur en cours de jeu.
-            self.started = true;
+            // `Interrupted` ne suffit pas : dans un groupe, un joueur déjà synchronisé peut se taire
+            // alors qu'un autre manque encore, et aucun pas n'est possible.
+            if !self.started {
+                self.started =
+                    self.guarded(|session| session.sync_progress().missing.is_empty())?;
+            }
             let fresh = self.read(&mut next_input)?;
             let input = match self.held_back.take() {
                 Some(old) => merge(old, fresh),
@@ -2521,5 +2526,60 @@ mod tests {
             Some(format!("Erreur de la partie en ligne : {expected}").as_str())
         );
         assert!(online.refused(), "no step was ever played");
+    }
+
+    /// J1 et J2 se synchronisent, J3 n'est pas lancé, J2 ferme : la session dit `Interrupted`
+    /// pendant la poignée de main, sans qu'aucun pas soit possible. L'échéance reste un refus.
+    #[test]
+    fn a_peer_leaving_during_the_handshake_does_not_start_the_game() {
+        use sb_net::transport::mesh::MemoryMesh;
+        use sb_net::{GROUP_SYNC_TIMEOUT, Session, SessionClock, SessionSettings};
+        use sb_sim::{ArenaId, Sandbox};
+
+        let ids = [PeerId(1), PeerId(2), PeerId(3)];
+        let (mesh, sockets) = MemoryMesh::new(&ids, LinkSettings::default(), 9).unwrap();
+        let clock = SessionClock::manual();
+        let mut loops: Vec<OnlineLoop<Sandbox>> = sockets
+            .into_iter()
+            .take(2)
+            .enumerate()
+            .map(|(slot, socket)| {
+                let peers: Vec<(usize, PeerId)> =
+                    (0..3).filter(|&s| s != slot).map(|s| (s, ids[s])).collect();
+                let settings = SessionSettings {
+                    disconnect_notify_delay: Duration::from_millis(100),
+                    ..SessionSettings::group()
+                };
+                let game = Sandbox::new(3, 7, ArenaId::TestArena);
+                let mut session = Session::new(game, 3, slot, &peers, socket, settings).unwrap();
+                session.set_clock(clock.clone());
+                OnlineLoop::new(session)
+            })
+            .collect();
+        let start = Instant::now();
+        let frame = |loops: &mut [OnlineLoop<Sandbox>]| {
+            for online in loops {
+                online.run_frame(STEP, StepInput::default).unwrap();
+            }
+            mesh.next_tour();
+            std::thread::sleep(Duration::from_millis(1));
+            assert!(start.elapsed() < DEADLINE);
+        };
+        while loops[0].group_view().unwrap().sync.missing != [2] {
+            frame(&mut loops);
+        }
+        loops.truncate(1);
+        while !matches!(loops[0].status(), OnlineStatus::Interrupted { slot: 1, .. }) {
+            frame(&mut loops);
+        }
+        for _ in 0..10 {
+            frame(&mut loops);
+        }
+        assert!(!loops[0].refused(), "still waiting");
+        clock.advance(GROUP_SYNC_TIMEOUT + Duration::from_secs(1));
+        frame(&mut loops);
+        assert!(matches!(loops[0].status(), OnlineStatus::Failed(_)));
+        assert_eq!(loops[0].game().unwrap().step(), 0);
+        assert!(loops[0].refused(), "no step was ever asked");
     }
 }

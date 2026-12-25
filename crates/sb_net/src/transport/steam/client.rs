@@ -43,7 +43,7 @@ use super::{
     socket_peers,
 };
 use crate::PeerId;
-use crate::transport::card::{FAREWELLS, MatchCard, MatchCheck};
+use crate::transport::card::{CardSocket, FAREWELLS, MatchCard, MatchCheck};
 use crate::transport::pairing::RoomPairing;
 use crate::transport::wire::{MAX_PACKETS_PER_RECEIVE, PeerSet, TransportStats};
 
@@ -233,6 +233,12 @@ impl SteamPeerSocket {
     }
 }
 
+impl CardSocket for SteamPeerSocket {
+    fn require_card(&mut self, card: MatchCard) -> MatchCheck {
+        SteamPeerSocket::require_card(self, card)
+    }
+}
+
 impl NonBlockingSocket<PeerId> for SteamPeerSocket {
     fn send_to(&mut self, msg: &Message, addr: &PeerId) {
         // `outgoing` est toujours appelé : c'est lui qui compte un pair inconnu. Il ne rend des
@@ -266,7 +272,7 @@ impl NonBlockingSocket<PeerId> for SteamPeerSocket {
         let (refused, farewell) = self.link.take_farewells();
         for rank in refused {
             for _ in 0..FAREWELLS {
-                // Une erreur vaut un paquet perdu : l'autre bout a son échéance.
+                // Une erreur vaut un paquet perdu (module `card`).
                 let _ = self.messages.send_message_to_user(
                     self.identities[rank].clone(),
                     SEND_FLAGS,

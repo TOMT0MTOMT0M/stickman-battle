@@ -10,7 +10,7 @@
 
 use std::net::SocketAddr;
 
-use sb_net::transport::card::MatchCard;
+use sb_net::transport::card::{CardSocket, MatchCard};
 use sb_net::transport::udp::UdpPeerSocket;
 use sb_net::{DuelSession, DuelSettings, PeerId};
 use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header};
@@ -51,6 +51,29 @@ pub fn match_card(header: &Header) -> MatchCard {
         players: header.players,
         seed: header.seed,
     }
+}
+
+/// La session d'un duel sur `socket`, UDP ou Steam : elle ne joue qu'avec une machine qui a la même
+/// `card`, et s'arrête sur `NetError::OtherMatch` devant une autre (critère 58).
+pub fn card_session(
+    game: Game,
+    local_slot: usize,
+    peer: (usize, PeerId),
+    mut socket: impl CardSocket,
+    card: MatchCard,
+) -> Result<DuelSession<Game>, String> {
+    let check = socket.require_card(card);
+    let mut session = DuelSession::new(
+        game,
+        Sabre::PLAYERS,
+        local_slot,
+        &[peer],
+        socket,
+        duel_settings(),
+    )
+    .map_err(|error| format!("duel refusé : {error}"))?;
+    session.watch_match(check);
+    Ok(session)
 }
 
 /// Arguments d'un duel en UDP, lus et vérifiés.
@@ -139,17 +162,7 @@ fn launch_udp_with(
     socket
         .add_peer(peer, args.peer)
         .map_err(|error| format!("adresse de l'adversaire refusée : {error}"))?;
-    let check = socket.require_card(card(&header));
-    let mut session = DuelSession::new(
-        game,
-        Sabre::PLAYERS,
-        args.slot,
-        &[(remote_slot, peer)],
-        socket,
-        duel_settings(),
-    )
-    .map_err(|error| format!("duel refusé : {error}"))?;
-    session.watch_match(check);
+    let session = card_session(game, args.slot, (remote_slot, peer), socket, card(&header))?;
     // L'enregistrement part avec la session, au pas 0 : il reçoit les pas confirmés dès le pas 1
     // (tâche 13), même celui d'avant une panique ou une erreur.
     let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;

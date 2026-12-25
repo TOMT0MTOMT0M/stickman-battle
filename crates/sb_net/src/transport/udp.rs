@@ -40,7 +40,7 @@ use std::net::{SocketAddr, UdpSocket};
 
 use ggrs::{Message, NonBlockingSocket};
 
-use super::card::{CardGate, FAREWELLS, Incoming, MatchCard, MatchCheck};
+use super::card::{CardGate, CardSocket, FAREWELLS, Incoming, MatchCard, MatchCheck};
 use super::wire::TransportStats;
 pub use super::wire::{MAX_PACKET, MAX_PACKETS_PER_RECEIVE};
 use crate::PeerId;
@@ -143,6 +143,12 @@ fn same_endpoint(a: SocketAddr, b: SocketAddr) -> bool {
     (a.ip(), a.port()) == (b.ip(), b.port())
 }
 
+impl CardSocket for UdpPeerSocket {
+    fn require_card(&mut self, card: MatchCard) -> MatchCheck {
+        UdpPeerSocket::require_card(self, card)
+    }
+}
+
 impl NonBlockingSocket<PeerId> for UdpPeerSocket {
     fn send_to(&mut self, msg: &Message, addr: &PeerId) {
         let Some(address) = self.address_of(*addr) else {
@@ -192,7 +198,7 @@ impl NonBlockingSocket<PeerId> for UdpPeerSocket {
                     self.stats.other_match += 1;
                     let farewell = self.gate.farewell();
                     for _ in 0..FAREWELLS {
-                        // Une erreur vaut un paquet perdu : l'autre bout a son échéance.
+                        // Une erreur vaut un paquet perdu (module `card`).
                         let _ = self.socket.send_to(&farewell, source);
                     }
                 }

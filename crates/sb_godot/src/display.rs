@@ -423,8 +423,8 @@ impl SimDisplay {
         GString::from(name)
     }
 
-    /// Vrai si la partie en ligne s'est arrêtée sur une erreur sans avoir joué un seul pas, en duel
-    /// comme en groupe : version ou partie différente, échéance de synchronisation, panique pendant
+    /// Vrai si la partie en ligne s'est arrêtée sur une erreur sans qu'aucun pas ait été demandé au
+    /// jeu, en duel comme en groupe : version ou partie différente, échéance de synchronisation, panique pendant
     /// la synchronisation (spec 003, critère 58). `online_status` dit alors `failed`, et
     /// `failure_message` le texte. Faux hors ligne, pendant la synchronisation, en jeu, et après
     /// toute fin d'une partie commencée (déconnexion, désynchronisation, erreur en jeu).
