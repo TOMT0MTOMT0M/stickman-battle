@@ -248,16 +248,26 @@ extends Node
 func _ready() -> void:
 	await get_tree().create_timer(2.0).timeout
 	print("DRIVE start ", _screen())
-	for code in [KEY_ENTER, KEY_ENTER, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_ENTER]:
-		for down in [true, false]:
-			var event := InputEventKey.new()
-			event.keycode = code
-			event.physical_keycode = code
-			event.pressed = down
-			Input.parse_input_event(event)
-		await get_tree().create_timer(1.0).timeout
-		print("DRIVE ", OS.get_keycode_string(code), " ", _screen())
+	await _press(KEY_ENTER)
+	await _press(KEY_ENTER)
+	# Down to the button by its name: its place in the list may change with the menus.
+	for i in 20:
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus and focus.name == &"DuelSteam":
+			break
+		await _press(KEY_DOWN)
+	await _press(KEY_ENTER)
 	get_tree().quit()
+
+func _press(code: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		Input.parse_input_event(event)
+	await get_tree().create_timer(1.0).timeout
+	print("DRIVE ", OS.get_keycode_string(code), " ", _screen())
 
 func _screen() -> String:
 	var shown := []
