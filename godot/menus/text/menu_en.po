@@ -1,0 +1,642 @@
+# Catalogue des textes des menus en anglais (spec 008, critère 39). Mêmes clés que menu_fr.po.
+# Toutes les entrées sont "PROVISOIRE" : elles attendent la validation de Hugo et une relecture
+# humaine (réponse 60 ; série 2, n° 40).
+msgid ""
+msgstr ""
+"Project-Id-Version: Stickman Battle menus\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#. PROVISOIRE
+msgid "LAUNCH_TITLE"
+msgstr "LAUNCH"
+
+#. PROVISOIRE
+msgid "LAUNCH_SUBTITLE"
+msgstr "Temporary dev screen. The final game will be online only."
+
+#. PROVISOIRE
+msgid "LAUNCH_SANDBOX"
+msgstr "SANDBOX   (DEV TOOL)"
+
+#. PROVISOIRE
+msgid "LAUNCH_SABRE"
+msgstr "LOCAL SABRE   (DEV TOOL)"
+
+#. PROVISOIRE
+msgid "LAUNCH_LAST_STAND"
+msgstr "LOCAL LAST STAND   (DEV TOOL)"
+
+#. PROVISOIRE
+msgid "LAUNCH_DUEL_STEAM"
+msgstr "STEAM DUEL"
+
+#. PROVISOIRE
+msgid "LAUNCH_ROOM_UDP"
+msgstr "LOCAL UDP ROOM"
+
+#. PROVISOIRE
+msgid "LAUNCH_ROOM_STEAM"
+msgstr "STEAM ROOM"
+
+#. PROVISOIRE
+msgid "LAUNCH_BACK"
+msgstr "BACK"
+
+#. PROVISOIRE
+msgid "GAME_NAME"
+msgstr "SKILLSTICK"
+
+#. PROVISOIRE
+msgid "TITLE_PRESS_ANY_KEY"
+msgstr "PRESS ANY KEY"
+
+#. PROVISOIRE
+msgid "MAIN_ONLINE"
+msgstr "PLAY ONLINE"
+
+#. PROVISOIRE
+msgid "MAIN_SOLO"
+msgstr "SOLO"
+
+#. PROVISOIRE
+msgid "MAIN_PROFILE"
+msgstr "PROFILE"
+
+#. PROVISOIRE
+msgid "MAIN_PASS"
+msgstr "PASS"
+
+#. PROVISOIRE
+msgid "MAIN_OPTIONS"
+msgstr "OPTIONS"
+
+#. PROVISOIRE
+msgid "MAIN_CARD_NAME"
+msgstr "PLAYER"
+
+#. PROVISOIRE
+msgid "COMING_SOON_TITLE"
+msgstr "COMING SOON"
+
+#. PROVISOIRE
+msgid "COMING_SOON_TEXT"
+msgstr "This section isn't ready yet."
+
+#. PROVISOIRE
+msgid "COMING_SOON_BACK"
+msgstr "BACK"
+
+#. PROVISOIRE
+msgid "FORM_LAUNCH"
+msgstr "LAUNCH"
+
+#. PROVISOIRE
+msgid "FORM_BACK"
+msgstr "BACK"
+
+#. PROVISOIRE
+msgid "STEAM_SHOW_ID"
+msgstr "SHOW MY STEAM ID"
+
+#. PROVISOIRE
+msgid "STEAM_COPY_ID"
+msgstr "COPY MY STEAM ID"
+
+#. PROVISOIRE
+msgid "STEAM_OWN_ID"
+msgstr "Your Steam ID: %s"
+
+#. PROVISOIRE
+msgid "STEAM_COPIED"
+msgstr "ID copied to the clipboard."
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_TITLE"
+msgstr "STEAM DUEL"
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_SUBTITLE"
+msgstr "Temporary. Give your ID to the other player, type theirs, then launch."
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_PEER_LABEL"
+msgstr "Your opponent's Steam ID"
+
+#. PROVISOIRE
+msgid "DUEL_STEAM_PEER_HINT"
+msgstr "the other player's ID"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_TITLE"
+msgstr "STEAM ROOM"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_SUBTITLE"
+msgstr "Temporary. The same list on every machine, with your own ID in it."
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_IDS_LABEL"
+msgstr "Steam IDs of all players, separated by commas"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_IDS_HINT"
+msgstr "id,id,id"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_TITLE"
+msgstr "LOCAL UDP ROOM"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_SUBTITLE"
+msgstr "Temporary. This PC only (loopback), one copy of the game per player."
+
+#. PROVISOIRE
+msgid "ROOM_UDP_SLOT_LABEL"
+msgstr "Your slot (0 for the first player)"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_SLOT_HINT"
+msgstr "0"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_LOCAL_LABEL"
+msgstr "Your address (ip:port)"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_LOCAL_HINT"
+msgstr "127.0.0.1:47200"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_PEERS_LABEL"
+msgstr "Addresses of all players, in slot order, separated by commas"
+
+#. PROVISOIRE
+msgid "ROOM_UDP_PEERS_HINT"
+msgstr "127.0.0.1:47200,127.0.0.1:47201"
+
+#. PROVISOIRE
+msgid "IN_GAME_TITLE"
+msgstr "MATCH MENU"
+
+#. PROVISOIRE
+msgid "IN_GAME_RUNNING"
+msgstr "The match goes on while this menu is open."
+
+#. PROVISOIRE
+msgid "IN_GAME_PAUSED"
+msgstr "The match is paused."
+
+#. PROVISOIRE
+msgid "QUIT_CONFIRM_TITLE"
+msgstr "LEAVE THE MATCH?"
+
+#. PROVISOIRE
+msgid "QUIT_CONFIRM_TEXT"
+msgstr "You leave the match right away."
+
+#. PROVISOIRE
+msgid "QUIT_CONFIRM_STAY"
+msgstr "NO, STAY"
+
+#. PROVISOIRE
+msgid "QUIT_CONFIRM_LEAVE"
+msgstr "YES, LEAVE"
+
+#. PROVISOIRE
+msgid "QUIT_GAME_TITLE"
+msgstr "QUIT THE GAME?"
+
+#. PROVISOIRE
+msgid "QUIT_GAME_TEXT"
+msgstr "Are you sure you want to go?"
+
+#. PROVISOIRE
+msgid "IN_GAME_RESUME"
+msgstr "RESUME"
+
+#. PROVISOIRE
+msgid "IN_GAME_LEAVE"
+msgstr "LEAVE THE MATCH"
+
+#. PROVISOIRE
+msgid "HELP_CONFIRM"
+msgstr "CONFIRM"
+
+#. PROVISOIRE
+msgid "HELP_BACK"
+msgstr "BACK"
+
+#. PROVISOIRE
+msgid "HELP_CHOOSE"
+msgstr "CHOOSE"
+
+#. PROVISOIRE
+msgid "HELP_CHANGE"
+msgstr "CHANGE"
+
+#. PROVISOIRE
+msgid "HELP_FIELD"
+msgstr "FIELD"
+
+#. PROVISOIRE
+msgid "HELP_NEXT"
+msgstr "NEXT"
+
+#. PROVISOIRE
+msgid "HELP_PASTE"
+msgstr "PASTE"
+
+#. PROVISOIRE
+msgid "HELP_KEY_ENTER"
+msgstr "Enter"
+
+#. PROVISOIRE
+msgid "HELP_KEY_ESCAPE"
+msgstr "Esc"
+
+#. PROVISOIRE
+msgid "HELP_KEY_UP_DOWN"
+msgstr "Up/Down"
+
+#. PROVISOIRE
+msgid "HELP_KEY_LEFT_RIGHT"
+msgstr "Left/Right"
+
+#. PROVISOIRE
+msgid "HELP_KEY_PASTE"
+msgstr "Ctrl+V"
+
+#. PROVISOIRE
+msgid "HELP_PAD_A"
+msgstr "A"
+
+#. PROVISOIRE
+msgid "HELP_PAD_B"
+msgstr "B"
+
+#. PROVISOIRE
+msgid "HELP_PAD_DPAD"
+msgstr "D-pad"
+
+#. PROVISOIRE
+msgid "GAME_OVER_TEXT"
+msgstr "MATCH OVER"
+
+#. PROVISOIRE
+msgid "GAME_OVER_STOPPED_TEXT"
+msgstr "THE MATCH HAS STOPPED"
+
+#. PROVISOIRE
+msgid "GAME_OVER_BACK"
+msgstr "BACK TO MENU"
+
+#. PROVISOIRE
+msgid "OPT_SOUND"
+msgstr "SOUND"
+
+#. PROVISOIRE
+msgid "OPT_IMAGE"
+msgstr "VIDEO"
+
+#. PROVISOIRE
+msgid "OPT_RESET"
+msgstr "RESET"
+
+#. PROVISOIRE
+msgid "OPT_RESET_DONE"
+msgstr "Settings are back to their defaults."
+
+#. PROVISOIRE
+msgid "OPT_SUB"
+msgstr "Everything applies right away."
+
+#. PROVISOIRE
+msgid "OPT_SOUND_SUB"
+msgstr "At 0%, the sound is off."
+
+#. PROVISOIRE
+msgid "OPT_IMAGE_SUB"
+msgstr "Window size can be set outside full screen. The simulation stays at 60 steps per second."
+
+#. PROVISOIRE
+msgid "OPT_VOLUME_MASTER"
+msgstr "MASTER VOLUME"
+
+#. PROVISOIRE
+msgid "OPT_VOLUME_MUSIC"
+msgstr "MUSIC"
+
+#. PROVISOIRE
+msgid "OPT_VOLUME_EFFECTS"
+msgstr "EFFECTS"
+
+#. PROVISOIRE
+msgid "OPT_VOLUME_ANNOUNCER"
+msgstr "ANNOUNCER"
+
+#. PROVISOIRE
+msgid "OPT_FULLSCREEN"
+msgstr "FULL SCREEN"
+
+#. PROVISOIRE
+msgid "OPT_RESOLUTION"
+msgstr "RESOLUTION"
+
+#. PROVISOIRE
+msgid "OPT_VSYNC"
+msgstr "VERTICAL SYNC"
+
+#. PROVISOIRE
+msgid "OPT_FPS_LIMIT"
+msgstr "FPS LIMIT"
+
+#. PROVISOIRE
+msgid "OPT_SHOW_FPS"
+msgstr "SHOW FPS"
+
+#. PROVISOIRE
+msgid "OPT_SHOW_PING"
+msgstr "SHOW PING"
+
+#. PROVISOIRE
+msgid "OPT_ON"
+msgstr "ON"
+
+#. PROVISOIRE
+msgid "OPT_OFF"
+msgstr "OFF"
+
+#. PROVISOIRE
+msgid "OPT_FPS_NONE"
+msgstr "NO LIMIT"
+
+#. PROVISOIRE
+msgid "BIND_NONE"
+msgstr "NONE"
+
+#. PROVISOIRE
+msgid "BIND_UNKNOWN"
+msgstr "KEY %d"
+
+#. PROVISOIRE
+msgid "BIND_SPACE"
+msgstr "SPACE"
+
+#. PROVISOIRE
+msgid "BIND_SHIFT"
+msgstr "SHIFT"
+
+#. PROVISOIRE
+msgid "BIND_CTRL"
+msgstr "CTRL"
+
+#. PROVISOIRE
+msgid "BIND_ENTER"
+msgstr "ENTER"
+
+#. PROVISOIRE
+msgid "BIND_ESCAPE"
+msgstr "ESC"
+
+#. PROVISOIRE
+msgid "BIND_BACKSPACE"
+msgstr "BACKSPACE"
+
+#. PROVISOIRE
+msgid "BIND_DELETE"
+msgstr "DELETE"
+
+#. PROVISOIRE
+msgid "BIND_INSERT"
+msgstr "INSERT"
+
+#. PROVISOIRE
+msgid "BIND_HOME"
+msgstr "HOME"
+
+#. PROVISOIRE
+msgid "BIND_END"
+msgstr "END"
+
+#. PROVISOIRE
+msgid "BIND_PAGE_UP"
+msgstr "PAGE UP"
+
+#. PROVISOIRE
+msgid "BIND_PAGE_DOWN"
+msgstr "PAGE DOWN"
+
+#. PROVISOIRE
+msgid "BIND_PAUSE_KEY"
+msgstr "PAUSE"
+
+#. PROVISOIRE
+msgid "BIND_MENU_KEY"
+msgstr "CONTEXT MENU"
+
+#. PROVISOIRE
+msgid "BIND_UP"
+msgstr "UP ARROW"
+
+#. PROVISOIRE
+msgid "BIND_DOWN"
+msgstr "DOWN ARROW"
+
+#. PROVISOIRE
+msgid "BIND_LEFT"
+msgstr "LEFT ARROW"
+
+#. PROVISOIRE
+msgid "BIND_RIGHT"
+msgstr "RIGHT ARROW"
+
+#. PROVISOIRE
+msgid "BIND_NUMPAD"
+msgstr "NUMPAD %s"
+
+#. PROVISOIRE
+msgid "BIND_CLICK_LEFT"
+msgstr "LEFT CLICK"
+
+#. PROVISOIRE
+msgid "BIND_CLICK_RIGHT"
+msgstr "RIGHT CLICK"
+
+#. PROVISOIRE
+msgid "BIND_CLICK_MIDDLE"
+msgstr "MIDDLE CLICK"
+
+#. PROVISOIRE
+msgid "BIND_MOUSE"
+msgstr "MOUSE %s"
+
+#. PROVISOIRE
+msgid "BIND_PS_CROSS"
+msgstr "CROSS"
+
+#. PROVISOIRE
+msgid "BIND_PS_CIRCLE"
+msgstr "CIRCLE"
+
+#. PROVISOIRE
+msgid "BIND_PS_SQUARE"
+msgstr "SQUARE"
+
+#. PROVISOIRE
+msgid "BIND_PS_TRIANGLE"
+msgstr "TRIANGLE"
+
+#. PROVISOIRE
+msgid "BIND_PS_SHARE"
+msgstr "SHARE"
+
+#. PROVISOIRE
+msgid "BIND_PS_OPTIONS"
+msgstr "OPTIONS"
+
+#. PROVISOIRE
+msgid "BIND_PAD_VIEW"
+msgstr "VIEW"
+
+#. PROVISOIRE
+msgid "BIND_PAD_START"
+msgstr "START"
+
+#. PROVISOIRE
+msgid "BIND_PAD_TOUCHPAD"
+msgstr "TOUCHPAD"
+
+#. PROVISOIRE
+msgid "BIND_PAD_GUIDE"
+msgstr "GUIDE"
+
+#. PROVISOIRE
+msgid "BIND_PAD_PADDLE"
+msgstr "PADDLE %s"
+
+#. PROVISOIRE
+msgid "BIND_PAD_BUTTON"
+msgstr "BUTTON %s"
+
+#. PROVISOIRE
+msgid "OPT_CONTROLS"
+msgstr "CONTROLS"
+
+#. PROVISOIRE
+msgid "CTL_SUB_KEYBOARD"
+msgstr "Keyboard and mouse. Pick a line to change its key."
+
+#. PROVISOIRE
+msgid "CTL_SUB_GAMEPAD"
+msgstr "Gamepad. Pick a line to change its button."
+
+#. PROVISOIRE
+msgid "CTL_LEFT"
+msgstr "LEFT"
+
+#. PROVISOIRE
+msgid "CTL_RIGHT"
+msgstr "RIGHT"
+
+#. PROVISOIRE
+msgid "CTL_UP"
+msgstr "UP"
+
+#. PROVISOIRE
+msgid "CTL_DOWN"
+msgstr "DOWN"
+
+#. PROVISOIRE
+msgid "CTL_JUMP"
+msgstr "JUMP"
+
+#. PROVISOIRE
+msgid "CTL_ACTION"
+msgstr "ACTION"
+
+#. PROVISOIRE
+msgid "CTL_DASH"
+msgstr "DASH"
+
+#. PROVISOIRE
+msgid "CTL_PARRY"
+msgstr "PARRY"
+
+#. PROVISOIRE
+msgid "CTL_PAUSE"
+msgstr "PAUSE"
+
+#. PROVISOIRE
+msgid "CTL_RESET"
+msgstr "RESET EVERYTHING"
+
+#. PROVISOIRE
+msgid "CTL_RESET_DONE"
+msgstr "All keys are back to their defaults."
+
+#. PROVISOIRE
+msgid "CTL_PRESS_KEY"
+msgstr "PRESS A KEY"
+
+#. PROVISOIRE
+msgid "CTL_PRESS_BUTTON"
+msgstr "PRESS A BUTTON"
+
+#. PROVISOIRE
+msgid "CTL_WAIT"
+msgstr "New key for %s. To cancel: %s, or wait 5 seconds."
+
+#. PROVISOIRE
+msgid "CTL_WAIT_GAMEPAD"
+msgstr "New button for %s. To cancel: %s, or wait 5 seconds."
+
+#. PROVISOIRE
+msgid "CTL_WAIT_PAUSE"
+msgstr "New key for %s. Default key: %s. To cancel: wait 5 seconds."
+
+#. PROVISOIRE
+msgid "CTL_WAIT_PAUSE_GAMEPAD"
+msgstr "New button for %s. Default button: %s. To cancel: wait 5 seconds."
+
+#. PROVISOIRE
+msgid "CTL_SWAPPED"
+msgstr "%s now has %s, %s now has %s."
+
+#. PROVISOIRE
+msgid "CTL_HELD"
+msgstr "%s can't take %s: %s uses it, and %s stays reserved for the menu."
+
+#. PROVISOIRE
+msgid "CTL_REFUSED_WHEEL"
+msgstr "The wheel can't be a game key. Try another one."
+
+#. PROVISOIRE
+msgid "CTL_REFUSED_UNKNOWN"
+msgstr "You can't use this key. Try another one."
+
+#. PROVISOIRE
+msgid "CTL_REFUSED_RESERVED"
+msgstr "%s is reserved. Try another key."
+
+#. PROVISOIRE
+msgid "CTL_REFUSED_RESTART"
+msgstr "%s is kept for restarting. Try another key."
+
+#. PROVISOIRE
+msgid "CTL_MOVE"
+msgstr "MOVEMENT"
+
+#. PROVISOIRE
+msgid "CTL_MOVE_STICK"
+msgstr "LEFT STICK"
+
+#. PROVISOIRE
+msgid "CTL_MOVE_DPAD"
+msgstr "D-PAD"
+
+#. PROVISOIRE
+msgid "CTL_DEAD_ZONE"
+msgstr "STICK DEAD ZONE"

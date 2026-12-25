@@ -22,13 +22,18 @@ mod trig;
 
 pub use arena::{Arena, ArenaId};
 pub use course::text::{
-    CourseError, CourseErrorKind, CourseText, TextGate, TextPoint, TextRect, TextSpikes,
+    CourseError, CourseErrorKind, CourseText, MAX_GATES, TextGate, TextPoint, TextRect, TextSpikes,
     parse as parse_course, print as course_print,
 };
 pub use course::{Course, CourseId, Gate, Side, Spikes};
 pub use games::last_stand::{
     CHARGE_STEPS as LAST_STAND_CHARGE_STEPS, ContenderAction, ContenderView, LastStand, LedgeSide,
     PREPARATION_STEPS as LAST_STAND_PREPARATION_STEPS, PlatformView, RoundView, Strike,
+};
+pub use games::parkour::{
+    COUNTDOWN_STEPS as PARKOUR_COUNTDOWN_STEPS, MAX_RUN_STEPS, Parkour, ParkourSolo,
+    RESTART_STEPS as PARKOUR_RESTART_STEPS, RunStatus, RunView, SOLO_SEED as PARKOUR_SOLO_SEED,
+    SoloPhase, SoloTick,
 };
 pub use games::sabre::{FighterAction, FighterView, MatchPhase, MatchView, Sabre, WallsView};
 pub use geom::{Rect, Vec2};
@@ -75,6 +80,10 @@ pub const SIM_VERSION: u32 = 9;
 
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.
+///
+/// `bot_input` and `is_active` have default values (spec 013, choice 1), and a missing one is not
+/// an error: a type that wraps a game has to forward both, or the bot of that game never plays
+/// and its eliminated players are never seen.
 pub trait MiniGame: Clone {
     /// One simulation step. `inputs[slot]` ; panics if the length is not the player count.
     fn advance(&mut self, inputs: &[StepInput]);
@@ -83,4 +92,18 @@ pub trait MiniGame: Clone {
     fn checksum(&self) -> u64;
     /// `ranking()[slot]` = place, 1 is first, ties share a place. Empty until the game is over.
     fn ranking(&self) -> Vec<u8>;
+    /// The input a bot would play in `slot` at the next step, from the current state only: same
+    /// state, same input, and calling it changes nothing. The caller gives it to `advance` in
+    /// place of the input of the player who left; the game does not know which slots are bots.
+    /// By default, the empty input, whatever `slot` is.
+    fn bot_input(&self, _slot: usize) -> StepInput {
+        StepInput::default()
+    }
+    /// False once the inputs of `slot` change nothing any more, for ever: it never becomes true
+    /// again along one sequence of inputs. Inputs ignored only for a while leave it true. Under
+    /// rollback, a predicted state may answer false, then true once corrected: only keep the
+    /// answer of a confirmed state. By default, always true, whatever `slot` is.
+    fn is_active(&self, _slot: usize) -> bool {
+        true
+    }
 }

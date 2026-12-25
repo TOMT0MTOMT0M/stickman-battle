@@ -1,0 +1,560 @@
+extends SceneTree
+## Menu languages and the flag (spec 008, task 17, criterion 39; Hugo, answers 60 and 66, series 2,
+## 36 and 40): the three catalogues, the change at once (screens already in the stack included), the
+## saved choice, the detected language, the flag with keyboard, gamepad and mouse, and no text cut
+## or out of the window in the three languages at 1920 x 1080 and 1280 x 800.
+## The real `user://settings.cfg` is never read for a check nor written (`use_test_path`).
+## Run: godot --headless --path godot --script res://tests/menu_language_test.gd
+
+const MenuRootScene := preload("res://menus/menu_root.tscn")
+const MenuScreens := preload("res://menus/menu_screens.gd")
+const MenuScreen := preload("res://menus/menu_screen.gd")
+const MenuText := preload("res://menus/menu_text.gd")
+const MenuOptionRow := preload("res://menus/menu_option_row.gd")
+const MenuTheme := preload("res://menus/menu_theme.gd")
+const InputSource := preload("res://menus/input_source.gd")
+const Touches := preload("res://touches.gd")
+const TEST_PATH := "user://settings_language_test.cfg"
+const ENTRIES := ["Online", "Solo", "Profile", "Pass", "Options"]
+const SIZES := [Vector2i(1920, 1080), Vector2i(1280, 800)]
+const ZONE := Rect2(0, 0, 1920, 1080)
+const FAKE_SIM := "extends RefCounted\nfunc can_pause(): return true\n"
+
+var failures := 0
+var sections_done := 0
+var settings: Node
+var _mouse_pos := Vector2(5.0, 5.0)
+
+
+func _init() -> void:
+	await process_frame
+	settings = root.get_node_or_null("Reglages")
+	_check(settings != null, "the Reglages autoload is loaded")
+	if settings == null:
+		quit(1)
+		return
+	var real_exists := FileAccess.file_exists(settings.DEFAULT_PATH)
+	var real_time := FileAccess.get_modified_time(settings.DEFAULT_PATH) if real_exists else 0
+	_check(TranslationServer.get_locale() == "fr", "without a choice the game starts in French (%s)" % TranslationServer.get_locale())
+	settings.use_test_path(TEST_PATH)
+	DirAccess.remove_absolute(TEST_PATH)
+	root.size = SIZES[0]
+	await process_frame
+
+	_catalogues()
+	_detected_language()
+	_saved_choice()
+	await _changes_at_once()
+	await _flag_navigation()
+	await _flag_changes_the_language()
+	await _nothing_cut()
+
+	DirAccess.remove_absolute(TEST_PATH)
+	_check(FileAccess.file_exists(settings.DEFAULT_PATH) == real_exists
+			and (not real_exists or FileAccess.get_modified_time(settings.DEFAULT_PATH) == real_time),
+			"the real settings file was not touched")
+	_check(sections_done == 7, "every part of the test ran to its end (%d of 7)" % sections_done)
+	if failures == 0:
+		print("menu language ok")
+	quit(1 if failures > 0 else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		printerr("FAIL ", what)
+		failures += 1
+
+
+func _text(key: StringName, code: String) -> String:
+	return String(MenuText.catalogue(code).get_message(key))
+
+
+# --- the catalogues ---
+
+func _specifiers(text: String) -> Array:
+	var out: Array = []
+	for found in RegEx.create_from_string("%[-+0-9.]*[a-zA-Z%]").search_all(text):
+		out.append(found.get_string())
+	return out
+
+
+func _catalogues() -> void:
+	var french := MenuText.keys("fr")
+	var font := ThemeDB.fallback_font
+	for code in MenuText.LANGUAGES:
+		_check(MenuText.keys(code) == french, "%s has the keys of the French catalogue" % code)
+		_check(MenuText.catalogue(code).locale == code, "%s says its language (%s)" % [code, MenuText.catalogue(code).locale])
+		for key in french:
+			if not MenuText.has_key(StringName(key), code):
+				continue
+			var text := _text(StringName(key), code)
+			_check(not text.strip_edges().is_empty(), "%s: %s is not empty" % [code, key])
+			# "100 %" is not a variable: only keys the code formats hold one.
+			var wanted := _specifiers(_text(StringName(key), "fr").replace(" %,", ","))
+			var got := _specifiers(text.replace(" %,", ","))
+			if key != "OPT_SOUND_SUB":
+				_check(got == wanted, "%s: %s holds %s, French holds %s" % [code, key, got, wanted])
+			for i in text.length():
+				var glyph := text.unicode_at(i)
+				_check(glyph == 10 or font.has_char(glyph), "%s: %s: no glyph for %s" % [code, key, text[i]])
+		for i in MenuText.NAMES[code].length():
+			_check(font.has_char(MenuText.NAMES[code].unicode_at(i)), "%s: the name has every glyph" % code)
+	# Nothing is validated by Hugo yet: every translated text is marked (series 2, 40).
+	for code in ["en", "es"]:
+		var marked := MenuText.provisional_keys(code)
+		marked.sort()
+		_check(marked == MenuText.keys(code), "%s: every text is marked PROVISOIRE (%d of %d)" % [code, marked.size(), french.size()])
+	sections_done += 1
+
+
+func _detected_language() -> void:
+	for pair in [["fr", "fr"], ["es", "es"], ["en", "en"], ["es_ES", "es"], ["en-GB", "en"], ["de", "en"], ["zh_CN", "en"], ["", "fr"]]:
+		_check(MenuText.language_for(pair[0], "") == pair[1],
+				"detected \"%s\" gives %s, got %s" % [pair[0], pair[1], MenuText.language_for(pair[0], "")])
+	_check(MenuText.language_for("de", "es") == "es" and MenuText.language_for("en", "fr") == "fr",
+			"the choice of the player wins over the detection")
+	_check(MenuText.language_for("es", "xx") == "es", "an unknown choice is no choice")
+	_check(MenuText.next_language("fr") == "en" and MenuText.next_language("en") == "es"
+			and MenuText.next_language("es") == "fr", "the flag order: French, English, Spanish, French")
+	sections_done += 1
+
+
+# --- the saved choice ---
+
+func _write(text: String) -> void:
+	var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+
+func _saved_choice() -> void:
+	settings.reset_values()
+	settings.save_file()
+	_check(not "language" in FileAccess.get_file_as_string(TEST_PATH), "no choice, nothing written")
+	settings.set_language("es")
+	_check(settings.language() == "es" and TranslationServer.get_locale() == "es", "a choice applies at once")
+	_check("language=\"es\"" in FileAccess.get_file_as_string(TEST_PATH), "the choice is saved")
+	TranslationServer.set_locale("fr")
+	settings.load_file()
+	_check(settings.language() == "es" and TranslationServer.get_locale() == "es", "load_file restores the choice and sets the locale")
+	_check(TranslationServer.translate(&"MAIN_ONLINE") == _text(&"MAIN_ONLINE", "es"), "that locale translates the keys to Spanish")
+	settings.set_language("de")
+	_check(settings.language() == "es", "an unknown code changes nothing")
+	settings.reset_all()
+	_check(settings.language() == "es", "RESET of the options keeps the language")
+	settings.reset_controls()
+	_check(settings.language() == "es", "resetting the keys keeps the language")
+	for bad in ["[game]\nlanguage=\"de\"\n", "[game]\nlanguage=3\n", "[game]\n", ""]:
+		_write(bad)
+		settings.load_file()
+		_check(settings.language() == "fr" and TranslationServer.get_locale() == "fr",
+				"%s: French (%s)" % [bad.c_escape(), settings.language()])
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.set_language("en")
+	settings.load_file()
+	_check(settings.language() == "en", "the choice survives a reload")
+	_language_and_other_values()
+	settings.reset_values()
+	DirAccess.remove_absolute(TEST_PATH)
+	sections_done += 1
+
+
+## The language and the other settings never cost each other anything.
+func _language_and_other_values() -> void:
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.reset_values()
+	var jump: String = settings.binding_of(Touches.KEYBOARD, &"jump")
+	var other := "key:%d" % KEY_F
+	_check(other != jump and settings.set_binding(Touches.KEYBOARD, &"jump", other)["ok"], "premise: jump takes another key")
+	settings.set_value(&"volume_music", 40)
+	settings.set_language("es")
+	settings.load_file()
+	_check(settings.language() == "es" and settings.get_value(&"volume_music") == 40
+			and settings.binding_of(Touches.KEYBOARD, &"jump") == other,
+			"after a language change and a reload, everything is kept (%s, %s, %s)" % [settings.language(),
+			settings.get_value(&"volume_music"), settings.binding_of(Touches.KEYBOARD, &"jump")])
+	var saved := FileAccess.get_file_as_string(TEST_PATH)
+	_check("language=\"es\"" in saved, "premise: the file holds the language")
+	_write(saved.replace("language=\"es\"", "language=\"de\""))
+	settings.load_file()
+	_check(settings.language() == "fr" and settings.get_value(&"volume_music") == 40
+			and settings.binding_of(Touches.KEYBOARD, &"jump") == other,
+			"an unknown language loses no other value (%s, %s, %s)" % [settings.language(),
+			settings.get_value(&"volume_music"), settings.binding_of(Touches.KEYBOARD, &"jump")])
+
+
+# --- the change at once ---
+
+func _open(ids: Array) -> Node:
+	var menu := MenuRootScene.instantiate()
+	root.add_child(menu)
+	await process_frame
+	for id in ids:
+		menu.push(id)
+		menu.finish_transitions()
+		await process_frame
+	return menu
+
+
+func _close(menu: Node) -> void:
+	root.remove_child(menu)
+	menu.free()
+	await process_frame
+
+
+func _screen(menu: Node, id: StringName) -> Control:
+	for child in menu.ui_root().get_children():
+		if child.get("screen_id") == id:
+			return child
+	return null
+
+
+func _shown(control: Control) -> String:
+	return control.atr(control.get("text"))
+
+
+func _bar_words(menu: Node) -> Array:
+	var out: Array = []
+	for pair in menu.ui_root().get_node("HelpBar").shown:
+		out.append(pair[1])
+	return out
+
+
+func _changes_at_once() -> void:
+	settings.reset_values()
+	var menu := await _open([&"main_menu", &"options", &"options_controls"])
+	var main := _screen(menu, &"main_menu")
+	var options := _screen(menu, &"options")
+	var controls := _screen(menu, &"options_controls")
+	for code in ["en", "es", "fr"]:
+		settings.set_language(code)
+		await process_frame
+		_check(_shown(main.get_node("List/Online")) == _text(&"MAIN_ONLINE", code), "%s: a screen deep in the stack" % code)
+		_check(_shown(main.get_node("Card/Row/Name")) == _text(&"MAIN_CARD_NAME", code), "%s: the card" % code)
+		_check(_shown(options.get_node("List/Sound")) == _text(&"OPT_SOUND", code), "%s: the screen below" % code)
+		_check(controls.rows[&"jump"].text == _text(&"CTL_JUMP", code), "%s: a row written by code" % code)
+		_check(controls.rows[&"reset"].text == _text(&"CTL_RESET", code), "%s: the reset row" % code)
+		_check(controls.get_node("Sub").text == _text(&"CTL_SUB_KEYBOARD", code), "%s: the subtitle written by code" % code)
+		_check(controls.rows[&"jump"].value_label == _text(&"BIND_SPACE", code), "%s: a computed key name (%s)" % [code, controls.rows[&"jump"].value_label])
+		_check(_bar_words(menu).has(_text(&"HELP_BACK", code)), "%s: the help bar (%s)" % [code, _bar_words(menu)])
+	await _close(menu)
+
+	menu = await _open([&"main_menu", &"options", &"options_image"])
+	var image := _screen(menu, &"options_image")
+	for code in ["es", "en"]:
+		settings.set_language(code)
+		await process_frame
+		_check(image.rows[&"vsync"].text == _text(&"OPT_VSYNC", code), "%s: an option row" % code)
+		_check(image.rows[&"vsync"].value_label == _text(&"OPT_ON", code), "%s: an option value" % code)
+		_check(image.rows[&"fps_limit"].value_label == _text(&"OPT_FPS_NONE", code), "%s: the no limit value" % code)
+	await _close(menu)
+
+	settings.reset_values()
+	menu = await _open([])
+	var fake := GDScript.new()
+	fake.source_code = FAKE_SIM
+	fake.reload()
+	menu.sim = fake.new()
+	menu.push(&"in_game")
+	menu.push(&"game_over", {"error": true})
+	menu.push(&"duel_steam")
+	menu.stack().top()._after_attempt({"steam_id": "76561190000000000"})
+	menu.push(&"title")
+	await process_frame
+	settings.set_language("es")
+	await process_frame
+	_check(_screen(menu, &"in_game").get_node("Sub").text == _text(&"IN_GAME_PAUSED", "es"), "the paused subtitle")
+	_check(_screen(menu, &"game_over").get_node("Card/Box/Text").text == _text(&"GAME_OVER_STOPPED_TEXT", "es"), "the stopped text")
+	var duel := _screen(menu, &"duel_steam")
+	_check(duel.get_node("Form/OwnId").text == _text(&"STEAM_OWN_ID", "es") % "76561190000000000", "the Steam identifier line")
+	_check(duel.get_node("Form/ShowId").text == _text(&"STEAM_COPY_ID", "es"), "the copy button")
+	menu.sim = null
+	await _close(menu)
+	settings.reset_values()
+	sections_done += 1
+
+
+# --- the flag ---
+
+func _send(event: InputEvent) -> void:
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _key(code: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = down
+		_send(e)
+	await process_frame
+
+
+func _pad(button: JoyButton) -> void:
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new()
+		e.button_index = button
+		e.pressed = down
+		_send(e)
+	await process_frame
+
+
+func _mouse_move(to: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.position = root.get_final_transform() * to
+	e.global_position = e.position
+	e.relative = (to - _mouse_pos) * root.get_final_transform().get_scale()
+	_mouse_pos = to
+	_send(e)
+	await process_frame
+
+
+func _click(to: Vector2) -> void:
+	await _mouse_move(to)
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.position = root.get_final_transform() * to
+		e.global_position = e.position
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		_send(e)
+	await process_frame
+
+
+func _focus() -> Control:
+	return root.gui_get_focus_owner()
+
+
+func _focus_name() -> String:
+	return "nothing" if _focus() == null else String(_focus().name)
+
+
+func _flag_navigation() -> void:
+	var menu := await _open([&"main_menu"])
+	var screen: Control = menu.stack().top()
+	var flag: Control = screen.get_node("Flag")
+	_check(_focus() == screen.get_node("List/Online"), "PLAY ONLINE keeps the initial focus")
+	_check(not flag.name_label.visible, "no language name while the flag is not selected")
+	var moves := {
+		"arrows": [func(): await _key(KEY_RIGHT), func(): await _key(KEY_LEFT), func(): await _key(KEY_DOWN), func(): await _key(KEY_UP)],
+		"zqsd": [func(): await _key(KEY_D), func(): await _key(KEY_A), func(): await _key(KEY_S), func(): await _key(KEY_W)],
+		"gamepad": [func(): await _pad(JOY_BUTTON_DPAD_RIGHT), func(): await _pad(JOY_BUTTON_DPAD_LEFT),
+				func(): await _pad(JOY_BUTTON_DPAD_DOWN), func(): await _pad(JOY_BUTTON_DPAD_UP)],
+	}
+	for kind in moves:
+		var right: Callable = moves[kind][0]
+		var left: Callable = moves[kind][1]
+		var down: Callable = moves[kind][2]
+		var up: Callable = moves[kind][3]
+		for name in ENTRIES:
+			var entry: Control = screen.get_node("List/" + name)
+			for back in [left, down]:
+				entry.grab_focus()
+				await right.call()
+				_check(_focus() == flag, "%s: right from %s reaches the flag (%s)" % [kind, name, _focus_name()])
+				_check(flag.name_label.visible and flag.name_label.text == "Français", "%s: the name shows" % kind)
+				await up.call()
+				await right.call()
+				_check(_focus() == flag, "%s: up and right stay on the flag" % kind)
+				await back.call()
+				_check(_focus() == entry, "%s: the way back returns to %s (%s)" % [kind, name, _focus_name()])
+		# The five entries still wrap, without the flag.
+		screen.get_node("List/Online").grab_focus()
+		await up.call()
+		_check(_focus() == screen.get_node("List/Options"), "%s: up from the first entry reaches the last" % kind)
+		await down.call()
+		_check(_focus() == screen.get_node("List/Online"), "%s: down from the last entry reaches the first" % kind)
+	# Tab goes through the flag, after the last entry.
+	screen.get_node("List/Options").grab_focus()
+	await _key(KEY_TAB)
+	_check(_focus() == flag, "Tab from the last entry reaches the flag (%s)" % _focus_name())
+	await _key(KEY_TAB)
+	_check(_focus() == screen.get_node("List/Online"), "Tab from the flag goes to the first entry (%s)" % _focus_name())
+	await _close(menu)
+	# Only the main menu has a flag (answer 66).
+	for id in MenuScreens.LIST:
+		var other: Control = load(MenuScreens.LIST[id]).instantiate()
+		_check((other.get_node_or_null("Flag") != null) == (id == &"main_menu"), "%s: flag only on the main menu" % id)
+		other.free()
+	sections_done += 1
+
+
+func _flag_changes_the_language() -> void:
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.reset_values()
+	var menu := await _open([&"main_menu"])
+	var screen: Control = menu.stack().top()
+	var flag: Control = screen.get_node("Flag")
+	var heard: Array = []
+	menu.sound_played.connect(func(sound): heard.append(sound))
+	screen.get_node("List/Solo").grab_focus()
+	await _key(KEY_RIGHT)
+	heard.clear()
+	await _key(KEY_ENTER)
+	_check(settings.language() == "en" and flag.name_label.text == "English", "Enter: English")
+	_check(_focus() == flag and menu.stack().depth() == 2, "the focus stays on the flag, no screen opens")
+	_check(heard == [&"confirm"], "the confirm sound, once (%s)" % [heard])
+	_check(_shown(screen.get_node("List/Solo")) == _text(&"MAIN_SOLO", "en"), "the entries are in English")
+	await _pad(JOY_BUTTON_A)
+	_check(settings.language() == "es" and flag.name_label.text == "Español", "A: Spanish")
+	_check("language=\"es\"" in FileAccess.get_file_as_string(TEST_PATH), "the flag saves the choice")
+	await _click(flag.get_global_rect().get_center())
+	_check(settings.language() == "fr" and flag.name_label.text == "Français", "a click: French again")
+	_check(_focus() == flag, "the click keeps the flag selected")
+	# The mouse selects it, as every control.
+	screen.get_node("List/Online").grab_focus()
+	await _mouse_move(Vector2(1400.0, 600.0))
+	await _mouse_move(flag.get_global_rect().get_center())
+	_check(_focus() == flag, "hovering selects the flag")
+	await _key(KEY_LEFT)
+	_check(_focus() == screen.get_node("List/Online"), "after a hover, left returns to the entry left")
+	await _close(menu)
+	settings.reset_values()
+	DirAccess.remove_absolute(TEST_PATH)
+	sections_done += 1
+
+
+# --- nothing cut, nothing out of the window ---
+
+## The rectangle of a control in the 1920 x 1080 interface.
+func _rect(menu: Node, control: Control) -> Rect2:
+	var rect := control.get_global_rect()
+	rect.position -= menu.ui_root().get_global_rect().position
+	return rect
+
+
+func _width(text: String, size: int, font: Font) -> float:
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+
+
+func _fits(menu: Node, node: Node, label: String) -> void:
+	if node is Control and node.is_visible_in_tree():
+		if node is Label or node is BaseButton or node is LineEdit or node is PanelContainer or node is HBoxContainer:
+			var rect := _rect(menu, node)
+			_check(ZONE.grow(0.5).encloses(rect), "%s: %s is out of the window (%s)" % [label, node.name, rect])
+		if node is Label and node.autowrap_mode != TextServer.AUTOWRAP_OFF:
+			var lines: int = node.get_line_count()
+			var shown: int = node.max_lines_visible if node.max_lines_visible > 0 else lines
+			_check(lines <= shown, "%s: %s is cut (%d lines of %d)" % [label, node.name, shown, lines])
+		if node is LineEdit:
+			var hint := _width(node.atr(node.placeholder_text), node.get_theme_font_size("font_size"), node.get_theme_font("font"))
+			_check(hint <= node.size.x - 2 * MenuTheme.MARGIN, "%s: the hint of %s is cut" % [label, node.name])
+		if node is MenuOptionRow:
+			_row_fits(node, label)
+		elif node is Button and not node.text.is_empty():
+			var wide := _width(node.atr(node.text), node.get_theme_font_size("font_size"), node.get_theme_font("font"))
+			_check(wide <= node.size.x - 2 * MenuTheme.MARGIN, "%s: the text of %s is cut" % [label, node.name])
+	for child in node.get_children():
+		_fits(menu, child, label)
+
+
+## A row draws its name on the left and its value on the right: they never meet, the value is whole.
+func _row_fits(row: Button, label: String) -> void:
+	var font := MenuTheme.bold_font()
+	var name_end := MenuTheme.MARGIN + MenuTheme.BAR_WIDTH + _width(row.text, row.get_theme_font_size("font_size"), font)
+	var value := _width(row.value_label, MenuOptionRow.VALUE_SIZE, font)
+	var value_left: float
+	var room: float
+	if row.kind == MenuOptionRow.KIND_SLIDER:
+		var track: Rect2 = row._track()
+		value_left = track.position.x
+		room = row.size.x - MenuOptionRow.MARGIN_RIGHT - track.end.x - 24.0
+	else:
+		room = MenuOptionRow.VALUE_WIDTH - 80.0
+		value_left = row.size.x - MenuOptionRow.MARGIN_RIGHT - MenuOptionRow.VALUE_WIDTH
+	_check(name_end <= value_left, "%s: the name of %s runs into its value (%d > %d)" % [label, row.name, name_end, value_left])
+	_check(value <= room, "%s: the value of %s is cut (%s: %d > %d)" % [label, row.name, row.value_label, value, room])
+
+
+## Every focusable control of the top screen selected in turn (the selected one is bigger).
+func _walk_fits(menu: Node, label: String) -> void:
+	var screen: Control = menu.stack().top()
+	for control in MenuScreen.focusables(screen):
+		control.grab_focus()
+		await process_frame
+		await process_frame
+		_fits(menu, menu.ui_root(), "%s, %s selected" % [label, control.name])
+
+
+func _bar_fits(menu: Node, label: String) -> void:
+	for device in [&"keyboard_mouse", &"gamepad"]:
+		var source: Node = menu.get_node("InputSource")
+		source.last = device
+		source.changed.emit(device)
+		await process_frame
+		await process_frame
+		_fits(menu, menu.ui_root(), "%s, %s bar" % [label, device])
+
+
+## The longest of the messages the code writes, in the current language.
+func _messages_fit(menu: Node, id: StringName, code: String, label: String) -> void:
+	var screen: Control = menu.stack().top()
+	var longest := func(keys: Array) -> String:
+		var out := ""
+		for key in keys:
+			var text := _text(key, code)
+			if text.length() > out.length():
+				out = text
+		return out
+	var lines: Array = []
+	if id == &"options_controls":
+		var action: String = longest.call([&"CTL_LEFT", &"CTL_RIGHT", &"CTL_UP", &"CTL_DOWN", &"CTL_JUMP",
+				&"CTL_ACTION", &"CTL_DASH", &"CTL_PARRY", &"CTL_PAUSE"])
+		var key_name: String = longest.call([&"BIND_BACKSPACE", &"BIND_LEFT", &"BIND_CLICK_LEFT", &"BIND_CLICK_RIGHT",
+				&"BIND_MENU_KEY", &"BIND_PAD_TOUCHPAD"])
+		for key in [&"CTL_WAIT", &"CTL_WAIT_PAUSE"]:
+			lines.append(_text(key, code) % [action, _text(&"BIND_ESCAPE", code)])
+		for key in [&"CTL_WAIT_GAMEPAD", &"CTL_WAIT_PAUSE_GAMEPAD"]:
+			lines.append(_text(key, code) % [action, _text(&"BIND_PS_OPTIONS", code)])
+		lines.append(_text(&"CTL_SWAPPED", code) % [action, key_name, action, key_name])
+		lines.append(_text(&"CTL_HELD", code) % [action, key_name, action, key_name])
+		for key in [&"CTL_REFUSED_RESERVED", &"CTL_REFUSED_RESTART"]:
+			lines.append(_text(key, code) % key_name)
+		for key in [&"CTL_REFUSED_WHEEL", &"CTL_REFUSED_UNKNOWN", &"CTL_RESET_DONE"]:
+			lines.append(_text(key, code))
+	elif id == &"options":
+		lines.append(_text(&"OPT_RESET_DONE", code))
+	elif id in [&"duel_steam", &"room_steam"]:
+		screen._after_attempt({"steam_id": "76561190000000000"})
+		lines.append(_text(&"STEAM_COPIED", code))
+	for line in lines:
+		screen._show_message(line)
+		await process_frame
+		await process_frame
+		_fits(menu, menu.ui_root(), "%s, message \"%s\"" % [label, line])
+
+
+func _nothing_cut() -> void:
+	for size in SIZES:
+		root.size = size
+		await process_frame
+		for code in MenuText.LANGUAGES:
+			settings.reset_values()
+			settings.set_language(code)
+			for id in MenuScreens.LIST:
+				var menu := await _open([])
+				if id != MenuScreens.ROOT:
+					menu.push(id, {"error": true} if id == &"game_over" else {})
+					menu.finish_transitions()
+				await process_frame
+				await process_frame
+				var label := "%s %s %dx%d" % [id, code, size.x, size.y]
+				_check(menu.stack().ids()[-1] == id, "%s opens" % label)
+				_fits(menu, menu.ui_root(), label)
+				await _walk_fits(menu, label)
+				await _bar_fits(menu, label)
+				await _messages_fit(menu, id, code, label)
+				if id == &"coming_soon":
+					for section in ["MAIN_SOLO", "MAIN_PROFILE", "MAIN_PASS"]:
+						menu.push(id, {"section": section})
+						menu.finish_transitions()
+						await process_frame
+						await process_frame
+						_fits(menu, menu.ui_root(), "%s %s" % [label, section])
+				await _close(menu)
+	root.size = SIZES[0]
+	settings.reset_values()
+	DirAccess.remove_absolute(TEST_PATH)
+	sections_done += 1

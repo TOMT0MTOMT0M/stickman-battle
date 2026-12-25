@@ -1454,10 +1454,18 @@ impl SimDisplay {
     }
 
     /// Flash blanc d'une image sur le joueur touché (critère 43) : vrai au pas où la touche est
-    /// reçue (`FighterView::hit_at`). Faux hors du Sabre.
+    /// reçue (`FighterView::hit_at`, ou `ContenderView::hit_at` au Last Stand, sauf recul de
+    /// parade). Faux hors des jeux à coups.
     #[func]
     fn player_hit_flash(&self, slot: i64) -> bool {
         let step = self.game().map_or(0, |g| g.step());
+        if let Some(last_stand) = self.host.last_stand() {
+            let contenders: Vec<_> = (0..last_stand.player_count())
+                .map(|i| last_stand.contender_view(i))
+                .collect();
+            return usize::try_from(slot)
+                .is_ok_and(|slot| last_stand_display::hit_flash(&contenders, slot, step));
+        }
         self.fighter_of(slot)
             .is_some_and(|f| sabre_display::hit_flash(&f, step))
     }

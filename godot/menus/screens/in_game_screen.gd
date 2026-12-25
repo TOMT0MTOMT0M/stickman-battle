@@ -5,6 +5,8 @@ extends "res://menus/menu_dev_screen.gd"
 ## game is the bridge's decision: offline it pauses, online it goes on (the stickman gets no more
 ## commands, its fall continues). "Ask for a pause" (private party, a vote) waits for the lobbies.
 
+var _paused := false
+
 @onready var _resume: Button = $List/Resume
 @onready var _options: Button = $List/Options
 @onready var _leave: Button = $List/Leave
@@ -15,11 +17,21 @@ func _ready() -> void:
 	$Veil.color = MenuTheme.VEIL
 	# The subtitle says which of the two it is.
 	var game_sim = menu.get("sim") if menu != null else null
-	if game_sim != null and game_sim.has_method("can_pause") and game_sim.can_pause():
-		$Sub.text = tr(&"IN_GAME_PAUSED")
+	_paused = game_sim != null and game_sim.has_method("can_pause") and game_sim.can_pause()
+	_write_sub()
 	_resume.pressed.connect(func(): menu.close_game_menu())
 	_options.pressed.connect(func(): menu.push(&"options"))
 	_leave.pressed.connect(func(): menu.push(&"quit_confirm"))
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_write_sub()
+
+
+func _write_sub() -> void:
+	if _paused:
+		$Sub.text = tr(&"IN_GAME_PAUSED")
 
 
 func initial_focus() -> Control:

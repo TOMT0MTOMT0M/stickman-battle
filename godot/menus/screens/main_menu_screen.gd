@@ -3,8 +3,11 @@ extends "res://menus/menu_screen.gd"
 ## (the theme gives the white and the left bar). Play online opens the provisional launch screen,
 ## the three others (solo, profile, pass) open "coming soon" with their name, options opens the options. The mouse over an entry selects it (MenuRoot
 ## gives it the focus): one look for mouse, keyboard and gamepad.
+## The language flag, top right, is not one of the entries (the list wraps without it): Right from
+## an entry goes to it, Left or Down goes back to the entry that was left.
 
 const MenuTheme := preload("res://menus/menu_theme.gd")
+const MenuStack := preload("res://menus/menu_stack.gd")
 
 ## Entry font sizes, in px. The row height is fixed (108 px in the scene), so the list does not
 ## jump when the selection moves.
@@ -22,6 +25,7 @@ const ENTRIES := {
 }
 
 @onready var _list: VBoxContainer = $List
+@onready var _flag: Button = $Flag
 
 
 func _ready() -> void:
@@ -46,8 +50,20 @@ func _ready() -> void:
 		button.focus_exited.connect(_size_of.bind(button, SIZE_OTHER))
 		var target: Array = ENTRIES[button.name]
 		button.pressed.connect(func(): menu.push(target[0], target[1]))
+		button.focus_neighbor_right = button.get_path_to(_flag)
+		button.focus_entered.connect(_return_to.bind(button))
 	$Card/Row/Name.add_theme_font_override("font", bold)
 	$Card/Row/Name.add_theme_font_size_override("font_size", SIZE_NAME)
+	_flag.add_to_group(MenuStack.OUTSIDE_LIST)
+	_flag.focus_neighbor_top = NodePath(".")
+	_flag.focus_neighbor_right = NodePath(".")
+	_return_to($List/Online)
+
+
+## Where the flag sends the focus back.
+func _return_to(entry: Button) -> void:
+	_flag.focus_neighbor_left = _flag.get_path_to(entry)
+	_flag.focus_neighbor_bottom = _flag.get_path_to(entry)
 
 
 func initial_focus() -> Control:

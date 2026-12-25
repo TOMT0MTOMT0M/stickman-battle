@@ -25,7 +25,8 @@ const MAX_ID: i32 = 255;
 const MAX_COORDINATE: i32 = 100_000;
 const MAX_SOLIDS: usize = 1000;
 const MAX_SPIKES: usize = 1000;
-const MAX_GATES: usize = 5;
+/// Gates of a course, and size of the split times of a run (ADR 0023, point 1).
+pub const MAX_GATES: usize = 5;
 const MAX_DIGITS: usize = 6;
 
 /// A parsed course. Every coordinate is in units. Built by `parse`, which sorts `solids` and
