@@ -21,9 +21,10 @@ use super::{
     PARRY_STEPS, PX, PlatformView,
 };
 use crate::STEPS_PER_SECOND;
+use crate::collision::CORNER_TOLERANCE;
 use crate::geom::{Rect, Vec2};
 use crate::input::{Button, Direction, Horizontal, StepInput, Vertical};
-use crate::math::approach;
+use crate::math::{approach, integrate_axis};
 use crate::movement::{
     AIR_ACCEL, APEX_GRAVITY, APEX_STEPS, COYOTE_STEPS, DOUBLE_JUMP_SPEED, GRAVITY, RUN_SPEED,
 };
@@ -240,17 +241,22 @@ fn braking_distance(speed: i32) -> i64 {
 }
 
 /// Too fast to stop before the flank: whether a double jump now still passes, steering away. True
-/// if the body is beside the platform, not under it, when the head, `depth` units under the
-/// underside, comes up to it, or at the top of the jump if it never does.
-fn jump_clears(mut gap: i32, mut speed: i32, mut depth: i32) -> bool {
-    let mut rise = DOUBLE_JUMP_SPEED;
-    while rise > 0 && depth >= 0 {
-        speed = approach(speed, -RUN_SPEED, AIR_ACCEL);
-        gap -= speed / STEPS_PER_SECOND;
-        depth -= rise / STEPS_PER_SECOND;
-        rise -= GRAVITY;
+/// if the head, `depth` units under the underside, never comes up to it; or if the body is then
+/// beside the platform, but for the overlap that the corner correction of the kit clears. Moved as
+/// the kit does (`integrate_axis`), but for the remainders of the body, under one unit, which
+/// start at 0.
+fn jump_clears(mut gap: i32, speed: i32, mut depth: i32) -> bool {
+    // The speed away from the platform makes the gap grow.
+    let (mut out, mut vy) = (-speed, -DOUBLE_JUMP_SPEED);
+    let (mut rem_x, mut rem_y) = (0, 0);
+    while vy < 0 && depth >= 0 {
+        let v0 = (out, vy);
+        out = approach(out, RUN_SPEED, AIR_ACCEL);
+        vy += GRAVITY;
+        (gap, rem_x) = integrate_axis(gap, rem_x, v0.0, out);
+        (depth, rem_y) = integrate_axis(depth, rem_y, v0.1, vy);
     }
-    gap >= 0
+    depth >= 0 || gap >= -CORNER_TOLERANCE
 }
 
 fn steer(horizontal: Horizontal) -> StepInput {

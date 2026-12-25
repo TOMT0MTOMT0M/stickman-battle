@@ -324,12 +324,16 @@ fn the_bot_does_not_jump_under_the_platform() {
 #[test]
 fn thrown_fast_towards_the_platform_the_bot_brakes_before_going_under() {
     for side in SIDES {
-        for (step, gap, feet, throw) in [
-            (4300, 120, 200, (-px(1350), px(510))),
-            (100, 20, 250, (-px(900), 0)),
-            (100, 0, 250, (-px(540), 0)),
+        for (step, gap, feet, throw, used) in [
+            (4300, 120, 200, (-px(1350), px(510)), false),
+            (100, 20, 250, (-px(900), 0), false),
+            (100, 0, 250, (-px(540), 0), false),
+            // Already 5 px under, without the ledge to help: a jump one step too early meets the
+            // underside.
+            (100, -5, 212, (-px(540), px(300)), true),
         ] {
-            let game = thrown(step, side, px(gap), px(feet), throw);
+            let mut game = thrown(step, side, px(gap), px(feet), throw);
+            game.players[0].ledge_used = used;
             assert!(comes_back(game, None), "{side:?}, {throw:?}");
         }
     }
