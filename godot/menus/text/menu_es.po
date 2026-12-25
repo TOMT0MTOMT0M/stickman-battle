@@ -640,3 +640,16 @@ msgstr "CRUCETA"
 #. PROVISOIRE
 msgid "CTL_DEAD_ZONE"
 msgstr "ZONA MUERTA DEL STICK"
+
+# Résultat d'un match local (réponse 58).
+#. PROVISOIRE
+msgid "RESULT_REMATCH"
+msgstr "REVANCHA"
+
+#. PROVISOIRE
+msgid "RESULT_CHANGE_GAME"
+msgstr "CAMBIAR DE JUEGO"
+
+#. PROVISOIRE
+msgid "RESULT_MAIN_MENU"
+msgstr "VOLVER AL MENÚ"

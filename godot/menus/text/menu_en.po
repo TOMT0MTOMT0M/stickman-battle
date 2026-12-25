@@ -640,3 +640,16 @@ msgstr "D-PAD"
 #. PROVISOIRE
 msgid "CTL_DEAD_ZONE"
 msgstr "STICK DEAD ZONE"
+
+# Résultat d'un match local (réponse 58).
+#. PROVISOIRE
+msgid "RESULT_REMATCH"
+msgstr "REMATCH"
+
+#. PROVISOIRE
+msgid "RESULT_CHANGE_GAME"
+msgstr "CHANGE GAME"
+
+#. PROVISOIRE
+msgid "RESULT_MAIN_MENU"
+msgstr "BACK TO MENU"
