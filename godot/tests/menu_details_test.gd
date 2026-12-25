@@ -10,8 +10,9 @@ const MenuText := preload("res://menus/menu_text.gd")
 const Launch := preload("res://launch.gd")
 const LastStandHud := preload("res://last_stand_hud.gd")
 const TEST_PATH := "user://test_menu_details.cfg"
-## The last one is odd on both sides.
-const SIZES := [Vector2i(1920, 1080), Vector2i(1280, 800), Vector2i(2560, 1080), Vector2i(1281, 801)]
+## The last two are odd: 2561 wide puts the zone on half a unit.
+const SIZES := [Vector2i(1920, 1080), Vector2i(1280, 800), Vector2i(2560, 1080), Vector2i(1281, 801),
+		Vector2i(2561, 1080)]
 ## Least space between the end card and a text of the HUD, and where the card sits in the window.
 const GAP := 24.0
 const CARD_POSITION := Vector2(32, 90)
@@ -41,13 +42,14 @@ func _init() -> void:
 	await _capture_messages()
 	await _greyed_value()
 	await _end_card()
+	await _open_card()
 	root.remove_child(menu)
 	menu.free()
 	await process_frame
 	MenuText.set_language("")
 	DirAccess.remove_absolute(TEST_PATH)
 	# A script error stops a section without failing it: count them.
-	_check(sections_done == 4, "every section ran to its end (%d of 4)" % sections_done)
+	_check(sections_done == 5, "every section ran to its end (%d of 5)" % sections_done)
 	if failures == 0:
 		print("menu details ok")
 	quit(1 if failures > 0 else 0)
@@ -72,9 +74,13 @@ func _covers(screen: Control, label: String) -> void:
 		return
 	var rect := veil.get_global_rect()
 	var window := screen.get_viewport_rect()
-	# The whole window, never less; at most one unit more on each side.
-	_check(veil.is_visible_in_tree() and rect.grow(0.001).encloses(window)
-			and window.grow(1.001).encloses(rect), "%s: the veil covers the window (%s of %s)" % [label, rect, window])
+	# The whole window, and one unit more on each side of an axis where it is larger than the zone.
+	var zone: Vector2 = menu.ui_root().size
+	var bleed := Vector2(1.0 if window.size.x > zone.x + 0.01 else 0.0, 1.0 if window.size.y > zone.y + 0.01 else 0.0)
+	var expected := window.grow_individual(bleed.x, bleed.y, bleed.x, bleed.y)
+	_check(veil.is_visible_in_tree() and rect.position.distance_to(expected.position) < 0.01
+			and rect.end.distance_to(expected.end) < 0.01,
+			"%s: the veil covers the window (%s, expected %s)" % [label, rect, expected])
 
 
 ## Halfway through the slide of the top screen, then at rest.
@@ -100,6 +106,9 @@ func _veils() -> void:
 		var in_game: Control = menu.push(&"in_game")
 		await process_frame
 		_covers(in_game, "%s in_game" % at)
+		if size.x == 2561:
+			var left: float = menu.ui_root().get_global_rect().position.x
+			_check(absf(fposmod(left, 1.0) - 0.5) < 0.01, "%s: the zone is on half a unit (%s)" % [at, left])
 		menu.push(&"quit_confirm")
 		_slide("%s quit_confirm" % at)
 		menu.pop()
@@ -125,7 +134,7 @@ func _veils() -> void:
 	menu.push(&"options")
 	menu.push(&"options_image")
 	menu.finish_transitions()
-	for size in [SIZES[1], SIZES[2], SIZES[3]]:
+	for size in SIZES.slice(1):
 		await _resize(size)
 		menu.pop()
 		_covers(menu.stack().top(), "hidden during the resize to %s, back" % size)
@@ -272,6 +281,35 @@ func _end_card() -> void:
 		MenuText.set_language("")
 		await _resize(SIZES[0])
 		menu.leave_game()
+	sections_done += 1
+
+
+## The card left open: it follows the window and the language; closed in the frame of a language
+## change, nothing is written to the output (godot-smoke.sh fails on any ERROR line).
+func _open_card() -> void:
+	MenuText.set_language("es")
+	menu.stack().reset()
+	await _resize(SIZES[0])
+	var screen: Control = menu.push(&"game_over", {"error": true})
+	await process_frame
+	var card: Control = screen.get_node("Card")
+	for size in [SIZES[0], SIZES[2], SIZES[1]]:
+		await _resize(size)
+		var rect := card.get_global_rect()
+		var window := screen.get_viewport_rect()
+		_check(rect.position.distance_to(window.position + CARD_POSITION) < 0.01,
+				"open card, %s: it follows the window (%s of %s)" % [size, rect, window])
+	var wide := card.size.x
+	MenuText.set_language("en")
+	await process_frame
+	await process_frame
+	_check(card.size.x < wide, "open card: narrower in English (%s, %s in Spanish)" % [card.size.x, wide])
+	MenuText.set_language("fr")
+	menu.stack().reset()
+	await process_frame
+	await process_frame
+	MenuText.set_language("")
+	await _resize(SIZES[0])
 	sections_done += 1
 
 

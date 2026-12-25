@@ -2,7 +2,8 @@ extends "res://menus/menu_screen.gd"
 ## PROVISIONAL end-of-game prompt (spec 008, task 9; the real content waits for Hugo, H6 and H7).
 ## A small card at the top left, under the speed counter of the game, no plain background: the middle
 ## belongs to the big texts of the HUD and the right to the ping (online_hud.gd), so the HUD texts,
-## the floor and the stickmen stay visible. One button leaves the game. `setup({"error": true})` is the same
+## the floor and the stickmen standing on it stay visible (one jumping up there can pass behind).
+## One button leaves the game. `setup({"error": true})` is the same
 ## prompt over the error screen of main.gd (panic, desynchronisation, session error), which this
 ## screen does not change: only the way back to the menu is added.
 
@@ -58,6 +59,9 @@ func _slim() -> void:
 
 ## Puts the card at its place in the window, just wide and high enough for its texts.
 func _place_card() -> void:
+	# A deferred call can arrive after the screen was closed.
+	if not is_inside_tree():
+		return
 	var card: Control = $Card
 	card.position = get_viewport_rect().position + CARD_POSITION - get_global_rect().position
 	card.reset_size()
