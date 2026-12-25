@@ -6,22 +6,16 @@ extends "res://menus/menu_dev_screen.gd"
 ## The exported game has no development tool: the nodes of the group DEV_TOOL are freed, so they
 ## are neither seen nor reached. A new tool is one button of the scene in that group.
 
+const Build := preload("res://build.gd")
 ## Scene group of the development tools.
 const DEV_TOOL := &"dev_tool"
 ## What each network entry opens: button name -> screen id.
 const FORMS := {&"DuelSteam": &"duel_steam", &"RoomUdp": &"room_udp", &"RoomSteam": &"room_steam"}
 
-## True in the exported game. A test imposes it with the screen parameter `exported`.
-var _exported := OS.has_feature("template")
-
 @onready var _sandbox: Button = $List/Sandbox
 @onready var _sabre: Button = $List/Sabre
 @onready var _last_stand: Button = $List/LastStand
 @onready var _back: Button = $List/Back
-
-
-func setup(params: Dictionary) -> void:
-	_exported = params.get("exported", _exported)
 
 
 func _ready() -> void:
@@ -37,7 +31,7 @@ func _ready() -> void:
 	for name in FORMS:
 		get_node("List/%s" % name).pressed.connect(func(): menu.push(FORMS[name]))
 	_back.pressed.connect(func(): menu.pop())
-	if _exported:
+	if Build.exported:
 		for tool in $List.get_children().filter(func(node): return node.is_in_group(DEV_TOOL)):
 			$List.remove_child(tool)
 			tool.free()

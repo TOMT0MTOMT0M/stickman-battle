@@ -13,6 +13,7 @@ const MainScene := preload("res://main.tscn")
 ## Made up, well formed (universe, individual account, a low number): never a real account.
 const FAKE_STEAM_ID := "76561197960265729"
 const MenuScreen := preload("res://menus/menu_screen.gd")
+const Build := preload("res://build.gd")
 const REMEMBER_PATH := "user://settings_steam_entries_test.cfg"
 const PLAYERS := 3
 const MAX_FRAMES := 3000
@@ -503,7 +504,8 @@ func _online_entries() -> void:
 	var games := ["DuelSteam", "RoomSteam", "Sabre", "LastStand"]
 	for exported in [false, true]:
 		var menu := await _open_menu()
-		menu.push(&"launch", {"exported": exported})
+		Build.exported = exported
+		menu.push(&"launch")
 		await process_frame
 		var screen: Control = menu.stack().top()
 		var expected := games + (["Back"] if exported else ["Sandbox", "RoomUdp", "Back"])
@@ -527,6 +529,7 @@ func _online_entries() -> void:
 			menu.pop()
 			await process_frame
 		await _close(menu)
+	Build.exported = false
 	sections_done += 1
 
 
