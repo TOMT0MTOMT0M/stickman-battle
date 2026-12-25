@@ -27,4 +27,4 @@ L'éclaireur est un agent d'aide, en plus des agents qui produisent. Il répond 
 1. Écris **une** question, avec ce qui a été essayé, ce qui est exclu, et ce que tu feras de la réponse.
 2. Lance l'agent `eclaireur` (Sonnet). Un seul à la fois par direction.
 3. Sa note arrive dans `.studio/eclaireur/<sujet>.md`. Lis son degré de certitude : un point « supposé » n'est pas un fait.
-4. Ce qui vaut pour tout le projet entre dans git par la PR du lot : `docs/recherches-<année>-<mois>.md`, ou l'ADR concerné.
+4. Ce qui vaut pour tout le projet entre dans git par la branche du lot : `docs/recherches-<année>-<mois>.md`, ou l'ADR concerné.

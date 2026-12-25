@@ -1,11 +1,11 @@
 ---
 name: preuve
-description: Choisit la preuve la moins chère qui suffit pour un lot de Stickman Battle, et rend PASS, FAIL ou UNVERIFIED avec preuves. Utiliser avant d'ouvrir une PR et avant de dire qu'une tâche est finie.
+description: Choisit la preuve la moins chère qui suffit pour un lot de Stickman Battle, et rend PASS, FAIL ou UNVERIFIED avec preuves. Utiliser avant de rendre un lot et avant de dire qu'une tâche est finie.
 ---
 
 # La preuve d'un lot
 
-Règle : **la preuve la moins chère qui répond à la question.** On monte l'échelle jusqu'au barreau du lot, on s'arrête au premier échec. La CI (Windows et Linux) rejoue tout sur chaque PR : elle est la preuve d'intégration, inutile de tout relancer en local. Les lancements longs passent par `test-runner`.
+Règle : **la preuve la moins chère qui répond à la question.** On monte l'échelle jusqu'au barreau du lot, on s'arrête au premier échec. La preuve d'un lot se fait en local : les tests des crates touchées, le lint, `godot-smoke.sh` si le pont ou Godot sont touchés. La CI GitHub (Windows et Linux) est la preuve du passage quotidien, pas celle de chaque lot (décision de Tom du 25 décembre 2026). Les lancements longs passent par `test-runner`.
 
 | Le lot touche | Preuve en local, dans l'arbre de l'agent |
 |---|---|
@@ -13,19 +13,19 @@ Règle : **la preuve la moins chère qui répond à la question.** On monte l'é
 | Une règle dans `sb_sim` | `cargo test -p sb_sim`, `bash scripts/ci/check-no-floats.sh` ; un test de déterminisme pour toute logique nouvelle (même graine, mêmes entrées, même somme de contrôle) |
 | Le rollback, le réseau, les replays | `cargo test -p sb_net -p sb_replay` ; test de synchronisation GGRS sur 600 pas au moins pour un jeu nouveau |
 | Le pont `sb_godot` | `cargo build`, puis `bash scripts/ci/godot-smoke.sh` (demande `GODOT4_BIN`) |
-| Un script ou une scène Godot | le test du dossier `godot/tests/` qui couvre l'écran ou le système, sans affichage |
+| Un script ou une scène Godot | le test du dossier `godot/tests/` qui couvre l'écran ou le système, sans affichage ; `bash scripts/ci/godot-smoke.sh` |
 | Ce qui se voit | une capture regardée : `scripts/dev/capture-menus.sh` pour les menus, l'outil de capture du système sinon ; une seule fenêtre de jeu à la fois sur la machine |
-| Ce qui s'entend | l'extrait écouté par Tom ; à défaut, les niveaux mesurés, et « pas entendu » écrit dans la PR |
+| Ce qui s'entend | l'extrait écouté par Tom ; à défaut, les niveaux mesurés, et « pas entendu » dit avec le lot |
 | Le groupe à plusieurs | `scripts/dev/room-local.sh --headless <N> <dossier>` ; « jamais joué à plus d'un PC » reste vrai tant que personne ne l'a fait |
 | Steam entre deux PC | personne d'autre que Tom et Hugo : `docs/duel-a-la-main.md`, résultat noté dans `docs/playtests/` |
 
-Avant la PR, dans tous les cas où du Rust change : `cargo fmt --all` et `cargo clippy --workspace --all-targets -- -D warnings` (le hook de fin de tour les relance de toute façon).
+Avant de rendre le lot, dans tous les cas où du Rust change : `cargo fmt --all` et `cargo clippy --workspace --all-targets -- -D warnings` (le hook de fin de tour les relance de toute façon).
 
 ## Ce qu'on ne fait pas pour un lot
 
-- Relancer toute la suite en `--release`, le test long à 8 joueurs ou la mesure du coût de rollback « pour être sûr » : la CI le fait. En local, une fois par demi-journée au plus, par `dir-qualite`.
+- Relancer toute la suite en `--release`, le test long à 8 joueurs ou la mesure du coût de rollback « pour être sûr » : la CI le fait au passage quotidien. En local, `dir-qualite` lance les tests en version optimisée à chaque paquet intégré à la branche du jour (environ deux minutes).
 - Rejouer la preuve d'un autre lot.
-- Affaiblir un test pour qu'il passe, ou modifier la CI pour faire passer une PR.
+- Affaiblir un test pour qu'il passe, ou modifier la CI pour faire passer un lot.
 
 ## Verdict
 

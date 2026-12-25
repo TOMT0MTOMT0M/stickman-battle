@@ -49,7 +49,7 @@ Les trois premières règles s'appliquent entre le transport et GGRS, dans l'env
 3. **Somme de contrôle** (`ChecksumReport`). `S` est la première image du dernier message d'entrées que **nous** avons envoyé à ce pair (`start_frame`). Le message est gardé si son image est entre `S − 512` et `S + 128`, bornes comprises, et **jeté** sinon. Il est jeté aussi si l'image est négative, ou si aucun message d'entrées n'est encore parti vers ce pair. (P)
 4. **Horloge qui recule.** Les trois appels à `network_stats` passent par une seule garde de `Session` : tant que l'horloge est avant l'heure de création de la session, GGRS n'est pas interrogé et le ping est absent, comme pendant la première seconde. Cette heure est lue **après** `start_p2p_session`, sinon elle pourrait précéder celle de GGRS.
 
-**Ramener plutôt que jeter.** Un joueur honnête n'est jamais privé d'un message. Avec un aller-retour de plus de 2 s, son ping s'affiche à 2 s et l'alerte de ping élevé vient quand même ; jeté, il resterait à 0.
+**Ramener plutôt que jeter.** Avec les règles 1 et 2, un joueur honnête n'est jamais privé d'un message. Avec un aller-retour de plus de 2 s, son ping s'affiche à 2 s et l'alerte de ping élevé vient quand même ; jeté, il resterait à 0.
 
 **Pourquoi 2 s.** Une partie dont l'aller-retour dure 2 s est déjà bloquée (fenêtre de 8 images, délai d'entrée de 2). L'erreur sur l'avance ne dépasse pas 60 images, jusqu'à la mesure suivante (200 ms).
 
