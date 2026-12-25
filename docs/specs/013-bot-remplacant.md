@@ -1,6 +1,6 @@
 # 013 — Le bot reprend le stickman d'un joueur parti
 
-> **Statut** : **Validé par le producteur à la place de Tom (25/12/2026), à relire par Hugo à son retour. Points (P) à confirmer par Hugo. Règles « à prouver » : tâche 1c d'abord.** Tom a délégué cette validation au producteur et confirmé la délégation le 25/12 (relayé par le producteur) ; il n'a pas relu la spec lui-même. Écrite le 21 décembre 2026, complétée puis corrigée après relecture le 25 décembre 2026. La tâche 1 (PR 140, contenue dans la PR 143) et la tâche 1b (`exp/013-1b-elimine-garde`, `8d09248`, 25/12) sont faites : ce sont des essais, sans code de production. La tâche 2 (contrat `bot_input` et `is_active`, PR 163) est codée, sans rien changer au jeu. Le mécanisme réseau, venu d'une lecture du code, y a été **exécuté**, en mémoire et avec un arbitre joué par le test : il tient, avec les règles corrigées ci-dessous. La négociation entre machines, `Session` et Steam restent à prouver (section « Tâche 1 : résultat »). Les règles de l'éliminé encore connecté, ajoutées le 25 décembre, viennent d'une lecture de GGRS et de l'essai. La tâche 1b a exécuté les règles A et D en mémoire (D : sans perte, à 4 passages) ; la règle C, l'abandon dans `G` (tâche 1c) et la règle B (tâche 9) **restent à prouver**. Remplit la tâche 25 de la spec 006. Décision technique : ADR 0021 (accepté par le producteur à la place de Tom).
+> **Statut** : **Validé par le producteur à la place de Tom (25/12/2026), à relire par Hugo à son retour. Points (P) à confirmer par Hugo. Règles encore « à prouver » : la règle B (tâche 9) d'abord.** Tom a délégué cette validation au producteur et confirmé la délégation le 25/12 (relayé par le producteur) ; il n'a pas relu la spec lui-même. Écrite le 21 décembre 2026, complétée puis corrigée après relecture le 25 décembre 2026. La tâche 1 (PR 140, contenue dans la PR 143) et la tâche 1b (`exp/013-1b-elimine-garde`, `8d09248`, 25/12) sont faites, la tâche 1c (`exp/013-1c-elimine-depart`, 26/12) l'est **sauf ses preuves finales, pas encore rejouées** (liste dans « Tâche 1c : résultat ») : ce sont des essais, sans code de production. La tâche 2 (contrat `bot_input` et `is_active`, PR 163) est codée, sans rien changer au jeu. Le mécanisme réseau, venu d'une lecture du code, y a été **exécuté**, en mémoire et avec un arbitre joué par le test : il tient, avec les règles corrigées ci-dessous. La négociation entre machines, `Session` et Steam restent à prouver (section « Tâche 1 : résultat »). Les règles de l'éliminé encore connecté, ajoutées le 25 décembre, viennent d'une lecture de GGRS et de l'essai. La tâche 1b a exécuté les règles A et D en mémoire (D : sans perte, à 4 passages), la tâche 1c la règle C et l'abandon dans `G`, avec un arbitre joué par le test ; la règle B (tâche 9) **reste à prouver**. Remplit la tâche 25 de la spec 006. Décision technique : ADR 0021 (accepté par le producteur à la place de Tom).
 
 ## But
 
@@ -252,7 +252,7 @@ Dès que l'élimination de `X` est **confirmée**, chaque machine fournit elle-m
 
 #### Règles de l'éliminé encore connecté (25 décembre 2026)
 
-Toutes sont techniques, (P), prises par le producteur, tirées d'une lecture de GGRS et de l'essai. **Essayées en mémoire par la tâche 1b** : la règle A tient, la règle D tient sans perte. La règle D y a été exécutée à 4 passages, sans perte, à 3, 5 et 8 joueurs. Avec pertes : mesure à la main, à 3 et 5 joueurs. **À prouver** : la règle C et l'abandon dans `G` (tâche 1c), la règle B (tâche 9). La règle B est au choix 2 (« Un seul lien coupé »), `Excluded` au choix 3.
+Toutes sont techniques, (P), prises par le producteur, tirées d'une lecture de GGRS et de l'essai. **Essayées en mémoire par la tâche 1b** : la règle A tient, la règle D tient sans perte. La règle D y a été exécutée à 4 passages, sans perte, à 3, 5 et 8 joueurs. Avec pertes : mesure à la main, à 3 et 5 joueurs. **Essayés de même par la tâche 1c** : la règle C et l'abandon dans `G` tiennent, à 3, 5 et 8 joueurs, sans le délai de 500 ms ni `Excluded`. **À prouver** : la règle B (tâche 9). La règle B est au choix 2 (« Un seul lien coupé »), `Excluded` au choix 3.
 
 **Seuils.**
 
@@ -294,7 +294,7 @@ Toutes sont techniques, (P), prises par le producteur, tirées d'une lecture de 
 
 **C. Entrées réelles gardées à part.** L'enveloppe garde, pour chaque pair, ses 128 dernières entrées réelles, à côté de ce que GGRS a reçu. Quand elle remplace un éliminé, elle cesse de lire ses entrées : son `L_i` reste la dernière image réelle lue. Les entrées vides qu'elle fabrique n'entrent dans aucun rapport.
 
-- Pourquoi : l'essai tire ses rapports de ce que GGRS a reçu, fabriqué compris [code]. Si l'éliminé part juste après son élimination, la machine qui l'a déjà remplacé rapporterait des entrées vides, et une machine en retard ses vraies entrées. Les rapports se contrediraient et la partie s'arrêterait à tort pour tous.
+- Pourquoi : l'essai de la tâche 1 tirait ses rapports de ce que GGRS a reçu, fabriqué compris [code]. Si l'éliminé part juste après son élimination, la machine qui l'a déjà remplacé rapporterait des entrées vides, et une machine en retard ses vraies entrées. Les rapports se contrediraient et la partie s'arrêterait à tort pour tous (exécuté, tâche 1c).
 - Pourquoi c'est sûr : une machine ne fabrique qu'après avoir confirmé l'élimination. Ces images sont donc ignorées par le jeu, et `apply_requests` écrit l'entrée vide dans le journal de toutes les machines.
 - Pour un emplacement inactif, l'entrée vide l'emporte aussi sur le marqueur : aucun bot ne joue, et l'emplacement n'entre pas dans la liste des bots (critère 14).
 
@@ -545,7 +545,7 @@ Ordre utile : 1, 1b, 2, 3 et 3a, puis **3b avant toute autre tâche réseau** ; 
 - Les images 0 et 1 ne sont jamais envoyées par GGRS (délai d'entrée) : le comblement doit les compter vides, pas manquantes.
 - L'enveloppe doit décoder les entrées de tous les pairs. `bitfield-rle` n'est pas une dépendance directe de `sb_net` : le test a son propre décodeur (une trentaine de lignes), sans borne contre un message hostile. Celui de production en a une : tâche 3a, avant la tranche verticale.
 
-**À régler avant la tâche 4 : réglé sur le papier le 25 décembre 2026.** La seconde relecture du 21 décembre (lecture du code, sans essai) avait trouvé cinq trous dans les règles d'un **éliminé encore connecté**. Chacun a maintenant sa règle, écrite après lecture de GGRS et de l'essai. Les règles A et D ont été exécutées en mémoire par la tâche 1b (D : sans perte). La règle C et l'abandon dans `G` attendent la tâche 1c, la règle B la tâche 9.
+**À régler avant la tâche 4 : réglé sur le papier le 25 décembre 2026.** La seconde relecture du 21 décembre (lecture du code, sans essai) avait trouvé cinq trous dans les règles d'un **éliminé encore connecté**. Chacun a maintenant sa règle, écrite après lecture de GGRS et de l'essai. Les règles A et D ont été exécutées en mémoire par la tâche 1b (D : sans perte). La règle C et l'abandon dans `G` l'ont été par la tâche 1c. La règle B attend la tâche 9.
 
 | Trou | Règle | Où | Critère | Tâches |
 | --- | --- | --- | --- | --- |
@@ -580,7 +580,7 @@ Les tâches 4 et 5 dépendent aussi de 3b (tableau du découpage mis à jour).
 
 - La négociation elle-même (rapports perdus, `G` qui grandit, ordres d'arrivée, deux machines qui décident en même temps) : l'arbitre du test est unique et fiable. Tâche 4.
 - Un éliminé qui reste figé pendant que la négociation attend son rapport ; un joueur qui part au pas même de son élimination ; un éliminé sous Last Stand (l'essai vide les entrées dans le bac à sable à un pas fixé, `is_active` n'existe pas encore).
-- Les règles du 25 décembre, que la tâche 1 n'a pas couvertes : garde de file, entrées réelles, accusé répété, abandon dans `G` (tâches 1b et 1c) ; l'ordre des accusations sur un lien coupé, dans les deux sens ou dans un seul (tâche 9) ; le départ établi et le retard sans joueur en jeu (tâches 7b et 10). Dans l'essai, l'abandon d'un éliminé est local à chaque machine et ne passe pas par l'arbitre.
+- Les règles du 25 décembre, que la tâche 1 n'a pas couvertes : garde de file, entrées réelles, accusé répété, abandon dans `G` (tâches 1b et 1c) ; l'ordre des accusations sur un lien coupé, dans les deux sens ou dans un seul (tâche 9) ; le départ établi et le retard sans joueur en jeu (tâches 7b et 10). Dans les scénarios de la tâche 1, l'abandon d'un éliminé est local à chaque machine et ne passe pas par l'arbitre ; la tâche 1c l'y fait passer.
 - `Session`, `apply_requests` et le journal des pas confirmés, pas encore branchés. Tâches 3, 7 et 8.
 - La détection (délai de silence de 3 s, `Leave`), les délais des critères 4, UDP, Steam et de vraies machines.
 - Trois départs ou plus, le retour du réseau d'un joueur remplacé après une coupure complète, un groupe coupé en deux moitiés.
@@ -593,7 +593,7 @@ Les tâches 4 et 5 dépendent aussi de 3b (tableau du découpage mis à jour).
 - Date : 2026-12-25. Test : `crates/sb_net/tests/injection_experiment.rs`, dernière partie. Aucun code de production touché, aucune version changée. Les règles sont actives dans les nouveaux scénarios seulement (`guarded`) ; ceux de la tâche 1 gardent leurs résultats.
 - **Verdict.** En mémoire, avec GGRS 0.13.0, garde à 112 et accusé répété toutes les 4 : la règle A tient ; **la règle D n'est prouvée que sans perte**. Avec une coupure de 60 tours, 5 tours de retard, 3 de gigue et 20 % de pertes, aucune partie sur 1 200 n'abandonne l'éliminé à tort (mesuré à la main, à 3 et 5 joueurs), mais le maximum est à 97 pour un seuil de 100 (« Marge de la règle D », plus bas). Chaque témoin échoue comme prévu.
 - **Tranché le 25 décembre par le producteur (P) : accusé répété tous les 4 passages, seuils 100 et 112 inchangés.** L'essai jouait 8 d'abord ; il joue 4.
-- **Une précision est nécessaire pour D** : les 4 images se comptent en **passages**, pas en images de la session. Comptées en images de la session, elles ne passent jamais : un éliminé bloqué n'en joue plus.
+- **Une précision est nécessaire pour D** : l'intervalle de 4 se compte en **passages**, pas en images de la session. Compté en images de la session, il ne s'écoule jamais : un éliminé bloqué n'en joue plus.
 - **La garde est essayée seule** : l'essai n'a ni `Excluded` ni `Leave`. La machine s'arrête avec une erreur nommée ; toutes les autres l'abandonnent à 100 (vérifié) et continuent.
 
 **Montage.** Celui de la tâche 1. L'éliminé est à l'emplacement 1, éliminé au pas 80 ; coupures et pauses commencent au pas 150. L'enveloppe lit les entrées de tous les pairs. L'écart de la règle A se calcule sur la dernière image que GGRS **saura décoder** : le reste ne lui apporte rien. « Rattrape » veut dire : mêmes pas que la référence jusqu'au bout, 4 pas de retard au plus quand les autres finissent, abandonné par personne. Sauf mention, le lien est sans délai ni perte. Les nombres du premier tableau sont affirmés par les tests, sauf un, marqué « relevé » (« Horloge réelle », plus bas).
@@ -650,12 +650,77 @@ Répéter toutes les 4 réduit le risque, sans l'annuler. Aucune partie n'a éch
 - La garde déclenchée par un message **fabriqué** (combler plus de 112 images) : à tester en 10b.
 - Un `poll` seul, puis `advance`, comme en production : pendant la partie, l'essai ne fait que des `advance`.
 - Le conseil d'attente de GGRS, que l'essai ignore.
-- Les règles B et C, l'abandon qui entre dans `G` (tâches 1c, 4 et 9) : ici l'abandon reste local.
+- La règle B (tâche 9). La règle C et l'abandon qui entre dans `G` : ici l'abandon reste local ; voir « Tâche 1c : résultat ».
 - Une coupure de plus de 60 tours, plusieurs liens coupés à la fois, deux éliminés, un départ pendant la coupure, Last Stand.
 - Une coupure avec des pertes : mesurée à la main, pas gardée en test.
 - Linux et la CI : tout a tourné sur une seule machine Windows.
 
 **Durée de l'essai**, sur la machine de Tom : environ 23 s en debug et 10 s en release pour 52 tests (58 s en debug pendant une compilation complète, sans échec), contre 21,0 s et 7,9 s pour les 42 de la tâche 1. Tout est joué en release. En debug, à 8 joueurs, deux séries sont réduites : les coupures (60 tours seulement) et « ne sert plus » (un sens seulement).
+
+## Tâche 1c : résultat
+
+- Date : 2026-12-26. Test : `crates/sb_net/tests/injection_experiment.rs`, dernière partie (11 tests de plus). Aucun code de production touché, aucune version changée.
+- **Pas encore rejoué** (travail mis en pause) : la suite entière en debug avec le test corrigé ; les tours ralentis de 6 et 12 ms ; Clippy et les tests de `sb_net` et `sb_replay` sur la version finale. Ce qui suit a tourné en release, sauf mention.
+- **Verdict.** En mémoire, avec GGRS 0.13.0 et un arbitre fiable joué par le test, à 3, 5 et 8 joueurs : **la règle C tient, l'abandon dans `G` tient**. Aucune des deux n'est renversée. Chaque témoin échoue pour la raison attendue.
+- **Ce n'est pas tout le critère 14 quater** : l'essai n'a ni le délai de 500 ms, ni `Excluded`, ni le message au joueur. Il n'a pas non plus de négociation : `G` passe d'une machine à l'autre par l'arbitre.
+
+**Montage.** Celui de la tâche 1b, règles A et D actives, accusé répété tous les 4 passages. Le joueur est éliminé au pas 80.
+
+- **Règle C.** L'enveloppe garde à part les 128 dernières entrées réelles de chaque pair ; les rapports ne lisent qu'elles. L'éliminé tient le bouton de saut sans jamais le lâcher : aucune de ses entrées n'est vide. Pour qu'une partie seulement des survivants confirme l'élimination, le test retient chez les autres les entrées d'un joueur : celles d'un survivant à jour, ou celles de l'éliminé lui-même. L'éliminé, le groupe en retard et le moment changent d'un cas à l'autre.
+- **Abandon.** Au pas 150, l'éliminé se fige pour de bon, ou bien son lien avec un seul joueur est coupé dans les deux sens. Une machine compte 100 entrées sans accusé et l'abandonne ; l'arbitre le met dans `G`, et chaque autre machine le gèle 0 à 6 passages plus tard. Un second joueur part 1 ou 12 passages après l'abandon. Une machine n'entend plus celui qu'elle a gelé : une décision qui attendrait son rapport ne se prendrait jamais.
+
+**Affirmé par les tests.** Vu en release : 63 tests sur 63. En debug, pas encore rejoué : le seul passage, avant une correction du test, a donné 60 sur 63. Les 3 échecs venaient d'une attente fausse du test (« tous ont gelé l'abandonné un passage après l'abandon »), pas d'une règle. « Tient » veut dire : mêmes pas, mêmes entrées journalisées et mêmes sommes que la partie rejouée d'une traite, aucun arrêt, aucune fausse alarme.
+
+| Cas | Joueurs | Résultat |
+| --- | --- | --- |
+| L'éliminé part 0 à 20 passages après le pas de son élimination, sans perte (42 cas par nombre de joueurs) | 3, 5, 8 | Tient, aucun bot. Dans chaque cas, un survivant au moins a confirmé l'élimination au moment du départ, et ceux du groupe en retard ne l'ont toujours pas confirmée quand les rapports sont pris |
+| Le même départ, 4 réglages de lien : retard de 2 à 4 tours, gigue jusqu'à 6, pertes jusqu'à 20 % (12 cas par nombre de joueurs) | 3, 5, 8 | Tient, aucun bot. Même situation vérifiée |
+| Éliminé abandonné, puis un second départ : lien sans défaut, puis avec retard et gigue, puis avec 10 % de pertes (12 cas par nombre de joueurs) | 3, 5, 8 | Tient. L'abandon tombe à 100 entrées sans accusé, jamais plus. La décision sur le second se prend sans le rapport de l'abandonné, et seul le second devient un bot. À 3 joueurs il ne reste qu'un survivant, comparé à la seule partie de référence. 12 passages après l'abandon, tous les autres l'ont gelé ; 1 passage après, seulement ceux qui ont compté 100 eux-mêmes |
+
+**« 0 à 20 images » se lit en passages.** Le critère 14 bis demande un départ jusqu'à 20 images après l'élimination alors qu'un survivant ne l'a pas confirmée. L'éliminé ne joue alors que quelques pas de plus : il attend lui-même la machine en retard. Sans perte, le test affirme 17 au plus, et 16 est le plus grand vu. Avec 20 % de pertes, 16 aussi (à la main, 3 joueurs). Un départ plus tardif, avec un survivant encore en retard, n'a jamais été vu.
+
+**Témoins.**
+
+| Pièce retirée | Joué | Échec observé |
+| --- | --- | --- |
+| Règle C : rapports tirés de ce que GGRS a reçu, fabriqué compris | 3, 5, 8 ; départ 1, 10 et 20 passages après l'élimination | Rapports contradictoires, tous les survivants s'arrêtent. La première image en cause est après l'élimination : une machine y rapporte l'entrée vide qu'elle a fabriquée, une autre la vraie. **À tort** : les mêmes parties tiennent avec la règle |
+| Abandon hors de `G` : chaque machine le garde pour elle | 3, 5, 8 ; les quatre cas d'abandon, sans perte | Tous les survivants restent bloqués : la décision sur le second départ attend le rapport de l'abandonné, et de lui seul |
+
+**Mesuré à la main**, en release, non gardé en test. Tirages au hasard à graine : éliminé, groupe en retard, moment du départ. Lien : 4 tours de retard, 6 de gigue, 20 % de pertes dans chaque sens.
+
+| Mesure | 3 joueurs | 5 joueurs | 8 joueurs |
+| --- | --- | --- | --- |
+| Règle C : parties qui tiennent | 1 000 sur 1 000 | 1 000 sur 1 000 | 1 000 sur 1 000 |
+| dont la situation du critère 14 bis a bien eu lieu | 841 | 754 | 689 |
+| Sans la règle C : arrêts à tort | 288 sur 600 | 572 sur 600 | 600 sur 600 |
+| Abandon puis second départ, 1 à 30 passages après : parties qui tiennent | 1 000 sur 1 000 | 1 000 sur 1 000 | 1 000 sur 1 000 |
+| dont le second départ avant que tous aient gelé l'abandonné | 15 | 133 | 189 |
+
+- Sans la règle C, l'arrêt survient exactement dans les parties où une image fabriquée ici est vraie et différente ailleurs, jamais dans les autres (1 800 parties sur 1 800). Une des 600 parties à 5 joueurs s'est bloquée sans rapports contradictoires : l'essai juge un témoin bloqué après 0,7 s sans progrès. Série rejouée avec 10 s de patience : 577 arrêts, 23 parties qui tiennent, aucune bloquée.
+- Le témoin de l'abandon hors de `G` n'a pas été joué avec des pertes.
+- Les réglages mêmes du test à pertes, avec 600 autres graines chacun : la situation a eu lieu et tout a tenu 600 fois sur 600, à 3, 5 et 8 joueurs avec gigue sans perte, à 3 et 5 joueurs avec 20 % de pertes. Pas mesuré : 10 % de pertes, et 20 % à 8 joueurs.
+- Aucune fausse alarme et aucun bot de trop sur ces 6 000 parties avec les règles. Une graine ne rejoue pas exactement la même partie : les relances de GGRS suivent l'horloge réelle.
+- Ces chiffres ne disent rien du risque d'abandonner **à tort** un éliminé encore là : c'est la marge de la règle D (tâche 1b).
+
+**Horloge réelle.** Tous les cas et témoins du fichier, en release, à 3, 5 et 8 joueurs : 63 sur 63 à vitesse normale, 63 sur 63 avec chaque tour ralenti de 3 ms. **6 et 12 ms : pas encore rejoué** avec l'accusé à 4 passages.
+
+**Appris, pour les tâches 4 et 10.**
+
+- **Les machines n'abandonnent pas toutes au même passage.** Quand l'éliminé se fige, chacune compte depuis le dernier accusé qu'elle a reçu : les abandons s'étalent alors sur plusieurs passages, avec gigue ou pertes (6 au plus à la main, mais c'est la borne du montage : l'arbitre a gelé l'éliminé partout à ce moment-là). Pendant ce temps, un autre joueur peut partir alors que certains comptent encore l'abandonné parmi les survivants. La tâche 4 doit jouer ce cas : `G` qui grandit pendant une négociation.
+- La seule machine qui a abandonné l'éliminé peut être celle qui part juste après (vu à 3 joueurs). Les autres l'abandonnent alors d'elles-mêmes, ou l'apprennent par `G` si elle a eu le temps de l'envoyer. L'arbitre de l'essai, lui, le sait toujours.
+- Le comblement ne remplace jamais une image déjà donnée à GGRS. Chez une machine qui a déjà fabriqué des entrées vides, la décision en porte de vraies pour les mêmes images : elles sont laissées de côté, sans effet sur le jeu.
+
+**Non prouvé.**
+
+- Le délai de 500 ms, `Excluded`, `Leave` et le message clair (tâches 4, 7b et 10). La machine de l'abandonné n'est pas jugée dans ces cas : faute d'`Excluded`, rien ne l'arrête proprement.
+- La négociation : rapports perdus, `G` qui grandit, deux machines qui décident en même temps (tâche 4). L'arbitre est unique et fiable.
+- Un abandon pendant qu'une négociation est déjà ouverte pour un autre joueur, un abandon alors qu'un survivant n'a pas encore confirmé l'élimination, deux éliminés, un éliminé qui revient après son abandon.
+- La règle B (tâche 9).
+- Last Stand : l'essai joue le bac à sable et vide les entrées à un pas fixé.
+- `Session`, UDP, Steam et de vraies machines. Linux et la CI : tout a tourné sur une seule machine Windows.
+- Les seuils sur un vrai réseau : à mesurer sur deux PC en tâche 10.
+
+**Durée de l'essai**, sur la machine de Tom : 21 s en release pour 63 tests. En debug : pas encore mesurée sur la version finale. Tout est joué en release. En debug, à 8 joueurs, les séries de la tâche 1c sont réduites : 7 cas sur 42, 2 sur 12, 3 sur 12, et 1 sur 4 pour le témoin de l'abandon ; et chaque survivant n'y confirme que 150 pas au lieu de 600.
 
 ## Risques
 
@@ -665,7 +730,7 @@ Répéter toutes les 4 réduit le risque, sans l'annuler. Aucune partie n'a éch
 4. **Bot différent selon la version du jeu** : désynchronisation détectée, mais partie perdue.
 5. **Faux départs** : le délai de silence (3 s, P) suffit à remplacer un joueur définitivement.
 6. **Joueur hostile** : il peut arrêter la partie quand il veut, avec deux versions de ses entrées. Ce n'est pas pire qu'aujourd'hui, où un simple départ arrête tout. Un survivant peut aussi mentir sur les dernières entrées du partant sans être vu. Accepté dans le prototype.
-7. **Les règles de l'éliminé encore connecté viennent d'une lecture** (25 décembre) : garde de file, entrées réelles, accusé répété, abandon dans `G`, ordre des accusations. La garde de file et l'accusé répété tiennent en mémoire (tâche 1b ; l'accusé, sans perte, à 4 passages). Les tâches 1c et 9 peuvent encore renverser une des autres. Les seuils 100, 112, 4, 30 et 60 sont des valeurs de travail.
+7. **Les règles de l'éliminé encore connecté viennent d'une lecture** (25 décembre) : garde de file, entrées réelles, accusé répété, abandon dans `G`, ordre des accusations. La garde de file et l'accusé répété tiennent en mémoire (tâche 1b ; l'accusé, sans perte, à 4 passages), les entrées réelles et l'abandon dans `G` aussi (tâche 1c, avec un arbitre). La tâche 9 peut encore renverser l'ordre des accusations. Les seuils 100, 112, 4, 30 et 60 sont des valeurs de travail.
 8. **La tâche 8 reste chargée**, même allégée : le décodeur borné est passé en tâche 3a, et le filtre de `QualityReply` dans la spec 014. Tant que la spec 014 n'est pas faite, un pair peut faire paniquer GGRS chez un autre avec une `QualityReply` absurde, en duel comme en groupe (mesure de `dir-reseau`).
 9. **Un éliminé qui regarde tient 1,67 s sans répondre, un joueur en jeu 3 s.** C'est le prix de « on n'attend pas un éliminé » avec les 128 entrées de GGRS. Accepté à la place de Tom (n° 10) ; voir aussi le n° 13 pour Hugo. **Cela vaut pour tous dès la fin de la manche**, où `is_active` devient faux partout : un vainqueur figé plus de 1,67 s avant d'avoir confirmé la fin finit exclu (choix 6, « Éliminé et manche finie »). Lu, non exécuté.
 10. **Les règles de fin sont prises par le producteur, pas par Hugo.** Il peut les renverser à son retour, en janvier 2027 : chaque choix tient dans une fonction ou une constante à part (tâches 9, 11, 16). Le plus visible : deux spectateurs dont le lien mutuel tombe peuvent arrêter la manche du dernier joueur (n° 12 et 13).
@@ -737,9 +802,9 @@ Une ligne chacun. Pris en bloc par le producteur à la place de Tom ; chaque lig
 | 9 | Filtre de `QualityReply` : **sorti de cette spec, vers la spec 014** (décision du producteur). Le décodeur borné passe en tâche 3a | Le garder dans la tâche 8 : la panique, montrée en duel par `dir-reseau`, attendrait le bot |
 | 11 | Étalement des accusations : 30 images entre joueurs en jeu, 60 pour un éliminé (H) | Aucun : sur un lien coupé, les deux joueurs sortent |
 | 12 | Tâches d'essai 1b et 1c avant le code ; relecture à 3 pour 1b, 1c, 3a, 3b, 7b, 10 et 10b | Coder d'abord, au risque de coder une règle fausse |
-| 13 | Seuils 100 (abandon), 112 (garde de file), 4 (accusé répété) : valeurs de travail | 100, 112 et 4 essayés en tâche 1b ; tâche 1c à venir ; à mesurer sur deux PC en tâche 10 avant d'être figés |
+| 13 | Seuils 100 (abandon), 112 (garde de file), 4 (accusé répété) : valeurs de travail | 100, 112 et 4 essayés en tâche 1b, 100 aussi en tâche 1c ; à mesurer sur deux PC en tâche 10 avant d'être figés |
 | 14 | Garde de file (règle A) : fin nommée avant la panique de GGRS | Laisser le pont attraper la panique : erreur sans nom |
-| 15 | Rapports d'entrées réelles seulement (règle C) | Rapports tirés de GGRS, comme dans l'essai : arrêt à tort |
+| 15 | Rapports d'entrées réelles seulement (règle C) | Rapports tirés de GGRS, comme dans l'essai de la tâche 1 : arrêt à tort (vu en tâche 1c) |
 | 16 | Accusé répété tous les 4 passages (règle D) | Toutes les 8 : 8 abandons à tort sur 600 à 3 joueurs, simulé. Ou abandon dès 16 images sans accusé |
 | 17 | Départ établi : `Leave` ou silence complet avant de retirer un humain du compte | Accusés fabriqués sans `G` jusqu'au délai de silence : un état de plus, rapport attendu 1,3 s de plus |
 | 18 | Avant la tâche 11 : arrêt nommé, sans vainqueur, à moins de 2 humains | Rien : la session continue seule |

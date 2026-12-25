@@ -1,6 +1,7 @@
-//! Expérience « verrou », tâche 1 de la spec 013 (ADR 0021) : peut-on faire vivre un joueur parti
-//! pour GGRS 0.13.0, sans qu'il apprenne le départ, en fabriquant ses messages dans l'enveloppe
-//! du socket ? Résultat : `docs/specs/013-bot-remplacant.md`, « Tâche 1 : résultat ».
+//! Expérience « verrou », tâches 1, 1b et 1c de la spec 013 (ADR 0021) : peut-on faire vivre un
+//! joueur parti pour GGRS 0.13.0, sans qu'il apprenne le départ, en fabriquant ses messages dans
+//! l'enveloppe du socket ? Résultats : `docs/specs/013-bot-remplacant.md`, « Tâche 1 : résultat »
+//! et les deux sections suivantes.
 //!
 //! **Expérimental.** Rien ici n'est du code de production, et rien n'y change. Comme
 //! `disconnect_experiment.rs`, ce fichier conduit directement les sessions P2P de GGRS avec les
@@ -59,9 +60,9 @@ const INPUT_SEED: u64 = 0x0013_0001;
 /// Out of reach: GGRS never declares anyone disconnected on its own (spec 013, choice 2, step 1).
 const NEVER: Duration = Duration::from_secs(3600);
 
-/// Steps every survivor must confirm after the last takeover.
+/// Steps every survivor must confirm after the last takeover, unless the scenario says otherwise.
 const LIFE: u32 = 600;
-/// Steps simulated past `LIFE`, so that `LIFE` steps are confirmed.
+/// Steps simulated past `Scenario::life`, so that all of these are confirmed.
 const MARGIN: u32 = 2 * MAX_PREDICTION as u32;
 /// Step at which the first departure happens, unless the scenario says otherwise.
 const LEAVE_STEP: u32 = 90;
@@ -902,7 +903,7 @@ enum Wrong {
     ConfirmedReplayed,
     TooDeep,
     Disconnected,
-    /// It did not confirm `LIFE` steps after the takeover.
+    /// It did not confirm `Scenario::life` steps after the last takeover or elimination.
     Stuck,
     /// An input of the leaver is nowhere to be found.
     MissingInput,
@@ -3272,7 +3273,7 @@ fn out_and_gone(
     }
 }
 
-/// The budget again: at 8 players in debug, one case out of six.
+/// Like `is_spared`, for the longer series of task 1c: at 8 players in debug, one case out of six.
 fn is_thinned(players: usize, rank: usize) -> bool {
     cfg!(debug_assertions) && players == 8 && rank % 6 != 2
 }
@@ -3510,7 +3511,8 @@ fn reports_with_forged_inputs_stop_everyone() {
 impl Outcome {
     /// Exactly these failures on every survivor.
     fn assert_everyone(&self, expected: &[Wrong]) {
-        for slot in (0..self.players).filter(|s| self.exits_of(*s).is_none()) {
+        let leaves = |slot: &usize| self.takeovers.iter().any(|(s, ..)| s == slot);
+        for slot in (0..self.players).filter(|slot| !leaves(slot)) {
             let mut got: Vec<Wrong> = (self.wrong.iter())
                 .filter(|(s, ..)| *s == slot)
                 .map(|&(_, kind, _)| kind)
@@ -3522,11 +3524,6 @@ impl Outcome {
                 self.name, self.wrong
             );
         }
-    }
-
-    fn exits_of(&self, slot: usize) -> Option<&Exit> {
-        let index = self.takeovers.iter().position(|&(s, ..)| s == slot)?;
-        Some(&self.exits[index])
     }
 
     /// The eliminated player was given up at 100 unacknowledged inputs, by `unheard_by` alone if
@@ -3574,12 +3571,12 @@ fn given_up_then_a_departure(players: usize) {
             let outcome = run(scenario);
             outcome.assert_unnoticed(&[gone]);
             outcome.assert_given_up_first(out, after, by);
-            // Entré dans `G` chez tous les autres avant le second départ, ou chez un seul encore.
+            // Au second départ, l'abandonné est gelé chez tous les autres ; ou, un tour après
+            // l'abandon, chez ceux-là seuls qui ont compté 100 dès ce tour.
+            let first = outcome.exits[1].gone_at - after;
+            let counted = |s: &usize| outcome.gave_up.get(s) == Some(&first);
             let others = (0..players).filter(|&s| s != out && s != gone);
-            let expected: Vec<usize> = match by {
-                Some(by) if after == 1 => vec![by],
-                _ => others.collect(),
-            };
+            let expected: Vec<usize> = others.filter(|s| after > 1 || counted(s)).collect();
             assert_eq!(outcome.exits[1].frozen_out, expected, "{}", outcome.name);
             for (_, _, reported) in &outcome.takeovers {
                 assert!(!reported.contains_key(&out), "{}", outcome.name);
