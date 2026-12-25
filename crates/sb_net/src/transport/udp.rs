@@ -60,7 +60,7 @@ pub struct UdpPeerSocket {
     /// Reused serialization buffer.
     out: Vec<u8>,
     stats: UdpStats,
-    /// The match of a group; none for a duel.
+    /// The match this socket plays, if it was given one.
     gate: CardGate,
 }
 
@@ -84,7 +84,7 @@ impl UdpPeerSocket {
 
     /// Plays only with peers of the match `card` (`transport::card`): a handshake message with
     /// another card, or none, never reaches the session. Give what it returns to
-    /// `Session::watch_match`. Never called for a duel, whose packets do not change.
+    /// `Session::watch_match`.
     pub fn require_card(&mut self, card: MatchCard) -> MatchCheck {
         self.gate.require(card)
     }

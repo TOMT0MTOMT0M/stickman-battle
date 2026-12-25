@@ -121,7 +121,7 @@ pub(crate) struct PeerSet {
     /// Reused serialization buffer.
     out: Vec<u8>,
     stats: TransportStats,
-    /// The match of a group; none for a duel.
+    /// The match this socket plays, if it was given one.
     gate: CardGate,
     /// Peers to tell that they are in another match, by rank.
     farewells: Vec<usize>,

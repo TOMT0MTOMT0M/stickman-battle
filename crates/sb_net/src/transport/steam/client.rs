@@ -220,7 +220,7 @@ impl SteamPeerSocket {
     }
 
     /// Plays only with peers of the match `card` (`transport::card`). Give what it returns to
-    /// `Session::watch_match`. Never called for a duel, whose packets do not change.
+    /// `Session::watch_match`.
     pub fn require_card(&mut self, card: MatchCard) -> MatchCheck {
         self.link.require_card(card)
     }

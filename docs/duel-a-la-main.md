@@ -289,7 +289,7 @@ sans cocher cette liste ligne par ligne : tout est à vérifier avec la version 
 | [ ] | F2, F4, F6, F8 | Refusés avec `… est indisponible pendant une partie en ligne.` |
 | [ ] | Coupure (critère 49) | Fermer un jeu : pause et compte à rebours chez l'autre, puis `Victoire par forfait` à 60 s |
 | [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé, jeu local : --peer=abc : identifiant Steam illisible…`, le jeu local tourne |
-| [ ] | Son propre identifiant | `Duel refusé, jeu local : --peer=... est votre propre identifiant Steam : donnez celui de l'autre joueur.` |
+| [ ] | Son propre identifiant | `Duel refusé, jeu local : C'est votre propre identifiant Steam : il faut celui de l'autre joueur.` |
 | [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé, jeu local : Steam n'est pas lancé, ou ce jeu ne le joint pas : lancez Steam, connectez-vous, puis relancez le jeu (Steam : …).`, le jeu local tourne |
 | [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé, jeu local : ce binaire est compilé sans Steam. …` (puis refaire les étapes 3 et 4) |
 
@@ -386,6 +386,11 @@ cela continue, ajouter Spacewar à votre bibliothèque Steam (gratuit) : dans le
 **`identifiant Steam illisible` ou `ce n'est pas l'identifiant Steam 64 bits d'un joueur`** :
 l'identifiant doit faire 17 chiffres (en général `7656119…`). Le « code ami » de Steam (8 à 10
 chiffres) ne convient pas. Reprendre celui de l'étape 5a ou 6.
+
+**`Versions différentes : votre adversaire a les règles N, vous les règles M`** : les deux PC n'ont
+pas la même version du jeu, le duel ne démarre pas. Mettre les deux à jour (étape 2, puis 3 et 4),
+relancer les deux. Face à une version trop ancienne pour le vérifier, un seul joueur lit ce message
+(sans les numéros) ; l'autre reste sur `Synchronisation avec l'adversaire…`.
 
 **La synchronisation ne finit pas** (`Synchronisation avec l'adversaire…` plus d'une minute) :
 

@@ -1,21 +1,23 @@
-//! Carte de partie : ce que deux machines d'un groupe comparent pendant la poignée de main
-//! (spec 006, tâche 20). Aucun Steam ici, tout se teste sans la feature `steam`.
+//! Carte de partie : ce que les machines d'un groupe ou d'un duel comparent pendant la poignée de
+//! main (spec 006, tâche 20 ; spec 003, critère 58). Aucun Steam ici, tout se teste sans la feature
+//! `steam`.
 //!
 //! La poignée de main de GGRS ne compare rien : deux machines qui jouent à deux jeux, ou avec
-//! deux versions des règles, se synchronisent, puis se désynchronisent en jeu. Un socket de
-//! groupe reçoit donc une carte (`require_card`) : le jeu, la version des règles
+//! deux versions des règles, se synchronisent, puis se désynchronisent en jeu. Le socket d'un
+//! groupe ou d'un duel reçoit donc une carte (`require_card`) : le jeu, la version des règles
 //! (`sb_sim::SIM_VERSION`), le nombre de joueurs et la graine du match.
 //!
 //! - **Sur le fil** : la carte (`CARD_BYTES` octets) précède les seuls messages de la poignée
 //!   de main (`SyncRequest`, `SyncReply`). Les messages en jeu ne changent pas d'un octet. Un
-//!   socket sans carte (le duel) n'en écrit ni n'en lit aucune : rien ne change pour lui.
+//!   socket sans carte (essais de transport) n'en écrit ni n'en lit aucune.
 //! - **À la réception** : un message de poignée de main sans la même carte n'est jamais rendu à
 //!   GGRS, qui ne peut donc pas synchroniser les deux machines. La différence est notée dans
 //!   `MatchCheck`, que la session lit : elle s'arrête sur `NetError::OtherMatch`, avant le
 //!   premier pas.
 //! - **L'autre bout l'apprend aussi** : `FAREWELLS` cartes seules lui partent, une seule fois
 //!   par pair (donc jamais de va-et-vient). Si elles se perdent toutes, il lui reste l'échéance
-//!   de la poignée de main (`GROUP_SYNC_TIMEOUT`).
+//!   de la poignée de main (`GROUP_SYNC_TIMEOUT`). Un duel n'a pas d'échéance : il reste en
+//!   synchronisation jusqu'à ce que le joueur ferme.
 //!
 //! - **Un pair resté dans la partie d'avant** renvoie ses entrées jusqu'à 60 s à qui relance le
 //!   jeu. GGRS les prendrait pour celles de la nouvelle partie, et paniquerait sur leur grand
@@ -51,7 +53,7 @@ const CARD_BYTES: usize = 7 + 1 + 1 + 4 + 1 + 8;
 /// Copies of the bare card sent to a machine refused, so that it learns it too.
 pub(crate) const FAREWELLS: usize = 3;
 
-/// What every machine of a group must share before the first step.
+/// What every machine of a match must share before the first step.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct MatchCard {
     /// Identifier of the game, as in the header of a replay.
@@ -77,7 +79,7 @@ impl fmt::Debug for MatchCard {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MatchDifference {
     /// Another version of the game. The versions of the rules when both are known and differ;
-    /// `None`: the other one has no card (older build, or a duel) or another protocol.
+    /// `None`: the other one has no card (older build) or another protocol.
     Version(Option<(u32, u32)>),
     /// Another game: here, there.
     Game { here: u8, there: u8 },
@@ -360,7 +362,7 @@ pub(crate) mod tests {
         out
     }
 
-    // Sans carte (le duel) : les octets sont ceux de `bincode`, rien n'est refusé.
+    // Sans carte : les octets sont ceux de `bincode`, rien n'est refusé.
     #[test]
     fn without_a_card_nothing_changes() {
         let gate = CardGate::default();
@@ -463,7 +465,7 @@ pub(crate) mod tests {
         }
     }
 
-    // Une version d'avant la carte, un duel ou un autre protocole : une autre version.
+    // Une version d'avant la carte ou un autre protocole : une autre version.
     #[test]
     fn a_handshake_without_this_card_is_another_version() {
         let mut other = bytes(&gate(CARD).0, &handshake(0));

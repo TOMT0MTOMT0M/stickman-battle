@@ -119,6 +119,10 @@ pub struct OnlineLoop<G: MiniGame + 'static> {
     /// Joueurs de la partie, le joueur local compris : les textes de groupe commencent à
     /// `GROUP_MIN_PLAYERS`.
     players: usize,
+    /// Lancée par `--duel` (`with_duel_texts`) : une autre partie en face se dit avec les mots du duel.
+    duel: bool,
+    /// Un pas a été demandé au jeu : la partie a commencé, même si ce pas a échoué.
+    started: bool,
     /// Ce que la session dit de ses pairs, relu à chaque image d'un groupe (jamais au duel).
     group: Option<GroupView>,
     /// Message de la panique qui a supprimé la session.
@@ -174,6 +178,8 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             status: OnlineStatus::Synchronizing,
             ping: None,
             players,
+            duel: false,
+            started: false,
             group,
             failure: None,
             blocked: false,
@@ -196,6 +202,13 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     /// Attache l'enregistrement du duel (à son pas 0) : tous les pas confirmés, dès le pas 1.
     pub fn with_recording(mut self, recording: Recording) -> Self {
         self.recording = Some(recording);
+        self
+    }
+
+    /// La partie est un duel (`--duel`), pas un groupe de 2 (`--room`) : le refus d'une autre partie
+    /// parle de « votre adversaire » (`online_texts::duel_other_match_text`).
+    pub fn with_duel_texts(mut self) -> Self {
+        self.duel = true;
         self
     }
 
@@ -285,6 +298,13 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         self.status.clone()
     }
 
+    /// La partie s'est arrêtée sur une erreur sans avoir joué un seul pas (critère 58) : autre
+    /// version, autre partie, échéance de la poignée de main, ou panique pendant celle-ci. Le texte
+    /// est celui de `failure`.
+    pub fn refused(&self) -> bool {
+        !self.started && matches!(self.status, OnlineStatus::Failed(_))
+    }
+
     /// Avancement dans le pas affiché : 1 tant que l'interpolation est figée.
     pub fn alpha(&self) -> f64 {
         if self.frozen { 1.0 } else { self.clock.alpha() }
@@ -367,6 +387,8 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                 self.unplayed.skipped += 1;
                 continue;
             }
+            // Avant l'entrée et l'appel : un premier pas qui échoue est une erreur en cours de jeu.
+            self.started = true;
             let fresh = self.read(&mut next_input)?;
             let input = match self.held_back.take() {
                 Some(old) => merge(old, fresh),
@@ -513,6 +535,9 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                 },
             },
             SessionStatus::Failed => OnlineStatus::Failed(match error {
+                Some(NetError::OtherMatch { others }) if self.duel => {
+                    online_texts::duel_other_match_text(&others)
+                }
                 Some(e) => online_texts::net_error_text_for(&e, players),
                 None => "la session est arrêtée".to_owned(),
             }),
@@ -1165,6 +1190,7 @@ mod tests {
             pair.loops[0].status(),
             OnlineStatus::Disconnected { slot: 1 }
         ));
+        assert!(!pair.loops[0].refused(), "a disconnection is not a refusal");
         // La boucle est arrêtée : plus de pas, aucune erreur, mais l'entrée est lue et jetée.
         let (step, reads) = (pair.loops[0].game().unwrap().step(), pair.reads[0].len());
         pair.acc[0].set(Control::Jump, binding::SPACE, true);
@@ -1190,6 +1216,42 @@ mod tests {
                 .is_empty()
         );
         assert!(pair.loops[0].take_confirmed().is_empty());
+    }
+
+    // Spec 003, critère 58 : `refused` ne vaut que pour une erreur d'avant le premier pas.
+    #[test]
+    fn only_an_error_before_the_first_step_is_a_refusal() {
+        // Panique pendant la poignée de main : aucun pas joué, rien à montrer.
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        pair.tour([true; 2]);
+        assert_eq!(pair.loops[0].status(), OnlineStatus::Synchronizing);
+        assert!(!pair.loops[0].refused(), "synchronizing");
+        pair.loops[0].provoke_panic();
+        assert!(pair.loops[0].refused());
+
+        // Partie normale : faux à chaque image, puis après une panique en jeu.
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        for _ in 0..200 {
+            pair.tour([true; 2]);
+            assert!(!pair.loops.iter().any(OnlineLoop::refused));
+        }
+        assert!(pair.loops[0].game().unwrap().step() > 100);
+        pair.loops[0].provoke_panic();
+        assert!(matches!(pair.loops[0].status(), OnlineStatus::Failed(_)));
+        assert!(!pair.loops[0].refused(), "the game had started");
+
+        // Erreurs en cours de jeu, dont une dès le premier pas : le jeu avait commencé.
+        for games in [
+            [0, 1].map(|_| odd(Fault::Stuck(40))),
+            [0, 1].map(|_| odd(Fault::Stuck(1))),
+            [0, 1].map(|_| odd(Fault::Panic(1))),
+            [odd(Fault::Skew(0)), odd(Fault::Skew(1))],
+        ] {
+            let mut pair = pair_of(games, LinkSettings::default(), DuelSettings::default());
+            pair.run_until("no error", |p| p.loops[0].status().is_final());
+            assert!(pair.loops[0].failure().is_some());
+            assert!(!pair.loops[0].refused(), "{:?}", pair.loops[0].status());
+        }
     }
 
     #[test]
@@ -2458,5 +2520,6 @@ mod tests {
             online.failure(),
             Some(format!("Erreur de la partie en ligne : {expected}").as_str())
         );
+        assert!(online.refused(), "no step was ever played");
     }
 }

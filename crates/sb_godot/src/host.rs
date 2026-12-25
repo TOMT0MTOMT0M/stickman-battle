@@ -415,6 +415,11 @@ impl Host {
         self.online.as_ref().map(OnlineLoop::status)
     }
 
+    /// La partie en ligne s'est-elle arrêtée sur une erreur avant le premier pas ? Faux hors ligne.
+    pub fn online_refused(&self) -> bool {
+        self.online.as_ref().is_some_and(OnlineLoop::refused)
+    }
+
     pub fn is_replaying(&self) -> bool {
         self.replay.is_some()
     }
