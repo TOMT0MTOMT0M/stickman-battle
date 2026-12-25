@@ -1,0 +1,286 @@
+extends SceneTree
+## Two windows of the game on one PC share `settings.cfg` (spec 008, task 18; ADR 0020): a write
+## starts from the file on disk and changes only what this window changed. Two settings nodes on one
+## test file stand for the two windows. No display, never the real `user://settings.cfg`.
+## Run: godot --headless --path godot --script res://tests/settings_two_windows_test.gd
+
+const Reglages := preload("res://reglages.gd")
+const Touches := preload("res://touches.gd")
+const TEST_PATH := "user://settings_two_windows_test.cfg"
+const MISSING_FOLDER := "user://two_windows_test_missing"
+const SECTIONS := 10
+
+var failures := 0
+var sections_done := 0
+var _windows: Array[Node] = []
+
+
+func _init() -> void:
+	await process_frame
+	_language_and_volume()
+	_key_and_dead_zone()
+	_keys_of_one_device()
+	_reset_against_the_other()
+	_same_setting_on_both_sides()
+	_file_deleted_meanwhile()
+	_damaged_file()
+	_failed_then_successful_write()
+	_launch_argument_never_written()
+	_format_unchanged()
+	_close_windows()
+	DirAccess.remove_absolute(TEST_PATH)
+	_check(sections_done == SECTIONS, "every part of the test ran to its end (%d of %d)" % [sections_done, SECTIONS])
+	if failures == 0:
+		print("settings two windows ok")
+	quit(1 if failures > 0 else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		failures += 1
+		printerr("FAIL ", what)
+
+
+## A window of the game: it reads the file as it is when it starts.
+func _window(test_path := TEST_PATH) -> Node:
+	var window: Node = Reglages.new()
+	window.use_test_path(test_path)
+	window.load_file()
+	_windows.append(window)
+	return window
+
+
+func _close_windows() -> void:
+	for window in _windows:
+		window.free()
+	_windows.clear()
+
+
+## A file holding every default, then two windows started on it.
+func _two_windows() -> Array[Node]:
+	_close_windows()
+	DirAccess.remove_absolute(TEST_PATH)
+	_window().reset_all()
+	return [_window(), _window()]
+
+
+## What a window started now would read.
+func _next_launch() -> Node:
+	return _window()
+
+
+func _text() -> String:
+	return FileAccess.get_file_as_string(TEST_PATH)
+
+
+func _write(text: String) -> void:
+	var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+
+## The keys on disk, as written: every action present, no key twice.
+func _sound_keys(what: String) -> void:
+	var file := ConfigFile.new()
+	_check(file.load(TEST_PATH) == OK, what + ": the file loads")
+	for device in Touches.ACTIONS:
+		var used := {}
+		for action in Touches.ACTIONS[device]:
+			_check(file.has_section_key(device, action), "%s: %s has a key on the %s" % [what, action, device])
+			var binding = file.get_value(device, action, "")
+			_check(not used.has(binding), "%s: %s is on one action only (%s)" % [what, binding, device])
+			used[binding] = true
+
+
+func _language_and_volume() -> void:
+	var w := _two_windows()
+	w[1].set_language("es")
+	w[0].set_value(&"volume_music", 40)
+	var after := _next_launch()
+	_check(after.language() == "es" and after.get_value(&"volume_music") == 40,
+			"a volume change keeps the other window's language (%s, %s)" % [after.language(), after.get_value(&"volume_music")])
+	w[1].set_language("en")
+	after = _next_launch()
+	_check(after.language() == "en" and after.get_value(&"volume_music") == 40, "and the other way round")
+	_check(w[0].get_value(&"volume_music") == 40 and w[1].get_value(&"volume_music") == 100,
+			"a window does not apply the other's changes while it runs")
+	w[1].steam_language = func() -> String: return "es"
+	w[1].remember_steam_language()
+	w[0].set_value(&"show_fps", true)
+	_check("steam_language=\"es\"" in _text(), "the noted Steam language of the other window is kept")
+	sections_done += 1
+
+
+func _key_and_dead_zone() -> void:
+	var w := _two_windows()
+	_check(w[1].set_binding("keyboard", &"jump", "key:69")["ok"], "premise: jump on E")
+	w[0].set_dead_zone(40)
+	w[1].set_move("dpad")
+	var after := _next_launch()
+	_check(after.binding_of("keyboard", &"jump") == "key:69" and after.dead_zone() == 40 and after.move() == "dpad",
+			"key, dead zone and move are all kept (%s, %s, %s)" % [after.binding_of("keyboard", &"jump"), after.dead_zone(), after.move()])
+	sections_done += 1
+
+
+## The keys of one device are one block: a swap touches several lines.
+func _keys_of_one_device() -> void:
+	var w := _two_windows()
+	_check(w[1].set_binding("keyboard", &"jump", "key:65")["other"] == &"left", "premise: B swaps jump and left")
+	w[0].set_value(&"volume_music", 40)
+	_check(_next_launch().bindings("keyboard") == w[1].bindings("keyboard"), "a volume change keeps the swap")
+	_check(w[0].set_binding("keyboard", &"parry", "key:32")["ok"], "premise: A takes space, which B moved to left")
+	_sound_keys("swap against another key")
+	_check(_next_launch().bindings("keyboard") == w[0].bindings("keyboard"),
+			"the keyboard is one block: the last window to change it wins")
+	w = _two_windows()
+	w[1].set_binding("gamepad", &"parry", "button:0")
+	w[0].set_binding("keyboard", &"jump", "key:69")
+	var after := _next_launch()
+	_check(after.bindings("gamepad") == w[1].bindings("gamepad") and after.bindings("keyboard") == w[0].bindings("keyboard"),
+			"the two devices are separate blocks")
+	_sound_keys("one device each")
+	sections_done += 1
+
+
+func _reset_against_the_other() -> void:
+	var w := _two_windows()
+	w[1].set_value(&"volume_music", 20)
+	w[1].set_binding("keyboard", &"jump", "key:69")
+	w[1].set_dead_zone(40)
+	w[1].set_language("es")
+	w[1].steam_language = func() -> String: return "en"
+	w[1].remember_steam_language()
+	w[0].reset_all()
+	var after := _next_launch()
+	_check(after.get_value(&"volume_music") == 100, "RESET of the options writes the default, over the other's value")
+	_check(after.binding_of("keyboard", &"jump") == "key:69" and after.dead_zone() == 40, "it keeps the other's keys")
+	_check(after.language() == "es" and "steam_language=\"en\"" in _text(), "and both languages")
+	w = _two_windows()
+	w[1].set_value(&"volume_music", 20)
+	w[1].set_binding("keyboard", &"jump", "key:69")
+	w[1].set_binding("gamepad", &"parry", "button:0")
+	w[1].set_move("dpad")
+	w[1].set_dead_zone(40)
+	w[1].set_language("es")
+	w[1].steam_language = func() -> String: return "en"
+	w[1].remember_steam_language()
+	w[0].reset_controls()
+	after = _next_launch()
+	_check(after.bindings("keyboard") == Touches.defaults("keyboard") and after.bindings("gamepad") == Touches.defaults("gamepad")
+			and after.move() == "left_stick" and after.dead_zone() == 25, "RESET of the keys writes every default of the page")
+	_check(after.get_value(&"volume_music") == 20 and after.language() == "es" and "steam_language=\"en\"" in _text(),
+			"and nothing else")
+	sections_done += 1
+
+
+func _same_setting_on_both_sides() -> void:
+	var w := _two_windows()
+	w[0].set_value(&"volume_music", 20)
+	w[1].set_value(&"volume_music", 70)
+	_check(_next_launch().get_value(&"volume_music") == 70, "the last write wins")
+	w[0].set_language("es")
+	_check(_next_launch().get_value(&"volume_music") == 70, "a value already written is not written again")
+	w[0].set_value(&"volume_music", 30)
+	_check(_next_launch().get_value(&"volume_music") == 30, "a new change is")
+	sections_done += 1
+
+
+func _file_deleted_meanwhile() -> void:
+	var w := _two_windows()
+	w[0].set_value(&"volume_music", 20)
+	w[0].set_binding("keyboard", &"jump", "key:69")
+	w[0].set_language("es")
+	DirAccess.remove_absolute(TEST_PATH)
+	w[0].set_value(&"show_fps", true)
+	var after := _next_launch()
+	_check(after.get_value(&"volume_music") == 20 and after.get_value(&"show_fps") and after.language() == "es"
+			and after.binding_of("keyboard", &"jump") == "key:69", "no file any more: the window writes all it has")
+	sections_done += 1
+
+
+func _damaged_file() -> void:
+	var w := _two_windows()
+	w[1].set_value(&"volume_effects", 30)
+	w[1].set_language("es")
+	_write(_text().replace("music=100", "music=\"3"))
+	w[0].set_value(&"volume_master", 50)
+	_check(w[0].looks_valid(_text()), "a damaged file is sound again after a change")
+	var after := _next_launch()
+	_check(after.get_value(&"volume_master") == 50 and after.get_value(&"volume_effects") == 30 and after.language() == "es"
+			and after.get_value(&"volume_music") == 100, "its readable lines are kept")
+	# Readable lines that would put two actions on one key: the window's own block is written.
+	w = _two_windows()
+	_write("[keyboard]\njump=\"key:65\"\n[gamepad\n")
+	w[0].set_value(&"volume_master", 50)
+	_sound_keys("readable lines that clash")
+	_check(_next_launch().bindings("keyboard") == Touches.defaults("keyboard"), "the window's keys then")
+	w = _two_windows()
+	w[0].set_binding("keyboard", &"jump", "key:69")
+	var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	file.store_buffer(PackedByteArray([0, 1, 255]))
+	file.close()
+	w[0].set_value(&"volume_master", 50)
+	after = _next_launch()
+	_check(after.get_value(&"volume_master") == 50 and after.binding_of("keyboard", &"jump") == "key:69",
+			"a binary file is rewritten from the window")
+	sections_done += 1
+
+
+func _failed_then_successful_write() -> void:
+	_close_windows()
+	var inside := MISSING_FOLDER + "/settings.cfg"
+	DirAccess.remove_absolute(inside)
+	DirAccess.remove_absolute(MISSING_FOLDER)
+	var w := _window(inside)
+	w.set_value(&"volume_music", 20)
+	_check(not FileAccess.file_exists(inside), "premise: the write fails")
+	DirAccess.make_dir_absolute(MISSING_FOLDER)
+	var other := _window(inside)
+	other.set_language("es")
+	w.set_value(&"show_fps", true)
+	var after := _window(inside)
+	_check(after.get_value(&"volume_music") == 20 and after.get_value(&"show_fps") and after.language() == "es",
+			"the value of the failed write goes with the next one (%s, %s, %s)" % [after.get_value(&"volume_music"),
+			after.get_value(&"show_fps"), after.language()])
+	DirAccess.remove_absolute(inside)
+	DirAccess.remove_absolute(MISSING_FOLDER)
+	sections_done += 1
+
+
+func _launch_argument_never_written() -> void:
+	var w := _two_windows()
+	var actual := {"fullscreen": false, "vsync": false, "fps_limit": 30}
+	w[0].start_with(PackedStringArray(["--windowed", "--disable-vsync", "--max-fps=30"]), true, actual)
+	w[1].set_value(&"volume_music", 20)
+	w[0].set_value(&"volume_effects", 30)
+	var file := ConfigFile.new()
+	file.load(TEST_PATH)
+	_check(file.get_value("image", "fullscreen") == true and file.get_value("image", "vsync") == true
+			and file.get_value("image", "fps_limit") == 0, "imposed values are not written")
+	DirAccess.remove_absolute(TEST_PATH)
+	w[0].set_value(&"volume_effects", 40)
+	file = ConfigFile.new()
+	file.load(TEST_PATH)
+	_check(file.get_value("image", "fullscreen") == true and file.get_value("image", "vsync") == true
+			and file.get_value("image", "fps_limit") == 0, "not even into a new file")
+	sections_done += 1
+
+
+func _format_unchanged() -> void:
+	var w := _two_windows()
+	w[1].set_value(&"resolution", Vector2i(1280, 800))
+	w[1].set_binding("keyboard", &"jump", "key:69")
+	w[1].set_language("es")
+	w[1].steam_language = func() -> String: return "en"
+	w[1].remember_steam_language()
+	var before := _text()
+	_check(w[0].save_file() and _text() == before, "a write with nothing to change leaves the file byte for byte:\n%s\n%s" % [before, _text()])
+	w[0].set_value(&"volume_music", 20)
+	_check(_text() == before.replace("music=100", "music=20"), "a change alters its line alone:\n%s" % _text())
+	var headers := Array(_text().split("\n")).filter(func(line): return line.begins_with("["))
+	_check(headers == ["[file]", "[sound]", "[image]", "[keyboard]", "[gamepad]", "[game]"], "the sections keep their order: %s" % [headers])
+	# A key this build does not know stays.
+	_write(_text().replace("[sound]\n", "[sound]\n\nlater=3\n"))
+	w[0].set_value(&"volume_music", 30)
+	_check("later=3" in _text(), "an unknown key is kept")
+	sections_done += 1
