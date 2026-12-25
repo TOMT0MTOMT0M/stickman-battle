@@ -228,7 +228,7 @@ Ce que cette piste ne donne pas : un « record ». Sans Parkour, il n'y a ni arr
 | 10 | Parkour, squelette : création, compte à rebours, chrono, kit complet, dangers, limites de mort, relance, somme, vues | `sim-dev` | 7, 9 | 1/2 j | critères 20, 21, 23, 24 |
 | 11 | Parkour, arrivée : temps en millisecondes, fin d'essai, résultat | `sim-dev` | 10 | 1/2 j | critères 22, 25 |
 | 12 | `sb_replay` : jeu Parkour, options, temps vérifié dans `verify_replay` et `record-verify`, anciens fichiers relus | `sim-dev` | 4, 5, 11 | 1/2 j | critère 28 |
-| 13 | Parcours 1, 2 et 3 transcrits des dessins de Hugo, une PR par parcours | `sim-dev` | 9, H1, H9, H10 | 3 × 1/2 j | critère 26 (contenu) ; relu par Hugo |
+| 13 | Parcours 1, 2 et 3 transcrits des dessins de Hugo, une PR par parcours | `sim-dev` | 9, H1, H9, H10 | 3 × 1/2 j | critère 26 (contenu) ; relu par Hugo. **Obligatoire avant tout record (producteur, 25/12)** : l'analyseur refuse une arrivée courte dont un bout n'est pas fermé, c'est-à-dire ni hors des limites, ni couvert par un bloc sur 31 px de chaque côté (H) ; un tel parcours ne se charge pas. Refus à ajouter à l'ADR 0022 |
 | 14 | Pilotes, replays figés des deux routes de chaque parcours, partie longue figée, test de synchronisation | `sim-dev` | 12, 13 | 1/2 j | critère 27 ; tests de déterminisme |
 | 15 | Hôte du Parkour solo : lancement, caméra, dessin du parcours, Recommencer, mort | `godot-dev` | 10, H2, H17 | 1/2 j | critères 34, 35 ; `godot-smoke.sh` |
 | 16 | HUD : chrono, médailles, écart aux points de passage | `godot-dev` | 11, 15, H9, H10 | 1/2 j | critères 32, 33 |
