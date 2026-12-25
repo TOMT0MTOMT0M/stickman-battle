@@ -1,10 +1,10 @@
 extends Node
 ## Dev tool (spec 007, tasks 15 and 16): PNG of Flow (countdown, run with spikes, death, finish),
-## in a real window (never --headless). The run is driven by scripted inputs.
-##   godot --path godot --windowed --audio-driver Dummy res://tools/capture_flow.tscn -- --out=<folder>
+## in a real window (never --headless). The run is driven by scripted inputs. The window is left
+## where the capture script puts it: never moved, resized or focused here.
+##   bash scripts/dev/capture-fenetre.sh -- res://tools/capture_flow.tscn -- --out=<folder>
 
 const FlowScene := preload("res://flow.tscn")
-const SIZE := Vector2i(1920, 1080)
 const STEP := 1.0 / 60.0
 ## Where the script presses jump (px): the pit of spikes, the low block, the second pit.
 const JUMPS := [760.0, 1040.0, 1470.0]
@@ -24,9 +24,6 @@ func _ready() -> void:
 	if _out.is_empty():
 		_out = ProjectSettings.globalize_path("res://../target/captures-flow")
 	DirAccess.make_dir_recursive_absolute(_out)
-	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-	get_window().size = SIZE
-	get_window().position = Vector2i(0, 0)
 	await _run()
 	get_tree().quit()
 
