@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit 2 — Chromatophores · Stickman Battle</title>
+<style>
+:root { color-scheme: dark; }
+body { margin: 0; background: #15171F; color: #E8EAF2; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { padding: 14px 20px 4px; }
+h1 { font-size: 18px; margin: 0; }
+.tag { color: #A9AEC2; margin: 4px 0 0; max-width: 1150px; }
+main { display: flex; gap: 18px; padding: 10px 20px 20px; flex-wrap: wrap; align-items: flex-start; }
+.stage { flex: 1 1 640px; min-width: 460px; position: relative; }
+canvas { width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: 6px; background: #1B2233; }
+#badge { position: absolute; top: 10px; left: 10px; background: #E8EAF2; color: #15171F; padding: 2px 8px; border-radius: 3px; font-weight: 600; font-size: 12px; visibility: hidden; }
+aside { flex: 0 1 390px; min-width: 300px; }
+label { display: block; margin: 6px 0; }
+select, button { font: inherit; background: #232633; color: #E8EAF2; border: 1px solid #3A3F52; border-radius: 4px; padding: 4px 8px; }
+button { cursor: pointer; }
+button:hover, select:hover { border-color: #8A90A6; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.row label { display: inline; margin: 0; }
+h2 { font-size: 15px; margin: 14px 0 4px; }
+.muted { color: #A9AEC2; }
+p { margin: 4px 0; }
+pre { white-space: pre-wrap; background: #1C1F2A; padding: 8px; border-radius: 4px; font: 12px/1.4 ui-monospace, Consolas, monospace; color: #CDD1DE; }
+</style>
+</head>
+<body>
+<header>
+<h1>Kit 2 — Chromatophores</h1>
+<p class="tag">Le monde ne garde rien : c’est la peau qui parle. Les membres sont des hydrostats qui se courbent puis se tendent en ressort, et des bandes sombres voyagent le long d’eux depuis l’articulation qui mène le geste.</p>
+</header>
+<main>
+<div class="stage"><canvas id="cv"></canvas><div id="badge">transition choisie en cours</div></div>
+<aside>
+<label>Transition <select id="tr"></select></label>
+<div class="row"><button id="play">Pause</button><button id="step">Image suivante</button>
+<label>Vitesse <select id="speed"><option value="1">×1</option><option value="0.5">×1/2</option><option value="0.25">×1/4</option><option value="0.1">×1/10</option></select></label></div>
+<label><input type="checkbox" id="box" checked> Boîte de collision et zone de coup</label>
+<label><input type="checkbox" id="raw"> Pose brute de la simulation (trait blanc fin)</label>
+<label><input type="checkbox" id="auto" checked> Ralentir ×1/4 pendant la transition choisie</label>
+<label>Couleur de J1 <select id="color"></select></label>
+<h2 id="title"></h2>
+<p class="muted" id="fromto"></p>
+<p id="dur"></p>
+<h2>Effets dessinés</h2>
+<p id="fx"></p>
+<h2>Si elle est interrompue</h2>
+<p id="int"></p>
+<p class="muted" id="scen"></p>
+<pre id="live"></pre>
+<p class="muted">Espace : pause. Flèche droite : image suivante. Les trajectoires sont des démonstrations (vitesses de movement.rs), pas la simulation ; les poses viennent du port de skeleton.rs et, pour le Sabre, des poses proposées dans le .md.</p>
+</aside>
+</main>
+<script>
+'use strict';
+// =====================================================================
+// Moteur commun des kits d'animation (copié tel quel dans chaque page).
+// Squelette : port fidèle de crates/sb_godot/src/skeleton.rs.
+// Poses du Sabre : choix d'affichage de ce kit (le dépôt ne les dessine pas encore).
+// Rien ici ne décide une règle : tout se lit dans une vue simulée (PlayerView,
+// FighterView, MatchView) et dans l'horloge d'animation, jamais dans un hasard.
+// =====================================================================
+
+const H = 96, BOX_W = 28, SLIDE_H = 48;
+const STROKE = 0.045 * H, HEAD_R = 0.09 * H, NECK = 0.06 * H, TORSO = 0.37 * H, ARM = 0.33 * H;
+const TOE = 5, AY = -STROKE / 2;
+const LEG = H - 2 * HEAD_R - NECK - TORSO + AY;
+const FAR_DARKEN = 0.30;
+const STRETCH_STEPS = 5, SQUASH_STEPS = 6, SQUASH_MIN = 0.78, RUN_CYCLE = 24, HANG_CYCLE = 40;
+const BLADE = 80; // longueur de lame : non précisée dans les fichiers ; choisie pour que la pointe touche le bout de la zone de coup (110 px)
+const IDLE_WAIT = 180;
+const PI = Math.PI, TAU = 2 * Math.PI;
+const COLORS = { J1: '#22D3EE', J2: '#3B82F6', J3: '#8B5CF6', J4: '#EC4899', J5: '#22C55E', J6: '#0EA5A4', J7: '#F98BC2', J8: '#C4B5FD' };
+const BG = { flow: '#1B2233', sabre: '#2A1F30' };
+const GROUND = '#F2F2F2', BLADE_COL = '#E3E5EE';
+
+const P = (x, y) => ({ x, y });
+const add = (a, b) => P(a.x + b.x, a.y + b.y);
+const sub = (a, b) => P(a.x - b.x, a.y - b.y);
+const mul = (a, k) => P(a.x * k, a.y * k);
+const lerp = (a, b, t) => a + (b - a) * t;
+const lerpP = (a, b, t) => P(lerp(a.x, b.x, t), lerp(a.y, b.y, t));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const dirOf = ang => P(Math.cos(ang), Math.sin(ang));
+const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > PI) d -= TAU; if (d <= -PI) d += TAU; return d; };
+const clamp01 = t => Math.max(0, Math.min(1, t));
+const upward = lean => P(Math.sin(lean), -Math.cos(lean));
+const hipAt = (x, drop) => P(x, AY - drop);
+
+// ---------------------------------------------------------------- couleurs
+function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function rgbHex(c) { return '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join(''); }
+function mix(a, b, t) { const x = hexRgb(a), y = hexRgb(b); return rgbHex(x.map((v, i) => lerp(v, y[i], clamp01(t)))); }
+function darken(c, k) { return rgbHex(hexRgb(c).map(v => v * (1 - k))); }
+
+// petit hachage entier déterministe (aucun hasard système) : même entrée, même sortie sur toutes les machines
+function hash(a, b, c) { let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
+
+// ---------------------------------------------------------------- squelette (skeleton.rs)
+function twoBone(root, target, length, side) {
+  const dx = target.x - root.x, dy = target.y - root.y;
+  const d = Math.max(Math.hypot(dx, dy), 1e-6);
+  const ux = dx / d, uy = dy / d, reach = Math.min(d, length), half = length / 2, along = reach / 2;
+  const out = Math.sqrt(Math.max(half * half - along * along, 0));
+  return [P(root.x + ux * along - uy * out * side, root.y + uy * along + ux * out * side), P(root.x + ux * reach, root.y + uy * reach)];
+}
+
+function animOf(v, step) {
+  let right = v.facing === 'R';
+  if (v.pose === 'Slide' && v.vel.x !== 0) right = v.vel.x > 0;
+  else if (v.pose === 'Dash' && v.dash.h !== 0) right = v.dash.h > 0;
+  else if (v.pose === 'WallJump' && v.vel.x !== 0) right = v.vel.x > 0;
+  return { pose: v.pose, right, age: Math.max(0, step - v.pose_since), landAge: v.landed_at ? Math.max(0, step - v.landed_at) : null, dashForward: v.dash.h !== 0, dashVertical: v.dash.v };
+}
+function stretchOf(an) { return (an.pose === 'Jump' || an.pose === 'WallJump') && an.age < STRETCH_STEPS ? (STRETCH_STEPS - an.age) / STRETCH_STEPS : 0; }
+function squashOf(an) { return an.landAge !== null && an.landAge < SQUASH_STEPS && ['Idle', 'Run', 'Land'].includes(an.pose) ? (SQUASH_STEPS - an.landAge) / SQUASH_STEPS : 0; }
+
+function shoulderOf(r) { return add(r.hip, mul(upward(r.lean), TORSO * r.ts)); }
+function baseRig(hip, lean) {
+  const r = { hip, lean, hl: 0, ts: 1, ns: 1, hands: [P(0, 0), P(0, 0)], feet: [P(-3, AY), P(3, AY)], sw: null };
+  const s = shoulderOf(r); r.hands = [P(s.x - 2, s.y + 30.2), P(s.x + 3, s.y + 30.2)]; return r;
+}
+function cloneRig(r) { return { hip: { ...r.hip }, lean: r.lean, hl: r.hl, ts: r.ts, ns: r.ns, hands: r.hands.map(h => ({ ...h })), feet: r.feet.map(f => ({ ...f })), sw: r.sw ? { ...r.sw } : null }; }
+function rigLerp(a, b, t) {
+  return { hip: lerpP(a.hip, b.hip, t), lean: lerp(a.lean, b.lean, t), hl: lerp(a.hl, b.hl, t), ts: lerp(a.ts, b.ts, t), ns: lerp(a.ns, b.ns, t),
+    hands: [lerpP(a.hands[0], b.hands[0], t), lerpP(a.hands[1], b.hands[1], t)], feet: [lerpP(a.feet[0], b.feet[0], t), lerpP(a.feet[1], b.feet[1], t)], sw: b.sw ? { ...b.sw } : null };
+}
+const phaseOf = (age, cycle) => TAU * (age % cycle) / cycle;
+
+function poseRig(a) {
+  let r, s;
+  switch (a.pose) {
+    case 'Idle': r = baseRig(hipAt(0, 34.7), 0.04); r.feet = [P(-4, AY), P(4, AY)]; return r;
+    case 'Run': {
+      const phi = phaseOf(a.age, RUN_CYCLE); r = baseRig(hipAt(-5, 32.4), 0.2); s = shoulderOf(r);
+      for (let k = 0; k < 2; k++) { const th = phi + PI * k; r.feet[k] = P(-2.5 + 8.5 * Math.sin(th), AY - 10 * Math.max(Math.cos(th), 0)); const arm = th + PI; r.hands[k] = P(s.x + 13 * Math.sin(arm), s.y + 16 - 5 * Math.max(Math.cos(arm), 0)); }
+      return r;
+    }
+    case 'Jump': {
+      const st = baseRig(hipAt(0, 33), 0); st.feet = [P(-3.5, AY - 6), P(3, AY - 2)]; s = shoulderOf(st); st.hands = [P(s.x + 9, s.y - 27), P(s.x + 16, s.y - 24)];
+      const sr = baseRig(hipAt(0, 35.2), 0); sr.feet = [P(-0.8, AY), P(0.8, AY)]; s = shoulderOf(sr); sr.hands = [P(s.x + 1, s.y - 31), P(s.x + 4.5, s.y - 31)];
+      return rigLerp(st, sr, stretchOf(a));
+    }
+    case 'DoubleJump': r = baseRig(P(-6, -40), 0.25); r.hl = 0.2; r.ts = 0.6; r.ns = 0.5; r.feet = [P(-4, -38), P(-3, -36)]; r.hands = [P(8, -53), P(11, -49)]; return r;
+    case 'Fall': r = baseRig(hipAt(0, 33.5), -0.08); r.feet = [P(-5, AY - 3), P(3, AY - 5)]; s = shoulderOf(r); r.hands = [P(s.x - 15, s.y - 8), P(s.x + 15, s.y - 12)]; return r;
+    case 'Land': r = baseRig(hipAt(-6, 20), 0.2); r.feet = [P(-3, AY), P(5, AY)]; s = shoulderOf(r); r.hands = [P(s.x + 8, s.y + 30), P(s.x + 14, s.y + 30)]; return r;
+    case 'Dash': {
+      const dx = a.dashForward ? 1 : 0, dy = a.dashVertical; r = baseRig(hipAt(-5 * dx, 35), 0.2 * dx);
+      r.feet = [P(r.hip.x - 2 * dx - 0.6, AY - dx), P(r.hip.x - 2 * dx + 0.6, AY)]; s = shoulderOf(r);
+      const n = Math.max(Math.hypot(dx, dy), 1e-6), trail = P(-dx / n, -dy / n), spread = dx === 0 ? 9 : 3, side = P(-trail.y, trail.x);
+      for (let k = 0; k < 2; k++) { const sg = k === 0 ? -1 : 1; r.hands[k] = add(add(s, mul(trail, 29)), mul(side, sg * spread)); }
+      return r;
+    }
+    case 'Slide': r = baseRig(P(-6, -9), 0.1); r.ts = 0.4; r.ns = 1; r.hl = 0.2; r.feet = [P(4.5, AY), P(6, AY)]; s = shoulderOf(r); r.hands = [P(s.x + 16, s.y + 14), P(s.x + 20, s.y + 10)]; return r;
+    case 'WallSlide': r = baseRig(hipAt(-1, 33.5), 0); r.feet = [P(-5, AY - 2), P(4, AY - 5)]; s = shoulderOf(r); r.hands = [P(s.x - 2, s.y + 28), P(14, s.y - 12)]; return r;
+    case 'WallJump': {
+      const st = baseRig(hipAt(-6.5, 32.5), 0.22); st.feet = [P(-11, AY - 9), P(0, AY - 18)]; s = shoulderOf(st); st.hands = [P(s.x + 8, s.y - 26), P(s.x + 14, s.y - 22)];
+      const sr = baseRig(hipAt(-4, 35), 0.12); sr.feet = [P(-9, AY - 1), P(-7, AY)]; s = shoulderOf(sr); sr.hands = [P(s.x + 5, s.y - 30), P(s.x + 8, s.y - 29)];
+      return rigLerp(st, sr, stretchOf(a));
+    }
+    case 'Ceiling': {
+      const phi = phaseOf(a.age, HANG_CYCLE); r = baseRig(P(-1.5, -H + 30 + TORSO), 0.03 * Math.sin(phi)); s = shoulderOf(r);
+      r.hands = [P(s.x + 12 + 5 * Math.sin(phi), -H), P(s.x + 12 - 5 * Math.sin(phi), -H)]; r.feet = [P(-9, AY - 2), P(-5, AY - 6)]; return r;
+    }
+  }
+  throw new Error('pose inconnue ' + a.pose);
+}
+
+// ---------------------------------------------------------------- poses du Sabre (choix d'affichage, tournées vers la droite)
+// hip : [x, hauteur de la hanche au-dessus de la cheville] ; feet : [x, levée] ; near / far : main proche / éloignée relatives à l'épaule ;
+// sw.angle : direction de la lame (0 = devant, +90° = vers le bas) ; two : main éloignée posée sur la poignée à `grip` px le long de la lame.
+const ST = {
+  GH: { name: 'garde haute', hip: [0, 34.7], lean: 0.04, feet: [[-4, 0], [4, 0]], near: [-6, -28], sw: { angle: 0, two: true, grip: 18 } },
+  GL: { name: 'garde basse', hip: [-4.5, 24], lean: 0.18, feet: [[-10, 0], [5, 0]], near: [10, 26], sw: { angle: 0.45, two: true, grip: 10 } },
+  PH: { name: 'préparation haute', hip: [1.5, 33], lean: -0.12, hl: -0.05, feet: [[-9, 0], [5, 0]], near: [-10, -22], far: [16, 10], sw: { angle: PI - 0.55 } },
+  PL: { name: 'préparation basse', hip: [-2, 29], lean: 0.12, feet: [[-10, 0], [5, 0]], near: [-18, 24], far: [14, 14], sw: { angle: PI - 0.2 } },
+  AH: { name: 'frappe haute', hip: [-7.5, 32], lean: 0.25, feet: [[-11, 0], [6, 0]], near: [28, 2], far: [-14, 16], sw: { angle: 0 } },
+  AL: { name: 'frappe basse', hip: [-6, 22], lean: 0.22, feet: [[-11.5, 0], [6, 0]], near: [28, 14], far: [-12, 22], sw: { angle: 0.18 } },
+  RH: { name: 'récupération haute', hip: [-6, 31], lean: 0.22, feet: [[-11, 0], [6, 0]], near: [20, 22], far: [-10, 22], sw: { angle: 0.6 } },
+  RL: { name: 'récupération basse', hip: [-6, 23], lean: 0.2, feet: [[-11.5, 0], [6, 0]], near: [20, 22], far: [-10, 24], sw: { angle: 0.32 } },
+  PA: { name: 'parade', hip: [-1, 33], lean: -0.06, feet: [[-10, 0], [4, 0]], near: [14, 14], sw: { angle: -PI / 2, two: true, grip: -7 } },
+  PM: { name: 'parade ratée', hip: [4.5, 34], lean: -0.16, hl: -0.1, feet: [[-9.5, 3], [4, 0]], near: [16, 10], far: [-24, -6], sw: { angle: -PI / 2 + 0.55 } },
+  DS: { name: 'désarmé', hip: [6.5, 34.5], lean: -0.17, hl: -0.22, feet: [[-5, 0], [6, 0]], near: [-14, 24], far: [20, -20], sw: { angle: PI - 0.5 } },
+  PV: { name: 'préparation plongeante', near: [6, 18], sw: { angle: PI / 2, two: true, grip: -10 } },
+  RV: { name: 'récupération plongeante', near: [10, 22], far: [-12, 18], sw: { angle: PI / 2 - 0.45 } },
+  OV: { name: 'repos (fin du match)', hip: [0, 34.7], lean: 0.02, feet: [[-4, 0], [4, 0]], near: [6, 30], far: [-3, 30], sw: { angle: 0.55 } },
+};
+function stanceFull(st) {
+  const r = baseRig(hipAt(st.hip[0], st.hip[1]), st.lean); r.hl = st.hl || 0;
+  r.feet = st.feet.map(f => P(f[0], AY - f[1]));
+  return stanceArms(r, st);
+}
+function stanceArms(base, st) {
+  const r = cloneRig(base), s = shoulderOf(r);
+  r.hands[1] = add(s, P(st.near[0], st.near[1]));
+  if (st.far) r.hands[0] = add(s, P(st.far[0], st.far[1]));
+  r.sw = { angle: st.sw.angle, two: !!st.sw.two, grip: st.sw.grip || 0 };
+  return r;
+}
+const AIR = v => !['Idle', 'Run', 'Land', 'Slide'].includes(v.pose);
+function stanceKey(v, phase) {
+  if (phase === 'Over') return 'OV';
+  const f = v.sab;
+  switch (f.action) {
+    case 'Neutral': return f.guard === 'H' ? 'GH' : 'GL';
+    case 'Preparation': return f.level === 'H' ? 'PH' : (AIR(v) ? 'PV' : 'PL');
+    case 'Active': return f.level === 'H' ? 'AH' : 'AL';
+    case 'Recovery': return f.level === 'H' ? 'RH' : (AIR(v) ? 'RV' : 'RL');
+    case 'Parry': return 'PA';
+    case 'ParryMissed': return 'PM';
+    case 'Disarmed': return 'DS';
+  }
+  throw new Error('action ' + f.action);
+}
+function canonRig(v, an, phase) {
+  let r = poseRig(an);
+  if (v.sab) {
+    const st = ST[stanceKey(v, phase)];
+    r = (st.hip && (an.pose === 'Idle' || phase === 'Over')) ? stanceFull(st) : stanceArms(r, st);
+  }
+  return r;
+}
+
+// ---------------------------------------------------------------- construction du squelette dessiné
+// opts.armScale : [k0, k1] raccourci de bras (kit 3) ; opts.sx : échelle horizontale (kit 3) ; squash/mirror comme skeleton.rs
+function build(r, an, opts) {
+  opts = opts || {};
+  const up = upward(r.lean), sh = add(r.hip, mul(up, TORSO * r.ts));
+  const hu = upward(r.lean + r.hl), nt = add(sh, mul(hu, NECK * r.ns)), head = add(nt, mul(hu, HEAD_R));
+  const hands = r.hands.slice();
+  if (opts.armScale) for (let k = 0; k < 2; k++) hands[k] = add(sh, mul(sub(hands[k], sh), opts.armScale[k]));
+  const nearA = twoBone(sh, hands[1], ARM, 1);
+  if (r.sw && r.sw.two) hands[0] = add(nearA[1], mul(dirOf(r.sw.angle), r.sw.grip));
+  const farA = twoBone(sh, hands[0], ARM, 1);
+  const arms = [[sh, farA[0], farA[1]], [sh, nearA[0], nearA[1]]];
+  const legs = [0, 1].map(k => { const [knee, ankle] = twoBone(r.hip, r.feet[k], LEG, -1); return [r.hip, knee, ankle, P(ankle.x + TOE, ankle.y)]; });
+  let sk = { head, neck: [nt, sh], torso: [r.hip, sh], arms, legs, sw: r.sw ? { angle: r.sw.angle } : null };
+  const sq = an ? squashOf(an) : 0;
+  if (sq > 0) { const k = 1 - (1 - SQUASH_MIN) * sq; sk = mapSk(sk, q => P(q.x, AY + (q.y - AY) * k)); }
+  const sx = (opts.sx === undefined ? 1 : opts.sx) * (an && !an.right ? -1 : 1);
+  if (sx !== 1) {
+    sk = mapSk(sk, q => P(q.x * sx, q.y));
+    if (sk.sw) sk.sw.angle = Math.atan2(Math.sin(sk.sw.angle), Math.cos(sk.sw.angle) * Math.sign(sx));
+  }
+  return sk;
+}
+function mapSk(sk, f) {
+  return { head: f(sk.head), neck: sk.neck.map(f), torso: sk.torso.map(f), arms: sk.arms.map(l => l.map(f)), legs: sk.legs.map(l => l.map(f)), sw: sk.sw ? { ...sk.sw } : null };
+}
+function bladeTip(sk) { return add(sk.arms[1][2], mul(dirOf(sk.sw.angle), BLADE)); }
+
+// segments du corps (id, a, b, chaîne, est-ce du corps qui doit rester dans la boîte)
+function segments(sk) {
+  return [
+    { id: 'leg0a', a: sk.legs[0][0], b: sk.legs[0][1], ch: 'leg0', body: true, far: true },
+    { id: 'leg0b', a: sk.legs[0][1], b: sk.legs[0][2], ch: 'leg0', body: true, far: true },
+    { id: 'leg0c', a: sk.legs[0][2], b: sk.legs[0][3], ch: 'leg0', body: true, far: true },
+    { id: 'arm0a', a: sk.arms[0][0], b: sk.arms[0][1], ch: 'arm0', body: false, far: true },
+    { id: 'arm0b', a: sk.arms[0][1], b: sk.arms[0][2], ch: 'arm0', body: false, far: true },
+    { id: 'torso', a: sk.torso[0], b: sk.torso[1], ch: 'spine', body: true },
+    { id: 'neck', a: sk.neck[1], b: sk.neck[0], ch: 'spine', body: true },
+    { id: 'leg1a', a: sk.legs[1][0], b: sk.legs[1][1], ch: 'leg1', body: true },
+    { id: 'leg1b', a: sk.legs[1][1], b: sk.legs[1][2], ch: 'leg1', body: true },
+    { id: 'leg1c', a: sk.legs[1][2], b: sk.legs[1][3], ch: 'leg1', body: true },
+    { id: 'arm1a', a: sk.arms[1][0], b: sk.arms[1][1], ch: 'arm1', body: false },
+    { id: 'arm1b', a: sk.arms[1][1], b: sk.arms[1][2], ch: 'arm1', body: false },
+  ];
+}
+// point d'un segment courbé (courbe de Bézier quadratique, contrôle décalé de `bow` sur la normale)
+function segPoint(s, bow, u) {
+  const m = lerpP(s.a, s.b, 0.5), d = sub(s.b, s.a), L = Math.max(Math.hypot(d.x, d.y), 1e-6), n = P(-d.y / L, d.x / L);
+  const c = add(m, mul(n, bow || 0));
+  return P((1 - u) * (1 - u) * s.a.x + 2 * (1 - u) * u * c.x + u * u * s.b.x, (1 - u) * (1 - u) * s.a.y + 2 * (1 - u) * u * c.y + u * u * s.b.y);
+}
+
+// ADR 0003 : tête, cou, torse et jambes dans la boîte, épaisseur comprise (port de body_inside_box) ; segments courbés échantillonnés
+function bodyInside(sk, boxH, bows) {
+  const half = BOX_W / 2, e = 1e-6, sh = STROKE / 2;
+  const ins = (q, m) => q.x - m >= -half - e && q.x + m <= half + e && q.y - m >= -boxH - e && q.y + m <= e;
+  if (!ins(sk.head, HEAD_R)) return false;
+  for (const s of segments(sk)) {
+    if (!s.body) continue;
+    const b = bows ? (bows[s.id] || 0) : 0;
+    for (let i = 0; i <= 8; i++) if (!ins(segPoint(s, b, i / 8), sh)) return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------- scénarios de démonstration
+// Vitesses tirées de crates/sb_sim/src/movement.rs (course 540 px/s, dash 1600 px/s, glissade murale 260 px/s,
+// accroche 380 px/s, saut 1131 px/s). Les trajectoires sont des approximations d'affichage, pas la simulation.
+const RUN = 9, DASH = 1600 / 60, WALLS = 260 / 60, HANG = 380 / 60;
+const ramp = v => [v / 3, 2 * v / 3, v];
+const stop = v => [2 * v / 3, v / 3, 0];
+
+function compile(spec) {
+  const phase = [null];
+  for (const [n, ph] of spec.phases) for (let i = 0; i < n; i++) phase.push(ph);
+  const T = phase.length - 1;
+  const views = spec.actors.map(ac => {
+    const out = [null];
+    const st = { pose: 'Idle', facing: ac.face || 'R', pos: P(ac.x, ac.y || 0), pose_since: 0, landed_at: 0, cd: 0, dash: { h: 0, v: 0 }, vx: 0,
+      guard: 'H', action: 'Neutral', action_since: 0, level: 'H', hit_at: 0, blocked_at: 0, parried_at: 0, clashed_at: 0 };
+    let step = 0;
+    for (const sg of ac.segs) {
+      const y0 = st.pos.y;
+      for (let i = 0; i < sg.n; i++) {
+        step++;
+        const first = i === 0, prevPose = st.pose, prevAct = st.action, prevPos = P(st.pos.x, st.pos.y);
+        if (sg.pose) st.pose = sg.pose;
+        if (sg.face) st.facing = sg.face;
+        if (sg.guard) st.guard = sg.guard;
+        if (sg.act) st.action = sg.act;
+        if (sg.lvl) st.level = sg.lvl;
+        if (st.pose !== prevPose || (first && sg.restart)) st.pose_since = step;
+        if (st.action !== prevAct || (first && sg.actRestart)) st.action_since = step;
+        if (first && sg.land) st.landed_at = step;
+        if (first && sg.dash) { st.dash = { ...sg.dash }; st.cd = spec.cd; }
+        const dx = Array.isArray(sg.dx) ? (i < sg.dx.length ? sg.dx[i] : sg.dx[sg.dx.length - 1]) : (sg.dx || 0);
+        let x = st.pos.x + dx, y = st.pos.y;
+        if (sg.yTo !== undefined) { const u = (i + 1) / sg.n; const e = sg.ease === 'in' ? u * u : sg.ease === 'out' ? 1 - (1 - u) * (1 - u) : u; y = lerp(y0, sg.yTo, e); }
+        if (first && sg.push) x += sg.push;
+        let tp = false;
+        if (first && sg.tp) { x = sg.tp.x; y = sg.tp.y || 0; tp = true; }
+        st.pos = P(x, y);
+        if (first && sg.ev) for (const k of sg.ev) st[k + '_at'] = step;
+        if (dx !== 0) st.vx = Math.sign(dx); else if (!sg.keepV) st.vx = 0;
+        if (st.cd > 0) st.cd--;
+        const fighting = phase[step] === 'Fighting';
+        out.push({
+          step, pose: st.pose, facing: st.facing, pos: st.pos, prev_pos: (tp || !fighting) ? st.pos : prevPos, tp,
+          vel: P(st.vx * 100, 0), pose_since: st.pose_since, landed_at: st.landed_at, dash_cooldown: st.cd, cd_max: spec.cd, dash: { ...st.dash },
+          boxH: st.pose === 'Slide' ? SLIDE_H : H,
+          sab: spec.sabre ? { guard: st.guard, action: st.action, action_since: st.action_since, level: st.level, hit_at: st.hit_at, blocked_at: st.blocked_at, parried_at: st.parried_at, clashed_at: st.clashed_at } : null,
+        });
+      }
+    }
+    while (out.length <= T) { const l = out[out.length - 1]; out.push({ ...l, step: out.length, prev_pos: l.pos, tp: false }); }
+    return out;
+  });
+  const actors = spec.actors.map((a, i) => ({ ...a, color: a.color || (i ? COLORS.J4 : COLORS.J1) }));
+  return { ...spec, actors, T, phase, views };
+}
+
+const N = (n, o) => ({ n, ...o });
+const SCEN = {
+  run: { label: 'arrêt, course, arrêt', bg: 'flow', cd: 90, phases: [[100, 'Fighting']], actors: [{ x: -160, segs: [N(30, { pose: 'Idle' }), N(40, { pose: 'Run', dx: [...ramp(RUN), RUN] }), N(30, { pose: 'Idle', dx: stop(RUN) })] }] },
+  turn: { label: 'course, demi-tour, demi-tour', bg: 'flow', cd: 90, phases: [[110, 'Fighting']], actors: [{ x: 0, segs: [N(12, { pose: 'Idle' }), N(30, { pose: 'Run', face: 'R', dx: ramp(RUN) }), N(30, { face: 'L', dx: [RUN / 3, -RUN / 3, -RUN] }), N(26, { face: 'R', dx: [-RUN / 3, RUN / 3, RUN] }), N(12, { pose: 'Idle', dx: stop(RUN) })] }] },
+  jump: { label: 'course, saut, chute, atterrissage en courant', bg: 'flow', cd: 90, phases: [[100, 'Fighting']], actors: [{ x: -300, segs: [N(24, { pose: 'Run', dx: ramp(RUN) }), N(21, { pose: 'Jump', dx: RUN, yTo: -200, ease: 'out' }), N(19, { pose: 'Fall', dx: RUN, yTo: 0, ease: 'in' }), N(24, { pose: 'Run', dx: RUN, land: true }), N(12, { pose: 'Idle', dx: stop(RUN) })] }] },
+  double: { label: 'saut, double saut, chute, atterrissage', bg: 'flow', cd: 90, phases: [[92, 'Fighting']], actors: [{ x: 0, segs: [N(10, { pose: 'Idle' }), N(12, { pose: 'Jump', yTo: -150, ease: 'out' }), N(18, { pose: 'DoubleJump', yTo: -260, ease: 'out' }), N(26, { pose: 'Fall', yTo: 0, ease: 'in' }), N(6, { pose: 'Land', land: true }), N(20, { pose: 'Idle' })] }] },
+  apex: { label: 'saut, sommet, chute, atterrissage', bg: 'flow', cd: 90, phases: [[78, 'Fighting']], actors: [{ x: 0, segs: [N(10, { pose: 'Idle' }), N(21, { pose: 'Jump', yTo: -200, ease: 'out' }), N(21, { pose: 'Fall', yTo: 0, ease: 'in' }), N(6, { pose: 'Land', land: true }), N(20, { pose: 'Idle' })] }] },
+  dash: { label: 'course, dash, course', bg: 'flow', cd: 90, phases: [[100, 'Fighting']], actors: [{ x: -300, segs: [N(20, { pose: 'Run', dx: ramp(RUN) }), N(9, { pose: 'Dash', dash: { h: 1, v: 0 }, dx: DASH }), N(40, { pose: 'Run', dx: RUN }), N(31, { pose: 'Idle', dx: stop(RUN) })] }] },
+  dashair: { label: 'saut, dash en l’air, chute', bg: 'flow', cd: 90, phases: [[100, 'Fighting']], actors: [{ x: -150, segs: [N(8, { pose: 'Idle' }), N(12, { pose: 'Jump', yTo: -150, ease: 'out' }), N(9, { pose: 'Dash', dash: { h: 1, v: 0 }, dx: DASH }), N(20, { pose: 'Fall', dx: 3, yTo: 0, ease: 'in' }), N(6, { pose: 'Land', land: true }), N(45, { pose: 'Idle' })] }] },
+  slide: { label: 'course, glissade, freinage, arrêt', bg: 'flow', cd: 90, phases: [[100, 'Fighting']], actors: [{ x: -300, segs: [N(20, { pose: 'Run', dx: ramp(RUN) }), N(30, { pose: 'Slide', dx: 7 }), N(10, { dx: [5.5, 4, 3, 2, 1.2, 0.6, 0.3, 0.1, 0, 0] }), N(40, { pose: 'Idle' })] }] },
+  wallslide: { label: 'chute contre un mur, glissade murale, lâcher', bg: 'flow', cd: 90, walls: [{ x: 14, y0: -330, y1: 0 }], phases: [[90, 'Fighting']], actors: [{ x: -24, y: -230, segs: [N(16, { pose: 'Fall', dx: 1.5, yTo: -170, ease: 'in' }), N(30, { pose: 'WallSlide', face: 'R', yTo: -40 }), N(8, { pose: 'Fall', dx: -1.5, yTo: 0, ease: 'in' }), N(6, { pose: 'Land', land: true }), N(30, { pose: 'Idle' })] }] },
+  walljump: { label: 'glissade murale, saut mural, chute', bg: 'flow', cd: 90, walls: [{ x: 14, y0: -330, y1: 0 }], phases: [[100, 'Fighting']], actors: [{ x: -21, y: -230, segs: [N(14, { pose: 'Fall', dx: 1.5, yTo: -180, ease: 'in' }), N(20, { pose: 'WallSlide', face: 'R', yTo: -95 }), N(20, { pose: 'WallJump', face: 'L', dx: -10, yTo: -230, ease: 'out' }), N(22, { pose: 'Fall', dx: -4, yTo: 0, ease: 'in' }), N(6, { pose: 'Land', land: true }), N(18, { pose: 'Idle' })] }] },
+  ceiling: { label: 'saut, accroche au plafond, lâcher', bg: 'flow', cd: 90, ceils: [{ y: -170, x0: -400, x1: 800 }], phases: [[120, 'Fighting']], actors: [{ x: -100, segs: [N(10, { pose: 'Idle' }), N(14, { pose: 'Jump', yTo: -74, ease: 'out' }), N(60, { pose: 'Ceiling', dx: HANG }), N(14, { pose: 'Fall', yTo: 0, ease: 'in' }), N(6, { pose: 'Land', land: true }), N(16, { pose: 'Idle' })] }] },
+  wait: { label: 'arrêt prolongé (attente à 3 s)', bg: 'flow', cd: 90, phases: [[260, 'Fighting']], actors: [{ x: 0, segs: [N(260, { pose: 'Idle' })] }] },
+  respawn: { label: 'course puis réapparition au départ', bg: 'flow', cd: 90, phases: [[80, 'Fighting']], actors: [{ x: -100, segs: [N(36, { pose: 'Run', dx: ramp(RUN) }), N(44, { pose: 'Idle', tp: { x: -100 } })] }] },
+  // ----- Sabre (recharge du dash 60, ADR 0009)
+  guard: { label: 'garde haute, basse, haute', bg: 'sabre', sabre: true, cd: 60, phases: [[72, 'Fighting']], actors: [
+    { x: -60, segs: [N(24, { guard: 'H' }), N(24, { guard: 'L' }), N(24, { guard: 'H' })] }, { x: 150, face: 'L', segs: [N(72, {})] }] },
+  disarm: { label: 'parade réussie sans contre : désarmé 24 images, retour en garde', bg: 'sabre', sabre: true, cd: 60, phases: [[76, 'Fighting']], actors: [
+    { x: -55, segs: [N(23, { guard: 'H' }), N(6, { act: 'Parry' }), N(1, { ev: ['parried'] }), N(46, { act: 'Neutral' })] },
+    { x: 55, face: 'L', segs: [N(20, { guard: 'H' }), N(9, { act: 'Preparation', lvl: 'H' }), N(1, { act: 'Active' }), N(24, { act: 'Disarmed' }), N(22, { act: 'Neutral' })] }] },
+  atkH: { label: 'attaque haute complète (9 + 3 + 15)', bg: 'sabre', sabre: true, cd: 60, phases: [[63, 'Fighting']], actors: [
+    { x: -60, segs: [N(16, { guard: 'H' }), N(9, { act: 'Preparation', lvl: 'H' }), N(3, { act: 'Active' }), N(15, { act: 'Recovery' }), N(20, { act: 'Neutral' })] }, { x: 150, face: 'L', segs: [N(63, {})] }] },
+  atkL: { label: 'attaque basse complète (9 + 3 + 15)', bg: 'sabre', sabre: true, cd: 60, phases: [[63, 'Fighting']], actors: [
+    { x: -60, segs: [N(16, { guard: 'L' }), N(9, { act: 'Preparation', lvl: 'L' }), N(3, { act: 'Active' }), N(15, { act: 'Recovery' }), N(20, { act: 'Neutral' })] }, { x: 150, face: 'L', segs: [N(63, {})] }] },
+  feint: { label: 'préparation haute, feinte vers le bas (+6), frappe basse', bg: 'sabre', sabre: true, cd: 60, phases: [[61, 'Fighting']], actors: [
+    { x: -60, segs: [N(14, { guard: 'H' }), N(4, { act: 'Preparation', lvl: 'H' }), N(11, { guard: 'L', lvl: 'L', actRestart: true }), N(3, { act: 'Active' }), N(15, { act: 'Recovery' }), N(14, { act: 'Neutral' })] }, { x: 150, face: 'L', segs: [N(61, {})] }] },
+  parry: { label: 'parade réussie, désarmement, contre, touche, replacement', bg: 'sabre', sabre: true, cd: 60, phases: [[40, 'Fighting'], [4, 'HitStop'], [24, 'Neutral'], [12, 'Fighting']], actors: [
+    { x: -55, segs: [N(23, { guard: 'H' }), N(6, { act: 'Parry' }), N(1, { ev: ['parried'] }), N(9, { act: 'Preparation', lvl: 'H' }), N(1, { act: 'Active' }), N(4, {}), N(36, { act: 'Neutral', tp: { x: -150 } })] },
+    { x: 55, face: 'L', segs: [N(20, { guard: 'H' }), N(9, { act: 'Preparation', lvl: 'H' }), N(1, { act: 'Active' }), N(9, { act: 'Disarmed' }), N(1, { ev: ['hit'] }), N(4, {}), N(36, { act: 'Neutral', tp: { x: 150 } })] }] },
+  parrymiss: { label: 'parade dans le vide, parade ratée (18), retour en garde', bg: 'sabre', sabre: true, cd: 60, phases: [[61, 'Fighting']], actors: [
+    { x: -60, segs: [N(16, { guard: 'H' }), N(7, { act: 'Parry' }), N(18, { act: 'ParryMissed' }), N(20, { act: 'Neutral' })] }, { x: 150, face: 'L', segs: [N(61, {})] }] },
+  block: { label: 'coup haut bloqué : recul de 120 px', bg: 'sabre', sabre: true, cd: 60, phases: [[66, 'Fighting']], actors: [
+    { x: -50, segs: [N(25, { guard: 'H' }), N(1, { ev: ['blocked'], push: -120 }), N(40, {})] },
+    { x: 50, face: 'L', segs: [N(16, { guard: 'H' }), N(9, { act: 'Preparation', lvl: 'H' }), N(3, { act: 'Active' }), N(15, { act: 'Recovery' }), N(23, { act: 'Neutral' })] }] },
+  clash: { label: 'deux coups hauts au même pas : choc, recul de 150 px', bg: 'sabre', sabre: true, cd: 60, phases: [[66, 'Fighting']], actors: [
+    { x: -55, segs: [N(16, { guard: 'H' }), N(9, { act: 'Preparation', lvl: 'H' }), N(1, { act: 'Active', ev: ['clashed'], push: -150 }), N(15, { act: 'Recovery' }), N(25, { act: 'Neutral' })] },
+    { x: 55, face: 'L', segs: [N(16, { guard: 'H' }), N(9, { act: 'Preparation', lvl: 'H' }), N(1, { act: 'Active', ev: ['clashed'], push: 150 }), N(15, { act: 'Recovery' }), N(25, { act: 'Neutral' })] }] },
+  hit: { label: 'coup haut sur une garde basse : touche, arrêt sur image, replacement', bg: 'sabre', sabre: true, cd: 60, phases: [[26, 'Fighting'], [4, 'HitStop'], [24, 'Neutral'], [16, 'Fighting']], actors: [
+    { x: -50, segs: [N(25, { guard: 'L' }), N(1, { ev: ['hit'] }), N(4, {}), N(40, { guard: 'H', tp: { x: -150 } })] },
+    { x: 50, face: 'L', segs: [N(16, { guard: 'H' }), N(9, { act: 'Preparation', lvl: 'H' }), N(1, { act: 'Active' }), N(4, {}), N(40, { act: 'Neutral', tp: { x: 150 } })] }] },
+  plunge: { label: 'saut, attaque basse lancée en l’air (plongeante), atterrissage', bg: 'sabre', sabre: true, cd: 60, phases: [[72, 'Fighting']], actors: [
+    { x: -80, segs: [N(10, { pose: 'Idle', guard: 'H' }), N(10, { pose: 'Jump', dx: 2, yTo: -150, ease: 'out' }), N(6, { act: 'Preparation', guard: 'L', lvl: 'L', dx: 2, yTo: -190, ease: 'out' }), N(3, { pose: 'Fall', dx: 2, yTo: -180, ease: 'in' }), N(3, { act: 'Active', dx: 2, yTo: -150, ease: 'in' }), N(9, { act: 'Recovery', dx: 2, yTo: 0, ease: 'in' }), N(6, { pose: 'Land', land: true }), N(25, { pose: 'Idle', act: 'Neutral', guard: 'H' })] },
+    { x: 200, face: 'L', segs: [N(72, {})] }] },
+  round: { label: 'neutre de 24 images puis combat', bg: 'sabre', sabre: true, cd: 60, phases: [[24, 'Neutral'], [40, 'Fighting']], actors: [
+    { x: -150, segs: [N(64, { guard: 'H' })] }, { x: 150, face: 'L', segs: [N(64, { guard: 'H' })] }] },
+  over: { label: 'touche qui finit le match, phase Over', bg: 'sabre', sabre: true, cd: 60, phases: [[26, 'Fighting'], [4, 'HitStop'], [60, 'Over']], actors: [
+    { x: -50, segs: [N(25, { guard: 'L' }), N(1, { ev: ['hit'] }), N(64, {})] },
+    { x: 50, face: 'L', segs: [N(16, { guard: 'H' }), N(9, { act: 'Preparation', lvl: 'H' }), N(1, { act: 'Active' }), N(64, {})] }] },
+};
+
+// ---------------------------------------------------------------- transitions
+const TYPES = [
+  ['idle_run', 'Arrêt → course', 'Idle', 'Run', 'run', 'Déplacement'],
+  ['run_idle', 'Course → arrêt', 'Run', 'Idle', 'run', 'Déplacement'],
+  ['turn', 'Demi-tour', 'Run, regard A', 'Run, regard B', 'turn', 'Déplacement'],
+  ['run_jump', 'Course → saut', 'Run', 'Jump', 'jump', 'Déplacement'],
+  ['jump_double', 'Saut → double saut', 'Jump', 'DoubleJump', 'double', 'Déplacement'],
+  ['apex_fall', 'Sommet → chute', 'Jump ou DoubleJump', 'Fall', 'apex', 'Déplacement'],
+  ['land', 'Chute → atterrissage', 'Fall', 'Land, ou Run + écrasement (landed_at)', 'apex', 'Déplacement'],
+  ['land_idle', 'Atterrissage → arrêt', 'Land (6 images)', 'Idle', 'apex', 'Déplacement'],
+  ['dash_in', 'Entrée de dash', 'Run, Jump…', 'Dash', 'dash', 'Déplacement'],
+  ['dash_out', 'Sortie de dash', 'Dash', 'Run ou Fall', 'dashair', 'Déplacement'],
+  ['slide_in', 'Entrée de glissade', 'Run', 'Slide (boîte 28 × 48)', 'slide', 'Déplacement'],
+  ['slide_out', 'Sortie de glissade', 'Slide', 'Idle ou Run (boîte 28 × 96)', 'slide', 'Déplacement'],
+  ['wallslide_in', 'Glissade murale (entrée)', 'Fall', 'WallSlide', 'wallslide', 'Déplacement'],
+  ['wallslide_out', 'Glissade murale (lâcher)', 'WallSlide', 'Fall', 'wallslide', 'Déplacement'],
+  ['walljump', 'Saut mural', 'WallSlide', 'WallJump', 'walljump', 'Déplacement'],
+  ['ceiling_in', 'Accroche au plafond', 'Jump', 'Ceiling', 'ceiling', 'Déplacement'],
+  ['ceiling_out', 'Lâcher du plafond', 'Ceiling', 'Fall', 'ceiling', 'Déplacement'],
+  ['guard_hl', 'Garde haute → basse', 'Neutral, garde haute', 'Neutral, garde basse', 'guard', 'Combat'],
+  ['guard_lh', 'Garde basse → haute', 'Neutral, garde basse', 'Neutral, garde haute', 'guard', 'Combat'],
+  ['guard_prep', 'Garde → préparation', 'Neutral', 'Preparation (haute ou basse)', 'atkH', 'Combat'],
+  ['feint', 'Feinte', 'Preparation, niveau A', 'Preparation, niveau B (action_since repart)', 'feint', 'Combat'],
+  ['prep_active', 'Préparation → frappe', 'Preparation', 'Active (3 images)', 'atkH', 'Combat'],
+  ['active_recovery', 'Frappe → récupération', 'Active', 'Recovery (15 images)', 'atkL', 'Combat'],
+  ['recovery_neutral', 'Récupération → garde', 'Recovery ou ParryMissed', 'Neutral', 'atkH', 'Combat'],
+  ['parry', 'Parade', 'Neutral', 'Parry (fenêtre de 7)', 'parry', 'Combat'],
+  ['parry_ok', 'Parade réussie', 'Parry', 'Neutral (parried_at)', 'parry', 'Combat'],
+  ['parry_missed', 'Parade ratée', 'Parry', 'ParryMissed (18)', 'parrymiss', 'Combat'],
+  ['disarmed', 'Désarmé', 'Active', 'Disarmed (24)', 'disarm', 'Combat'],
+  ['disarmed_out', 'Fin du désarmement', 'Disarmed', 'Neutral', 'disarm', 'Combat'],
+  ['block', 'Bloc et recul', 'Neutral', 'Neutral (blocked_at, recul 120 px)', 'block', 'Combat'],
+  ['clash', 'Choc', 'Active', 'Recovery (clashed_at, recul 150 px)', 'clash', 'Combat'],
+  ['hit', 'Touche reçue', 'tout état', 'arrêt sur image (hit_at), puis replacement', 'hit', 'Combat'],
+  ['plunge', 'Attaque plongeante', 'Neutral en l’air', 'Preparation basse en l’air', 'plunge', 'Combat'],
+  ['respawn', 'Réapparition, replacement', 'tout état', 'Idle ou garde à la place de départ (prev_pos = pos)', 'hit', 'Autres'],
+  ['round_start', 'Début de manche', 'phase Neutral (24)', 'phase Fighting', 'round', 'Autres'],
+  ['match_over', 'Fin du match', 'Fighting puis HitStop', 'Over', 'over', 'Autres'],
+  ['idle_wait', 'Attente', 'Idle', 'Idle à l’âge 180 (3 s)', 'wait', 'Autres'],
+];
+const TYPE_INFO = Object.fromEntries(TYPES.map(t => [t[0], { id: t[0], label: t[1], from: t[2], to: t[3], scen: t[4], group: t[5] }]));
+
+function classify(pv, v, pph, ph) {
+  const s = v.step;
+  if (v.sab) {
+    for (const [k, t] of [['hit', 'hit'], ['clashed', 'clash'], ['blocked', 'block'], ['parried', 'parry_ok']]) if (v.sab[k + '_at'] === s && pv.sab[k + '_at'] !== s) return t;
+  }
+  if (v.tp) return 'respawn';
+  if (pph !== ph) { if (ph === 'Fighting' && pph === 'Neutral') return 'round_start'; if (ph === 'Over') return 'match_over'; }
+  if (ph !== 'Fighting') return null;
+  if (v.sab) {
+    const a = pv.sab, b = v.sab;
+    if (a.action !== b.action || a.action_since !== b.action_since) {
+      switch (b.action) {
+        case 'Preparation': return a.action === 'Preparation' ? 'feint' : (AIR(v) && b.level === 'L' ? 'plunge' : 'guard_prep');
+        case 'Active': return 'prep_active';
+        case 'Recovery': return 'active_recovery';
+        case 'Parry': return 'parry';
+        case 'ParryMissed': return 'parry_missed';
+        case 'Disarmed': return 'disarmed';
+        case 'Neutral': return a.action === 'Disarmed' ? 'disarmed_out' : 'recovery_neutral';
+      }
+    }
+    if (b.action === 'Neutral' && a.guard !== b.guard) return b.guard === 'L' ? 'guard_hl' : 'guard_lh';
+  }
+  if (v.landed_at !== pv.landed_at && v.landed_at === s) return 'land';
+  if (v.pose !== pv.pose || v.pose_since !== pv.pose_since) {
+    if (pv.pose === 'Dash') return 'dash_out';
+    if (pv.pose === 'Slide') return 'slide_out';
+    if (pv.pose === 'Ceiling') return 'ceiling_out';
+    if (pv.pose === 'WallSlide' && v.pose !== 'WallJump') return 'wallslide_out';
+    switch (v.pose) {
+      case 'Run': return 'idle_run';
+      case 'Idle': return pv.pose === 'Land' ? 'land_idle' : 'run_idle';
+      case 'Jump': return 'run_jump';
+      case 'DoubleJump': return 'jump_double';
+      case 'Fall': return 'apex_fall';
+      case 'Land': return 'land';
+      case 'Dash': return 'dash_in';
+      case 'Slide': return 'slide_in';
+      case 'WallSlide': return 'wallslide_in';
+      case 'WallJump': return 'walljump';
+      case 'Ceiling': return 'ceiling_in';
+    }
+  }
+  if (v.facing !== pv.facing && (v.pose === 'Run' || v.pose === 'Idle')) return 'turn';
+  if (v.pose === 'Idle' && s - v.pose_since === IDLE_WAIT) return 'idle_wait';
+  return null;
+}
+
+// ---------------------------------------------------------------- moteur de transition commun
+// Règle des trois kits : le corps dessiné = pose d'arrivée de la simulation + dépassement (jamais un retard vers le départ),
+// ramené dans la boîte si besoin. La lame d'un coup actif n'est jamais touchée.
+function rigDelta(to, from) {
+  return { hip: sub(to.hip, from.hip), lean: to.lean - from.lean, hl: to.hl - from.hl, ts: to.ts - from.ts, ns: to.ns - from.ns,
+    hands: [sub(to.hands[0], from.hands[0]), sub(to.hands[1], from.hands[1])], feet: [sub(to.feet[0], from.feet[0]), sub(to.feet[1], from.feet[1])],
+    sw: (to.sw && from.sw) ? angDiff(to.sw.angle, from.sw.angle) : 0 };
+}
+function applyDelta(r, d, k, mask) {
+  const o = cloneRig(r);
+  o.hip = add(o.hip, mul(d.hip, k)); o.lean += d.lean * k; o.hl += d.hl * k; o.ts += d.ts * k; o.ns += d.ns * k;
+  o.hands[0] = add(o.hands[0], mul(d.hands[0], k));
+  if (!mask.sword) o.hands[1] = add(o.hands[1], mul(d.hands[1], k));
+  // les pieds ne passent jamais sous le sol
+  o.feet = [0, 1].map(i => { const f = add(o.feet[i], mul(d.feet[i], k)); return P(f.x, Math.min(f.y, AY)); });
+  if (o.sw && !mask.sword) o.sw.angle += Math.max(-0.2, Math.min(0.2, d.sw * k)); // la lame ne dépasse jamais de plus de 0,2 rad (11,5°)
+  return o;
+}
+function applyKick(r, kick, k, mask) {
+  if (!kick) return r;
+  const o = cloneRig(r);
+  o.lean += (kick.lean || 0) * k; o.hl += (kick.hl || 0) * k; o.hip = add(o.hip, P((kick.hipx || 0) * k, (kick.hipy || 0) * k));
+  if (!mask.sword) { o.hands[1] = add(o.hands[1], P((kick.handx || 0) * k, (kick.handy || 0) * k)); if (o.sw) o.sw.angle += (kick.sw || 0) * k; }
+  o.hands[0] = add(o.hands[0], P((kick.farx || 0) * k, (kick.fary || 0) * k));
+  return o;
+}
+
+function newRun(sc, kit) { return { sc, kit, step: 0, clock: 0, fx: [], mem: sc.views.map(() => ({ tr: null, last: null })), log: [] }; }
+
+function drawnState(run, i, alpha) {
+  const sc = run.sc, s = run.step, v = sc.views[i][s], ph = sc.phase[s], kit = run.kit, m = run.mem[i];
+  const frozen = ph === 'HitStop';
+  let sEff = s; while (sEff > 1 && sc.phase[sEff] === 'HitStop') sEff--; // arrêt sur image : l'âge des poses est lu au dernier pas de combat
+  const an = animOf(v, sEff), canon = canonRig(v, an, ph);
+  const t = run.clock + (frozen ? 0 : alpha);
+  const tr = m.tr; const a = tr ? t - tr.t0 : Infinity;
+  const mask = { sword: !!(v.sab && v.sab.action === 'Active') };
+  const canonSk = build(canon, an), canonTip = canonSk.sw ? bladeTip(canonSk) : null;
+  let k = 1, rig = canon, sk = null, bows = null, extra = null, info = { o: 0, scale: 1 };
+  const live = tr && a < kit.dur(tr);
+  for (let tries = 0; tries < 9; tries++) {
+    const sc2 = tries === 8 ? 0 : k;
+    if (live) {
+      const o = kit.over(tr, a) * sc2;
+      rig = applyDelta(canon, tr.delta, o, mask);
+      rig = applyKick(rig, kit.kick ? kit.kick(tr, a, v) : null, sc2, mask);
+      info.o = o;
+    } else if (kit.idle) {
+      rig = applyKick(canon, kit.idle(v, an, t), sc2, mask);
+    }
+    extra = kit.shape ? kit.shape(live ? tr : null, a, v, an, canon, mask, sc2) : null;
+    sk = build(rig, an, extra || {});
+    bows = kit.bows ? kit.bows(live ? tr : null, a, sk, sc2, v) : null;
+    info.scale = sc2;
+    if (bodyInside(sk, v.boxH, bows) && (!mask.sword || dist(bladeTip(sk), canonTip) < 1e-6)) break;
+    k *= 0.5;
+  }
+  const pos = lerpP(v.prev_pos, v.pos, frozen ? 1 : alpha);
+  return { v, an, canon, rig, sk, bows, extra, pos, t, a, tr: live ? tr : null, info, mask, inside: bodyInside(sk, v.boxH, bows), canonSk };
+}
+function worldSk(sk, pos) { return mapSk(sk, q => add(q, pos)); }
+
+function advance(run) {
+  const sc = run.sc; run.step++;
+  const s = run.step, ph = sc.phase[s], pph = s > 1 ? sc.phase[s - 1] : ph;
+  if (ph !== 'HitStop') run.clock++;
+  for (let i = 0; i < sc.views.length; i++) {
+    const v = sc.views[i][s], pv = s > 1 ? sc.views[i][s - 1] : v, m = run.mem[i];
+    const type = s > 1 ? classify(pv, v, pph, ph) : null;
+    if (type) {
+      const an = animOf(v, s), to0 = canonRig(v, an, ph);
+      const from = m.last ? m.last.rig : to0;
+      const tr = { type, t0: run.clock, step: s, slot: i, from, to0, delta: rigDelta(to0, from), fromRight: m.last ? m.last.an.right : an.right, toRight: an.right,
+        fromSkW: m.last ? worldSk(m.last.sk, m.last.pos) : null, toSkW: worldSk(build(to0, an), v.pos), pos: v.pos, prevPos: pv.pos, v, pv, color: sc.actors[i].color };
+      m.tr = tr;
+      run.log.push({ step: s, slot: i, type });
+      if (run.kit.onStart) run.kit.onStart(tr, run);
+    }
+    m.last = drawnState(run, i, 0);
+  }
+}
+
+// ---------------------------------------------------------------- rendu
+function makeG(ctx, cam) {
+  const X = x => cam.cx + (x - cam.x) * cam.s, Y = y => cam.cy + (y - cam.y) * cam.s;
+  const sp = p => [X(p.x), Y(p.y)];
+  const g = {
+    ctx, cam, used: [],
+    col(c) { g.used.push(c); return c; },
+    line(a, b, w, c) { ctx.strokeStyle = g.col(c); ctx.lineWidth = Math.max(0.6, w * cam.s); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(...sp(a)); ctx.lineTo(...sp(b)); ctx.stroke(); },
+    path(pts, w, c, closed) { if (pts.length < 2) return; ctx.strokeStyle = g.col(c); ctx.lineWidth = Math.max(0.6, w * cam.s); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(...sp(pts[0])); for (let i = 1; i < pts.length; i++) ctx.lineTo(...sp(pts[i])); if (closed) ctx.closePath(); ctx.stroke(); },
+    poly(pts, c) { if (pts.length < 3) return; ctx.fillStyle = g.col(c); ctx.beginPath(); ctx.moveTo(...sp(pts[0])); for (let i = 1; i < pts.length; i++) ctx.lineTo(...sp(pts[i])); ctx.closePath(); ctx.fill(); },
+    circle(p, r, c) { if (r <= 0) return; ctx.fillStyle = g.col(c); ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), r * cam.s, 0, TAU); ctx.fill(); },
+    ring(p, r, w, c) { if (r <= 0) return; ctx.strokeStyle = g.col(c); ctx.lineWidth = Math.max(0.6, w * cam.s); ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), r * cam.s, 0, TAU); ctx.stroke(); },
+    ellipse(p, rx, ry, rot, c) { if (rx <= 0 || ry <= 0) return; ctx.fillStyle = g.col(c); ctx.beginPath(); ctx.ellipse(X(p.x), Y(p.y), rx * cam.s, ry * cam.s, rot, 0, TAU); ctx.fill(); },
+    curve(a, ctl, b, w, c) { ctx.strokeStyle = g.col(c); ctx.lineWidth = Math.max(0.6, w * cam.s); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(...sp(a)); ctx.quadraticCurveTo(...sp(ctl), ...sp(b)); ctx.stroke(); },
+    rectOutline(x0, y0, x1, y1, c, dash) { ctx.strokeStyle = g.col(c); ctx.lineWidth = 1.2; ctx.setLineDash(dash || []); ctx.strokeRect(X(x0), Y(y0), (x1 - x0) * cam.s, (y1 - y0) * cam.s); ctx.setLineDash([]); },
+    rectFill(x0, y0, x1, y1, c) { ctx.fillStyle = g.col(c); ctx.fillRect(X(x0), Y(y0), (x1 - x0) * cam.s, (y1 - y0) * cam.s); },
+  };
+  return g;
+}
+
+function drawBody(g, d, color, kit, flash) {
+  const sk = worldSk(d.sk, d.pos);
+  const near = flash ? '#FFFFFF' : color, far = flash ? '#FFFFFF' : darken(color, FAR_DARKEN);
+  const segs = segments(sk);
+  const bands = kit.bands ? kit.bands(d.tr, d.a, d.sk, d.v) : null;
+  const drawSeg = s => {
+    const c = s.far ? far : near, b = d.bows ? (d.bows[s.id] || 0) : 0;
+    if (b) { const m = lerpP(s.a, s.b, 0.5), dd = sub(s.b, s.a), L = Math.max(Math.hypot(dd.x, dd.y), 1e-6); g.curve(s.a, add(m, mul(P(-dd.y / L, dd.x / L), b)), s.b, STROKE, c); }
+    else g.line(s.a, s.b, STROKE, c);
+  };
+  const order = ['leg0a', 'leg0b', 'leg0c', 'arm0a', 'arm0b', 'torso', 'neck', 'leg1a', 'leg1b', 'leg1c', 'arm1a', 'arm1b'];
+  for (const id of order) {
+    const s = segs.find(q => q.id === id); drawSeg(s);
+    if (id === 'neck') g.circle(sk.head, HEAD_R, near);
+    if (bands && !flash) for (const bd of bands) if (bd.ch === s.ch) drawBand(g, s, segs, bd, d, s.far ? darken(far, 0.42) : darken(near, 0.42));
+  }
+  if (sk.sw) {
+    const h = sk.arms[1][2], dir = dirOf(sk.sw.angle), tip = add(h, mul(dir, BLADE)), nrm = P(-dir.y, dir.x);
+    g.line(h, tip, 2.4, BLADE_COL);
+    g.line(add(h, mul(nrm, 5)), sub(h, mul(nrm, 5)), 2.2, BLADE_COL);
+  }
+  return sk;
+}
+// bande sombre (kit 2) : portion [u0, u1] d'une chaîne, en longueur cumulée depuis la racine
+function drawBand(g, s, segs, bd, d, c) {
+  const chain = segs.filter(q => q.ch === bd.ch);
+  let acc = 0;
+  for (const q of chain) {
+    const L = dist(q.a, q.b), b = d.bows ? (d.bows[q.id] || 0) : 0;
+    if (q === s) {
+      const u0 = clamp01((bd.d0 - acc) / Math.max(L, 1e-6)), u1 = clamp01((bd.d1 - acc) / Math.max(L, 1e-6));
+      if (u1 > u0) { const pts = []; for (let i = 0; i <= 6; i++) pts.push(segPoint(q, b, lerp(u0, u1, i / 6))); g.path(pts, STROKE, c); }
+      return;
+    }
+    acc += L;
+  }
+}
+function chainLength(sk, ch) { return segments(sk).filter(q => q.ch === ch).reduce((s, q) => s + dist(q.a, q.b), 0); }
+
+function drawScene(run, ctx, W, Hh, alpha, opts) {
+  const sc = run.sc, s = run.step, kit = run.kit;
+  const ds = sc.views.map((_, i) => drawnState(run, i, alpha));
+  const ax = ds.reduce((q, d) => q + d.pos.x, 0) / ds.length, ay = Math.min(...ds.map(d => d.pos.y));
+  // cadrage : le sol à 84 % de la hauteur ; la caméra ne monte que si le saut sortirait du cadre
+  const S = opts.scale || 1.45, gy = Hh * 0.84, need = ay - 140, topW = -gy / S;
+  const cam = { x: sc.sabre ? 0 : ax, y: Math.min(0, need - topW), s: S, cx: W / 2, cy: gy };
+  const g = makeG(ctx, cam);
+  const bg = BG[sc.bg];
+  ctx.fillStyle = g.col(bg); ctx.fillRect(0, 0, W, Hh);
+  // motif du fond (grille ou points) en teinte du fond, discret
+  const motif = mix(bg, '#FFFFFF', 0.06);
+  const x0 = cam.x - W / 2 / cam.s, x1 = cam.x + W / 2 / cam.s, y0 = cam.y - gy / cam.s, y1 = cam.y + (Hh - gy) / cam.s;
+  for (let gx = Math.floor(x0 / 48) * 48; gx < x1; gx += 48) for (let gy = Math.floor(y0 / 48) * 48; gy < y1; gy += 48) {
+    if (sc.bg === 'sabre') g.circle(P(gx, gy), 1.2, motif); else { g.line(P(gx, gy), P(gx + 48, gy), 0.5, motif); g.line(P(gx, gy), P(gx, gy + 48), 0.5, motif); }
+  }
+  const env = { bg, sc, ds, alpha };
+  if (kit.drawFx) for (const e of run.fx) kit.drawFx(g, e, run.clock + (sc.phase[s] === 'HitStop' ? 0 : alpha), env);
+  // sol, murs, plafonds (par-dessus l'encre : un effet ne cache jamais une surface)
+  g.rectFill(x0 - 10, 0, x1 + 10, 6, GROUND);
+  for (let gx = Math.floor(x0 / 80) * 80; gx < x1; gx += 80) g.line(P(gx, 9), P(gx + 20, 9), 1, mix(bg, '#FFFFFF', 0.18));
+  for (const w of sc.walls || []) g.rectFill(w.x, w.y0, w.x + 8, w.y1, GROUND);
+  for (const c of sc.ceils || []) g.rectFill(c.x0, c.y - 8, c.x1, c.y, GROUND);
+  const out = [];
+  ds.forEach((d, i) => {
+    const flash = d.v.sab && d.v.sab.hit_at === s && sc.phase[s] === 'Fighting';
+    const color = sc.actors[i].color;
+    const skW = drawBody(g, d, color, kit, flash);
+    if (kit.drawOver) kit.drawOver(g, d, skW, color, env);
+    out.push({ d, skW });
+  });
+  // trait de recharge du dash : toujours dessiné en dernier, jamais couvert
+  ds.forEach(d => {
+    const fill = (d.v.cd_max - Math.min(d.v.dash_cooldown, d.v.cd_max)) / d.v.cd_max, y = d.pos.y + 8 + 6;
+    g.line(P(d.pos.x - 14, y), P(d.pos.x + 14, y), 2, '#4A5068');
+    if (fill > 0) g.line(P(d.pos.x - 14, y), P(d.pos.x - 14 + 28 * fill, y), 2, '#E8EAF2');
+  });
+  if (opts.box) ds.forEach(d => {
+    g.rectOutline(d.pos.x - 14, d.pos.y - d.v.boxH, d.pos.x + 14, d.pos.y, d.inside ? '#FFFFFF' : '#9AA0B4', d.inside ? [] : [3, 3]);
+    if (d.v.sab && d.v.sab.action === 'Active' && sc.phase[s] === 'Fighting') {
+      const dir = d.v.facing === 'R' ? 1 : -1, hy = d.v.sab.level === 'H' ? [-96, -48] : [-48, 0];
+      const xa = d.pos.x, xb = d.pos.x + dir * 110;
+      g.rectOutline(Math.min(xa, xb), d.pos.y + hy[0], Math.max(xa, xb), d.pos.y + hy[1], '#C9CDDA', [6, 4]);
+    }
+  });
+  if (opts.raw) ds.forEach(d => { const r = worldSk(d.canonSk, d.pos); for (const q of segments(r)) g.line(q.a, q.b, 0.7, '#FFFFFF'); g.ring(r.head, HEAD_R, 0.7, '#FFFFFF'); if (r.sw) g.line(r.arms[1][2], bladeTip(r), 0.7, '#FFFFFF'); });
+  return { ds, g };
+}
+
+// ---------------------------------------------------------------- export pour les contrôles hors navigateur
+if (typeof module !== 'undefined') module.exports = { H, BOX_W, STROKE, HEAD_R, BLADE, PI, TAU, P, add, sub, mul, lerp, lerpP, dist, dirOf, angDiff, clamp01, mix, darken, hexRgb, hash,
+  animOf, poseRig, canonRig, build, bodyInside, bladeTip, segments, segPoint, chainLength, compile, SCEN, TYPES, TYPE_INFO, ST, classify, newRun, advance, drawnState, worldSk, drawScene, makeG, COLORS, BG, FAR_DARKEN, mapSk, cloneRig, rigDelta, AIR, stanceKey, IDLE_WAIT };
+
+// =====================================================================
+// KIT 2 — « chromatophores » : le monde ne garde rien, c'est la peau qui parle.
+// Membres hydrostatiques (les segments se courbent puis se tendent, ressort amorti)
+// et bandes sombres qui voyagent le long des membres depuis l'articulation qui mène le geste.
+// =====================================================================
+const KIT = (function () {
+  const endf = (a, d) => (a >= d ? 0 : 1 - Math.pow(a / d, 4));
+  const spring = (a, tau, per) => Math.exp(-a / tau) * Math.cos(PI * a / per);
+  const LEGS = ['leg0', 'leg1'], ARMS = ['arm0', 'arm1'], SP = ['spine'], ALL = ['leg0', 'leg1', 'spine', 'arm0', 'arm1'];
+  const MIST = '#A8B4CC';
+  // ch : chaînes parcourues par les bandes ; from : 'root' (de l'articulation vers l'extrémité) ou 'tip' ; nb : nombre de bandes ; sp : px par image ; gap : images entre deux bandes
+  // gain : courbure en px par radian de rotation du segment (contre le sens de la rotation), plafonnée à 7 px
+  const T = {
+    idle_run: { dur: 10, O: 0.22, gain: 6, ch: [...LEGS, ...SP], from: 'root', nb: 1, sp: 8, fx: 'Une bande sombre part de la hanche et descend les deux jambes, puis monte le dos (8 px par image). Jambes courbées contre le sens du départ, qui se tendent en ressort. Petit jet de 5 traits gris derrière les pieds (16 px, 12 images).', int: 'Le corps repart de l’image dessinée ; les bandes déjà lancées continuent jusqu’au bout du membre, sans nouvelle bande.' },
+    run_idle: { dur: 10, O: 0.25, gain: 6, ch: LEGS, from: 'tip', nb: 1, sp: 8, fx: 'L’arrêt remonte des pieds : une bande part des orteils vers la hanche. Deux ventouses (anneaux de 3,2 px) sous les pieds qui se resserrent en 14 images.', int: 'Règle commune.' },
+    turn: { dur: 10, O: 0, bowFixed: 3, ch: ALL, from: 'root', nb: 1, sp: 10, fx: 'Pas de dépassement (même pose) : bras et jambes courbés de 3 px dans l’ancien sens, qui se tendent en ressort ; une bande traverse tout le corps depuis la hanche.', int: 'Un second demi-tour relance la courbure depuis l’image dessinée.' },
+    run_jump: { dur: 10, O: 0.20, gain: 7, ch: LEGS, from: 'tip', nb: 2, sp: 10, fx: 'L’impulsion monte des pieds : deux bandes, à 3 images d’écart. Jet de 5 traits vers le bas sous les pieds (16 px).', int: 'Règle commune.' },
+    jump_double: { dur: 12, O: 0.25, gain: 8, ch: ALL, from: 'root', nb: 2, sp: 9, fx: 'La boule se fait en ressort (dépassement amorti) ; deux bandes partent de la hanche dans tout le corps ; jet de 7 traits vers le bas, 22 px : le siphon de la seiche.', int: 'Un dash en l’air repart de la boule dessinée.' },
+    apex_fall: { dur: 10, O: 0.18, gain: 6, ch: ARMS, from: 'root', nb: 1, sp: 8, fx: 'Les bras s’ouvrent : une bande part des épaules vers les mains ; bras courbés qui se tendent.', int: 'Règle commune.' },
+    land: { dur: 12, O: 0.25, gain: 7, ch: [...LEGS, ...SP], from: 'tip', nb: 2, sp: 10, fx: 'Le choc remonte des pieds vers la tête (deux bandes) ; ventouses sous les deux pieds (14 images).', int: 'Un saut immédiat repart de l’écrasement dessiné.' },
+    land_idle: { dur: 8, O: 0.15, gain: 5, ch: SP, from: 'root', nb: 1, sp: 8, fx: 'Une bande remonte le dos en se relevant.', int: 'Règle commune.' },
+    dash_in: { dur: 9, O: 0.15, gain: 6, ch: ALL, from: 'root', nb: 1, sp: 14, fx: 'Jet de 7 traits gris derrière le corps à hauteur de taille (22 px, 12 images) : la propulsion de la seiche. Une bande rapide (14 px par image) dans tout le corps. Le trait de recharge reste dessiné par-dessus.', int: 'Un dash-saut repart de l’image dessinée ; le jet finit sur place.' },
+    dash_out: { dur: 10, O: 0.22, gain: 6, ch: LEGS, from: 'tip', nb: 1, sp: 9, fx: 'Le freinage remonte des pieds ; au sol, ventouses sous les pieds.', int: 'Règle commune.' },
+    slide_in: { dur: 12, O: 0.15, gain: 5, ch: LEGS, from: 'tip', nb: 1, sp: 8, fx: 'Les jambes se courbent vers l’arrière (plafonné pour rester dans 28 × 48) ; une bande remonte des pieds ; petit jet bas derrière la hanche.', int: 'Un saut de glissade repart de l’image dessinée.' },
+    slide_out: { dur: 10, O: 0.22, gain: 6, ch: SP, from: 'root', nb: 1, sp: 8, fx: 'Le dos se déroule : une bande monte de la hanche à la tête.', int: 'Règle commune.' },
+    wallslide_in: { dur: 10, O: 0.20, gain: 6, ch: ARMS, from: 'tip', nb: 1, sp: 8, fx: 'Ventouse au point où la main touche le mur (anneau de 3,2 px qui se resserre, 14 images) ; une bande remonte le bras jusqu’à l’épaule.', int: 'Un saut mural repart de l’image dessinée.' },
+    wallslide_out: { dur: 8, O: 0.15, gain: 5, ch: ARMS, from: 'tip', nb: 1, sp: 8, fx: 'Une bande remonte le bras qui lâche le mur.', int: 'Règle commune.' },
+    walljump: { dur: 12, O: 0.22, gain: 8, ch: LEGS, from: 'tip', nb: 2, sp: 10, fx: 'Ventouse sur le mur à hauteur des pieds ; jet de 5 traits vers le mur ; deux bandes montent des pieds.', int: 'Un second saut mural relance tout depuis l’image dessinée.' },
+    ceiling_in: { dur: 10, O: 0.20, gain: 6, ch: ARMS, from: 'tip', nb: 2, sp: 8, fx: 'Ventouses sous les deux mains contre le plafond ; deux bandes descendent des mains vers les épaules.', int: 'Règle commune.' },
+    ceiling_out: { dur: 10, O: 0.18, gain: 6, ch: ARMS, from: 'tip', nb: 1, sp: 8, fx: 'Une bande descend des mains qui lâchent.', int: 'Règle commune.' },
+    guard_hl: { dur: 8, O: 0.18, gain: 6, ch: [...ARMS, ...SP], from: 'root', nb: 1, sp: 10, fx: 'Une bande part des épaules vers les mains et de la hanche vers la tête. La lame n’a pas de peau : elle ne porte jamais de bande ni de courbure.', int: 'Une préparation lancée pendant le ressort repart de l’image dessinée et se lit à son image 1.' },
+    guard_lh: { dur: 8, O: 0.18, gain: 6, ch: [...ARMS, ...SP], from: 'root', nb: 1, sp: 10, fx: 'Comme garde haute → basse.', int: 'Idem.' },
+    guard_prep: { dur: 9, O: 0.16, gain: 7, ch: ARMS, from: 'root', nb: 1, sp: 12, fx: 'L’épaule mène : une bande part des épaules vers les mains ; bras courbés contre le sens de l’armé, qui se tendent avant la frappe.', int: 'Une feinte repart de l’image dessinée.' },
+    feint: { dur: 8, O: 0.25, gain: 8, ch: ARMS, from: 'tip', nb: 1, sp: 14, fx: 'Le changement vient des mains : une bande rapide remonte des mains vers les épaules.', int: 'Chaque feinte relance une bande.' },
+    prep_active: { dur: 3, O: 0.15, gain: 4, ch: ['leg0', 'spine', 'arm1'], from: 'root', nb: 1, sp: 18, fx: 'La frappe part du pied arrière : une bande très rapide (18 px par image) monte la jambe arrière, le dos et le bras armé. Bras armé et lame à la pose exacte : la courbure du bras ne déplace ni la main ni la pointe.', int: 'Un bloc, un choc ou une parade remplace la transition à l’image suivante.' },
+    active_recovery: { dur: 12, O: 0.12, gain: 5, ch: ARMS, from: 'tip', nb: 1, sp: 8, fx: 'Le poids de la lame revient dans le bras : une bande remonte de la main.', int: 'Règle commune.' },
+    recovery_neutral: { dur: 10, O: 0.18, gain: 6, ch: ALL, from: 'root', nb: 1, sp: 10, fx: 'Une bande dans tout le corps : la peau se remet en garde.', int: 'Règle commune.' },
+    parry: { dur: 9, O: 0.20, gain: 6, ch: ARMS, from: 'root', nb: 1, sp: 12, fx: 'Une bande des épaules vers les mains ; rien sur la lame. Rien ne marque la fin de la fenêtre de 7 images.', int: 'Une parade réussie ou ratée remplace la transition.' },
+    parry_ok: { dur: 12, O: 0.20, gain: 6, kick: { lean: -0.05 }, ch: ARMS, from: 'tip', nb: 2, sp: 12, fx: 'Le choc entre par la main : deux bandes remontent des mains ; ventouse à la main armée ; buste −2,9° en ressort.', int: 'Le contre repart de l’image dessinée et se lit à son image 1.' },
+    parry_missed: { dur: 12, O: 0.22, gain: 7, ch: SP, from: 'root', nb: 2, sp: 6, fx: 'Déséquilibre : deux bandes lentes (6 px par image) remontent le dos ; le ressort du buste oscille une fois.', int: 'Règle commune.' },
+    disarmed: { dur: 16, O: 0.25, gain: 9, ch: [...ARMS, ...SP], from: 'tip', nb: 3, sp: 10, fx: 'Le choc dans la main : trois bandes remontent des mains, puis le dos ; bras très courbés qui se tendent. La pose est celle de la simulation (lame basse en arrière).', int: 'Une touche reçue gèle tout.' },
+    disarmed_out: { dur: 10, O: 0.15, gain: 5, ch: ALL, from: 'root', nb: 1, sp: 10, fx: 'Une bande dans tout le corps : il reprend la garde.', int: 'Règle commune.' },
+    block: { dur: 14, O: 0, gain: 0, kick: { lean: -0.10, hipx: -2 }, ch: [...ARMS, ...SP], from: 'tip', nb: 2, sp: 12, fx: 'Le coup entre par les mains (deux bandes) ; le recul de 120 px laisse 5 ventouses au sol qui se resserrent l’une après l’autre ; buste −5,7° en ressort.', int: 'Un saut mural juste après repart de l’image dessinée.' },
+    clash: { dur: 16, O: 0, gain: 0, kick: { lean: -0.13, hl: -0.05 }, ch: [...ARMS, ...SP], from: 'tip', nb: 2, sp: 14, fx: 'Deux bandes rapides remontent des mains de chaque combattant ; jet de 5 traits vers l’avant aux pieds (le recul de 150 px pousse l’eau devant).', int: 'Règle commune.' },
+    hit: { dur: 10, O: 0, gain: 0, kick: { lean: -0.22, hl: -0.28 }, ch: ALL, from: 'root', nb: 3, sp: 12, fx: 'Flash blanc d’une image (guide), puis pose d’impact figée pendant les 4 images d’arrêt (buste −12,6°, tête −16°) ; trois bandes traversent ensuite tout le corps. Aucune trace dans le monde.', int: 'Le replacement remplace la transition.' },
+    plunge: { dur: 10, O: 0.20, gain: 7, ch: [...ARMS, ...LEGS], from: 'root', nb: 1, sp: 10, fx: 'Bras et jambes se replient en ressort autour de la lame tenue vers le bas ; une bande des épaules et de la hanche vers les extrémités.', int: 'Le coup actif remplace la transition : bras armé et lame exacts.' },
+    respawn: { dur: 16, O: 0, gain: 0, ch: ALL, from: 'root', nb: 2, sp: 8, fx: 'La peau se rallume : deux bandes partent de la hanche dans tout le corps. prev_pos = pos : rien ne glisse entre les deux places.', int: 'Le début de manche s’ajoute.' },
+    round_start: { dur: 20, O: 0, gain: 0, ch: ALL, from: 'root', nb: 2, sp: 8, fx: 'Deux bandes dans tout le corps des deux combattants, au même pas : symétrique.', int: 'Une touche très tôt gèle tout.' },
+    match_over: { dur: 30, O: 0, gain: 0, ch: ALL, from: 'root', nb: 3, sp: 4, gap: 8, fx: 'Pose de repos (pointe au sol) ; trois bandes lentes dans tout le corps, pour les deux combattants.', int: 'Aucune.' },
+    idle_wait: { dur: 60, O: 0, gain: 0, ch: SP, from: 'root', nb: 3, sp: 3, gap: 20, fx: 'Au bout de 180 images d’arrêt : trois bandes très lentes remontent le dos, une toutes les 20 images. Le corps ne bouge pas.', int: 'N’importe quel mouvement l’arrête net (la peau suit l’état).' },
+  };
+
+  function dur(tr) { return T[tr.type].dur; }
+  function over(tr, a) { const d = T[tr.type]; return d.O * spring(a, 2.2, 3.2) * endf(a, d.dur); }
+  function kick(tr, a) {
+    const d = T[tr.type]; if (!d.kick) return null;
+    const k = spring(a, 2.6, 4.5) * endf(a, d.dur), o = {};
+    for (const key in d.kick) o[key] = d.kick[key] * k;
+    return o;
+  }
+  const segAng = s => Math.atan2(s.b.y - s.a.y, s.b.x - s.a.x);
+  function onStart(tr, run) {
+    const d = T[tr.type];
+    const sF = segments(build(tr.from, null)), sT = segments(build(tr.to0, null));
+    const bows = {};
+    sT.forEach((s, i) => {
+      let B = d.bowFixed ? -d.bowFixed : -angDiff(segAng(s), segAng(sF[i])) * (d.gain || 0);
+      if (d.bowFixed && (s.ch === 'spine')) B = 0;
+      bows[s.id] = Math.max(-7, Math.min(7, B));
+    });
+    tr.k2 = { bows };
+    const col = tr.color, s = tr.toRight ? 1 : -1, x = tr.pos.x, y = tr.pos.y, to = tr.toSkW;
+    const push = e => run.fx.push({ slot: tr.slot, step: tr.step, t0: tr.t0, color: col, ...e });
+    const jet = (p, dir, n, len, dur) => push({ kind: 'jet', p, dir, n, len, dur });
+    const suck = (pts, dur) => push({ kind: 'suckers', pts, dur });
+    switch (tr.type) {
+      case 'idle_run': jet(P(x - s * 8, y - 3), P(-s, 0), 5, 16, 12); break;
+      case 'run_idle': suck([to.legs[0][2], to.legs[1][2]].map(q => P(q.x, y - 1)), 14); break;
+      case 'run_jump': jet(P(tr.prevPos.x, tr.prevPos.y - 2), P(0, 1), 5, 16, 12); break;
+      case 'jump_double': jet(P(x, y + 2), P(0, 1), 7, 22, 14); break;
+      case 'land': suck([to.legs[0][2], to.legs[1][2]].map(q => P(q.x, y - 1)), 14); break;
+      case 'dash_in': jet(P(tr.prevPos.x - (tr.v.dash.h || s) * 10, tr.prevPos.y - 48), P(-(tr.v.dash.h || s), 0), 7, 22, 12); break;
+      case 'dash_out': if (!AIR(tr.v)) suck([to.legs[0][2], to.legs[1][2]].map(q => P(q.x, y - 1)), 12); break;
+      case 'slide_in': jet(P(x - s * 12, y - 10), P(-s, 0), 5, 14, 10); break;
+      case 'wallslide_in': suck([P(x + (tr.toRight ? 14 : -14), to.arms[1][2].y)], 14); break;
+      case 'walljump': { const wx = tr.prevPos.x + (tr.fromRight ? 14 : -14), wd = tr.fromRight ? 1 : -1; suck([P(wx, tr.prevPos.y - 16)], 16); jet(P(wx - wd * 4, tr.prevPos.y - 12), P(wd, 0), 5, 14, 10); break; }
+      case 'ceiling_in': suck([to.arms[0][2], to.arms[1][2]], 16); break;
+      case 'parry_ok': suck([to.arms[1][2]], 12); break;
+      case 'block': push({ kind: 'track', a: P(tr.prevPos.x, tr.prevPos.y - 1), b: P(x, y - 1), dur: 22 }); break;
+      case 'clash': jet(P(x + s * 6, y - 3), P(s, 0), 5, 14, 12); break;
+    }
+  }
+  function bows(tr, a, sk, sc, v) {
+    if (!tr || !tr.k2) return null;
+    const d = T[tr.type], k = spring(a, 2.5, 4) * endf(a, d.dur) * sc * (tr.toRight ? 1 : -1), o = {};
+    for (const id in tr.k2.bows) o[id] = tr.k2.bows[id] * k;
+    return o;
+  }
+  function bands(tr, a, sk, v) {
+    if (!tr) return null;
+    const d = T[tr.type], out = [], gap = d.gap || 3;
+    for (const ch of d.ch) {
+      const L = chainLength(sk, ch);
+      for (let j = 0; j < d.nb; j++) {
+        const c = d.sp * (a - gap * j); if (c < 0) continue;
+        const d0 = d.from === 'root' ? c - 7 : L - c, d1 = d.from === 'root' ? c : L - c + 7;
+        if (d1 <= 0 || d0 >= L) continue;
+        out.push({ ch, d0, d1 });
+      }
+    }
+    return out;
+  }
+  function drawFx(g, e, t, env) {
+    const a = t - e.t0; if (a < 0 || a >= e.dur) return;
+    const p = a / e.dur;
+    switch (e.kind) {
+      case 'jet': {
+        const c = mix(MIST, env.bg, 0.15 + 0.85 * p), base = Math.atan2(e.dir.y, e.dir.x);
+        for (let j = 0; j < e.n; j++) {
+          const h = hash(e.slot + 3, e.step, j), ang = base + (j / (e.n - 1) - 0.5) * 0.8, len = e.len * (1 - p) * (0.6 + 0.4 * h);
+          const q0 = add(e.p, mul(dirOf(ang), 3 + 10 * p)); g.line(q0, add(q0, mul(dirOf(ang), len)), 1.0, c);
+        }
+        break;
+      }
+      case 'suckers': { const c = mix(e.color, env.bg, 0.45 + 0.55 * p); for (const q of e.pts) g.ring(q, 3.2 * (1 - 0.6 * p), 1.0, c); break; }
+      case 'track': for (let j = 0; j < 5; j++) { const pj = clamp01(p * 1.4 - j * 0.08); if (pj >= 1) continue; g.ring(lerpP(e.a, e.b, j / 4), 3 * (1 - 0.6 * pj), 1.0, mix(e.color, env.bg, 0.45 + 0.55 * pj)); } break;
+    }
+  }
+  function describe(d) {
+    const parts = [];
+    if (d.bows) { const nm = { leg0a: 'cuisse éloignée', leg0b: 'tibia éloigné', leg0c: 'pied éloigné', arm0a: 'bras éloigné', arm0b: 'avant-bras éloigné', torso: 'torse', neck: 'cou', leg1a: 'cuisse proche', leg1b: 'tibia proche', leg1c: 'pied proche', arm1a: 'bras proche', arm1b: 'avant-bras proche' }; const sgn = d.an.right ? 1 : -1; for (const id in d.bows) { const b = d.bows[id] * sgn; if (Math.abs(b) >= 0.3) parts.push(nm[id] + ' ' + (b > 0 ? '+' : '−') + Math.abs(b).toFixed(1).replace('.', ',')); } }
+    const bd = d.tr ? bands(d.tr, d.a, d.sk, d.v) : null;
+    return (parts.length ? 'courbures (px, + = à gauche du segment) : ' + parts.join(', ') : '') + (bd && bd.length ? (parts.length ? ' ; ' : '') + 'bandes : ' + bd.map(b => b.ch + ' ' + Math.max(0, b.d0).toFixed(0) + '–' + b.d1.toFixed(0) + ' px').join(', ') : '');
+  }
+  return {
+    id: 2, slug: 'chromatophores', name: 'Chromatophores', T, dur, over, kick, onStart, bows, bands, drawFx, describe,
+    curveShort: 'ressort amorti', kickShort: 'k(a) = e^(−a/2,6) · cos(πa/4,5) · (1 − (a/d)⁴)',
+    curve: 'Ressort amorti : o(a) = O · e^(−a/2,2) · cos(πa/3,2) · (1 − (a/d)⁴). Le corps dépasse l’arrivée, revient d’au plus 23 % du dépassement vers le départ à a ≈ 3,2, puis se pose. Courbure des segments : b(a) = B · e^(−a/2,5) · cos(πa/4) · (1 − (a/d)⁴), B = −gain × rotation du segment (px par radian), plafonnée à 7 px.',
+    kickCurve: 'Même ressort, plus lent : k(a) = e^(−a/2,6) · cos(πa/4,5) · (1 − (a/d)⁴).',
+  };
+})();
+
+// ---------------------------------------------------------------- interface de la page
+(function () {
+  const $ = id => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  const sel = $('tr'), btnPlay = $('play'), btnStep = $('step'), spd = $('speed'), cbBox = $('box'), cbRaw = $('raw'), cbAuto = $('auto'), colSel = $('color');
+  const groups = {};
+  for (const t of TYPES) {
+    const info = TYPE_INFO[t[0]];
+    if (!groups[info.group]) { groups[info.group] = document.createElement('optgroup'); groups[info.group].label = info.group; sel.appendChild(groups[info.group]); }
+    const o = document.createElement('option'); o.value = info.id; o.textContent = info.label; groups[info.group].appendChild(o);
+  }
+  for (const [k, c] of Object.entries(COLORS)) { const o = document.createElement('option'); o.value = c; o.textContent = k + ' ' + c; colSel.appendChild(o); }
+  let sc, run, playing = true, acc = 0, last = null, focus = 'idle_run', outside = 0, frames = 0;
+  function load(type) {
+    focus = type;
+    const info = TYPE_INFO[type], spec = SCEN[info.scen];
+    const actors = spec.actors.map((a, i) => (i === 0 ? { ...a, color: colSel.value } : a));
+    sc = compile({ ...spec, actors });
+    run = newRun(sc, KIT); advance(run); acc = 0; outside = 0; frames = 0;
+    const d = KIT.T[type];
+    $('title').textContent = info.label;
+    $('fromto').textContent = info.from + '  →  ' + info.to;
+    $('dur').textContent = d.dur + ' images de dépassement du corps' + (d.O ? ' · dépassement à l’image 1 : ' + Math.round(d.O * 100) + ' % de l’écart' : ' · pas de dépassement') + (d.kick ? ' · recul dessiné' : '');
+    $('fx').textContent = d.fx;
+    $('int').textContent = d.int;
+    $('scen').textContent = 'Scénario : ' + spec.label + ' (' + sc.T + ' images, en boucle)';
+  }
+  function restart() { run = newRun(sc, KIT); advance(run); }
+  function stepOnce() { if (run.step >= sc.T) restart(); else advance(run); }
+  function focusLive() { return run.mem.some(m => m.tr && m.tr.type === focus && run.clock - m.tr.t0 < Math.max(KIT.T[focus].dur, 6)); }
+  function frame(ts) {
+    if (last === null) last = ts;
+    const dt = Math.min(0.1, (ts - last) / 1000); last = ts;
+    if (playing) {
+      const k = Number(spd.value) * (cbAuto.checked && focusLive() ? 0.25 : 1);
+      acc += dt * 60 * k;
+      while (acc >= 1) { acc -= 1; stepOnce(); }
+    }
+    render();
+    requestAnimationFrame(frame);
+  }
+  function render() {
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, Hh = cv.clientHeight;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Hh * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const res = drawScene(run, ctx, W, Hh, playing ? acc : 0, { box: cbBox.checked, raw: cbRaw.checked, scale: Math.min(W / 640, Hh / 360) * 1.3 });
+    frames++; if (res.ds.some(d => !d.inside)) outside++;
+    const live = focusLive();
+    const lines = ['image ' + run.step + ' / ' + sc.T + '   phase ' + sc.phase[run.step] + (sc.phase[run.step] === 'HitStop' ? '  (horloge d’animation gelée)' : '')];
+    res.ds.forEach((d, i) => {
+      const v = d.v;
+      let l = 'J' + (i + 1) + '  pose ' + v.pose + ' (âge ' + (run.step - v.pose_since) + ')';
+      if (v.sab) l += '  ·  ' + v.sab.action + ' ' + (v.sab.action === 'Neutral' ? 'garde ' + v.sab.guard : 'niveau ' + v.sab.level) + ' (âge ' + (run.step - v.sab.action_since) + ')';
+      if (d.tr) l += '\n     transition ' + d.tr.type + '  image ' + (Math.floor(d.a) + 1) + ' / ' + KIT.T[d.tr.type].dur + '  dépassement ' + d.info.o.toFixed(3) + (d.info.scale < 1 ? '  (ramené dans la boîte ×' + d.info.scale + ')' : '');
+      lines.push(l);
+    });
+    lines.push('images hors boîte depuis le chargement : ' + outside + ' / ' + frames);
+    $('live').textContent = lines.join('\n');
+    $('badge').style.visibility = live ? 'visible' : 'hidden';
+  }
+  sel.addEventListener('change', () => load(sel.value));
+  colSel.addEventListener('change', () => load(sel.value));
+  btnPlay.addEventListener('click', () => { playing = !playing; btnPlay.textContent = playing ? 'Pause' : 'Lecture'; });
+  btnStep.addEventListener('click', () => { playing = false; btnPlay.textContent = 'Lecture'; acc = 0; stepOnce(); });
+  window.addEventListener('keydown', e => {
+    if (e.target && e.target.tagName === 'SELECT') return;
+    if (e.code === 'Space') { e.preventDefault(); btnPlay.click(); }
+    if (e.code === 'ArrowRight') { e.preventDefault(); btnStep.click(); }
+  });
+  load(focus);
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

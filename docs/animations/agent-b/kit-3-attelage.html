@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Kit 3 — Attelage — transitions du stickman</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#161A24;color:#E6E9EF;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:14px 20px 6px}h1{margin:0 0 4px;font-size:20px}header p{margin:0;max-width:1100px;color:#B9C0CC}
+main{display:flex;gap:16px;padding:10px 20px 20px;align-items:flex-start;flex-wrap:wrap}
+canvas{background:#1E2230;border:1px solid #2C3242;max-width:100%}
+aside{width:340px;display:flex;flex-direction:column;gap:10px}
+select,button{font:inherit;background:#232838;color:#E6E9EF;border:1px solid #3A4152;border-radius:4px;padding:5px 8px}
+select{width:100%}button{cursor:pointer}button.on{background:#E6E9EF;color:#161A24;border-color:#E6E9EF}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}label{display:flex;gap:6px;align-items:center;color:#C8CED8}
+pre{margin:0;white-space:pre-wrap;font:12px/1.4 ui-monospace,Consolas,monospace;color:#C8CED8;background:#1B1F2B;padding:8px;border-radius:4px}
+#desc{color:#E6E9EF;background:#1B1F2B;padding:8px;border-radius:4px;min-height:60px}
+#stat{font-size:12px;color:#9AA4B2}.k{color:#9AA4B2;font-size:12px}</style>
+</head>
+<body>
+<header>
+<h1>Kit 3 — Attelage</h1>
+<p>Le corps est un convoi. Ce qui porte la lecture de l’état d’arrivée (la locomotive : la lame en combat, les jambes à l’atterrissage, les bras en chute) est en place à l’image 1 ; les autres segments suivent avec une image de jeu d’attelage par rang, et leurs tampons se compriment à 108 % en arrivant.</p>
+</header>
+<main>
+<canvas id="cv" width="960" height="520"></canvas>
+<aside>
+<select id="sel" aria-label="Transition"></select>
+<div class="row"><span class="k">Vitesse</span>
+<button data-speed="1" class="on">1×</button><button data-speed="0.5">½</button><button data-speed="0.25">¼</button><button data-speed="0.1">1/10</button></div>
+<div class="row"><button id="pause">Pause</button><button id="prev">◀ image</button><button id="next">image ▶</button></div>
+<label><input type="checkbox" id="o_box"> Boîte de collision (28 × 96, 28 × 48 en glissade)</label>
+<label><input type="checkbox" id="o_zone"> Zone de coup (110 px, pendant les 3 images actives)</label>
+<label><input type="checkbox" id="o_kit"> Habillage du kit (décocher : poses nues)</label>
+<label><input type="checkbox" id="o_around"> Boucler autour de la transition</label>
+<div id="desc"></div>
+<pre id="info"></pre>
+<div id="stat"></div>
+<p class="k">Une image de la boucle = un pas de simulation (60 par seconde), sans interpolation de pose. Le triangle blanc de la barre marque la transition étudiée ; les traits gris, chaque changement d’état de J1. La simulation de la démo est une imitation d’affichage : seules les durées et distances des ADR et de la spec 003 y sont reprises.</p>
+</aside>
+</main>
+<script>
+'use strict';
+// =====================================================================================
+// Moteur commun : squelette (port de crates/sb_godot/src/skeleton.rs), poses du Sabre,
+// petite simulation d'affichage pour la démo, historique des vues, rendu canvas.
+// Repère : px de simulation, origine au milieu des pieds, y vers le bas, pose tournée à droite.
+// =====================================================================================
+var H = 96, BW = 28, STROKE = 0.045 * H, HR = 0.09 * H, NECK = 0.06 * H, TORSO = 0.37 * H;
+var ARM = 0.33 * H, TOE = 5, ANKLE_Y = -STROKE / 2;
+var LEG = H - 2 * HR - NECK - TORSO + ANKLE_Y;
+var STRETCH_STEPS = 5, SQUASH_STEPS = 6, SQUASH_MIN = 0.78, RUN_CYCLE = 24, HANG_CYCLE = 40;
+// Longueur de lame : non précisée dans les fichiers, choix de dessin de ces kits.
+var BLADE = 42, CROSS = 5;
+var J1 = '#22D3EE', J2 = '#3B82F6';
+var SWORD_COLOR = '#D5DCE4';
+
+function P(x, y) { return { x: x, y: y }; }
+function addP(a, b) { return P(a.x + b.x, a.y + b.y); }
+function subP(a, b) { return P(a.x - b.x, a.y - b.y); }
+function scP(a, k) { return P(a.x * k, a.y * k); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function lerpP(a, b, t) { return P(lerp(a.x, b.x, t), lerp(a.y, b.y, t)); }
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+function upward(l) { return P(Math.sin(l), -Math.cos(l)); }
+function hipAt(x, drop) { return P(x, ANKLE_Y - drop); }
+function darken(hex, k) {
+  var n = parseInt(hex.slice(1), 16);
+  var r = Math.round(((n >> 16) & 255) * (1 - k)), g = Math.round(((n >> 8) & 255) * (1 - k)), b = Math.round((n & 255) * (1 - k));
+  return 'rgb(' + r + ',' + g + ',' + b + ')';
+}
+// Hachage entier : même pas, même emplacement, même résultat sur les deux machines.
+function hash(a, b, c) {
+  var h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = h ^ (h >>> 16);
+  return ((h >>> 0) % 100000) / 100000;
+}
+
+function twoBone(root, target, len, side) {
+  var dx = target.x - root.x, dy = target.y - root.y;
+  var d = Math.max(Math.hypot(dx, dy), 1e-6);
+  var ux = dx / d, uy = dy / d, reach = Math.min(d, len), half = len / 2, along = reach / 2;
+  var out = Math.sqrt(Math.max(half * half - along * along, 0));
+  return [P(root.x + ux * along - uy * out * side, root.y + uy * along + ux * out * side),
+          P(root.x + ux * reach, root.y + uy * reach)];
+}
+
+// ---------------------------------------------------------------- rig
+function shoulderOf(r) { return addP(r.hip, scP(upward(r.lean), TORSO * r.torsoScale)); }
+function mkRig(hip, lean) {
+  var r = { hip: hip, lean: lean, headLean: 0, torsoScale: 1, neckScale: 1,
+            hands: [P(0, 0), P(0, 0)], feet: [P(-3, ANKLE_Y), P(3, ANKLE_Y)], sword: null, xs: 1 };
+  var s = shoulderOf(r);
+  r.hands = [P(s.x - 2, s.y + 30.2), P(s.x + 3, s.y + 30.2)];
+  return r;
+}
+function cloneRig(r) {
+  return { hip: P(r.hip.x, r.hip.y), lean: r.lean, headLean: r.headLean, torsoScale: r.torsoScale,
+           neckScale: r.neckScale, hands: [P(r.hands[0].x, r.hands[0].y), P(r.hands[1].x, r.hands[1].y)],
+           feet: [P(r.feet[0].x, r.feet[0].y), P(r.feet[1].x, r.feet[1].y)],
+           sword: r.sword ? { a: r.sword.a } : null, xs: r.xs };
+}
+function lerpRig(a, b, t) {
+  var sw = null;
+  if (a.sword && b.sword) sw = { a: lerp(a.sword.a, b.sword.a, t) };
+  else if (b.sword) sw = { a: b.sword.a };
+  return { hip: lerpP(a.hip, b.hip, t), lean: lerp(a.lean, b.lean, t), headLean: lerp(a.headLean, b.headLean, t),
+           torsoScale: lerp(a.torsoScale, b.torsoScale, t), neckScale: lerp(a.neckScale, b.neckScale, t),
+           hands: [lerpP(a.hands[0], b.hands[0], t), lerpP(a.hands[1], b.hands[1], t)],
+           feet: [lerpP(a.feet[0], b.feet[0], t), lerpP(a.feet[1], b.feet[1], t)],
+           sword: sw, xs: lerp(a.xs, b.xs, t) };
+}
+function phase(age, cycle) { return 2 * Math.PI * (age % cycle) / cycle; }
+
+// ---------------------------------------------------------------- poses du kit (skeleton.rs)
+function stretchOf(st) {
+  if ((st.pose === 'Jump' || st.pose === 'WallJump') && st.age < STRETCH_STEPS) return (STRETCH_STEPS - st.age) / STRETCH_STEPS;
+  return 0;
+}
+function squashOf(st) {
+  if (st.landAge !== null && st.landAge < SQUASH_STEPS && (st.pose === 'Idle' || st.pose === 'Run' || st.pose === 'Land'))
+    return (SQUASH_STEPS - st.landAge) / SQUASH_STEPS;
+  return 0;
+}
+function dashRig(st) {
+  var dx = st.dashFwd ? 1 : 0, dy = st.dashV;
+  var r = mkRig(hipAt(-5 * dx, 35), 0.2 * dx);
+  r.feet = [P(r.hip.x - 2 * dx - 0.6, ANKLE_Y - dx), P(r.hip.x - 2 * dx + 0.6, ANKLE_Y)];
+  var s = shoulderOf(r);
+  var norm = Math.max(Math.hypot(dx, dy), 1e-6);
+  var trail = P(-dx / norm, -dy / norm), spread = dx === 0 ? 9 : 3, side = P(-trail.y, trail.x);
+  for (var k = 0; k < 2; k++) {
+    var sign = k === 0 ? -1 : 1;
+    r.hands[k] = addP(addP(s, scP(trail, 29)), scP(side, sign * spread));
+  }
+  return r;
+}
+function moveRig(st) {
+  var r, s, k;
+  switch (st.pose) {
+    case 'Idle':
+      r = mkRig(hipAt(0, 34.7), 0.04); r.feet = [P(-4, ANKLE_Y), P(4, ANKLE_Y)]; return r;
+    case 'Run':
+      var phi = phase(st.age, RUN_CYCLE);
+      r = mkRig(hipAt(-5, 32.4), 0.2); s = shoulderOf(r);
+      for (k = 0; k < 2; k++) {
+        var th = phi + Math.PI * k;
+        r.feet[k] = P(-2.5 + 8.5 * Math.sin(th), ANKLE_Y - 10 * Math.max(Math.cos(th), 0));
+        var arm = th + Math.PI;
+        r.hands[k] = P(s.x + 13 * Math.sin(arm), s.y + 16 - 5 * Math.max(Math.cos(arm), 0));
+      }
+      return r;
+    case 'Jump':
+      var a1 = mkRig(hipAt(0, 33), 0); a1.feet = [P(-3.5, ANKLE_Y - 6), P(3, ANKLE_Y - 2)];
+      s = shoulderOf(a1); a1.hands = [P(s.x + 9, s.y - 27), P(s.x + 16, s.y - 24)];
+      var b1 = mkRig(hipAt(0, 35.2), 0); b1.feet = [P(-0.8, ANKLE_Y), P(0.8, ANKLE_Y)];
+      s = shoulderOf(b1); b1.hands = [P(s.x + 1, s.y - 31), P(s.x + 4.5, s.y - 31)];
+      return lerpRig(a1, b1, stretchOf(st));
+    case 'DoubleJump':
+      r = mkRig(P(-6, -40), 0.25); r.headLean = 0.2; r.torsoScale = 0.6; r.neckScale = 0.5;
+      r.feet = [P(-4, -38), P(-3, -36)]; r.hands = [P(8, -53), P(11, -49)]; return r;
+    case 'Fall':
+      r = mkRig(hipAt(0, 33.5), -0.08); r.feet = [P(-5, ANKLE_Y - 3), P(3, ANKLE_Y - 5)];
+      s = shoulderOf(r); r.hands = [P(s.x - 15, s.y - 8), P(s.x + 15, s.y - 12)]; return r;
+    case 'Land':
+      r = mkRig(hipAt(-6, 20), 0.2); r.feet = [P(-3, ANKLE_Y), P(5, ANKLE_Y)];
+      s = shoulderOf(r); r.hands = [P(s.x + 8, s.y + 30), P(s.x + 14, s.y + 30)]; return r;
+    case 'Dash': return dashRig(st);
+    case 'Slide':
+      r = mkRig(P(-6, -9), 0.1); r.torsoScale = 0.4; r.neckScale = 1; r.headLean = 0.2;
+      r.feet = [P(4.5, ANKLE_Y), P(6, ANKLE_Y)]; s = shoulderOf(r);
+      r.hands = [P(s.x + 16, s.y + 14), P(s.x + 20, s.y + 10)]; return r;
+    case 'WallSlide':
+      r = mkRig(hipAt(-1, 33.5), 0); r.feet = [P(-5, ANKLE_Y - 2), P(4, ANKLE_Y - 5)];
+      s = shoulderOf(r); r.hands = [P(s.x - 2, s.y + 28), P(14, s.y - 12)]; return r;
+    case 'WallJump':
+      var a2 = mkRig(hipAt(-6.5, 32.5), 0.22); a2.feet = [P(-11, ANKLE_Y - 9), P(0, ANKLE_Y - 18)];
+      s = shoulderOf(a2); a2.hands = [P(s.x + 8, s.y - 26), P(s.x + 14, s.y - 22)];
+      var b2 = mkRig(hipAt(-4, 35), 0.12); b2.feet = [P(-9, ANKLE_Y - 1), P(-7, ANKLE_Y)];
+      s = shoulderOf(b2); b2.hands = [P(s.x + 5, s.y - 30), P(s.x + 8, s.y - 29)];
+      return lerpRig(a2, b2, stretchOf(st));
+    case 'Ceiling':
+      var ph = phase(st.age, HANG_CYCLE);
+      r = mkRig(P(-1.5, -H + 30 + TORSO), 0.03 * Math.sin(ph)); s = shoulderOf(r);
+      r.hands = [P(s.x + 12 + 5 * Math.sin(ph), -H), P(s.x + 12 - 5 * Math.sin(ph), -H)];
+      r.feet = [P(-9, ANKLE_Y - 2), P(-5, ANKLE_Y - 6)]; return r;
+  }
+  return mkRig(hipAt(0, 34.7), 0.04);
+}
+
+// ---------------------------------------------------------------- poses du Sabre (choix de dessin)
+// stance : [hanche x, chute de la hanche, inclinaison, pied éloigné x, pied proche x]
+// mains : décalage depuis l'épaule [éloignée, proche] ; a : angle de la lame (0 = devant, + vers le bas).
+var COMBAT = {
+  GH: { stance: [0, 33.5, 0.04, -6, 6], far: [-3, -27], near: [6, -28], a: 0.02 },
+  GL: { stance: [-6, 20, 0.2, -3, 5], far: [6, 24], near: [12, 22], a: 0.75 },
+  PH: { stance: [-1, 33, -0.06, -8, 6.5], far: [17, 2], near: [-9, -14], a: 2.45 },
+  PL: { stance: [-4, 27, 0.12, -8, 6], far: [16, 8], near: [-14, 27], a: 2.85 },
+  AH: { stance: [-5, 32, 0.2, -9, 6.5], far: [-15, 12], near: [29, -6], a: -0.04 },
+  AL: { stance: [-6, 20, 0.2, -3, 6], far: [-12, 8], near: [24, 20], a: 0.45 },
+  RH: { stance: [-6, 32, 0.22, -9, 6.5], far: [-8, 26], near: [20, 20], a: 1.0 },
+  RL: { stance: [-6, 21, 0.18, -3, 6], far: [-6, 28], near: [18, 26], a: 0.2 },
+  PA: { stance: [1, 33, -0.08, -8, 5], far: [12, 18], near: [13, 12], a: -Math.PI / 2 },
+  PM: { stance: [3, 33, -0.14, -9, 6], far: [-14, -14], near: [18, 18], a: 1.25 },
+  DI: { stance: [3.5, 33, -0.17, -9, 4], far: [10, -26], near: [-12, 24], a: 2.2 },
+  IM: { stance: [4.5, 33, -0.12, -6, 6], far: [16, -10], near: [18, -2], a: -0.9, headLean: -0.25 },
+  DP: { far: [2, -28], near: [5, -28], a: -1.3 },
+  DA: { far: [3, 30], near: [5, 30], a: Math.PI / 2 },
+  DR: { far: [4, 28], near: [6, 28], a: 1.25 }
+};
+var AIR = { Jump: 1, DoubleJump: 1, Fall: 1, WallJump: 1, Dash: 1 };
+function combatKey(st) {
+  var f = st.fighter;
+  if (st.impact) return 'IM';
+  var air = AIR[st.pose] && st.pos.y < -0.5;
+  var lv = f.action === 'neutral' ? f.guard : f.level;
+  var L = lv === 'high' ? 'H' : 'L';
+  switch (f.action) {
+    case 'neutral': return air ? 'G' + L + '_air' : 'G' + L;
+    case 'prep': return air ? 'DP' : 'P' + L;
+    case 'active': return air ? 'DA' : 'A' + L;
+    case 'recovery': return air ? 'DR' : 'R' + L;
+    case 'parry': return 'PA';
+    case 'parryMissed': return 'PM';
+    case 'disarmed': return 'DI';
+  }
+  return 'GH';
+}
+function combatRig(st, mr) {
+  var key = combatKey(st), airGuard = /_air$/.test(key);
+  var c = COMBAT[airGuard ? key.slice(0, 2) : key];
+  var r;
+  if (c.stance && !airGuard && (st.pose === 'Idle' || st.pose === 'Land')) {
+    var t = c.stance;
+    r = mkRig(hipAt(t[0], t[1]), t[2]);
+    r.feet = [P(t[3], ANKLE_Y), P(t[4], ANKLE_Y - (c.liftNear || 0))];
+  } else {
+    r = cloneRig(mr);
+  }
+  if (c.headLean) r.headLean = c.headLean;
+  var s = shoulderOf(r);
+  r.hands = [P(s.x + c.far[0], s.y + c.far[1]), P(s.x + c.near[0], s.y + c.near[1])];
+  r.sword = { a: c.a };
+  return r;
+}
+function baseRig(st) {
+  var mr = moveRig(st);
+  if (st.fighter) return combatRig(st, mr);
+  return mr;
+}
+
+// ---------------------------------------------------------------- squelette
+function buildSkeleton(st, r) {
+  var up = upward(r.lean);
+  var shoulder = addP(r.hip, scP(up, TORSO * r.torsoScale));
+  var hu = upward(r.lean + r.headLean);
+  var neckTop = addP(shoulder, scP(hu, NECK * r.neckScale));
+  var head = addP(neckTop, scP(hu, HR));
+  var arms = [], legs = [];
+  for (var k = 0; k < 2; k++) {
+    var e = twoBone(shoulder, r.hands[k], ARM, 1);
+    arms.push([shoulder, e[0], e[1]]);
+    var g = twoBone(r.hip, r.feet[k], LEG, -1);
+    legs.push([r.hip, g[0], g[1], P(g[1].x + TOE, g[1].y)]);
+  }
+  var sk = { head: head, neck: [neckTop, shoulder], torso: [r.hip, shoulder], arms: arms, legs: legs, sword: null };
+  if (r.sword) {
+    var hilt = arms[1][2], d = P(Math.cos(r.sword.a), Math.sin(r.sword.a)), n = P(-d.y, d.x);
+    sk.sword = { hilt: hilt, tip: addP(hilt, scP(d, BLADE)), pommel: addP(hilt, scP(d, -5)),
+                 cross: [addP(hilt, scP(n, CROSS)), addP(hilt, scP(n, -CROSS))] };
+  }
+  var sq = squashOf(st);
+  if (sq > 0) {
+    var kk = 1 - (1 - SQUASH_MIN) * sq;
+    sk = mapSk(sk, function (q) { return P(q.x, ANKLE_Y + (q.y - ANKLE_Y) * kk); });
+  }
+  if (r.xs !== 1) { var xs = r.xs; sk = mapSk(sk, function (q) { return P(q.x * xs, q.y); }); }
+  if (!st.right) sk = mapSk(sk, function (q) { return P(-q.x, q.y); });
+  return sk;
+}
+function mapSk(sk, f) {
+  var o = { head: f(sk.head), neck: sk.neck.map(f), torso: sk.torso.map(f),
+            arms: sk.arms.map(function (l) { return l.map(f); }), legs: sk.legs.map(function (l) { return l.map(f); }), sword: null };
+  if (sk.sword) o.sword = { hilt: f(sk.sword.hilt), tip: f(sk.sword.tip), pommel: f(sk.sword.pommel), cross: sk.sword.cross.map(f) };
+  return o;
+}
+// Critère 36 de la spec 001 : tête, cou, torse et jambes dans la boîte, trait compris.
+function bodyInside(sk, boxH) {
+  var EPS = 1e-6, half = BW / 2, sh = STROKE / 2;
+  function inside(pt, m) { return pt.x - m >= -half - EPS && pt.x + m <= half + EPS && pt.y - m >= -boxH - EPS && pt.y + m <= EPS; }
+  if (!inside(sk.head, HR)) return false;
+  var all = sk.neck.concat(sk.torso, sk.legs[0], sk.legs[1]);
+  for (var i = 0; i < all.length; i++) if (!inside(all[i], sh)) return false;
+  return true;
+}
+// Filet : si un écart de kit ferait sortir le corps (tête, cou, torse, jambes), l'écart du corps est
+// réduit (recherche dichotomique) vers la pose de base. Les bras et la lame ont le droit de sortir :
+// leur écart est gardé tel quel.
+function bodyLerp(base, mod, t) {
+  var r = lerpRig(base, mod, t);
+  r.hands = [P(mod.hands[0].x, mod.hands[0].y), P(mod.hands[1].x, mod.hands[1].y)];
+  r.sword = mod.sword ? { a: mod.sword.a } : null;
+  return r;
+}
+function fitRig(st, base, mod, stats) {
+  if (bodyInside(buildSkeleton(st, mod), st.boxH)) return mod;
+  if (stats) stats.netted++;
+  var lo = 0, hi = 1;
+  for (var i = 0; i < 12; i++) {
+    var mid = (lo + hi) / 2;
+    if (bodyInside(buildSkeleton(st, bodyLerp(base, mod, mid)), st.boxH)) lo = mid; else hi = mid;
+  }
+  return bodyLerp(base, mod, lo);
+}
+
+// ---------------------------------------------------------------- mini-simulation d'affichage (démo seulement)
+// Elle n'imite que ce qu'il faut pour enchaîner les poses ; les valeurs viennent des ADR quand elles existent.
+function newActor(x, right, color, fighter) {
+  return { pose: 'Idle', poseSince: 0, landedAt: -1, facing: right, pos: P(x, 0), vel: P(0, 0), boxH: 96,
+           dashH: 0, dashV: 0, cd: 0, cdMax: fighter ? 60 : 90, color: color,
+           fighter: fighter ? { action: 'neutral', actionSince: 0, guard: 'high', level: 'high', guardSince: 0 } : null,
+           phase: fighter ? 'Fighting' : null, phaseSince: 0, hitAt: -1, blockedAt: -1, clashedAt: -1, parriedAt: -1,
+           touches: 3, impact: false,
+           ground: true, air: false, dbl: true, jumpKind: 'Jump', dashLeft: 0, dashDir: 1, sliding: false, slideLeft: 0,
+           wjLeft: 0, wallSide: 0, hanging: false, landAt: -99, forcePose: false };
+}
+function setPose(a, pose, f, force) {
+  if (a.pose !== pose || force) { a.pose = pose; a.poseSince = f; }
+}
+function approach(v, t, d) { return v < t ? Math.min(v + d, t) : Math.max(v - d, t); }
+// inp : {dir, jump (appui), jumpHeld, down, dash}
+function moveStep(a, f, inp, sc) {
+  var wasAir = !a.ground;
+  if (a.wjLeft <= 0 && inp.dir !== 0 && !a.sliding) a.facing = inp.dir > 0;
+  if (inp.dash && a.cd === 0 && a.dashLeft === 0) {
+    a.dashLeft = 9; a.dashDir = inp.dir || (a.facing ? 1 : -1); a.cd = a.cdMax; a.dashH = a.dashDir; a.dashV = 0;
+    a.sliding = false; a.boxH = 96; a.hanging = false;
+  }
+  var dashing = false;
+  if (a.dashLeft > 0) {
+    dashing = true; a.vel = P(1600 * a.dashDir, 0); a.dashLeft--;
+    if (a.dashLeft === 0) a.endDash = true;
+  } else {
+    if (a.sliding) {
+      a.slideLeft--;
+      if (a.slideLeft < 0) a.vel.x = approach(a.vel.x, 0, 2000 / 60);
+      if (!inp.down || a.vel.x === 0) { a.sliding = false; a.boxH = 96; }
+    } else if (inp.down && a.ground && Math.abs(a.vel.x) >= 378) {
+      a.sliding = true; a.slideLeft = 30; a.boxH = 48;
+    }
+    if (inp.jump) {
+      if (a.ground) { a.vel.y = -1131; a.ground = false; a.jumpKind = a.sliding ? 'Jump' : 'Jump'; a.sliding = false; a.boxH = 96; a.newJump = true; }
+      else if (a.wallSide !== 0) { a.vel.y = -1050; a.vel.x = -600 * a.wallSide; a.wjLeft = 8; a.jumpKind = 'WallJump'; a.facing = a.wallSide < 0; a.dbl = true; a.newJump = true; a.wallSide = 0; }
+      // Vitesse du double saut : non précisée dans les fichiers lus ; la démo reprend celle du saut.
+      else if (a.dbl) { a.vel.y = -1131; a.dbl = false; a.jumpKind = 'DoubleJump'; a.newJump = true; }
+    }
+    if (a.hanging) {
+      if (!inp.jumpHeld) { a.hanging = false; } else { a.vel.y = 0; a.vel.x = approach(a.vel.x, 380 * inp.dir, 60); }
+    }
+    if (!a.sliding && !a.hanging) {
+      if (a.wjLeft > 0) { /* direction ignorée 8 images */ }
+      else a.vel.x = approach(a.vel.x, inp.dir * 540, 180);
+    }
+    if (!a.ground && !a.hanging) {
+      var apex = Math.abs(a.vel.y) < 160 && a.pose !== 'Fall';
+      a.vel.y = Math.min(a.vel.y + (apex ? 1600 : 3200) / 60, 1500);
+    }
+  }
+  a.pos.x += a.vel.x / 60; a.pos.y += a.vel.y / 60;
+  if (a.endDash) { a.endDash = false; a.vel.x = clamp(a.vel.x, -540, 540); }
+  if (a.wjLeft > 0) a.wjLeft--;
+  // murs
+  a.wallSide = 0;
+  if (sc.wallX !== undefined && a.pos.x + BW / 2 >= sc.wallX) { a.pos.x = sc.wallX - BW / 2; if (a.vel.x > 0) a.vel.x = 0; if (!a.ground) a.wallSide = 1; }
+  if (sc.wallL !== undefined && a.pos.x - BW / 2 <= sc.wallL) { a.pos.x = sc.wallL + BW / 2; if (a.vel.x < 0) a.vel.x = 0; if (!a.ground) a.wallSide = -1; }
+  // plafond
+  if (sc.ceilY !== undefined && !a.ground && a.pos.y - 96 <= sc.ceilY) {
+    a.pos.y = sc.ceilY + 96;
+    if (inp.jumpHeld && !dashing) { a.hanging = true; a.vel.y = 0; } else if (a.vel.y < 0) a.vel.y = 0;
+  }
+  // sol
+  var landed = false;
+  if (a.pos.y >= 0 && (!a.ground || a.vel.y > 0)) {
+    if (!a.ground) landed = true;
+    a.pos.y = 0; a.vel.y = 0; a.ground = true; a.dbl = true; a.hanging = false;
+  }
+  if (landed) a.landedAt = f;
+  // glissade murale
+  var wallSliding = !a.ground && !a.hanging && a.wallSide !== 0 && inp.dir === a.wallSide && a.vel.y >= 0;
+  if (wallSliding) { a.vel.y = Math.min(a.vel.y, 260); a.facing = a.wallSide > 0; }
+  if (a.cd > 0) a.cd--;
+  // pose
+  var pose;
+  if (dashing) pose = 'Dash';
+  else if (a.hanging) pose = 'Ceiling';
+  else if (a.sliding) pose = 'Slide';
+  else if (a.ground) {
+    if (landed && inp.dir === 0) { pose = 'Land'; a.landAt = f; }
+    else if (a.pose === 'Land' && f - a.landAt < 6 && inp.dir === 0) pose = 'Land';
+    else pose = inp.dir !== 0 ? 'Run' : 'Idle';
+  } else {
+    if (wallSliding) pose = 'WallSlide';
+    else if (a.vel.y < 0) pose = (a.pose === 'Fall' || a.pose === 'Ceiling' || a.pose === 'Dash' || a.pose === 'WallSlide') && !a.newJump ? 'Fall' : a.jumpKind;
+    else pose = 'Fall';
+  }
+  setPose(a, pose, f, a.newJump && pose === a.jumpKind);
+  a.newJump = false;
+}
+function setAction(a, f, action, level) {
+  a.fighter.action = action; a.fighter.actionSince = f; if (level) a.fighter.level = level;
+}
+function setGuard(a, f, g) { if (a.fighter.guard !== g) { a.fighter.guard = g; a.fighter.guardSince = f; } }
+function snap(a, f) {
+  var st = {
+    pose: a.pose, poseSince: a.poseSince, age: f - a.poseSince, landAge: a.landedAt >= 0 ? f - a.landedAt : null,
+    facing: a.facing, pos: P(a.pos.x, a.pos.y), vel: P(a.vel.x, a.vel.y), boxH: a.boxH,
+    dashFwd: a.dashH !== 0, dashV: a.dashV, cd: a.cd, cdMax: a.cdMax, color: a.color,
+    fighter: a.fighter ? { action: a.fighter.action, actionSince: a.fighter.actionSince, guard: a.fighter.guard, level: a.fighter.level, guardSince: a.fighter.guardSince } : null,
+    phase: a.phase, phaseSince: a.phaseSince, hitAt: a.hitAt, blockedAt: a.blockedAt, clashedAt: a.clashedAt, parriedAt: a.parriedAt,
+    touches: a.touches, impact: a.impact, f: f
+  };
+  // Sens du dessin (anim_of de skeleton.rs).
+  if (st.pose === 'Slide' && st.vel.x !== 0) st.right = st.vel.x > 0;
+  else if (st.pose === 'Dash' && a.dashH !== 0) st.right = a.dashH > 0;
+  else if (st.pose === 'WallJump' && st.vel.x !== 0) st.right = st.vel.x > 0;
+  else st.right = st.facing;
+  return st;
+}
+// Clé de transition : ce qui, dans l'état exposé, définit « une pose ». Un changement = une transition.
+function keyOf(st) {
+  var k = st.pose + (st.right ? 'R' : 'L');
+  if (st.fighter) k += '|' + combatKey(st);
+  if (st.impact) k += '|imp';
+  return k;
+}
+
+// ---------------------------------------------------------------- scénarios de démonstration
+function inputs(spec) {
+  return function (f) {
+    var i = { dir: 0, jump: false, jumpHeld: false, down: false, dash: false };
+    for (var n = 0; n < spec.length; n++) {
+      var s = spec[n];
+      if (f >= s[0] && f < s[1]) for (var k in s[2]) i[k] = s[2][k];
+    }
+    return i;
+  };
+}
+function moveTL(N, inp, opts) {
+  opts = opts || {};
+  return {
+    N: N, cam: 'follow', scene: opts.scene || {},
+    actors: function () {
+      var a = newActor(opts.x || 0, opts.right !== false, J1, false);
+      if (opts.air) { a.pos.y = opts.air; a.ground = false; a.pose = 'Fall'; }
+      if (opts.wall) { a.pose = 'WallSlide'; }
+      return [a];
+    },
+    script: function (f, A) { moveStep(A[0], f, inp(f), this.scene); }
+  };
+}
+var TIMELINES = {
+  idle_run: moveTL(80, inputs([[30, 80, { dir: 1 }]])),
+  run_idle: moveTL(85, inputs([[0, 40, { dir: 1 }]])),
+  turn: moveTL(95, inputs([[0, 35, { dir: 1 }], [35, 95, { dir: -1 }]])),
+  run_jump: moveTL(100, inputs([[0, 100, { dir: 1 }], [25, 26, { jump: true }], [25, 40, { jumpHeld: true }]])),
+  jump_double: moveTL(115, inputs([[20, 21, { jump: true }], [34, 35, { jump: true }]])),
+  apex_fall: moveTL(90, inputs([[15, 16, { jump: true }]])),
+  fall_land: moveTL(60, inputs([]), { air: -150 }),
+  fall_run: moveTL(60, inputs([[0, 60, { dir: 1 }]]), { air: -150 }),
+  dash_in: moveTL(80, inputs([[0, 80, { dir: 1 }], [30, 31, { dash: true }]])),
+  dash_air: moveTL(95, inputs([[0, 95, { dir: 1 }], [10, 11, { jump: true }], [22, 23, { dash: true }]])),
+  slide_in: moveTL(105, inputs([[0, 105, { dir: 1 }], [30, 80, { down: true }]])),
+  slide_out: moveTL(90, inputs([[0, 90, { dir: 1 }], [15, 45, { down: true }]])),
+  wallslide: moveTL(90, inputs([[0, 90, { dir: 1 }], [8, 9, { jump: true }]]), { scene: { wallX: 120 } }),
+  walljump: moveTL(90, inputs([[0, 30, { dir: 1 }], [30, 31, { jump: true }]]), { scene: { wallX: 60 }, x: 46, air: -170, wall: true }),
+  ceiling: moveTL(100, inputs([[15, 16, { jump: true }], [15, 100, { jumpHeld: true }], [45, 100, { dir: 1 }]]), { scene: { ceilY: -170 } }),
+  ceiling_release: moveTL(110, inputs([[15, 16, { jump: true }], [15, 60, { jumpHeld: true }], [35, 110, { dir: 1 }]]), { scene: { ceilY: -170 } }),
+  idle_wait: moveTL(400, inputs([]))
+};
+
+// Sabre : la démo rejoue la convention de la spec 003 (préparation 9, actif 3, récupération 15,
+// parade 7, parade ratée 18, désarmé 24, arrêt sur image 4, neutre 24, bloc 120 px, choc 150 px).
+function fightTL(N, setup, script) {
+  return {
+    N: N, cam: 'fixed', scene: { arena: true },
+    actors: setup,
+    script: function (f, A) {
+      for (var i = 0; i < A.length; i++) if (A[i].ground && !A[i].air) setPose(A[i], 'Idle', f);
+      script(f, A);
+    }
+  };
+}
+function duo(x0, x1) {
+  return function () { return [newActor(x0, true, J1, true), newActor(x1, false, J2, true)]; };
+}
+function solo() { return [newActor(0, true, J1, true)]; }
+// Attaque pressée en f0 : préparation f0..f0+8, actif f0+9..f0+11, récupération f0+12..f0+26, neutre f0+27.
+function attackAt(a, f, f0, level) {
+  if (f === f0) setAction(a, f, 'prep', level || a.fighter.guard);
+  if (f === f0 + 9) setAction(a, f, 'active', a.fighter.guard);
+  if (f === f0 + 12) setAction(a, f, 'recovery');
+  if (f === f0 + 27) setAction(a, f, 'neutral');
+}
+function setPhase(A, f, ph) { for (var i = 0; i < A.length; i++) { A[i].phase = ph; A[i].phaseSince = f; } }
+function replace(A, f) {
+  for (var i = 0; i < A.length; i++) {
+    var a = A[i];
+    a.pos = P(i === 0 ? -200 : 200, 0); a.facing = i === 0; a.impact = false;
+    a.fighter = { action: 'neutral', actionSince: f, guard: 'high', level: 'high', guardSince: f };
+    a.pose = 'Idle'; a.poseSince = f; a.cd = 0;
+  }
+}
+TIMELINES.gh_gl = fightTL(60, solo, function (f, A) { if (f === 30) setGuard(A[0], f, 'low'); });
+TIMELINES.gl_gh = fightTL(60, function () { var a = solo(); a[0].fighter.guard = 'low'; return a; },
+  function (f, A) { if (f === 30) setGuard(A[0], f, 'high'); });
+TIMELINES.attack_high = fightTL(80, solo, function (f, A) { attackAt(A[0], f, 20); });
+TIMELINES.attack_low = fightTL(80, function () { var a = solo(); a[0].fighter.guard = 'low'; return a; },
+  function (f, A) { attackAt(A[0], f, 20); });
+TIMELINES.feint = fightTL(90, solo, function (f, A) {
+  var a = A[0];
+  if (f === 20) setAction(a, f, 'prep', 'high');
+  if (f === 24) { setGuard(a, f, 'low'); setAction(a, f, 'prep', 'low'); }
+  if (f === 35) setAction(a, f, 'active', 'low');
+  if (f === 38) setAction(a, f, 'recovery');
+  if (f === 53) setAction(a, f, 'neutral');
+});
+TIMELINES.parry_ok = fightTL(110, duo(-60, 60), function (f, A) {
+  var j1 = A[0], j2 = A[1];
+  if (f === 20) setAction(j2, f, 'prep', 'high');
+  if (f === 26) setAction(j1, f, 'parry');
+  if (f === 29) { setAction(j2, f, 'active', 'high'); j1.parriedAt = f; }
+  if (f === 30) { setAction(j1, f, 'neutral'); setAction(j2, f, 'disarmed'); }
+  if (f === 31) setAction(j1, f, 'prep', 'high');
+  if (f === 40) { setAction(j1, f, 'active', 'high'); j2.hitAt = f; j2.touches = 2; j2.impact = true; }
+  if (f === 41) setPhase(A, f, 'HitStop');
+  if (f === 45) { replace(A, f); setPhase(A, f, 'Neutral'); }
+  if (f === 69) setPhase(A, f, 'Fighting');
+});
+TIMELINES.disarm = fightTL(80, duo(-60, 60), function (f, A) {
+  var j1 = A[0], j2 = A[1];
+  if (f === 20) setAction(j1, f, 'prep', 'high');
+  if (f === 26) setAction(j2, f, 'parry');
+  if (f === 29) { setAction(j1, f, 'active', 'high'); j2.parriedAt = f; }
+  if (f === 30) { setAction(j2, f, 'neutral'); setAction(j1, f, 'disarmed'); }
+  if (f === 54) setAction(j1, f, 'neutral');
+});
+TIMELINES.parry_miss = fightTL(70, solo, function (f, A) {
+  var a = A[0];
+  if (f === 15) setAction(a, f, 'parry');
+  if (f === 22) setAction(a, f, 'parryMissed');
+  if (f === 40) setAction(a, f, 'neutral');
+});
+TIMELINES.block = fightTL(80, duo(-60, 60), function (f, A) {
+  attackAt(A[1], f, 20, 'high');
+  if (f === 29) { A[0].pos.x -= 120; A[0].blockedAt = f; }
+});
+TIMELINES.clash = fightTL(80, duo(-55, 55), function (f, A) {
+  if (f === 20) { setAction(A[0], f, 'prep', 'high'); setAction(A[1], f, 'prep', 'high'); }
+  if (f === 29) { setAction(A[0], f, 'active', 'high'); setAction(A[1], f, 'active', 'high'); }
+  if (f === 29) { A[0].pos.x -= 150; A[1].pos.x += 150; A[0].clashedAt = A[1].clashedAt = 29; }
+  if (f === 30) { setAction(A[0], f, 'recovery'); setAction(A[1], f, 'recovery'); }
+  if (f === 45) { setAction(A[0], f, 'neutral'); setAction(A[1], f, 'neutral'); }
+});
+TIMELINES.hit = fightTL(110, function () { var a = duo(-60, 60)(); a[0].fighter.guard = 'low'; return a; }, function (f, A) {
+  if (f < 30) attackAt(A[1], f, 20, 'high');
+  if (f === 29) { A[0].hitAt = f; A[0].touches = 2; A[0].impact = true; }
+  if (f === 30) setPhase(A, f, 'HitStop');
+  if (f === 34) { replace(A, f); A[0].touches = 2; setPhase(A, f, 'Neutral'); }
+  if (f === 58) setPhase(A, f, 'Fighting');
+});
+TIMELINES.round_end = fightTL(100, function () { var a = duo(-60, 60)(); a[0].fighter.guard = 'low'; a[0].touches = 1; return a; }, function (f, A) {
+  if (f < 21) attackAt(A[1], f, 11, 'high');
+  if (f === 20) { A[0].hitAt = f; A[0].touches = 0; A[0].impact = true; }
+  if (f === 21) setPhase(A, f, 'HitStop');
+  if (f === 25) { setPhase(A, f, 'Over'); A[0].impact = false; A[1].fighter.action = 'neutral'; A[1].fighter.actionSince = f; }
+});
+TIMELINES.dive = {
+  N: 100, cam: 'fixed', scene: { arena: true },
+  actors: function () { var a = newActor(-120, true, J1, true); var b = newActor(80, false, J2, true); b.fighter.guard = 'low'; return [a, b]; },
+  script: function (f, A) {
+    var a = A[0];
+    var inp = { dir: f >= 10 && f < 30 ? 1 : 0, jump: f === 10, jumpHeld: f >= 10 && f < 25, down: false, dash: false };
+    moveStep(a, f, inp, this.scene);
+    attackAt(a, f, 22, 'high');
+    setPose(A[1], 'Idle', f);
+  }
+};
+
+var ENTRIES = [
+  { g: 'Déplacement', code: 'D1', label: 'Arrêt → course', tl: 'idle_run', focus: 30 },
+  { g: 'Déplacement', code: 'D2', label: 'Course → arrêt', tl: 'run_idle', focus: 40 },
+  { g: 'Déplacement', code: 'D3', label: 'Demi-tour', tl: 'turn', focus: 35 },
+  { g: 'Déplacement', code: 'D4', label: 'Course → saut', tl: 'run_jump', focus: 25 },
+  { g: 'Déplacement', code: 'D5', label: 'Saut → double saut', tl: 'jump_double', focus: 34 },
+  { g: 'Déplacement', code: 'D6', label: 'Sommet → chute', tl: 'apex_fall', focus: { pose: 'Fall' } },
+  { g: 'Déplacement', code: 'D7', label: 'Chute → atterrissage', tl: 'fall_land', focus: { pose: 'Land' } },
+  { g: 'Déplacement', code: 'D8', label: 'Chute → course (écrasement)', tl: 'fall_run', focus: { pose: 'Run' } },
+  { g: 'Déplacement', code: 'D9', label: 'Entrée de dash', tl: 'dash_in', focus: 30 },
+  { g: 'Déplacement', code: 'D10', label: 'Sortie de dash (sol)', tl: 'dash_in', focus: { pose: 'Run', after: 31 } },
+  { g: 'Déplacement', code: 'D11', label: 'Sortie de dash (air)', tl: 'dash_air', focus: { pose: 'Fall', after: 23 } },
+  { g: 'Déplacement', code: 'D12', label: 'Entrée de glissade', tl: 'slide_in', focus: 30 },
+  { g: 'Déplacement', code: 'D13', label: 'Sortie de glissade', tl: 'slide_out', focus: { pose: 'Run', after: 16 } },
+  { g: 'Déplacement', code: 'D14', label: 'Glissade murale', tl: 'wallslide', focus: { pose: 'WallSlide' } },
+  { g: 'Déplacement', code: 'D15', label: 'Saut mural', tl: 'walljump', focus: 30 },
+  { g: 'Déplacement', code: 'D16', label: 'Accroche au plafond', tl: 'ceiling', focus: { pose: 'Ceiling' } },
+  { g: 'Déplacement', code: 'D17', label: 'Lâcher du plafond', tl: 'ceiling_release', focus: { pose: 'Fall', after: 30 } },
+  { g: 'Combat (Sabre)', code: 'C1', label: 'Garde haute → garde basse', tl: 'gh_gl', focus: 30 },
+  { g: 'Combat (Sabre)', code: 'C2', label: 'Garde basse → garde haute', tl: 'gl_gh', focus: 30 },
+  { g: 'Combat (Sabre)', code: 'C3', label: 'Garde haute → préparation haute', tl: 'attack_high', focus: 20 },
+  { g: 'Combat (Sabre)', code: 'C4', label: 'Garde basse → préparation basse', tl: 'attack_low', focus: 20 },
+  { g: 'Combat (Sabre)', code: 'C5', label: 'Feinte (préparation haute → basse)', tl: 'feint', focus: 24 },
+  { g: 'Combat (Sabre)', code: 'C6', label: 'Préparation → frappe haute', tl: 'attack_high', focus: 29 },
+  { g: 'Combat (Sabre)', code: 'C7', label: 'Préparation → frappe basse', tl: 'attack_low', focus: 29 },
+  { g: 'Combat (Sabre)', code: 'C8', label: 'Frappe → récupération', tl: 'attack_high', focus: 32 },
+  { g: 'Combat (Sabre)', code: 'C9', label: 'Récupération → garde', tl: 'attack_high', focus: 47 },
+  { g: 'Combat (Sabre)', code: 'C10', label: 'Parade réussie (et contre)', tl: 'parry_ok', focus: 26 },
+  { g: 'Combat (Sabre)', code: 'C11', label: 'Parade ratée', tl: 'parry_miss', focus: 22 },
+  { g: 'Combat (Sabre)', code: 'C12', label: 'Désarmé', tl: 'disarm', focus: 30 },
+  { g: 'Combat (Sabre)', code: 'C13', label: 'Bloc et recul', tl: 'block', focus: 29 },
+  { g: 'Combat (Sabre)', code: 'C14', label: 'Choc', tl: 'clash', focus: 29 },
+  { g: 'Combat (Sabre)', code: 'C15', label: 'Touche reçue', tl: 'hit', focus: 29 },
+  { g: 'Combat (Sabre)', code: 'C16', label: 'Attaque plongeante', tl: 'dive', focus: 22 },
+  { g: 'Autres moments', code: 'A1', label: 'Réapparition (replacement)', tl: 'hit', focus: 34 },
+  { g: 'Autres moments', code: 'A2', label: 'Début de manche (neutre → combat)', tl: 'hit', focus: 58 },
+  { g: 'Autres moments', code: 'A3', label: 'Fin de manche et de match', tl: 'round_end', focus: 25 },
+  { g: 'Autres moments', code: 'A4', label: 'Attente', tl: 'idle_wait', focus: 120 }
+];
+
+// ---------------------------------------------------------------- calcul d'un scénario avec un kit
+function compute(tlId, kit, kitOn) {
+  var def = TIMELINES[tlId], A = def.actors(), N = def.N, i, f;
+  var frames = A.map(function () { return []; });
+  for (f = 0; f < N; f++) {
+    def.script.call(def, f, A);
+    for (i = 0; i < A.length; i++) frames[i].push(snap(A[i], f));
+  }
+  var ctx = { id: tlId, N: N, n: A.length, frames: frames, scene: def.scene, cam: def.cam,
+              keyStart: [], base: [], drawn: [], sk: [], events: [], stats: { netted: 0, outside: 0 }, kitOn: kitOn };
+  for (i = 0; i < A.length; i++) {
+    var ks = [], ev = [];
+    for (f = 0; f < N; f++) {
+      var st = frames[i][f], pv = f > 0 ? frames[i][f - 1] : null;
+      ks[f] = (pv && keyOf(st) === keyOf(pv)) || !pv ? (pv ? ks[f - 1] : 0) : f;
+      if (pv) {
+        if (keyOf(st) !== keyOf(pv)) ev.push({ f: f, type: 'key', from: pv, to: st });
+        if (st.landAge === 0) ev.push({ f: f, type: 'land', from: pv, to: st });
+        if (st.hitAt === f) ev.push({ f: f, type: 'hit', from: pv, to: st });
+        if (st.blockedAt === f) ev.push({ f: f, type: 'block', from: pv, to: st });
+        if (st.clashedAt === f) ev.push({ f: f, type: 'clash', from: pv, to: st });
+        if (st.parriedAt === f) ev.push({ f: f, type: 'parried', from: pv, to: st });
+        if (st.phase !== pv.phase) ev.push({ f: f, type: 'phase', from: pv, to: st });
+        if (st.right !== pv.right) ev.push({ f: f, type: 'turn', from: pv, to: st });
+      }
+    }
+    ctx.keyStart.push(ks); ctx.events.push(ev);
+    ctx.base.push([]); ctx.drawn.push([]); ctx.sk.push([]);
+  }
+  for (f = 0; f < N; f++) {
+    for (i = 0; i < A.length; i++) {
+      var s2 = frames[i][f], base = baseRig(s2);
+      ctx.base[i][f] = base;
+      var mod = (kitOn && kit.rig) ? kit.rig(ctx, i, f, base) : base;
+      var fin = fitRig(s2, base, mod, ctx.stats);
+      var sk = buildSkeleton(s2, fin);
+      if (!bodyInside(sk, s2.boxH)) ctx.stats.outside++;
+      ctx.drawn[i][f] = fin; ctx.sk[i][f] = sk;
+    }
+  }
+  if (kitOn && kit.prepare) kit.prepare(ctx);
+  return ctx;
+}
+// Âge « vivant » d'un effet : l'arrêt sur image du Sabre gèle les effets (aucune image comptée).
+function liveAge(ctx, i, from, f) {
+  var n = 0;
+  for (var g = from + 1; g <= f; g++) if (ctx.frames[i][g].phase !== 'HitStop') n++;
+  return n;
+}
+function worldPt(st, q) { return P(st.pos.x + q.x, st.pos.y + q.y); }
+function eventsSince(ctx, i, f, win) {
+  var out = [], ev = ctx.events[i];
+  for (var k = 0; k < ev.length; k++) if (ev[k].f <= f && f - ev[k].f <= win) out.push(ev[k]);
+  return out;
+}
+
+// ---------------------------------------------------------------- rendu
+var Z = 2, OX = 480, OY = 430, camX = 0;
+function sx(x) { return (x - camX) * Z + OX; }
+function sy(y) { return y * Z + OY; }
+function makeG(c2d) {
+  var used = {};
+  function col(cl) { used[cl] = 1; return cl; }
+  return {
+    used: used,
+    line: function (a, b, color, w, dash) {
+      if (!c2d) { col(color); return; }
+      c2d.strokeStyle = col(color); c2d.lineWidth = (w || 1) * Z; c2d.lineCap = 'round';
+      c2d.setLineDash(dash ? [dash[0] * Z, dash[1] * Z] : []);
+      c2d.beginPath(); c2d.moveTo(sx(a.x), sy(a.y)); c2d.lineTo(sx(b.x), sy(b.y)); c2d.stroke();
+      c2d.setLineDash([]);
+    },
+    poly: function (pts, color, fill, w) {
+      if (!c2d) { col(color); return; }
+      c2d.beginPath();
+      for (var k = 0; k < pts.length; k++) { if (k === 0) c2d.moveTo(sx(pts[k].x), sy(pts[k].y)); else c2d.lineTo(sx(pts[k].x), sy(pts[k].y)); }
+      if (fill) { c2d.closePath(); c2d.fillStyle = col(color); c2d.fill(); }
+      else { c2d.strokeStyle = col(color); c2d.lineWidth = (w || 1) * Z; c2d.lineJoin = 'round'; c2d.lineCap = 'round'; c2d.stroke(); }
+    },
+    circle: function (c, r, color, fill, w) {
+      if (!c2d) { col(color); return; }
+      c2d.beginPath(); c2d.arc(sx(c.x), sy(c.y), Math.max(r * Z, 0.5), 0, Math.PI * 2);
+      if (fill) { c2d.fillStyle = col(color); c2d.fill(); } else { c2d.strokeStyle = col(color); c2d.lineWidth = (w || 1) * Z; c2d.stroke(); }
+    },
+    rect: function (x, y, w, h, color, fill, lw, dash) {
+      if (!c2d) { col(color); return; }
+      if (fill) { c2d.fillStyle = col(color); c2d.fillRect(sx(x), sy(y), w * Z, h * Z); }
+      else { c2d.strokeStyle = col(color); c2d.lineWidth = lw || 1; c2d.setLineDash(dash || []); c2d.strokeRect(sx(x), sy(y), w * Z, h * Z); c2d.setLineDash([]); }
+    }
+  };
+}
+function drawStick(g, st, sk, colorOverride) {
+  var near = colorOverride || st.color, far = colorOverride || darken(st.color, 0.3);
+  var W = STROKE;
+  function wp(q) { return worldPt(st, q); }
+  function limb(pts, c) { g.poly(pts.map(wp), c, false, W); }
+  limb(sk.legs[0], far); limb(sk.arms[0], far);
+  limb([sk.torso[0], sk.torso[1], sk.neck[0]], near);
+  g.circle(wp(sk.head), HR, near, true);
+  limb(sk.legs[1], near); limb(sk.arms[1], near);
+  if (sk.sword) {
+    var sc2 = colorOverride || SWORD_COLOR;
+    g.line(wp(sk.sword.pommel), wp(sk.sword.tip), sc2, STROKE * 0.7);
+    g.line(wp(sk.sword.cross[0]), wp(sk.sword.cross[1]), sc2, STROKE * 0.6);
+  }
+}
+function drawScene(g, ctx, f, opts) {
+  var sc = ctx.scene;
+  var left = camX - OX / Z - 20, right = camX + OX / Z + 20;
+  // décor discret : traverses sous le sol, plus sombres que le fond
+  var t0 = Math.floor(left / 40) * 40;
+  for (var x = t0; x < right; x += 40) g.line(P(x, 10), P(x + 18, 10), '#2B3142', 3);
+  g.line(P(left, 1.5), P(right, 1.5), '#F2F2F2', 3);
+  if (sc.wallX !== undefined) g.rect(sc.wallX, -400, 12, 400, '#F2F2F2', true);
+  if (sc.ceilY !== undefined) g.rect(left, sc.ceilY - 6, right - left, 6, '#F2F2F2', true);
+}
+function drawHud(g, ctx, i, f, opts) {
+  var st = ctx.frames[i][f];
+  // trait de recharge du dash (critère 37) : jamais couvert, dessiné après les effets
+  var y = st.pos.y + 8, x0 = st.pos.x - BW / 2, fill = (st.cdMax - st.cd) / st.cdMax;
+  g.line(P(x0, y), P(x0 + BW, y), '#3A4152', 2);
+  if (fill > 0) g.line(P(x0, y), P(x0 + BW * fill, y), '#C8CED8', 2);
+  if (st.fighter) {
+    for (var k = 0; k < 3; k++) {
+      var on = k < st.touches;
+      g.rect(st.pos.x - 15 + k * 10.5, st.pos.y - H - 22, 9, 4, on ? st.color : '#3A4152', true);
+    }
+  }
+  if (opts.box) g.rect(st.pos.x - BW / 2, st.pos.y - st.boxH, BW, st.boxH, '#FFFFFF', false, 1, [4, 3]);
+  if (opts.zone && st.fighter && st.fighter.action === 'active' && st.phase === 'Fighting') {
+    var dir = st.facing ? 1 : -1, top = st.fighter.level === 'high' ? -H : -H / 2;
+    var xa = st.pos.x, xb = st.pos.x + 110 * dir;
+    g.rect(Math.min(xa, xb), st.pos.y + top, 110, H / 2, '#9AA4B2', false, 1, [6, 4]);
+  }
+}
+function render(c2d, ctx, f, kit, opts) {
+  var g = makeG(c2d);
+  var st0 = ctx.frames[0][f];
+  if (c2d) {
+    camX = ctx.cam === 'follow' ? st0.pos.x : 0;
+    Z = ctx.cam === 'follow' ? 2 : 1.6;
+    c2d.fillStyle = ctx.cam === 'follow' ? '#1E2230' : '#2A1F30';
+    c2d.fillRect(0, 0, c2d.canvas.width, c2d.canvas.height);
+  }
+  drawScene(g, ctx, f, opts);
+  var i;
+  if (ctx.kitOn && kit.draw) for (i = 0; i < ctx.n; i++) kit.draw(g, ctx, i, f, 'under');
+  for (i = 0; i < ctx.n; i++) {
+    var st = ctx.frames[i][f];
+    var flash = st.hitAt === f;
+    drawStick(g, st, ctx.sk[i][f], flash ? '#FFFFFF' : null);
+  }
+  if (ctx.kitOn && kit.draw) for (i = 0; i < ctx.n; i++) kit.draw(g, ctx, i, f, 'over');
+  for (i = 0; i < ctx.n; i++) drawHud(g, ctx, i, f, opts);
+  return g.used;
+}
+function focusFrame(entry, ctx) {
+  if (typeof entry.focus === 'number') return entry.focus;
+  var after = entry.focus.after || 0;
+  for (var f = Math.max(after, 1); f < ctx.N; f++) {
+    if (ctx.frames[0][f].pose === entry.focus.pose && ctx.frames[0][f - 1].pose !== entry.focus.pose) return f;
+  }
+  return 0;
+}
+function describe(st) {
+  var s = st.pose + ' (âge ' + st.age + ')';
+  if (st.fighter) {
+    var names = { neutral: 'neutre', prep: 'préparation', active: 'coup actif', recovery: 'récupération', parry: 'parade', parryMissed: 'parade ratée', disarmed: 'désarmé' };
+    s += ' · ' + names[st.fighter.action] + ' (âge ' + (st.f - st.fighter.actionSince) + ') · garde ' + (st.fighter.guard === 'high' ? 'haute' : 'basse');
+    if (st.phase && st.phase !== 'Fighting') s += ' · phase ' + st.phase;
+  }
+  return s;
+}
+
+// ---------------------------------------------------------------- contrôle sans navigateur
+function validateAll(kit) {
+  var out = { outside: 0, netted: 0, frames: 0, colors: {}, errors: [] };
+  for (var id in TIMELINES) {
+    try {
+      var ctx = compute(id, kit, true);
+      out.outside += ctx.stats.outside; out.netted += ctx.stats.netted; out.frames += ctx.N * ctx.n;
+      for (var f = 0; f < ctx.N; f++) {
+        var used = render(null, ctx, f, kit, { box: true, zone: true });
+        for (var c in used) out.colors[c] = 1;
+      }
+      var base = compute(id, kit, false);
+      if (base.stats.outside) out.errors.push(id + ' : pose de base hors boîte (' + base.stats.outside + ')');
+    } catch (e) { out.errors.push(id + ' : ' + (e && e.stack || e)); }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- page
+function boot() {
+  var cv = document.getElementById('cv'), c2d = cv.getContext('2d');
+  var sel = document.getElementById('sel'), info = document.getElementById('info'), stat = document.getElementById('stat');
+  var desc = document.getElementById('desc');
+  var groups = {};
+  ENTRIES.forEach(function (e, k) {
+    if (!groups[e.g]) { groups[e.g] = document.createElement('optgroup'); groups[e.g].label = e.g; sel.appendChild(groups[e.g]); }
+    var o = document.createElement('option'); o.value = k; o.textContent = e.code + ' — ' + e.label; groups[e.g].appendChild(o);
+  });
+  var speed = 1, paused = false, frame = 0, acc = 0, last = 0, ctx = null, entry = null, range = [0, 1];
+  var opts = { box: true, zone: true, kit: true, around: true };
+  function load() {
+    entry = ENTRIES[+sel.value];
+    ctx = compute(entry.tl, KIT, opts.kit);
+    var ff = focusFrame(entry, ctx);
+    range = opts.around ? [Math.max(0, ff - 24), Math.min(ctx.N, ff + 48)] : [0, ctx.N];
+    if (frame < range[0] || frame >= range[1]) frame = range[0];
+    desc.textContent = (KIT.notes && KIT.notes[entry.code]) || '';
+    stat.textContent = 'Corps hors boîte : ' + ctx.stats.outside + ' image(s) · filet de boîte utilisé : ' + ctx.stats.netted + ' image(s) sur ' + (ctx.N * ctx.n);
+    entry.ff = ff;
+  }
+  sel.onchange = function () { frame = 0; load(); };
+  document.querySelectorAll('[data-speed]').forEach(function (b) {
+    b.onclick = function () { speed = +b.getAttribute('data-speed'); document.querySelectorAll('[data-speed]').forEach(function (x) { x.classList.toggle('on', x === b); }); };
+  });
+  document.getElementById('pause').onclick = function () { paused = !paused; this.textContent = paused ? 'Lecture' : 'Pause'; };
+  document.getElementById('prev').onclick = function () { paused = true; document.getElementById('pause').textContent = 'Lecture'; frame = Math.max(range[0], frame - 1); };
+  document.getElementById('next').onclick = function () { paused = true; document.getElementById('pause').textContent = 'Lecture'; frame = Math.min(range[1] - 1, frame + 1); };
+  ['box', 'zone', 'kit', 'around'].forEach(function (k) {
+    var el = document.getElementById('o_' + k);
+    el.checked = opts[k];
+    el.onchange = function () { opts[k] = el.checked; load(); };
+  });
+  load();
+  function drawBar() {
+    var y = 500, x0 = 20, w = cv.width - 40;
+    c2d.fillStyle = '#3A4152'; c2d.fillRect(x0, y, w, 6);
+    var ks = ctx.keyStart[0];
+    for (var f = 1; f < ctx.N; f++) if (ks[f] === f) { c2d.fillStyle = '#8A94A6'; c2d.fillRect(x0 + w * f / ctx.N - 1, y - 4, 2, 14); }
+    c2d.fillStyle = '#FFFFFF';
+    var fx = x0 + w * entry.ff / ctx.N;
+    c2d.beginPath(); c2d.moveTo(fx - 6, y - 10); c2d.lineTo(fx + 6, y - 10); c2d.lineTo(fx, y - 2); c2d.closePath(); c2d.fill();
+    c2d.fillStyle = 'rgba(255,255,255,0.18)';
+    c2d.fillRect(x0 + w * range[0] / ctx.N, y + 8, w * (range[1] - range[0]) / ctx.N, 3);
+    c2d.fillStyle = '#FFFFFF'; c2d.fillRect(x0 + w * frame / ctx.N - 1, y - 6, 3, 18);
+  }
+  function tick(t) {
+    var dt = Math.min(t - (last || t), 100); last = t;
+    if (!paused) {
+      acc += dt * speed;
+      var stepMs = 1000 / 60;
+      while (acc >= stepMs) { acc -= stepMs; frame++; if (frame >= range[1]) frame = range[0]; }
+    }
+    render(c2d, ctx, frame, KIT, opts);
+    drawBar();
+    var rel = frame - entry.ff;
+    var lines = ['Image ' + frame + ' / ' + (ctx.N - 1) + '   (transition étudiée : image ' + entry.ff + ', écart ' + (rel >= 0 ? '+' : '') + rel + ')'];
+    for (var i = 0; i < ctx.n; i++) lines.push('J' + (i + 1) + ' : ' + describe(ctx.frames[i][frame]));
+    info.textContent = lines.join('\n');
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+if (typeof document !== 'undefined') window.addEventListener('DOMContentLoaded', boot);
+
+// ---------------------------------------------------------------- outils partagés par les kits
+function capP(d, m) { var l = Math.hypot(d.x, d.y); return l > m ? scP(d, m / l) : d; }
+function capV(v, m) { return clamp(v, -m, m); }
+function locToWorld(st, q) { return P(st.pos.x + q.x, st.pos.y + q.y); }
+// Point du squelette (déjà retourné) d'un acteur à l'image f, en coordonnées du monde.
+function jointW(ctx, i, f, name) {
+  var sk = ctx.sk[i][f], st = ctx.frames[i][f], q;
+  switch (name) {
+    case 'handF': q = sk.arms[0][2]; break;
+    case 'handN': q = sk.arms[1][2]; break;
+    case 'footF': q = sk.legs[0][2]; break;
+    case 'footN': q = sk.legs[1][2]; break;
+    case 'head': q = sk.head; break;
+    case 'hip': q = sk.torso[0]; break;
+    case 'shoulder': q = sk.torso[1]; break;
+    case 'hilt': q = sk.sword ? sk.sword.hilt : sk.arms[1][2]; break;
+    case 'tip': q = sk.sword ? sk.sword.tip : sk.arms[1][2]; break;
+    case 'bladeMid': q = sk.sword ? lerpP(sk.sword.hilt, sk.sword.tip, 0.5) : sk.arms[1][2]; break;
+  }
+  return locToWorld(st, q);
+}
+function jointL(ctx, i, f, name) { var w = jointW(ctx, i, f, name), st = ctx.frames[i][f]; return P(w.x - st.pos.x, w.y - st.pos.y); }
+var JOINTS = ['handF', 'handN', 'footF', 'footN', 'tip'];
+function sparkAt(g, p0, f0, seed, j, age, opt) {
+  opt = opt || {};
+  var life = opt.life || 9;
+  if (age < 0 || age >= life) return;
+  var h1 = hash(f0, seed, j * 2 + 1), h2 = hash(f0, seed, j * 2 + 2);
+  var ang = (opt.dir !== undefined ? opt.dir + (h1 - 0.5) * (opt.spread || 1.6) : h1 * Math.PI * 2);
+  var sp = (opt.speed || 1.4) * (0.5 + h2);
+  var p = P(p0.x + Math.cos(ang) * sp * age, p0.y + Math.sin(ang) * sp * age + (opt.grav === undefined ? 0.16 : opt.grav) * age * age);
+  var s = opt.size || 1.6;
+  if (opt.floor !== undefined && p.y > opt.floor) p.y = opt.floor;
+  g.rect(p.x - s / 2, p.y - s / 2, s, s, opt.color || '#A9BCD0', true);
+}
+function isPrep(k) { return k === 'PH' || k === 'PL' || k === 'DP'; }
+function isActive(k) { return k === 'AH' || k === 'AL' || k === 'DA'; }
+function ckey(st) { return st.fighter ? combatKey(st).replace('_air', '') : ''; }
+
+// =====================================================================================
+// KIT 3 — ATTELAGE. Le corps est un convoi. La locomotive (ce qui porte la lecture de
+// l'état d'arrivée) est en place à l'image 1 ; les wagons suivent chacun avec une image de
+// jeu d'attelage de plus, et leurs tampons se compriment en arrivant.
+// =====================================================================================
+var K3 = { buffer: '#8E9BB0', chain: '#5F6B80', wagon: '#4C5870', plate: '#B9C4D2' };
+var K3_GROUPS = ['legs', 'hip', 'lean', 'head', 'nearArm', 'farArm'];
+// Rang de chaque groupe selon l'état d'arrivée. 0 = locomotive : tout ce que la colonne
+// « Ce qui doit se lire » du guide de style nomme pour cet état est au rang 0.
+function k3Ranks(st) {
+  var k = st.fighter ? ckey(st) : '';
+  function R(legs, hip, lean, head, nearArm, farArm) { return { legs: legs, hip: hip, lean: lean, head: head, nearArm: nearArm, farArm: farArm }; }
+  if (st.impact || k === 'IM') return R(0, 0, 0, 0, 0, 0);
+  if (k === 'DP' || k === 'DA' || k === 'DR') return R(0, 0, 0, 1, 0, 0);
+  if (k === 'DI') return R(0, 0, 0, 1, 0, 0);
+  if (k === 'PA' || k === 'PM' || k === 'PH' || k === 'PL') return R(0, 0, 0, 2, 0, 2);
+  if (st.fighter && (st.pose === 'Idle' || st.pose === 'Land')) return R(0, 0, 1, 2, 0, 3);
+  switch (st.pose) {
+    case 'Idle': case 'Run': return R(0, 0, 1, 2, 2, 3);
+    case 'Land': return R(0, 0, 1, 2, 0, 1);
+    case 'Jump': case 'WallJump': return R(0, 0, 0, 1, 0, 1);
+    case 'DoubleJump': return R(0, 0, 0, 1, 1, 2);
+    case 'Fall': return R(1, 0, 1, 2, 0, 0);
+    case 'Dash': return R(0, 0, 0, 0, 0, 1);
+    case 'Slide': return R(0, 0, 0, 0, 1, 2);
+    case 'WallSlide': return R(0, 0, 0, 1, 0, 2);
+    case 'Ceiling': return R(2, 0, 0, 1, 0, 0);
+  }
+  return R(0, 0, 0, 0, 0, 0);
+}
+// Part du trajet faite par un groupe de rang r, a images après le début de la transition.
+function k3Couple(r, a) {
+  if (r === 0) return a === 0 ? 1 : (a === 1 ? 1.06 : 1);
+  if (a < r) return 0;
+  return [0.8, 1.08, 0.98][a - r] !== undefined ? [0.8, 1.08, 0.98][a - r] : 1;
+}
+function k3Apply(r, dep, arr, g, t) {
+  switch (g) {
+    case 'legs': r.feet = [lerpP(dep.feet[0], arr.feet[0], t), lerpP(dep.feet[1], arr.feet[1], t)]; break;
+    case 'hip': r.hip = lerpP(dep.hip, arr.hip, t); r.torsoScale = lerp(dep.torsoScale, arr.torsoScale, t); break;
+    case 'lean': r.lean = lerp(dep.lean, arr.lean, t); break;
+    case 'head': r.headLean = lerp(dep.headLean, arr.headLean, t); r.neckScale = lerp(dep.neckScale, arr.neckScale, t); break;
+    case 'nearArm':
+      r.hands[1] = lerpP(dep.hands[1], arr.hands[1], t);
+      if (arr.sword) r.sword = { a: dep.sword ? lerp(dep.sword.a, arr.sword.a, t) : arr.sword.a };
+      break;
+    case 'farArm': r.hands[0] = lerpP(dep.hands[0], arr.hands[0], t); break;
+  }
+}
+function k3Joint(g) { return { legs: 'footN', hip: 'hip', lean: 'shoulder', head: 'head', nearArm: 'handN', farArm: 'handF' }[g]; }
+var KIT = {
+  name: 'attelage',
+  rig: function (ctx, i, f, base) {
+    var st = ctx.frames[i][f], ts = ctx.keyStart[i][f], r = cloneRig(base);
+    if (st.pose === 'Idle' && !st.fighter && st.age >= 120) {
+      // convoi au repos : un à-coup parcourt le corps toutes les 100 images, une image par wagon
+      var t = (st.age - 120) % 100;
+      if (t === 0 || t === 1) r.lean += 0.02;
+      if (t === 1 || t === 2) r.headLean += 0.05;
+      if (t === 2 || t === 3) r.hands[1] = addP(r.hands[1], P(0, 1.2));
+      if (t === 3 || t === 4) r.hands[0] = addP(r.hands[0], P(0, 1.2));
+      return r;
+    }
+    if (ts === 0) return r;
+    var a = liveAge(ctx, i, ts, f);
+    if (a > 6) return r;
+    var dep = ctx.drawn[i][ts - 1], ranks = k3Ranks(st);
+    // demi-tour : la plaque tournante montre le profil écrasé à l'image 1
+    var turned = ctx.frames[i][ts].right !== ctx.frames[i][ts - 1].right;
+    for (var k = 0; k < K3_GROUPS.length; k++) {
+      var g = K3_GROUPS[k], tt = k3Couple(ranks[g], a);
+      if (turned && g !== 'legs' && g !== 'hip') tt = Math.max(tt, 0.8);
+      k3Apply(r, dep, base, g, tt);
+    }
+    if (turned) r.xs = a === 0 ? 0.6 : (a === 1 ? 0.85 : 1);
+    return r;
+  },
+  draw: function (g, ctx, i, f, layer) {
+    var st = ctx.frames[i][f], j, k;
+    var evs = eventsSince(ctx, i, f, 12);
+    var ts = ctx.keyStart[i][f];
+    if (layer === 'over' && ts > 0) {
+      var a = liveAge(ctx, i, ts, f), ranks = k3Ranks(st), s0 = ctx.frames[i][ts];
+      var loco = null;
+      for (k = 0; k < K3_GROUPS.length; k++) if (ranks[K3_GROUPS[k]] === 0) { loco = K3_GROUPS[k]; break; }
+      if (st.fighter && ranks.nearArm === 0) loco = 'nearArm';
+      for (k = 0; k < K3_GROUPS.length; k++) {
+        var grp = K3_GROUPS[k], r = ranks[grp];
+        if (r === 0 || a > r + 1) continue;
+        var pj = jointW(ctx, i, f, k3Joint(grp));
+        var mv = subP(jointL(ctx, i, ts, k3Joint(grp)), jointL(ctx, i, ts - 1, k3Joint(grp)));
+        if (Math.hypot(mv.x, mv.y) < 2 && grp !== 'lean' && grp !== 'head') continue;
+        if (a < r && loco) {
+          // chaîne d'attelage : trois maillons entre la locomotive et le wagon qui attend
+          var pl = jointW(ctx, i, f, k3Joint(loco));
+          for (j = 1; j <= 3; j++) g.circle(lerpP(pl, pj, j / 4), 0.8, K3.chain, true);
+        } else {
+          // tampons : deux plaques perpendiculaires au mouvement, 2 images
+          var l = Math.max(Math.hypot(mv.x, mv.y), 1e-6), u = P(mv.x / l, mv.y / l);
+          if (!st.right) u.x = -u.x;
+          var nrm = P(-u.y, u.x);
+          for (var s = -1; s <= 1; s += 2) {
+            var c = addP(pj, scP(u, s * 1.6 + 2.5));
+            g.line(addP(c, scP(nrm, 2.4)), subP(c, scP(nrm, 2.4)), K3.buffer, 1);
+          }
+        }
+      }
+    }
+    for (k = 0; k < evs.length; k++) {
+      var e = evs[k], f0 = e.f, ag = liveAge(ctx, i, f0, f), sp = ctx.frames[i][f0 - 1], sn = ctx.frames[i][f0];
+      if (e.type === 'turn' && layer === 'under' && ag < 4 && !st.fighter) {
+        var pts = [];
+        for (j = 0; j <= 8; j++) { var an = Math.PI * j / 8; pts.push(P(st.pos.x + Math.cos(an) * 14, 3 + Math.sin(an) * 3)); }
+        g.poly(pts, K3.buffer, false, 1);
+      }
+      if (e.type === 'land' && layer === 'over' && ag < 2) {
+        for (j = 0; j < 2; j++) { var ft = jointW(ctx, i, f, j ? 'footN' : 'footF'); g.line(P(ft.x - 3, ft.y + 3), P(ft.x + 3, ft.y + 3), K3.buffer, 1); g.line(P(ft.x - 3, ft.y + 4.8), P(ft.x + 3, ft.y + 4.8), K3.buffer, 1); }
+      }
+      if ((e.type === 'block' || e.type === 'clash') && layer === 'under') {
+        // le recul est un convoi poussé : trois wagons apparaissent un par image entre l'ancienne et la nouvelle place
+        for (j = 0; j < 3; j++) {
+          if (ag < j || ag > j + 8) continue;
+          var wx = lerp(sp.pos.x, sn.pos.x, (j + 1) / 4);
+          g.rect(wx - 3, -4, 6, 3.2, K3.wagon, true);
+          g.line(P(wx - 4.5, -2.4), P(wx + 4.5, -2.4), K3.chain, 0.8);
+        }
+      }
+      if (e.type === 'clash' && layer === 'over' && i === 0 && ctx.n > 1 && ag < 4) {
+        var mid = lerpP(jointW(ctx, 0, f0 - 1, 'tip'), jointW(ctx, 1, f0 - 1, 'tip'), 0.5);
+        g.line(P(mid.x - 2, mid.y - 6), P(mid.x - 2, mid.y + 6), K3.plate, 1.6);
+        g.line(P(mid.x + 2, mid.y - 6), P(mid.x + 2, mid.y + 6), K3.plate, 1.6);
+      }
+      if (e.type === 'block' && layer === 'over' && ag < 3) {
+        var bm = jointW(ctx, i, f0, 'bladeMid');
+        g.line(P(bm.x - 1.6, bm.y - 4), P(bm.x - 1.6, bm.y + 4), K3.plate, 1.2); g.line(P(bm.x + 1.6, bm.y - 4), P(bm.x + 1.6, bm.y + 4), K3.plate, 1.2);
+      }
+      if (e.type === 'parried' && layer === 'over' && ag < 3) {
+        var pm = jointW(ctx, i, f0, 'bladeMid');
+        g.line(P(pm.x - 4, pm.y - 1.6), P(pm.x + 4, pm.y - 1.6), K3.plate, 1.2); g.line(P(pm.x - 4, pm.y + 1.6), P(pm.x + 4, pm.y + 1.6), K3.plate, 1.2);
+      }
+      if (e.type === 'key' && layer === 'under' && sn.pose === 'Dash' && sp.pose !== 'Dash' && ag < 5) {
+        var dir = sn.right ? 1 : -1;
+        for (j = 0; j < 3; j++) { var x = st.pos.x - dir * (20 + j * 10); g.rect(x - 3, st.pos.y - 40, 6, 3.2, K3.wagon, true); }
+      }
+      if (e.type === 'phase' && layer === 'over' && sn.phase === 'Fighting' && sp.phase === 'Neutral' && ag < 2) {
+        var hb = jointW(ctx, i, f, 'hilt');
+        g.line(P(hb.x - 1.6, hb.y - 3), P(hb.x - 1.6, hb.y + 3), K3.plate, 1); g.line(P(hb.x + 1.6, hb.y - 3), P(hb.x + 1.6, hb.y + 3), K3.plate, 1);
+      }
+      if (e.type === 'phase' && layer === 'under' && sn.phase === 'Neutral' && sp.phase === 'HitStop' && ag < 6) {
+        // réattelage : trois wagons sous les pieds qui se rapprochent du joueur
+        for (j = 0; j < 3; j++) { var ox = (j - 1) * (14 - ag * 2); g.rect(st.pos.x + ox - 3, -4, 6, 3.2, K3.wagon, true); }
+      }
+    }
+  },
+  notes: {
+    D1: 'Arrêt → course : jambes et hanche (locomotive) en course à l’image 1 ; buste à l’image 2, tête et bras proche à 3, bras éloigné à 4, chacun avec ses tampons.',
+    D2: 'Course → arrêt : jambes posées à l’image 1, les bras arrivent les derniers et se compriment (108 %) avant de se poser.',
+    D3: 'Demi-tour : plaque tournante, profil écrasé à 60 % de largeur à l’image 1 (déjà retourné), 85 % à l’image 2 ; arc sous les pieds.',
+    D4: 'Course → saut : corps tendu et bras proche levé à l’image 1 (ce que le guide demande de lire), tête et bras éloigné à l’image 2.',
+    D5: 'Saut → double saut : la boule (corps et jambes) est formée à l’image 1, tête et bras proche à 2, bras éloigné à 3.',
+    D6: 'Sommet → chute : bras ouverts à l’image 1 (locomotive), jambes à 2, tête à 3.',
+    D7: 'Chute → atterrissage : jambes écrasées et main proche vers le sol à l’image 1, tampons sous les pieds ; buste et main éloignée à 2, tête à 3.',
+    D8: 'Chute → course : même convoi, l’écrasement de skeleton.rs porte la locomotive.',
+    D9: 'Entrée de dash : corps tendu et bras proche en arrière à l’image 1 dans la boîte ; bras éloigné à 2 ; trois wagons derrière pendant 5 images.',
+    D10: 'Sortie de dash au sol : jambes en course à l’image 1, buste à 2, bras proche et tête à 3, bras éloigné à 4.',
+    D11: 'Sortie de dash en l’air : bras ouverts à l’image 1, jambes à 2.',
+    D12: 'Entrée de glissade : corps bas à l’image 1 (boîte de 48 px), bras à 2 et 3.',
+    D13: 'Sortie de glissade : jambes et hanche debout à l’image 1, buste à 2, tête et bras ensuite.',
+    D14: 'Glissade murale : main contre le mur et jambes à l’image 1, tête à 2, bras libre à 3.',
+    D15: 'Saut mural : poussée à l’image 1, bras à 2 et 3.',
+    D16: 'Accroche : mains au plafond à l’image 1, jambes qui balancent et arrivent à l’image 3 (108 %).',
+    D17: 'Lâcher : bras ouverts à l’image 1, jambes à 2.',
+    C1: 'Garde haute → basse : lame et jambes (accroupi) à l’image 1, buste à 2, tête à 3, bras libre à 4.',
+    C2: 'Garde basse → haute : lame au-dessus de la tête à l’image 1, le reste suit.',
+    C3: 'Garde → préparation haute : lame tirée derrière l’épaule et buste armé à l’image 1 ; tête et bras libre à l’image 3.',
+    C4: 'Garde → préparation basse : lame derrière la hanche et buste armé à l’image 1, tête et bras libre à 3.',
+    C5: 'Feinte : la lame et le buste changent de voie à l’image du changement de garde, tête et bras libre suivent à 3.',
+    C6: 'Préparation → frappe haute : lame et fente à l’image 1, buste à 2, tête et bras libre ensuite.',
+    C7: 'Préparation → frappe basse : balayage à l’image 1, le reste suit.',
+    C8: 'Frappe → récupération : lame qui retombe à l’image 1, buste à 2.',
+    C9: 'Récupération → garde : garde à l’image 1, buste, tête puis bras libre.',
+    C10: 'Parade : lame verticale et léger recul à l’image 1, tête et bras libre à 3 ; plaques de tampon sur la lame à la parade réussie.',
+    C11: 'Parade ratée : lame qui tombe et buste déséquilibré à l’image 1 ; tête et bras libre à 3, comprimés à 108 %.',
+    C12: 'Désarmé : pas en arrière, buste, bras libre et lame à l’image 1 (tout ce que le guide nomme) ; seule la tête suit, à l’image 2.',
+    C13: 'Bloc et recul : trois wagons apparaissent un par image sur le trajet du recul de 120 px ; plaques sur la lame.',
+    C14: 'Choc : deux plaques de tampon entre les pointes 4 images, wagons sur les 150 px de recul de chacun.',
+    C15: 'Touche reçue : la pose d’impact est entière à l’image 1 (aucun wagon en retard) ; flash blanc ; tout est gelé pendant l’arrêt sur image.',
+    C16: 'Attaque plongeante : les deux mains et la lame à l’image 1, la tête suit.',
+    A1: 'Réapparition : trois wagons se rassemblent sous les pieds (6 images) ; les bras quittent la pose d’impact une image après les jambes.',
+    A2: 'Début de manche : plaques de tampon sur la garde pendant 2 images à la première image de combat.',
+    A3: 'Fin de manche et de match : le convoi s’arrête ; aucune animation après Over.',
+    A4: 'Attente : toutes les 100 images après 2 s, un à-coup traverse le corps, une image par wagon (buste, tête, bras proche, bras éloigné).'
+  }
+};
+
+</script>
+</body>
+</html>
