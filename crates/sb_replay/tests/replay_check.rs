@@ -269,7 +269,7 @@ fn the_binary_refuses_the_sabre_replay_of_version_2() {
         text(&output.stderr),
         format!(
             "Fichier : {}\n\
-             Refusé : enregistré avec la version 2 de la simulation, ce build a la version 9\n",
+             Refusé : enregistré avec la version 2 de la simulation, ce build a la version 10\n",
             path.display()
         )
     );

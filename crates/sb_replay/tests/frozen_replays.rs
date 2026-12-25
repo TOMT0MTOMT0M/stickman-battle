@@ -35,7 +35,8 @@
 //! (procédure de `SIM_VERSION`, ADR 0002) : monter `sb_sim::SIM_VERSION`, réenregistrer le
 //! replay de référence de `sb_sim` (`SB_SIM_RECORD_REPLAY=1 cargo test -p sb_sim --test
 //! reference_replay`), recopier les valeurs figées des parties longues (`FROZEN_LONG_RUN`,
-//! `FROZEN_SABRE_RUN` et `FROZEN_LAST_STAND_RUN`, que leurs messages d'échec affichent), puis :
+//! `FROZEN_SABRE_RUN`, `FROZEN_LAST_STAND_RUN` et `FROZEN_PARKOUR_RUN`, que leurs messages d'échec
+//! affichent), puis :
 //!
 //! ```text
 //! SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays
@@ -84,7 +85,8 @@ const RECORD_VAR: &str = "SB_REPLAY_RECORD";
 const PROCEDURE: &str = "If the simulation changed on purpose: bump sb_sim::SIM_VERSION \
      (ADR 0002), record the reference replay of sb_sim again (SB_SIM_RECORD_REPLAY=1 cargo test \
      -p sb_sim --test reference_replay), copy the frozen values of the long runs \
-     (FROZEN_LONG_RUN, FROZEN_SABRE_RUN, FROZEN_LAST_STAND_RUN), then the frozen replays of sb_replay \
+     (FROZEN_LONG_RUN, FROZEN_SABRE_RUN, FROZEN_LAST_STAND_RUN, FROZEN_PARKOUR_RUN), then the \
+     frozen replays of sb_replay \
      (SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays). If not, the \
      simulation changed by mistake: it is no longer deterministic or a rule moved.";
 
@@ -704,7 +706,7 @@ const SABRE_SIM2_FILE: &str = "sabre-sim2.sbr";
 fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
     let bytes = std::fs::read(frozen_path(SABRE_SIM2_FILE)).unwrap();
     assert_eq!(
-        SIM_VERSION, 9,
+        SIM_VERSION, 10,
         "the old replay of this test is the one of version 2"
     );
     let error = Replay::from_bytes(&bytes).unwrap_err();
@@ -712,19 +714,19 @@ fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
         error,
         ReplayError::SimVersion {
             recorded: 2,
-            expected: 9
+            expected: 10
         }
     );
     assert_eq!(
         error.to_string(),
-        "replay recorded with simulation version 2, this build has version 9"
+        "replay recorded with simulation version 2, this build has version 10"
     );
     let report = check_replay_bytes(SABRE_SIM2_FILE, &bytes);
     assert_eq!(report.status, CheckStatus::Refused, "{}", report.text);
     assert_eq!(
         report.text,
         "Fichier : sabre-sim2.sbr\n\
-         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 9\n"
+         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 10\n"
     );
 }
 
