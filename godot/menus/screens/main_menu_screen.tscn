@@ -33,13 +33,12 @@ mouse_filter = 2
 script = ExtResource("2")
 font_size = 90
 
-[node name="Flag" type="Control" parent="."]
+[node name="Flag" type="Button" parent="."]
 layout_mode = 0
-offset_left = 1726.0
-offset_top = 129.0
-offset_right = 1822.0
-offset_bottom = 193.0
-mouse_filter = 2
+offset_left = 1714.0
+offset_top = 121.0
+offset_right = 1834.0
+offset_bottom = 201.0
 script = ExtResource("3")
 
 [node name="List" type="VBoxContainer" parent="."]

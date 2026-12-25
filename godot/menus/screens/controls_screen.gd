@@ -72,6 +72,17 @@ func _ready() -> void:
 	refresh()
 
 
+## The rows, the subtitle and the values are written by code: written again when the language
+## changes. A message of the previous language goes away.
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_TRANSLATION_CHANGED or not is_node_ready():
+		return
+	for id in rows:
+		rows[id].text = tr(&"CTL_RESET") if id == &"reset" else _label(id)
+	_show_message("")
+	refresh()
+
+
 func _exit_tree() -> void:
 	if is_instance_valid(_capture):
 		_capture.queue_free()
