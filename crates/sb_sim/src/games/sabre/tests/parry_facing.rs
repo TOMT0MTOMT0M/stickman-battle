@@ -1,0 +1,177 @@
+//! Le regard pendant la fenêtre de parade (spec 005, critères 6 et 6 bis). À chaque pas de la
+//! fenêtre, appui compris, une direction gauche ou droite tenue tourne le joueur de ce côté avant
+//! que le coup soit jugé, au sol comme en l'air : tourner vers l'attaquant au pas même du contact
+//! pare, lui tourner le dos à ce pas fait toucher. Exception : les 8 pas d'un saut mural. Parade
+//! pressée au pas 100 : fenêtre aux pas 100 à 113.
+
+use super::*;
+
+/// Steps of the contacts tried: the press of the parry itself, inside the window, its last step.
+const CONTACTS: [u32; 3] = [100, 107, 113];
+
+/// When the defender holds the direction that turns it around.
+#[derive(Clone, Copy, Debug)]
+enum Turn {
+    Never,
+    /// At the step of the contact only.
+    AtContact,
+    /// At the two steps before the contact, released at the contact.
+    ThenReleased,
+}
+
+/// The attacker `a` stands in the middle of the floor and its hit lands at step `contact`. The
+/// defender, in reach, looks at it or shows its back (`facing_it`) until `turn` makes it hold the
+/// other direction; it presses the parry at step 100, on the ground or kept in the air until the
+/// contact. The game after the contact.
+fn contact_after(a: usize, airborne: bool, contact: u32, facing_it: bool, turn: Turn) -> Sabre {
+    let d = 1 - a;
+    let towards = towards_attacker(a);
+    let away = if towards == L { R } else { L };
+    let turned = if facing_it { away } else { towards };
+    let mut game = duel(a, 91, NEAR);
+    if !facing_it {
+        game.player_mut(d).facing = start_facing(a);
+    }
+    while game.step() < contact {
+        let step = game.step() + 1;
+        if airborne {
+            let x = MID + ahead(a) * NEAR;
+            let y = FLOOR - 40 * PX;
+            game.place(d, Vec2 { x, y });
+        }
+        let holds = match turn {
+            Turn::Never => false,
+            Turn::AtContact => step == contact,
+            Turn::ThenReleased => step + 2 == contact || step + 1 == contact,
+        };
+        let mut defender = go(if holds { turned } else { N }, Vertical::None);
+        if step == 100 {
+            defender.parry = PRESS;
+        }
+        let attacker = if step + 9 == contact {
+            attack()
+        } else {
+            idle()
+        };
+        game.advance(&pair(a, attacker, defender));
+    }
+    assert_eq!(body(&game, d).on_ground, !airborne);
+    game
+}
+
+fn assert_outcome(game: &Sabre, a: usize, contact: u32, parried: bool, what: &str) {
+    let d = 1 - a;
+    if parried {
+        assert_eq!(signals(game, d), (0, contact, 0, 3), "{what}");
+        assert_eq!(action_of(game, a), (FighterAction::Stunned, contact + 1));
+    } else {
+        assert_eq!(signals(game, d), (contact, 0, 0, 2), "{what}");
+        assert_eq!(game.match_view().phase, MatchPhase::HitStop, "{what}");
+    }
+}
+
+// Des deux côtés, au sol et en l'air, au pas de l'appui, au milieu et au dernier pas de la fenêtre :
+// c'est le regard du pas du contact qui décide, direction de ce pas comprise. Dos à l'attaquant, une
+// direction vers lui à ce seul pas pare ; face à lui, une direction opposée à ce seul pas fait
+// toucher ; relâchée avant le contact, elle laisse le joueur tourné.
+#[test]
+fn the_direction_held_at_the_contact_turns_the_parry() {
+    for a in 0..2 {
+        for airborne in [false, true] {
+            for contact in CONTACTS {
+                for facing_it in [false, true] {
+                    for (turn, parried) in [
+                        (Turn::Never, facing_it),
+                        (Turn::AtContact, !facing_it),
+                        (Turn::ThenReleased, !facing_it),
+                    ] {
+                        let game = contact_after(a, airborne, contact, facing_it, turn);
+                        let what = std::format!(
+                            "attacker {a}, airborne {airborne}, contact {contact}, facing it \
+                             {facing_it}, {turn:?}"
+                        );
+                        assert_outcome(&game, a, contact, parried, &what);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Slot 1 touches the wall `wall` in the air; at step 100 it presses Jump (a wall jump) and the
+/// parry, and holds the direction of the wall from then on. The hit of slot 0, which stands
+/// between the wall and slot 1 (`behind`) or on its other side, lands at step `contact`. The game
+/// after the contact.
+fn wall_jump_contact(wall: Horizontal, behind: bool, contact: u32) -> Sabre {
+    let (out, face) = if wall == L {
+        (1, SABRE_INNER_LEFT_PX * PX)
+    } else {
+        (-1, SABRE_INNER_RIGHT_PX * PX)
+    };
+    let touching = face + out * 14 * PX;
+    let side = if behind { -out } else { out };
+    let mut game = fighting_at(91);
+    while game.step() < contact {
+        let step = game.step() + 1;
+        // Kept in the air: against the wall until the jump, then well away from it.
+        let (x, attacker_x) = if step > 100 {
+            let x = touching + out * 200 * PX;
+            (x, x + side * NEAR)
+        } else if behind {
+            // No room between them: at the same x, the jump then moves slot 1 away.
+            (touching, touching)
+        } else {
+            (touching, touching + side * NEAR)
+        };
+        let y = FLOOR - 40 * PX;
+        game.place(1, Vec2 { x, y });
+        game.place(
+            0,
+            Vec2 {
+                x: attacker_x,
+                y: FLOOR,
+            },
+        );
+        game.player_mut(0).facing = if side == 1 {
+            Facing::Left
+        } else {
+            Facing::Right
+        };
+        let mut defender = idle();
+        if step >= 100 {
+            defender = go(wall, Vertical::None);
+        }
+        if step == 100 {
+            (defender.jump, defender.parry) = (PRESS, PRESS);
+            // No jump from the ground in the way of the wall jump.
+            game.player_mut(1).coyote_left = 0;
+        }
+        let attacker = if step + 9 == contact {
+            attack()
+        } else {
+            idle()
+        };
+        game.advance(&[attacker, defender]);
+        if step == 100 {
+            assert_eq!(body(&game, 1).pose, Pose::WallJump, "{wall:?}");
+        }
+    }
+    game
+}
+
+// Exception (tranché par le producteur, (P)) : pendant les 8 pas d'un saut mural (pas 100 à 107
+// pour un saut au pas 100), la direction tenue vers le mur ne tourne pas le joueur : il garde le dos
+// au mur. Un coup venu du côté du mur le touche, un coup venu de l'autre côté est paré. Au pas 108,
+// la direction le tourne de nouveau, et les deux issues s'inversent.
+#[test]
+fn a_wall_jump_keeps_the_parry_turned_away_from_the_wall_for_8_steps() {
+    for wall in [L, R] {
+        for behind in [true, false] {
+            for (contact, turned) in [(100, false), (101, false), (107, false), (108, true)] {
+                let game = wall_jump_contact(wall, behind, contact);
+                let what = std::format!("{wall:?}, behind {behind}, contact {contact}");
+                assert_outcome(&game, 0, contact, behind == turned, &what);
+            }
+        }
+    }
+}

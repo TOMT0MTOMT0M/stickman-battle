@@ -480,7 +480,7 @@ fn everything_but_jump_is_ignored_while_hanging() {
 }
 
 // (H) Une parade ratée commencée avant l'accroche va à son terme : Saut est ignoré jusqu'à son
-// dernier pas (25), la remontée est possible au pas 26.
+// dernier pas (32), la remontée est possible au pas 33. (Parade ratée aux pas 15 à 32.)
 #[test]
 fn a_missed_parry_goes_on_while_hanging() {
     let mut game = duel(2, 37);
@@ -495,14 +495,14 @@ fn a_missed_parry_goes_on_while_hanging() {
             },
         )],
     );
-    idle_until(&mut game, 10);
+    idle_until(&mut game, 17);
     assert!(grabs_next(&mut game, LedgeSide::Right, 0, 0));
-    for step in 11..=25 {
+    for step in 18..=32 {
         play(&mut game, &[(0, with_jump(N, PRESS))]);
         let v = view(&game, 0);
         assert_eq!(
             (v.ledge_since, v.action, v.action_since),
-            (10, ContenderAction::ParryMissed, 8),
+            (17, ContenderAction::ParryMissed, 15),
             "{step}"
         );
     }
@@ -920,7 +920,7 @@ fn a_grab_during_an_action_lets_it_go_on() {
     for (input, grab, action, neutral) in [
         (strike(Vertical::None), 8, ContenderAction::Active, 23),
         (strike(Vertical::None), 15, ContenderAction::Recovery, 23),
-        (parry, 4, ContenderAction::Parry, 26),
+        (parry, 4, ContenderAction::Parry, 33),
     ] {
         for side in SIDES {
             let mut game = duel(2, 43);

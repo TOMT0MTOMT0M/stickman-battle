@@ -544,10 +544,14 @@ fn a_parry_in_the_air_of_nothing_is_missed_for_its_steps() {
     s.wait(5);
     let from = s.frames.len();
     s.step(&[(0, parry())]);
-    s.wait(27);
+    s.wait(34);
     assert_eq!(
         runs(&timeline(&s, 0, from)),
-        [(Shown::Parry, 7), (Shown::ParryMissed, 18), (Shown::Kit, 3)]
+        [
+            (Shown::Parry, 14),
+            (Shown::ParryMissed, 18),
+            (Shown::Kit, 3)
+        ]
     );
 }
 
@@ -817,10 +821,10 @@ fn a_hanging_player_is_drawn_parrying_while_its_window_is_open() {
     // Parry pressed just before the grab, nobody strikes: the rest of the window is drawn.
     let (mut s, a, _, again) = grab(&[(at - 2, true, parry())]);
     assert_eq!(again, at);
-    s.wait(12);
+    s.wait(19);
     let guard = Shown::HangParry(LedgeSide::Left);
     let hang = Shown::Hang(LedgeSide::Left);
-    assert_eq!(runs(&timeline(&s, a, at)), [(guard, 5), (hang, 8)]);
+    assert_eq!(runs(&timeline(&s, a, at)), [(guard, 12), (hang, 8)]);
     // The neighbour strikes: parried while hanging, the guard stays 8 steps after the parry.
     let (mut s, a, b, _) = grab(&[
         (at - 4, false, action(0, 0, false)),

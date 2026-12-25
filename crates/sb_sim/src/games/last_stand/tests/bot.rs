@@ -160,8 +160,8 @@ fn nothing_during_the_loss_of_control() {
     assert_eq!(game.bot_input(0), go(R));
 }
 
-// Parade pressée au pas 100 (critère 15 de la spec 006) : ratée aux pas 107 à 124, dont les
-// entrées se lisent à la fin des pas 106 à 123 ; à la fin du pas 124, le bot joue déjà le pas 125,
+// Parade pressée au pas 100 (critère 15 de la spec 006) : ratée aux pas 114 à 131, dont les
+// entrées se lisent à la fin des pas 113 à 130 ; à la fin du pas 131, le bot joue déjà le pas 132,
 // que le jeu lit.
 #[test]
 fn nothing_during_a_missed_parry() {
@@ -172,8 +172,8 @@ fn nothing_during_a_missed_parry() {
         ..idle()
     };
     play(&mut game, &[(0, parry)]);
-    while game.step() < 130 {
-        let missed = (106..=123).contains(&game.step());
+    while game.step() < 137 {
+        let missed = (113..=130).contains(&game.step());
         let expected = if missed { idle() } else { go(R) };
         assert_eq!(game.bot_input(0), expected, "after step {}", game.step());
         // The game says the same: the next step only reads the input out of the missed parry.

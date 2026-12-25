@@ -1878,7 +1878,7 @@ fn the_armed_stance_the_back_step_and_the_stagger_follow_the_view() {
             1.0
         );
         assert_eq!(at(FighterAction::Preparation, 8).armed, 1.0);
-        // Parade : pas en arrière pendant ses 7 pas, rien ensuite.
+        // Parade : pas en arrière pendant ses premiers pas (fenêtre de 14), rien ensuite.
         for age in 0..kit.back_step_curve().len() as u32 {
             assert!(
                 at(FighterAction::Parry, age).back_step > 0.0,
