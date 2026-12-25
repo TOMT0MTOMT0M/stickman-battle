@@ -192,12 +192,12 @@ Sans mémoire, sans hasard, sans triche : il lit seulement ce qu'un joueur voit 
 5. Un adversaire à portée devant lui, et aucune attaque de sa part depuis 30 pas (H) : un coup normal, jamais chargé.
 6. Sinon : avancer vers l'adversaire en jeu le plus proche sans quitter la zone sûre. À égalité, le plus petit emplacement.
 
-Valeurs de travail (H), à régler en jouant : « trop près du bord » veut dire à moins de 60 px ; le double saut part quand les pieds sont 80 px sous le dessus ; la tête sous la plateforme, il vise 12 px à côté du flanc, pour ne pas se cogner dessous.
+Valeurs de travail (H), à régler en jouant : « trop près du bord » veut dire à moins de 60 px ; le double saut part quand les pieds sont 80 px sous le dessus ; la tête sous la plateforme, il vise 12 px à côté du flanc, pour ne pas se cogner dessous, et ne saute que si, à sa vitesse, il ressort avant que sa tête touche le dessous (oui ou non pour le pas présent, sans comparer plusieurs moments).
 
 **Ce qu'il doit réussir, et ce qu'il a le droit de rater** (P, pris par le producteur ; question n° 15 pour Hugo). Hugo demande un bot « simple » (fiche p. 7 ; GDD p. 28), sans dire de quel niveau.
 
-- **Il doit réussir** à revenir de 300 px du bord, la largeur de la dernière plateforme, quand il reprend le contrôle avec les pieds à hauteur du dessus et son double saut, à la vitesse où un coup normal non chargé l'a laissé. Et donc à revenir de tout coup normal non chargé, même reçu au bord, hors mort subite.
-- **Il a le droit de rater** plus loin. Il saute toujours à la même hauteur et ne cherche pas le meilleur moment : un joueur habile revient d'un peu plus loin que lui. C'est voulu : un bot trop fort donnerait des points à un joueur absent.
+- **Il doit réussir** à revenir de 300 px du bord, la largeur de la dernière plateforme, quand il reprend le contrôle avec les pieds à hauteur du dessus et son double saut, à la vitesse où un coup normal non chargé l'a laissé. Et donc à revenir de tout coup normal non chargé, même reçu au bord, hors mort subite et si aucun rétrécissement ne tombe pendant son vol.
+- **Il a le droit de rater** plus loin. Les 300 px se comptent depuis le bord tel qu'il est quand il reprend le contrôle : si un rétrécissement tombe pendant son vol, le bord recule de 105 px (130 px au dernier palier), et il peut se retrouver hors de la borne (P). Il saute toujours à la même hauteur et ne cherche pas le meilleur moment : un joueur habile revient d'un peu plus loin que lui. C'est voulu : un bot trop fort donnerait des points à un joueur absent.
 
 Il ne pare jamais dans cette version. Il réagit sans le temps de réaction d'un humain : les 30 pas entre deux coups et l'absence de parade compensent.
 
@@ -385,7 +385,7 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 
 17. `bot_input` est pure : même état, même entrée ; l'appeler ne change ni l'état ni sa somme. Deux états qui ne diffèrent que par le tirage donnent la même entrée.
 18. Seul sur la plateforme, le bot n'en tombe pas pendant les 70 premières secondes, rétrécissements compris, sur 100 graines.
-19. Projeté hors de la plateforme avec son double saut, il y revient jusqu'à la distance choisie au choix 4 : 300 px du bord, pieds à hauteur du dessus, à la vitesse que laisse un coup normal non chargé quand le contrôle revient, et de toute distance plus courte, des deux côtés. Un vrai coup normal non chargé, reçu au bord hors mort subite, ne l'élimine pas. Témoin : un départ plus lointain où un autre moment de saut ramène, et où il tombe.
+19. Projeté hors de la plateforme avec son double saut, il y revient jusqu'à la distance choisie au choix 4 : 300 px du bord, pieds à hauteur du dessus, à la vitesse que laisse un coup normal non chargé quand le contrôle revient, et de toute distance plus courte, des deux côtés. Un vrai coup normal non chargé, reçu au bord hors mort subite et sans rétrécissement pendant le vol, ne l'élimine pas. Témoin : un départ plus lointain où un autre moment de saut ramène, et où il tombe.
 20. Il touche un adversaire immobile en moins de 10 s (H), laisse au moins 30 pas entre deux coups (H), ne charge pas et ne pare pas.
 21. Un rollback de 8 images à 8 joueurs dont 6 bots reste sous 2 ms en release (médiane, comme `rollback_cost.rs`).
 
