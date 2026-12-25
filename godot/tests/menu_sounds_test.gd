@@ -57,12 +57,12 @@ func _init() -> void:
 	_expect("right click closes a screen", 0, 0, 1, 1)
 	_check(menu.stack().ids() == [&"title", &"main_menu"], "the right click went back")
 
-	# Back on the title: nothing to close, no sound.
+	# Back on the title opens the quit question: a screen opens, the slide sound alone.
 	menu.pop()
 	await process_frame
 	_reset()
 	await _key(KEY_ESCAPE)
-	_expect("Escape on the root screen", 0, 0, 0)
+	_expect("Escape on the root screen", 0, 0, 0, 1)
 
 	# A refused launch asks the soft buzz, once; a stack that fills or empties is silent.
 	menu.refused()

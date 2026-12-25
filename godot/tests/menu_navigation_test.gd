@@ -180,7 +180,8 @@ func _back_and_edges() -> void:
 	_check(stack.ids() == [MenuScreens.ROOT], "ui_cancel closes the top screen")
 	_check(_focus() == stack.top().initial_focus(), "the root screen has its focus back")
 	await _pad_tap(JOY_BUTTON_B)
-	_check(stack.ids() == [MenuScreens.ROOT] and _focus() != null, "ui_cancel on the root does nothing")
+	_check(stack.ids() == [MenuScreens.ROOT, &"quit_game"] and _focus() != null, "ui_cancel on the root asks to quit")
+	await _pad_tap(JOY_BUTTON_B)
 	# Depth: back reaches the root in at most depth - 1 presses.
 	for i in 3:
 		stack.push_scene(&"fab", fab)
@@ -473,5 +474,5 @@ func _right_click_and_text_fields() -> void:
 	await _right_click_at(Vector2(1900.0, 540.0))
 	_check(menu.stack().ids() == [&"title"], "a right click on the main menu returns to the title screen (%s)" % [menu.stack().ids()])
 	await _right_click_at(Vector2(1900.0, 540.0))
-	_check(menu.stack().ids().size() == 2 and menu.stack().ids()[0] == &"title", "on the title screen a right click opens the main menu, as any click")
+	_check(menu.stack().ids() == [&"title", &"quit_game"], "on the title screen a right click asks to quit (%s)" % [menu.stack().ids()])
 	await _close_menu(menu)

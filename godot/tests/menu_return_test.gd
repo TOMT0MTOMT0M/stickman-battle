@@ -429,12 +429,12 @@ func _end_states_with_a_fake() -> void:
 					"%s: the prompt leads to the root screen" % label)
 			_check(fake.reports == 1, "%s: the report was asked once (%d)" % [label, fake.reports])
 			# Once: a second press of the same way finds no game and no screen, and writes nothing more.
-			# (Not the right click: on the title screen any click opens the main menu.)
+			# (Not the right click: on the title screen a right click asks to quit.)
 			if way in ["escape", "pad_b"]:
 				await _leave_by(way, null)
 				await process_frame
-				_check(menu.stack().ids() == [&"title"] and fake.reports == 1,
-						"%s: a second press changes nothing (stack %s, reports %d)" % [label, menu.stack().ids(), fake.reports])
+				_check(menu.stack().ids() == [&"title", &"quit_game"] and fake.reports == 1,
+						"%s: a second press only asks to quit the game (stack %s, reports %d)" % [label, menu.stack().ids(), fake.reports])
 			await _frames(2)
 			_check(menu.get_node("GameHost").get_child_count() == 0, "%s: no game node left" % label)
 			await _close(menu)

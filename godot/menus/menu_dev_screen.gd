@@ -11,6 +11,7 @@ extends "res://menus/menu_screen.gd"
 const MenuTheme := preload("res://menus/menu_theme.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 const Launch := preload("res://launch.gd")
+const InputSource := preload("res://menus/input_source.gd")
 
 const SIZE_TITLE := 72
 const SIZE_SUB := 28
@@ -44,8 +45,8 @@ func _style_tree(node: Node, bold: Font) -> void:
 
 
 ## Same recipe as the main menu: bold, left aligned, no vertical margin (the row height is the
-## fixed minimum height of the scene), the mouse selects (focus) instead of painting a slab, and
-## the selected entry is bigger.
+## fixed minimum height of the scene), no slab under the mouse (MenuRoot selects what is hovered),
+## and the selected entry is bigger.
 func _style_button(button: Button, bold: Font) -> void:
 	button.add_theme_font_override("font", bold)
 	button.add_theme_font_size_override("font_size", SIZE_OTHER)
@@ -58,7 +59,6 @@ func _style_button(button: Button, bold: Font) -> void:
 	button.add_theme_stylebox_override("pressed", button.get_theme_stylebox("normal"))
 	button.focus_entered.connect(button.add_theme_font_size_override.bind("font_size", SIZE_SELECTED))
 	button.focus_exited.connect(button.add_theme_font_size_override.bind("font_size", SIZE_OTHER))
-	button.mouse_entered.connect(func(): if can_focus(button): button.grab_focus())
 
 
 ## Over a running game, the same veil as the in-game menu, behind everything: without it the
@@ -136,6 +136,15 @@ func _move(from: Control, side: Side) -> void:
 ## down leave the field. On the gamepad, A pastes the clipboard (T8: typing with a gamepad is not
 ## solved here; the keyboard's own Ctrl+V works too).
 func _field_input(event: InputEvent, field: LineEdit) -> void:
+	if event is InputEventKey:
+		# A field reached with the arrows is selected but not being edited: a typed character starts
+		# the edition, and the field takes it. Not an echo: a letter held to scroll the list may
+		# walk into a field, and must write nothing there.
+		if event.pressed and not event.echo and event.unicode > 32 and field.editable and not field.is_editing():
+			field.edit()
+		# ZQSD are letters here, never navigation: the arrows leave the field.
+		if event.physical_keycode in InputSource.LETTER_BINDINGS.values():
+			return
 	if event.is_action_pressed(&"ui_cancel"):
 		field.accept_event()
 		menu.pop()
