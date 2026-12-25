@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -29,6 +30,7 @@ class CaptureTest(unittest.TestCase):
         (self.dir / "tree" / "godot").mkdir(parents=True)
         (self.dir / "tree" / "godot" / "project.godot").write_text("")
         (self.dir / "studio").mkdir()
+        (self.dir / "studio" / "CAPTURES-PERMISES").write_text("")
         self.override = self.dir / "tree" / "godot" / "override.cfg"
         self.lock = self.dir / "lock"
         self.engine = self.dir / "Godot_test.exe"
@@ -96,10 +98,13 @@ class CaptureTest(unittest.TestCase):
             with self.subTest(args=args):
                 self.refused(self.call(godot=("res://main.tscn", *args)), "interdit")
 
-    def test_tom_plays(self):
+    def test_only_the_permission_file_opens_captures(self):
+        permit = self.dir / "studio" / "CAPTURES-PERMISES"
+        permit.unlink()
+        self.refused(self.call(), "non permises")
         (self.dir / "studio" / "TOM-JOUE").write_text("")
-        self.refused(self.call(), "Tom joue")
-        (self.dir / "studio" / "CAPTURES-PERMISES").write_text("")
+        self.refused(self.call(), "non permises")
+        permit.write_text("")
         self.assertEqual(self.call().returncode, 0)
 
     def test_simulated_screens_cannot_open_a_real_window(self):
@@ -120,44 +125,82 @@ class CaptureTest(unittest.TestCase):
             self.assertEqual(result.returncode, exit_code, result.stderr)
             self.assertIn("no_focus=true", seen.read_text())
             self.assertFalse(self.override.exists())
-            self.assertFalse(self.lock.exists())
+            self.assertEqual(self.held(), [])
 
     def test_override_removed_after_timeout(self):
         result = self.call("--duree", "1", dry=False, fake=self.fake("import time; time.sleep(30)"))
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.override.exists())
-        self.assertFalse(self.lock.exists())
+        self.assertEqual(self.held(), [])
 
-    def test_second_call_during_the_first(self):
-        ready = self.dir / "ready"
-        fake = self.fake(f"import pathlib, time\npathlib.Path({str(ready)!r}).touch()\n"
-                         "time.sleep(8)\n")
-        env = dict(os.environ, CAPTURE_STUDIO=str(self.dir / "studio"),
-                   CAPTURE_VERROU=str(self.lock), CAPTURE_GODOT_FACTICE=fake,
-                   CAPTURE_ECRANS_SIMULES=str(self.dir / "screens.json"))
+    def tree(self, name):
+        (self.dir / name / "godot").mkdir(parents=True, exist_ok=True)
+        (self.dir / name / "godot" / "project.godot").write_text("")
+        return str(self.dir / name)
+
+    def start(self, tree, name):
+        """A capture that holds its place until the file `stop` appears."""
+        ready, stop = self.dir / f"ready-{name}", self.dir / "stop"
+        fake = self.dir / f"fake-{name}.py"
+        fake.write_text("import pathlib, time\n"
+                        f"pathlib.Path({str(ready)!r}).touch()\n"
+                        f"while not pathlib.Path({str(stop)!r}).exists(): time.sleep(0.05)\n")
         (self.dir / "screens.json").write_text(json.dumps(GOOD))
-        first = subprocess.Popen([sys.executable, "-I", str(SCRIPT), "--arbre",
-                                  str(self.dir / "tree"), "--", "res://main.tscn"], env=env,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(200):
+        env = dict(os.environ, CAPTURE_STUDIO=str(self.dir / "studio"),
+                   CAPTURE_VERROU=str(self.lock), CAPTURE_GODOT_FACTICE=str(fake),
+                   CAPTURE_ECRANS_SIMULES=str(self.dir / "screens.json"))
+        process = subprocess.Popen([sys.executable, "-I", str(SCRIPT), "--arbre", tree, "--",
+                                    "res://main.tscn"], env=env, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+        self.addCleanup(process.wait, 30)
+        self.addCleanup(stop.touch)
+        for _ in range(600):
             if ready.exists():
-                break
-            first.poll()
-            import time
+                return process
             time.sleep(0.05)
-        second = self.call(dry=False, fake=fake)
-        self.assertEqual(second.returncode, 2, second.stderr)
-        self.assertIn("déjà en cours", second.stderr)
-        self.assertTrue(self.override.exists(), "the refused call must not remove it")
-        self.assertEqual(first.wait(timeout=30), 0)
-        self.assertFalse(self.lock.exists())
+        self.fail("the capture never started")
 
-    def test_lock_of_a_dead_process_is_reclaimed(self):
-        self.lock.mkdir()
-        (self.lock / "qui.txt").write_text("999999999 gone")
+    def held(self):
+        return sorted(p.name for p in self.lock.iterdir()) if self.lock.exists() else []
+
+    def test_same_tree_is_refused(self):
+        first = self.start(self.tree("tree"), "a")
+        second = self.call(dry=False, fake=self.fake("pass"))
+        self.assertEqual(second.returncode, 2, second.stderr)
+        self.assertIn("dans cet arbre", second.stderr)
+        self.assertIn("dans cet arbre", self.call().stderr)  # dry run too
+        self.assertTrue(self.override.exists(), "the refused call must not remove it")
+        (self.dir / "stop").touch()
+        self.assertEqual(first.wait(timeout=30), 0)
+        self.assertEqual(self.held(), [])
+
+    def test_two_at_once_and_the_third_is_refused(self):
+        running = [self.start(self.tree("one"), "a"), self.start(self.tree("two"), "b")]
+        third = self.call(dry=False, fake=self.fake("pass"))
+        self.assertEqual(third.returncode, 2, third.stderr)
+        self.assertIn("2 captures", third.stderr)
+        self.assertIn("2 captures", self.call().stderr)
+        self.assertEqual(len(self.held()), 4, "the refused call keeps nothing")
+        names = {(self.dir / t / "godot" / "override.cfg").read_text().count(f"StickmanCapture-{n}")
+                 for t, n in (("one", 1), ("two", 2))}
+        self.assertEqual(names, {1}, "each window has its own user folder")
+        (self.dir / "stop").touch()
+        for process in running:
+            self.assertEqual(process.wait(timeout=30), 0)
+        self.assertEqual(self.held(), [])
+
+    def test_place_is_given_back_after_a_failure(self):
+        for _ in range(3):
+            result = self.call(dry=False, fake=self.fake("raise SystemExit(9)"))
+            self.assertEqual(result.returncode, 9, result.stderr)
+        self.assertEqual(self.held(), [])
+
+    def test_locks_of_dead_processes_are_reclaimed(self):
+        for name in ("place-1", "place-2"):
+            (self.lock / name).mkdir(parents=True)
+            (self.lock / name / "qui.txt").write_text("999999999 gone")
         result = self.call(dry=False, fake=self.fake("pass"))
         self.assertEqual(result.returncode, 0, result.stderr)
-
 
 if __name__ == "__main__":
     unittest.main()

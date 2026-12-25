@@ -5,6 +5,7 @@ Entry point: capture-fenetre.sh. Why each setting exists, with engine references
 
 import argparse
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -20,7 +21,8 @@ ACER_SIZE = (1920, 1080)
 # Keeps the window frame and title bar off the screen on the left (the primary one).
 FRAME_LEFT, FRAME_TOP = 8, 32
 MARKER = "; written by capture-fenetre, removed after each capture"
-USER_DIR = "StickmanCapture"
+USER_DIR = "StickmanCapture"  # followed by the slot number
+SLOTS = 2  # capture windows at once on the whole PC
 DEFAULT_STUDIO = Path("T:/stick/.studio")
 
 EXIT_REFUSED, EXIT_DISTURBED, EXIT_TIMEOUT = 2, 3, 4
@@ -161,11 +163,11 @@ def godot_binary():
     return str(gui)
 
 
-def override_text(x, y, w, h):
+def override_text(x, y, w, h, slot=1):
     return f"""{MARKER}
 [application]
 config/use_custom_user_dir=true
-config/custom_user_dir_name="{USER_DIR}"
+config/custom_user_dir_name="{USER_DIR}-{slot}"
 boot_splash/show_image=false
 
 [display]
@@ -284,7 +286,7 @@ def _kill_with_us(process):
     return job  # kept open until this script exits
 
 
-def watch(process, screens, acer, duration, tom_plays):
+def watch(process, screens, acer, duration, allowed):
     """Returns (problem or None, timed out)."""
     cores = os.cpu_count() or 4
     mask = sum(1 << i for i in range(cores - max(2, cores // 4), cores))
@@ -312,8 +314,8 @@ def watch(process, screens, acer, duration, tom_plays):
         # If Tom switched windows himself, the clip change is his.
         if _cursor_clip() != clip and front[0] == before[0]:
             problem = f"le confinement de la souris a changé : {clip} puis {_cursor_clip()}"
-        if tom_plays():
-            problem = "TOM-JOUE est apparu pendant la capture"
+        if not allowed():
+            problem = "CAPTURES-PERMISES a été retiré pendant la capture"
         if now - start > duration:
             timed_out = True
             break
@@ -357,14 +359,56 @@ def lock_owner(lock):
 
 
 def take_lock(lock, label):
+    """True if the lock is now ours."""
     lock.parent.mkdir(parents=True, exist_ok=True)
     if lock.exists() and lock_owner(lock) is None:
         shutil.rmtree(lock, ignore_errors=True)
     try:
         os.mkdir(lock)
     except FileExistsError:
-        raise Refused(f"une capture est déjà en cours ({lock_owner(lock)}). Verrou : {lock}")
+        return False
     (lock / "qui.txt").write_text(f"{os.getpid()} {label}", encoding="utf-8")
+    return True
+
+
+def tree_lock(locks, root):
+    key = hashlib.sha1(os.path.normcase(root).encode("utf-8")).hexdigest()[:12]
+    return locks / f"arbre-{key}"
+
+
+def slot_locks(locks):
+    return [locks / f"place-{n}" for n in range(1, SLOTS + 1)]
+
+
+def tree_busy(lock):
+    return Refused(f"une capture est déjà en cours dans cet arbre ({lock_owner(lock)}) : une seule "
+                   f"à la fois par arbre, override.cfg est partagé. Verrou : {lock}")
+
+
+def all_slots_busy(locks):
+    owners = " ; ".join(str(lock_owner(s)) for s in slot_locks(locks))
+    return Refused(f"{SLOTS} captures sont déjà en cours sur ce PC ({owners}). Réessaie plus tard. "
+                   f"Verrous : {locks}")
+
+
+def check_free(locks, root):
+    tree = tree_lock(locks, root)
+    if lock_owner(tree):
+        raise tree_busy(tree)
+    if all(lock_owner(s) for s in slot_locks(locks)):
+        raise all_slots_busy(locks)
+
+
+def take_locks(locks, root):
+    """Tree first, then a window slot. Returns (locks to give back, slot number)."""
+    tree = tree_lock(locks, root)
+    if not take_lock(tree, str(root)):
+        raise tree_busy(tree)
+    for number, slot in enumerate(slot_locks(locks), 1):
+        if take_lock(slot, str(root)):
+            return [slot, tree], number
+    shutil.rmtree(tree, ignore_errors=True)
+    raise all_slots_busy(locks)
 
 
 def tree_root(given):
@@ -403,15 +447,16 @@ def run(argv):
         return Path(os.environ[name]) if test and name in os.environ else default
 
     studio = hook("CAPTURE_STUDIO", DEFAULT_STUDIO)
-    lock = hook("CAPTURE_VERROU", Path(os.environ["LOCALAPPDATA"]) / "stickman-capture" / "verrou")
+    locks = hook("CAPTURE_VERROU", Path(os.environ["LOCALAPPDATA"]) / "stickman-capture")
 
-    def tom_plays():
-        return (studio / "TOM-JOUE").exists() and not (studio / "CAPTURES-PERMISES").exists()
+    def allowed():
+        return (studio / "CAPTURES-PERMISES").exists()
 
     if not 1 <= options.duree <= 600 or not 1 <= options.ips <= 60:
         raise Refused("--duree va de 1 à 600 s, --ips de 1 à 60")
-    if tom_plays():
-        raise Refused(f"Tom joue ({studio / 'TOM-JOUE'}) et les captures ne sont pas permises")
+    if not allowed():
+        raise Refused(f"captures non permises : {studio / 'CAPTURES-PERMISES'} n'existe pas "
+                      "(c'est le producteur qui le pose)")
     if not godot_args:
         raise Refused("aucun argument de Godot après « -- » (par exemple res://main.tscn)")
     _dpi_aware()
@@ -437,19 +482,19 @@ def run(argv):
     command += godot_args
 
     if dry:
-        if lock_owner(lock):
-            raise Refused(f"une capture est déjà en cours ({lock_owner(lock)}). Verrou : {lock}")
+        check_free(locks, root)
         print(f"essai à blanc : tous les contrôles passent, rien n'est ouvert.\nécran : "
               f"{acer['device']} {acer['model']} à {acer['x']},{acer['y']}\ncommande : "
               f"{subprocess.list2cmdline(command)}\n{override} :\n{override_text(x, y, w, h)}")
         return 0
 
-    take_lock(lock, str(root))
+    taken, slot = take_locks(locks, root)
     try:
         if not fake:
             # No saved settings: reglages.gd then leaves the window alone.
-            (Path(os.environ["APPDATA"]) / USER_DIR / "settings.cfg").unlink(missing_ok=True)
-        override.write_text(override_text(x, y, w, h), encoding="utf-8")
+            user_dir = Path(os.environ["APPDATA"]) / f"{USER_DIR}-{slot}"
+            (user_dir / "settings.cfg").unlink(missing_ok=True)
+        override.write_text(override_text(x, y, w, h, slot), encoding="utf-8")
         startup = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW,
                                          wShowWindow=4)  # SW_SHOWNOACTIVATE
         process = subprocess.Popen(command, startupinfo=startup, stdin=subprocess.DEVNULL,
@@ -460,13 +505,14 @@ def run(argv):
                 problem, timed_out = None, False
             else:
                 job = _kill_with_us(process)  # noqa: F841
-                problem, timed_out = watch(process, screens, acer, options.duree, tom_plays)
+                problem, timed_out = watch(process, screens, acer, options.duree, allowed)
         finally:
             if process.poll() is None:
                 process.kill()
     finally:
         override.unlink(missing_ok=True)
-        shutil.rmtree(lock, ignore_errors=True)
+        for lock in taken:
+            shutil.rmtree(lock, ignore_errors=True)
     if problem:
         print(f"capture-fenetre: ARRÊT, {problem}", file=sys.stderr)
         return EXIT_DISTURBED
