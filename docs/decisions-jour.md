@@ -807,6 +807,18 @@ Valeurs dans `godot/menus/menu_transitions.gd`, à confirmer par Hugo :
 | Tâche 37 : touches des menus (P) | Les menus restent sur ZQSD et les flèches, même si le joueur a remappé ses déplacements | Suivre ses touches |
 | Tâche 37 : curseur (P) | Il ne se cache que dans les menus, rien ne change en partie | Le cacher aussi en partie |
 
+## 25 décembre 2026 : décor et champs des menus (spec 008), choix provisoires (P)
+
+Réglés dans `godot/menus/menu_theme.gd` et `godot/menus/menu_stage.gd`. Tous réversibles. Vu sur captures, pas joué à la main.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| (P) Cadre d'un champ sélectionné | Il reste gris (`BORDER`), seule la barre blanche s'ajoute : un contour blanc veut dire « c'est toi » | Cadre blanc |
+| (P) Taille d'un champ sélectionné (« plus grand ») | Inchangée : un thème ne règle pas la police par état, et grandir ferait sauter les champs et les boutons en dessous | Police ou hauteur plus grandes au focus, réglées dans l'écran de base |
+| (P) Texte tapé d'un champ | `TEXT` dans tous les cas : le blanc pur veut dire « sélectionné » et un thème n'a pas de couleur de texte « focus » pour un champ | Blanc pur au focus, par script |
+| (P) Texte d'exemple, champ sélectionné | Reste gris, pour rester distinct du texte tapé | Gris clair (`HOVER`) |
+| (P) Décor du menu principal | Sol et rampe dessinés 4 000 px au-delà de la zone 16:9, coupés par la fenêtre | Suivre la taille de la fenêtre à chaque image |
+
 ## 25 décembre 2026 : ADR 0022, parcours en fichiers texte, choix provisoires
 
 ADR 0022 (spec 007, tâche 8), accepté par le producteur à la place de Tom le 25/12/2026. Rien n'est codé à cette date. Les choix (P) sont pris en provisoire et Hugo peut les corriger à son retour ; les valeurs (H) sont techniques, réversibles, et Tom peut les changer.
