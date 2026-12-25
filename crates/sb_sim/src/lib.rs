@@ -25,6 +25,7 @@ pub use course::text::{
     CourseError, CourseErrorKind, CourseText, TextGate, TextPoint, TextRect, TextSpikes,
     parse as parse_course, print as course_print,
 };
+pub use course::{Course, CourseId, Gate, Side, Spikes};
 pub use games::last_stand::{
     CHARGE_STEPS as LAST_STAND_CHARGE_STEPS, ContenderAction, ContenderView, LastStand, LedgeSide,
     PREPARATION_STEPS as LAST_STAND_PREPARATION_STEPS, PlatformView, RoundView, Strike,

@@ -599,5 +599,8 @@ impl Print {
     }
 }
 
+// The path is written because rustfmt also reaches this file through `build.rs`, where the default
+// one would be `src/course/tests.rs`.
 #[cfg(test)]
+#[path = "text/tests.rs"]
 mod tests;
