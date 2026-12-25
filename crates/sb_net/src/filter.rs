@@ -11,11 +11,30 @@
 //! - `on_quality_report` garde l'avance annoncée telle quelle, et le conseil d'attente en suit la
 //!   moyenne : une seule avance de 32 767 fige la partie ;
 //! - `on_checksum_report` soustrait 310 à l'image annoncée dès que 32 sommes sont en attente, et
-//!   panique pour l'image `i32::MIN`.
+//!   panique pour l'image `i32::MIN`. Il ne jette alors que les images plus anciennes que cette
+//!   différence : des images lointaines en ordre décroissant restent toutes, et GGRS reparcourt
+//!   sa table à chaque rapport et à chaque pas.
+//!
+//! **Quelles images une machine honnête annonce** (fenêtre de la règle 3), avec `S` la première
+//! image du dernier message d'entrées que nous lui avons envoyé :
+//!
+//! - au plus `S + 128`. Elle n'annonce qu'une image confirmée (`check_checksum_send_interval`), donc
+//!   dont elle a reçu notre entrée, dans un message qui en porte 129 au plus (`send_input` déclare
+//!   la déconnexion au-delà de `PENDING_OUTPUT_SIZE`) ; et la première image de nos messages, la
+//!   plus ancienne entrée sans accusé, ne recule jamais. Pour la même raison, elle n'annonce
+//!   rien avant notre premier message d'entrées ;
+//! - pas moins de `S - 512`, sauf un rapport arrivé avec plus de 7 s de retard : elle l'envoie dès que
+//!   l'image est confirmée, et les machines se tiennent à une vingtaine d'images. GGRS ne
+//!   garde nos propres sommes que sur 310 images environ : un tel rapport ne serait comparé à rien.
+//!
+//! La borne vient de ce que nous envoyons, jamais de ce que dit le pair (`ack_frame`), qu'un
+//! tricheur choisit.
 //!
 //! Les champs d'un message sont privés : comme `counters::acked_frame`, le filtre lit sa forme
 //! `bincode`, celle que l'UDP et Steam envoient. Ce couplage tient à la version figée de GGRS ; un
 //! test vérifie les numéros et les champs contre des messages produits par GGRS.
+
+use ggrs::Frame;
 
 use crate::counters::HEADER_BYTES;
 
@@ -33,6 +52,11 @@ const MAX_ROUND_TRIP_MS: u128 = 2_000;
 /// round trip in frames, plus or minus 10: 19 at 300 ms.
 const MAX_FRAME_ADVANTAGE: i16 = 20;
 
+/// Frames a checksum may be of, around the first frame of the last input message sent to that
+/// peer (module doc).
+const CHECKSUM_FRAMES_BEFORE: i64 = 512;
+const CHECKSUM_FRAMES_AFTER: i64 = 128;
+
 /// What becomes of a message received from a peer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Ruling {
@@ -46,8 +70,9 @@ pub(crate) enum Ruling {
 }
 
 /// Rules on a message of a peer, given in its `bincode` form. `now_ms` is the clock GGRS reads
-/// (`SystemTime`, milliseconds since 1970) when the message was received.
-pub(crate) fn rule(bytes: &[u8], now_ms: u128) -> Ruling {
+/// (`SystemTime`, milliseconds since 1970) when the message was received; `sent_start`, the first
+/// frame of the last input message sent to that peer, `None` before the first one.
+pub(crate) fn rule(bytes: &[u8], now_ms: u128, sent_start: Option<Frame>) -> Ruling {
     match kind(bytes) {
         Some(QUALITY_REPLY_KIND) => bring_back(bytes, u128::from_le_bytes, |pong| {
             pong.clamp(now_ms.saturating_sub(MAX_ROUND_TRIP_MS), now_ms)
@@ -61,11 +86,20 @@ pub(crate) fn rule(bytes: &[u8], now_ms: u128) -> Ruling {
         }),
         // La somme (`u128`), puis l'image.
         Some(CHECKSUM_REPORT_KIND) => match field(bytes, HEADER_BYTES + size_of::<u128>()) {
-            Some(frame) if i32::from_le_bytes(frame) < 0 => Ruling::Drop,
+            Some(frame) if !is_plausible(Frame::from_le_bytes(frame), sent_start) => Ruling::Drop,
             _ => Ruling::Keep,
         },
         _ => Ruling::Keep,
     }
+}
+
+/// Whether an honest peer can announce the checksum of `frame` (module doc).
+fn is_plausible(frame: Frame, sent_start: Option<Frame>) -> bool {
+    let Some(start) = sent_start.map(i64::from) else {
+        return false;
+    };
+    let window = start - CHECKSUM_FRAMES_BEFORE..=start + CHECKSUM_FRAMES_AFTER;
+    frame >= 0 && window.contains(&i64::from(frame))
 }
 
 /// The number of the kind of a message, after its magic number.
@@ -112,6 +146,9 @@ pub(crate) mod tests {
     /// 25 December 2026, in milliseconds since 1970.
     pub(crate) const NOW: u128 = 1_798_156_800_000;
 
+    /// First frame of the last inputs sent, where it does not matter.
+    const START: Option<Frame> = Some(0);
+
     fn bytes(kind: u32, body: &[&[u8]]) -> Vec<u8> {
         let mut out = vec![0x34, 0x12];
         out.extend_from_slice(&kind.to_le_bytes());
@@ -139,7 +176,7 @@ pub(crate) mod tests {
     #[test]
     fn a_reply_is_brought_back_between_two_seconds_ago_and_now() {
         for pong in [NOW, NOW - 1, NOW - 1_000, NOW - 1_999, NOW - 2_000] {
-            assert_eq!(rule(&reply(pong), NOW), Ruling::Keep, "{pong}");
+            assert_eq!(rule(&reply(pong), NOW, START), Ruling::Keep, "{pong}");
         }
         for (pong, believed) in [
             (NOW + 1, NOW),
@@ -149,12 +186,15 @@ pub(crate) mod tests {
             (NOW - 71_582_790, NOW - 2_000),
             (0, NOW - 2_000),
         ] {
-            let ruling = rule(&reply(pong), NOW);
+            let ruling = rule(&reply(pong), NOW, START);
             assert_eq!(ruling, Ruling::Correct(reply(believed)), "{pong}");
         }
         // Une horloge à moins de 2 s de 1970 : pas de débordement.
-        assert_eq!(rule(&reply(0), 1_000), Ruling::Keep);
-        assert_eq!(rule(&reply(1_001), 1_000), Ruling::Correct(reply(1_000)));
+        assert_eq!(rule(&reply(0), 1_000, START), Ruling::Keep);
+        assert_eq!(
+            rule(&reply(1_001), 1_000, START),
+            Ruling::Correct(reply(1_000))
+        );
     }
 
     // Critère 5, avance ; le `ping` du rapport ne change pas, quelle que soit sa valeur.
@@ -162,26 +202,46 @@ pub(crate) mod tests {
     fn an_advantage_is_brought_back_between_minus_20_and_20() {
         for ping in [0, NOW, u128::MAX] {
             for advantage in -20..=20 {
-                let ruling = rule(&report(advantage, ping), NOW);
+                let ruling = rule(&report(advantage, ping), NOW, START);
                 assert_eq!(ruling, Ruling::Keep, "{advantage}");
             }
             for (advantage, believed) in [(21, 20), (-21, -20), (i16::MAX, 20), (i16::MIN, -20)] {
-                let ruling = rule(&report(advantage, ping), NOW);
+                let ruling = rule(&report(advantage, ping), NOW, START);
                 let expected = Ruling::Correct(report(believed, ping));
                 assert_eq!(ruling, expected, "{advantage}");
             }
         }
     }
 
-    // Critère 5, somme de contrôle.
+    // Critère 5, somme de contrôle : jamais une image négative, ni avant notre premier message
+    // d'entrées, ni hors de la fenêtre autour de sa première image, bornes comprises.
     #[test]
-    fn a_checksum_of_a_negative_frame_is_dropped() {
-        for sum in [0, u128::MAX] {
-            for frame in [0, 1, 310, i32::MAX] {
-                assert_eq!(rule(&checksum(sum, frame), NOW), Ruling::Keep, "{frame}");
-            }
-            for frame in [-1, -310, i32::MIN] {
-                assert_eq!(rule(&checksum(sum, frame), NOW), Ruling::Drop, "{frame}");
+    fn a_checksum_is_kept_only_around_the_inputs_sent() {
+        for (start, kept, dropped) in [
+            (None, vec![], vec![0, 1, 10, 128, -1, i32::MIN, i32::MAX]),
+            (Some(0), vec![0, 1, 128], vec![-1, -512, 129, i32::MIN]),
+            (Some(100), vec![0, 228], vec![-1, -412, 229, i32::MAX]),
+            (Some(512), vec![0, 640], vec![-1, 641]),
+            (
+                Some(5_000),
+                vec![4_488, 5_000, 5_128],
+                vec![4_487, 5_129, 0, i32::MIN],
+            ),
+            // Aucun débordement aux extrêmes.
+            (
+                Some(i32::MAX),
+                vec![i32::MAX - 512, i32::MAX],
+                vec![i32::MAX - 513, 0, i32::MIN],
+            ),
+            (Some(i32::MIN), vec![], vec![i32::MIN, 0, i32::MAX]),
+        ] {
+            for (frames, ruling) in [(kept, Ruling::Keep), (dropped, Ruling::Drop)] {
+                for frame in frames {
+                    for sum in [0, u128::MAX] {
+                        let got = rule(&checksum(sum, frame), NOW, start);
+                        assert_eq!(got, ruling, "frame {frame}, inputs from {start:?}");
+                    }
+                }
             }
         }
     }
@@ -192,13 +252,13 @@ pub(crate) mod tests {
     fn other_messages_are_kept_and_a_corrected_one_reads_back() {
         for kind in [0, 1, 2, 3, 7, 8, u32::MAX] {
             let other = bytes(kind, &[&[0xff; 40]]);
-            assert_eq!(rule(&other, NOW), Ruling::Keep, "kind {kind}");
+            assert_eq!(rule(&other, NOW, START), Ruling::Keep, "kind {kind}");
         }
         for (came, believed) in [
             (reply(0), reply(NOW - 2_000)),
             (report(i16::MAX, NOW), report(20, NOW)),
         ] {
-            let Ruling::Correct(corrected) = rule(&came, NOW) else {
+            let Ruling::Correct(corrected) = rule(&came, NOW, START) else {
                 panic!("not corrected");
             };
             assert_eq!(message(&corrected), message(&believed));
@@ -210,7 +270,7 @@ pub(crate) mod tests {
     fn a_short_message_is_kept() {
         for whole in [reply(0), report(i16::MAX, 0), checksum(0, i32::MIN)] {
             for len in [0, 1, 5, HEADER_BYTES, HEADER_BYTES + 1] {
-                assert_eq!(rule(&whole[..len], NOW), Ruling::Keep, "{len} bytes");
+                assert_eq!(rule(&whole[..len], NOW, START), Ruling::Keep, "{len} bytes");
             }
         }
     }

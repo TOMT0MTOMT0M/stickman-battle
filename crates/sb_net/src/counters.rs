@@ -73,11 +73,14 @@ pub struct PeerCounters {
     pub received: u64,
     pub received_bytes: u64,
     /// Messages of this peer whose measure was out of bounds and brought back to the bound
-    /// before GGRS read it (spec 014): a round trip over 2 s or a frame advantage over 20.
-    /// A few can come from an honest peer on a very bad link.
+    /// before GGRS read it (spec 014): a round trip over 2 s, a reply from the future, or a
+    /// frame advantage over 20. Not a proof of cheating: an honest machine that freezes for a
+    /// moment gives some, on its own counters and on those of the others, and so does a very bad
+    /// link, a clock set during the game, or an honest player a cheater has misled.
     pub corrected: u64,
-    /// Messages of this peer that GGRS never read (spec 014): checksums of a negative frame.
-    /// An honest peer never sends one.
+    /// Messages of this peer that GGRS never read (spec 014): checksums of a frame the peer
+    /// cannot have confirmed, or so old that nothing is left to compare it with. An honest peer
+    /// gives one only if a report takes more than 7 s to arrive.
     pub dropped: u64,
 }
 
@@ -131,6 +134,9 @@ pub(crate) struct Traffic {
     /// highest `ack_frame` sent to it (see `acked_frame`). `None` before the first
     /// acknowledgement.
     pub acked_input_frame: [Option<Frame>; MAX_PLAYERS],
+    /// First frame of the last input message sent to each peer: the checksums it announces are
+    /// judged around it (`filter`). `None` before the first one.
+    pub sent_input_start: [Option<Frame>; MAX_PLAYERS],
 }
 
 /// Bytes of the header of a GGRS message in `bincode`: its magic number (`u16`), then the index
@@ -163,15 +169,27 @@ pub(crate) fn acked_frame(bytes: &[u8]) -> Option<Frame> {
     let body = bytes.get(HEADER_BYTES..)?;
     match u32::from_le_bytes(kind.try_into().ok()?) {
         INPUT_KIND => {
-            // État de connexion de chaque joueur, demande de déconnexion, première image portée,
-            // image accusée.
-            type InputHead = (Vec<(bool, Frame)>, bool, Frame, Frame);
             let (_, _, _, ack_frame): InputHead = bincode::deserialize(body).ok()?;
             Some(ack_frame)
         }
         INPUT_ACK_KIND => bincode::deserialize(body).ok(),
         _ => None,
     }
+}
+
+/// Fields of an input message before its inputs: connection status of each player, disconnection
+/// request, first frame carried (`start_frame`), frame acknowledged (`ack_frame`).
+type InputHead = (Vec<(bool, Frame)>, bool, Frame, Frame);
+
+/// The first frame whose input `message` carries, for an input message GGRS sends; `None` for any
+/// other kind. Same reading, and same coupling to the pinned GGRS, as `acked_frame`.
+fn input_start(bytes: &[u8]) -> Option<Frame> {
+    if bytes.get(2..HEADER_BYTES)? != INPUT_KIND.to_le_bytes() {
+        return None;
+    }
+    let (_, _, start_frame, _): InputHead =
+        bincode::deserialize(bytes.get(HEADER_BYTES..)?).ok()?;
+    Some(start_frame)
 }
 
 /// The socket of a session, counting what passes through it, per slot, and keeping the forged
@@ -222,6 +240,9 @@ impl<S: NonBlockingSocket<PeerId>> NonBlockingSocket<PeerId> for Counted<S> {
                 let acked = &mut traffic.acked_input_frame[slot];
                 *acked = Some(acked.map_or(frame, |acked| acked.max(frame)));
             }
+            if let Some(start) = input_start(&bytes) {
+                traffic.sent_input_start[slot] = Some(start);
+            }
         }
         self.inner.send_to(msg, addr);
     }
@@ -240,10 +261,11 @@ impl<S: NonBlockingSocket<PeerId>> NonBlockingSocket<PeerId> for Counted<S> {
                 return true;
             };
             let bytes = bincode::serialize(message).unwrap_or_default();
+            let sent_start = traffic.sent_input_start[slot];
             let peer = &mut traffic.by_slot[slot];
             peer.received += 1;
             peer.received_bytes += u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-            let corrected = match rule(&bytes, now) {
+            let corrected = match rule(&bytes, now, sent_start) {
                 Ruling::Keep => return true,
                 Ruling::Correct(corrected) => bincode::deserialize(&corrected).ok(),
                 Ruling::Drop => None,
@@ -421,6 +443,7 @@ mod tests {
             parse(&report(-20, u128::MAX)),
             parse(&reply(now - 1_000)),
             parse(&checksum(u128::MAX, 0)),
+            parse(&checksum(1, 7 + 128)),
             message(1),
         ];
         let forged = [
@@ -429,6 +452,7 @@ mod tests {
             report(i16::MAX, 7),
             checksum(1, i32::MIN),
             checksum(1, -1),
+            checksum(1, 7 + 129),
         ];
         let from = |peer: PeerId, messages: &[Message]| -> Vec<(PeerId, Message)> {
             messages.iter().map(|m| (peer, m.clone())).collect()
@@ -445,6 +469,10 @@ mod tests {
             incoming,
         };
         let (mut socket, traffic) = Counted::new(fixed, &[(1, honest), (2, cheater)]);
+        // Nos entrées à partir de l'image 7, à chacun : les sommes se jugent autour.
+        let inputs = parse(&input_acking(3, -1));
+        socket.send_to(&inputs, &honest);
+        socket.send_to(&inputs, &cheater);
         let received = socket.receive_all_messages();
         let of = |peer: PeerId| -> Vec<Vec<u8>> {
             let mine = received.iter().filter(|(from, _)| *from == peer);
@@ -466,7 +494,9 @@ mod tests {
         assert_eq!(
             traffic.by_slot[1],
             PeerTraffic {
-                received: 9,
+                sent: 1,
+                sent_bytes: size(std::slice::from_ref(&inputs)),
+                received: 10,
                 received_bytes: size(&kept),
                 ..PeerTraffic::default()
             }
@@ -474,14 +504,45 @@ mod tests {
         assert_eq!(
             traffic.by_slot[2],
             PeerTraffic {
-                received: 5,
+                sent: 1,
+                sent_bytes: size(std::slice::from_ref(&inputs)),
+                received: 6,
                 received_bytes: size(&forged),
                 corrected: 3,
-                dropped: 2,
-                ..PeerTraffic::default()
+                dropped: 3,
             }
         );
-        assert_eq!(traffic.unknown_received, 5);
+        assert_eq!(traffic.unknown_received, 6);
+    }
+
+    // Spec 014, critère 4 : une rafale de sommes d'images lointaines, en ordre décroissant, que GGRS
+    // garderait toutes. Rien de ce que rend l'enveloppe, donc de ce que lit GGRS, n'en vient, avant
+    // comme après nos premières entrées ; nos entrées à un autre pair n'y changent rien.
+    #[test]
+    fn a_burst_of_far_checksums_never_reaches_ggrs() {
+        use crate::filter::tests::checksum;
+        let parse = |bytes: &[u8]| -> Message { bincode::deserialize(bytes).unwrap() };
+        let (cheater, other) = (PeerId(10), PeerId(20));
+        let burst = || -> Vec<(PeerId, Message)> {
+            let far = (0..64).map(|i| parse(&checksum(0, i32::MAX - i)));
+            far.map(|message| (cheater, message)).collect()
+        };
+        let fixed = Fixed {
+            sent: Vec::new(),
+            incoming: burst(),
+        };
+        let (mut socket, traffic) = Counted::new(fixed, &[(1, cheater), (2, other)]);
+        let start = |traffic: &Rc<RefCell<Traffic>>| traffic.borrow().sent_input_start;
+        socket.send_to(&parse(&input_acking(3, 41)), &other);
+        socket.send_to(&parse(&input_ack(41)), &cheater);
+        assert_eq!(start(&traffic)[..3], [None, None, Some(7)]);
+        assert_eq!(socket.receive_all_messages(), vec![]);
+        socket.send_to(&parse(&input_acking(3, 41)), &cheater);
+        assert_eq!(start(&traffic)[..3], [None, Some(7), Some(7)]);
+        socket.inner.incoming = burst();
+        assert_eq!(socket.receive_all_messages(), vec![]);
+        let peer = traffic.borrow().by_slot[1];
+        assert_eq!((peer.received, peer.dropped), (128, 128));
     }
 
     /// `bincode` form of a GGRS input message with `statuses` connection statuses, acknowledging

@@ -24,7 +24,10 @@ use common::{DRAWN_SEED, drawn_inputs};
 use ggrs::{Message, NonBlockingSocket};
 use sb_net::transport::memory::LinkSettings;
 use sb_net::transport::mesh::{MemoryMesh, MeshSocket};
-use sb_net::{INPUT_DELAY, MAX_PREDICTION, PeerCounters, PeerId, SessionSettings, SessionStatus};
+use sb_net::{
+    DESYNC_INTERVAL, INPUT_DELAY, MAX_PREDICTION, PeerCounters, PeerId, SessionSettings,
+    SessionStatus,
+};
 use sb_replay::GameSetup;
 use sb_sim::{ArenaId, Sandbox, StepInput};
 
@@ -305,12 +308,13 @@ fn a_forged_reply_during_the_handshake(players: usize) {
             SessionStatus::Synchronizing,
             "{context}"
         );
-        assert_eq!(table.counted(slot, cheater).corrected, 1, "{context}");
     }
     table.assert_goes_on(&context);
     // Un vrai aller-retour a remplacé le faux.
     for slot in 0..cheater {
-        let ping = table.counted(slot, cheater).last_ping_ms;
+        let peer = table.counted(slot, cheater);
+        assert!(peer.corrected > 0, "{context}: side {slot}");
+        let ping = peer.last_ping_ms;
         assert!(ping > Some(0) && ping < Some(2_000), "{context}: {ping:?}");
     }
 }
@@ -340,16 +344,16 @@ fn one_forged_advantage(players: usize) {
     // Aucun vrai rapport n'a encore remplacé le faux.
     let last = table.taps[VICTIM].borrow().advantages.last().copied();
     assert_eq!(last, Some(i16::MAX), "{context}");
-    assert!(
-        table.counted(VICTIM, cheater).corrected > corrected,
-        "{context}"
-    );
     for _ in 0..180 {
         table.tour(u32::MAX);
     }
     let skipped = table.group.waits[VICTIM].skipped - before;
     println!("{context}: {skipped} steps skipped by the victim");
     assert!(skipped <= 10, "{context}: {skipped} steps skipped");
+    assert!(
+        table.counted(VICTIM, cheater).corrected > corrected,
+        "{context}"
+    );
     table.assert_goes_on(&context);
 }
 
@@ -364,17 +368,23 @@ fn one_forged_advantage_does_not_freeze_a_group() {
     one_forged_advantage(3);
 }
 
-// Critère 4 : 32 sommes d'images lointaines et distinctes restent en attente chez GGRS, puis
-// l'image `i32::MIN`, dont il soustrait 310.
+// Critère 4 : plus de 32 sommes en attente chez GGRS, puis l'image `i32::MIN`, dont il soustrait
+// 310. Les images qui remplissent sa table sont dans la fenêtre du filtre, et restent : proches les
+// unes des autres (aucune n'en fait effacer une autre), et jamais comparées, car GGRS ne garde ses
+// propres sommes qu'aux multiples de `DESYNC_INTERVAL`. Tout arrive dans la même réception : sans la
+// règle, la panique ne dépend pas du moment de l'injection.
 #[test]
 fn a_checksum_of_a_negative_frame_does_not_stop_a_duel() {
     let mut table = Table::new(2);
     table.play_until_measured();
-    let far = (0..32).map(|i| Forged::Checksum(1_000_000 + 1_000 * i));
-    let packets: Vec<Forged> = far.chain([Forged::Checksum(i32::MIN)]).collect();
-    table.forge(VICTIM, &packets);
+    let interval = i32::try_from(DESYNC_INTERVAL).unwrap();
+    let waiting = (1..60).filter(|frame| frame % interval != 0);
+    let waiting: Vec<Forged> = waiting.map(Forged::Checksum).collect();
+    assert!(waiting.len() > 32);
+    table.forge(VICTIM, &waiting);
+    table.forge(VICTIM, &[Forged::Checksum(i32::MIN)]);
     table.deliver();
-    assert_eq!(table.taps[1].borrow().forged, 33);
+    assert_eq!(table.taps[1].borrow().forged, waiting.len() + 1);
     // Le seul message jeté reste compté comme reçu, et le relevé en texte le dit (critère 8).
     let peer = table.counted(VICTIM, 1);
     let link = table.group.mesh.link_stats(GROUP_IDS[1], GROUP_IDS[VICTIM]);
@@ -384,6 +394,27 @@ fn a_checksum_of_a_negative_frame_does_not_stop_a_duel() {
     assert!(text.lines().any(|line| line == "peer1.dropped 1"), "{text}");
     table.assert_goes_on("checksum of frame i32::MIN");
     assert_eq!(table.counted(VICTIM, 1).dropped, 1);
+}
+
+// Critère 4 : une rafale d'images lointaines, en ordre décroissant, 64 à la fois pendant 30 tours. Que
+// rien n'en arrive à GGRS se voit dans l'enveloppe (`a_burst_of_far_checksums_never_reaches_ggrs`,
+// dans `counters`) ; ici, chacune est comptée jetée et la partie continue.
+#[test]
+fn a_burst_of_far_checksums_does_not_stop_a_duel() {
+    let mut table = Table::new(2);
+    table.play_until_measured();
+    let mut sent = 0;
+    for _ in 0..30 {
+        let burst: Vec<Forged> = (sent..sent + 64)
+            .map(|i| Forged::Checksum(i32::MAX - i))
+            .collect();
+        table.forge(VICTIM, &burst);
+        table.deliver();
+        sent += 64;
+    }
+    assert_eq!(table.counted(VICTIM, 1).dropped, sent.unsigned_abs().into());
+    table.assert_goes_on("burst of far checksums");
+    assert_eq!(table.counted(VICTIM, 1).dropped, sent.unsigned_abs().into());
 }
 
 /// Longest round trip, as GGRS measures it, at which an honest advantage must stay within 20
@@ -406,9 +437,10 @@ enum Links {
 /// starts to play 20 tours after the others, which run as far ahead of it as GGRS lets them.
 ///
 /// Les mesures de GGRS suivent l'horloge réelle : une machine de CI qui se fige un instant allonge
-/// l'aller-retour, et l'avance avec lui. Une avance hors bornes échoue donc le test si l'aller-retour
-/// mesuré est resté sous `HONEST_PING_MS` ; au-dessus, l'essai n'est plus celui d'un lien à 150 ms, et il
-/// est rejoué. Dans tous les cas, ce que compte la session est exactement ce qui est sorti des bornes.
+/// l'aller-retour, et l'avance avec lui. Une mesure ramenée fait donc échouer le test si l'aller-retour
+/// est resté sous `HONEST_PING_MS`. Au-dessus, l'essai n'est plus celui d'un lien à 150 ms : il ne dit
+/// rien de la borne et il est rejoué, `ATTEMPTS` fois en tout ; ensuite le test échoue, faute d'avoir
+/// pu vérifier. Une somme jetée, elle, ne dépend pas de l'horloge : aucune, à chaque essai.
 fn an_honest_game(players: usize, links: Links, late: bool) {
     let context = format!("honest, {players} players, {links:?}, late start: {late}");
     for attempt in 1..=ATTEMPTS {
@@ -438,13 +470,11 @@ fn an_honest_game(players: usize, links: Links, late: bool) {
         table.pings.sort_unstable();
         let median = table.pings[table.pings.len() / 2];
 
-        let (mut ping, mut largest, mut reports) = (0, 0, 0);
+        let (mut ping, mut largest, mut reports, mut corrected) = (0, 0, 0, 0);
         for slot in 0..players {
             let advantages = &table.taps[slot].borrow().advantages;
-            let outside = advantages.iter().filter(|a| a.unsigned_abs() > 20).count();
             let peers = table.group.sides[slot].session.counters().peers;
-            let corrected: u64 = peers.iter().map(|peer| peer.corrected).sum();
-            assert_eq!(corrected, outside as u64, "{context}: side {slot}");
+            corrected += peers.iter().map(|peer| peer.corrected).sum::<u64>();
             assert!(peers.iter().all(|peer| peer.dropped == 0), "{context}");
             ping = ping.max(peers.iter().filter_map(|p| p.max_ping_ms).max().unwrap());
             largest = largest.max(advantages.iter().map(|a| a.unsigned_abs()).max().unwrap());
@@ -456,15 +486,20 @@ fn an_honest_game(players: usize, links: Links, late: bool) {
              reports, round trip {median} ms (median), {ping} ms (longest), {lost} messages lost"
         );
         assert_eq!(lost > 0, links == Links::Slow, "{context}");
-        if largest <= 20 {
+        if corrected == 0 {
+            assert!(largest <= 20, "{context}: advantage of {largest} frames");
             return;
         }
         assert!(
             ping > HONEST_PING_MS,
-            "{context}: advantage of {largest} frames at {ping} ms"
+            "{context}: {corrected} measures corrected, advantage of {largest} frames at {ping} ms"
         );
-        println!("forged-measures: {context}: attempt {attempt}, this machine stalled");
+        println!(
+            "forged-measures: {context}: attempt {attempt}, {corrected} measures corrected, the \
+             machine stalled"
+        );
     }
+    panic!("{context}: not verified, the machine stalled in {ATTEMPTS} attempts");
 }
 
 // Critère 7, sans délai puis avec 150 ms d'aller-retour et 5 % de pertes.
