@@ -220,7 +220,12 @@ pub fn group_banner(status: &OnlineStatus, group: &GroupView) -> Banner {
 /// Un joueur part, ou ne répond plus, alors que la manche est finie et ses pas confirmés : le
 /// classement affiché ne changera pas. Ni forfait ni fin de partie à annoncer, à 2 joueurs comme
 /// à plus. `None` : rien à dire, l'état a son texte ordinaire.
-pub fn after_round_banner(status: &OnlineStatus, group: Option<&GroupView>) -> Option<Banner> {
+/// `sabre` : un match de Sabre, sinon une manche.
+pub fn after_round_banner(
+    status: &OnlineStatus,
+    group: Option<&GroupView>,
+    sabre: bool,
+) -> Option<Banner> {
     let (slot, known, verb) = match status {
         OnlineStatus::Interrupted { slot, .. } => (
             *slot,
@@ -240,8 +245,13 @@ pub fn after_round_banner(status: &OnlineStatus, group: Option<&GroupView>) -> O
     let verb = verb[usize::from(who.len() > 1)];
     Some(Banner {
         text: format!(
-            "{} {verb}. La manche est finie, le classement reste.",
-            slot_names(&who)
+            "{} {verb}. {}",
+            slot_names(&who),
+            if sabre {
+                "Le match est fini, le résultat reste."
+            } else {
+                "La manche est finie, le classement reste."
+            }
         ),
         slot: None,
     })
@@ -863,7 +873,7 @@ mod tests {
     #[test]
     fn after_the_round_a_departure_keeps_the_ranking() {
         let gone = OnlineStatus::Disconnected { slot: 1 };
-        let banner = after_round_banner(&gone, None).unwrap();
+        let banner = after_round_banner(&gone, None, false).unwrap();
         assert_eq!(
             banner.text,
             "J2 est parti. La manche est finie, le classement reste."
@@ -871,16 +881,16 @@ mod tests {
         assert_eq!(banner.slot, None);
         let mut group = view(5, &[]);
         group.disconnected = vec![1, 3];
-        let text = after_round_banner(&gone, Some(&group)).unwrap().text;
+        let text = after_round_banner(&gone, Some(&group), false).unwrap().text;
         assert!(text.starts_with("J2 et J4 sont partis."), "{text}");
         let silent = OnlineStatus::Interrupted {
             slot: 2,
             remaining: Duration::from_secs(40),
         };
-        let text = after_round_banner(&silent, None).unwrap().text;
+        let text = after_round_banner(&silent, None, false).unwrap().text;
         assert!(text.starts_with("J3 ne répond plus."), "{text}");
-        assert!(after_round_banner(&OnlineStatus::Running, Some(&group)).is_none());
+        assert!(after_round_banner(&OnlineStatus::Running, Some(&group), false).is_none());
         let desync = OnlineStatus::Desynchronized { step: 10 };
-        assert!(after_round_banner(&desync, None).is_none());
+        assert!(after_round_banner(&desync, None, false).is_none());
     }
 }

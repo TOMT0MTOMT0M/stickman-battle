@@ -42,6 +42,7 @@ use sb_sim::{Button, MiniGame, StepInput};
 use crate::game_loop::{StepError, panic_message};
 use crate::online_texts::{self, GroupView};
 use crate::recording::Recording;
+use crate::rematch::{Ballot, KNOWN_AFTER, Vote};
 use crate::smoothing::{Smoothing, Track, display_time};
 use crate::view::{Px, StepClock};
 
@@ -103,6 +104,36 @@ pub struct OnlineFrame {
 /// Positions (et pas de l'état) avant et après un appel.
 type TrackPair = ((u32, Vec<Track>), (u32, Vec<Track>));
 
+/// De quoi rejouer la partie : les mêmes joueurs, aux mêmes places, avec une autre graine. Passe
+/// d'un match à sa revanche ; ce que `launch` garde (le client Steam) vit donc d'un match à l'autre.
+pub struct Relaunch<G: MiniGame + 'static> {
+    /// Graine du match en cours.
+    pub seed: u64,
+    /// Revanches déjà jouées : 0 au premier match.
+    pub number: u32,
+    /// Pas où ce jeu s'est terminé, `None` tant qu'il se joue.
+    end_step: fn(&G) -> Option<u32>,
+    /// Ouvre la session d'une revanche avec cette graine. L'ancienne est déjà fermée.
+    pub launch: Box<Launch<G>>,
+}
+
+type Launch<G> = dyn Fn(u64) -> Result<OnlineLoop<G>, String>;
+
+impl<G: MiniGame + 'static> Relaunch<G> {
+    pub fn new(
+        seed: u64,
+        end_step: fn(&G) -> Option<u32>,
+        launch: impl Fn(u64) -> Result<OnlineLoop<G>, String> + 'static,
+    ) -> Self {
+        Self {
+            seed,
+            number: 0,
+            end_step,
+            launch: Box::new(launch),
+        }
+    }
+}
+
 /// Une session de duel, son horloge et ce qu'il faut pour la conduire correctement.
 pub struct OnlineLoop<G: MiniGame + 'static> {
     /// Sans session après une panique.
@@ -150,6 +181,13 @@ pub struct OnlineLoop<G: MiniGame + 'static> {
     probe: Option<fn(&G) -> Vec<Track>>,
     /// Décalage d'affichage après les corrections (ADR 0011, section 2).
     smoothing: Smoothing,
+    /// De quoi proposer une revanche ; sans lui, la boucle ne regarde jamais la fin du match.
+    relaunch: Option<Relaunch<G>>,
+    /// Le vote de la revanche, dès que la fin du match est confirmée. Le joueur n'envoie alors plus
+    /// ses touches (`crate::rematch`).
+    ballot: Option<Ballot>,
+    /// Ce que le joueur local vote.
+    vote: Option<Vote>,
     /// Entrées données à `advance` et dites prises ou non (tests de fidélité des entrées).
     #[cfg(test)]
     pub offered: Vec<(StepInput, bool)>,
@@ -194,6 +232,9 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             last_frame: OnlineFrame::default(),
             probe: None,
             smoothing: Smoothing::default(),
+            relaunch: None,
+            ballot: None,
+            vote: None,
             #[cfg(test)]
             offered: Vec::new(),
         }
@@ -203,6 +244,53 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     pub fn with_recording(mut self, recording: Recording) -> Self {
         self.recording = Some(recording);
         self
+    }
+
+    /// La partie peut se rejouer : à la fin du match, un vote s'ouvre (`crate::rematch`).
+    pub fn with_relaunch(mut self, relaunch: Relaunch<G>) -> Self {
+        self.relaunch = Some(relaunch);
+        self
+    }
+
+    /// Prend de quoi ouvrir la revanche, avant de fermer cette boucle.
+    pub fn take_relaunch(&mut self) -> Option<Relaunch<G>> {
+        self.relaunch.take()
+    }
+
+    /// Graine du match, `None` si la partie ne peut pas se rejouer.
+    pub fn seed(&self) -> Option<u64> {
+        self.relaunch.as_ref().map(|relaunch| relaunch.seed)
+    }
+
+    /// Le vote de la revanche, une fois la fin du match confirmée.
+    pub fn ballot(&self) -> Option<&Ballot> {
+        self.ballot.as_ref()
+    }
+
+    /// Ce que le joueur local vote.
+    pub fn vote(&self) -> Option<Vote> {
+        self.vote
+    }
+
+    /// Le vote à envoyer à partir du prochain pas. Sans effet avant la fin confirmée.
+    pub fn set_vote(&mut self, vote: Vote) {
+        self.vote = Some(vote);
+    }
+
+    /// Les joueurs qui manquent : partis, muets, pas encore synchronisés, ou attendus.
+    pub fn absent_slots(&self) -> Vec<usize> {
+        let Some(session) = &self.session else {
+            return Vec::new();
+        };
+        [
+            session.disconnected().to_vec(),
+            session.sync_progress().missing,
+            session.interrupted(),
+            session.waiting_for(),
+        ]
+        .into_iter()
+        .find(|slots| !slots.is_empty())
+        .unwrap_or_default()
     }
 
     /// La partie est un duel (`--duel`), pas un groupe de 2 (`--room`) : le refus d'une autre partie
@@ -247,6 +335,10 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     /// `take_confirmed` et `peek_confirmed`.
     pub fn keep_confirmed(&mut self, keep: bool) {
         self.keep = keep;
+    }
+
+    pub fn keeps_confirmed(&self) -> bool {
+        self.keep
     }
 
     /// Le jeu de la session, après le dernier pas simulé (prédictions et pas rejoués compris) :
@@ -395,9 +487,11 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                     self.guarded(|session| session.sync_progress().missing.is_empty())?;
             }
             let fresh = self.read(&mut next_input)?;
-            let input = match self.held_back.take() {
-                Some(old) => merge(old, fresh),
-                None => fresh,
+            let input = match (self.held_back.take(), &self.ballot) {
+                // Match fini : le vote, ou rien. Les touches du joueur ne partent plus.
+                (_, Some(_)) => self.vote.map_or_else(StepInput::default, Vote::input),
+                (Some(old), None) => merge(old, fresh),
+                (None, None) => fresh,
             };
             let probe = self.probe;
             // La sonde des positions est dans la zone gardée : une panique la supprime aussi.
@@ -415,6 +509,7 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                 let confirmed = session.take_confirmed();
                 (advance, confirmed, skip, before.zip(after))
             })?;
+            self.count_votes(&confirmed);
             self.record(confirmed);
             self.skip_left = self.skip_left.max(skip);
             match advance {
@@ -475,6 +570,30 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             return;
         }
         self.smoothing.correct(step, new_step, &before, &after);
+    }
+
+    /// Ouvre le vote quand la fin du match est confirmée, puis le dépouille. L'enregistrement
+    /// s'arrête juste avant le premier pas où un vote compte : le même sur chaque machine.
+    fn count_votes(&mut self, steps: &[ConfirmedStep]) {
+        let Some(relaunch) = &self.relaunch else {
+            return;
+        };
+        if self.ballot.is_none() {
+            let confirmed = steps.last().map_or(self.confirmed_step, |last| last.step);
+            let end = self.game().and_then(relaunch.end_step);
+            let Some(end) = end.filter(|&end| end <= confirmed) else {
+                return;
+            };
+            self.ballot = Some(Ballot::new(end, self.players));
+            if let Some(recording) = self.recording.as_mut() {
+                recording.stop_after(end + KNOWN_AFTER - 1);
+            }
+        }
+        if let Some(ballot) = self.ballot.as_mut() {
+            for step in steps {
+                ballot.read(step);
+            }
+        }
     }
 
     /// Donne les pas confirmés pris à l'enregistrement (ils sont jetés s'il n'y en a pas), et

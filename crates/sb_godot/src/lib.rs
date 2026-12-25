@@ -16,6 +16,7 @@ mod match_end;
 mod online_loop;
 mod online_texts;
 mod recording;
+mod rematch;
 mod replaying;
 mod report;
 // Même règle que `duel_steam` : sans la feature `steam`, le lancement par Steam ne sert qu'aux

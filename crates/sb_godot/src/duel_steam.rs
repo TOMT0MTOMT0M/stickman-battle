@@ -26,9 +26,10 @@ use sb_net::transport::steam::SteamPairing;
 use sb_net::{DuelSession, PeerId};
 use sb_replay::Game;
 
-use crate::duel::{match_card, sabre_header};
+use crate::duel::{Meeting, match_card, sabre_header};
 use crate::host::Host;
-use crate::online_loop::OnlineLoop;
+use crate::match_end::end_step;
+use crate::online_loop::{OnlineLoop, Relaunch};
 use crate::recording::Recording;
 
 /// Message de `--duel=steam` dans un binaire compilé sans la feature `steam`.
@@ -88,7 +89,8 @@ impl SteamRequest {
 /// Ce qui ouvre un duel par Steam : le vrai client Steam (feature `steam`), ou le transport en
 /// mémoire dans les tests. `session` crée la session sur son transport, avec l'emplacement et
 /// l'adversaire de `pairing` et les réglages du pont, et seulement avec une machine qui a la même
-/// `card`.
+/// `card`. Appelée une fois par match : une revanche ouvre un nouveau socket sur le même client,
+/// l'ancien étant déjà fermé.
 pub trait SteamSide {
     /// Identifiant Steam 64 bits du joueur connecté.
     fn local_id(&self) -> PeerId;
@@ -97,6 +99,7 @@ pub trait SteamSide {
         game: Game,
         pairing: &SteamPairing,
         card: MatchCard,
+        meeting: Meeting,
     ) -> Result<DuelSession<Game>, String>;
 }
 
@@ -121,22 +124,31 @@ pub fn launch_steam<S: SteamSide>(
     peer: PeerId,
 ) -> Result<(OnlineLoop<Game>, SteamPairing), String> {
     let pairing = SteamPairing::new(steam.local_id(), peer).ok_or_else(own_id_refusal)?;
-    let header = sabre_header(pairing.seed);
+    let online = steam_match(steam, &pairing, pairing.seed, Meeting::First)?;
+    Ok((online, pairing))
+}
+
+/// Un match entre les deux joueurs de `pairing`, sur la graine `seed`.
+fn steam_match<S: SteamSide>(
+    steam: &S,
+    pairing: &SteamPairing,
+    seed: u64,
+    meeting: Meeting,
+) -> Result<OnlineLoop<Game>, String> {
+    let header = sabre_header(seed);
     let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
-    let session = steam.session(game, &pairing, match_card(&header))?;
+    let session = steam.session(game, pairing, match_card(&header), meeting)?;
     let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
-    Ok((
-        OnlineLoop::new(session)
-            .with_duel_texts()
-            .with_recording(recording),
-        pairing,
-    ))
+    Ok(OnlineLoop::new(session)
+        .with_duel_texts()
+        .with_recording(recording))
 }
 
 /// Tout le lancement, Steam fourni par `init`, appelé seulement si les arguments sont lus et
 /// que l'hôte accepte un duel. En cas de refus, l'hôte n'a pas bougé ; le client Steam éventuel
-/// est relâché (Steam s'arrête avec lui s'il n'a pas donné de socket).
-pub fn start_with<S: SteamSide>(
+/// est relâché (Steam s'arrête avec lui s'il n'a pas donné de socket). Une fois le duel lancé, la
+/// partie garde le client pour une revanche (ADR 0012).
+pub fn start_with<S: SteamSide + 'static>(
     host: &mut Host,
     request: SteamRequest,
     init: impl FnOnce() -> Result<S, String>,
@@ -161,6 +173,9 @@ pub fn start_with<S: SteamSide>(
         SteamRequest::Duel(peer) => peer,
     };
     let (online, pairing) = launch_steam(&steam, peer)?;
+    let online = online.with_relaunch(Relaunch::new(pairing.seed, end_step, move |seed| {
+        steam_match(&steam, &pairing, seed, Meeting::Rematch)
+    }));
     host.start_online(online)?;
     Ok(SteamStarted {
         message: format!(
@@ -211,7 +226,7 @@ pub(crate) mod real {
     use sb_replay::Game;
 
     use super::{SteamSide, own_id_refusal};
-    use crate::duel::card_session;
+    use crate::duel::{Meeting, card_session};
 
     impl SteamSide for SteamClient {
         fn local_id(&self) -> sb_net::PeerId {
@@ -223,9 +238,17 @@ pub(crate) mod real {
             game: Game,
             pairing: &SteamPairing,
             card: MatchCard,
+            meeting: Meeting,
         ) -> Result<DuelSession<Game>, String> {
             let socket = self.socket(pairing.peer.1).map_err(|e| error_text(&e))?;
-            card_session(game, pairing.local_slot, pairing.peer, socket, card)
+            card_session(
+                game,
+                pairing.local_slot,
+                pairing.peer,
+                socket,
+                card,
+                meeting,
+            )
         }
     }
 
@@ -312,6 +335,7 @@ mod tests {
             game: Game,
             pairing: &SteamPairing,
             card: MatchCard,
+            _meeting: Meeting,
         ) -> Result<DuelSession<Game>, String> {
             self.card.set(Some(card));
             let socket = self
@@ -581,6 +605,91 @@ mod tests {
         assert_eq!(high.card.get(), Some(card));
     }
 
+    /// Un faux client Steam qui ouvre un socket UDP neuf par match, sur la même adresse, et compte
+    /// ce qui est ouvert : le port encore pris, un second socket actif serait refusé.
+    struct OneClient {
+        id: PeerId,
+        local: std::net::SocketAddr,
+        peer: std::net::SocketAddr,
+        clients: std::rc::Rc<Cell<usize>>,
+        matches: std::rc::Rc<RefCell<Vec<(u64, Meeting)>>>,
+    }
+
+    impl Drop for OneClient {
+        fn drop(&mut self) {
+            self.clients.set(self.clients.get() - 1);
+        }
+    }
+
+    impl SteamSide for OneClient {
+        fn local_id(&self) -> PeerId {
+            self.id
+        }
+
+        fn session(
+            &self,
+            game: Game,
+            pairing: &SteamPairing,
+            card: MatchCard,
+            meeting: Meeting,
+        ) -> Result<DuelSession<Game>, String> {
+            let mut socket =
+                UdpPeerSocket::bind(self.local).map_err(|error| format!("bind : {error}"))?;
+            socket
+                .add_peer(pairing.peer.1, self.peer)
+                .map_err(|error| format!("peer : {error}"))?;
+            self.matches.borrow_mut().push((card.seed, meeting));
+            card_session(
+                game,
+                pairing.local_slot,
+                pairing.peer,
+                socket,
+                card,
+                meeting,
+            )
+        }
+    }
+
+    // Spec 008, critère 31 bis : un seul client Steam d'un match à l'autre, un seul socket à la
+    // fois, et le client part avec la partie.
+    #[test]
+    fn a_rematch_keeps_one_steam_client_and_one_socket() {
+        let _alone = crate::host::alone_for_tests();
+        let addresses = {
+            let probes =
+                [0, 1].map(|_| UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap());
+            probes.each_ref().map(|s| s.local_addr().unwrap())
+        };
+        let mut hosts = [sabre_host(), sabre_host()];
+        let clients = [0, 1].map(|_| std::rc::Rc::new(Cell::new(0)));
+        let matches = [0, 1].map(|_| std::rc::Rc::new(RefCell::new(Vec::new())));
+        for (slot, (id, peer)) in [(LOW, HIGH), (HIGH, LOW)].into_iter().enumerate() {
+            start_with(&mut hosts[slot], SteamRequest::Duel(peer), || {
+                clients[slot].set(clients[slot].get() + 1);
+                Ok(OneClient {
+                    id,
+                    local: addresses[slot],
+                    peer: addresses[1 - slot],
+                    clients: clients[slot].clone(),
+                    matches: matches[slot].clone(),
+                })
+            })
+            .unwrap();
+        }
+        crate::host::play_a_sabre_rematch(&mut hosts);
+        let seed = SteamPairing::new(LOW, HIGH).unwrap().seed;
+        let expected = vec![
+            (seed, Meeting::First),
+            (crate::rematch::rematch_seed(seed, 1), Meeting::Rematch),
+        ];
+        for slot in [0, 1] {
+            assert_eq!(*matches[slot].borrow(), expected);
+            assert_eq!(clients[slot].get(), 1, "one client for the two matches");
+        }
+        drop(hosts);
+        assert!(clients.iter().all(|count| count.get() == 0));
+    }
+
     /// Un faux Steam dont le relais est un socket UDP, qui lit les cartes comme celui de Steam,
     /// et dont le jeu a les règles `sim_version`.
     struct UdpSteam {
@@ -599,13 +708,21 @@ mod tests {
             game: Game,
             pairing: &SteamPairing,
             card: MatchCard,
+            meeting: Meeting,
         ) -> Result<DuelSession<Game>, String> {
             let socket = self.socket.take().ok_or("socket already taken")?;
             let card = MatchCard {
                 sim_version: self.sim_version,
                 ..card
             };
-            card_session(game, pairing.local_slot, pairing.peer, socket, card)
+            card_session(
+                game,
+                pairing.local_slot,
+                pairing.peer,
+                socket,
+                card,
+                meeting,
+            )
         }
     }
 

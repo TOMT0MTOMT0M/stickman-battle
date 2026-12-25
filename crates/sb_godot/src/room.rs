@@ -26,17 +26,18 @@
 
 use std::net::SocketAddr;
 
-use sb_net::transport::card::MatchCard;
+use sb_net::transport::card::{CardSocket, MatchCard};
 use sb_net::transport::pairing::{PairingError, RoomPairing, parse_id_file, parse_id_list};
 use sb_net::transport::udp::UdpPeerSocket;
 use sb_net::{PeerId, Session, SessionSettings};
 use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header};
 use sb_sim::{ArenaId, MAX_PLAYERS};
 
-use crate::duel::{game_tracks, match_card};
+use crate::duel::{Meeting, game_tracks, match_card};
 use crate::duel_steam::{SteamStarted, steam_id_shape_ok};
 use crate::host::Host;
-use crate::online_loop::OnlineLoop;
+use crate::match_end::end_step;
+use crate::online_loop::{OnlineLoop, Relaunch};
 use crate::online_texts::game_title;
 use crate::recording::Recording;
 
@@ -179,18 +180,53 @@ fn address_list(text: &str) -> Result<Vec<SocketAddr>, String> {
 /// pris donne une erreur et rien n'est gardé. La poignée de main commence au premier appel de la
 /// boucle.
 pub fn launch_udp(args: &RoomUdpArgs, setup: GameSetup) -> Result<OnlineLoop<Game>, String> {
-    launch_udp_with(args, setup, match_card)
+    let first = launch_udp_with(args, setup, ROOM_SEED, Meeting::First, match_card)?;
+    let args = args.clone();
+    Ok(
+        first.with_relaunch(Relaunch::new(ROOM_SEED, end_step, move |seed| {
+            launch_udp_with(&args, setup, seed, Meeting::Rematch, match_card)
+        })),
+    )
 }
 
-/// `launch_udp`, avec la carte que rend `card` : le jeu n'y passe que `match_card`, les tests celle
+/// La session d'un groupe sur `socket`, UDP ou Steam : elle ne joue qu'avec des machines qui ont la
+/// même `card` (voir `Meeting` pour ce qu'elle fait devant une autre).
+fn group_session(
+    game: Game,
+    players: usize,
+    local_slot: usize,
+    remote: &[(usize, PeerId)],
+    mut socket: impl CardSocket,
+    card: MatchCard,
+    meeting: Meeting,
+) -> Result<Session<Game>, String> {
+    let check = socket.require_card(card);
+    let mut session = Session::new(
+        game,
+        players,
+        local_slot,
+        remote,
+        socket,
+        SessionSettings::group(),
+    )
+    .map_err(|error| format!("groupe refusé : {error}"))?;
+    if meeting == Meeting::First {
+        session.watch_match(check);
+    }
+    Ok(session)
+}
+
+/// Un match de `launch_udp`, avec la carte que rend `card` : le jeu n'y passe que `match_card`, les tests celle
 /// d'une autre version (comme `duel.rs`).
 fn launch_udp_with(
     args: &RoomUdpArgs,
     setup: GameSetup,
+    seed: u64,
+    meeting: Meeting,
     card: impl FnOnce(&Header) -> MatchCard,
 ) -> Result<OnlineLoop<Game>, String> {
     let players = args.peers.len();
-    let header = room_header(setup, players, ROOM_SEED);
+    let header = room_header(setup, players, seed);
     let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
     let mut socket = UdpPeerSocket::bind(args.local).map_err(|error| {
         format!(
@@ -211,17 +247,15 @@ fn launch_udp_with(
             .map_err(|error| format!("adresse de J{} refusée : {error}", slot + 1))?;
         remote.push((slot, peer));
     }
-    let check = socket.require_card(card(&header));
-    let mut session = Session::new(
+    let session = group_session(
         game,
         players,
         args.slot,
         &remote,
         socket,
-        SessionSettings::group(),
-    )
-    .map_err(|error| format!("groupe refusé : {error}"))?;
-    session.watch_match(check);
+        card(&header),
+        meeting,
+    )?;
     let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
     Ok(OnlineLoop::new(session)
         .with_recording(recording)
@@ -323,6 +357,7 @@ pub trait RoomSide {
         game: Game,
         pairing: &RoomPairing,
         card: MatchCard,
+        meeting: Meeting,
     ) -> Result<Session<Game>, String>;
 }
 
@@ -334,21 +369,30 @@ pub fn launch_steam<S: RoomSide>(
     setup: GameSetup,
 ) -> Result<(OnlineLoop<Game>, RoomPairing), String> {
     let pairing = RoomPairing::new(steam.local_id(), ids).map_err(|error| error.to_string())?;
-    let header = room_header(setup, pairing.players(), pairing.seed);
+    let online = steam_match(steam, &pairing, setup, pairing.seed, Meeting::First)?;
+    Ok((online, pairing))
+}
+
+/// Un match entre les joueurs de `pairing`, sur la graine `seed`.
+fn steam_match<S: RoomSide>(
+    steam: &S,
+    pairing: &RoomPairing,
+    setup: GameSetup,
+    seed: u64,
+    meeting: Meeting,
+) -> Result<OnlineLoop<Game>, String> {
+    let header = room_header(setup, pairing.players(), seed);
     let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
-    let session = steam.session(game, &pairing, match_card(&header))?;
+    let session = steam.session(game, pairing, match_card(&header), meeting)?;
     let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
-    Ok((
-        OnlineLoop::new(session)
-            .with_recording(recording)
-            .with_smoothing(game_tracks),
-        pairing,
-    ))
+    Ok(OnlineLoop::new(session)
+        .with_recording(recording)
+        .with_smoothing(game_tracks))
 }
 
 /// Tout le lancement par Steam, Steam fourni par `init`, appelé seulement si les arguments sont
 /// lus et que l'hôte accepte une partie en ligne. En cas de refus, l'hôte n'a pas bougé.
-pub fn start_with<S: RoomSide>(
+pub fn start_with<S: RoomSide + 'static>(
     host: &mut Host,
     request: RoomRequest,
     setup: GameSetup,
@@ -375,6 +419,10 @@ pub fn start_with<S: RoomSide>(
         RoomRequest::Room(ids) => ids,
     };
     let (online, pairing) = launch_steam(&steam, &ids, setup)?;
+    let again = pairing.clone();
+    let online = online.with_relaunch(Relaunch::new(pairing.seed, end_step, move |seed| {
+        steam_match(&steam, &again, setup, seed, Meeting::Rematch)
+    }));
     host.start_online(online)?;
     Ok(SteamStarted {
         message: format!(
@@ -429,22 +477,20 @@ impl RoomSide for sb_net::transport::steam::SteamClient {
         game: Game,
         pairing: &RoomPairing,
         card: MatchCard,
+        meeting: Meeting,
     ) -> Result<Session<Game>, String> {
-        let mut socket = self
+        let socket = self
             .room_socket(pairing)
             .map_err(|e| crate::duel_steam::real::error_text(&e))?;
-        let check = socket.require_card(card);
-        let mut session = Session::new(
+        group_session(
             game,
             pairing.players(),
             pairing.local_slot,
             &pairing.peers,
             socket,
-            SessionSettings::group(),
+            card,
+            meeting,
         )
-        .map_err(|error| format!("groupe refusé : {error}"))?;
-        session.watch_match(check);
-        Ok(session)
     }
 }
 
@@ -685,6 +731,7 @@ mod tests {
             game: Game,
             pairing: &RoomPairing,
             _card: MatchCard,
+            _meeting: Meeting,
         ) -> Result<Session<Game>, String> {
             let socket = self
                 .socket
@@ -873,7 +920,13 @@ mod tests {
                         let args =
                             RoomUdpArgs::parse(&slot.to_string(), &addrs[slot], &list(&addrs))?;
                         if slot == 2 {
-                            launch_udp_with(&args, GameSetup::LastStand, older)
+                            launch_udp_with(
+                                &args,
+                                GameSetup::LastStand,
+                                ROOM_SEED,
+                                Meeting::First,
+                                older,
+                            )
                         } else {
                             launch_udp(&args, GameSetup::LastStand)
                         }

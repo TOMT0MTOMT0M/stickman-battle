@@ -587,6 +587,9 @@ func _process(delta: float) -> void:
 	_sounds.advance(delta)
 	# Début ou fin d'une relecture : une autre arène peut être affichée.
 	if _sim.view_epoch() != _view_epoch:
+		# Revanche en ligne : l'annonceur repart avec le match.
+		if _sim.online_status() != "offline":
+			_sounds.reset_announcer()
 		_read_arena()
 	var event := _sim.take_event()
 	if not event.is_empty():

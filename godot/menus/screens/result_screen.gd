@@ -1,8 +1,11 @@
 extends "res://menus/menu_screen.gd"
-## PROVISIONAL result screen of a local match (spec 008, criterion 31, second half; Hugo, answer
-## 58): rematch, change game, back to the menu. Opened by MenuRoot a moment after the bridge says
-## the match is over, never online. The winner and the ranking are the ones the HUD already shows in
-## the upper half of the window: this is only a row of three buttons under the floor of both games
+## PROVISIONAL result screen (spec 008, criterion 31, second half; Hugo, answer 58): rematch, change
+## game, back to the menu. Opened by MenuRoot a moment after the bridge says the match is over.
+## `setup({"online": true})` is the screen of an online match (criterion 31 bis): rematch and back to
+## the menu only, and a line that says who accepted, who is awaited or who left. The bridge counts
+## the votes; this screen shows its state and passes the choice on.
+## The winner and the ranking are the ones the HUD already shows in the upper half of the window:
+## this is only a row of buttons under the floor of both games
 ## (the Sabre floor is at 946 px of 1080), with no veil and no help bar, so nothing of the end is
 ## hidden.
 
@@ -13,16 +16,25 @@ const SIZE_OTHER := 36
 const SIZE_SELECTED := 42
 ## Margins above and below the card and the button text: the row has little height.
 const PADDING := 4.0
+const SIZE_STATUS := 22
 ## Seconds after the opening during which no new press counts: a player mashing a button at the end
 ## of the match does not validate a choice he has not seen.
 const GUARD := 0.4
 
 ## What is left of GUARD.
 var guard := GUARD
+var online := false
+## The state of the bridge the texts were written for.
+var _shown := []
 
 @onready var _rematch: Button = $Card/Row/Rematch
 @onready var _change: Button = $Card/Row/ChangeGame
 @onready var _menu_button: Button = $Card/Row/MainMenu
+@onready var _status: Label = $Card/Row/Status
+
+
+func setup(params: Dictionary) -> void:
+	online = bool(params.get("online", false))
 
 
 func _ready() -> void:
@@ -49,13 +61,82 @@ func _ready() -> void:
 		button.focus_entered.connect(button.add_theme_font_size_override.bind("font_size", SIZE_SELECTED))
 		button.focus_exited.connect(button.add_theme_font_size_override.bind("font_size", SIZE_OTHER))
 	_rematch.add_to_group(Launch.GROUP)
-	_rematch.pressed.connect(func(): menu.rematch())
+	_change.visible = not online
+	_status.visible = online
+	_status.add_theme_font_override("font", bold)
+	_status.add_theme_font_size_override("font_size", SIZE_STATUS)
+	# Online, the button keeps the focus once pressed: a second press does nothing.
+	_rematch.pressed.connect(func(): menu.accept_rematch() if online else menu.rematch())
 	_change.pressed.connect(func(): menu.change_game())
-	_menu_button.pressed.connect(func(): menu.leave_to_main_menu())
+	_menu_button.pressed.connect(_leave)
+	if online:
+		_follow()
 
 
 func _process(delta: float) -> void:
 	guard = maxf(guard - delta, 0.0)
+	if online:
+		_follow()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready() and online:
+		_shown = []
+		_follow()
+
+
+## Writes the state of the bridge, when it changed.
+func _follow() -> void:
+	var sim: Object = menu.sim
+	if sim == null:
+		return
+	var state: String = sim.rematch_state()
+	var now := [state, sim.rematch_slots(), sim.rematch_accepted()]
+	if now == _shown:
+		return
+	var had_left: bool = not _shown.is_empty() and _shown[0] == "left"
+	_shown = now
+	var lines := PackedStringArray()
+	match state:
+		"waiting":
+			lines.append(tr(&"RESULT_WAITING") % _names(now[1]))
+		"starting":
+			lines.append(tr(&"RESULT_STARTING"))
+		"leaving", "bye":
+			lines.append(tr(&"RESULT_LEAVING"))
+		"left":
+			match now[1].size():
+				0:
+					lines.append(tr(&"RESULT_REMATCH_FAILED"))
+				1:
+					lines.append(tr(&"RESULT_LEFT_ONE") % _names(now[1]))
+				_:
+					lines.append(tr(&"RESULT_LEFT_MANY") % _names(now[1]))
+	if state in ["vote", "waiting"] and not now[2].is_empty():
+		lines.append(tr(&"RESULT_ACCEPTED") % _names(now[2]))
+	_status.text = "\n".join(lines)
+	if state == "left" and not had_left:
+		# One way out, under another name: a press meant for the old buttons does not count.
+		guard = GUARD
+		_rematch.visible = false
+		_menu_button.text = "RESULT_CONTINUE"
+		_menu_button.grab_focus()
+
+
+## "J2, J3": the names the HUD of the game gives.
+static func _names(slots: PackedInt32Array) -> String:
+	var names := PackedStringArray()
+	for slot in slots:
+		names.append("J%d" % (slot + 1))
+	return ", ".join(names)
+
+
+## Back to the main menu; to the online screen once another player left.
+func _leave() -> void:
+	if online and menu.sim != null and menu.sim.rematch_state() == "left":
+		menu.change_game()
+	else:
+		menu.leave_to_main_menu()
 
 
 ## A press that began before the screen never reaches a button (a release alone does nothing);
@@ -73,11 +154,12 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if is_visible_in_tree() and event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
-		menu.leave_to_main_menu()
+		_leave()
 
 
 func initial_focus() -> Control:
-	return _rematch
+	# Already gone when the screen opens: only one button is left.
+	return _rematch if _rematch.visible else _menu_button
 
 
 func help_actions() -> Array:

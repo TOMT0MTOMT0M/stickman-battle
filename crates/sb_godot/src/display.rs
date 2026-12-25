@@ -9,7 +9,7 @@ use crate::anim_kit::{self, Animator, Kit};
 use crate::duel;
 use crate::duel_steam;
 use crate::game_loop::StepError;
-use crate::host::{ContenderSound, Host, Shown, Start};
+use crate::host::{ContenderSound, Host, RematchState, Shown, Start};
 use crate::input_reader::InputReader;
 use crate::last_stand_display;
 use crate::last_stand_poses;
@@ -216,6 +216,16 @@ impl SimDisplay {
                 .host
                 .update(delta, || next_input(test_input, reader.as_mut())),
         };
+        // Une revanche vient de remplacer le match fini : son relevé s'écrit, le suivant est dû.
+        if let Some(finished) = self.host.take_finished_match()
+            && self.report.enabled()
+        {
+            if !self.report.final_written() {
+                let path = self.report.path(None, finished.local_slot, unix_seconds());
+                log_report(report::write(&path, &finished.report).map(|()| Some(path)));
+            }
+            self.report.enable();
+        }
         // Fin de la session d'un groupe : le relevé s'écrit, une seule fois.
         if self.report.enabled()
             && self.report.final_due(
@@ -630,9 +640,18 @@ impl SimDisplay {
             online.group_view(),
         );
         if self.host.online_round_settled()
-            && let Some(banner) = online_texts::after_round_banner(&status, online.group_view())
+            && let Some(banner) = online_texts::after_round_banner(
+                &status,
+                online.group_view(),
+                self.game().is_some_and(|game| game.as_sabre().is_some()),
+            )
         {
             hud.banner = banner;
+        }
+        // La revanche ne s'est pas ouverte : l'écran de résultat dit pourquoi, plus rien n'est
+        // attendu ici.
+        if self.host.rematch_state() == RematchState::Left && !status.is_final() {
+            hud.banner = online_texts::Banner::default();
         }
         d.set("online", true);
         d.set("ping", &GString::from(&hud.ping).to_variant());
@@ -1046,6 +1065,60 @@ impl SimDisplay {
     #[func]
     fn match_over(&self) -> bool {
         crate::match_end::match_over(&self.host)
+    }
+
+    /// Où en est la revanche en ligne (spec 008, critère 31 bis ; `host/rematch.rs`) : "" (pas de
+    /// match en ligne fini), "vote" (le joueur n'a pas choisi), "waiting" (il a accepté, d'autres
+    /// non), "starting" (tous ont accepté), "leaving" (il part, les autres sont prévenus), "bye"
+    /// (il peut quitter la partie), "left" (des joueurs sont partis : `rematch_slots`, vide si la
+    /// revanche n'a pas pu s'ouvrir).
+    #[func]
+    fn rematch_state(&self) -> GString {
+        GString::from(match self.host.rematch_state() {
+            RematchState::Off => "",
+            RematchState::Vote => "vote",
+            RematchState::Waiting => "waiting",
+            RematchState::Starting => "starting",
+            RematchState::Leaving => "leaving",
+            RematchState::Bye => "bye",
+            RematchState::Left => "left",
+        })
+    }
+
+    /// Emplacements des autres joueurs attendus, ou partis dans l'état "left".
+    #[func]
+    fn rematch_slots(&self) -> PackedInt32Array {
+        self.host
+            .rematch_slots()
+            .iter()
+            .map(|&s| s as i32)
+            .collect()
+    }
+
+    /// Emplacements des autres joueurs qui ont accepté la revanche.
+    #[func]
+    fn rematch_accepted(&self) -> PackedInt32Array {
+        let accepted = self.host.rematch_accepted();
+        accepted.iter().map(|&s| s as i32).collect()
+    }
+
+    /// « Revanche ». Faux si ce n'est pas le moment (état autre que "vote").
+    #[func]
+    fn accept_rematch(&mut self) -> bool {
+        self.host.accept_rematch()
+    }
+
+    /// « Retour au menu » : l'état passe à "leaving" puis "bye", où Godot quitte la partie. Faux
+    /// sans match en ligne fini.
+    #[func]
+    fn leave_rematch(&mut self) -> bool {
+        self.host.leave_rematch()
+    }
+
+    /// Graine de l'enregistrement de la partie en ligne, 0 sans elle. Lue par les tests.
+    #[func]
+    fn online_seed(&self) -> i64 {
+        self.host.online_seed().map_or(0, |seed| seed as i64)
     }
 
     #[func]
@@ -1870,11 +1943,7 @@ impl SimDisplay {
 
     /// Comme `write_report_file`, avec le résultat dans la sortie (fin de partie, sans appelant).
     fn report_and_log(&self, replay: Option<&std::path::Path>) {
-        match self.write_report_file(replay) {
-            Ok(Some(path)) => godot_print!("Relevé écrit : {}", path.display()),
-            Ok(None) => {}
-            Err(message) => godot_error!("sb_godot: {message}"),
-        }
+        log_report(self.write_report_file(replay));
     }
 
     fn report_and_log_quiet(&self, replay: Option<&std::path::Path>) -> VarDictionary {
@@ -2239,6 +2308,15 @@ fn skeleton_to_dict(sk: &skeleton::Skeleton, origin: Px) -> VarDictionary {
     d.set("body", &list([&sk.neck, &sk.torso]).to_variant());
     d.set("near", &list([&sk.legs[1], &sk.arms[1]]).to_variant());
     d
+}
+
+/// Le résultat d'un relevé écrit sans appelant, dans la sortie.
+fn log_report(result: Result<Option<std::path::PathBuf>, String>) {
+    match result {
+        Ok(Some(path)) => godot_print!("Relevé écrit : {}", path.display()),
+        Ok(None) => {}
+        Err(message) => godot_error!("sb_godot: {message}"),
+    }
 }
 
 /// Entrée du prochain pas : l'entrée imposée des tests si elle existe (ses appuis ne valent que

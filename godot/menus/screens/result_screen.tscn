@@ -26,6 +26,13 @@ grow_vertical = 0
 layout_mode = 2
 theme_override_constants/separation = 16
 
+[node name="Status" type="Label" parent="Card/Row"]
+visible = false
+custom_minimum_size = Vector2(620, 60)
+layout_mode = 2
+auto_translate_mode = 2
+vertical_alignment = 1
+
 [node name="Rematch" type="Button" parent="Card/Row"]
 custom_minimum_size = Vector2(460, 60)
 layout_mode = 2

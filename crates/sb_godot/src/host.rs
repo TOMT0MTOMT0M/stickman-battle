@@ -189,6 +189,8 @@ pub struct Host {
     failure: Option<String>,
     /// Un écran de menu est ouvert par-dessus la partie (dit par Godot, `set_menu_open`).
     menu_open: bool,
+    /// Où en est la revanche en ligne.
+    rematch: rematch::Rematch,
 }
 
 impl Host {
@@ -216,6 +218,7 @@ impl Host {
         debug_assert!(recording, "a new game is at step 0 and 1 to 8 players");
         self.lp = Some(lp);
         self.online = None;
+        self.rematch = rematch::Rematch::default();
         self.replay = None;
         self.last_start = Some(start);
         if matches!(start.game, GameSetup::Sandbox { .. }) {
@@ -265,6 +268,13 @@ impl Host {
         if let Some(refusal) = self.online_refusal() {
             return Err(refusal);
         }
+        self.rematch = rematch::Rematch::default();
+        self.install_online(online);
+        Ok(())
+    }
+
+    /// `online` devient la partie affichée, sons et flashs remis à zéro.
+    fn install_online(&mut self, online: OnlineLoop<Game>) {
         let players = online.game().map_or(0, Shown::player_count);
         self.sound_marks = vec![SoundMarks::default(); players];
         self.hit_flashes = vec![HitFlash::default(); players];
@@ -273,7 +283,6 @@ impl Host {
         self.online = Some(online);
         self.lp = None;
         self.epoch = self.epoch.wrapping_add(1);
-        Ok(())
     }
 
     /// La partie en ligne, s'il y en a une.
@@ -370,12 +379,10 @@ impl Host {
         Some(crate::report::render(&info, online.counters().as_ref()))
     }
 
-    /// Pas confirmés de la partie en ligne (ceux de l'enregistrement), 0 hors ligne.
+    /// Pas confirmés de la partie en ligne, 0 hors ligne. L'enregistrement s'arrête à la fin du
+    /// match, pas ce compte.
     pub fn online_confirmed_steps(&self) -> u32 {
-        self.online
-            .as_ref()
-            .and_then(OnlineLoop::recording)
-            .map_or(0, Recording::step_count)
+        self.online.as_ref().map_or(0, OnlineLoop::confirmed_step)
     }
 
     /// Pourquoi F5 n'écrit rien en ligne, `None` hors ligne et quand il y a de quoi écrire :
@@ -638,9 +645,12 @@ impl Host {
         }
     }
 
-    /// La manche en ligne est-elle finie pour de bon, classement confirmé (Last Stand) ? Un départ
-    /// ne change alors plus rien.
+    /// La partie en ligne est-elle finie pour de bon, résultat confirmé (manche au Last Stand, match
+    /// au Sabre) ? Un départ ne change alors plus rien.
     pub fn online_round_settled(&self) -> bool {
+        if self.online.as_ref().is_some_and(|o| o.ballot().is_some()) {
+            return true;
+        }
         self.online.is_some()
             && self.last_stand().is_some_and(|last_stand| {
                 let over_at = last_stand.round_view().over_at;
@@ -822,9 +832,14 @@ impl Host {
             }
             return Ok(());
         }
+        if self.rematch.is_parked() {
+            let _ = next_input();
+            return Ok(());
+        }
         if let Some(online) = self.online.as_mut() {
             online.run_frame(dt, next_input)?;
             self.watch_hit_flashes();
+            self.follow_rematch(dt);
             return Ok(());
         }
         let Some(lp) = self.lp.as_mut() else {
@@ -865,6 +880,7 @@ impl Host {
         self.match_marks = crate::view::MatchMarks::default();
         self.round_marks = RoundMarks::default();
         self.replay = Some(session);
+        self.rematch = rematch::Rematch::default();
         if ended {
             // La fin de la relecture relance une partie locale : du même jeu si l'hôte n'en a
             // jamais eu.
@@ -915,6 +931,9 @@ impl Host {
         }
     }
 }
+
+mod rematch;
+pub use rematch::RematchState;
 
 #[cfg(test)]
 mod tests {
@@ -1807,6 +1826,17 @@ mod tests {
 
 #[cfg(test)]
 mod last_stand_online_tests;
+
+#[cfg(test)]
+mod rematch_tests;
+#[cfg(test)]
+pub use rematch_tests::play_a_sabre_rematch;
+
+/// Le tour des tests lourds, pour les autres modules (`last_stand_online_tests::alone`).
+#[cfg(test)]
+pub fn alone_for_tests() -> std::sync::MutexGuard<'static, ()> {
+    last_stand_online_tests::alone()
+}
 
 #[cfg(test)]
 mod hit_flash_tests;

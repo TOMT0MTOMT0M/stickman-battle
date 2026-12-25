@@ -653,3 +653,35 @@ msgstr "CHANGE GAME"
 #. PROVISOIRE
 msgid "RESULT_MAIN_MENU"
 msgstr "BACK TO MENU"
+
+#. PROVISOIRE
+msgid "RESULT_WAITING"
+msgstr "Waiting for %s"
+
+#. PROVISOIRE
+msgid "RESULT_ACCEPTED"
+msgstr "Rematch accepted by %s"
+
+#. PROVISOIRE
+msgid "RESULT_STARTING"
+msgstr "New match…"
+
+#. PROVISOIRE
+msgid "RESULT_LEAVING"
+msgstr "Back to menu…"
+
+#. PROVISOIRE
+msgid "RESULT_LEFT_ONE"
+msgstr "%s left"
+
+#. PROVISOIRE
+msgid "RESULT_LEFT_MANY"
+msgstr "%s left"
+
+#. PROVISOIRE
+msgid "RESULT_REMATCH_FAILED"
+msgstr "The rematch could not start"
+
+#. PROVISOIRE
+msgid "RESULT_CONTINUE"
+msgstr "CONTINUE"

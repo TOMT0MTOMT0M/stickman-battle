@@ -60,8 +60,9 @@ impl Recording {
 
     /// Arrête l'enregistrement après le pas `step` : les pas suivants sont ignorés. Sert à deux
     /// hôtes qui doivent s'arrêter au même pas pour que leurs fichiers soient comparables (tests).
-    /// Sans effet sur les pas déjà notés.
+    /// Sans effet sur les pas déjà notés. De deux arrêts demandés, le plus proche gagne.
     pub fn stop_after(&mut self, step: u32) {
+        let step = self.limit.map_or(step, |limit| limit.min(step));
         self.limit = Some(step.max(self.recorder.step_count()));
     }
 
