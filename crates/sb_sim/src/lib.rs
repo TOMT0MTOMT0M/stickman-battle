@@ -32,7 +32,8 @@ pub use games::last_stand::{
 };
 pub use games::parkour::{
     COUNTDOWN_STEPS as PARKOUR_COUNTDOWN_STEPS, MAX_RUN_STEPS, Parkour, ParkourSolo,
-    RESTART_STEPS as PARKOUR_RESTART_STEPS, RunStatus, RunView, SoloPhase, SoloTick,
+    RESTART_STEPS as PARKOUR_RESTART_STEPS, RunStatus, RunView, SOLO_SEED as PARKOUR_SOLO_SEED,
+    SoloPhase, SoloTick,
 };
 pub use games::sabre::{FighterAction, FighterView, MatchPhase, MatchView, Sabre, WallsView};
 pub use geom::{Rect, Vec2};

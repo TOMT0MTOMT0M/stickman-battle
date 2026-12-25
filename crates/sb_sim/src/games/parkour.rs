@@ -25,6 +25,9 @@ pub const MAX_RUN_STEPS: u32 = 18_000;
 pub const COUNTDOWN_STEPS: u16 = 180;
 /// From a death or a restart to the next run, 0.3 s (answer 38 of Hugo), in calls too.
 pub const RESTART_STEPS: u8 = 18;
+/// Seed of every run of a solo session. No rule draws from it, but it is part of the checksum: the
+/// header of a replay has to carry this one.
+pub const SOLO_SEED: u64 = 0;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -353,9 +356,9 @@ const RESTARTING: SoloPhase = SoloPhase::Restarting {
     left: RESTART_STEPS,
 };
 
-/// A run of a solo session. No rule draws anything: the seed is always 0.
+/// A run of a solo session.
 fn new_attempt(course: CourseId) -> Parkour {
-    Parkour::new(Parkour::PLAYERS, 0, course)
+    Parkour::new(Parkour::PLAYERS, SOLO_SEED, course)
 }
 
 /// Input of the step of the "Go": a button held counts as pressed (answer 37 of Hugo for the

@@ -65,7 +65,7 @@ fn all(button: Button, horizontal: Horizontal, vertical: Vertical) -> StepInput 
 }
 
 fn new_run() -> Parkour {
-    Parkour::new(1, 0, CourseId::Test)
+    Parkour::new(1, SOLO_SEED, CourseId::Test)
 }
 
 fn at(x: i32, y: i32) -> Vec2 {
@@ -414,34 +414,59 @@ fn every_field_changes_the_checksum() {
     }
 }
 
-// Déterminisme : même graine et mêmes entrées, même somme à chaque pas ; un clone pris au
-// milieu reprend à l'identique. D'autres entrées donnent d'autres sommes.
+// Déterminisme : même graine et mêmes entrées, même somme à chaque pas ; une partie reprise d'un
+// état sauvegardé donne celles d'une partie jouée d'une traite. À graine de jeu égale, d'autres
+// entrées donnent d'autres sommes alors que les deux essais courent encore.
 #[test]
 fn same_seed_and_inputs_give_the_same_sums() {
-    let play = |seed: u64| {
-        let mut rng = Rng::from_seed(seed);
-        let mut game = Parkour::new(1, seed, CourseId::Test);
+    const SAVED_AT: u32 = 20;
+    /// The status and the sum after each step, then the last state.
+    fn play(input_seed: u64, saves: bool) -> (Vec<(RunStatus, u64)>, Parkour) {
+        let mut rng = Rng::from_seed(input_seed);
+        let mut game = Parkour::new(1, 2026, CourseId::Test);
+        // Away from the edge of the course, so that no run is over before the saved state.
+        place(
+            &mut game,
+            at(400 * PX, 781 * PX),
+            CourseId::Test.data().arena.solids,
+        );
         let mut input = idle();
         let mut sums = Vec::new();
         for step in 0..600 {
             input = draw_input(&mut rng, &input);
-            if step == 40 {
-                // Goes on from a saved state, after another step was tried.
+            if saves && step == SAVED_AT {
+                // Goes on from a saved state, after other steps were tried.
+                assert_eq!(game.status, RunStatus::Running);
                 let saved = game.clone();
-                game.advance(&[all(PRESS, R, Vertical::Up)]);
-                assert_ne!(game, saved);
+                for _ in 0..3 {
+                    game.advance(&[all(PRESS, R, Vertical::Up)]);
+                }
+                assert_ne!(game.runner.pos, saved.runner.pos);
                 game = saved;
             }
             game.advance(&[input]);
-            sums.push(game.checksum());
+            sums.push((game.status, game.checksum()));
         }
         (sums, game)
-    };
+    }
     let mut ends = Vec::new();
     for seed in 1..=8 {
-        let (sums, game) = play(seed);
-        assert_eq!((sums.clone(), game.clone()), play(seed), "seed {seed}");
-        assert_ne!(sums, play(seed + 100).0);
+        let (sums, game) = play(seed, false);
+        assert_eq!(
+            (sums.clone(), game.clone()),
+            play(seed, false),
+            "seed {seed}"
+        );
+        assert_eq!(
+            (sums.clone(), game.clone()),
+            play(seed, true),
+            "seed {seed}"
+        );
+        let others = play(seed + 100, false).0;
+        let acted = sums.iter().zip(&others).any(|(one, other)| {
+            (one.0, other.0) == (RunStatus::Running, RunStatus::Running) && one.1 != other.1
+        });
+        assert!(acted, "seed {seed}: the inputs change nothing");
         ends.push(game.status);
     }
     assert!(ends.contains(&RunStatus::Spiked), "{ends:?}");
@@ -631,13 +656,13 @@ fn bounds_hold_to_one_unit_on_every_side() {
 }
 
 // Sur le parcours de test, par `advance` : le sol s'arrête avec les limites, à 2 400 px. Mort au
-// premier pas où la boîte n'a plus rien dedans.
+// premier pas où la boîte n'a plus rien dedans. Le départ est après la ligne d'arrivée (2 300 px).
 #[test]
 fn running_off_the_end_of_the_course_ends_the_run_at_that_step() {
     let mut game = new_run();
     place(
         &mut game,
-        at(2300 * PX, 781 * PX),
+        at(2330 * PX, 781 * PX),
         CourseId::Test.data().arena.solids,
     );
     while game.runner.pos.x - HALF < 2400 * PX {
@@ -890,6 +915,29 @@ fn a_new_run_starts_with_the_first_input_that_moves() {
             assert_eq!(solo, ready);
         }
     }
+
+    // A dash down on the floor: the kit takes it and uses the cooldown, but it moves nothing. It
+    // leaves no trace either, so the dash is still there for the real first step.
+    let blocked = StepInput {
+        defense: PRESS,
+        ..to(N, Vertical::Down)
+    };
+    let mut trial = new_run();
+    trial.advance(&[blocked]);
+    assert_eq!(trial.runner.pos, trial.runner.prev_pos);
+    assert!(trial.runner.dash_left > 0 && trial.runner.dash_cooldown > 0);
+    let mut solo = ready.clone();
+    assert_eq!(solo.tick(&blocked, false), NOTHING);
+    assert_eq!(solo.phase(), SoloPhase::Ready);
+    assert_eq!(solo.game(), &new_run());
+    assert_eq!(solo.player_view().dash_cooldown, 0);
+    let dash = StepInput {
+        defense: PRESS,
+        ..run_right()
+    };
+    assert_eq!(solo.tick(&dash, false).played, Some(dash));
+    assert_eq!(solo.player_view().pose, Pose::Dash);
+
     let first_moves = [
         run_right(),
         to(Horizontal::Left, Vertical::None),
