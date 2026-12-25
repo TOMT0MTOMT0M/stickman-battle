@@ -17,6 +17,8 @@
 //! - Le bot de l'expérience est une fonction pure de l'état, très sensible à lui (`bot_input`).
 //! - La référence (`Experiment::reference`) est rejouée d'une traite, sans GGRS ni réseau, depuis
 //!   les entrées **données** par les joueurs, jamais depuis ce que les machines ont relevé.
+//! - Tâche 1b (`Scenario::guarded`) : la garde de file (règle A) et l'accusé répété (règle D) de
+//!   l'éliminé encore connecté. `Excluded` n'existe pas ici : la garde est essayée seule.
 //! - `Fault` retire une pièce du mécanisme à la fois : chaque témoin doit échouer, et comme prévu.
 //!
 //! Rien n'affirme un temps. L'horloge réelle de GGRS (relances toutes les 200 ms) ne change que le
@@ -72,6 +74,15 @@ const REPORT_INPUTS: usize = 128;
 /// Own inputs an eliminated player can leave unacknowledged before its machine is given up. GGRS
 /// declares a peer disconnected past 128.
 const SPECTATOR_LIMIT: Frame = 100;
+
+/// Rule A: most frames a message may bring past `c`, the first frame the input queues of GGRS
+/// still need. They overflow, and GGRS panics, at 127.
+const QUEUE_LIMIT: Frame = 112;
+
+/// Rule D: tours without a message carrying an acknowledgement before the envelope repeats it.
+/// Tours, not frames of the session: a machine that is stuck has no new frame (see
+/// `Fault::RepeatByFrame`).
+const REPEAT_ACK_AFTER: u64 = 8;
 
 /// Most frames two survivors can be apart on the leaver's inputs: the least served one, at `a`,
 /// has sent its own inputs through `a + 8 + 2`; the leaver goes 8 frames past them, and sends 2
@@ -147,6 +158,19 @@ fn rle_encode(raw: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Our number on the connection, and the frame a message acknowledges, if it acknowledges any.
+fn ack_of(message: &Message) -> Option<(u16, Frame)> {
+    let (magic, kind, body) = split(message);
+    match kind {
+        INPUT_KIND => {
+            let (_, _, _, ack, _): InputBody = bincode::deserialize(&body).unwrap();
+            Some((magic, ack))
+        }
+        INPUT_ACK_KIND => Some((magic, bincode::deserialize(&body).unwrap())),
+        _ => None,
+    }
+}
+
 /// Inputs of one player, each coded as a length and the difference with the one before.
 fn encode_inputs(reference: u16, inputs: &[u16]) -> Vec<u8> {
     let (mut raw, mut base) = (Vec::new(), reference);
@@ -199,6 +223,17 @@ struct Peer {
     frozen: bool,
     /// Messages of this peer dropped since the freeze.
     dropped: u64,
+    /// Rule D: the last acknowledgement that left for this peer. GGRS acknowledges as soon as it
+    /// decodes, so its frame is the last one GGRS decoded (`check_mirror`).
+    told: Option<Told>,
+}
+
+struct Told {
+    /// Our number on this connection, not the one of the peer.
+    magic: u16,
+    ack: Frame,
+    /// `Envelope::clock` when it left.
+    at: u64,
 }
 
 impl Peer {
@@ -248,6 +283,23 @@ struct Envelope {
     two_faced: Option<usize>,
     /// Its own true inputs, to code the others against.
     own_inputs: BTreeMap<Frame, u16>,
+    tour: u64,
+    /// Rules A and D are followed; each may still be the piece taken away.
+    guarded: bool,
+    keeps_queue: bool,
+    repeats_acks: bool,
+    /// `c` of the spec: the smaller of the confirmed and the current frame, read after the last
+    /// `advance_frame`.
+    needed: Frame,
+    /// Current frame of the session, for `Fault::RepeatByFrame`, which counts in it.
+    frame: Frame,
+    counts_frames: bool,
+    /// Widest distance from `c` to the last frame of a message given to GGRS.
+    widest: Frame,
+    /// Rule A: why the machine must stop.
+    overflow: Option<String>,
+    /// Acknowledgements repeated.
+    repeated: u64,
 }
 
 /// A wrong announcement: a peer whose GGRS declared someone, or itself, disconnected.
@@ -271,6 +323,49 @@ fn other_face(frame: Frame, input: u16) -> u16 {
 }
 
 impl Envelope {
+    /// Rule A: whether GGRS may be given a message, real or forged, that brings the inputs of
+    /// `slot` through `last`. Once one is refused, all are: the machine is about to stop.
+    fn admits(&mut self, slot: usize, last: Frame) -> bool {
+        let distance = last - self.needed;
+        if self.keeps_queue && distance > QUEUE_LIMIT {
+            let text = format!("frame {last} of slot {slot}, {distance} past c");
+            self.overflow.get_or_insert(text);
+        }
+        if self.overflow.is_none() {
+            self.widest = self.widest.max(distance);
+        }
+        self.overflow.is_none()
+    }
+
+    /// What rule D counts in.
+    fn clock(&self) -> u64 {
+        if self.counts_frames {
+            self.frame as u64
+        } else {
+            self.tour
+        }
+    }
+
+    /// Rule D: the acknowledgements to repeat now.
+    fn repeat_acks(&mut self) -> Vec<(PeerId, Message)> {
+        let now = self.clock();
+        let mut messages = Vec::new();
+        for (slot, peer) in self.peers.iter_mut().enumerate() {
+            if let Some(told) = &mut peer.told
+                && !peer.frozen
+                && now >= told.at + REPEAT_ACK_AFTER
+            {
+                told.at = now;
+                messages.push((
+                    GROUP_IDS[slot],
+                    forge(told.magic, INPUT_ACK_KIND, &told.ack),
+                ));
+            }
+        }
+        self.repeated += messages.len() as u64;
+        messages
+    }
+
     /// What leaves this machine for `to`, lies included.
     fn outgoing(&mut self, message: &Message, to: usize) -> Message {
         if self.signal.is_none() && self.two_faced.is_none() {
@@ -313,7 +408,15 @@ impl NonBlockingSocket<PeerId> for Tap {
     fn send_to(&mut self, message: &Message, to: &PeerId) {
         let mut shared = self.shared.borrow_mut();
         let sent = shared.outgoing(message, slot_of(*to));
+        let at = shared.clock();
+        let repeats_acks = shared.repeats_acks;
         let peer = &mut shared.peers[slot_of(*to)];
+        if repeats_acks
+            && let Some((magic, ack)) = ack_of(&sent)
+            && ack != NULL_FRAME
+        {
+            peer.told = Some(Told { magic, ack, at });
+        }
         if !peer.watched {
             self.inner.send_to(&sent, to);
             return;
@@ -338,6 +441,11 @@ impl NonBlockingSocket<PeerId> for Tap {
     fn receive_all_messages(&mut self) -> Vec<(PeerId, Message)> {
         let mut shared = self.shared.borrow_mut();
         let shared = &mut *shared;
+        if shared.repeats_acks {
+            for (to, message) in shared.repeat_acks() {
+                self.inner.send_to(&message, &to);
+            }
+        }
         let mut messages = Vec::new();
         for (from, message) in self.inner.receive_all_messages() {
             let players = shared.peers.len();
@@ -358,6 +466,7 @@ impl NonBlockingSocket<PeerId> for Tap {
                 messages.push((from, message));
                 continue;
             }
+            let known = peer.last();
             assert!(peer.magic.is_none_or(|known| known == magic));
             peer.magic = Some(magic);
             let message = match kind {
@@ -399,9 +508,20 @@ impl NonBlockingSocket<PeerId> for Tap {
                 }
                 _ => message,
             };
+            // Ce que GGRS ne saura pas décoder ne lui apporte rien, et ne remplit pas sa file.
+            let (slot, last) = (slot_of(from), peer.last());
+            if shared.guarded && last > known && !shared.admits(slot, last) {
+                break;
+            }
             messages.push((from, message));
         }
-        messages.append(&mut shared.forged);
+        for (from, message) in std::mem::take(&mut shared.forged) {
+            let slot = slot_of(from);
+            let last = shared.peers[slot].last();
+            if !shared.guarded || shared.admits(slot, last) {
+                messages.push((from, message));
+            }
+        }
         messages
     }
 }
@@ -549,6 +669,12 @@ enum Fault {
     EndlessSpectator,
     /// The machine of an eliminated player plays one step per tour, even when late.
     NoCatchUp,
+    /// No rule A: GGRS is given whatever arrives.
+    NoQueueGuard,
+    /// No rule D: only GGRS acknowledges.
+    NoRepeatedAck,
+    /// Rule D counts 8 frames of the session instead of 8 tours.
+    RepeatByFrame,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -610,6 +736,16 @@ struct Eliminated {
     watches: bool,
 }
 
+/// One direction of one link, cut for a while.
+#[derive(Clone, Debug)]
+struct Cut {
+    from: usize,
+    to: usize,
+    /// Step of the reference machine at which it is cut.
+    step: u32,
+    tours: u64,
+}
+
 #[derive(Clone, Debug)]
 struct Scenario {
     name: String,
@@ -643,6 +779,9 @@ struct Scenario {
     deliver_after: u32,
     /// Gap obtained for each leaver, when it is not the widest one asked for.
     gaps: Option<Vec<u32>>,
+    /// Every machine follows rules A and D (task 1b). Off in the scenarios of task 1.
+    guarded: bool,
+    cuts: Vec<Cut>,
     fault: Fault,
     seed: u64,
 }
@@ -668,6 +807,8 @@ impl Scenario {
             two_faced: None,
             deliver_after: 0,
             gaps: None,
+            guarded: false,
+            cuts: Vec::new(),
             fault: Fault::None,
             seed: 13,
         }
@@ -716,6 +857,8 @@ enum Wrong {
     Contradiction,
     /// The replaced player alone is enough for GGRS to advise waiting, every 60 frames.
     HeldBack,
+    /// Rule A: the machine stopped itself before its input queues overflow.
+    QueueGuard,
 }
 
 struct Machine<G: MiniGame + 'static> {
@@ -741,6 +884,12 @@ struct Machine<G: MiniGame + 'static> {
     /// `the_checksums_of_a_gone_player_raise_a_false_alarm`.
     false_alarms: Vec<Frame>,
     crashed: bool,
+    /// Tour at which the machine stopped, by rule A or a panic.
+    stopped_at: Option<u64>,
+    /// Tour at which this machine gave up the eliminated player.
+    gave_up_at: Option<u64>,
+    /// Most of our inputs the eliminated player left unacknowledged.
+    most_unacked: Frame,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -788,6 +937,18 @@ struct Outcome {
     dropped: u64,
     /// Highest advantage a survivor held for the first leaver when it froze it.
     frozen_advantage: Option<i16>,
+    /// By machine: tour at which it gave up the eliminated player.
+    gave_up: BTreeMap<usize, u64>,
+    /// Tour at which the machine of the eliminated player stopped, by rule A or a panic.
+    spectator_stopped_at: Option<u64>,
+    /// Most inputs a machine had sent the eliminated player without an acknowledgement.
+    most_unacked: Frame,
+    /// Widest distance from `c` to the last frame of a message its GGRS was given.
+    widest: Frame,
+    /// Steps it was behind when the reference machine reached its last one.
+    late: u32,
+    /// Acknowledgements it repeated.
+    repeated: u64,
 }
 
 impl Outcome {
@@ -878,6 +1039,10 @@ struct Experiment<G: MiniGame + 'static> {
     /// Tours in a row without a new step anywhere, and the instant of the last new step.
     idle: u32,
     progress_at: Instant,
+    /// By cut of the scenario: tour at which it started.
+    cut_at: Vec<Option<u64>>,
+    /// Steps the eliminated player is behind, as long as the reference machine plays.
+    late: u32,
 }
 
 impl<G: MiniGame + 'static> Experiment<G> {
@@ -901,7 +1066,17 @@ impl<G: MiniGame + 'static> Experiment<G> {
             let mut envelope = machine.envelope.borrow_mut();
             envelope.deaf_to_pings = scenario.late > 0;
             envelope.clears_signals = scenario.fault != Fault::KeepsSignals;
+            envelope.guarded = scenario.guarded;
+            envelope.keeps_queue = scenario.guarded && scenario.fault != Fault::NoQueueGuard;
+            envelope.counts_frames = scenario.fault == Fault::RepeatByFrame;
+            envelope.repeats_acks = scenario.guarded && scenario.fault != Fault::NoRepeatedAck;
             let others = scenario.eliminated.iter().map(|out| out.slot);
+            if scenario.guarded {
+                // La garde lit les entrées de tous les pairs.
+                for peer in &mut envelope.peers {
+                    peer.watched = true;
+                }
+            }
             for slot in others.chain(scenario.signals.map(|(slot, ..)| slot)) {
                 envelope.peers[slot].watched = true;
             }
@@ -943,6 +1118,8 @@ impl<G: MiniGame + 'static> Experiment<G> {
             })
             .collect();
         Experiment {
+            cut_at: vec![None; scenario.cuts.len()],
+            late: 0,
             draw: Draw(scenario.seed),
             scenario,
             fresh,
@@ -1138,6 +1315,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
             ..
         } = self.scenario;
         let machine = &mut self.machines[index];
+        machine.envelope.borrow_mut().tour = tour;
         let mut taken_over = Vec::new();
         for leaver in &self.leavers {
             let slot = leaver.leave.slot;
@@ -1243,10 +1421,28 @@ impl<G: MiniGame + 'static> Experiment<G> {
             Ok(Err(error)) => panic!("slot {}: {error}", machine.slot),
             Err(panic) => {
                 machine.crashed = true;
+                machine.stopped_at = Some(self.mesh.tour());
                 machine.wrong.push((Wrong::Panicked, panic_message(&panic)));
                 return false;
             }
         };
+        // Règle A : la vraie session enverrait `Leave`, que l'essai n'a pas.
+        let overflow = machine.envelope.borrow_mut().overflow.take();
+        if let Some(text) = overflow {
+            machine.crashed = true;
+            machine.stopped_at = Some(self.mesh.tour());
+            machine.wrong.push((Wrong::QueueGuard, text));
+            return false;
+        }
+        if !only_poll {
+            let (confirmed, current) = (
+                machine.session.confirmed_frame(),
+                machine.session.current_frame(),
+            );
+            let mut envelope = machine.envelope.borrow_mut();
+            envelope.needed = confirmed.min(current);
+            envelope.frame = current;
+        }
         machine.read_events();
         machine.check_mirror(self.scenario.fault);
 
@@ -1308,7 +1504,24 @@ impl<G: MiniGame + 'static> Experiment<G> {
             })
     }
 
+    /// Starts and ends the cuts of the scenario.
+    fn cut_links(&mut self) {
+        let tour = self.mesh.tour();
+        let steps = self.machines[self.reference_machine()].game.step();
+        for (cut, since) in self.scenario.cuts.iter().zip(&mut self.cut_at) {
+            let link = (GROUP_IDS[cut.from], GROUP_IDS[cut.to]);
+            if since.is_none() && steps >= cut.step {
+                *since = Some(tour);
+                self.mesh.set_link_cut(link.0, link.1, true).unwrap();
+            }
+            if since.is_some_and(|since| tour == since.saturating_add(cut.tours)) {
+                self.mesh.set_link_cut(link.0, link.1, false).unwrap();
+            }
+        }
+    }
+
     fn tour(&mut self, target: u32) {
+        self.cut_links();
         self.referee();
         let mut progress = false;
         for index in 0..self.machines.len() {
@@ -1317,6 +1530,12 @@ impl<G: MiniGame + 'static> Experiment<G> {
                 if self.must_catch_up(index) {
                     progress |= self.call(index, target);
                 }
+            }
+        }
+        if let Some(out) = &self.scenario.eliminated {
+            let steps = self.machines[self.reference_machine()].game.step();
+            if steps < target {
+                self.late = steps.saturating_sub(self.machines[out.slot].game.step());
             }
         }
         self.mesh.next_tour();
@@ -1540,7 +1759,17 @@ impl<G: MiniGame + 'static> Experiment<G> {
         }
         let first = self.leavers.first().map(|l| l.leave.slot);
         let envelopes = || staying.iter().map(|&s| self.machines[s].envelope.borrow());
+        let out = self.scenario.eliminated.as_ref();
+        let spectator = out.map(|out| &self.machines[out.slot]);
         Outcome {
+            gave_up: (self.machines.iter())
+                .filter_map(|m| Some((m.slot, m.gave_up_at?)))
+                .collect(),
+            spectator_stopped_at: spectator.and_then(|m| m.stopped_at),
+            most_unacked: self.machines.iter().map(|m| m.most_unacked).max().unwrap(),
+            widest: spectator.map_or(0, |m| m.envelope.borrow().widest),
+            late: self.late,
+            repeated: spectator.map_or(0, |m| m.envelope.borrow().repeated),
             name: self.scenario.name.clone(),
             takeovers: self
                 .leavers
@@ -1613,11 +1842,15 @@ impl<G: MiniGame + 'static> Machine<G> {
         peer.spectates = true;
         let (sent, theirs) = (peer.sent_through, peer.their_ack);
         let late = sent.unwrap_or(NULL_FRAME) - theirs.unwrap_or(NULL_FRAME);
+        if !peer.frozen {
+            self.most_unacked = self.most_unacked.max(late);
+        }
         if late >= SPECTATOR_LIMIT
             && !matches!(fault, Fault::EndlessSpectator | Fault::ForgedAcks)
             && !peer.frozen
         {
             peer.frozen = true;
+            self.gave_up_at = Some(envelope.tour);
             envelope.neutral_quality(slot);
         }
         let ack = if envelope.peers[slot].frozen || fault == Fault::ForgedAcks {
@@ -1718,6 +1951,16 @@ fn new_machine<G: MiniGame + 'static>(
         signal: None,
         two_faced: None,
         own_inputs: BTreeMap::new(),
+        tour: 0,
+        guarded: false,
+        keeps_queue: false,
+        repeats_acks: false,
+        needed: 0,
+        frame: 0,
+        counts_frames: false,
+        widest: 0,
+        overflow: None,
+        repeated: 0,
     }));
     let tap = Tap {
         inner: socket,
@@ -1738,6 +1981,9 @@ fn new_machine<G: MiniGame + 'static>(
         merged_rollback: false,
         false_alarms: Vec::new(),
         crashed: false,
+        stopped_at: None,
+        gave_up_at: None,
+        most_unacked: 0,
     }
 }
 
@@ -2483,4 +2729,217 @@ fn a_departure_as_the_spectator_is_frozen_holds() {
     assert!(outcome.gap(0) > 32, "gap {}", outcome.gap(0));
     let short = run(left_behind().with(Fault::ShortReports));
     short.assert_only(1, &[Wrong::Diverged, Wrong::Stuck, Wrong::MissingInput]);
+}
+
+// ------------------------------------------------------------------------------------------
+// Rules A and D of the eliminated player who stays to watch (task 1b).
+//
+// `Excluded` does not exist here: nothing stops the spectator before the guard. The spectator is
+// slot 1, the machine whose link is cut slot 0, unless a case says otherwise.
+// ------------------------------------------------------------------------------------------
+
+/// Step of the cuts and of the first pause: the elimination has long been confirmed everywhere.
+const CUT_STEP: u32 = 150;
+const FOR_GOOD: u64 = u64::MAX;
+
+fn guarded(mut scenario: Scenario, cuts: Vec<Cut>) -> Scenario {
+    scenario.guarded = true;
+    scenario.cuts = cuts;
+    scenario
+}
+
+fn cut(from: usize, to: usize, tours: u64) -> Cut {
+    let step = CUT_STEP;
+    Cut {
+        from,
+        to,
+        step,
+        tours,
+    }
+}
+
+/// Runs a case of task 1b, and prints what it measured.
+fn measured(scenario: Scenario) -> Outcome {
+    let outcome = run(scenario);
+    println!(
+        "    most unacked {}, widest queue {}, late {}, repeated {}, gave up {:?}, stopped {:?}",
+        outcome.most_unacked,
+        outcome.widest,
+        outcome.late,
+        outcome.repeated,
+        outcome.gave_up,
+        outcome.spectator_stopped_at,
+    );
+    outcome
+}
+
+impl Outcome {
+    /// Nobody gave up the spectator, and it had caught up when the others reached the end.
+    fn assert_watched(&self) {
+        self.assert_holds();
+        assert!(self.gave_up.is_empty(), "{}: {:?}", self.name, self.gave_up);
+        assert!(self.late <= 4, "{}: {} steps late", self.name, self.late);
+        assert!(self.most_unacked < SPECTATOR_LIMIT && self.widest <= QUEUE_LIMIT);
+    }
+
+    /// The spectator stopped for this reason and the others play on. Returns the machines that
+    /// had given it up before it stopped.
+    fn assert_stopped(&self, reason: Wrong) -> Vec<usize> {
+        let mut expected = [Wrong::Stuck, reason];
+        expected.sort_unstable();
+        self.assert_only(1, &expected);
+        if reason == Wrong::QueueGuard {
+            assert!(self.widest <= QUEUE_LIMIT, "{}", self.name);
+        } else {
+            let of_the_queue = |text: &String| text.contains("INPUT_QUEUE_LENGTH");
+            assert!(self.wrong.iter().any(|(_, _, text)| of_the_queue(text)));
+        }
+        let stopped = self.spectator_stopped_at.unwrap();
+        let before = self.gave_up.iter().filter(|&(_, &tour)| tour < stopped);
+        before.map(|(&slot, _)| slot).collect()
+    }
+}
+
+/// Criterion 12 bis, first case: slot 0 no longer serves the spectator, the others still do.
+fn unserved(players: usize, both_ways: bool) -> Scenario {
+    let mut cuts = vec![cut(0, 1, FOR_GOOD)];
+    if both_ways {
+        cuts.push(cut(1, 0, FOR_GOOD));
+    }
+    let name = format!("no longer served by one, both ways {both_ways}");
+    let mut scenario = spectator(&name, players, LinkSettings::default(), Vec::new());
+    scenario.eliminated.as_mut().unwrap().watches = false;
+    guarded(scenario, cuts)
+}
+
+/// Rule A: the spectator stops itself with a named reason. Slot 0 gave it up first, at 100, and
+/// `Excluded` would have come; the others, which still heard it, had not.
+#[test]
+fn a_spectator_one_player_no_longer_serves_stops_itself() {
+    for players in [3, 5, 8] {
+        for (rank, both_ways) in [(1, true), (2, false)] {
+            if is_spared(players, rank) {
+                continue;
+            }
+            let outcome = measured(unserved(players, both_ways));
+            assert_eq!(outcome.assert_stopped(Wrong::QueueGuard), [0]);
+        }
+    }
+}
+
+#[test]
+fn without_the_queue_guard_ggrs_panics_at_the_spectator() {
+    for (rank, players) in [3, 5, 8].into_iter().enumerate() {
+        let scenario = unserved(players, rank == 1).with(Fault::NoQueueGuard);
+        assert_eq!(measured(scenario).assert_stopped(Wrong::Panicked), [0]);
+    }
+}
+
+/// Criterion 12 bis, second case: frozen twice for 70 steps, `apart` tours apart.
+fn frozen_twice(players: usize, apart: u32) -> Scenario {
+    let pauses = vec![(CUT_STEP, 70), (CUT_STEP + 70 + apart, 70)];
+    let name = format!("frozen twice, {apart} apart");
+    let link = LinkSettings::default();
+    guarded(spectator(&name, players, link, pauses), Vec::new())
+}
+
+/// Rule A without anyone giving the spectator up: its own lateness adds up.
+#[test]
+fn a_spectator_frozen_twice_in_a_row_stops_itself() {
+    for players in [3, 5, 8] {
+        let outcome = measured(frozen_twice(players, 10));
+        assert_eq!(outcome.assert_stopped(Wrong::QueueGuard), []);
+        measured(frozen_twice(players, 70)).assert_watched();
+    }
+    let scenario = frozen_twice(3, 10).with(Fault::NoQueueGuard);
+    assert_eq!(measured(scenario).assert_stopped(Wrong::Panicked), []);
+}
+
+/// Read after `advance_frame`, `c` is one more than the one GGRS used for a late spectator: the
+/// queue overflows at a distance of 126 instead of 127. The margin of `QUEUE_LIMIT` covers it.
+#[test]
+fn the_queue_overflows_one_frame_before_the_distance_says() {
+    let outcome = measured(frozen_twice(3, 14).with(Fault::NoQueueGuard));
+    outcome.assert_holds();
+    assert_eq!(outcome.widest, 125);
+    let outcome = measured(frozen_twice(3, 13).with(Fault::NoQueueGuard));
+    outcome.assert_stopped(Wrong::Panicked);
+    assert_eq!(outcome.widest, 126);
+}
+
+/// Criterion 14 ter: one direction of the link between the spectator and a player is cut for
+/// `tours`; the player changes with the case.
+fn cut_for_a_while(players: usize, rank: usize, from_spectator: bool) -> Scenario {
+    let (tours, other) = [(30, 0), (45, 2), (60, players - 1)][rank];
+    let (from, to) = if from_spectator {
+        (1, other)
+    } else {
+        (other, 1)
+    };
+    let name = format!("{from} to {to} cut for {tours} tours");
+    let scenario = spectator(&name, players, LinkSettings::default(), Vec::new());
+    guarded(scenario, vec![cut(from, to, tours)])
+}
+
+/// Rule D: the player gets again a reference the spectator still has.
+#[test]
+fn a_spectator_cut_from_a_player_catches_up() {
+    for players in [3, 5, 8] {
+        for rank in 0..3 {
+            if is_spared(players, rank) {
+                continue;
+            }
+            let outcome = measured(cut_for_a_while(players, rank, true));
+            outcome.assert_watched();
+            assert!(outcome.repeated > 0);
+        }
+    }
+}
+
+/// Nothing is sent to the player any more, and the spectator ignores what it sends: it stays
+/// frozen, the player gives it up at 100, then its own guard stops it, `Excluded` missing.
+#[test]
+fn without_the_repeated_acknowledgement_the_spectator_stays_frozen() {
+    for (rank, players) in [3, 5, 8].into_iter().enumerate() {
+        let other = [0, 2, players - 1][rank];
+        let scenario = cut_for_a_while(players, rank, true).with(Fault::NoRepeatedAck);
+        let outcome = measured(scenario);
+        assert_eq!(outcome.repeated, 0);
+        assert_eq!(outcome.assert_stopped(Wrong::QueueGuard), [other]);
+    }
+}
+
+/// Counted in frames of the session, the 8 frames never pass: once stuck, the spectator plays
+/// none. The shortest cut already loses it.
+#[test]
+fn a_repetition_counted_in_frames_of_the_session_never_comes() {
+    let scenario = cut_for_a_while(3, 0, true).with(Fault::RepeatByFrame);
+    let outcome = measured(scenario);
+    assert_eq!(outcome.repeated, 0);
+    assert_eq!(outcome.assert_stopped(Wrong::QueueGuard), [0]);
+}
+
+/// The other direction repairs itself: the spectator received nothing, its reference is intact.
+/// With rule D and without it.
+#[test]
+fn a_player_cut_from_the_spectator_needs_no_repetition() {
+    for players in [3, 5, 8] {
+        for rank in 0..3 {
+            if is_spared(players, rank) {
+                continue;
+            }
+            measured(cut_for_a_while(players, rank, false)).assert_watched();
+            let without = cut_for_a_while(players, rank, false).with(Fault::NoRepeatedAck);
+            measured(without).assert_watched();
+        }
+    }
+}
+
+/// Both rules on a lossy network: neither gets in the way.
+#[test]
+fn a_spectator_under_both_rules_keeps_watching() {
+    for players in [3, 5] {
+        let scenario = spectator("watches, both rules", players, LOSSY, Vec::new());
+        measured(guarded(scenario, Vec::new())).assert_watched();
+    }
 }
