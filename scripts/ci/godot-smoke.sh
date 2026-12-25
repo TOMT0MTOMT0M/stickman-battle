@@ -16,7 +16,7 @@ else
 fi
 data_dir=$(cd "$data_dir" && pwd) || exit 1
 # Godot est un programme Windows : il lui faut un chemin avec une lettre de lecteur.
-if command -v cygpath > /dev/null; then data_dir=$(cygpath -m "$data_dir"); fi
+if command -v cygpath > /dev/null; then data_dir=$(cygpath -m "$data_dir") || exit 1; fi
 # Windows lit APPDATA, Linux XDG_DATA_HOME.
 export APPDATA=$data_dir XDG_DATA_HOME=$data_dir
 
