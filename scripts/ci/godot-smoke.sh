@@ -67,6 +67,22 @@ run_expecting_two_refusals() {
   ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qv "$refusal"
 }
 
+# Refus à la synchronisation (critère 59) : le test provoque deux paniques de la boucle en ligne
+# (pendant la synchronisation, puis en cours de partie) et le refus de deux hôtes à deux jeux
+# différents. Exactement ces six lignes ERROR, et aucune autre ligne ERROR ou WARNING.
+run_expecting_refusals_and_panics() {
+  local out status panic='^ERROR: \[panic .*online_loop\.rs' stopped='^ERROR: sb_godot: the simulation panicked'
+  local refusal='^ERROR: sb_godot: the online game stopped: .*Lancez le même jeu'
+  out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
+  status=$?
+  printf '%s\n' "$out"
+  [ "$status" -eq 0 ] || return 1
+  [ "$(grep -cE "$panic" <<< "$out")" -eq 2 ] || return 1
+  [ "$(grep -c "$stopped" <<< "$out")" -eq 2 ] || return 1
+  [ "$(grep -c "$refusal" <<< "$out")" -eq 2 ] || return 1
+  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -vE "$panic" | grep -v "$stopped" | grep -qv "$refusal"
+}
+
 run --script res://tests/bridge_smoke.gd || exit 1
 run --script res://tests/display_smoke.gd || exit 1
 run --quit-after 10 || exit 1
@@ -110,6 +126,11 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/duel_udp_test.gd || 
 export -f run_expecting_two_refusals
 timeout -k 10 180 bash -c 'run_expecting_two_refusals "$@"' _ --script res://tests/room_udp_test.gd || {
   echo "room_udp_test.gd failed or timed out" >&2
+  exit 1
+}
+export -f run_expecting_refusals_and_panics
+timeout -k 10 180 bash -c 'run_expecting_refusals_and_panics "$@"' _ --script res://tests/refusal_sync_test.gd || {
+  echo "refusal_sync_test.gd failed or timed out" >&2
   exit 1
 }
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/room_udp_8_test.gd || {

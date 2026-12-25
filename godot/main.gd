@@ -597,7 +597,13 @@ func _process(delta: float) -> void:
 		_kit_label.visible = false
 	if _crashed:
 		return
-	if not _sim.update(delta, _reader):
+	var running := _sim.update(delta, _reader)
+	# Refus à la synchronisation (critère 59) : l'arène ouverte se ferme, le texte du pont est
+	# affiché tel quel. Ce n'est pas l'écran d'erreur d'une partie commencée.
+	if _sim.online_refused():
+		_show_refusal(_sim.failure_message())
+		return
+	if not running:
 		_stop_on_crash()
 		return
 	_sounds.advance(delta)

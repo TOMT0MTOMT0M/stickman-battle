@@ -298,6 +298,13 @@ func _run_two_games() -> void:
 		if main._sim.online_status() == "failed" and other.online_status() == "failed":
 			break
 		OS.delay_msec(1)
+	# Refus à la synchronisation (spec 003, critère 59) : l'arène ouverte se ferme, le texte du pont
+	# est seul à l'écran, tel quel, et ne s'en va pas.
+	await _frame(main)
+	_check(main._sim.online_refused(), "the bridge says the game was refused")
+	_check(main._error_label.visible and main._error_label.text == main._sim.failure_message(),
+			"the refusal screen shows the bridge's text as is: %s" % main._error_label.text)
+	_check(not main._hud.visible and not main._crashed, "a refusal screen, not a game nor a crash")
 	for entry in [[main._sim, "J2 joue au bac à sable, vous jouez à Last Stand."],
 			[other, "J1 joue à Last Stand, vous jouez au bac à sable."]]:
 		var sim: SimDisplay = entry[0]
