@@ -929,7 +929,7 @@ fn bots_only_strike_plainly_and_wait_30_steps() {
             let mut pressed_at = [0; MAX_PLAYERS];
             let mut busy_at = [0; MAX_PLAYERS];
             // Even seeds: bots only. Odd ones: one slot in two is drawn.
-            let is_bot = |slot: usize| seed % 2 == 0 || slot % 2 == 0;
+            let is_bot = |slot: usize| seed % 2 == 0 || slot.is_multiple_of(2);
             while game.step() < 4200 && game.round_view().over_at == 0 {
                 for (slot, input) in last.iter_mut().enumerate() {
                     if is_bot(slot) {
