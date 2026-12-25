@@ -783,3 +783,10 @@ Points que ni la spec 008 ni l'ADR 0020 ne tranchent :
 - **Pont sans affichage** : `keyboard_get_label_from_physical` n'existe pas en `--headless` (une erreur est écrite) : elle n'y est pas appelée, la lettre QWERTY de la position est rendue. Avec une fenêtre sur un clavier AZERTY, la position A rend « Q ».
 - **Langues** : le catalogue reste en français seul (T6) ; l'anglais et l'espagnol demandés par la tâche 25 ne sont pas écrits.
 - **Ligne abîmée** : après un titre de section illisible, les lignes suivantes sont ignorées jusqu'au prochain titre, pour ne pas tomber dans la section précédente.
+
+## 25 décembre 2026 : fin de la navigation des menus (spec 008, critères 6 à 9), choix sans source (H)
+
+- **Quitter le jeu** (H) : écran à part (`quit_game`), textes « QUITTER LE JEU ? » et « Tu veux vraiment partir ? », boutons repris de la confirmation de partie. Sur le titre, le clic droit ne passe donc plus au menu principal : il demande à quitter.
+- **ZQSD** (H) : ajoutés aux actions `ui_*` par position physique ; la barre d'aide garde « Haut/Bas ». Dans un champ de texte, ce sont des lettres ; un caractère tapé dans un champ atteint avec les flèches ouvre la saisie.
+- **Survol** (H) : il sélectionne aussi les champs de texte, seulement sur un vrai mouvement de souris, sans bouton tenu.
+- **Curseur** (H) : un mouvement de moins de 2 px par événement ne le fait pas revenir (même seuil que le dernier périphérique).

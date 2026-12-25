@@ -165,7 +165,7 @@ func _gamepad_only_journey() -> void:
 	await _pad(JOY_BUTTON_B)
 	_check(stack.ids() == [&"title"], "B goes back to the title")
 	await _pad(JOY_BUTTON_B)
-	_check(stack.ids() == [&"title"], "B on the title does nothing")
+	_check(stack.ids() == [&"title", &"quit_game"], "B on the title asks to quit")
 	await _close(menu)
 
 
