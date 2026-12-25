@@ -463,6 +463,11 @@ func _show_refusal(text: String) -> void:
 	_hud.visible = false
 	_error_label.text = text
 	_error_label.visible = true
+	# La musique de combat déjà lancée (refus à la synchronisation) cède à celle des menus (P).
+	# Au lancement, aucune piste n'est demandée : rien ne change.
+	var music := _music()
+	if music != null and music.current != &"":
+		music.play_track(&"menu")
 	queue_redraw()
 	printerr(text)
 

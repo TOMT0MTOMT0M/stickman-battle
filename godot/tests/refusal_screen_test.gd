@@ -36,11 +36,11 @@ func _run() -> void:
 	var label: Label = main._error_label
 	_check(label.visible and label.text.begins_with(PREFIX), "the refusal is shown: %s" % label.text)
 	_check(not main._hud.visible, "no HUD")
+	_check(main._drawn_pose.is_empty(), "no stickman was drawn: %s" % [main._drawn_pose])
 	_check(sim.step_count() == 0 and sim.failure_message() == "",
 			"the simulation never ran, so no panic (step %d)" % sim.step_count())
 	var music := root.get_node_or_null(^"Musique")
-	_check(music == null or not music.find_children("*", "AudioStreamPlayer", true, false).any(
-			func(p): return p.playing), "no combat music")
+	_check(music != null and music.starts_by_track[&"combat"] == 0, "no combat music")
 
 	var text := label.text
 	var epoch := sim.view_epoch()

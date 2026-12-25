@@ -26,12 +26,16 @@ func _run() -> void:
 	var main: Node = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame
+	main.set_process(false)
 	var sim: SimDisplay = main._sim
 	var epoch := sim.view_epoch()
 	var peers := ["abc", "42"]
 	if not SimDisplay.steam_build():
 		peers = ["", "76561197960265729", "abc"]
 	for peer: String in peers:
+		# Each case starts from a screen with no refusal.
+		main._refused = false
+		main._hud.visible = true
 		main._error_label.visible = false
 		var args := PackedStringArray(["--duel=steam"])
 		if not peer.is_empty():
@@ -41,7 +45,7 @@ func _run() -> void:
 		_check(not expected["ok"], "%s: the bridge refuses" % peer)
 		var started: bool = main._start_duel_from_arguments(args)
 		var steps := sim.step_count()
-		await process_frame
+		main._process(1.0 / 60.0)
 		await process_frame
 		_check(not started, "%s: no duel is started" % peer)
 		_check(sim.online_status() == "offline" and sim.view_epoch() == epoch, "%s: offline" % peer)

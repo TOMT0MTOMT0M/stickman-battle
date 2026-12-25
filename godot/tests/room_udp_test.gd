@@ -114,7 +114,6 @@ func _run_arguments() -> void:
 	var peers := ",".join(addrs)
 	var main := await _new_main()
 	var sim: SimDisplay = main._sim
-	var steps := sim.step_count()
 	var epoch := sim.view_epoch()
 	var bad := [
 		["no argument at all", ["--room=udp"]],
@@ -132,14 +131,18 @@ func _run_arguments() -> void:
 		["steam without the feature or with a bad list", ["--room=steam", "--ids=1,2,3"]],
 	]
 	for case in bad:
+		# Each case starts from a screen with no refusal.
+		main._refused = false
+		main._hud.visible = true
 		main._error_label.visible = false
 		main._start_room_from_arguments(PackedStringArray(case[1]))
 		_check(sim.online_status() == "offline" and sim.view_epoch() == epoch, "%s: no group is started" % case[0])
 		_check(main._error_label.visible and main._error_label.text.begins_with("Partie en ligne refusée : "),
 				"%s: a message is shown: %s" % [case[0], main._error_label.text])
 		_check(not main._hud.visible, "%s: nothing of the game is shown" % case[0])
+		var steps := sim.step_count()
 		await _frame(main)
-	_check(sim.step_count() == steps, "the simulation does not run after a refusal")
+		_check(sim.step_count() == steps, "%s: the simulation does not run" % case[0])
 	var plain := await _new_main()
 	plain._start_room_from_arguments(PackedStringArray(["--box"]))
 	_check(plain._sim.online_status() == "offline" and not plain._error_label.visible

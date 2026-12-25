@@ -72,12 +72,15 @@ func _sync_panic() -> void:
 		OS.delay_msec(2)
 	_check(sim.online_status() == "synchronizing" and not main._refused and main._hud.visible
 			and "Synchronisation" in sim.online_hud()["banner"], "an unanswered duel keeps waiting")
+	var music := root.get_node(^"Musique")
+	_check(music.current == &"combat", "combat music while synchronizing: %s" % music.current)
 	sim.debug_provoke_panic()
 	main._process(STEP)
 	await process_frame
 	_check(sim.online_refused() and main._refused and not main._crashed, "a panic while synchronizing is a refusal")
 	_check(main._error_label.visible and main._error_label.text == sim.failure_message()
 			and not main._hud.visible, "only the bridge's text: %s" % main._error_label.text)
+	_check(music.current == &"menu", "without the menu, the menu track after a refusal: %s" % music.current)
 	main.queue_free()
 	await process_frame
 
@@ -94,6 +97,8 @@ func _refusal_by_menu() -> void:
 	_check(result["ok"] and other.start_room_udp("1", addrs[1], peers, "sandbox")["ok"], "both hosts launch")
 	menu.start_game(sim, result)
 	var main: Node = menu.game
+	var music := root.get_node(^"Musique")
+	_check(music.current == &"combat", "combat music at the launch: %s" % music.current)
 	# Le relevé s'écrit à l'arrêt : dans un dossier à ce test.
 	var dir := ProjectSettings.globalize_path("user://refusal_sync_%d" % OS.get_process_id())
 	sim.configure_report(dir, "")
@@ -110,6 +115,7 @@ func _refusal_by_menu() -> void:
 	_check(main._error_label.visible and main._error_label.text == sim.failure_message()
 			and not main._error_label.text.begins_with(CRASH_PREFIX),
 			"the bridge's text as is: %s" % main._error_label.text)
+	_check(music.current == &"menu", "by the menu, the menu track after a refusal: %s" % music.current)
 	_check(menu.stack().ids() == [&"game_over"], "the way back to the menu is offered: %s" % [menu.stack().ids()])
 	if menu.stack().ids() == [&"game_over"]:
 		var back: Button = menu.stack().top().get_node("Card/Box/Back")
@@ -117,11 +123,29 @@ func _refusal_by_menu() -> void:
 		back.pressed.emit()
 		await process_frame
 		_check(menu.game == null and menu.stack().ids() == [&"title"], "back at the title screen")
+		await _local_game_after_refusal(menu)
 	root.remove_child(menu)
 	menu.free()
 	for name in (DirAccess.get_files_at(dir) if DirAccess.dir_exists_absolute(dir) else PackedStringArray()):
 		DirAccess.remove_absolute(dir + "/" + name)
 	DirAccess.remove_absolute(dir)
+
+
+## After a refusal, a new local game through the menu runs, with its HUD.
+func _local_game_after_refusal(menu: Node) -> void:
+	menu.push(&"launch")
+	await process_frame
+	menu.stack().top().get_node("List/Sandbox").pressed.emit()
+	menu.finish_transitions()
+	for i in 10:
+		await process_frame
+		OS.delay_msec(20)
+	_check(menu.game != null and menu.stack().is_empty(), "a local game starts after a refusal")
+	if menu.game == null:
+		return
+	_check(menu.sim.step_count() > 0, "it steps (%d)" % menu.sim.step_count())
+	_check(menu.game._hud.visible and not menu.game._refused and not menu.game._error_label.visible,
+			"with its HUD and no refusal screen")
 
 
 func _error_in_game() -> void:
