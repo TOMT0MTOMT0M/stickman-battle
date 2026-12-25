@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Relit un changement contre la spec dont il est issu, en lecture seule. Utiliser après chaque tâche, avant d'ouvrir la PR.
+description: Relit un changement contre la spec dont il est issu, en lecture seule. Utiliser après chaque tâche, avant de rendre le lot.
 tools: Read, Grep, Glob
 model: opus
 ---

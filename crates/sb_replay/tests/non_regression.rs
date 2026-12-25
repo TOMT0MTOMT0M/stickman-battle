@@ -30,7 +30,13 @@ use sb_replay::{
 };
 use sb_sim::{Horizontal, MiniGame, StepInput};
 
-const FROZEN: [&str; 4] = ["arena.sbr", "track.sbr", "sabre.sbr", "last_stand.sbr"];
+const FROZEN: [&str; 5] = [
+    "arena.sbr",
+    "track.sbr",
+    "sabre.sbr",
+    "last_stand.sbr",
+    "parkour-test.sbr",
+];
 
 /// Single-input changes per replay (criterion 14, H).
 const SINGLE_CHANGES: usize = 200;
@@ -210,6 +216,12 @@ fn frozen_replays_give_the_same_end_by_playback_ghost_and_verification() {
             assert!(
                 places.iter().copied().eq(1..=8),
                 "the frozen round of Last Stand has a ranking: {places:?}"
+            );
+        } else if file == "parkour-test.sbr" {
+            assert_eq!(
+                ranking,
+                [1],
+                "the frozen run of the Parkour reaches the finish"
             );
         } else {
             assert!(ranking.is_empty(), "{file}: the sandbox never ends");

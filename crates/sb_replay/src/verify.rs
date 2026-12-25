@@ -57,7 +57,7 @@ pub fn verify_replay_with<G: MiniGame>(
 /// Plays every step of a ghost just created (at step 0), comparing every checkpoint, then reads
 /// the checksum and the ranking under the guard. A panic while reading them is reported at the
 /// last step, whose state is read.
-fn play_to_end<G: MiniGame>(mut ghost: Ghost<G>) -> Result<(VerifiedRun, G), Refusal> {
+pub(crate) fn play_to_end<G: MiniGame>(mut ghost: Ghost<G>) -> Result<(VerifiedRun, G), Refusal> {
     let header = *ghost.replay().header();
     let steps = ghost.total_steps();
     match ghost.advance_to(steps) {

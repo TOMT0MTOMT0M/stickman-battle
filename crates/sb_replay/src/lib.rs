@@ -21,6 +21,9 @@
 //!
 //! Spec 006, tâche 16 (ADR 0015, point 10) : Last Stand est le jeu 2, de 2 à 8 joueurs
 //! ([`GameSetup::player_range`]).
+//!
+//! Spec 007, tâche 12 (ADR 0023, point 8) : le Parkour est le jeu 3, à un joueur, et son temps
+//! vérifié ([`verify_record`], [`VerifiedRecord`], [`RecordRefusal`]).
 
 mod check;
 mod error;
@@ -29,6 +32,7 @@ mod format;
 mod game;
 mod ghost;
 mod playback;
+mod record;
 mod recorder;
 mod refusal;
 mod text;
@@ -43,13 +47,14 @@ pub use format::{
     ReplayInfo, checkpoint_steps,
 };
 pub use game::{
-    Game, GameSetup, LAST_STAND_GAME_ID, SABRE_GAME_ID, SANDBOX_GAME_ID, arena_from_number,
-    arena_number,
+    Game, GameSetup, LAST_STAND_GAME_ID, PARKOUR_GAME_ID, SABRE_GAME_ID, SANDBOX_GAME_ID,
+    arena_from_number, arena_number,
 };
 pub use ghost::{Ghost, GhostStatus};
 pub use playback::{
     Advance, Divergence, MAX_PLAYBACK_STEPS, Playback, Verdict, play_back, play_back_with,
 };
+pub use record::{RecordRefusal, VerifiedRecord, verify_record};
 pub use recorder::Recorder;
 pub use refusal::{Limits, Refusal};
 pub use text::{REFERENCE_TEXT_INTERVAL, TextError, TextReplay, shifted_reference_inputs};

@@ -1,6 +1,6 @@
 ---
 name: juge
-description: Juge indépendant de ce qui se voit ou s'entend dans Stickman Battle (captures du jeu, poses et animations, menus, lisibilité à 8 joueurs, niveaux sonores) contre la spec et le guide de style. Utiliser une fois par gros lot visible, avant la PR. Pas pour une règle de jeu ni pour du code - c'est le reviewer.
+description: Juge indépendant de ce qui se voit ou s'entend dans Stickman Battle (captures du jeu, poses et animations, menus, lisibilité à 8 joueurs, niveaux sonores) contre la spec et le guide de style. Utiliser une fois par gros lot visible, avant de rendre le lot. Pas pour une règle de jeu ni pour du code - c'est le reviewer.
 tools: Read, Grep, Glob
 model: sonnet
 ---

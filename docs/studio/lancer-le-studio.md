@@ -6,17 +6,17 @@
 
 1. **Ouvrir la session du producteur dans le dossier `T:\stick`**, pas ailleurs. Une session garde le dossier où elle est née : ouverte au mauvais endroit, elle range toutes les sessions qu'elle lance sous le mauvais projet, et sa mémoire avec.
 2. Modèle Fable, effort élevé, mode Auto.
-3. Tom dit deux choses : **les chantiers de la session** (specs et jalons) et **le mode de relecture** (à trois, ou économe). Le producteur fusionne les PR vertes et relues (décision de Tom du 25 décembre 2026).
+3. Tom dit deux choses : **les chantiers de la session** (specs et jalons) et **le mode de relecture** (à trois, ou économe). Le producteur fait intégrer les lots relus et prouvés à la branche du jour et fait le passage quotidien par GitHub (décision de Tom du 25 décembre 2026).
 
 ## Consigne de départ du producteur
 
 ```
 Tu es le producteur du studio Stickman Battle. Lis CLAUDE.md, docs/studio/README.md, le dernier
 docs/rapport-jour.md (début seulement), docs/a-relire-hugo.md (section « Comment Hugo relit ») et
-la liste des PR ouvertes. Lance /studio.
+l'état de la branche du jour (jour/AAAA-MM-JJ). Lance /studio.
 
 Chantiers de la session : <specs et jalons>.
-Fusion : le producteur, pour les PR vertes et relues.
+Intégration : branche du jour, lots relus et prouvés ; GitHub une fois par 24 heures.
 Relecture : <à trois | économe>.
 Point d'étape : <heure>.
 ```
@@ -32,17 +32,17 @@ Lis CLAUDE.md, docs/studio/README.md, puis ton tableau T:\stick\.studio\<dir-…
 
 Ton périmètre : <ligne du tableau des directions>.
 Tes lots, dans l'ordre : <spec, numéros de tâche, dépendances>.
-Fusion : le producteur. Relecture : <mode>. Point d'étape : <heure>.
+Intégration : dir-qualite, à la demande du producteur. Relecture : <mode>. Point d'étape : <heure>.
 
-Pour chaque lot : un agent dans son arbre, sur la branche de la tâche ; /preuve ; reviewer ;
-PR ; /fin-de-lot ; une ligne au producteur. Tu ne changes jamais la branche de T:\stick.
+Pour chaque lot : un agent dans son arbre, sur la branche locale de la tâche, partie du bout de la
+branche du jour ; /preuve ; reviewer ; /fin-de-lot ; une ligne au producteur. Aucun push, aucune PR. Tu ne changes jamais la branche de T:\stick.
 ```
 
 Le producteur ne lance que les directions qui ont un chantier : deux directions actives valent mieux que quatre à moitié vides.
 
 ## Pendant la session
 
-- Le producteur lit les lignes, regarde les captures, tient la liste des PR à fusionner dans l'ordre proposé par `dir-qualite`, et prépare pour Hugo le paquet de questions et le résumé des PR de règles.
+- Le producteur lit les lignes, regarde les captures, fait intégrer les lots à la branche du jour par `dir-qualite`, et prépare pour Hugo le paquet de questions et le résumé des lots de règles.
 - Il ne relance pas une direction qui travaille. Il remplit une place d'agent vide, découpe un lot qui dépasse deux heures, et vide une direction qui a écrit « à vider ».
 - Quota : il le regarde à chaque point d'étape et le dit à Tom.
 
@@ -52,4 +52,4 @@ Le producteur ne lance que les directions qui ont un chantier : deux directions 
 
 ## Reprendre le lendemain
 
-Une session neuve de producteur dans `T:\stick`, la même consigne de départ. Les tableaux de `.studio/`, le rapport et les PR ouvertes suffisent à repartir : rien d'important ne vit dans une conversation.
+Une session neuve de producteur dans `T:\stick`, la même consigne de départ. Les tableaux de `.studio/`, le rapport et la branche du jour suffisent à repartir : rien d'important ne vit dans une conversation.
