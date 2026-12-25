@@ -149,3 +149,5 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 145 | 25 décembre 2026 | docs | Marche à suivre pour jouer à la version actuelle, dont seul sur un PC et Last Stand en ligne. Aucun code, aucune règle de jeu changée. |
 | 146 | 25 décembre 2026 | docs (spec 008) | Découpage de la navigation à finir (tâche 37) et des transitions (tâche 38). Cinq questions pour Hugo : durée totale du fondu, sens du glissement, retour d'un jeu vers le menu, ZQSD ou touches remappées dans les menus, curseur caché aussi en partie. |
 | 147 | 25 décembre 2026 | menus (navigation) | Spec 008 tâche 37 : on peut quitter depuis l'écran titre (avec confirmation), parcourir les menus au ZQSD, et le curseur se cache au clavier et à la manette. Pas une règle de jeu ; textes provisoires. |
+| 149 | 25 décembre 2026 | docs (méthode) | Dans le studio, le producteur fusionne les PR vertes et relues ; fusionner ne valide ni une spec ni un ADR. Absence de Hugo notée jusqu'au début de janvier 2027. Aucun code, aucune règle de jeu. |
+| 150 | 25 décembre 2026 | docs | Lignes 145 à 147 de cette liste et introduction à jour. Rien à relire. |
