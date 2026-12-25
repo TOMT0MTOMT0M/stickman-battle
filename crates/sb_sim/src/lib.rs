@@ -30,7 +30,10 @@ pub use games::last_stand::{
     CHARGE_STEPS as LAST_STAND_CHARGE_STEPS, ContenderAction, ContenderView, LastStand, LedgeSide,
     PREPARATION_STEPS as LAST_STAND_PREPARATION_STEPS, PlatformView, RoundView, Strike,
 };
-pub use games::parkour::{MAX_RUN_STEPS, Parkour, RunStatus, RunView};
+pub use games::parkour::{
+    COUNTDOWN_STEPS as PARKOUR_COUNTDOWN_STEPS, MAX_RUN_STEPS, Parkour, ParkourSolo,
+    RESTART_STEPS as PARKOUR_RESTART_STEPS, RunStatus, RunView, SoloPhase, SoloTick,
+};
 pub use games::sabre::{FighterAction, FighterView, MatchPhase, MatchView, Sabre, WallsView};
 pub use geom::{Rect, Vec2};
 pub use input::{Button, Direction, Horizontal, StepInput, Vertical};

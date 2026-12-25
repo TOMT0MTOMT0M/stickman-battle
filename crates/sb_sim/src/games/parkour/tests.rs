@@ -26,6 +26,10 @@ const PRESS: Button = Button {
     pressed: true,
     held: true,
 };
+const HOLD: Button = Button {
+    pressed: false,
+    held: true,
+};
 const OFF: Button = Button {
     pressed: false,
     held: false,
@@ -709,5 +713,308 @@ fn only_a_finished_run_is_ranked() {
     ] {
         game.status = status;
         assert_eq!(game.ranking(), ranking, "{status:?}");
+    }
+}
+
+// --- Critère 21 : compte à rebours ---
+
+const NOTHING: SoloTick = SoloTick {
+    played: None,
+    new_attempt: false,
+};
+
+/// `ParkourSolo::player_view` has nothing to interpolate, and shows the run.
+fn assert_frozen(solo: &ParkourSolo) {
+    let view = solo.player_view();
+    assert_eq!(view.prev_pos, view.pos);
+    assert_eq!(view.pos, solo.game().player_view().pos);
+}
+
+/// A session after its countdown, the next call is the "Go".
+fn after_countdown() -> ParkourSolo {
+    let mut solo = ParkourSolo::new(CourseId::Test);
+    for _ in 0..COUNTDOWN_STEPS {
+        solo.tick(&idle(), false);
+    }
+    solo
+}
+
+// 180 appels sans aucun pas, quelles que soient les entrées, Recommencer compris ; le pas 1 est
+// joué au 181e.
+#[test]
+fn the_countdown_plays_nothing_for_180_calls() {
+    assert_eq!(COUNTDOWN_STEPS, 180);
+    for input in [
+        idle(),
+        run_right(),
+        all(PRESS, R, Vertical::Up),
+        all(HOLD, Horizontal::Left, Vertical::Down),
+    ] {
+        let mut solo = ParkourSolo::new(CourseId::Test);
+        assert_eq!(solo.phase(), SoloPhase::Countdown { left: 180 });
+        assert_frozen(&solo);
+        for call in 1..=180 {
+            assert_eq!(solo.tick(&input, call % 2 == 0), NOTHING, "call {call}");
+            assert_eq!(solo.game(), &new_run());
+            assert_frozen(&solo);
+            let phase = if call < 180 {
+                SoloPhase::Countdown { left: 180 - call }
+            } else {
+                SoloPhase::Running
+            };
+            assert_eq!(solo.phase(), phase, "call {call}");
+        }
+        assert_eq!(solo.game().step(), 0);
+        assert!(solo.tick(&input, false).played.is_some());
+        assert_eq!(solo.game().step(), 1);
+    }
+}
+
+// Au « Go », une touche tenue fait partir : la direction fait courir, le saut fait sauter, le dash
+// part ; l'entrée jouée le dit. Au pas suivant, tenu n'est plus que tenu.
+#[test]
+fn a_control_held_at_the_go_starts_at_once() {
+    let cases: [(StepInput, Pose); 3] = [
+        (run_right(), Pose::Run),
+        (
+            StepInput {
+                jump: HOLD,
+                ..idle()
+            },
+            Pose::Jump,
+        ),
+        (
+            StepInput {
+                defense: HOLD,
+                ..idle()
+            },
+            Pose::Dash,
+        ),
+    ];
+    for (input, pose) in cases {
+        let mut solo = after_countdown();
+        let played = solo.tick(&input, false).played.expect("the step of the Go");
+        assert_eq!(played, held_as_pressed(&input));
+        assert_eq!(solo.game().player_view().pose, pose);
+        assert_ne!(solo.player_view().pos, solo.player_view().prev_pos);
+        assert_eq!(solo.tick(&input, false).played, Some(input));
+        assert_eq!(solo.game().step(), 2);
+    }
+    let go = held_as_pressed(&all(HOLD, R, Vertical::Up));
+    assert_eq!(go, all(PRESS, R, Vertical::Up));
+    assert_eq!(held_as_pressed(&idle()), idle());
+}
+
+// Personne ne touche à rien au « Go » : le chrono part quand même.
+#[test]
+fn the_clock_starts_at_the_go_without_any_input() {
+    let mut solo = after_countdown();
+    assert_eq!(solo.tick(&idle(), false).played, Some(idle()));
+    assert_eq!(solo.game().run_view().elapsed_ms, 16);
+    assert_eq!(solo.phase(), SoloPhase::Running);
+}
+
+// --- Critère 24 : mort, relance, Recommencer ---
+
+const RESTART_18: SoloPhase = SoloPhase::Restarting { left: 18 };
+
+/// Holds `input` until the run dies, at the call that has just been made.
+fn die_holding(input: &StepInput) -> ParkourSolo {
+    let mut solo = after_countdown();
+    while solo.phase() == SoloPhase::Running {
+        assert_eq!(solo.tick(input, false).played, Some(*input));
+        assert!(solo.game().step() < 200, "it never dies");
+    }
+    solo
+}
+
+/// The 18 calls after a death or a restart: nothing is played, the old run stays readable.
+fn wait_18_calls(solo: &mut ParkourSolo, input: &StepInput) {
+    assert_eq!(solo.phase(), RESTART_18);
+    let over = solo.game().clone();
+    for call in 1..18 {
+        assert_eq!(solo.tick(input, true), NOTHING);
+        assert_eq!(solo.phase(), SoloPhase::Restarting { left: 18 - call });
+        assert_eq!(solo.game(), &over);
+        assert_frozen(solo);
+    }
+    let last = solo.tick(input, true);
+    assert_eq!((last.played, last.new_attempt), (None, true));
+    assert_eq!(solo.phase(), SoloPhase::Ready);
+    assert_eq!(solo.game(), &new_run());
+    assert_frozen(solo);
+}
+
+// Mort dans la fosse, droite tenue : le pas de la mort s'affiche comme les autres, puis 18
+// appels, puis un jeu neuf. La direction restée tenue le lance au 19e appel (choix provisoire).
+#[test]
+fn a_death_gives_a_new_run_after_18_calls() {
+    let mut solo = die_holding(&run_right());
+    assert_eq!(solo.game().run_view().status, RunStatus::Spiked);
+    let view = solo.player_view();
+    assert_eq!(view, solo.game().player_view());
+    assert_ne!(view.prev_pos, view.pos);
+
+    wait_18_calls(&mut solo, &run_right());
+
+    let mut expected = new_run();
+    expected.advance(&[run_right()]);
+    let tick = solo.tick(&run_right(), false);
+    assert_eq!(tick.played, Some(run_right()));
+    assert!(!tick.new_attempt);
+    assert_eq!(solo.game(), &expected);
+    assert_eq!(solo.phase(), SoloPhase::Running);
+}
+
+// Une entrée sans effet ne lance rien et ne laisse aucune trace ; la première qui déplace est le
+// pas 1. Un bouton seulement tenu ne compte pas comme appuyé : ce n'est pas le « Go ».
+#[test]
+fn a_new_run_starts_with_the_first_input_that_moves() {
+    let mut ready = die_holding(&run_right());
+    wait_18_calls(&mut ready, &idle());
+    let without_effect = [
+        idle(),
+        to(N, Vertical::Down),
+        to(N, Vertical::Up),
+        all(HOLD, N, Vertical::None),
+        StepInput {
+            action: PRESS,
+            parry: PRESS,
+            ..idle()
+        },
+    ];
+    for input in without_effect {
+        for restart in [false, true] {
+            let mut solo = ready.clone();
+            assert_eq!(solo.tick(&input, restart), NOTHING, "{input:?}");
+            assert_eq!(solo, ready);
+        }
+    }
+    let first_moves = [
+        run_right(),
+        to(Horizontal::Left, Vertical::None),
+        StepInput {
+            jump: PRESS,
+            ..idle()
+        },
+        StepInput {
+            defense: PRESS,
+            ..idle()
+        },
+    ];
+    for input in first_moves {
+        // Restart does nothing while waiting, even with an input that starts the run.
+        for restart in [false, true] {
+            let mut solo = ready.clone();
+            solo.tick(&idle(), false);
+            assert_eq!(solo.tick(&input, restart).played, Some(input));
+            assert_eq!(solo.phase(), SoloPhase::Running);
+            let mut expected = new_run();
+            expected.advance(&[input]);
+            assert_eq!(solo.game(), &expected);
+            assert_eq!(solo.game().run_view().elapsed_ms, 16);
+            assert_eq!(solo.player_view(), expected.player_view());
+        }
+    }
+}
+
+// Recommencer pendant l'essai : le pas est joué d'abord, puis tout se passe comme après une mort.
+// Au pas du « Go » aussi : le compte à rebours est fini.
+#[test]
+fn a_restart_is_like_a_death() {
+    for before in [0, 10] {
+        let mut solo = after_countdown();
+        for _ in 0..before {
+            solo.tick(&run_right(), false);
+        }
+        assert_eq!(solo.tick(&run_right(), true).played, Some(run_right()));
+        assert_eq!(solo.game().step(), before + 1);
+        assert_eq!(solo.game().run_view().status, RunStatus::Running);
+        assert_eq!(solo.player_view(), solo.game().player_view());
+        wait_18_calls(&mut solo, &all(PRESS, R, Vertical::None));
+    }
+}
+
+// Les 5 minutes relancent comme une mort (réponse 41).
+#[test]
+fn the_5_minutes_are_like_a_death() {
+    let mut solo = after_countdown();
+    for step in 1..=MAX_RUN_STEPS {
+        assert_eq!(solo.phase(), SoloPhase::Running, "step {step}");
+        solo.tick(&idle(), false);
+    }
+    assert_eq!(solo.game().run_view().status, RunStatus::TimedOut);
+    wait_18_calls(&mut solo, &idle());
+}
+
+// Un essai neuf qui finit dès son premier pas suit la même règle que les autres.
+#[test]
+fn a_new_run_can_die_at_its_first_step() {
+    let mut solo = die_holding(&run_right());
+    wait_18_calls(&mut solo, &idle());
+    // On the edge of the spikes, in the air: the first step falls on them.
+    solo.game.runner.pos = at(880 * PX, 857 * PX);
+    solo.game.runner.on_ground = false;
+    assert_eq!(solo.tick(&idle(), false).played, Some(idle()));
+    assert_eq!(solo.game().run_view().status, RunStatus::Spiked);
+    assert_eq!(solo.phase(), RESTART_18);
+}
+
+// L'arrivée n'est pas encore codée (tâche 11) : l'essai est mis à l'état fini à la main. Le
+// Recommencer de l'appel de l'arrivée est perdu ; ensuite le jeu l'attend, sans rien jouer.
+#[test]
+fn a_finished_run_waits_for_a_restart() {
+    for restart in [false, true] {
+        let mut solo = after_countdown();
+        solo.tick(&run_right(), false);
+        solo.game.status = RunStatus::Finished;
+        solo.game.time_ms = 12_345;
+        solo.tick(&run_right(), restart);
+        assert_eq!(solo.phase(), SoloPhase::Finished);
+
+        let over = solo.game().clone();
+        for _ in 0..30 {
+            assert_eq!(solo.tick(&all(PRESS, R, Vertical::Up), false), NOTHING);
+            assert_eq!(solo.phase(), SoloPhase::Finished);
+            assert_eq!(solo.game(), &over);
+            assert_eq!(solo.game().run_view().elapsed_ms, 12_345);
+            assert_frozen(&solo);
+        }
+        assert_eq!(solo.tick(&idle(), true), NOTHING);
+        wait_18_calls(&mut solo, &idle());
+    }
+}
+
+// Ce que l'enregistreur recevra suffit : un `Parkour` neuf à chaque `new_attempt`, avancé des seules
+// entrées `played`, est l'essai de la séance à chaque appel. Et la même séance se rejoue pareil.
+#[test]
+fn the_played_inputs_replay_every_run() {
+    let session = |seed: u64| {
+        let mut rng = Rng::from_seed(seed);
+        let mut solo = ParkourSolo::new(CourseId::Test);
+        let mut replay = new_run();
+        let mut input = idle();
+        let mut attempts = 0;
+        let mut sums = Vec::new();
+        for _ in 0..3000 {
+            input = draw_input(&mut rng, &input);
+            let tick = solo.tick(&input, rng.below(300) == 0);
+            if tick.new_attempt {
+                replay = new_run();
+                attempts += 1;
+            }
+            if let Some(played) = tick.played {
+                replay.advance(&[played]);
+            } else {
+                assert_frozen(&solo);
+            }
+            assert_eq!(&replay, solo.game());
+            sums.push(replay.checksum());
+        }
+        assert!(attempts > 2, "{attempts} runs");
+        (sums, solo)
+    };
+    for seed in 1..=4 {
+        assert_eq!(session(seed), session(seed), "seed {seed}");
     }
 }

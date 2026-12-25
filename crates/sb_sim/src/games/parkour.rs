@@ -1,7 +1,8 @@
 //! Parkour chrono, « Flow » à l'écran (spec 007, ADR 0023).
 //!
 //! `Parkour` est un seul essai, du premier pas chronométré à l'arrivée, à la mort ou aux 5
-//! minutes : le chrono est le numéro du pas.
+//! minutes : le chrono est le numéro du pas. `ParkourSolo` porte ce qui l'entoure en solo, hors du
+//! replay : compte à rebours, délai de relance, attente du premier mouvement, Recommencer.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -12,7 +13,7 @@ use crate::collision::{Obstacles, detect_surfaces};
 use crate::course::text::MAX_GATES;
 use crate::course::{Course, CourseId, Spikes};
 use crate::geom::Rect;
-use crate::input::StepInput;
+use crate::input::{Button, StepInput};
 use crate::movement::SHEET_TUNING;
 use crate::player::{PlayerState, PlayerView};
 use crate::rng::Rng;
@@ -20,6 +21,10 @@ use crate::sandbox::move_player;
 
 /// Longest run, 5 minutes (answer 41 of Hugo).
 pub const MAX_RUN_STEPS: u32 = 18_000;
+/// Countdown before the first run, 3 s, in calls of `ParkourSolo::tick`.
+pub const COUNTDOWN_STEPS: u16 = 180;
+/// From a death or a restart to the next run, 0.3 s (answer 38 of Hugo), in calls too.
+pub const RESTART_STEPS: u8 = 18;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,6 +216,169 @@ fn clock_ms(step: u32) -> i32 {
 /// a zone brushed in the middle of the step (provisional choice of ADR 0023, point 3).
 fn spikes_hit(body: &Rect, spikes: &[Spikes]) -> bool {
     spikes.iter().any(|spikes| body.overlaps(&spikes.zone))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoloPhase {
+    /// Frozen, `left` calls before the "Go".
+    Countdown {
+        left: u16,
+    },
+    Running,
+    /// The run reached the finish line: it stays there until a restart.
+    Finished,
+    /// The run is over but still readable, `left` calls before the next one.
+    Restarting {
+        left: u8,
+    },
+    /// A new run at step 0, which starts with the first move.
+    Ready,
+}
+
+/// What one call of `ParkourSolo::tick` did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SoloTick {
+    /// The input given to the run, for the recorder: at the "Go" it is not always the one
+    /// received. `None` when no step was played.
+    pub played: Option<StepInput>,
+    /// `game()` is a new run since this call.
+    pub new_attempt: bool,
+}
+
+/// The solo session around the runs. Not a `MiniGame`: no checksum, no rollback, no replay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParkourSolo {
+    game: Parkour,
+    phase: SoloPhase,
+    /// The last call played a step.
+    moving: bool,
+}
+
+impl ParkourSolo {
+    pub fn new(course: CourseId) -> Self {
+        Self {
+            game: new_attempt(course),
+            phase: SoloPhase::Countdown {
+                left: COUNTDOWN_STEPS,
+            },
+            moving: false,
+        }
+    }
+
+    /// One call per step of the clock of the game, 60 per second. `restart`: the restart
+    /// control was pressed; it is not a button of the game, so not part of `StepInput`.
+    pub fn tick(&mut self, input: &StepInput, restart: bool) -> SoloTick {
+        let mut tick = SoloTick {
+            played: None,
+            new_attempt: false,
+        };
+        match self.phase {
+            SoloPhase::Countdown { left } => {
+                self.phase = match left - 1 {
+                    0 => SoloPhase::Running,
+                    left => SoloPhase::Countdown { left },
+                };
+            }
+            SoloPhase::Running => {
+                // Step 0 while running: this step is the "Go".
+                let input = if self.game.step() == 0 {
+                    held_as_pressed(input)
+                } else {
+                    *input
+                };
+                self.game.advance(&[input]);
+                tick.played = Some(input);
+                self.phase = self.phase_after_a_step(restart);
+            }
+            SoloPhase::Finished => {
+                if restart {
+                    self.phase = RESTARTING;
+                }
+            }
+            SoloPhase::Restarting { left } => {
+                self.phase = match left - 1 {
+                    0 => {
+                        self.game = new_attempt(self.game.course);
+                        tick.new_attempt = true;
+                        SoloPhase::Ready
+                    }
+                    left => SoloPhase::Restarting { left },
+                };
+            }
+            SoloPhase::Ready => {
+                let input = ready_input(input);
+                let mut trial = self.game.clone();
+                trial.advance(&[input]);
+                // An input that does not move the runner leaves no trace.
+                if trial.runner.pos != trial.runner.prev_pos {
+                    self.game = trial;
+                    tick.played = Some(input);
+                    self.phase = self.phase_after_a_step(false);
+                }
+            }
+        }
+        self.moving = tick.played.is_some();
+        tick
+    }
+
+    pub fn phase(&self) -> SoloPhase {
+        self.phase
+    }
+
+    pub fn game(&self) -> &Parkour {
+        &self.game
+    }
+
+    /// The view to draw: with `prev_pos` = `pos` when the last call played no step, so that a
+    /// frozen runner does not shake (ADR 0023, point 10).
+    pub fn player_view(&self) -> PlayerView {
+        let mut view = self.game.player_view();
+        if !self.moving {
+            view.prev_pos = view.pos;
+        }
+        view
+    }
+
+    /// A finish wins over a restart asked at the same step.
+    fn phase_after_a_step(&self, restart: bool) -> SoloPhase {
+        match self.game.status {
+            RunStatus::Finished => SoloPhase::Finished,
+            RunStatus::Running if !restart => SoloPhase::Running,
+            _ => RESTARTING,
+        }
+    }
+}
+
+const RESTARTING: SoloPhase = SoloPhase::Restarting {
+    left: RESTART_STEPS,
+};
+
+/// A run of a solo session. No rule draws anything: the seed is always 0.
+fn new_attempt(course: CourseId) -> Parkour {
+    Parkour::new(Parkour::PLAYERS, 0, course)
+}
+
+/// Input of the step of the "Go": a button held counts as pressed (answer 37 of Hugo for the
+/// jump, provisional for the others).
+fn held_as_pressed(input: &StepInput) -> StepInput {
+    let press = |button: Button| Button {
+        pressed: button.pressed || button.held,
+        held: button.held,
+    };
+    StepInput {
+        direction: input.direction,
+        jump: press(input.jump),
+        action: press(input.action),
+        defense: press(input.defense),
+        parry: press(input.parry),
+    }
+}
+
+/// Input that may start a new run. As it is: a direction still held since the death starts it
+/// at once. Provisional choice of the producer, to be confirmed by Hugo (ADR 0023, questions);
+/// the other one asks for the direction to be let go first.
+fn ready_input(input: &StepInput) -> StepInput {
+    *input
 }
 
 #[cfg(test)]
