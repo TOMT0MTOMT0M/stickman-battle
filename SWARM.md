@@ -32,9 +32,11 @@ Pour toute PR qui touche au réseau, au rollback ou aux règles d'un jeu.
 ultracode: relis la PR #<n> avec 3 relecteurs en parallèle, chacun en lecture seule et sur Opus (agent reviewer) :
 - un sur le déterminisme de sb_sim (flottants, collections, horloge, tirage, taille de l'état) ;
 - un sur le rollback et le réseau (sauvegarde et restauration de l'état, délai d'entrée, test de synchronisation) ;
-- un sur la conformité aux fiches du prototype et à l'étude game feel (valeurs, durées en images, fenêtres).
+- un sur la conformité aux fiches du prototype et à l'étude game feel (valeurs, durées en images, fenêtres), sur Sonnet.
 Chacun rend ses points avec fichier et ligne, sans le style. Fais la synthèse et classe par gravité.
 ```
+
+Les relecteurs n'ont ni shell ni git : la consigne leur donne la spec, le diff (`git diff main...`) et le résultat des tests (par `test-runner`). Ils ne lisent que ces fichiers, pas tout le dépôt : c'est ce qui borne leur coût. Une seule manche de relecture ; au tour suivant, seulement les points corrigés.
 
 ## 3. Chasse à une désynchronisation (workflow à hypothèses concurrentes)
 
@@ -69,6 +71,10 @@ ultracode: audite chaque module de crates/sb_sim/src/games/ pour le déterminism
 ```
 ultracode: pour chaque mini-jeu, enregistre 5 secondes en mode Movie Maker de Godot, puis fais vérifier chaque capture par un agent contre docs/guide-de-style.md : couleurs réservées, échelle du stickman, décor qui imite un signal de jeu, lisibilité à 8 joueurs.
 ```
+
+## Consignes aux sous-agents
+
+Les contraintes fixes (worktree, branche, pas de fusion, tests avant de rendre la main, signature des commits) sont dans `CLAUDE.md` et dans `.claude/agents/` : ne pas les répéter. La consigne dit seulement le but, la spec et ses critères, ce qui est propre à la tâche, et le moment où s'arrêter pour signaler un blocage plutôt que le contourner. Une procédure qui revient va dans un skill.
 
 ## Ce qu'on ne fait pas
 

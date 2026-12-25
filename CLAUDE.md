@@ -48,7 +48,9 @@ GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier
 - Les jalons du prototype sont dans docs/gdd/Equipe outils et jalons.pdf. On passe au suivant quand le précédent est « fini ».
 - Toute décision technique durable : un ADR via `/adr`.
 - Délégation : simulation → `sim-dev`, réseau → `net-dev`, Godot → `godot-dev`, relecture → `reviewer`, tests et builds → `test-runner`, décisions → `architecte`.
-- Une tâche n'est finie que si ses tests passent ET que le `reviewer` l'a relue contre sa spec.
+- Une tâche n'est finie que si ses tests passent ET que le `reviewer` l'a relue contre sa spec. Une tâche d'affichage n'est finie qu'après avoir regardé une capture (Movie Maker), dont le chemin figure dans le résumé.
+- Chaque commit se termine par la ligne `Co-Authored-By` donnée par la session, recopiée telle quelle (jamais le nom du modèle réellement utilisé).
+- Ligne de `docs/a-relire-hugo.md` : ajoutée par la session qui fusionne, en un seul commit pour une série de fusions (pas dans chaque PR de tâche : c'est ce qui crée les conflits).
 
 ## Studio (plusieurs chantiers de front)
 
