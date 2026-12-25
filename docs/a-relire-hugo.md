@@ -1,11 +1,11 @@
 # PR fusionnées sans la relecture de Hugo
 
-Hugo n'est pas disponible jusqu'au début de janvier 2027 (date de retour à confirmer par Tom). D'ici là, Tom est le seul relecteur. Cette liste se complète à chaque fusion, une ligne par PR. Les PR 12 à 18 ont été fusionnées pendant la nuit du 17 au 18 décembre, sans relecture humaine.
+Hugo n'est pas disponible jusqu'au début de janvier 2027 (date de retour à confirmer par Tom). D'ici là, Tom est le seul relecteur. Jusqu'au 25 décembre, cette liste s'est complétée à chaque fusion, une ligne par PR. Depuis le 25 décembre au soir, elle a une ligne par lot, et il n'y a qu'une PR par jour : un lot sans PR est nommé par sa branche. Les PR 12 à 18 ont été fusionnées pendant la nuit du 17 au 18 décembre, sans relecture humaine.
 
 **Depuis le 25 décembre 2026, le producteur du studio (une session Claude) valide des specs et des ADR à la place de Tom, sur une délégation de Tom qu'il rapporte, et prend en provisoire certaines réponses qui reviennent à Hugo.** Hugo les confirme ou les corrige à son retour. À voir en premier :
 
 1. **Spec 013 (bot remplaçant)**, « Questions pour Hugo » : six réponses prises à la place de Hugo (n° 2, 3, 4, 8, 10 et 13, option (a) à chaque fois). La n° 10 s'écarte de sa réponse n° 26. Quatre questions restent ouvertes (n° 1, 7, 12 et 14). À savoir aussi : une partie commencée à 2 joueurs s'arrête comme aujourd'hui, sans bot.
-2. **ADR 0023 (parcours chronométré)** : deux réponses prises à sa place. Une direction gardée appuyée pendant la mort fait repartir seul après 0,3 s ; frôler un coin de pique en diagonale ne tue pas. **Un risque d'écart avec ta réponse n° 30** (« toute traversée compte »), écarté par une condition : une arrivée courte (qui ne va pas du haut au bas du parcours) doit être fermée aux deux bouts, sinon le parcours est refusé, avant tout record. Sans cela, on pourrait la franchir en diagonale par-dessus un bout sans être compté. L'autre choix (compter tout le trajet) efface les records s'il vient après eux.
+2. **ADR 0023 (parcours chronométré)** : deux réponses prises à sa place. Une direction gardée appuyée pendant la mort fait repartir seul après 0,3 s ; frôler un coin de pique en diagonale ne tue pas. **Un risque d'écart avec sa réponse n° 30** (« toute traversée compte »), écarté par une condition : une arrivée courte (qui ne va pas du haut au bas du parcours) doit être fermée aux deux bouts, sinon le parcours est refusé, avant tout record. Sans cela, on pourrait la franchir en diagonale par-dessus un bout sans être compté. L'autre choix (compter tout le trajet) efface les records s'il vient après eux.
 3. **ADR 0022 (format des parcours)** : deux réponses prises à sa place, sur le réglage des médailles. Une question ouverte, à trancher avant de dessiner les parcours : la durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ?
 4. **Last Stand : une manche peut ne jamais finir** (spec 006, « Points restés ouverts », n° 11). En mort subite, si les deux derniers ne font rien, rien ne les départage. Trois réponses proposées : la plateforme recommence à rétrécir (recommandé), une durée maximale, ou l'élimination d'un joueur sans aucune entrée. Rien n'est codé.
 
@@ -23,7 +23,7 @@ Décidé par Hugo le 20 décembre 2026 (2e série de réponses, n° 43 et 44, `d
 
 Les PR marquées « règles » changent le comportement du jeu : ce sont celles à relire en premier. Les choix faits sans source sont dans `docs/decisions-nuit.md`, avec leur alternative.
 
-| PR | Fusionnée le | Type | Ce qu'elle change |
+| Lot ou PR | Intégré le | Type | Ce qui change |
 |---|---|---|---|
 | 12 | 18 décembre 2026 | règles | Course, saut, double saut, coyote time, buffer de saut, gravité réduite au sommet (tâche 5). |
 | 13 | 18 décembre 2026 | règles | Dash dans 8 directions, dash-saut, bunnyhop jusqu'à 864 px/s (tâche 6). |
@@ -168,3 +168,20 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 155 | 25 décembre 2026 | docs, **règles** (parcours, ADR) | Spec 007 tâche 7 : ADR 0023 accepté par le producteur à la place de Tom. Départ, mort, arrivée et mesure du temps d'un parcours : deux réponses à confirmer. Corrige l'ADR 0022 : déplacement maximal de 30,7 px par pas, donc des piques d'au moins 4 px. Aucun code. |
 | 157 | 25 décembre 2026 | simulation (outil) | Spec 007 tâche 9 : le jeu sait lire les fichiers de parcours, et un parcours mal écrit ne compile pas. Aucun mini-jeu ne s'en sert encore, aucune règle changée. Rien à jouer. |
 | 158 | 25 décembre 2026 | docs (réseau) | Spec 014 : empêcher un joueur qui triche d'arrêter la partie d'un autre avec un faux paquet. Aucun code, pas une règle de jeu. |
+| 159 | 25 décembre 2026 | réseau (langue de Steam) | Spec 008 tâche 17 : le jeu peut connaître la langue Steam du joueur sans ouvrir Steam. Écart avec la réponse 66 : la langue n'est connue qu'après qu'une partie a ouvert Steam. Pas une règle de jeu. |
+| 160 | 25 décembre 2026 | menus (affichage) | Spec 008 : le décor du menu principal va jusqu'aux bords de la fenêtre, et un champ sélectionné garde son cadre. Pas une règle de jeu. Vu sur captures, pas joué. |
+| 161 | 25 décembre 2026 | sons (Sabre) | Spec 012 : une attaque de Sabre en l'air joue son propre son à la place de celui du coup. Aucune règle changée. À écouter : rien n'a été écouté. |
+| 162 | 25 décembre 2026 | docs | PR 148 à 158 dans cette liste et choix provisoires reportés. Rien à relire. |
+| 163 | 25 décembre 2026 | simulation (contrat de jeu) | Spec 013 tâche 2 : chaque mini-jeu sait dire si un joueur est encore actif et quelles entrées un bot jouerait. Rien ne change pour le joueur, aucune règle changée. |
+| 156 | 25 décembre 2026 | menus (langue) | Spec 008 tâche 17 : le drapeau du menu principal passe les menus en français, anglais ou espagnol, et le choix est gardé. L'annonceur suit. HUD et messages du pont restent en français. Textes anglais et espagnols provisoires, à valider. Vu sur captures, pas joué. |
+| 167 | 25 décembre 2026 | réseau (protection) | Spec 013 tâche 3a : un lecteur de messages réseau qui refuse les paquets abîmés sans planter. Pas encore appelé par le jeu : rien ne change pour le joueur. |
+| 164 | 25 décembre 2026 | **règles** (Parkour, essai) | Spec 007 tâche 10 : un essai de Parkour dans la simulation (piques, mort, départ, relance, 5 minutes au plus) et sa boucle solo. L'arrivée et les points de passage manquent. Rien à jouer. |
+| 166 | 25 décembre 2026 | docs (specs 008, 012 et 013) | Specs mises à jour : langues des menus, son du plongeant, protection contre les faux paquets avancée à la tâche 3b. Aucun code. |
+| 165 | 25 décembre 2026 | menus (affichage) | Spec 008 : voile sur toute la fenêtre par-dessus une partie, page TOUCHES qui cache la partie, carte de fin en haut à gauche, message de changement de touche limité à l'appareil utilisé. Pas une règle de jeu. Vu sur captures, pas joué. |
+| `feat/006-touche-parade-visibles` | 25 décembre 2026 | affichage (Last Stand) | Spec 006 : le joueur touché clignote en blanc un pas, et une parade réussie se voit aussi en mouvement, au mur et au rebord. Aucune règle changée. Vu sur captures, pas joué. |
+| `fix/014-faux-paquets-de-mesure` | 25 décembre 2026 | réseau (anti-triche) | Spec 014 tâche 1 : un faux paquet de mesure d'un tricheur ne doit plus planter ni figer la partie d'un autre. Pas une règle de jeu. |
+| `fix/smoke-dossier-a-part` | 25 décembre 2026 | outillage (tests) | Chaque lancement des tests Godot a son propre dossier. Rien ne change pour le joueur. |
+| `feat/008-langue-detectee` | 25 décembre 2026 | menus (langue) | Spec 008 tâche 17 : sans choix du joueur, le jeu démarre dans la langue de Steam si elle est déjà connue, sinon dans celle du PC, et en anglais pour une autre langue. |
+| `docs/questions-hugo-soir` | 25 décembre 2026 | docs, **règles** (specs 006, 007 et 013) | Question posée à Hugo : comment finit une manche de Last Stand quand personne n'agit. Une arrivée courte non fermée sera refusée (pas encore codé). Spec 013 corrigée avec les résultats de la tâche 1b. |
+| `exp/013-1b-elimine-garde` | 25 décembre 2026 | réseau (essai) | Spec 013 tâche 1b : essai, dans un test seulement, des protections pour un joueur éliminé qui regarde encore. Mesures simulées ; avec des pertes, à refaire sur deux PC. |
+| `docs/013-accuse-4` | 25 décembre 2026 | docs (spec 013, ADR 0021) | La spec et l'ADR disent que la tâche 1b a joué l'accusé répété tous les 4 passages. Aucun code. |
