@@ -19,6 +19,7 @@ use crate::last_stand_display::{self, SettledMark};
 use crate::online_loop::{OnlineLoop, OnlineStatus};
 use crate::recording::Recording;
 use crate::replaying::{self, PlayState, PlaybackSession};
+use crate::smoothing::HitFlash;
 
 /// Refus de tout départ après une panique (ou sans partie) : il faut relancer le jeu.
 const STOPPED: &str = "Rien ne repart : la simulation est arrêtée, relancez le jeu.";
@@ -176,6 +177,9 @@ pub struct Host {
     /// Repères des sons du match (fin de manche, départ), pour la partie affichée.
     pub match_marks: crate::view::MatchMarks,
     round_marks: RoundMarks,
+    /// Flash de touche de chaque joueur, en ligne seulement ; son repère est à part de ceux du
+    /// son.
+    hit_flashes: Vec<HitFlash>,
     /// Change chaque fois que la partie affichée change (nouvelle partie, début ou fin d'une
     /// relecture) : Godot relit alors le cadre et les solides (ADR 0006, section 4).
     epoch: u32,
@@ -219,6 +223,7 @@ impl Host {
         }
         self.failure = None;
         self.sound_marks = vec![SoundMarks::default(); start.players];
+        self.hit_flashes = vec![HitFlash::default(); start.players];
         self.match_marks = crate::view::MatchMarks::default();
         self.round_marks = RoundMarks::default();
         self.epoch = self.epoch.wrapping_add(1);
@@ -262,6 +267,7 @@ impl Host {
         }
         let players = online.game().map_or(0, Shown::player_count);
         self.sound_marks = vec![SoundMarks::default(); players];
+        self.hit_flashes = vec![HitFlash::default(); players];
         self.match_marks = crate::view::MatchMarks::default();
         self.round_marks = RoundMarks::default();
         self.online = Some(online);
@@ -637,6 +643,54 @@ impl Host {
             })
     }
 
+    /// Le joueur `slot` est-il blanc à ce pas affiché (flash de touche) ? Hors ligne et en
+    /// relecture, au seul pas de la touche ; en ligne, quelques pas à partir de sa découverte
+    /// (`HitFlash`). Faux hors des jeux à coups. Ne consomme rien.
+    pub fn player_hit_flash(&self, slot: usize) -> bool {
+        let step = self.game().map_or(0, sb_sim::MiniGame::step);
+        if self.replay.is_none() && self.online.is_some() {
+            return self.hit_flashes.get(slot).is_some_and(|f| f.on(step));
+        }
+        if let Some(last_stand) = self.last_stand() {
+            let contenders: Vec<_> = (0..last_stand.player_count())
+                .map(|i| last_stand.contender_view(i))
+                .collect();
+            return last_stand_display::hit_flash(&contenders, slot, step);
+        }
+        self.sabre().is_some_and(|sabre| {
+            slot < Sabre::PLAYERS
+                && crate::sabre_display::hit_flash(&sabre.fighter_view(slot), step)
+        })
+    }
+
+    /// Après une image en ligne : repère les touches de l'état affiché, y compris celles qu'une
+    /// correction vient de faire découvrir. Une partie finie est figée : plus de flash, sinon un
+    /// joueur resterait blanc.
+    fn watch_hit_flashes(&mut self) {
+        let Some(online) = &self.online else {
+            return;
+        };
+        let over = online.status().is_final();
+        let mut flashes = std::mem::take(&mut self.hit_flashes);
+        let step = self.game().map_or(0, sb_sim::MiniGame::step);
+        if let Some(last_stand) = self.last_stand() {
+            let contenders: Vec<_> = (0..last_stand.player_count())
+                .map(|i| last_stand.contender_view(i))
+                .collect();
+            for (slot, (flash, c)) in flashes.iter_mut().zip(&contenders).enumerate() {
+                let shows = !over
+                    && last_stand_display::is_drawn(c)
+                    && !last_stand_display::knocked_by_parry(&contenders, slot);
+                flash.observe(c.hit_at, shows, step);
+            }
+        } else if let Some(sabre) = self.sabre() {
+            for (slot, flash) in flashes.iter_mut().enumerate().take(Sabre::PLAYERS) {
+                flash.observe(sabre.fighter_view(slot).hit_at, !over, step);
+            }
+        }
+        self.hit_flashes = flashes;
+    }
+
     /// Ce que le joueur `slot` de Last Stand fait entendre à cette image, chaque son une seule
     /// fois par événement. Coup, touche et parade partent à la prédiction, avec la règle de
     /// `signal_due` (ADR 0011) ; l'élimination attend que son pas soit confirmé (8 pas au plus) :
@@ -763,7 +817,9 @@ impl Host {
             return Ok(());
         }
         if let Some(online) = self.online.as_mut() {
-            return online.run_frame(dt, next_input).map(|_| ());
+            online.run_frame(dt, next_input)?;
+            self.watch_hit_flashes();
+            return Ok(());
         }
         let Some(lp) = self.lp.as_mut() else {
             return Err(StepError::Stopped);
@@ -799,6 +855,7 @@ impl Host {
         let session = PlaybackSession::open(&path)?;
         let message = format!("Relecture de {}.", session.file());
         self.sound_marks = vec![SoundMarks::default(); session.players()];
+        self.hit_flashes = vec![HitFlash::default(); session.players()];
         self.match_marks = crate::view::MatchMarks::default();
         self.round_marks = RoundMarks::default();
         self.replay = Some(session);
@@ -1744,3 +1801,6 @@ mod tests {
 
 #[cfg(test)]
 mod last_stand_online_tests;
+
+#[cfg(test)]
+mod hit_flash_tests;
