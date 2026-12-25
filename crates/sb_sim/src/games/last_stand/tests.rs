@@ -1530,6 +1530,7 @@ fn drawn_runs_are_deterministic_at_2_3_5_and_8_players() {
 }
 
 mod active;
+mod bot;
 mod charge;
 mod ledge;
 mod parry;
