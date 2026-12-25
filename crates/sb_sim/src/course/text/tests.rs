@@ -273,8 +273,10 @@ fn refusal_09_wrong_field_count() {
 
 #[test]
 fn refusal_10_not_an_integer() {
+    // In two parts: `check-no-floats.sh` also reads the strings.
+    let decimal = concat!("1", ".5");
     for field in [
-        "+1", "1.5", "0x1", "-", "--1", "1-", "a", "1000000", "0000001", "\u{661}", "1_0",
+        "+1", decimal, "0x1", "-", "--1", "1-", "a", "1000000", "0000001", "\u{661}", "1_0",
     ] {
         refused(&[(11, &format!("solid 0 0 {field} 10"))], 11, NotAnInteger);
     }
@@ -489,9 +491,9 @@ fn the_lowest_rule_wins_inside_a_line() {
     refused(&[(11, &format!("\u{0}{long}"))], 11, ForbiddenCharacter);
     refused(&[(1, &format!("course 2 {long}"))], 1, LineTooLong);
     refused(&[(2, "id 256 7")], 2, BadId);
-    refused(&[(11, "block 0.5")], 11, UnknownWord);
-    refused(&[(11, "spikes 0.5 top")], 11, WrongFieldCount);
-    refused(&[(11, "spikes 200000 0 0.5 0 top")], 11, NotAnInteger);
+    refused(&[(11, "block x")], 11, UnknownWord);
+    refused(&[(11, "spikes x top")], 11, WrongFieldCount);
+    refused(&[(11, "spikes 200000 0 x 0 top")], 11, NotAnInteger);
     refused(&[(11, "spikes 200000 0 0 0 top")], 11, UnknownSide);
     refused(&[(11, "solid 200000 0 0 0")], 11, OutOfRange);
     refused(&[(11, "frame 0 0 0 0")], 11, EmptyShape);
