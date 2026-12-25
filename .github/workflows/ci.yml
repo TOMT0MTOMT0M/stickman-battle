@@ -21,7 +21,48 @@ defaults:
     shell: bash
 
 jobs:
+  # Tells `check` whether there is code to verify. Only a pull request whose changed files are all
+  # under docs/ or end in .md is light; a push always runs everything.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - name: Look for changes outside the documentation
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          code=true
+          if [ "$EVENT_NAME" = pull_request ]; then
+            : "${BASE_SHA:?}" "${HEAD_SHA:?}"
+            list=$(mktemp)
+            # No rename detection: a .rs renamed to .md must still count as a removed .rs.
+            git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" -- > "$list"
+            # An empty list is suspicious: keep code=true.
+            if [ -s "$list" ]; then code=false; fi
+            while IFS= read -r -d '' file; do
+              printf 'changed: %q\n' "$file"
+              case $file in
+                docs/* | *.md) ;;
+                *) code=true ;;
+              esac
+            done < "$list"
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   check:
+    needs: changes
+    # Skipped only on an explicit "false". If `changes` fails, this job still runs (a skipped job
+    # would look like a success) and the workflow stays red because of the failed job.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     strategy:
       fail-fast: false
       matrix:
