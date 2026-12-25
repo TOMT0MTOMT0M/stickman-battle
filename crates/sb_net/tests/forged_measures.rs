@@ -146,6 +146,9 @@ struct Table {
     started: Instant,
     /// Round trips of machine 0, read once per tour.
     pings: Vec<u32>,
+    /// A machine corrected a measure of a peer it had no round trip of yet: GGRS gives none
+    /// during the first second, so the longest round trip cannot say whether it stalled then.
+    corrected_before_a_ping: bool,
 }
 
 impl Table {
@@ -175,6 +178,7 @@ impl Table {
             sums,
             started: Instant::now(),
             pings: Vec::new(),
+            corrected_before_a_ping: false,
         }
     }
 
@@ -189,7 +193,18 @@ impl Table {
     /// One tour, a frame of real time at least.
     fn tour(&mut self, target: u32) {
         let start = Instant::now();
+        // `(slot, peer)` sans ping avant ce tour.
+        let unread: Vec<(usize, usize)> = (0..self.players())
+            .flat_map(|slot| {
+                let peers = self.group.sides[slot].session.counters().peers;
+                let unread = peers.into_iter().filter(|p| p.last_ping_ms.is_none());
+                unread.map(move |peer| (slot, peer.slot))
+            })
+            .collect();
         self.group.tour(target);
+        self.corrected_before_a_ping |= unread
+            .iter()
+            .any(|&(slot, peer)| self.counted(slot, peer).corrected > 0);
         let ping = self.group.sides[0].session.ping_ms();
         self.pings.extend(ping.filter(|&ping| ping > 0));
         std::thread::sleep(FRAME.saturating_sub(start.elapsed()));
@@ -439,8 +454,9 @@ enum Links {
 /// Les mesures de GGRS suivent l'horloge réelle : une machine de CI qui se fige un instant allonge
 /// l'aller-retour, et l'avance avec lui. Une mesure ramenée fait donc échouer le test si l'aller-retour
 /// est resté sous `HONEST_PING_MS`. Au-dessus, l'essai n'est plus celui d'un lien à 150 ms : il ne dit
-/// rien de la borne et il est rejoué, `ATTEMPTS` fois en tout ; ensuite le test échoue, faute d'avoir
-/// pu vérifier. Une somme jetée, elle, ne dépend pas de l'horloge : aucune, à chaque essai.
+/// rien de la borne et il est rejoué. Il l'est aussi si une mesure a été ramenée avant que GGRS donne
+/// un ping (première seconde) : un gel à ce moment ne se voit pas dans l'aller-retour relevé.
+/// `ATTEMPTS` essais en tout ; ensuite le test échoue, faute d'avoir pu vérifier. Une somme jetée, elle, ne dépend pas de l'horloge : aucune, à chaque essai.
 fn an_honest_game(players: usize, links: Links, late: bool) {
     let context = format!("honest, {players} players, {links:?}, late start: {late}");
     for attempt in 1..=ATTEMPTS {
@@ -490,13 +506,14 @@ fn an_honest_game(players: usize, links: Links, late: bool) {
             assert!(largest <= 20, "{context}: advantage of {largest} frames");
             return;
         }
+        let early = table.corrected_before_a_ping;
         assert!(
-            ping > HONEST_PING_MS,
+            ping > HONEST_PING_MS || early,
             "{context}: {corrected} measures corrected, advantage of {largest} frames at {ping} ms"
         );
         println!(
             "forged-measures: {context}: attempt {attempt}, {corrected} measures corrected, the \
-             machine stalled"
+             machine stalled (before the first ping: {early})"
         );
     }
     panic!("{context}: not verified, the machine stalled in {ATTEMPTS} attempts");
