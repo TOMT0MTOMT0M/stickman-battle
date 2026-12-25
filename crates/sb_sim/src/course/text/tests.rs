@@ -135,6 +135,34 @@ fn sorts_solids_and_spikes_but_not_gates() {
 }
 
 #[test]
+fn sorts_by_x0_then_y0_then_x1_then_y1() {
+    // In each pair of neighbours, the next field says the opposite of the one that decides.
+    let sorted = [
+        [200, 50, 210, 60], // x0 before y0
+        [220, 10, 260, 20], // y0 before x1
+        [220, 30, 230, 90], // x1 before y1
+        [220, 30, 240, 40], // y1 alone
+        [220, 30, 240, 50],
+    ];
+    let zones = sorted.map(|[x0, y0, x1, y1]| rect(x0, y0, x1, y1));
+    // From the last to the first, then mixed.
+    for order in [[4, 3, 2, 1, 0], [2, 4, 0, 3, 1]] {
+        let mut text = base_with(&[(7, "#"), (8, "#")]);
+        for [x0, y0, x1, y1] in order.map(|i: usize| sorted[i]) {
+            text.push_str(&format!("\nsolid {x0} {y0} {x1} {y1}"));
+            text.push_str(&format!("\nspikes {x0} {y0} {x1} {y1} up"));
+        }
+        // The floor of the start, the first of all.
+        text.push_str("\nsolid 0 400 1000 416");
+        let course = parse_7(&text).unwrap();
+        assert_eq!(course.solids[0], rect(0, 400, 1000, 416));
+        assert_eq!(course.solids[1..], zones);
+        let spikes: Vec<TextRect> = course.spikes.iter().map(|s| s.zone).collect();
+        assert_eq!(spikes, zones);
+    }
+}
+
+#[test]
 fn the_lines_after_the_header_come_in_any_order() {
     // The lines after the header in the reverse order, and no gate nor spikes.
     let text = [

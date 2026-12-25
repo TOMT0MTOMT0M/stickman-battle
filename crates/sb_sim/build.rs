@@ -32,7 +32,7 @@ fn main() -> ExitCode {
         match read_course(&path, id) {
             Ok(course) => {
                 write_course(&mut constants, &course);
-                writeln!(files, "    ({id}, include_str!({path:?})),").expect("a string");
+                writeln!(files, "    ({file:?}, {id}, include_str!({path:?})),").expect("a string");
             }
             Err(error) => {
                 println!("cargo::error=crates/sb_sim/courses/{file}{error}");
@@ -43,10 +43,10 @@ fn main() -> ExitCode {
     if failed {
         return ExitCode::FAILURE;
     }
-    // The texts, for the tests that compare the constants with `parse`.
+    // Name, number and text of each file, for the tests.
     write!(
         constants,
-        "#[cfg(test)]\nstatic COURSE_FILES: &[(u8, &str)] = &[\n{files}];\n"
+        "#[cfg(test)]\nstatic COURSE_FILES: &[(&str, u8, &str)] = &[\n{files}];\n"
     )
     .expect("a string");
     let out = env::var("OUT_DIR").expect("set by cargo");

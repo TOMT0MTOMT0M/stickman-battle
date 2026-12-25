@@ -66,8 +66,11 @@ impl CourseId {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
     use super::text::{TextGate, TextRect, parse, print};
     use super::*;
+    use alloc::string::String;
     use alloc::vec::Vec;
 
     /// Print of each course of the repository. The value of the test course was calculated
@@ -76,7 +79,7 @@ mod tests {
 
     /// The courses of the list of `build.rs`, with the text of their file.
     fn courses() -> impl Iterator<Item = (CourseId, &'static str)> {
-        COURSE_FILES.iter().map(|&(id, text)| {
+        COURSE_FILES.iter().map(|&(_, id, text)| {
             let course = CourseId::from_number(id).expect("every listed course has its variant");
             (course, text)
         })
@@ -111,9 +114,30 @@ mod tests {
         for &n in &known {
             assert_eq!(CourseId::from_number(n).map(|id| id as u8), Some(n));
         }
-        let mut listed: Vec<u8> = COURSE_FILES.iter().map(|&(id, _)| id).collect();
+        let mut listed: Vec<u8> = COURSE_FILES.iter().map(|&(_, id, _)| id).collect();
         listed.sort_unstable();
         assert_eq!(known, listed);
+    }
+
+    // The build script only reads its list: a file without its line there would be ignored.
+    #[test]
+    fn every_file_of_the_folder_is_in_the_list() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/courses");
+        let mut found: Vec<String> = std::fs::read_dir(folder)
+            .expect("the folder of the courses")
+            .map(|entry| {
+                entry
+                    .expect("a file")
+                    .file_name()
+                    .into_string()
+                    .expect("UTF-8")
+            })
+            .filter(|name| name.ends_with(".txt"))
+            .collect();
+        found.sort_unstable();
+        let mut listed: Vec<&str> = COURSE_FILES.iter().map(|&(file, _, _)| file).collect();
+        listed.sort_unstable();
+        assert_eq!(found, listed, "add the file to COURSES, in build.rs");
     }
 
     #[test]
