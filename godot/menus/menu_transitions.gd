@@ -23,7 +23,7 @@ const FADE_US := FADE_STEPS * 1_000_000 / STEPS_PER_SECOND
 
 ## Provisional choices, to be confirmed by Hugo (docs/decisions-jour.md, 25/12):
 ## how far from its place a screen starts, in px of the 1920 x 1080 zone,
-const SLIDE_DISTANCE := 480.0
+const SLIDE_DISTANCE := 96.0
 ## the side it comes from when it opens (+1: right) and when the player goes back to it (-1: left).
 const SIDE_OPEN := 1.0
 const SIDE_BACK := -1.0

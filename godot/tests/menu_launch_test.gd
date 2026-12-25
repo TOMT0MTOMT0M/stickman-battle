@@ -343,8 +343,22 @@ func _group_udp() -> void:
 	for i in 3:
 		await process_frame
 	screen.get_node("Form/Launch").pressed.emit()
-	menu.finish_transitions()
-	await process_frame
+	# Online, the fade runs to its end (not forced): the session waits its 0.3 s unstepped while
+	# the two other hosts already send to it.
+	_check(menu.is_entering_game() and menu.game == null, "the group starts behind a fade")
+	var hosts: Array[SimDisplay] = []
+	for slot in [1, 2]:
+		var other := SimDisplay.new()
+		var result := other.start_room_udp(str(slot), addrs[slot], peers)
+		_check(result["ok"], "host %d joins: %s" % [slot, result["message"]])
+		hosts.append(other)
+	var waited := 0
+	while waited < MAX_FRAMES and menu.game == null:
+		waited += 1
+		OS.delay_msec(2)
+		for host in hosts:
+			host.update(STEP, null)
+		await process_frame
 	_check(menu.game != null and menu.stack().is_empty(), "the corrected try starts the group")
 	if menu.game == null:
 		await _close(menu)
@@ -353,12 +367,7 @@ func _group_udp() -> void:
 	var sim: SimDisplay = menu.sim
 	_check(sim.online_status() == "synchronizing" and sim.online_local_slot() == 0
 			and sim.player_count() == PLAYERS, "the group waits for its peers in slot 0")
-	var hosts: Array[SimDisplay] = [sim]
-	for slot in [1, 2]:
-		var other := SimDisplay.new()
-		var result := other.start_room_udp(str(slot), addrs[slot], peers)
-		_check(result["ok"], "host %d joins: %s" % [slot, result["message"]])
-		hosts.append(other)
+	hosts.push_front(sim)
 	var frame := 0
 	var running := false
 	while frame < MAX_FRAMES and not running:

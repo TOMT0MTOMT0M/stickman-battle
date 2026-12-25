@@ -88,6 +88,7 @@ func _capture_screen(id: StringName) -> bool:
 	add_child(root)  # opens MenuScreens.ROOT
 	if id != MenuScreens.ROOT:
 		root.push(id)
+		root.finish_transitions()  # no picture in the middle of the slide
 	var screen: Control = root.stack().top()
 	if screen == null or screen.screen_id != id:
 		printerr("capture_menus: could not open screen %s" % id)
