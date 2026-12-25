@@ -72,6 +72,10 @@ var _solids: Array[Rect2] = []
 var _drawn_pose: Array[int] = []
 ## Vrai après une panique de la simulation : plus rien n'avance, plus rien ne repart.
 var _crashed := false
+## Vrai après le refus d'une partie en ligne (`_show_refusal`) : il ne reste que le message.
+var _refused := false
+## Calque de tout l'affichage de partie (HUD, textes, identifiant Steam).
+var _hud: CanvasLayer
 ## Nombre de sons de refus de dash lancés (lu par les tests).
 var _refusal_sounds_played := 0
 var _sound_player := AudioStreamPlayer.new()
@@ -228,6 +232,7 @@ func _ready() -> void:
 	_route_players()
 	add_child(_sounds)
 	var hud := CanvasLayer.new()
+	_hud = hud
 	hud.layer = 15
 	add_child(hud)
 	_speed_label.position = Vector2(32, 24)
@@ -292,12 +297,14 @@ func _ready() -> void:
 		if "--track" in OS.get_cmdline_user_args():
 			_start_game(1)
 		_start_duel_from_arguments(OS.get_cmdline_user_args())
-		_start_room_from_arguments(OS.get_cmdline_user_args())
+		# Un duel refusé n'ouvre rien d'autre derrière son écran.
+		if not _refused:
+			_start_room_from_arguments(OS.get_cmdline_user_args())
 	_choose_anim_kit_from_arguments(OS.get_cmdline_user_args())
 	_configure_report_from_arguments(OS.get_cmdline_user_args())
 	# Lancée sans le menu : la musique de combat démarre ici. Lancée par le menu, c'est le menu qui
 	# la demande (MenuRoot.start_game).
-	if not _adopted:
+	if not _adopted and not _refused:
 		var music := _music()
 		if music != null:
 			music.play_track(&"combat")
@@ -332,7 +339,7 @@ func _on_setting_changed(key: StringName) -> void:
 ## --peer=<ip:port>` sur un PC, ou `--duel=steam --peer=<identifiant Steam 64 bits de l'autre>`
 ## entre deux PC (`--duel=steam` seul donne l'identifiant Steam du joueur). Ce script ne fait que
 ## lire les arguments et les passer au pont, qui vérifie tout et décide. Sans `--duel`, rien ne
-## change. Un refus laisse le jeu local, avec son message à l'écran et dans la sortie. Rend vrai
+## change. Un refus ne laisse que son message, à l'écran et dans la sortie. Rend vrai
 ## si le duel est lancé.
 func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 	var mode := _argument(args, "duel")
@@ -384,7 +391,7 @@ func _start_steam_duel(peer: String) -> bool:
 ## emplacements, la même liste sur chaque instance), ou `--room=steam --ids=<id>,<id>,...` /
 ## `--ids-file=<fichier>` entre plusieurs PC (`--room=steam` seul donne l'identifiant Steam du
 ## joueur). `--room-game=sandbox` joue au bac à sable à la place (essais et mesures). Comme pour le duel : ce script lit les arguments et les passe au pont, qui vérifie
-## tout et décide ; un refus laisse le jeu local. Rend vrai si la partie est lancée.
+## tout et décide ; un refus ne laisse que son message. Rend vrai si la partie est lancée.
 func _start_room_from_arguments(args: PackedStringArray) -> bool:
 	var mode := _argument(args, "room")
 	if mode.is_empty():
@@ -445,14 +452,26 @@ func _show_adopted_launch() -> void:
 
 
 func _room_refused(message: String) -> void:
-	var text := "Partie en ligne refusée, jeu local : %s" % message
-	_show_notice(text)
-	printerr(text)
+	_show_refusal("Partie en ligne refusée : %s" % message)
 
 
 func _duel_refused(message: String) -> void:
-	var text := "Duel refusé, jeu local : %s" % message
-	_show_notice(text)
+	_show_refusal("Duel refusé : %s" % message)
+
+
+## Écran de refus (spec 003, critère 59) : le message seul, qui reste. La partie ne se dessine
+## plus, n'avance plus et les touches de développement sont ignorées. `text` est affiché tel quel.
+func _show_refusal(text: String) -> void:
+	_refused = true
+	_hud.visible = false
+	_error_label.text = text
+	_error_label.visible = true
+	# La musique de combat déjà lancée (refus à la synchronisation) cède à celle des menus (P).
+	# Au lancement, aucune piste n'est demandée : rien ne change.
+	var music := _music()
+	if music != null and music.current != &"":
+		music.play_track(&"menu")
+	queue_redraw()
 	printerr(text)
 
 
@@ -577,6 +596,8 @@ func _process(delta: float) -> void:
 	if _quit_after_reached():
 		get_tree().quit()
 		return
+	if _refused:
+		return
 	_update_stats()
 	if _notice_label.visible and Time.get_ticks_msec() >= _notice_until_ms:
 		_notice_label.visible = false
@@ -584,7 +605,13 @@ func _process(delta: float) -> void:
 		_kit_label.visible = false
 	if _crashed:
 		return
-	if not _sim.update(delta, _reader):
+	var running := _sim.update(delta, _reader)
+	# Refus à la synchronisation (critère 59) : l'arène ouverte se ferme, le texte du pont est
+	# affiché tel quel. Ce n'est pas l'écran d'erreur d'une partie commencée.
+	if _sim.online_refused():
+		_show_refusal(_sim.failure_message())
+		return
+	if not running:
 		_stop_on_crash()
 		return
 	_sounds.advance(delta)
@@ -711,7 +738,7 @@ func _update_camera() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not keys_enabled and event is InputEventKey and event.physical_keycode != KEY_F11:
+	if (not keys_enabled or _refused) and event is InputEventKey and event.physical_keycode != KEY_F11:
 		return
 	# F1 lu directement comme touche : pas d'action d'InputMap (section [input] de la tâche 10).
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -816,6 +843,8 @@ func _show_kit(text: String) -> void:
 
 
 func _draw() -> void:
+	if _refused:
+		return
 	draw_rect(_frame, BACKGROUND)
 	# Last Stand : plateforme et bande annoncée, relues dans la vue à chaque image. Le cadre est
 	# fixe, donc sans repères de défilement.
