@@ -1,6 +1,6 @@
 # 0021 — Le bot remplaçant est une source d'entrées, et GGRS n'apprend pas le départ
 
-- Statut : Accepté. Validé par le producteur à la place de Tom (25/12/2026), à relire par Hugo à son retour. Points (P) à confirmer par Hugo. Règles « à prouver » : tâches 1b et 1c d'abord.
+- Statut : Accepté. Validé par le producteur à la place de Tom (25/12/2026), à relire par Hugo à son retour. Points (P) à confirmer par Hugo. Règles « à prouver » : tâche 1c d'abord.
 - Date : 2026-12-21, complété le 2026-12-25 (point 4, relecture, puis corrections après relecture)
 - Décideurs : Tom (tech lead) ; Hugo pour les règles du bot (spec 013). Le 25/12/2026, le producteur a validé cette décision à la place de Tom, et tranché les trois questions de la spec 013 (n° 1, 4 et 10). Tom lui a délégué cette validation et confirmé la délégation le même jour (relayé par le producteur) ; il n'a pas relu l'ADR lui-même.
 
@@ -21,14 +21,14 @@ Cette décision est venue d'une lecture du code. La tâche 1 de la spec 013 a en
 4. **Un joueur éliminé n'est plus attendu, sans accord** : chaque machine met des entrées vides à sa place, grâce à `is_active`. Tant que sa machine répond, ses accusés de réception restent les vrais ; ils ne sont fabriqués qu'après son départ, ou après 100 entrées sans accusé. Dans ce dernier cas il est **abandonné, donc parti** : il entre dans l'ensemble des partis comme un joueur muet, et personne n'attend plus son rapport. Mais il ne sort du compte des humains que quand son **départ est établi** : son `Leave` est reçu, ou il n'a envoyé aucun message pendant tout le délai de silence. L'abandon seul ne finit donc aucune manche et ne désigne aucun vainqueur. Quatre garde-fous vont avec (spec 013, choix 2, 3 et 6, ajoutés le 25 décembre 2026) :
    - sa machine finit d'elle-même, avec une erreur nommée, avant que la file de GGRS ne déborde chez elle (écart de 112 images, sous la limite de 128) ;
    - un rapport ne porte que des entrées réellement reçues, jamais les entrées vides mises à sa place ;
-   - chaque machine répète son dernier accusé toutes les 4 images, comptées en passages de l'enveloppe, car GGRS ne décode que contre ses 16 dernières images reçues ;
+   - chaque machine répète son dernier accusé tous les 4 passages de l'enveloppe, car GGRS ne décode que contre ses 16 dernières images reçues ;
    - quand un seul lien est coupé dans les deux sens, un éliminé cède toujours à un joueur en jeu. Une exception est acceptée : si le lien tombe avant que l'un ou l'autre ait confirmé l'élimination, le joueur en jeu peut être remplacé. Et quand un seul sens est coupé, c'est celui qu'on n'entend plus qui sort, quel que soit son emplacement.
 
 Le duel garde son comportement (ADR 0010) : l'arrêt après 60 s, sans bot. Ce n'est pas encore le forfait que demande la fiche du duel (p. 6) ; il est hors de cette décision.
 
 ## Vérification (21 décembre 2026)
 
-L'expérience `crates/sb_net/tests/injection_experiment.rs` exécute les points 3 et 4 sur GGRS 0.13.0, à 3, 5 et 8 joueurs, **en mémoire et avec un arbitre fiable joué par le test**. Les survivants ont les mêmes sommes entre eux et que la partie rejouée d'une traite, sans panique ni pas confirmé rejoué. Chaque règle écrite à cette date a un témoin qui échoue sans elle ; les garde-fous ajoutés au point 4 le 25 décembre n'en ont pas encore.
+L'expérience `crates/sb_net/tests/injection_experiment.rs` exécute les points 3 et 4 sur GGRS 0.13.0, à 3, 5 et 8 joueurs, **en mémoire et avec un arbitre fiable joué par le test**. Les survivants ont les mêmes sommes entre eux et que la partie rejouée d'une traite, sans panique ni pas confirmé rejoué. Chaque règle écrite à cette date a un témoin qui échoue sans elle ; les garde-fous ajoutés au point 4 le 25 décembre n'en avaient pas encore. Depuis, la tâche 1b a exécuté la garde de file et l'accusé répété (à 8 passages, sans perte), avec témoins ; les autres non.
 
 **Pas prouvé** : la négociation du point 2 entre machines, `Session`, UDP, Steam, de vraies machines, et le bot de Last Stand. Ces points restent à prouver par les tâches de la spec 013. Détail et limites : spec 013, « Tâche 1 : résultat ».
 
@@ -40,7 +40,7 @@ Lecture seule, rien n'a été lancé.
 
 - La tâche 1 est faite et fusionnée (PR 140, contenue dans la PR 143). La CI lance l'essai sous Windows et Linux, en debug (`cargo test --locked --workspace`) et en release (`cargo test --locked -p sb_net -p sb_replay --release`). Aucun cas de l'essai n'est `#[ignore]` ; en debug, à 8 joueurs, un cas sur trois des séries longues seulement. Elle est verte sur la PR 143 et sur `main`.
 - Les limites de GGRS 0.13.0 sur lesquelles repose le point 4 ont été relues dans son code : 128 entrées sans accusé (`PENDING_OUTPUT_SIZE`), 128 entrées en file (`INPUT_QUEUE_LENGTH`, avec un `assert!` qui panique), 16 images de référence au décodage (`2 * max_prediction`).
-- Les règles manquantes de l'éliminé encore connecté sont écrites (point 4). **Elles viennent de cette lecture et n'ont pas été exécutées.**
+- Les règles manquantes de l'éliminé encore connecté sont écrites (point 4). **Elles viennent de cette lecture et n'avaient pas été exécutées à cette date.** Depuis : la garde de file et l'accusé répété, par la tâche 1b ; pas les autres.
 - Seconde passe, le même jour, après relecture : le départ établi, la coupure à sens unique, la fenêtre de l'élimination, et la tâche 7b de la spec 013 (réception d'`Excluded`). Lu, non exécuté. Les deux PDF de Hugo ont été lus (fiches p. 6 et 7 ; GDD p. 3, 4, 20 et 26).
 
 - Le filtre de `QualityReply` n'est pas dans cette décision : il est sorti de la spec 013, vers la spec 014. `dir-reseau` a montré la panique en duel (leur mesure) ; elle ne dépend pas du bot.
