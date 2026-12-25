@@ -591,45 +591,68 @@ Les tâches 4 et 5 dépendent aussi de 3b (tableau du découpage mis à jour).
 ## Tâche 1b : résultat
 
 - Date : 2026-12-25. Test : `crates/sb_net/tests/injection_experiment.rs`, dernière partie. Aucun code de production touché, aucune version changée. Les règles sont actives dans les nouveaux scénarios seulement (`guarded`) ; ceux de la tâche 1 gardent leurs résultats.
-- **Verdict.** Les règles A et D tiennent avec GGRS 0.13.0, aux seuils de la spec (112 et 8), en mémoire. Chaque témoin échoue comme prévu. **Une précision est nécessaire pour D** : les 8 images se comptent en **passages** (1/60 s), pas en images de la session. Comptées en images de la session, elles ne passent jamais : un éliminé bloqué n'en joue plus.
-- **La garde est essayée seule** : l'essai n'a ni `Excluded` ni `Leave`. La machine s'arrête avec une erreur nommée, et les autres l'abandonnent ensuite à 100, faute de réponse.
+- **Verdict.** En mémoire, avec GGRS 0.13.0 et aux seuils de la spec (112 et 8) : la règle A tient ; **la règle D n'est prouvée que sans perte**. Avec une coupure de 60 tours, 5 tours de retard, 3 de gigue et 20 % de pertes, 8 parties sur 600 abandonnent l'éliminé à tort à 3 joueurs, 0 sur 600 à 5 (« Marge de la règle D », plus bas). Chaque témoin échoue comme prévu.
+- **Une précision est nécessaire pour D** : les 8 images se comptent en **passages**, pas en images de la session. Comptées en images de la session, elles ne passent jamais : un éliminé bloqué n'en joue plus.
+- **La garde est essayée seule** : l'essai n'a ni `Excluded` ni `Leave`. La machine s'arrête avec une erreur nommée ; toutes les autres l'abandonnent à 100 (vérifié) et continuent.
 
-**Montage.** Celui de la tâche 1. L'éliminé est à l'emplacement 1, éliminé au pas 80 ; coupures et pauses commencent au pas 150. L'enveloppe lit les entrées de tous les pairs. L'écart de la règle A se calcule sur la dernière image que GGRS **saura décoder** : le reste ne lui apporte rien. « Rattrape » veut dire : mêmes pas que la référence jusqu'au bout, 4 pas de retard au plus quand les autres finissent, abandonné par personne. Les nombres sont ceux d'un lien sans délai ni perte.
+**Montage.** Celui de la tâche 1. L'éliminé est à l'emplacement 1, éliminé au pas 80 ; coupures et pauses commencent au pas 150. L'enveloppe lit les entrées de tous les pairs. L'écart de la règle A se calcule sur la dernière image que GGRS **saura décoder** : le reste ne lui apporte rien. « Rattrape » veut dire : mêmes pas que la référence jusqu'au bout, 4 pas de retard au plus quand les autres finissent, abandonné par personne. Sauf mention, le lien est sans délai ni perte. Tous les nombres du premier tableau sont affirmés par les tests ; ils ne changent pas quand chaque tour est ralenti assez pour que les relances de GGRS (200 ms) tombent pendant les coupures (à la main, à 3 et 5 joueurs).
 
 | Cas | Joueurs | Résultat |
 | --- | --- | --- |
-| Un joueur en jeu ne sert plus l'éliminé, un sens ou les deux, pour de bon | 3, 5, 8 | La garde l'arrête à 113, 13 ou 14 passages après l'abandon par ce joueur. Les autres ne l'avaient pas abandonné et continuent |
+| Un joueur en jeu ne sert plus l'éliminé, pour de bon : ce sens seul, ou les deux | 3, 5, 8 | La garde refuse un écart de 113 et l'arrête, 13 passages (un sens) ou 14 (les deux) après l'abandon par ce joueur. Les autres ne l'avaient pas encore abandonné |
 | Éliminé figé deux fois 70 pas, à 10 passages d'écart | 3, 5, 8 | La garde l'arrête ; aucune machine n'avait compté 100 |
-| Les mêmes pauses, à 70 passages d'écart | 3, 5, 8 | La garde ne se déclenche pas (écart de 73 au plus), il rattrape |
+| Les mêmes pauses, à 26 puis 27 passages d'écart | 3 | À 26 la garde l'arrête encore ; à 27 il rattrape (écart de 112) |
+| Les mêmes pauses, à 70 passages d'écart | 3, 5, 8 | La garde ne se déclenche pas (écart de 73), il rattrape |
 | Sens éliminé vers machine coupé 30, 45, 60 tours | 3, 5, 8 | Il rattrape ; au plus 35, 51 et 67 entrées sans accusé |
 | Sens machine vers éliminé coupé 30, 45, 60 tours, avec puis sans la règle D | 3, 5, 8 | Il rattrape dans les deux cas ; au plus 33, 48 et 63 entrées sans accusé |
+| Coupure de 60 tours sur un lien à 5 tours de retard, chaque sens | 3 | Il rattrape ; au plus 80 (sens éliminé vers machine) et 78 entrées sans accusé |
 | Les deux règles, retard de 2 tours, gigue de 3, 20 % de pertes, sans coupure | 3, 5 | Tient, aucune des deux ne gêne |
 
-**Témoins.**
+Le nombre d'entrées sans accusé n'est jamais plus petit que la durée de la coupure : elle a mordu, et la machine coupée a continué à jouer.
 
-| Pièce retirée | Échec observé |
-| --- | --- |
-| Garde de file, éliminé qu'un joueur ne sert plus, à 3, 5 et 8 | GGRS panique chez lui (`self.length <= INPUT_QUEUE_LENGTH`), les autres continuent |
-| Garde de file, deux pauses à 10 passages d'écart, à 3 | Même panique |
-| Accusé répété, à 3, 5 et 8 | Il reste figé, la machine coupée l'abandonne à 100, seule ; puis sa garde l'arrête, faute d'`Excluded` |
-| Accusé répété compté en images de la session, à 3 (plus petit cas : 30 tours) | Aucun accusé répété ne part, même échec |
+**Témoins.** Une seule combinaison par nombre de joueurs.
+
+| Pièce retirée | Joué | Échec observé |
+| --- | --- | --- |
+| Garde de file, éliminé plus servi | 3 et 8 : le sens machine vers éliminé seul ; 5 : les deux sens | GGRS panique chez lui (`self.length <= INPUT_QUEUE_LENGTH`), les autres continuent |
+| Garde de file, deux pauses à 10 passages d'écart | 3 | Même panique |
+| Accusé répété, sens éliminé vers machine | 3 : 30 tours ; 5 : 45 tours ; 8 : 60 tours | Il reste figé, la machine coupée l'abandonne à 100, seule ; puis sa garde l'arrête, faute d'`Excluded` |
+| Accusé répété compté en images de la session, même sens | 3 : 30 tours | Aucun accusé répété ne part, même échec |
+
+**Marge de la règle D, avec des pertes.** Mesuré à la main en release, non gardé en test. Sens éliminé vers machine coupé 60 tours, 5 tours de retard, 3 de gigue, 20 % de pertes, 600 graines par ligne. « À tort » : une machine compte 100 entrées sans accusé alors que l'éliminé est là.
+
+| Joueurs | Accusé répété toutes les | Médiane | 99e centile | Maximum | Abandons à tort |
+| --- | --- | --- | --- | --- | --- |
+| 3 | 8 | 81 | 100 | 100 | **8 sur 600** |
+| 3 | 4 | 80 | 91 | 97 | 0 sur 600 |
+| 5 | 8 | 77 | 93 | 96 | 0 sur 600 |
+| 5 | 4 | 76 | 84 | 90 | 0 sur 600 |
+
+Répéter toutes les 4 réduit le risque, sans l'annuler. Le seuil de 8 n'est pas changé ici : à trancher avant la tâche 10b. Aucune partie n'a échoué autrement.
 
 **Appris, pour les tâches 10 et 10b.**
 
-- **`c` relu vaut bien 1 de trop** chez un éliminé en retard : GGRS panique à un écart calculé de 126, pas 127 (deux pauses à 13 passages d'écart ; à 14, écart de 125, il survit). La marge reste de 13 images.
+- **« Passage » reste à définir en production.** L'essai compte les tours du maillage : une horloge commune, qui continue pendant un gel. En production, `online_loop.rs` fait un `poll` par image affichée, plus un par pas (`advance` lit d'abord le réseau) [code] : leur nombre dépend de l'écran. La tâche 10b choisit l'horloge et l'écrit. La répétition se place dans l'enveloppe, pour partir aussi sur un simple `poll`.
+- **`c` se relève juste après `advance_frame`, jamais après `poll`** : `poll` fait monter l'image confirmée, mais GGRS ne vide ses files que dans `advance_frame`. L'écart serait trop petit.
+- `c` relu vaut bien 1 de trop chez un éliminé en retard : GGRS panique à un écart calculé de 126, pas 127 (deux pauses à 13 passages d'écart ; à 14, écart de 125, il survit). La marge de la garde est donc de 13 images. Gardé en test.
+- **La garde lit ce que GGRS saura décoder, donc 10b dépend de 3a.** Après une pause, GGRS ne décode qu'une partie de la rafale (16 images de référence). Avec la dernière image écrite dans le message, la garde arrête l'éliminé un peu plus tôt : jusqu'à 28 passages d'écart entre les pauses au lieu de 26 (à la main). La spec annonçait « moins de 28 ».
+- Pour savoir ce que GGRS décodera, l'enveloppe refait ses filtres : numéro de connexion (`magic`), nombre d'états, image de départ négative, données illisibles. Elle les applique au message **déjà réécrit**, celui que GGRS lira. L'essai vérifie ce miroir par une assertion ; en production, un écart donne une erreur nommée.
 - La règle D n'a pas besoin du décodeur : GGRS accuse dès qu'il décode, donc la dernière image décodée est celle du dernier accusé envoyé. Le message fabriqué porte **notre** numéro de connexion vers ce pair, relevé dans un message envoyé, pas le numéro du pair.
-- La règle A a besoin du décodeur (tâche 3a), pour tous les pairs. Après une pause, GGRS ne décode qu'une partie de la rafale (16 images de référence). Un écart pris sur la dernière image écrite dans le message arrête l'éliminé un peu plus tôt : deux pauses de 70 pas à 28 passages d'écart, au lieu de 26. La spec annonçait « moins de 28 ».
-- **La marge de l'abandon à 100 est mince avec des pertes.** Mesuré à la main en release, à 3 joueurs, 40 graines par cas, non gardé en test : aucun abandon, mais jusqu'à 98 entrées sans accusé pour 60 tours coupés, avec 5 tours de retard, 3 de gigue et 20 % de pertes (95 avec 2 tours de retard). 80 avec 5 tours de retard sans perte.
-- Règles actives dans tous les scénarios de la tâche 1 (à la main, non gardé) : tous ceux qui doivent tenir tiennent. Deux témoins changent : sans rattrapage, la garde arrête l'éliminé avant la panique ; sans le mécanisme, les signalements de tous les pairs sont effacés, et les parties diffèrent au lieu de paniquer.
+- Le gel d'un pair bloque la répétition vers lui, et précède la première image fabriquée à sa place.
+- Règles actives dans tous les scénarios de la tâche 1 (à la main) : tous ceux qui doivent tenir tiennent. Deux témoins changent : sans rattrapage, la garde arrête l'éliminé avant la panique ; sans le mécanisme, les signalements de tous les pairs sont effacés, et les parties diffèrent au lieu de paniquer.
 
 **Non couvert.**
 
 - `Excluded` et `Leave` (tâche 7b), le message au joueur, `Session`, UDP, Steam et de vraies machines. Rien ici ne prouve qu'`Excluded` arrive avant la garde.
+- La garde déclenchée par un message **fabriqué** (combler plus de 112 images) : à tester en 10b.
+- Un `poll` seul, puis `advance`, comme en production : pendant la partie, l'essai ne fait que des `advance`.
+- Le conseil d'attente de GGRS, que l'essai ignore.
 - Les règles B et C, l'abandon qui entre dans `G` (tâches 1c, 4 et 9) : ici l'abandon reste local.
 - Une coupure de plus de 60 tours, plusieurs liens coupés à la fois, deux éliminés, un départ pendant la coupure, Last Stand.
-- Une coupure avec des pertes n'est que mesurée à la main, pas gardée en test.
+- Une coupure avec des pertes : mesurée à la main, pas gardée en test.
+- Linux et la CI : tout a tourné sur une seule machine Windows.
 
-**Durée de l'essai**, sur la machine de Tom : 21,0 s puis 23,7 s en debug, 7,9 s puis 10,5 s en release, pour 42 puis 51 tests. En debug, à 8 joueurs, un cas sur trois des coupures et un sur deux de « ne sert plus ».
+**Durée de l'essai**, sur la machine de Tom : 23 à 24 s en debug et 9 à 10 s en release pour 52 tests, contre 21,0 s et 7,9 s pour les 42 de la tâche 1. Tout est joué en release. En debug, à 8 joueurs, deux séries sont réduites : les coupures (60 tours seulement) et « ne sert plus » (un sens seulement).
 
 ## Risques
 

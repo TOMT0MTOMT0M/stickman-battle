@@ -922,6 +922,7 @@ struct Leaver {
 
 struct Outcome {
     name: String,
+    players: usize,
     /// By leaver, in the order of the scenario: slot, `L`, last frame reported by each survivor.
     takeovers: Vec<(usize, Frame, BTreeMap<usize, Frame>)>,
     wrong: Vec<(usize, Wrong, String)>,
@@ -1771,6 +1772,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
             late: self.late,
             repeated: spectator.map_or(0, |m| m.envelope.borrow().repeated),
             name: self.scenario.name.clone(),
+            players: self.scenario.players,
             takeovers: self
                 .leavers
                 .iter()
@@ -2779,18 +2781,22 @@ impl Outcome {
         self.assert_holds();
         assert!(self.gave_up.is_empty(), "{}: {:?}", self.name, self.gave_up);
         assert!(self.late <= 4, "{}: {} steps late", self.name, self.late);
-        assert!(self.most_unacked < SPECTATOR_LIMIT && self.widest <= QUEUE_LIMIT);
+        assert!(self.most_unacked < SPECTATOR_LIMIT);
     }
 
-    /// The spectator stopped for this reason and the others play on. Returns the machines that
-    /// had given it up before it stopped.
+    /// The spectator stopped for this reason, every other machine gave it up at 100 and plays on.
+    /// Returns those that had given it up before it stopped.
+    ///
+    /// That no wider message reached GGRS is true by construction once the guard is on. What
+    /// shows that the limit is low enough is
+    /// `the_queue_overflows_one_frame_before_the_distance_says`.
     fn assert_stopped(&self, reason: Wrong) -> Vec<usize> {
         let mut expected = [Wrong::Stuck, reason];
         expected.sort_unstable();
         self.assert_only(1, &expected);
-        if reason == Wrong::QueueGuard {
-            assert!(self.widest <= QUEUE_LIMIT, "{}", self.name);
-        } else {
+        assert_eq!(self.gave_up.len(), self.players - 1, "{}", self.name);
+        assert_eq!(self.most_unacked, SPECTATOR_LIMIT, "{}", self.name);
+        if reason == Wrong::Panicked {
             let of_the_queue = |text: &String| text.contains("INPUT_QUEUE_LENGTH");
             assert!(self.wrong.iter().any(|(_, _, text)| of_the_queue(text)));
         }
@@ -2823,6 +2829,11 @@ fn a_spectator_one_player_no_longer_serves_stops_itself() {
             }
             let outcome = measured(unserved(players, both_ways));
             assert_eq!(outcome.assert_stopped(Wrong::QueueGuard), [0]);
+            // Au premier message de trop, peu après l'abandon : le temps qu'aurait `Excluded`.
+            let refused = |(_, _, text): &(usize, Wrong, String)| text.ends_with(", 113 past c");
+            assert!(outcome.wrong.iter().any(refused), "{:?}", outcome.wrong);
+            let since = outcome.spectator_stopped_at.unwrap() - outcome.gave_up[&0];
+            assert_eq!(since, if both_ways { 14 } else { 13 });
         }
     }
 }
@@ -2849,8 +2860,16 @@ fn a_spectator_frozen_twice_in_a_row_stops_itself() {
     for players in [3, 5, 8] {
         let outcome = measured(frozen_twice(players, 10));
         assert_eq!(outcome.assert_stopped(Wrong::QueueGuard), []);
-        measured(frozen_twice(players, 70)).assert_watched();
+        let outcome = measured(frozen_twice(players, 70));
+        outcome.assert_watched();
+        assert_eq!(outcome.widest, 73);
     }
+    // La limite : 26 passages d'écart arrêtent encore, 27 non.
+    let outcome = measured(frozen_twice(3, 26));
+    assert_eq!(outcome.assert_stopped(Wrong::QueueGuard), []);
+    let outcome = measured(frozen_twice(3, 27));
+    outcome.assert_watched();
+    assert_eq!(outcome.widest, QUEUE_LIMIT);
     let scenario = frozen_twice(3, 10).with(Fault::NoQueueGuard);
     assert_eq!(measured(scenario).assert_stopped(Wrong::Panicked), []);
 }
@@ -2881,6 +2900,13 @@ fn cut_for_a_while(players: usize, rank: usize, from_spectator: bool) -> Scenari
     guarded(scenario, vec![cut(from, to, tours)])
 }
 
+/// Most inputs of the player the spectator left unacknowledged. Not less than the cut lasted:
+/// it did cut, and the player played on meanwhile.
+fn assert_unacked(outcome: &Outcome, tours: u32, expected: Frame) {
+    assert!(outcome.most_unacked >= tours as Frame, "{}", outcome.name);
+    assert_eq!(outcome.most_unacked, expected, "{}", outcome.name);
+}
+
 /// Rule D: the player gets again a reference the spectator still has.
 #[test]
 fn a_spectator_cut_from_a_player_catches_up() {
@@ -2892,6 +2918,8 @@ fn a_spectator_cut_from_a_player_catches_up() {
             let outcome = measured(cut_for_a_while(players, rank, true));
             outcome.assert_watched();
             assert!(outcome.repeated > 0);
+            let (tours, expected) = [(30, 35), (45, 51), (60, 67)][rank];
+            assert_unacked(&outcome, tours, expected);
         }
     }
 }
@@ -2928,10 +2956,28 @@ fn a_player_cut_from_the_spectator_needs_no_repetition() {
             if is_spared(players, rank) {
                 continue;
             }
-            measured(cut_for_a_while(players, rank, false)).assert_watched();
-            let without = cut_for_a_while(players, rank, false).with(Fault::NoRepeatedAck);
-            measured(without).assert_watched();
+            let (tours, expected) = [(30, 33), (45, 48), (60, 63)][rank];
+            for fault in [Fault::None, Fault::NoRepeatedAck] {
+                let outcome = measured(cut_for_a_while(players, rank, false).with(fault));
+                outcome.assert_watched();
+                assert_unacked(&outcome, tours, expected);
+            }
         }
+    }
+}
+
+/// The longest cut, each direction in turn, on links with a delay of 5 tours: the
+/// acknowledgements come back later still, and stay under the limit. No loss here: with losses
+/// the count depends on the draw and on the real clock of GGRS (measured by hand, see the spec).
+#[test]
+fn a_cut_on_slow_links_holds() {
+    for (from_spectator, expected) in [(true, 80), (false, 78)] {
+        let mut scenario = cut_for_a_while(3, 2, from_spectator);
+        scenario.name += ", delay 5";
+        scenario.link.delay_tours = 5;
+        let outcome = measured(scenario);
+        outcome.assert_watched();
+        assert_unacked(&outcome, 60, expected);
     }
 }
 
