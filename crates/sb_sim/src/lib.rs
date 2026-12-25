@@ -87,5 +87,7 @@ pub trait MiniGame: Clone {
     fn step(&self) -> u32;
     fn checksum(&self) -> u64;
     /// `ranking()[slot]` = place, 1 is first, ties share a place. Empty until the game is over.
+    /// A run of the parkour that ends without reaching the finish line is over and stays
+    /// without a ranking (ADR 0023, point 6).
     fn ranking(&self) -> Vec<u8>;
 }

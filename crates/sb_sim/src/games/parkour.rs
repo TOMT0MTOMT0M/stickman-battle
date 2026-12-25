@@ -11,11 +11,11 @@ use crate::MiniGame;
 use crate::checksum::Checksum;
 use crate::collision::{Obstacles, detect_surfaces};
 use crate::course::text::MAX_GATES;
-use crate::course::{Course, CourseId, Spikes};
+use crate::course::{Course, CourseId, Gate, Spikes};
 use crate::geom::Rect;
 use crate::input::{Button, StepInput};
 use crate::movement::SHEET_TUNING;
-use crate::player::{PlayerState, PlayerView};
+use crate::player::{BODY_WIDTH, PlayerState, PlayerView};
 use crate::rng::Rng;
 use crate::sandbox::move_player;
 
@@ -33,7 +33,6 @@ pub const SOLO_SEED: u64 = 0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunStatus {
     Running = 0,
-    /// Never reached before the finish line is coded (spec 007, task 11).
     Finished = 1,
     Spiked = 2,
     OutOfBounds = 3,
@@ -130,8 +129,26 @@ impl Parkour {
             return;
         }
 
-        // 3. Gates, then 4. finish line, which ends the step: spec 007, task 11. They belong
-        // here, before the spikes: a finish and spikes at the same step is a success.
+        // 3. Gates, in their order. Two gates crossed at the same step may be so against that
+        // order: a split time never goes back.
+        let from = self.runner.prev_pos.x;
+        while let Some(crossing) = course
+            .gates
+            .get(usize::from(self.gates_passed))
+            .and_then(|gate| crossing(from, &body, gate))
+        {
+            let passed = usize::from(self.gates_passed);
+            let before = passed.checked_sub(1).map_or(0, |last| self.gate_ms[last]);
+            self.gate_ms[passed] = crossing_ms(self.step, crossing).max(before);
+            self.gates_passed += 1;
+        }
+
+        // 4. Finish line, before the spikes: both at the same step is a success.
+        if let Some(crossing) = crossing(from, &body, &course.finish) {
+            self.status = RunStatus::Finished;
+            self.time_ms = crossing_ms(self.step, crossing);
+            return;
+        }
 
         // 5. Spikes.
         if spikes_hit(&body, course.spikes) {
@@ -213,6 +230,44 @@ impl MiniGame for Parkour {
 /// Time of `step` whole steps, in milliseconds, rounded down.
 fn clock_ms(step: u32) -> i32 {
     i32::try_from(step * 50 / 3).expect("a run lasts at most MAX_RUN_STEPS")
+}
+
+/// Where a step crossed a line: `gone` units out of the `whole` ones it covers, with
+/// `1 <= gone <= whole`. `g` and `d` of ADR 0023, point 4.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Crossing {
+    gone: i64,
+    whole: i64,
+}
+
+/// Crossing of `line` by the step that brought the body from `from` (the x of its feet) to
+/// `body`, its box at the end of the step: the same rule for the gates and the finish line,
+/// whatever the facing (ADR 0023, point 4). The edge of the box turned towards the line crosses
+/// it, on a straight path; the height is only read at the end of the step.
+fn crossing(from: i32, body: &Rect, line: &Gate) -> Option<Crossing> {
+    if body.min.y >= line.bottom || line.top >= body.max.y {
+        return None;
+    }
+    let half = i64::from(BODY_WIDTH / 2);
+    let (from, x) = (i64::from(from), i64::from(line.x));
+    let (left, right) = (i64::from(body.min.x), i64::from(body.max.x));
+    let (crossed, gone, whole) = if from + half < x {
+        (right >= x, x - (from + half), right - (from + half))
+    } else if from - half > x {
+        (left <= x, (from - half) - x, (from - half) - left)
+    } else {
+        // Already across the line: it counts at the end of the step.
+        (left <= x && x <= right, 1, 1)
+    };
+    crossed.then_some(Crossing { gone, whole })
+}
+
+/// Time of a crossing at `step`, in milliseconds: the whole steps before it and its part of
+/// this one, rounded down once (ADR 0023, point 5).
+fn crossing_ms(step: u32, crossing: Crossing) -> i32 {
+    let Crossing { gone, whole } = crossing;
+    let ms = ((i64::from(step) - 1) * whole + gone) * 50 / (3 * whole);
+    i32::try_from(ms).expect("a run lasts at most MAX_RUN_STEPS")
 }
 
 /// The box at the end of the step overlaps spikes: edge to edge is safe, and so is a corner of
