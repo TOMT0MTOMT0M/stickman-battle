@@ -28,6 +28,8 @@ const SELECTED := Color("#FFFFFF")
 const VEIL := Color(BACKGROUND, 0.78)
 # Darker, for a page dense with text (the controls page): the platforms crossed the dim text.
 const VEIL_DENSE := Color(BACKGROUND, 0.93)
+## The fade into a game (spec 008, criterion 45): plain black, no colour with a meaning.
+const FADE := Color(0.0, 0.0, 0.0)
 
 ## Taille de texte par défaut, en px sur la base 1920 x 1080 (provisoire : T5 est ouverte).
 const FONT_SIZE := 32

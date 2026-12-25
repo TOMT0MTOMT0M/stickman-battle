@@ -126,6 +126,7 @@ func _local_modes() -> void:
 	_check(menu.stack().top() == screen and menu.game == null, "the launch screen is open, no game")
 	_check(_focus() == screen.initial_focus(), "the launch screen has its initial focus")
 	await _enter()
+	menu.finish_transitions()
 	_check(menu.game != null and menu.game.is_inside_tree(), "sandbox: a game scene is running")
 	_check(menu.stack().is_empty(), "sandbox: the stack is empty")
 	_check(menu.game.get_parent() == menu.get_node("GameHost"), "sandbox: the game is under GameHost")
@@ -146,6 +147,7 @@ func _local_modes() -> void:
 	await process_frame
 	screen.get_node("List/Sabre").grab_focus()
 	await _enter()
+	menu.finish_transitions()
 	_check(menu.game != null and menu.sim.game_id() == 1, "sabre: the Sabre runs")
 	_check(menu.stack().is_empty(), "sabre: the stack is empty")
 	_check(menu.game._notice_label.visible and not menu.game._notice_label.text.is_empty(),
@@ -166,6 +168,7 @@ func _local_modes() -> void:
 			"last stand: the button is a launch button with its text key")
 	button.grab_focus()
 	await _enter()
+	menu.finish_transitions()
 	_check(menu.game != null and menu.sim.game_id() == 2, "last stand: Last Stand runs")
 	_check(menu.sim.player_count() == Launch.last_stand_players(), "last stand: the F8 player count")
 	_check(menu.stack().is_empty(), "last stand: the stack is empty")
@@ -185,6 +188,7 @@ func _local_modes() -> void:
 		menu.push(&"launch")
 		await process_frame
 		menu.stack().top().get_node("List/%s" % mode[0]).pressed.emit()
+		menu.finish_transitions()
 		for i in 3:
 			await process_frame
 		var shown: Node = menu.game
@@ -339,6 +343,7 @@ func _group_udp() -> void:
 	for i in 3:
 		await process_frame
 	screen.get_node("Form/Launch").pressed.emit()
+	menu.finish_transitions()
 	await process_frame
 	_check(menu.game != null and menu.stack().is_empty(), "the corrected try starts the group")
 	if menu.game == null:

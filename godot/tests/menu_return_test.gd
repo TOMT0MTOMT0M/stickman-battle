@@ -111,6 +111,7 @@ func _menu_with_sandbox() -> Node:
 	menu.push(&"launch")
 	await process_frame
 	menu.stack().top().get_node("List/Sandbox").pressed.emit()
+	menu.finish_transitions()
 	await process_frame
 	return menu
 
@@ -292,6 +293,7 @@ func _launch_key_is_not_a_game_input() -> void:
 		await process_frame
 		_key(code, true)
 		_key(code, false)
+		menu.finish_transitions()
 		_check(menu.game != null, "%s on the sandbox entry starts the game" % code)
 		if menu.game != null:
 			var step: Dictionary = _reader(menu).take_step()
@@ -606,6 +608,7 @@ func _leave_and_relaunch() -> void:
 		menu.push(&"launch")
 		await process_frame
 		menu.stack().top().get_node("List/%s" % mode).pressed.emit()
+		menu.finish_transitions()
 		await _frames(3)
 		_check(menu.game != null and menu.stack().is_empty() and menu.sim.failure_message().is_empty(),
 				"%s starts after leaving" % mode)

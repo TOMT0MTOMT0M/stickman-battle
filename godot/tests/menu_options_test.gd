@@ -520,6 +520,7 @@ func _pages_with_three_devices() -> void:
 	await _pad(JOY_BUTTON_DPAD_RIGHT)
 	_check(settings.get_value(&"volume_master") == 90, "gamepad D-pad Right: 90")
 	# Mouse: a click in the middle of the bar.
+	menu.finish_transitions()
 	var track: Rect2 = master._track()
 	var at: Vector2 = master.get_global_rect().position + track.position + Vector2(track.size.x * 0.5, track.size.y / 2.0)
 	await _click(at)
@@ -603,6 +604,7 @@ func _pages_with_three_devices() -> void:
 	await _key(KEY_RIGHT)
 	_check(not settings.get_value(&"show_ping"), "hide the ping")
 	# The mouse: a click on a row steps it forward.
+	menu.finish_transitions()
 	var ping: Control = page.rows[&"show_ping"]
 	await _click(ping.get_global_rect().get_center())
 	_check(settings.get_value(&"show_ping"), "a click on a row steps it forward")
@@ -641,6 +643,7 @@ func _from_the_in_game_menu() -> void:
 	menu.push(&"launch")
 	await process_frame
 	menu.stack().top().get_node("List/Sandbox").pressed.emit()
+	menu.finish_transitions()
 	await process_frame
 	for i in 3:
 		await process_frame

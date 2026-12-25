@@ -83,14 +83,17 @@ func _show_message(text: String) -> void:
 
 ## One launch attempt with a NEW SimDisplay (a refusal leaves nothing behind). `attempt` is a
 ## Callable taking the display and returning the dictionary of a function of launch.gd. A game
-## that started is handed to the menu (this screen lets go of its reference); anything else shows
-## the bridge's message as is and puts the focus back on `button`. Returns true if a game started.
+## that started is handed to the menu, which fades to black and then shows it (this screen lets go
+## of its reference); anything else shows the bridge's message as is, without a fade, and puts the
+## focus back on `button`. Returns true if a game is starting. Nothing is tried while one already is.
 func _try_launch(attempt: Callable, button: Control) -> bool:
+	if menu.is_entering_game():
+		return false
 	var sim := SimDisplay.new()
 	var result: Dictionary = attempt.call(sim)
 	_after_attempt(result)
 	if Launch.started(result):
-		menu.start_game(sim, result)
+		menu.launch_game(sim, result)
 		return true
 	_show_message(str(result.get("message", "")))
 	# A refusal (not the Steam identifier alone, which is `ok`): the soft buzz.
