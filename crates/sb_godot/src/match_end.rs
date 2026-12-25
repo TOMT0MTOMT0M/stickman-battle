@@ -93,8 +93,7 @@ mod tests {
 
     #[test]
     fn a_playback_is_never_over_even_when_it_shows_the_end() {
-        let dir =
-            std::env::temp_dir().join(format!("sb_godot-match_end-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sb_godot-match_end-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut host = Host::default();
         host.toggle_last_stand(2).unwrap();
