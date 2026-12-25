@@ -987,6 +987,8 @@ impl<G: MiniGame + 'static> Session<G> {
                         sent_bytes: bytes.sent_bytes,
                         received: bytes.received,
                         received_bytes: bytes.received_bytes,
+                        corrected: bytes.corrected,
+                        dropped: bytes.dropped,
                     }
                 })
                 .collect(),
