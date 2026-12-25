@@ -1032,6 +1032,29 @@ fn the_guard_follows_a_grab_and_a_let_go_of_the_ledge() {
 }
 
 #[test]
+fn a_climb_from_the_ledge_takes_the_guard_along() {
+    let at = grab(&[]).3;
+    // Parried while hanging (at + 2), then Jump: the rest of the 8 steps is held in the air.
+    let (mut s, a, _, _) = grab(&[
+        (at - 4, false, action(0, 0, false)),
+        (at - 2, true, parry()),
+    ]);
+    s.wait(3);
+    let mut climb = input(0, 0);
+    climb.jump = PRESS;
+    s.step(&[(a, climb)]);
+    s.wait(8);
+    assert_eq!(
+        runs(&timeline(&s, a, at)),
+        [
+            (Shown::HangParry(LedgeSide::Left), 4),
+            (Shown::ParryOnTheMove, 6),
+            (Shown::Kit, 3)
+        ]
+    );
+}
+
+#[test]
 fn a_guard_on_a_wall_jump_or_a_slide_against_the_facing_faces_the_attacker() {
     let calm = contender(ContenderAction::Neutral, Strike::Normal);
     for pose in [Pose::WallJump, Pose::Slide] {
@@ -1060,8 +1083,11 @@ fn the_fall_guard_is_low_and_the_ledge_guard_stays_under_the_head_top() {
         let sk = drawn(&just_parried(0), &v, 0.0).0;
         for [shoulder, elbow, hand] in sk.arms {
             assert!(elbow.y > shoulder.y, "{facing:?}");
-            // At the chin: between the shoulder and the middle of the head.
-            assert!(hand.y <= shoulder.y && hand.y > sk.head.y, "{facing:?}");
+            // At the chin: the raised hands of the standing guard go 13 px above the shoulder.
+            assert!(
+                hand.y <= shoulder.y && hand.y > shoulder.y - 8.0,
+                "{facing:?}"
+            );
         }
     }
     for side in [LedgeSide::Left, LedgeSide::Right] {
