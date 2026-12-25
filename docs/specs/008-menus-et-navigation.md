@@ -242,7 +242,7 @@ Une PR par tâche, relue par le `reviewer` contre la spec avant d'être finie. L
 
 ### Piste design : attend la validation de la spec et les réponses citées
 
-Les réponses de Hugo du 20/12 lèvent les dépendances H1 à H19 du tableau ci-dessous (sauf les trous de la section « Questions pour Hugo »). Elles ne dispensent pas de découper : aucune tâche n'est taillée sur un écran dont le contenu n'est pas décrit. Reste à découper : la pause par vote, l'écran de résultat hors soirée, l'écran de règles (étape des menus) ; Options et Récap sont les deux indispensables. Le remappage (tâche 14) a désormais son contenu : échange automatique, « tout réinitialiser », Recommencer et Pause remappables, AZERTY et QWERTY automatiques.
+Les réponses de Hugo du 20/12 lèvent les dépendances H1 à H19 du tableau ci-dessous (sauf les trous de la section « Questions pour Hugo »). Elles ne dispensent pas de découper : aucune tâche n'est taillée sur un écran dont le contenu n'est pas décrit. La partie locale de l'écran de résultat hors soirée est faite (tâche 21) ; sa partie en ligne (accord des joueurs) reste à découper. Reste à découper : la pause par vote, la partie en ligne de l'écran de résultat hors soirée, l'écran de règles (étape des menus) ; Options et Récap sont les deux indispensables. Le remappage (tâche 14) a désormais son contenu : échange automatique, « tout réinitialiser », Recommencer et Pause remappables, AZERTY et QWERTY automatiques.
 
 | # | Tâche | Agent | Dépend de | Taille (≤ 1/2 journée) | Vérification |
 |---|---|---|---|---|---|

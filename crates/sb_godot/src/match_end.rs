@@ -25,6 +25,7 @@ mod tests {
 
     use super::*;
     use crate::host::{Shown, Start};
+    use crate::recording::save;
 
     const STEP: f64 = 1.0 / 60.0;
 
@@ -88,6 +89,42 @@ mod tests {
         assert!(!match_over(&host));
         assert!(finish_sabre(&mut host) >= 2, "several rounds were played");
         assert!(match_over(&host));
+    }
+
+    #[test]
+    fn a_playback_is_never_over_even_when_it_shows_the_end() {
+        let dir =
+            std::env::temp_dir().join(format!("sb_godot-match_end-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut host = Host::default();
+        host.toggle_last_stand(2).unwrap();
+        for _ in 0..3_000 {
+            step(&mut host, -1, false);
+            if match_over(&host) {
+                break;
+            }
+        }
+        assert!(match_over(&host));
+        // Quelques pas de plus : la relecture montre la fin avant de s'arrêter d'elle-même.
+        for _ in 0..120 {
+            step(&mut host, 0, false);
+        }
+        save(host.lp().unwrap().recording().unwrap(), &dir, 1000).unwrap();
+        host.begin_playback(&dir).unwrap();
+        let mut end_shown = false;
+        for _ in 0..4_000 {
+            if !host.is_replaying() {
+                break;
+            }
+            assert!(!match_over(&host), "nothing is over during a playback");
+            end_shown |= host
+                .last_stand()
+                .is_some_and(|last_stand| last_stand.round_view().over_at != 0);
+            step(&mut host, 0, false);
+        }
+        assert!(end_shown, "the playback reached the end of the match");
+        assert!(!host.is_replaying(), "the playback stopped by itself");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

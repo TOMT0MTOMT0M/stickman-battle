@@ -139,12 +139,17 @@ func _script(source: String) -> Object:
 # --- a real match: opened once, nothing validated by a held press, rematch ---
 
 func _real_match_and_rematch() -> void:
+	# Where "Rematch" will be, read on a fake result screen: the mouse is held there before the end.
+	var probe := await _menu_on_result()
+	var future: Vector2 = probe.stack().top().get_node("Card/Row/Rematch").get_global_rect().get_center()
+	await _close(probe)
 	var menu := await _menu_with_last_stand()
 	menu.result_delay = 0.5
 	_check(menu.stack().is_empty() and not menu.sim.match_over(), "a running match: no screen")
 	# Held from before the screen, on each device.
 	_key(KEY_ENTER, true)
 	_pad(JOY_BUTTON_A, true)
+	_mouse(future, true)
 	_finish_match(menu)
 	await _frames(2)
 	_check(menu.stack().is_empty(), "the end stays alone on screen before the result")
@@ -154,7 +159,9 @@ func _real_match_and_rematch() -> void:
 		await _close(menu)
 		return
 	var screen: Control = menu.stack().top()
+	_check(screen.guard > 0.0, "the guard runs when the screen opens (%s)" % screen.guard)
 	var rematch: Button = screen.get_node("Card/Row/Rematch")
+	_check(rematch.get_global_rect().has_point(future), "the mouse is held where Rematch is (%s)" % future)
 	_check(root.gui_get_focus_owner() == rematch, "the focus is on Rematch")
 	_check(rematch.text == "RESULT_REMATCH" and screen.get_node("Card/Row/ChangeGame").text == "RESULT_CHANGE_GAME"
 			and screen.get_node("Card/Row/MainMenu").text == "RESULT_MAIN_MENU", "the three texts come from the catalogue")
@@ -164,10 +171,16 @@ func _real_match_and_rematch() -> void:
 			"the card stays under the floor, inside the window (%s)" % card)
 	_check(menu.game.keys_enabled == false, "the game takes no key under the screen")
 	var first_sim: Object = menu.sim
-	# A new press in the first moment counts for nothing.
-	screen.guard = 1000.0
+	# The releases of presses that began before the screen, the guard out of the way.
+	screen.guard = 0.0
 	_key(KEY_ENTER, false)
 	_pad(JOY_BUTTON_A, false)
+	_mouse(future, false)
+	await process_frame
+	_check(menu.stack().ids() == [&"result"] and menu.sim == first_sim and not menu.is_entering_game(),
+			"a release alone validates nothing")
+	# A new press in the first moment counts for nothing.
+	screen.guard = 1000.0
 	for code in [KEY_ENTER, KEY_SPACE, KEY_ESCAPE]:
 		_key(code, true)
 		_key(code, false)
@@ -179,12 +192,6 @@ func _real_match_and_rematch() -> void:
 	_check(menu.stack().ids() == [&"result"] and menu.sim == first_sim and not menu.is_entering_game(),
 			"nothing is validated during the guard")
 	screen.guard = 0.0
-	# The releases of presses that began before the screen.
-	_key(KEY_ENTER, false)
-	_pad(JOY_BUTTON_A, false)
-	_mouse(rematch.get_global_rect().get_center(), false)
-	await process_frame
-	_check(menu.stack().ids() == [&"result"] and not menu.is_entering_game(), "a release alone validates nothing")
 	await _frames(40)
 	_check(menu.stack().depth() == 1, "opened once")
 	# Rematch with the gamepad: a new match of the same game, same number of players.
