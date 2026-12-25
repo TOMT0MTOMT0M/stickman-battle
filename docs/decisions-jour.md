@@ -836,8 +836,8 @@ Réglés dans `godot/menus/menu_theme.gd` et `godot/menus/menu_stage.gd`. Tous r
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
-| (P) Cadre d'un champ sélectionné | Il passe au blanc pur, comme la barre à gauche | Il reste gris (`BORDER`), seule la barre s'ajoute |
+| (P) Cadre d'un champ sélectionné | Il reste gris (`BORDER`), seule la barre blanche s'ajoute : un contour blanc veut dire « c'est toi » | Cadre blanc |
 | (P) Taille d'un champ sélectionné (« plus grand ») | Inchangée : un thème ne règle pas la police par état, et grandir ferait sauter les champs et les boutons en dessous | Police ou hauteur plus grandes au focus, réglées dans l'écran de base |
-| (P) Texte tapé d'un champ non sélectionné | Blanc pur aussi (un thème n'a pas de couleur de texte « focus » pour un champ) ; la barre et le cadre disent lequel est choisi | Couleur changée par script au focus |
+| (P) Texte tapé d'un champ | `TEXT` dans tous les cas : le blanc pur veut dire « sélectionné » et un thème n'a pas de couleur de texte « focus » pour un champ | Blanc pur au focus, par script |
 | (P) Texte d'exemple, champ sélectionné | Reste gris, pour rester distinct du texte tapé | Gris clair (`HOVER`) |
 | (P) Décor du menu principal | Sol et rampe dessinés 4 000 px au-delà de la zone 16:9, coupés par la fenêtre | Suivre la taille de la fenêtre à chaque image |

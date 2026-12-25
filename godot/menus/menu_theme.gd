@@ -35,8 +35,6 @@ const FADE := Color(0.0, 0.0, 0.0)
 const FONT_SIZE := 32
 ## Épaisseur de la barre de sélection, à gauche.
 const BAR_WIDTH := 8
-## Thickness of the frame of a text field.
-const FIELD_FRAME := 2
 const MARGIN := 16
 ## Strength of the bold face (FontVariation.variation_embolden), chosen on captures.
 const BOLD_EMBOLDEN := 0.7
@@ -89,20 +87,17 @@ static func build() -> Theme:
 		theme.set_color("icon_disabled_color", type, DISABLED)
 
 	var field_normal := _box(BACKGROUND, BORDER, 0)
-	field_normal.set_border_width_all(FIELD_FRAME)
-	# Godot draws the focus box OVER the normal one: it must carry the frame itself and leave the
-	# centre alone. Same bar as the buttons, and the whole field turns white.
+	field_normal.set_border_width_all(2)
+	# Godot draws the focus box OVER the normal one: it paints only the bar of the buttons, so the
+	# gray frame under it stays. No white outline: it means "this is you" (style guide).
 	var field_focus := _box(BACKGROUND, SELECTED, BAR_WIDTH)
 	field_focus.draw_center = false
-	field_focus.border_width_top = FIELD_FRAME
-	field_focus.border_width_right = FIELD_FRAME
-	field_focus.border_width_bottom = FIELD_FRAME
 	theme.set_stylebox("normal", "LineEdit", field_normal)
 	theme.set_stylebox("focus", "LineEdit", field_focus)
 	theme.set_stylebox("read_only", "LineEdit", field_normal)
-	# A theme has no focus colour for a LineEdit: typed text is pure white, selected or not (the
-	# frame and the bar tell which one is selected). The placeholder stays dim.
-	theme.set_color("font_color", "LineEdit", SELECTED)
+	# A theme has no focus colour for a LineEdit, and pure white means "selected": typed text keeps
+	# the plain text colour, the bar tells which field is selected.
+	theme.set_color("font_color", "LineEdit", TEXT)
 	theme.set_color("font_selected_color", "LineEdit", BACKGROUND)
 	theme.set_color("font_uneditable_color", "LineEdit", DISABLED)
 	theme.set_color("font_placeholder_color", "LineEdit", TEXT_DIM)
