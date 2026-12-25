@@ -75,7 +75,7 @@ Spec 012, tâche 3 (21 décembre 2026). Chaque son part au pas où le pont le si
 | Choc de lames | `choc.wav` | Oui | `take_clash_sound` (`clashed_at`, un seul son pour les deux combattants) | Effets |
 | Étourdi | `etourdi.wav` | Oui | `take_stunned_sound` (début de `Stunned`) | Effets |
 | Désarmé | `desarme.wav` | Non | la vue de `main` n'a pas d'état « désarmé » distinct de `Stunned` (même numéro, même événement : l'épée arrachée est déjà `etourdi`) | |
-| Coup plongeant | `plongeant.wav` | Oui | `take_attack_sound`, à la place de `coup` quand `is_plunge_attack` (Sabre : attaque en l'air, la règle qui choisit la pose). Le Last Stand garde `coup` : son coup vers le bas est un coup de pied | Effets |
+| Coup plongeant | `plongeant.wav` | Oui | `take_attack_sound`, à la place de `coup` quand `is_plunge_attack` (Sabre : attaque dans les poses saut, double saut, chute ou saut mural, la règle qui choisit la pose ; toute autre pose, glissade murale et dash compris, garde `coup`). Le Last Stand garde `coup` : son coup vers le bas est un coup de pied | Effets |
 | Dash refusé | `dash_refuse.wav` | Oui | `take_dash_refused_sound` | Effets |
 | Ding d'élimination ou de point | `elimination_ding.wav` | Oui | `take_elimination_sound` (touche qui gagne la manche) | Effets |
 | Élimination (grave, éclatement) | `elimination.wav` | Oui | idem, avec le ding | Effets |

@@ -309,6 +309,7 @@ func _plunge() -> void:
 	_check(_played("plongeant") == 1 and _played("coup") == 0, "once for the whole plunge")
 	_sim.test_set_input(0, 0, 0, 0)
 	await _frames(90)
+	await _plunge_switches()
 	# Two players at the same step (the local game drives one only): one launch of each sound.
 	var plunges: int = _main._sounds.launches[&"plongeant"]
 	var strokes: int = _main._sounds.launches[&"coup"]
@@ -317,6 +318,47 @@ func _plunge() -> void:
 			and _main._sounds.launches[&"coup"] == strokes + 1, "one launch of each sound")
 	_check(is_equal_approx(_main._sounds.get_node("Sound_plongeant").volume_db, 3.0),
 			"2 plunges: +3 dB")
+
+
+# The sound follows the pose at the step the blade comes out, not at the press.
+func _plunge_switches() -> void:
+	# Pressed in the air, landed during the preparation: a stroke on the ground.
+	_new_sabre()
+	await _frames(30)
+	var floor_y: float = _sim.player_feet_px(0).y
+	_sim.test_set_input(0, 0, 2, 0)
+	await _frame()
+	_sim.test_set_input(0, 0, 0, 0)
+	var guard := 0
+	while not (_sim.player_velocity_px(0).y > 0.0 and floor_y - _sim.player_feet_px(0).y < 30.0) \
+			and guard < 90:
+		guard += 1
+		await _frame()
+	_check(_sim.player_feet_px(0).y < floor_y, "still in the air at the press")
+	await _attack()
+	_check(_sim.player_feet_px(0).y < floor_y and _played("coup") + _played("plongeant") == 0,
+			"the preparation starts in the air")
+	await _frames(20)
+	_check(_played("coup") == 1 and _played("plongeant") == 0,
+			"landed before the blade comes out: a plain stroke (%d, %d)" % [_played("plongeant"),
+			_played("coup")])
+	await _frames(90)
+	# Pressed on the ground, jumped before the blade comes out: a plunge.
+	_new_sabre()
+	await _frames(30)
+	_check(is_equal_approx(_sim.player_feet_px(0).y, floor_y), "on the ground at the press")
+	_sim.test_set_input(0, 0, 0, 0)
+	await _attack()
+	_sim.test_set_input(0, 0, 2, 0)
+	await _frame()
+	_sim.test_set_input(0, 0, 1, 0)
+	_check(_played("coup") + _played("plongeant") == 0, "the jump comes before the blade")
+	await _frames(20)
+	_check(_played("plongeant") == 1 and _played("coup") == 0,
+			"jumped before the blade comes out: the plunge (%d, %d)" % [_played("plongeant"),
+			_played("coup")])
+	_sim.test_set_input(0, 0, 0, 0)
+	await _frames(90)
 
 
 # --- annonceur et partie ---
