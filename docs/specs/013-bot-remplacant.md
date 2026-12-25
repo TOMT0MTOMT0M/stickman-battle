@@ -1,6 +1,6 @@
 # 013 — Le bot reprend le stickman d'un joueur parti
 
-> **Statut** : proposée le 21 décembre 2026, à valider par Tom (réseau, contrat des mini-jeux) et par Hugo (règles). Rien n'est codé. Le mécanisme réseau, venu d'une lecture du code, a été **exécuté** dans la tâche 1, en mémoire et avec un arbitre joué par le test : il tient, avec les règles corrigées ci-dessous. La négociation entre machines, `Session` et Steam restent à prouver (section « Tâche 1 : résultat »). Remplit la tâche 25 de la spec 006. Décision technique : ADR 0021 (proposé).
+> **Statut** : **Validé par le producteur à la place de Tom (25/12/2026), à relire par Hugo à son retour. Points (P) à confirmer par Hugo. Règles « à prouver » : tâches 1b et 1c d'abord.** Tom a délégué cette validation au producteur et confirmé la délégation le 25/12 (relayé par le producteur) ; il n'a pas relu la spec lui-même. Écrite le 21 décembre 2026, complétée puis corrigée après relecture le 25 décembre 2026. Seule la tâche 1 est faite et fusionnée (PR 140, contenue dans la PR 143) : c'est un essai, sans code de production. Le mécanisme réseau, venu d'une lecture du code, y a été **exécuté**, en mémoire et avec un arbitre joué par le test : il tient, avec les règles corrigées ci-dessous. La négociation entre machines, `Session` et Steam restent à prouver (section « Tâche 1 : résultat »). Les règles de l'éliminé encore connecté, ajoutées le 25 décembre, viennent d'une lecture de GGRS et de l'essai : **aucune n'a été exécutée** (tâches 1b et 1c). Remplit la tâche 25 de la spec 006. Décision technique : ADR 0021 (accepté par le producteur à la place de Tom).
 
 ## But
 
@@ -9,29 +9,34 @@ Dans un jeu de groupe, quand un joueur quitte ou perd sa connexion, un bot simpl
 ## Sources
 
 - Réponses de Hugo du 20/12 (`docs/questions/2026-12-20-reponses-hugo.md`) : n° 22, 23, 24, 33, 57, 59. 2e série (`docs/questions/2026-12-20-reponses-hugo-serie2.md`) : n° 26, 39.
-- GDD p. 3 (règle du joueur déconnecté) et `Fiches du prototype.pdf` p. 7, **lus à travers leurs citations** dans l'ADR 0016 et la spec 006 : les PDF n'ont pas pu être ouverts pendant l'écriture. À relire par Hugo.
+- Les deux PDF de Hugo, **lus le 25 décembre 2026** dans `docs/gdd/`. `Fiches du prototype.pdf` : p. 6 (duel : pause automatique, forfait après 60 s) et p. 7 (bot « jusqu'à la fin du jeu », vote de pause, éliminés qui regardent la fin de la manche). `Stickman Battle - Game Design Document.pdf` : p. 3 (joueur déconnecté, « pause jusqu'à son retour »), p. 4 (menu Échap, pause en partie privée), p. 20 (Last Stand : 3 manches), p. 26 (l'éliminé regarde, 60 s d'attente au plus).
 - `docs/specs/006-groupe-a-8.md` (critères 9, 25, 40 ; tâches 6, 7, 21, 25 ; T10), `docs/specs/006-experience-deconnexion.md`.
 - ADR 0002, 0006, 0007, 0008, 0010, 0014, 0015, 0016, 0017.
 - Code lu sur `feat/006-last-stand-display` (bc63d95) : `sb_sim` (`lib.rs`, `games/last_stand.rs`), `sb_net` (`session.rs`, `rollback.rs`, `input.rs`, `counters.rs`, `transport/`), et GGRS **0.13.0**, la version figée du dépôt.
+- Relecture du 25 décembre 2026, sur `main` (d6d7481), lecture seule, rien n'a été lancé : GGRS 0.13.0 dans le registre cargo local (`network/protocol.rs`, `input_queue.rs`, `sync_layer.rs`, `sessions/p2p_session.rs`), l'essai `crates/sb_net/tests/injection_experiment.rs`, `.github/workflows/ci.yml`.
 
-**Marques.** **(Hugo, n° N)** : décidé par Hugo. **(P)** : proposition de cette spec, à confirmer. **(H)** : valeur de travail, à régler en test. **[code]** : constaté en lisant le code. Le reste est de la conception.
+**Marques.** **(Hugo, n° N)** : décidé par Hugo. **(P)** : proposition de cette spec, à confirmer. **(H)** : valeur de travail, à régler en test. **[code]** : constaté en lisant le code. **À prouver** : règle tirée d'une lecture, jamais exécutée ; la tâche qui la prouve est nommée. Le reste est de la conception. Les (P) qui touchent le joueur sont triées en fin de document, en trois tas : **question ouverte** pour Hugo, sans réponse ; **prise par le producteur**, à confirmer par Hugo à son retour ; **provisoire**, détail pris et à corriger par lui. Dans le texte, « n° N pour Hugo » renvoie à ces tas.
 
-**Pas et images.** L'image GGRS `f` porte les entrées qui font passer le jeu du pas `f` au pas `f + 1`. « Le bot reprend à l'image `f` » veut dire : le pas `f + 1` est le premier joué par le bot.
+**Pas et images.** L'image GGRS `f` porte les entrées qui font passer le jeu du pas `f` au pas `f + 1`. « Le bot reprend à l'image `f` » veut dire : le pas `f + 1` est le premier joué par le bot. Les seuils sont en images, 60 par seconde.
 
-**Vocabulaire.** `X` : le joueur parti. **Survivants** : les machines encore reliées. `L_i` : la dernière image dont la machine `i` a reçu l'entrée de `X`.
+**Vocabulaire.** `X` : le joueur parti. `G` : l'ensemble des joueurs partis, tel qu'une machine le connaît. **Survivants** : les machines encore reliées, donc hors de `G`, éliminés compris. **Entrée réelle** : entrée décodée dans un message de la machine du joueur, jamais fabriquée par une enveloppe. `L_i` : la dernière image dont la machine `i` a reçu l'entrée réelle de `X`. **Éliminé confirmé** chez une machine : `is_active` est faux pour lui et `ranking()` est vide dans le dernier état confirmé de cette machine. **Délai de silence** : 3 s (P), soit 180 images. **Départ établi** chez une machine : elle a reçu le `Leave` du joueur, ou n'a reçu aucun message de lui pendant tout le délai de silence.
 
 ## Ce que Hugo a décidé
 
 | Règle | Réponse |
 | --- | --- |
-| Le bot reprend le stickman tout de suite, la manche continue | n° 22, 24 |
+| Le bot reprend le stickman tout de suite, la manche continue | n° 22, 24 ; GDD p. 3 |
+| Le bot reste « jusqu'à la fin du jeu ». Un jeu compte ses manches : Last Stand se joue en 3 manches, points cumulés | fiche p. 7 ; GDD p. 20 |
+| Le bot n'est là que « le temps du jeu ». Les autres choisissent « de faire une pause jusqu'à son retour ou de continuer sans lui » | GDD p. 3. **Cette spec ne fait pas le retour : écart avec le GDD, à confirmer (question 7)** |
 | Les points gagnés par le bot comptent pour le joueur parti | n° 22 |
 | Aucune pénalité pour celui qui part | n° 24 |
 | On n'attend pas un joueur déjà éliminé | n° 22 |
 | Moins de 2 humains : la manche s'arrête, le dernier humain gagne, les autres sont classés dans l'ordre de sortie | série 2, n° 26 |
 | « Quitter » : départ immédiat après confirmation, bot en groupe | n° 59 |
-| Duel : pause de 60 s puis forfait, forfait immédiat si le joueur quitte ; jamais de bot | n° 33, 59 |
-| Vote de pause en partie privée, à la majorité, 60 s au plus | n° 22, 57 |
+| Un éliminé regarde la fin de la manche ; jamais plus de 60 s d'attente | fiche p. 7 ; GDD p. 26 |
+| Duel : pause automatique, forfait si le joueur ne revient pas après 60 s, forfait immédiat s'il quitte ; jamais de bot (« l'exception à la règle du bot ») | fiche p. 6 ; n° 33, 59 |
+| Après une déconnexion, les autres peuvent voter une pause, 60 s au plus | n° 22 ; fiche p. 7 (sans mention de partie privée) |
+| Menu Échap : « Demander une pause » en partie privée, vote à la majorité, 60 s au plus | n° 57 ; GDD p. 4 |
 | Arrêter la partie pour tous n'est toléré que dans le prototype | n° 22 |
 
 ## Ce que le jeu fait aujourd'hui
@@ -57,9 +62,16 @@ Deux méthodes s'ajoutent au contrat `MiniGame`, avec une valeur par défaut :
 ```rust
 /// Entrée que jouerait un bot à cet emplacement, d'après l'état courant.
 fn bot_input(&self, slot: usize) -> StepInput { StepInput::default() }
-/// Faux quand les entrées de cet emplacement ne changent plus rien (éliminé).
+/// Faux quand les entrées de cet emplacement ne changent plus rien, pour toujours.
 fn is_active(&self, slot: usize) -> bool { true }
 ```
+
+**`is_active` de Last Stand, sans rien deviner** [code, `last_stand.rs`, lu le 25 décembre 2026] : `over_at == 0 && eliminated_at == 0` pour cet emplacement.
+
+- **Vrai** pour un joueur projeté ou en parade ratée, dont le déplacement est pourtant ignoré un moment (`:918-943`), et pour un joueur accroché, où seul le saut agit (`:964-978`) : ses entrées compteront de nouveau.
+- **Faux pour tous, vainqueur compris, dès la fin de la manche** : après elle, `advance` ne lit plus aucune entrée (`:898-903`). Une fois faux, il le reste : aucun des deux champs ne revient à 0.
+- `slot` hors bornes : panique, comme `contender_view`. Les valeurs par défaut du contrat ne vérifient rien.
+- « Faux pour tous à la fin » change plusieurs règles du réseau : voir le choix 6, « Éliminé et manche finie ».
 
 `sb_net` appelle `bot_input` juste avant `advance`, sur l'état d'avant le pas, et donne le résultat au jeu à la place de l'entrée de `X`.
 
@@ -71,7 +83,7 @@ fn is_active(&self, slot: usize) -> bool { true }
 | Contrat | Le jeu ne sait pas quels emplacements sont des bots (ADR 0015, point 12, respecté). Bac à sable et Sabre gardent les valeurs par défaut |
 | Replay | Il garde les entrées que le bot a jouées : format inchangé, et un replay reste juste si le bot est réglé plus tard |
 
-Ce qu'on accepte : le replay ne dit pas quand le bot a pris la main, et deux versions du jeu dont le bot diffère se désynchronisent (question 6 pour Tom).
+Ce qu'on accepte : le replay ne dit pas quand le bot a pris la main, et deux versions du jeu dont le bot diffère se désynchronisent (« Pris, réversible », n° 6).
 
 **Alternative sérieuse : le bot dans l'état et dans `advance`.** On perd en la rejetant un bot doté d'une mémoire et un replay qui montre la reprise. Elle coûterait un champ « bot » par emplacement, une information réseau dans la simulation, `SIM_VERSION` 10, et des replays cassés à chaque réglage du bot.
 
@@ -85,11 +97,11 @@ Pourquoi le maximum : une machine n'avance jamais de plus de 8 images après `L_
 
 **GGRS n'apprend jamais le départ.** `sb_net` enveloppe déjà le socket donné à GGRS et lit déjà la forme de ses messages (`counters.rs`) [code]. La même enveloppe fait vivre `X` pour GGRS. Étapes, sur chaque survivant :
 
-1. **Détection.** `X` envoie `Leave` s'il quitte (répété quelques fois) ; sinon, il se tait pendant 3 s (P). Les délais de déconnexion de GGRS sont mis hors d'atteinte dans une partie à bot. Le silence se mesure sur l'horloge réelle, mais il ne décide que du **moment** de la négociation, jamais du pas de reprise.
-2. **Gel.** L'enveloppe jette tout nouveau message de `X`, et les envois vers lui. `L_i` ne bouge plus.
-3. **Rapport.** La machine envoie à chaque survivant, par un canal à nous (choix 3), et renvoie jusqu'à réponse : l'ensemble `G` des partis, et pour chacun `L_i`, les 128 dernières entrées reçues, et la décision entière si elle est déjà prise.
+1. **Détection.** `X` entre dans `G` pour l'une de ces trois raisons. Il envoie `Leave` parce qu'il quitte (répété quelques fois). Ou il se tait pendant le délai de silence, 3 s (P) : aucun message de lui, de quelque sorte que ce soit ; certaines machines attendent alors 30 ou 60 images de plus avant de l'accuser (« Un seul lien coupé », plus bas). Ou, s'il est un éliminé confirmé, il laisse 100 de nos entrées sans accusé (choix 6). Les délais de déconnexion de GGRS sont mis hors d'atteinte dans une partie à bot. Le silence se mesure sur l'horloge réelle, mais il ne décide que du **moment** de la négociation, jamais du pas de reprise.
+2. **Gel.** L'enveloppe jette tout nouveau message de `X`, rapports compris, et les envois vers lui. `L_i` ne bouge plus. Seul `Excluded` part encore vers lui (choix 3). Deux choses restent relevées chez un joueur gelé : son `Leave`, et l'heure de son dernier message. Elles servent à établir son départ (choix 5).
+3. **Rapport.** La machine envoie à chaque survivant, par un canal à nous (choix 3), et renvoie jusqu'à réponse : l'ensemble `G` des partis, et pour chacun `L_i`, les 128 dernières entrées reçues, et la décision entière si elle est déjà prise. **Un rapport ne porte que des entrées réelles** (règle C, P) : ni comblement, ni marqueur, ni entrées vides mises à la place d'un éliminé (choix 6).
 4. **Décision.** Quand elle a un rapport de tous les survivants **avec le même `G`**, elle calcule `L`. **La décision porte `L` et les entrées de `X`**, depuis la dernière image de la machine la moins servie jusqu'à `L`. Sans elles, une machine qui adopte la décision après le départ du mieux servi n'aurait nulle part où les trouver. Si deux rapports donnent une entrée différente pour la même image, `X` a envoyé deux versions : chaque GGRS garde la sienne pour de bon, aucun choix ne rattrape l'autre. La session s'arrête pour tous avec une erreur nommée.
-5. **Comblement.** L'enveloppe donne à GGRS un message d'entrées « venu de `X` » avec les images `L_i + 1` à `L`, prises dans la décision.
+5. **Comblement.** L'enveloppe donne à GGRS un message d'entrées « venu de `X` » avec les images `L_i + 1` à `L`, prises dans la décision. Elle ne lui donne jamais une image qu'il a déjà : si elle avait remplacé `X` éliminé, ces images portent déjà l'entrée vide, et le jeu les ignore (choix 6, règle C).
 6. **Pair virtuel.** Ensuite, avant chaque passage au réseau, elle fournit pour `X` un **marqueur** (bit 12 de `NetInput`, ou bit 13, aujourd'hui invalides ; le même pour toute la reprise), assez loin pour que le jeu n'attende jamais `X`, et accuse réception de nos entrées à sa place.
 7. **Traduction.** `apply_requests` remplace le marqueur par `game.bot_input(slot)`, seulement si l'emplacement est dans la table des reprises et que l'image est ≥ `L + 1`. Un marqueur reçu dans tout autre cas se lit comme l'entrée vide : un joueur ne peut pas demander à être joué par le bot.
 
@@ -97,11 +109,57 @@ Le marqueur est nécessaire, une entrée vide ne suffirait pas : si `X` ne touch
 
 **Choix du marqueur.** Il doit différer de ce que GGRS a **prédit**, donc de `HeldPredictor::predict(entrée de l'image L)`, ou de l'entrée vide si `L = -1`. Le comparer à la dernière entrée reçue ne suffit pas : `HeldPredictor` efface les bits 4, 6, 8 et 10, donc `BOT | 1<<4` fait prédire `BOT`. Deux marqueurs suffisent, puisqu'il n'y a qu'une prédiction à éviter. L'entrée de l'image `L` est dans la décision : toutes les machines choisissent le même marqueur, même si elles n'avaient pas reçu la même dernière entrée. Une machine qui avait prédit autre chose a de toute façon une erreur à corriger avant `L + 1`, et rejoue.
 
+**Pendant le délai de silence (3 s, valeur de travail ; question 1 pour Hugo).**
+
+- Un seul message remet le compte à zéro. Une machine vivante en envoie au moins un toutes les 200 ms, même sans entrée (`KEEP_ALIVE_INTERVAL` et rapports de qualité de GGRS) [code]. Le silence veut donc dire : réseau coupé, jeu tué ou jeu figé.
+- Si `X` est encore en jeu, chaque machine avance de 8 images au plus après sa dernière entrée, puis le jeu se fige pour tous [code]. Les éliminés qui regardent se figent avec lui. Le texte d'attente actuel s'affiche (choix 7) ; aujourd'hui la session signale l'interruption après 1 s (`DISCONNECT_NOTIFY_DELAY`) [code].
+- Si `X` reparle avant la fin du délai, le jeu reprend et personne n'est remplacé. La correction ne dépasse pas 8 images.
+- À la fin du délai, `X` entre dans `G` et ne revient plus (question 7 pour Hugo). Le jeu reste figé jusqu'à la décision : 500 ms de plus au pire (H, critère 4), après 30 ou 60 images d'attente en plus dans les cas du critère 4 bis.
+- Si `X` est un éliminé confirmé, personne ne l'attend : rien ne se fige (choix 6).
+- Alternative : 10 s. On pardonne plus de coupures courtes, mais les autres restent figés d'autant.
+
+**Un seul lien coupé : qui accuse, et quand (P, à prouver, tâche 9).** Une machine `A` n'entend plus `Y`, et entend encore au moins un autre joueur. Elle ne sait pas si `Y` est mort ou si seul leur lien est coupé : la règle vaut donc pour tout silence. Elle lit son dernier état confirmé. Après le délai de silence, elle met `Y` dans `G` :
+
+| `A` | `Y` | Quand |
+| --- | --- | --- |
+| en jeu | éliminé | Tout de suite. Si le jeu avance, plus tôt : dès 100 entrées sans accusé (choix 6) |
+| en jeu, plus petit emplacement | en jeu | Tout de suite |
+| en jeu, plus grand emplacement | en jeu | 30 images plus tard (H) |
+| éliminée | en jeu | 60 images plus tard (H) |
+| éliminée | éliminé | Si le jeu avance : dès 100 entrées sans accusé, chacune de son côté (choix 6), donc avant ce tableau. Si le jeu est figé : le plus petit emplacement tout de suite, le plus grand 30 images plus tard (H) |
+
+Si `A` n'entend plus personne, il n'y a rien à arbitrer : c'est le câble débranché (« Connexion perdue », choix 5 ; n° 10 pour Hugo). Pendant cette attente, `A` écoute les autres. Si `Y` entre dans un `G` reçu, `Y` était mort pour tous : elle l'adopte. Si elle reçoit `Excluded`, seul le lien était coupé, et c'est elle qui sort (choix 3). Trois issues, pour un lien coupé **dans les deux sens** :
+
+- **Un éliminé cède toujours à un joueur en jeu** (règle B). Limite : la fenêtre de l'élimination, plus bas.
+- Entre deux joueurs en jeu, le plus grand emplacement cède, et un seul des deux sort (P, pris par le producteur ; n° 8 pour Hugo).
+- Entre deux éliminés, **les deux sortent** quand le jeu avance : chacun abandonne l'autre à 100, avant tout arbitrage. C'est ce que donnent les règles sans rien ajouter ; la question 12 pour Hugo reste ouverte. S'ils étaient les deux seuls autres humains, il n'en reste qu'un : la manche s'arrête et le joueur en jeu gagne (n° 13 pour Hugo). Un seul sort, le plus grand emplacement, quand le jeu est figé par un autre départ : l'abandon à 100 ne joue pas, le tableau s'applique.
+
+Précisions :
+
+- Les 30 et 60 images laissent à `Excluded` le temps de deux trajets, par un tiers. Si elles sont trop courtes, les accusations se croisent et les deux sortent : sûr avant d'être doux.
+- **Ce que voit un joueur.** Le muet est en jeu, donc le jeu est figé. S'il a un plus petit emplacement que tous les survivants **en jeu**, le gel dure 30 images de plus (0,5 s) : les éliminés, eux, attendent 60 images et n'accusent pas avant. S'il ne reste **aucun survivant en jeu**, seuls des éliminés accusent : 60 images de plus (1 s). Critère 4 bis ; question 1 pour Hugo ; « Pris, réversible », n° 11.
+- **Coupure à sens unique.** L'ordre des emplacements ne vaut que si le lien est coupé dans les deux sens. Si un seul sens est coupé, seul celui qui n'entend plus l'autre accuse. L'autre reçoit encore un message toutes les 200 ms au moins [code] : pour lui, il n'y a pas de silence. **C'est donc celui qu'on n'entend plus qui sort, même s'il a le plus petit emplacement** ; il sort alors 30 images plus tard. Entre un éliminé et un joueur en jeu, **si le jeu avance**, l'éliminé sort dans les deux cas : ses accusés n'arrivent plus, ou n'avancent plus, et il est abandonné à 100. **Si le jeu est figé par un autre départ**, l'abandon ne joue pas : quand c'est l'éliminé qui n'entend plus le joueur en jeu, il l'accuse après le délai de silence plus 60 images (3 s + 1 s), et le joueur en jeu sort. Accepté (P) : cas limite. Critère 9 ter. Alternative : celui qu'on entend encore voit que ses accusés n'avancent plus, et accuse lui aussi ; le plus grand emplacement céderait alors toujours, au prix d'un second détecteur à prouver.
+- **Chaque machine juge sur son propre état confirmé.** Trois cas quand le lien tombe près de l'élimination de `E`, face à `B` en jeu :
+  - `E` l'a confirmée, `B` non. `B` croit `E` en jeu et l'accuse au plus tard après 30 images, avant les 60 de `E`. `E` sort.
+  - `B` l'a confirmée, `E` non. `B` n'attend plus `E` et l'abandonne à 100, avant toute accusation. `E` sort. Si le jeu est figé par un autre départ, l'abandon ne joue pas : les accusations peuvent se croiser et les deux sortent (cas limite, accepté).
+  - **Aucun des deux ne l'a confirmée.** Le lien est tombé pendant que les dernières entrées d'avant l'élimination étaient en route : quelques images. Les deux se croient en jeu et le jeu se fige. Si `E` a le plus petit emplacement, il accuse le premier : **`B`, en jeu, est remplacé par un bot, et `E`, éliminé, reste.** La règle B ne tient pas dans cette fenêtre. Accepté (P) ; critère 9 quinquies ; n° 8 pour Hugo. Alternative : un tiers qui a confirmé l'élimination refuse l'accusation ; mais `G` ne grandirait plus par simple union, et l'unicité de la décision serait à reprouver.
+- Le délai de silence doit rester au-dessus de 100 images (1,67 s). Ainsi l'abandon d'un éliminé passe avant toute accusation venue de lui : une fois dans `G`, ses rapports sont jetés.
+- Alternative : la seule règle des emplacements, sans regarder qui est éliminé. Une ligne de moins ; mais un joueur en jeu peut être remplacé par un bot parce que son lien avec un spectateur est tombé.
+
 **Signalements de déconnexion.** Dans tout message d'entrées venu d'un pair, l'enveloppe remet à faux `disconnected` (pour chaque joueur) et `disconnect_requested`. Les entrées et l'accusé passent. Sinon, GGRS déconnecte le joueur signalé au minimum des images, et peut paniquer. Seul le canal de groupe annonce un départ.
 
-**Bornes [code].** D'après le délai d'entrée (2) et la fenêtre (8), l'écart entre deux `L_i` ne dépasse pas 20 images entre machines qui s'attendent. Mais personne n'attend un éliminé (choix 6) : sa machine peut en manquer bien plus (61 dans l'essai). D'où 128 entrées par rapport, la file entière de GGRS, soit 256 octets par joueur parti avant compression. Un trou malgré tout arrête la session avec une erreur nommée.
+**Bornes [code].** D'après le délai d'entrée (2) et la fenêtre (8), l'écart entre deux `L_i` ne dépasse pas 20 images entre machines qui s'attendent. Mais personne n'attend un éliminé (choix 6) : sa machine peut en manquer bien plus (61 dans l'essai). D'où 128 entrées par rapport, la file entière de GGRS, soit 256 octets par joueur parti avant compression. Un trou malgré tout arrête la session de la machine à qui il manque une entrée, avec une erreur nommée ; les autres continuent (P).
 
-**Trois pièges trouvés en lisant GGRS**, à couvrir dans la tâche 1 :
+**Constantes de GGRS 0.13.0, relues le 25 décembre 2026 [code].** Nos seuils en dépendent (choix 6).
+
+| Valeur | Où | Effet |
+| --- | --- | --- |
+| 8 | `MAX_PREDICTION` de `sb_net` | Une machine avance de 8 images au plus après la dernière image confirmée |
+| 16 | `protocol.rs`, `on_input` : `2 * max_prediction` | À la réception, GGRS ne garde comme références de décodage que les entrées des 16 images avant la dernière reçue. Un message codé sur une image plus ancienne est ignoré sans bruit, et sans accusé |
+| 128 | `protocol.rs`, `PENDING_OUTPUT_SIZE` | À la 129e de nos entrées sans accusé, GGRS déclare le pair déconnecté |
+| 128 | `input_queue.rs`, `INPUT_QUEUE_LENGTH` | La file d'un joueur garde les images depuis `c − 1`. `c` est la plus petite de l'image confirmée et de l'image courante, au dernier `advance_frame`. Une 129e entrée fait paniquer GGRS (`assert!(self.length <= INPUT_QUEUE_LENGTH)`) : cela arrive quand `dernière image reçue − c` atteint 127, soit 2,1 s chez une machine bloquée |
+
+**Trois pièges trouvés en lisant GGRS**, couverts par la tâche 1, un témoin chacun (« Tâche 1 : résultat ») :
 
 - L'avance annoncée par `X` reste figée à sa dernière valeur, et GGRS prend le maximum des pairs : un `X` qui était en retard ferait ralentir les survivants pour toujours. L'enveloppe envoie donc aussi un rapport de qualité neutre « venu de `X` ».
 - Les entrées sont codées par différence avec l'image précédente : la première image injectée doit être codée sur la vraie entrée `L_i`, ou sur l'entrée vide si rien n'a été reçu.
@@ -113,13 +171,15 @@ Le marqueur est nécessaire, une entrée vide ne suffirait pas : si `X` ne touch
 - Le rapport d'une machine pour un `G` donné ne change plus une fois envoyé, sauf pour y ajouter une décision prise avant lui.
 - Une décision déjà prise est recopiée dans tous les rapports suivants et adoptée telle quelle par qui la lit.
 
-**Alternative sérieuse : une copie corrigée de GGRS** (option 1 de l'ADR 0016). On perd en la rejetant un traitement propre, sans message fabriqué. Elle coûterait une dépendance à maintenir, et demanderait quand même un accord sur l'image. C'est la solution de repli si la tâche 1 échoue.
+**Alternative sérieuse : une copie corrigée de GGRS** (option 1 de l'ADR 0016). On perd en la rejetant un traitement propre, sans message fabriqué. Elle coûterait une dépendance à maintenir, et demanderait quand même un accord sur l'image. C'était la solution de repli si la tâche 1 échouait. Elle a réussi ; le repli redevient utile si la négociation ou `Session` montrent un défaut de l'injection.
 
 **Autre alternative : l'hôte décide** (plan B de l'ADR 0016). Plus simple à raisonner ; mais tout le réseau change et le départ de l'hôte devient le cas difficile.
 
 ### 3. Un canal de groupe à côté de GGRS (P)
 
 Les messages `Leave`, `Report` et `Excluded` passent par les mêmes transports (mémoire, UDP, Steam), non fiables, renvoyés jusqu'à réponse. Leur en-tête porte un numéro de sorte que GGRS n'utilise pas (il en utilise 0 à 7) : une version sans canal les jette comme illisibles, sans panique. Mêmes limites que `transport::wire` : 4 096 octets au plus, expéditeur connu seulement.
+
+**`Excluded` (P).** Toute machine qui a `Y` dans son `G` le lui dit : 3 fois quand `Y` y entre, puis en réponse à ses messages, une fois toutes les 30 images au plus (H). C'est le seul envoi vers un joueur gelé. La machine qui reçoit `Excluded` envoie `Leave` aux autres, puis finit sa session avec une erreur nommée ; son joueur voit un message clair (tâche 17, provisoire n° 11 pour Hugo). La réception se code avec l'envoi, avant tout ce qui s'en sert (tâche 7b). C'est ainsi qu'apprennent leur sort : le joueur remplacé dont le réseau revient (critère 10), celui qui cède sur un lien coupé (choix 2), l'éliminé abandonné (choix 6). Un pair hostile peut donc faire sortir un joueur : ce n'est pas pire que le risque 6.
 
 ### 4. Le bot de Last Stand (P)
 
@@ -141,23 +201,112 @@ Il ne pare jamais dans cette version. Il réagit sans le temps de réaction d'un
 ### 5. Points et classement (P, sauf mention)
 
 - Le bot joue dans l'emplacement de `X` : poussées, place et points y restent (Hugo, n° 22), sans code en plus. `X` ne compte pas comme « sorti » tant que son bot est en jeu.
-- **Humain** = joueur encore connecté, éliminé compris. La session continue tant qu'il en reste 2.
-- **Moins de 2 humains** (Hugo, série 2, n° 26) : la manche s'arrête et le dernier humain gagne. Il n'y a plus qu'une machine, donc aucun accord à trouver ; `sb_net` calcule ce classement hors du jeu. Ordre des autres (P) : ceux dont le bot est encore en jeu, le dernier parti devant ; puis les éliminés, le dernier éliminé devant ; à égalité, l'ordre des emplacements.
+- **Humain** = joueur encore connecté, éliminé compris (P, pris par le producteur ; n° 2 pour Hugo). La session continue tant qu'il en reste 2.
+- **Un joueur de `G` ne sort du compte des humains que quand son départ est établi** (P, technique) : `Leave` reçu de lui, ou aucun message de lui pendant tout le délai de silence. Pour un joueur muet, c'est déjà le cas quand il entre dans `G`. Pour un éliminé abandonné à 100 entrées (choix 6), non : l'abandon seul ne finit aucune manche et ne désigne aucun vainqueur (critère 16 bis).
+- **Moins de 2 humains** (Hugo, série 2, n° 26) : la manche s'arrête. Qui gagne dépend du dernier départ (point suivant). Si c'est un `Leave`, le dernier humain gagne, même s'il était déjà éliminé (P, producteur ; n° 3 pour Hugo), et même si le dernier autre humain était un éliminé qui a perdu le spectacle sans l'avoir voulu (P, producteur ; n° 13). Il n'y a plus qu'une machine, donc aucun accord à trouver ; `sb_net` calcule ce classement hors du jeu. Ordre des autres (P, producteur ; n° 4) : ceux encore en jeu (bot, ou joueur qui vient de partir), le dernier parti devant ; puis les éliminés, le dernier éliminé devant ; à égalité, l'ordre des emplacements.
+- **Le dernier départ** (P, producteur ; écart avec la réponse n° 26 de Hugo ; n° 10 pour Hugo). Quand on passe de 2 humains à 1, seul ce dernier départ établi compte. Par `Leave` : le joueur restant gagne. Par silence, sans avoir quitté : « Connexion perdue », sans vainqueur ni classement. Raison : on ne peut pas savoir lequel des deux est en panne. Alternative : la victoire au joueur restant dans les deux cas.
+- Les départs d'avant ne comptent pas, `Leave` ou silence. Si deux départs sont établis au même passage et que l'un est un silence, c'est le silence qui compte (P, technique). Cette règle ne joue que pendant la manche : une fois le classement acquis, plus aucun départ ne le change (choix 6, « Éliminé et manche finie »).
+- **Ces règles de fin sont prises par le producteur, à confirmer par Hugo** (n° 2, 3, 4, 10 et 13). La tâche 11 se code sans l'attendre : chaque choix y tient dans une fonction ou une constante à part, pour se changer seul.
+- **Avant la tâche 11** (P, technique) : quand il reste moins de 2 humains, la session finit avec une erreur nommée, sans vainqueur ni classement, comme l'arrêt d'aujourd'hui (tâche 7b). Cet arrêt reste utile : les tâches 7b, 8, 9 et 10 sont fusionnées avant la 11, et une session ne doit pas continuer seule entre-temps. La tâche 11 le remplace.
 - Un groupe commencé à 2 joueurs n'a jamais de bot.
 
 ### 6. Le joueur déjà éliminé (P sur le moyen, Hugo n° 22 sur la règle)
 
-Dès que l'élimination de `X` est **confirmée**, chaque machine fournit elle-même des entrées vides à sa place et ne lit plus les siennes. Aucun accord n'est nécessaire : ces entrées ne changent plus l'état. `apply_requests` remplace par l'entrée vide toute entrée d'un emplacement inactif, pour que journaux et replays restent identiques. Cela vaut jusqu'à la fin de la session : si les manches s'enchaînent un jour dans une même session, il faudra rendre la main au début de chaque manche.
+Dès que l'élimination de `X` est **confirmée**, chaque machine fournit elle-même des entrées vides à sa place et ne lit plus les siennes. Aucun accord n'est nécessaire pour cesser de l'attendre : ces entrées ne changent plus l'état. `apply_requests` remplace par l'entrée vide toute entrée d'un emplacement inactif, pour que journaux et replays restent identiques. Cela vaut jusqu'à la fin de la session : si les manches s'enchaînent un jour dans une même session, il faudra rendre la main au début de chaque manche.
+
+**Éliminé et manche finie : deux états à ne pas confondre** (P, technique, à prouver : tâches 10 et 11). `is_active` est faux dans les deux. Dans cette spec, « éliminé confirmé » ne désigne que le premier.
+
+| | Éliminé confirmé | Manche finie |
+| --- | --- | --- |
+| Ce que lit la machine, à un pas confirmé | `is_active(slot)` faux, `ranking()` vide | `ranking()` non vide |
+| Qui | Cet emplacement | Tous, vainqueur compris |
+| Entrées vides fournies sur place, plus d'attente, aucun bot | Oui | Oui, pour tous : la machine avance seule |
+| Abandon à 100, `G`, `Excluded`, règle B | Oui | Le même geste, pour ne pas laisser GGRS déclarer un muet déconnecté à la 129e entrée |
+| Effet sur ce que voit le joueur | L'abandonné perd le spectacle | **Aucun sur le classement, qui est acquis** |
+
+« Faux pour tous à la fin », règle par règle (lu dans `last_stand.rs`, non exécuté) :
+
+- **Plus personne n'attend personne : tient.** Le jeu ne lit plus les entrées. Le retard se lit par sa seconde définition (aucune vraie machine en jeu).
+- **Abandon à 100 : casse sans règle en plus.** Après la fin, une machine figée 1,67 s (écran de résultat qui charge, fenêtre déplacée) serait abandonnée, exclue, et finirait sur une erreur au lieu du classement. Son départ ferait aussi baisser le compte des humains : la règle du dernier départ remplacerait ou jetterait un classement déjà joué.
+- **Règle B : casse de même.** Après la fin, tous sont inactifs : deux joueurs dont le lien tombe s'abandonnent l'un l'autre et sortent tous les deux.
+- **« Éliminé confirmé » : le mot devient faux** pour le vainqueur. D'où le tableau.
+- **Résultat retenu (16 ter) : tient.** C'est l'état « manche finie », avant l'annonce.
+- **`X` part après la fin : tient.** Aucun bot, son emplacement est inactif.
+
+**Règle : le classement acquis.** Il l'est quand la fin de manche est confirmée sur la machine et que le résultat n'est plus retenu (16 ter). Ensuite, ni `Excluded` reçu, ni la garde de file, ni un départ, ni « moins de 2 humains », ni la règle du dernier départ ne le changent ou ne l'effacent. La session finit comme aujourd'hui après une manche : le classement reste, avec le bandeau du pont [code, `after_round_banner` : « J2 est parti. La manche est finie, le classement reste. »]. Le geste technique ne change pas : la machine abandonne à 100, fabrique les accusés, répond encore aux rapports des machines en retard, et envoie `Leave` si elle reçoit `Excluded`.
+
+**Cas accepté** (P). Un joueur encore en jeu au pas de fin (le vainqueur, le dernier tombé), dont la machine se fige plus de 1,67 s avant d'avoir elle-même confirmé la fin. Les autres l'ont confirmée, ne l'attendent plus et l'abandonnent à 100 : il reçoit `Excluded` et finit sans voir le classement. Chez les autres, sa place est la bonne. Un pas plus tôt, on l'aurait attendu 3 s.
+
+**Alternative : `is_active` reste vrai après la fin pour ceux qui étaient en jeu** (`eliminated_at == 0` seul). Ce cas accepté disparaît. On perd le sens simple du contrat (faux = entrées sans effet), et un vainqueur qui part après la fin fait attendre les autres 3 s sur une scène finie, où la simulation n'avance plus que son numéro de pas (`:898-903`) ; ce que l'affichage anime encore à ce moment n'est pas vérifié. Le bot inutile s'évite par une condition (aucune reprise si `ranking()` n'est pas vide). Le coût est donc faible : le producteur garde le premier choix (P), qui se change dans un terme de `is_active` et ses tests de fin de manche.
+
+**Manches suivantes (question 14 pour Hugo).** Aujourd'hui une session joue une seule manche ; l'enchaînement des 3 manches n'est pas codé (spec 006, hors périmètre, jalon 6). La règle écrite est celle de Hugo : le bot joue « jusqu'à la fin du jeu » (fiche p. 7), donc aussi les manches suivantes. Un joueur de `G` a fini sa session : aux manches suivantes du même jeu, un bot joue son emplacement dès le premier pas, et les points vont au joueur (n° 22). **À la lettre, cela vaut aussi pour l'éliminé abandonné** (P), qui n'a pourtant pas choisi de partir : c'est la question 14. Un éliminé resté connecté rejoue lui-même la manche suivante. Aucune tâche de cette spec n'en dépend : à spécifier avec l'enchaînement.
 
 **Tant que sa machine répond, ses accusés de réception sont les siens.** Les fabriquer ferait oublier à GGRS des entrées qu'elle n'a pas reçues : au premier paquet perdu, son spectacle se fige (vu dans l'essai). Règles (P) :
 
-- L'enveloppe ne garde de ses messages d'entrées que l'accusé, et met à 0 l'avance de ses rapports de qualité. Elle ne fabrique **aucun** rapport de qualité tant que la machine est là : GGRS y répondrait à la vraie machine, qui panique sur un aller-retour absurde.
-- À 100 de nos entrées sans accusé (H, environ 1,7 s), sa machine est abandonnée : gel, puis accusés fabriqués. GGRS la déclarerait déconnectée à 128. Son spectacle s'arrête ; elle doit voir un message clair, et les autres ne remarquent rien.
-- Sa machine joue deux pas par passage tant qu'elle a plus de 4 pas de retard. Sans cela, des pauses répétées débordent ses propres files et GGRS panique chez elle.
+- L'enveloppe ne garde de ses messages d'entrées que l'accusé, et met à 0 l'avance de ses rapports de qualité. Elle ne fabrique **aucun** rapport de qualité tant que la machine est là : GGRS y répondrait à la vraie machine, qui paniquerait sur un aller-retour absurde (cette panique a été montrée en duel par `dir-reseau` ; le filtre est dans la spec 014).
+- À 100 de nos entrées sans accusé (H, 1,67 s), sa machine est abandonnée : gel, puis accusés fabriqués. GGRS la déclarerait déconnectée à la 129e. Son spectacle s'arrête ; elle doit voir un message clair, et les autres ne remarquent rien. Son statut est fixé plus bas (« Abandon = départ »).
+- Sa machine joue deux pas par passage tant qu'elle a plus de 4 pas de retard. Sans cela, des pauses répétées débordent ses propres files et GGRS panique chez elle. **Retard** (P, à prouver, tâche 10) : la plus petite des dernières images reçues d'une vraie machine **en jeu**, moins l'image courante. Les joueurs de `G` et les éliminés déjà remplacés ne comptent pas : leurs entrées sont fabriquées sur place. L'essai lisait le retard sur une autre machine, ce qu'une vraie session ne peut pas faire.
+- **S'il ne reste aucune vraie machine en jeu** (des bots en jeu, 2 éliminés ou plus qui regardent), ce minimum n'existe pas : chaque machine fabrique toutes les entrées et avance seule. Le retard est alors (P, à prouver, tâche 10) : la **plus grande** des dernières images d'entrée vues dans les messages des autres survivants, moins l'image courante. Ces messages ne sont plus lus pour le jeu, mais l'enveloppe relève quand même leur dernière image. Le plus avancé donne le rythme, les autres le rejoignent (critère 14 quinquies). Un survivant qui annoncerait une image absurde ferait seulement jouer deux pas par passage : le jeu ne change pas.
 
-**Reste une attente.** Un éliminé encore connecté est un survivant : si un autre joueur part, la décision attend aussi son rapport. S'il est figé à ce moment-là, les autres attendent son retour ou les 3 s de silence, car plus aucune entrée ne s'ajoute une fois le jeu bloqué. Non essayé ; question 8 pour Tom.
+**Reste une attente.** Un éliminé encore connecté est un survivant : si un autre joueur part, la décision attend aussi son rapport. S'il est figé à ce moment-là, les autres attendent son retour ou la fin de son délai de silence (3 s, P) : c'est l'exception du critère 4. L'abandon à 100 ne joue pas ici : plus aucune entrée ne s'ajoute une fois le jeu bloqué [code]. Non essayé ; « Pris, réversible », n° 8.
 
-Alternative : le même délai pour tous (P de T10, spec 006). Rien à ajouter au contrat, mais un éliminé qui part fige les autres, contre la réponse n° 22.
+#### Règles de l'éliminé encore connecté (25 décembre 2026)
+
+Toutes sont techniques, (P), prises par le producteur, tirées d'une lecture de GGRS et de l'essai. **Aucune n'a été exécutée : à prouver**, par les tâches 1b et 1c, dans l'essai, avant le code. La règle B est au choix 2 (« Un seul lien coupé »), `Excluded` au choix 3.
+
+**Seuils.**
+
+| Seuil | Valeur | Pourquoi cette valeur |
+| --- | --- | --- |
+| Abandon d'un éliminé confirmé | 100 de nos entrées sans accusé (H) | Sous la 129e, où GGRS le déclare déconnecté : 28 images de marge. Le compte monte d'une image par passage, de deux quand la machine qui compte est elle-même en rattrapage : il ne peut pas sauter de 99 à 129. Au-dessus des 70 pas de pause que l'essai rattrape, et des 60 tours de coupure que la règle D doit tenir |
+| Garde de file (règle A) | écart de 112 images (H) | Sous 127, où la file de GGRS panique : 14 images de marge. Au-dessus de 100 : après **un seul** silence, l'abandon passe d'abord, avec 12 images (0,2 s) pour le trajet d'`Excluded` sur un lien à 150 ms. Mais les deux seuils ne comptent pas la même chose. L'abandon compte nos entrées sans accusé, et l'accusé part dès la réception. La garde compte le retard du jeu de l'éliminé sur ce qu'il a reçu, donc sur l'image jouée. **La garde peut donc se déclencher sans aucun abandon** : deux pauses de 70 pas à moins de 28 passages d'écart dépassent 112 (70 + 70 − l'écart), alors qu'aucune machine n'a compté 100 |
+| Rapport | 128 entrées réelles | Plus que la garde : une machine encore en vie n'a jamais plus de 112 images à combler |
+| Accusé répété (règle D) | 8 images sans accusé parti (H) | La moitié des 16 images de référence de GGRS ; plus court que sa relance de 200 ms |
+
+**Abandon = départ (statut de l'abandonné).** L'éliminé abandonné **entre dans `G`**, comme un joueur muet (choix 2, étape 1). La suite est le chemin commun : gel, rapport, `Excluded`. Les accusés fabriqués commencent tout de suite, sans attendre la décision : ses entrées sont déjà remplacées. `G` se répand par union : toutes les machines l'abandonnent, et il n'est plus un survivant. **Personne n'attend son rapport**, ni pour lui, ni pour un autre départ.
+
+- Pourquoi `G` : la machine qui l'abandonne jette ses messages, rapports compris. Si elle attendait encore son rapport, elle ne déciderait plus jamais. Et une décision demande le même `G` partout (choix 2, étape 4).
+- La négociation ouverte pour lui est celle de tout départ. Là où son élimination est confirmée, elle ne fige rien et ne change rien au jeu. Elle sert aux machines en retard, qui reçoivent par la décision ses dernières entrées réelles.
+- **Ce que voit un joueur.** L'éliminé perd le spectacle sur toutes les machines, même si un seul lien était mauvais. Il l'aurait perdu de toute façon : sans les entrées d'un joueur en jeu, sa partie n'avance plus (le relais est hors périmètre). Les autres ne voient rien, tant qu'il reste 2 humains sans lui ; sinon la manche s'arrête (n° 13 pour Hugo).
+- Alternative : l'abandon reste local, hors de `G`. Deux éliminés dont le lien mutuel est coupé garderaient le spectacle. Mais il faudrait deux listes de survivants, et l'éliminé à moitié servi panique (point A).
+
+**Abandon et fin de manche (P, technique ; n° 13 pour Hugo ; n° 10 tranché à la place de Tom).** L'abandon met l'éliminé dans `G`, mais ne l'ôte pas du compte des humains : il faut un départ établi (choix 5). Sans cela, l'abandon à 100 images finirait une manche avant les 3 s du délai de silence.
+
+- Attendre les 3 s avant d'abandonner n'est pas possible : GGRS déclare l'éliminé déconnecté à la 129e entrée sans accusé, soit 2,1 s.
+- **Ce que devient l'éliminé entre l'abandon et le départ établi.** Il est gelé : ses messages sont jetés, sauf `Leave`, et l'heure du dernier est gardée. Ses accusés sont fabriqués. `Excluded` part vers lui. Si sa machine vit, elle répond `Leave` : le départ est établi en un aller-retour. Sinon, il l'est à la fin du délai de silence.
+- **Ce que ça coûte.** Un éliminé perd le spectacle après 1,67 s sans répondre, un joueur en jeu n'est remplacé qu'après 3 s. Et c'est sans retour : une fois ses accusés fabriqués, GGRS a oublié les entrées qu'il n'a pas reçues (témoin « vrais accusés » de la tâche 1).
+- **Cas 1.** `X` est un bot, `B` joue, `E` regarde et se fige 1,7 s. `B` l'abandonne à 100. Aucune fin avant 3 s de silence de `E`, ou son `Leave`. À son retour, `E` reçoit `Excluded` et répond `Leave` : il reste 1 humain. La manche s'arrête et `B` gagne (P, producteur ; n° 13 pour Hugo ; tâche 11).
+- **Cas 2.** `B` joue seul contre des bots devant 2 éliminés, et débranche son câble. Il les abandonne à 100, mais aucune fin faute d'humains ne tombe avant 3 s. À 3 s, le dernier départ établi est un silence : « Connexion perdue » (règle du dernier départ, choix 5).
+- **Cas 2, suite : la manche finit seule chez `B`.** Chez lui, toutes les entrées des autres sont fabriquées : son jeu avance sans personne, et la manche peut finir normalement, avec un classement, avant les 3 s. Pendant ce temps, les autres remplacent `B` par un bot et jouent une autre fin : **deux vainqueurs**. Il suffit pour cela que le sens `B` vers les autres soit coupé : `B` reçoit encore leurs messages.
+- **Règle du résultat retenu** (P, à prouver, tâche 11). À la fin d'une manche, la machine **retient le résultat** tant qu'aucun autre humain n'a accusé ses entrées jusqu'au pas de fin. L'accusé est celui de GGRS (`ack_frame`), que `acked_frame` sait lire ; `sb_net` ne le relève aujourd'hui que sur les messages envoyés (`counters.rs:113-116`), il faudra le relever aussi sur les messages reçus (tâche 11) [code]. Si nous étions en jeu, il prouve que cet humain a nos vraies entrées jusqu'à la fin (éliminés, nos entrées ne changent rien) : aucun bot ne nous a remplacés avant. Le résultat sort au premier de ces accusés. Il sort aussi quand il ne reste aucun autre humain et que le dernier est parti par `Leave` : notre résultat est alors le seul. Ce `Leave` libère le classement de la manche, il ne le remplace pas par la règle n° 26. Le résultat est jeté dans deux cas : le dernier autre humain part par silence (« Connexion perdue »), ou `Excluded` arrive (les autres nous ont remplacés). Dans une partie saine, l'attente est d'un aller-retour. Critère 16 ter.
+- Reste possible, accepté : l'humain qui a accusé part à son tour avant d'avoir transmis nos entrées aux autres (cas limite « le seul à avoir reçu la fin des entrées de `X` part aussi »).
+- Alternative 1 : fabriquer les accusés sans mettre l'éliminé dans `G` avant le délai de silence. Son sort est le même, il ne rattrape plus. Mais si un autre joueur part entre-temps, les autres attendent son rapport jusqu'à 1,3 s de plus, et il faut un état de plus par pair.
+- Alternative 2 : l'enveloppe garde nos entrées et les renvoie elle-même à l'éliminé, au-delà des 128 de GGRS. Il tiendrait 3 s, comme un joueur en jeu. Coût : un message fabriqué de plus, à débit borné par la garde de file ; une tâche d'essai et une tâche de code.
+
+**A. Garde de file.** Dans une partie à bot, avant de donner à GGRS un message d'entrées, vrai ou fabriqué, l'enveloppe calcule l'écart : la dernière image que ce message apporterait, moins `c` (choix 2, « Constantes »), relevé après le dernier `advance_frame`. Si l'écart dépasse 112, le message n'est pas donné. La machine envoie `Leave`, puis finit sa session avec une erreur nommée ; son joueur voit un message clair.
+
+- Pourquoi : un éliminé qu'un joueur en jeu ne sert plus reste bloqué, mais reçoit encore les autres. Leur file atteint 128 en 2,1 s et GGRS panique chez lui [code]. Le plus souvent `Excluded` l'arrête avant ; la garde est le filet, quand `Excluded` ne passe pas.
+- Elle vaut pour toute machine, mais seul un éliminé l'atteint : entre machines qui s'attendent, l'écart ne dépasse pas 20.
+- Elle se déclenche aussi sans abandon, sur un retard accumulé (tableau des seuils). **Ce que voit un joueur** : un éliminé dont la machine se fige deux fois plus d'une seconde, coup sur coup, perd le spectacle.
+- Si `Excluded` arrive, il arrête l'éliminé avant la garde. Un test de la garde doit donc bloquer `Excluded` (critère 12 bis).
+- **Note pour `net-dev`.** GGRS calcule `c` avant d'avancer l'image courante [code : `set_last_confirmed_frame` puis `advance_frame`, `p2p_session.rs`]. Relu par l'API après `advance_frame`, `c` peut valoir 1 de plus que la valeur dont GGRS s'est servi : l'écart calculé est alors trop petit de 1. C'est le cas d'un éliminé en retard, donc le cas de la garde. Les 14 images de marge le couvrent ; ne pas réduire la marge sans en tenir compte.
+- Alternative : laisser le pont attraper la panique, comme il le fait déjà pour tout appel à la session (ADR 0002 et 0011). Rien à calculer ; mais l'erreur ne serait plus nommée, et le critère 12 exclut la panique.
+
+**C. Entrées réelles gardées à part.** L'enveloppe garde, pour chaque pair, ses 128 dernières entrées réelles, à côté de ce que GGRS a reçu. Quand elle remplace un éliminé, elle cesse de lire ses entrées : son `L_i` reste la dernière image réelle lue. Les entrées vides qu'elle fabrique n'entrent dans aucun rapport.
+
+- Pourquoi : l'essai tire ses rapports de ce que GGRS a reçu, fabriqué compris [code]. Si l'éliminé part juste après son élimination, la machine qui l'a déjà remplacé rapporterait des entrées vides, et une machine en retard ses vraies entrées. Les rapports se contrediraient et la partie s'arrêterait à tort pour tous.
+- Pourquoi c'est sûr : une machine ne fabrique qu'après avoir confirmé l'élimination. Ces images sont donc ignorées par le jeu, et `apply_requests` écrit l'entrée vide dans le journal de toutes les machines.
+- Pour un emplacement inactif, l'entrée vide l'emporte aussi sur le marqueur : aucun bot ne joue, et l'emplacement n'entre pas dans la liste des bots (critère 14).
+
+**D. Accusé répété.** Dans une partie à bot, si aucun message portant un accusé (entrées, ou accusé seul) n'est parti vers un pair depuis 8 images (H), l'enveloppe lui envoie un accusé seul : la dernière image que GGRS a décodée de ce pair.
+
+- Pourquoi : GGRS n'accuse qu'en décodant, ou en envoyant ses propres entrées [code]. Entre machines qui s'attendent, l'avance sur le dernier accusé reçu ne dépasse pas la vingtaine d'images des « Bornes » (choix 2). Elle peut donc passer les 16 images de référence, mais le blocage se défait seul : le pair renvoie ses propres entrées toutes les 200 ms, et elles portent son accusé (lu, non exécuté). Personne n'attend l'éliminé : une machine en jeu peut le devancer de bien plus, et lui n'a plus d'entrées à renvoyer.
+- Si le sens éliminé vers machine se coupe plus de 16 images, l'éliminé a jeté la référence qu'il lui faut pour décoder. Il ignore les messages suivants et n'accuse plus rien. Ses propres entrées sont déjà accusées par la machine, qui en tient de fabriquées en avance : GGRS n'a rien à lui renvoyer. Il reste figé jusqu'à l'abandon [code, non exécuté].
+- L'accusé répété donne à la machine une référence que l'éliminé a encore. Un accusé répété ou ancien ne retire rien de plus (`pop_pending_output`) [code].
+- L'autre sens (machine vers éliminé) se répare seul : l'éliminé n'a rien reçu, sa référence est intacte.
+- Alternative : abandonner l'éliminé dès 16 images sans accusé. Rien à fabriquer ; mais 16 images font 0,27 s, et la moindre gigue lui couperait le spectacle.
+
+Alternative à tout le choix 6 : le même délai pour tous (P de T10, spec 006). Rien à ajouter au contrat, mais un éliminé qui part fige les autres, contre la réponse n° 22.
 
 ### 7. Affichage
 
@@ -165,8 +314,9 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 
 ## Hors périmètre
 
-- **Vote de pause** : le canal de groupe pourra le porter, et une pause est simple pour le rollback (tout le monde cesse d'avancer). Le vote, la majorité, la notion de partie privée et l'écran attendent les lobbies (jalon 6).
-- **Retour d'un joueur parti.** Le GDD p. 3, tel que cité par l'ADR 0016, parle d'une « pause jusqu'à son retour ». Mais revenir demande d'envoyer l'état complet du jeu, qui n'a pas de format d'octets (ADR 0007). À spécifier à part si Hugo le confirme (question 7).
+- **Vote de pause.** Hugo en décrit deux, à ne pas confondre. Après une déconnexion, « les autres peuvent voter une pause », 60 s au plus (fiche p. 7, n° 22), sans mention de partie privée. Et le menu Échap offre « Demander une pause » en partie privée (GDD p. 4, n° 57). Le canal de groupe pourra porter les deux, et une pause est simple pour le rollback (tout le monde cesse d'avancer). Le vote, la majorité, la notion de partie privée et l'écran attendent les lobbies (jalon 6).
+- **Retour d'un joueur parti : écart avec le GDD.** Le GDD p. 3 dit : « les autres choisissent de faire une pause jusqu'à son retour ou de continuer sans lui ». Cette spec ne fait pas le retour. Revenir dans le jeu en cours demande d'envoyer l'état complet, qui n'a pas de format d'octets (ADR 0007). À confirmer par Hugo, puis à spécifier à part (question 7).
+- **Le jeu suivant.** Le bot n'est là que « le temps du jeu » (GDD p. 3). Ce que devient l'emplacement au jeu suivant n'est pas écrit : retour du joueur, ou place vide (question 7). Techniquement, si le jeu suivant ouvre une nouvelle session, comme aujourd'hui où une session joue une seule manche, un retour à ce moment ne demande pas d'envoyer l'état. À spécifier avec la soirée (jalon 6).
 - Bots d'entraînement, remplissage d'une partie incomplète, bots du Sabre et des autres jeux, niveaux de difficulté.
 - Relais des entrées par un tiers quand un seul lien est coupé.
 - Départ pendant la mise en relation : l'échec actuel (30 s) ne change pas.
@@ -178,7 +328,9 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 1. À 3, 5 et 8 joueurs, quand `X` part en pleine partie, tous les survivants annoncent le même pas de reprise, continuent au moins 600 pas, et ont les mêmes sommes et les mêmes journaux de pas confirmés.
 2. Le critère 1 tient quand les survivants ont reçu un nombre différent de pas de `X`, écart de 0 à 17 pas : aucune panique, aucun pas confirmé rejoué, retour de 8 images au plus.
 3. Les entrées de `X` jouées avant la reprise sont celles qu'il a envoyées, y compris sur les machines qui ne les avaient pas reçues.
-4. « Quitter » : le bot joue au plus 500 ms après `Leave` avec 150 ms de ping (H), sans attendre les 3 s. Coupure : au plus 3 s de silence plus 500 ms (H).
+4. « Quitter » : le bot joue au plus 500 ms après `Leave` avec 150 ms de ping (H), sans attendre le délai de silence. Coupure : au plus le délai de silence (3 s, P) plus 500 ms (H). Exception aux deux bornes : si un survivant est muet à ce moment, par exemple l'éliminé figé du choix 6 (« Reste une attente »), la décision attend son retour ou la fin de son propre délai de silence, puis 500 ms.
+
+   4 bis. Coupure d'un joueur en jeu. S'il a un plus petit emplacement que tous les survivants **en jeu** : 30 images de plus que la borne du critère 4. S'il ne reste **aucun survivant en jeu** : 60 images de plus. Jamais davantage (H ; choix 2, « Un seul lien coupé »). Cas à tester : emplacement 0 éliminé, 1 en jeu et coupé, 2 à 4 en jeu, soit 30 images de plus, alors que le muet n'a pas le plus petit emplacement de tous.
 5. Si `X` n'envoyait aucune entrée avant de partir, le bot joue quand même dès le pas convenu, sur toutes les machines.
 6. Un marqueur `BOT` reçu d'un joueur non remplacé se lit comme l'entrée vide, à l'identique partout.
 7. Après la reprise, `X` ne figure plus dans `waiting_for`, ne fait ni attendre ni ralentir personne, et son dernier ping n'est plus affiché.
@@ -186,17 +338,41 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 **Pannes**
 
 8. Deux départs, au même moment ou à 1 à 30 pas d'écart, pendant ou après la négociation du premier : un seul pas de reprise par joueur parti, le même partout.
-9. Un seul lien coupé : un seul des deux joueurs est remplacé, l'autre continue ; le remplacé voit un message clair.
+9. Un seul lien coupé, dans les deux sens, entre deux joueurs **en jeu** : un seul des deux est remplacé, celui que l'ordre retenu désigne (le plus grand emplacement : P, producteur ; n° 8 pour Hugo). L'autre continue ; le remplacé voit un message clair.
+
+   9 bis. (Règle B.) Lien coupé entre un joueur en jeu et un éliminé dont l'élimination est confirmée chez les deux, à 3, 5 et 8 joueurs, l'éliminé ayant le plus petit puis le plus grand emplacement : l'éliminé sort avec un message clair, le joueur en jeu n'est jamais remplacé, aucun bot n'apparaît, et les autres ne s'arrêtent pas (il reste au moins 2 humains sans lui).
+
+   9 ter. (Sens unique.) Un seul sens du lien coupé entre deux joueurs en jeu, à 3, 5 et 8 joueurs, chaque sens à son tour : seul celui qui n'entend plus l'autre accuse, et **celui qu'on n'entend plus** est remplacé, même au plus petit emplacement (30 images plus tard dans ce cas). Jamais les deux.
+
+   9 quater. (Deux éliminés.) Lien coupé entre deux éliminés confirmés. Le jeu avance : les deux perdent le spectacle avec un message clair (question 12 pour Hugo, ouverte), et aucun bot n'apparaît. S'il reste au moins 2 humains sans eux, les autres ne s'arrêtent pas. S'ils étaient les deux seuls autres humains (`X` est un bot, `B` joue), `B` reste seul humain après leurs deux `Leave` : la manche s'arrête et `B` gagne (n° 13 pour Hugo). Le jeu est figé par un autre départ : seul le plus grand emplacement sort.
+
+   9 quinquies. (Fenêtre de l'élimination, cas accepté.) Le lien tombe avant que `B`, en jeu, et `E` aient confirmé l'élimination de `E`, et `E` a le plus petit emplacement : `B` est remplacé par un bot, `E` reste. Une seule partie, mêmes sommes et mêmes journaux partout, aucune panique. Le test écrit ce cas pour qu'il soit vu, pas pour le défendre.
 10. Un joueur remplacé dont le réseau revient ne perturbe personne : ses messages sont jetés et sa session finit avec un message clair.
 11. Avec 20 % de messages perdus sur le canal de groupe, la négociation aboutit ; tant qu'elle n'aboutit pas, le jeu attend et ne diverge pas.
 12. Toute désynchronisation ou entrée introuvable arrête la session avec une erreur nommée, jamais une panique ni une suite silencieuse.
-13. Le duel ne change pas : pause de 60 s, puis arrêt, aucun bot. Les tests de session du duel passent sans modification.
+
+    12 bis. (Règle A.) Un éliminé qu'un joueur en jeu ne sert plus, pendant que les autres le servent encore, finit sa session avec une erreur nommée, sans panique : aucun message portant un écart de plus de 112 images n'arrive à son GGRS. Témoin sans la garde : GGRS panique chez lui (`input_queue.rs`, file de 128). **Le test bloque `Excluded` vers lui** : sinon `Excluded` l'arrête avant la garde, et la garde n'est pas essayée. Second cas, sans aucun abandon : un éliminé figé deux fois 70 pas, à 10 passages d'écart, finit de même ; à 70 passages d'écart (le cas de la tâche 1), la garde ne se déclenche pas et il rattrape.
+13. Le duel ne change pas : après 60 s sans l'autre joueur, la session s'arrête, sans bot. Les tests de session du duel passent sans modification. **Cet arrêt n'est pas encore la règle de Hugo** (fiche p. 6 ; n° 33) : pause automatique, puis forfait du joueur qui ne revient pas. L'arrêt d'aujourd'hui ne désigne aucun perdant. Le forfait est hors de cette spec (spec 003, question « déconnexion »).
 
 **Règles**
 
 14. Un éliminé qui se tait ou quitte ne fait attendre personne une fois son élimination confirmée, sauf pendant une négociation (choix 6), et aucun bot n'apparaît à sa place. S'il reste connecté, il voit la même partie que les autres jusqu'au bout, avec 20 % de pertes.
+
+    14 bis. (Règle C.) Un éliminé qui appuie encore sur ses boutons quitte 0 à 20 images après le pas de son élimination, alors que seule une partie des survivants l'a confirmée : aucun arrêt pour rapports contradictoires, mêmes sommes et mêmes journaux partout, aucun bot dans la liste. Témoin avec des rapports tirés de ce que GGRS a reçu : arrêt à tort.
+
+    14 ter. (Règle D.) Le sens éliminé vers une machine en jeu est coupé 30, 45 et 60 tours, à 3, 5 et 8 joueurs : aucune machine n'abandonne l'éliminé, il rattrape et voit la même partie jusqu'au bout. Témoin sans l'accusé répété : il reste figé, puis il est abandonné. L'autre sens, coupé de même, tient sans la règle.
+
+    14 quater. (Abandon.) Un éliminé qu'une machine abandonne à 100 entrées sans accusé est dans le `G` de tous les survivants au plus 500 ms après, avec 150 ms de ping (H). Une négociation ouverte ensuite pour un autre joueur aboutit sans son rapport. Il reçoit `Excluded` et finit avec un message clair.
+
+    14 quinquies. (Rattrapage sans joueur en jeu.) Il ne reste que des bots en jeu et 2 éliminés connectés. L'un se fige 70 pas : il rejoint l'autre à 4 pas près en moins de 100 passages (H), et les deux finissent la manche avec les mêmes sommes.
 15. Poussées et place obtenues par le bot sont celles de l'emplacement de `X` dans `ranking()`.
-16. Quand il reste 1 humain connecté, la manche s'arrête, il est premier et les autres suivent l'ordre du choix 5.
+16. Quand il reste 1 humain connecté et que le dernier départ est un `Leave`, la manche s'arrête, il est premier, même s'il était déjà éliminé, et les autres suivent l'ordre du choix 5. Cela vaut aussi quand le dernier autre humain est un éliminé qui a perdu le spectacle. Si le dernier départ est un silence : « Connexion perdue » (critère 16 bis). Règles prises par le producteur (P), à confirmer par Hugo (n° 2, 3, 4 et 13) : le test nomme la fonction ou la constante qui porte chacune.
+
+    16 bis. (Départ établi.) L'abandon d'un éliminé ne finit aucune manche à lui seul. `X` est un bot, `B` joue, `E` regarde et se fige 105 images : chez `B`, la session compte encore 2 humains tant que `E` n'a pas envoyé `Leave` ni gardé le silence tout le délai. `B` joue seul contre des bots devant 2 éliminés, tous ses liens coupés : chez `B`, 3 humains comptés, et aucune fin faute d'humains avant la fin du délai de silence. À la fin du délai : « Connexion perdue », sans vainqueur ni classement (règle du dernier départ, choix 5). Seul le dernier départ compte : un des deux éliminés a quitté par `Leave` plus tôt, puis le câble est débranché, et c'est encore « Connexion perdue » ; le premier se tait, puis le second quitte par `Leave`, et `B` gagne.
+
+    16 ter. (Résultat retenu.) Même montage, et la manche finit d'elle-même chez `B` avant la fin du délai de silence : `B` n'annonce ni classement ni vainqueur tant qu'aucun autre humain n'a accusé ses entrées jusqu'au pas de fin. Au bout du délai : « Connexion perdue », et le résultat retenu est jeté. Seul le sens `B` vers les autres est coupé : aucun accusé n'arrive, `B` reçoit `Excluded` et finit sans résultat ; jamais deux vainqueurs. Le dernier autre humain quitte par `Leave` après le pas de fin : le classement de la manche sort tel quel. Dans une partie saine, le résultat sort au plus 500 ms après le pas de fin, avec 150 ms de ping (H).
+
+    16 quater. (Manche finie.) Après la fin confirmée et le résultat sorti, à 3, 5 et 8 joueurs : une machine figée 105 images, un lien coupé entre deux joueurs, un `Excluded` reçu, un départ qui laisse 1 humain. Dans chaque cas, la machine qui avait le classement le garde tel quel, sans « Connexion perdue » ni vainqueur de remplacement, et aucun bot n'apparaît. Cas accepté, écrit pour être vu : le vainqueur se fige 105 images avant d'avoir confirmé la fin ; il finit exclu, et les autres gardent le classement où il est premier.
 
 **Bot**
 
@@ -222,57 +398,86 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 | `X` part pendant un rollback | Impossible au milieu : le rollback se fait d'un bloc dans un appel, et l'enveloppe n'agit qu'au début du suivant |
 | Un survivant part pendant la négociation | `G` grandit, chacun refait son rapport |
 | Le seul à avoir reçu la fin des entrées de `X` part aussi | `L` est le maximum des survivants restants ; s'il avait déjà décidé et transmis, sa décision est adoptée |
-| Deux joueurs s'accusent (lien coupé) | (P) Si un tiers entend encore les deux, celui au plus grand emplacement part de lui-même. Si les accusations se croisent, les deux sont remplacés : sûr avant d'être doux |
+| Deux joueurs en jeu s'accusent (lien coupé dans les deux sens) | (P) Si un tiers entend encore les deux, celui au plus grand emplacement sort : il attend 30 images avant d'accuser et reçoit `Excluded` (choix 2, « Un seul lien coupé » ; n° 8 pour Hugo). Si les accusations se croisent, les deux sont remplacés : sûr avant d'être doux |
+| Lien coupé dans un seul sens entre deux joueurs en jeu | Seul celui qui n'entend plus l'autre accuse : celui qu'on n'entend plus sort, même au plus petit emplacement (critère 9 ter) |
 | Les rapports se contredisent sur une entrée de `X` | Arrêt pour tous, erreur nommée ; jamais de choix entre les deux |
 | Le mieux servi part juste après la décision | Les autres adoptent la décision, qui porte les entrées |
 | La seule machine qui avait la décision part avec elle | Les survivants décident à nouveau, sur ce qu'ils ont |
-| Joueur dont le câble est débranché | Chez lui, tous les autres semblent partis : il reste seul humain et se croit vainqueur (question 10 pour Hugo) |
-| Le groupe se coupe en deux moitiés | Chaque moitié d'au moins 2 humains continue avec des bots : deux résultats. Sans serveur, rien ne peut trancher (question 4 pour Tom) |
-| Machine figée plus de 3 s (fenêtre déplacée, chargement) | Joueur remplacé, sans retour possible (question 1 pour Hugo) |
+| Joueur dont le câble est débranché | Chez lui, tous les autres se taisent en même temps. Il abandonne les éliminés à 100 images, mais aucun départ n'est établi avant la fin du délai de silence : jusque-là, aucune fin faute d'humains (critère 16 bis). Ensuite, le dernier départ est un silence : « Connexion perdue », sans vainqueur ni classement (règle du dernier départ, choix 5) |
+| Câble débranché, et la manche finit d'elle-même chez lui avant la fin du délai | Chez lui le jeu avance seul et peut donner un classement, pendant que les autres jouent une autre fin avec un bot à sa place : deux vainqueurs. (P) Il retient le résultat tant qu'aucun autre humain n'a accusé ses entrées jusqu'au pas de fin ; sans accusé à la fin du délai, « Connexion perdue » (critère 16 ter, tâche 11) |
+| Seul le sens du joueur vers les autres est coupé, et la manche finit chez lui | Il reçoit encore leurs messages, mais aucun accusé de ses dernières entrées : le résultat reste retenu. Les autres le remplacent par un bot et lui envoient `Excluded` : il finit sans résultat (critère 16 ter) |
+| Un joueur se fige 1,7 s après la fin de la manche, résultat sorti | Les autres l'abandonnent à 100, il reçoit `Excluded`. Chacun garde son classement : il est acquis (choix 6, « Éliminé et manche finie » ; critère 16 quater) |
+| Le vainqueur, ou le dernier tombé, se fige plus de 1,67 s avant d'avoir confirmé la fin | Les autres ont confirmé la fin et ne l'attendent plus : abandon à 100, `Excluded`, il finit sans voir le classement. Chez les autres, sa place est la bonne. Accepté (P) ; un pas plus tôt, on l'aurait attendu 3 s |
+| Dernier autre humain : un éliminé qui se fige 1,7 s (`X` est un bot, `B` joue) | `B` l'abandonne à 100, sans fin de manche. Au retour de l'éliminé : `Excluded`, puis son `Leave`, et il reste 1 humain : la manche s'arrête et `B` gagne (P, producteur ; n° 13 pour Hugo). Si l'éliminé ne revient jamais, le dernier départ est un silence : « Connexion perdue » (règle du dernier départ). Avant la tâche 11, arrêt nommé sans vainqueur |
+| Le groupe se coupe en deux moitiés | Chaque moitié d'au moins 2 humains continue avec des bots : deux résultats. Sans serveur, rien ne peut trancher. Accepté dans le prototype (n° 4, tranché à la place de Tom) |
+| Machine figée plus longtemps que le délai de silence (3 s, P : fenêtre déplacée, chargement) | Joueur remplacé, sans retour possible (question 1 pour Hugo ; question 7 pour le retour) |
 | `X` part avant d'avoir envoyé une entrée | `L_i = -1` ; le bot joue dès la première image non reçue |
 | `X` part au pas où il est éliminé | Négociation normale ; le bot n'a rien à faire |
 | `X` part accroché, projeté ou en plein coup | Le bot hérite de l'état tel quel ; l'action en cours finit selon les règles |
-| `X` part après la fin de la manche | Pas de bot, le classement est acquis |
-| Il ne reste que des bots en jeu et 2 humains éliminés | La manche va à son terme entre bots (question 2 pour Hugo) |
-| Dernier humain déjà éliminé | (P) Il gagne quand même, à la lettre de la réponse n° 26 (question 3 pour Hugo) |
+| `X` part après la fin de la manche | Pas de bot. Le classement est acquis une fois annoncé (critère 16 ter) : aucun départ ne le change plus. Tant qu'il est retenu, un `Leave` du dernier autre humain le libère ; il ne le remplace pas par la règle n° 26 |
+| Il ne reste que des bots en jeu et 2 humains éliminés | La manche va à son terme entre bots (P, producteur ; n° 2 pour Hugo) |
+| Dernier humain déjà éliminé | Si le dernier départ est un `Leave`, il gagne quand même, à la lettre de la réponse n° 26 (P, producteur ; n° 3 pour Hugo). Si c'est un silence : « Connexion perdue » (critère 16 bis) |
+| Éliminé dont le lien avec un seul joueur en jeu est coupé | Le joueur en jeu l'abandonne à 100 entrées sans accusé. L'éliminé reçoit `Excluded` par les autres, ou sa garde de file l'arrête à 112. Il voit un message clair, les autres rien (règles A et B) |
+| Lien coupé avant que le joueur en jeu ait confirmé l'élimination de l'autre, l'éliminé l'ayant confirmée | Il le croit en jeu et l'accuse au plus tard 30 images après le délai de silence. L'éliminé, qui attend 60 images, sort quand même (règle B) |
+| Lien coupé avant que l'un ou l'autre ait confirmé l'élimination | Les deux se croient en jeu. Si l'éliminé a le plus petit emplacement, il accuse le premier : le joueur en jeu devient un bot, l'éliminé reste. Accepté (P) ; critère 9 quinquies ; n° 8 pour Hugo |
+| Lien coupé pendant qu'un autre départ fige le jeu, l'éliminé n'ayant pas confirmé sa propre élimination | L'abandon à 100 ne joue pas, les accusations peuvent se croiser : les deux sortent, un bot remplace le joueur en jeu. Sûr ; accepté (P) |
+| Un seul sens coupé entre un éliminé et un joueur en jeu, pendant qu'un autre départ fige le jeu | L'abandon à 100 ne joue pas. Si c'est l'éliminé qui n'entend plus le joueur en jeu, il l'accuse à 3 s + 1 s : le joueur en jeu sort, un bot le remplace, l'éliminé reste. Accepté (P) |
+| Deux éliminés dont le lien mutuel est coupé | Le jeu avance : chacun abandonne l'autre à 100, les deux perdent le spectacle (question 12 pour Hugo ; l'autre option : le plus grand emplacement n'abandonne qu'à 115, et seul lui sort). La partie des autres ne change pas s'il reste 2 humains sans eux. S'ils étaient les deux seuls autres humains, il ne reste que le joueur en jeu : la manche s'arrête et il gagne (n° 13 pour Hugo). Le jeu est figé par un autre départ : seul le plus grand emplacement sort (critère 9 quater) |
+| Éliminé qui quitte 0 à 20 images après son élimination, en appuyant encore | Négociation normale sur ses entrées réelles ; pas d'arrêt pour rapports contradictoires ; aucun bot affiché (règle C) |
+| Aucun survivant n'a encore confirmé l'élimination quand il part | Négociation normale. Le bot joue l'emplacement tant qu'il est actif ; s'il y survit, il entre dans la liste des bots |
+| Sens éliminé vers machine coupé plus de 16 images, moins de 100 | L'accusé répété débloque le décodage, l'éliminé rattrape (règle D). À 100, il est abandonné |
+| Éliminé figé plus de 100 images, puis de retour | Il a été abandonné : il reçoit `Excluded` en réponse à son premier message et finit |
+| Machine à qui la décision demande de combler plus de 112 images | Sa garde de file l'arrête seule ; les autres continuent (règle A) |
+| Éliminé figé deux fois 70 pas, à moins de 28 passages d'écart | Aucune machine ne l'abandonne (70 < 100), mais son retard dépasse 112 : sa garde de file l'arrête, erreur nommée, message clair (règle A, critère 12 bis) |
+| Un joueur quitte pendant qu'un éliminé est figé | La décision attend le rapport de l'éliminé : son retour, ou la fin de son délai de silence (critère 4, exception) |
+| Il ne reste que des bots en jeu et 2 éliminés ; l'un prend du retard | Il rattrape sur l'image la plus avancée vue chez l'autre (critère 14 quinquies) |
+| Éliminé abandonné, manche suivante du même jeu | À la lettre de la fiche p. 7, un bot joue son emplacement (question 14 pour Hugo). L'enchaînement des manches n'est pas codé |
 
 ## Tests attendus
 
 - `cargo test -p sb_sim` : critères 17 à 20 et 22 ; bot sur des états construits, une règle par test.
-- `cargo test -p sb_net`, debug et release : négociation seule (critères 8, 9, 11, en épuisant les ordres d'arrivée à 3 et 4 machines) ; sessions sur le maillage avec horloge à la main, sur le modèle de `group_disconnect.rs` (critères 1 à 16).
+- `cargo test -p sb_net`, debug et release : négociation seule (critères 8, 9, 11, en épuisant les ordres d'arrivée à 3 et 4 machines) ; sessions sur le maillage avec horloge à la main, sur le modèle de `group_disconnect.rs` (critères 1 à 16, suffixes compris). Coupures à sens unique avec `set_link_cut` du maillage (critère 9 ter).
+- Dans l'essai `injection_experiment.rs`, avant le code : critères 12 bis, avec ses deux cas, et 14 ter (tâche 1b), 14 bis et 14 quater (tâche 1c), chacun avec son témoin.
 - `cargo test -p sb_net --release --test rollback_cost` : critère 21. `cargo test -p sb_replay` : critère 23.
 - Godot sans affichage : critère 24.
 - **Non couvert par la CI** : Steam réel, coupure d'un vrai réseau, ressenti du bot. Tâche 18.
 
 ## Découpage
 
-Une demi-journée au plus par tâche. Les tâches réseau 1, 3, 4, 7, 8 et 9 ont la relecture à 3 (conformité, déterminisme, rollback).
+Une demi-journée au plus par tâche. Les tâches réseau 1, 3, 4, 7, 8 et 9 ont la relecture à 3 (conformité, déterminisme, rollback) ; de même 1b, 1c, 3a, 7b, 10 et 10b (P). La tâche 1 est **faite** (PR 140, contenue dans la PR 143). Les tâches 1b, 1c, 3a, 7b et 10b ont été ajoutées le 25 décembre 2026. « Tom 1 » est le n° 1 de la section « Tranché par le producteur à la place de Tom », qui réunit les anciennes questions 1, 2 et 3 : il est tranché, ce n'est plus une attente. **Aucune tâche n'attend plus Hugo, sauf l'essai à la main 18** : les n° 2, 3, 4, 8, 10 et 13 sont pris par le producteur (P), et les tâches 9, 11 et 16 gardent chacun de ces choix dans une fonction ou une constante à part, pour qu'il se change seul au retour de Hugo. Aucune question restée ouverte (1, 7, 12, 14) ne bloque une tâche.
+
+**Tâche 2 : deux enveloppes de jeu à ne pas oublier.** `Game` (`crates/sb_replay/src/game.rs`) et `Logged` (`crates/sb_net/tests/common/duel.rs`) enveloppent un jeu et implémentent `MiniGame` pour lui [code]. Elles doivent transmettre `bot_input` et `is_active` au jeu enveloppé. Sinon elles prennent les valeurs par défaut, **sans erreur** : le bot ne joue rien et aucun éliminé n'est reconnu, dans les replays comme dans les tests de session. La tâche 2 les met à jour. `Logged` : les deux méthodes sont testées en tâche 2, avec un jeu factice qui ne rend pas les valeurs par défaut. `Game` : `is_active` est testé en tâche 2, sur Last Stand ; `bot_input` ne peut l'être qu'en tâche 12, car jusque-là tous les jeux rendent la valeur par défaut.
 
 | # | Tâche | Agent | Dépend de | Vérification |
 | --- | --- | --- | --- | --- |
-| 1 | **Verrou.** Preuve de l'injection, dans un test seulement : sur le maillage, le test joue l'arbitre, gèle `X`, comble jusqu'à `L` et le fait vivre 600 pas. Écarts de 0 à 17, deux départs, lien unique, avance figée. **Échec = arrêt et retour à Tom** | `net-dev` | Tom 1 | critères 1 à 3 et 5 dans l'expérience, debug et release, CI Windows et Linux |
-| 2 | `bot_input` et `is_active` dans le contrat, valeurs par défaut ; `is_active` de Last Stand | `sim-dev` | Tom 2 | critère 22 ; test « inactif = entrées sans effet » |
+| 1 | **Verrou. Faite.** Preuve de l'injection, dans un test seulement : sur le maillage, le test joue l'arbitre, gèle `X`, comble jusqu'à `L` et le fait vivre 600 pas. Écarts de 0 à 17, deux départs, lien unique, avance figée. **Échec = arrêt et retour à Tom** | `net-dev` | Tom 1 | critères 1 à 3 et 5 dans l'expérience, debug et release, CI Windows et Linux |
+| 1b | **Verrou de l'éliminé, 1.** Dans l'essai seulement, aucun code de production. Garde de file à 112 (règle A) : éliminé coupé d'un seul joueur en jeu. Accusé répété (règle D) : sens éliminé vers machine coupé 30, 45 et 60 tours, puis l'autre sens. Garde sans abandon : deux pauses de 70 pas à 10 passages d'écart (la garde arrête), puis à 70 (elle ne se déclenche pas). Un témoin par règle. **Échec = arrêt et retour à Tom** | `net-dev` | 1 | critères 12 bis (ses deux cas) et 14 ter dans l'essai, debug et release, CI Windows et Linux |
+| 1c | **Verrou de l'éliminé, 2.** Dans l'essai seulement. L'arbitre accepte le départ d'un éliminé : rapports d'entrées réelles (règle C), départ 0 à 20 images après l'élimination ; abandon à 100 qui entre dans `G`, puis un autre départ. Un témoin par règle. **Échec = arrêt et retour à Tom** | `net-dev` | 1 | critères 14 bis et 14 quater dans l'essai (sans le délai ni `Excluded`, que l'essai n'a pas), debug et release, CI Windows et Linux |
+| 2 | `bot_input` et `is_active` dans le contrat, valeurs par défaut ; `is_active` de Last Stand : `over_at == 0 && eliminated_at == 0`, panique si `slot` est hors bornes (choix 1) ; les enveloppes `Game` (`sb_replay`) et `Logged` (tests de `sb_net`) transmettent les deux méthodes | `sim-dev` | Tom 1 | critère 22 ; test « inactif = entrées sans effet », pour un éliminé et pour tous après la fin ; vrai pour un joueur projeté, accroché ou en parade ratée ; une fois faux, le reste ; `Logged` : les deux méthodes, avec un jeu factice ; `Game` : `is_active` sur Last Stand |
+| 3a | **Décodeur borné** des entrées de GGRS, en production dans `sb_net` (l'essai a le sien, sans borne) : longueur, nombre d'images et taille sortie bornés ; un message hostile est jeté et compté, jamais de panique ni d'allocation sans limite | `net-dev` | 1 | tests de messages hostiles (tronqué, longueur fausse, répétition géante) ; mêmes entrées décodées que l'essai sur des messages sains |
 | 3 | Les deux marqueurs et leur choix contre la prédiction, table des reprises et entrée vide des inactifs dans `apply_requests` | `net-dev` | 1, 2 | critères 5, 6 ; tests de `rollback.rs` |
-| 3b | **Tranche verticale.** 3 vraies `Session`, une manche entière de Last Stand avec un départ, sur le maillage, puis en UDP local. Le plus simple qui marche : un départ, rapports sans perte, canal minimal. Ce qui casse ici change les tâches 4 à 8 | `net-dev` | 3 | critères 1 et 3 sur la manche entière |
-| 4 | Négociation en machine à états pure, sans réseau ni horloge : `G`, rapports, décision, adoption | `net-dev` | 1 | critères 8, 11 par énumération des ordres d'arrivée |
-| 5 | Canal de groupe : format, limites, maillage et UDP | `net-dev` | Tom 3 | paquets hostiles jetés et comptés ; ancien format illisible sans panique |
+| 3b | **Tranche verticale.** 3 vraies `Session`, une manche entière de Last Stand avec un départ, sur le maillage, puis en UDP local. Le plus simple qui marche : un départ, rapports sans perte, canal minimal. L'enveloppe y lit le réseau pour la première fois en production : elle se sert du décodeur borné de la tâche 3a. Ce qui casse ici change les tâches 4 à 8 | `net-dev` | 3, 3a | critères 1 et 3 sur la manche entière |
+| 4 | Négociation en machine à états pure, sans réseau ni horloge : `G`, rapports, décision, adoption. Un rapport ne porte que des entrées réelles (règle C) ; un abandonné entre dans `G` comme un autre | `net-dev` | 1, 1c, 3b | critères 8, 11 et 14 bis par énumération des ordres d'arrivée |
+| 5 | Canal de groupe : format, limites, maillage et UDP | `net-dev` | Tom 1, 3b | paquets hostiles jetés et comptés ; ancien format illisible sans panique |
 | 6 | Canal de groupe sur Steam | `net-dev` | 5 | compilation et clippy avec la feature `steam` ; essai réel en tâche 18 |
-| 7 | Session, première partie : politique de départ (arrêt par défaut, ou bot), `Leave`, silence, gel, rapports | `net-dev` | 4, 5 | critères 4, 13 |
-| 8 | Session, seconde partie : comblement, pair virtuel, signalements de déconnexion effacés, liste des bots, attente et ping. Pour un joueur de `G` : `DesyncDetected` et `NetworkInterrupted` ignorés | `net-dev` | 3, 7 | critères 1 à 3, 7, 12 |
+| 7 | Session, première partie : politique de départ (arrêt par défaut, ou bot), `Leave`, silence (aucun message pendant le délai), gel, rapports, `Excluded` envoyé aux joueurs de `G` | `net-dev` | 4, 5 | le délai de décision du critère 4 (la décision tombe dans ses bornes ; le bot ne joue qu'en tâche 8) ; critère 13 |
+| 7b | `Excluded` **reçu** : la machine envoie `Leave`, puis finit avec une erreur nommée. Départ établi : `Leave` et heure du dernier message relevés chez un joueur gelé ; compte des humains exposé. Moins de 2 humains : arrêt nommé, sans vainqueur ni classement, jusqu'à la tâche 11 | `net-dev` | 7 | test de session : `Excluded` reçu donne `Leave` puis la fin nommée ; le compte des humains ne baisse qu'au départ établi |
+| 8 | Session, seconde partie : comblement, pair virtuel, signalements de déconnexion effacés, liste des bots, attente et ping. Pour un joueur de `G` : `DesyncDetected` et `NetworkInterrupted` ignorés. Le décodeur borné est en tâche 3a ; le filtre de `QualityReply` est sorti de cette spec (spec 014) | `net-dev` | 3, 7 | critères 1 à 4, 7, 12 |
 | 8b | Premier essai Steam à 3 PC : quitter, câble débranché, jeu tué. Sans attendre l'affichage ni le bot final | Tom, `net-dev` | 6, 8 | même pas de reprise sur les 2 PC restants, compteurs relevés |
-| 9 | Lien unique coupé, joueur exclu, retour tardif | `net-dev` | 8 | critères 9, 10 |
-| 10 | Éliminé jamais attendu : vrais accusés, abandon à 100, rattrapage | `net-dev` | 3, 8 | critère 14 |
-| 11 | Moins de 2 humains : arrêt et classement | `net-dev` | 8, Hugo 2 à 4 | critères 15, 16 |
-| 12 | Bot, survivre : rebord, retour, bord et bande annoncée | `sim-dev` | 2 | critères 17 à 19 |
-| 13 | Bot, attaquer : approche, coup, cadence | `sim-dev` | 12, Hugo 5 | critère 20 |
-| 14 | Coût et replay avec bots | `net-dev` | 8, 13 | critères 21, 23 |
-| 15 | Match complet à 8 sur le maillage avec 3 départs, pertes et délais | `test-runner`, corrections `net-dev` | 9 à 14 | critères 1 à 16 ensemble, debug et release |
-| 16 | Pont : politique de groupe, `Leave` à « Quitter », liste des bots, fin par manque d'humains | `godot-dev` | 8, 11 | `cargo test -p sb_godot` |
-| 17 | Affichage : marque, texte, message du joueur exclu | `godot-dev` | 16, Hugo 6 | critère 24, test sans affichage et captures |
+| 9 | Lien unique coupé : qui accuse et quand (choix 2, règle B), dans les deux sens puis dans un seul, retour tardif. L'ordre entre deux joueurs en jeu tient dans une fonction (P, producteur ; n° 8 pour Hugo) | `net-dev` | 7b, 8, 10 | critères 4 bis, 9, 9 bis, 9 ter, 9 quater, 9 quinquies, 10 |
+| 10 | Éliminé jamais attendu : vrais accusés, abandon à 100 qui entre dans `G` sans sortir du compte des humains, rattrapage sur le retard local (ses deux définitions), entrées réelles gardées à part (règle C). La session distingue « éliminé confirmé » et « manche finie » par `ranking()` (choix 6) | `net-dev` | 3, 7b, 8, 1c | critères 14, 14 bis, 14 quater, 14 quinquies, 16 bis |
+| 10b | Garde-fous de l'éliminé : garde de file à 112 (règle A), accusé répété toutes les 8 images (règle D). Le test de la garde bloque `Excluded` | `net-dev` | 10, 1b | critères 12 bis, 14 ter |
+| 11 | Moins de 2 humains : arrêt et classement, règle du dernier départ (« Connexion perdue »), résultat retenu à la fin d'une manche tant qu'aucun autre humain n'a accusé nos entrées jusqu'au pas de fin, classement acquis ensuite. Remplace l'arrêt nommé de la tâche 7b. Une fonction ou une constante par choix du producteur (n° 2, 3, 4, 10, 13 pour Hugo) | `net-dev` | 7b, 8, 10 | critères 16, 16 bis (la fin), 16 ter, 16 quater |
+| 12 | Bot, survivre : rebord, retour, bord et bande annoncée | `sim-dev` | 2 | critères 17 à 19 ; `Game` (`sb_replay`) rend le `bot_input` de Last Stand, pas la valeur par défaut (reste de la tâche 2) |
+| 13 | Bot, attaquer : approche, coup, cadence (provisoire n° 5 pour Hugo) | `sim-dev` | 12 | critère 20 |
+| 14 | Coût et replay avec bots ; poussées et place d'un bot qui attaque | `net-dev` | 8, 13 | critères 15, 21, 23 |
+| 15 | Match complet à 8 sur le maillage avec 3 départs, pertes et délais | `test-runner`, corrections `net-dev` | 9 à 14, 10b | critères 1 à 16 ensemble, suffixes compris, debug et release |
+| 16 | Pont : politique de groupe, `Leave` à « Quitter », liste des bots, fin par manque d'humains, « Connexion perdue » | `godot-dev` | 8, 11 | `cargo test -p sb_godot` |
+| 17 | Affichage : marque, texte, message du joueur exclu et de l'éliminé qui perd le spectacle (provisoires n° 6 et 11 pour Hugo) | `godot-dev` | 16 | critère 24, test sans affichage et captures |
 | 18 | Essai à la main sur Steam, 3 PC ou plus : quitter, câble débranché, jeu tué | Tom, Hugo | 6, 15, 17 | relevé des compteurs ; ressenti du bot |
 | 19 | Mise à jour de la spec 006 (critères 9, 25, 40 ; tâches 7, 21, 25 ; T10) et des ADR 0014 et 0015 | `architecte` | validation | relecture |
 
-Ordre utile : 1, 2, 3, puis **3b avant toute autre tâche réseau** ; 6 assez tôt pour que 8b suive 8 ; 2, 12 et 13 peuvent avancer en parallèle, car elles ne dépendent pas du réseau. La tâche 18 reste l'essai complet.
+Ordre utile : 1, 2, 3 et 3a, puis **3b avant toute autre tâche réseau** ; 3a est à part parce que 3b, avec ses 3 sessions et ses deux transports, remplit déjà sa demi-journée ; 6 assez tôt pour que 8b suive 8 ; 2, 12 et 13 peuvent avancer en parallèle, car elles ne dépendent pas du réseau. La tâche 18 reste l'essai complet. Les tâches 1b et 1c ne touchent que l'essai : elles peuvent avancer en même temps que 2, 3 et 3b. 1c doit être finie avant 4, 1b avant 10b. Si l'une échoue, la règle qu'elle essaie revient à Tom avant tout code. 7b suit 7 et précède 9 et 10 : la réception d'`Excluded` existe avant tout critère qui la vérifie (14 quater, 9 bis, 10).
 
 ## Tâche 1 : résultat
 
@@ -338,26 +543,50 @@ Ordre utile : 1, 2, 3, puis **3b avant toute autre tâche réseau** ; 6 assez t�
 - Une image d'avance suffit au joueur virtuel ; 60 marchent aussi. La file de GGRS en garde 128 : rester loin de cette borne.
 - Une grande avance cache le piège de l'avance figée : garder le rapport neutre dans tous les cas.
 - Les images 0 et 1 ne sont jamais envoyées par GGRS (délai d'entrée) : le comblement doit les compter vides, pas manquantes.
-- L'enveloppe doit décoder les entrées de tous les pairs. `bitfield-rle` n'est pas une dépendance directe de `sb_net` : le test a son propre décodeur (une trentaine de lignes), sans borne contre un message hostile. Celui de production devra en avoir une.
+- L'enveloppe doit décoder les entrées de tous les pairs. `bitfield-rle` n'est pas une dépendance directe de `sb_net` : le test a son propre décodeur (une trentaine de lignes), sans borne contre un message hostile. Celui de production en a une : tâche 3a, avant la tranche verticale.
 
-**À régler avant la tâche 4** (seconde relecture du 21 décembre, par lecture du code, sans essai). Le comblement et le marqueur tiennent. Les règles d'un **éliminé encore connecté** ne suffisent pas :
+**À régler avant la tâche 4 : réglé sur le papier le 25 décembre 2026.** La seconde relecture du 21 décembre (lecture du code, sans essai) avait trouvé cinq trous dans les règles d'un **éliminé encore connecté**. Chacun a maintenant sa règle, écrite après lecture de GGRS et de l'essai. **Aucune n'a été exécutée** : les tâches 1b et 1c les essaient avant le code.
 
-- **A. Éliminé servi par une partie seulement des machines** (lien coupé, ou abandon à 100 par une seule). Il reste bloqué, mais accuse encore les autres : sa file dépasse 128 en 2,1 s environ et GGRS panique chez lui, contre le critère 12. Règle à écrire : il surveille son propre retard et finit avec un message clair bien avant 128.
-- **B. Lien unique coupé entre un éliminé et un joueur en jeu.** « Le plus grand emplacement part » peut sortir le joueur en jeu. Règle à écrire : l'éliminé cède toujours.
-- **C. Départ juste après l'élimination.** Un rapport qui contient les entrées vides fabriquées semble contredire celui d'une machine qui tient les vraies : la partie s'arrêterait à tort. Règle à écrire : un rapport ne porte que des entrées réellement reçues.
-- **D. Rafale de pertes à sens unique.** GGRS ne décode que contre les 16 dernières images reçues : l'éliminé pourrait rester figé. Essai à ajouter : sens éliminé vers machine coupé 30 à 60 tours.
-- **Statut d'un éliminé abandonné** : dire s'il entre dans `G`, et si l'on attend encore son rapport.
+| Trou | Règle | Où | Critère | Tâches |
+| --- | --- | --- | --- | --- |
+| A. Éliminé servi par une partie des machines : sa file atteint 128, GGRS panique chez lui | Garde de file à 112 images ; `Excluded` | choix 6 (A), choix 3 | 12 bis | essai 1b, code 10b |
+| B. Lien unique coupé entre un éliminé et un joueur en jeu | Un éliminé cède toujours ; ordre des accusations | choix 2, « Un seul lien coupé » | 9 bis, 4 bis | 9 |
+| C. Départ juste après l'élimination : rapports qui se contredisent à tort | Un rapport ne porte que des entrées réelles | choix 2, étapes 3 et 5 ; choix 6 (C) | 14 bis | essai 1c, code 4 et 10 |
+| D. Rafale de pertes à sens unique : l'éliminé reste figé | Accusé répété toutes les 8 images | choix 6 (D) | 14 ter | essai 1b, code 10b |
+| Statut de l'éliminé abandonné | Il entre dans `G` ; personne n'attend son rapport | choix 2, étape 1 ; choix 6 | 14 quater | essai 1c, code 4, 7, 7b et 10 |
 
-Les tâches 4 et 5 dépendent aussi de 3b. Le décodeur borné va avec la tâche 8, qui filtre aussi une `QualityReply` avec `pong = 0` : elle fait paniquer GGRS chez celui qui la reçoit, aujourd'hui déjà.
+Les tâches 4 et 5 dépendent aussi de 3b (tableau du découpage mis à jour).
+
+**Seconde passe du 25 décembre, après relecture.** Lue elle aussi, jamais exécutée :
+
+| Point | Règle | Critère | Tâches |
+| --- | --- | --- | --- |
+| L'abandon à 100 finissait une manche avant les 3 s | Départ établi : `Leave`, ou silence complet (choix 5 et 6) | 16 bis | 7b, 10 ; la fin elle-même en 11 |
+| Coupure à sens unique | Celui qu'on n'entend plus sort, même au plus petit emplacement | 9 ter | 9 |
+| Deux éliminés coupés l'un de l'autre | Les deux sortent si le jeu avance, un seul s'il est figé. S'ils étaient les deux seuls autres humains, il n'en reste qu'un, et la manche s'arrête | 9 quater | 9 |
+| Câble débranché, ou un seul sens coupé, manche qui finit seule : deux vainqueurs | Résultat retenu jusqu'à l'accusé d'un autre humain sur nos entrées du pas de fin | 16 ter | 11 |
+| `is_active` faux pour tous à la fin : abandon à 100 et règle B après la manche | « Éliminé confirmé » et « manche finie » distingués par `ranking()` ; classement acquis | 16 quater | 10, 11 |
+| « Connexion perdue » donnait deux résultats selon le texte | Règle du dernier départ, une seule formulation (choix 5) | 16, 16 bis | 11 |
+| Sens unique entre un éliminé et un joueur en jeu, jeu figé | Accepté : le joueur en jeu peut sortir | cas limite | 9 |
+| Lien coupé avant toute confirmation de l'élimination | Accepté : le joueur en jeu peut devenir un bot | 9 quinquies | 9 |
+| Garde de file sans abandon (deux pauses rapprochées) | Même fin nommée | 12 bis, second cas | essai 1b, code 10b |
+| Retard quand aucune vraie machine n'est en jeu | Image la plus avancée vue chez un autre survivant | 14 quinquies | 10 |
+| Étalement des accusations | 30 images si le muet est plus petit que tous les survivants en jeu, 60 s'il n'en reste aucun | 4 bis | 9 |
+| `Excluded` reçu, vérifié par une tâche qui en dépendait | Tâche 7b, avant 9 et 10 | 14 quater | 7b |
+
+**`QualityReply` : sortie de cette spec, vers la spec 014** (décision du producteur ; spec en cours d'écriture le 25 décembre 2026). Ce que cette spec en avait lu : une `QualityReply` dont le `pong` vaut 0, ou date de plus de 19,9 heures, donne à GGRS un aller-retour énorme, puis `ping * fps` déborde un `i32` dans `update_local_frame_advantage` (`protocol.rs`), chez celui qui la reçoit ; le dépôt compile avec `overflow-checks = true` en release. **Ce n'est plus une simple lecture : `dir-reseau` a montré la panique en duel, en debug et en release (`protocol.rs:303`), et confirmé la borne de 19,9 h en debug (71 582 790 ms). C'est leur mesure, pas celle de cette spec, qui n'a rien exécuté.** Elle existe donc aujourd'hui, sans aucun bot. Le filtre et son test sont dans la spec 014. Ce qui reste ici : l'enveloppe ne fabrique aucun rapport de qualité à la place d'une machine encore là (choix 6). Le décodeur borné, lui, passe de la tâche 8 à la tâche 3a.
 
 **Non couvert.**
 
 - La négociation elle-même (rapports perdus, `G` qui grandit, ordres d'arrivée, deux machines qui décident en même temps) : l'arbitre du test est unique et fiable. Tâche 4.
 - Un éliminé qui reste figé pendant que la négociation attend son rapport ; un joueur qui part au pas même de son élimination ; un éliminé sous Last Stand (l'essai vide les entrées dans le bac à sable à un pas fixé, `is_active` n'existe pas encore).
+- Les règles du 25 décembre : garde de file, entrées réelles, accusé répété, abandon dans `G` (tâches 1b et 1c) ; l'ordre des accusations sur un lien coupé, dans les deux sens ou dans un seul (tâche 9) ; le départ établi et le retard sans joueur en jeu (tâches 7b et 10). Dans l'essai, l'abandon d'un éliminé est local à chaque machine et ne passe pas par l'arbitre.
 - `Session`, `apply_requests` et le journal des pas confirmés, pas encore branchés. Tâches 3, 7 et 8.
-- La détection (3 s de silence, `Leave`), les délais des critères 4, UDP, Steam et de vraies machines.
+- La détection (délai de silence de 3 s, `Leave`), les délais des critères 4, UDP, Steam et de vraies machines.
 - Trois départs ou plus, le retour du réseau d'un joueur remplacé après une coupure complète, un groupe coupé en deux moitiés.
-- En debug, à 8 joueurs, un cas sur trois des séries longues ; tous en release. Avec des pertes, une fausse alarme est tolérée dans la série des deux départs : selon l'ordre d'arrivée, une somme du partant peut précéder les entrées qu'elle suppose. La CI n'a pas encore tourné : lancé en local, sous Windows.
+- Avec des pertes, une fausse alarme est tolérée dans la série des deux départs : selon l'ordre d'arrivée, une somme du partant peut précéder les entrées qu'elle suppose.
+
+**Ce que la CI lance** (`.github/workflows/ci.yml`, relu le 25 décembre 2026). Sous Windows et Linux, l'essai tourne deux fois : en debug (`cargo test --locked --workspace`) et en release (`cargo test --locked -p sb_net -p sb_replay --release`). Aucun cas de l'essai n'est `#[ignore]`. En debug, à 8 joueurs, un cas sur trois des séries longues seulement (`is_spared`) ; tous en release. La CI est verte sous Windows et Linux sur la PR 143 et sur `main`.
 
 ## Risques
 
@@ -365,29 +594,93 @@ Les tâches 4 et 5 dépendent aussi de 3b. Le décodeur borné va avec la tâche
 2. **Le mécanisme n'est prouvé que dans un test** (tâche 1) : arbitre joué par le test, réseau en mémoire, `Session` pas encore branchée.
 3. **Partition du groupe** : deux résultats possibles pour une même partie, à régler avant un classement en ligne.
 4. **Bot différent selon la version du jeu** : désynchronisation détectée, mais partie perdue.
-5. **Faux départs** : 3 s de silence suffisent à remplacer un joueur définitivement.
+5. **Faux départs** : le délai de silence (3 s, P) suffit à remplacer un joueur définitivement.
 6. **Joueur hostile** : il peut arrêter la partie quand il veut, avec deux versions de ses entrées. Ce n'est pas pire qu'aujourd'hui, où un simple départ arrête tout. Un survivant peut aussi mentir sur les dernières entrées du partant sans être vu. Accepté dans le prototype.
+7. **Les règles de l'éliminé encore connecté viennent d'une lecture** (25 décembre) : garde de file, entrées réelles, accusé répété, abandon dans `G`, ordre des accusations. Les tâches 1b, 1c et 9 peuvent en renverser une. Les seuils 100, 112, 8, 30 et 60 sont des valeurs de travail.
+8. **La tâche 8 reste chargée**, même allégée : le décodeur borné est passé en tâche 3a, et le filtre de `QualityReply` dans la spec 014. Tant que la spec 014 n'est pas faite, un pair peut faire paniquer GGRS chez un autre avec une `QualityReply` absurde, en duel comme en groupe (mesure de `dir-reseau`).
+9. **Un éliminé qui regarde tient 1,67 s sans répondre, un joueur en jeu 3 s.** C'est le prix de « on n'attend pas un éliminé » avec les 128 entrées de GGRS. Accepté à la place de Tom (n° 10) ; voir aussi le n° 13 pour Hugo. **Cela vaut pour tous dès la fin de la manche**, où `is_active` devient faux partout : un vainqueur figé plus de 1,67 s avant d'avoir confirmé la fin finit exclu (choix 6, « Éliminé et manche finie »). Lu, non exécuté.
+10. **Les règles de fin sont prises par le producteur, pas par Hugo.** Il peut les renverser à son retour, en janvier 2027 : chaque choix tient dans une fonction ou une constante à part (tâches 9, 11, 16). Le plus visible : deux spectateurs dont le lien mutuel tombe peuvent arrêter la manche du dernier joueur (n° 12 et 13).
+11. **Tom n'a pas relu la spec lui-même.** Le producteur l'a validée à sa place, sur sa délégation (25/12/2026). Hugo la relit à son retour.
 
 ## Questions pour Hugo
 
-1. Après combien de secondes sans nouvelles un joueur est-il remplacé, sachant qu'il ne peut pas revenir et que la partie est figée pendant l'attente ? (P : 3 s. 10 s pardonnerait plus de coupures, mais figerait les autres d'autant.)
-2. « Moins de 2 humains » : compte-t-on les joueurs connectés, éliminés compris, ou seulement ceux encore en jeu ? (P : connectés.)
-3. Le dernier humain gagne-t-il même s'il était déjà éliminé ? (P : oui.)
-4. « Ordre de sortie » des autres : l'ordre des départs, celui des éliminations, ou un mélange ? (P : bots encore en jeu d'abord, dernier parti devant, puis éliminés, dernier éliminé devant.)
-5. Niveau du bot : te convient-il qu'il revienne sur la plateforme et donne des coups normaux, sans charger ni parer ? (P : oui, à régler en test.)
-6. Marque « BOT » près du nom et texte « J3 est parti, un bot le remplace » : d'accord ? (P : oui.)
-7. Un joueur remplacé doit-il pouvoir revenir dans la même partie, comme le laisse entendre le GDD p. 3 ? Si non, à quoi sert la pause votée ? (P : pas de retour en V1 ; la pause ne sert qu'à attendre un joueur encore connecté.)
-8. Un seul lien coupé entre deux joueurs : lequel est remplacé ? (P : le plus grand emplacement, règle arbitraire mais identique partout.)
-9. Dans un match en plusieurs manches, le bot joue-t-il aussi les manches suivantes ? (P : oui, jusqu'à la fin du match.)
-10. **Pour Hugo et Tom.** Un joueur dont le câble est débranché voit tous les autres « partir » : il reste seul humain chez lui et la règle n° 26 le déclare vainqueur, pendant que la vraie partie continue sans lui. Que doit-il voir ? (P : quand tous les autres se taisent en même temps sans avoir quitté, « Connexion perdue », sans vainqueur ni classement. À 2 humains, rien ne distingue la panne de l'autre de la sienne.)
+Hugo est absent jusqu'au début de janvier 2027 : rien ici n'a d'échéance plus tôt. Les numéros d'origine sont gardés. Trois tas. Quatre questions restent ouvertes, sans réponse. Six ont été prises par le producteur le 25 décembre 2026, option (a) à chaque fois, à confirmer par Hugo à son retour. Trois détails à régler en jouant sont pris en provisoire. Tout ce qui est pris est copié dans `docs/decisions-jour.md` avec son alternative.
 
-## Questions pour Tom
+**Question 9, retirée : Hugo y a déjà répondu.** Le bot joue aussi les manches suivantes. La fiche p. 7 dit : « un bot simple reprend le stickman jusqu'à la fin du jeu ». Et un jeu compte ses manches : « En soirée, 3 manches avec les points cumulés » (GDD p. 20, Last Stand).
 
-1. Fabriquer des messages de GGRS dans l'enveloppe du socket, plutôt qu'une copie corrigée de GGRS : d'accord ? (P : oui, si la tâche 1 réussit.)
-2. Ajouter `bot_input` et `is_active` au contrat `MiniGame` (ADR 0006), ce qui remplace la (P) « non » de T10 ? (P : oui, avec valeurs par défaut.)
-3. Ajouter un canal de groupe aux trois transports ? (P : oui, il servira aussi au vote de pause.)
-4. Partition en deux moitiés : laisser chaque moitié continuer ? (P : oui dans le prototype ; à revoir avant tout classement. Exiger une majorité contredirait « on continue à 2 humains ».)
-5. Le replay doit-il dire qui était un bot, et depuis quand ? (P : non en V1, pour garder le format 1.)
-6. Comment refuser une partie entre deux versions dont le bot diffère ? (P : même version du jeu exigée par le lobby, jalon 6 ; d'ici là, même build pour tous.)
-7. La partie de groupe commencée à 2 garde-t-elle l'arrêt actuel ? (P : oui.)
-8. Un éliminé figé au moment où un autre joueur part : accepter que les autres attendent son rapport, 3 s au plus ? (P : oui. Décider sans lui couperait son spectacle s'il avait reçu plus d'entrées que les autres.)
+### Change les règles ou le ressenti (questions ouvertes)
+
+Aucune réponse n'est prise, et aucune de ces questions ne bloque une tâche.
+
+1. **Combien de temps attend-on un joueur muet avant de le remplacer pour de bon ?** Hugo a dit que le bot reprend « tout de suite » (n° 22). Mais une coupure courte ne doit pas coûter sa place à un joueur, et pendant l'attente le jeu est figé pour tous. (a) Court, 3 s : le gel dure 3 à 4,5 s selon les cas (3 s, plus 0,5 s ou 1 s d'arbitrage, plus 0,5 s au pire pour la décision), puis le remplacement est définitif. (b) Long, 10 s : plus de coupures pardonnées, les autres figés d'autant. Seule contrainte technique : pas moins de 1,7 s. Ne bloque rien : 3 s est la valeur de travail du code, une constante.
+7. **Le retour du joueur : deux textes à départager.** La fiche p. 7 dit : « un bot simple reprend le stickman jusqu'à la fin du jeu, comme le veut la règle générale. Les autres peuvent voter une pause. » Le GDD p. 3 dit : « remplacé par un bot le temps du jeu, et les autres choisissent de faire une pause jusqu'à son retour ou de continuer sans lui. » Lequel l'emporte ? (a) La fiche : pas de retour dans le jeu en cours ; la pause votée n'attend qu'un joueur encore connecté. (b) Le GDD : le joueur peut revenir dans le jeu en cours ; il faut alors envoyer l'état complet, qui n'a pas de format aujourd'hui (ADR 0007), dans une spec à part. Et au jeu suivant, où le bot n'est plus là : le joueur revient-il, ou sa place reste-t-elle vide ? Cette spec est écrite sans retour : c'est un écart avec le GDD tant que la question est ouverte. Ne bloque aucune tâche de cette spec.
+12. **Deux spectateurs éliminés dont le lien mutuel tombe.** Aucun des deux n'a besoin de l'autre pour regarder, mais chacun cesse de répondre à l'autre. (a) Les deux perdent le spectacle : c'est ce que donnent les règles sans rien ajouter. (b) Seul celui au plus grand emplacement le perd, au prix d'un seuil de plus (il n'abandonne l'autre qu'à 115 images au lieu de 100). **À savoir, depuis le choix du n° 13** : s'ils étaient les deux seuls autres humains, avec (a) le joueur en jeu reste seul et sa manche s'arrête sur une victoire ; avec (b) il reste 2 humains et la manche continue. Ne bloque rien : (a) est ce que fait le code sans règle en plus, et (b) est un seuil à ajouter.
+14. **L'éliminé qui a perdu le spectacle sans l'avoir voulu, aux manches suivantes.** (a) Un bot joue à sa place jusqu'à la fin du jeu, et les points sont pour lui : la fiche p. 7 à la lettre. (b) Il reprend sa place au début de la manche suivante : c'est un retour entre deux manches, lié à la question 7. Ne bloque aucune tâche : l'enchaînement des manches est au jalon 6.
+
+### Pris par le producteur (P), à confirmer par Hugo à son retour
+
+Pris le 25 décembre 2026, option (a) à chaque fois. Dans le code, chaque choix tient dans une fonction ou une constante à part (tâches 9, 11, 16) : Hugo peut en renverser un sans toucher aux autres.
+
+| n° | Sujet | Pris (P) | Alternative |
+| --- | --- | --- | --- |
+| 2 | « Moins de 2 humains » : qui compte | Les joueurs connectés, éliminés compris. Deux éliminés qui regardent suffisent : la manche va à son terme entre bots | Seulement ceux encore en jeu : la manche s'arrête dès qu'il reste un seul humain en jeu |
+| 3 | Le dernier humain était déjà éliminé | Il gagne quand même, à la lettre de la réponse n° 26, si le dernier départ est un `Leave` (n° 10) | Il garde sa place d'éliminé |
+| 4 | « Ordre de sortie » des autres | Ceux encore en jeu (bot, ou joueur qui vient de partir) d'abord, le dernier parti devant ; puis les éliminés, le dernier éliminé devant | Le seul ordre des éliminations, un bot encore en jeu comptant comme sorti au moment de l'arrêt |
+| 8 | Un seul lien coupé : qui sort | Entre deux joueurs en jeu, le plus grand emplacement : arbitraire, mais calculé pareil partout. Entre un joueur en jeu et un éliminé, l'éliminé cède : il perd le spectacle, aucun bot | Une règle tirée du jeu (le moins bien placé) : plus juste, mais les deux machines ne voient pas toujours le même état, et les deux sortiraient plus souvent. Ou la seule règle des emplacements : un joueur en jeu peut devenir un bot à cause d'un spectateur |
+| 10 | Le dernier départ : ce que voit le joueur resté seul (câble débranché, ou dernier adversaire en panne) | **Écart avec la réponse n° 26.** Quand on passe de 2 humains à 1, seul ce dernier départ établi compte. Par `Leave` : le joueur restant gagne. Par silence, sans avoir quitté : « Connexion perdue », sans vainqueur ni classement. Raison : on ne peut pas savoir lequel des deux est en panne | La victoire au joueur restant dans les deux cas : un joueur dont le câble est débranché se voit vainqueur, pendant que la vraie partie continue sans lui |
+| 13 | Le dernier autre humain est un éliminé qui perd le spectacle sans l'avoir voulu (machine figée 1,7 s, un lien tombé) | La manche s'arrête et le joueur restant gagne, à la lettre de la réponse n° 26 | La manche va à son terme contre les bots |
+
+Quatre choses à savoir sur ces choix.
+
+- **N° 8, deux limites.** Si le lien tombe dans les quelques images où ni l'un ni l'autre n'a encore confirmé l'élimination, l'éliminé au plus petit emplacement accuse le premier, et le joueur en jeu devient un bot (accepté, critère 9 quinquies). Si un seul sens du lien est coupé, c'est celui qu'on n'entend plus qui sort, quel que soit son emplacement (critère 9 ter).
+- **N° 13 et les deux spectateurs (n° 12).** `X` est un bot, `B` joue, `E1` et `E2` regardent, et leur lien mutuel tombe. Chacun abandonne l'autre, les deux sortent, `B` reste seul humain : **la manche de `B` s'arrête et il gagne, pour un lien qui ne le concernait pas.** Seule l'option (b) du n° 12 l'évite.
+- **N° 13 et n° 10 ensemble.** Si l'éliminé revient et envoie `Leave`, le joueur restant gagne (n° 13). Si sa machine meurt sans rien dire, le dernier départ est un silence : « Connexion perdue » (n° 10).
+- **N° 10, ce que l'écart coûte.** Si le dernier adversaire plante vraiment, le joueur restant n'a pas de victoire : il lit « Connexion perdue ». Et une manche qui finit pendant ce silence est retenue, puis jetée (critère 16 ter) : il a peut-être gagné contre les bots, et ne le voit pas.
+
+### Pris en provisoire, à corriger par Hugo
+
+Détails à régler en jouant. Chaque choix est marqué (P) dans le texte.
+
+| n° | Sujet | Pris (P) | Alternative |
+| --- | --- | --- | --- |
+| 5 | Niveau du bot | Il revient sur la plateforme et donne des coups normaux ; il ne charge pas et ne pare pas | Un bot qui pare et charge : partie plus intéressante, mais des points donnés à un absent |
+| 6 | Marque et texte du remplacement | Marque « BOT » près du nom ; texte « J3 est parti, un bot le remplace » | Un autre texte, ou une autre marque |
+| 11 | Ce que lit l'éliminé qui perd le spectacle (machine muette 1,7 s, joueur en jeu injoignable, ou trop de retard) | Le même message que le joueur exclu (tâche 17) | Un texte à part, qui dit que la partie continue sans lui |
+
+## Tranché par le producteur à la place de Tom (25/12/2026)
+
+Trois décisions : ce qui est difficile à défaire, ou change ce que vit un joueur. Le producteur les a prises à la place de Tom, qui lui a délégué ces réponses et confirmé la délégation le 25 décembre (relayé par le producteur). Tom ne les a pas relues lui-même. Les numéros d'origine sont gardés.
+
+1. **Le mécanisme réseau, en bloc : oui** (anciennes questions 1, 2 et 3). Trois pièces qui ne vont pas l'une sans l'autre : des messages de GGRS fabriqués dans l'enveloppe du socket ; un canal de groupe sur les trois transports ; `bot_input` et `is_active` ajoutés au contrat `MiniGame` (ADR 0006), à la place du « non » de T10. La tâche 1 a réussi dans l'essai, et le canal servira au vote de pause. Difficile à défaire : les tâches 3 à 10 reposent dessus. **Alternative écartée : une copie corrigée de GGRS.** Coût : une dépendance à maintenir, l'accord sur l'image à écrire quand même, et l'essai des tâches 1, 1b et 1c à refaire sur la copie.
+4. **Partition en deux moitiés : oui dans le prototype, à revoir avant tout classement en ligne.** Chaque moitié d'au moins 2 humains continue avec des bots : deux résultats pour une même partie. **Alternative écartée : exiger une majorité.** Coût : elle contredit « on continue à 2 humains » (n° 26), une coupure à 4 contre 4 arrête tout le monde, et sans serveur chaque moitié doit encore savoir combien elle est.
+10. **Un éliminé qui regarde tient 1,67 s, un joueur en jeu 3 s : oui.** Personne n'attend un éliminé. À 100 entrées sans accusé il est abandonné : il entre dans `G` et perd le spectacle pour de bon, même si un seul lien est en cause. S'il était le dernier autre humain, la manche s'arrête (n° 13 pour Hugo). Aux manches suivantes, un bot jouera peut-être à sa place : c'est la question 14 pour Hugo, ouverte. C'est le prix des 128 entrées de GGRS. **Alternative écartée : l'enveloppe renvoie elle-même nos entrées au-delà de 128**, et l'éliminé tient 3 s. Coût : un chemin de messages fabriqués de plus, une tâche d'essai et une tâche de code. Autre alternative : le même délai pour tous ; un éliminé qui part fige alors les autres, contre la réponse n° 22.
+
+### Pris, réversible
+
+Une ligne chacun. Pris en bloc par le producteur à la place de Tom ; chaque ligne se change ensuite sans toucher aux autres. Les numéros 5 à 12 sont ceux des anciennes questions.
+
+| n° | Pris | Sinon |
+| --- | --- | --- |
+| 5 | Le replay ne dit pas qui était un bot : format 1 gardé | Un champ de plus, format 2 |
+| 6 | Deux versions dont le bot diffère : même build pour tous, puis version exigée par le lobby (jalon 6) | Une poignée de main de version dans `sb_net` |
+| 7 | Un groupe commencé à 2 garde l'arrêt actuel, sans bot | Bot aussi à 2 : la règle n° 26 arrête la manche aussitôt |
+| 8 | Éliminé figé quand un autre joueur part : les autres attendent son rapport, 3 s au plus | Décider sans lui, au risque de lui couper le spectacle |
+| 9 | Filtre de `QualityReply` : **sorti de cette spec, vers la spec 014** (décision du producteur). Le décodeur borné passe en tâche 3a | Le garder dans la tâche 8 : la panique, montrée en duel par `dir-reseau`, attendrait le bot |
+| 11 | Étalement des accusations : 30 images entre joueurs en jeu, 60 pour un éliminé (H) | Aucun : sur un lien coupé, les deux joueurs sortent |
+| 12 | Tâches d'essai 1b et 1c avant le code ; relecture à 3 pour 1b, 1c, 7b, 10 et 10b | Coder d'abord, au risque de coder une règle fausse |
+| 13 | Seuils 100 (abandon), 112 (garde de file), 8 (accusé répété) : valeurs de travail (H) | Réglés par les tâches 1b et 1c |
+| 14 | Garde de file (règle A) : fin nommée avant la panique de GGRS | Laisser le pont attraper la panique : erreur sans nom |
+| 15 | Rapports d'entrées réelles seulement (règle C) | Rapports tirés de GGRS, comme dans l'essai : arrêt à tort |
+| 16 | Accusé répété toutes les 8 images (règle D) | Abandon dès 16 images sans accusé |
+| 17 | Départ établi : `Leave` ou silence complet avant de retirer un humain du compte | Accusés fabriqués sans `G` jusqu'au délai de silence : un état de plus, rapport attendu 1,3 s de plus |
+| 18 | Avant la tâche 11 : arrêt nommé, sans vainqueur, à moins de 2 humains | Rien : la session continue seule |
+| 19 | Retard d'un éliminé : sur les vraies machines en jeu ; s'il n'y en a plus, sur l'image la plus avancée vue chez un autre survivant | Aucun rattrapage dans ce second cas : les éliminés ne finissent pas au même moment |
+| 20 | Coupure à sens unique : celui qu'on n'entend plus sort | Un second détecteur (accusés qui n'avancent plus), pour que le plus grand emplacement cède toujours |
+| 21 | Lien coupé avant toute confirmation de l'élimination : accepté qu'un joueur en jeu devienne un bot | Un tiers refuse l'accusation : `G` ne grandit plus par simple union |
+| 22 | Une machine à qui il manque une entrée s'arrête seule ; les autres continuent | Arrêt pour tous |
+| 23 | `Excluded` : 3 envois, puis un toutes les 30 images au plus (H) ; reçu en tâche 7b | Aucun message : le joueur exclu attend sans savoir |
+| 24 | Tâche 7b ajoutée, pour que 7 tienne en une demi-journée | Tout dans la tâche 7 |
+| 25 | `is_active` de Last Stand faux pour tous dès la fin de la manche ; le classement est acquis une fois sorti, et plus rien ne le change (choix 6) | `is_active` vrai après la fin pour ceux encore en jeu : un vainqueur parti fige 3 s une scène finie, mais un vainqueur figé 1,7 s n'est plus exclu |
+| 26 | Résultat retenu jusqu'à l'accusé d'un autre humain sur nos entrées du pas de fin | Jusqu'à un simple message reçu : deux vainqueurs quand un seul sens est coupé |
+| 27 | Deux départs établis au même passage, dont un silence : le silence compte | Le `Leave` compte : une victoire donnée dans le doute |
+| 28 | Tâche 3a ajoutée pour le décodeur borné | Dans 3b : plus d'une demi-journée |
