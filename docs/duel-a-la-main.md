@@ -296,7 +296,8 @@ sans cocher cette liste ligne par ligne : tout est à vérifier avec la version 
 
 Les lignes « sans arène » décrivent la tâche 18 de la spec 003. Avant elle, un refus au lancement
 commence par `Duel refusé, jeu local :`, s'efface au bout de quelques secondes et l'arène de test
-s'ouvre derrière.
+s'ouvre derrière ; un refus à la synchronisation s'affiche dans l'écran `La simulation s'est arrêtée
+sur une erreur… Relancez le jeu.`
 
 ## Jouer seul sur un PC
 
