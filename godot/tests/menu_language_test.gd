@@ -213,7 +213,17 @@ func _launch_order() -> void:
 	var real_system: Callable = settings.system_locale
 	var real_steam: Callable = settings.steam_language
 	_check(real_system.call() == "", "headless: the system language of the PC is not read")
-	_check(real_steam.call() == "", "Steam was never opened: no Steam language")
+	_check(real_steam.call() == SimDisplay.steam_language() and real_steam.call() == "",
+			"Steam was never opened: no Steam language")
+	var source := FileAccess.get_file_as_string("res://reglages.gd")
+	_check("func() -> String: return SimDisplay.steam_language()" in source, "the Steam language comes from the bridge")
+	_check(Reglages.system_language_for("headless") == "", "headless: no system language")
+	_check(Reglages.system_language_for("Windows") == OS.get_locale() and not OS.get_locale().is_empty(),
+			"with a window: the language of the system")
+	for case in [[["--path", "godot", "res://tools/capture_menus.tscn"], true], [["res://tools/measure.tscn"], true],
+			[["tools/capture_run.tscn"], true], [[], false], [["--script", "res://tests/menu_language_test.gd"], false],
+			[["--windowed"], false]]:
+		_check(Reglages.runs_a_tool(PackedStringArray(case[0])) == case[1], "%s is a tool: %s" % case)
 	settings.use_test_path(TEST_PATH)
 	DirAccess.remove_absolute(TEST_PATH)
 
@@ -314,6 +324,11 @@ func _launch_order() -> void:
 	closing.free()
 	_check("steam_language=\"es\"" in FileAccess.get_file_as_string(TEST_PATH), "closing notes it")
 
+	_written_by_another_window()
+	_unreadable_file_kept()
+	_failed_write_tried_again()
+	_file_created_by_the_note()
+
 	# Tools and tests stay in French on any PC: the captures without --lang too.
 	settings.system_locale = func() -> String: return "es_ES"
 	settings.use_test_path(TEST_PATH)
@@ -326,6 +341,81 @@ func _launch_order() -> void:
 	DirAccess.remove_absolute(TEST_PATH)
 	settings.reset_values()
 	sections_done += 1
+
+
+## A second window of the game changes the file after this one has read it.
+func _written_by_another_window() -> void:
+	DirAccess.remove_absolute(TEST_PATH)
+	_launch("en", "", "fr_FR")
+	var other: Node = Reglages.new()
+	other.use_test_path(TEST_PATH)
+	other.load_file()
+	var key := "key:%d" % KEY_F
+	_check(other.set_binding(Touches.KEYBOARD, &"jump", key)["ok"], "premise: jump takes another key")
+	other.set_value(&"volume_music", 30)
+	other.set_language("es")
+	other.free()
+	settings.steam_language = func() -> String: return "fr"
+	settings.remember_steam_language()
+	settings.load_file()
+	_check(settings.language() == "es" and settings.get_value(&"volume_music") == 30
+			and settings.binding_of(Touches.KEYBOARD, &"jump") == key,
+			"the changes of the other window are kept (%s, %s, %s)" % [settings.language(),
+			settings.get_value(&"volume_music"), settings.binding_of(Touches.KEYBOARD, &"jump")])
+	_check("steam_language=\"fr\"" in FileAccess.get_file_as_string(TEST_PATH), "and the Steam language is noted")
+
+
+## A file that exists but cannot be read in full stays byte for byte.
+func _unreadable_file_kept() -> void:
+	var zero := "[sound]\nmaster=40\n".to_ascii_buffer()
+	zero.append(0)
+	var utf16 := PackedByteArray([0xFF, 0xFE])
+	utf16.append_array("[sound]\nmaster=40\n".to_utf16_buffer())
+	for bytes: PackedByteArray in [zero, utf16, "[sound\nmaster=40\n".to_ascii_buffer(),
+			"[sound]\nmaster=40\nmusic=\"3\n".to_ascii_buffer()]:
+		var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+		file.store_buffer(bytes)
+		file.close()
+		settings.load_file()
+		settings.steam_language = func() -> String: return "en"
+		settings.remember_steam_language()
+		_check(FileAccess.get_file_as_bytes(TEST_PATH) == bytes, "left as it is: %s" % bytes.hex_encode())
+
+
+func _failed_write_tried_again() -> void:
+	var folder := "user://language_test_missing"
+	var inside := folder + "/settings.cfg"
+	DirAccess.remove_absolute(inside)
+	DirAccess.remove_absolute(folder)
+	settings.use_test_path(inside)
+	settings.steam_language = func() -> String: return "es"
+	settings.remember_steam_language()
+	_check(not FileAccess.file_exists(inside), "premise: the write fails")
+	DirAccess.make_dir_absolute(folder)
+	settings.remember_steam_language()
+	_check("steam_language=\"es\"" in FileAccess.get_file_as_string(inside), "tried again at the next call")
+	DirAccess.remove_absolute(inside)
+	DirAccess.remove_absolute(folder)
+	settings.use_test_path(TEST_PATH)
+
+
+## Without a file, the note creates one with this key alone: the next launch, which now has a file,
+## gets the same window, vsync and frame limit as without one.
+func _file_created_by_the_note() -> void:
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.use_test_path(TEST_PATH)
+	settings.steam_language = func() -> String: return "en"
+	settings.remember_steam_language()
+	_check(FileAccess.get_file_as_string(TEST_PATH).strip_edges() == "[game]\n\nsteam_language=\"en\"", "that key alone")
+	settings.load_file()
+	for key in settings.FIELDS:
+		_check(settings.get_value(key) == settings.FIELDS[key][2], "%s keeps its default" % key)
+	_check(settings.get_value(&"fullscreen") == (int(ProjectSettings.get_setting("display/window/size/mode", 0)) >= Window.MODE_FULLSCREEN),
+			"the default window is the window of the project")
+	_check(settings.get_value(&"vsync") == (int(ProjectSettings.get_setting("display/window/vsync/vsync_mode", 1)) != 0),
+			"the default vsync is that of the project")
+	_check(settings.get_value(&"fps_limit") == int(ProjectSettings.get_setting("application/run/max_fps", 0)),
+			"the default frame limit is that of the project")
 
 
 # --- the change at once ---

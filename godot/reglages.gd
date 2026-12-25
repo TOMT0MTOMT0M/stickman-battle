@@ -11,7 +11,8 @@ extends Node
 ## plus `move` et `dead_zone`, et `[file] version=1`. Les règles (échange, réparation) sont dans
 ## `touches.gd`. Une ligne illisible est ignorée seule ; un contenu binaire donne les défauts.
 ## En `--headless` rien ne touche à la fenêtre, rien ne s'écrit et le vrai fichier n'est pas lu
-## (les réglages d'un PC n'influencent pas les tests).
+## (les réglages d'un PC n'influencent pas les tests). Pareil pour un outil (`res://tools/`), avec
+## ou sans fenêtre.
 ##
 ## Arguments de lancement : `--windowed` (et les autres arguments de fenêtre), `--disable-vsync` et
 ## `--max-fps` gagnent sur l'option enregistrée tant que le joueur ne change pas lui-même ce
@@ -87,7 +88,7 @@ var _language := ""
 ## Fonctions que les tests remplacent. La langue du système : "" sans affichage, pour que les tests
 ## et la CI restent en français. La langue de Steam n'ouvre jamais Steam (`steam_language` du pont).
 var system_locale: Callable = func() -> String:
-	return "" if DisplayServer.get_name() == "headless" else OS.get_locale()
+	return system_language_for(DisplayServer.get_name())
 var steam_language: Callable = func() -> String: return SimDisplay.steam_language()
 ## Langue de Steam notée lors d'une partie ("" sinon), enregistrée à part du choix du joueur.
 var _noted_steam := ""
@@ -106,11 +107,11 @@ var decoration := Vector2i(0, 48)
 
 
 func _ready() -> void:
-	var headless := DisplayServer.get_name() == "headless"
-	writes_enabled = not headless
-	video_enabled = not headless
+	var isolated := DisplayServer.get_name() == "headless" or runs_a_tool(OS.get_cmdline_args())
+	writes_enabled = not isolated
+	video_enabled = not isolated
 	var had_file := false
-	if headless:
+	if isolated:
 		reset_values()
 	else:
 		had_file = FileAccess.file_exists(path)
@@ -130,6 +131,20 @@ func _ready() -> void:
 				int(ProjectSettings.get_setting("display/window/size/mode", 0)) >= Window.MODE_FULLSCREEN))
 	start_with(args, had_file, actual)
 	apply_all()
+
+
+## Vrai si le jeu est lancé sur une scène ou un script de `res://tools/` (captures, mesures) : les
+## réglages du joueur ne sont alors ni lus ni écrits.
+static func runs_a_tool(args: PackedStringArray) -> bool:
+	for arg in args:
+		if arg.begins_with("res://tools/") or arg.begins_with("tools/"):
+			return true
+	return false
+
+
+## La langue du système, "" pour l'affichage `headless`.
+static func system_language_for(display_name: String) -> String:
+	return "" if display_name == "headless" else OS.get_locale()
 
 
 ## Décide ce que les arguments de lancement imposent. `actual` : l'état réel au lancement
@@ -252,24 +267,13 @@ func _read_file() -> void:
 	_reset_controls_values()
 	if not FileAccess.file_exists(path):
 		return
-	var bytes := FileAccess.get_file_as_bytes(path)
-	# BOM UTF-8 (ajouté par certains éditeurs) : sauté.
-	if bytes.size() >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
-		bytes = bytes.slice(3)
-	# Un octet de contrôle : ce n'est pas du texte, tout est par défaut. Un accent (commentaire
-	# ajouté à la main) ne rend pas le fichier illisible : remplacé par « ? », car le décodage d'un
-	# encodage inattendu écrirait des erreurs.
-	for i in bytes.size():
-		var code := bytes[i]
-		if code < 9 or (code > 13 and code < 32) or code == 127:
-			return
-		if code > 127:
-			bytes[i] = 63
+	var content = _file_text()
+	if content == null:
+		return
 	# ConfigFile écrit une erreur sur un fichier abîmé : on ne lui donne que les lignes qu'il sait
 	# lire, les autres sont perdues seules.
-	var text := readable_text(bytes.get_string_from_ascii())
 	var file := ConfigFile.new()
-	if file.parse(text) != OK:
+	if file.parse(readable_text(content)) != OK:
 		return
 	for key in FIELDS:
 		var field: Array = FIELDS[key]
@@ -287,6 +291,30 @@ func _read_file() -> void:
 	_move = Touches.sanitize_move(file.get_value(Touches.GAMEPAD, "move", Touches.DEFAULT_MOVE))
 	_dead_zone = Touches.sanitize_dead_zone(
 			file.get_value(Touches.GAMEPAD, "dead_zone", Touches.DEAD_ZONE_DEFAULT))
+
+
+## Le texte du fichier, ou null s'il ne s'ouvre pas, ne se lit pas en entier ou n'est pas du texte.
+func _file_text() -> Variant:
+	var source := FileAccess.open(path, FileAccess.READ)
+	if source == null:
+		return null
+	var length := source.get_length()
+	var bytes := source.get_buffer(length)
+	if bytes.size() != length:
+		return null
+	# BOM UTF-8 (ajouté par certains éditeurs) : sauté.
+	if bytes.size() >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
+		bytes = bytes.slice(3)
+	# Un octet de contrôle : ce n'est pas du texte, tout est par défaut. Un accent (commentaire
+	# ajouté à la main) ne rend pas le fichier illisible : remplacé par « ? », car le décodage d'un
+	# encodage inattendu écrirait des erreurs.
+	for i in bytes.size():
+		var code := bytes[i]
+		if code < 9 or (code > 13 and code < 32) or code == 127:
+			return null
+		if code > 127:
+			bytes[i] = 63
+	return bytes.get_string_from_ascii()
 
 
 ## Une ligne que ce fichier sait relire : vide, commentaire, `[section]`, `nom=nombre`,
@@ -408,9 +436,25 @@ func language() -> String:
 ## changé. Ni appliquée ni signalée : elle servira au prochain lancement.
 func remember_steam_language() -> void:
 	var code := _language_code(steam_language.call())
-	if not code.is_empty() and code != _noted_steam:
+	if code.is_empty() or code == _noted_steam or not writes_enabled:
+		return
+	if _write_noted_steam(code):
 		_noted_steam = code
-		save_file()
+
+
+## Relit le fichier sur disque (une autre fenêtre du jeu a pu le changer depuis le lancement) et n'y
+## change que `game/steam_language`. Un fichier qui existe sans être lisible en entier n'est pas
+## touché ; un fichier absent est créé avec cette seule clé. Faux si le fichier ne la porte pas.
+func _write_noted_steam(code: String) -> bool:
+	var file := ConfigFile.new()
+	if FileAccess.file_exists(path):
+		var content = _file_text()
+		if content == null or not looks_valid(content) or file.parse(content) != OK:
+			return false
+		if _language_code(file.get_value("game", "steam_language", "")) == code:
+			return true
+	file.set_value("game", "steam_language", code)
+	return file.save(path) == OK
 
 
 ## `raw` si c'est une de nos langues, "" sinon.
