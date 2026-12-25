@@ -140,7 +140,7 @@ func _routing() -> void:
 		_check(player.max_polyphony >= 4, "touch and parry play 4 at once")
 	for player: AudioStreamPlayer in [_main._jump_player, _main._landing_player, _main._dash_player]:
 		_check(player.max_polyphony >= 8, "movement plays 8 at once")
-	for name in [&"coup", &"parade_ratee", &"choc", &"etourdi"]:
+	for name in [&"coup", &"plongeant", &"parade_ratee", &"choc", &"etourdi"]:
 		var player: AudioStreamPlayer = _main._sounds.get_node("Sound_%s" % name)
 		_check(player.max_polyphony >= 4 and player.bus == &"Effets" and player.stream != null,
 				"%s: 4 at once, effects bus, loaded" % name)
@@ -155,6 +155,8 @@ func _routing() -> void:
 	var steps: AudioStreamRandomizer = _main._sounds.get_node("Sound_pas").stream
 	_check(steps.streams_count == 3 and is_equal_approx(steps.random_pitch, 1.05), "3 footsteps, +-5 %")
 	_check(_main._sounds.get_node("Sound_coup").stream is AudioStreamWAV, "one file for a sword stroke")
+	_check(_main._sounds.get_node("Sound_plongeant").stream is AudioStreamWAV,
+			"one file for a plunging stroke")
 	# Neither the hit stop (a phase of the simulation) nor a slowdown can stop or bend a sound.
 	var all: Array = _main.get_children().filter(func(n): return n is AudioStreamPlayer)
 	all.append_array(_main._sounds.get_children())
@@ -163,7 +165,8 @@ func _routing() -> void:
 				"%s: no pause, pitch 1" % player.name)
 	_check(Engine.time_scale == 1.0, "the game never touches the time scale")
 	# The sound files are plain PCM, no decoding before the attack.
-	for path in ["res://sons/touche.wav", "res://sons/coup.wav", "res://sons/pas_1.wav",
+	for path in ["res://sons/touche.wav", "res://sons/coup.wav", "res://sons/plongeant.wav",
+			"res://sons/pas_1.wav",
 			"res://sons/annonce_prets_fr.wav", "res://sons/menu_erreur.wav"]:
 		var wav := load(path) as AudioStreamWAV
 		_check(wav != null and wav.format == AudioStreamWAV.FORMAT_16_BITS, "%s is 16-bit PCM" % path)
@@ -258,6 +261,7 @@ func _sabre_actions() -> void:
 	_check(_played("coup") == 0, "nothing while the blade is being prepared")
 	await _frames(9)
 	_check(_played("coup") == 1, "the stroke sounds when the blade comes out: %d" % _played("coup"))
+	_check(_played("plongeant") == 0, "a stroke on the ground does not plunge")
 	await _frame(0.0)
 	await _frame(STEP / 4.0)
 	await _frames(6)
@@ -267,6 +271,7 @@ func _sabre_actions() -> void:
 	await _frames(10)
 	_check(_played("coup") == 2, "a second stroke, a second sound: %d" % _played("coup"))
 	await _frames(60)
+	await _plunge()
 	# A parry with nothing to parry.
 	_check(_played("parade_ratee") == 0, "no missed parry yet")
 	_sim.test_set_parry(2)
@@ -278,6 +283,82 @@ func _sabre_actions() -> void:
 	_check(_played("parade_ratee") == 1, "once")
 	_check(_played("etourdi") == 0 and _played("choc") == 0, "no stun and no clash with nobody to fight")
 	_sim.test_clear_input()
+
+
+# A stroke in the air: `plongeant` alone, in the frame where the blade is drawn plunging.
+func _plunge() -> void:
+	_new_sabre()
+	await _frames(30)
+	_sim.test_set_input(0, 0, 2, 0)
+	await _frame()
+	_sim.test_set_input(0, 0, 1, 0)
+	await _attack()
+	var guard := 0
+	while _played("plongeant") + _played("coup") == 0 and guard < 30:
+		guard += 1
+		_sim.test_set_input(0, 0, 1, 0)
+		await _frame()
+	_check(_played("plongeant") == 1 and _played("coup") == 0,
+			"a stroke in the air: the plunge alone (%d, %d)" % [_played("plongeant"), _played("coup")])
+	var blade: PackedVector2Array = _sim.player_skeleton(0)["blade"]
+	_check(is_equal_approx(blade[0].x, blade[1].x) and blade[1].y > blade[0].y,
+			"the same frame draws the blade down")
+	await _frame(0.0)
+	await _frame(STEP / 4.0)
+	await _frames(20)
+	_check(_played("plongeant") == 1 and _played("coup") == 0, "once for the whole plunge")
+	_sim.test_set_input(0, 0, 0, 0)
+	await _frames(90)
+	await _plunge_switches()
+	# Two players at the same step (the local game drives one only): one launch of each sound.
+	var plunges: int = _main._sounds.launches[&"plongeant"]
+	var strokes: int = _main._sounds.launches[&"coup"]
+	_main._fire_all({&"plongeant": 2, &"coup": 1})
+	_check(_main._sounds.launches[&"plongeant"] == plunges + 1
+			and _main._sounds.launches[&"coup"] == strokes + 1, "one launch of each sound")
+	_check(is_equal_approx(_main._sounds.get_node("Sound_plongeant").volume_db, 3.0),
+			"2 plunges: +3 dB")
+
+
+# The sound follows the pose at the step the blade comes out, not at the press.
+func _plunge_switches() -> void:
+	# Pressed in the air, landed during the preparation: a stroke on the ground.
+	_new_sabre()
+	await _frames(30)
+	var floor_y: float = _sim.player_feet_px(0).y
+	_sim.test_set_input(0, 0, 2, 0)
+	await _frame()
+	_sim.test_set_input(0, 0, 0, 0)
+	var guard := 0
+	while not (_sim.player_velocity_px(0).y > 0.0 and floor_y - _sim.player_feet_px(0).y < 30.0) \
+			and guard < 90:
+		guard += 1
+		await _frame()
+	_check(_sim.player_feet_px(0).y < floor_y, "still in the air at the press")
+	await _attack()
+	_check(_sim.player_feet_px(0).y < floor_y and _played("coup") + _played("plongeant") == 0,
+			"the preparation starts in the air")
+	await _frames(20)
+	_check(_played("coup") == 1 and _played("plongeant") == 0,
+			"landed before the blade comes out: a plain stroke (%d, %d)" % [_played("plongeant"),
+			_played("coup")])
+	await _frames(90)
+	# Pressed on the ground, jumped before the blade comes out: a plunge.
+	_new_sabre()
+	await _frames(30)
+	_check(is_equal_approx(_sim.player_feet_px(0).y, floor_y), "on the ground at the press")
+	_sim.test_set_input(0, 0, 0, 0)
+	await _attack()
+	_sim.test_set_input(0, 0, 2, 0)
+	await _frame()
+	_sim.test_set_input(0, 0, 1, 0)
+	_check(_played("coup") + _played("plongeant") == 0, "the jump comes before the blade")
+	await _frames(20)
+	_check(_played("plongeant") == 1 and _played("coup") == 0,
+			"jumped before the blade comes out: the plunge (%d, %d)" % [_played("plongeant"),
+			_played("coup")])
+	_sim.test_set_input(0, 0, 0, 0)
+	await _frames(90)
 
 
 # --- annonceur et partie ---

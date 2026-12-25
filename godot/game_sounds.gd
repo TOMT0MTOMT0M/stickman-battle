@@ -21,6 +21,8 @@ const DEFAULT_LANGUAGE := "en"
 ## moins 4 sur le combat, 8 sur le mouvement : une touche n'en coupe pas une autre.
 const SOUNDS := {
 	&"coup": {"files": ["res://sons/coup.wav"], "poly": 4},
+	# Coup de sabre en l'air : à la place de `coup` (la vue dit lequel, comme pour la pose).
+	&"plongeant": {"files": ["res://sons/plongeant.wav"], "poly": 4},
 	&"parade_ratee": {"files": ["res://sons/parade_ratee.wav"], "poly": 4},
 	&"choc": {"files": ["res://sons/choc.wav"], "poly": 4},
 	&"etourdi": {"files": ["res://sons/etourdi.wav"], "poly": 4},
