@@ -937,3 +937,14 @@ Le reste est sous « Pris, réversible » dans la spec, et repris ci-dessous.
 - CI : l'essai `injection_experiment.rs` tourne en debug et en release, sous Windows et Linux ; aucun cas n'est `#[ignore]` ; en debug, à 8 joueurs, un cas sur trois des séries longues.
 
 **Textes dépassés corrigés** : « Rien n'est codé » (la tâche 1 est fusionnée, PR 140 dans la PR 143) et « la CI n'a pas encore tourné » (verte sur la PR 143 et sur `main`).
+
+## 25 décembre 2026 : lecture des fichiers de parcours (spec 007, tâche 9, PR 157), choix provisoires (P)
+
+Techniques, pris là où l'ADR 0022 se tait, sans effet pour le joueur. Reportés de la description de la PR.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| (P) Départ mal placé (refus 19 à 23) | L'erreur donne la ligne de `start` | Celle du bloc, des piques ou du segment touché |
+| (P) Plusieurs erreurs sur une même ligne | Le refus au plus petit numéro gagne | Les lister toutes |
+| (P) Deux zones de piques au même rectangle | Départagées par leur côté | Les refuser |
+| (P) Zéros en tête (`course 01`, `id 007`) | Acceptés | Les refuser |
