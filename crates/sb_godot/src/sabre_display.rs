@@ -232,8 +232,14 @@ fn attacking(action: FighterAction) -> bool {
     )
 }
 
+/// L'attaque en cours est-elle le coup plongeant ? La seule règle : elle choisit la pose et le
+/// son du coup (spec 012).
+pub fn plunging(f: &FighterView, airborne: bool) -> bool {
+    airborne && attacking(f.action)
+}
+
 fn grip_of(f: &FighterView, airborne: bool, step: u32) -> Grip {
-    if airborne && attacking(f.action) {
+    if plunging(f, airborne) {
         return if f.action == FighterAction::Preparation {
             plunge_raised_grip()
         } else {
@@ -268,8 +274,7 @@ pub struct Blade {
 /// prise à deux mains du coup plongeant. C'est la cible du kit d'animation pour le bras libre ;
 /// la main de la lame et la lame restent à leur pose clé (rôle « exact », spec 004).
 pub fn free_hand_key(f: &FighterView, airborne: bool, step: u32) -> (Px, bool) {
-    let plunge = airborne && attacking(f.action);
-    (grip_of(f, airborne, step).far, plunge)
+    (grip_of(f, airborne, step).far, plunging(f, airborne))
 }
 
 /// Remplace les bras de `sk` par ceux du sabre et rend la lame. `right` : dessiné tourné vers la

@@ -1,4 +1,4 @@
-# Catalogue des textes des menus (ADR 0018, point 6). Français seul.
+# Catalogue des textes des menus (ADR 0018, point 6). Français ; menu_en.po et menu_es.po ont les mêmes clés.
 # Une entrée marquée "#. PROVISOIRE" est un texte écrit pour que l'écran marche : Hugo le remplace
 # (H8), puis la ligne disparaît. La clé ne change pas.
 msgid ""

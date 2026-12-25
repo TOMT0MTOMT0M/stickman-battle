@@ -630,7 +630,7 @@ func _process(delta: float) -> void:
 		# étourdissement et choc. Le choc
 		# est vu par les deux combattants : un seul son pour la paire.
 		if _sim.take_attack_sound(slot):
-			_count(counts, &"coup")
+			_count(counts, &"plongeant" if _sim.is_plunge_attack(slot) else &"coup")
 		if _sim.take_parry_missed_sound(slot):
 			_count(counts, &"parade_ratee")
 		if _sim.take_stunned_sound(slot):

@@ -19,6 +19,12 @@ func _ready() -> void:
 	_reset.pressed.connect(_reset_all)
 
 
+## A message of the previous language goes away when the language changes.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_show_message("")
+
+
 func initial_focus() -> Control:
 	return _sound
 

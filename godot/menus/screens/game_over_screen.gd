@@ -21,13 +21,22 @@ func setup(params: Dictionary) -> void:
 
 func _ready() -> void:
 	var bold := MenuTheme.bold_font()
-	if error:
-		_text.text = tr(&"GAME_OVER_STOPPED_TEXT")
+	_write_text()
 	_text.add_theme_font_override("font", bold)
 	_text.add_theme_font_size_override("font_size", SIZE_TEXT)
 	_back.add_theme_font_override("font", bold)
 	_back.add_theme_font_size_override("font_size", SIZE_BUTTON)
 	_back.pressed.connect(_leave)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_write_text()
+
+
+func _write_text() -> void:
+	if error:
+		_text.text = tr(&"GAME_OVER_STOPPED_TEXT")
 
 
 ## Escape, B and the right click do what the button does (one press, echoes ignored). The stack
