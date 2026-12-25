@@ -8,7 +8,7 @@ Feuille de route de la soirée du jalon 4 (spec 006, critères 39 et 40). Elle s
 |---|---|---|
 | **Last Stand en ligne** | Fait le 21/12 (tâches 20 et 22) : `--room=udp` et `--room=steam` lancent Last Stand de 2 à 8. Essayé en UDP sur un seul PC, jamais entre deux machines | Non |
 | Poses des coups, de la charge, de la parade, de l'accroche (tâches 18 et 19) | Faites le 21/12, à juger en mouvement | Non |
-| Steam à 2 PC | Essai de `docs/duel-a-la-main.md` jamais rapporté | Oui : palier A |
+| Steam à 2 PC | Un duel au Sabre joué le 18/12 (`SIM_VERSION` 2) ; ni l'étape 5c de `docs/duel-a-la-main.md` ni Last Stand par Steam n'ont été rapportés | Oui : palier A |
 | Steam à plus de 2 PC | Jamais essayé | Paliers B et C |
 | Bot de remplacement (tâche 25) | Pas fait : un départ finit la partie de tous | Non : toléré dans le prototype (Hugo, réponse 22) |
 | Relecture de l'ADR 0016 par Tom (seuils, grille, désaccord : T6) | À faire | Oui : les seuils se fixent avant, pas après |

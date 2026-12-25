@@ -10,6 +10,7 @@ Décidé par Hugo le 20 décembre 2026 (2e série de réponses, n° 43 et 44, `d
 - **PR 115 à 119 : un résumé en français.** Tom fournit les descriptions de ces PR, Claude en fait un résumé en français (ce qui change pour le joueur, pas le code), et Hugo valide.
 - **La centaine de PR déjà fusionnées** (12 à 114) : on ne regarde que celles qui changent des règles (type « règles » ci-dessous), sans relire le reste.
 - **Fiche du Sabre et guide de style** : Tom les exporte en PDF ; Claude les résume à Hugo en un seul paquet, et Hugo corrige (n° 43).
+- **3e série de 30 questions (21 décembre)** : elle est dans un PDF hors du dépôt, sans réponse enregistrée dans `docs/questions/`. Les « Questions n du PDF » du tableau (PR 124 et 127 à 142) renvoient à elle.
 
 Les PR marquées « règles » changent le comportement du jeu : ce sont celles à relire en premier. Les choix faits sans source sont dans `docs/decisions-nuit.md`, avec leur alternative.
 
@@ -144,3 +145,4 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 141 | 21 décembre 2026 | réseau (mesures) | Spec 006 tâches 21, 23 et 24 : Last Stand à 8 sous rollback, mesures, feuille de route de la soirée de test. ADR 0016 à relire avant la soirée. |
 | 142 | 21 décembre 2026 | menus (touches) | Spec 008 tâches 22 à 29 : page des touches, échange automatique, zone morte. Questions 18, 23 et 24 du PDF. |
 | 143 | 21 décembre 2026 | **réseau** (Last Stand en ligne) | Spec 006 tâches 20 et 22 : Last Stand en ligne de 2 à 8, refus d'une partie différente. Réunit aussi les PR 137, 140, 141 et 142. |
+| 144 | 25 décembre 2026 | docs (méthode) | Charte du studio, agents `juge` et `eclaireur`, skills. Aucun code, aucune règle de jeu. |

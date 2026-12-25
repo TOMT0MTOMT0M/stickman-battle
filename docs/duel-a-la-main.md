@@ -1,16 +1,15 @@
 # Duel au sabre entre deux PC par Steam — marche à suivre
 
-> **À lire d'abord.** Le duel entre deux PC par Steam n'a **jamais été joué**. Tout ce qui suit
-> est à vérifier, étape par étape, et chaque résultat est à noter.
+> **À lire d'abord.** Le duel entre deux PC par Steam a été joué **une fois**, le 18 décembre 2026,
+> à 2 PC (`docs/playtests/2026-12-18-premier-duel.md`), avec les règles de `SIM_VERSION` 2 et un
+> dossier prêt à l'emploi, pas avec les commandes ci-dessous. **Pas depuis** : les règles ont changé
+> (version actuelle : `SIM_VERSION` dans `crates/sb_sim/src/lib.rs`).
 >
-> Ce qui a été exécuté pour de vrai, le 18 décembre 2026, sur le PC de Tom seul (Steam lancé et
-> connecté) : la compilation avec Steam, la copie de la bibliothèque, le test « Steam lancé » de
-> l'étape 5, le jeu lancé avec `--duel=steam` (identifiant affiché), le jeu lancé contre un
-> identifiant inventé (il reste en « Synchronisation avec l'adversaire… » sans erreur, avec et
-> sans fenêtre), et les refus (identifiant illisible, identifiant égal au sien).
+> N'ont pas été notés ce soir-là : la valeur du ping et l'avertissement au-dessus de 150 ms, F5 et
+> `replay-check` sur un replay de duel réel, la coupure suivie du forfait à 60 s, la fenêtre sans
+> focus, Steam fermé, le temps de synchronisation. La liste de l'étape 10 n'a pas été cochée.
 >
-> Ce qui n'a jamais été exécuté : tout ce qui demande deux comptes Steam sur deux PC (étape 5c,
-> étapes 7 à 10), et le message « Steam n'est pas lancé » dans le jeu.
+> Pour jouer seul sur un PC : étapes 1 à 4, puis « Jouer seul sur un PC ».
 
 Pour deux personnes, chacune sur son PC Windows, chacune avec son propre compte Steam. Les
 commandes sont à taper dans **PowerShell**, une par bloc, **depuis le dossier du dépôt** (sauf
@@ -49,10 +48,9 @@ git --version
 rustup --version
 ```
 
-## 2. Récupérer la branche (une fois)
+## 2. Récupérer le jeu (branche `main`)
 
-Tom pousse d'abord la branche `feat/003-16-steam-duel` sur GitHub. Ensuite, dans le dossier où
-vous voulez mettre le dépôt :
+Dans le dossier où vous voulez mettre le dépôt :
 
 ```powershell
 git clone https://github.com/TOMT0MTOMT0M/stickman-battle.git
@@ -62,10 +60,6 @@ git clone https://github.com/TOMT0MTOMT0M/stickman-battle.git
 cd stickman-battle
 ```
 
-```powershell
-git switch feat/003-16-steam-duel
-```
-
 Si vous avez déjà le dépôt : `cd` dedans, puis
 
 ```powershell
@@ -73,7 +67,7 @@ git fetch origin
 ```
 
 ```powershell
-git switch feat/003-16-steam-duel
+git switch main
 ```
 
 ```powershell
@@ -220,19 +214,33 @@ de Tom.
 
 ## 8. Les touches du Sabre
 
+Touches par défaut. Elles se changent dans le menu (`--menu`), page OPTIONS puis TOUCHES.
+
 | Action | Clavier et souris | Manette (positions Xbox) |
 |---|---|---|
-| Se déplacer | Q et D sur un clavier AZERTY (A et D en QWERTY) | Stick gauche |
+| Se déplacer | Q et D sur un clavier AZERTY (A et D en QWERTY) | Stick gauche (ou la croix, au choix dans TOUCHES) |
 | Sauter | Espace | A |
 | Attaquer | Clic gauche | X |
 | Parer | Clic droit (appui seulement, tenir ne fait rien) | B |
-| Dash | Maj | Gâchette droite |
+| Dash (avec une direction gauche ou droite) | Maj | Gâchette droite |
 
-Règles en bref : une seule garde et une seule attaque, sans bloc automatique. Une parade au bon
-moment, sur son propre bouton (jamais de dos), étourdit l'adversaire une demi-seconde : il peut
-encore bouger, mais ni attaquer, ni parer, ni dasher. 3 touches gagnent la manche, 3 manches
-gagnent le match ; le chrono fait 45 s par manche. Fin du match : `JOUEUR 1 GAGNE LE MATCH` ou
-`JOUEUR 2 GAGNE LE MATCH` (le joueur 1 est l'emplacement 0).
+Règles en bref (détail : `docs/fiche-sabre.md`) :
+
+- 3 touches gagnent la manche, 3 manches gagnent le match. Chrono de 45 s par manche : à zéro,
+  celui qui a le plus de touches restantes gagne ; à égalité, la prochaine touche gagne.
+- Une seule garde, pas de bloc automatique. On ne pare jamais de dos.
+- Parade réussie : l'attaquant est étourdi 0,5 s et **figé sur place** (ni déplacement, ni saut, ni
+  attaque, ni parade, ni dash).
+- Parade ratée : 0,3 s vulnérable et **immobile**.
+- Deux coups actifs au même moment, dont au moins un qui touche : choc, les deux reculent, personne
+  n'est touché.
+- Après une touche, personne n'est replacé. Le touché est invincible 0,5 s (semi-transparent) ;
+  attaquer met fin à cette invincibilité.
+- Après 30 s sans touche, les murs se rapprochent (pendant 10 s, jusqu'à 400 px de large). Une
+  touche les arrête ; ils repartent après 10 s sans nouvelle touche.
+
+Fin du match : `JOUEUR 1 GAGNE LE MATCH` ou `JOUEUR 2 GAGNE LE MATCH` (le joueur 1 est
+l'emplacement 0).
 
 Autres touches pendant un duel :
 
@@ -240,8 +248,8 @@ Autres touches pendant un duel :
   `Replay enregistré : C:\Users\<vous>\AppData\Roaming\Godot\app_userdata\Stickman
   Battle\replays\replay-AAAAMMJJ-HHMMSS.sbr` (heure UTC). Pendant la synchronisation : `Rien n'est
   écrit : le duel se synchronise, aucun pas n'est encore confirmé.`
-- **F2, F4, F6** sont refusés : `F2 est indisponible pendant un duel en ligne.` (de même pour F4
-  et F6).
+- **F2, F4, F6, F8** sont refusés : `F2 est indisponible pendant un duel en ligne.` (de même pour F4,
+  F6 et F8).
 - **F3** cache ou montre la vitesse en haut à gauche, **F11** passe en plein écran.
 
 Vérifier un replay (remplacez le chemin par celui affiché) :
@@ -261,7 +269,8 @@ cargo run -p sb_replay --bin replay-check -- "C:\Users\<vous>\AppData\Roaming\Go
 
 ## 10. Liste de contrôle (spec 003)
 
-Cochez ce qui est vu, notez le reste. Rien de cette liste n'a été vérifié entre deux PC.
+Cochez ce qui est vu, notez le reste. Un duel a été joué le 18 décembre (règles de `SIM_VERSION` 2),
+sans cocher cette liste ligne par ligne : tout est à vérifier avec la version actuelle.
 
 | ✓ | Vérification | Résultat attendu |
 |---|---|---|
@@ -276,12 +285,81 @@ Cochez ce qui est vu, notez le reste. Rien de cette liste n'a été vérifié en
 | [ ] | Fin de match en ligne (cas limite) | Le texte de fin reste ; le jeu ne plante pas, la session continue jusqu'à la fermeture |
 | [ ] | Fenêtre sans focus (cas limite) | Cliquer hors du jeu pendant le combat : son stickman lâche les touches, le duel continue |
 | [ ] | F5 (critère 47) | Pendant la synchronisation, `Rien n'est écrit…` ; en jeu, `Replay enregistré : …`, et `replay-check` accepte le fichier |
-| [ ] | F2, F4, F6 | Refusés avec `… est indisponible pendant un duel en ligne.` |
+| [ ] | F2, F4, F6, F8 | Refusés avec `… est indisponible pendant un duel en ligne.` |
 | [ ] | Coupure (critère 49) | Fermer un jeu : pause et compte à rebours chez l'autre, puis `Victoire par forfait` à 60 s |
 | [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé, jeu local : --peer=abc : identifiant Steam illisible…`, le jeu local tourne |
 | [ ] | Son propre identifiant | `Duel refusé, jeu local : --peer=... est votre propre identifiant Steam : donnez celui de l'autre joueur.` |
 | [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé, jeu local : Steam n'est pas lancé, ou ce jeu ne le joint pas : lancez Steam, connectez-vous, puis relancez le jeu (Steam : …).`, le jeu local tourne |
 | [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé, jeu local : ce binaire est compilé sans Steam. …` (puis refaire les étapes 3 et 4) |
+
+## Jouer seul sur un PC
+
+Faites d'abord les étapes 1 à 4. Steam n'a pas besoin d'être lancé.
+
+**Un seul humain en local** : le clavier-souris et la manette dirigent le même stickman (le joueur
+1). Les autres restent immobiles, il n'y a pas de bot. Pour s'affronter, il faut deux PC.
+
+Ouvrir les menus :
+
+```powershell
+& $godot --path godot -- --menu
+```
+
+Appuyez sur une touche, choisissez JOUER EN LIGNE, puis SABRE LOCAL ou LAST STAND LOCAL (ces écrans
+sont provisoires). Échap (manette : Start) ouvre le menu de partie : la partie locale est en pause,
+REPRENDRE ou QUITTER LA PARTIE.
+
+Sans les menus (le jeu s'ouvre sur le bac à sable, F4 lance le Sabre, F8 le Last Stand) :
+
+```powershell
+& $godot --path godot
+```
+
+Last Stand se joue à 8 par défaut. Pour un autre nombre (2 à 8), par exemple 4 ; vaut pour F8 et
+pour le bouton du menu (ajoutez alors `--menu`) :
+
+```powershell
+& $godot --path godot -- --last-stand-players=4
+```
+
+| Last Stand | Clavier et souris | Manette |
+|---|---|---|
+| Se déplacer | Q et D (A et D en QWERTY) | Stick gauche (ou la croix) |
+| Sauter, double saut | Espace | A |
+| Frapper | Clic gauche ; tenir pour charger, lâcher pour frapper | X, de même |
+| Coup vers le haut, vers le bas (en l'air) | Z ou S en frappant (W ou S en QWERTY) | Stick haut ou bas en frappant |
+| Parer | Clic droit | B |
+| Remonter après s'être accroché au rebord | Espace | A |
+
+L'accroche au rebord est automatique (1 s au plus). Il n'y a pas de dash.
+
+Touches utiles (sans menu ouvert) :
+
+| Touche | Effet |
+|---|---|
+| F1 | Montre ou cache la boîte de collision |
+| F2 | Bac à sable : change d'arène (test ou piste) |
+| F3 | Montre ou cache la vitesse |
+| F4 | Sabre local, ou retour au bac à sable |
+| F5 | Enregistre le replay de la partie |
+| F6 | Rejoue le dernier replay, ou arrête la relecture |
+| F7 | Change le kit d'animation |
+| F8 | Last Stand local, ou retour au bac à sable |
+| F11 | Plein écran ou fenêtre |
+
+## Last Stand en ligne (2 à 8 joueurs)
+
+**Jamais essayé entre deux machines.** Déroulé complet : `docs/playtests/soiree-8-last-stand.md`.
+
+Étapes 1 à 4 sur chaque PC, même commit, Steam lancé. Il faut un fichier avec l'identifiant Steam
+de tous les joueurs (le vôtre compris), un par ligne, le même chez chacun, gardé **hors du dépôt**.
+Tous lancent à moins de 30 secondes d'écart :
+
+```powershell
+& $godot --path godot -- --room=steam --ids-file=C:\chemin\vers\ids.txt
+```
+
+`--room=steam` seul affiche votre identifiant.
 
 ## Si ça ne marche pas
 
