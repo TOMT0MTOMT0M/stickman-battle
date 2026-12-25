@@ -807,6 +807,18 @@ Valeurs dans `godot/menus/menu_transitions.gd`, à confirmer par Hugo :
 | Tâche 37 : touches des menus (P) | Les menus restent sur ZQSD et les flèches, même si le joueur a remappé ses déplacements | Suivre ses touches |
 | Tâche 37 : curseur (P) | Il ne se cache que dans les menus, rien ne change en partie | Le cacher aussi en partie |
 
+## 25 décembre 2026 : décor et champs des menus (spec 008), choix provisoires (P)
+
+Réglés dans `godot/menus/menu_theme.gd` et `godot/menus/menu_stage.gd`. Tous réversibles. Vu sur captures, pas joué à la main.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| (P) Cadre d'un champ sélectionné | Il reste gris (`BORDER`), seule la barre blanche s'ajoute : un contour blanc veut dire « c'est toi » | Cadre blanc |
+| (P) Taille d'un champ sélectionné (« plus grand ») | Inchangée : un thème ne règle pas la police par état, et grandir ferait sauter les champs et les boutons en dessous | Police ou hauteur plus grandes au focus, réglées dans l'écran de base |
+| (P) Texte tapé d'un champ | `TEXT` dans tous les cas : le blanc pur veut dire « sélectionné » et un thème n'a pas de couleur de texte « focus » pour un champ | Blanc pur au focus, par script |
+| (P) Texte d'exemple, champ sélectionné | Reste gris, pour rester distinct du texte tapé | Gris clair (`HOVER`) |
+| (P) Décor du menu principal | Sol et rampe dessinés 4 000 px au-delà de la zone 16:9, coupés par la fenêtre | Suivre la taille de la fenêtre à chaque image |
+
 ## 25 décembre 2026 : ADR 0022, parcours en fichiers texte, choix provisoires
 
 ADR 0022 (spec 007, tâche 8), accepté par le producteur à la place de Tom le 25/12/2026. Rien n'est codé à cette date. Les choix (P) sont pris en provisoire et Hugo peut les corriger à son retour ; les valeurs (H) sont techniques, réversibles, et Tom peut les changer.
@@ -829,6 +841,14 @@ ADR 0022 (spec 007, tâche 8), accepté par le producteur à la place de Tom le 
 Une question reste ouverte pour Hugo : la durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ? Il faut la réponse avant de fixer la longueur des parcours (tâche 13). Les deux questions sur les médailles sont prises en (P) par le producteur (section de l'ADR 0023). Tranché par le producteur à la place de Tom : le script de build dans `sb_sim`, oui ; `SIM_VERSION` qui monte à chaque retouche d'un parcours, gardé au prototype, à revoir avant les 8 parcours de la sortie.
 
 Repères calculés à la main pour Hugo, à vérifier en jeu (tableau de l'ADR) : saut en courant de 414 px tenu et 387 px tapé, saut à 864 px/s de 619 à 662 px, dash-saut de 845 à 888 px, double saut au sommet de 621 à 648 px, saut mural de 172 px de haut.
+
+## 25 décembre 2026 : langue lue chez Steam (spec 008, critère 39), choix provisoire (P)
+
+Écart avec la réponse 66 de Hugo (langue détectée via Steam), qu'il peut corriger à son retour.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| (P) Moment de la détection | La langue de Steam n'est lue qu'une fois Steam ouvert pour une partie (ADR 0012, complément du 25 décembre 2026) : `steam_language()` rend "" tant que Steam n'a pas été ouvert pour une partie ; le menu choisit alors la langue (spec 008, tâche 17). Condition de retour : notre propre identifiant d'application | Ouvrir Steam dès le lancement, au prix du statut « en jeu sur Spacewar » visible par les amis, même en partie locale |
 
 ## 25 décembre 2026 : ADR 0023, Parkour chrono, choix provisoires
 
@@ -927,6 +947,12 @@ Le reste est sous « Pris, réversible » dans la spec, et repris ci-dessous.
 | Deux départs établis au même passage, dont un silence | Le silence compte : « Connexion perdue » | Le `Leave` compte : une victoire donnée dans le doute |
 | Enveloppes de jeu (tâche 2) | `Game` (`sb_replay`) et `Logged` (tests de `sb_net`) transmettent `bot_input` et `is_active` | Aucune : sinon elles prennent les valeurs par défaut sans erreur |
 | Découpage | Tâches 1b, 1c (essai seulement), 3a, 7b et 10b ajoutées ; 3b dépend de 3a ; 4 et 5 dépendent de 3b ; 9 et 10 dépendent de 7b ; 9 dépend de 10 ; 11 dépend de 10 | Tout coder dans les tâches 3b, 7 et 10 : plus d'une demi-journée |
+| Groupe commencé à 2 (n° 7) | Il garde l'arrêt actuel, sans bot | Bot aussi à 2 : la règle n° 26 arrête la manche aussitôt |
+| Éliminé figé quand un autre joueur part (n° 8) | Les autres attendent son rapport, 3 s au plus | Décider sans lui, au risque de lui couper le spectacle |
+| Replay d'une partie avec bot (n° 5) | Il ne dit pas qui était un bot : format 1 gardé | Un champ de plus, format 2 |
+| Deux versions dont le bot diffère (n° 6) | Même build pour tous, puis version exigée par le lobby (jalon 6) | Une poignée de main de version dans `sb_net` |
+| Machine à qui il manque une entrée (n° 22) | Elle s'arrête seule ; les autres continuent | Arrêt pour tous |
+| Envoi d'`Excluded` (n° 23) | 3 envois, puis un toutes les 30 images au plus (H) ; reçu en tâche 7b | Aucun message : le joueur exclu attend sans savoir |
 
 **Relu dans le code, sans rien lancer**
 
@@ -937,3 +963,14 @@ Le reste est sous « Pris, réversible » dans la spec, et repris ci-dessous.
 - CI : l'essai `injection_experiment.rs` tourne en debug et en release, sous Windows et Linux ; aucun cas n'est `#[ignore]` ; en debug, à 8 joueurs, un cas sur trois des séries longues.
 
 **Textes dépassés corrigés** : « Rien n'est codé » (la tâche 1 est fusionnée, PR 140 dans la PR 143) et « la CI n'a pas encore tourné » (verte sur la PR 143 et sur `main`).
+
+## 25 décembre 2026 : lecture des fichiers de parcours (spec 007, tâche 9, PR 157), choix provisoires (P)
+
+Techniques, pris là où l'ADR 0022 se tait, sans effet pour le joueur. Reportés de la description de la PR.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| (P) Départ mal placé (refus 19 à 23) | L'erreur donne la ligne de `start` | Celle du bloc, des piques ou du segment touché |
+| (P) Plusieurs erreurs sur une même ligne | Le refus au plus petit numéro gagne | Les lister toutes |
+| (P) Deux zones de piques au même rectangle | Départagées par leur côté | Les refuser |
+| (P) Zéros en tête (`course 01`, `id 007`) | Acceptés | Les refuser |

@@ -180,6 +180,16 @@ pub const fn steam_build() -> bool {
     cfg!(feature = "steam")
 }
 
+/// Langue du joueur ("fr", "en" ou "es") lue la dernière fois que Steam a été ouvert (duel,
+/// groupe ou affichage de l'identifiant), ou "" : Steam jamais ouvert avec succès dans ce
+/// lancement, ou binaire sans la feature `steam`. **Aucun appel à Steam** : lire la langue ne l'ouvre jamais,
+/// pour que les amis du joueur ne le voient pas en jeu dès le lancement (ADR 0012).
+/// `steam_language()` rend "" tant que Steam n'a pas été ouvert pour une partie ; le menu
+/// choisit alors la langue (spec 008, tâche 17).
+pub fn steam_language() -> &'static str {
+    sb_net::transport::steam::noted_language().unwrap_or("")
+}
+
 /// Le vrai client Steam, seule partie du pont qui appelle Steam (par `sb_net`).
 #[cfg(feature = "steam")]
 pub(crate) mod real {
@@ -388,6 +398,12 @@ mod tests {
         }
         assert!(!host.is_online() && host.lp().is_some());
         assert_eq!(host.epoch(), epoch);
+    }
+
+    // Aucun test n'ouvre Steam : rien n'est donc noté, avec ou sans la feature.
+    #[test]
+    fn no_language_before_steam_is_opened() {
+        assert_eq!(steam_language(), "");
     }
 
     // Avec la feature : les refus d'avant Steam passent par le vrai lancement sans jamais
