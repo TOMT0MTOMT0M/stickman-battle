@@ -177,9 +177,12 @@ pub fn knocked_by_parry(contenders: &[ContenderView], slot: usize) -> bool {
 
 /// La même question pour le flash en ligne, qui la repose bien après le pas du recul : la vue ne
 /// garde que la dernière parade de chacun, donc une parade plus récente d'un auteur vaut encore
-/// (sinon le joueur paré flasherait sans avoir été touché). Un auteur qui touche vraiment ne
-/// peut pas parer avant que le flash soit parti : sa frappe et le recul le bloquent plus
-/// longtemps que la fenêtre de prédiction.
+/// (sinon le joueur paré flasherait sans avoir été touché).
+///
+/// `>=` suppose qu'un attaquant qui touche vraiment ne peut pas parer avant que sa touche soit
+/// découverte : de son dernier pas actif à sa première parade il y a 13 pas (12 de récupération),
+/// et une touche est lue au plus 12 pas après le sien (7 pas non confirmés, plus 5 pas rattrapés
+/// dans la même image). `no_parry_before_a_hit_is_discovered` casse si l'une des durées change.
 pub fn knocked_by_parry_since(contenders: &[ContenderView], slot: usize) -> bool {
     all_authors(contenders, slot, |parried_at, hit_at| parried_at >= hit_at)
 }

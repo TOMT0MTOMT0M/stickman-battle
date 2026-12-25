@@ -1,5 +1,7 @@
 use super::*;
-use sb_sim::{ContenderAction, LastStand, LedgeSide, MiniGame, StepInput, Strike, UNITS_PER_PIXEL};
+use sb_sim::{
+    Button, ContenderAction, LastStand, LedgeSide, MiniGame, StepInput, Strike, UNITS_PER_PIXEL,
+};
 
 const U: i32 = UNITS_PER_PIXEL;
 
@@ -339,4 +341,51 @@ fn a_player_struck_and_parrying_back_in_the_same_step_flashes() {
     hit.hit_by = 0b010;
     assert!(!hit_flash(&[hit, parrier, striker], 0, 50));
     assert!(!hit_flash(&[hit], 3, 50), "unknown slot");
+}
+
+// L'hypothèse de `knocked_by_parry_since`, mesurée sur la simulation : l'attaquant presse la
+// parade à chaque pas depuis sa frappe.
+#[test]
+fn no_parry_before_a_hit_is_discovered() {
+    let mut game = LastStand::new(2, 1);
+    let press = Button {
+        pressed: true,
+        held: false,
+    };
+    let (mut last_active, mut parry) = (0, 0);
+    for _ in 0..100 {
+        let input = StepInput {
+            action: if game.step() == 0 {
+                press
+            } else {
+                Button::default()
+            },
+            parry: if game.step() == 0 {
+                Button::default()
+            } else {
+                press
+            },
+            ..StepInput::default()
+        };
+        game.advance(&[input, StepInput::default()]);
+        match game.contender_view(0).action {
+            ContenderAction::Active => last_active = game.step(),
+            ContenderAction::Parry => {
+                parry = game.step();
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        last_active > 0 && parry > last_active,
+        "struck then parried"
+    );
+    let discovered_at_most =
+        sb_net::MAX_PREDICTION as u32 - 1 + crate::view::StepClock::MAX_STEPS_PER_FRAME;
+    assert!(
+        parry - last_active > discovered_at_most,
+        "a parry {} steps after a hit, discovered up to {discovered_at_most} steps after it",
+        parry - last_active
+    );
 }

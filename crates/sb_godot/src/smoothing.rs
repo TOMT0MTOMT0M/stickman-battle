@@ -167,6 +167,12 @@ impl HitFlash {
         }
     }
 
+    /// (repère, pas de découverte du flash en cours), pour les tests qui suivent chaque allumage.
+    #[cfg(test)]
+    pub(crate) fn probe(&self) -> (u32, u32) {
+        (self.mark, self.from)
+    }
+
     /// Le joueur est-il blanc au pas affiché `step` ? Ne consomme rien.
     pub fn on(&self, step: u32) -> bool {
         self.from != 0

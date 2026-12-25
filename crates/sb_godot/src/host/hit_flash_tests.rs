@@ -413,35 +413,100 @@ fn lit_victim(settings: SessionSettings) -> Table {
     panic!("the victim never flashes");
 }
 
-// Partie interrompue (l'autre ne répond plus) puis finie : le flash se coupe, même si ses 3 pas
-// ne sont pas écoulés, sinon le joueur figé resterait blanc. GGRS mesure ces délais en temps
-// réel, donc ils sont raccourcis et attendus.
+/// Coupe le lien, attend `silence` en temps réel (GGRS mesure ses délais sur l'horloge réelle)
+/// puis donne `images` images à l'hôte `slot`.
+fn silence(table: &mut Table, silence: Duration, slot: usize, images: usize) {
+    table.mesh.set_end_cut(PeerId(0), true).unwrap();
+    std::thread::sleep(silence);
+    for _ in 0..images {
+        table.update(slot, 1, &charged_strike);
+    }
+}
+
+/// Lien rétabli : images jusqu'à `steps` pas confirmés.
+fn restore(table: &mut Table, steps: u32) {
+    table.mesh.set_end_cut(PeerId(0), false).unwrap();
+    for _ in 0..2_000 {
+        if table.confirmed(steps) {
+            return;
+        }
+        table.frame(&charged_strike);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    panic!("the group never resumed");
+}
+
+fn interrupted(host: &Host) -> bool {
+    matches!(host.online_status(), Some(OnlineStatus::Interrupted { .. }))
+}
+
+// Partie interrompue (l'autre ne répond plus) : le flash se coupe, même si ses 3 pas ne sont pas
+// écoulés, sinon le joueur figé resterait blanc. Au retour, la touche déjà montrée ne reflashe
+// pas. Le forfait est ici à 60 s : la machine peut être lente.
 #[test]
-fn an_interrupted_or_ended_game_cuts_the_flash() {
+fn an_interrupted_game_cuts_the_flash_and_never_lights_it_again() {
+    let mut table = lit_victim(SessionSettings::default());
+    let from = *table.seen[1][1].lit.first().unwrap();
+    let wait = SessionSettings::default().disconnect_notify_delay * 2;
+    silence(&mut table, wait, 1, 1);
+    let host = &table.hosts[1];
+    assert!(interrupted(host), "{:?}", host.online_status());
+    assert!(host.game().unwrap().step() < from + 3, "not merely over");
+    assert!(!host.player_hit_flash(1));
+    restore(&mut table, 420);
+    assert_eq!(table.hosts[1].online_status(), Some(OnlineStatus::Running));
+    assert_eq!(table.seen[1][1].flashes, 1, "{:?}", table.seen[1][1]);
+}
+
+// Partie finie par forfait : plus de flash.
+#[test]
+fn an_ended_game_cuts_the_flash() {
     let settings = SessionSettings {
-        disconnect_notify_delay: Duration::from_millis(400),
-        disconnect_timeout: Duration::from_millis(900),
+        disconnect_timeout: Duration::from_secs(3),
         ..SessionSettings::default()
     };
-    for (ended, wait) in [500, 1_000].into_iter().enumerate() {
-        let mut table = lit_victim(settings);
-        let from = *table.seen[1][1].lit.first().unwrap();
-        // Plus rien n'arrive, pas même ce qui était en route.
-        table.mesh.set_end_cut(PeerId(0), true).unwrap();
-        std::thread::sleep(Duration::from_millis(wait));
-        // La déconnexion peut demander une seconde image.
-        for _ in 0..=ended {
-            table.update(1, 1, &charged_strike);
+    let mut table = lit_victim(settings);
+    let from = *table.seen[1][1].lit.first().unwrap();
+    // Bien au-delà du délai ; la déconnexion peut demander une seconde image.
+    silence(&mut table, settings.disconnect_timeout * 2, 1, 2);
+    let host = &table.hosts[1];
+    assert!(
+        matches!(
+            host.online_status(),
+            Some(OnlineStatus::Disconnected { .. })
+        ),
+        "{:?}",
+        host.online_status()
+    );
+    assert!(host.game().unwrap().step() < from + 3, "not merely over");
+    assert!(!host.player_hit_flash(1));
+}
+
+// Coupure juste après le relâchement : chez l'attaquant la touche arrive pendant l'interruption
+// (il la prédit), chez la victime après elle (par correction). Chacun la montre une fois.
+#[test]
+fn a_hit_found_during_or_after_an_interruption_flashes_once() {
+    let mut table = table(GameSetup::LastStand, 2, SessionSettings::default());
+    for _ in 0..20_000 {
+        if table.hosts[0].game().unwrap().step() >= 320 {
+            break;
         }
-        let host = &table.hosts[1];
-        match host.online_status() {
-            Some(OnlineStatus::Interrupted { .. }) => assert_eq!(ended, 0),
-            Some(OnlineStatus::Disconnected { .. }) => assert_eq!(ended, 1),
-            other => panic!("{other:?}"),
-        }
-        assert!(host.game().unwrap().step() < from + 3, "not merely over");
-        assert!(!host.player_hit_flash(1));
+        table.frame(&charged_strike);
     }
+    for seen in &table.seen {
+        assert!(seen[1].found.is_empty(), "cut before the hit: {seen:?}");
+    }
+    let wait = SessionSettings::default().disconnect_notify_delay * 2;
+    silence(&mut table, wait, 0, 4);
+    assert!(interrupted(&table.hosts[0]));
+    assert_eq!(table.seen[0][1].found.len(), 1, "hit while interrupted");
+    assert_eq!(table.seen[0][1].flashes, 0);
+    restore(&mut table, 420);
+    for (host, seen) in table.seen.iter().enumerate() {
+        assert_eq!(seen[1].flashes, 1, "host {host}: {:?}", seen[1]);
+    }
+    let (found, at) = the_hit(&table.seen[1][1]);
+    assert!(found > at, "the victim learns it late: {at} at {found}");
 }
 
 // Un hôte dont les images font 4 pas : la touche est déjà derrière le pas affiché quand il la
