@@ -5,6 +5,7 @@
 extern crate std;
 
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::mem::size_of;
@@ -15,7 +16,7 @@ use crate::arena::Arena;
 use crate::course::Side;
 use crate::geom::Vec2;
 use crate::input::{Button, Direction, Horizontal, Vertical};
-use crate::movement::{DASH_SPEED, RUN_SPEED};
+use crate::movement::{DASH_SPEED, JUMP_SPEED, RUN_SPEED};
 use crate::player::{BODY_HEIGHT, BODY_WIDTH, Facing, Pose, SLIDE_HEIGHT};
 
 const PX: i32 = crate::UNITS_PER_PIXEL;
@@ -999,6 +1000,7 @@ fn the_finish_counts_from_above_a_short_segment() {
 #[test]
 fn the_kit_can_pass_the_whole_line_in_one_step() {
     let mut game = new_run();
+    game.step = 1;
     place(&mut game, at(0, 0), &[]);
     game.runner.vel = at(DASH_SPEED, -300 * PX);
     let free = step_with_lines(&game, &run_right(), &[], NOWHERE);
@@ -1010,13 +1012,117 @@ fn the_kit_can_pass_the_whole_line_in_one_step() {
         edge,
         -BODY_HEIGHT - 1,
     );
-    let finish = tall(HALF + 1);
+    let finish = tall(HALF + 600);
     let course = with_lines(course(vec![block], &[], WIDE), &[], finish);
     advance_on(&mut game, &run_right(), &course);
-    assert_eq!(game.runner.pos.x, free.runner.pos.x + 4 * PX);
+    assert_eq!(
+        (free.runner.pos.x, game.runner.pos.x),
+        (6784, 6784 + 4 * PX)
+    );
     assert!(game.runner.body_box().min.x > finish.x, "passed whole");
     assert_eq!(game.status, RunStatus::Finished);
-    assert_eq!(game.time_ms, 0);
+    // Step 2, 600 units out of 7 808: 8 408 × 50 / 23 424 = 17 and 22 192 / 23 424. Without the
+    // correction, out of 6 784, it would be 18.
+    assert_eq!(game.time_ms, 17);
+}
+
+// Un mur arrête le corps juste après la ligne : la fraction se compte sur le trajet raccourci.
+#[test]
+fn a_wall_after_the_line_shortens_the_step_of_the_crossing() {
+    let finish = tall(HALF + 600);
+    let wall = rect(HALF + 1000, -500 * PX, HALF + 1000 + 16 * PX, 500 * PX);
+    // At 540 px/s, 2 304 units per step: 600 × 50 / 6 912 = 4 ms. Stopped after 1 000 units by the
+    // wall: 600 × 50 / 3 000 = 10 ms.
+    for (solids, x, time) in [(vec![], 2304, 4), (vec![wall], 1000, 10)] {
+        let mut game = new_run();
+        place(&mut game, at(0, 0), &[]);
+        game.runner.vel.x = RUN_SPEED;
+        let course = with_lines(course(solids, &[], WIDE), &[], finish);
+        advance_on(&mut game, &run_right(), &course);
+        assert_eq!(game.runner.pos.x, x);
+        assert_eq!((game.status, game.time_ms), (RunStatus::Finished, time));
+    }
+}
+
+// Segment court et glissade, 48 px de haut : au ras du sol, il est franchi en glissant ; en hauteur,
+// la glissade passe dessous, bord à bord, là où une unité de plus ou un corps debout le franchit.
+#[test]
+fn a_slide_crosses_a_short_segment_only_at_its_height() {
+    let floor = 781 * PX;
+    let head = floor - SLIDE_HEIGHT;
+    for (slides, top, bottom, status) in [
+        (true, floor - 10 * PX, floor, RunStatus::Finished),
+        (true, head - 24 * PX, head, RunStatus::Running),
+        (true, head - 24 * PX, head + 1, RunStatus::Finished),
+        (false, head - 24 * PX, head, RunStatus::Finished),
+    ] {
+        let x = 320 * PX;
+        let course = with_lines(
+            course(vec![rect(0, floor, 2000 * PX, floor + 16 * PX)], &[], WIDE),
+            &[],
+            Gate { x, top, bottom },
+        );
+        let mut game = new_run();
+        while game.status == RunStatus::Running && game.runner.pos.x < 400 * PX {
+            let down = slides && game.runner.pos.x > 200 * PX;
+            let input = to(R, if down { Vertical::Down } else { Vertical::None });
+            advance_on(&mut game, &input, &course);
+            assert!(game.step() < 100, "it never gets there");
+        }
+        let context = format!("slides: {slides}, {top} to {bottom}");
+        assert_eq!(game.status, status, "{context}");
+        assert_eq!(game.runner.low_box, slides, "{context}");
+        if status == RunStatus::Finished {
+            let (from, end) = (game.runner.prev_pos.x, game.runner.pos.x);
+            let time = ms(
+                game.step(),
+                i64::from(x - from - HALF),
+                i64::from(end - from),
+            );
+            assert_eq!(game.time_ms, time, "{context}");
+        }
+    }
+}
+
+// Segment court dépassé en diagonale par-dessus un bout : la boîte est à sa hauteur quand elle
+// atteint la ligne, plus en fin de pas. Il n'est compté ni à ce pas ni aux suivants (choix
+// provisoire de l'ADR 0023, point 4). Une unité de segment de plus, et il l'est. Par les deux bouts.
+#[test]
+fn a_short_segment_passed_over_its_end_does_not_count() {
+    let mut jump = new_run();
+    place(&mut jump, at(0, 0), &[]);
+    jump.runner.vel = at(RUN_SPEED, -JUMP_SPEED);
+    let rising = StepInput {
+        jump: HOLD,
+        ..run_right()
+    };
+    let (dive, diving) = flying();
+    for (game, input, up) in [(jump, rising, true), (dive, diving, false)] {
+        let (before, after) = (game.runner.body_box(), next_box(&game, &input));
+        // The line is one unit ahead: the body reaches it at the height it starts from.
+        let x = before.max.x + 1;
+        let line = |more: i32| {
+            let (top, bottom) = if up {
+                (after.max.y - more, before.max.y + 50 * PX)
+            } else {
+                (before.min.y - 50 * PX, after.min.y + more)
+            };
+            Gate { x, top, bottom }
+        };
+        let missed = line(0);
+        assert!(missed.top < before.max.y && before.min.y < missed.bottom);
+        assert!(after.max.x > x, "the step goes past the line");
+        let counted = step_with_lines(&game, &input, &[], line(1));
+        assert_eq!(counted.status, RunStatus::Finished, "up: {up}");
+
+        let mut game = game;
+        while game.runner.body_box().min.x <= x {
+            assert!(game.step() < 20, "it never leaves the line");
+            game = step_with_lines(&game, &input, &[missed], missed);
+            assert_eq!(game.status, RunStatus::Running, "up: {up}");
+            assert_eq!(game.gates_passed, 0, "up: {up}");
+        }
+    }
 }
 
 // --- Critère 22 : les points de passage ---
@@ -1097,6 +1203,21 @@ fn two_gates_and_the_finish_count_at_the_same_step() {
     assert_eq!(end.gate_ms, [times[0], times[1], 0, 0, 0]);
     assert_eq!((end.status, end.time_ms), (RunStatus::Finished, times[2]));
     assert!(times[0] < times[1] && times[1] < times[2], "{times:?}");
+}
+
+// Un point de passage juste après l'arrivée, franchi au même pas : il compte, avec un temps plus
+// grand que le temps final. Voulu (ADR 0023, point 3) : le temps final reste juste, et un test de
+// contenu l'interdira sur les parcours du dépôt.
+#[test]
+fn a_gate_just_after_the_finish_may_have_a_greater_time() {
+    let (mut game, input) = flying();
+    game.step = 60;
+    let end = step_with_lines(&game, &input, &[ahead(&game, 4000)], ahead(&game, 1000));
+    let whole = i64::from(end.runner.pos.x - game.runner.pos.x);
+    assert_eq!((end.status, end.gates_passed), (RunStatus::Finished, 1));
+    assert_eq!(end.gate_ms[0], ms(61, 4000, whole));
+    assert_eq!(end.time_ms, ms(61, 1000, whole));
+    assert!(end.gate_ms[0] > end.time_ms);
 }
 
 // Deux points au même pas, le second avant le premier sur le trajet : même temps, jamais un temps

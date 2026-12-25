@@ -17,9 +17,9 @@ mod pilot;
 
 use common::duel::Logged;
 use common::sync::{SyncSettings, assert_not_idle, delayed, run_sync_test, straight_sums};
-use pilot::{new_run, run_inputs};
+use pilot::{POSES, new_run, run_inputs};
 use sb_net::INPUT_DELAY;
-use sb_sim::{Parkour, RunStatus, StepInput};
+use sb_sim::{MiniGame, Parkour, RunStatus, StepInput};
 
 /// Steps played after the end of the run, more than the longest check distance.
 const AFTER_OVER: u32 = 60;
@@ -40,6 +40,18 @@ fn sync_test_passes_on_whole_runs() {
         let mut end = new_run();
         let sums = straight_sums(&mut end, &received);
         assert_eq!(end.run_view().gates_passed, 3, "seed {draw_seed}");
+        if wander > 0 {
+            let mut game = new_run();
+            let seen: Vec<_> = received
+                .iter()
+                .map(|step| {
+                    game.advance(step);
+                    game.player_view().pose
+                })
+                .collect();
+            let missing: Vec<_> = POSES.iter().filter(|pose| !seen.contains(pose)).collect();
+            assert!(missing.is_empty(), "seed {draw_seed}: never {missing:?}");
+        }
 
         for check_distance in [2, 7] {
             let settings = SyncSettings {

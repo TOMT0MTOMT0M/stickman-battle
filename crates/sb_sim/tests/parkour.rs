@@ -1,24 +1,25 @@
 //! Déterminisme du Parkour (spec 007, critère 22, tâche 11, ADR 0023 point 9), par l'interface
-//! publique seule : des essais entiers sur le parcours de test, jusqu'à l'arrivée, à sommes, temps
-//! et temps de passage figés, les mêmes sous Windows et Linux, en debug et en release. Les entrées
-//! viennent du pilote de `parkour/pilot.rs`, partagé avec `sb_net`.
+//! publique seule : des essais entiers sur le parcours de test, jusqu'à l'arrivée ou à la mort sur
+//! les piques, à statut, sommes, temps et temps de passage figés, les mêmes sous Windows et Linux,
+//! en debug et en release. Les entrées viennent du pilote de `parkour/pilot.rs`, partagé avec `sb_net`.
 //!
 //! Les tests de `sb_sim` sur l'état privé (`games/parkour/tests.rs`) couvrent le reste : règles une
-//! par une, morts, taille de l'état, somme sensible à chaque champ, `ParkourSolo`.
+//! par une, autres fins, taille de l'état, somme sensible à chaque champ, `ParkourSolo`.
 
 #[path = "parkour/pilot.rs"]
 mod pilot;
 
-use pilot::{new_run, run_inputs};
-use sb_sim::{MAX_GATES, MiniGame, Parkour, Pose, RunStatus, SIM_VERSION, StepInput};
+use pilot::{POSES, new_run, run_inputs};
+use sb_sim::{MAX_GATES, MiniGame, Parkour, RunStatus, SIM_VERSION, StepInput};
 
 /// Steps played after the end of the run, where only the step goes on.
 const AFTER_OVER: u32 = 60;
 
 /// The frozen runs: seed of the pilot, and steps of its walk before it goes to the finish. The
-/// first one goes straight there. The others were chosen among the first 100 seeds for runs that
-/// reach the finish after their walk and go through the eleven poses.
-const RUNS: [(u64, u32); 4] = [(0, 0), (25, 1200), (53, 1200), (3, 2400)];
+/// first one goes straight there. The others were chosen among the first 100 seeds for runs that go
+/// through the eleven poses, and reach the finish after their walk, but for the last one: it dies on
+/// the spikes during its walk, so that the rule of the spikes is frozen too.
+const RUNS: [(u64, u32); 5] = [(0, 0), (25, 1200), (53, 1200), (3, 2400), (43, 1200)];
 
 /// Plays `inputs` from the step of `game` to `last` included; checksum after each step.
 fn play(game: &mut Parkour, inputs: &[StepInput], last: usize) -> Vec<u64> {
@@ -40,9 +41,9 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Step of the finish, time, split times, checksum of the state after the last step
+/// Step of the end, status, time, split times, checksum of the state after the last step
 /// (`AFTER_OVER` steps later), and `digest` of the checksums, one per step.
-type FrozenRun = (u32, i32, [i32; MAX_GATES], u64, u64);
+type FrozenRun = (u32, RunStatus, i32, [i32; MAX_GATES], u64, u64);
 
 /// Frozen values of the runs of `RUNS`, for `SIM_VERSION` 10. The same on Windows and Linux, in
 /// debug and in release (spec 007, criterion 22).
@@ -50,9 +51,10 @@ type FrozenRun = (u32, i32, [i32; MAX_GATES], u64, u64);
 /// After a change of the rules of the Parkour (bump `SIM_VERSION`, ADR 0002 and ADR 0023 point
 /// 9), or of the test course (ADR 0022, point 4), the failure message of
 /// `whole_runs_are_deterministic_and_frozen` prints the new values to copy here.
-const FROZEN_PARKOUR_RUN: [FrozenRun; 4] = [
+const FROZEN_PARKOUR_RUN: [FrozenRun; 5] = [
     (
         281,
+        RunStatus::Finished,
         4673,
         [1073, 2184, 3747, 0, 0],
         0x772f_0963_2d25_7603,
@@ -60,6 +62,7 @@ const FROZEN_PARKOUR_RUN: [FrozenRun; 4] = [
     ),
     (
         1374,
+        RunStatus::Finished,
         22899,
         [1056, 11988, 13315, 0, 0],
         0xe895_23b0_c3a8_d649,
@@ -67,6 +70,7 @@ const FROZEN_PARKOUR_RUN: [FrozenRun; 4] = [
     ),
     (
         1366,
+        RunStatus::Finished,
         22756,
         [995, 2487, 3647, 0, 0],
         0x37a7_4704_c47b_7251,
@@ -74,10 +78,19 @@ const FROZEN_PARKOUR_RUN: [FrozenRun; 4] = [
     ),
     (
         2645,
+        RunStatus::Finished,
         44081,
         [778, 1953, 2585, 0, 0],
         0x5094_8714_be7c_fd61,
         0x8afd_744a_e4da_e088,
+    ),
+    (
+        847,
+        RunStatus::Spiked,
+        14116,
+        [1298, 4125, 5863, 0, 0],
+        0xff5f_f25b_5f88_e614,
+        0x4fa7_5dbb_5f37_1be5,
     ),
 ];
 
@@ -85,8 +98,8 @@ const FROZEN_PARKOUR_RUN: [FrozenRun; 4] = [
 // format compact (`to_bits`, `from_bits`), donnent deux fois les mêmes sommes à chaque pas et le
 // même état ; sauvegarde au milieu de l'essai, suite, restauration et reprise ; rollback : une
 // partie sauvegardée au milieu joue 120 pas d'une autre branche, est écrasée par la sauvegarde et
-// reprend à l'identique. Enfin le pas de l'arrivée, le temps, les temps de passage, la somme du
-// dernier état et l'empreinte des sommes sont figés.
+// reprend à l'identique. Enfin le pas de la fin, le statut, le temps, les temps de passage, la
+// somme du dernier état et l'empreinte des sommes sont figés.
 #[test]
 fn whole_runs_are_deterministic_and_frozen() {
     let mut actual: Vec<FrozenRun> = Vec::new();
@@ -94,7 +107,6 @@ fn whole_runs_are_deterministic_and_frozen() {
         let context = format!("seed {draw_seed}, walk of {wander} steps");
         let draw = |seed| run_inputs(seed, wander, 0, AFTER_OVER);
         let (inputs, over_at, status) = draw(draw_seed);
-        assert_eq!(status, RunStatus::Finished, "{context}: ends at {over_at}");
         assert_eq!(
             draw(draw_seed),
             (inputs.clone(), over_at, status),
@@ -112,7 +124,7 @@ fn whole_runs_are_deterministic_and_frozen() {
         let mut again = new_run();
         assert_eq!(play(&mut again, &inputs, steps), sums, "{context}");
         assert_eq!(again, end, "{context}");
-        assert_eq!(end.ranking(), [1], "{context}");
+        assert_eq!(end.run_view().status, status, "{context}");
 
         let middle = over_at as usize / 2;
         let mut game = new_run();
@@ -136,6 +148,7 @@ fn whole_runs_are_deterministic_and_frozen() {
         let view = end.run_view();
         actual.push((
             over_at,
+            view.status,
             view.elapsed_ms,
             view.gate_ms,
             end.checksum(),
@@ -149,8 +162,11 @@ fn whole_runs_are_deterministic_and_frozen() {
     );
     let new_values: String = actual
         .iter()
-        .map(|(over_at, time, gates, state, digest)| {
-            format!("    ({over_at}, {time}, {gates:?}, 0x{state:016x}, 0x{digest:016x}),\n")
+        .map(|(over_at, status, time, gates, state, digest)| {
+            format!(
+                "    ({over_at}, RunStatus::{status:?}, {time}, {gates:?}, \
+                 0x{state:016x}, 0x{digest:016x}),\n"
+            )
         })
         .collect();
     assert_eq!(
@@ -162,28 +178,15 @@ fn whole_runs_are_deterministic_and_frozen() {
     );
 }
 
-const POSES: [Pose; 11] = [
-    Pose::Idle,
-    Pose::Run,
-    Pose::Jump,
-    Pose::DoubleJump,
-    Pose::Fall,
-    Pose::Land,
-    Pose::Dash,
-    Pose::Slide,
-    Pose::WallSlide,
-    Pose::WallJump,
-    Pose::Ceiling,
-];
-
 // Les essais figés ne sont pas à vide, lu dans les vues pas après pas : chaque point de passage
-// est compté à son pas, avec un temps de ce pas, et l'arrivée aussi. Ceux qui se promènent passent
-// par les onze poses et repassent en arrière un point déjà compté, sans rien changer.
+// est compté à son pas, avec un temps de ce pas, et la fin aussi. Seule l'arrivée est classée. Ceux
+// qui se promènent passent par les onze poses et repassent en arrière un point déjà compté, sans
+// rien changer.
 #[test]
 fn the_frozen_runs_go_through_every_rule() {
     for (draw_seed, wander) in RUNS {
         let context = format!("seed {draw_seed}, walk of {wander} steps");
-        let (inputs, over_at, _) = run_inputs(draw_seed, wander, 0, AFTER_OVER);
+        let (inputs, over_at, status) = run_inputs(draw_seed, wander, 0, AFTER_OVER);
         let mut game = new_run();
         let gates = game.course().gates;
         let mut seen = [0; POSES.len()];
@@ -195,7 +198,8 @@ fn the_frozen_runs_go_through_every_rule() {
             let step = i32::try_from(game.step()).unwrap();
             let of_this_step = (step - 1) * 50 / 3..=step * 50 / 3;
 
-            assert_eq!(game.ranking().is_empty(), game.step() < over_at);
+            let finished = status == RunStatus::Finished && game.step() >= over_at;
+            assert_eq!(game.ranking().is_empty(), !finished, "{context}");
             for passed in before.gates_passed..view.gates_passed {
                 let time = view.gate_ms[usize::from(passed)];
                 assert!(of_this_step.contains(&time), "{context}: {view:?}");
@@ -212,13 +216,14 @@ fn the_frozen_runs_go_through_every_rule() {
                 .count();
             seen[POSES.iter().position(|&pose| pose == me.pose).unwrap()] += 1;
         }
-        println!("{context}: over at {over_at}, {back} gates passed back, {seen:?}");
+        println!("{context}: {status:?} at {over_at}, {back} gates passed back, {seen:?}");
         let view = game.run_view();
-        assert_eq!(view.status, RunStatus::Finished, "{context}");
+        assert_eq!(view.status, status, "{context}");
         assert_eq!(usize::from(view.gates_passed), gates.len(), "{context}");
         assert!(view.gate_ms[..gates.len()].is_sorted(), "{context}");
         if wander > 0 {
-            assert!(over_at > wander, "{context}: the walk was cut short");
+            let walked = over_at > wander;
+            assert_eq!(walked, status == RunStatus::Finished, "{context}");
             assert!(back > 0, "{context}: no gate passed back");
             assert!(seen.iter().all(|&steps| steps > 0), "{context}: {seen:?}");
         }

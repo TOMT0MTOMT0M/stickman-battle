@@ -10,7 +10,7 @@
 //! arrêts, sauts, doubles sauts, dashs, glissades, accroches, sauts de mur, avec un demi-tour avant
 //! l'arrivée. Ensuite, il court vers elle. Il saute au bord de chaque trou et rattrape une chute
 //! par le double saut, mais il peut mourir, ou passer l'arrivée sur son élan : les graines des
-//! tests sont choisies pour des essais qui arrivent après la promenade.
+//! tests sont choisies pour ce que chacun demande.
 //!
 //! Les valeurs figées (`FROZEN_PARKOUR_RUN`) dépendent de ce fichier : le changer oblige à les
 //! recopier, sans monter `SIM_VERSION`.
@@ -175,6 +175,21 @@ impl Pilot {
             .unwrap_or(0)
     }
 }
+
+/// Every pose of the kit.
+pub const POSES: [Pose; 11] = [
+    Pose::Idle,
+    Pose::Run,
+    Pose::Jump,
+    Pose::DoubleJump,
+    Pose::Fall,
+    Pose::Land,
+    Pose::Dash,
+    Pose::Slide,
+    Pose::WallSlide,
+    Pose::WallJump,
+    Pose::Ceiling,
+];
 
 /// A new run on the test course.
 pub fn new_run() -> Parkour {
