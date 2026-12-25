@@ -170,15 +170,18 @@ var keys_enabled := true
 var _pushed_bindings: Array = []
 
 
-## `--menu` ouvre le menu à la place de la partie directe. Les arguments de lancement
-## (`--duel`, `--room`, `--track`, `--box`) gagnent : sans eux rien ne change. ADR 0018, point 2.
-static func _wants_menu(args: PackedStringArray) -> bool:
-	if "--menu" not in args:
+## `--menu` ouvre le menu à la place de la partie directe. Le jeu exporté (`exported`, spec 015)
+## l'ouvre sans `--menu` : le double-clic arrive sur les menus. Les arguments de lancement
+## (`--duel`, `--room`, `--track`, `--box`) gagnent dans les deux cas. ADR 0018, point 2.
+static func _wants_menu(args: PackedStringArray, exported := false) -> bool:
+	var asked := "--menu" in args
+	if not asked and not exported:
 		return false
 	for arg in args:
 		for launch_argument in ["--duel", "--room", "--track", "--box"]:
 			if arg == launch_argument or arg.begins_with(launch_argument + "="):
-				print("--menu ignored: %s starts the game directly" % arg)
+				if asked:
+					print("--menu ignored: %s starts the game directly" % arg)
 				return false
 	return true
 
@@ -194,7 +197,7 @@ func adopt_display(display: SimDisplay, launch: Dictionary) -> void:
 
 
 func _ready() -> void:
-	if not _adopted and _wants_menu(OS.get_cmdline_user_args()):
+	if not _adopted and _wants_menu(OS.get_cmdline_user_args(), OS.has_feature("template")):
 		set_process(false)
 		set_process_input(false)
 		# Les nœuds créés par les valeurs initiales des champs n'entrent jamais dans l'arbre
