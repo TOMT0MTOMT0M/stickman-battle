@@ -126,6 +126,7 @@ func _local_modes() -> void:
 	_check(menu.stack().top() == screen and menu.game == null, "the launch screen is open, no game")
 	_check(_focus() == screen.initial_focus(), "the launch screen has its initial focus")
 	await _enter()
+	menu.finish_transitions()
 	_check(menu.game != null and menu.game.is_inside_tree(), "sandbox: a game scene is running")
 	_check(menu.stack().is_empty(), "sandbox: the stack is empty")
 	_check(menu.game.get_parent() == menu.get_node("GameHost"), "sandbox: the game is under GameHost")
@@ -146,6 +147,7 @@ func _local_modes() -> void:
 	await process_frame
 	screen.get_node("List/Sabre").grab_focus()
 	await _enter()
+	menu.finish_transitions()
 	_check(menu.game != null and menu.sim.game_id() == 1, "sabre: the Sabre runs")
 	_check(menu.stack().is_empty(), "sabre: the stack is empty")
 	_check(menu.game._notice_label.visible and not menu.game._notice_label.text.is_empty(),
@@ -166,6 +168,7 @@ func _local_modes() -> void:
 			"last stand: the button is a launch button with its text key")
 	button.grab_focus()
 	await _enter()
+	menu.finish_transitions()
 	_check(menu.game != null and menu.sim.game_id() == 2, "last stand: Last Stand runs")
 	_check(menu.sim.player_count() == Launch.last_stand_players(), "last stand: the F8 player count")
 	_check(menu.stack().is_empty(), "last stand: the stack is empty")
@@ -185,6 +188,7 @@ func _local_modes() -> void:
 		menu.push(&"launch")
 		await process_frame
 		menu.stack().top().get_node("List/%s" % mode[0]).pressed.emit()
+		menu.finish_transitions()
 		for i in 3:
 			await process_frame
 		var shown: Node = menu.game
@@ -339,7 +343,22 @@ func _group_udp() -> void:
 	for i in 3:
 		await process_frame
 	screen.get_node("Form/Launch").pressed.emit()
-	await process_frame
+	# Online, the fade runs to its end (not forced): the session waits its 0.3 s unstepped while
+	# the two other hosts already send to it.
+	_check(menu.is_entering_game() and menu.game == null, "the group starts behind a fade")
+	var hosts: Array[SimDisplay] = []
+	for slot in [1, 2]:
+		var other := SimDisplay.new()
+		var result := other.start_room_udp(str(slot), addrs[slot], peers)
+		_check(result["ok"], "host %d joins: %s" % [slot, result["message"]])
+		hosts.append(other)
+	var waited := 0
+	while waited < MAX_FRAMES and menu.game == null:
+		waited += 1
+		OS.delay_msec(2)
+		for host in hosts:
+			host.update(STEP, null)
+		await process_frame
 	_check(menu.game != null and menu.stack().is_empty(), "the corrected try starts the group")
 	if menu.game == null:
 		await _close(menu)
@@ -348,12 +367,7 @@ func _group_udp() -> void:
 	var sim: SimDisplay = menu.sim
 	_check(sim.online_status() == "synchronizing" and sim.online_local_slot() == 0
 			and sim.player_count() == PLAYERS, "the group waits for its peers in slot 0")
-	var hosts: Array[SimDisplay] = [sim]
-	for slot in [1, 2]:
-		var other := SimDisplay.new()
-		var result := other.start_room_udp(str(slot), addrs[slot], peers)
-		_check(result["ok"], "host %d joins: %s" % [slot, result["message"]])
-		hosts.append(other)
+	hosts.push_front(sim)
 	var frame := 0
 	var running := false
 	while frame < MAX_FRAMES and not running:

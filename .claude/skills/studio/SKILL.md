@@ -11,7 +11,7 @@ Tu es le producteur. Charte : `docs/studio/README.md`. Mode d'emploi et modèles
 ## 0. Trois vérifications avant tout
 
 1. Cette session est ouverte dans `T:\stick`. Sinon, arrête-toi et dis-le à Tom : les sessions lancées d'ici seraient rangées sous un autre projet.
-2. Tom a dit les chantiers, qui fusionne, et le mode de relecture. Ce qui manque : pose la question une fois, groupée.
+2. Tom a dit les chantiers et le mode de relecture (le producteur fusionne les PR vertes et relues, décision de Tom du 25 décembre 2026). Ce qui manque : pose la question une fois, groupée.
 3. Quota : regarde-le, et dis à Tom si la session prévue ne tient pas.
 
 ## 1. L'état, en lecture seule
@@ -41,7 +41,7 @@ Seulement celles qui ont des lots prêts. Une session par direction, neuve, dans
 
 - Lis les lignes de PR. Pour chacune : la CI est-elle vraiment verte, la relecture a-t-elle eu lieu, le lot est-il branché ? Vérifie sur la PR, pas sur la parole de la direction.
 - Regarde toi-même les captures des lots visibles et envoie les plus parlantes à Tom.
-- Fusion : selon ce que Tom a dit. À chaque fusion sans Hugo, la ligne dans `docs/a-relire-hugo.md`.
+- Fusion : le producteur, seulement une PR verte, relue et branchée. À chaque fusion sans Hugo, la ligne dans `docs/a-relire-hugo.md`.
 - Une direction muette depuis quarante-cinq minutes : regarde ses tâches en cours avant de lui écrire. Une place d'agent vide avec des lots prêts : remplis-la.
 - Les questions pour Hugo se regroupent en un seul paquet par session, dans `docs/questions/`.
 

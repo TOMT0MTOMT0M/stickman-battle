@@ -784,6 +784,52 @@ Points que ni la spec 008 ni l'ADR 0020 ne tranchent :
 - **Langues** : le catalogue reste en français seul (T6) ; l'anglais et l'espagnol demandés par la tâche 25 ne sont pas écrits.
 - **Ligne abîmée** : après un titre de section illisible, les lignes suivantes sont ignorées jusqu'au prochain titre, pour ne pas tomber dans la section précédente.
 
+## 25 décembre 2026 : fin de la navigation des menus (spec 008, critères 6 à 9), choix sans source (H)
+
+- **Quitter le jeu** (H) : écran à part (`quit_game`), textes « QUITTER LE JEU ? » et « Tu veux vraiment partir ? », boutons repris de la confirmation de partie. Sur le titre, le clic droit ne passe donc plus au menu principal : il demande à quitter.
+- **ZQSD** (H) : ajoutés aux actions `ui_*` par position physique ; la barre d'aide garde « Haut/Bas ». Dans un champ de texte, ce sont des lettres ; un caractère tapé dans un champ atteint avec les flèches ouvre la saisie.
+- **Survol** (H) : il sélectionne aussi les champs de texte, seulement sur un vrai mouvement de souris, sans bouton tenu.
+- **Curseur** (H) : un mouvement de moins de 2 px par événement ne le fait pas revenir (même seuil que le dernier périphérique).
+- **Pause sur Z, Q, S ou D** (H) : la touche ouvre le menu de partie mais ne le ferme plus, car elle y est une touche de menu, comme les flèches ; Échap et Start le ferment toujours.
+
+## 25 décembre 2026 : transitions des menus (spec 008, tâche 38, critère 45), choix provisoires (P)
+
+Valeurs dans `godot/menus/menu_transitions.gd`, à confirmer par Hugo :
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Les 18 pas du fondu (P) | Passage au noir seul ; le jeu apparaît d'un coup à l'image suivante et commence là | 18 pas au total : noircir puis découvrir le jeu |
+| Sens du glissement (P) | Ouverture : l'écran arrive par la droite ; retour : par la gauche (`SIDE_OPEN`, `SIDE_BACK`) | Sens inverse, ou vertical |
+| Distance et écran quitté (P) | L'écran qui arrive part à 96 px (`SLIDE_DISTANCE`), à l'ouverture comme au retour, et ralentit en fin de course ; l'écran quitté disparaît tout de suite | Toute la largeur, avec une image inerte de l'ancien écran qui sort |
+| Menu Échap (P) | Il s'ouvre et se ferme sur la partie sans glisser ; ses pages glissent, le voile reste en place | Glisser aussi à l'ouverture |
+| Retour d'un jeu au menu (P) | Coupure | Fondu au noir aussi |
+| Direction tenue pendant le noir (P) | Pressée puis gardée pendant le noir, elle ne compte pas dans la partie : il faut un nouvel appui (comme sous un menu, critère 12) | Reprendre les touches tenues au départ de la partie |
+| Tâche 37 : touches des menus (P) | Les menus restent sur ZQSD et les flèches, même si le joueur a remappé ses déplacements | Suivre ses touches |
+| Tâche 37 : curseur (P) | Il ne se cache que dans les menus, rien ne change en partie | Le cacher aussi en partie |
+
+## 25 décembre 2026 : ADR 0022, parcours en fichiers texte, choix provisoires
+
+ADR 0022 au statut Proposé (spec 007, tâche 8). Rien n'est codé. Les choix (P) sont pris en provisoire et Hugo peut les corriger à son retour ; les valeurs (H) sont techniques, réversibles, et Tom peut les changer.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| (P) Arrivée et points de passage | Segments verticaux `x y0 y1`, bornés par les limites de mort ; tracés du haut au bas de ces limites sauf demande de Hugo | Segment court donné par Hugo : on peut passer au-dessus sans que ça compte |
+| (P) Point de passage dans une montée | Ligne verticale aussi | Ligne horizontale : un mot nouveau, format numéro 2 |
+| (P) Zone mortelle des piques | Tout le rectangle écrit ; bord à bord ne tue pas | Zone plus petite que le dessin |
+| (P) Épaisseur d'un bloc non cotée sur le schéma | 16 px, comme dans les arènes | La valeur que Hugo donne |
+| (P) Temps du créateur (point ouvert de la spec 007) | Vient d'un replay rangé dans le dépôt ; vaut pour une `SIM_VERSION` et une empreinte ; table dans `sb_replay` | Temps écrit à la main dans la table |
+| (H) Parcours de test après les 3 parcours | Il reste dans le binaire, absent du choix du joueur | Le retirer et refaire les replays figés des tâches 10 à 12 |
+| (H) Coordonnées | Entre −100 000 et 100 000 px | Plus large : marge plus faible sous la limite d'un `i32` |
+| (H) Nombres | 1 000 blocs, 1 000 zones de piques, 5 points de passage, 4 096 lignes, 200 octets par ligne | À resserrer après mesure du coût d'un pas |
+| (H) En-tête | `id` de 1 à 255, nom de 1 à 40 caractères | Autres bornes, sans effet sur le jeu |
+| (H) Blocs et piques dans le cadre | Un bloc ou une zone de piques qui dépasse du cadre de la caméra est refusé | Les laisser dépasser |
+| (H) Ordre des blocs | Triés par l'analyseur : l'ordre des lignes est sans effet sur l'empreinte | Ordre du fichier gardé dans l'empreinte, par prudence |
+| (H) Parcours de test | `id 255`, seul parcours de la liste au début, jamais proposé au joueur | Attendre les parcours de Hugo |
+
+Rien n'est pris pour ces trois questions, qui restent à Hugo (ADR 0022, « Questions ») : ce qu'on ajuste après les tests (chaque médaille, les pourcentages ou le seul temps du créateur) ; ce qu'on montre après un réglage tant que le créateur n'a pas recouru ; si la durée visée (20, 30, 45 s) est celle de la route sûre ou de la rapide. Les deux premières bloquent la tâche 16, la troisième la longueur des parcours (tâche 13). Restent à Tom : le script de build dans `sb_sim`, et `SIM_VERSION` qui monte à chaque retouche d'un parcours.
+
+Repères calculés à la main pour Hugo, à vérifier en jeu (tableau de l'ADR) : saut en courant de 414 px tenu et 387 px tapé, saut à 864 px/s de 619 à 662 px, dash-saut de 845 à 888 px, double saut au sommet de 621 à 648 px, saut mural de 172 px de haut.
+
 ## 25 décembre 2026 : spec 013 et ADR 0021 complétés (éliminé encore connecté), en autonomie
 
 Docs seulement : rien n'est codé, rien n'a été lancé. La spec 013 et l'ADR 0021 restent « Proposé ». Les règles ajoutées viennent d'une lecture de GGRS 0.13.0 et de l'essai de la tâche 1 ; les tâches 1b et 1c les essaient avant le code.

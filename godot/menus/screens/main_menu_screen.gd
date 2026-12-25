@@ -1,8 +1,8 @@
 extends "res://menus/menu_screen.gd"
 ## Main menu (mock-up 10, spec 008 task 15). Five entries; the selected one is bigger and white
 ## (the theme gives the white and the left bar). Play online opens the provisional launch screen,
-## the three others (solo, profile, pass) open "coming soon" with their name, options opens the options. The mouse over an entry selects it (gives
-## it the focus): one look for mouse, keyboard and gamepad.
+## the three others (solo, profile, pass) open "coming soon" with their name, options opens the options. The mouse over an entry selects it (MenuRoot
+## gives it the focus): one look for mouse, keyboard and gamepad.
 
 const MenuTheme := preload("res://menus/menu_theme.gd")
 
@@ -44,7 +44,6 @@ func _ready() -> void:
 		button.add_theme_stylebox_override("pressed", button.get_theme_stylebox("normal"))
 		button.focus_entered.connect(_size_of.bind(button, SIZE_SELECTED))
 		button.focus_exited.connect(_size_of.bind(button, SIZE_OTHER))
-		button.mouse_entered.connect(button.grab_focus)
 		var target: Array = ENTRIES[button.name]
 		button.pressed.connect(func(): menu.push(target[0], target[1]))
 	$Card/Row/Name.add_theme_font_override("font", bold)

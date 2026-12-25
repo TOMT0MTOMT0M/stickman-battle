@@ -6,6 +6,7 @@ extends SceneTree
 ## screen: a screen added to the list is walked without touching this file. The only things known
 ## by name are the two screens that need a running game (in_game, game_over), opened the way
 ## menu_return_test.gd does (a local sandbox; a fake game that reports the end).
+## "quit_game" is opened by back on the title screen; the menus here never really close the program.
 ## Safety: a button of group Launch.GROUP (it starts a game or calls Steam) is never activated,
 ## except "Sandbox" which the in_game context presses once (local game, no network, no Steam).
 ## No display, no real duration (frames only).
@@ -52,7 +53,7 @@ func _init() -> void:
 	await _discover()
 	for id in MenuScreens.LIST:
 		cells[id] = {}
-		_check(paths.has(id) or id in [&"in_game", &"game_over", &"quit_confirm"],
+		_check(paths.has(id) or id in [&"in_game", &"game_over", &"quit_confirm", &"quit_game"],
 				"screen %s is reachable from the root through its buttons (or is a game screen)" % id)
 	for id in MenuScreens.LIST:
 		for mode in MODES:
@@ -189,6 +190,8 @@ func _activate(mode: String, ctrl: Control) -> void:
 
 func _open_menu() -> Node:
 	var menu := MenuRootScene.instantiate()
+	# The "yes, quit" button is clicked like any other: it must not close the test.
+	menu.quit_call = func(): pass
 	root.add_child(menu)
 	await process_frame
 	return menu
@@ -287,7 +290,14 @@ func _discover() -> void:
 func _context(id: StringName, mode: String) -> Dictionary:
 	var menu: Node
 	var origin: Control = null
-	if id == &"quit_confirm":
+	if id == &"quit_game":
+		menu = await _open_menu()
+		origin = _focus()
+		if mode == "mouse":
+			await _click(Vector2(1900.0, 540.0), MOUSE_BUTTON_RIGHT)
+		else:
+			await _cancel(mode)
+	elif id == &"quit_confirm":
 		# Over the in-game menu: its "leave" button asks first.
 		var below := await _context(&"in_game", mode)
 		if below.is_empty():
@@ -311,6 +321,7 @@ func _context(id: StringName, mode: String) -> Dictionary:
 		sandbox.grab_focus()
 		await process_frame
 		await _key(KEY_ENTER)
+		menu.finish_transitions()
 		await _frames(3)
 		if menu.game == null:
 			_check(false, "the sandbox started for in_game")
@@ -346,6 +357,7 @@ func _context(id: StringName, mode: String) -> Dictionary:
 		_check(false, "%s/%s: the context opens the screen (stack %s)" % [id, mode, _ids(menu)])
 		await _close(menu)
 		return {}
+	menu.finish_transitions()
 	await process_frame  # the containers lay their children out on the next frame
 	return {"id": id, "menu": menu, "screen": menu.stack().top(), "origin": origin, "before": _ids(menu).duplicate()}
 
@@ -520,8 +532,7 @@ func _hover_all(label: String, controls: Array[Control]) -> int:
 			reached += 1
 		if _focus() == c:
 			focused += 1
-	if focused < controls.size():
-		_note("%s: the hover gives the focus on %d of %d controls (a click does on the rest)" % [label, focused, controls.size()])
+	_check(focused == controls.size(), "%s: the hover selects every control (%d of %d)" % [label, focused, controls.size()])
 	return reached
 
 
@@ -553,7 +564,7 @@ func _back(label: String, mode: String, ctx: Dictionary) -> String:
 		return ""
 	if id == MenuScreens.ROOT:
 		await _cancel(mode)
-		_check(_ids(menu) == before, "%s: back on the root changes nothing" % label)
+		_check(_ids(menu) == [MenuScreens.ROOT, &"quit_game"], "%s: back on the root asks to quit (%s)" % [label, _ids(menu)])
 		return ""
 	await _cancel(mode)
 	await process_frame
@@ -569,7 +580,7 @@ func _back(label: String, mode: String, ctx: Dictionary) -> String:
 		_check(_ids(menu) == [MenuScreens.ROOT] and presses == before.size() - 1,
 				"%s: the root is reached in %d presses (depth %d, stack %s)" % [label, presses, before.size(), _ids(menu)])
 		await _cancel(mode)
-		_check(_ids(menu) == [MenuScreens.ROOT], "%s: back on the root changes nothing" % label)
+		_check(_ids(menu) == [MenuScreens.ROOT, &"quit_game"], "%s: one more back asks to quit" % label)
 	return ""
 
 
@@ -631,7 +642,7 @@ func _mouse_back(label: String, id: StringName, button_paths: Array[NodePath]) -
 			await _click(Vector2(1900.0, 540.0), MOUSE_BUTTON_RIGHT)
 			await _frames(2)
 			var ids := _ids(root_ctx["menu"])
-			_check(ids.size() > 0 and ids[0] == MenuScreens.ROOT, "%s: a right click does not leave the root (%s)" % [label, ids])
+			_check(ids == [MenuScreens.ROOT, &"quit_game"], "%s: a right click on the root asks to quit (%s)" % [label, ids])
 			await _close(root_ctx["menu"])
 		return
 	var ways: Array[String] = []

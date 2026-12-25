@@ -1,6 +1,6 @@
 # PR fusionnées sans la relecture de Hugo
 
-Hugo n'est pas disponible jusqu'au lundi 21 décembre 2026. D'ici là, Tom est le seul relecteur. Cette liste se complète à chaque fusion, une ligne par PR. Les PR 12 à 18 ont été fusionnées pendant la nuit du 17 au 18 décembre, sans relecture humaine.
+Hugo n'est pas disponible jusqu'au début de janvier 2027 (date de retour à confirmer par Tom). D'ici là, Tom est le seul relecteur. Cette liste se complète à chaque fusion, une ligne par PR. Les PR 12 à 18 ont été fusionnées pendant la nuit du 17 au 18 décembre, sans relecture humaine.
 
 ## Comment Hugo relit
 
@@ -10,6 +10,7 @@ Décidé par Hugo le 20 décembre 2026 (2e série de réponses, n° 43 et 44, `d
 - **PR 115 à 119 : un résumé en français.** Tom fournit les descriptions de ces PR, Claude en fait un résumé en français (ce qui change pour le joueur, pas le code), et Hugo valide.
 - **La centaine de PR déjà fusionnées** (12 à 114) : on ne regarde que celles qui changent des règles (type « règles » ci-dessous), sans relire le reste.
 - **Fiche du Sabre et guide de style** : Tom les exporte en PDF ; Claude les résume à Hugo en un seul paquet, et Hugo corrige (n° 43).
+- **3e série de 30 questions (21 décembre)** : elle est dans un PDF hors du dépôt, sans réponse enregistrée dans `docs/questions/`. Les « Questions n du PDF » du tableau (PR 124 et 127 à 142) renvoient à elle.
 
 Les PR marquées « règles » changent le comportement du jeu : ce sont celles à relire en premier. Les choix faits sans source sont dans `docs/decisions-nuit.md`, avec leur alternative.
 
@@ -144,3 +145,10 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 141 | 21 décembre 2026 | réseau (mesures) | Spec 006 tâches 21, 23 et 24 : Last Stand à 8 sous rollback, mesures, feuille de route de la soirée de test. ADR 0016 à relire avant la soirée. |
 | 142 | 21 décembre 2026 | menus (touches) | Spec 008 tâches 22 à 29 : page des touches, échange automatique, zone morte. Questions 18, 23 et 24 du PDF. |
 | 143 | 21 décembre 2026 | **réseau** (Last Stand en ligne) | Spec 006 tâches 20 et 22 : Last Stand en ligne de 2 à 8, refus d'une partie différente. Réunit aussi les PR 137, 140, 141 et 142. |
+| 144 | 25 décembre 2026 | docs (méthode) | Charte du studio, agents `juge` et `eclaireur`, skills. Aucun code, aucune règle de jeu. |
+| 145 | 25 décembre 2026 | docs | Marche à suivre pour jouer à la version actuelle, dont seul sur un PC et Last Stand en ligne. Aucun code, aucune règle de jeu changée. |
+| 146 | 25 décembre 2026 | docs (spec 008) | Découpage de la navigation à finir (tâche 37) et des transitions (tâche 38). Cinq questions pour Hugo : durée totale du fondu, sens du glissement, retour d'un jeu vers le menu, ZQSD ou touches remappées dans les menus, curseur caché aussi en partie. |
+| 147 | 25 décembre 2026 | menus (navigation) | Spec 008 tâche 37 : on peut quitter depuis l'écran titre (avec confirmation), parcourir les menus au ZQSD, et le curseur se cache au clavier et à la manette. Pas une règle de jeu ; textes provisoires. |
+| 149 | 25 décembre 2026 | docs (méthode) | Dans le studio, le producteur fusionne les PR vertes et relues ; fusionner ne valide ni une spec ni un ADR. Absence de Hugo notée jusqu'au début de janvier 2027. Aucun code, aucune règle de jeu. |
+| 150 | 25 décembre 2026 | docs | Lignes 145 à 147 de cette liste et introduction à jour. Rien à relire. |
+| 151 | 25 décembre 2026 | menus (transitions) | Spec 008 tâche 38 : les écrans de menu glissent en 0,2 s et l'image passe au noir en 0,3 s avant un jeu. Pas une règle de jeu. Réponses provisoires aux questions de la 146, à confirmer : les 0,3 s ne couvrent que le passage au noir (le jeu apparaît ensuite d'un coup) ; l'écran arrive par la droite à l'ouverture et par la gauche au retour ; le menu Échap s'ouvre sans glisser ; retour d'un jeu au menu sans fondu. En plus : une direction gardée pendant le noir ne compte pas dans la partie. Tableau du 25 décembre dans `docs/decisions-jour.md`. Rien n'a été joué à la main, ni essayé par Steam avec les 0,3 s de noir. |

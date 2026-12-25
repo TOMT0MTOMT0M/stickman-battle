@@ -111,6 +111,7 @@ func _menu_with_sandbox() -> Node:
 	menu.push(&"launch")
 	await process_frame
 	menu.stack().top().get_node("List/Sandbox").pressed.emit()
+	menu.finish_transitions()
 	await process_frame
 	return menu
 
@@ -292,6 +293,7 @@ func _launch_key_is_not_a_game_input() -> void:
 		await process_frame
 		_key(code, true)
 		_key(code, false)
+		menu.finish_transitions()
 		_check(menu.game != null, "%s on the sandbox entry starts the game" % code)
 		if menu.game != null:
 			var step: Dictionary = _reader(menu).take_step()
@@ -429,12 +431,12 @@ func _end_states_with_a_fake() -> void:
 					"%s: the prompt leads to the root screen" % label)
 			_check(fake.reports == 1, "%s: the report was asked once (%d)" % [label, fake.reports])
 			# Once: a second press of the same way finds no game and no screen, and writes nothing more.
-			# (Not the right click: on the title screen any click opens the main menu.)
+			# (Not the right click: on the title screen a right click asks to quit.)
 			if way in ["escape", "pad_b"]:
 				await _leave_by(way, null)
 				await process_frame
-				_check(menu.stack().ids() == [&"title"] and fake.reports == 1,
-						"%s: a second press changes nothing (stack %s, reports %d)" % [label, menu.stack().ids(), fake.reports])
+				_check(menu.stack().ids() == [&"title", &"quit_game"] and fake.reports == 1,
+						"%s: a second press only asks to quit the game (stack %s, reports %d)" % [label, menu.stack().ids(), fake.reports])
 			await _frames(2)
 			_check(menu.get_node("GameHost").get_child_count() == 0, "%s: no game node left" % label)
 			await _close(menu)
@@ -606,6 +608,7 @@ func _leave_and_relaunch() -> void:
 		menu.push(&"launch")
 		await process_frame
 		menu.stack().top().get_node("List/%s" % mode).pressed.emit()
+		menu.finish_transitions()
 		await _frames(3)
 		_check(menu.game != null and menu.stack().is_empty() and menu.sim.failure_message().is_empty(),
 				"%s starts after leaving" % mode)

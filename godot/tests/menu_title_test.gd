@@ -1,7 +1,8 @@
 extends SceneTree
 ## Title screen and main menu (spec 008 tasks 15 and 16): any key opens the main menu once, every
 ## entry opens the right screen and back puts the focus on the entry it came from, the selected
-## entry is bigger than the others, the mouse selects, back goes to the title screen. No display,
+## entry is bigger than the others, the mouse selects, back goes to the title screen, back on the
+## title asks to quit. No display,
 ## no real duration. Run: godot --headless --path godot --script res://tests/menu_title_test.gd
 
 const MenuScreens := preload("res://menus/menu_screens.gd")
@@ -69,7 +70,7 @@ func _focus() -> Control:
 
 
 ## Title screen: a key, a gamepad button or a click opens the main menu once; echoes of a key held
-## since before do not; back does nothing.
+## since before do not; back asks to quit and is not "any key".
 func _any_key_opens_once() -> void:
 	for kind in ["key", "joypad", "mouse"]:
 		var menu := await _open_menu()
@@ -81,11 +82,16 @@ func _any_key_opens_once() -> void:
 		await process_frame
 		_check(stack.depth() == 1, "echoes of a held key open nothing")
 		await _pad_tap(JOY_BUTTON_B)
-		_check(stack.depth() == 1, "back on the title screen does nothing")
+		_check(stack.ids() == [&"title", &"quit_game"], "back on the title screen asks to quit (%s)" % [stack.ids()])
+		await _pad_tap(JOY_BUTTON_B)
+		_check(stack.ids() == [&"title"], "back again returns to the title screen")
 		_key(KEY_ESCAPE, true)
 		_key(KEY_ESCAPE, false)
 		await process_frame
-		_check(stack.depth() == 1, "the back key is not 'any key'")
+		_check(stack.ids() == [&"title", &"quit_game"], "the back key is not 'any key' (%s)" % [stack.ids()])
+		_key(KEY_ESCAPE, true)
+		_key(KEY_ESCAPE, false)
+		await process_frame
 		match kind:
 			"key":
 				_key(KEY_ENTER, true)
@@ -184,10 +190,16 @@ func _selection_is_bigger() -> void:
 
 ## The mouse over an entry selects it.
 func _mouse_selects() -> void:
+	root.size = Vector2i(1152, 648)
+	await process_frame
 	var made := await _main_menu()
 	var menu: Node = made[0]
 	var button: Button = made[1].get_node("List/Pass")
-	button.mouse_entered.emit()
+	var motion := InputEventMouseMotion.new()
+	motion.position = root.get_final_transform() * button.get_global_rect().get_center()
+	motion.global_position = motion.position
+	motion.relative = Vector2(20.0, 20.0)
+	_send(motion)
 	await process_frame
 	_check(_focus() == button, "the mouse over an entry gives it the focus")
 	_check(_size(button) == MainMenu.SIZE_SELECTED, "the entry under the mouse looks selected")
@@ -200,7 +212,7 @@ func _back_to_title() -> void:
 	await _pad_tap(JOY_BUTTON_B)
 	_check(menu.stack().ids() == [&"title"], "back on the main menu returns to the title screen")
 	await _pad_tap(JOY_BUTTON_B)
-	_check(menu.stack().ids() == [&"title"], "back on the title screen does nothing")
+	_check(menu.stack().ids() == [&"title", &"quit_game"], "back on the title screen asks to quit")
 	await _close_menu(menu)
 
 

@@ -1,7 +1,8 @@
 extends Node
 ## Last input device of the menus (ADR 0018, point 8). Reads REAL events in `_input` (before the
 ## interface can consume them): keyboard and mouse, or gamepad. The help bar and the key icons
-## follow it, never both on one screen. Also owns the runtime gamepad bindings of the menu actions.
+## follow it, never both on one screen. Also owns the runtime gamepad and ZQSD bindings of the menu
+## actions, and hides the mouse cursor while the menus are driven by keys or a gamepad.
 
 signal changed(device: StringName)
 
@@ -22,6 +23,25 @@ const PAD_BINDINGS := {
 	&"ui_accept": JOY_BUTTON_A,
 	&"ui_cancel": JOY_BUTTON_B,
 }
+
+## ZQSD on top of the arrows (Hugo, answer 56), by physical position: the keys labelled W, A, S, D on
+## a QWERTY keyboard, so Z, Q, S, D on a French one. A text field keeps them as letters.
+const LETTER_BINDINGS := {
+	&"ui_up": KEY_W,
+	&"ui_left": KEY_A,
+	&"ui_down": KEY_S,
+	&"ui_right": KEY_D,
+}
+
+## True while a menu screen is open (set by MenuRoot): the cursor is only ever hidden then.
+var menus_open := false:
+	set(value):
+		menus_open = value
+		_apply_cursor()
+## True from a keyboard or gamepad press until the next real mouse motion or click.
+var keys_last := false
+## What this node last asked of the cursor (a headless display has none to read back).
+var cursor_hidden := false
 
 ## Valid until a real event says otherwise (provisional).
 var last: StringName = KEYBOARD_MOUSE
@@ -44,6 +64,21 @@ static func bind_gamepad_actions() -> int:
 	return added
 
 
+## Adds the keys of LETTER_BINDINGS to the InputMap, once. Returns how many bindings were added.
+static func bind_letter_keys() -> int:
+	var added := 0
+	for action in LETTER_BINDINGS:
+		var code: Key = LETTER_BINDINGS[action]
+		if InputMap.action_get_events(action).any(
+				func(e): return e is InputEventKey and e.physical_keycode == code):
+			continue
+		var event := InputEventKey.new()
+		event.physical_keycode = code
+		InputMap.action_add_event(action, event)
+		added += 1
+	return added
+
+
 static func _has_button(action: StringName, button: JoyButton) -> bool:
 	for event in InputMap.action_get_events(action):
 		if event is InputEventJoypadButton and event.button_index == button:
@@ -53,9 +88,28 @@ static func _has_button(action: StringName, button: JoyButton) -> bool:
 
 func _input(event: InputEvent) -> void:
 	var device := device_of(event)
-	if device != &"" and device != last:
+	if device == &"":
+		return
+	# The same threshold as the device: a still or drifting mouse brings nothing back.
+	keys_last = not (event is InputEventMouse)
+	_apply_cursor()
+	if device != last:
 		last = device
 		changed.emit(device)
+
+
+func _exit_tree() -> void:
+	menus_open = false
+
+
+## Hidden in a menu driven by keys or a gamepad, visible otherwise (in a game: as before).
+func _apply_cursor() -> void:
+	var hidden := menus_open and keys_last
+	if hidden == cursor_hidden:
+		return
+	cursor_hidden = hidden
+	if DisplayServer.has_feature(DisplayServer.FEATURE_MOUSE):
+		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if hidden else Input.MOUSE_MODE_VISIBLE
 
 
 ## Which device a real event proves, or &"" if it proves nothing.

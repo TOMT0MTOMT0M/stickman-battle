@@ -103,6 +103,7 @@ func _sandbox() -> Node:
 	menu.push(&"launch")
 	await process_frame
 	menu.stack().top().get_node("List/Sandbox").pressed.emit()
+	menu.finish_transitions()
 	await _frames(5)
 	_check(menu.game != null and menu.stack().is_empty(), "the sandbox runs")
 	return menu
