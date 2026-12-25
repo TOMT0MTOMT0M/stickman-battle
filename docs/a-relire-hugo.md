@@ -4,7 +4,7 @@ Hugo n'est pas disponible jusqu'au début de janvier 2027 (date de retour à con
 
 **Depuis le 25 décembre 2026, le producteur du studio (une session Claude) valide des specs et des ADR à la place de Tom, sur une délégation de Tom qu'il rapporte, et prend en provisoire certaines réponses qui reviennent à Hugo.** Hugo les confirme ou les corrige à son retour. À voir en premier :
 
-1. **Spec 013 (bot remplaçant)**, « Questions pour Hugo » : six réponses prises à la place de Hugo (n° 2, 3, 4, 8, 10 et 13, option (a) à chaque fois). La n° 10 s'écarte de sa réponse n° 26. Quatre questions restent ouvertes (n° 1, 7, 12 et 14).
+1. **Spec 013 (bot remplaçant)**, « Questions pour Hugo » : six réponses prises à la place de Hugo (n° 2, 3, 4, 8, 10 et 13, option (a) à chaque fois). La n° 10 s'écarte de sa réponse n° 26. Quatre questions restent ouvertes (n° 1, 7, 12 et 14). À savoir aussi : une partie commencée à 2 joueurs s'arrête comme aujourd'hui, sans bot.
 2. **ADR 0023 (parcours chronométré)** : deux réponses prises à sa place. Une direction gardée appuyée pendant la mort fait repartir seul après 0,3 s ; frôler un coin de pique en diagonale ne tue pas.
 3. **ADR 0022 (format des parcours)** : deux réponses prises à sa place, sur le réglage des médailles. Une question ouverte, à trancher avant de dessiner les parcours : la durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ?
 
