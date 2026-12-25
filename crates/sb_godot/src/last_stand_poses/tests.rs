@@ -274,6 +274,36 @@ fn a_knocked_player_keeps_its_facing_and_trails_its_limbs() {
 }
 
 #[test]
+fn a_player_knocked_backward_lets_its_arms_trail_below_the_shoulders() {
+    let mut c = contender(ContenderAction::Neutral, Strike::Normal);
+    c.knocked_left = 10;
+    for facing in [Facing::Left, Facing::Right] {
+        let ahead = if facing == Facing::Right { 1.0 } else { -1.0 };
+        let mut v = view(Pose::Fall, facing);
+        v.vel = Vec2 {
+            x: if facing == Facing::Right { -900 } else { 900 },
+            y: -300,
+        };
+        assert_eq!(shown(&c, &v, STEP, false), Shown::Knocked(Knock::Backward));
+        let sk = drawn(&c, &v, 0.0).0;
+        for [shoulder, elbow, hand] in sk.arms {
+            // Never a guard: nothing in front of the face.
+            assert!(hand.y > shoulder.y + 6.0, "{facing:?}: hand {hand:?}");
+            assert!(elbow.y > shoulder.y - 1.0, "{facing:?}: elbow {elbow:?}");
+            // Relaxed arms: a soft elbow may shorten the bones a little, never stretch them.
+            for (from, to) in [(shoulder, elbow), (elbow, hand)] {
+                let bone = (to.x - from.x).hypot(to.y - from.y) / (skeleton::ARM_LENGTH / 2.0);
+                assert!((0.75..=1.0 + 1e-6).contains(&bone), "{facing:?}: {bone}");
+            }
+        }
+        // Spread open: the near hand ahead of the shoulder, the far one behind.
+        let shoulder = sk.torso[1];
+        assert!(ahead * (sk.arms[1][2].x - shoulder.x) > 12.0, "{sk:?}");
+        assert!(ahead * (sk.arms[0][2].x - shoulder.x) < -8.0, "{sk:?}");
+    }
+}
+
+#[test]
 fn a_hanging_player_holds_the_ledge_on_the_right_side() {
     for (side, sign) in [(LedgeSide::Left, 1.0), (LedgeSide::Right, -1.0)] {
         let mut c = contender(ContenderAction::Neutral, Strike::Normal);
