@@ -28,3 +28,6 @@ Thumbs.db
 art/elevenlabs/out/
 art/elevenlabs/generation-log.jsonl
 art/elevenlabs/out-19-12/
+
+# Studio : tableaux de travail des directions, plan de session, notes de l'éclaireur
+.studio/

@@ -50,6 +50,14 @@ GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier
 - Délégation : simulation → `sim-dev`, réseau → `net-dev`, Godot → `godot-dev`, relecture → `reviewer`, tests et builds → `test-runner`, décisions → `architecte`.
 - Une tâche n'est finie que si ses tests passent ET que le `reviewer` l'a relue contre sa spec.
 
+## Studio (plusieurs chantiers de front)
+
+- Pour une longue session à plusieurs chantiers : un producteur et jusqu'à quatre directions (`dir-regles`, `dir-reseau`, `dir-ecran`, `dir-qualite`). Charte : `docs/studio/README.md`. Ouverture : `/studio`, depuis une session ouverte dans `T:\stick`.
+- Le studio ne change aucune règle ci-dessus : spec validée, une branche et une PR par tâche, relecture, Tom fusionne.
+- Une direction dirige et ne code pas ; elle ne change jamais la branche de l'arbre principal. Ses tableaux de travail sont dans `.studio/` (hors de git).
+- Skills du studio : `/fin-de-lot`, `/preuve`, `/cloture`, `/retours-de-jeu`, `/eclaireur`. Agents en plus : `juge` (ce qui se voit ou s'entend), `eclaireur` (une question, pas de code).
+- Fini veut dire aussi : branché dans le jeu, et ce qui n'a pas été joué à la main est dit.
+
 ## Langue
 
 Code, identifiants et messages de commit en anglais. Specs, ADR, docs et commentaires de haut niveau en français.

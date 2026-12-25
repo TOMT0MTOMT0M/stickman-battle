@@ -4,6 +4,8 @@ Par défaut, une session sur Fable orchestre et délègue à des sous-agents qui
 
 On travaille dans l'onglet Code de Claude Desktop. Il lit la même configuration que le terminal (`CLAUDE.md`, `.claude/`, hooks, skills) et affiche les sous-agents et les workflows dans son panneau des tâches. Seules les équipes d'agents (agent teams) n'y existent pas : on les remplace par des workflows dynamiques.
 
+Quand plusieurs chantiers doivent avancer de front pendant des heures, on ouvre le studio (`/studio`, charte dans `docs/studio/README.md`) : un producteur, et une direction par domaine qui délègue aux mêmes agents.
+
 Un essaim (workflow dynamique) coûte beaucoup plus de tokens : chaque agent consomme son propre quota. On le réserve aux moments où le parallèle rapporte vraiment. Ils sont listés ci-dessous, dans l'ordre où ils arrivent dans le projet.
 
 ## Réglages
@@ -70,6 +72,6 @@ ultracode: pour chaque mini-jeu, enregistre 5 secondes en mode Movie Maker de Go
 
 ## Ce qu'on ne fait pas
 
-- Un « studio » de dizaines d'agents permanents : plus de coordination, pas plus de qualité.
+- Un « studio » de dizaines d'agents permanents : plus de coordination, pas plus de qualité. Le studio de `docs/studio/README.md` est autre chose : quatre directions au plus, ouvertes pour une session à plusieurs chantiers, deux ou trois agents chacune, fermées à la fin.
 - Deux agents qui modifient le même fichier en même temps : on découpe par crate ou par dossier.
 - Un essaim pour une tâche séquentielle ou une petite correction : une session suffit.
