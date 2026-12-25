@@ -1,34 +1,39 @@
 //! Le bot de Last Stand (spec 013, choix 4), qui reprend le stickman d'un joueur parti.
 //!
-//! Tâche 12 : il survit (règles 1 à 4). Première règle vraie, première appliquée :
+//! Il survit d'abord (règles 1 à 4, tâche 12), il attaque ensuite (règles 5 et 6, tâche 13).
+//! Première règle vraie, première appliquée :
 //! 1. éliminé, manche finie, sans contrôle ou en parade ratée : rien ;
 //! 2. accroché au rebord : sauter vers la plateforme après 12 pas ;
 //! 3. hors de la plateforme : aller vers elle, sauter, puis double saut, en retombant ;
-//! 4. trop près du bord, bande annoncée comprise : revenir vers le centre.
+//! 4. trop près du bord, bande annoncée comprise : revenir vers le centre ;
+//! 5. un adversaire à portée devant lui, et 30 pas sans attaque : un coup normal, jamais chargé ;
+//! 6. sinon, approcher l'adversaire en jeu le plus proche, sans quitter la zone sûre.
 //!
-//! Les règles 5 (un coup sur un adversaire à portée) et 6 (approcher le plus proche) viennent en
-//! tâche 13 : d'ici là, sinon, il ne fait rien.
+//! Il ne presse Action qu'un pas et ne presse jamais Parade. Une charge commencée par l'humain
+//! qu'il remplace part donc à son premier pas : il ne la tient pas.
 //!
 //! Ce qu'il a le droit de lire est ce que contient [`Sight`], et rien d'autre : `decide` ne reçoit
 //! qu'elle. Ni le tirage, ni les entrées des autres, ni un rétrécissement pas encore annoncé.
 //!
 //! Aucune mémoire : l'entrée du pas 101 se lit dans l'état de la fin du pas 100. Un saut ne se
 //! répète pas, car l'état dit qu'il vient d'avoir lieu : il n'est pressé qu'en retombant, et un
-//! saut fait monter ; accroché, il fait lâcher le rebord.
+//! saut fait monter ; accroché, il fait lâcher le rebord. Un coup non plus : l'état dit depuis
+//! quand le bot n'attaque plus.
 
 use super::{
     ContenderAction, LEDGE_ABOVE, LEDGE_REACH, LastStand, LedgeSide, PARRY_MISSED_STEPS,
-    PARRY_STEPS, PX, PlatformView,
+    PARRY_STEPS, PX, PlatformView, STRIKE_REACH,
 };
-use crate::STEPS_PER_SECOND;
 use crate::collision::CORNER_TOLERANCE;
 use crate::geom::{Rect, Vec2};
 use crate::input::{Button, Direction, Horizontal, StepInput, Vertical};
 use crate::math::{approach, integrate_axis};
 use crate::movement::{
-    AIR_ACCEL, APEX_GRAVITY, APEX_STEPS, COYOTE_STEPS, DOUBLE_JUMP_SPEED, GRAVITY, RUN_SPEED,
+    AIR_ACCEL, APEX_GRAVITY, APEX_STEPS, COYOTE_STEPS, DOUBLE_JUMP_SPEED, GRAVITY, GROUND_ACCEL,
+    RUN_SPEED,
 };
-use crate::player::BODY_HEIGHT;
+use crate::player::{BODY_HEIGHT, BODY_WIDTH, Facing};
+use crate::{MAX_PLAYERS, STEPS_PER_SECOND};
 
 /// Steps hanging before the climb, 12 (H, spec 013 choice 4, rule 2): grabbed at step 100, the
 /// jump is pressed at step 112.
@@ -59,11 +64,23 @@ const FLANK_GAP: i32 = LEDGE_REACH / 2;
 /// (spec 001 criterion 8), which needs the button held.
 const HOLD_UNTIL: i32 = APEX_GRAVITY * APEX_STEPS as i32;
 
+/// Steps without a strike before the next one, 30 (H, spec 013 choice 4, rule 5). Read as 30 whole
+/// steps between the last step of a strike and the next press, also when a hit cancelled it: a
+/// strike pressed at step 100 ends at step 121, the next one is pressed at step 153.
+const STRIKE_WAIT_STEPS: u32 = 30;
+
+/// A strike touches a standing opponent whose middle is less than this in front of the middle of
+/// the bot: its 90 px, then half a body.
+const TOUCH_REACH: i32 = STRIKE_REACH + BODY_WIDTH / 2;
+
 /// Everything the bot may read: what a player sees, and its own double jump. Built by
-/// [`Sight::of`] only, from the state at the end of the last step. Task 13 adds the opponents
-/// here (position, facing, action and its age).
+/// [`Sight::of`] only, from the state at the end of the last step.
 struct Sight {
     me: Me,
+    /// Feet of the opponents in play, by slot; `None` for the bot, the eliminated ones and past
+    /// the player count. The rules need nothing else of them; they may also read their facing,
+    /// their action and its age, and nothing more.
+    opponents: [Option<Vec2>; MAX_PLAYERS],
     /// Its `next_left`, `next_right` and `change_at` only tell a change already announced.
     platform: PlatformView,
 }
@@ -79,6 +96,10 @@ struct Me {
     body: Rect,
     pos: Vec2,
     vel: Vec2,
+    facing: Facing,
+    /// Steps since its last action ended, 0 during an action. Also counts a parry of the replaced
+    /// player, which only makes the bot wait a little more.
+    neutral_for: u32,
     on_ground: bool,
     /// Steps since it last left the platform, 0 at the end of that very step.
     /// `None` = never left it.
@@ -105,7 +126,20 @@ impl Sight {
             0 => 0,
             since => game.step - since + 1,
         };
+        // After a successful parry, `action_since` is one more than the current step. A hit only
+        // changes it when it cancels an action, which ends there.
+        let neutral_for = match c.action {
+            ContenderAction::Neutral => game.step.saturating_sub(c.action_since),
+            _ => 0,
+        };
+        let mut opponents = [None; MAX_PLAYERS];
+        for (other, (seen, c)) in opponents.iter_mut().zip(&game.players).enumerate() {
+            if other != slot && c.eliminated_at == 0 {
+                *seen = Some(c.body.pos);
+            }
+        }
         Self {
+            opponents,
             me: Me {
                 out: c.eliminated_at != 0 || game.over_at != 0,
                 knocked: c.knocked_left > 0,
@@ -113,6 +147,8 @@ impl Sight {
                 body: c.body.body_box(),
                 pos: c.body.pos,
                 vel: c.body.vel,
+                facing: c.body.facing,
+                neutral_for,
                 on_ground: c.body.on_ground,
                 off_for: (c.left_platform_at != 0).then(|| game.step - c.left_platform_at),
                 ledge_side: c.ledge_side(),
@@ -130,7 +166,12 @@ pub(super) fn input(game: &LastStand, slot: usize) -> StepInput {
 }
 
 /// The rules of the choice 4, the first true one applies.
-fn decide(Sight { me, platform }: &Sight) -> StepInput {
+fn decide(sight: &Sight) -> StepInput {
+    let Sight {
+        me,
+        opponents,
+        platform,
+    } = sight;
     // Rule 1.
     if me.out || me.knocked || me.missed_parry {
         return StepInput::default();
@@ -157,8 +198,103 @@ fn decide(Sight { me, platform }: &Sight) -> StepInput {
     if me.pos.x > platform.next_right - EDGE_MARGIN {
         return steer(Horizontal::Left);
     }
-    // Rules 5 and 6: task 13.
-    StepInput::default()
+    // Rule 5.
+    let in_play = || opponents.iter().flatten().copied();
+    if me.neutral_for >= STRIKE_WAIT_STEPS && in_play().any(|them| me.touches(them)) {
+        return StepInput {
+            action: Button {
+                pressed: true,
+                held: true,
+            },
+            ..StepInput::default()
+        };
+    }
+    // Rule 6. The first of the nearest ones: the smallest slot.
+    in_play()
+        .min_by_key(|&them| distance_squared(me.pos, them))
+        .map_or_else(StepInput::default, |them| {
+            approach_opponent(me, them, platform)
+        })
+}
+
+impl Me {
+    /// `x` is in front of the bot, close enough for a strike, whatever the height. A body that
+    /// overlaps the middle of the bot is in front of it on both sides.
+    fn has_in_front(&self, x: i32) -> bool {
+        let ahead = match self.facing {
+            Facing::Right => x - self.pos.x,
+            Facing::Left => self.pos.x - x,
+        };
+        ahead > -BODY_WIDTH / 2 && ahead < TOUCH_REACH
+    }
+
+    /// A normal strike would touch now the opponent whose feet are at `them`, seen as a standing
+    /// body.
+    fn touches(&self, them: Vec2) -> bool {
+        self.has_in_front(them.x)
+            && them.y > self.body.min.y
+            && them.y - BODY_HEIGHT < self.body.max.y
+    }
+}
+
+fn distance_squared(a: Vec2, b: Vec2) -> i64 {
+    let (dx, dy) = (
+        i64::from(b.x) - i64::from(a.x),
+        i64::from(b.y) - i64::from(a.y),
+    );
+    dx * dx + dy * dy
+}
+
+/// Rule 6: towards the opponent whose feet are at `them`, until a strike reaches it, or until the
+/// edge: out of the reach of rule 4, or the two rules would take turns and the bot would tremble.
+///
+/// - In front and in reach: still.
+/// - Out of reach: it runs only where it could still stop at full speed before the margin. This
+///   does not depend on a slower speed, so that a bot that has stopped there does not start again
+///   by small steps. It then stands at most 87 px inside the edge, and still reaches an opponent
+///   with a pixel on it (101 px, for a reach of 104).
+/// - In reach but behind: one step is enough to turn. Without the few px that it takes before the
+///   margin, first one towards the middle.
+fn approach_opponent(me: &Me, them: Vec2, platform: &PlatformView) -> StepInput {
+    if me.has_in_front(them.x) {
+        return StepInput::default();
+    }
+    // Room before the margin of rule 4, and speed, on the side of the opponent.
+    let (room, speed, towards, away) = if them.x > me.pos.x {
+        (
+            platform.next_right - EDGE_MARGIN - me.pos.x,
+            me.vel.x,
+            Horizontal::Right,
+            Horizontal::Left,
+        )
+    } else {
+        (
+            me.pos.x - platform.next_left - EDGE_MARGIN,
+            -me.vel.x,
+            Horizontal::Left,
+            Horizontal::Right,
+        )
+    };
+    let room = i64::from(room);
+    let near = i64::from(them.x - me.pos.x).abs() < i64::from(TOUCH_REACH);
+    if near {
+        steer(if room >= one_more_step(speed) {
+            towards
+        } else {
+            away
+        })
+    } else if room >= one_more_step(speed.max(RUN_SPEED)) {
+        steer(towards)
+    } else {
+        StepInput::default()
+    }
+}
+
+/// At most, units covered by one more step steered, from `speed` units per second in that
+/// direction, then the braking: 27 px at full speed, 5 px from rest.
+fn one_more_step(speed: i32) -> i64 {
+    let next = speed.max((speed + GROUND_ACCEL).min(RUN_SPEED)).max(0);
+    i64::from(next / STEPS_PER_SECOND) + braking_distance(next)
 }
 
 /// Rule 2: the jump that climbs, towards the platform.
