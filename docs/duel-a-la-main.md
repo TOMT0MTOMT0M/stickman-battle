@@ -288,10 +288,10 @@ sans cocher cette liste ligne par ligne : tout est à vérifier avec la version 
 | [ ] | F5 (critère 47) | Pendant la synchronisation, `Rien n'est écrit…` ; en jeu, `Replay enregistré : …`, et `replay-check` accepte le fichier |
 | [ ] | F2, F4, F6, F8 | Refusés avec `… est indisponible pendant une partie en ligne.` |
 | [ ] | Coupure (critère 49) | Fermer un jeu : pause et compte à rebours chez l'autre, puis `Victoire par forfait` à 60 s |
-| [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé, jeu local : --peer=abc : identifiant Steam illisible…`, le jeu local tourne |
-| [ ] | Son propre identifiant | `Duel refusé, jeu local : --peer=... est votre propre identifiant Steam : donnez celui de l'autre joueur.` |
-| [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé, jeu local : Steam n'est pas lancé, ou ce jeu ne le joint pas : lancez Steam, connectez-vous, puis relancez le jeu (Steam : …).`, le jeu local tourne |
-| [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé, jeu local : ce binaire est compilé sans Steam. …` (puis refaire les étapes 3 et 4) |
+| [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé : --peer=abc : identifiant Steam illisible…`, ni arène ni jeu derrière, le message reste |
+| [ ] | Son propre identifiant | `Duel refusé : --peer=... est votre propre identifiant Steam : donnez celui de l'autre joueur.` |
+| [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé : Steam n'est pas lancé, ou ce jeu ne le joint pas : lancez Steam, connectez-vous, puis relancez le jeu (Steam : …).`, ni arène ni jeu derrière, le message reste |
+| [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé : ce binaire est compilé sans Steam. …` (puis refaire les étapes 3 et 4) |
 
 ## Jouer seul sur un PC
 
@@ -373,7 +373,7 @@ et `git log -1 --oneline` des deux PC.
 erreurs de `main.gd`) : la bibliothèque Steam n'est pas à côté du jeu, ou le jeu n'est pas
 compilé. Refaire les étapes 3 et 4 dans l'ordre, puis l'import de l'étape 4.
 
-**`Duel refusé, jeu local : ce binaire est compilé sans Steam`** : un `cargo build` sans
+**`Duel refusé : ce binaire est compilé sans Steam`** : un `cargo build` sans
 `--features steam` est passé après l'étape 3. Refaire les étapes 3 et 4.
 
 **`Steam n'est pas lancé, ou ce jeu ne le joint pas`** : lancer Steam, se connecter, attendre que

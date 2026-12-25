@@ -3,7 +3,7 @@ extends SceneTree
 ## reliés par UDP sur 127.0.0.1, avec des entrées différentes.
 ##
 ## 1. Arguments : un argument manquant ou invalide, une famille d'adresse différente, un port pris
-##    donnent un message et laissent le jeu local, sans duel à moitié lancé (par main.gd, comme à
+##    donnent un message seul à l'écran, sans arène ni duel à moitié lancé (par main.gd, comme à
 ##    la ligne de commande).
 ## 2. Duel : 600 pas confirmés. L'hôte B n'avance qu'une image sur deux pendant 60 images, deux
 ##    fois, pour que A prédise les entrées de B et les rejoue (rollback). Le test exige que les
@@ -199,18 +199,20 @@ func _run_arguments() -> void:
 		["valueless", ["--duel"]],
 	]
 	for case in bad:
-		main._notice_label.visible = false
+		main._error_label.visible = false
 		main._start_duel_from_arguments(PackedStringArray(case[1]))
-		_check(sim.online_status() == "offline", "%s: no duel is started" % case[0])
-		_check(sim.view_epoch() == epoch and sim.player_count() > 0, "%s: the local game stays" % case[0])
-		_check(main._notice_label.visible and main._notice_label.text.begins_with("Duel refusé"),
-				"%s: a message is shown: %s" % [case[0], main._notice_label.text])
+		_check(sim.online_status() == "offline" and sim.view_epoch() == epoch, "%s: no duel is started" % case[0])
+		_check(main._error_label.visible and main._error_label.text.begins_with("Duel refusé : "),
+				"%s: a message is shown: %s" % [case[0], main._error_label.text])
+		_check(not main._hud.visible, "%s: nothing of the game is shown" % case[0])
 		await _frame(main)
-	_check(sim.step_count() > steps, "the local game still runs after the refusals")
+	_check(sim.step_count() == steps, "the simulation does not run after a refusal")
 	# Sans l'argument --duel, rien ne change.
-	main._notice_label.visible = false
-	main._start_duel_from_arguments(PackedStringArray(["--box"]))
-	_check(sim.online_status() == "offline" and not main._notice_label.visible, "no --duel, nothing changes")
+	var plain := await _new_main()
+	plain._start_duel_from_arguments(PackedStringArray(["--box"]))
+	_check(plain._sim.online_status() == "offline" and not plain._error_label.visible
+			and plain._hud.visible and not plain._notice_label.visible, "no --duel, nothing changes")
+	plain.queue_free()
 
 	# Port pris : un premier duel lie le port, un second hôte qui le demande est refusé.
 	var first := SimDisplay.new()
@@ -254,7 +256,7 @@ func _run_duel() -> void:
 		var addr_b := "127.0.0.1:%d" % ports[1]
 		var args_a := PackedStringArray(["--duel=udp", "--slot=0", "--local=" + addr_a, "--peer=" + addr_b])
 		var launched_a: bool = main_a._start_duel_from_arguments(args_a)
-		message_b = {"ok": false, "message": "A refused: %s" % main_a._notice_label.text}
+		message_b = {"ok": false, "message": "A refused: %s" % main_a._error_label.text}
 		if launched_a:
 			message_b = b.start_duel_udp("1", addr_b, addr_a)
 		launched = launched_a and message_b["ok"]
