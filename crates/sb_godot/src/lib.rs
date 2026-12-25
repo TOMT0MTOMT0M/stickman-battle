@@ -14,6 +14,7 @@ mod last_stand_poses;
 mod last_stand_script;
 mod online_loop;
 mod online_texts;
+mod parkour_record;
 mod recording;
 mod replaying;
 mod report;
