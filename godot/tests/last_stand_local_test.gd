@@ -333,6 +333,34 @@ func _run() -> void:
 		_geometry(main, true, "%d players" % players)
 		for slot in players:
 			_check(not sim.player_skeleton(slot).is_empty(), "%d players: skeleton %d" % [players, slot])
+	# Flash blanc de la touche : J1 rejoint le joueur 2 et le frappe. Un seul pas, lui seul.
+	if sim.game_id() != 0:
+		sim.toggle_last_stand(2)
+	sim.toggle_last_stand(2)
+	main._after_new_game()
+	sim.test_set_input(0, 0, 0, 0)
+	await _frame(main)
+	var way := 1 if sim.player_feet_px(1).x > sim.player_feet_px(0).x else -1
+	sim.test_set_input(way, 0, 0, 0)
+	for i in 600:
+		if absf(sim.player_feet_px(1).x - sim.player_feet_px(0).x) <= 62.0:
+			break
+		await _frame(main)
+	sim.test_set_input(0, 0, 0, 0)
+	for i in 30:
+		await _frame(main)
+	_check(not sim.player_hit_flash(0) and not sim.player_hit_flash(1), "no flash before the hit")
+	sim.test_set_action(2)
+	var flashes := [{}, {}]
+	for i in 30:
+		await _frame(main)
+		sim.test_set_action(0)
+		for slot in 2:
+			if sim.player_hit_flash(slot):
+				flashes[slot][sim.step_count()] = true
+	sim.test_clear_input()
+	_check(flashes[0].is_empty() and flashes[1].size() == 1,
+			"the hit player flashes for one step: %s" % [flashes])
 	sim.toggle_last_stand(5)
 	_check(sim.game_id() == 0, "back to the sandbox")
 	var refused := sim.toggle_last_stand(9)

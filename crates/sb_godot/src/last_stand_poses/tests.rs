@@ -688,7 +688,7 @@ fn a_strike_down_landing_in_a_run_stays_a_kick() {
 }
 
 #[test]
-fn a_parry_of_a_running_player_is_not_held_afterwards() {
+fn a_parry_of_a_running_player_is_held_by_the_arms() {
     let (mut s, a, b) = duel();
     let from = s.frames.len();
     for i in 0..20 {
@@ -706,7 +706,15 @@ fn a_parry_of_a_running_player_is_not_held_afterwards() {
     assert_eq!(s.frames[hit].players[b].1.parried_at, s.frames[hit].step);
     assert_eq!(s.frames[hit].players[b].0.pose, Pose::Run);
     let states = timeline(&s, b, from + 3);
-    assert_eq!(runs(&states), [(Shown::Parry, 3), (Shown::Kit, 14)]);
+    // 3 steps of the window, 8 steps held over the run, then the run alone.
+    assert_eq!(
+        runs(&states),
+        [
+            (Shown::Parry, 3),
+            (Shown::ParryOnTheMove, 8),
+            (Shown::Kit, 6)
+        ]
+    );
 }
 
 /// `a` walks off the left edge and comes back to the ledge, `b` standing near that edge.
@@ -783,7 +791,7 @@ fn a_hanging_player_is_drawn_parrying_while_its_window_is_open() {
     let guard = Shown::HangParry(LedgeSide::Left);
     let hang = Shown::Hang(LedgeSide::Left);
     assert_eq!(runs(&timeline(&s, a, at)), [(guard, 5), (hang, 8)]);
-    // The neighbour strikes: parried while hanging, the guard drops with the window.
+    // The neighbour strikes: parried while hanging, the guard stays 8 steps after the parry.
     let (mut s, a, b, _) = grab(&[
         (at - 4, false, action(0, 0, false)),
         (at - 2, true, parry()),
@@ -791,7 +799,7 @@ fn a_hanging_player_is_drawn_parrying_while_its_window_is_open() {
     s.wait(12);
     let hit = at + 2;
     assert_eq!(s.frames[hit].players[a].1.parried_at, s.frames[hit].step);
-    assert_eq!(runs(&timeline(&s, a, at)), [(guard, 2), (hang, 11)]);
+    assert_eq!(runs(&timeline(&s, a, at)), [(guard, 10), (hang, 3)]);
     assert!(s.frames[hit].players[b].1.knocked_left > 0);
 }
 
@@ -848,4 +856,94 @@ fn the_scripted_melee_shows_the_parry_and_both_knockbacks() {
         .filter(|f| f.players.iter().any(|(_, c)| c.hit_at == f.step))
         .count();
     assert_eq!(impacts, 3);
+}
+
+/// Every movement of Last Stand that keeps its legs after a successful parry.
+const MOVING: [Pose; 7] = [
+    Pose::Run,
+    Pose::Jump,
+    Pose::DoubleJump,
+    Pose::Fall,
+    Pose::Slide,
+    Pose::WallSlide,
+    Pose::WallJump,
+];
+
+fn just_parried(ago: u32) -> ContenderView {
+    let mut c = contender(ContenderAction::Neutral, Strike::Normal);
+    c.parried_at = STEP - ago;
+    c
+}
+
+#[test]
+fn a_successful_parry_on_the_move_changes_the_arms_only() {
+    let calm = contender(ContenderAction::Neutral, Strike::Normal);
+    for pose in MOVING {
+        for facing in [Facing::Right, Facing::Left] {
+            let mut v = view(pose, facing);
+            v.pose_since = STEP - 5;
+            let c = just_parried(0);
+            assert_eq!(shown(&c, &v, STEP, false), Shown::ParryOnTheMove);
+            let (with, fist) = drawn(&c, &v, 0.0);
+            let without = drawn(&calm, &v, 0.0).0;
+            assert_eq!(fist, None);
+            assert_eq!(with.legs, without.legs, "{pose:?} {facing:?}");
+            assert_eq!(with.torso, without.torso, "{pose:?} {facing:?}");
+            assert_eq!(with.neck, without.neck, "{pose:?} {facing:?}");
+            assert_eq!(with.head, without.head, "{pose:?} {facing:?}");
+            // The near arm holds the wall; every other arm guards in front, above the hip.
+            let guarding: &[usize] = if pose == Pose::WallSlide {
+                assert_eq!(with.arms[1], without.arms[1]);
+                &[0]
+            } else {
+                &[0, 1]
+            };
+            let side = if facing == Facing::Right { 1.0 } else { -1.0 };
+            for &k in guarding {
+                assert_ne!(with.arms[k], without.arms[k], "{pose:?} {facing:?}");
+                let [shoulder, _, hand] = with.arms[k];
+                assert!(side * (hand.x - shoulder.x) > 0.0, "{pose:?} {facing:?}");
+                assert!(hand.y < with.torso[0].y, "{pose:?} {facing:?}");
+            }
+            assert!(with.body_inside_box(anim_kit::box_height(pose)));
+        }
+    }
+}
+
+#[test]
+fn a_successful_parry_is_held_as_long_on_the_move_as_standing() {
+    for (pose, held) in [
+        (Pose::Idle, Shown::Parry),
+        (Pose::Run, Shown::ParryOnTheMove),
+    ] {
+        let v = view(pose, Facing::Right);
+        for ago in 0..PARRY_HOLD {
+            assert_eq!(shown(&just_parried(ago), &v, STEP, false), held);
+        }
+        assert_eq!(
+            shown(&just_parried(PARRY_HOLD), &v, STEP, false),
+            Shown::Kit
+        );
+        // Anything else to show wins, and the end of the round drops the guard.
+        assert_eq!(shown(&just_parried(0), &v, STEP, true), Shown::Kit);
+        let mut c = just_parried(0);
+        c.knocked_left = 1;
+        assert_eq!(shown(&c, &v, STEP, false), Shown::Stunned);
+    }
+}
+
+#[test]
+fn a_successful_parry_on_the_ledge_keeps_one_hand_on_it() {
+    for side in [LedgeSide::Left, LedgeSide::Right] {
+        let v = view(Pose::Fall, Facing::Right);
+        let mut c = just_parried(0);
+        c.ledge_side = side;
+        assert_eq!(shown(&c, &v, STEP, false), Shown::HangParry(side));
+        let guard = drawn(&c, &v, -86.0).0;
+        c.parried_at = 0;
+        let hang = drawn(&c, &v, -86.0).0;
+        assert_eq!(guard.arms[0][2], hang.arms[1][2], "{side:?}");
+        assert_eq!(guard.legs, hang.legs, "{side:?}");
+        assert_eq!(guard.torso, hang.torso, "{side:?}");
+    }
 }

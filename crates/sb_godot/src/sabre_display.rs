@@ -388,7 +388,12 @@ pub fn slash_trail(f: &FighterView, airborne: bool, step: u32, blade: &Blade) ->
 
 /// Flash blanc d'une image sur le joueur touché : vrai au pas où la touche est reçue.
 pub fn hit_flash(f: &FighterView, step: u32) -> bool {
-    f.hit_at != 0 && f.hit_at == step
+    touched_at(f.hit_at, step)
+}
+
+/// La règle du flash, commune aux jeux à coups : `hit_at` (0 = jamais touché) est le pas affiché.
+pub fn touched_at(hit_at: u32, step: u32) -> bool {
+    hit_at != 0 && hit_at == step
 }
 
 /// (P) Cadence du clignotement d'invincibilité, en pas de simulation : 3 pas atténué, 3 pas plein.

@@ -24,7 +24,8 @@ use crate::skeleton::{self, ANKLE_Y, Anim, BOX_WIDTH, Rig, Skeleton, p};
 use crate::view::{Px, PxRect, units_to_px};
 
 /// (H) Pas pendant lesquels la pose de parade reste après une parade réussie (`parried_at`) :
-/// la vue repasse à `Neutral` au pas même de la parade.
+/// la vue repasse à `Neutral` au pas même de la parade. À l'arrêt et à l'atterrissage, tout le
+/// corps ; en mouvement, les bras seuls ; accroché, le bras libre.
 const PARRY_HOLD: u32 = 8;
 /// (H) La préparation s'installe en 3 pas depuis la pose du kit, comme au Sabre.
 const EASE_STEPS: f64 = 3.0;
@@ -48,6 +49,8 @@ pub enum Shown {
     Active(Strike),
     Recovery(Strike),
     Parry,
+    /// Parade réussie en mouvement : les bras en garde par-dessus le corps du kit.
+    ParryOnTheMove,
     ParryMissed,
     /// Projeté, en l'air.
     Knocked(Knock),
@@ -56,7 +59,8 @@ pub enum Shown {
     Hang(LedgeSide),
     /// Accroché pendant les pas actifs de son coup : le coup se voit, une main tient le rebord.
     HangStrike(LedgeSide, Strike),
-    /// Accroché pendant la fenêtre d'une parade commencée avant : un bras pare, une main tient.
+    /// Accroché pendant la fenêtre d'une parade commencée avant, ou juste après une parade
+    /// réussie : un bras pare, une main tient.
     HangParry(LedgeSide),
 }
 
@@ -93,6 +97,10 @@ fn knocked(v: &PlayerView) -> Shown {
 /// par la simulation (coup, charge, parade, projeté) laissent la pose générale (H).
 pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown {
     let ledge = c.ledge_side;
+    let parried = c.parried_at != 0
+        && step
+            .checked_sub(c.parried_at)
+            .is_some_and(|age| age < PARRY_HOLD);
     if !over && c.action == ContenderAction::Active {
         return if ledge == LedgeSide::None {
             Shown::Active(c.strike)
@@ -101,7 +109,8 @@ pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown 
         };
     }
     if ledge != LedgeSide::None {
-        return if !over && c.action == ContenderAction::Parry {
+        let held = parried && c.action == ContenderAction::Neutral;
+        return if !over && (c.action == ContenderAction::Parry || held) {
             Shown::HangParry(ledge)
         } else {
             Shown::Hang(ledge)
@@ -114,15 +123,10 @@ pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown 
         return knocked(v);
     }
     match c.action {
-        ContenderAction::Neutral => {
-            // Un joueur qui bouge ne doit pas avoir l'air de parer encore.
-            let parried = c.parried_at != 0
-                && matches!(v.pose, Pose::Idle | Pose::Land)
-                && step
-                    .checked_sub(c.parried_at)
-                    .is_some_and(|age| age < PARRY_HOLD);
-            if parried { Shown::Parry } else { Shown::Kit }
-        }
+        ContenderAction::Neutral if !parried => Shown::Kit,
+        // Un joueur qui bouge garde les jambes et le buste de son mouvement.
+        ContenderAction::Neutral if matches!(v.pose, Pose::Idle | Pose::Land) => Shown::Parry,
+        ContenderAction::Neutral => Shown::ParryOnTheMove,
         ContenderAction::Preparation => Shown::Preparation(c.strike),
         ContenderAction::Charging => Shown::Charging(c.strike),
         ContenderAction::Active => Shown::Active(c.strike),
@@ -137,7 +141,7 @@ pub fn shown(c: &ContenderView, v: &PlayerView, step: u32, over: bool) -> Shown 
 /// la plateforme.
 pub fn drawn_right(shown: Shown, v: &PlayerView, a: &Anim) -> bool {
     match shown {
-        Shown::Kit => a.right,
+        Shown::Kit | Shown::ParryOnTheMove => a.right,
         Shown::Hang(side) | Shown::HangStrike(side, _) | Shown::HangParry(side) => {
             side == LedgeSide::Left
         }
@@ -373,6 +377,27 @@ fn hang_key(ledge_y: f64) -> Key {
     }
 }
 
+/// Les bras de la garde sur un squelette déjà tracé, vers le regard ; jambes, buste et tête ne
+/// bougent pas. Contre un mur, la main proche reste plaquée : seul l'autre bras pare (H).
+fn raise_guard(sk: &mut Skeleton, v: &PlayerView) {
+    let Some(guard) = defence_key(Shown::Parry, false) else {
+        return;
+    };
+    let shoulder = sk.torso[1];
+    let side = if v.facing == Facing::Right { 1.0 } else { -1.0 };
+    let arms = if v.pose == Pose::WallSlide { 1 } else { 2 };
+    for k in 0..arms {
+        let (elbow, hand) = skeleton::two_bone(
+            p(0.0, 0.0),
+            guard.hands[k],
+            skeleton::ARM_LENGTH,
+            guard.elbows[k],
+        );
+        let at = |q: Px| p(shoulder.x + side * q.x, shoulder.y + q.y);
+        sk.arms[k] = [shoulder, at(elbow), at(hand)];
+    }
+}
+
 /// Le disque au bout du membre qui frappe ou qui charge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fist {
@@ -392,7 +417,7 @@ fn rig_of(
 ) -> Option<Rig> {
     let airborne = sabre_display::airborne(a.pose) || a.pose == Pose::WallSlide;
     let key = match shown {
-        Shown::Kit => return None,
+        Shown::Kit | Shown::ParryOnTheMove => return None,
         Shown::Hang(_) => hang_key(ledge_y),
         // La pose d'accroche, un bras dressé au-dessus du rebord ; l'autre main le tient. La
         // garde de la parade debout se confondrait ici avec le bras qui tient (H).
@@ -542,7 +567,10 @@ pub(crate) fn compose_raw(
     let shape = kit.body_shape();
     let base = rig.unwrap_or_else(|| skeleton::pose_rig(a, &shape));
     let Some(posed) = rig_of(shown, &base, a, c, step, ledge_y) else {
-        let (sk, _) = anim_kit::compose(kit, rig, None, a, None, false, step);
+        let (mut sk, _) = anim_kit::compose(kit, rig, None, a, None, false, step);
+        if shown == Shown::ParryOnTheMove {
+            raise_guard(&mut sk, v);
+        }
         return (sk, None);
     };
     let squash = if is_hanging(shown) {
