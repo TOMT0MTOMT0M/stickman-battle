@@ -24,7 +24,8 @@ while [ $# -gt 0 ]; do
     --refaire) redo=1 ;;
     --sortie)
       [ $# -ge 2 ] && [ -n "$2" ] || fail "--sortie demande un dossier non vide."
-      out_root=$(cygpath -u "$2")
+      # Résolu tout de suite : un chemin relatif part du dossier de l'appelant, pas de la racine.
+      out_root=$(realpath -m "$(cygpath -u "$2")")
       shift
       ;;
     *) fail "argument inconnu : $1 (--refaire, --sortie <dossier>)." ;;
@@ -42,6 +43,11 @@ esac
 [ -n "${GODOT4_BIN:-}" ] || fail "GODOT4_BIN n'est pas défini."
 godot=$(cygpath -u "$GODOT4_BIN")
 [ -f "$godot" ] || fail "Godot introuvable : $GODOT4_BIN"
+godot_version=$("$godot" --headless --version | tr -d '\r') || fail "Godot ne donne pas sa version."
+case "$godot_version" in
+  4.7.2.stable*) ;;
+  *) fail "Godot 4.7.2.stable est attendu (reçu : $godot_version)." ;;
+esac
 template=${SB_EXPORT_TEMPLATE:-$(dirname "$godot")/export_templates_4.7.2/4.7.2.stable/windows_release_x86_64.exe}
 template=$(cygpath -u "$template")
 [ -f "$template" ] || fail "modèle d'export introuvable : $(cygpath -w "$template")"
@@ -60,7 +66,13 @@ fi
   || fail "dumpbin introuvable : les dépendances ne peuvent pas être contrôlées (SB_DUMPBIN)."
 dumpbin=$(cygpath -u "$dumpbin")
 
-[ -z "$(git status --porcelain)" ] || fail "l'arbre a des changements non commités."
+# Un « git status » en échec ne doit pas passer pour un arbre propre.
+require_clean_tree() {
+  local status
+  status=$(git status --porcelain --untracked-files=all) || fail "git status a échoué."
+  [ -z "$status" ] || fail "$1"
+}
+require_clean_tree "l'arbre a des changements non commités."
 commit=$(git rev-parse HEAD)
 name=stickman-battle-$(git rev-parse --short=7 HEAD)
 out=$out_root/$name
@@ -82,18 +94,28 @@ protocol=$(sed -n 's/^pub const PROTOCOL: u8 = \([0-9]*\);.*/\1/p' crates/sb_net
 
 mkdir -p target/export
 work=$(mktemp -d "$root/target/export/work.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+new_dir=""
+trap 'rm -rf "$work" ${new_dir:+"$new_dir"}' EXIT
 
 # 1. La dll, avec le runtime C lié dedans, dans un dossier de compilation à part.
 echo "Compilation de sb_godot (release, Steam, runtime statique)..."
 target=x86_64-pc-windows-msvc
-env -u CARGO_ENCODED_RUSTFLAGS RUSTFLAGS="-C target-feature=+crt-static" \
+env -u CARGO_ENCODED_RUSTFLAGS -u STEAM_SDK_LOCATION RUSTFLAGS="-C target-feature=+crt-static" \
   cargo build --locked --release -p sb_godot --features steam --target "$target" \
   --target-dir target/export/cargo || fail "la compilation a échoué."
 built=target/export/cargo/$target/release
-steam_lib=$(find "$built/build" -path '*steamworks-sys*/out/steam_api64.dll' -type f -printf '%T@ %p\n' \
-  | sort -rn | head -n 1 | cut -d' ' -f2-)
-[ -n "$steam_lib" ] || fail "steam_api64.dll introuvable après la compilation."
+# steam_api64.dll vient de la crate steamworks-sys verrouillée, pas d'une copie restée dans target/.
+steam_version=$(tr -d '\r' < Cargo.lock | sed -n '/^name = "steamworks-sys"$/{n;s/^version = "\(.*\)"$/\1/p}')
+[ -n "$steam_version" ] || fail "version de steamworks-sys illisible dans Cargo.lock."
+steam_lib=""
+for candidate in "$(cygpath -u "${CARGO_HOME:-$HOME/.cargo}")"/registry/src/*/"steamworks-sys-$steam_version"/lib/steam/redistributable_bin/win64/steam_api64.dll; do
+  [ -f "$candidate" ] || continue
+  if [ -n "$steam_lib" ] && ! cmp -s "$steam_lib" "$candidate"; then
+    fail "deux copies différentes de steamworks-sys $steam_version dans le registre Cargo."
+  fi
+  steam_lib=$candidate
+done
+[ -n "$steam_lib" ] || fail "steam_api64.dll introuvable dans la crate steamworks-sys $steam_version."
 
 # 2. La copie du commit, avec les dll dans bin/.
 mkdir -p "$work/tree" "$work/out" "$work/appdata" "$work/localappdata" "$work/empty"
@@ -254,6 +276,10 @@ printf '[autoload]\n\nExportDrive="*%s"\n' "$(cygpath -m "$work/drive.gd")" > "$
     fail "le parcours des menus ne s'est pas terminé."
   }
 grep '^DRIVE' "$work/drive.log" | tr -d '\r' | sed 's/^DRIVE /  /' || true
+if grep 'ERROR' "$work/drive.log" | grep -qv 'resources still in use at exit'; then
+  grep -A2 'ERROR' "$work/drive.log" | head -n 20 >&2 || true
+  fail "le parcours des menus signale des erreurs."
+fi
 grep -q '^DRIVE start TitleScreen ' "$work/drive.log" \
   || fail "le jeu exporté ne s'ouvre pas sur l'écran titre."
 [ "$(grep '^DRIVE' "$work/drive.log" | tail -n 1 | tr -d '\r')" = "DRIVE Enter DuelSteamScreen focus=Peer" ] \
@@ -262,15 +288,30 @@ grep -q '^DRIVE start TitleScreen ' "$work/drive.log" \
 [ "$before" = "$(cd "$work/out" && sha256sum $files)" ] && is_our_export "$work/out" \
   || fail "le lancement a modifié le dossier du jeu."
 
-# 5. Le dossier est posé d'un bloc. L'ancien, avec --refaire, ne part qu'une fois le nouveau prêt.
-[ "$(git rev-parse HEAD)" = "$commit" ] && [ -z "$(git status --porcelain)" ] \
-  || fail "l'arbre a changé pendant l'export."
+# 5. Le dossier est posé d'un bloc, par de seuls renommages dans $out_root : le nouveau y attend,
+# l'ancien (--refaire) y est mis de côté et n'est effacé qu'une fois le nouveau en place.
+[ "$(git rev-parse HEAD)" = "$commit" ] || fail "le commit a changé pendant l'export."
+require_clean_tree "l'arbre a changé pendant l'export."
 mkdir -p "$out_root"
+new_dir=$(mktemp -d "$out_root/.nouveau.XXXXXX")
+mv -T "$work/out" "$new_dir/$name" || fail "impossible de préparer le dossier dans $out_root."
+aside=""
 if [ -e "$out" ]; then
-  mv "$out" "$work/old" || fail "impossible de remplacer $out (jeu ouvert ?)."
+  aside=$(mktemp -d "$out_root/.ancien.XXXXXX")
+  mv -T "$out" "$aside/$name" || {
+    rmdir "$aside" || true
+    fail "impossible de mettre l'ancien dossier de côté (jeu ouvert ?). Il est resté à $out."
+  }
 fi
-mv "$work/out" "$out" || {
-  [ -e "$work/old" ] && mv "$work/old" "$out"
-  fail "impossible de poser $out."
+mv -T "$new_dir/$name" "$out" || {
+  [ -n "$aside" ] || fail "impossible de poser $out."
+  if mv -T "$aside/$name" "$out"; then
+    rmdir "$aside" || true
+    fail "impossible de poser le nouveau dossier. L'ancien est remis à $out."
+  fi
+  fail "impossible de poser le nouveau dossier. L'ancien est gardé dans $aside/$name."
 }
+if [ -n "$aside" ]; then
+  rm -rf "$aside" || echo "L'ancien dossier n'a pas pu être effacé : $aside" >&2
+fi
 echo "Dossier prêt : $(cygpath -w "$out") ($(du -sh "$out" | cut -f1))"
