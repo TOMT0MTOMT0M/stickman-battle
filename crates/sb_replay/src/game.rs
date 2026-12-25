@@ -177,6 +177,9 @@ impl Game {
     }
 }
 
+// Every method of the contract is forwarded: a forgotten one with a default value would answer
+// that default without an error.
+#[deny(clippy::missing_trait_methods)]
 impl MiniGame for Game {
     fn advance(&mut self, inputs: &[StepInput]) {
         match self {
@@ -207,6 +210,22 @@ impl MiniGame for Game {
             Game::Sandbox(sandbox) => sandbox.ranking(),
             Game::Sabre(sabre) => sabre.ranking(),
             Game::LastStand(last_stand) => last_stand.ranking(),
+        }
+    }
+
+    fn bot_input(&self, slot: usize) -> StepInput {
+        match self {
+            Game::Sandbox(sandbox) => sandbox.bot_input(slot),
+            Game::Sabre(sabre) => sabre.bot_input(slot),
+            Game::LastStand(last_stand) => last_stand.bot_input(slot),
+        }
+    }
+
+    fn is_active(&self, slot: usize) -> bool {
+        match self {
+            Game::Sandbox(sandbox) => sandbox.is_active(slot),
+            Game::Sabre(sabre) => sabre.is_active(slot),
+            Game::LastStand(last_stand) => last_stand.is_active(slot),
         }
     }
 }
