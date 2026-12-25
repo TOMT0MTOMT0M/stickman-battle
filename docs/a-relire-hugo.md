@@ -1,6 +1,6 @@
 # PR fusionnées sans la relecture de Hugo
 
-Hugo n'est pas disponible jusqu'au lundi 21 décembre 2026. D'ici là, Tom est le seul relecteur. Cette liste se complète à chaque fusion, une ligne par PR. Les PR 12 à 18 ont été fusionnées pendant la nuit du 17 au 18 décembre, sans relecture humaine.
+Hugo n'est pas disponible jusqu'au début de janvier 2027 (date de retour à confirmer par Tom). D'ici là, Tom est le seul relecteur. Cette liste se complète à chaque fusion, une ligne par PR. Les PR 12 à 18 ont été fusionnées pendant la nuit du 17 au 18 décembre, sans relecture humaine.
 
 ## Comment Hugo relit
 
@@ -146,3 +146,6 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | 142 | 21 décembre 2026 | menus (touches) | Spec 008 tâches 22 à 29 : page des touches, échange automatique, zone morte. Questions 18, 23 et 24 du PDF. |
 | 143 | 21 décembre 2026 | **réseau** (Last Stand en ligne) | Spec 006 tâches 20 et 22 : Last Stand en ligne de 2 à 8, refus d'une partie différente. Réunit aussi les PR 137, 140, 141 et 142. |
 | 144 | 25 décembre 2026 | docs (méthode) | Charte du studio, agents `juge` et `eclaireur`, skills. Aucun code, aucune règle de jeu. |
+| 145 | 25 décembre 2026 | docs | Marche à suivre pour jouer à la version actuelle, dont seul sur un PC et Last Stand en ligne. Aucun code, aucune règle de jeu changée. |
+| 146 | 25 décembre 2026 | docs (spec 008) | Découpage de la navigation à finir (tâche 37) et des transitions (tâche 38). Cinq questions pour Hugo : durée totale du fondu, sens du glissement, retour d'un jeu vers le menu, ZQSD ou touches remappées dans les menus, curseur caché aussi en partie. |
+| 147 | 25 décembre 2026 | menus (navigation) | Spec 008 tâche 37 : on peut quitter depuis l'écran titre (avec confirmation), parcourir les menus au ZQSD, et le curseur se cache au clavier et à la manette. Pas une règle de jeu ; textes provisoires. |

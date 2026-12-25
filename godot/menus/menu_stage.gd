@@ -18,16 +18,30 @@ const STEP_TOP_Y := 646.0
 const FEET := Vector2(1408, FLOOR_Y)
 const SCALE := 6.0
 
+## How far the floor and the step are drawn past the right edge of the zone (see `_process`).
+var _overrun := 0.0
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+## While the screen slides in from the left, its right edge is inside the zone: the floor and the
+## step are drawn that much further (at most the slide distance), so their cut end never shows.
+## At rest the overrun is zero, so the picture is the same in every window, side margins included.
+func _process(_delta: float) -> void:
+	var overrun := maxf(-(get_parent() as Control).offset_left, 0.0)
+	if overrun != _overrun:
+		_overrun = overrun
+		queue_redraw()
+
+
 func _draw() -> void:
+	var right := size.x + _overrun
 	draw_colored_polygon(PackedVector2Array([
 			Vector2(STEP_FOOT_X, FLOOR_Y), Vector2(STEP_TOP_X, STEP_TOP_Y),
-			Vector2(size.x, STEP_TOP_Y), Vector2(size.x, FLOOR_Y)]), MenuTheme.DISABLED)
-	draw_rect(Rect2(PLATFORM_X, FLOOR_Y, size.x - PLATFORM_X, size.y - FLOOR_Y), MenuTheme.TEXT)
+			Vector2(right, STEP_TOP_Y), Vector2(right, FLOOR_Y)]), MenuTheme.DISABLED)
+	draw_rect(Rect2(PLATFORM_X, FLOOR_Y, right - PLATFORM_X, size.y - FLOOR_Y), MenuTheme.TEXT)
 	var skeleton := SimDisplay.preview_skeleton(0, false, 0, -1, Vector2i.ZERO)
 	draw_set_transform(FEET, 0.0, Vector2(SCALE, SCALE))
 	StickmanDraw.draw_skeleton(self, skeleton, MenuPlayer.color(), MenuPlayer.far_color())

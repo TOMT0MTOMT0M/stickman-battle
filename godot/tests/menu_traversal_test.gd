@@ -321,6 +321,7 @@ func _context(id: StringName, mode: String) -> Dictionary:
 		sandbox.grab_focus()
 		await process_frame
 		await _key(KEY_ENTER)
+		menu.finish_transitions()
 		await _frames(3)
 		if menu.game == null:
 			_check(false, "the sandbox started for in_game")
@@ -356,6 +357,7 @@ func _context(id: StringName, mode: String) -> Dictionary:
 		_check(false, "%s/%s: the context opens the screen (stack %s)" % [id, mode, _ids(menu)])
 		await _close(menu)
 		return {}
+	menu.finish_transitions()
 	await process_frame  # the containers lay their children out on the next frame
 	return {"id": id, "menu": menu, "screen": menu.stack().top(), "origin": origin, "before": _ids(menu).duplicate()}
 

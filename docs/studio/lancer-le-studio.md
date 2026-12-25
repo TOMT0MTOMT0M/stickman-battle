@@ -6,7 +6,7 @@
 
 1. **Ouvrir la session du producteur dans le dossier `T:\stick`**, pas ailleurs. Une session garde le dossier où elle est née : ouverte au mauvais endroit, elle range toutes les sessions qu'elle lance sous le mauvais projet, et sa mémoire avec.
 2. Modèle Fable, effort élevé, mode Auto.
-3. Tom dit trois choses : **les chantiers de la session** (specs et jalons), **s'il autorise le producteur à fusionner** les PR vertes et relues, et **le mode de relecture** (à trois, ou économe).
+3. Tom dit deux choses : **les chantiers de la session** (specs et jalons) et **le mode de relecture** (à trois, ou économe). Le producteur fusionne les PR vertes et relues (décision de Tom du 25 décembre 2026).
 
 ## Consigne de départ du producteur
 
@@ -16,7 +16,7 @@ docs/rapport-jour.md (début seulement), docs/a-relire-hugo.md (section « Comme
 la liste des PR ouvertes. Lance /studio.
 
 Chantiers de la session : <specs et jalons>.
-Fusion : <Tom seul | le producteur peut fusionner les PR vertes et relues>.
+Fusion : le producteur, pour les PR vertes et relues.
 Relecture : <à trois | économe>.
 Point d'étape : <heure>.
 ```
@@ -32,7 +32,7 @@ Lis CLAUDE.md, docs/studio/README.md, puis ton tableau T:\stick\.studio\<dir-…
 
 Ton périmètre : <ligne du tableau des directions>.
 Tes lots, dans l'ordre : <spec, numéros de tâche, dépendances>.
-Fusion : <qui>. Relecture : <mode>. Point d'étape : <heure>.
+Fusion : le producteur. Relecture : <mode>. Point d'étape : <heure>.
 
 Pour chaque lot : un agent dans son arbre, sur la branche de la tâche ; /preuve ; reviewer ;
 PR ; /fin-de-lot ; une ligne au producteur. Tu ne changes jamais la branche de T:\stick.
