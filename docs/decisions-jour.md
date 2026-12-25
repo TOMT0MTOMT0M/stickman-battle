@@ -829,3 +829,15 @@ ADR 0022 au statut Proposé (spec 007, tâche 8). Rien n'est codé. Les choix (P
 Rien n'est pris pour ces trois questions, qui restent à Hugo (ADR 0022, « Questions ») : ce qu'on ajuste après les tests (chaque médaille, les pourcentages ou le seul temps du créateur) ; ce qu'on montre après un réglage tant que le créateur n'a pas recouru ; si la durée visée (20, 30, 45 s) est celle de la route sûre ou de la rapide. Les deux premières bloquent la tâche 16, la troisième la longueur des parcours (tâche 13). Restent à Tom : le script de build dans `sb_sim`, et `SIM_VERSION` qui monte à chaque retouche d'un parcours.
 
 Repères calculés à la main pour Hugo, à vérifier en jeu (tableau de l'ADR) : saut en courant de 414 px tenu et 387 px tapé, saut à 864 px/s de 619 à 662 px, dash-saut de 845 à 888 px, double saut au sommet de 621 à 648 px, saut mural de 172 px de haut.
+
+## 25 décembre 2026 : décor et champs des menus (spec 008), choix provisoires (P)
+
+Réglés dans `godot/menus/menu_theme.gd` et `godot/menus/menu_stage.gd`. Tous réversibles. Vu sur captures, pas joué à la main.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| (P) Cadre d'un champ sélectionné | Il passe au blanc pur, comme la barre à gauche | Il reste gris (`BORDER`), seule la barre s'ajoute |
+| (P) Taille d'un champ sélectionné (« plus grand ») | Inchangée : un thème ne règle pas la police par état, et grandir ferait sauter les champs et les boutons en dessous | Police ou hauteur plus grandes au focus, réglées dans l'écran de base |
+| (P) Texte tapé d'un champ non sélectionné | Blanc pur aussi (un thème n'a pas de couleur de texte « focus » pour un champ) ; la barre et le cadre disent lequel est choisi | Couleur changée par script au focus |
+| (P) Texte d'exemple, champ sélectionné | Reste gris, pour rester distinct du texte tapé | Gris clair (`HOVER`) |
+| (P) Décor du menu principal | Sol et rampe dessinés 4 000 px au-delà de la zone 16:9, coupés par la fenêtre | Suivre la taille de la fenêtre à chaque image |

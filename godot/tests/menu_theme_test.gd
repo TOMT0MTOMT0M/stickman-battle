@@ -108,6 +108,23 @@ func _run() -> void:
 		_check(theme.has_stylebox(state, "Button"), "Button style %s exists" % state)
 	_check(theme.has_color("font_focus_color", "Button"), "Button focus font color")
 
+	# Règle commune du guide pour un champ sélectionné : la barre des boutons, le cadre gardé
+	# (le style « focus » est dessiné par-dessus « normal » : il ne doit pas l'effacer), texte
+	# tapé en blanc pur, texte d'exemple distinct.
+	var field := theme.get_stylebox("focus", "LineEdit") as StyleBoxFlat
+	var button := theme.get_stylebox("focus", "Button") as StyleBoxFlat
+	var rest := theme.get_stylebox("normal", "LineEdit") as StyleBoxFlat
+	_check(field.border_width_left == button.border_width_left, "field bar %d is not the button bar %d"
+			% [field.border_width_left, button.border_width_left])
+	_check(field.border_width_top > 0 and field.border_width_right > 0 and field.border_width_bottom > 0,
+			"a focused field keeps its frame")
+	_check(rest.border_width_top > 0 and rest.border_width_left > 0, "a field at rest has a frame")
+	_check(not field.draw_center, "the focus box of a field does not paint over it")
+	_check(field.border_color == MenuTheme.SELECTED, "the frame and bar of a focused field are white")
+	_check(theme.get_color("font_color", "LineEdit") == MenuTheme.SELECTED, "typed text is pure white")
+	_check(theme.get_color("font_placeholder_color", "LineEdit") != theme.get_color("font_color", "LineEdit"),
+			"the placeholder differs from typed text")
+
 	# Critère 18 : une police, la police de repli, posée explicitement.
 	var font := theme.default_font
 	_check(font != null, "default_font is set")
