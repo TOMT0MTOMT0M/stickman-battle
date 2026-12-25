@@ -123,9 +123,10 @@ En phase `HitStop`, `Neutral` ou `Over`, le kit ne tourne pas, les entrées sont
 
 ### Même version des deux côtés (ajouté le 25 décembre 2026)
 
-> **Statut** (critère 58 et tâche 17) : validé par le producteur à la place de Tom (25/12/2026), à relire par Hugo.
+> **Statut** (critères 58 et 59, tâches 17 et 18) : validé par le producteur à la place de Tom (25/12/2026), à relire par Hugo.
 
 58. Deux machines n'entrent en duel, en UDP comme par Steam, que si elles ont la même carte de partie, celle du groupe (spec 006, tâche 20) : protocole (`PROTOCOL`), version des règles (`SIM_VERSION`), jeu, nombre de joueurs, graine. Sinon, aucun pas n'est joué, la session s'arrête sur `NetError::OtherMatch` des deux côtés, et chaque joueur lit un texte qui dit quoi faire. Pour une version différente (P) : « Versions différentes : votre adversaire a les règles 9, vous les règles 10. Mettez le jeu à jour sur les deux PC, puis relancez. » (sans les numéros quand ils ne sont pas connus). Avec la même carte, rien ne change en jeu : mêmes entrées, mêmes sommes, aucun octet de plus après la poignée de main. **Limite** : une version sortie avant ce critère n'a pas de carte et n'en lit pas. Face à elle, seul le joueur à jour lit le message ; l'autre reste sur « Synchronisation ».
+59. Donner son propre identifiant Steam comme adversaire (vu par Tom en jouant, 25/12) : aucun duel, **aucune arène**, et un message qui reste à l'écran : « C'est votre propre identifiant Steam : il faut celui de l'autre joueur. » (P). Par le menu, l'écran du duel reste ouvert avec ce message. Par argument de lancement, le jeu n'ouvre plus la partie locale derrière ce refus (remplace, pour ce cas, « laisse le jeu local » du critère 55).
 
 ### Outillage
 
@@ -190,7 +191,8 @@ En phase `HitStop`, `Neutral` ou `Over`, le kit ne tourne pas, les entrées sont
 | 14 | Lissage des corrections et signaux ponctuels sous rollback | `godot-dev` | 13 | 1/2 j | 50, 51 |
 | 15 | Transport Steam derrière la feature `steam`, étape de CI ajoutée | `net-dev` | 9 | 1/2 j | 52 à 54 |
 | 16 | Duel par Steam dans le jeu, script de copie, marche à suivre à la main | `godot-dev` | 14, 15 | 1/2 j | 55, 56 |
-| 17 | Même version des deux côtés : la carte de partie du groupe, posée aussi sur le duel, UDP et Steam, et son texte. Commence par un test qui montre deux versions différentes entrer en duel. Ni `PROTOCOL` ni `SIM_VERSION` ne changent | `net-dev` | 16, spec 006 tâche 20 | 1/4 j | 58 |
+| 17 | Même version des deux côtés : la carte de partie du groupe, posée aussi sur le duel, UDP et Steam, et son texte. Commence par un test qui montre deux versions différentes entrer en duel. Ni `PROTOCOL` ni `SIM_VERSION` ne changent | `net-dev` | 16, spec 006 tâche 20 | 1/4 j | 58, texte du 59 |
+| 18 | Propre identifiant refusé : le message reste, pas d'arène, par argument de lancement | `godot-dev` | 17 pour le texte seulement | 1/4 j | 59 |
 
 Trois files qui ne touchent pas les mêmes fichiers : simulation (1a à 5), réseau (6 à 9, puis 15), Godot (10 à 14, puis 16). Dans une file, les tâches se suivent. `Cargo.toml` et `Cargo.lock` sont touchés par les tâches 8 (`bincode` en dépendance normale : la tâche 6 n'en a pas eu besoin, le transport en mémoire porte les messages sans les sérialiser), 12a (`sb_godot` dépend de `sb_net`), 15 (`steamworks`) et 16 (feature de `sb_godot`) : ces PR sont fusionnées l'une après l'autre, chacune repartant de `main` à jour. Chaque tâche a sa branche et sa PR, relue par le `reviewer` ; le critère 57 vaut pour toutes. Les PR des tâches 6 à 9 et 12a à 16 touchent au rollback ou au réseau : relecture à 3 relecteurs (`SWARM.md`, moment 2). Les tâches 15 et 16 sont fusionnées derrière le test « à la main » du critère 56 : le jalon n'est « fini » qu'après le duel réel.
 
