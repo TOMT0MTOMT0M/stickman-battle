@@ -8,7 +8,7 @@ Feuille de route de la soirée du jalon 4 (spec 006, critères 39 et 40). Elle s
 |---|---|---|
 | **Last Stand en ligne** | Fait le 21/12 (tâches 20 et 22) : `--room=udp` et `--room=steam` lancent Last Stand de 2 à 8. Essayé en UDP sur un seul PC, jamais entre deux machines | Non |
 | Poses des coups, de la charge, de la parade, de l'accroche (tâches 18 et 19) | Faites le 21/12, à juger en mouvement | Non |
-| Steam à 2 PC | Essai de `docs/duel-a-la-main.md` jamais rapporté | Oui : palier A |
+| Steam à 2 PC | Un duel au Sabre joué le 18/12 (`SIM_VERSION` 2) ; ni l'étape 5c de `docs/duel-a-la-main.md` ni Last Stand par Steam n'ont été rapportés | Oui : palier A |
 | Steam à plus de 2 PC | Jamais essayé | Paliers B et C |
 | Bot de remplacement (tâche 25) | Pas fait : un départ finit la partie de tous | Non : toléré dans le prototype (Hugo, réponse 22) |
 | Relecture de l'ADR 0016 par Tom (seuils, grille, désaccord : T6) | À faire | Oui : les seuils se fixent avant, pas après |
@@ -23,7 +23,7 @@ Une semaine avant :
 - [ ] Un meneur (lance, tient l'heure) et un scribe (remplit les tableaux du point 7). Le scribe ne joue pas, si possible.
 - [ ] Un salon vocal. Il sert aussi à dire « là, ça a sauté » : le scribe note l'heure.
 - [ ] Un seul commit pour tous, sur une branche gelée jusqu'à la fin de la soirée. Deux commits différents se désynchronisent.
-- [ ] Sur chaque PC, étapes 1 à 5a de `docs/duel-a-la-main.md` (en remplaçant la branche), **avant** le jour même : la première compilation est longue.
+- [ ] Sur chaque PC, étapes 1 à 5a de `docs/duel-a-la-main.md` (en prenant la branche gelée de la soirée à la place de `main`), **avant** le jour même : la première compilation est longue.
 - [ ] Chaque joueur envoie son identifiant Steam au meneur, en privé. Le meneur renvoie à tous le même fichier `ids.txt` (un identifiant par ligne). **Ce fichier est personnel : hors du dépôt, supprimé après la soirée.**
 
 La veille, sur un seul PC (Git Bash) :
