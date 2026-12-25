@@ -781,7 +781,7 @@ Points que ni la spec 008 ni l'ADR 0020 ne tranchent :
 - **Voile de la page en partie** (H) : 93 % au lieu de 78 % sur la seule page TOUCHES, les plateformes traversaient le texte. **Remplacé le 25 décembre** (`fix/008-details-menus`) : voile plein sur TOUCHES, 93 % sur OPTIONS, SON et IMAGE, 78 % au menu Échap.
 - **Manette PlayStation** (H) : reconnue par son nom (« PS3 », « PS4 », « PS5 », « DualShock », « DualSense », « Sony », « PlayStation »), celui de la dernière manette utilisée.
 - **Pont sans affichage** : `keyboard_get_label_from_physical` n'existe pas en `--headless` (une erreur est écrite) : elle n'y est pas appelée, la lettre QWERTY de la position est rendue. Avec une fenêtre sur un clavier AZERTY, la position A rend « Q ».
-- **Langues** : le catalogue reste en français seul (T6) ; l'anglais et l'espagnol demandés par la tâche 25 ne sont pas écrits.
+- **Langues** : le catalogue reste en français seul (T6) ; l'anglais et l'espagnol demandés par la tâche 25 ne sont pas écrits. **Remplacé le 25 décembre** (PR 156) : les noms des touches sont écrits en anglais et en espagnol, textes provisoires. Les claviers AZERTY et QWERTY restent à essayer à la main.
 - **Ligne abîmée** : après un titre de section illisible, les lignes suivantes sont ignorées jusqu'au prochain titre, pour ne pas tomber dans la section précédente.
 
 ## 25 décembre 2026 : fin de la navigation des menus (spec 008, critères 6 à 9), choix sans source (H)
@@ -1170,3 +1170,14 @@ Last Stand et Sabre, affichage seulement. Prouvé par des tests à vraies correc
 | Fin, départ, erreur ou coupure du réseau | Le flash s'arrête, personne ne reste figé en blanc | Le laisser |
 
 Limite : deux vraies touches sur le même joueur à 8 pas ou moins ne font qu'un flash en ligne, comme pour le son. Une touche annulée puis rétablie par deux corrections peut refaire un flash, ou l'écourter.
+
+## 25 décembre 2026 : Parkour, arrivée et temps (spec 007, tâche 11), choix provisoires (P)
+
+Pris là où l'ADR 0023 se tait. `SIM_VERSION` passe à 10 : les replays enregistrés avant ce lot ne se relisent plus, et deux PC doivent avoir le même jeu. Le jeu ne permet pas encore de jouer un parcours.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| (P) Arrivée courte dépassée en diagonale par-dessus un bout, au milieu d'un pas. **Visible du joueur**, à confirmer par Hugo avant de dessiner un parcours à arrivée courte (écart possible avec sa réponse n° 30, « toute traversée compte ») | Pas comptée. Le contrôle des parcours (tâche 13, pas encore codé) refusera une arrivée courte non fermée aux deux bouts, donc le cas ne doit pas arriver en jeu | Compter tout le trajet du pas ; fait après des records, ce changement les efface |
+| (P) Temps d'arrivée | La formule telle quelle, même s'il est plus petit que le dernier temps de passage (possible seulement si un point de passage est posé après l'arrivée et franchi au même pas) | Prendre le plus grand des deux |
+| (P) Essais figés des tests | Quatre essais à graine qui vont jusqu'à l'arrivée et un qui meurt sur les piques, joués par un pilote partagé avec `sb_net` | Un script fixe, plus court, qui couvre moins de mouvements |
+| (P) Cartes d'exemple des tests de `sb_net` | `sim_version: 9` y reste (valeurs arbitraires) | Les passer à 10 |
