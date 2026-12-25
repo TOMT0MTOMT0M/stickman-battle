@@ -7,10 +7,6 @@
 //! pas bougé et la partie locale continue. Steam n'est initialisé qu'une fois les arguments lus
 //! et l'hôte d'accord, donc jamais pour un identifiant illisible ou pendant un duel.
 //!
-//! La langue des menus (`steam_language`, spec 008, critère 39) initialise Steam elle aussi, dès
-//! le lancement, sans argument. `sb_net` garde alors ce client pour tout le processus : un duel ou
-//! un groupe lancé ensuite le reprend. Un refus d'arguments ne touche toujours pas à Steam.
-//!
 //! `--duel=steam` sans `--peer` n'ouvre pas de duel : il initialise Steam pour afficher
 //! l'identifiant du joueur local, celui qu'il donne à l'autre joueur (critère 55).
 //!
@@ -126,7 +122,8 @@ pub fn launch_steam<S: SteamSide>(
 }
 
 /// Tout le lancement, Steam fourni par `init`, appelé seulement si les arguments sont lus et
-/// que l'hôte accepte un duel. En cas de refus, l'hôte n'a pas bougé.
+/// que l'hôte accepte un duel. En cas de refus, l'hôte n'a pas bougé ; le client Steam éventuel
+/// est relâché (Steam s'arrête avec lui s'il n'a pas donné de socket).
 pub fn start_with<S: SteamSide>(
     host: &mut Host,
     request: SteamRequest,
@@ -183,23 +180,14 @@ pub const fn steam_build() -> bool {
     cfg!(feature = "steam")
 }
 
-/// Langue du joueur d'après Steam ("fr", "en" ou "es"), "" si rien n'est détecté : Steam absent
-/// ou en erreur, sans message. Demandée une fois par processus, réponse gardée.
-#[cfg(feature = "steam")]
+/// Langue du joueur ("fr", "en" ou "es") lue la dernière fois que Steam a été ouvert (duel,
+/// groupe ou affichage de l'identifiant), ou "" : Steam pas encore ouvert, Steam en erreur, ou
+/// binaire sans la feature `steam`. **Aucun appel à Steam** : lire la langue ne l'ouvre jamais,
+/// pour que les amis du joueur ne le voient pas en jeu dès le lancement (ADR 0012).
+/// `steam_language()` rend "" tant que Steam n'a pas été ouvert pour une partie ; le menu
+/// choisit alors la langue (spec 008, tâche 17).
 pub fn steam_language() -> &'static str {
-    static LANGUAGE: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
-    LANGUAGE.get_or_init(|| {
-        real::init()
-            .ok()
-            .and_then(|steam| steam.language())
-            .unwrap_or("")
-    })
-}
-
-/// Sans la feature `steam`, aucune langue n'est détectée.
-#[cfg(not(feature = "steam"))]
-pub fn steam_language() -> &'static str {
-    ""
+    sb_net::transport::steam::noted_language().unwrap_or("")
 }
 
 /// Le vrai client Steam, seule partie du pont qui appelle Steam (par `sb_net`).
@@ -412,11 +400,9 @@ mod tests {
         assert_eq!(host.epoch(), epoch);
     }
 
+    // Aucun test n'ouvre Steam : rien n'est donc noté, avec ou sans la feature.
     #[test]
-    fn without_the_feature_no_language_is_detected() {
-        if steam_build() {
-            return;
-        }
+    fn no_language_before_steam_is_opened() {
         assert_eq!(steam_language(), "");
     }
 

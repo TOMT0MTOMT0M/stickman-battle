@@ -21,8 +21,8 @@
 //! le plus petit d'abord, chacun en petit-boutiste. Les deux machines calculent la même chose
 //! sans rien échanger. C'est la mise en relation à N de `pairing` (`RoomPairing`) à 2 joueurs.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::PeerId;
 use crate::transport::pairing::RoomPairing;
@@ -49,6 +49,37 @@ pub fn game_language(steam_name: &str) -> Option<&'static str> {
         "spanish" | "latam" => Some("es"),
         _ => Some("en"),
     }
+}
+
+/// A language code of the game, noted for later reading: no Steam handle, only the code.
+struct LanguageNote(Mutex<Option<&'static str>>);
+
+impl LanguageNote {
+    const fn new() -> Self {
+        LanguageNote(Mutex::new(None))
+    }
+
+    /// Notes `code`; the last one wins, and `None` (nothing read) keeps what was noted.
+    // Sans la feature `steam`, seuls les tests s'en servent.
+    #[cfg_attr(not(feature = "steam"), allow(dead_code))]
+    fn note(&self, code: Option<&'static str>) {
+        if let Some(code) = code {
+            *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(code);
+        }
+    }
+
+    fn read(&self) -> Option<&'static str> {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The note of the process, written by each successful `SteamClient::init`.
+static LANGUAGE: LanguageNote = LanguageNote::new();
+
+/// The language of the player as read the last time Steam was opened; `None` if it never was,
+/// and always without the `steam` feature. Never calls Steam.
+pub fn noted_language() -> Option<&'static str> {
+    LANGUAGE.read()
 }
 
 /// A duel between the local player and one peer, both known by their 64-bit Steam identifier,
@@ -179,6 +210,19 @@ mod tests {
     #[test]
     fn no_steam_language_reads_as_none() {
         assert_eq!(game_language(""), None);
+    }
+
+    // Note locale au test : la note du processus n'est touchée par aucun test.
+    #[test]
+    fn the_noted_language_is_the_last_one_read() {
+        let note = LanguageNote::new();
+        assert_eq!(note.read(), None);
+        note.note(Some("fr"));
+        assert_eq!(note.read(), Some("fr"));
+        note.note(Some("es"));
+        assert_eq!(note.read(), Some("es"));
+        note.note(None);
+        assert_eq!(note.read(), Some("es"));
     }
 
     #[test]

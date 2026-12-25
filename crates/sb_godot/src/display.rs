@@ -555,9 +555,9 @@ impl SimDisplay {
         duel_steam::steam_build()
     }
 
-    /// Langue du joueur lue chez Steam (spec 008, critère 39) : "fr", "en" ou "es", ou "" sans
-    /// la feature `steam`, sans Steam ou en cas d'erreur. Le premier appel initialise Steam, qui
-    /// reste ouvert jusqu'à la fin du jeu (`duel_steam.rs`).
+    /// Langue du joueur lue chez Steam (spec 008, critère 39) : "fr", "en" ou "es", ou "" tant
+    /// que Steam n'a pas été ouvert par une partie, en cas d'erreur ou sans la feature `steam`.
+    /// N'appelle jamais Steam (`duel_steam.rs`).
     #[func]
     fn steam_language() -> GString {
         GString::from(duel_steam::steam_language())
