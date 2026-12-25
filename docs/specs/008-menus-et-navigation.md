@@ -117,6 +117,10 @@ Vocabulaire. Un **écran** est une scène d'interface placée dans la pile. La *
 27. Aucun appel Steam à l'ouverture d'un écran : seul l'appui sur une entrée Steam appelle le pont. Dans un build sans la feature `steam`, les entrées Steam restent présentes et affichent le message du pont.
 28. Champs de saisie : un champ ne piège jamais le focus (`ui_up`, `ui_down` et `ui_cancel` en sortent, au clavier comme à la manette), et la valeur peut venir du presse-papiers. La saisie de texte à la manette n'est pas résolue ici : T8.
 
+**Jeux en ligne nommés et identifiants Steam retenus** (source : Tom, retour de jeu du 25/12)
+
+47. L'écran « Jouer en ligne » (racine du critère 22) propose, dans cet ordre : « Sabre, duel à 2 » (écran du duel Steam, focus initial), « Last Stand, 2 à 8 » (écran du groupe Steam), « Entraînement Sabre », « Entraînement Last Stand » (on y est seul aux commandes), les outils de développement (bac à sable, groupe UDP local, marqués « outil de dev »), « Retour ». Dans le jeu exporté (`OS.has_feature("template")`), les outils de développement n'existent pas. Les deux écrans Steam portent le nom de leur jeu en titre et disent en une phrase quoi faire. Les écrans « duel Steam » et « groupe Steam » sont préremplis avec la dernière saisie **acceptée** de chacun, deux valeurs séparées. Acceptée : le pont a répondu `ok` et une partie commence (`duel` vrai) avec un champ non vide. Un refus, « Voir mon identifiant » et un lancement champ vide n'écrivent rien. Rangement dans `user://settings.cfg` (`[steam] duel_peer`, `group_ids`), saisie telle que tapée sans les espaces autour ; hors des réglages, donc RÉINITIALISER ne l'efface pas ; ni lu ni écrit sans affichage. Valeur illisible, trop longue ou avec d'autres caractères que chiffres, « + », virgules et blancs : champ vide. Le champ reste modifiable ; rempli, le focus initial est sur le bouton de lancement, vide, sur le champ. Ces identifiants sont personnels : ni la console, ni un relevé, ni un test, ni une doc ne les reçoivent de ce code. Test : `menu_options_test.gd`, `settings_two_windows_test.gd`, `menu_launch_test.gd` (faux résultat du pont, identifiants inventés ; les deux jeux ouvrent leur écran ; jeu exporté imposé par le paramètre d'écran `exported`).
+
 **Retour au menu**
 
 29. Menu de partie : Échap, pendant une partie, ouvre un écran par-dessus sans arrêter ni mettre en pause la partie en ligne (GDD p. 4). Depuis la tâche 19 : « Reprendre », « Options » et « Quitter la partie » (avec confirmation). **Contenu réel (Hugo, 20/12, réponse 57 ; « Quitter » = quitter la partie, pas le jeu, Hugo, 20/12, série 2, n° 38, choix A) : Reprendre, Options et Quitter, plus « Demander une pause » en party privée (vote à la majorité, 60 s au plus, soit 3 600 pas) ; hors ligne, Échap met le jeu en pause.** Pas de pause décidée côté Godot : le vote et la pause hors ligne sont des règles du pont (tâche 19).
@@ -327,6 +331,14 @@ Points à poser à Hugo (aucune réponse prise à sa place) :
 3. Tâche 38 : au retour d'un jeu vers le menu, fondu ou coupure ? La réponse 64 ne parle que de l'entrée dans un jeu.
 4. Tâche 37 : si le joueur remappe ses touches de déplacement, les menus suivent-ils, ou restent-ils sur ZQSD (réponse 56) ? La tâche garde ZQSD par position physique.
 5. Tâche 37 : le curseur doit-il aussi se cacher pendant une partie ? La réponse 56 ne le dit pas. La tâche ne touche que les menus.
+
+### Jeux en ligne nommés et identifiants Steam retenus (25/12)
+
+Source : Tom, retour de jeu du 25/12 (`docs/playtests/2026-12-25-duel-steam-avec-un-ami.md`, retour 3).
+
+| # | Tâche | Agent | Fichiers | Dépend de | Taille | Vérification |
+|---|---|---|---|---|---|---|
+| 39 | Nommer les jeux sur « Jouer en ligne » et sur les deux écrans Steam, retirer les outils de développement du jeu exporté ; retenir le dernier identifiant Steam accepté (duel) et la dernière liste acceptée (groupe), préremplir et donner le focus au lancement (critère 47) | `godot-dev` | `godot/reglages.gd`, `godot/menus/menu_steam_screen.gd`, les écrans Steam et de lancement, catalogues `.po`, tests | 7 | 1/4 j | les trois scripts du critère 47 sans affichage ; à la main : relancer un duel Steam à deux PC |
 
 ## Questions pour Hugo
 
