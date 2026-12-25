@@ -276,9 +276,9 @@ pub(crate) mod tests {
     }
 
     /// The end of a memory link, noting what GGRS sends.
-    struct Recorded {
-        inner: MemorySocket,
-        sent: Rc<RefCell<Vec<Message>>>,
+    pub(crate) struct Recorded {
+        pub(crate) inner: MemorySocket,
+        pub(crate) sent: Rc<RefCell<Vec<Message>>>,
     }
 
     impl NonBlockingSocket<PeerId> for Recorded {

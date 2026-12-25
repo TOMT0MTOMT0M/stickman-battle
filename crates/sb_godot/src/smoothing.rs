@@ -134,6 +134,54 @@ pub fn online_signal_due(mark: &mut u32, number: u32) -> bool {
     due
 }
 
+/// (P) Durée du flash de touche en ligne, en pas affichés à partir de sa découverte.
+pub const ONLINE_HIT_FLASH_STEPS: u32 = 3;
+
+/// Flash de touche d'un joueur en ligne. Une touche peut n'être connue que par une correction, son
+/// pas déjà derrière le pas affiché : le flash part donc à la découverte, avec la règle des sons
+/// (`online_signal_due`) et un repère à part, donc une fois par touche (ADR 0011).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HitFlash {
+    /// Repère du signal de touche.
+    mark: u32,
+    /// Pas affiché de la découverte du flash en cours (0 : aucun).
+    from: u32,
+}
+
+impl HitFlash {
+    /// À appeler quand la partie a avancé. `hit_at` et `step` sont ceux de l'état affiché ;
+    /// `shows` est faux quand rien ne doit flasher (recul de parade, joueur non dessiné) : le
+    /// flash s'arrête, et le repère n'avance pas, pour qu'une touche que la correction rétablit
+    /// ensuite flashe encore.
+    pub fn observe(&mut self, hit_at: u32, shows: bool, step: u32) {
+        if !shows || hit_at == 0 {
+            self.from = 0;
+            return;
+        }
+        let before = self.mark;
+        if online_signal_due(&mut self.mark, hit_at) {
+            self.from = step;
+        } else if hit_at.saturating_add(SIGNAL_WINDOW_STEPS) < before {
+            // La correction a annulé la touche : `hit_at` est revenu à une bien plus ancienne.
+            self.from = 0;
+        }
+    }
+
+    /// (repère, pas de découverte du flash en cours), pour les tests qui suivent chaque allumage.
+    #[cfg(test)]
+    pub(crate) fn probe(&self) -> (u32, u32) {
+        (self.mark, self.from)
+    }
+
+    /// Le joueur est-il blanc au pas affiché `step` ? Ne consomme rien.
+    pub fn on(&self, step: u32) -> bool {
+        self.from != 0
+            && step
+                .checked_sub(self.from)
+                .is_some_and(|age| age < ONLINE_HIT_FLASH_STEPS)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,5 +383,82 @@ mod tests {
         // Un signal disparu après correction (numéro 0) ne rejoue rien et ne change rien.
         assert!(!online_signal_due(&mut mark, 0));
         assert_eq!(mark, 2);
+    }
+
+    /// Pas affichés blancs quand l'état affiché est `states[i]` = (pas, `hit_at`, montrable).
+    fn lit(states: impl IntoIterator<Item = (u32, u32, bool)>) -> Vec<u32> {
+        let mut flash = HitFlash::default();
+        let mut lit = Vec::new();
+        for (step, hit_at, shows) in states {
+            flash.observe(hit_at, shows, step);
+            assert_eq!(flash.on(step), flash.on(step), "reading consumes nothing");
+            if flash.on(step) {
+                lit.push(step);
+            }
+        }
+        lit
+    }
+
+    /// Pas 90 à 140 : `hit_at(step)`, toujours montrable.
+    fn lit_hits(hit_at: impl Fn(u32) -> u32) -> Vec<u32> {
+        lit((90..140).map(|step| (step, hit_at(step), true)))
+    }
+
+    #[test]
+    fn a_hit_flashes_for_three_steps_from_its_discovery() {
+        assert_eq!(lit_hits(|s| if s < 100 { 0 } else { 100 }), [100, 101, 102]);
+        assert_eq!(lit_hits(|s| if s < 107 { 0 } else { 100 }), [107, 108, 109]);
+        assert_eq!(lit_hits(|_| 0), [] as [u32; 0]);
+    }
+
+    #[test]
+    fn a_hit_moved_by_a_correction_does_not_flash_again() {
+        for moved in 1..=SIGNAL_WINDOW_STEPS {
+            for new in [100 - moved, 100 + moved] {
+                // Pendant le flash, puis après lui.
+                for when in [101, 110] {
+                    let steps = lit_hits(|s| match s {
+                        s if s < 100 => 0,
+                        s if s < when.max(new) => 100,
+                        _ => new,
+                    });
+                    assert_eq!(steps, [100, 101, 102], "moved to {new} at {when}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_cancelled_hit_stops_flashing() {
+        // La seule touche : `hit_at` revient à 0.
+        assert_eq!(lit_hits(|s| if s == 100 { 100 } else { 0 }), [100]);
+        // Une touche plus ancienne : `hit_at` revient à elle.
+        let steps = lit_hits(|s| match s {
+            s if s < 90 => 0,
+            120 => 120,
+            _ => 90,
+        });
+        assert_eq!(steps, [90, 91, 92, 120]);
+    }
+
+    #[test]
+    fn a_hit_turned_into_a_parry_knockback_stops_flashing() {
+        let states = (100..110).map(|step| (step, 100, step == 100));
+        assert_eq!(lit(states), [100]);
+        // Recul de parade d'abord : jamais blanc. Requalifié en touche : il flashe une fois.
+        let states = (100..110).map(|step| (step, 100, false));
+        assert_eq!(lit(states), [] as [u32; 0]);
+        let states = (100..110).map(|step| (step, 100, step >= 104));
+        assert_eq!(lit(states), [104, 105, 106]);
+    }
+
+    #[test]
+    fn two_real_hits_apart_flash_twice() {
+        let steps = lit_hits(|s| match s {
+            s if s < 100 => 0,
+            s if s < 120 => 100,
+            _ => 120,
+        });
+        assert_eq!(steps, [100, 101, 102, 120, 121, 122]);
     }
 }
