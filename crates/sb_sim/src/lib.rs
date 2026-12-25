@@ -20,7 +20,9 @@ mod rng;
 mod sandbox;
 mod trig;
 
-pub use arena::{Arena, ArenaId};
+pub use arena::{
+    Arena, ArenaId, LAST_STAND_STAGES, LastStandArena, LastStandArenaId, SabreArena, SabreArenaId,
+};
 pub use course::text::{
     CourseError, CourseErrorKind, CourseText, MAX_GATES, TextGate, TextPoint, TextRect, TextSpikes,
     parse as parse_course, print as course_print,
