@@ -27,17 +27,16 @@ use sb_net::{DuelSession, PeerId};
 use sb_replay::Game;
 
 use crate::duel::{Meeting, match_card, sabre_header};
-use crate::host::Host;
+use crate::host::{Host, internal_refusal};
 use crate::match_end::end_step;
 use crate::online_loop::{OnlineLoop, Relaunch};
 use crate::recording::Recording;
 
 /// Message de `--duel=steam` dans un binaire compilé sans la feature `steam`.
 #[cfg(not(feature = "steam"))]
-pub const NO_STEAM_BUILD: &str = "ce binaire est compilé sans Steam. Pour un duel par Steam, \
-     compilez le pont avec « cargo build -p sb_godot --features steam », copiez la bibliothèque \
-     Steam avec « scripts/steam/copy-steam-lib.ps1 », puis relancez le jeu \
-     (docs/duel-a-la-main.md).";
+pub const NO_STEAM_BUILD: &str = "cette version du jeu ne contient pas Steam : le jeu en ligne \
+     par Steam n'y est pas disponible. Demandez la version avec Steam à la personne qui vous a \
+     envoyé le jeu.";
 
 /// Les 32 bits hauts de l'identifiant Steam 64 bits d'un compte de joueur : univers public (1),
 /// compte individuel (1), instance du bureau (1). Les 32 bits bas sont le numéro du compte.
@@ -69,17 +68,16 @@ impl SteamRequest {
         }
         let id: u64 = text.parse().map_err(|_| {
             format!(
-                "--peer={text} : identifiant Steam illisible. Il faut l'identifiant Steam 64 bits \
-                 de l'autre joueur, 17 chiffres (en général 7656119…), affiché par son jeu lancé \
-                 avec --duel=steam sans --peer."
+                "identifiant Steam « {text} » illisible. Il faut celui de l'autre joueur, 17 \
+                 chiffres (en général 7656119…) : il l'obtient avec « Afficher mon identifiant \
+                 Steam » dans « Duel Steam »."
             )
         })?;
         if !steam_id_shape_ok(id) {
             return Err(format!(
-                "--peer={text} : ce n'est pas l'identifiant Steam 64 bits d'un joueur (17 \
-                 chiffres, en général 7656119…). Le code ami de Steam ne convient pas : prenez \
-                 l'identifiant affiché par le jeu de l'autre joueur lancé avec --duel=steam sans \
-                 --peer."
+                "« {text} » n'est pas l'identifiant Steam d'un joueur (17 chiffres, en général \
+                 7656119…). Le code ami de Steam ne convient pas : l'autre joueur obtient le bon \
+                 avec « Afficher mon identifiant Steam » dans « Duel Steam »."
             ));
         }
         Ok(SteamRequest::Duel(PeerId(id)))
@@ -136,9 +134,9 @@ fn steam_match<S: SteamSide>(
     meeting: Meeting,
 ) -> Result<OnlineLoop<Game>, String> {
     let header = sabre_header(seed);
-    let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
+    let game = Game::from_header(&header).map_err(internal_refusal)?;
     let session = steam.session(game, pairing, match_card(&header), meeting)?;
-    let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
+    let recording = Recording::new(header).map_err(internal_refusal)?;
     Ok(OnlineLoop::new(session)
         .with_duel_texts()
         .with_recording(recording))
@@ -162,8 +160,8 @@ pub fn start_with<S: SteamSide + 'static>(
         SteamRequest::ShowOwnId => {
             return Ok(SteamStarted {
                 message: format!(
-                    "Votre identifiant Steam : {}. Donnez-le à l'autre joueur, puis relancez le \
-                     jeu avec --duel=steam --peer=<son identifiant>.",
+                    "Votre identifiant Steam : {}. Donnez-le à l'autre joueur, tapez le sien \
+                     dans « Duel Steam », puis lancez.",
                     local_id.0
                 ),
                 local_id,
@@ -199,6 +197,7 @@ pub fn start_steam(host: &mut Host, peer: &str) -> Result<SteamStarted, String> 
 /// avant même de lire l'identifiant.
 #[cfg(not(feature = "steam"))]
 pub fn start_steam(_host: &mut Host, _peer: &str) -> Result<SteamStarted, String> {
+    eprintln!("sb_godot: built without Steam (cargo build -p sb_godot --features steam)");
     Err(NO_STEAM_BUILD.to_owned())
 }
 
@@ -404,7 +403,7 @@ mod tests {
             "99999999999999999999",
         ] {
             let error = SteamRequest::parse(text).unwrap_err();
-            assert!(error.contains(&format!("--peer={text}")), "{error}");
+            assert!(error.contains(&format!("« {text} »")), "{error}");
             assert!(error.contains("illisible"), "{error}");
         }
     }
@@ -422,12 +421,12 @@ mod tests {
             7_656_119_796_026_572,
         ] {
             let error = SteamRequest::parse(&id.to_string()).unwrap_err();
-            assert!(error.contains("ce n'est pas l'identifiant"), "{error}");
+            assert!(error.contains("n'est pas l'identifiant"), "{error}");
         }
     }
 
     #[test]
-    fn without_the_feature_the_message_says_how_to_build() {
+    fn without_the_feature_the_message_says_steam_is_missing() {
         if steam_build() {
             return;
         }
@@ -435,9 +434,8 @@ mod tests {
         let epoch = host.epoch();
         for peer in ["", "abc", &HIGH.0.to_string()] {
             let error = start_steam(&mut host, peer).unwrap_err();
-            assert!(error.contains("compilé sans Steam"), "{error}");
-            assert!(error.contains("--features steam"), "{error}");
-            assert!(error.contains("scripts/steam/"), "{error}");
+            assert!(error.contains("ne contient pas Steam"), "{error}");
+            assert!(!error.contains("--"), "{error}");
         }
         assert!(!host.is_online() && host.lp().is_some());
         assert_eq!(host.epoch(), epoch);
@@ -459,7 +457,7 @@ mod tests {
         let error = start_steam(&mut host, "abc").unwrap_err();
         assert!(error.contains("illisible"), "{error}");
         let error = start_steam(&mut host, "42").unwrap_err();
-        assert!(error.contains("ce n'est pas l'identifiant"), "{error}");
+        assert!(error.contains("n'est pas l'identifiant"), "{error}");
         assert!(!host.is_online() && host.lp().is_some());
         // Un duel en UDP occupe l'hôte : le duel par Steam est refusé avant Steam.
         let probe =

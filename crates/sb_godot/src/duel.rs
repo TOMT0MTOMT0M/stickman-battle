@@ -16,7 +16,7 @@ use sb_net::{DuelSession, DuelSettings, PeerId};
 use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header};
 use sb_sim::{SIM_VERSION, Sabre};
 
-use crate::host::{Host, Shown};
+use crate::host::{Host, Shown, internal_refusal};
 use crate::match_end::end_step;
 use crate::online_loop::{OnlineLoop, Relaunch};
 use crate::recording::Recording;
@@ -83,7 +83,7 @@ pub fn card_session(
         socket,
         duel_settings(),
     )
-    .map_err(|error| format!("duel refusé : {error}"))?;
+    .map_err(internal_refusal)?;
     if meeting == Meeting::First {
         session.watch_match(check);
     }
@@ -104,20 +104,21 @@ impl UdpArgs {
         let slot = match slot.trim() {
             "0" => 0,
             "1" => 1,
-            "" => return Err("--slot manque : 0 ou 1 est attendu".to_owned()),
-            other => return Err(format!("--slot={other} : 0 ou 1 est attendu")),
+            "" => return Err("il manque votre emplacement : 0 ou 1".to_owned()),
+            other => return Err(format!("emplacement « {other} » : 0 ou 1 est attendu")),
         };
-        let local = address("--local", local)?;
-        let peer = address("--peer", peer)?;
+        let local = address("votre adresse", local)?;
+        let peer = address("l'adresse de l'adversaire", peer)?;
         if local.is_ipv4() != peer.is_ipv4() {
             return Err(format!(
-                "--local={local} et --peer={peer} ne sont pas de la même famille d'adresses \
-                 (IPv4 ou IPv6)"
+                "votre adresse ({local}) et celle de l'adversaire ({peer}) ne sont pas de la même \
+                 famille (IPv4 ou IPv6)"
             ));
         }
         if local == peer {
             return Err(format!(
-                "--local et --peer sont la même adresse ({local}) : chaque bout a la sienne"
+                "votre adresse et celle de l'adversaire sont la même ({local}) : chaque joueur a \
+                 la sienne"
             ));
         }
         Ok(Self { slot, local, peer })
@@ -129,22 +130,22 @@ impl UdpArgs {
 fn address(name: &str, text: &str) -> Result<SocketAddr, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err(format!("{name} manque : une adresse ip:port est attendue"));
+        return Err(format!("il manque {name} (ip:port)"));
     }
     let address: SocketAddr = text.parse().map_err(|_| {
         format!(
-            "{name}={text} : adresse illisible, ip:port est attendu (par exemple 127.0.0.1:7000)"
+            "{name} « {text} » est illisible : ip:port est attendu (par exemple 127.0.0.1:7000)"
         )
     })?;
     if address.port() == 0 {
-        return Err(format!("{name}={text} : le port doit être fixe, pas 0"));
+        return Err(format!("{name} « {text} » : le port doit être fixe, pas 0"));
     }
     // Spec 003, critère 45 et ADR 0010 point 4 : l'UDP sert aux deux fenêtres d'un PC, jamais
-    // hors de la boucle locale. Cela ferme aussi `--local=0.0.0.0:p --peer=127.0.0.1:p`.
+    // hors de la boucle locale. Cela ferme aussi une adresse locale 0.0.0.0.
     if !address.ip().is_loopback() {
         return Err(format!(
-            "{name}={text} : seule la boucle locale (127.0.0.1 ou [::1]) est acceptée en UDP ; \
-             le duel entre deux PC passe par Steam (--duel=steam)"
+            "{name} « {text} » : seule la boucle locale (127.0.0.1 ou [::1]) est acceptée ici. \
+             Entre deux PC, choisissez « Duel Steam » dans le menu."
         ));
     }
     Ok(address)
@@ -171,18 +172,18 @@ fn launch_udp_with(
     card: impl FnOnce(&Header) -> MatchCard,
 ) -> Result<OnlineLoop<Game>, String> {
     let header = sabre_header(seed);
-    let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
+    let game = Game::from_header(&header).map_err(internal_refusal)?;
     let mut socket = UdpPeerSocket::bind(args.local).map_err(|error| {
+        eprintln!("sb_godot: cannot bind {}: {error}", args.local);
         format!(
-            "impossible de lier {} (port déjà pris, ou adresse absente de cette machine) : {error}",
+            "impossible d'utiliser l'adresse {} : le port est déjà pris, ou l'adresse n'est pas \
+             sur ce PC. Changez-la, puis relancez.",
             args.local
         )
     })?;
     let remote_slot = 1 - args.slot;
     let peer = PeerId(remote_slot as u64);
-    socket
-        .add_peer(peer, args.peer)
-        .map_err(|error| format!("adresse de l'adversaire refusée : {error}"))?;
+    socket.add_peer(peer, args.peer).map_err(internal_refusal)?;
     let session = card_session(
         game,
         args.slot,
@@ -193,7 +194,7 @@ fn launch_udp_with(
     )?;
     // L'enregistrement part avec la session, au pas 0 : il reçoit les pas confirmés dès le pas 1
     // (tâche 13), même celui d'avant une panique ou une erreur.
-    let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
+    let recording = Recording::new(header).map_err(internal_refusal)?;
     Ok(OnlineLoop::new(session)
         .with_duel_texts()
         .with_recording(recording)
@@ -253,16 +254,16 @@ mod tests {
 
     #[test]
     fn a_missing_or_invalid_argument_names_itself() {
-        assert!(refused("", LOCAL, PEER).contains("--slot"));
-        assert!(refused("2", LOCAL, PEER).contains("--slot=2"));
-        assert!(refused("-1", LOCAL, PEER).contains("--slot"));
-        assert!(refused("a", LOCAL, PEER).contains("--slot"));
-        assert!(refused("0", "", PEER).contains("--local"));
-        assert!(refused("0", "localhost", PEER).contains("--local=localhost"));
-        assert!(refused("0", "127.0.0.1", PEER).contains("--local"));
-        assert!(refused("0", "127.0.0.1:99999", PEER).contains("--local"));
-        assert!(refused("0", LOCAL, "").contains("--peer"));
-        assert!(refused("0", LOCAL, "nope:1").contains("--peer"));
+        assert!(refused("", LOCAL, PEER).contains("votre emplacement"));
+        assert!(refused("2", LOCAL, PEER).contains("« 2 »"));
+        assert!(refused("-1", LOCAL, PEER).contains("emplacement « -1 »"));
+        assert!(refused("a", LOCAL, PEER).contains("emplacement « a »"));
+        assert!(refused("0", "", PEER).contains("votre adresse"));
+        assert!(refused("0", "localhost", PEER).contains("votre adresse « localhost »"));
+        assert!(refused("0", "127.0.0.1", PEER).contains("votre adresse"));
+        assert!(refused("0", "127.0.0.1:99999", PEER).contains("votre adresse"));
+        assert!(refused("0", LOCAL, "").contains("de l'adversaire"));
+        assert!(refused("0", LOCAL, "nope:1").contains("de l'adversaire « nope:1 »"));
     }
 
     #[test]
@@ -271,17 +272,20 @@ mod tests {
         assert!(refused("0", LOCAL, "127.0.0.1:0").contains("port"));
         assert!(refused("0", LOCAL, "[::1]:47002").contains("famille"));
         assert!(refused("0", "[::1]:47001", PEER).contains("famille"));
-        assert!(refused("0", LOCAL, LOCAL).contains("même adresse"));
+        assert!(refused("0", LOCAL, LOCAL).contains("sont la même"));
     }
 
     #[test]
     fn addresses_off_the_loopback_are_refused() {
-        assert!(refused("0", "0.0.0.0:47001", PEER).contains("--local=0.0.0.0:47001"));
+        assert!(refused("0", "0.0.0.0:47001", PEER).contains("votre adresse « 0.0.0.0:47001 »"));
         assert!(refused("0", "192.168.1.5:47001", PEER).contains("Steam"));
-        assert!(refused("0", LOCAL, "192.168.1.6:47002").contains("--peer=192.168.1.6:47002"));
+        assert!(
+            refused("0", LOCAL, "192.168.1.6:47002")
+                .contains("de l'adversaire « 192.168.1.6:47002 »")
+        );
         assert!(refused("0", LOCAL, "10.0.0.2:47002").contains("Steam"));
-        assert!(refused("0", "[::]:47001", "[::1]:47002").contains("--local"));
-        assert!(refused("0", "[::1]:47001", "[fe80::1]:47002").contains("--peer"));
+        assert!(refused("0", "[::]:47001", "[::1]:47002").contains("votre adresse"));
+        assert!(refused("0", "[::1]:47001", "[fe80::1]:47002").contains("de l'adversaire"));
         assert!(UdpArgs::parse("0", "127.0.0.2:47001", "127.1.2.3:47002").is_ok());
     }
 
@@ -295,7 +299,7 @@ mod tests {
             peer: free_addr().parse().unwrap(),
         };
         let error = launch_udp(args).expect_err("the port is taken");
-        assert!(error.contains("lier"), "{error}");
+        assert!(error.contains("déjà pris"), "{error}");
         assert!(error.contains(&local.to_string()), "{error}");
     }
 
@@ -448,9 +452,8 @@ mod tests {
         assert_eq!(loops.each_ref().map(OnlineLoop::refused), [true; 2]);
         let text = |there: u32, here: u32| {
             format!(
-                "Erreur du duel en ligne : Versions différentes : votre adversaire a les règles \
-                 {there}, vous les règles {here}. Mettez le jeu à jour sur les deux PC, puis \
-                 relancez."
+                "Duel refusé : votre adversaire a les règles {there}, vous les règles {here}. \
+                 Mettez le jeu à jour sur les deux PC, puis relancez le duel."
             )
         };
         assert_eq!(

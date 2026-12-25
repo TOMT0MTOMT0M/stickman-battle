@@ -130,7 +130,7 @@ Vocabulaire. Un **écran** est une scène d'interface placée dans la pile. La *
     - **Replay** : celui du match fini est complet, le même chez tous, et ne contient aucun vote.
     - Les règles (vote, accord, graine) sont dans le pont ; Godot affiche un état et transmet un choix. Mécanisme : ADR 0011, « Revanche en ligne ».
     - Tests : deux hôtes au Sabre, 3 et 8 au Last Stand, cartes de partie comprises, avec retard, gigue et pertes ; accord puis second match synchronisé sur une autre graine commune ; trois revanches de suite ; votes simultanés ; refus ; coupure pendant le vote ; derniers paquets perdus ; martèlement. Par Steam entre deux PC : à la main.
-32. Relance dans le même processus : après un retour au menu, un autre mode se lance (local, puis UDP). Après **une panique** : l'écran d'erreur existant reste, le menu de partie ne propose aucune nouvelle partie (ADR 0002). Quitter une partie Steam puis en relancer une dans le même processus (un seul client Steam par processus, ADR 0012) : non démontré, à la main (T9).
+32. Relance dans le même processus : après un retour au menu, un autre mode se lance (local, puis UDP). Après **une panique** : l'écran d'erreur existant reste, le menu de partie ne propose aucune nouvelle partie (ADR 0002). Exception (P) : après une panique pendant la synchronisation d'une partie lancée par le menu, la carte « Retour au menu » reste proposée (spec 003, critère 59). Sur cet écran d'erreur ou de refus, la carte est au centre et porte le titre, le message et le bouton. Quitter une partie Steam puis en relancer une dans le même processus (un seul client Steam par processus, ADR 0012) : non démontré, à la main (T9).
 
 **Tests, captures, non-régression**
 
