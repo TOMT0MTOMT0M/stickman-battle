@@ -8,10 +8,12 @@
 //!   boucle locale et ses tests.
 //! - `steam` : le relais Steam (ADR 0012). Sa partie Steam n'existe qu'avec la feature `steam`.
 //! - `wire` : format, limites, compteurs et filtrage par pair, communs à l'UDP et à Steam.
+//! - `ggrs_wire` : décodeur borné des messages d'entrées de GGRS venus du réseau (spec 013).
 //! - `card` : ce que les machines d'un groupe comparent pendant la poignée de main.
 //! - `pairing` : la mise en relation sans lobby à N joueurs (`RoomPairing`), sans Steam.
 
 pub mod card;
+pub mod ggrs_wire;
 pub mod memory;
 pub mod mesh;
 pub mod pairing;

@@ -52,10 +52,9 @@ func _ready() -> void:
 	$List.add_child(reset)
 	rows[&"reset"] = reset
 	super()
-	_veil_over_game()
-	var veil := get_node_or_null(^"Veil") as ColorRect
-	if veil != null:
-		veil.color = MenuTheme.VEIL_DENSE
+	# Full: the list is too dense to be read over the platforms. The in-game menu and the other
+	# pages keep showing the game.
+	_veil_over_game(MenuTheme.BACKGROUND)
 	_capture = KeyCapture.new()
 	_capture.name = "KeyCapture"
 	# The last child of the menu root: it sees every event first (see key_capture.gd).
@@ -199,14 +198,14 @@ func _start_capture(id: StringName) -> void:
 	capturing = id
 	var shown := device()
 	_capture.start(shown, id)
-	var escape := NomTouche.name_of(Touches.DEFAULTS["keyboard"][&"pause"], _playstation())
-	var start := _name(Touches.DEFAULTS["gamepad"][&"pause"])
+	# Only the key of the device the page shows (both still work): never the two on one screen.
+	var origin := _name(Touches.DEFAULTS[shown][&"pause"])
 	var line := tr(&"CTL_WAIT")
 	if id == &"pause":
-		line = tr(&"CTL_WAIT_PAUSE")
+		line = tr(&"CTL_WAIT_PAUSE_GAMEPAD") if shown == Touches.GAMEPAD else tr(&"CTL_WAIT_PAUSE")
 	elif shown == Touches.GAMEPAD:
 		line = tr(&"CTL_WAIT_GAMEPAD")
-	_show_message(line % [_label(id), escape, start])
+	_show_message(line % [_label(id), origin])
 	refresh()
 	_refresh_help()
 

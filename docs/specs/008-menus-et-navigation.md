@@ -250,7 +250,7 @@ Les réponses de Hugo du 20/12 lèvent les dépendances H1 à H19 du tableau ci-
 | 14 | ADR « réglages et remappage des touches » : stockage, lecture par le pont, conflits de touches. **Écrit le 21/12 : ADR 0020, statut « Accepté » pour les touches (points 1 à 7 et zone morte), points 9 et 10 en attente** ; suite découpée dans « Suite des options » | `architecte` | H15, H16, H17 | 1/2 j | relu par Tom et Hugo |
 | 15 | Écran titre | `godot-dev` | 2 à 4, H1, H2, nom et logo | 1/2 j | critère 37 ; captures relues par Hugo |
 | 16 | Menu principal | `godot-dev` | 2 à 4, H1, H18 | 1/2 j | critère 38 ; captures |
-| 17 | Langue et drapeau | `godot-dev` | 4, H8, T6 | 1/2 j | critère 39 |
+| 17 | Langue et drapeau | `godot-dev` | 4, H8, T6 | 1/2 j | critère 39. **Fait le 25/12 (PR 156), sauf la détection de la langue** : trois catalogues, drapeau sélectionnable au menu principal, changement tout de suite, choix enregistré. Textes anglais et espagnols PROVISOIRES (Hugo valide, relecture humaine avant le Playtest). Reste : la langue au premier lancement |
 | 18 | Options, première tranche (son, image, VSync, limiteur) | `godot-dev` | 14, H15 | 1/2 j | critère 40 ; à découper ensuite. **Première tranche faite le 21/12 (Son et Image, sans ADR 14 : réglages en `ConfigFile`, voir `docs/decisions-jour.md`)** ; reste touches, sensibilité, zone morte, daltonisme, lisibilité, sons d'alerte |
 | 19 | Menu de partie réel | `godot-dev` | 8, H5, H7 | 1/2 j | critère 46. **Fait le 21/12, sauf « Demander une pause »** : le vote en party privée dépend des lobbies (tâche 13), à faire avec eux ; règle du pont, 60 s au plus (3 600 pas). Le forfait immédiat et le bot au départ volontaire (réponse 59) sont côté réseau et ne sont pas faits : aujourd'hui les autres voient une déconnexion |
 | 20 | Sons, musique, transitions. **Transitions : tâche 38.** Sons de menu et musique : codés le 21/12 (spec 012) ; ce qui reste est suivi dans la spec 012 | `godot-dev` | H11, H12 | à découper | critère 45 |
@@ -274,7 +274,7 @@ Rien ne part avant que Tom ait validé l'ADR 0020 et que `feat/008-options-son-i
 | 29 | Zone morte et choix stick ou croix sur la page, à la manette seulement | `godot-dev` | `controls_screen.*`, `reglages.gd`, catalogues `.po` | 26, 28 | 1/4 j | 10 à 60 % par 5 ; effet immédiat en jeu, aucun dans les menus |
 | 30 | Passage complet des touches | `test-runner` | aucun | 26, 28, 29 | 1/2 j | tests, clippy, garde-fous, smoke ; sommes figées et replay de référence inchangés ; à la main : tout remapper, relancer le jeu, jouer un Sabre |
 
-**État des touches au 21/12** (tâches 23, 24, 27 à 29 et 26 codées ; tâche 25 **incomplète** : le catalogue est en français seul, l'anglais et l'espagnol viendront avec les traductions de tous les menus).
+**État des touches au 21/12** (tâches 23, 24, 27 à 29 et 26 codées ; tâche 25 complétée le 25/12 : noms des touches en anglais et en espagnol, PR 156 ; à la main, AZERTY et QWERTY restent à essayer).
 
 - **Tâche 30, fait** : tests, et en vraie fenêtre avec un dossier de données à part, événements simulés : tout remapper au clavier depuis la page, quitter, relancer (tout est gardé), réinitialiser, relancer (défauts).
 - **Tâche 30, reste** : jouer un Sabre et un Last Stand local avec les nouvelles touches ; à la main au vrai clavier, AZERTY et QWERTY ; avec une vraie manette Xbox et PlayStation (boutons, gâchettes, zone morte, stick ou croix, débranchement, noms affichés).
@@ -400,7 +400,7 @@ Restent ouverts après la 2e série (aucun ne bloque la piste technique) :
 - **Lisibilité** : valeurs de l'épaisseur des traits (au-delà de 6 px) et de la teinte du fond clair ; le fond clair doit rester compatible avec « sol blanc cassé » du guide (une couleur = un sens).
 - **Sensibilité** : le détail du convertisseur (le jeu de départ, CS ou Valorant, est choisi par le joueur ? facteur exact) ; le GDD ne donne pas de plage.
 - **Revanche à plusieurs** : « majorité » = plus de la moitié des joueurs présents ? Que devient la revanche si un joueur est déjà parti ? Combien de temps pour répondre ?
-- **Langue** : un build sans Steam (tests, CI) prend-il aussi l'anglais ? (P : oui.)
+- **Langue au premier lancement** : (P, tranché par le producteur le 25/12) choix du joueur, puis langue de Steam si elle est connue, puis langue du système, l'anglais si elle n'est ni fr, ni en, ni es. Le jeu n'ouvre jamais Steam pour la lire. Alternative : français au premier lancement. Pas encore codé : lot de branchement de `dir-ecran`, après les PR 156 et 159
 
 ## Questions pour Tom
 

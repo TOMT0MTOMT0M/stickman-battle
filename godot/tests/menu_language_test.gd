@@ -739,8 +739,10 @@ func _messages_fit(menu: Node, id: StringName, code: String, label: String) -> v
 				&"CTL_ACTION", &"CTL_DASH", &"CTL_PARRY", &"CTL_PAUSE"])
 		var key_name: String = longest.call([&"BIND_BACKSPACE", &"BIND_LEFT", &"BIND_CLICK_LEFT", &"BIND_CLICK_RIGHT",
 				&"BIND_MENU_KEY", &"BIND_PAD_TOUCHPAD"])
-		for key in [&"CTL_WAIT", &"CTL_WAIT_GAMEPAD", &"CTL_WAIT_PAUSE"]:
-			lines.append(_text(key, code) % [action, _text(&"BIND_ESCAPE", code), _text(&"BIND_PS_OPTIONS", code)])
+		for key in [&"CTL_WAIT", &"CTL_WAIT_PAUSE"]:
+			lines.append(_text(key, code) % [action, _text(&"BIND_ESCAPE", code)])
+		for key in [&"CTL_WAIT_GAMEPAD", &"CTL_WAIT_PAUSE_GAMEPAD"]:
+			lines.append(_text(key, code) % [action, _text(&"BIND_PS_OPTIONS", code)])
 		lines.append(_text(&"CTL_SWAPPED", code) % [action, key_name, action, key_name])
 		lines.append(_text(&"CTL_HELD", code) % [action, key_name, action, key_name])
 		for key in [&"CTL_REFUSED_RESERVED", &"CTL_REFUSED_RESTART"]:

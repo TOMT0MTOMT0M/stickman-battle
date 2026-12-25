@@ -7,6 +7,7 @@ pub(crate) mod text;
 pub use text::Side;
 
 use crate::arena::Arena;
+use crate::checksum::Checksum;
 use crate::geom::{Rect, Vec2};
 
 // `COURSE_<id>`, one per file of the list of `build.rs`, and `COURSE_FILES` for the tests.
@@ -61,6 +62,10 @@ impl CourseId {
             255 => Some(CourseId::Test),
             _ => None,
         }
+    }
+
+    pub(crate) fn write_to(&self, sum: &mut Checksum) {
+        sum.write_u8(*self as u8);
     }
 }
 

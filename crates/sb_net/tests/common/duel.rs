@@ -175,6 +175,9 @@ impl<G: MiniGame> Logged<G> {
     }
 }
 
+// Every method of the contract is forwarded: a forgotten one with a default value would answer
+// that default without an error.
+#[deny(clippy::missing_trait_methods)]
 impl<G: MiniGame + 'static> MiniGame for Logged<G> {
     fn advance(&mut self, inputs: &[StepInput]) {
         self.game.advance(inputs);
@@ -210,6 +213,14 @@ impl<G: MiniGame + 'static> MiniGame for Logged<G> {
 
     fn ranking(&self) -> Vec<u8> {
         self.game.ranking()
+    }
+
+    fn bot_input(&self, slot: usize) -> StepInput {
+        self.game.bot_input(slot)
+    }
+
+    fn is_active(&self, slot: usize) -> bool {
+        self.game.is_active(slot)
     }
 }
 

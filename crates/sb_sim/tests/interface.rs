@@ -2,7 +2,7 @@
 
 use sb_sim::{
     ArenaId, BODY_HEIGHT, BODY_WIDTH, Button, DASH_COOLDOWN_STEPS, Direction, Facing, Horizontal,
-    MAX_PLAYERS, MiniGame, PlayerView, Pose, Rect, SLIDE_HEIGHT, Sandbox, StepInput,
+    MAX_PLAYERS, MiniGame, PlayerView, Pose, Rect, SLIDE_HEIGHT, Sabre, Sandbox, StepInput,
     UNITS_PER_PIXEL, Vec2, Vertical,
 };
 
@@ -567,4 +567,27 @@ fn arenas_have_their_dimensions() {
         assert!(std::ptr::eq(g.arena(), arena));
     }
     assert_eq!(ArenaId::TestTrack.data().spawn.x, px(200));
+}
+
+// Spec 013, tâche 2 : le bac à sable et le Sabre gardent les valeurs par défaut du contrat,
+// entrée vide et toujours actif, sans vérifier l'emplacement.
+#[test]
+fn the_sandbox_and_the_sabre_keep_the_default_bot_and_activity() {
+    fn check(mut game: impl MiniGame, players: usize) {
+        let run = StepInput {
+            jump: PRESS,
+            action: PRESS,
+            ..StepInput::default()
+        };
+        for step in 0..=120 {
+            assert_eq!(game.step(), step);
+            for slot in [0, players - 1, players, usize::MAX] {
+                assert_eq!(game.bot_input(slot), StepInput::default(), "slot {slot}");
+                assert!(game.is_active(slot), "slot {slot}");
+            }
+            game.advance(&vec![run; players]);
+        }
+    }
+    check(game(MAX_PLAYERS), MAX_PLAYERS);
+    check(Sabre::new(2, 7), 2);
 }

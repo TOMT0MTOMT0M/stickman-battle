@@ -4,6 +4,22 @@
 cd "$(dirname "$0")/../.." || exit 1
 : "${GODOT4_BIN:?GODOT4_BIN is not set}"
 
+# `user://` est commun à tous les arbres git : deux lancements en même temps se marchent dessus
+# (playback_test, 25 décembre 2026). Chaque lancement a donc son dossier, vide au départ et supprimé
+# à la fin, comme sur un runner neuf. GODOT_SMOKE_DATA_DIR en impose un, qui est alors gardé.
+if [ -n "${GODOT_SMOKE_DATA_DIR:-}" ]; then
+  data_dir=$GODOT_SMOKE_DATA_DIR
+  mkdir -p "$data_dir" || exit 1
+else
+  data_dir=$(mktemp -d) || exit 1
+  trap 'rm -rf "$data_dir"' EXIT
+fi
+data_dir=$(cd "$data_dir" && pwd) || exit 1
+# Godot est un programme Windows : il lui faut un chemin avec une lettre de lecteur.
+if command -v cygpath > /dev/null; then data_dir=$(cygpath -m "$data_dir") || exit 1; fi
+# Windows lit APPDATA, Linux XDG_DATA_HOME.
+export APPDATA=$data_dir XDG_DATA_HOME=$data_dir
+
 # Godot ne découvre les extensions qu'à l'import.
 import_project() { "$GODOT4_BIN" --headless --path godot --import; }
 
@@ -102,7 +118,7 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/room_udp_8_test.gd |
 # contient ERROR ni WARNING : `menu_text_test.gd` imprime les clés provisoires, et `run` les lirait
 # comme une erreur. Les tests qui jouent l'UDP (groupe de 3 hôtes) sont sous `timeout` comme le duel. Le test du retour au menu provoque une
 # panique exprès : il passe par le même contrôle que panic_test.gd.
-for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test; do
+for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test; do
   run --script "res://tests/$test.gd" || exit 1
 done
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_launch_test.gd || {

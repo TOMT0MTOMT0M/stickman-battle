@@ -9,11 +9,12 @@
 //! - `session` : `Session`, le jeu sous une session P2P de GGRS de 1 à 8 joueurs, sans type de
 //!   GGRS dans son API ; `DuelSession` en est l'alias pour le duel (ADR 0014). Ses lectures par
 //!   pair (`SyncProgress`, `PeerView`) et ses compteurs (`counters` : `SessionCounters` et
-//!   leur relevé en texte).
+//!   leur relevé en texte), et le filtre des mesures fausses d'un pair (`filter`, spec 014).
 //! - `transport` : les `NonBlockingSocket<PeerId>` donnés à une session (en mémoire, en UDP
 //!   et, avec la feature `steam`, par le relais Steam).
 
 mod counters;
+mod filter;
 mod input;
 mod rollback;
 mod session;

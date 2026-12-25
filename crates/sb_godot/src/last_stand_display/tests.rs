@@ -219,3 +219,96 @@ fn a_parried_attacker_is_not_heard_as_hit() {
     cs[0].hit_by = 0b110;
     assert!(!knocked_by_parry(&cs, 0), "parried by J2, hit by J3");
 }
+
+/// The slots that flash at each step of a scripted round, as (step, slots).
+fn flashes(s: &crate::last_stand_script::Script) -> Vec<(u32, Vec<usize>)> {
+    s.frames
+        .iter()
+        .filter_map(|f| {
+            let contenders: Vec<_> = f.players.iter().map(|p| p.1).collect();
+            let lit: Vec<usize> = (0..contenders.len())
+                .filter(|&slot| hit_flash(&contenders, slot, f.step))
+                .collect();
+            (!lit.is_empty()).then_some((f.step, lit))
+        })
+        .collect()
+}
+
+/// Each attacker walks to its target, then they all strike at the same step. `pairs` are ranks
+/// from left to right at the start; the slots in that order are returned too.
+fn strikes(
+    players: usize,
+    pairs: &[(usize, usize)],
+) -> (crate::last_stand_script::Script, Vec<usize>) {
+    use crate::last_stand_script::{PRESS, Script, input};
+    let mut s = Script::new(players, 1);
+    let order = s.left_to_right();
+    for &(a, b) in pairs {
+        s.walk_to(order[a], s.x(order[b]) - 55.0);
+    }
+    s.wait(30);
+    let press: Vec<_> = pairs
+        .iter()
+        .map(|&(a, _)| {
+            let mut i = input(0, 0);
+            i.action = PRESS;
+            (order[a], i)
+        })
+        .collect();
+    s.step(&press);
+    s.wait(30);
+    (s, order)
+}
+
+#[test]
+fn a_hit_player_flashes_for_the_step_of_the_hit_only() {
+    let (s, order) = strikes(2, &[(0, 1)]);
+    let target = order[1];
+    let lit = flashes(&s);
+    assert_eq!(lit.len(), 1, "{lit:?}");
+    assert_eq!(lit[0].1, [target]);
+    let hit = s.frames.iter().find(|f| f.step == lit[0].0).expect("frame");
+    assert_eq!(hit.players[target].1.hit_at, hit.step);
+}
+
+#[test]
+fn several_players_hit_at_the_same_step_all_flash() {
+    let (s, order) = strikes(8, &[(1, 2), (5, 6)]);
+    let lit = flashes(&s);
+    assert_eq!(lit.len(), 1, "{lit:?}");
+    let mut slots = [order[2], order[6]];
+    slots.sort_unstable();
+    assert_eq!(lit[0].1, slots);
+}
+
+#[test]
+fn a_parried_strike_flashes_nobody() {
+    // The melee opens with a parried strike: the attacker is sent back (`hit_at`), no flash.
+    let s = crate::last_stand_script::melee();
+    let parry = s
+        .frames
+        .iter()
+        .find(|f| f.players.iter().any(|p| p.1.parried_at == f.step))
+        .expect("the parry");
+    assert!(parry.players.iter().any(|p| p.1.hit_at == parry.step));
+    let lit = flashes(&s);
+    assert!(lit.iter().all(|f| f.0 != parry.step), "{lit:?}");
+    // The two strikes that touch after it flash.
+    assert_eq!(lit.len(), 2, "{lit:?}");
+}
+
+#[test]
+fn a_player_struck_and_parrying_back_in_the_same_step_flashes() {
+    let mut hit = contender(0, 0);
+    let mut parrier = contender(0, 0);
+    let striker = contender(0, 0);
+    hit.hit_at = 50;
+    hit.hit_by = 0b110;
+    parrier.parried_at = 50;
+    // Sent back by a parry and struck by a third player: that strike is a touch.
+    assert!(hit_flash(&[hit, parrier, striker], 0, 50));
+    assert!(!hit_flash(&[hit, parrier, striker], 0, 51));
+    hit.hit_by = 0b010;
+    assert!(!hit_flash(&[hit, parrier, striker], 0, 50));
+    assert!(!hit_flash(&[hit], 3, 50), "unknown slot");
+}
