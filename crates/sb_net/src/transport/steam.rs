@@ -4,7 +4,8 @@
 //!   `STEAM_APP_ID`), la mise en relation sans lobby (`SteamPairing` : emplacement d'après les
 //!   deux identifiants Steam, graine du match), le choix des demandes de session acceptées
 //!   (`accepts_session`, et `SessionGate` qui compte les refus) et la table des pairs d'un
-//!   socket (`socket_peers` : 1 à 7 pairs, jamais le joueur local). Le format, les limites, les
+//!   socket (`socket_peers` : 1 à 7 pairs, jamais le joueur local), la langue des menus d'après
+//!   le nom que donne Steam (`game_language`). Le format, les limites, les
 //!   compteurs et le filtrage par pair sont ceux du module `wire`, communs avec l'UDP.
 //! - **Avec Steam**, derrière la feature `steam` seulement (`SteamClient`, `SteamPeerSocket`,
 //!   `SteamError`) : l'initialisation de Steam et un `NonBlockingSocket<PeerId>` au-dessus de
@@ -38,6 +39,17 @@ pub use client::{SteamClient, SteamError, SteamPeerSocket, SteamStats};
 /// Steam application identifier: Valve's public test application (Spacewar), the only one used
 /// until the demo (ADR 0012, point 3).
 pub const STEAM_APP_ID: u32 = 480;
+
+/// The code of the game ("fr", "en" or "es") for a language name of the Steam API (spec 008,
+/// criterion 39): any other language reads as English, an empty name as no language at all.
+pub fn game_language(steam_name: &str) -> Option<&'static str> {
+    match steam_name {
+        "" => None,
+        "french" => Some("fr"),
+        "spanish" | "latam" => Some("es"),
+        _ => Some("en"),
+    }
+}
 
 /// A duel between the local player and one peer, both known by their 64-bit Steam identifier,
 /// as both machines compute it without exchanging anything (ADR 0012, point 4).
@@ -143,6 +155,31 @@ mod tests {
     // Identifiants de forme Steam (univers public, compte individuel), inventés pour le test.
     const LOW: PeerId = PeerId(0x0110_0001_0000_0001);
     const HIGH: PeerId = PeerId(0x0110_0001_0000_0002);
+
+    // Langue des menus (spec 008, critère 39) : les noms de l'API Steam vers les codes du jeu.
+    #[test]
+    fn steam_languages_read_as_game_codes() {
+        for (name, code) in [
+            ("french", "fr"),
+            ("english", "en"),
+            ("spanish", "es"),
+            ("latam", "es"),
+        ] {
+            assert_eq!(game_language(name), Some(code), "{name}");
+        }
+    }
+
+    #[test]
+    fn any_other_steam_language_reads_as_english() {
+        for name in ["german", "schinese", "brazilian", "koreana", "klingon"] {
+            assert_eq!(game_language(name), Some("en"), "{name}");
+        }
+    }
+
+    #[test]
+    fn no_steam_language_reads_as_none() {
+        assert_eq!(game_language(""), None);
+    }
 
     #[test]
     fn the_app_id_is_spacewar() {

@@ -7,6 +7,10 @@
 //! pas bougé et la partie locale continue. Steam n'est initialisé qu'une fois les arguments lus
 //! et l'hôte d'accord, donc jamais pour un identifiant illisible ou pendant un duel.
 //!
+//! La langue des menus (`steam_language`, spec 008, critère 39) initialise Steam elle aussi, dès
+//! le lancement, sans argument. `sb_net` garde alors ce client pour tout le processus : un duel ou
+//! un groupe lancé ensuite le reprend. Un refus d'arguments ne touche toujours pas à Steam.
+//!
 //! `--duel=steam` sans `--peer` n'ouvre pas de duel : il initialise Steam pour afficher
 //! l'identifiant du joueur local, celui qu'il donne à l'autre joueur (critère 55).
 //!
@@ -122,8 +126,7 @@ pub fn launch_steam<S: SteamSide>(
 }
 
 /// Tout le lancement, Steam fourni par `init`, appelé seulement si les arguments sont lus et
-/// que l'hôte accepte un duel. En cas de refus, l'hôte n'a pas bougé ; le client Steam éventuel
-/// est relâché (Steam s'arrête avec lui s'il n'a pas donné de socket).
+/// que l'hôte accepte un duel. En cas de refus, l'hôte n'a pas bougé.
 pub fn start_with<S: SteamSide>(
     host: &mut Host,
     request: SteamRequest,
@@ -178,6 +181,25 @@ pub fn start_steam(_host: &mut Host, _peer: &str) -> Result<SteamStarted, String
 /// Le binaire a-t-il été compilé avec la feature `steam` ?
 pub const fn steam_build() -> bool {
     cfg!(feature = "steam")
+}
+
+/// Langue du joueur d'après Steam ("fr", "en" ou "es"), "" si rien n'est détecté : Steam absent
+/// ou en erreur, sans message. Demandée une fois par processus, réponse gardée.
+#[cfg(feature = "steam")]
+pub fn steam_language() -> &'static str {
+    static LANGUAGE: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+    LANGUAGE.get_or_init(|| {
+        real::init()
+            .ok()
+            .and_then(|steam| steam.language())
+            .unwrap_or("")
+    })
+}
+
+/// Sans la feature `steam`, aucune langue n'est détectée.
+#[cfg(not(feature = "steam"))]
+pub fn steam_language() -> &'static str {
+    ""
 }
 
 /// Le vrai client Steam, seule partie du pont qui appelle Steam (par `sb_net`).
@@ -388,6 +410,14 @@ mod tests {
         }
         assert!(!host.is_online() && host.lp().is_some());
         assert_eq!(host.epoch(), epoch);
+    }
+
+    #[test]
+    fn without_the_feature_no_language_is_detected() {
+        if steam_build() {
+            return;
+        }
+        assert_eq!(steam_language(), "");
     }
 
     // Avec la feature : les refus d'avant Steam passent par le vrai lancement sans jamais

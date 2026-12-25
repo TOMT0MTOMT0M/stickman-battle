@@ -5,7 +5,13 @@
 //!   `steam_appid.txt`, puis la demande d'accès au relais (`init_relay_network_access`). Si
 //!   Steam n'est pas lancé, elle rend une `SteamError` lisible, sans panique. Une fois par
 //!   processus, tôt : `init_app` écrit les variables d'environnement `SteamAppId` et
-//!   `SteamGameId` du processus (`std::env::set_var`, dans `steamworks`).
+//!   `SteamGameId` du processus (`std::env::set_var`, dans `steamworks`). Le premier client
+//!   réussi est gardé jusqu'à la fin du processus (`KEPT`) et partagé par tous les appels
+//!   suivants : `steamworks` appelle `SteamAPI_Shutdown` quand un client est relâché en
+//!   entier, et un second `init_app` rendrait un client indépendant dont l'abandon couperait
+//!   Steam aux autres. Un échec n'est pas retenu : l'appel suivant réessaie.
+//! - **Langue** (`SteamClient::language`, spec 008, critère 39) : celle que Steam donne pour le
+//!   jeu, traduite par `game_language` (`steam.rs`).
 //! - **Transport** (`SteamPeerSocket`) : `ISteamNetworkingMessages`, envoi non fiable sans
 //!   attente (`UNRELIABLE_NO_NAGLE`) avec relance d'une session cassée
 //!   (`AUTO_RESTART_BROKEN_SESSION`), canal 0, de 1 à 7 pairs : un seul socket pour les N − 1
@@ -29,13 +35,16 @@
 //! faire tomber le jeu par le décodage des entrées de GGRS (ADR 0012, risque noté).
 
 use std::fmt;
+use std::sync::{Mutex, PoisonError};
 
 use ggrs::{Message, NonBlockingSocket};
 use steamworks::networking_messages::NetworkingMessages;
 use steamworks::networking_types::{NetworkingIdentity, SendFlags};
 use steamworks::{Client, SteamAPIInitError, SteamId};
 
-use super::{STEAM_APP_ID, SessionGate, SocketPeersError, room_peer_ids, socket_peers};
+use super::{
+    STEAM_APP_ID, SessionGate, SocketPeersError, game_language, room_peer_ids, socket_peers,
+};
 use crate::PeerId;
 use crate::transport::card::{FAREWELLS, MatchCard, MatchCheck};
 use crate::transport::pairing::RoomPairing;
@@ -48,6 +57,21 @@ const CHANNEL: u32 = 0;
 /// itself instead of failing every send (ADR 0012, point 2).
 const SEND_FLAGS: SendFlags =
     SendFlags::UNRELIABLE_NO_NAGLE.union(SendFlags::AUTO_RESTART_BROKEN_SESSION);
+
+/// The one Steam client of the process, once an initialization succeeded. Never released: Steam
+/// stays up until the process ends.
+static KEPT: Mutex<Option<Client>> = Mutex::new(None);
+
+/// A handle on the client of the process, initializing Steam if no call succeeded yet.
+fn kept_client() -> Result<Client, SteamError> {
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(client) = kept.as_ref() {
+        return Ok(client.clone());
+    }
+    let client = Client::init_app(STEAM_APP_ID)?;
+    *kept = Some(client.clone());
+    Ok(client)
+}
 
 /// Why Steam could not be used. `Display` is a sentence for the player.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,20 +127,27 @@ impl fmt::Display for SteamError {
 impl std::error::Error for SteamError {}
 
 /// Steam, initialized for the application `STEAM_APP_ID`, with the relay network requested.
-/// The only way to Steam in the repository (`CLAUDE.md`). Steam shuts down when it and every
-/// socket made from it are dropped.
+/// The only way to Steam in the repository (`CLAUDE.md`). Every `SteamClient` of a process is a
+/// handle on the same client, which stays up until the process ends (see the module).
 pub struct SteamClient {
     client: Client,
 }
 
 impl SteamClient {
     /// Initializes Steam for `STEAM_APP_ID` and asks for the relay network. Errors: Steam not
-    /// running, out of date, or refusing the initialization; never a panic. Once per process,
-    /// before other threads read the environment (see the module).
+    /// running, out of date, or refusing the initialization; never a panic. Steam is initialized
+    /// once per process, by the first successful call: make it early, before other threads read
+    /// the environment (see the module).
     pub fn init() -> Result<Self, SteamError> {
-        let client = Client::init_app(STEAM_APP_ID)?;
+        let client = kept_client()?;
         client.networking_utils().init_relay_network_access();
         Ok(SteamClient { client })
+    }
+
+    /// The language of the player according to Steam, as a code of the game (`game_language`):
+    /// the one chosen for the game, else the one of the Steam interface.
+    pub fn language(&self) -> Option<&'static str> {
+        game_language(&self.client.apps().current_game_language())
     }
 
     /// 64-bit Steam identifier of the player logged in: what the other player gives at launch.
