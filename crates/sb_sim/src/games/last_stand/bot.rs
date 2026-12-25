@@ -16,10 +16,17 @@
 //! répète pas, car l'état dit qu'il vient d'avoir lieu : il n'est pressé qu'en retombant, et un
 //! saut fait monter ; accroché, il fait lâcher le rebord.
 
-use super::{ContenderAction, LEDGE_ABOVE, LEDGE_REACH, LastStand, LedgeSide, PX, PlatformView};
+use super::{
+    ContenderAction, LEDGE_ABOVE, LEDGE_REACH, LastStand, LedgeSide, PARRY_MISSED_STEPS,
+    PARRY_STEPS, PX, PlatformView,
+};
+use crate::STEPS_PER_SECOND;
 use crate::geom::{Rect, Vec2};
 use crate::input::{Button, Direction, Horizontal, StepInput, Vertical};
-use crate::movement::{APEX_GRAVITY, APEX_STEPS, COYOTE_STEPS};
+use crate::math::approach;
+use crate::movement::{
+    AIR_ACCEL, APEX_GRAVITY, APEX_STEPS, COYOTE_STEPS, DOUBLE_JUMP_SPEED, GRAVITY, RUN_SPEED,
+};
 use crate::player::BODY_HEIGHT;
 
 /// Steps hanging before the climb, 12 (H, spec 013 choice 4, rule 2): grabbed at step 100, the
@@ -47,10 +54,6 @@ const DOUBLE_JUMP_DEPTH: i32 = BODY_HEIGHT - LEDGE_ABOVE;
 /// half-way in the 24 px of the ledge grab (`LEDGE_REACH`), never under the platform.
 const FLANK_GAP: i32 = LEDGE_REACH / 2;
 
-/// Units per second to units covered while the kit brakes in the air (135 px/s per step, spec 001
-/// criterion 2): 540 px/s stop in 18 px, a thirtieth. A slower body stops sooner than that.
-const BRAKING_RATIO: i32 = 30;
-
 /// The jump is held until this fall speed: the one at the end of the reduced gravity of the apex
 /// (spec 001 criterion 8), which needs the button held.
 const HOLD_UNTIL: i32 = APEX_GRAVITY * APEX_STEPS as i32;
@@ -70,7 +73,8 @@ struct Me {
     out: bool,
     /// Loss of control after a hit.
     knocked: bool,
-    action: ContenderAction,
+    /// The next step is one of a missed parry, whose input the game does not read.
+    missed_parry: bool,
     body: Rect,
     pos: Vec2,
     vel: Vec2,
@@ -88,6 +92,14 @@ impl Sight {
     /// The only place that reads the game. Panics if `slot` is not below the player count.
     fn of(game: &LastStand, slot: usize) -> Self {
         let c = &game.players[slot];
+        // Steps of the action, the next one included. The step after the window starts the missed
+        // parry; the step after the missed parry already moves.
+        let next_of_action = (game.step + 1).saturating_sub(c.action_since);
+        let missed_parry = match c.action {
+            ContenderAction::Parry => next_of_action >= PARRY_STEPS,
+            ContenderAction::ParryMissed => next_of_action < PARRY_MISSED_STEPS,
+            _ => false,
+        };
         let hanging_for = match c.ledge_since {
             0 => 0,
             since => game.step - since + 1,
@@ -96,7 +108,7 @@ impl Sight {
             me: Me {
                 out: c.eliminated_at != 0 || game.over_at != 0,
                 knocked: c.knocked_left > 0,
-                action: c.action,
+                missed_parry,
                 body: c.body.body_box(),
                 pos: c.body.pos,
                 vel: c.body.vel,
@@ -119,7 +131,7 @@ pub(super) fn input(game: &LastStand, slot: usize) -> StepInput {
 /// The rules of the choice 4, the first true one applies.
 fn decide(Sight { me, platform }: &Sight) -> StepInput {
     // Rule 1.
-    if me.out || me.knocked || me.action == ContenderAction::ParryMissed {
+    if me.out || me.knocked || me.missed_parry {
         return StepInput::default();
     }
     // Rule 2.
@@ -168,10 +180,10 @@ fn climb(side: LedgeSide) -> StepInput {
 /// Steering: towards the platform; but with the head under its underside, only up to its flank,
 /// and out of there when already under it, since a jump would only meet the underside.
 ///
-/// Jumping, only while falling and never where the head would meet the underside: at once just after walking off (or
-/// when the ground has just gone), which the coyote time makes a jump from the ground, the double
-/// jump kept; then the double jump, `DOUBLE_JUMP_DEPTH` under the top. Touching the flank
-/// recharges it, and the same press is then a wall jump.
+/// Jumping, only while falling and never where the head would meet the underside: at once just
+/// after walking off (or when the ground has just gone), which the coyote time makes a jump from
+/// the ground, the double jump kept; then the double jump, `DOUBLE_JUMP_DEPTH` under the top.
+/// Touching the flank recharges it, and the same press is then a wall jump.
 fn come_back(me: &Me, platform: &PlatformView) -> StepInput {
     let on_the_left = me.pos.x < platform.left + (platform.right - platform.left) / 2;
     // From the flank of its side to the body, negative under or above the platform; its speed
@@ -192,16 +204,20 @@ fn come_back(me: &Me, platform: &PlatformView) -> StepInput {
         )
     };
     // The gap left once it has braked.
-    let rest = gap - speed.max(0) / BRAKING_RATIO;
+    let rest = i64::from(gap) - braking_distance(speed.max(0));
     let head_under = me.body.min.y >= platform.bottom;
-    let horizontal = if !head_under || rest > FLANK_GAP {
+    let horizontal = if !head_under || rest > i64::from(FLANK_GAP) {
         towards
     } else if rest >= 0 {
         Horizontal::None
     } else {
         away
     };
-    let clear = if head_under { rest >= 0 } else { gap >= 0 };
+    let clear = if head_under {
+        rest >= 0 || jump_clears(gap, speed, me.body.min.y - platform.bottom)
+    } else {
+        gap >= 0
+    };
     let just_left = me
         .off_for
         .is_some_and(|steps| steps < u32::from(COYOTE_STEPS));
@@ -214,6 +230,27 @@ fn come_back(me: &Me, platform: &PlatformView) -> StepInput {
         },
         ..steer(horizontal)
     }
+}
+
+/// Units covered until a full stop, from `speed` units per second, braked by the kit in the air
+/// (`AIR_ACCEL` per step, spec 001 criterion 2): 18 px from 540 px/s, 112 from 1 350.
+fn braking_distance(speed: i32) -> i64 {
+    let speed = i64::from(speed);
+    speed * speed / (2 * i64::from(AIR_ACCEL) * i64::from(STEPS_PER_SECOND))
+}
+
+/// Too fast to stop before the flank: whether a double jump now still passes, steering away. True
+/// if the body is beside the platform, not under it, when the head, `depth` units under the
+/// underside, comes up to it, or at the top of the jump if it never does.
+fn jump_clears(mut gap: i32, mut speed: i32, mut depth: i32) -> bool {
+    let mut rise = DOUBLE_JUMP_SPEED;
+    while rise > 0 && depth >= 0 {
+        speed = approach(speed, -RUN_SPEED, AIR_ACCEL);
+        gap -= speed / STEPS_PER_SECOND;
+        depth -= rise / STEPS_PER_SECOND;
+        rise -= GRAVITY;
+    }
+    gap >= 0
 }
 
 fn steer(horizontal: Horizontal) -> StepInput {

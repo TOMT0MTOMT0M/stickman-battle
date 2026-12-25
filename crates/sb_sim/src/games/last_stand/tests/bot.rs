@@ -6,8 +6,9 @@
 //! jeu, posé 110 000 px au-dessus et 2 000 px à côté du cadre. Il y tombe pendant plus de 70 s
 //! (25 px par pas au plus) sans jamais approcher la plateforme.
 
-use super::strikes::{duel, play, strike, view};
+use super::strikes::{play, view};
 use super::*;
+use crate::movement::GRAVITY;
 
 const SIDES: [LedgeSide; 2] = [LedgeSide::Left, LedgeSide::Right];
 
@@ -160,26 +161,29 @@ fn nothing_during_the_loss_of_control() {
     assert_eq!(game.bot_input(0), go(R));
 }
 
+// Parade pressée au pas 100 (critère 15 de la spec 006) : ratée aux pas 107 à 124, dont les
+// entrées se lisent à la fin des pas 106 à 123 ; à la fin du pas 124, le bot joue déjà le pas 125,
+// que le jeu lit.
 #[test]
 fn nothing_during_a_missed_parry() {
     let mut game = near_the_edge();
+    game.step = 99;
     let parry = StepInput {
         parry: PRESS,
         ..idle()
     };
     play(&mut game, &[(0, parry)]);
-    let mut missed = 0;
-    for _ in 0..40 {
+    while game.step() < 130 {
+        let missed = (106..=123).contains(&game.step());
+        let expected = if missed { idle() } else { go(R) };
+        assert_eq!(game.bot_input(0), expected, "after step {}", game.step());
+        // The game says the same: the next step only reads the input out of the missed parry.
+        let (mut quiet, mut moving) = (game.clone(), game.clone());
+        play(&mut quiet, &[]);
+        play(&mut moving, &[(0, go(R))]);
+        assert_eq!(quiet == moving, missed, "after step {}", game.step());
         play(&mut game, &[]);
-        let expected = if view(&game, 0).action == ContenderAction::ParryMissed {
-            missed += 1;
-            idle()
-        } else {
-            go(R)
-        };
-        assert_eq!(game.bot_input(0), expected, "step {}", game.step());
     }
-    assert_eq!(missed, 18);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -293,8 +297,8 @@ fn a_bot_walked_off_jumps_then_double_jumps() {
     }
 }
 
-// Tête sous la plateforme : il s'arrête au flanc sans passer dessous ; déjà dessous, il en sort
-// sans sauter, puis double saute.
+// Tête sous la plateforme : il s'arrête au flanc sans passer dessous ; déjà dessous, il en sort, et
+// ne double saute que s'il est dehors avant que sa tête monte jusqu'à elle.
 #[test]
 fn the_bot_does_not_jump_under_the_platform() {
     for side in SIDES {
@@ -303,7 +307,9 @@ fn the_bot_does_not_jump_under_the_platform() {
         assert_eq!(at(13), jump_towards(side));
         assert_eq!(at(12), with_jump(N, PRESS));
         assert_eq!(at(0), with_jump(N, PRESS));
-        assert_eq!(at(-1), go(away));
+        // A pixel under it, the jump leaves before the head comes up to the underside.
+        assert_eq!(at(-1), with_jump(away, PRESS));
+        assert_eq!(at(-30), go(away));
         assert_eq!(at(-300), go(away));
         assert!(comes_back(
             thrown(100, side, px(-40), px(150), (0, 0)),
@@ -312,118 +318,234 @@ fn the_bot_does_not_jump_under_the_platform() {
     }
 }
 
-/// Speeds away from the platform and downwards, px/s: still, running off, a normal strike at its
-/// contact and after its 18 steps, a faster one, coming back already, thrown up, struck down.
-const THROWS: [(i32, i32); 9] = [
-    (0, 0),
-    (540, 0),
-    (900, -300),
-    (900, 660),
-    (1500, -1000),
-    (450, 660),
-    (-540, 0),
-    (0, -600),
-    (0, 1000),
-];
-
-/// Between the feet and the top of the platform, px.
-const HEIGHTS: core::ops::RangeInclusive<i32> = -300..=200;
-
-/// How much farther another timing of the first jump could come back from, px, at most.
-const TIMING_LOSS: i32 = 90;
-
-/// The farthest gap, in px and by 10, from which the bot comes back, every nearer one included,
-/// and the same on both sides. `None`: not even from the flank.
-fn farthest(step: u32, feet: i32, (out, vy): (i32, i32), used: bool) -> Option<i32> {
-    let mut far = None;
-    for gap in (0..=2_000).step_by(10) {
-        let back = SIDES.map(|side| {
-            let mut game = thrown(step, side, px(gap), px(feet), (px(out), px(vy)));
-            game.players[0].ledge_used = used;
-            comes_back(game, None)
-        });
-        assert_eq!(back[0], back[1], "the sides differ at {gap} px");
-        if !back[0] {
-            break;
+// Lancé vers la plateforme plus vite que la course, la tête déjà dessous : il freine à temps pour
+// ne pas passer dessous, ou, s'il est trop tard, saute assez tôt pour en ressortir avant de s'y
+// cogner la tête.
+#[test]
+fn thrown_fast_towards_the_platform_the_bot_brakes_before_going_under() {
+    for side in SIDES {
+        for (step, gap, feet, throw) in [
+            (4300, 120, 200, (-px(1350), px(510))),
+            (100, 20, 250, (-px(900), 0)),
+            (100, 0, 250, (-px(540), 0)),
+        ] {
+            let game = thrown(step, side, px(gap), px(feet), throw);
+            assert!(comes_back(game, None), "{side:?}, {throw:?}");
         }
-        far = Some(gap);
     }
-    far
 }
 
-// Critère 19 : projeté hors de la plateforme avec son double saut, il revient de toutes les
-// distances qu'un double saut permet de couvrir, à 90 px près : 90 px plus loin que sa limite,
-// aucun pas du double saut (les 70 premiers essayés, même déplacement) ne ramène. Balayage : 9
-// vitesses, 11 hauteurs, au début et sur la dernière plateforme, accroche permise ou déjà
-// utilisée, des deux côtés, par 10 px.
+/// How far from the edge the bot has to come back (spec 013, choice 4 and criterion 19): 300 px,
+/// the width of the last platform, with its feet level with the top. Read here from the flank to
+/// the nearest side of the body.
+const RETURN_PX: i32 = 300;
+
+/// Steps of the first and of the last platform, out of the sudden death.
+const PLATFORMS: [u32; 2] = [100, 3100];
+
+/// Speed away and downwards that a plain normal strike leaves when the control comes back: the
+/// horizontal one kept, 18 steps of gravity.
+fn plain_strike_speed() -> (i32, i32) {
+    let v = knockback(Strike::Normal, Facing::Right, 1000, 1000);
+    (v.x, v.y + GRAVITY * i32::from(KNOCKED_STEPS))
+}
+
+/// Slot 0 at the end of `step`, its control just back after a strike.
+fn just_back_in_control(
+    step: u32,
+    side: LedgeSide,
+    gap: i32,
+    feet: i32,
+    speed: (i32, i32),
+) -> LastStand {
+    let mut game = thrown(step, side, gap, feet, speed);
+    game.players[0].hit_at = step - u32::from(KNOCKED_STEPS);
+    game
+}
+
+// Critère 19, la borne de la spec : de 300 px du bord et de toute distance plus courte, par
+// 10 px, des deux côtés, sur la première et la dernière plateformes.
 #[test]
-fn thrown_off_the_platform_the_bot_comes_back_from_where_a_double_jump_can() {
-    for used in [false, true] {
-        for speed in THROWS {
-            let mut line = std::string::String::new();
-            for feet in HEIGHTS.step_by(50) {
-                let limit = farthest(100, feet, speed, used);
-                assert_eq!(
-                    limit,
-                    farthest(3100, feet, speed, used),
-                    "the last platform"
-                );
-                let first_out = limit.map_or(0, |gap| gap + TIMING_LOSS);
-                for jump in 1..=70 {
-                    let mut game = thrown(
-                        100,
-                        LedgeSide::Right,
-                        px(first_out),
-                        px(feet),
-                        (px(speed.0), px(speed.1)),
-                    );
-                    game.players[0].ledge_used = used;
+fn after_a_plain_strike_the_bot_comes_back_from_300_px() {
+    for step in PLATFORMS {
+        for side in SIDES {
+            for gap in (0..=RETURN_PX).step_by(10) {
+                let game = just_back_in_control(step, side, px(gap), 0, plain_strike_speed());
+                assert!(comes_back(game, None), "step {step}, {side:?}, {gap} px");
+            }
+        }
+    }
+}
+
+// La même borne pour les départs qui ne sont pas pires : pas plus vite vers l'extérieur ni vers le
+// bas, pas plus bas ; accroche permise ou déjà utilisée.
+#[test]
+fn from_an_easier_start_the_bot_comes_back_from_300_px_too() {
+    for speed in [
+        (0, 0),
+        (540, 0),
+        (900, -300),
+        (450, 660),
+        (-540, 0),
+        (0, -600),
+    ] {
+        let speed = (px(speed.0), px(speed.1));
+        for step in PLATFORMS {
+            for side in SIDES {
+                for feet in (-300..=0).step_by(50) {
+                    for gap in (0..=RETURN_PX).step_by(10) {
+                        for used in [false, true] {
+                            let mut game = thrown(step, side, px(gap), px(feet), speed);
+                            game.players[0].ledge_used = used;
+                            assert!(
+                                comes_back(game, None),
+                                "step {step}, {side:?}, {speed:?}, feet {feet}, {gap} px"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Témoin (critère 19) : le bot n'est pas parfait, et c'est voulu. Même vitesse, 332 px du bord,
+// pieds 20 px sous le dessus : un saut au 8e pas ramène, le sien non, et il tombe.
+#[test]
+fn farther_away_a_better_timed_jump_comes_back_and_the_bot_falls() {
+    for step in PLATFORMS {
+        for side in SIDES {
+            let start = || just_back_in_control(step, side, px(332), px(20), plain_strike_speed());
+            assert!(comes_back(start(), Some(8)), "step {step}, {side:?}");
+            assert!(!comes_back(start(), None), "step {step}, {side:?}");
+        }
+    }
+}
+
+/// The bot stands `inside` units from the flank of its side (its box, negative beyond it) and a
+/// normal strike of slot 1, Action held during `held` steps, throws it out. The game at the end of
+/// the step that gives the control back.
+fn struck_at_the_edge(step: u32, side: LedgeSide, inside: i32, held: u32) -> LastStand {
+    let mut game = steady(2, 23);
+    game.step = step;
+    let edge = beside(&game, side, -BODY_WIDTH - inside, 0);
+    game.place(0, edge);
+    let (behind, facing) = match side {
+        LedgeSide::Left => (px(60), Facing::Left),
+        _ => (-px(60), Facing::Right),
+    };
+    game.place(
+        1,
+        Vec2 {
+            x: edge.x + behind,
+            ..edge
+        },
+    );
+    game.players[1].body.facing = facing;
+    for n in 0..held {
+        // The target waits for the strike.
+        let action = if n == 0 { PRESS } else { HOLD };
+        play(&mut game, &[(1, StepInput { action, ..idle() })]);
+    }
+    while view(&game, 0).hit_at == 0 {
+        play(&mut game, &[]);
+    }
+    assert_eq!(view(&game, 1).held_steps, held);
+    while view(&game, 0).knocked_left > 0 {
+        assert_eq!(game.bot_input(0), idle());
+        play(&mut game, &[]);
+    }
+    game
+}
+
+// Critère 19, le vrai coup : un coup normal non chargé (Action tenue 6 pas au plus) reçu au bord,
+// hors mort subite, ne l'élimine pas, corps entier sur la plateforme ou presque dehors.
+#[test]
+fn a_plain_strike_at_the_edge_never_eliminates_the_bot() {
+    for step in PLATFORMS {
+        for side in SIDES {
+            for inside in [0, -BODY_WIDTH / 2, 1 - BODY_WIDTH] {
+                for held in 1..=PREPARATION_STEPS {
+                    let game = struck_at_the_edge(step, side, inside, held);
+                    let p = body(&game, 0);
+                    assert_eq!((p.vel.x.abs(), p.vel.y), plain_strike_speed());
                     assert!(
-                        !comes_back(game, Some(jump)),
-                        "speed {speed:?}, feet {feet}, {first_out} px away: a jump at step \
-                         {jump} comes back, the bot only from {limit:?} px"
+                        comes_back(game, None),
+                        "step {step}, {side:?}, {inside} units inside, held {held}"
                     );
                 }
-                line += &std::format!(" {feet}:{}", limit.unwrap_or(-1));
             }
-            std::println!("ledge used {used}, speed {speed:?}, farthest by height:{line}");
         }
     }
 }
 
-// Le vrai coup : le bot, au bord, frappé vers l'extérieur par un coup normal plus ou moins
-// chargé. Les 18 pas sans contrôle passent, puis il revient.
+// ---------------------------------------------------------------------------------------------
+// Un palier pendant que le bot se sauve.
+
+/// What a change takes off each side, px.
+fn shrink_px(change: u32) -> i32 {
+    (platform_at(change).min.x - platform_at(change - 1).min.x) / PX
+}
+
+// Un palier tombe à n'importe quel pas de son retour en l'air : le bord recule, il revient quand
+// même, tant que la distance au nouveau bord reste dans la borne de la spec.
 #[test]
-fn a_bot_struck_off_the_edge_comes_back() {
-    // Steps during which Action is held (criterion 13 of spec 006); 1 is not charged.
-    let result = |held: u32| {
-        let mut game = duel(2, 23);
-        let edge = beside(&game, LedgeSide::Right, -BODY_WIDTH, 0);
-        game.place(0, edge);
-        game.place(
-            1,
-            Vec2 {
-                x: edge.x - px(60),
-                ..edge
-            },
-        );
-        for n in 0..held.max(1) {
-            let mut input = strike(Vertical::None);
-            input.action.pressed = n == 0;
-            // The target waits for the strike.
-            play(&mut game, &[(1, input)]);
+fn a_shrink_during_the_flight_back_does_not_lose_the_bot() {
+    let mut flying = 0;
+    for change in CHANGE_STEPS {
+        let farthest = RETURN_PX - shrink_px(change);
+        for side in SIDES {
+            for before in 1..=60 {
+                for gap in (0..=farthest).step_by(10) {
+                    let speed = plain_strike_speed();
+                    let game = just_back_in_control(change - before, side, px(gap), 0, speed);
+                    let mut watched = game.clone();
+                    while watched.step() < change && !body(&watched, 0).on_ground {
+                        play_bot(&mut watched);
+                    }
+                    flying += u32::from(watched.step() == change);
+                    assert!(
+                        comes_back(game, None),
+                        "{before} steps before {change}, {side:?}, {gap} px"
+                    );
+                }
+            }
         }
-        while view(&game, 0).hit_at == 0 {
-            play(&mut game, &[]);
+    }
+    std::println!("{flying} returns with a shrink in flight");
+    assert!(flying > 0);
+}
+
+// Un palier tombe sous le bot encore sur la bande annoncée : repris de 1 à 60 pas avant, partout
+// sur la bande, immobile ou courant vers le bord, il survit.
+#[test]
+fn a_shrink_under_the_bot_on_the_announced_band_does_not_lose_it() {
+    let mut dropped = 0;
+    for change in CHANGE_STEPS {
+        for side in SIDES {
+            for before in 1..=ANNOUNCE_STEPS {
+                for inside in (1..=shrink_px(change)).step_by(8) {
+                    for out in [0, 540] {
+                        let throw = (px(out), 0);
+                        let gap = -px(inside);
+                        let mut game = thrown(change - before, side, gap, 0, throw);
+                        assert!(body(&game, 0).on_ground);
+                        while game.step() < change {
+                            play_bot(&mut game);
+                        }
+                        let p = body(&game, 0);
+                        dropped += u32::from(!p.on_ground);
+                        assert!(
+                            p.on_ground || comes_back(game.clone(), None),
+                            "{before} steps before {change}, {side:?}, {inside} px, {out} px/s"
+                        );
+                    }
+                }
+            }
         }
-        assert!(body(&game, 0).vel.x >= px(900));
-        comes_back(game, None)
-    };
-    let back: Vec<bool> = (1..=36).map(result).collect();
-    let held = back.iter().take_while(|&&b| b).count();
-    std::println!("back from a strike held up to {held} steps");
-    assert!(back[..held].iter().all(|&b| b));
-    assert!(held >= 6, "not even from a plain strike");
+    }
+    std::println!("{dropped} bots dropped by a shrink");
+    assert!(dropped > 0);
 }
 
 // ---------------------------------------------------------------------------------------------
