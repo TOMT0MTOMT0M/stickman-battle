@@ -101,9 +101,11 @@ Mesuré dans la simulation, sur un sol plat, du saut jusqu'au retour au sol. « 
 6. Les points de passage : 4, 4 et 5, sur les parties communes.
 7. Sortir par le haut ne tue qu'à 600 px au-dessus de l'image. Un mur ferme le bord gauche, derrière le départ.
 8. Les temps de médaille : **aucun n'est fixé**. Le temps du créateur viendra d'une vraie course de Hugo ou de Tom (réponse 42).
+9. Tant que ces parcours sont provisoires, les retoucher ne monte pas `SIM_VERSION` (P, tranché par le producteur le 26/12/2026). D'accord ?
 
 ## Pour changer un parcours
 
 - Modifier `courses/N.txt`, puis ses deux routes dans `crates/sb_sim/tests/parkour/routes/` (`N-safe.txt`, `N-fast.txt`), et recopier la nouvelle empreinte dans `FROZEN_COURSE_PRINTS`.
 - `cargo test -p sb_sim --test parkour_routes -- --nocapture` rejoue les six routes et affiche leurs temps. Aucun temps ni aucun replay n'est figé : cela attend les parcours définitifs (tâche 14).
-- **Attention** : ajouter ces parcours ne change pas `SIM_VERSION` (ADR 0022, point 4). Les modifier ensuite, si : tous les replays enregistrés sont alors périmés. Ce point est à trancher avant la première retouche, puisqu'elle est attendue.
+- **`SIM_VERSION` ne monte pas**, ni pour l'ajout de ces parcours, ni pour une retouche tant qu'ils sont provisoires (ADR 0022, point 4, exception (P)). Un replay fait sur l'ancien tracé est refusé, avec un message ; ceux des autres parcours et des autres jeux restent lisibles.
+- Cette exception s'arrête dès que les parcours de Hugo arrivent, ou dès qu'un classement en ligne existe : toute retouche monte alors `SIM_VERSION`, comme pour le parcours de test.

@@ -130,6 +130,10 @@ Hors de l'analyseur, dans le script de build, sans numéro de ligne : fichier il
 - **Où elle va** : le script de build l'écrit dans `Course::print`. Les options du replay du jeu 3 font 9 octets : le numéro du parcours (`u8`), puis l'empreinte (`u64`). À la lecture, un parcours inconnu ou une empreinte différente de celle du binaire est un refus avant tout pas, avec les deux empreintes dans le texte (critère 28). La version du format de l'ADR 0008 reste 1. Les records locaux et le classement prennent la clé (`SIM_VERSION`, numéro, empreinte) (T7).
 - **`SIM_VERSION` monte** quand l'empreinte d'un parcours du dépôt change, quand la conversion ou le calcul de l'empreinte change, et quand une règle de contact change (T5 : le parcours est couvert par la version). Un test fige l'empreinte de chaque parcours (`FROZEN_COURSE_PRINTS`) ; son message d'échec dit de monter la version et de suivre la procédure. Comme aujourd'hui, c'est la relecture qui voit la montée.
 - **`SIM_VERSION` ne monte pas** pour ce qui est sans effet sur l'empreinte, pour un réglage de médaille (point 6), ni pour un parcours ajouté : aucun replay existant n'est touché.
+- **Exception pour les parcours provisoires** (tranchée par le producteur le 26/12/2026, (P) à confirmer par Hugo) : tant que les parcours 1, 2 et 3 sont provisoires (`docs/specs/007-parcours-provisoires.md`), les retoucher ne monte pas `SIM_VERSION`. Seule leur ligne de `FROZEN_COURSE_PRINTS` change.
+  - Pourquoi c'est sûr : l'empreinte refuse déjà un replay fait sur un ancien tracé, avant tout pas (`GameSetup::decode` rend `ReplayError::CoursePrint`). Les replays des autres jeux et des autres parcours restent lisibles.
+  - Fin de l'exception : dès que les parcours de Hugo arrivent, ou dès qu'un classement en ligne existe. La règle normale reprend alors.
+  - Pas concernés : le parcours de test (`id 255`), la conversion, le calcul de l'empreinte et les règles de contact. Ils montent toujours la version.
 
 ### 5. Les piques
 
@@ -159,7 +163,7 @@ Hors de l'analyseur, dans le script de build, sans numéro de ligne : fichier il
 ## Conséquences
 
 - Facile : Hugo et Tom relisent un parcours dans un diff ; un fichier faux ne compile pas ; `Arena`, le kit et le dessin des blocs servent tels quels.
-- Difficile : il faut recompiler pour essayer un changement (accepté, T5). `sb_sim` gagne un script de build. Chaque retouche de géométrie monte `SIM_VERSION` : elle remet à zéro les records des 3 parcours et périme les replays de tous les jeux.
+- Difficile : il faut recompiler pour essayer un changement (accepté, T5). `sb_sim` gagne un script de build. Chaque retouche de géométrie monte `SIM_VERSION` (sauf l'exception du point 4 pour les parcours provisoires) : elle remet à zéro les records des 3 parcours et périme les replays de tous les jeux.
 - Les tâches 9 à 12 travaillent sur le parcours de test (`id 255`), marqué comme tel, jamais proposé au joueur.
 - **Ce dont l'ADR 0023 dépendra** : état réduit à `CourseId` et création du jeu ; moment du contrôle des piques et des limites dans le pas ; définition d'une traversée de `finish` et de `gate` (quel point du corps, formule du temps, ordre des points de passage) ; regard au départ ; noms des erreurs de replay pour les 9 octets d'options ; ajout de `FROZEN_COURSE_PRINTS` et des replays figés des parcours à la procédure de `SIM_VERSION` ; lecture de `Course` par Godot, une fois au lancement ; nom du module.
 

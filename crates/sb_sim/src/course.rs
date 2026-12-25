@@ -201,7 +201,9 @@ mod tests {
             prints, FROZEN_COURSE_PRINTS,
             "the print of a course changed: bump SIM_VERSION, follow its procedure \
              (crates/sb_sim/src/lib.rs), then copy the new print in FROZEN_COURSE_PRINTS. \
-             A course only added needs its line here, and no bump (ADR 0022, point 4)"
+             No bump, only the line here, for a course only added, and for a change of courses 1 \
+             to 3 as long as they are provisional: not once the courses of Hugo are in, nor once \
+             an online leaderboard exists (ADR 0022, point 4)"
         );
     }
 }
