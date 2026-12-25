@@ -809,7 +809,7 @@ Valeurs dans `godot/menus/menu_transitions.gd`, à confirmer par Hugo :
 
 ## 25 décembre 2026 : ADR 0022, parcours en fichiers texte, choix provisoires
 
-ADR 0022 au statut Proposé (spec 007, tâche 8). Rien n'est codé. Les choix (P) sont pris en provisoire et Hugo peut les corriger à son retour ; les valeurs (H) sont techniques, réversibles, et Tom peut les changer.
+ADR 0022 (spec 007, tâche 8), accepté par le producteur à la place de Tom le 25/12/2026. Rien n'est codé à cette date. Les choix (P) sont pris en provisoire et Hugo peut les corriger à son retour ; les valeurs (H) sont techniques, réversibles, et Tom peut les changer.
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
@@ -826,9 +826,31 @@ ADR 0022 au statut Proposé (spec 007, tâche 8). Rien n'est codé. Les choix (P
 | (H) Ordre des blocs | Triés par l'analyseur : l'ordre des lignes est sans effet sur l'empreinte | Ordre du fichier gardé dans l'empreinte, par prudence |
 | (H) Parcours de test | `id 255`, seul parcours de la liste au début, jamais proposé au joueur | Attendre les parcours de Hugo |
 
-Rien n'est pris pour ces trois questions, qui restent à Hugo (ADR 0022, « Questions ») : ce qu'on ajuste après les tests (chaque médaille, les pourcentages ou le seul temps du créateur) ; ce qu'on montre après un réglage tant que le créateur n'a pas recouru ; si la durée visée (20, 30, 45 s) est celle de la route sûre ou de la rapide. Les deux premières bloquent la tâche 16, la troisième la longueur des parcours (tâche 13). Restent à Tom : le script de build dans `sb_sim`, et `SIM_VERSION` qui monte à chaque retouche d'un parcours.
+Une question reste ouverte pour Hugo : la durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ? Il faut la réponse avant de fixer la longueur des parcours (tâche 13). Les deux questions sur les médailles sont prises en (P) par le producteur (section de l'ADR 0023). Tranché par le producteur à la place de Tom : le script de build dans `sb_sim`, oui ; `SIM_VERSION` qui monte à chaque retouche d'un parcours, gardé au prototype, à revoir avant les 8 parcours de la sortie.
 
 Repères calculés à la main pour Hugo, à vérifier en jeu (tableau de l'ADR) : saut en courant de 414 px tenu et 387 px tapé, saut à 864 px/s de 619 à 662 px, dash-saut de 845 à 888 px, double saut au sommet de 621 à 648 px, saut mural de 172 px de haut.
+
+## 25 décembre 2026 : ADR 0023, Parkour chrono, choix provisoires
+
+ADR 0023 (spec 007, tâche 7), accepté par le producteur à la place de Tom le 25/12/2026. Rien n'est codé à cette date. « P producteur » : question pour Hugo, réponse prise par le producteur en son absence.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| (P producteur) Direction tenue pendant la mort | Repart seul après 0,3 s, chrono compris (les réponses 37 et 38 ne le disent pas mot pour mot) | Relâcher puis appuyer de nouveau (un champ de plus dans `ParkourSolo`, rien dans les replays) |
+| (P producteur) Coin de pique frôlé en cours de pas | Ne tue pas, seule la fin de pas compte ; peut se voir sur un écran rapide | Tout le trajet dessiné tue (environ 25 lignes, montée de `SIM_VERSION`) |
+| (P producteur, ADR 0022) Réglage des médailles | Seul le temps du créateur se règle à la main | Chaque médaille, ou les pourcentages |
+| (P producteur, ADR 0022) Après un réglage du parcours | Aucune médaille tant que le créateur n'a pas recouru | Anciennes médailles gardées, marquées |
+| (P) Premier mouvement après une relance | Première entrée qui déplace le stickman | Première touche, même sans effet |
+| (P) Boutons tenus au « Go » | Tout bouton tenu compte comme appuyé au premier pas | Seulement la direction et le saut |
+| (P) Regard au départ | À droite | Vers le premier point de passage, ou écrit dans le fichier (format 2) |
+| (P) Points de passage | Comptés dans l'ordre ; un point manqué n'affiche plus d'écart ensuite | Chaque point compte seul |
+| (P) Arrivée et sortie des limites au même pas | Mort, par les quatre côtés | Réussi |
+| (P) Pendant les 18 pas ; au bout des 5 minutes | Le stickman reste où il est mort ; relance comme après une mort | Retour immédiat au départ |
+| (H) État du jeu | 256 octets au plus | À resserrer après mesure |
+| (H) Zones de piques | 4 px au moins en largeur et en hauteur | À resserrer après mesure |
+| (H) Blocs près de l'arrivée | Aucun bord gauche ou droit à moins de 31 px | À resserrer après mesure |
+
+À confirmer par Hugo à son retour, début janvier 2027 : les lignes (P). Le coin de pique d'abord : après la tâche 11, le changer monte `SIM_VERSION` et refait les replays figés ; dès qu'il existe des records (tâche 17), il les efface aussi.
 
 ## 25 décembre 2026 : spec 013 et ADR 0021 complétés (éliminé encore connecté), en autonomie
 
