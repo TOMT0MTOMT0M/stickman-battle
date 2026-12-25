@@ -84,6 +84,15 @@ var _dead_zone := Touches.DEAD_ZONE_DEFAULT
 ## Langue choisie par le joueur avec le drapeau, "" tant qu'il n'a rien choisi (spec 008,
 ## critère 39). Hors de FIELDS : RÉINITIALISER ne change pas la langue.
 var _language := ""
+## Fonctions que les tests remplacent. La langue du système : "" sans affichage, pour que les tests
+## et la CI restent en français. La langue de Steam n'ouvre jamais Steam (`steam_language` du pont).
+var system_locale: Callable = func() -> String:
+	return "" if DisplayServer.get_name() == "headless" else OS.get_locale()
+var steam_language: Callable = func() -> String: return SimDisplay.steam_language()
+## Langue de Steam notée lors d'une partie ("" sinon), enregistrée à part du choix du joueur.
+var _noted_steam := ""
+## Langue détectée, figée à la lecture du fichier : elle ne change pas en cours de session.
+var _detected := ""
 ## Ce qui est affiché et appliqué.
 var _values := {}
 ## Ce qui s'écrit dans le fichier : la valeur du joueur, jamais un état imposé par un argument.
@@ -211,6 +220,8 @@ func reset_values() -> void:
 	_stored = _values.duplicate()
 	_reset_controls_values()
 	_language = ""
+	_noted_steam = ""
+	_detected = ""
 	_apply_language()
 	apply_all()
 
@@ -223,11 +234,13 @@ func _reset_controls_values() -> void:
 
 
 ## Lit le fichier. Un fichier absent ou abîmé laisse les valeurs par défaut ; une valeur hors
-## bornes ou d'un mauvais type revient à la sienne. La langue lue est appliquée tout de suite : le
-## premier écran (et l'annonceur, avec ou sans menus) la voit.
+## bornes ou d'un mauvais type revient à la sienne. La langue est décidée ici et appliquée tout de
+## suite : le premier écran (et l'annonceur, avec ou sans menus) la voit.
 func load_file() -> void:
 	_language = ""
+	_noted_steam = ""
 	_read_file()
+	_detected = _noted_steam if not _noted_steam.is_empty() else str(system_locale.call())
 	_apply_language()
 
 
@@ -269,8 +282,8 @@ func _read_file() -> void:
 			if file.has_section_key(device, action):
 				table[action] = file.get_value(device, action)
 		_bindings[device] = Touches.repair(device, table)
-	var chosen = file.get_value("game", "language", "")
-	_language = chosen if chosen is String and chosen in MenuText.LANGUAGES else ""
+	_language = _language_code(file.get_value("game", "language", ""))
+	_noted_steam = _language_code(file.get_value("game", "steam_language", ""))
 	_move = Touches.sanitize_move(file.get_value(Touches.GAMEPAD, "move", Touches.DEFAULT_MOVE))
 	_dead_zone = Touches.sanitize_dead_zone(
 			file.get_value(Touches.GAMEPAD, "dead_zone", Touches.DEAD_ZONE_DEFAULT))
@@ -323,6 +336,8 @@ func save_file() -> bool:
 			file.set_value(device, action, _bindings[device][action])
 	if not _language.is_empty():
 		file.set_value("game", "language", _language)
+	if not _noted_steam.is_empty():
+		file.set_value("game", "steam_language", _noted_steam)
 	file.set_value(Touches.GAMEPAD, "move", _move)
 	file.set_value(Touches.GAMEPAD, "dead_zone", _dead_zone)
 	return file.save(path) == OK
@@ -383,10 +398,28 @@ func set_value(key: StringName, raw) -> void:
 
 ## --- Langue (spec 008, critère 39) ---
 
-## La langue des textes : le choix du joueur, sinon le français (rien ne détecte encore la langue
-## de Steam, voir `MenuText.language_for`).
+## La langue des textes : le choix du joueur, sinon la langue de Steam notée lors d'une partie
+## précédente, sinon celle du système (voir `MenuText.language_for`).
 func language() -> String:
-	return MenuText.language_for("", _language)
+	return MenuText.language_for(_detected, _language)
+
+
+## Lit la langue de Steam (au retour d'une partie et à la fermeture du jeu) et la note si elle a
+## changé. Ni appliquée ni signalée : elle servira au prochain lancement.
+func remember_steam_language() -> void:
+	var code := _language_code(steam_language.call())
+	if not code.is_empty() and code != _noted_steam:
+		_noted_steam = code
+		save_file()
+
+
+## `raw` si c'est une de nos langues, "" sinon.
+static func _language_code(raw) -> String:
+	return raw if raw is String and raw in MenuText.LANGUAGES else ""
+
+
+func _exit_tree() -> void:
+	remember_steam_language()
 
 
 ## Le choix du joueur ("fr", "en" ou "es") : appliqué à chaud, enregistré, signalé. Un autre code
