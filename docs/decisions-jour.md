@@ -791,3 +791,18 @@ Points que ni la spec 008 ni l'ADR 0020 ne tranchent :
 - **Survol** (H) : il sélectionne aussi les champs de texte, seulement sur un vrai mouvement de souris, sans bouton tenu.
 - **Curseur** (H) : un mouvement de moins de 2 px par événement ne le fait pas revenir (même seuil que le dernier périphérique).
 - **Pause sur Z, Q, S ou D** (H) : la touche ouvre le menu de partie mais ne le ferme plus, car elle y est une touche de menu, comme les flèches ; Échap et Start le ferment toujours.
+
+## 25 décembre 2026 : transitions des menus (spec 008, tâche 38, critère 45), choix provisoires (P)
+
+Valeurs dans `godot/menus/menu_transitions.gd`, à confirmer par Hugo :
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Les 18 pas du fondu (P) | Passage au noir seul ; le jeu apparaît d'un coup à l'image suivante et commence là | 18 pas au total : noircir puis découvrir le jeu |
+| Sens du glissement (P) | Ouverture : l'écran arrive par la droite ; retour : par la gauche (`SIDE_OPEN`, `SIDE_BACK`) | Sens inverse, ou vertical |
+| Distance et écran quitté (P) | L'écran qui arrive part à 96 px (`SLIDE_DISTANCE`), à l'ouverture comme au retour, et ralentit en fin de course ; l'écran quitté disparaît tout de suite | Toute la largeur, avec une image inerte de l'ancien écran qui sort |
+| Menu Échap (P) | Il s'ouvre et se ferme sur la partie sans glisser ; ses pages glissent, le voile reste en place | Glisser aussi à l'ouverture |
+| Retour d'un jeu au menu (P) | Coupure | Fondu au noir aussi |
+| Direction tenue pendant le noir (P) | Pressée puis gardée pendant le noir, elle ne compte pas dans la partie : il faut un nouvel appui (comme sous un menu, critère 12) | Reprendre les touches tenues au départ de la partie |
+| Tâche 37 : touches des menus (P) | Les menus restent sur ZQSD et les flèches, même si le joueur a remappé ses déplacements | Suivre ses touches |
+| Tâche 37 : curseur (P) | Il ne se cache que dans les menus, rien ne change en partie | Le cacher aussi en partie |

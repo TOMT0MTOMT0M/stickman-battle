@@ -99,6 +99,7 @@ func _open(screens: Array = []) -> Node:
 	for id in screens:
 		menu.push(id)
 		await process_frame
+	menu.finish_transitions()
 	await process_frame
 	return menu
 
@@ -369,6 +370,7 @@ func _cursor_and_hover() -> void:
 	menu.push(&"coming_soon")
 	await process_frame
 	menu.pop()
+	menu.finish_transitions()  # the motions below aim at where the entries are
 	await process_frame
 	await process_frame
 	_check(_focus() == entries[4], "a screen that reopens under a hidden cursor keeps its focus")

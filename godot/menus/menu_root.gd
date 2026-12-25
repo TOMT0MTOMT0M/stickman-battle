@@ -9,6 +9,7 @@ const InputSource := preload("res://menus/input_source.gd")
 const MenuScreen := preload("res://menus/menu_screen.gd")
 const HelpBar := preload("res://menus/menu_help_bar.gd")
 const Touches := preload("res://touches.gd")
+const Transitions := preload("res://menus/menu_transitions.gd")
 
 @onready var _stack: Node = $Stack
 @onready var _ui_root: Control = $Layer/UiRoot
@@ -58,6 +59,8 @@ var game: Node = null
 var sim = null
 ## What closes the program once the player confirmed (a test puts its own, to stay alive).
 var quit_call := func(): get_tree().quit()
+## The slide between screens and the fade into a game (menu_transitions.gd).
+var _transitions: CanvasLayer
 ## The last device and the cursor (input_source.gd).
 var _source: Node
 ## True once the end-of-game screen was opened for this game (it opens once).
@@ -76,6 +79,10 @@ func _ready() -> void:
 	_stack.changed.connect(_read_triggers)
 	Input.joy_connection_changed.connect(_forget_pad)
 	_setup_sounds()
+	# Before `_setup_input`: InputSource stays the last child and sees every event first; this
+	# layer comes right after it, ahead of the screens, to eat the events of a fade.
+	_transitions = Transitions.new()
+	add_child(_transitions)
 	# The menu loop is the autoload's: it does not restart when a screen replaces another, nor
 	# when the player comes back from a game (see Musique).
 	_music_to(&"menu")
@@ -103,12 +110,16 @@ func refused() -> void:
 	_play(&"error")
 
 
-## A screen opened or closed over another one still on the stack: the slide sound. Filling an
-## empty stack (the root screen, the in-game menu) and emptying it (a game starts) stay silent.
+## A screen opened or closed over another one still on the stack: the slide, and its sound.
+## Filling an empty stack (the root screen, the in-game menu) and emptying it (a game starts,
+## the in-game menu closes) show at once, in silence.
 func _on_stack_changed() -> void:
 	var depth: int = _stack.depth()
 	if _depth >= 1 and depth >= 1 and depth != _depth:
 		_play(&"transition")
+		_transitions.slide_in(_stack.top(), depth > _depth)
+	else:
+		_transitions.finish_slide()
 	_depth = depth
 
 
@@ -229,6 +240,27 @@ func _select_hovered() -> void:
 	var top: Control = _stack.top()
 	if top != null and hovered != null and top.is_ancestor_of(hovered) and MenuScreen.can_focus(hovered):
 		hovered.grab_focus()
+
+
+## The player entered a game from a menu: the screen fades to black, then `start_game` runs.
+## `display` is launched but not stepped until then. A second call during the fade does nothing.
+func launch_game(display: SimDisplay, result: Dictionary) -> void:
+	if not _transitions.is_fading():
+		_transitions.fade_then(start_game.bind(display, result))
+
+
+## True from the launch until the game is there: nothing else may be launched.
+func is_entering_game() -> bool:
+	return _transitions.is_fading()
+
+
+## Ends the slide or the fade now (tests that do not care about them).
+func finish_transitions() -> void:
+	_transitions.finish()
+
+
+func transitions() -> CanvasLayer:
+	return _transitions
 
 
 ## A game starts: `display` was launched by a function of launch.gd and `result` is what it
