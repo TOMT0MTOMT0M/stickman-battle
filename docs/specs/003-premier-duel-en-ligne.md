@@ -123,6 +123,8 @@ En phase `HitStop`, `Neutral` ou `Over`, le kit ne tourne pas, les entrées sont
 
 ### Même version des deux côtés (ajouté le 25 décembre 2026)
 
+> **Statut** (critère 58 et tâche 17) : validé par le producteur à la place de Tom (25/12/2026), à relire par Hugo.
+
 58. Deux machines n'entrent en duel, en UDP comme par Steam, que si elles ont la même carte de partie, celle du groupe (spec 006, tâche 20) : protocole (`PROTOCOL`), version des règles (`SIM_VERSION`), jeu, nombre de joueurs, graine. Sinon, aucun pas n'est joué, la session s'arrête sur `NetError::OtherMatch` des deux côtés, et chaque joueur lit un texte qui dit quoi faire. Pour une version différente (P) : « Versions différentes : votre adversaire a les règles 9, vous les règles 10. Mettez le jeu à jour sur les deux PC, puis relancez. » (sans les numéros quand ils ne sont pas connus). Avec la même carte, rien ne change en jeu : mêmes entrées, mêmes sommes, aucun octet de plus après la poignée de main. **Limite** : une version sortie avant ce critère n'a pas de carte et n'en lit pas. Face à elle, seul le joueur à jour lit le message ; l'autre reste sur « Synchronisation ».
 
 ### Outillage
