@@ -209,6 +209,22 @@ impl MiniGame for Game {
             Game::LastStand(last_stand) => last_stand.ranking(),
         }
     }
+
+    fn bot_input(&self, slot: usize) -> StepInput {
+        match self {
+            Game::Sandbox(sandbox) => sandbox.bot_input(slot),
+            Game::Sabre(sabre) => sabre.bot_input(slot),
+            Game::LastStand(last_stand) => last_stand.bot_input(slot),
+        }
+    }
+
+    fn is_active(&self, slot: usize) -> bool {
+        match self {
+            Game::Sandbox(sandbox) => sandbox.is_active(slot),
+            Game::Sabre(sabre) => sabre.is_active(slot),
+            Game::LastStand(last_stand) => last_stand.is_active(slot),
+        }
+    }
 }
 
 /// Arena number in the sandbox options. Same numbers as `ArenaId` (ADR 0006 section 4),

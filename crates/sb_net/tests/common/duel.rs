@@ -211,6 +211,14 @@ impl<G: MiniGame + 'static> MiniGame for Logged<G> {
     fn ranking(&self) -> Vec<u8> {
         self.game.ranking()
     }
+
+    fn bot_input(&self, slot: usize) -> StepInput {
+        self.game.bot_input(slot)
+    }
+
+    fn is_active(&self, slot: usize) -> bool {
+        self.game.is_active(slot)
+    }
 }
 
 /// What a side lived, counted from the `Advance` of its calls.
