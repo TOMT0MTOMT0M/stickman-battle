@@ -18,6 +18,11 @@ extends Node
 ## `--max-fps` gagnent sur l'option enregistrée tant que le joueur ne change pas lui-même ce
 ## réglage. L'option montre alors l'état réel, et cet état imposé n'est jamais écrit dans le
 ## fichier : on écrit ce que le joueur a choisi (`_stored`), pas ce que l'argument a imposé.
+##
+## Deux fenêtres du jeu sur un même PC partagent le fichier : une écriture repart du fichier sur
+## disque et n'y change que ce que cette fenêtre a changé (`_pending`). Les touches d'un
+## périphérique forment un seul bloc, à cause des échanges. Le même réglage changé des deux côtés :
+## la dernière écriture gagne. Une fenêtre n'applique pas en direct les changements de l'autre.
 
 const DEFAULT_PATH := "user://settings.cfg"
 const Touches := preload("res://touches.gd")
@@ -100,6 +105,9 @@ var _values := {}
 var _stored := {}
 ## Réglages dont la valeur affichée vient d'un argument de lancement.
 var _imposed := {}
+## Ce que cette fenêtre a changé et pas encore écrit : clés de FIELDS, `keyboard`, `gamepad` (le
+## bloc des touches), `move`, `dead_zone`, `language`.
+var _pending := {}
 ## Place que prend la barre de titre autour d'une fenêtre, en px, pour ne proposer que des tailles
 ## dont la barre reste visible. Mesurée sur la vraie fenêtre une fois en mode fenêtre ; les tests
 ## la fixent.
@@ -229,6 +237,7 @@ func use_test_path(test_path: String) -> void:
 ## Remet les valeurs par défaut en mémoire et les applique (sans rien écrire).
 func reset_values() -> void:
 	_imposed.clear()
+	_pending.clear()
 	_values.clear()
 	for key in FIELDS:
 		_values[key] = FIELDS[key][2]
@@ -252,6 +261,7 @@ func _reset_controls_values() -> void:
 ## bornes ou d'un mauvais type revient à la sienne. La langue est décidée ici et appliquée tout de
 ## suite : le premier écran (et l'annonceur, avec ou sans menus) la voit.
 func load_file() -> void:
+	_pending.clear()
 	_language = ""
 	_noted_steam = ""
 	_read_file()
@@ -346,11 +356,14 @@ static func readable_text(text: String) -> String:
 	return "\n".join(kept)
 
 
-## Écrit le fichier. Faux si les écritures sont coupées ou si l'écriture échoue (rien d'autre :
-## le jeu continue).
+## Écrit le fichier : ce qui est sur disque, avec les changements de cette fenêtre par-dessus. Ce
+## que le disque n'a pas (fichier absent ou abîmé, ligne perdue) vient de la mémoire. Faux si les
+## écritures sont coupées ou si l'écriture échoue (les changements restent à écrire, le jeu
+## continue).
 func save_file() -> bool:
 	if not writes_enabled:
 		return false
+	var disk := _disk_file()
 	var file := ConfigFile.new()
 	file.set_value("file", "version", FILE_VERSION)
 	for key in FIELDS:
@@ -358,17 +371,59 @@ func save_file() -> bool:
 		var value = _stored[key]
 		if value is Vector2i:
 			value = "%dx%d" % [value.x, value.y]
-		file.set_value(field[0], field[1], value)
+		file.set_value(field[0], field[1], _to_write(disk, field[0], field[1], key, value))
 	for device in Touches.ACTIONS:
+		var table := _block_to_write(disk, device)
 		for action in Touches.ACTIONS[device]:
-			file.set_value(device, action, _bindings[device][action])
-	if not _language.is_empty():
-		file.set_value("game", "language", _language)
-	if not _noted_steam.is_empty():
-		file.set_value("game", "steam_language", _noted_steam)
-	file.set_value(Touches.GAMEPAD, "move", _move)
-	file.set_value(Touches.GAMEPAD, "dead_zone", _dead_zone)
-	return file.save(path) == OK
+			file.set_value(device, action, table[action])
+	for entry in [["language", &"language", _language], ["steam_language", &"steam_language", _noted_steam]]:
+		var code = _to_write(disk, "game", entry[0], entry[1], entry[2])
+		if not (code is String and code.is_empty()):
+			file.set_value("game", entry[0], code)
+	file.set_value(Touches.GAMEPAD, "move", _to_write(disk, Touches.GAMEPAD, "move", &"move", _move))
+	file.set_value(Touches.GAMEPAD, "dead_zone",
+			_to_write(disk, Touches.GAMEPAD, "dead_zone", &"dead_zone", _dead_zone))
+	# Les lignes que cette version ne connaît pas sont gardées.
+	for section in disk.get_sections():
+		for name in disk.get_section_keys(section):
+			if not file.has_section_key(section, name):
+				file.set_value(section, name, disk.get_value(section, name))
+	if file.save(path) != OK:
+		return false
+	_pending.clear()
+	return true
+
+
+## Les lignes lisibles du fichier sur disque ; vide s'il est absent ou illisible.
+func _disk_file() -> ConfigFile:
+	var file := ConfigFile.new()
+	if not FileAccess.file_exists(path):
+		return file
+	var content = _file_text()
+	if content == null or file.parse(readable_text(content)) != OK:
+		return ConfigFile.new()
+	return file
+
+
+## `mine` si cette fenêtre a changé `id` ou si le disque ne l'a pas, sinon la valeur du disque.
+func _to_write(disk: ConfigFile, section: String, name: String, id: StringName, mine) -> Variant:
+	if not _pending.has(id) and disk.has_section_key(section, name):
+		return disk.get_value(section, name)
+	return mine
+
+
+## La table des touches d'un périphérique à écrire : celle de cette fenêtre si elle l'a changée,
+## sinon celle du disque. Des lignes perdues sont complétées par les siennes ; si le mélange n'est
+## pas une table valide (deux actions sur une touche), la sienne est écrite en entier.
+func _block_to_write(disk: ConfigFile, device: String) -> Dictionary:
+	var mine: Dictionary = _bindings[device]
+	if _pending.has(StringName(device)):
+		return mine
+	var merged := mine.duplicate()
+	for action in Touches.ACTIONS[device]:
+		if disk.has_section_key(device, action):
+			merged[action] = disk.get_value(device, action)
+	return merged if Touches.repair(device, merged) == merged else mine
 
 
 ## `raw` ramené à une valeur permise de `key`, ou à sa valeur par défaut.
@@ -417,6 +472,7 @@ func set_value(key: StringName, raw) -> void:
 	_values[key] = value
 	_stored[key] = value
 	_imposed.erase(key)
+	_pending[key] = true
 	if key == &"fullscreen" or key == &"resolution":
 		_window_free = true
 	apply(key)
@@ -472,6 +528,7 @@ func set_language(code: String) -> void:
 	if code not in MenuText.LANGUAGES or code == _language:
 		return
 	_language = code
+	_pending[&"language"] = true
 	_apply_language()
 	save_file()
 	changed.emit(&"language")
@@ -506,6 +563,7 @@ func set_binding(device: String, action: StringName, binding: String) -> Diction
 	var result := Touches.swap(device, _bindings[device], action, binding)
 	if result["ok"] and result["table"] != _bindings[device]:
 		_bindings[device] = result["table"]
+		_pending[StringName(device)] = true
 		save_file()
 		changed.emit(&"bindings")
 	return result
@@ -515,6 +573,7 @@ func set_move(raw) -> void:
 	var value := Touches.sanitize_move(raw)
 	if value != _move:
 		_move = value
+		_pending[&"move"] = true
 		save_file()
 		changed.emit(&"move")
 
@@ -523,6 +582,7 @@ func set_dead_zone(raw) -> void:
 	var value := Touches.sanitize_dead_zone(raw)
 	if value != _dead_zone:
 		_dead_zone = value
+		_pending[&"dead_zone"] = true
 		save_file()
 		changed.emit(&"dead_zone")
 
@@ -531,6 +591,10 @@ func set_dead_zone(raw) -> void:
 ## morte. Le RÉINITIALISER de la liste des options (`reset_all`) n'y touche pas.
 func reset_controls() -> void:
 	_reset_controls_values()
+	for device in Touches.ACTIONS:
+		_pending[StringName(device)] = true
+	_pending[&"move"] = true
+	_pending[&"dead_zone"] = true
 	save_file()
 	for key in [&"bindings", &"move", &"dead_zone"]:
 		changed.emit(key)
@@ -543,6 +607,8 @@ func reset_all() -> void:
 	for key in FIELDS:
 		_values[key] = FIELDS[key][2]
 	_stored = _values.duplicate()
+	for key in FIELDS:
+		_pending[key] = true
 	apply_all()
 	save_file()
 	for key in FIELDS:

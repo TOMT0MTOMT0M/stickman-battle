@@ -314,14 +314,15 @@ fn defence_key(shown: Shown, airborne: bool) -> Option<Key> {
             feet: feet(WIDE_STANCE),
             elbows: [1.0, 1.0],
         },
-        // Envoyé en arrière (vers -x) : corps arqué, hanche devant, tête renversée, bras et
-        // jambes à la traîne.
+        // Envoyé en arrière (vers -x) : corps arqué, hanche devant, tête renversée, jambes à la
+        // traîne. (H) Bras ouverts et détendus, l'un vers l'avant, l'autre derrière et vers le bas,
+        // mains sous les épaules : rien devant le visage, qu'on lirait comme une garde.
         Shown::Knocked(Knock::Backward) => Key {
             hip: q(8.0, -42.0),
             lean: -0.3,
-            hands: [q(18.0, 6.0), q(17.0, -16.0)],
+            hands: [q(-13.0, 23.0), q(20.0, 7.0)],
             feet: [q(-10.0, -14.0), q(-4.0, -5.0)],
-            elbows: [0.4, 0.4],
+            elbows: [0.5, 0.5],
         },
         // Touché dans le dos : poitrine devant, bras et jambes à la traîne.
         Shown::Knocked(Knock::Forward) => Key {
