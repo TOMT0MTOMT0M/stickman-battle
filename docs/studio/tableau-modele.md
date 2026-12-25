@@ -9,10 +9,10 @@ Périmètre d'écriture : <ligne de la charte>. Session du <date>, chantiers : <
 
 ## Reprise à neuf (<date, heure>)
 
-**Fusionné** (PR, spec et tâche, joué à la main : oui/non)
+**Intégré à la branche du jour** (branche, commit, spec et tâche, joué à la main : oui/non)
 - …
 
-**PR ouvertes** (numéro, branche, CI, relue, ce qui manque pour fusionner)
+**Lots pas encore intégrés** (branche, commit, prouvé en local, relu, ce qui manque pour intégrer)
 - …
 
 **En cours** (agent, branche, arbre, parti à quelle heure, ce qu'il doit rendre)
