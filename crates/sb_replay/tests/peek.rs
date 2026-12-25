@@ -16,7 +16,13 @@ use sb_sim::SIM_VERSION;
 const SIM_VERSION_AT: usize = 6;
 const GAME_AT: usize = 10;
 
-const ACCEPTED: [&str; 4] = ["arena.sbr", "track.sbr", "sabre.sbr", "last_stand.sbr"];
+const ACCEPTED: [&str; 5] = [
+    "arena.sbr",
+    "track.sbr",
+    "sabre.sbr",
+    "last_stand.sbr",
+    "parkour-test.sbr",
+];
 
 fn frozen(file: &str) -> Vec<u8> {
     let path = frozen_path(file);
@@ -62,6 +68,8 @@ fn is_content_error(error: ReplayError) -> bool {
             | ReplayError::UnknownGame(_)
             | ReplayError::UnexpectedOptionsLength { .. }
             | ReplayError::UnknownArena(_)
+            | ReplayError::UnknownCourse(_)
+            | ReplayError::CoursePrint { .. }
             | ReplayError::PlayerCount(_)
             | ReplayError::GamePlayerCount { .. }
             | ReplayError::GamePlayerRange { .. }
@@ -75,6 +83,11 @@ fn info_of(replay: &Replay) -> ReplayInfo {
     let options = match header.game {
         GameSetup::Sandbox { arena } => vec![arena_number(arena)],
         GameSetup::Sabre | GameSetup::LastStand => Vec::new(),
+        GameSetup::Parkour { course } => {
+            let mut options = vec![course as u8];
+            options.extend(course.data().print.to_le_bytes());
+            options
+        }
     };
     ReplayInfo {
         format_version: FORMAT_VERSION,

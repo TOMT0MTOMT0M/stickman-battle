@@ -1,7 +1,7 @@
 //! Textes français des refus (spec 007, critère 11 ; ADR 0017, point 2) : le texte exact de
-//! chacune des 17 variantes de `ReplayError` et des 5 de `PlaybackError`, recopié de `check.rs`
+//! chacune des 19 variantes de `ReplayError` et des 5 de `PlaybackError`, recopié de `check.rs`
 //! avant que ces textes ne déménagent dans `message_fr` (sauf `GamePlayerRange`, ajoutée par la
-//! spec 006, tâche 16). Ce fichier ne doit pas changer quand
+//! spec 006, tâche 16, et `UnknownCourse` et `CoursePrint`, par la spec 007, tâche 12). Ce fichier ne doit pas changer quand
 //! les textes bougent : s'il échoue, la sortie de `replay-check` a changé.
 
 use sb_replay::{CheckStatus, PlaybackError, Replay, ReplayError, check_replay_bytes};
@@ -27,6 +27,8 @@ fn replay_variant(error: &ReplayError) -> usize {
         ReplayError::GamePlayerCount { .. } => 14,
         ReplayError::InvalidInputBits { .. } => 15,
         ReplayError::GamePlayerRange { .. } => 16,
+        ReplayError::UnknownCourse(_) => 17,
+        ReplayError::CoursePrint { .. } => 18,
     }
 }
 
@@ -125,6 +127,16 @@ fn replay_texts() -> Vec<(ReplayError, &'static str)> {
             },
             "1 joueur pour le jeu 2, qui en demande de 2 à 8",
         ),
+        (ReplayError::UnknownCourse(5), "parcours 5 inconnu"),
+        (
+            ReplayError::CoursePrint {
+                course: 5,
+                recorded: 0xabc,
+                expected: 0x1234_5678_9abc_def0,
+            },
+            "parcours 5 modifié depuis l'enregistrement (empreinte 0000000000000abc, ce build a \
+             123456789abcdef0)",
+        ),
     ]
 }
 
@@ -164,7 +176,7 @@ fn every_refusal_keeps_its_exact_french_text() {
     let replay = replay_texts();
     let mut seen: Vec<usize> = replay.iter().map(|(e, _)| replay_variant(e)).collect();
     seen.sort_unstable();
-    assert_eq!(seen, (0..17).collect::<Vec<_>>(), "one text per variant");
+    assert_eq!(seen, (0..19).collect::<Vec<_>>(), "one text per variant");
     for (error, text) in &replay {
         assert_eq!(error.message_fr(), *text, "{error:?}");
     }
@@ -177,7 +189,7 @@ fn every_refusal_keeps_its_exact_french_text() {
         assert_eq!(error.message_fr(), *text, "{error:?}");
     }
 
-    assert_eq!(replay.len() + playback.len(), 22);
+    assert_eq!(replay.len() + playback.len(), 24);
 }
 
 /// The refusal line of `replay-check` is the public text, word for word.
