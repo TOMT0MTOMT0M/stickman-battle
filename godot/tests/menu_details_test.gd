@@ -12,8 +12,10 @@ const LastStandHud := preload("res://last_stand_hud.gd")
 const TEST_PATH := "user://test_menu_details.cfg"
 ## The last one is odd on both sides.
 const SIZES := [Vector2i(1920, 1080), Vector2i(1280, 800), Vector2i(2560, 1080), Vector2i(1281, 801)]
-## Height of a capital, as a share of the font size (the fallback font, rounded up).
-const CAPITAL := 0.73
+## Least space between the end card and a text of the HUD, and where the card sits in the window.
+const GAP := 24.0
+const CARD_POSITION := Vector2(32, 90)
+const CARD_BOTTOM := 210.0
 
 var failures := 0
 var sections_done := 0
@@ -229,11 +231,6 @@ func _greyed_value() -> void:
 ## The card of the end of a game, against the texts of the HUD (they are placed from the top of the
 ## window) and the stickmen of the three local games, where they start.
 func _end_card() -> void:
-	var font := ThemeDB.fallback_font
-	# Bottom of the top lines (score or clock, then round or players left, baseline 108).
-	var top_lines := 108.0 + font.get_descent(30)
-	# Top of the big text of the end of a Last Stand round (the highest of the middle texts).
-	var banner: float = LastStandHud.BANNER_Y - CAPITAL * 84.0
 	menu.leave_game()
 	for game in ["sandbox", "sabre", "last stand"]:
 		var display := SimDisplay.new()
@@ -255,12 +252,19 @@ func _end_card() -> void:
 					var rect: Rect2 = screen.get_node("Card").get_global_rect()
 					var label := "%s %s %s error=%s" % [game, size, code, error]
 					var window := screen.get_viewport_rect()
-					_check(rect.position.y - window.position.y >= top_lines, "%s: under the top lines (%s)" % [label, rect])
-					_check(rect.end.y - window.position.y <= banner, "%s: above the banner (%s, %s)" % [label, rect, banner])
-					_check(rect.size.y <= 45.0, "%s: the card stays thin (%s)" % [label, rect.size.y])
-					var zone: Rect2 = menu.ui_root().get_global_rect()
-					_check(zone.grow(0.5).encloses(rect) and absf(rect.get_center().x - zone.get_center().x) <= 1.0,
-							"%s: centred in the zone (%s)" % [label, rect])
+					_check(rect.position.is_equal_approx(window.position + CARD_POSITION), "%s: top left (%s)" % [label, rect])
+					_check(rect.end.y - window.position.y <= CARD_BOTTOM, "%s: two short lines (%s)" % [label, rect])
+					_check(window.encloses(rect), "%s: in the window (%s)" % [label, rect])
+					var speed: Rect2 = menu.game._speed_label.get_global_rect()
+					_check(not rect.intersects(speed), "%s: under the speed counter (%s, %s)" % [label, rect, speed])
+					var text: Label = screen.get_node("Card/Box/Text")
+					var back: Button = screen.get_node("Card/Box/Back")
+					_check(rect.size.x <= maxf(text.get_combined_minimum_size().x, back.get_combined_minimum_size().x) + 40.0,
+							"%s: just wide enough (%s)" % [label, rect.size.x])
+					var hud := _hud_texts(window)
+					for name in hud:
+						var other: Rect2 = hud[name]
+						_check(not rect.grow(GAP - 0.5).intersects(other), "%s: %d px from %s (%s, %s)" % [label, GAP, name, rect, other])
 					_check(screen.get_node_or_null(^"Veil") == null, "%s: no veil over the end of a game" % label)
 					for slot in menu.sim.player_count():
 						var body := _stickman(slot)
@@ -269,6 +273,43 @@ func _end_card() -> void:
 		await _resize(SIZES[0])
 		menu.leave_game()
 	sections_done += 1
+
+
+## The rectangle of one line of the HUD: `left`, `baseline`, `width` and alignment as given to
+## `draw_string` by the HUD scripts.
+func _line(text: String, size: int, left: float, baseline: float, width: float, align: int) -> Rect2:
+	var font := ThemeDB.fallback_font
+	var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var x := left + (width - wide) * (0.5 if align == HORIZONTAL_ALIGNMENT_CENTER else 1.0)
+	return Rect2(x, baseline - font.get_ascent(size), wide, font.get_height(size))
+
+
+## The longest texts of the three HUD (the bridge writes them in French), where their scripts draw
+## them: last_stand_hud.gd, sabre_hud.gd, online_hud.gd.
+func _hud_texts(window: Rect2) -> Dictionary:
+	var middle := window.get_center().x
+	var right := window.end.x
+	var centre := HORIZONTAL_ALIGNMENT_CENTER
+	var to_right := HORIZONTAL_ALIGNMENT_RIGHT
+	var texts := {
+		"sudden death": _line("MORT SUBITE", 56, middle - 300.0, 72.0, 600.0, centre),
+		"players left": _line("8 joueurs en jeu", 30, middle - 200.0, 108.0, 400.0, centre),
+		"sabre round": _line("MANCHE 5   0:45", 30, middle - 200.0, 108.0, 400.0, centre),
+		"ranking": _line("8.  J8", 26, middle - 150.0, LastStandHud.RANK_TOP, 300.0, centre),
+		"sabre end": _line("JOUEUR 2 GAGNE LE MATCH", 84, middle - 600.0, 480.0, 1200.0, centre),
+		"ping": _line("Ping max : 9999 ms", 30, right - 432.0, 44.0, 400.0, to_right),
+		"ping warning": _line("Ping élevé : au-dessus de 150 ms, la partie risque de saccader.", 26,
+				right - 832.0, 84.0, 800.0, to_right),
+		"peers": _line("J8 : déconnecté", 22, right - 432.0, 176.0, 400.0, to_right),
+		# The banner is wrapped in 1400 px around the middle: its whole width.
+		"online banner": Rect2(middle - 700.0, 620.0 - ThemeDB.fallback_font.get_ascent(44), 1400.0, 200.0),
+	}
+	var banners := ["FIN DE MANCHE"]
+	for player in range(1, 9):
+		banners.append("JOUEUR %d GAGNE" % player)
+	for banner in banners:
+		texts[banner] = _line(banner, 84, middle - 600.0, LastStandHud.BANNER_Y, 1200.0, centre)
+	return texts
 
 
 ## The rectangle of a stickman on the window, from the skeleton the game draws.
