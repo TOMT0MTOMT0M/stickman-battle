@@ -28,7 +28,7 @@ Le duel garde son comportement (ADR 0010) : l'arrêt après 60 s, sans bot. Ce n
 
 ## Vérification (21 décembre 2026)
 
-L'expérience `crates/sb_net/tests/injection_experiment.rs` exécute les points 3 et 4 sur GGRS 0.13.0, à 3, 5 et 8 joueurs, **en mémoire et avec un arbitre fiable joué par le test**. Les survivants ont les mêmes sommes entre eux et que la partie rejouée d'une traite, sans panique ni pas confirmé rejoué. Chaque règle écrite à cette date a un témoin qui échoue sans elle ; les garde-fous ajoutés au point 4 le 25 décembre n'en avaient pas encore. Depuis, la tâche 1b a exécuté la garde de file et l'accusé répété (à 8 passages, sans perte), avec témoins ; les autres non.
+L'expérience `crates/sb_net/tests/injection_experiment.rs` exécute les points 3 et 4 sur GGRS 0.13.0, à 3, 5 et 8 joueurs, **en mémoire et avec un arbitre fiable joué par le test**. Les survivants ont les mêmes sommes entre eux et que la partie rejouée d'une traite, sans panique ni pas confirmé rejoué. Chaque règle écrite à cette date a un témoin qui échoue sans elle ; les garde-fous ajoutés au point 4 le 25 décembre n'en avaient pas encore. Depuis, la tâche 1b a exécuté la garde de file et l'accusé répété (à 4 passages, sans perte), avec témoins ; les autres non.
 
 **Pas prouvé** : la négociation du point 2 entre machines, `Session`, UDP, Steam, de vraies machines, et le bot de Last Stand. Ces points restent à prouver par les tâches de la spec 013. Détail et limites : spec 013, « Tâche 1 : résultat ».
 
