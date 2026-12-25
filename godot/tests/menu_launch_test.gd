@@ -467,24 +467,26 @@ func _remembered_entries() -> void:
 		_check(_focus() == button, "%s: the focus is on the launch button" % id)
 		_check(&"confirm" in screen.help_actions() and not &"next" in screen.help_actions(),
 				"%s: the help bar says Enter validates" % id)
-		var presses := [0]
-		button.pressed.connect(func(): presses[0] += 1)
-		await _enter()
-		await _pad(JOY_BUTTON_A)
-		_check(presses[0] == 2, "%s: one press launches, keyboard and gamepad (%d)" % [id, presses[0]])
-		# Those two presses were refusals of the bridge, as is this one: nothing is replaced.
-		field.text = "abc"
-		button.pressed.emit()
-		await process_frame
-		field.text = ""
-		screen.get_node("Form/ShowId").pressed.emit()
-		await process_frame
-		button.pressed.emit()
-		await process_frame
-		await _close(form[0])
-		settings.load_file()
-		form = await _open_form(id)
-		_check(_field_named(form[1], entry[1]).text == typed, "%s: refusals and an empty field keep the entry" % id)
+		# Without the feature the bridge refuses before Steam: safe to press.
+		if not SimDisplay.steam_build():
+			var presses := [0]
+			button.pressed.connect(func(): presses[0] += 1)
+			await _enter()
+			await _pad(JOY_BUTTON_A)
+			_check(presses[0] == 2, "%s: one press launches, keyboard and gamepad (%d)" % [id, presses[0]])
+			# Those two presses were refusals of the bridge, as is this one: nothing is replaced.
+			field.text = "abc"
+			button.pressed.emit()
+			await process_frame
+			field.text = ""
+			screen.get_node("Form/ShowId").pressed.emit()
+			await process_frame
+			button.pressed.emit()
+			await process_frame
+			await _close(form[0])
+			settings.load_file()
+			form = await _open_form(id)
+			_check(_field_named(form[1], entry[1]).text == typed, "%s: refusals and an empty field keep the entry" % id)
 		await _close(form[0])
 	_check(settings.duel_peer() == "11111111111111111" and settings.group_ids() == "22222222222222222,33333333333333333",
 			"duel and group are kept apart")

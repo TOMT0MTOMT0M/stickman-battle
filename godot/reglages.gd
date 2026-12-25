@@ -36,6 +36,9 @@ const FILE_VERSION := 1
 ## Longueur maximale gardée pour un identifiant Steam et pour la liste d'un groupe de 8.
 const DUEL_PEER_MAX := 32
 const GROUP_IDS_MAX := 256
+## Les blancs Unicode que le pont ignore autour d'un identifiant (`char::is_whitespace` de Rust).
+const BLANKS := [9, 10, 11, 12, 13, 32, 0x85, 0xA0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004,
+		0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
 
 ## Une valeur a changé (menu, F11, réinitialisation). Pour les touches : `bindings`, `move` ou
 ## `dead_zone` ; pour la langue : `language`.
@@ -584,16 +587,20 @@ func remember_group_ids(text: String) -> void:
 		save_file()
 
 
-## `raw` sans les espaces autour s'il n'a que les caractères d'identifiants (chiffres, « + »,
-## virgules, blancs) et tient dans `max_length`, "" sinon. Le pont seul juge de la valeur.
+## `raw`, chaque blanc devenu une espace simple et sans les espaces autour, s'il n'a que les
+## caractères d'identifiants (chiffres, « + », virgules, espaces) et tient dans `max_length`, ""
+## sinon. Le pont seul juge de la valeur.
 static func _steam_entry(raw, max_length: int) -> String:
 	if not raw is String:
 		return ""
-	var text: String = raw.strip_edges()
+	var spaced := ""
+	for i in raw.length():
+		spaced += " " if raw.unicode_at(i) in BLANKS else raw[i]
+	var text := spaced.strip_edges()
 	if text.length() > max_length:
 		return ""
 	for i in text.length():
-		if text[i] not in "0123456789+, \t":
+		if text[i] not in "0123456789+, ":
 			return ""
 	return text
 

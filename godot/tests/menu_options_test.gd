@@ -275,6 +275,15 @@ func _steam_entries() -> void:
 		settings.remember_group_ids(bad)
 	_check(settings.duel_peer() == "11111111111111111" and settings.group_ids() == "22222222222222222, 33333333333333333",
 			"an entry that could not be read back replaces nothing")
+	# A pasted list: the bridge takes any blank between the identifiers.
+	for blank in ["\u00a0", "\n", "\r\n", "\t"]:
+		var spaces := " ".repeat(blank.length())
+		settings.remember_group_ids("%s44444444444444444,%s55555555555555555%s" % [blank, blank, blank])
+		next = _next_start()
+		_check(next.group_ids() == "44444444444444444,%s55555555555555555" % spaces,
+				"a pasted blank is kept as a space and read back (%s)" % blank.c_escape())
+		next.free()
+	settings.remember_group_ids("22222222222222222, 33333333333333333")
 	settings.reset_all()
 	next = _next_start()
 	_check(settings.duel_peer() == "11111111111111111" and next.duel_peer() == "11111111111111111"
