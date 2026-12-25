@@ -530,15 +530,16 @@ fn a_sandbox_in_the_frame_of_last_stand_reads_back_as_a_sandbox() {
 // ---------------------------------------------------------------------------------------------
 // The contract through the envelope (spec 013, task 2).
 
-// `Game` rend le `is_active` du Last Stand enveloppé, à chaque pas et pour chaque joueur, d'une
-// manche en cours avec des éliminés jusqu'après sa fin. `bot_input` se teste en tâche 12 : d'ici
-// là, tous les jeux rendent la valeur par défaut.
+// `Game` rend le `is_active` et le `bot_input` du Last Stand enveloppé, à chaque pas et pour
+// chaque joueur, d'une manche en cours avec des éliminés jusqu'après sa fin. Le bot n'y rend pas
+// que l'entrée vide, la valeur par défaut du contrat.
 #[test]
-fn the_envelope_gives_the_activity_of_its_last_stand() {
+fn the_envelope_gives_the_activity_and_the_bot_of_its_last_stand() {
     for players in COUNTS {
         let mut bare = LastStand::new(usize::from(players), SEED);
         let mut game = Game::from_header(&header(players)).unwrap();
         let mut out_in_play = 0;
+        let mut bot_acts = 0;
         for inputs in drawn_inputs(100 + u64::from(players), players, STEPS) {
             bare.advance(&inputs);
             game.advance(&inputs);
@@ -551,11 +552,20 @@ fn the_envelope_gives_the_activity_of_its_last_stand() {
                     bare.step()
                 );
                 out_in_play += u32::from(!active && bare.ranking().is_empty());
+                let bot = bare.bot_input(slot);
+                assert_eq!(
+                    game.bot_input(slot),
+                    bot,
+                    "{players} players, slot {slot}, step {}",
+                    bare.step()
+                );
+                bot_acts += u32::from(bot != StepInput::default());
             }
         }
         // Eliminated players were seen during the round (with 2, the first one ends it), then
         // everyone out after it.
         assert_eq!(out_in_play > 0, players > 2, "{players} players");
+        assert!(bot_acts > 0, "{players} players: only the default input");
         assert!(!bare.ranking().is_empty(), "{players} players");
         assert!((0..usize::from(players)).all(|slot| !game.is_active(slot)));
     }
