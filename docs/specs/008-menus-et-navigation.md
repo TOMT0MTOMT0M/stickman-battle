@@ -242,7 +242,7 @@ Une PR par tâche, relue par le `reviewer` contre la spec avant d'être finie. L
 
 ### Piste design : attend la validation de la spec et les réponses citées
 
-Les réponses de Hugo du 20/12 lèvent les dépendances H1 à H19 du tableau ci-dessous (sauf les trous de la section « Questions pour Hugo »). Elles ne dispensent pas de découper : aucune tâche n'est taillée sur un écran dont le contenu n'est pas décrit. Reste à découper : la pause par vote, l'écran de résultat hors soirée, l'écran de règles (étape des menus) ; Options et Récap sont les deux indispensables. Le remappage (tâche 14) a désormais son contenu : échange automatique, « tout réinitialiser », Recommencer et Pause remappables, AZERTY et QWERTY automatiques.
+Les réponses de Hugo du 20/12 lèvent les dépendances H1 à H19 du tableau ci-dessous (sauf les trous de la section « Questions pour Hugo »). Elles ne dispensent pas de découper : aucune tâche n'est taillée sur un écran dont le contenu n'est pas décrit. La partie locale de l'écran de résultat hors soirée est faite (tâche 21) ; sa partie en ligne (accord des joueurs) reste à découper. Reste à découper : la pause par vote, la partie en ligne de l'écran de résultat hors soirée, l'écran de règles (étape des menus) ; Options et Récap sont les deux indispensables. Le remappage (tâche 14) a désormais son contenu : échange automatique, « tout réinitialiser », Recommencer et Pause remappables, AZERTY et QWERTY automatiques.
 
 | # | Tâche | Agent | Dépend de | Taille (≤ 1/2 journée) | Vérification |
 |---|---|---|---|---|---|
@@ -254,7 +254,7 @@ Les réponses de Hugo du 20/12 lèvent les dépendances H1 à H19 du tableau ci-
 | 18 | Options, première tranche (son, image, VSync, limiteur) | `godot-dev` | 14, H15 | 1/2 j | critère 40 ; à découper ensuite. **Première tranche faite le 21/12 (Son et Image, sans ADR 14 : réglages en `ConfigFile`, voir `docs/decisions-jour.md`)** ; reste touches, sensibilité, zone morte, daltonisme, lisibilité, sons d'alerte |
 | 19 | Menu de partie réel | `godot-dev` | 8, H5, H7 | 1/2 j | critère 46. **Fait le 21/12, sauf « Demander une pause »** : le vote en party privée dépend des lobbies (tâche 13), à faire avec eux ; règle du pont, 60 s au plus (3 600 pas). Le forfait immédiat et le bot au départ volontaire (réponse 59) sont côté réseau et ne sont pas faits : aujourd'hui les autres voient une déconnexion |
 | 20 | Sons, musique, transitions. **Transitions : tâche 38.** Sons de menu et musique : codés le 21/12 (spec 012) ; ce qui reste est suivi dans la spec 012 | `godot-dev` | H11, H12 | à découper | critère 45 |
-| 21 | Écrans après un jeu, Solo, profil, pass, tuto | `godot-dev` | spec Soirée, spec 007, H6, H18, H19 | à découper | critères 42 à 44 |
+| 21 | Écrans après un jeu, Solo, profil, pass, tuto | `godot-dev` | spec Soirée, spec 007, H6, H18, H19 | à découper | critères 42 à 44. **Fait le 25/12, seulement le résultat d'un Sabre ou d'un Last Stand local (critère 31, seconde moitié)** : Revanche, Changer de jeu, Retour au menu, 2 s après la fin du match (textes PROVISOIRES). Restent : la revanche en ligne (accord des joueurs), le récap, Solo, Profil, Pass, tuto |
 
 ### Suite des options (ADR 0020, découpée le 21/12)
 
