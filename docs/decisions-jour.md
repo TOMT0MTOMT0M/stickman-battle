@@ -836,7 +836,7 @@ ADR 0023 (spec 007, tâche 7), accepté par le producteur à la place de Tom le 
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
-| (P producteur) Direction tenue pendant la mort | Repart seul après 0,3 s, chrono compris (les réponses 37 et 38 ne le disent pas mot pour mot) | Relâcher puis appuyer de nouveau |
+| (P producteur) Direction tenue pendant la mort | Repart seul après 0,3 s, chrono compris (les réponses 37 et 38 ne le disent pas mot pour mot) | Relâcher puis appuyer de nouveau (un champ de plus dans `ParkourSolo`, rien dans les replays) |
 | (P producteur) Coin de pique frôlé en cours de pas | Ne tue pas, seule la fin de pas compte ; peut se voir sur un écran rapide | Tout le trajet dessiné tue (environ 25 lignes, montée de `SIM_VERSION`) |
 | (P producteur, ADR 0022) Réglage des médailles | Seul le temps du créateur se règle à la main | Chaque médaille, ou les pourcentages |
 | (P producteur, ADR 0022) Après un réglage du parcours | Aucune médaille tant que le créateur n'a pas recouru | Anciennes médailles gardées, marquées |
@@ -850,4 +850,4 @@ ADR 0023 (spec 007, tâche 7), accepté par le producteur à la place de Tom le 
 | (H) Zones de piques | 4 px au moins en largeur et en hauteur | À resserrer après mesure |
 | (H) Blocs près de l'arrivée | Aucun bord gauche ou droit à moins de 31 px | À resserrer après mesure |
 
-À confirmer par Hugo à son retour, début janvier 2027 : les lignes (P) ; le coin de pique avant la tâche 14, car le changer ensuite efface les records.
+À confirmer par Hugo à son retour, début janvier 2027 : les lignes (P). Le coin de pique d'abord : après la tâche 11, le changer monte `SIM_VERSION` et refait les replays figés ; dès qu'il existe des records (tâche 17), il les efface aussi.
