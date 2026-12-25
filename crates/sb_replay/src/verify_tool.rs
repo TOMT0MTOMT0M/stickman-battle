@@ -121,8 +121,7 @@ pub fn verify_record_bytes(name: &str, bytes: &[u8]) -> VerifyReport {
             writeln!(text, "Classement : {ranking}").unwrap();
             writeln!(text, "Somme finale : {:016x}", run.final_state).unwrap();
             if let Some(ms) = time_ms {
-                // Never negative: from 0 to 5 minutes.
-                writeln!(text, "Temps : {},{:03} s ({ms} ms)", ms / 1000, ms % 1000).unwrap();
+                writeln!(text, "Temps : {} ({ms} ms)", seconds_text(ms)).unwrap();
             }
             VerifyStatus::Verified
         }
@@ -137,6 +136,11 @@ pub fn verify_record_bytes(name: &str, bytes: &[u8]) -> VerifyReport {
         }
     };
     VerifyReport { status, text }
+}
+
+/// A time in seconds, with its three decimals. Never negative: from 0 to 5 minutes.
+fn seconds_text(ms: i32) -> String {
+    format!("{},{:03} s", ms / 1000, ms % 1000)
 }
 
 fn status_of(refusal: &Refusal) -> VerifyStatus {
@@ -192,6 +196,13 @@ fn describe_info(text: &mut String, info: &ReplayInfo, accepted: bool) {
 mod tests {
     use super::*;
     use crate::{Checkpoint, Divergence, PlaybackError, ReplayError};
+
+    #[test]
+    fn a_time_keeps_its_three_decimals() {
+        for (ms, text) in [(0, "0,000 s"), (5042, "5,042 s"), (75123, "75,123 s")] {
+            assert_eq!(seconds_text(ms), text);
+        }
+    }
 
     #[test]
     fn exit_codes_are_those_of_replay_check() {
