@@ -832,36 +832,53 @@ Repères calculés à la main pour Hugo, à vérifier en jeu (tableau de l'ADR) 
 
 ## 25 décembre 2026 : spec 013 et ADR 0021 complétés (éliminé encore connecté), en autonomie
 
-Docs seulement : rien n'est codé, rien n'a été lancé. La spec 013 et l'ADR 0021 restent « Proposé ». Les règles ajoutées viennent d'une lecture de GGRS 0.13.0 et de l'essai de la tâche 1 ; les tâches 1b et 1c les essaient avant le code.
+Docs seulement : rien n'est codé, rien n'a été lancé par l'architecte (statut de la spec et de l'ADR plus bas). Les règles ajoutées viennent d'une lecture de GGRS 0.13.0 et de l'essai de la tâche 1 ; les tâches 1b et 1c les essaient avant le code.
 
 Une seconde passe, le même jour, a corrigé le texte après relecture et trié les questions. Les deux PDF de Hugo ont été lus : fiches p. 6 et 7, GDD p. 3, 4, 20 et 26.
 
-**Pris en provisoire, à corriger par Hugo** (spec 013, même titre ; détails à régler en jouant). Hugo est absent jusqu'au début de janvier 2027.
+**Statut.** Spec 013 validée et ADR 0021 accepté par le producteur à la place de Tom (25/12/2026), à relire par Hugo à son retour. Tom a délégué cette validation et confirmé la délégation le même jour (relayé par le producteur) ; il n'a pas relu lui-même. Règles « à prouver » : tâches 1b et 1c d'abord.
+
+**Pris par le producteur (P), à confirmer par Hugo à son retour** (spec 013, même titre ; 25/12/2026). Hugo est absent jusqu'au début de janvier 2027. Chaque choix tient dans une fonction ou une constante à part (tâches 9, 11, 16).
 
 | n° | Sujet | Choix (P) | Alternative |
 | --- | --- | --- | --- |
-| 1 | Délai de silence avant qu'un joueur soit remplacé | 3 s. Pendant l'attente, le jeu est figé pour tous après 8 images ; un éliminé muet ne fige rien. Le gel dure parfois 3,5 s (muet plus petit que tous les survivants en jeu), 4 s s'il ne reste aucun survivant en jeu, plus 0,5 s au pire pour la décision. Pas moins de 1,7 s, pour une raison technique | 10 s : pardonne plus de coupures, fige les autres d'autant |
+| 2 | « Moins de 2 humains » : qui compte | Les joueurs connectés, éliminés compris | Seulement ceux encore en jeu : la manche s'arrête dès qu'il reste un seul humain en jeu |
+| 3 | Le dernier humain était déjà éliminé | Il gagne quand même (réponse n° 26 à la lettre) | Il garde sa place d'éliminé |
+| 4 | Ordre de sortie des autres | Les bots encore en jeu d'abord, le dernier parti devant ; puis les éliminés, le dernier éliminé devant | Le seul ordre des éliminations |
+| 8 | Un seul lien coupé : qui sort | Entre deux joueurs en jeu, le plus grand emplacement. Entre un joueur en jeu et un éliminé, l'éliminé cède | Une règle tirée du jeu (le moins bien placé), au risque que les deux sortent ; ou la seule règle des emplacements, où un joueur en jeu peut devenir un bot à cause d'un spectateur |
+| 10 | Câble débranché | « Connexion perdue », sans vainqueur ni classement, quand tous les autres se taisent en même temps (dans la même seconde, H) sans avoir quitté. Une manche qui finirait seule chez lui est retenue jusqu'à un message d'un autre humain | Vainqueur à la lettre du n° 26, pendant que la vraie partie continue sans lui |
+| 13 | Le dernier autre humain est un éliminé qui perd le spectacle sans l'avoir voulu | La manche s'arrête et le joueur restant gagne | La manche va à son terme contre les bots |
+
+Effet du n° 13 sur les deux spectateurs du n° 12 : un bot, un joueur en jeu, deux éliminés qui regardent, et le lien entre les deux éliminés tombe. Les deux sortent, le joueur en jeu reste seul humain, sa manche s'arrête et il gagne, pour un lien qui ne le concernait pas. Seule l'option (b) du n° 12 l'évite.
+
+**Pris en provisoire, à corriger par Hugo** (spec 013, même titre ; détails à régler en jouant).
+
+| n° | Sujet | Choix (P) | Alternative |
+| --- | --- | --- | --- |
 | 5 | Niveau du bot | Il revient sur la plateforme et donne des coups normaux ; il ne charge pas et ne pare pas | Un bot qui pare et charge : des points donnés à un absent |
 | 6 | Marque et texte du remplacement | Marque « BOT » près du nom ; « J3 est parti, un bot le remplace » | Un autre texte, ou une autre marque |
 | 11 | Texte de l'éliminé qui perd le spectacle | Le même que pour le joueur exclu (tâche 17) | Un texte à part, qui dit que la partie continue sans lui |
-| 12 | Deux éliminés dont le lien mutuel est coupé | Les deux perdent le spectacle | Seul le plus grand emplacement, au prix d'un seuil de plus (abandon à 115) |
 
-**Questions ouvertes pour Hugo, aucune réponse prise** (spec 013, « Change les règles ou le ressenti »)
+**Questions ouvertes pour Hugo, aucune réponse prise** (spec 013, « Change les règles ou le ressenti »). Aucune ne bloque une tâche.
 
-| n° | Question | Ce qu'elle bloque |
+| n° | Question | Ce que fait le code en attendant |
 | --- | --- | --- |
-| 2 | « Moins de 2 humains » : joueurs connectés, éliminés compris, ou seulement ceux en jeu | Tâche 11 |
-| 3 | Le dernier humain gagne-t-il s'il était déjà éliminé | Tâche 11 |
-| 4 | Ordre de sortie des autres : mélange départs et éliminations, ou éliminations seules | Tâche 11 |
-| 7 | Retour du joueur : la fiche p. 7 (bot jusqu'à la fin du jeu) ou le GDD p. 3 (pause jusqu'à son retour) ; et au jeu suivant. La spec est écrite sans retour : écart avec le GDD | Aucune tâche de la spec 013 |
-| 8 | Un seul lien coupé : qui sort, entre deux joueurs en jeu, et entre un joueur en jeu et un éliminé | Tâche 9, pour le seul sens d'une comparaison |
-| 10 | Câble débranché : « Connexion perdue », ou vainqueur à la lettre du n° 26 | Tâches 11 et 16 |
-| 13 | Le dernier autre humain est un éliminé qui perd le spectacle sans l'avoir voulu : la manche s'arrête, ou va à son terme contre les bots | Tâche 11 |
-| 14 | Cet éliminé aux manches suivantes : un bot à sa place, ou il reprend sa place | Aucune (jalon 6) |
+| 1 | Combien de temps attend-on un joueur muet avant de le remplacer pour de bon : 3 s (gel de 3 à 4,5 s pour tous, puis remplacement définitif) ou 10 s. Hugo a dit « tout de suite » (n° 22) | 3 s, valeur de travail, une constante |
+| 7 | Retour du joueur : la fiche p. 7 (bot jusqu'à la fin du jeu) ou le GDD p. 3 (pause jusqu'à son retour) ; et au jeu suivant | La spec est écrite sans retour : écart avec le GDD |
+| 12 | Deux éliminés dont le lien mutuel tombe : les deux perdent le spectacle, ou seul le plus grand emplacement (seuil de plus, abandon à 115) | Les deux sortent : c'est ce que donnent les règles sans rien ajouter |
+| 14 | L'éliminé qui a perdu le spectacle, aux manches suivantes : un bot à sa place, ou il reprend sa place | Rien : l'enchaînement des manches est au jalon 6 |
 
 La question 9 est retirée : la fiche p. 7 (« jusqu'à la fin du jeu ») et le GDD p. 20 (3 manches) y répondent.
 
-**Pour Tom : trois questions** (spec 013, numéros 1, 4 et 10) : le mécanisme réseau en bloc ; la partition en deux moitiés ; l'éliminé qui tient 1,67 s quand un joueur en jeu tient 3 s. Le reste est sous « Pris, réversible » dans la spec, et repris ci-dessous.
+**Tranché par le producteur à la place de Tom (25/12/2026)** (spec 013, n° 1, 4 et 10), avec l'alternative écartée :
+
+| n° | Tranché | Alternative écartée |
+| --- | --- | --- |
+| 1 | Le mécanisme réseau en bloc : oui (messages de GGRS fabriqués, canal de groupe, `bot_input` et `is_active` au contrat `MiniGame`) | Une copie corrigée de GGRS : dépendance à maintenir, essais à refaire |
+| 4 | Partition en deux moitiés : oui dans le prototype, à revoir avant tout classement en ligne | Exiger une majorité : une coupure à 4 contre 4 arrête tout le monde |
+| 10 | Un éliminé qui regarde tient 1,67 s, un joueur en jeu 3 s : oui | Renvoyer nous-mêmes nos entrées au-delà des 128 de GGRS : une tâche d'essai et une tâche de code |
+
+Le reste est sous « Pris, réversible » dans la spec, et repris ci-dessous.
 
 **Choix techniques (P), pris et réversibles**
 
@@ -874,17 +891,20 @@ La question 9 est retirée : la fiche p. 7 (« jusqu'à la fin du jeu ») et le 
 | Rafale de pertes à sens unique (D) | Accusé répété toutes les 8 images sans accusé parti | Abandon dès 16 images sans accusé : spectacle coupé à la moindre gigue |
 | Retard d'un éliminé, pour le rattrapage | Plus petite dernière image reçue d'une vraie machine en jeu, moins l'image courante. S'il n'en reste aucune : la plus grande image vue chez un autre survivant | Aucun rattrapage dans le second cas : les éliminés ne finissent pas au même moment |
 | Abandon et fin de manche | Départ établi : un joueur ne sort du compte des humains qu'à son `Leave`, ou après un silence complet de 3 s. L'abandon à 100 ne finit donc aucune manche | Accusés fabriqués sans `G` jusqu'au délai de silence : un état de plus, rapport attendu 1,3 s de plus |
-| Avant la tâche 11 (qui attend Hugo) | Moins de 2 humains : arrêt nommé, sans vainqueur ni classement | Rien : la session continue seule |
+| Avant la tâche 11 | Moins de 2 humains : arrêt nommé, sans vainqueur ni classement. Il reste utile : les tâches 7b à 10 sont fusionnées avant la 11, qui le remplace | Rien : la session continue seule |
+| Sens unique entre un éliminé et un joueur en jeu, jeu figé par un autre départ | Accepté : l'éliminé qui n'entend plus le joueur en jeu l'accuse à 3 s + 1 s, et le joueur en jeu sort | Le second détecteur de la ligne suivante |
 | Coupure à sens unique | Celui qu'on n'entend plus sort, même au plus petit emplacement | Un second détecteur, pour que le plus grand emplacement cède toujours |
 | Lien coupé avant toute confirmation de l'élimination | Accepté : le joueur en jeu peut devenir un bot, l'éliminé reste | Un tiers refuse l'accusation : `G` ne grandit plus par simple union |
 | Garde de file sans abandon | Deux pauses de 70 pas rapprochées dépassent 112 : même fin nommée | Aucune : sans la garde, GGRS panique |
-| Filtre de `QualityReply` | Reste dans la tâche 8 | Une petite tâche à part avant 3b |
-| Découpage | Tâches 1b, 1c (essai seulement), 7b et 10b ajoutées ; 4 et 5 dépendent de 3b ; 9 et 10 dépendent de 7b ; 9 dépend de 10 | Tout coder dans les tâches 7 et 10 : plus d'une demi-journée |
+| Filtre de `QualityReply` | Sorti de la spec 013, vers la spec 014 (décision du producteur) | Le garder dans la tâche 8 : la panique attendrait le bot |
+| Décodeur borné | Tâche 3a, à part, avant la tranche verticale 3b | Dans 3b : plus d'une demi-journée |
+| Enveloppes de jeu (tâche 2) | `Game` (`sb_replay`) et `Logged` (tests de `sb_net`) transmettent `bot_input` et `is_active` | Aucune : sinon elles prennent les valeurs par défaut sans erreur |
+| Découpage | Tâches 1b, 1c (essai seulement), 3a, 7b et 10b ajoutées ; 3b dépend de 3a ; 4 et 5 dépendent de 3b ; 9 et 10 dépendent de 7b ; 9 dépend de 10 ; 11 dépend de 10 | Tout coder dans les tâches 3b, 7 et 10 : plus d'une demi-journée |
 
 **Relu dans le code, sans rien lancer**
 
 - GGRS 0.13.0 : 128 entrées sans accusé avant déconnexion (`PENDING_OUTPUT_SIZE`), 128 entrées en file avant un `assert!` (`INPUT_QUEUE_LENGTH`), 16 images de référence au décodage (`2 * max_prediction`).
-- `QualityReply` avec un `pong` nul ou vieux de plus de 19,9 heures : d'après le code, `ping * fps` déborde un `i32` chez celui qui la reçoit, et le dépôt compile avec `overflow-checks = true`. Jamais exécuté. Reste dans la tâche 8 (« Pris, réversible », n° 9).
+- `QualityReply` avec un `pong` nul ou vieux de plus de 19,9 heures : d'après le code, `ping * fps` déborde un `i32` chez celui qui la reçoit, et le dépôt compile avec `overflow-checks = true`. Cette lecture n'a rien exécuté. Depuis, `dir-reseau` a montré la panique en duel, en debug et en release (`protocol.rs:303`), et confirmé la borne de 19,9 h en debug (71 582 790 ms) : c'est leur mesure. Le filtre est sorti de la spec 013, vers la spec 014.
 - GGRS 0.13.0, `p2p_session.rs` : `set_last_confirmed_frame` passe avant `advance_frame`. L'image `c` relue après l'appel peut donc valoir 1 de plus que celle dont GGRS s'est servi.
 - Essai de la tâche 1 : les deux pauses de 70 pas sont à 70 passages d'écart (`a_late_spectator_catches_up`). Rapprochées à 10, le retard passerait 127 : à essayer en tâche 1b.
 - CI : l'essai `injection_experiment.rs` tourne en debug et en release, sous Windows et Linux ; aucun cas n'est `#[ignore]` ; en debug, à 8 joueurs, un cas sur trois des séries longues.

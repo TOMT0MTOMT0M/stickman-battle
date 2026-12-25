@@ -1,8 +1,8 @@
 # 0021 — Le bot remplaçant est une source d'entrées, et GGRS n'apprend pas le départ
 
-- Statut : Proposé
+- Statut : Accepté. Validé par le producteur à la place de Tom (25/12/2026), à relire par Hugo à son retour. Points (P) à confirmer par Hugo. Règles « à prouver » : tâches 1b et 1c d'abord.
 - Date : 2026-12-21, complété le 2026-12-25 (point 4, relecture, puis corrections après relecture)
-- Décideurs : Tom (tech lead) ; Hugo pour les règles du bot (spec 013)
+- Décideurs : Tom (tech lead) ; Hugo pour les règles du bot (spec 013). Le 25/12/2026, le producteur a validé cette décision à la place de Tom, et tranché les trois questions de la spec 013 (n° 1, 4 et 10). Tom lui a délégué cette validation et confirmé la délégation le même jour (relayé par le producteur) ; il n'a pas relu l'ADR lui-même.
 
 ## Contexte
 
@@ -30,7 +30,7 @@ Le duel garde son comportement (ADR 0010) : l'arrêt après 60 s, sans bot. Ce n
 
 L'expérience `crates/sb_net/tests/injection_experiment.rs` exécute les points 3 et 4 sur GGRS 0.13.0, à 3, 5 et 8 joueurs, **en mémoire et avec un arbitre fiable joué par le test**. Les survivants ont les mêmes sommes entre eux et que la partie rejouée d'une traite, sans panique ni pas confirmé rejoué. Chaque règle écrite à cette date a un témoin qui échoue sans elle ; les garde-fous ajoutés au point 4 le 25 décembre n'en ont pas encore.
 
-**Pas prouvé** : la négociation du point 2 entre machines, `Session`, UDP, Steam, de vraies machines, et le bot de Last Stand. Cette décision reste donc une proposition. Détail et limites : spec 013, « Tâche 1 : résultat ».
+**Pas prouvé** : la négociation du point 2 entre machines, `Session`, UDP, Steam, de vraies machines, et le bot de Last Stand. Ces points restent à prouver par les tâches de la spec 013. Détail et limites : spec 013, « Tâche 1 : résultat ».
 
 L'expérience a aussi montré qu'**une désynchronisation annoncée avec un joueur parti doit être ignorée** : il a pu confirmer des pas avec des entrées que personne d'autre n'a.
 
@@ -43,7 +43,9 @@ Lecture seule, rien n'a été lancé.
 - Les règles manquantes de l'éliminé encore connecté sont écrites (point 4). **Elles viennent de cette lecture et n'ont pas été exécutées.**
 - Seconde passe, le même jour, après relecture : le départ établi, la coupure à sens unique, la fenêtre de l'élimination, et la tâche 7b de la spec 013 (réception d'`Excluded`). Lu, non exécuté. Les deux PDF de Hugo ont été lus (fiches p. 6 et 7 ; GDD p. 3, 4, 20 et 26).
 
-**Avant de passer à « Accepté »** : la validation de Tom (spec 013 : trois questions pour Tom, numérotées 1, 4 et 10, et la liste « Pris, réversible ») ; les tâches 1b et 1c de la spec 013, qui exécutent les règles du point 4 dans l'essai et peuvent en renverser une. Si elles échouent, corriger le point 4 ou le retirer. La décision sera revue si la tranche verticale (3b) ou le premier essai Steam (8b) échoue.
+- Le filtre de `QualityReply` n'est pas dans cette décision : il est sorti de la spec 013, vers la spec 014. `dir-reseau` a montré la panique en duel (leur mesure) ; elle ne dépend pas du bot.
+
+**Ce qui peut faire revoir la décision, bien qu'elle soit acceptée** : les tâches 1b et 1c de la spec 013, qui exécutent les règles du point 4 dans l'essai et peuvent en renverser une. Si elles échouent, corriger le point 4 ou le retirer. La décision sera revue si la tranche verticale (3b) ou le premier essai Steam (8b) échoue.
 
 ## Alternatives écartées
 
@@ -53,7 +55,7 @@ Lecture seule, rien n'a été lancé.
 - **Hôte qui décide** (plan B de l'ADR 0016). On perd une règle plus simple à raisonner. Tout le réseau change, et le départ de l'hôte devient le cas difficile.
 - **Garder le minimum de GGRS.** Il oblige à revenir sur des pas confirmés : c'est la panique actuelle.
 - **Abandon local d'un éliminé, sans l'ajouter aux partis** (point 4). On perd deux éliminés qui gardent le spectacle quand seul leur lien mutuel est coupé. Mais la machine qui abandonne jette les rapports de l'abandonné : elle ne pourrait plus décider d'aucun départ en l'attendant. Et un éliminé servi par une partie des machines fait paniquer GGRS chez lui.
-- **Renvoyer nous-mêmes nos entrées à l'éliminé, au-delà des 128 de GGRS** (point 4). On perd un éliminé qui tient 3 s sans répondre, comme un joueur en jeu, au lieu de 1,67 s. Il faudrait un chemin de messages fabriqués de plus, à prouver dans l'essai. C'est la question 10 pour Tom dans la spec 013.
+- **Renvoyer nous-mêmes nos entrées à l'éliminé, au-delà des 128 de GGRS** (point 4). On perd un éliminé qui tient 3 s sans répondre, comme un joueur en jeu, au lieu de 1,67 s. Il faudrait un chemin de messages fabriqués de plus, à prouver dans l'essai. Écarté par le producteur à la place de Tom (spec 013, n° 10).
 - **Laisser le pont attraper la panique de GGRS chez l'éliminé** (ADR 0002 et 0011), au lieu d'une garde de file. On perd une enveloppe plus simple, sans calcul d'écart. Mais l'erreur n'est plus nommée, et la spec 013 exclut toute panique (critère 12).
 
 ## Conséquences
@@ -62,7 +64,8 @@ Lecture seule, rien n'a été lancé.
 - Le canal de groupe pourra porter le vote de pause.
 - Un joueur éliminé cesse d'être attendu, sauf pendant une négociation, où son rapport compte encore tant qu'il n'est pas abandonné. Sa machine doit rattraper son retard. Elle perd le spectacle après 100 images (1,67 s) sans répondre à un joueur en jeu, même si un seul lien est en cause ; un joueur en jeu, lui, n'est remplacé qu'après 3 s. Elle le perd aussi si elle se fige deux fois plus d'une seconde coup sur coup.
 - Sur un lien coupé, celui qui doit céder attend 30 ou 60 images avant d'accuser. Le jeu peut rester figé 0,5 s de plus qu'après le seul délai de silence, ou 1 s s'il ne reste aucun survivant en jeu (spec 013, critère 4 bis).
-- Les règles de fin faute d'humains attendent Hugo (spec 013, questions 2, 3, 4, 10 et 13). D'ici là, la session finit avec une erreur nommée, sans vainqueur.
+- Les règles de fin faute d'humains sont prises par le producteur (P), à confirmer par Hugo à son retour (spec 013, n° 2, 3, 4, 10 et 13) : chacune tient dans une fonction ou une constante à part. Deux effets à connaître. Un joueur coupé du réseau voit « Connexion perdue », et retient le résultat d'une manche qui finirait seule chez lui. Deux spectateurs dont le lien mutuel tombe sortent tous les deux ; s'ils étaient les seuls autres humains, la manche du dernier joueur s'arrête.
+- Sens unique et jeu figé par un autre départ : un éliminé qui n'entend plus un joueur en jeu peut le faire sortir. Accepté (spec 013, cas limites).
 - `sb_net` ne lit plus seulement la forme privée des messages de GGRS 0.13.0, il en fabrique. Toute montée de GGRS doit repasser l'expérience de la tâche 1.
 - Deux versions du jeu dont le bot diffère se désynchronisent dès qu'un bot joue. La détection arrête la partie ; il faudra exiger la même version à l'entrée du lobby.
 - Un groupe coupé en deux moitiés donne deux parties et deux résultats. Accepté dans le prototype, à revoir avant un classement en ligne.
