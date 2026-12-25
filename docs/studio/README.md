@@ -110,6 +110,7 @@ Une longue session garde ses anciennes consignes en tête et coûte cher à chaq
 - D'ici là, un départ arrête la partie pour tous. C'est un écart avec la décision de Hugo, repoussée et non annulée : à lui dire à son retour.
 - Aucun chantier réseau relancé sans que Tom le demande.
 - Trois garde-fous restent : le test de synchronisation pour chaque mini-jeu ; le raccord de chaque nouveau mini-jeu au chemin en ligne existant, fait par `dir-regles` avec un agent `net-dev` ponctuel ; une partie en ligne avec un ami à chaque nouveau mini-jeu.
+- Pendant le sommeil, `crates/sb_replay` (replays et records) passe à `dir-regles`. `crates/sb_net` n'est touché que pour le raccord d'un mini-jeu ; un défaut du réseau trouvé en route est noté et dit au producteur, pas corrigé.
 - L'état des travaux réseau arrêtés : `.studio/dir-reseau.md` (hors de git), section « Sommeil ».
 
 ### Questions et messages
