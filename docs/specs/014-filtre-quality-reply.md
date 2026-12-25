@@ -34,7 +34,7 @@ L'écart entre debug et release sous la borne vient sans doute du moment où par
 
 GGRS a corrigé la multiplication sur sa branche principale ([PR 126](https://github.com/gschup/ggrs/pull/126), 30 novembre 2026), dans aucune version publiée à ce jour. Notre version est figée, et l'avance n'y est toujours pas bornée : le filtre reste utile.
 
-**Somme de contrôle fausse, vue par lecture et pas encore exécutée.** `on_checksum_report` (l. 803 à 806) calcule « image annoncée moins 310 » dès que 32 sommes d'un pair sont en attente. 32 rapports d'images lointaines, puis un rapport de l'image `i32::MIN`, font déborder la soustraction : même arrêt que `pong = 0`. L'essai ne l'a pas montré, car il renvoyait toujours la même image. La tâche 1 le montre d'abord.
+**Somme de contrôle fausse, vue par lecture et pas encore exécutée.** `on_checksum_report` (l. 803 à 806) calcule « image annoncée moins 310 » dès que 32 sommes d'un pair sont en attente. 32 rapports d'images lointaines et distinctes, puis un rapport de l'image `i32::MIN`, font déborder la soustraction : même arrêt que `pong = 0`. L'essai ne l'a pas montré, car il renvoyait toujours la même image. La tâche 1 le montre d'abord.
 
 **Horloge qui recule, sans tricheur, vue par lecture et jamais exécutée.** `network_stats` (l. 308 à 314) soustrait l'heure de création de la session à l'heure courante, dans un entier sans signe. Si l'horloge du PC **recule** avant cette heure (réglage à la main, remise à l'heure), la soustraction déborde et GGRS panique. `Session` appelle cette fonction à trois endroits : `ping_ms`, `peers` et `sample_pings`, ce dernier à chaque image. Le cas est rare, surtout possible en début de partie.
 
@@ -51,7 +51,7 @@ Les trois premières règles s'appliquent entre le transport et GGRS, dans l'env
 
 **Pourquoi 2 s.** Une partie dont l'aller-retour dure 2 s est déjà bloquée (fenêtre de 8 images, délai d'entrée de 2). L'erreur sur l'avance ne dépasse pas 60 images, jusqu'à la mesure suivante (200 ms).
 
-**Pourquoi 20 images.** L'avance honnête vaut environ la moitié de l'aller-retour en images, plus ou moins 10. À 300 ms, elle atteint 19. GGRS fait sauter à la machine en avance la moitié de l'écart, au plus une fois toutes les 60 images. Une avance fausse, répétée sans arrêt, coûte donc au pire environ 10 pas sur 60 (calculé, non mesuré). À 60 images, ce serait une trentaine, et la victime paraîtrait responsable du ralentissement.
+**Pourquoi 20 images.** L'avance honnête vaut environ la moitié de l'aller-retour en images, plus ou moins 10. À 300 ms, elle atteint 19. GGRS fait sauter à la machine en avance la moitié de l'écart, au plus une fois toutes les 60 images. Une avance fausse, répétée sans arrêt, coûte donc au pire 10 à 14 pas tous les 60 (calculé, non mesuré). À 60 images, ce serait une trentaine, et la victime paraîtrait responsable du ralentissement.
 
 ## Hors périmètre
 
@@ -67,7 +67,7 @@ Dans les tests de session, l'injecteur reprend le `magic` relevé dans un vrai m
 1. Une `Session` qui reçoit `pong = 0` d'un pair en jeu ne panique pas et continue au moins 600 pas ; les deux machines ont les mêmes sommes. Le même test, sans le filtre, échoue sur la panique de `protocol.rs:303` ; la PR en donne la sortie.
 2. Le critère 1 tient à 3 joueurs, et quand le paquet arrive pendant la poignée de main.
 3. Une `Session` qui reçoit une seule avance de 32 767 saute au plus 10 pas, à 2 et 3 joueurs. Le même test échoue sans le filtre.
-4. Une `Session` qui reçoit 32 sommes d'images lointaines puis une somme de l'image `i32::MIN` ne panique pas et continue. Le même test échoue sans le filtre, ou bien la PR dit que la panique lue n'existe pas.
+4. Une `Session` qui reçoit 32 sommes d'images lointaines et distinctes, puis une somme de l'image `i32::MIN` ne panique pas et continue. Le même test échoue sans le filtre, ou bien la PR dit que la panique lue n'existe pas.
 5. Aux bornes : un `pong` égal à maintenant ou vieux de 2 s exactement ne change pas ; 1 ms de plus d'un côté ou de l'autre est ramené à la borne ; 0 et la plus grande valeur d'un `u128` aussi, sans débordement. Une avance de −20 ou 20 ne change pas ; −21, 21 et les deux extrêmes d'un `i16` sont ramenés. Une somme de l'image 0 passe ; −1 et `i32::MIN` sont jetés.
 6. Tout autre message, et tout message dans les bornes, arrive à GGRS **octet pour octet** identique.
 7. Sans paquet faux, sur 600 pas, rien n'est ramené ni jeté, sans délai puis avec 150 ms d'aller-retour et 5 % de pertes. La PR donne la plus grande avance vue.
@@ -80,12 +80,12 @@ Dans les tests de session, l'injecteur reprend le `magic` relevé dans un vrai m
 | Cas | Comportement attendu |
 | --- | --- |
 | Lien honnête à plus de 2 s d'aller-retour | Ping affiché : 2 s |
-| Lien honnête à plus de 300 ms environ | L'avance peut être ramenée à 20 : la synchronisation des vitesses est un peu moins juste, la partie continue |
+| Lien honnête à plus de 300 ms environ | L'avance peut être ramenée à 20 : la synchronisation des vitesses est un peu moins juste, la partie continue. Au-delà de 700 ms environ, la machine en avance peut ne plus recevoir de conseil d'attente ; la partie est déjà bloquée à ce ping |
 | L'horloge du PC avance d'un coup entre la question et la réponse | Ping de 2 s jusqu'à la mesure suivante ; sans le filtre, un saut de plus de 19,9 h ferait paniquer sans tricheur |
 | L'horloge recule de quelques millisecondes | Une réponse partie avant le recul est ramenée à maintenant : ping de 0 jusqu'à la mesure suivante |
 | Horloge avant 1970 | GGRS panique de lui-même (`expect`) : non couvert |
 | Rafale de faux paquets | Tous ramenés ou jetés, et comptés ; `MAX_PACKETS_PER_RECEIVE` borne déjà le travail par image |
-| Mesures fausses mais dans les bornes, répétées | La partie peut ralentir, au pire d'environ 10 pas sur 60. À revoir avec le classement |
+| Mesures fausses mais dans les bornes, répétées | La partie peut ralentir, au pire de 10 à 14 pas tous les 60. À revoir avec le classement |
 | Expéditeur hors de la partie | Jeté plus bas (`wire.rs` par Steam, `udp.rs` en UDP) ou ignoré par GGRS en mémoire ; ni ramené ni compté ici |
 
 ## Tests attendus
