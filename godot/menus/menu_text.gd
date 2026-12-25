@@ -56,7 +56,7 @@ static func next_language(code: String) -> String:
 ## The language to use, from the one a platform reports (`detected`: "fr", "es_ES", "de"...; ""
 ## when nothing was detected) and the one the player chose (`chosen`, "" if never). The choice of
 ## the player wins; a known detected language is kept, another one gives English; no detection
-## gives French. Nothing detects yet: Steam belongs to sb_net (a later lot).
+## gives French. What is detected (Steam, else the system) is decided by reglages.gd.
 static func language_for(detected: String, chosen: String) -> String:
 	if chosen in LANGUAGES:
 		return chosen

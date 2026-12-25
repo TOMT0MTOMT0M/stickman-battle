@@ -296,6 +296,9 @@ func leave_game() -> void:
 	var result: Dictionary = sim.write_report_on_exit()
 	if not str(result["message"]).is_empty():
 		print(result["message"])
+	var settings := get_node_or_null(^"/root/Reglages")
+	if settings != null:
+		settings.remember_steam_language()
 	_stack.reset()
 	var gone := game
 	_ended = false
