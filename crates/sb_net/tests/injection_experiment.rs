@@ -19,6 +19,10 @@
 //!   les entrées **données** par les joueurs, jamais depuis ce que les machines ont relevé.
 //! - Tâche 1b (`Scenario::guarded`) : la garde de file (règle A) et l'accusé répété (règle D) de
 //!   l'éliminé encore connecté. `Excluded` n'existe pas ici : la garde est essayée seule.
+//! - Tâche 1c : le départ d'un éliminé passe par l'arbitre. Les rapports ne lisent que les
+//!   entrées réelles (`Peer::real`, règle C) ; un éliminé abandonné à 100 entrées sans accusé
+//!   entre dans `G` (`How::GivenUp`), et personne n'attend plus son rapport. Ni délai de 500 ms,
+//!   ni `Excluded`.
 //! - `Fault` retire une pièce du mécanisme à la fois : chaque témoin doit échouer, et comme prévu.
 //!
 //! Rien n'affirme un temps. L'horloge réelle de GGRS (relances toutes les 200 ms) change le nombre
@@ -29,7 +33,7 @@ mod common;
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -211,6 +215,9 @@ struct Peer {
     magic: Option<u16>,
     /// Every input of this peer GGRS has decoded, forged ones included: a mirror of its state.
     inputs: BTreeMap<Frame, u16>,
+    /// Rule C: its last `REPORT_INPUTS` real inputs, the only ones a report may carry. It stops
+    /// growing once the peer is replaced.
+    real: BTreeMap<Frame, u16>,
     /// Last input of this peer GGRS acknowledged to it.
     acked: Option<Frame>,
     /// Last of our own inputs GGRS sent to this peer.
@@ -222,6 +229,8 @@ struct Peer {
     /// Eliminated, still connected: its inputs are replaced, its acknowledgements are its own.
     spectates: bool,
     frozen: bool,
+    /// `Mute::after`: its inputs are withheld once this frame is there.
+    muted_after: Option<Frame>,
     /// Messages of this peer dropped since the freeze.
     dropped: u64,
     /// Rule D: the last acknowledgement that left for this peer. GGRS acknowledges as soon as it
@@ -244,6 +253,13 @@ impl Peer {
             .map_or(NULL_FRAME, |(&frame, _)| frame)
     }
 
+    /// `L_i` of the spec.
+    fn last_real(&self) -> Frame {
+        self.real
+            .last_key_value()
+            .map_or(NULL_FRAME, |(&frame, _)| frame)
+    }
+
     /// Mirrors `UdpProtocol::on_input`.
     fn read_inputs(&mut self, start: Frame, bytes: &[u8]) {
         let last = self.last();
@@ -262,7 +278,11 @@ impl Peer {
         for (frame, input) in (start..).zip(decode_inputs(reference, bytes)) {
             if frame > last {
                 self.inputs.insert(frame, input);
+                self.real.insert(frame, input);
             }
+        }
+        while self.real.len() > REPORT_INPUTS {
+            self.real.pop_first();
         }
     }
 }
@@ -311,6 +331,9 @@ enum Signal {
     /// `disconnect_requested`.
     Itself,
 }
+
+/// `held` of the jump button, in `NetInput`.
+const HELD_JUMP: u16 = 1 << 5;
 
 /// First input a two-faced player changes for its victim: `held` of the jump button.
 const TWO_FACED_FROM: Frame = LEAVE_STEP as Frame - 3;
@@ -487,8 +510,8 @@ impl NonBlockingSocket<PeerId> for Tap {
                         }
                     }
                     peer.their_ack = peer.their_ack.max(Some(ack));
-                    if peer.spectates {
-                        // Ses entrées ne comptent plus : seul son accusé passe.
+                    if peer.spectates || peer.muted_after.is_some_and(|after| known >= after) {
+                        // Ses entrées ne comptent plus, ou sont retenues : seul son accusé passe.
                         forge(magic, INPUT_ACK_KIND, &ack)
                     } else {
                         assert!(start >= 0 && status.len() == players, "read by GGRS");
@@ -676,6 +699,10 @@ enum Fault {
     NoRepeatedAck,
     /// Rule D counts in frames of the session instead of tours.
     RepeatByFrame,
+    /// No rule C: the reports are drawn from what GGRS was given, forged inputs included.
+    ForgedReports,
+    /// An eliminated player given up does not enter `G`: each machine keeps it to itself.
+    LocalGivingUp,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -686,9 +713,14 @@ enum When {
     ToursAfterFirst(u64),
     /// This many tours after the decision on the first departure.
     ToursAfterDecision(u64),
+    /// This many tours after the machine of the eliminated player simulated the step of its
+    /// elimination, and not before another machine has confirmed it.
+    ToursAfterElimination(u64),
+    /// This many tours after a first machine gave the eliminated player up.
+    ToursAfterGivingUp(u64),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum How {
     /// The leaver's links are cut one after the other, so that each other machine still present
     /// (ascending slots) receives this many frames more than the least served.
@@ -698,6 +730,9 @@ enum How {
     /// Only the link with this slot is cut; both keep playing with the others until everyone is
     /// stuck, then the leaver is replaced. It is still called afterwards.
     LinkWith(usize),
+    /// Eliminated, and given up by a machine: it enters `G`, whatever `when` says. It is still
+    /// called afterwards.
+    GivenUp,
 }
 
 #[derive(Clone, Debug)]
@@ -721,6 +756,8 @@ enum Habit {
     Plays,
     /// Touches nothing.
     Idle,
+    /// Never lets go of the jump button: none of its inputs is empty.
+    Presses,
     /// Sends these two values in turn: markers (hostile, or a corrupted input).
     Forges([u16; 2]),
 }
@@ -745,6 +782,16 @@ struct Cut {
     /// Step of the reference machine at which it is cut.
     step: u32,
     tours: u64,
+}
+
+/// Once `to` has the input of frame `after` of `from`, it receives no more of them, so that it
+/// falls behind. The acknowledgements still pass: without them `from` would soon be unable to
+/// decode `to`, and nobody could confirm anything. Over at the first decision.
+#[derive(Clone, Debug)]
+struct Mute {
+    from: usize,
+    to: usize,
+    after: Frame,
 }
 
 #[derive(Clone, Debug)]
@@ -783,6 +830,9 @@ struct Scenario {
     /// Every machine follows rules A and D (task 1b). Off in the scenarios of task 1.
     guarded: bool,
     cuts: Vec<Cut>,
+    mutes: Vec<Mute>,
+    /// Steps every survivor must confirm after the last takeover or elimination.
+    life: u32,
     fault: Fault,
     seed: u64,
 }
@@ -810,6 +860,8 @@ impl Scenario {
             gaps: None,
             guarded: false,
             cuts: Vec::new(),
+            mutes: Vec::new(),
+            life: LIFE,
             fault: Fault::None,
             seed: 13,
         }
@@ -904,8 +956,34 @@ enum Phase {
     Contradicted,
 }
 
+/// What was true when a player left, then when the reports about it were taken: shows that the
+/// situation a scenario aims at did occur.
+#[derive(Clone, Debug, Default)]
+struct Exit {
+    gone_at: u64,
+    /// Tours since its machine simulated the step of its elimination, and steps past it.
+    tours: u64,
+    steps: u32,
+    /// Machines that had confirmed its elimination when it left.
+    confirmed_then: Vec<usize>,
+    /// Machines that had put the eliminated player in `G` when this one left.
+    frozen_out: Vec<usize>,
+    /// Survivors that had confirmed its elimination when the reports were taken, and the others.
+    confirmed: Vec<usize>,
+    behind: Vec<usize>,
+    /// Inputs it sent past its elimination that were not empty.
+    pressed: usize,
+    /// Frames one survivor forged and another really received, with another input.
+    contested: Vec<Frame>,
+    /// Slots whose report the decision still waited for, the last time it was tried.
+    waits_for: Vec<usize>,
+}
+
 struct Leaver {
     leave: Leave,
+    exit: Exit,
+    /// First input two reports disagree on.
+    contradiction: String,
     phase: Phase,
     gone_at: u64,
     decided_at: u64,
@@ -924,6 +1002,10 @@ struct Leaver {
 struct Outcome {
     name: String,
     players: usize,
+    /// By leaver.
+    exits: Vec<Exit>,
+    /// Slots the bot played, on any survivor.
+    bots: Vec<usize>,
     /// By leaver, in the order of the scenario: slot, `L`, last frame reported by each survivor.
     takeovers: Vec<(usize, Frame, BTreeMap<usize, Frame>)>,
     wrong: Vec<(usize, Wrong, String)>,
@@ -1045,6 +1127,8 @@ struct Experiment<G: MiniGame + 'static> {
     cut_at: Vec<Option<u64>>,
     /// Steps the eliminated player is behind, as long as the reference machine plays.
     late: u32,
+    /// Tour at which the eliminated player was seen at the step of its elimination.
+    out_at: Option<u64>,
 }
 
 impl<G: MiniGame + 'static> Experiment<G> {
@@ -1079,6 +1163,9 @@ impl<G: MiniGame + 'static> Experiment<G> {
                     peer.watched = true;
                 }
             }
+            for mute in scenario.mutes.iter().filter(|m| m.to == machine.slot) {
+                envelope.peers[mute.from].muted_after = Some(mute.after);
+            }
             for slot in others.chain(scenario.signals.map(|(slot, ..)| slot)) {
                 envelope.peers[slot].watched = true;
             }
@@ -1096,6 +1183,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
                 match scenario.habit {
                     Habit::Plays => {}
                     Habit::Idle => step[leave.slot] = NetInput::default(),
+                    Habit::Presses => step[leave.slot].0 |= HELD_JUMP,
                     Habit::Forges(values) => step[leave.slot] = NetInput(values[frame % 2]),
                 }
             }
@@ -1105,6 +1193,8 @@ impl<G: MiniGame + 'static> Experiment<G> {
             .iter()
             .map(|leave| Leaver {
                 leave: leave.clone(),
+                exit: Exit::default(),
+                contradiction: String::new(),
                 phase: Phase::Here,
                 gone_at: 0,
                 decided_at: 0,
@@ -1122,6 +1212,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
         Experiment {
             cut_at: vec![None; scenario.cuts.len()],
             late: 0,
+            out_at: None,
             draw: Draw(scenario.seed),
             scenario,
             fresh,
@@ -1163,7 +1254,36 @@ impl<G: MiniGame + 'static> Experiment<G> {
         let freeze_at = (0..players)
             .map(|_| tour + u64::from(self.draw.below(within + 1)))
             .collect();
+        let slot = self.leavers[index].leave.slot;
+        let mut exit = Exit {
+            gone_at: tour,
+            ..Exit::default()
+        };
+        if let Some(out) = &self.scenario.eliminated {
+            let others = || self.machines.iter().filter(|m| m.slot != slot);
+            exit.tours = self.out_at.map_or(0, |at| tour - at);
+            exit.steps = self.machines[slot].game.step().saturating_sub(out.step);
+            // À l'image courante `f`, une machine a envoyé ses entrées jusqu'à `f + 1`.
+            let first = out.step as usize - INPUT_DELAY;
+            let given = self
+                .inputs
+                .iter()
+                .skip(first)
+                .take(exit.steps as usize + INPUT_DELAY);
+            exit.pressed = given
+                .filter(|step| step[slot] != NetInput::default())
+                .count();
+            exit.confirmed_then = others()
+                .filter(|m| m.confirmed >= out.step)
+                .map(|m| m.slot)
+                .collect();
+            exit.frozen_out = others()
+                .filter(|m| m.envelope.borrow().peers[out.slot].frozen)
+                .map(|m| m.slot)
+                .collect();
+        }
         let leaver = &mut self.leavers[index];
+        leaver.exit = exit;
         leaver.phase = Phase::Gone;
         leaver.gone_at = tour;
         leaver.freeze_at = freeze_at;
@@ -1173,11 +1293,29 @@ impl<G: MiniGame + 'static> Experiment<G> {
     /// frozen the leaver.
     fn referee(&mut self) {
         let tour = self.mesh.tour();
+        let gave_up_at = self.machines.iter().filter_map(|m| m.gave_up_at).min();
+        let mut out_confirmed = false;
+        if let Some(out) = &self.scenario.eliminated {
+            if self.machines[out.slot].game.step() >= out.step {
+                self.out_at.get_or_insert(tour);
+            }
+            let mut others = self.machines.iter().filter(|m| m.slot != out.slot);
+            out_confirmed = others.any(|m| m.confirmed >= out.step);
+        }
         for index in 0..self.leavers.len() {
             let Leave { slot, when, how } = self.leavers[index].leave.clone();
             if self.leavers[index].phase == Phase::Here {
                 let first = &self.leavers[0];
                 let is_time = match when {
+                    _ if how == How::GivenUp => {
+                        gave_up_at.is_some() && self.scenario.fault != Fault::LocalGivingUp
+                    }
+                    When::ToursAfterElimination(tours) => {
+                        out_confirmed && self.out_at.is_some_and(|at| tour >= at + tours)
+                    }
+                    When::ToursAfterGivingUp(tours) => {
+                        gave_up_at.is_some_and(|at| tour >= at + tours)
+                    }
                     When::Step(step) => self.machines[self.reference_machine()].game.step() >= step,
                     When::ToursAfterFirst(tours) => {
                         matches!(first.phase, Phase::Gone | Phase::Decided)
@@ -1200,7 +1338,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
             }
             if self.leavers[index].phase == Phase::Falling {
                 match how {
-                    How::Killed => self.gone(index),
+                    How::Killed | How::GivenUp => self.gone(index),
                     How::LinkWith(_) if self.idle >= 3 => self.gone(index),
                     How::LinkWith(_) => {}
                     How::Gaps(gaps) => {
@@ -1242,42 +1380,57 @@ impl<G: MiniGame + 'static> Experiment<G> {
         }
     }
 
-    /// Takes the reports of the machines still present, if all of them have frozen the leaver.
+    /// Takes the reports of the machines still present, if all of them have frozen the leaver and
+    /// hear each other: a machine drops the reports of whoever it has frozen.
     fn decide(&mut self, index: usize) {
         let slot = self.leavers[index].leave.slot;
         let present = self.present();
-        let frozen = |&s: &usize| self.machines[s].envelope.borrow().peers[slot].frozen;
-        if !present.iter().all(frozen) {
+        let has_frozen = |s: usize, of: usize| self.machines[s].envelope.borrow().peers[of].frozen;
+        let waits_for: Vec<usize> = (present.iter().copied())
+            .filter(|&s| !has_frozen(s, slot) || present.iter().any(|&o| has_frozen(o, s)))
+            .collect();
+        self.leavers[index].exit.waits_for.clone_from(&waits_for);
+        if !waits_for.is_empty() {
             return;
         }
+        self.look_at_the_elimination(index, &present);
         let fault = self.scenario.fault;
         let kept = match fault {
             Fault::ShortReports => 32,
             _ => REPORT_INPUTS,
         };
-        let mut pool: BTreeMap<Frame, u16> = BTreeMap::new();
-        let mut contradicted = false;
+        // Par image : la première machine qui la rapporte, et l'entrée.
+        let mut pool: BTreeMap<Frame, (usize, u16)> = BTreeMap::new();
+        let mut contradiction = None;
         let mut reports = BTreeMap::new();
         let mut reported = BTreeMap::new();
         for &s in &present {
             let envelope = self.machines[s].envelope.borrow();
             let peer = &envelope.peers[slot];
-            let report: BTreeMap<Frame, u16> = peer
-                .inputs
+            let (source, last) = match fault {
+                Fault::ForgedReports => (&peer.inputs, peer.last()),
+                _ => (&peer.real, peer.last_real()),
+            };
+            let report: BTreeMap<Frame, u16> = source
                 .iter()
                 .rev()
                 .take(kept)
                 .map(|(&frame, &input)| (frame, input))
                 .collect();
             for (&frame, &input) in &report {
-                contradicted |= *pool.entry(frame).or_insert(input) != input;
-                if self.scenario.two_faced.is_none() {
+                let (by, first) = *pool.entry(frame).or_insert((s, input));
+                if first != input {
+                    contradiction.get_or_insert_with(|| {
+                        format!("frame {frame}: {first} from slot {by}, {input} from slot {s}")
+                    });
+                }
+                if self.scenario.two_faced.is_none() && fault != Fault::ForgedReports {
                     // Critère 3 : ce que l'enveloppe a décodé est ce que le joueur a donné.
                     let given = usize::try_from(frame).unwrap() - INPUT_DELAY;
                     assert_eq!(NetInput(input), self.inputs[given][slot], "frame {frame}");
                 }
             }
-            reported.insert(s, peer.last());
+            reported.insert(s, last);
             reports.insert(s, report);
         }
         let tour = self.mesh.tour();
@@ -1291,18 +1444,53 @@ impl<G: MiniGame + 'static> Experiment<G> {
         let least = *reported.values().min().unwrap();
         leaver.decision = Decision {
             last: *reported.values().max().unwrap(),
-            inputs: pool.split_off(&least),
+            inputs: (pool.split_off(&least).into_iter())
+                .map(|(frame, (_, input))| (frame, input))
+                .collect(),
         };
         leaver.decider = present[0];
         leaver.reports = reports;
         leaver.reported = reported;
         leaver.deliver_at = deliver_at;
         leaver.decided_at = tour;
-        leaver.phase = if contradicted && fault != Fault::FirstReport {
+        leaver.phase = if contradiction.is_some() && fault != Fault::FirstReport {
             Phase::Contradicted
         } else {
             Phase::Decided
         };
+        leaver.contradiction = contradiction.unwrap_or_default();
+        for mute in &self.scenario.mutes {
+            self.machines[mute.to].envelope.borrow_mut().peers[mute.from].muted_after = None;
+        }
+    }
+
+    /// Notes what the reports about the eliminated player, now leaving, are drawn from.
+    fn look_at_the_elimination(&mut self, index: usize, present: &[usize]) {
+        let slot = self.leavers[index].leave.slot;
+        let Some(out) = self.scenario.eliminated.as_ref().filter(|o| o.slot == slot) else {
+            return;
+        };
+        let (confirmed, behind) =
+            (present.iter()).partition(|&&s| self.machines[s].confirmed >= out.step);
+        let mut contested = BTreeSet::new();
+        for &s in present {
+            let envelope = self.machines[s].envelope.borrow();
+            let peer = &envelope.peers[slot];
+            for (&frame, &forged) in peer.inputs.range(peer.last_real() + 1..) {
+                let differs = |&o: &usize| {
+                    let other = self.machines[o].envelope.borrow();
+                    let real = other.peers[slot].real.get(&frame).copied();
+                    real.is_some_and(|real| real != forged)
+                };
+                if present.iter().any(differs) {
+                    contested.insert(frame);
+                }
+            }
+        }
+        let exit = &mut self.leavers[index].exit;
+        exit.confirmed = confirmed;
+        exit.behind = behind;
+        exit.contested = contested.into_iter().collect();
     }
 
     /// Before a call of machine `index`: freezes, applies decisions, keeps the virtual players
@@ -1502,7 +1690,8 @@ impl<G: MiniGame + 'static> Experiment<G> {
         }
         self.present().contains(&slot)
             || self.leavers.iter().any(|leaver| {
-                leaver.leave.slot == slot && matches!(leaver.leave.how, How::LinkWith(_))
+                leaver.leave.slot == slot
+                    && matches!(leaver.leave.how, How::LinkWith(_) | How::GivenUp)
             })
     }
 
@@ -1663,6 +1852,17 @@ impl<G: MiniGame + 'static> Experiment<G> {
         outcome
     }
 
+    /// First frame of the bot of `leaver`. None as long as its decision is awaited, or if it is an
+    /// eliminated player that never entered `G`.
+    fn bot_from(&self, leaver: &Leaver) -> Option<Frame> {
+        let out = self.scenario.eliminated.as_ref().map(|out| out.slot);
+        match leaver.phase {
+            Phase::Gone => None,
+            Phase::Here if out == Some(leaver.leave.slot) => None,
+            _ => Some(leaver.decision.last + 1),
+        }
+    }
+
     /// The game played straight through, without GGRS nor network: the inputs given by the
     /// players, those of a leaver through `L` included, then the bot.
     fn reference(&self, steps: u32) -> Vec<(Vec<StepInput>, u64)> {
@@ -1672,7 +1872,10 @@ impl<G: MiniGame + 'static> Experiment<G> {
                 let inputs: Vec<StepInput> = (0..self.scenario.players)
                     .map(|slot| {
                         let bot = self.leavers.iter().any(|leaver| {
-                            leaver.leave.slot == slot && frame as Frame > leaver.decision.last
+                            leaver.leave.slot == slot
+                                && self
+                                    .bot_from(leaver)
+                                    .is_some_and(|from| frame as Frame >= from)
                         });
                         let out = self.scenario.eliminated.as_ref();
                         if out.is_some_and(|o| o.slot == slot && frame >= o.step as usize) {
@@ -1691,11 +1894,12 @@ impl<G: MiniGame + 'static> Experiment<G> {
             .collect()
     }
 
-    /// Steps every judged machine must confirm: `LIFE` after the last takeover or elimination.
+    /// Steps every judged machine must confirm: `Scenario::life` after the last takeover or
+    /// elimination.
     fn wanted(&self) -> u32 {
         let bots = self.leavers.iter().map(|l| l.decision.last + 1);
         let out = self.scenario.eliminated.iter().map(|out| out.step as Frame);
-        u32::try_from(bots.chain(out).max().unwrap()).unwrap() + LIFE
+        u32::try_from(bots.chain(out).max().unwrap()).unwrap() + self.scenario.life
     }
 
     fn outcome(&self) -> Outcome {
@@ -1708,7 +1912,7 @@ impl<G: MiniGame + 'static> Experiment<G> {
         let mut weights = Vec::new();
         for leaver in &self.leavers {
             if leaver.phase == Phase::Contradicted {
-                let text = format!("about slot {}", leaver.leave.slot);
+                let text = format!("about slot {}, {}", leaver.leave.slot, leaver.contradiction);
                 for &s in &staying {
                     wrong.push((s, Wrong::Contradiction, text.clone()));
                 }
@@ -1725,22 +1929,31 @@ impl<G: MiniGame + 'static> Experiment<G> {
                 note(Wrong::Diverged, format!("step {}", step + 1));
             }
             if !decided || machine.confirmed < wanted {
-                note(
-                    Wrong::Stuck,
-                    format!("confirmed {} of {wanted}", machine.confirmed),
-                );
+                let mut text = format!("confirmed {} of {wanted}", machine.confirmed);
+                for leaver in self.leavers.iter().filter(|l| l.phase == Phase::Gone) {
+                    let (slot, waits_for) = (leaver.leave.slot, &leaver.exit.waits_for);
+                    text += &format!(", the decision about slot {slot} waits for {waits_for:?}");
+                }
+                note(Wrong::Stuck, text);
             }
             if machine.deepest > MAX_PREDICTION as Frame {
                 note(Wrong::TooDeep, format!("{} frames", machine.deepest));
             }
             for leaver in &self.leavers {
                 let first = machine.first_bot_step[leaver.leave.slot];
-                // L'image `L + 1` est le pas `L + 2`.
-                let agreed = u32::try_from(leaver.decision.last + 2).unwrap();
-                if first != Some(agreed) {
+                // L'image `L + 1` est le pas `L + 2`. Aucun bot pour un joueur déjà éliminé.
+                let out = self.scenario.eliminated.as_ref();
+                let already_out = |from: Frame| {
+                    out.is_some_and(|out| {
+                        out.slot == leaver.leave.slot && from >= out.step as Frame
+                    })
+                };
+                let from = self.bot_from(leaver).filter(|&from| !already_out(from));
+                let agreed = from.map(|from| u32::try_from(from + 1).unwrap());
+                if first != agreed {
                     note(
                         Wrong::Diverged,
-                        format!("bot from step {first:?}, not {agreed}"),
+                        format!("bot from step {first:?}, not {agreed:?}"),
                     );
                 }
             }
@@ -1764,6 +1977,13 @@ impl<G: MiniGame + 'static> Experiment<G> {
         let out = self.scenario.eliminated.as_ref();
         let spectator = out.map(|out| &self.machines[out.slot]);
         Outcome {
+            exits: self.leavers.iter().map(|l| l.exit.clone()).collect(),
+            bots: (0..self.scenario.players)
+                .filter(|&slot| {
+                    let played = |&s: &usize| self.machines[s].first_bot_step[slot].is_some();
+                    staying.iter().any(played)
+                })
+                .collect(),
             gave_up: (self.machines.iter())
                 .filter_map(|m| Some((m.slot, m.gave_up_at?)))
                 .collect(),
@@ -3002,5 +3222,403 @@ fn a_spectator_under_both_rules_keeps_watching() {
     for players in [3, 5] {
         let scenario = spectator("watches, both rules", players, LOSSY, Vec::new());
         measured(guarded(scenario, Vec::new())).assert_watched();
+    }
+}
+
+// ------------------------------------------------------------------------------------------
+// The eliminated player who leaves, and the one given up (task 1c): rule C, and `G`.
+//
+// Rules A and D are followed everywhere. Neither the 500 ms of criterion 14 quater nor
+// `Excluded` exist here.
+// ------------------------------------------------------------------------------------------
+
+/// The slots other than `out`, those of `mask` first: one bit per slot, in their order, neither
+/// none nor all.
+fn split_by(players: usize, out: usize, mask: u32) -> (Vec<usize>, Vec<usize>) {
+    let survivors: Vec<usize> = (0..players).filter(|&slot| slot != out).collect();
+    let of_mask = |slot: &usize| {
+        let rank = survivors.iter().position(|s| s == slot).unwrap();
+        mask >> rank & 1 == 1
+    };
+    survivors.iter().partition(|&slot| of_mask(slot))
+}
+
+/// Criterion 14 bis: slot `out` never lets go of its button, and leaves `tours` tours after the
+/// step of its elimination. The survivors of `mask` cannot confirm it before the decision: each
+/// lacks the inputs of one player past frame `after`. In turn, of a survivor that has confirmed
+/// (then it received more real inputs of the leaver than that one kept), and of the leaver itself
+/// (then it lacks the last ones that count); `first` says which comes first.
+fn out_and_gone(
+    players: usize,
+    out: usize,
+    tours: u64,
+    mask: u32,
+    first: usize,
+    after: Frame,
+) -> Scenario {
+    let (late, ahead) = split_by(players, out, mask);
+    let mute = |(rank, &to): (usize, &usize)| Mute {
+        from: [ahead[0], out][(rank + first) % 2],
+        to,
+        after,
+    };
+    let leave = killed(out, When::ToursAfterElimination(tours));
+    let name = format!("{players} players, {out} out, gone {tours} later, late {late:?}, {first}");
+    Scenario {
+        mutes: late.iter().enumerate().map(mute).collect(),
+        habit: Habit::Presses,
+        seed: 1_000 + tours * 10 + players as u64,
+        ..given_out(Scenario::new(name, players, vec![leave]), out)
+    }
+}
+
+/// The budget again: at 8 players in debug, one case out of six.
+fn is_thinned(players: usize, rank: usize) -> bool {
+    cfg!(debug_assertions) && players == 8 && rank % 6 != 2
+}
+
+/// `LIFE`, shorter in debug for the budget of the file: still past the 128 inputs GGRS keeps.
+const SHORT_LIFE: u32 = if cfg!(debug_assertions) { 150 } else { LIFE };
+
+/// Slot `out` is eliminated at `OUT_STEP`, rules A and D are followed.
+fn given_out(scenario: Scenario, out: usize) -> Scenario {
+    Scenario {
+        eliminated: Some(Eliminated {
+            slot: out,
+            step: OUT_STEP,
+            pauses: Vec::new(),
+            watches: true,
+        }),
+        guarded: true,
+        life: SHORT_LIFE,
+        ..scenario
+    }
+}
+
+/// Criterion 14 quater: slot `out` is given up at 100 unacknowledged inputs, then slot `gone`
+/// leaves, `after` tours later. The machine of `out` is frozen for good, or, with `unheard_by`,
+/// plays on while its links with that slot are cut.
+fn given_up_then_gone(
+    players: usize,
+    out: usize,
+    gone: usize,
+    after: u64,
+    unheard_by: Option<usize>,
+) -> Scenario {
+    let leaves = vec![
+        Leave {
+            slot: out,
+            when: When::ToursAfterGivingUp(0),
+            how: How::GivenUp,
+        },
+        killed(gone, When::ToursAfterGivingUp(after)),
+    ];
+    let name = format!(
+        "{players} players, {out} given up, {gone} gone {after} later, unheard by {unheard_by:?}"
+    );
+    let mut scenario = given_out(Scenario::new(name, players, leaves), out);
+    scenario.freeze_within = 6;
+    match unheard_by {
+        Some(by) => scenario.cuts = vec![cut(by, out, FOR_GOOD), cut(out, by, FOR_GOOD)],
+        None => scenario.eliminated.as_mut().unwrap().pauses = vec![(CUT_STEP, u32::MAX / 2)],
+    }
+    scenario
+}
+
+impl Outcome {
+    /// Nobody noticed: same steps and checksums as the reference everywhere, no false alarm, and
+    /// the bot played these slots only. (`outcome` compares the steps, the inputs included.)
+    fn assert_unnoticed(&self, bots: &[usize]) {
+        self.assert_holds();
+        assert_eq!(self.bots, bots, "{}", self.name);
+    }
+
+    /// The situation of criterion 14 bis did occur: some survivors had confirmed the elimination
+    /// as the player left, and still not those of `late` as the reports were taken; it was
+    /// pressing its button after its elimination.
+    fn assert_split(&self, late: &[usize]) {
+        let (name, exit) = (&self.name, &self.exits[0]);
+        assert!(!exit.confirmed_then.is_empty(), "{name}: {exit:?}");
+        assert!(!exit.confirmed.is_empty(), "{name}: {exit:?}");
+        assert!(!late.is_empty(), "{name}");
+        assert!(
+            late.iter().all(|s| exit.behind.contains(s)),
+            "{name}: {exit:?}"
+        );
+        assert!(exit.pressed > 0, "{name}: {exit:?}");
+    }
+
+    /// Reports drawn from what GGRS was given would have contradicted each other.
+    fn assert_contested(&self) {
+        let exit = &self.exits[0];
+        assert!(!exit.contested.is_empty(), "{}: {exit:?}", self.name);
+    }
+}
+
+/// One case of the series of criterion 14 bis: the slot of the leaver, the survivors that are
+/// late, the frame they stop at and the tours they take to freeze the leaver change with it.
+fn departure(players: usize, tours: u64, first: usize) -> (Scenario, Vec<usize>) {
+    let case = tours as usize;
+    let masks = (1 << (players - 1)) - 2;
+    let mask = 1 + (case * 5 + first) as u32 % masks;
+    let after = OUT_STEP as Frame - [9, 5, 2][case % 3];
+    let mut scenario = out_and_gone(players, case % players, tours, mask, first, after);
+    scenario.freeze_within = [0, 6, 12][case / 3 % 3];
+    let late = scenario.mutes.iter().map(|mute| mute.to).collect();
+    (scenario, late)
+}
+
+/// Rule C: 0 to 20 tours after its elimination. The leaver plays 17 steps past it at most: it
+/// still waits for the machines that are late.
+fn an_eliminated_player_leaves(players: usize) {
+    for tours in 0..=20 {
+        for first in [0, 1] {
+            if is_thinned(players, 2 * tours as usize + first) {
+                continue;
+            }
+            let (scenario, late) = departure(players, tours, first);
+            let outcome = run(scenario);
+            outcome.assert_unnoticed(&[]);
+            outcome.assert_split(&late);
+            let exit = &outcome.exits[0];
+            assert_eq!(exit.tours, tours, "{}", outcome.name);
+            assert!(exit.steps <= 17, "{}: {exit:?}", outcome.name);
+            // Dès un tour, des rapports tirés de ce que GGRS a reçu se contrediraient.
+            if first == 0 && tours > 0 {
+                outcome.assert_contested();
+            }
+        }
+    }
+}
+
+#[test]
+fn an_eliminated_player_leaves_at_3_players() {
+    an_eliminated_player_leaves(3);
+}
+
+#[test]
+fn an_eliminated_player_leaves_at_5_players() {
+    an_eliminated_player_leaves(5);
+}
+
+#[test]
+fn an_eliminated_player_leaves_at_8_players() {
+    an_eliminated_player_leaves(8);
+}
+
+/// Delay, jitter and loss.
+const ROUGH: [LinkSettings; 4] = [
+    LinkSettings {
+        delay_tours: 2,
+        jitter_tours: 0,
+        loss_percent: 0,
+    },
+    LinkSettings {
+        delay_tours: 3,
+        jitter_tours: 2,
+        loss_percent: 0,
+    },
+    LinkSettings {
+        delay_tours: 2,
+        jitter_tours: 4,
+        loss_percent: 10,
+    },
+    LinkSettings {
+        delay_tours: 4,
+        jitter_tours: 6,
+        loss_percent: 20,
+    },
+];
+
+/// The same with delay, jitter and loss. The tours are the least: the player leaves once a
+/// survivor has confirmed its elimination.
+fn rough_departure(players: usize) {
+    let mut contested = 0;
+    for (rank, link) in ROUGH.into_iter().enumerate() {
+        for (turn, tours) in [5, 12, 20].into_iter().enumerate() {
+            if is_thinned(players, 3 * rank + (turn + rank) % 3) {
+                continue;
+            }
+            let first = (rank + turn) % 2;
+            let masks = (1 << (players - 1)) - 2;
+            let mask = 1 + (rank * 7 + turn * 3) as u32 % masks;
+            let out = (rank + turn) % players;
+            let after = OUT_STEP as Frame - 9;
+            let mut scenario = out_and_gone(players, out, tours, mask, first, after);
+            let late: Vec<usize> = scenario.mutes.iter().map(|mute| mute.to).collect();
+            scenario.name += &format!(", rough {rank}");
+            scenario.link = link;
+            scenario.freeze_within = 12;
+            scenario.deliver_within = 15;
+            let outcome = run(scenario);
+            outcome.assert_unnoticed(&[]);
+            outcome.assert_split(&late);
+            assert!(outcome.exits[0].tours >= tours);
+            contested += usize::from(!outcome.exits[0].contested.is_empty());
+        }
+    }
+    // Combien : les relances de GGRS suivent l'horloge réelle, et changent les tirages.
+    assert!(contested > 0);
+}
+
+#[test]
+fn an_eliminated_player_leaves_a_rough_network_at_3_players() {
+    rough_departure(3);
+}
+
+#[test]
+fn an_eliminated_player_leaves_a_rough_network_at_5_players() {
+    rough_departure(5);
+}
+
+#[test]
+fn an_eliminated_player_leaves_a_rough_network_at_8_players() {
+    rough_departure(8);
+}
+
+/// Without rule C, the reports are drawn from what GGRS was given: a machine that has replaced
+/// the player reports empty inputs, another its real ones, and the game stops for everyone.
+/// Wrongly: the same game holds with the rule (`an_eliminated_player_leaves`).
+#[test]
+fn reports_with_forged_inputs_stop_everyone() {
+    for players in [3, 5, 8] {
+        for tours in [1, 10, 20] {
+            let (scenario, late) = departure(players, tours, 0);
+            let out = scenario.leaves[0].slot;
+            let outcome = run(scenario.with(Fault::ForgedReports));
+            outcome.assert_split(&late);
+            outcome.assert_everyone(&[Wrong::Stuck, Wrong::Contradiction]);
+            // La première image où une entrée fabriquée, vide, en contredit une vraie.
+            let frame = outcome.exits[0].contested[0];
+            assert!(frame >= OUT_STEP as Frame);
+            let about = format!("about slot {out}, frame {frame}: ");
+            for (_, kind, text) in &outcome.wrong {
+                if *kind == Wrong::Contradiction {
+                    let inputs = text.strip_prefix(&about).expect(text);
+                    let forged = |input: &str| input.starts_with("0 from slot");
+                    assert_eq!(
+                        inputs.split(", ").filter(|i| forged(i)).count(),
+                        1,
+                        "{text}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+impl Outcome {
+    /// Exactly these failures on every survivor.
+    fn assert_everyone(&self, expected: &[Wrong]) {
+        for slot in (0..self.players).filter(|s| self.exits_of(*s).is_none()) {
+            let mut got: Vec<Wrong> = (self.wrong.iter())
+                .filter(|(s, ..)| *s == slot)
+                .map(|&(_, kind, _)| kind)
+                .collect();
+            got.sort_unstable();
+            assert_eq!(
+                got, expected,
+                "{}, slot {slot}: {:?}",
+                self.name, self.wrong
+            );
+        }
+    }
+
+    fn exits_of(&self, slot: usize) -> Option<&Exit> {
+        let index = self.takeovers.iter().position(|&(s, ..)| s == slot)?;
+        Some(&self.exits[index])
+    }
+
+    /// The eliminated player was given up at 100 unacknowledged inputs, by `unheard_by` alone if
+    /// it is the only one that no longer heard it, and `gone` left `after` tours later.
+    fn assert_given_up_first(&self, out: usize, after: u64, unheard_by: Option<usize>) {
+        let name = &self.name;
+        let gave_up_at = *self.gave_up.values().min().expect(name);
+        assert_eq!(self.most_unacked, SPECTATOR_LIMIT, "{name}");
+        assert!(!self.gave_up.contains_key(&out), "{name}");
+        if let Some(by) = unheard_by {
+            let by_itself: Vec<usize> = self.gave_up.keys().copied().collect();
+            assert_eq!(by_itself, [by], "{name}: the others learnt it");
+        }
+        assert_eq!(self.exits[1].gone_at, gave_up_at + after, "{name}");
+    }
+}
+
+/// The four cases of each number of players: tours between the two, eliminated player, second
+/// leaver, and the machine that no longer hears the first, if the first is not simply frozen.
+fn given_up_cases(players: usize) -> [(u64, usize, usize, Option<usize>); 4] {
+    [
+        (1, 0, 1, None),
+        (12, 1, players - 1, None),
+        (1, 1, 0, Some(2)),
+        (12, players - 1, 1, Some(0)),
+    ]
+}
+
+/// Given up, the eliminated player enters `G`, everywhere: the decision about the next leaver
+/// does not wait for its report, and the bot of that one plays the same everywhere. At 3
+/// players, a single survivor is left: compared with the reference alone.
+fn given_up_then_a_departure(players: usize) {
+    for (rank, (after, out, gone, by)) in given_up_cases(players).into_iter().enumerate() {
+        for (turn, link) in [LinkSettings::default(), ROUGH[1], ROUGH[2]]
+            .into_iter()
+            .enumerate()
+        {
+            if is_thinned(players, rank + turn) {
+                continue;
+            }
+            let mut scenario = given_up_then_gone(players, out, gone, after, by);
+            scenario.name += &format!(", link {turn}");
+            scenario.link = link;
+            scenario.seed = 2_000 + (10 * rank + turn) as u64;
+            let outcome = run(scenario);
+            outcome.assert_unnoticed(&[gone]);
+            outcome.assert_given_up_first(out, after, by);
+            // Entré dans `G` chez tous les autres avant le second départ, ou chez un seul encore.
+            let others = (0..players).filter(|&s| s != out && s != gone);
+            let expected: Vec<usize> = match by {
+                Some(by) if after == 1 => vec![by],
+                _ => others.collect(),
+            };
+            assert_eq!(outcome.exits[1].frozen_out, expected, "{}", outcome.name);
+            for (_, _, reported) in &outcome.takeovers {
+                assert!(!reported.contains_key(&out), "{}", outcome.name);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_departure_after_a_spectator_was_given_up_holds_at_3_players() {
+    given_up_then_a_departure(3);
+}
+
+#[test]
+fn a_departure_after_a_spectator_was_given_up_holds_at_5_players() {
+    given_up_then_a_departure(5);
+}
+
+#[test]
+fn a_departure_after_a_spectator_was_given_up_holds_at_8_players() {
+    given_up_then_a_departure(8);
+}
+
+/// Kept out of `G`, the player given up is still a survivor: the decision waits for its report,
+/// which never comes (frozen) or which one machine drops, and the game stays stuck.
+#[test]
+fn a_spectator_given_up_outside_the_group_blocks_the_decision() {
+    for players in [3, 5, 8] {
+        for (rank, (after, out, gone, by)) in given_up_cases(players).into_iter().enumerate() {
+            if is_thinned(players, rank) {
+                continue;
+            }
+            let scenario = given_up_then_gone(players, out, gone, after, by);
+            let outcome = run(scenario.with(Fault::LocalGivingUp));
+            outcome.assert_given_up_first(out, after, by);
+            outcome.assert_everyone(&[Wrong::Stuck]);
+            let reason = format!(", the decision about slot {gone} waits for [{out}]");
+            let because = |(_, _, text): &(usize, Wrong, String)| text.ends_with(&reason);
+            assert!(outcome.wrong.iter().all(because), "{:?}", outcome.wrong);
+        }
     }
 }
