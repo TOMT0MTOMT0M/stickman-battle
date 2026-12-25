@@ -232,8 +232,14 @@ fn attacking(action: FighterAction) -> bool {
     )
 }
 
+/// L'attaque en cours est-elle le coup plongeant ? La seule règle : elle choisit la pose et le
+/// son du coup (spec 012).
+pub fn plunging(f: &FighterView, airborne: bool) -> bool {
+    airborne && attacking(f.action)
+}
+
 fn grip_of(f: &FighterView, airborne: bool, step: u32) -> Grip {
-    if airborne && attacking(f.action) {
+    if plunging(f, airborne) {
         return if f.action == FighterAction::Preparation {
             plunge_raised_grip()
         } else {
@@ -268,8 +274,7 @@ pub struct Blade {
 /// prise à deux mains du coup plongeant. C'est la cible du kit d'animation pour le bras libre ;
 /// la main de la lame et la lame restent à leur pose clé (rôle « exact », spec 004).
 pub fn free_hand_key(f: &FighterView, airborne: bool, step: u32) -> (Px, bool) {
-    let plunge = airborne && attacking(f.action);
-    (grip_of(f, airborne, step).far, plunge)
+    (grip_of(f, airborne, step).far, plunging(f, airborne))
 }
 
 /// Remplace les bras de `sk` par ceux du sabre et rend la lame. `right` : dessiné tourné vers la
@@ -388,7 +393,12 @@ pub fn slash_trail(f: &FighterView, airborne: bool, step: u32, blade: &Blade) ->
 
 /// Flash blanc d'une image sur le joueur touché : vrai au pas où la touche est reçue.
 pub fn hit_flash(f: &FighterView, step: u32) -> bool {
-    f.hit_at != 0 && f.hit_at == step
+    touched_at(f.hit_at, step)
+}
+
+/// La règle du flash, commune aux jeux à coups : `hit_at` (0 = jamais touché) est le pas affiché.
+pub fn touched_at(hit_at: u32, step: u32) -> bool {
+    hit_at != 0 && hit_at == step
 }
 
 /// (P) Cadence du clignotement d'invincibilité, en pas de simulation : 3 pas atténué, 3 pas plein.

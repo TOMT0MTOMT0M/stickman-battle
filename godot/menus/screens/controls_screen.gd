@@ -52,10 +52,9 @@ func _ready() -> void:
 	$List.add_child(reset)
 	rows[&"reset"] = reset
 	super()
-	_veil_over_game()
-	var veil := get_node_or_null(^"Veil") as ColorRect
-	if veil != null:
-		veil.color = MenuTheme.VEIL_DENSE
+	# Full: the list is too dense to be read over the platforms. The in-game menu and the other
+	# pages keep showing the game.
+	_veil_over_game(MenuTheme.BACKGROUND)
 	_capture = KeyCapture.new()
 	_capture.name = "KeyCapture"
 	# The last child of the menu root: it sees every event first (see key_capture.gd).
@@ -69,6 +68,17 @@ func _ready() -> void:
 		_source.changed.connect(_on_device_changed)
 	if _settings != null:
 		_settings.changed.connect(_on_setting_changed)
+	refresh()
+
+
+## The rows, the subtitle and the values are written by code: written again when the language
+## changes. A message of the previous language goes away.
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_TRANSLATION_CHANGED or not is_node_ready():
+		return
+	for id in rows:
+		rows[id].text = tr(&"CTL_RESET") if id == &"reset" else _label(id)
+	_show_message("")
 	refresh()
 
 
@@ -188,14 +198,14 @@ func _start_capture(id: StringName) -> void:
 	capturing = id
 	var shown := device()
 	_capture.start(shown, id)
-	var escape := NomTouche.name_of(Touches.DEFAULTS["keyboard"][&"pause"], _playstation())
-	var start := _name(Touches.DEFAULTS["gamepad"][&"pause"])
+	# Only the key of the device the page shows (both still work): never the two on one screen.
+	var origin := _name(Touches.DEFAULTS[shown][&"pause"])
 	var line := tr(&"CTL_WAIT")
 	if id == &"pause":
-		line = tr(&"CTL_WAIT_PAUSE")
+		line = tr(&"CTL_WAIT_PAUSE_GAMEPAD") if shown == Touches.GAMEPAD else tr(&"CTL_WAIT_PAUSE")
 	elif shown == Touches.GAMEPAD:
 		line = tr(&"CTL_WAIT_GAMEPAD")
-	_show_message(line % [_label(id), escape, start])
+	_show_message(line % [_label(id), origin])
 	refresh()
 	_refresh_help()
 

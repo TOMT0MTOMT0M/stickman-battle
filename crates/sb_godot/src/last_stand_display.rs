@@ -11,6 +11,7 @@
 
 use sb_sim::{ContenderAction, ContenderView, PlatformView, RoundView, STEPS_PER_SECOND};
 
+use crate::sabre_display;
 use crate::view::{Px, PxRect, units_to_px};
 
 /// Zoom du Last Stand (ADR 0003, exception) : 110 / 96. Le cadre de 1 676 × 943 px de
@@ -178,6 +179,14 @@ pub fn knocked_by_parry(contenders: &[ContenderView], slot: usize) -> bool {
             .enumerate()
             .filter(|&(author, _)| c.hit_by & (1 << author) != 0)
             .all(|(_, author)| author.parried_at == c.hit_at)
+}
+
+/// Flash blanc d'un pas sur le joueur `slot` touché, même règle qu'au Sabre. Un recul qui ne
+/// vient que de parades n'est pas une touche (critère 17) : pas de flash.
+pub fn hit_flash(contenders: &[ContenderView], slot: usize, step: u32) -> bool {
+    contenders.get(slot).is_some_and(|c| {
+        sabre_display::touched_at(c.hit_at, step) && !knocked_by_parry(contenders, slot)
+    })
 }
 
 /// Repère d'un événement de la manche qui n'a pas de numéro de pas dans la vue : il part une

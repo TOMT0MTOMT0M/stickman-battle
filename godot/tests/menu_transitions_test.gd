@@ -26,8 +26,9 @@ func _init() -> void:
 	await _fade_into_a_game()
 	await _fade_from_the_launch_screen()
 	await _refusal_without_fade()
+	await _decor_reaches_the_window_edges()
 	# A script error ends a coroutine silently: every part counts itself when it reaches its end.
-	_check(sections_done == 8, "every part of the test ran to its end (%d of 8)" % sections_done)
+	_check(sections_done == 9, "every part of the test ran to its end (%d of 9)" % sections_done)
 	if failures == 0:
 		print("menu transitions ok")
 	quit(1 if failures > 0 else 0)
@@ -321,3 +322,49 @@ func _refusal_without_fade() -> void:
 	_check(screen.get_node("Message").visible and _focus() == button, "its message and the focus, as before")
 	await _close(menu)
 	sections_done += 1
+
+
+# --- the decor of the main menu ---
+
+## The floor reaches the right and bottom edges of the real window, the step its right edge, at
+## rest and at both ends of the two slides. The window sizes of the criteria: 16:9, 16:10 (bands
+## below) and 21:9 (bands on the sides).
+func _decor_reaches_the_window_edges() -> void:
+	var initial := root.size
+	for entry in [[Vector2i(1920, 1080), Vector2(1920, 1080)], [Vector2i(1280, 800), Vector2(1920, 1200)],
+			[Vector2i(2560, 1080), Vector2(2560, 1080)]]:
+		root.size = entry[0]
+		await process_frame
+		_check(root.get_visible_rect().size == entry[1],
+				"%s: the view is %s" % [entry[0], root.get_visible_rect().size])
+		var menu := await _open_menu()
+		_mark()
+		var screen: Control = menu.push(&"main_menu")
+		await process_frame
+		for step in [0, 11, 12]:
+			_at(menu, step)
+			_check_decor(screen, "%s, opening, step %d" % [entry[0], step])
+		menu.push(&"launch")
+		_at(menu, 100)
+		_mark()
+		menu.pop()
+		for step in [0, 11, 12]:
+			_at(menu, step)
+			_check_decor(screen, "%s, back, step %d" % [entry[0], step])
+		await _close(menu)
+	root.size = initial
+	sections_done += 1
+
+
+func _check_decor(screen: Control, what: String) -> void:
+	var stage: Control = screen.get_node("Stage")
+	var to_window := stage.get_global_transform_with_canvas()
+	var window := root.get_visible_rect().end
+	var floor_end: Vector2 = to_window * stage.floor_rect().end
+	_check(floor_end.x >= window.x and floor_end.y >= window.y, "%s: the floor stops at %s" % [what, floor_end])
+	var step_right := 0.0
+	for point: Vector2 in stage.step_points():
+		step_right = maxf(step_right, (to_window * point).x)
+	_check(step_right >= window.x, "%s: the step stops at %s" % [what, step_right])
+	# Only the decor bleeds: the platform starts where it did.
+	_check(stage.floor_rect().position == Vector2(stage.PLATFORM_X, stage.FLOOR_Y), "%s: the platform moved" % what)

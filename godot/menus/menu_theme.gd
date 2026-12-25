@@ -26,7 +26,7 @@ const SELECTED := Color("#FFFFFF")
 # The veil of the in-game menu over the game: the background colour, translucent (dark enough to
 # read the entries, light enough to see the game).
 const VEIL := Color(BACKGROUND, 0.78)
-# Darker, for a page dense with text (the controls page): the platforms crossed the dim text.
+# Darker, for the options pages over a game (OPTIONS, sound, image): the platforms crossed the labels.
 const VEIL_DENSE := Color(BACKGROUND, 0.93)
 ## The fade into a game (spec 008, criterion 45): plain black, no colour with a meaning.
 const FADE := Color(0.0, 0.0, 0.0)
@@ -88,10 +88,15 @@ static func build() -> Theme:
 
 	var field_normal := _box(BACKGROUND, BORDER, 0)
 	field_normal.set_border_width_all(2)
+	# Godot draws the focus box OVER the normal one: it paints only the bar of the buttons, so the
+	# gray frame under it stays. No white outline: it means "this is you" (style guide).
 	var field_focus := _box(BACKGROUND, SELECTED, BAR_WIDTH)
+	field_focus.draw_center = false
 	theme.set_stylebox("normal", "LineEdit", field_normal)
 	theme.set_stylebox("focus", "LineEdit", field_focus)
 	theme.set_stylebox("read_only", "LineEdit", field_normal)
+	# A theme has no focus colour for a LineEdit, and pure white means "selected": typed text keeps
+	# the plain text colour, the bar tells which field is selected.
 	theme.set_color("font_color", "LineEdit", TEXT)
 	theme.set_color("font_selected_color", "LineEdit", BACKGROUND)
 	theme.set_color("font_uneditable_color", "LineEdit", DISABLED)

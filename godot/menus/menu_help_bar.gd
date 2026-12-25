@@ -78,6 +78,13 @@ func _init() -> void:
 	z_index = 1
 
 
+## The words are written by code: written again when the language changes. Deferred: the bar cannot
+## free its items while the engine is walking them to tell them the news.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and _stack != null:
+		refresh.call_deferred()
+
+
 ## The device whose keys are shown.
 func device() -> StringName:
 	return _source.last

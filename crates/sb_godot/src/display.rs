@@ -555,6 +555,14 @@ impl SimDisplay {
         duel_steam::steam_build()
     }
 
+    /// Langue du joueur lue chez Steam (spec 008, critère 39) : "fr", "en" ou "es", ou "" tant
+    /// que Steam n'a pas été ouvert avec succès dans ce lancement, ou sans la feature `steam`.
+    /// N'appelle jamais Steam (`duel_steam.rs`).
+    #[func]
+    fn steam_language() -> GString {
+        GString::from(duel_steam::steam_language())
+    }
+
     /// Pas rejoués depuis le début du duel (rollbacks), 0 hors ligne. Lu par le test à deux hôtes.
     #[func]
     fn online_replayed_total(&self) -> i64 {
@@ -846,6 +854,15 @@ impl SimDisplay {
     fn take_attack_sound(&mut self, slot: i64) -> bool {
         self.take_contender_sound(slot, ContenderSound::Strike)
             || self.take_fighter_sound(slot, view::attack_signal, |m| &mut m.attack)
+    }
+
+    /// Le coup du joueur `slot` est-il dessiné en plongeant ? Lu sur la même vue que la pose, à
+    /// l'image où `take_attack_sound` répond vrai : il choisit alors le son. Faux hors du Sabre.
+    #[func]
+    fn is_plunge_attack(&self, slot: i64) -> bool {
+        self.fighter_of(slot)
+            .zip(self.view_of(slot))
+            .is_some_and(|(f, v)| sabre_display::plunging(&f, sabre_display::airborne(v.pose)))
     }
 
     /// Vrai une seule fois par parade dans le vide du joueur `slot` (début de `ParryMissed`).
@@ -1437,10 +1454,18 @@ impl SimDisplay {
     }
 
     /// Flash blanc d'une image sur le joueur touché (critère 43) : vrai au pas où la touche est
-    /// reçue (`FighterView::hit_at`). Faux hors du Sabre.
+    /// reçue (`FighterView::hit_at`, ou `ContenderView::hit_at` au Last Stand, sauf recul de
+    /// parade). Faux hors des jeux à coups.
     #[func]
     fn player_hit_flash(&self, slot: i64) -> bool {
         let step = self.game().map_or(0, |g| g.step());
+        if let Some(last_stand) = self.host.last_stand() {
+            let contenders: Vec<_> = (0..last_stand.player_count())
+                .map(|i| last_stand.contender_view(i))
+                .collect();
+            return usize::try_from(slot)
+                .is_ok_and(|slot| last_stand_display::hit_flash(&contenders, slot, step));
+        }
         self.fighter_of(slot)
             .is_some_and(|f| sabre_display::hit_flash(&f, step))
     }

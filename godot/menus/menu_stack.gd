@@ -11,6 +11,9 @@ const MenuScreen := preload("res://menus/menu_screen.gd")
 ## control to the first and back, false = it stops. It governs the arrows, the D-pad and Tab.
 ## True: the lists wrap (Hugo, 20/12, answer 55; spec 008, criterion 7).
 const WRAP_FOCUS := true
+## A control of this group is not part of the list of its screen (the language flag of the main
+## menu): the list wraps up and down without it and the screen wires its arrows. Tab reaches it.
+const OUTSIDE_LIST := &"menu_outside_list"
 
 signal changed
 
@@ -18,7 +21,7 @@ var host: Node
 var menu: Node
 
 ## Entries: {"id": StringName, "node": Control, "focus": Control or null, "edges": Array of the
-## controls whose edge neighbour this stack set}.
+## [control, neighbour property] pairs this stack set}.
 var _entries: Array[Dictionary] = []
 
 
@@ -134,33 +137,30 @@ func _focus_initial(screen: Control) -> void:
 	target.grab_focus()
 
 
-## Applies WRAP_FOCUS (neighbours up and down, Tab and Shift+Tab) to the top and bottom of a screen (first and last focusable control in tree
-## order). Godot's own search is kept between them. What this stack set before is cleared first,
-## so a control that stopped being an edge is a normal control again.
+## Applies WRAP_FOCUS to the edges of a screen (first and last focusable control in tree order):
+## the neighbours up and down of its list (without the controls of OUTSIDE_LIST), Tab and Shift+Tab
+## of all its controls. Godot's own search is kept between them. What this stack set before is
+## cleared first, so a control that stopped being an edge is a normal control again.
 func _apply_edges(entry: Dictionary) -> void:
 	var screen: Control = entry["node"]
 	var set_before: Array = entry["edges"]
-	for control in set_before:
-		if is_instance_valid(control):
-			control.focus_neighbor_top = NodePath()
-			control.focus_neighbor_bottom = NodePath()
-			control.focus_next = NodePath()
-			control.focus_previous = NodePath()
+	for edge in set_before:
+		if is_instance_valid(edge[0]):
+			edge[0].set(edge[1], NodePath())
 	set_before.clear()
-	var list := MenuScreen.focusables(screen)
-	if list.is_empty():
+	var all := MenuScreen.focusables(screen)
+	var list := all.filter(func(control: Control) -> bool: return not control.is_in_group(OUTSIDE_LIST))
+	_join_edges(set_before, list, &"focus_neighbor_top", &"focus_neighbor_bottom")
+	_join_edges(set_before, all, &"focus_previous", &"focus_next")
+
+
+## Sets the `back` neighbour of the first control and the `forward` one of the last.
+func _join_edges(set_before: Array, controls: Array, back: StringName, forward: StringName) -> void:
+	if controls.is_empty():
 		return
-	var first := list[0]
-	var last := list[-1]
-	if WRAP_FOCUS:
-		first.focus_neighbor_top = first.get_path_to(last)
-		last.focus_neighbor_bottom = last.get_path_to(first)
-		first.focus_previous = first.get_path_to(last)
-		last.focus_next = last.get_path_to(first)
-	else:
-		first.focus_neighbor_top = first.get_path_to(first)
-		last.focus_neighbor_bottom = last.get_path_to(last)
-		first.focus_previous = first.get_path_to(first)
-		last.focus_next = last.get_path_to(last)
-	set_before.append(first)
-	set_before.append(last)
+	var first: Control = controls[0]
+	var last: Control = controls[-1]
+	first.set(back, first.get_path_to(last if WRAP_FOCUS else first))
+	last.set(forward, last.get_path_to(first if WRAP_FOCUS else last))
+	set_before.append([first, back])
+	set_before.append([last, forward])

@@ -123,14 +123,10 @@ func _end_fade() -> void:
 
 
 ## The offsets move together, so the size never changes and 0 is exactly the place the screen had.
-## A veil over a running game (a child named Veil) stays still while its screen slides.
+## A veil over a running game stays still while its screen slides: it fits itself (menu_veil.gd).
 func _place(offset: float) -> void:
 	_screen.offset_left = offset
 	_screen.offset_right = offset
-	var veil := _screen.get_node_or_null(^"Veil") as Control
-	if veil != null:
-		veil.offset_left = -offset
-		veil.offset_right = -offset
 
 
 func _process(_delta: float) -> void:
