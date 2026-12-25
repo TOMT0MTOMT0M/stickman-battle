@@ -12,11 +12,11 @@ Le launcher installe un jeu en téléchargeant un `.zip` et en lançant un `.exe
 
 ## Décision
 
-1. **Le dossier, contrat avec le launcher.** Windows 64 bits, quatre fichiers et rien d'autre : `StickmanBattle.exe` (moteur et données), `sb_godot.dll` (règles, avec Steam), `steam_api64.dll`, `version.txt`. `version.txt` : une ligne `clé=valeur` par clé, `commit`, `sim_version`, `protocol`, `date`, `game_version` (la version de l'espace de travail Cargo). Règle (P) : on ajoute des clés, on n'en retire pas, et le launcher ignore une clé inconnue. Le dossier se remplace **en entier** ; le jeu n'y écrit rien : réglages, replays, rapports et journaux vont dans `%APPDATA%\Godot\app_userdata\Stickman Battle`.
+1. **Le dossier, contrat avec le launcher.** Windows 64 bits, quatre fichiers et rien d'autre : `StickmanBattle.exe` (moteur et données), `sb_godot.dll` (règles, avec Steam), `steam_api64.dll`, `version.txt`. `version.txt` : une ligne `clé=valeur` par clé, `commit`, `sim_version`, `protocol`, `date`, `game_version` (la version de l'espace de travail Cargo). Règle (P) : on ajoute des clés, on n'en retire pas, et le launcher ignore une clé inconnue. Le dossier se remplace **en entier** ; le jeu n'y écrit rien : réglages, replays, rapports et journaux vont dans `%APPDATA%\Godot\app_userdata\Stickman Battle`. Exception : un `--report-file` relatif, donné exprès, écrit dans le dossier de lancement.
 2. **Export d'une copie du commit** (`git archive HEAD godot`, sous `target/export/`). `stickman_battle.gdextension` et `project.godot` suivis ne changent pas ; seule la copie reçoit les deux `.dll` dans `bin/`, un `.gdextension` vers `res://bin/` (avec `[dependencies]` pour `steam_api64.dll`) et le preset. Constaté : cette voie marche ; un chemin hors de `res://` donne un export au code 0 dont le jeu ne démarre pas.
 3. **`+crt-static` pour ce seul build**, dans un dossier de compilation à part : `cargo build`, les tests et la CI gardent leurs commandes et leur cache. Constaté (`dumpbin`) : la `.dll` ainsi compilée ne demande plus que des bibliothèques de Windows et `steam_api64.dll`, alors que la `.dll` habituelle demande aussi `VCRUNTIME140.dll` et `api-ms-win-crt-*`.
 4. **Données dans le `.exe`** : le programme et ses données ne peuvent pas diverger.
-5. **Le jeu exporté ouvre les menus sans argument** (`OS.has_feature("template")`), (P). Depuis Godot, rien ne change ; les arguments après `--` restent possibles.
+5. **Le jeu exporté ouvre les menus sans argument** (`OS.has_feature("template")`), (P). Depuis Godot, rien ne change ; les arguments après `--` restent possibles. Ce point complète l'ADR 0018, point 2.
 6. **Versions figées** : modèles d'export 4.7.2, ceux de l'éditeur, déjà sur le disque. Le script ne télécharge ni n'installe rien et s'arrête s'ils manquent.
 
 ## Alternatives écartées
@@ -29,6 +29,7 @@ Le launcher installe un jeu en téléchargeant un `.zip` et en lançant un `.exe
 
 - Facile : une commande, un dossier par commit, et le launcher n'a que quatre noms à connaître.
 - Le script demande `dumpbin` pour contrôler les dépendances des trois binaires, et s'arrête sans lui.
+- Godot lit un `override.cfg` posé à côté du `.exe`, et peut y charger du code : d'où le remplacement du dossier **entier** par le launcher.
 - Fichier **non signé** : Windows avertit au premier lancement.
 - Réglages et replays sont **partagés** avec le jeu lancé depuis Godot, sur le même PC.
 - Deux joueurs doivent avoir **le même dossier**. Un groupe compare `SIM_VERSION` et `PROTOCOL` à la connexion ; le duel ne compare rien. Confié à la direction réseau, hors de cet ADR.
