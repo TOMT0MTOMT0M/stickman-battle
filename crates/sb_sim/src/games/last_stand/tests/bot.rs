@@ -519,8 +519,12 @@ fn a_shrink_during_the_flight_back_does_not_lose_the_bot() {
     assert!(flying > 0);
 }
 
+/// Enough steps for a still bot to run out of the widest announced band, 130 px.
+const LEAVE_THE_BAND: u32 = 16;
+
 // Un palier tombe sous le bot encore sur la bande annoncée : repris de 1 à 60 pas avant, partout
-// sur la bande, immobile ou courant vers le bord, il survit.
+// sur la bande, immobile ou courant vers le bord, il survit ; immobile et repris assez tôt, il l'a
+// déjà quittée et ne perd pas le sol. L'adversaire est du côté de la bande : seule la règle 4 l'en fait sortir.
 #[test]
 fn a_shrink_under_the_bot_on_the_announced_band_does_not_lose_it() {
     let mut dropped = 0;
@@ -532,12 +536,17 @@ fn a_shrink_under_the_bot_on_the_announced_band_does_not_lose_it() {
                         let throw = (px(out), 0);
                         let gap = -px(inside);
                         let mut game = thrown(change - before, side, gap, 0, throw);
+                        into_the_sky(&mut game, 1, side);
                         assert!(body(&game, 0).on_ground);
                         while game.step() < change {
                             play_bot(&mut game);
                         }
                         let p = body(&game, 0);
                         dropped += u32::from(!p.on_ground);
+                        assert!(
+                            p.on_ground || out != 0 || before < LEAVE_THE_BAND,
+                            "{before} steps before {change}, {side:?}, {inside} px, {out} px/s"
+                        );
                         assert!(
                             p.on_ground || comes_back(game.clone(), None),
                             "{before} steps before {change}, {side:?}, {inside} px, {out} px/s"
@@ -1245,6 +1254,107 @@ fn games_with_bots_are_deterministic() {
     std::println!("jumps of slot 0 before and after the copy: {jumps:?}");
     std::println!("strikes of slot 0 before and after the copy: {strikes:?}");
     assert!(jumps.iter().chain(&strikes).all(|&n| n > 0));
+}
+
+/// Drawn inputs that stay on the platform for a while: now and then, a turn towards the middle.
+fn drawn_human(rng: &mut Rng, last: StepInput, x: i32) -> StepInput {
+    let mut input = draw_input(rng, last);
+    if rng.below(BACK_ODDS) == 0 {
+        input.direction.horizontal = if x < MIDDLE_X { R } else { L };
+    }
+    input
+}
+
+// Retour en arrière (ADR 0021) : l'humain de l'emplacement 0 joue jusqu'au pas `left`, le bot
+// ensuite. La partie avance de 1 à 8 pas sur de fausses entrées des autres, le bot y répondant,
+// puis revient et rejoue les vraies, le bot recalculé depuis l'état. Elle donne à chaque pas la
+// somme et l'entrée du bot de la partie jouée d'une traite. Des retours tombent avant la reprise,
+// pendant un coup du bot et pendant son attente de 30 pas.
+#[test]
+fn a_rollback_across_the_takeover_gives_the_same_game() {
+    let (mut across, mut in_a_strike, mut in_the_wait, mut wrong) = (0, 0, 0, 0);
+    for players in [2, 3, 5, 8] {
+        for seed in 0..12 {
+            let mut rng = Rng::from_seed(500 + seed);
+            let left = 40 + rng.below(120);
+            // In one go: the inputs of each step, and the sum at its end.
+            let mut whole = LastStand::new(players, seed);
+            let mut inputs: Vec<Vec<StepInput>> = Vec::new();
+            let mut sums = Vec::new();
+            let mut last = vec![idle(); players];
+            while whole.step() < 700 && whole.is_active(0) {
+                for (slot, input) in last.iter_mut().enumerate() {
+                    *input = if slot == 0 && whole.step() >= left {
+                        whole.bot_input(0)
+                    } else {
+                        drawn_human(&mut rng, *input, body(&whole, slot).pos.x)
+                    };
+                }
+                whole.advance(&last);
+                inputs.push(last.clone());
+                sums.push(whole.checksum());
+            }
+
+            let mut game = LastStand::new(players, seed);
+            while game.step() < whole.step() {
+                let from = game.step();
+                let to = (from + 1 + rng.below(8)).min(whole.step());
+                let saved = game.clone();
+                // Ahead: the last inputs received go on (what GGRS predicts), or others are drawn.
+                let mut guess = from
+                    .checked_sub(1)
+                    .map_or_else(|| vec![idle(); players], |i| inputs[i as usize].clone());
+                let drawn = rng.below(2) == 0;
+                while game.step() < to {
+                    for (slot, input) in guess.iter_mut().enumerate() {
+                        if slot == 0 && game.step() >= left {
+                            *input = game.bot_input(0);
+                        } else if drawn {
+                            *input = draw_input(&mut rng, *input);
+                        }
+                    }
+                    game.advance(&guess);
+                }
+                wrong += u32::from(game.checksum() != sums[to as usize - 1]);
+                // Back, then the right inputs.
+                game = saved;
+                across += u32::from(from < left && to > left);
+                if from > left {
+                    let v = view(&game, 0);
+                    let struck_since = inputs[left as usize..from as usize]
+                        .iter()
+                        .any(|i| i[0].action.pressed);
+                    let neutral = v.action == ContenderAction::Neutral;
+                    in_a_strike += u32::from(struck_since && !neutral);
+                    let waits = neutral && from.saturating_sub(v.action_since) < CADENCE;
+                    in_the_wait += u32::from(struck_since && waits);
+                }
+                while game.step() < to {
+                    let step = game.step() as usize;
+                    let mut right = inputs[step].clone();
+                    if game.step() >= left {
+                        right[0] = game.bot_input(0);
+                    }
+                    assert_eq!(
+                        right, inputs[step],
+                        "{players} players, seed {seed}, {step}"
+                    );
+                    game.advance(&right);
+                    assert_eq!(
+                        game.checksum(),
+                        sums[step],
+                        "{players} players, seed {seed}"
+                    );
+                }
+            }
+            assert_eq!(game, whole);
+        }
+    }
+    std::println!(
+        "returns: {across} across the takeover, {in_a_strike} in a strike of the bot, \
+         {in_the_wait} in its wait; {wrong} had gone wrong"
+    );
+    assert!(across > 20 && in_a_strike > 50 && in_the_wait > 50 && wrong > 200);
 }
 
 #[test]
