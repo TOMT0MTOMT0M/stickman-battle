@@ -843,13 +843,15 @@ Une seconde passe, le même jour, a corrigé le texte après relecture et trié 
 | n° | Sujet | Choix (P) | Alternative |
 | --- | --- | --- | --- |
 | 2 | « Moins de 2 humains » : qui compte | Les joueurs connectés, éliminés compris | Seulement ceux encore en jeu : la manche s'arrête dès qu'il reste un seul humain en jeu |
-| 3 | Le dernier humain était déjà éliminé | Il gagne quand même (réponse n° 26 à la lettre) | Il garde sa place d'éliminé |
+| 3 | Le dernier humain était déjà éliminé | Il gagne quand même (réponse n° 26 à la lettre), si le dernier départ est un `Leave` (n° 10) | Il garde sa place d'éliminé |
 | 4 | Ordre de sortie des autres | Les bots encore en jeu d'abord, le dernier parti devant ; puis les éliminés, le dernier éliminé devant | Le seul ordre des éliminations |
 | 8 | Un seul lien coupé : qui sort | Entre deux joueurs en jeu, le plus grand emplacement. Entre un joueur en jeu et un éliminé, l'éliminé cède | Une règle tirée du jeu (le moins bien placé), au risque que les deux sortent ; ou la seule règle des emplacements, où un joueur en jeu peut devenir un bot à cause d'un spectateur |
-| 10 | Câble débranché | « Connexion perdue », sans vainqueur ni classement, quand tous les autres se taisent en même temps (dans la même seconde, H) sans avoir quitté. Une manche qui finirait seule chez lui est retenue jusqu'à un message d'un autre humain | Vainqueur à la lettre du n° 26, pendant que la vraie partie continue sans lui |
+| 10 | Le dernier départ (écart avec la réponse n° 26 de Hugo) | Quand on passe de 2 humains à 1, seul ce dernier départ établi compte. Par `Leave` : le joueur restant gagne. Par silence, sans avoir quitté : « Connexion perdue », sans vainqueur ni classement. Raison : on ne peut pas savoir lequel des deux est en panne | La victoire au joueur restant dans les deux cas |
 | 13 | Le dernier autre humain est un éliminé qui perd le spectacle sans l'avoir voulu | La manche s'arrête et le joueur restant gagne | La manche va à son terme contre les bots |
 
 Effet du n° 13 sur les deux spectateurs du n° 12 : un bot, un joueur en jeu, deux éliminés qui regardent, et le lien entre les deux éliminés tombe. Les deux sortent, le joueur en jeu reste seul humain, sa manche s'arrête et il gagne, pour un lien qui ne le concernait pas. Seule l'option (b) du n° 12 l'évite.
+
+Ce que coûte l'écart du n° 10 : si le dernier adversaire plante vraiment, le joueur restant n'a pas de victoire. Une manche qui finit pendant ce silence est retenue, puis jetée (spec 013, critère 16 ter).
 
 **Pris en provisoire, à corriger par Hugo** (spec 013, même titre ; détails à régler en jouant).
 
@@ -898,6 +900,9 @@ Le reste est sous « Pris, réversible » dans la spec, et repris ci-dessous.
 | Garde de file sans abandon | Deux pauses de 70 pas rapprochées dépassent 112 : même fin nommée | Aucune : sans la garde, GGRS panique |
 | Filtre de `QualityReply` | Sorti de la spec 013, vers la spec 014 (décision du producteur) | Le garder dans la tâche 8 : la panique attendrait le bot |
 | Décodeur borné | Tâche 3a, à part, avant la tranche verticale 3b | Dans 3b : plus d'une demi-journée |
+| `is_active` de Last Stand | `over_at == 0 && eliminated_at == 0` : faux pour tous dès la fin de la manche. La session distingue « éliminé confirmé » et « manche finie » par `ranking()` ; le classement sorti est acquis. Accepté : un vainqueur figé plus de 1,67 s avant d'avoir confirmé la fin finit exclu | `is_active` vrai après la fin pour ceux encore en jeu : un vainqueur parti fige 3 s une scène finie |
+| Résultat retenu à la fin d'une manche | Jusqu'à l'accusé d'un autre humain sur nos entrées du pas de fin | Jusqu'à un simple message reçu : deux vainqueurs quand un seul sens est coupé |
+| Deux départs établis au même passage, dont un silence | Le silence compte : « Connexion perdue » | Le `Leave` compte : une victoire donnée dans le doute |
 | Enveloppes de jeu (tâche 2) | `Game` (`sb_replay`) et `Logged` (tests de `sb_net`) transmettent `bot_input` et `is_active` | Aucune : sinon elles prennent les valeurs par défaut sans erreur |
 | Découpage | Tâches 1b, 1c (essai seulement), 3a, 7b et 10b ajoutées ; 3b dépend de 3a ; 4 et 5 dépendent de 3b ; 9 et 10 dépendent de 7b ; 9 dépend de 10 ; 11 dépend de 10 | Tout coder dans les tâches 3b, 7 et 10 : plus d'une demi-journée |
 
