@@ -236,8 +236,9 @@ Règles en bref (détail : `docs/fiche-sabre.md`) :
   n'est touché.
 - Après une touche, personne n'est replacé. Le touché est invincible 0,5 s (semi-transparent) ;
   attaquer met fin à cette invincibilité.
-- Après 30 s sans touche, les murs se rapprochent (pendant 10 s, jusqu'à 400 px de large). Une
-  touche les arrête ; ils repartent après 10 s sans nouvelle touche.
+- Les murs se rapprochent (pendant 10 s, jusqu'à 400 px de large) : au premier départ, après 30 s
+  de combat sans touche ; dès qu'il y a eu une touche dans la manche, 10 s sans nouvelle touche
+  suffisent, même si les murs n'avaient pas encore bougé. Une touche les arrête où ils sont.
 
 Fin du match : `JOUEUR 1 GAGNE LE MATCH` ou `JOUEUR 2 GAGNE LE MATCH` (le joueur 1 est
 l'emplacement 0).
@@ -247,8 +248,8 @@ Autres touches pendant un duel :
 - **F5** écrit le replay du duel (seulement les pas confirmés par les deux PC). Message attendu :
   `Replay enregistré : C:\Users\<vous>\AppData\Roaming\Godot\app_userdata\Stickman
   Battle\replays\replay-AAAAMMJJ-HHMMSS.sbr` (heure UTC). Pendant la synchronisation : `Rien n'est
-  écrit : le duel se synchronise, aucun pas n'est encore confirmé.`
-- **F2, F4, F6, F8** sont refusés : `F2 est indisponible pendant un duel en ligne.` (de même pour F4,
+  écrit : la partie se synchronise, aucun pas n'est encore confirmé.`
+- **F2, F4, F6, F8** sont refusés : `F2 est indisponible pendant une partie en ligne.` (de même pour F4,
   F6 et F8).
 - **F3** cache ou montre la vitesse en haut à gauche, **F11** passe en plein écran.
 
@@ -285,7 +286,7 @@ sans cocher cette liste ligne par ligne : tout est à vérifier avec la version 
 | [ ] | Fin de match en ligne (cas limite) | Le texte de fin reste ; le jeu ne plante pas, la session continue jusqu'à la fermeture |
 | [ ] | Fenêtre sans focus (cas limite) | Cliquer hors du jeu pendant le combat : son stickman lâche les touches, le duel continue |
 | [ ] | F5 (critère 47) | Pendant la synchronisation, `Rien n'est écrit…` ; en jeu, `Replay enregistré : …`, et `replay-check` accepte le fichier |
-| [ ] | F2, F4, F6, F8 | Refusés avec `… est indisponible pendant un duel en ligne.` |
+| [ ] | F2, F4, F6, F8 | Refusés avec `… est indisponible pendant une partie en ligne.` |
 | [ ] | Coupure (critère 49) | Fermer un jeu : pause et compte à rebours chez l'autre, puis `Victoire par forfait` à 60 s |
 | [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé, jeu local : --peer=abc : identifiant Steam illisible…`, le jeu local tourne |
 | [ ] | Son propre identifiant | `Duel refusé, jeu local : --peer=... est votre propre identifiant Steam : donnez celui de l'autre joueur.` |
@@ -327,7 +328,8 @@ pour le bouton du menu (ajoutez alors `--menu`) :
 | Se déplacer | Q et D (A et D en QWERTY) | Stick gauche (ou la croix) |
 | Sauter, double saut | Espace | A |
 | Frapper | Clic gauche ; tenir pour charger, lâcher pour frapper | X, de même |
-| Coup vers le haut, vers le bas (en l'air) | Z ou S en frappant (W ou S en QWERTY) | Stick haut ou bas en frappant |
+| Coup vers le haut (au sol ou en l'air) | Z en frappant (W en QWERTY) | Stick haut en frappant |
+| Coup vers le bas (en l'air seulement ; au sol, coup normal) | S en frappant | Stick bas en frappant |
 | Parer | Clic droit | B |
 | Remonter après s'être accroché au rebord | Espace | A |
 

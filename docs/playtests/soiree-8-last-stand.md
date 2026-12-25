@@ -23,7 +23,7 @@ Une semaine avant :
 - [ ] Un meneur (lance, tient l'heure) et un scribe (remplit les tableaux du point 7). Le scribe ne joue pas, si possible.
 - [ ] Un salon vocal. Il sert aussi à dire « là, ça a sauté » : le scribe note l'heure.
 - [ ] Un seul commit pour tous, sur une branche gelée jusqu'à la fin de la soirée. Deux commits différents se désynchronisent.
-- [ ] Sur chaque PC, étapes 1 à 5a de `docs/duel-a-la-main.md` (en remplaçant la branche), **avant** le jour même : la première compilation est longue.
+- [ ] Sur chaque PC, étapes 1 à 5a de `docs/duel-a-la-main.md` (en prenant la branche gelée de la soirée à la place de `main`), **avant** le jour même : la première compilation est longue.
 - [ ] Chaque joueur envoie son identifiant Steam au meneur, en privé. Le meneur renvoie à tous le même fichier `ids.txt` (un identifiant par ligne). **Ce fichier est personnel : hors du dépôt, supprimé après la soirée.**
 
 La veille, sur un seul PC (Git Bash) :
