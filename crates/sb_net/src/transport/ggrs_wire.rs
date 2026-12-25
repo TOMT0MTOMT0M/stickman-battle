@@ -10,20 +10,39 @@
 //! - **Deux temps** : `InputMessage::parse` lit l'enveloppe (images, accusé, états de
 //!   connexion, demande de déconnexion) ; `InputMessage::decode` lit les entrées, par rapport à
 //!   l'entrée de l'image `start_frame - 1` de la même machine, que seul l'appelant connaît.
-//! - **Sur un message sain**, le résultat est celui de GGRS. Des messages que GGRS accepterait
-//!   sont refusés (`DecodeError`) : aucun encodeur de GGRS ne les produit.
+//! - **Sur un message sain** que GGRS décode, le résultat est celui de GGRS. Des messages que
+//!   GGRS accepterait sont refusés (`DecodeError`) : aucun encodeur de GGRS ne les produit.
 //! - **Un refus de `decode` ne dépend pas des valeurs de la référence**, seulement de son
-//!   nombre de joueurs : des zéros suffisent pour juger un message dont la référence manque.
+//!   nombre de joueurs : des zéros suffisent pour juger la forme d'un message dont la référence
+//!   manque. Ce message n'est pas pour autant reçu : la référence vide ne vaut que si GGRS n'a
+//!   encore rien reçu de ce pair. Jusqu'au premier accusé, l'émetteur renvoie des messages qui
+//!   commencent à `INPUT_DELAY` : après le premier reçu, GGRS ignore les suivants
+//!   (`protocol.rs:713-720`), alors que `decode` avec des zéros réussit.
+//! - **Valeurs rendues** : seul `+ 1` est garanti sans débordement, sur les numéros d'image et
+//!   l'accusé. Comparer deux images par soustraction (`a - b`, toutes deux à -1 ou plus), pas
+//!   en ajoutant une marge.
 //!
 //! **Pas encore appelé par le jeu.** La tâche 3b l'appellera dans l'enveloppe du socket, et y
 //! **comptera** les messages refusés : ici, rien n'est compté. Un message refusé ne doit pas
 //! être donné à GGRS.
 //!
-//! **Ce module juge un message seul.** La suite des images d'un pair reste à vérifier par
-//! l'enveloppe. Les images du délai d'entrée ne sont jamais envoyées : le premier message d'un
-//! pair commence à `INPUT_DELAY`, et GGRS le décode contre l'entrée vide. Il accepte là
-//! n'importe quelle image de départ, puis panique si elle est loin (lu dans `input_queue.rs`,
-//! non exécuté).
+//! **Ce module juge un message seul : « accepté » ne veut pas dire « sans danger pour
+//! GGRS ».** La suite des images d'un pair reste à vérifier par l'enveloppe. Trois familles de
+//! messages acceptés ici font paniquer GGRS 0.13.0 (lu dans son code, non exécuté) :
+//!
+//! - **trop d'images non libérées**, même avec un `start_frame` juste : 128 images à partir de
+//!   `INPUT_DELAY`, ou plusieurs messages lus dans le même `poll`. La file d'un joueur dépasse
+//!   128 entrées (`input_queue.rs:221`) ;
+//! - **un état `disconnected` dont la dernière image est à -1 ou ancienne** : GGRS recharge une
+//!   image trop vieille, ou l'image courante, et `load_frame` panique (`p2p_session.rs:766`,
+//!   `:1021-1037` ; `sync_layer.rs:232-245`). Pour un joueur, GGRS retient la plus grande
+//!   dernière image que le pair a annoncée ;
+//! - **un premier `start_frame` lointain** : GGRS accepte là n'importe quelle image de départ,
+//!   et panique dès que la dernière image dépasse 127. De 3 à 127, il comble le trou
+//!   d'entrées vides sans le dire.
+//!
+//! Les images du délai d'entrée ne sont jamais envoyées : le premier message d'un pair commence
+//! à `INPUT_DELAY`, et GGRS le décode contre l'entrée vide.
 
 use ggrs::Frame;
 use sb_sim::MAX_PLAYERS;
@@ -196,8 +215,9 @@ impl<'a> InputMessage<'a> {
     }
 
     /// The inputs of every frame of the message. `reference` holds the inputs of the frame
-    /// `start_frame - 1`, one per player of the sending machine, in handle order; all empty if
-    /// that frame was never sent (before the first message of the machine).
+    /// `start_frame - 1`, one per player of the sending machine, in handle order; all empty
+    /// only if GGRS has received nothing from that machine yet. A success does not say that GGRS
+    /// takes the message: without that frame, it ignores it (see the module).
     pub fn decode(&self, reference: &[NetInput]) -> Result<DecodedInputs, DecodeError> {
         let players = reference.len();
         if !(1..=MAX_PLAYERS).contains(&players) {
@@ -447,7 +467,9 @@ mod tests {
         let mut builder = SessionBuilder::<SbConfig<Sandbox>>::new()
             .with_num_players(players)
             .unwrap()
-            .with_input_delay(crate::INPUT_DELAY);
+            .with_input_delay(crate::INPUT_DELAY)
+            // Far above the default 2 s: a frozen CI machine must not end the session.
+            .with_disconnect_timeout(Duration::from_secs(60));
         let mut handles = Vec::new();
         for handle in 0..players {
             let kind = if handle / per_machine == rank {
@@ -538,8 +560,8 @@ mod tests {
         panic!("the sessions never reached 600 frames");
     }
 
-    /// Every input message `from` sent, decoded as its receiver would. Returns the decoded
-    /// inputs by frame, and the largest number of frames in one message.
+    /// Every input message `from` sent is decoded, not only those its receiver keeps: GGRS
+    /// ignores some (see the module). Returns the decoded inputs by frame, and the largest number of frames in one message.
     fn read_all(from: &Machine, players: usize) -> (BTreeMap<Frame, Vec<u16>>, usize) {
         let per_machine = from.handles.len();
         let mut known: BTreeMap<Frame, Vec<u16>> = BTreeMap::new();
