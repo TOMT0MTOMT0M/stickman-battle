@@ -7,9 +7,13 @@ extends "res://menus/menu_dev_screen.gd"
 ## nothing here calls Steam when the screen opens. Once the bridge has given it, ShowId copies it
 ## to the clipboard. Without the `steam` feature the bridge refuses with its own text and no
 ## identifier is ever shown: it is never invented.
+##
+## The last entry the bridge accepted is remembered by `Reglages` (spec 008, criterion 47) and fills
+## the field when the screen opens; the focus is then on Launch. Never printed: it is personal.
 
 ## The own identifier the bridge gave, "" until it did.
 var steam_id := ""
+var _settings: Node
 
 @onready var _launch_button: Button = $Form/Launch
 @onready var _show_id: Button = $Form/ShowId
@@ -25,6 +29,28 @@ func _ready() -> void:
 	_show_id.pressed.connect(_on_show_id)
 	_back_button.pressed.connect(func(): menu.pop())
 	_own_id.add_theme_font_size_override("font_size", SIZE_CAPTION)
+	_settings = get_node_or_null(^"/root/Reglages")
+	if _settings != null:
+		_entry_field().text = _remembered_entry()
+
+
+func initial_focus() -> Control:
+	return _entry_field() if _entry_field().text.is_empty() else _launch_button
+
+
+## The field of the screen: the opponent, or the list of the group.
+func _entry_field() -> LineEdit:
+	return null
+
+
+## What `Reglages` kept for this screen.
+func _remembered_entry() -> String:
+	return ""
+
+
+## Gives `Reglages` an entry the bridge accepted.
+func _remember_entry(_text: String) -> void:
+	pass
 
 
 ## The launch function of the mode, with the fields as they are (set by the screen).
@@ -46,6 +72,10 @@ func _on_show_id() -> void:
 
 
 func _after_attempt(result: Dictionary) -> void:
+	# `duel` is true only when a game starts with what was typed: never a refusal, never the own
+	# identifier alone (empty field, or ShowId).
+	if _settings != null and result.get("ok", false) and result.get("duel", false):
+		_remember_entry(_entry_field().text)
 	var id := str(result.get("steam_id", ""))
 	if id.is_empty():
 		return
