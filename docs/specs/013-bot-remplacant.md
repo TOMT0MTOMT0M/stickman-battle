@@ -707,7 +707,7 @@ Répéter toutes les 4 réduit le risque, sans l'annuler. Aucune partie n'a éch
 **Appris, pour les tâches 4 et 10.**
 
 - **Les machines n'abandonnent pas toutes au même passage.** Quand l'éliminé se fige, chacune compte depuis le dernier accusé qu'elle a reçu : les abandons s'étalent alors sur plusieurs passages, avec gigue ou pertes (6 au plus à la main, mais c'est la borne du montage : l'arbitre a gelé l'éliminé partout à ce moment-là). Pendant ce temps, un autre joueur peut partir alors que certains comptent encore l'abandonné parmi les survivants. La tâche 4 doit jouer ce cas : `G` qui grandit pendant une négociation.
-- La seule machine qui a abandonné l'éliminé peut être celle qui part juste après (vu à 3 joueurs). Les autres l'abandonnent alors d'elles-mêmes, ou l'apprennent par `G` si elle a eu le temps de l'envoyer. L'arbitre de l'essai, lui, le sait toujours.
+- La seule machine qui a abandonné l'éliminé peut être celle qui part juste après. Les autres l'abandonnent alors d'elles-mêmes, ou l'apprennent par `G` si elle a eu le temps de l'envoyer. L'arbitre de l'essai, lui, le sait toujours.
 - Le comblement ne remplace jamais une image déjà donnée à GGRS. Chez une machine qui a déjà fabriqué des entrées vides, la décision en porte de vraies pour les mêmes images : elles sont laissées de côté, sans effet sur le jeu.
 
 **Non prouvé.**
@@ -720,7 +720,7 @@ Répéter toutes les 4 réduit le risque, sans l'annuler. Aucune partie n'a éch
 - `Session`, UDP, Steam et de vraies machines. Linux et la CI : tout a tourné sur une seule machine Windows.
 - Les seuils sur un vrai réseau : à mesurer sur deux PC en tâche 10.
 
-**Durée de l'essai**, sur la machine de Tom : 21 s en release pour 63 tests. En debug : pas encore mesurée sur la version finale. Tout est joué en release. En debug, à 8 joueurs, les séries de la tâche 1c sont réduites : 7 cas sur 42, 2 sur 12, 3 sur 12, et 1 sur 4 pour le témoin de l'abandon ; et chaque survivant n'y confirme que 150 pas au lieu de 600.
+**Durée de l'essai**, sur la machine de Tom : 21 s en release pour 63 tests. En debug : pas encore mesurée sur la version finale. Tout est joué en release. En debug, à 3, 5 et 8 joueurs, chaque survivant de la tâche 1c ne confirme que 150 pas au lieu de 600. À 8 joueurs, les séries sont en plus réduites : 7 cas sur 42, 2 sur 12, 3 sur 12, et 1 sur 4 pour le témoin de l'abandon.
 
 ## Risques
 

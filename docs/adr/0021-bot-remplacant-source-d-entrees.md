@@ -1,6 +1,6 @@
 # 0021 — Le bot remplaçant est une source d'entrées, et GGRS n'apprend pas le départ
 
-- Statut : Accepté. Validé par le producteur à la place de Tom (25/12/2026), à relire par Hugo à son retour. Points (P) à confirmer par Hugo. Règles « à prouver » : tâche 1c d'abord.
+- Statut : Accepté. Validé par le producteur à la place de Tom (25/12/2026), à relire par Hugo à son retour. Points (P) à confirmer par Hugo. Règle encore « à prouver » dans un essai : l'ordre des accusations (règle B, tâche 9).
 - Date : 2026-12-21, complété le 2026-12-25 (point 4, relecture, puis corrections après relecture)
 - Décideurs : Tom (tech lead) ; Hugo pour les règles du bot (spec 013). Le 25/12/2026, le producteur a validé cette décision à la place de Tom, et tranché les trois questions de la spec 013 (n° 1, 4 et 10). Tom lui a délégué cette validation et confirmé la délégation le même jour (relayé par le producteur) ; il n'a pas relu l'ADR lui-même.
 
@@ -28,7 +28,7 @@ Le duel garde son comportement (ADR 0010) : l'arrêt après 60 s, sans bot. Ce n
 
 ## Vérification (21 décembre 2026)
 
-L'expérience `crates/sb_net/tests/injection_experiment.rs` exécute les points 3 et 4 sur GGRS 0.13.0, à 3, 5 et 8 joueurs, **en mémoire et avec un arbitre fiable joué par le test**. Les survivants ont les mêmes sommes entre eux et que la partie rejouée d'une traite, sans panique ni pas confirmé rejoué. Chaque règle écrite à cette date a un témoin qui échoue sans elle ; les garde-fous ajoutés au point 4 le 25 décembre n'en avaient pas encore. Depuis, la tâche 1b a exécuté la garde de file et l'accusé répété (à 4 passages, sans perte), avec témoins ; les autres non.
+L'expérience `crates/sb_net/tests/injection_experiment.rs` exécute les points 3 et 4 sur GGRS 0.13.0, à 3, 5 et 8 joueurs, **en mémoire et avec un arbitre fiable joué par le test**. Les survivants ont les mêmes sommes entre eux et que la partie rejouée d'une traite, sans panique ni pas confirmé rejoué. Chaque règle écrite à cette date a un témoin qui échoue sans elle ; les garde-fous ajoutés au point 4 le 25 décembre n'en avaient pas encore. Depuis, la tâche 1b a exécuté la garde de file et l'accusé répété (à 4 passages, sans perte), avec témoins. La tâche 1c a exécuté les entrées réelles dans les rapports et l'abandon qui entre dans les partis, avec témoins, à 3, 5 et 8 joueurs ; ses preuves finales restent à rejouer (spec 013, « Tâche 1c : résultat »). L'ordre des accusations n'a pas été exécuté.
 
 **Pas prouvé** : la négociation du point 2 entre machines, `Session`, UDP, Steam, de vraies machines, et le bot de Last Stand. Ces points restent à prouver par les tâches de la spec 013. Détail et limites : spec 013, « Tâche 1 : résultat ».
 
@@ -40,12 +40,12 @@ Lecture seule, rien n'a été lancé.
 
 - La tâche 1 est faite et fusionnée (PR 140, contenue dans la PR 143). La CI lance l'essai sous Windows et Linux, en debug (`cargo test --locked --workspace`) et en release (`cargo test --locked -p sb_net -p sb_replay --release`). Aucun cas de l'essai n'est `#[ignore]` ; en debug, à 8 joueurs, un cas sur trois des séries longues seulement. Elle est verte sur la PR 143 et sur `main`.
 - Les limites de GGRS 0.13.0 sur lesquelles repose le point 4 ont été relues dans son code : 128 entrées sans accusé (`PENDING_OUTPUT_SIZE`), 128 entrées en file (`INPUT_QUEUE_LENGTH`, avec un `assert!` qui panique), 16 images de référence au décodage (`2 * max_prediction`).
-- Les règles manquantes de l'éliminé encore connecté sont écrites (point 4). **Elles viennent de cette lecture et n'avaient pas été exécutées à cette date.** Depuis : la garde de file et l'accusé répété, par la tâche 1b ; pas les autres.
+- Les règles manquantes de l'éliminé encore connecté sont écrites (point 4). **Elles viennent de cette lecture et n'avaient pas été exécutées à cette date.** Depuis : la garde de file et l'accusé répété, par la tâche 1b ; les entrées réelles et l'abandon, par la tâche 1c ; pas l'ordre des accusations (règle B, tâche 9).
 - Seconde passe, le même jour, après relecture : le départ établi, la coupure à sens unique, la fenêtre de l'élimination, et la tâche 7b de la spec 013 (réception d'`Excluded`). Lu, non exécuté. Les deux PDF de Hugo ont été lus (fiches p. 6 et 7 ; GDD p. 3, 4, 20 et 26).
 
 - Le filtre de `QualityReply` n'est pas dans cette décision : il est sorti de la spec 013, vers la spec 014. `dir-reseau` a montré la panique en duel (leur mesure) ; elle ne dépend pas du bot.
 
-**Ce qui peut faire revoir la décision, bien qu'elle soit acceptée** : les tâches 1b et 1c de la spec 013, qui exécutent les règles du point 4 dans l'essai et peuvent en renverser une. Si elles échouent, corriger le point 4 ou le retirer. La décision sera revue si la tranche verticale (3b) ou le premier essai Steam (8b) échoue.
+**Ce qui peut faire revoir la décision, bien qu'elle soit acceptée** : les tâches 1b et 1c de la spec 013 ont exécuté les règles du point 4 dans l'essai, sauf l'ordre des accusations (tâche 9), et n'en ont renversé aucune. Si la règle B échoue, corriger le point 4. La décision sera revue si la tranche verticale (3b) ou le premier essai Steam (8b) échoue.
 
 ## Alternatives écartées
 
