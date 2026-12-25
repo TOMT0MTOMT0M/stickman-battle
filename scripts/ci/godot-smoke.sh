@@ -132,6 +132,11 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_pause_test.gd |
   exit 1
 }
 export -f run_expecting_panic
+# Résultat d'un match local : joue de vrais matchs, et provoque une panique exprès.
+timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_result_test.gd || {
+  echo "menu_result_test.gd failed or timed out" >&2
+  exit 1
+}
 timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_return_test.gd || {
   echo "menu_return_test.gd failed or timed out" >&2
   exit 1

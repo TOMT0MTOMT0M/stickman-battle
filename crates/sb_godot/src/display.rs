@@ -1031,6 +1031,13 @@ impl SimDisplay {
         out
     }
 
+    /// La partie locale est-elle finie (match entier au Sabre, manche au Last Stand) ? Faux en
+    /// ligne, en relecture, après une panique et au bac à sable (`match_end.rs`).
+    #[func]
+    fn match_over(&self) -> bool {
+        crate::match_end::match_over(&self.host)
+    }
+
     #[func]
     fn player_count(&self) -> i64 {
         self.game().map_or(0, |g| g.player_count() as i64)
