@@ -1,0 +1,100 @@
+# Parcours 3. Provisoire, à valider par Hugo (P) : docs/specs/007-parcours-provisoires.md.
+course 1
+id 3
+name Tout enchaîner (provisoire)
+
+frame 0 -1300 18300 1400
+bounds 0 -1900 18300 1400
+start 150 800
+
+# Mise en jambes, commune : une fosse au dash, un passage bas.
+solid 0 -1300 40 800
+solid 0 800 700 1400
+solid 700 940 1140 1400
+spikes 700 900 1140 940 up
+solid 1140 800 2900 1400
+solid 1300 -1300 1560 728
+
+# Choix 1 : par la cave (sûre), ou deux plafonds de suite (rapide).
+solid 2900 1260 4600 1400
+solid 3080 800 4240 960
+solid 2940 -1300 3410 524
+spikes 3130 636 3350 800 up
+solid 3650 -1300 4100 524
+spikes 3820 636 4040 800 up
+solid 3400 960 3660 1188
+spikes 3900 1220 4040 1260 up
+solid 4460 1090 4600 1260
+solid 4240 920 4380 960
+solid 4600 800 6300 1400
+
+# Choix 2 : la tour, par les corniches (sûre) ou par la cheminée aux murs (rapide).
+solid 5960 630 6100 670
+solid 5640 460 5780 500
+solid 5960 290 6100 330
+solid 5640 120 5780 160
+solid 5960 -50 6100 -10
+solid 5640 -220 5780 -180
+solid 5960 -390 6100 -350
+solid 6100 -560 6300 570
+solid 6300 860 6440 1400
+spikes 6300 820 6440 860 up
+solid 6440 -560 7400 1400
+
+# Choix 3 : par la vallée haute (sûre), ou deux grands vides et une glissade (rapide).
+solid 7400 -100 10500 1400
+solid 8440 -560 9080 -440
+solid 8720 -1300 8920 -632
+spikes 8030 -140 8190 -100 up
+solid 8440 -440 8700 -172
+spikes 9000 -140 9400 -100 up
+solid 10360 -270 10500 -100
+solid 10140 -440 10280 -400
+solid 10500 -560 11200 1400
+
+# Choix 4 : la descente, par les terrasses (sûre) ou tout droit dans le puits (rapide).
+solid 11380 -220 11700 -180
+solid 11200 120 11540 160
+solid 11380 460 11700 500
+solid 11700 -560 11740 660
+spikes 11740 -260 11800 -100 right
+spikes 11900 140 11960 300 left
+spikes 11740 440 11800 580 right
+solid 11960 -1300 12160 660
+solid 11200 -1300 11960 -1260
+solid 11200 800 12900 1400
+
+# Les piliers, communs.
+solid 12900 940 14300 1400
+spikes 12900 900 13080 940 up
+solid 13080 730 13280 940
+spikes 13280 900 13440 940 up
+solid 13440 660 13640 940
+spikes 13640 900 13840 940 up
+solid 13840 730 14140 940
+spikes 14140 900 14300 940 up
+solid 14300 800 15100 1400
+
+# Choix 5 : par la dernière cave (sûre), ou un dash-saut puis le plafond (rapide).
+solid 15100 1260 16840 1400
+spikes 15720 1220 15880 1260 up
+solid 15800 800 16480 920
+solid 15930 -1300 16460 524
+spikes 16180 636 16400 800 up
+solid 16120 920 16380 1188
+solid 16700 1090 16840 1260
+solid 16480 920 16620 960
+solid 16840 800 17500 1400
+
+# Arrivée, commune.
+solid 17500 900 17660 1400
+spikes 17500 860 17660 900 up
+solid 17660 800 18300 1400
+
+# Points de passage, puis l'arrivée
+gate 4900 -1900 1400
+gate 6700 -1900 1400
+gate 10600 -1900 1400
+gate 12400 -1900 1400
+gate 14450 -1900 1400
+finish 18100 -1900 1400

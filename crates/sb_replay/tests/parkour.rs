@@ -437,8 +437,8 @@ fn a_run_longer_than_the_ceiling_is_refused_before_any_step() {
     );
     // The content comes before the length.
     assert_eq!(
-        verify_record(&with_options(&long, &options(1, 0)), Limits::UNLIMITED),
-        Err(format_error(ReplayError::UnknownCourse(1)))
+        verify_record(&with_options(&long, &options(4, 0)), Limits::UNLIMITED),
+        Err(format_error(ReplayError::UnknownCourse(4)))
     );
     // `verify_replay` keeps its own limits.
     assert!(matches!(

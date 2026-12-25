@@ -1,0 +1,34 @@
+# Parcours 1, route sûre : sans technique avancée.
+# Provisoire (P), à réécrire avec le parcours. Format : parkour/route.rs.
+
+# Mise en jambes, commune : deux fosses et une marche.
+x>0 : right
+x>740 : jump
+x>1290 ground : jump
+x>1840 ground : jump
+
+# Choix 1 : en bas par la cave (sûre), ou accroché au plafond au-dessus des piques (rapide).
+x>3760 ground : jump
+x>4000 ground : left
+x<4050 ground : jump
+x<3840 ground : right
+x>3830 ground : jump
+
+# Les piliers, communs : de petits sauts en montant, puis en descendant.
+x>4890 ground : jump
+x>5290 ground : jump
+x>5630 ground : jump
+x>6090 ground : jump
+
+# Choix 2 : par la vallée (sûre), ou deux grands vides au-dessus (rapide).
+x>7560 ground : jump
+x>8000 ground : jump
+x>8500 ground : jump
+x>8960 ground : jump
+x>9200 ground : left
+x<9250 ground : jump
+x<9040 ground : right
+x>9030 ground : jump
+
+# Dernière ligne droite, commune.
+x>10040 ground : jump

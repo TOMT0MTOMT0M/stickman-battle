@@ -1,0 +1,109 @@
+# Flow : les trois parcours provisoires (P)
+
+- Statut : **provisoire**. Hugo les validera ou les remplacera à son retour. Rien ici n'est une réponse à sa place.
+- But : pouvoir jouer à Flow dès que son écran existe, au lieu du seul parcours de test.
+- Fichiers : `crates/sb_sim/courses/1.txt`, `2.txt`, `3.txt` (format : ADR 0022). Suite de la spec 007, tâche 13.
+
+## En bref
+
+| Parcours | Longueur | Visé | Route sûre | Route rapide | Ce qu'on y apprend |
+|---|---|---|---|---|---|
+| 1. Premiers bonds | 10 800 px | 20 s | 21,7 s | 13,7 s | Courir, sauter, double saut |
+| 2. Dash et glissade | 15 400 px | 30 s | 31,5 s | 21,5 s | Dash, glissade, dash vers le haut |
+| 3. Tout enchaîner | 18 300 px | 45 s | 46,2 s | 29,4 s | Tout, dans une tour et une descente plus hautes qu'un écran |
+
+**Ces temps sont ceux de pilotes automatiques** : ils ne ratent rien et n'hésitent jamais. Un humain sera plus lent, surtout aux premiers essais. Personne n'a encore joué ces parcours à la main.
+
+Règles communes aux trois :
+
+- Des blocs et des piques immobiles, rien d'autre. Toucher une pique tue. Il n'y a pas de vide sans fond : en bas, on voit soit un sol, soit des piques.
+- À chaque choix, les deux routes se séparent au même endroit et se rejoignent avant le point de passage suivant.
+- La route sûre ne demande ni bunnyhop, ni dash-saut, ni plafond, ni saut mural. La route rapide est jouée avec bunnyhop, dash-saut et plafond dans chaque parcours (fiche, p. 4).
+- Rater un grand vide de la route rapide fait souvent tomber dans la vallée de la route sûre : on perd du temps, ou l'on tombe sur ses piques.
+- Tomber dans une cave ou une vallée ne bloque jamais : on en ressort par la route sûre.
+
+Dans tout ce document, les positions sont en px de simulation depuis le bord gauche. Le stickman debout fait 96 px de haut.
+
+## Parcours 1 : Premiers bonds
+
+**L'idée** : se déplacer et sauter. Deux choix seulement.
+
+| Où | Route sûre | Route rapide |
+|---|---|---|
+| 0 à 2 600, commun | Deux fosses de 160 et 240 px, une marche | Dash-saut au départ, puis bunnyhops |
+| 2 600 à 4 700, **choix 1** | Descendre dans la cave, remonter par deux corniches | Sauter, s'accrocher sous le grand bloc, passer au-dessus des piques |
+| 4 700 à 6 500, commun | Trois piliers au-dessus de piques | Les mêmes, en bunnyhop |
+| 6 500 à 9 800, **choix 2** | Courir dans la vallée, sauter trois rangées de piques, remonter par deux corniches | Dash-saut et double saut jusqu'à l'îlot (vide de 1 000 px), bunnyhop et double saut par-dessus le second (880 px) |
+| 9 800 à 10 800, commun | Une dernière fosse de 200 px, l'arrivée | Pareil |
+
+**Endroits dangereux** : les piques hautes sous le plafond (3 330 à 3 550), à passer accroché ; les fosses entre les piliers (4 950 à 6 300) ; les trois rangées de la vallée, à partir de 7 620.
+
+**Temps aux points de passage**, en secondes. Sûre : 4,07 ; 9,34 ; 12,90 ; 19,59. Rapide : 2,25 ; 5,61 ; 9,03 ; 12,41.
+
+## Parcours 2 : Dash et glissade
+
+**L'idée** : les passages bas obligent à glisser, les fosses larges se passent au dash (ou au double saut).
+
+| Où | Route sûre | Route rapide |
+|---|---|---|
+| 0 à 2 900, commun | Un passage bas, une fosse de 400 px | Dash-saut, glissade, saut de glissade |
+| 2 900 à 5 100, **choix 1** | Trois corniches en zigzag, puis par-dessus la tour | Glisser sous les corniches, sauter, s'accrocher sous la tour au-dessus des piques |
+| 5 100 à 6 800, commun | Glisser, sauter un bloc, glisser | Pareil, avec des sauts de glissade |
+| 6 800 à 8 300, **choix 2** | Deux corniches, puis un double saut jusqu'en haut du mur (480 px) | Saut, double saut et dash vers le haut contre le mur |
+| 8 300 à 12 600, **choix 3** | La vallée : deux rangées de piques, deux passages bas, deux corniches | Trois grands vides d'îlot en îlot : dash-saut, puis deux bunnyhops, avec double saut |
+| 12 600 à 15 400, commun | Descendre du mur, une fosse de 420 px, un passage bas | Pareil |
+
+**Endroits dangereux** : les piques sous la tour (3 750 à 3 990) ; les 400 px de piques de la vallée (10 460 à 10 860), à passer au dash ou au double saut ; la fosse qui suit la descente du mur (13 260 à 13 680).
+
+**Temps aux points de passage**, en secondes. Sûre : 4,33 ; 9,86 ; 17,48 ; 26,38. Rapide : 2,54 ; 6,60 ; 12,87 ; 17,90.
+
+## Parcours 3 : Tout enchaîner
+
+**L'idée** : cinq choix à la suite. Le parcours monte de 1 360 px, puis redescend d'autant : la caméra doit suivre en hauteur (réponse 35 de Hugo).
+
+| Où | Route sûre | Route rapide |
+|---|---|---|
+| 0 à 2 400, commun | Une fosse de 440 px au dash, un passage bas | Dash-saut, glissade, bunnyhop |
+| 2 400 à 5 200, **choix 1** | La cave : un passage bas, des piques, deux corniches | Deux plafonds de suite, un seul appui au sol entre les deux |
+| 5 200 à 7 400, **choix 2** | Sept corniches en zigzag, puis sauter par-dessus le trou de la cheminée | La cheminée : sept sauts muraux entre deux murs, au-dessus de piques |
+| 7 400 à 10 900, **choix 3** | La vallée haute : piques, passage bas, 400 px de piques, deux corniches | Dash-saut, glissade sur l'îlot, saut de glissade |
+| 10 900 à 12 600, **choix 4** | Trois terrasses en zigzag | Sauter dans le puits et rester au milieu, entre les piques des murs |
+| 12 600 à 14 600, commun | Trois piliers au-dessus de piques | Les mêmes, en bunnyhop |
+| 14 600 à 17 300, **choix 5** | La dernière cave | Dash-saut jusqu'à l'îlot, puis le plafond au-dessus des piques |
+| 17 300 à 18 300, commun | Une fosse de 160 px, l'arrivée | Pareil |
+
+**Endroits dangereux** : les deux massifs de piques sous les plafonds (3 130 à 4 040) ; le trou de la cheminée en haut de la tour (6 300 à 6 440), sur la route sûre : il se saute, et les sauts muraux permettent d'en ressortir ; les murs du puits (11 740 à 11 960) ; les piques sous le dernier plafond (16 180 à 16 400).
+
+**Temps aux points de passage**, en secondes. Sûre : 10,38 ; 18,09 ; 26,14 ; 34,78 ; 38,42. Rapide : 6,65 ; 11,68 ; 16,16 ; 20,19 ; 23,67.
+
+## Le kit mesuré, qui a servi à dessiner
+
+Mesuré dans la simulation, sur un sol plat, du saut jusqu'au retour au sol. « Court » veut dire bouton lâché après 0,2 s.
+
+| Geste | Mesure |
+|---|---|
+| Saut en courant | 387 px court, 414 px bouton tenu ; 199 px de haut |
+| Double saut pris au sommet | 630 px ; 360 px de haut en tout |
+| Dash au sol | 240 px |
+| Dash-saut | 845 px ; 1 234 px avec le double saut au sommet |
+| Bunnyhops à la suite depuis la course | 583, 629, 680, 734, 793, 856 puis 864 px/s : sept sauts pour le maximum |
+| Saut de glissade | 540 px/s deviennent 621 |
+| Accroche au plafond | 380 px en 1 s, sous un plafond à 276 px du sol |
+| Saut mural dans la cheminée (140 px de large) | 172 px de haut tous les 20 pas (0,33 s) |
+
+## Ce que Hugo doit confirmer
+
+1. **La durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ?** Pris ici (P) : la sûre.
+2. Les trois idées, les noms, et l'ordre : 1 = sauter, 2 = dash et glissade, 3 = tout enchaîner.
+3. La route rapide gagne un tiers du temps environ. Est-ce le bon écart ?
+4. **Les techniques avancées sont la façon la plus simple de tenir la route rapide, pas la seule.** Une recherche automatique, qui joue mieux qu'un humain, traverse les parcours 1 et 2 sans dash ni accroche, avec des doubles sauts et des bunnyhops placés à l'image près. Est-ce gênant ?
+5. Le saut mural sert dans la route rapide du parcours 3 (la cheminée). La fiche ne le cite pas parmi les techniques de la route rapide.
+6. Les points de passage : 4, 4 et 5, sur les parties communes.
+7. Sortir par le haut ne tue qu'à 600 px au-dessus de l'image. Un mur ferme le bord gauche, derrière le départ.
+8. Les temps de médaille : **aucun n'est fixé**. Le temps du créateur viendra d'une vraie course de Hugo ou de Tom (réponse 42).
+
+## Pour changer un parcours
+
+- Modifier `courses/N.txt`, puis ses deux routes dans `crates/sb_sim/tests/parkour/routes/` (`N-safe.txt`, `N-fast.txt`), et recopier la nouvelle empreinte dans `FROZEN_COURSE_PRINTS`.
+- `cargo test -p sb_sim --test parkour_routes -- --nocapture` rejoue les six routes et affiche leurs temps. Aucun temps ni aucun replay n'est figé : cela attend les parcours définitifs (tâche 14).
+- **Attention** : ajouter ces parcours ne change pas `SIM_VERSION` (ADR 0022, point 4). Les modifier ensuite, si : tous les replays enregistrés sont alors périmés. Ce point est à trancher avant la première retouche, puisqu'elle est attendue.

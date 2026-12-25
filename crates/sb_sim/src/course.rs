@@ -16,6 +16,11 @@ include!(concat!(env!("OUT_DIR"), "/courses.rs"));
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CourseId {
+    /// The three courses of the prototype. Provisional (P): Hugo will confirm or replace them
+    /// (`docs/specs/007-parcours-provisoires.md`).
+    One = 1,
+    Two = 2,
+    Three = 3,
     /// Course of the tests, never offered to the player.
     Test = 255,
 }
@@ -52,6 +57,9 @@ pub struct Course {
 impl CourseId {
     pub fn data(self) -> &'static Course {
         match self {
+            CourseId::One => &COURSE_1,
+            CourseId::Two => &COURSE_2,
+            CourseId::Three => &COURSE_3,
             CourseId::Test => &COURSE_255,
         }
     }
@@ -59,6 +67,9 @@ impl CourseId {
     /// The course of this number, the one its file and the options of a replay carry.
     pub fn from_number(n: u8) -> Option<CourseId> {
         match n {
+            1 => Some(CourseId::One),
+            2 => Some(CourseId::Two),
+            3 => Some(CourseId::Three),
             255 => Some(CourseId::Test),
             _ => None,
         }
@@ -81,9 +92,14 @@ mod tests {
     use alloc::string::String;
     use alloc::vec::Vec;
 
-    /// Print of each course of the repository. The value of the test course was calculated
-    /// outside of the crate, by a Python script written from the text of ADR 0022, point 4.
-    const FROZEN_COURSE_PRINTS: [(CourseId, u64); 1] = [(CourseId::Test, 0xf5d8_fd21_edb7_38c0)];
+    /// Print of each course of the repository. The values were calculated outside of the crate,
+    /// by a Python script written from the text of ADR 0022, point 4.
+    const FROZEN_COURSE_PRINTS: [(CourseId, u64); 4] = [
+        (CourseId::Test, 0xf5d8_fd21_edb7_38c0),
+        (CourseId::One, 0xcc0b_f047_fe9a_5392),
+        (CourseId::Two, 0x514e_d377_b854_664d),
+        (CourseId::Three, 0x0bd8_a3c4_09b2_25c9),
+    ];
 
     /// The courses of the list of `build.rs`, with the text of their file.
     fn courses() -> impl Iterator<Item = (CourseId, &'static str)> {

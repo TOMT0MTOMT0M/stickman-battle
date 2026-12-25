@@ -1,0 +1,61 @@
+# Parcours 3, route rapide : bunnyhop, dash-saut et plafond.
+# Provisoire (P), à réécrire avec le parcours. Format : parkour/route.rs.
+
+# Mise en jambes, commune : une fosse au dash, un passage bas.
+x>0 : right
+x>200 ground : dash
+t>5 : jump
+ground : down
+x>1600 : level jump
+ground : jump
+
+# Choix 1 : par la cave (sûre), ou deux plafonds de suite (rapide).
+x>2780 ground : hold
+x>3370 : release
+x>3520 ground : hold
+x>4060 : release
+x>4200 : jump
+ground : jump
+
+# Choix 2 : la tour, par les corniches (sûre) ou par la cheminée aux murs (rapide).
+ground ready : dash
+t>5 : jump
+x>6280 ground : jump
+wall : jump left
+wall : jump right
+wall : jump left
+wall : jump right
+wall : jump left
+wall : jump right
+falling : jump
+
+# Choix 3 : par la vallée haute (sûre), ou deux grands vides et une glissade (rapide).
+x>7130 ground ready : dash
+t>5 : jump
+t>30 falling : jump
+x>8450 ground : down
+x>8960 : level jump
+t>30 falling : jump
+ground : jump
+
+# Choix 4 : la descente, par les terrasses (sûre) ou tout droit dans le puits (rapide).
+x>11150 ground : jump
+falling : jump
+x>11825 : still
+ground : right
+
+# Les piliers, communs.
+x>12840 ground : jump
+ground : jump
+ground : jump
+ground : jump
+
+# Choix 5 : par la dernière cave (sûre), ou un dash-saut puis le plafond (rapide).
+x>14800 ground ready : dash
+t>5 : jump
+x>15870 ground : hold
+x>16422 : release
+t>12 : jump
+
+# Arrivée, commune.
+x>17450 ground : jump
