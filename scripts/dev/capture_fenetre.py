@@ -7,9 +7,9 @@ import argparse
 import ctypes
 import hashlib
 import json
+import msvcrt
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -335,49 +335,57 @@ def watch(process, screens, acer, duration, allowed):
 
 # --- Lock and run ------------------------------------------------------------------------------
 
-def _alive(pid):
-    kernel32 = ctypes.windll.kernel32
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    handle = kernel32.OpenProcess(0x1000, False, pid)
-    if not handle:
-        return False
-    code = wintypes.DWORD()
-    kernel32.GetExitCodeProcess(wintypes.HANDLE(handle), ctypes.byref(code))
-    kernel32.CloseHandle(wintypes.HANDLE(handle))
-    return code.value == 259  # STILL_ACTIVE
+# A place is a file whose lock byte Windows releases when its holder dies, however it dies. The file
+# stays on disk: removing it would let two captures hold two different files of the same name.
+LOCK_BYTE = 1 << 20  # far past the owner's name, which others must still be able to read
 
 
-def lock_owner(lock):
-    """None if free. A lock left by a dead process counts as free: its Godot died with it."""
-    if not lock.exists():
+def _try_lock(path):
+    """The open, locked file, or None if another capture holds it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT), "r+b", buffering=0)
+    handle.seek(LOCK_BYTE)
+    try:
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        handle.close()
         return None
-    try:
-        pid, label = (lock / "qui.txt").read_text(encoding="utf-8").split(" ", 1)
-        return None if not _alive(int(pid)) else f"pid {pid}, {label}"
-    except (OSError, ValueError):
-        return "propriétaire inconnu"
+    return handle
 
 
-def take_lock(lock, label):
-    """True if the lock is now ours."""
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    if lock.exists() and lock_owner(lock) is None:
-        shutil.rmtree(lock, ignore_errors=True)
-    try:
-        os.mkdir(lock)
-    except FileExistsError:
-        return False
-    (lock / "qui.txt").write_text(f"{os.getpid()} {label}", encoding="utf-8")
-    return True
+def release(handle):
+    handle.seek(LOCK_BYTE)
+    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    handle.close()
+
+
+def lock_owner(path):
+    """None if the place is free. Creates nothing, for the dry run."""
+    if not path.exists():
+        return None
+    handle = _try_lock(path)
+    if handle:
+        release(handle)
+        return None
+    return path.read_bytes().decode("utf-8", "replace") or "propriétaire inconnu"
+
+
+def take_lock(path, label):
+    handle = _try_lock(path)
+    if handle:
+        handle.seek(0)
+        handle.truncate()
+        handle.write(f"pid {os.getpid()}, {label}".encode("utf-8"))
+    return handle
 
 
 def tree_lock(locks, root):
     key = hashlib.sha1(os.path.normcase(root).encode("utf-8")).hexdigest()[:12]
-    return locks / f"arbre-{key}"
+    return locks / f"arbre-{key}.verrou"
 
 
 def slot_locks(locks):
-    return [locks / f"place-{n}" for n in range(1, SLOTS + 1)]
+    return [locks / f"place-{n}.verrou" for n in range(1, SLOTS + 1)]
 
 
 def tree_busy(lock):
@@ -399,15 +407,26 @@ def check_free(locks, root):
         raise all_slots_busy(locks)
 
 
+def is_ours(override):
+    """True if this script wrote it: a leftover of a killed run once the tree lock is free."""
+    return override.exists() and override.read_text("utf-8", "replace").startswith(MARKER)
+
+
 def take_locks(locks, root):
-    """Tree first, then a window slot. Returns (locks to give back, slot number)."""
-    tree = tree_lock(locks, root)
-    if not take_lock(tree, str(root)):
-        raise tree_busy(tree)
+    """Tree first, then a window slot. Returns (held files, slot number)."""
+    path = tree_lock(locks, root)
+    tree = take_lock(path, str(root))
+    if not tree:
+        raise tree_busy(path)
+    # We own the tree: a marked override.cfg is nobody's, remove it even if no slot is left.
+    override = root / "godot" / "override.cfg"
+    if is_ours(override):
+        override.unlink()
     for number, slot in enumerate(slot_locks(locks), 1):
-        if take_lock(slot, str(root)):
-            return [slot, tree], number
-    shutil.rmtree(tree, ignore_errors=True)
+        held = take_lock(slot, str(root))
+        if held:
+            return [held, tree], number
+    release(tree)
     raise all_slots_busy(locks)
 
 
@@ -466,7 +485,7 @@ def run(argv):
     check_godot_args(godot_args, acer)
     root = tree_root(options.arbre)
     override = root / "godot" / "override.cfg"
-    if override.exists() and not override.read_text("utf-8", "replace").startswith(MARKER):
+    if override.exists() and not is_ours(override):
         raise Refused(f"{override} existe et ne vient pas de ce script : je n'y touche pas")
 
     # Godot counts positions from the top left corner of the whole desktop.
@@ -483,6 +502,8 @@ def run(argv):
 
     if dry:
         check_free(locks, root)
+        if is_ours(override):
+            print(f"reste d'un lancement tué : {override} (la prochaine vraie capture le retire)")
         print(f"essai à blanc : tous les contrôles passent, rien n'est ouvert.\nécran : "
               f"{acer['device']} {acer['model']} à {acer['x']},{acer['y']}\ncommande : "
               f"{subprocess.list2cmdline(command)}\n{override} :\n{override_text(x, y, w, h)}")
@@ -511,8 +532,8 @@ def run(argv):
                 process.kill()
     finally:
         override.unlink(missing_ok=True)
-        for lock in taken:
-            shutil.rmtree(lock, ignore_errors=True)
+        for handle in taken:
+            release(handle)
     if problem:
         print(f"capture-fenetre: ARRÊT, {problem}", file=sys.stderr)
         return EXIT_DISTURBED

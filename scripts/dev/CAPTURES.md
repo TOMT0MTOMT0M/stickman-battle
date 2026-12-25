@@ -52,6 +52,15 @@ Refus (code 2) : permission absente ; Acer absent, principal ou déplacé ; tail
 argument interdit ; même arbre ou deux captures déjà en cours. Code 3 : la fenêtre a gêné, Godot a
 été arrêté. Code 4 : durée dépassée.
 
+Pendant une capture, **ne lance pas le jeu normalement depuis le même arbre** : il lirait
+`godot/override.cfg` (fenêtre sur l'Acer, sans focus, sans tes réglages).
+
+Si le script est **tué net** (fin de processus, session fermée), Godot meurt avec lui et les places
+se libèrent seules, mais `godot/override.cfg` reste : le jeu lancé depuis cet arbre garde le même
+comportement. La capture suivante dans cet arbre le retire (même refusée faute de place ; l'essai à
+blanc le signale seulement). Sinon, supprime `godot/override.cfg` à la main. Les fichiers
+`*.verrou` de `%LOCALAPPDATA%/stickman-capture` restent, c'est voulu.
+
 ## Comment ça tient (Godot 4.7.2)
 
 `godot/override.cfg` est écrit pour la durée de la capture, puis retiré (ignoré par git). Un test

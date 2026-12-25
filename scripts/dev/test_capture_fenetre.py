@@ -161,7 +161,10 @@ class CaptureTest(unittest.TestCase):
         self.fail("the capture never started")
 
     def held(self):
-        return sorted(p.name for p in self.lock.iterdir()) if self.lock.exists() else []
+        """Names of the places some process holds right now."""
+        sys.path.insert(0, str(SCRIPT.parent))
+        import capture_fenetre
+        return sorted(p.name for p in self.lock.glob("*.verrou") if capture_fenetre.lock_owner(p))
 
     def test_same_tree_is_refused(self):
         first = self.start(self.tree("tree"), "a")
@@ -195,12 +198,70 @@ class CaptureTest(unittest.TestCase):
             self.assertEqual(result.returncode, 9, result.stderr)
         self.assertEqual(self.held(), [])
 
-    def test_locks_of_dead_processes_are_reclaimed(self):
-        for name in ("place-1", "place-2"):
-            (self.lock / name).mkdir(parents=True)
-            (self.lock / name / "qui.txt").write_text("999999999 gone")
+    def leftover(self):
+        self.override.write_text("; written by capture-fenetre, removed after each capture\n",
+                                 encoding="utf-8")
+
+    def test_killed_outright_then_run_again(self):
+        first = self.start(self.tree("tree"), "a")
+        self.assertEqual(len(self.held()), 2)
+        refused = self.call(dry=False, fake=self.fake("pass"))
+        self.assertIn(f"pid {first.pid}", refused.stderr)
+        first.kill()  # TerminateProcess: no cleanup code runs
+        first.wait(timeout=30)
+        self.assertEqual(self.held(), [])
+        self.assertTrue(self.override.exists(), "left behind, as CAPTURES.md says")
         result = self.call(dry=False, fake=self.fake("pass"))
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.override.exists(), "the leftover is gone")
+
+    def test_leftover_removed_even_when_no_slot_is_left(self):
+        running = [self.start(self.tree("one"), "a"), self.start(self.tree("two"), "b")]
+        self.leftover()
+        third = self.call(dry=False, fake=self.fake("pass"))
+        self.assertIn("2 captures", third.stderr)
+        self.assertFalse(self.override.exists())
+        (self.dir / "stop").touch()
+        for process in running:
+            self.assertEqual(process.wait(timeout=30), 0)
+
+    def test_dry_run_only_reports_a_leftover(self):
+        self.leftover()
+        result = self.call()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("reste d'un lancement", result.stdout)
+        self.assertTrue(self.override.exists())
+
+    def test_override_is_ignored_by_git(self):
+        result = subprocess.run(["git", "check-ignore", "-q", "godot/override.cfg"],
+                                cwd=SCRIPT.parents[2])
+        self.assertEqual(result.returncode, 0)
+
+    def test_two_simultaneous_starts_only_one_passes(self):
+        tree, stop = self.tree("tree"), self.dir / "stop"
+        (self.dir / "screens.json").write_text(json.dumps(GOOD))
+        fake = self.fake("import pathlib, time\n"
+                         f"while not pathlib.Path({str(stop)!r}).exists(): time.sleep(0.05)\n")
+        env = dict(os.environ, CAPTURE_STUDIO=str(self.dir / "studio"),
+                   CAPTURE_VERROU=str(self.lock), CAPTURE_GODOT_FACTICE=fake,
+                   CAPTURE_ECRANS_SIMULES=str(self.dir / "screens.json"))
+        command = [sys.executable, "-I", str(SCRIPT), "--arbre", tree, "--", "res://main.tscn"]
+        for attempt in range(5):
+            with self.subTest(attempt=attempt):
+                stop.unlink(missing_ok=True)
+                both = [subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL) for _ in range(2)]
+                try:
+                    for _ in range(600):
+                        if any(p.poll() is not None for p in both):
+                            break
+                        time.sleep(0.05)
+                    time.sleep(0.5)
+                    self.assertEqual(sorted((p.poll() for p in both), key=str), [2, None])
+                finally:
+                    stop.touch()
+                    codes = sorted(p.wait(timeout=30) for p in both)
+                self.assertEqual(codes, [0, 2])
 
 if __name__ == "__main__":
     unittest.main()
