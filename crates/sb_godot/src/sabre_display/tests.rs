@@ -327,6 +327,27 @@ fn a_missed_parry_points_the_blade_at_the_ground() {
 }
 
 #[test]
+fn only_an_attack_in_the_air_plunges() {
+    // Spec 012 : la pose et le son du coup suivent la même règle.
+    for action in [
+        FighterAction::Preparation,
+        FighterAction::Active,
+        FighterAction::Recovery,
+    ] {
+        assert!(plunging(&doing(action), true));
+        assert!(!plunging(&doing(action), false));
+    }
+    for action in [
+        FighterAction::Neutral,
+        FighterAction::Parry,
+        FighterAction::ParryMissed,
+        FighterAction::Stunned,
+    ] {
+        assert!(!plunging(&doing(action), true));
+    }
+}
+
+#[test]
 fn a_plunging_attack_holds_the_blade_down_with_both_hands_below_the_feet() {
     // Spec 011, critère 17 : la préparation tient la lame levée vers l'avant (`saut-plongeant` 4) ;
     // le coup et la récupération la tiennent le long de l'avant, pointe sous les pieds.

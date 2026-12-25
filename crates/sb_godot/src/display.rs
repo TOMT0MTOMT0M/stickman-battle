@@ -848,6 +848,15 @@ impl SimDisplay {
             || self.take_fighter_sound(slot, view::attack_signal, |m| &mut m.attack)
     }
 
+    /// Le coup du joueur `slot` est-il dessiné en plongeant ? Lu sur la même vue que la pose, à
+    /// l'image où `take_attack_sound` répond vrai : il choisit alors le son. Faux hors du Sabre.
+    #[func]
+    fn is_plunge_attack(&self, slot: i64) -> bool {
+        self.fighter_of(slot)
+            .zip(self.view_of(slot))
+            .is_some_and(|(f, v)| sabre_display::plunging(&f, sabre_display::airborne(v.pose)))
+    }
+
     /// Vrai une seule fois par parade dans le vide du joueur `slot` (début de `ParryMissed`).
     #[func]
     fn take_parry_missed_sound(&mut self, slot: i64) -> bool {
