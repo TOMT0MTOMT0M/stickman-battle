@@ -22,13 +22,12 @@
 //!   l'accusé. Comparer deux images par soustraction (`a - b`, toutes deux à -1 ou plus), pas
 //!   en ajoutant une marge.
 //!
-//! **Pas encore appelé par le jeu.** La tâche 3b l'appellera dans l'enveloppe du socket, et y
-//! **comptera** les messages refusés : ici, rien n'est compté. Un message refusé ne doit pas
-//! être donné à GGRS.
+//! **Appelé par l'enveloppe du socket** (`input_guard`), qui ne donne pas à GGRS un message refusé
+//! et le compte : ici, rien n'est compté.
 //!
 //! **Ce module juge un message seul : « accepté » ne veut pas dire « sans danger pour
-//! GGRS ».** La suite des images d'un pair reste à vérifier par l'enveloppe. Trois familles de
-//! messages acceptés ici font paniquer GGRS 0.13.0 (lu dans son code, non exécuté) :
+//! GGRS ».** La suite des images d'un pair est vérifiée par `input_guard`. Trois familles de
+//! messages acceptés ici font paniquer GGRS 0.13.0 (exécuté : `tests/forged_inputs.rs`) :
 //!
 //! - **trop d'images non libérées**, même avec un `start_frame` juste : 128 images à partir de
 //!   `INPUT_DELAY`, ou plusieurs messages lus dans le même `poll`. La file d'un joueur dépasse

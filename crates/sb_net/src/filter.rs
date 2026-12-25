@@ -62,11 +62,12 @@ const CHECKSUM_FRAMES_AFTER: i64 = 128;
 pub(crate) enum Ruling {
     /// Handed to GGRS as it came.
     Keep,
-    /// Its measure is out of bounds: these bytes, with the measure brought back to the bound,
-    /// replace the message.
+    /// Out of bounds: these bytes, brought back to the bound, replace the message.
     Correct(Vec<u8>),
-    /// Never handed to GGRS.
+    /// A measure never handed to GGRS.
     Drop,
+    /// An input message never handed to GGRS (`input_guard`).
+    Refuse,
 }
 
 /// Rules on a message of a peer, given in its `bincode` form. `now_ms` is the clock GGRS reads
@@ -103,12 +104,12 @@ fn is_plausible(frame: Frame, sent_start: Option<Frame>) -> bool {
 }
 
 /// The number of the kind of a message, after its magic number.
-fn kind(bytes: &[u8]) -> Option<u32> {
+pub(crate) fn kind(bytes: &[u8]) -> Option<u32> {
     field(bytes, size_of::<u16>()).map(u32::from_le_bytes)
 }
 
 /// The `N` bytes at `at`, if the message is that long.
-fn field<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
+pub(crate) fn field<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
     bytes.get(at..at + N)?.try_into().ok()
 }
 

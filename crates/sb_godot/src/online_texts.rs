@@ -317,6 +317,14 @@ pub fn net_error_text_for(error: &NetError, players: usize) -> String {
         }
         NetError::SyncTimeout { .. } => "la synchronisation n'a pas abouti à temps".to_owned(),
         NetError::OtherMatch { others } => other_match_text(others),
+        NetError::InputsTooFarAhead { slot, .. } => format!(
+            "les commandes de {} sont arrivées trop en avance",
+            slot_name(*slot)
+        ),
+        NetError::InputsMisread { slot } => format!(
+            "les commandes de {} n'ont pas pu être lues (erreur interne)",
+            slot_name(*slot)
+        ),
     }
 }
 

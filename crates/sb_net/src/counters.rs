@@ -6,10 +6,14 @@
 //! la forme que l'UDP et Steam envoient (`transport::wire`) et que le maillage en mémoire compte.
 //! Un seul fil (ADR 0010) : partage avec la session par `Rc<RefCell<_>>`.
 //!
-//! L'enveloppe passe tout tel quel, sauf les mesures fausses d'un pair (spec 014) : avant GGRS,
-//! elle ramène à la borne ou jette ce que décide le filtre (`filter::rule`), et le compte
-//! (`corrected`, `dropped`). Elle est au-dessus de tous les transports (mémoire, UDP, Steam) : la
-//! règle vaut pour tous.
+//! L'enveloppe passe tout tel quel, sauf deux choses, avant GGRS :
+//!
+//! - les mesures fausses d'un pair (spec 014) : elle ramène à la borne ou jette ce que décide le
+//!   filtre (`filter::rule`), et le compte (`corrected`, `dropped`) ;
+//! - ses messages d'entrées truqués (spec 013) : les garde-fous (`input_guard`) les réécrivent
+//!   (`rewritten`) ou les refusent (`refused`).
+//!
+//! Elle est au-dessus de tous les transports (mémoire, UDP, Steam) : la règle vaut pour tous.
 //!
 //! La même enveloppe relève, pour chaque pair, la dernière de ses entrées dont GGRS accuse
 //! réception (`acked_frame`) : c'est ce qui permet à la session de dire quel joueur un blocage
@@ -25,6 +29,8 @@ use sb_sim::MAX_PLAYERS;
 
 use crate::PeerId;
 use crate::filter::{Ruling, rule};
+use crate::input_guard::InputGuard;
+use crate::session::NetError;
 
 /// What a session did since it was created (spec 006, criterion 27). Read with
 /// `Session::counters`; `Display` gives the text log, one counter per line.
@@ -82,6 +88,14 @@ pub struct PeerCounters {
     /// cannot have confirmed, or so old that nothing is left to compare it with. An honest peer
     /// gives one only if a report takes more than 7 s to arrive.
     pub dropped: u64,
+    /// Input messages and acknowledgements of this peer rewritten before GGRS read them (spec
+    /// 013): a disconnection announced, which an honest peer could only send as its session ends,
+    /// or the acknowledgement of a frame never sent to it, which none does.
+    pub rewritten: u64,
+    /// Input messages of this peer that GGRS never read (spec 013): unreadable, of another
+    /// connection, out of sequence, or too far ahead, which also stops the session. 0 with an
+    /// honest peer.
+    pub refused: u64,
 }
 
 impl fmt::Display for SessionCounters {
@@ -109,6 +123,8 @@ impl fmt::Display for SessionCounters {
             writeln!(f, "peer{slot}.received_bytes {}", peer.received_bytes)?;
             writeln!(f, "peer{slot}.corrected {}", peer.corrected)?;
             writeln!(f, "peer{slot}.dropped {}", peer.dropped)?;
+            writeln!(f, "peer{slot}.rewritten {}", peer.rewritten)?;
+            writeln!(f, "peer{slot}.refused {}", peer.refused)?;
         }
         Ok(())
     }
@@ -123,10 +139,12 @@ pub(crate) struct PeerTraffic {
     pub received_bytes: u64,
     pub corrected: u64,
     pub dropped: u64,
+    pub rewritten: u64,
+    pub refused: u64,
 }
 
 /// What `Counted` counted, by slot.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct Traffic {
     pub by_slot: [PeerTraffic; MAX_PLAYERS],
     pub unknown_received: u64,
@@ -137,6 +155,16 @@ pub(crate) struct Traffic {
     /// First frame of the last input message sent to each peer: the checksums it announces are
     /// judged around it (`filter`). `None` before the first one.
     pub sent_input_start: [Option<Frame>; MAX_PLAYERS],
+    /// The rules on the input messages of the peers, and what they know of GGRS.
+    pub guard: InputGuard,
+}
+
+impl Traffic {
+    /// Why the session must stop after a passage of GGRS through the network, if it must
+    /// (`InputGuard::check`).
+    pub(crate) fn check_inputs(&mut self) -> Option<NetError> {
+        self.guard.check(&self.acked_input_frame)
+    }
 }
 
 /// Bytes of the header of a GGRS message in `bincode`: its magic number (`u16`), then the index
@@ -145,8 +173,8 @@ pub(crate) const HEADER_BYTES: usize = 6;
 
 /// Indexes of the kinds `Input` and `InputAck` among the kinds of GGRS 0.13.0 messages
 /// (`MessageBody`).
-const INPUT_KIND: u32 = 2;
-const INPUT_ACK_KIND: u32 = 3;
+pub(crate) const INPUT_KIND: u32 = 2;
+pub(crate) const INPUT_ACK_KIND: u32 = 3;
 
 /// The last input of the receiver that `message` acknowledges, for a message GGRS sends:
 /// `ack_frame` of an input message or of an input acknowledgement. `None` for any other kind
@@ -193,7 +221,7 @@ fn input_start(bytes: &[u8]) -> Option<Frame> {
 }
 
 /// The socket of a session, counting what passes through it, per slot, and keeping the forged
-/// measures of the peers away from GGRS (`filter`).
+/// measures (`filter`) and input messages (`input_guard`) of the peers away from GGRS.
 pub(crate) struct Counted<S> {
     inner: S,
     /// `(slot, peer)` of every remote player.
@@ -202,8 +230,18 @@ pub(crate) struct Counted<S> {
 }
 
 impl<S> Counted<S> {
-    pub(crate) fn new(inner: S, peers: &[(usize, PeerId)]) -> (Self, Rc<RefCell<Traffic>>) {
-        let traffic = Rc::new(RefCell::new(Traffic::default()));
+    pub(crate) fn new(
+        inner: S,
+        peers: &[(usize, PeerId)],
+        guard: InputGuard,
+    ) -> (Self, Rc<RefCell<Traffic>>) {
+        let traffic = Rc::new(RefCell::new(Traffic {
+            by_slot: Default::default(),
+            unknown_received: 0,
+            acked_input_frame: Default::default(),
+            sent_input_start: Default::default(),
+            guard,
+        }));
         let counted = Counted {
             inner,
             peers: peers.to_vec(),
@@ -243,6 +281,7 @@ impl<S: NonBlockingSocket<PeerId>> NonBlockingSocket<PeerId> for Counted<S> {
             if let Some(start) = input_start(&bytes) {
                 traffic.sent_input_start[slot] = Some(start);
             }
+            traffic.guard.sent(slot, &bytes);
         }
         self.inner.send_to(msg, addr);
     }
@@ -261,19 +300,36 @@ impl<S: NonBlockingSocket<PeerId>> NonBlockingSocket<PeerId> for Counted<S> {
                 return true;
             };
             let bytes = bincode::serialize(message).unwrap_or_default();
+            let traffic = &mut *traffic;
             let sent_start = traffic.sent_input_start[slot];
             let peer = &mut traffic.by_slot[slot];
             peer.received += 1;
             peer.received_bytes += u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-            let corrected = match rule(&bytes, now, sent_start) {
+            // Une mesure n'est jamais un message d'entrées : une seule des deux règles agit.
+            let measure = rule(&bytes, now, sent_start);
+            let is_measure = measure != Ruling::Keep;
+            let ruling = if is_measure {
+                measure
+            } else {
+                traffic.guard.receive(slot, &bytes)
+            };
+            let corrected = match ruling {
                 Ruling::Keep => return true,
+                Ruling::Refuse => {
+                    peer.refused += 1;
+                    return false;
+                }
                 Ruling::Correct(corrected) => bincode::deserialize(&corrected).ok(),
                 Ruling::Drop => None,
             };
             match corrected {
                 Some(corrected) => {
                     *message = corrected;
-                    peer.corrected += 1;
+                    if is_measure {
+                        peer.corrected += 1;
+                    } else {
+                        peer.rewritten += 1;
+                    }
                     true
                 }
                 None => {
@@ -316,6 +372,8 @@ mod tests {
                     received_bytes: 220,
                     corrected: 3,
                     dropped: 2,
+                    rewritten: 5,
+                    refused: 4,
                 },
                 PeerCounters {
                     slot: 2,
@@ -325,7 +383,7 @@ mod tests {
         };
         let text = counters.to_string();
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 10 + 2 * 9);
+        assert_eq!(lines.len(), 10 + 2 * 11);
         for line in &lines {
             assert_eq!(line.split(' ').count(), 2, "{line:?}");
         }
@@ -341,13 +399,21 @@ mod tests {
             "peer0.received_bytes 220",
             "peer0.corrected 3",
             "peer0.dropped 2",
+            "peer0.rewritten 5",
+            "peer0.refused 4",
             "peer2.last_ping_ms none",
             "peer2.sent 0",
             "peer2.corrected 0",
             "peer2.dropped 0",
+            "peer2.refused 0",
         ] {
             assert!(lines.contains(&expected), "{expected:?} in {text}");
         }
+    }
+
+    /// The guard of a session of 3 with the usual settings.
+    fn guard() -> InputGuard {
+        InputGuard::new(3, crate::INPUT_DELAY, crate::MAX_PREDICTION)
     }
 
     /// A socket that keeps what is sent and gives back a fixed list.
@@ -366,20 +432,21 @@ mod tests {
         }
     }
 
-    // Sans mesure fausse, l'enveloppe passe tout tel quel et compte par emplacement, en octets de
+    // Sans message truqué, l'enveloppe passe tout tel quel et compte par emplacement, en octets de
     // `bincode` ; un expéditeur inconnu est compté à part, et son message passe quand même (GGRS
     // l'ignore).
     #[test]
     fn the_counting_socket_counts_by_slot_and_changes_nothing() {
-        use crate::transport::wire::tests::{input_bytes, message};
-        let input: Message = bincode::deserialize(&input_bytes(2, &[5, 6, 7])).unwrap();
+        use crate::input_guard::tests::Inputs;
+        use crate::transport::wire::tests::message;
+        let input: Message = bincode::deserialize(&Inputs::default().bytes()).unwrap();
         let input_size = bincode::serialize(&input).unwrap().len() as u64;
         let (a, b, stranger) = (PeerId(10), PeerId(20), PeerId(99));
         let fixed = Fixed {
             sent: Vec::new(),
             incoming: vec![(a, message(1)), (stranger, message(2)), (a, input)],
         };
-        let (mut socket, traffic) = Counted::new(fixed, &[(2, a), (0, b)]);
+        let (mut socket, traffic) = Counted::new(fixed, &[(2, a), (0, b)], guard());
         socket.send_to(&message(4), &b);
         socket.send_to(&message(5), &b);
         socket.send_to(&message(6), &a);
@@ -426,7 +493,8 @@ mod tests {
     #[test]
     fn forged_measures_of_a_peer_are_corrected_or_dropped_and_counted() {
         use crate::filter::tests::{checksum, reply, report};
-        use crate::transport::wire::tests::{input_bytes, message};
+        use crate::input_guard::tests::Inputs;
+        use crate::transport::wire::tests::message;
         let parse = |bytes: &[u8]| -> Message { bincode::deserialize(bytes).unwrap() };
         let bytes = |message: &Message| bincode::serialize(message).unwrap();
         let sync = |kind: u8| parse(&[1, 0, kind, 0, 0, 0, 9, 9, 9, 9]);
@@ -437,7 +505,7 @@ mod tests {
         let kept = [
             sync(0),
             sync(1),
-            parse(&input_bytes(2, &[5, 6, 7])),
+            parse(&Inputs::default().bytes()),
             parse(&input_ack(-1)),
             parse(&report(20, 0)),
             parse(&report(-20, u128::MAX)),
@@ -468,7 +536,7 @@ mod tests {
             sent: Vec::new(),
             incoming,
         };
-        let (mut socket, traffic) = Counted::new(fixed, &[(1, honest), (2, cheater)]);
+        let (mut socket, traffic) = Counted::new(fixed, &[(1, honest), (2, cheater)], guard());
         // Nos entrées à partir de l'image 7, à chacun : les sommes se jugent autour.
         let inputs = parse(&input_acking(3, -1));
         socket.send_to(&inputs, &honest);
@@ -510,9 +578,53 @@ mod tests {
                 received_bytes: size(&forged),
                 corrected: 3,
                 dropped: 3,
+                ..PeerTraffic::default()
             }
         );
         assert_eq!(traffic.unknown_received, 6);
+    }
+
+    // Spec 013, tâche 3b : les messages d'entrées truqués d'un pair sont réécrits ou refusés, comptés
+    // à son emplacement, toujours comptés comme reçus ; ceux d'un inconnu ne sont pas jugés.
+    #[test]
+    fn forged_inputs_of_a_peer_are_rewritten_or_refused_and_counted() {
+        use crate::input_guard::tests::Inputs;
+        let parse = |bytes: &[u8]| -> Message { bincode::deserialize(bytes).unwrap() };
+        let (cheater, stranger) = (PeerId(10), PeerId(99));
+        let real = Inputs::default();
+        let far = Inputs {
+            start: 50,
+            ..real.clone()
+        };
+        let mut signalled = real.clone();
+        signalled.statuses[0].0 = true;
+        let acking = Inputs {
+            ack: 900,
+            ..real.clone()
+        };
+        let forged = [&far, &signalled, &acking].map(|inputs| parse(&inputs.bytes()));
+        let incoming = [cheater, stranger]
+            .iter()
+            .flat_map(|&from| forged.iter().map(move |message| (from, message.clone())))
+            .chain([(cheater, parse(&input_ack(900)))])
+            .collect();
+        let fixed = Fixed {
+            sent: Vec::new(),
+            incoming,
+        };
+        let (mut socket, traffic) = Counted::new(fixed, &[(1, cheater)], guard());
+        let of = |received: &[(PeerId, Message)], peer: PeerId| -> Vec<Message> {
+            let from_peer = received.iter().filter(|(from, _)| *from == peer);
+            from_peer.map(|(_, message)| message.clone()).collect()
+        };
+        let received = socket.receive_all_messages();
+        let real = parse(&real.bytes());
+        let kept = [real.clone(), real, parse(&input_ack(-1))];
+        assert_eq!(of(&received, cheater), kept);
+        assert_eq!(of(&received, stranger), forged);
+        let peer = traffic.borrow().by_slot[1];
+        assert_eq!((peer.received, peer.rewritten, peer.refused), (4, 3, 1));
+        assert_eq!((peer.corrected, peer.dropped), (0, 0));
     }
 
     // Spec 014, critère 4 : une rafale de sommes d'images lointaines, en ordre décroissant, que GGRS
@@ -531,7 +643,7 @@ mod tests {
             sent: Vec::new(),
             incoming: burst(),
         };
-        let (mut socket, traffic) = Counted::new(fixed, &[(1, cheater), (2, other)]);
+        let (mut socket, traffic) = Counted::new(fixed, &[(1, cheater), (2, other)], guard());
         let start = |traffic: &Rc<RefCell<Traffic>>| traffic.borrow().sent_input_start;
         socket.send_to(&parse(&input_acking(3, 41)), &other);
         socket.send_to(&parse(&input_ack(41)), &cheater);
@@ -656,7 +768,7 @@ mod tests {
             sent: Vec::new(),
             incoming: vec![(one, parse(&input_ack(99))), (two, parse(&input_ack(99)))],
         };
-        let (mut socket, traffic) = Counted::new(fixed, &[(1, one), (2, two)]);
+        let (mut socket, traffic) = Counted::new(fixed, &[(1, one), (2, two)], guard());
         socket.send_to(&parse(&input_acking(3, 41)), &one);
         socket.send_to(&parse(&input_ack(39)), &one);
         socket.send_to(&message(3), &one);

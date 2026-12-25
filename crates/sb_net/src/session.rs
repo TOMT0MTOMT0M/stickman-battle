@@ -116,6 +116,9 @@
 //!   appel (`unread_disconnection`, `end_disconnected`) : requêtes non exécutées, état
 //!   `Disconnected { slot }`, plusieurs joueurs signalés au même appel tous dans la liste, l'état
 //!   nommant le plus petit. Au duel, le garde-fou `NetError::UnreadDisconnection` reste ;
+//!   Depuis la spec 013 (tâche 3b), les garde-fous des messages d'entrées (`input_guard`) effacent
+//!   les signalements reçus avant GGRS : ce chemin ne sert plus que de filet, et chaque machine
+//!   constate la déconnexion par son propre délai ;
 //! - **Interrompus** (`interrupted`, et `PeerLink::Interrupted` dans `peers`) : les pairs dont
 //!   GGRS signale le silence, plus, une fois la session bloquée depuis le délai d'interruption,
 //!   les pairs qu'elle attend ;
@@ -141,6 +144,7 @@ use sb_sim::{MAX_PLAYERS, MiniGame, StepInput};
 use crate::MAX_PREDICTION;
 use crate::counters::{Counted, PeerCounters, SessionCounters, Traffic, now_ms};
 use crate::input::NetInput;
+use crate::input_guard::InputGuard;
 use crate::rollback::{PeerId, Request, RollbackError, SbConfig, apply_requests_observed};
 use crate::transport::card::{MatchCheck, MatchDifference};
 
@@ -406,6 +410,18 @@ pub enum NetError {
     OtherMatch {
         others: Vec<(usize, MatchDifference)>,
     },
+    /// The inputs of the player of `slot` would reach `frame`, too far past `needed`, the first
+    /// frame this machine still needs: GGRS would panic on its full input queue (spec 013, rule
+    /// A). Between machines that wait for each other, only a forged message does it. The game
+    /// stops.
+    InputsTooFarAhead {
+        slot: usize,
+        frame: Frame,
+        needed: Frame,
+    },
+    /// GGRS has not read the inputs of the player of `slot` as the session did before handing them
+    /// to it: nothing guards its input queue any more. A guard, never seen. The game stops.
+    InputsMisread { slot: usize },
 }
 
 impl fmt::Display for NetError {
@@ -437,6 +453,17 @@ impl fmt::Display for NetError {
                 write!(f, "handshake not over in time, slots {missing:?} missing")
             }
             Self::OtherMatch { others } => write!(f, "slots in another match: {others:?}"),
+            Self::InputsTooFarAhead {
+                slot,
+                frame,
+                needed,
+            } => write!(
+                f,
+                "inputs of slot {slot} up to frame {frame}, frame {needed} still needed"
+            ),
+            Self::InputsMisread { slot } => {
+                write!(f, "inputs of slot {slot} not read as GGRS reads them")
+            }
         }
     }
 }
@@ -582,7 +609,8 @@ impl<G: MiniGame + 'static> Session<G> {
                 .add_player(PlayerType::Remote(peer), slot)
                 .map_err(setup)?;
         }
-        let (socket, traffic) = Counted::new(socket, peers);
+        let guard = InputGuard::new(players, settings.input_delay, settings.max_prediction);
+        let (socket, traffic) = Counted::new(socket, peers, guard);
         let session = builder.start_p2p_session(socket).map_err(setup)?;
         // Lue après : GGRS a pris la sienne pour chaque pair pendant `start_p2p_session`.
         let created_ms = now_ms();
@@ -651,6 +679,7 @@ impl<G: MiniGame + 'static> Session<G> {
         self.start_handshake_clock();
         self.session.poll_remote_clients();
         self.read_events();
+        self.check_inputs();
         self.sample_pings();
         self.check_blocking();
         self.check_match();
@@ -691,9 +720,17 @@ impl<G: MiniGame + 'static> Session<G> {
             .session
             .add_local_input(self.local, NetInput::from(local))
             .and_then(|()| self.session.advance_frame());
+        if result.is_ok() {
+            // Ici et jamais après un `poll` : GGRS vient de libérer ses files d'entrées.
+            let (confirmed, current) =
+                (self.session.confirmed_frame(), self.session.current_frame());
+            let mut traffic = self.traffic.borrow_mut();
+            traffic.guard.advanced(confirmed, current);
+        }
         // Événements d'abord : une désynchronisation ou une déconnexion lue ici arrête la
         // session avant les requêtes, et l'image confirmée retenue ne bouge plus (ADR 0010).
         self.read_events();
+        self.check_inputs();
         self.sample_pings();
         self.check_match();
         self.check_sync_timeout();
@@ -997,6 +1034,8 @@ impl<G: MiniGame + 'static> Session<G> {
                         received_bytes: bytes.received_bytes,
                         corrected: bytes.corrected,
                         dropped: bytes.dropped,
+                        rewritten: bytes.rewritten,
+                        refused: bytes.refused,
                     }
                 })
                 .collect(),
@@ -1099,6 +1138,19 @@ impl<G: MiniGame + 'static> Session<G> {
     fn start_handshake_clock(&mut self) {
         if self.sync_started.is_none() {
             self.sync_started = Some(self.now());
+        }
+    }
+
+    /// Stops the session when the rules on the input messages ask for it (`InputGuard::check`).
+    /// Called after every passage through the network, after the events: a disconnection or a
+    /// desync read in the same call names the end.
+    fn check_inputs(&mut self) {
+        if self.is_over() {
+            return;
+        }
+        let stop = self.traffic.borrow_mut().check_inputs();
+        if let Some(error) = stop {
+            self.fail(error);
         }
     }
 
@@ -2015,6 +2067,41 @@ mod tests {
                 .iter()
                 .all(|peer| peer.link == PeerLink::Disconnected)
         );
+    }
+
+    // Spec 013, tâche 3b : un miroir des entrées qui ne dit pas ce que GGRS accuse arrête la session
+    // sur une erreur nommée, à `advance` comme à `poll`, et pour de bon. Le miroir est faussé à la
+    // main : une vraie partie le garde juste (tous les tests de session le vérifient à chaque appel).
+    #[test]
+    fn a_wrong_mirror_of_the_inputs_stops_the_session() {
+        for polls in [false, true] {
+            let (link, a, b) = sockets();
+            let mut sessions = [(0, a), (1, b)].map(|(slot, socket)| {
+                let peer = (1 - slot, PeerId(1 - slot as u64));
+                let settings = DuelSettings::default();
+                DuelSession::new(sandbox(), 2, slot, &[peer], socket, settings).unwrap()
+            });
+            while sessions[0].game().step() < 30 {
+                for session in &mut sessions {
+                    session.advance(StepInput::default()).unwrap();
+                }
+                link.next_tour();
+            }
+            let session = &mut sessions[0];
+            session.traffic.borrow_mut().acked_input_frame[1] = Some(1_000);
+            let error = NetError::InputsMisread { slot: 1 };
+            if polls {
+                session.poll();
+            } else {
+                let result = session.advance(StepInput::default());
+                assert_eq!(result, Err(error.clone()));
+            }
+            assert_eq!(session.failure(), Some(&error));
+            assert_eq!(session.status(), SessionStatus::Failed);
+            let before = session.game().clone();
+            assert_eq!(session.advance(StepInput::default()), Err(error));
+            assert_eq!(session.game(), &before);
+        }
     }
 
     // Critère 38 : une session seule, restée plus d'une seconde en synchronisation, n'a pas de
