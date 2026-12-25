@@ -164,6 +164,9 @@ var _launch := {}
 ## Faux tant qu'un écran de menu est ouvert par-dessus la partie : les touches de développement
 ## (F1 à F7) sont alors ignorées. F11 reste à cette scène. Posé par MenuRoot (ADR 0018, point 4).
 var keys_enabled := true
+## Vrai dans le jeu exporté (gabarit d'export, pas l'éditeur) : les mesures de mise au point n'y
+## paraissent jamais. Un test le force avant `add_child`, sans rien exporter.
+var exported := OS.has_feature("template")
 ## Table des touches donnée au lecteur la dernière fois : il n'est rappelé que si elle change,
 ## car `set_bindings` relâche toutes les touches à chaque appel accepté (F11 ou un volume changé
 ## en partie ne doivent rien relâcher).
@@ -227,6 +230,7 @@ func _ready() -> void:
 	var hud := CanvasLayer.new()
 	hud.layer = 15
 	add_child(hud)
+	_speed_label.visible = not exported
 	_speed_label.position = Vector2(32, 24)
 	_speed_label.add_theme_font_size_override("font_size", 36)
 	_speed_label.add_theme_color_override("font_color", BODY_BOX)
@@ -734,7 +738,7 @@ func _input(event: InputEvent) -> void:
 			_show_notice(result["message"])
 			if result["ok"]:
 				_after_new_game()
-		elif event.physical_keycode == KEY_F3:
+		elif event.physical_keycode == KEY_F3 and not exported:
 			_speed_label.visible = not _speed_label.visible
 		elif event.physical_keycode == KEY_F5:
 			_save_recording()
@@ -797,6 +801,16 @@ func _toggle_playback() -> void:
 		_update_camera()
 	_banner_label.text = _sim.playback_banner()
 	_banner_label.visible = not _banner_label.text.is_empty()
+
+
+## Hides the passing message at once (the result screen: it lies over the floor).
+func hide_notice() -> void:
+	_notice_label.visible = false
+
+
+## Hides the speed measure (F3) at once: it has no place on an end screen.
+func hide_dev_measure() -> void:
+	_speed_label.visible = false
 
 
 func _show_notice(text: String) -> void:

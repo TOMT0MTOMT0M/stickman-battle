@@ -21,7 +21,8 @@ func _init() -> void:
 	await _real_match_and_rematch()
 	await _three_choices()
 	await _never()
-	_check(sections_done == 3, "every part of the test ran to its end (%d of 3)" % sections_done)
+	await _exported_game()
+	_check(sections_done == 4, "every part of the test ran to its end (%d of 4)" % sections_done)
 	if failures == 0:
 		print("menu result ok")
 	quit(1 if failures > 0 else 0)
@@ -150,6 +151,8 @@ func _real_match_and_rematch() -> void:
 	_key(KEY_ENTER, true)
 	_pad(JOY_BUTTON_A, true)
 	_mouse(future, true)
+	_check(menu.game._notice_label.visible, "the launch message shows during the match")
+	_check(menu.game._speed_label.visible, "the speed measure shows during a match in the editor")
 	_finish_match(menu)
 	await _frames(2)
 	_check(menu.stack().is_empty(), "the end stays alone on screen before the result")
@@ -159,6 +162,8 @@ func _real_match_and_rematch() -> void:
 		await _close(menu)
 		return
 	var screen: Control = menu.stack().top()
+	_check(not menu.game._notice_label.visible, "the launch message is hidden under the result screen")
+	_check(not menu.game._speed_label.visible, "no speed measure on the result screen")
 	_check(screen.guard > 0.0, "the guard runs when the screen opens (%s)" % screen.guard)
 	var rematch: Button = screen.get_node("Card/Row/Rematch")
 	_check(rematch.get_global_rect().has_point(future), "the mouse is held where Rematch is (%s)" % future)
@@ -286,6 +291,13 @@ func _never() -> void:
 	sandbox.result_delay = 0.0
 	await _frames(5)
 	_check(not sandbox.sim.match_over() and sandbox.stack().is_empty(), "sandbox: no result screen")
+	# The online end screen over this game scene: a fake answers for the display to the menu only.
+	var ended: Object = _script(FAKE_SIM)
+	ended.status = "disconnected"
+	sandbox.sim = ended
+	await _frames(3)
+	_check(sandbox.stack().ids() == [&"game_over"] and not sandbox.game._speed_label.visible,
+			"no speed measure on the online end screen")
 	await _close(sandbox)
 
 	var crashed := await _menu_with_last_stand()
@@ -296,4 +308,29 @@ func _never() -> void:
 	_check(not crashed.sim.failure_message().is_empty(), "the game panicked")
 	_check(not crashed.sim.match_over() and crashed.stack().is_empty(), "after a panic: no result screen")
 	await _close(crashed)
+	sections_done += 1
+
+
+# --- the exported game: no development measure, F3 included ---
+
+func _exported_game() -> void:
+	for exported in [false, true]:
+		var main: Node = load("res://main.tscn").instantiate()
+		main.exported = exported
+		root.add_child(main)
+		await _frames(3)
+		_check(main._speed_label.visible == not exported, "exported %s: speed measure at start" % exported)
+		_key(KEY_F3, true)
+		_key(KEY_F3, false)
+		await _frames(2)
+		_check(not main._speed_label.visible, "exported %s: after F3, hidden" % exported)
+		_key(KEY_F3, true)
+		_key(KEY_F3, false)
+		await _frames(2)
+		_check(main._speed_label.visible == not exported, "exported %s: F3 again" % exported)
+		root.remove_child(main)
+		main.free()
+		for i in 30:
+			await process_frame
+			OS.delay_msec(10)
 	sections_done += 1

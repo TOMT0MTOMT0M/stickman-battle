@@ -407,8 +407,15 @@ func _process(delta: float) -> void:
 		return
 	_ended = true
 	_stack.reset()
+	_hide_dev_measure()
 	if not crashed:
 		push(&"game_over", {"error": failed})
+
+
+## The development measure of the game never stays on an end screen (a test's fake game has none).
+func _hide_dev_measure() -> void:
+	if game.has_method("hide_dev_measure"):
+		game.hide_dev_measure()
 
 
 ## The bridge says when a local match is over (never online, in a playback or after a panic). The
@@ -420,6 +427,9 @@ func _watch_result(delta: float) -> void:
 		_over_for += delta
 		if _over_for >= result_delay:
 			_ended = true
+			if game.has_method("hide_notice"):
+				game.hide_notice()
+			_hide_dev_measure()
 			push(&"result")
 
 
