@@ -28,6 +28,9 @@ const MAX_SPIKES: usize = 1000;
 /// Gates of a course, and size of the split times of a run (ADR 0023, point 1).
 pub const MAX_GATES: usize = 5;
 const MAX_DIGITS: usize = 6;
+/// (H) More than the longest move of a body in one step, 30.7 px (ADR 0023, point 4). What closes
+/// an end of the finish line reaches this far on each side of it.
+pub const FINISH_MARGIN: i32 = 31 * PX;
 
 /// A parsed course. Every coordinate is in units. Built by `parse`, which sorts `solids` and
 /// `spikes`: `print` relies on it.
@@ -118,6 +121,7 @@ pub enum CourseErrorKind {
     StartInSpikes,
     StartNotGrounded,
     StartOnGate,
+    FinishNotClosed,
 }
 
 impl fmt::Display for CourseErrorKind {
@@ -175,6 +179,12 @@ impl fmt::Display for CourseErrorKind {
             Self::StartOnGate => {
                 f.write_str("the body at the start touches a `gate` or the `finish`")
             }
+            Self::FinishNotClosed => write!(
+                f,
+                "each end of the `finish` must be on the edge of `bounds`, or in one `solid` that \
+                 reaches {} px or more on each side of the line",
+                FINISH_MARGIN / PX
+            ),
         }
     }
 }
@@ -198,6 +208,14 @@ impl TextRect {
     /// of height in common.
     fn touches(&self, gate: &TextGate) -> bool {
         (self.x0..=self.x1).contains(&gate.x) && self.y0 < gate.y1 && gate.y0 < self.y1
+    }
+
+    /// This block closes the end at `(x, y)` of the finish line: the end is in it, faces included,
+    /// and it reaches `FINISH_MARGIN` or more on each side.
+    fn closes(&self, x: i32, y: i32) -> bool {
+        (self.y0..=self.y1).contains(&y)
+            && x - self.x0 >= FINISH_MARGIN
+            && self.x1 - x >= FINISH_MARGIN
     }
 }
 
@@ -262,6 +280,7 @@ pub fn parse(text: &str, expected_id: u8) -> Result<CourseText, CourseError> {
 
     check_places(&body, &frame, &bounds, finish)?;
     check_start(&body, &frame, &bounds, start, finish.1)?;
+    check_finish(&body, &bounds, finish)?;
 
     let mut solids: Vec<TextRect> = body.solids.iter().map(|&(_, solid)| solid).collect();
     let mut spikes: Vec<TextSpikes> = body.spikes.iter().map(|&(_, spikes)| spikes).collect();
@@ -532,6 +551,27 @@ fn check_start(
         return Ok(());
     };
     Err(CourseError { line, kind })
+}
+
+/// Refusal 24: a body must not slip past an end of the finish line within a step (ADR 0023,
+/// point 4). One block has to close an end: several blocks end to end do not.
+fn check_finish(
+    body: &Body,
+    bounds: &TextRect,
+    (line, finish): Located<TextGate>,
+) -> Result<(), CourseError> {
+    let in_block = |y| {
+        let mut solids = body.solids.iter();
+        solids.any(|(_, solid)| solid.closes(finish.x, y))
+    };
+    let top_closed = finish.y0 == bounds.y0 || in_block(finish.y0);
+    let bottom_closed = finish.y1 == bounds.y1 || in_block(finish.y1);
+    if top_closed && bottom_closed {
+        Ok(())
+    } else {
+        let kind = CourseErrorKind::FinishNotClosed;
+        Err(CourseError { line, kind })
+    }
 }
 
 /// Number of the calculation of the print, its first byte.
