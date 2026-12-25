@@ -199,12 +199,17 @@ properties=$(EXE=$(cygpath -w "$work/out/StickmanBattle.exe") powershell.exe -No
 # dans le PATH, avec APPDATA et LOCALAPPDATA isolés. À la fermeture depuis les menus, Godot 4.7.2
 # signale des ressources encore tenues (la musique).
 windows=$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")
+# Avec le PATH réduit, « timeout » serait celui de Windows : on garde le chemin de celui de Git.
+timeout_bin=$(command -v timeout)
 before=$(cd "$work/out" && sha256sum $files)
 for from in "$work/out" "$work/empty"; do
   (cd "$from" && env -u GODOT4_BIN PATH="$windows/System32:$windows" \
     APPDATA="$(cygpath -w "$work/appdata")" LOCALAPPDATA="$(cygpath -w "$work/localappdata")" \
-    timeout -k 10 60 "$work/out/StickmanBattle.exe" --headless --audio-driver Dummy --quit-after 60) \
-    > "$work/start.log" 2>&1 || fail "le jeu exporté ne démarre pas."
+    "$timeout_bin" -k 10 60 "$work/out/StickmanBattle.exe" --headless --audio-driver Dummy --quit-after 60) \
+    > "$work/start.log" 2>&1 || {
+    tail -n 20 "$work/start.log" >&2
+    fail "le jeu exporté ne démarre pas."
+  }
   if grep 'ERROR' "$work/start.log" | grep -qv 'resources still in use at exit'; then
     grep -A2 'ERROR' "$work/start.log" | head -n 20 >&2 || true
     fail "le jeu exporté signale des erreurs au démarrage."
@@ -243,8 +248,11 @@ GD
 printf '[autoload]\n\nExportDrive="*%s"\n' "$(cygpath -m "$work/drive.gd")" > "$work/drive/override.cfg"
 (cd "$work/drive" && env -u GODOT4_BIN PATH="$windows/System32:$windows" \
   APPDATA="$(cygpath -w "$work/appdata")" LOCALAPPDATA="$(cygpath -w "$work/localappdata")" \
-  timeout -k 10 60 ./StickmanBattle.exe --headless --audio-driver Dummy) > "$work/drive.log" 2>&1 \
-  || fail "le parcours des menus ne s'est pas terminé."
+  "$timeout_bin" -k 10 60 ./StickmanBattle.exe --headless --audio-driver Dummy) > "$work/drive.log" 2>&1 \
+  || {
+    tail -n 20 "$work/drive.log" >&2
+    fail "le parcours des menus ne s'est pas terminé."
+  }
 grep '^DRIVE' "$work/drive.log" | tr -d '\r' | sed 's/^DRIVE /  /' || true
 grep -q '^DRIVE start TitleScreen ' "$work/drive.log" \
   || fail "le jeu exporté ne s'ouvre pas sur l'écran titre."
