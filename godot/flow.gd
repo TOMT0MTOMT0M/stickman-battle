@@ -34,6 +34,12 @@ var launches := {}
 var _hud: Node2D
 var _pushed_bindings: Array = []
 var _trigger_down := {}
+## Même règle qu'InputReader : hors focus, Recommencer n'est pas lu (Godot lit encore la manette).
+var _focused := true
+## La manette utilisée en dernier : son nom dit Xbox ou PlayStation, comme à la page Touches.
+var _pad := 0
+## Le nom d'une manette (un test met le sien).
+var joy_name: Callable = func(device: int) -> String: return Input.get_joy_name(device)
 
 @onready var _camera: Camera2D = $Camera
 @onready var _bands: Node2D = $BandsLayer/Bands
@@ -61,6 +67,11 @@ func _ready() -> void:
 	_hud = ParkourHud.new()
 	_hud.sim = sim
 	layer.add_child(_hud)
+	# Lancé en arrière-plan, le jeu ne reçoit pas de perte de focus : on lit l'état réel.
+	_focused = get_window().has_focus()
+	var pads := Input.get_connected_joypads()
+	if not pads.is_empty():
+		_pad = pads[0]
 	_push_controls()
 	var settings := get_node_or_null(^"/root/Reglages")
 	if settings != null:
@@ -91,14 +102,28 @@ func _push_controls() -> void:
 	var keyboard := _bindings("keyboard")
 	var gamepad := _bindings("gamepad")
 	var settings := get_node_or_null(^"/root/Reglages")
-	_hud.restart_keys = "%s / %s" % [NomTouche.name_of(_restart_binding("keyboard"), false),
-			NomTouche.name_of(_restart_binding("gamepad"), false)]
+	_write_reminder()
 	if settings == null:
 		return
 	gamepad["move"] = settings.move()
 	if [keyboard, gamepad] != _pushed_bindings and _reader.set_bindings(keyboard, gamepad):
 		_pushed_bindings = [keyboard, gamepad]
 	_reader.set_dead_zone(settings.dead_zone())
+
+
+## Les noms des deux touches de Recommencer, pour le rappel à l'arrivée.
+func _write_reminder() -> void:
+	var playstation := NomTouche.is_playstation(joy_name.call(_pad))
+	_hud.restart_keys = "%s / %s" % [NomTouche.name_of(_restart_binding("keyboard"), playstation),
+			NomTouche.name_of(_restart_binding("gamepad"), playstation)]
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			_focused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN:
+			_focused = true
 
 
 func _bindings(device: String) -> Dictionary:
@@ -111,20 +136,25 @@ func _restart_binding(device: String) -> String:
 
 
 func _input(event: InputEvent) -> void:
+	if (event is InputEventJoypadButton or event is InputEventJoypadMotion) and event.device != _pad:
+		_pad = event.device
+		_write_reminder()
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F11:
 			var settings := get_node_or_null(^"/root/Reglages")
 			if settings != null:
 				settings.toggle_fullscreen()
 			return
-		if event.physical_keycode == KEY_F9 and keys_enabled:
+		# Après une panique, plus aucune partie dans ce processus (spec 008, critère 32).
+		if event.physical_keycode == KEY_F9 and keys_enabled and not _crashed:
 			if adopted:
 				closed.emit()
 			else:
 				get_tree().change_scene_to_file.call_deferred("res://main.tscn")
 			return
 	# Lu même menu ouvert : il suit les gâchettes.
-	if _is_restart_press(event) and keys_enabled:
+	# La pression est toujours évaluée d'abord : elle suit l'état des gâchettes.
+	if _is_restart_press(event) and keys_enabled and _focused and not _crashed:
 		sim.request_restart()
 
 

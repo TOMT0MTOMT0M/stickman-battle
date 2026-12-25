@@ -50,9 +50,10 @@ run_expecting_panic() {
   status=$?
   printf '%s\n' "$out"
   [ "$status" -eq 0 ] || return 1
-  [ "$(grep -cE '^ERROR: \[panic .*sandbox\.rs' <<< "$out")" -eq 1 ] || return 1
+  local at=${PANIC_AT:-'sandbox\.rs'}
+  [ "$(grep -cE "^ERROR: \[panic .*$at" <<< "$out")" -eq 1 ] || return 1
   [ "$(grep -c 'the simulation panicked' <<< "$out")" -eq 1 ] || return 1
-  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE 'the simulation panicked|^ERROR: \[panic .*sandbox\.rs'
+  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE "the simulation panicked|^ERROR: \[panic .*$at"
 }
 
 # Deux hôtes qui lancent deux jeux différents : chacun écrit une ligne ERROR attendue, le refus de
@@ -91,6 +92,8 @@ run --script res://tests/sabre_local_test.gd || exit 1
 run --script res://tests/last_stand_local_test.gd || exit 1
 # Flow en solo (spec 007, tâches 15 et 16) : compte à rebours, mort, relance, arrivée, Recommencer.
 run --script res://tests/flow_solo_test.gd || exit 1
+run --script res://tests/flow_argument_test.gd -- --flow || exit 1
+PANIC_AT='parkour_host\.rs' run_expecting_panic --script res://tests/flow_panic_test.gd || exit 1
 # Sons de la spec 012 : bus, routage, déclencheurs, annonceur, musique (une quarantaine de secondes).
 run --script res://tests/sounds_test.gd || exit 1
 # `--duel=steam` refusé sans jamais initialiser Steam (critère 55) : sans la feature, le message

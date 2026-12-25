@@ -1,8 +1,11 @@
 extends SceneTree
 ## Spec 007, tâches 15 et 16 : Flow en solo sur le parcours de test. Compte à rebours, chrono,
 ## mort dans les piques et relance, arrivée avec des entrées scriptées, Recommencer au clavier et à
-## la manette, pause, et lancement depuis le menu. Aucun temps n'est calculé ici.
+## la manette, focus, touches remappées, pause, F9, menu de partie et lancement depuis le menu. La
+## panique est dans flow_panic_test.gd, `--flow` dans flow_argument_test.gd. Aucun temps n'est
+## calculé ici.
 
+const NomTouche := preload("res://nom_touche.gd")
 const STEP := 1.0 / 60.0
 ## Positions (px) où le script appuie sur saut : le trou aux piques, le bloc bas, le second trou.
 const JUMPS := [760.0, 1040.0, 1470.0]
@@ -51,6 +54,121 @@ func _pad(button: JoyButton) -> void:
 		_send(event)
 
 
+func _trigger(axis: JoyAxis, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	_send(event)
+
+
+## Court à droite depuis l'attente du premier mouvement, jusqu'à un essai en cours.
+func _start_running(flow: Node) -> void:
+	for i in 60:
+		if flow.sim.phase_name() == "ready":
+			break
+		_frame(flow)
+	flow.sim.test_set_input(1, 0, 0, 0)
+	_frames(flow, 5)
+	_check(flow.sim.phase_name() == "running", "running (%s)" % flow.sim.phase_name())
+
+
+## L'appui `press` fait-il recommencer un essai en cours ?
+func _restarts(flow: Node, press: Callable) -> bool:
+	_start_running(flow)
+	press.call()
+	_frames(flow, 1)
+	return flow.sim.phase_name() == "restarting"
+
+
+## Hors focus, ni la touche ni le bouton : la règle d'InputReader.
+func _focus_rule(flow: Node) -> void:
+	for lost in [Node.NOTIFICATION_APPLICATION_FOCUS_OUT, Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		flow.notification(lost)
+		_check(not _restarts(flow, _pad.bind(JOY_BUTTON_Y)), "Y out of focus keeps the run")
+		_check(not _restarts(flow, _key.bind(KEY_R)), "R out of focus keeps the run")
+		flow.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+		_check(_restarts(flow, _pad.bind(JOY_BUTTON_Y)), "Y restarts once the focus is back")
+
+
+## Le rappel suit la manette utilisée.
+func _playstation_reminder(flow: Node) -> void:
+	flow.joy_name = func(device: int) -> String: return "DualSense" if device == 1 else "Xbox"
+	for case in [[1, "R / △"], [0, "R / Y"]]:
+		var event := InputEventJoypadButton.new()
+		event.device = case[0]
+		event.button_index = JOY_BUTTON_A
+		event.pressed = false
+		_send(event)
+		var expected: String = case[1].replace("△", NomTouche.name_of("button:3", true))
+		_check(flow._hud.restart_keys == expected, "reminder for pad %d: %s" % [case[0], flow._hud.restart_keys])
+
+
+## Recommencer remappé dans les réglages : la nouvelle touche, le bouton, la gâchette.
+func _remapped(flow: Node) -> void:
+	var settings: Node = root.get_node(^"/root/Reglages")
+	settings.set_binding("keyboard", &"restart", "key:%d" % KEY_T)
+	settings.set_binding("gamepad", &"restart", "button:%d" % JOY_BUTTON_LEFT_SHOULDER)
+	_check(not _restarts(flow, _key.bind(KEY_R)), "R does nothing once remapped")
+	_check(_restarts(flow, _key.bind(KEY_T)), "the new key restarts")
+	_check(not _restarts(flow, _pad.bind(JOY_BUTTON_Y)), "Y does nothing once remapped")
+	_check(_restarts(flow, _pad.bind(JOY_BUTTON_LEFT_SHOULDER)), "the new button restarts")
+	settings.set_binding("gamepad", &"restart", "axis:%d" % JOY_AXIS_TRIGGER_LEFT)
+	_check(_restarts(flow, _trigger.bind(JOY_AXIS_TRIGGER_LEFT, 0.9)), "the trigger restarts")
+	# Toujours tirée : pas un second appui.
+	_check(not _restarts(flow, _trigger.bind(JOY_AXIS_TRIGGER_LEFT, 1.0)), "a held trigger restarts once")
+	_trigger(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	settings.reset_controls()
+
+
+## F9 hors du menu (Flow, partie, Flow), puis depuis une partie du menu ; Échap et Start y ouvrent
+## le menu de partie.
+func _f9_and_game_menu() -> void:
+	change_scene_to_file("res://flow.tscn")
+	for expected in ["res://main.gd", "res://flow.gd"]:
+		for i in 3:
+			await process_frame
+		_key(KEY_F9)
+		for i in 3:
+			await process_frame
+		var scene := current_scene
+		_check(scene != null and scene.get_script().resource_path == expected, "F9 opens %s" % expected)
+		if scene != null:
+			scene.silence()
+	unload_current_scene()
+	for i in 3:
+		await process_frame
+
+	var menu: Node = load("res://menus/menu_root.tscn").instantiate()
+	root.add_child(menu)
+	await process_frame
+	var display := SimDisplay.new()
+	_check(display.start(1, 1, 0), "a sandbox game")
+	menu.start_game(display, {"ok": true, "message": ""})
+	display = null
+	await process_frame
+	menu.game.silence()
+	_key(KEY_F9)
+	for i in 3:
+		await process_frame
+	_check(menu.sim is FlowDisplay and menu.stack().is_empty(), "F9 from a game of the menu opens Flow")
+	for press: Callable in [_key.bind(KEY_ESCAPE), _pad.bind(JOY_BUTTON_START)]:
+		press.call()
+		await process_frame
+		menu.finish_transitions()
+		_check(menu.stack().ids() == [&"in_game"] and menu.sim.is_paused(), "the game menu opens and pauses")
+		press.call()
+		await process_frame
+		menu.finish_transitions()
+		_check(menu.stack().is_empty() and not menu.sim.is_paused(), "and closes")
+	menu.game.silence()
+	_key(KEY_F9)
+	for i in 40:
+		await process_frame
+	_check(menu.game == null and menu.stack().ids() == [&"title"], "F9 in Flow gives the menu back")
+	root.remove_child(menu)
+	menu.free()
+
+
 ## Court à droite et saute aux positions de JUMPS (double saut au sommet). Rend la phase où
 ## l'essai s'arrête.
 func _scripted_run(flow: Node) -> String:
@@ -81,6 +199,8 @@ func _run() -> void:
 	root.add_child(flow)
 	await process_frame
 	flow.set_process(false)
+	# Sans affichage la fenêtre n'a pas le focus.
+	flow.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	var sim: FlowDisplay = flow.sim
 	_check(sim.phase_name() == "countdown" and sim.hud("R")["countdown"] == "3", "countdown from 3")
 	_check(sim.frame_px() == Rect2(0, 0, 2400, 897), "the frame of the course (%s)" % sim.frame_px())
@@ -135,6 +255,10 @@ func _run() -> void:
 	_frames(flow, 1)
 	_check(sim.phase_name() == "restarting", "Y restarts (%s)" % sim.phase_name())
 
+	_focus_rule(flow)
+	_playstation_reminder(flow)
+	_remapped(flow)
+
 	# Pause: nothing moves.
 	_frames(flow, 30)
 	var steps := sim.step_count()
@@ -167,6 +291,7 @@ func _run() -> void:
 	_check(menu.game == null and menu.stack().ids() == [&"title"], "back to the menu")
 	root.remove_child(menu)
 	menu.free()
+	await _f9_and_game_menu()
 	if not _failed:
 		print("flow solo test ok")
 	quit(1 if _failed else 0)
