@@ -140,30 +140,30 @@ func _capture_result(name: String, launch: Callable) -> bool:
 	return ok
 
 
-## Player 1 plays alone against still players: wait for the knockbacks to grow (Last Stand), then go
-## to the nearest player still on the floor and strike. All the steps run at once.
+## Player 1 plays alone against still players and wins standing. At the Last Stand it goes to the
+## middle of the platform (the part that stays), waits for the others to fall as it shrinks, then
+## strikes from there the ones left, without ever following them off. All the steps run at once.
 func _finish_match(sim: SimDisplay) -> bool:
-	var wait := 14400 if sim.game_id() == 2 else 0
+	var last_stand := sim.game_id() == 2
+	var wait := 6000 if last_stand else 0
 	for i in 60000:
 		if sim.match_over():
 			sim.test_clear_input()
 			return true
 		var me: Vector2 = sim.player_feet_px(0)
 		var gap := INF
-		var floor_y := me.y
 		for slot in range(1, sim.player_count()):
 			var at: Vector2 = sim.player_feet_px(slot)
-			# 640: under both floors; above it and lower than player 1 means knocked off or in the air.
-			if at.y <= floor_y + 1.0 and at.y < 640.0 and absf(at.x - me.x) < absf(gap):
+			# Only a player standing on the floor or the platform: one knocked off is left alone.
+			if absf(at.y - me.y) < 1.0 and absf(at.x - me.x) < absf(gap):
 				gap = at.x - me.x
 		var way := 0
-		# Before that, to the middle of the Last Stand platform, the part that stays.
 		if i < wait and absf(838.0 - me.x) > 8.0:
 			way = int(signf(838.0 - me.x))
 		elif i >= wait and gap != INF and (absf(gap) > 60.0 or sim.player_facing(0) != int(signf(gap))):
 			way = int(signf(gap))
 		sim.test_set_input(way, 0, 0, 0)
-		sim.test_set_action(2 if i >= wait and way == 0 and i % 30 == 0 else 0)
+		sim.test_set_action(2 if i >= wait and way == 0 and gap != INF and i % 30 == 0 else 0)
 		if not sim.update(1.0 / 60.0, null):
 			return false
 	return false
