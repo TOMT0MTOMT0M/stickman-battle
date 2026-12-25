@@ -135,7 +135,7 @@ msgstr "STEAM ROOM"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_SUBTITLE"
-msgstr "Temporary. The same list on every machine, yours included."
+msgstr "Temporary. The same list on every machine, with your own ID in it."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_LABEL"
@@ -179,15 +179,15 @@ msgstr "127.0.0.1:47200,127.0.0.1:47201"
 
 #. PROVISOIRE
 msgid "IN_GAME_TITLE"
-msgstr "GAME MENU"
+msgstr "MATCH MENU"
 
 #. PROVISOIRE
 msgid "IN_GAME_RUNNING"
-msgstr "The game goes on while this menu is open."
+msgstr "The match goes on while this menu is open."
 
 #. PROVISOIRE
 msgid "IN_GAME_PAUSED"
-msgstr "The game is paused."
+msgstr "The match is paused."
 
 #. PROVISOIRE
 msgid "QUIT_CONFIRM_TITLE"

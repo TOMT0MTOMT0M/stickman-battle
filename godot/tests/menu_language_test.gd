@@ -13,6 +13,7 @@ const MenuText := preload("res://menus/menu_text.gd")
 const MenuOptionRow := preload("res://menus/menu_option_row.gd")
 const MenuTheme := preload("res://menus/menu_theme.gd")
 const InputSource := preload("res://menus/input_source.gd")
+const Touches := preload("res://touches.gd")
 const TEST_PATH := "user://settings_language_test.cfg"
 const ENTRIES := ["Online", "Solo", "Profile", "Pass", "Options"]
 const SIZES := [Vector2i(1920, 1080), Vector2i(1280, 800)]
@@ -135,8 +136,8 @@ func _saved_choice() -> void:
 	_check("language=\"es\"" in FileAccess.get_file_as_string(TEST_PATH), "the choice is saved")
 	TranslationServer.set_locale("fr")
 	settings.load_file()
-	_check(settings.language() == "es" and TranslationServer.get_locale() == "es", "read again, and applied before any screen")
-	_check(TranslationServer.translate(&"MAIN_ONLINE") == _text(&"MAIN_ONLINE", "es"), "the next screen is in Spanish")
+	_check(settings.language() == "es" and TranslationServer.get_locale() == "es", "load_file restores the choice and sets the locale")
+	_check(TranslationServer.translate(&"MAIN_ONLINE") == _text(&"MAIN_ONLINE", "es"), "that locale translates the keys to Spanish")
 	settings.set_language("de")
 	_check(settings.language() == "es", "an unknown code changes nothing")
 	settings.reset_all()
@@ -152,9 +153,34 @@ func _saved_choice() -> void:
 	settings.set_language("en")
 	settings.load_file()
 	_check(settings.language() == "en", "the choice survives a reload")
+	_language_and_other_values()
 	settings.reset_values()
 	DirAccess.remove_absolute(TEST_PATH)
 	sections_done += 1
+
+
+## The language and the other settings never cost each other anything.
+func _language_and_other_values() -> void:
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.reset_values()
+	var jump: String = settings.binding_of(Touches.KEYBOARD, &"jump")
+	var other := "key:%d" % KEY_F
+	_check(other != jump and settings.set_binding(Touches.KEYBOARD, &"jump", other)["ok"], "premise: jump takes another key")
+	settings.set_value(&"volume_music", 40)
+	settings.set_language("es")
+	settings.load_file()
+	_check(settings.language() == "es" and settings.get_value(&"volume_music") == 40
+			and settings.binding_of(Touches.KEYBOARD, &"jump") == other,
+			"after a language change and a reload, everything is kept (%s, %s, %s)" % [settings.language(),
+			settings.get_value(&"volume_music"), settings.binding_of(Touches.KEYBOARD, &"jump")])
+	var saved := FileAccess.get_file_as_string(TEST_PATH)
+	_check("language=\"es\"" in saved, "premise: the file holds the language")
+	_write(saved.replace("language=\"es\"", "language=\"de\""))
+	settings.load_file()
+	_check(settings.language() == "fr" and settings.get_value(&"volume_music") == 40
+			and settings.binding_of(Touches.KEYBOARD, &"jump") == other,
+			"an unknown language loses no other value (%s, %s, %s)" % [settings.language(),
+			settings.get_value(&"volume_music"), settings.binding_of(Touches.KEYBOARD, &"jump")])
 
 
 # --- the change at once ---

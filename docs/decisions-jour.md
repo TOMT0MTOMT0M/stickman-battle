@@ -819,7 +819,8 @@ Textes anglais et espagnols dans `godot/menus/text/`, tous marqués PROVISOIRE (
 | HUD et messages du pont (P) | Restent en français pour l'instant | Les traduire dans le lot qui touche au pont |
 | Couleurs des drapeaux (P) | Vraies couleurs, rouge et jaune compris (drapeau espagnol) : un drapeau n'est ni un danger ni un objectif, et il n'est que sur le menu principal. Espagne sans les armoiries | Drapeaux aux couleurs atténuées, ou le code de la langue (FR, EN, ES) |
 | Atteindre le drapeau (P) | Droite depuis une entrée ; gauche ou bas ramène à l'entrée quittée ; haut et droite ne bougent pas. La liste des cinq entrées boucle sans lui ; Tab l'atteint, après OPTIONS | Haut depuis la première entrée, ce qui casserait la boucle |
-| Aspect du drapeau (P) | 96 × 64 au repos, sans atténuation (le jaune espagnol atténué tirait sur l'orange du danger) ; 120 × 80, contour blanc et nom de la langue à gauche quand il est sélectionné | Nom toujours affiché |
+| Aspect du drapeau (P) | 96 × 64 au repos, sans atténuation (le jaune espagnol atténué tirait sur l'orange du danger) ; 120 × 80 quand il est sélectionné, avec le nom de la langue à gauche et, à gauche du nom, la barre épaisse des boutons (pas de contour blanc : il veut dire « c'est toi ») | Nom toujours affiché |
 | RÉINITIALISER et la langue (P) | Les boutons de réinitialisation des options et des touches ne changent pas la langue | RÉINITIALISER revient au français |
-| Message à l'écran au changement (P) | La ligne de message d'un écran de la pile est effacée | La réécrire dans la nouvelle langue |
+| Message à l'écran au changement (P) | Seuls OPTIONS et TOUCHES effacent leur ligne de message | La réécrire dans la nouvelle langue |
 | Carte de fin de partie (H) | Remontée de 10 px : elle dépassait d'1 px en bas de la fenêtre, dans les trois langues | Réduire sa hauteur |
+| Annonceur sans choix enregistré (P) | Il parle maintenant français, même sur un PC réglé dans une autre langue | Suivre la langue du système tant que la détection par Steam n'est pas branchée |

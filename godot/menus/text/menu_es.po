@@ -19,7 +19,7 @@ msgstr "Pantalla temporal de desarrollo. El juego final será solo online."
 
 #. PROVISOIRE
 msgid "LAUNCH_SANDBOX"
-msgstr "ARENERO   (HERRAMIENTA DEV)"
+msgstr "SANDBOX   (HERRAMIENTA DEV)"
 
 #. PROVISOIRE
 msgid "LAUNCH_SABRE"
@@ -563,7 +563,7 @@ msgstr "DASH"
 
 #. PROVISOIRE
 msgid "CTL_PARRY"
-msgstr "BLOQUEAR"
+msgstr "PARAR"
 
 #. PROVISOIRE
 msgid "CTL_PAUSE"

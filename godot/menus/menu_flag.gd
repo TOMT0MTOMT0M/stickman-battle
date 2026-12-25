@@ -6,8 +6,9 @@ extends Button
 ## Spain is NOT the objective colour, and these are the only colours of the menus outside the theme
 ## and the player colour.
 ## At rest the colours are not dimmed: a dimmed Spanish yellow turns orange, the colour of danger.
-## Selected, like every other control: bigger and a white outline (never the colour alone), and the
-## name of the language, written in that language, shows beside it.
+## Selected, like every other control: bigger, with the thick white bar on the left (never the colour
+## alone), and the name of the language, written in that language, shows between the bar and the flag.
+## No white outline: in the style guide it means "this is you".
 
 const MenuTheme := preload("res://menus/menu_theme.gd")
 const MenuText := preload("res://menus/menu_text.gd")
@@ -22,8 +23,6 @@ const SPAIN_YELLOW := Color("#F1BF00")
 ## The flag at rest and selected, centred in the control (120 x 80 in the scene).
 const FLAG_SIZE := Vector2(96, 64)
 const FLAG_SIZE_SELECTED := Vector2(120, 80)
-const OUTLINE_WIDTH := 6.0
-const OUTLINE_GAP := 6.0
 const NAME_SIZE := 40
 const NAME_WIDTH := 320.0
 const NAME_GAP := 32.0
@@ -87,7 +86,15 @@ func _draw() -> void:
 		_:
 			_draw_france(area)
 	if selected:
-		draw_rect(area.grow(OUTLINE_GAP + OUTLINE_WIDTH / 2.0), MenuTheme.SELECTED, false, OUTLINE_WIDTH)
+		draw_rect(bar_rect(), MenuTheme.SELECTED)
+
+
+## The selection bar of the buttons (same width, same space before the text), left of the name.
+func bar_rect() -> Rect2:
+	var text_width := name_label.get_theme_font("font").get_string_size(name_label.text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x
+	var left := -NAME_GAP - text_width - MenuTheme.MARGIN - MenuTheme.BAR_WIDTH
+	return Rect2(left, 0.0, MenuTheme.BAR_WIDTH, size.y)
 
 
 func _draw_france(area: Rect2) -> void:

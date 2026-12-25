@@ -4,8 +4,8 @@ extends Node
 ## Not part of the game nor of the CI. Run it WITH a window (not --headless), see
 ## scripts/dev/capture-menus.sh:
 ##   godot --path godot res://tools/capture_menus.tscn -- --out=<folder> [--size=1280x800] [--lang=en]
-## With --lang (fr, en, es) the menus are in that language, the settings are the default ones (the
-## player's file is left alone) and the files go to a "<lang>" subfolder.
+## The settings are always the default ones: the menus are in French unless --lang (fr, en, es)
+## says otherwise, never in the player's choice. With --lang the files go to a "<lang>" subfolder.
 ## It walks MenuScreens.LIST: a screen added later is captured without touching this file.
 ## The picture is taken from the real window, resized to --size=WxH (default 1920x1080), with the
 ## project's own stretch (canvas_items, expand) and the same bands as the game (bands.gd, layer 10),
@@ -18,6 +18,7 @@ const MenuScreens := preload("res://menus/menu_screens.gd")
 const MenuScreen := preload("res://menus/menu_screen.gd")
 const Bands := preload("res://bands.gd")
 const MenuText := preload("res://menus/menu_text.gd")
+const MenuStack := preload("res://menus/menu_stack.gd")
 const BACKGROUND := Color("#1E2230")  # same as main.gd BACKGROUND
 var SIZE := Vector2i(1920, 1080)
 const SETTLE_FRAMES := 4
@@ -59,11 +60,11 @@ func _ready() -> void:
 	if SIZE != Vector2i(1920, 1080):
 		_out += "/%dx%d" % [SIZE.x, SIZE.y]
 	var lang := _arg("lang", "")
+	var settings := get_node_or_null(^"/root/Reglages")
+	if settings != null:
+		settings.use_test_path("user://settings_capture.cfg")
+	MenuText.set_language(lang)
 	if not lang.is_empty():
-		var settings := get_node_or_null(^"/root/Reglages")
-		if settings != null:
-			settings.use_test_path("user://settings_capture.cfg")
-		MenuText.set_language(lang)
 		_out += "/%s" % MenuText.language()
 	DirAccess.make_dir_recursive_absolute(_out)
 	# Real window of the asked size, whatever project.godot says (it is not modified).
@@ -116,7 +117,9 @@ func _capture_screen(id: StringName) -> bool:
 		return false
 	await _settle()
 	var ok := _save(vp, "%s" % id)
-	var focusables := MenuScreen.focusables(screen)
+	# A control beside the list (the flag) has its own state: the "-focus-n" numbers count the list.
+	var focusables := MenuScreen.focusables(screen).filter(
+			func(c: Control) -> bool: return not c.is_in_group(MenuStack.OUTSIDE_LIST))
 	for i in range(1, focusables.size()):
 		focusables[i].grab_focus()
 		await _settle()

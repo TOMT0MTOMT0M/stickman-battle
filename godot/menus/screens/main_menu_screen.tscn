@@ -36,9 +36,9 @@ font_size = 90
 [node name="Flag" type="Button" parent="."]
 layout_mode = 0
 offset_left = 1714.0
-offset_top = 121.0
+offset_top = 89.0
 offset_right = 1834.0
-offset_bottom = 201.0
+offset_bottom = 169.0
 script = ExtResource("3")
 
 [node name="List" type="VBoxContainer" parent="."]

@@ -448,7 +448,8 @@ func _walk(label: String, mode: String, controls: Array[Control]) -> int:
 		if f == chain[-1]:
 			break
 		if chain.has(f):
-			_check(MenuStack.WRAP_FOCUS and chain.size() == listed.size(),
+			_check(MenuStack.WRAP_FOCUS and chain.size() == listed.size()
+					and listed.all(func(c: Control) -> bool: return chain.has(c)),
 					"%s: down came back to %s before every control was reached" % [label, f.name])
 			break
 		chain.append(f)
