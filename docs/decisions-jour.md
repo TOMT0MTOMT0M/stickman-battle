@@ -788,33 +788,59 @@ Points que ni la spec 008 ni l'ADR 0020 ne tranchent :
 
 Docs seulement : rien n'est codé, rien n'a été lancé. La spec 013 et l'ADR 0021 restent « Proposé ». Les règles ajoutées viennent d'une lecture de GGRS 0.13.0 et de l'essai de la tâche 1 ; les tâches 1b et 1c les essaient avant le code.
 
-**Ce que voit un joueur : choix (P), à confirmer par Hugo** (spec 013, questions 1, 8, 11 et 12)
+Une seconde passe, le même jour, a corrigé le texte après relecture et trié les questions. Les deux PDF de Hugo ont été lus : fiches p. 6 et 7, GDD p. 3, 4, 20 et 26.
 
-| Sujet | Choix (P) | Alternative |
+**Pris en provisoire, à corriger par Hugo** (spec 013, même titre ; détails à régler en jouant). Hugo est absent jusqu'au début de janvier 2027.
+
+| n° | Sujet | Choix (P) | Alternative |
+| --- | --- | --- | --- |
+| 1 | Délai de silence avant qu'un joueur soit remplacé | 3 s. Pendant l'attente, le jeu est figé pour tous après 8 images ; un éliminé muet ne fige rien. Le gel dure parfois 3,5 s (muet plus petit que tous les survivants en jeu), 4 s s'il ne reste aucun survivant en jeu, plus 0,5 s au pire pour la décision. Pas moins de 1,7 s, pour une raison technique | 10 s : pardonne plus de coupures, fige les autres d'autant |
+| 5 | Niveau du bot | Il revient sur la plateforme et donne des coups normaux ; il ne charge pas et ne pare pas | Un bot qui pare et charge : des points donnés à un absent |
+| 6 | Marque et texte du remplacement | Marque « BOT » près du nom ; « J3 est parti, un bot le remplace » | Un autre texte, ou une autre marque |
+| 11 | Texte de l'éliminé qui perd le spectacle | Le même que pour le joueur exclu (tâche 17) | Un texte à part, qui dit que la partie continue sans lui |
+| 12 | Deux éliminés dont le lien mutuel est coupé | Les deux perdent le spectacle | Seul le plus grand emplacement, au prix d'un seuil de plus (abandon à 115) |
+
+**Questions ouvertes pour Hugo, aucune réponse prise** (spec 013, « Change les règles ou le ressenti »)
+
+| n° | Question | Ce qu'elle bloque |
 | --- | --- | --- |
-| Délai de silence avant qu'un joueur soit remplacé | 3 s. Pendant l'attente, le jeu est figé pour tous après 8 images ; un éliminé muet ne fige rien. Pas moins de 1,7 s, pour une raison technique | 10 s : pardonne plus de coupures, fige les autres d'autant |
-| Lien coupé entre un joueur en jeu et un éliminé qui regarde | L'éliminé cède toujours : il perd le spectacle, le joueur en jeu continue, aucun bot | La seule règle des emplacements : le joueur en jeu peut être remplacé par un bot à cause d'un spectateur |
-| Éliminé dont la machine ne répond plus pendant 100 images (1,67 s), ou qu'un joueur en jeu ne peut plus joindre | Il perd le spectacle, avec un message ; les autres ne voient rien (déjà dans la spec, précisé) | Aucune : sans les entrées d'un joueur en jeu, sa partie ne peut plus avancer |
-| Texte de l'éliminé qui perd le spectacle | Le même que pour le joueur exclu (tâche 17) | Un texte à part, qui dit que la partie continue sans lui |
-| Deux éliminés dont le lien mutuel est coupé | Les deux perdent le spectacle | Seul le plus grand emplacement, au prix d'un seuil de plus |
-| Gel en plus quand le joueur muet a le plus petit emplacement | 30 images (0,5 s) de plus que le délai de silence, pour qu'un seul des deux joueurs sorte sur un lien coupé | Aucune attente : sur un lien coupé, les deux joueurs sont remplacés |
+| 2 | « Moins de 2 humains » : joueurs connectés, éliminés compris, ou seulement ceux en jeu | Tâche 11 |
+| 3 | Le dernier humain gagne-t-il s'il était déjà éliminé | Tâche 11 |
+| 4 | Ordre de sortie des autres : mélange départs et éliminations, ou éliminations seules | Tâche 11 |
+| 7 | Retour du joueur : la fiche p. 7 (bot jusqu'à la fin du jeu) ou le GDD p. 3 (pause jusqu'à son retour) ; et au jeu suivant. La spec est écrite sans retour : écart avec le GDD | Aucune tâche de la spec 013 |
+| 8 | Un seul lien coupé : qui sort, entre deux joueurs en jeu, et entre un joueur en jeu et un éliminé | Tâche 9, pour le seul sens d'une comparaison |
+| 10 | Câble débranché : « Connexion perdue », ou vainqueur à la lettre du n° 26 | Tâches 11 et 16 |
+| 13 | Le dernier autre humain est un éliminé qui perd le spectacle sans l'avoir voulu : la manche s'arrête, ou va à son terme contre les bots | Tâche 11 |
+| 14 | Cet éliminé aux manches suivantes : un bot à sa place, ou il reprend sa place | Aucune (jalon 6) |
 
-**Choix techniques (P), pour Tom** (spec 013, questions 9 à 12)
+La question 9 est retirée : la fiche p. 7 (« jusqu'à la fin du jeu ») et le GDD p. 20 (3 manches) y répondent.
+
+**Pour Tom : trois questions** (spec 013, numéros 1, 4 et 10) : le mécanisme réseau en bloc ; la partition en deux moitiés ; l'éliminé qui tient 1,67 s quand un joueur en jeu tient 3 s. Le reste est sous « Pris, réversible » dans la spec, et repris ci-dessous.
+
+**Choix techniques (P), pris et réversibles**
 
 | Sujet | Choix (P) | Alternative |
 | --- | --- | --- |
 | Statut de l'éliminé abandonné | Il entre dans `G` comme un joueur muet ; personne n'attend plus son rapport ; il reçoit `Excluded` | Abandon local : deux listes de survivants, éliminé à moitié servi |
 | Éliminé servi par une partie des machines (A) | Garde de file : sa machine finit avec une erreur nommée si un message porterait l'écart au-delà de 112 images (panique de GGRS à 127) | Laisser le pont attraper la panique : erreur sans nom |
-| Lien coupé avec un éliminé (B) | Celui qui doit céder attend avant d'accuser : 30 images entre joueurs de même état, 60 pour un éliminé face à un joueur en jeu | Tous accusent au même moment : accusations croisées, les deux sortent |
+| Lien coupé avec un éliminé (B) | Celui qui doit céder attend avant d'accuser : 30 images entre joueurs en jeu, 60 pour un éliminé face à un joueur en jeu. Deux éliminés s'abandonnent l'un l'autre à 100, avant cet arbitrage | Tous accusent au même moment : accusations croisées, les deux sortent |
 | Départ juste après l'élimination (C) | Un rapport ne porte que des entrées réellement reçues, gardées à part de ce que GGRS a reçu | Rapports tirés de GGRS, comme dans l'essai : arrêt à tort |
 | Rafale de pertes à sens unique (D) | Accusé répété toutes les 8 images sans accusé parti | Abandon dès 16 images sans accusé : spectacle coupé à la moindre gigue |
-| Retard d'un éliminé, pour le rattrapage | Plus petite dernière image reçue d'une vraie machine, moins l'image courante | Aucune : l'essai le lisait sur une autre machine |
-| Découpage | Tâches 1b, 1c (essai seulement) et 10b ajoutées ; 4 et 5 dépendent de 3b ; 9 dépend de 10 | Tout coder dans la tâche 10 : plus d'une demi-journée |
+| Retard d'un éliminé, pour le rattrapage | Plus petite dernière image reçue d'une vraie machine en jeu, moins l'image courante. S'il n'en reste aucune : la plus grande image vue chez un autre survivant | Aucun rattrapage dans le second cas : les éliminés ne finissent pas au même moment |
+| Abandon et fin de manche | Départ établi : un joueur ne sort du compte des humains qu'à son `Leave`, ou après un silence complet de 3 s. L'abandon à 100 ne finit donc aucune manche | Accusés fabriqués sans `G` jusqu'au délai de silence : un état de plus, rapport attendu 1,3 s de plus |
+| Avant la tâche 11 (qui attend Hugo) | Moins de 2 humains : arrêt nommé, sans vainqueur ni classement | Rien : la session continue seule |
+| Coupure à sens unique | Celui qu'on n'entend plus sort, même au plus petit emplacement | Un second détecteur, pour que le plus grand emplacement cède toujours |
+| Lien coupé avant toute confirmation de l'élimination | Accepté : le joueur en jeu peut devenir un bot, l'éliminé reste | Un tiers refuse l'accusation : `G` ne grandit plus par simple union |
+| Garde de file sans abandon | Deux pauses de 70 pas rapprochées dépassent 112 : même fin nommée | Aucune : sans la garde, GGRS panique |
+| Filtre de `QualityReply` | Reste dans la tâche 8 | Une petite tâche à part avant 3b |
+| Découpage | Tâches 1b, 1c (essai seulement), 7b et 10b ajoutées ; 4 et 5 dépendent de 3b ; 9 et 10 dépendent de 7b ; 9 dépend de 10 | Tout coder dans les tâches 7 et 10 : plus d'une demi-journée |
 
 **Relu dans le code, sans rien lancer**
 
 - GGRS 0.13.0 : 128 entrées sans accusé avant déconnexion (`PENDING_OUTPUT_SIZE`), 128 entrées en file avant un `assert!` (`INPUT_QUEUE_LENGTH`), 16 images de référence au décodage (`2 * max_prediction`).
-- `QualityReply` avec un `pong` nul ou vieux de plus de 19,9 heures : d'après le code, `ping * fps` déborde un `i32` chez celui qui la reçoit, et le dépôt compile avec `overflow-checks = true`. Jamais exécuté. Reste dans la tâche 8 ; la sortir de là est la question 9 pour Tom.
+- `QualityReply` avec un `pong` nul ou vieux de plus de 19,9 heures : d'après le code, `ping * fps` déborde un `i32` chez celui qui la reçoit, et le dépôt compile avec `overflow-checks = true`. Jamais exécuté. Reste dans la tâche 8 (« Pris, réversible », n° 9).
+- GGRS 0.13.0, `p2p_session.rs` : `set_last_confirmed_frame` passe avant `advance_frame`. L'image `c` relue après l'appel peut donc valoir 1 de plus que celle dont GGRS s'est servi.
+- Essai de la tâche 1 : les deux pauses de 70 pas sont à 70 passages d'écart (`a_late_spectator_catches_up`). Rapprochées à 10, le retard passerait 127 : à essayer en tâche 1b.
 - CI : l'essai `injection_experiment.rs` tourne en debug et en release, sous Windows et Linux ; aucun cas n'est `#[ignore]` ; en debug, à 8 joueurs, un cas sur trois des séries longues.
 
 **Textes dépassés corrigés** : « Rien n'est codé » (la tâche 1 est fusionnée, PR 140 dans la PR 143) et « la CI n'a pas encore tourné » (verte sur la PR 143 et sur `main`).
