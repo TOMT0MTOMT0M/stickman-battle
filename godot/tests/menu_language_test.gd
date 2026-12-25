@@ -1,7 +1,8 @@
 extends SceneTree
 ## Menu languages and the flag (spec 008, task 17, criterion 39; Hugo, answers 60 and 66, series 2,
 ## 36 and 40): the three catalogues, the change at once (screens already in the stack included), the
-## saved choice, the detected language, the flag with keyboard, gamepad and mouse, and no text cut
+## saved choice, the detected language and the order at launch (choice, noted Steam language, system
+## language), the flag with keyboard, gamepad and mouse, and no text cut
 ## or out of the window in the three languages at 1920 x 1080 and 1280 x 800.
 ## The real `user://settings.cfg` is never read for a check nor written (`use_test_path`).
 ## Run: godot --headless --path godot --script res://tests/menu_language_test.gd
@@ -14,6 +15,10 @@ const MenuOptionRow := preload("res://menus/menu_option_row.gd")
 const MenuTheme := preload("res://menus/menu_theme.gd")
 const InputSource := preload("res://menus/input_source.gd")
 const Touches := preload("res://touches.gd")
+const GameSounds := preload("res://game_sounds.gd")
+const Reglages := preload("res://reglages.gd")
+const FAKE_GAME_SIM := "extends RefCounted\nfunc write_report_on_exit(): return {\"message\": \"\"}\n"
+const FAKE_GAME := "extends Node\nvar keys_enabled := true\n"
 const TEST_PATH := "user://settings_language_test.cfg"
 const ENTRIES := ["Online", "Solo", "Profile", "Pass", "Options"]
 const SIZES := [Vector2i(1920, 1080), Vector2i(1280, 800)]
@@ -44,6 +49,7 @@ func _init() -> void:
 	_catalogues()
 	_detected_language()
 	_saved_choice()
+	await _launch_order()
 	await _changes_at_once()
 	await _flag_navigation()
 	await _flag_changes_the_language()
@@ -53,7 +59,7 @@ func _init() -> void:
 	_check(FileAccess.file_exists(settings.DEFAULT_PATH) == real_exists
 			and (not real_exists or FileAccess.get_modified_time(settings.DEFAULT_PATH) == real_time),
 			"the real settings file was not touched")
-	_check(sections_done == 7, "every part of the test ran to its end (%d of 7)" % sections_done)
+	_check(sections_done == 8, "every part of the test ran to its end (%d of 8)" % sections_done)
 	if failures == 0:
 		print("menu language ok")
 	quit(1 if failures > 0 else 0)
@@ -181,6 +187,235 @@ func _language_and_other_values() -> void:
 			and settings.binding_of(Touches.KEYBOARD, &"jump") == other,
 			"an unknown language loses no other value (%s, %s, %s)" % [settings.language(),
 			settings.get_value(&"volume_music"), settings.binding_of(Touches.KEYBOARD, &"jump")])
+
+
+# --- the language at launch ---
+
+## A launch: the file holds `choice` and `noted` ("" = no line), the system speaks `system`.
+func _launch(choice: String, noted: String, system: String) -> void:
+	var text := "[game]\n"
+	if not choice.is_empty():
+		text += "language=\"%s\"\n" % choice
+	if not noted.is_empty():
+		text += "steam_language=\"%s\"\n" % noted
+	_write(text)
+	settings.system_locale = func() -> String: return system
+	settings.load_file()
+
+
+func _expect(wanted: String, what: String) -> void:
+	_check(settings.language() == wanted and TranslationServer.get_locale() == wanted
+			and GameSounds.language() == wanted, "%s: %s expected, got %s (locale %s)" % [what, wanted,
+			settings.language(), TranslationServer.get_locale()])
+
+
+func _launch_order() -> void:
+	var real_system: Callable = settings.system_locale
+	var real_steam: Callable = settings.steam_language
+	_check(real_system.call() == "", "headless: the system language of the PC is not read")
+	_check(real_steam.call() == SimDisplay.steam_language() and real_steam.call() == "",
+			"Steam was never opened: no Steam language")
+	var source := FileAccess.get_file_as_string("res://reglages.gd")
+	_check("func() -> String: return SimDisplay.steam_language()" in source, "the Steam language comes from the bridge")
+	_check(Reglages.system_language_for("headless") == "", "headless: no system language")
+	_check(Reglages.system_language_for("Windows") == OS.get_locale() and not OS.get_locale().is_empty(),
+			"with a window: the language of the system")
+	for case in [[["--path", "godot", "res://tools/capture_menus.tscn"], true], [["res://tools/measure.tscn"], true],
+			[["tools/capture_run.tscn"], true], [[], false], [["--script", "res://tests/menu_language_test.gd"], false],
+			[["--windowed"], false]]:
+		_check(Reglages.runs_a_tool(PackedStringArray(case[0])) == case[1], "%s is a tool: %s" % case)
+	settings.use_test_path(TEST_PATH)
+	DirAccess.remove_absolute(TEST_PATH)
+
+	# [choice of the player, noted Steam language, system language, wanted]
+	for case in [
+			["", "", "fr_FR", "fr"], ["", "", "fr-CA", "fr"], ["", "", "es_419", "es"],
+			["", "", "en_US", "en"], ["", "", "de_DE", "en"], ["", "", "", "fr"],
+			["", "es", "fr_FR", "es"], ["", "fr", "de_DE", "fr"], ["", "en", "es_ES", "en"],
+			["es", "", "de_DE", "es"], ["fr", "en", "es_ES", "fr"], ["en", "es", "fr_FR", "en"],
+			["de", "es", "fr_FR", "es"], ["de", "", "es_ES", "es"], ["", "de", "es_ES", "es"],
+			["", "de", "it_IT", "en"]]:
+		_launch(case[0], case[1], case[2])
+		_expect(case[3], "choice \"%s\", Steam \"%s\", system \"%s\"" % [case[0], case[1], case[2]])
+	# No file at all: the system.
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.system_locale = func() -> String: return "es_ES"
+	settings.load_file()
+	_expect("es", "no file")
+	_check(not FileAccess.file_exists(TEST_PATH), "a detected language writes nothing")
+	_write("[game]\nsteam_language=3\n")
+	settings.load_file()
+	_expect("es", "a noted language of the wrong type is ignored")
+
+	# Unknown or missing values are not noted.
+	DirAccess.remove_absolute(TEST_PATH)
+	for bad in ["", "de", 3, null]:
+		settings.steam_language = func(): return bad
+		settings.remember_steam_language()
+		_check(not FileAccess.file_exists(TEST_PATH), "Steam says %s: nothing written" % [bad])
+
+	# Noted during a session: nothing changes until the next launch, nothing else is lost.
+	var jump: String = settings.binding_of(Touches.KEYBOARD, &"jump")
+	var other := "key:%d" % KEY_F
+	_check(other != jump and settings.set_binding(Touches.KEYBOARD, &"jump", other)["ok"], "premise: jump takes another key")
+	settings.set_value(&"volume_music", 40)
+	var heard: Array = []
+	var on_changed := func(key): heard.append(key)
+	settings.changed.connect(on_changed)
+	settings.steam_language = func() -> String: return "en"
+	settings.remember_steam_language()
+	_check("steam_language=\"en\"" in FileAccess.get_file_as_string(TEST_PATH), "the Steam language is noted")
+	_check(not "\nlanguage=" in FileAccess.get_file_as_string(TEST_PATH), "apart from the choice of the player")
+	_expect("es", "noted during the session")
+	_check(heard.is_empty(), "noting says nothing (%s)" % [heard])
+	settings.changed.disconnect(on_changed)
+	settings.reset_all()
+	settings.reset_controls()
+	_expect("es", "after RESET")
+	_check("steam_language=\"en\"" in FileAccess.get_file_as_string(TEST_PATH), "RESET keeps the noted language")
+	settings.set_value(&"volume_music", 40)
+	settings.set_binding(Touches.KEYBOARD, &"jump", other)
+
+	# The same value writes nothing.
+	var marked := FileAccess.get_file_as_string(TEST_PATH) + "; untouched\n"
+	_write(marked)
+	settings.remember_steam_language()
+	_check(FileAccess.get_file_as_string(TEST_PATH) == marked, "the same value writes nothing")
+
+	# The next launch.
+	settings.load_file()
+	_expect("en", "the next launch")
+	_check(settings.get_value(&"volume_music") == 40 and settings.binding_of(Touches.KEYBOARD, &"jump") == other,
+			"noting the Steam language loses no other setting")
+
+	# The choice of the player is never overwritten.
+	settings.set_language("fr")
+	settings.steam_language = func() -> String: return "es"
+	settings.remember_steam_language()
+	_expect("fr", "Steam says Spanish after a choice")
+	settings.load_file()
+	_expect("fr", "the next launch after a choice")
+	var saved := FileAccess.get_file_as_string(TEST_PATH)
+	_check("\nlanguage=\"fr\"" in saved and "steam_language=\"es\"" in saved, "both are kept")
+
+	# Back from a game, the menu notes it.
+	var menu := await _open([])
+	var fake := GDScript.new()
+	fake.source_code = FAKE_GAME_SIM
+	fake.reload()
+	var fake_game := GDScript.new()
+	fake_game.source_code = FAKE_GAME
+	fake_game.reload()
+	menu.game = fake_game.new()
+	menu._game_host.add_child(menu.game)
+	menu.sim = fake.new()
+	settings.steam_language = func() -> String: return "en"
+	menu.leave_game()
+	_check("steam_language=\"en\"" in FileAccess.get_file_as_string(TEST_PATH), "leaving a game notes it")
+	await _close(menu)
+
+	# When the game closes, the node leaves the tree.
+	var closing: Node = Reglages.new()
+	root.add_child(closing)
+	closing.use_test_path(TEST_PATH)
+	closing.load_file()
+	closing.steam_language = func() -> String: return "es"
+	root.remove_child(closing)
+	closing.free()
+	_check("steam_language=\"es\"" in FileAccess.get_file_as_string(TEST_PATH), "closing notes it")
+
+	_written_by_another_window()
+	_unreadable_file_kept()
+	_failed_write_tried_again()
+	_file_created_by_the_note()
+
+	# Tools and tests stay in French on any PC: the captures without --lang too.
+	settings.system_locale = func() -> String: return "es_ES"
+	settings.use_test_path(TEST_PATH)
+	_expect("fr", "a test file")
+	MenuText.set_language("")
+	_check(MenuText.language() == "fr", "a capture without --lang is in French")
+
+	settings.system_locale = real_system
+	settings.steam_language = real_steam
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.reset_values()
+	sections_done += 1
+
+
+## A second window of the game changes the file after this one has read it.
+func _written_by_another_window() -> void:
+	DirAccess.remove_absolute(TEST_PATH)
+	_launch("en", "", "fr_FR")
+	var other: Node = Reglages.new()
+	other.use_test_path(TEST_PATH)
+	other.load_file()
+	var key := "key:%d" % KEY_F
+	_check(other.set_binding(Touches.KEYBOARD, &"jump", key)["ok"], "premise: jump takes another key")
+	other.set_value(&"volume_music", 30)
+	other.set_language("es")
+	other.free()
+	settings.steam_language = func() -> String: return "fr"
+	settings.remember_steam_language()
+	settings.load_file()
+	_check(settings.language() == "es" and settings.get_value(&"volume_music") == 30
+			and settings.binding_of(Touches.KEYBOARD, &"jump") == key,
+			"the changes of the other window are kept (%s, %s, %s)" % [settings.language(),
+			settings.get_value(&"volume_music"), settings.binding_of(Touches.KEYBOARD, &"jump")])
+	_check("steam_language=\"fr\"" in FileAccess.get_file_as_string(TEST_PATH), "and the Steam language is noted")
+
+
+## A file that exists but cannot be read in full stays byte for byte.
+func _unreadable_file_kept() -> void:
+	var zero := "[sound]\nmaster=40\n".to_ascii_buffer()
+	zero.append(0)
+	var utf16 := PackedByteArray([0xFF, 0xFE])
+	utf16.append_array("[sound]\nmaster=40\n".to_utf16_buffer())
+	for bytes: PackedByteArray in [zero, utf16, "[sound\nmaster=40\n".to_ascii_buffer(),
+			"[sound]\nmaster=40\nmusic=\"3\n".to_ascii_buffer()]:
+		var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+		file.store_buffer(bytes)
+		file.close()
+		settings.load_file()
+		settings.steam_language = func() -> String: return "en"
+		settings.remember_steam_language()
+		_check(FileAccess.get_file_as_bytes(TEST_PATH) == bytes, "left as it is: %s" % bytes.hex_encode())
+
+
+func _failed_write_tried_again() -> void:
+	var folder := "user://language_test_missing"
+	var inside := folder + "/settings.cfg"
+	DirAccess.remove_absolute(inside)
+	DirAccess.remove_absolute(folder)
+	settings.use_test_path(inside)
+	settings.steam_language = func() -> String: return "es"
+	settings.remember_steam_language()
+	_check(not FileAccess.file_exists(inside), "premise: the write fails")
+	DirAccess.make_dir_absolute(folder)
+	settings.remember_steam_language()
+	_check("steam_language=\"es\"" in FileAccess.get_file_as_string(inside), "tried again at the next call")
+	DirAccess.remove_absolute(inside)
+	DirAccess.remove_absolute(folder)
+	settings.use_test_path(TEST_PATH)
+
+
+## Without a file, the note creates one with this key alone: the next launch, which now has a file,
+## gets the same window, vsync and frame limit as without one.
+func _file_created_by_the_note() -> void:
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.use_test_path(TEST_PATH)
+	settings.steam_language = func() -> String: return "en"
+	settings.remember_steam_language()
+	_check(FileAccess.get_file_as_string(TEST_PATH).strip_edges() == "[game]\n\nsteam_language=\"en\"", "that key alone")
+	settings.load_file()
+	for key in settings.FIELDS:
+		_check(settings.get_value(key) == settings.FIELDS[key][2], "%s keeps its default" % key)
+	_check(settings.get_value(&"fullscreen") == (int(ProjectSettings.get_setting("display/window/size/mode", 0)) >= Window.MODE_FULLSCREEN),
+			"the default window is the window of the project")
+	_check(settings.get_value(&"vsync") == (int(ProjectSettings.get_setting("display/window/vsync/vsync_mode", 1)) != 0),
+			"the default vsync is that of the project")
+	_check(settings.get_value(&"fps_limit") == int(ProjectSettings.get_setting("application/run/max_fps", 0)),
+			"the default frame limit is that of the project")
 
 
 # --- the change at once ---
