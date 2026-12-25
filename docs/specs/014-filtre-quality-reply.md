@@ -2,13 +2,13 @@
 
 ## But
 
-Aujourd'hui, un joueur de la partie peut arrêter le jeu d'un autre avec **un seul paquet** : la réponse au ping de GGRS (`QualityReply`), avec une heure fausse. Il peut aussi le figer avec un seul rapport d'avance faux (`QualityReport`). Après cette tâche, `sb_net` jette ces paquets et la partie continue.
+Aujourd'hui, un joueur de la partie peut arrêter le jeu d'un autre avec **un seul paquet** : la réponse au ping de GGRS (`QualityReply`), avec une heure fausse. Il peut aussi le figer avec un seul rapport d'avance faux (`QualityReport`). Après cette tâche, `sb_net` corrige ou jette ces paquets, et la partie continue.
 
 **Ce que risque le joueur.** La partie en ligne s'arrête net pour lui. Le programme ne se ferme pas : le pont attrape la panique (`online_loop.rs`) et supprime la session, mais plus rien ne repart (« relancez le jeu », `host.rs`). Les autres le voient muet, puis déconnecté au bout de 60 s, et la partie finit pour tout le groupe. Figé par une fausse avance, il passe aussi pour celui qui a quitté.
 
 **Qui peut le faire.** Il faut un programme modifié : un joueur normal n'envoie jamais ces paquets. Par Steam, seul un joueur de la partie le peut, car les autres expéditeurs sont jetés (`transport::wire`). En UDP, réservé à la boucle locale, un programme du même PC le pourrait en imitant l'adresse.
 
-**Origine.** La spec 013 range ce filtre dans sa tâche 8 et note l'alternative « une petite tâche à part avant 3b » (« Pris, réversible », n° 9). C'est cette alternative qui est retenue, car la panique existe déjà en duel.
+**Origine.** Le filtre de `QualityReply` vient de la tâche 8 de la spec 013. Le producteur l'en a sorti le 25 décembre 2026 (spec 013 mise à jour, PR 154, « Pris, réversible », n° 9), car la panique existe déjà en duel.
 
 ## La panique, montrée
 
@@ -22,7 +22,7 @@ Essai jetable du 25 décembre 2026, hors du dépôt : vraies `Session` de `sb_ne
 | Un `pong = 0` en jeu, duel | **panique**, `protocol.rs:303`, « attempt to multiply with overflow » ; l'autre voit une interruption | **même panique** |
 | `pong` vieux de 19,9 h (la borne calculée), duel | **panique** | **même panique** |
 | Un `pong` 500 ms sous cette borne, duel | pas de panique ; la partie avance, ping affiché de 71 582 307 ms | pas de panique, mais **la partie se fige presque** : environ 130 pas joués au lieu de 411 |
-| Un `pong` vieux de 10 s, duel | la partie avance, ping affiché faux | 3 à 4 pas sautés, ping affiché faux |
+| Un seul `pong` vieux de 10 s, duel | la partie avance, ping affiché faux | 3 à 4 pas sautés, ping affiché faux |
 | Des `pong` vieux de 10 s pendant 5 s, duel | la partie se fige presque (255 et 246 pas au lieu d'environ 530) | pareil (249 et 240 pas) |
 | Un `pong` de 10 min dans le futur, duel | la partie avance | la partie avance |
 | `pong = 0` pendant la poignée de main, duel | **panique au pas 1** | **même panique** |
@@ -34,56 +34,65 @@ L'écart entre debug et release sous la borne vient sans doute du moment où par
 
 GGRS a corrigé la multiplication sur sa branche principale ([PR 126](https://github.com/gschup/ggrs/pull/126), 30 novembre 2026), dans aucune version publiée à ce jour. Notre version est figée, et l'avance n'y est toujours pas bornée : le filtre reste utile.
 
-**Second défaut, sans tricheur, vu par lecture et jamais exécuté.** `network_stats` (l. 308 à 314) soustrait l'heure de création de la session à l'heure courante, dans un entier sans signe. Si l'horloge du PC **recule** avant cette heure (réglage à la main, remise à l'heure), la soustraction déborde et GGRS panique. `Session` appelle cette fonction à chaque image pour le ping. Le cas est rare, surtout possible en début de partie.
+**Somme de contrôle fausse, vue par lecture et pas encore exécutée.** `on_checksum_report` (l. 803 à 806) calcule « image annoncée moins 310 » dès que 32 sommes d'un pair sont en attente. 32 rapports d'images lointaines, puis un rapport de l'image `i32::MIN`, font déborder la soustraction : même arrêt que `pong = 0`. L'essai ne l'a pas montré, car il renvoyait toujours la même image. La tâche 1 le montre d'abord.
+
+**Horloge qui recule, sans tricheur, vue par lecture et jamais exécutée.** `network_stats` (l. 308 à 314) soustrait l'heure de création de la session à l'heure courante, dans un entier sans signe. Si l'horloge du PC **recule** avant cette heure (réglage à la main, remise à l'heure), la soustraction déborde et GGRS panique. `Session` appelle cette fonction à trois endroits : `ping_ms`, `peers` et `sample_pings`, ce dernier à chaque image. Le cas est rare, surtout possible en début de partie.
 
 ## La règle
 
-1. **Réponse au ping.** Entre le transport et GGRS, dans l'enveloppe du socket que `Session` pose déjà pour ses compteurs (`counters::Counted`), une `QualityReply` ne passe que si `maintenant − 2 s ≤ pong ≤ maintenant`. « Maintenant » est l'horloge que lit GGRS (`SystemTime`), lue à la réception. Sinon, elle est jetée et comptée. GGRS garde alors son dernier ping.
-2. **Rapport d'avance.** Au même endroit, un `QualityReport` ne passe que si son avance est entre −60 et 60 images. Sinon, il est jeté et compté : GGRS n'y répond pas et garde la dernière avance.
-3. **Horloge qui recule.** `Session` ne demande pas `network_stats` à GGRS tant que l'horloge est avant l'heure de création de la session. Le ping est alors absent, comme pendant la première seconde.
+Les trois premières règles s'appliquent entre le transport et GGRS, dans l'enveloppe du socket que `Session` pose déjà pour ses compteurs (`counters::Counted`), aux messages des pairs de la session. Elles couvrent ainsi les trois transports (mémoire, UDP, Steam). Dans `transport/wire.rs`, elles ne couvriraient pas le maillage en mémoire, donc pas les tests de session.
 
-Placé dans l'enveloppe, le filtre couvre les trois transports (mémoire, UDP, Steam). Dans `transport/wire.rs`, il ne couvrirait pas le maillage en mémoire, donc pas les tests de session.
+1. **Réponse au ping** (`QualityReply`). Le `pong` est **ramené** entre `maintenant − 2 s` et `maintenant`. « Maintenant » est l'horloge que lit GGRS (`SystemTime`), lue à la réception.
+2. **Rapport d'avance** (`QualityReport`). L'avance est **ramenée** entre −20 et 20 images. Le reste du message ne change pas : GGRS y répond, et l'autre garde sa mesure de ping.
+3. **Somme de contrôle** (`ChecksumReport`). Une image négative n'existe pas : le message est **jeté**.
+4. **Horloge qui recule.** Les trois appels à `network_stats` passent par une seule garde de `Session` : tant que l'horloge est avant l'heure de création de la session, GGRS n'est pas interrogé et le ping est absent, comme pendant la première seconde. Cette heure est lue **après** `start_p2p_session`, sinon elle pourrait précéder celle de GGRS.
 
-**Pourquoi 60 images.** L'avance honnête reste proche de la fenêtre (8), du délai (2) et de la moitié de l'aller-retour ; 60 images laissent la place à un aller-retour de près de 2 s (H). La tâche 1 relève la plus grande avance vue dans les tests de session avec délais et pertes, et la donne dans la PR.
+**Ramener plutôt que jeter.** Un joueur honnête n'est jamais privé d'un message. Avec un aller-retour de plus de 2 s, son ping s'affiche à 2 s et l'alerte de ping élevé vient quand même ; jeté, il resterait à 0.
 
-**Pourquoi 2 s.** Tout seuil sous 19,9 h évite la panique, mais GGRS se sert aussi de l'aller-retour pour estimer l'avance des joueurs : un ping faux fait attendre l'un d'eux. À 2 s, l'erreur ne dépasse pas 60 images. Jeter une vraie réponse ne coûte qu'une mesure de ping, et une partie dont l'aller-retour dure 2 s est déjà bloquée (fenêtre de 8 images, délai d'entrée de 2).
+**Pourquoi 2 s.** Une partie dont l'aller-retour dure 2 s est déjà bloquée (fenêtre de 8 images, délai d'entrée de 2). L'erreur sur l'avance ne dépasse pas 60 images, jusqu'à la mesure suivante (200 ms).
+
+**Pourquoi 20 images.** L'avance honnête vaut environ la moitié de l'aller-retour en images, plus ou moins 10. À 300 ms, elle atteint 19. GGRS fait sauter à la machine en avance la moitié de l'écart, au plus une fois toutes les 60 images. Une avance fausse, répétée sans arrêt, coûte donc au pire environ 10 pas sur 60 (calculé, non mesuré). À 60 images, ce serait une trentaine, et la victime paraîtrait responsable du ralentissement.
 
 ## Hors périmètre
 
-- **Le décodage des entrées de GGRS** (`bitfield-rle`), qui peut aussi faire tomber le jeu de l'autre (ADR 0012, risque noté). C'est un autre message et un autre correctif, à faire avant toute sortie publique.
+- **Le décodage des entrées de GGRS** (`bitfield-rle`), qui peut aussi faire tomber le jeu de l'autre (ADR 0012, risque noté). Dans la même fonction, le numéro de la première image n'est pas borné non plus (`protocol.rs:732`). C'est un autre message et un autre correctif, à faire avant toute sortie publique ; la tâche 3a de la spec 013 en écrit le décodeur borné.
 - **Un joueur qui fait attendre** en retardant ou en n'envoyant plus ses entrées : les autres savent qui les bloque ; à revoir avec le classement.
-- **Une `ChecksumReport` fausse** : l'essai n'a rien montré de concluant.
+- **Une somme de contrôle fausse pour une vraie image** : elle fait annoncer une désynchronisation et arrête la partie pour tous. Rien ne la distingue ici d'une vraie.
 - Exclure ou signaler le tricheur, changer la version de GGRS ou la copier, changer `sb_sim`, un replay ou l'affichage.
 
 ## Critères de réussite
 
+Dans les tests de session, l'injecteur reprend le `magic` relevé dans un vrai message du tricheur, sinon GGRS ignore le faux paquet et le test ne prouve rien. Les tours suivent une cadence réelle d'environ 60 par seconde, car GGRS cadence ses rapports sur l'horloge (200 ms), et chaque test vérifie qu'un ping non nul a été mesuré. Le harnais obéit à `Session::skip_frames`, comme `online_loop.rs`.
+
 1. Une `Session` qui reçoit `pong = 0` d'un pair en jeu ne panique pas et continue au moins 600 pas ; les deux machines ont les mêmes sommes. Le même test, sans le filtre, échoue sur la panique de `protocol.rs:303` ; la PR en donne la sortie.
 2. Le critère 1 tient à 3 joueurs, et quand le paquet arrive pendant la poignée de main.
-3. À la limite : `pong` égal à maintenant, ou vieux de 2 s exactement, passe ; vieux de 2 s et 1 ms, ou 1 ms dans le futur, est jeté ; 0 et la plus grande valeur d'un `u128` sont jetés, sans débordement. Une avance de −60 ou 60 passe ; −61, 61 et les deux extrêmes d'un `i16` sont jetés.
-3 bis. Une `Session` qui reçoit une avance de 32 767 ne saute aucun pas de plus que le témoin, à 2 et 3 joueurs. Le même test échoue sans le filtre.
-4. Aucun autre type de message n'est jeté ni modifié.
-5. Sans paquet faux, aucun message n'est jeté sur une partie de 600 pas, avec et sans délais et pertes, et le ping est mesuré comme avant.
-6. Les messages jetés sont comptés par emplacement dans `SessionCounters` et dans son relevé en texte. Ils restent comptés comme messages reçus.
-7. Une horloge avant l'heure de création donne un ping absent, sans appel à `network_stats` ; une fois l'heure repassée, le ping revient.
-8. Les tests de session du duel et du groupe passent sans changer ce qu'ils vérifient. `Cargo.lock` et `SIM_VERSION` ne changent pas.
+3. Une `Session` qui reçoit une seule avance de 32 767 saute au plus 10 pas, à 2 et 3 joueurs. Le même test échoue sans le filtre.
+4. Une `Session` qui reçoit 32 sommes d'images lointaines puis une somme de l'image `i32::MIN` ne panique pas et continue. Le même test échoue sans le filtre, ou bien la PR dit que la panique lue n'existe pas.
+5. Aux bornes : un `pong` égal à maintenant ou vieux de 2 s exactement ne change pas ; 1 ms de plus d'un côté ou de l'autre est ramené à la borne ; 0 et la plus grande valeur d'un `u128` aussi, sans débordement. Une avance de −20 ou 20 ne change pas ; −21, 21 et les deux extrêmes d'un `i16` sont ramenés. Une somme de l'image 0 passe ; −1 et `i32::MIN` sont jetés.
+6. Tout autre message, et tout message dans les bornes, arrive à GGRS **octet pour octet** identique.
+7. Sans paquet faux, sur 600 pas, rien n'est ramené ni jeté, sans délai puis avec 150 ms d'aller-retour et 5 % de pertes. La PR donne la plus grande avance vue.
+8. `SessionCounters` compte par emplacement les messages ramenés (`corrected`) et jetés (`dropped`), et son relevé en texte les écrit. Ils restent comptés comme reçus. Le test du relevé change de nombre de lignes pour cette raison.
+9. Une horloge avant l'heure de création donne un ping absent ; une fois l'heure repassée, le ping revient. La décision est une fonction pure, testée ; que les trois appels passent par elle se vérifie à la relecture.
+10. Les tests de session du duel et du groupe passent sans changer ce qu'ils vérifient. `Cargo.lock` et `SIM_VERSION` ne changent pas.
 
 ## Cas limites
 
 | Cas | Comportement attendu |
 | --- | --- |
-| Réponse lente mais honnête (plus de 2 s) | Jetée ; la suivante mesure le ping |
-| L'horloge du PC avance d'un coup entre la question et la réponse | Réponse jetée ; sans le filtre, un saut de plus de 19,9 h ferait paniquer sans tricheur |
-| L'horloge recule de quelques millisecondes | Une réponse est jetée au plus tant que l'heure n'est pas rattrapée ; le ping garde sa valeur |
+| Lien honnête à plus de 2 s d'aller-retour | Ping affiché : 2 s |
+| Lien honnête à plus de 300 ms environ | L'avance peut être ramenée à 20 : la synchronisation des vitesses est un peu moins juste, la partie continue |
+| L'horloge du PC avance d'un coup entre la question et la réponse | Ping de 2 s jusqu'à la mesure suivante ; sans le filtre, un saut de plus de 19,9 h ferait paniquer sans tricheur |
+| L'horloge recule de quelques millisecondes | Une réponse partie avant le recul est ramenée à maintenant : ping de 0 jusqu'à la mesure suivante |
 | Horloge avant 1970 | GGRS panique de lui-même (`expect`) : non couvert |
-| Rafale de faux paquets | Tous jetés et comptés ; `MAX_PACKETS_PER_RECEIVE` borne déjà le travail par image |
-| Réponse fausse mais de moins de 2 s | Passe : le ping affiché est faux, la partie peut ralentir un peu. Pas pire que ce qu'un joueur obtient en retardant ses entrées |
-| Expéditeur hors de la partie | Jeté plus bas (`wire.rs`), ou ignoré par GGRS en mémoire ; rien ne change |
+| Rafale de faux paquets | Tous ramenés ou jetés, et comptés ; `MAX_PACKETS_PER_RECEIVE` borne déjà le travail par image |
+| Mesures fausses mais dans les bornes, répétées | La partie peut ralentir, au pire d'environ 10 pas sur 60. À revoir avec le classement |
+| Expéditeur hors de la partie | Jeté plus bas (`wire.rs` par Steam, `udp.rs` en UDP) ou ignoré par GGRS en mémoire ; ni ramené ni compté ici |
 
 ## Tests attendus
 
-- **Unitaires**, à côté du filtre : critères 3 et 4, l'heure étant un argument. Les octets viennent de la forme `bincode` des messages, comme dans `counters.rs`. Un test vérifie les numéros des types `QualityReport` et `QualityReply` contre des messages produits par GGRS.
-- **Session, sur le maillage en mémoire** : critères 1, 2, 3 bis, 5 et 6, en debug et en release (la CI lance les deux).
-- **Horloge** : critère 7 sur une fonction pure qui reçoit les deux heures. Le recul de l'horloge du PC n'est pas essayé en vrai.
+- **Unitaires**, à côté du filtre : critères 5 et 6, l'heure étant un argument. Les octets viennent de la forme `bincode` des messages, comme dans `counters.rs`. Un test vérifie les numéros des types `QualityReport` (4), `QualityReply` (5) et `ChecksumReport` (6) contre des messages produits par GGRS.
+- **Session, sur le maillage en mémoire** : critères 1 à 4, 7 et 8, en debug et en release (la CI lance les deux). Rester court : quelques cas de 10 s, pas une série.
+- **Horloge** : critère 9. Le recul de l'horloge du PC n'est pas essayé en vrai.
 - **Déterminisme et replays** : rien de nouveau ; `cargo test -p sb_net -p sb_replay` reste vert.
 - **Non couvert** : un vrai paquet faux par Steam. Le filtre est au-dessus du transport, le même code sert partout.
 
@@ -91,19 +100,20 @@ Placé dans l'enveloppe, le filtre couvre les trois transports (mémoire, UDP, S
 
 | # | Tâche | Agent | Dépend de | Taille | Vérification |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Filtre des réponses et des avances, compteur, tests | `net-dev` | cette spec fusionnée | 1/2 j | critères 1 à 6 et 8 ; les tests 1 et 3 bis échouent d'abord sans le filtre ; relecture à trois |
-| 2 | Horloge qui recule | `net-dev` | 1 (même fichier `session.rs`) | 1/4 j | critères 7 et 8 ; relecture à trois |
+| 1 | Les trois règles de l'enveloppe, compteurs, tests | `net-dev` | cette spec fusionnée | 1/2 j | critères 1 à 8 et 10 ; les tests 1, 3 et 4 échouent d'abord sans le filtre ; relecture à trois |
+| 2 | Horloge qui recule | `net-dev` | 1 (même crate, mêmes tests) | 1/4 j | critères 9 et 10 ; relecture à trois |
 
-La tâche 1 passe avant la tâche 3b de la spec 013, dont l'enveloppe se pose au même endroit. La tâche 8 de la 013 n'a plus ce filtre à faire ; elle garde le décodeur borné.
+La tâche 1 passe avant la tâche 3b de la spec 013, dont l'enveloppe se pose au même endroit. La tâche 8 de la 013 n'a plus ce filtre à faire.
 
 ## Pris, réversible
 
 | # | Point | Pris | Alternative |
 | --- | --- | --- | --- |
-| 1 | Âge maximal d'une réponse | 2 s | 10 s : des réponses fausses en rafale figent alors presque la partie (essai) |
-| 2 | Comment reconnaître une vraie réponse | Son âge, sans mémoire | Garder les heures envoyées et n'accepter qu'elles : plus strict, mais un état par pair, et rien contre un saut d'horloge |
-| 3 | Que faire du tricheur | Jeter et compter | Arrêter la partie avec une erreur nommée |
-| 4 | Plus grande avance acceptée | 60 images | 20, plus strict, au risque de jeter un joueur honnête à fort ping |
+| 1 | Aller-retour maximal cru | 2 s | 10 s : des réponses fausses en rafale figent alors presque la partie (essai) |
+| 2 | Mesure hors bornes | La ramener à la borne | Jeter le message : plus simple, mais un joueur honnête à fort ping perd ses mesures |
+| 3 | Comment reconnaître une vraie réponse | Son âge, sans mémoire | Garder les heures envoyées et n'accepter qu'elles : plus strict, mais un état par pair, et rien contre un saut d'horloge |
+| 4 | Plus grande avance crue | 20 images (H) | 60 : ne touche aucun joueur honnête sous 1,7 s, mais laisse un tricheur ralentir la partie d'un tiers ou plus |
+| 5 | Que faire du tricheur | Corriger et compter | Arrêter la partie avec une erreur nommée |
 
 ## Questions pour Hugo
 
