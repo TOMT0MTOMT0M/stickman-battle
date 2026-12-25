@@ -75,7 +75,7 @@ Tom a demandé d'enchaîner le jalon 3 sans attendre. La fiche du Sabre ne tranc
 | Affichage du Sabre : poses du corps | Le corps garde la pose du kit ; seuls les bras et la lame changent. Le guide de style demande une garde basse accroupie, un corps armé, un recul à la parade et un buste en arrière au désarmé : rien de cela n'est dessiné | Poses du corps du Sabre, à faire avec le kit d'animation que Tom choisira |
 | Texte « MANCHE n » | Montré en phase neutre seulement quand les deux joueurs ont toutes leurs touches (le neutre suit aussi chaque touche) | Montré à chaque neutre, ou déclenché par un signal de la simulation |
 | Couleur de la lame | Gris acier pour les deux joueurs ; le corps garde la couleur du joueur | Lame à la couleur du joueur |
-| Flash blanc de la touche | Un pas de simulation, au pas de la touche (`hit_at` = pas affiché) | Une image affichée exacte, ou quelques pas |
+| Flash blanc de la touche | Un pas de simulation, au pas de la touche (`hit_at` = pas affiché) : hors ligne et en relecture. En ligne, depuis le 25 décembre (`feat/006-flash-en-ligne`), 3 pas affichés à partir du moment où la touche est découverte | Une image affichée exacte, ou quelques pas |
 | Égalité à la fin du chrono (provisoire) | Mort subite dès la fin du pas où le chrono passe à 0 : ni pause, ni replacement, le combat continue, les touches restent ce qu'elles sont, le chrono reste à 0 | Une pause de 24 images et un replacement avant la mort subite ; touches remises à 3 |
 | Touche au dernier pas du chrono qui laisse un meneur (provisoire) | La touche compte, puis le chrono est jugé à la fin de l'arrêt sur image : la manche est comptée au pas 105, pas au pas 101 de la convention « fin du chrono » | Manche comptée au pas 101, sans arrêt sur image |
 | Touche au dernier pas du chrono qui laisse les deux à égalité (provisoire) | La touche compte, puis le chrono est jugé à la fin de l'arrêt sur image : mort subite à partir du replacement (pas 105), touches gardées | Manche nulle ; touches remises à 3 |
@@ -113,7 +113,7 @@ La fiche du Sabre répond pour les duels : pause automatique, forfait après 60 
 | Forme de l'identifiant Steam vérifiée au lancement par le pont (32 bits hauts `0x0110_0001`, compte non nul) : remplace, pour le jeu, le « aucun contrôle » de la tâche 15. Un code ami est refusé avec un message, pas converti | `SteamRequest::parse`, `crates/sb_godot/src/duel_steam.rs` | Accepter le code ami (numéro de compte) et le convertir ; ne rien vérifier |
 | Bibliothèque Steam copiée par un script à côté du pont de `target/debug/` (Godot lancé depuis le dépôt charge le pont de debug) ; deux scripts, PowerShell en ASCII pur (Windows PowerShell 5.1 lit un script sans BOM dans la page de code locale) et Bash | `scripts/steam/` | Copie faite par un `build.rs` de `sb_godot` (écrirait hors de `OUT_DIR`) ; export du jeu |
 | Lissage (tâche 14) : l'écart est mesuré à chaque `advance` qui rejoue des pas, décalage en cours compris, seuil de 96 px sur ce total ; retour linéaire en 6 pas de simulation sur l'instant d'affichage ; appliqué dans le pont à l'origine du squelette, de la lame, des barres et de la caméra, pas à la boîte de F1. Sons de touche et de parade provisoires générés par le code (`sabre_sounds.gd`), mêmes règles que le refus de dash | ADR 0011 ; spec 003, critères 50 et 51 | Retour exponentiel ; sons en fichiers audio |
-| Limites connues du lissage et des signaux (tâche 14), non corrigées : une rafale de vrais signaux espacés de 8 pas ou moins ne fait qu'un son en ligne ; le flash de touche d'un pas peut manquer (touche découverte par un rollback, image à plusieurs pas) alors que son son part ; la caméra suit le joueur 0, donc l'adversaire sur le PC de l'emplacement 1 ; des écarts répétés dans le même sens s'empilent jusqu'à 96 px puis la vraie position est montrée d'un coup | ADR 0011 | Caméra sur le joueur local ; flash de plusieurs pas |
+| Limites connues du lissage et des signaux (tâche 14), non corrigées : une rafale de vrais signaux espacés de 8 pas ou moins ne fait qu'un son en ligne ; le flash de touche d'un pas peut manquer (touche découverte par un rollback, image à plusieurs pas) alors que son son part ; la caméra suit le joueur 0, donc l'adversaire sur le PC de l'emplacement 1 ; des écarts répétés dans le même sens s'empilent jusqu'à 96 px puis la vraie position est montrée d'un coup **En partie dépassé le 25 décembre** (`feat/006-flash-en-ligne`) : en ligne, une touche découverte par un rollback flashe 3 pas. | ADR 0011 | Caméra sur le joueur local ; flash de plusieurs pas |
 
 # Kits d'animation de transition (spec 004), 18 décembre 2026
 
@@ -712,7 +712,7 @@ Points que ni la spec 006, ni le guide de style, ni l'ADR 0019 ne tranchent, cod
 - **Portée non dessinée** : le dessin reste dans la boîte (28 px, plus 6 px de bras). Rien ne montre les 90 px du coup ni les bandes de 48 px (question pour Hugo).
 - **Préparation** : elle s'installe en 3 pas depuis la pose du kit, comme au Sabre. La récupération se tient jusqu'au bout, sans fondu vers le neutre.
 - **En course**, les jambes continuent leur cycle sous le coup et la charge, sauf le coup de pied vers le bas ; **en glissade**, seuls les bras changent.
-- **Projeté** : en l'air, le dessin garde le regard du joueur (il ne se retourne pas), corps arqué s'il part le dos devant, poitrine devant s'il a été touché dans le dos, bras et jambes en l'air s'il est envoyé droit vers le bas. Au sol, tant que dure la perte de contrôle : sonné, à genoux, bras ballants (distinct de la parade ratée).
+- **Projeté** : en l'air, le dessin garde le regard du joueur (il ne se retourne pas), corps arqué s'il part le dos devant, poitrine devant s'il a été touché dans le dos, bras et jambes en l'air s'il est envoyé droit vers le bas. Au sol, tant que dure la perte de contrôle : sonné, à genoux, bras ballants (distinct de la parade ratée). **Complété le 25 décembre** (`feat/006-pose-projete`) : envoyé en arrière, le joueur a les bras ouverts et détendus, un devant et un derrière, mains sous les épaules, au lieu des mains devant le visage. Le reste de la ligne tient.
 - **Parade réussie** : la vue repasse au neutre au pas même de la parade ; la pose reste jusqu'à 8 pas lus sur `parried_at`, tant que le joueur n'a rien d'autre à montrer et que sa pose du kit est à l'arrêt ou à l'atterrissage (`Idle`, `Land`). Un joueur qui court, saute, glisse au mur ou pend au rebord n'a donc pas les bras en parade après coup : parée au contact dans ces cas, elle ne se voit pas. **Remplacé le 25 décembre** (`feat/006-touche-parade-visibles`) : la garde se voit aussi en course, en saut, en chute, en glissade, au mur et au rebord (section « touche et parade visibles » du 25 décembre).
 - **Parade d'un accroché** : tant que la fenêtre d'une parade commencée avant l'accroche est ouverte, une main tient le rebord et l'autre bras pare.
 - **Coup d'un accroché** : une main tient le rebord, l'autre (ou le pied) frappe, avec le disque.
@@ -1054,7 +1054,7 @@ Affichage seulement. Vu sur captures, pas joué.
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
-| Flash du joueur touché | Un pas, comme au Sabre ; aucun flash pour l'attaquant renvoyé par une parade | Flash aussi sur l'attaquant renvoyé |
+| Flash du joueur touché | Un pas, comme au Sabre (en ligne, 3 pas depuis `feat/006-flash-en-ligne`, section plus bas) ; aucun flash pour l'attaquant renvoyé par une parade | Flash aussi sur l'attaquant renvoyé |
 | Flash d'un éliminé | Rien de plus, il n'est plus dessiné | Éclats blancs au premier pas |
 | Durée de la garde après une parade réussie | 8 pas, aussi en mouvement | Plus longue en mouvement |
 | Apparition et disparition de la garde | D'un coup | Installation en 3 pas |
@@ -1121,3 +1121,52 @@ Pas écouté.
 | Point | Choix provisoire | Alternative |
 |---|---|---|
 | Son d'une attaque de Sabre en l'air | `plongeant` remplace `coup` | Les deux ensemble, ou `coup` seul |
+
+## 25 décembre 2026 : horloge reculée pendant une partie en ligne (spec 014, tâche 2), choix provisoires (P)
+
+Réseau. Sans la règle, une horloge du PC remise avant la création de la partie fait paniquer GGRS.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Avance d'un pair (`frames_behind`) pendant la garde | Absente aussi, comme le ping | Garder la dernière valeur |
+| Compteurs | Ils gardent leur dernier ping et leur ping le plus haut | Les remettre à vide |
+| Test du joueur honnête | Rejoué si une mesure est ramenée avant le premier ping | Un seuil d'une seconde |
+
+Mesure du trou fermé par la tâche 1 (simulée, duel en mémoire, release, une seule passe) : sans la règle de la tâche 1, à 5 000 faux rapports par seconde, la partie s'effondre à 1 pas par seconde après 27 s ; à 20 000 par seconde, après 7 s ; à 1 000 par seconde, elle reste jouable pendant les 55 s mesurées. Avec la règle, l'appel reste à 0,3 ms au plus en médiane.
+
+## 25 décembre 2026 : réglages avec deux fenêtres du jeu (spec 008, tâches 18 et 22 à 29), choix provisoires (P)
+
+Deux fenêtres sur un même PC ne s'écrasent plus leurs réglages. Prouvé par des tests, pas essayé avec deux vraies fenêtres.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Écriture des réglages | Chaque fenêtre n'écrit que ce qu'elle a changé ; même réglage des deux côtés : la dernière écriture gagne | Tout réécrire, comme avant |
+| Touches | Un bloc pour le clavier, un pour la manette : si les deux fenêtres changent des touches du même appareil, celles de la dernière sont gardées | Fusion touche par touche, qui peut déplacer une touche sans le dire |
+| Changement fait dans l'autre fenêtre | Vu au prochain lancement | Appliqué en direct |
+| Fichier supprimé pendant la partie | Réécrit en entier au prochain changement | N'écrire que le changement |
+| Fichier abîmé, quand le joueur change un réglage | Réécrit, avec les lignes encore lisibles | Tout réécrire depuis la mémoire |
+
+Limite : deux écritures au même instant exact ne sont pas protégées. Laissé tel quel (mineur, déjà vrai avant) : un fichier d'une version plus récente du jeu est réécrit avec `version=1` ; une écriture ratée n'est pas retentée à la fermeture. L'ADR 0020 dit encore qu'un build plus ancien efface les lignes qu'il ne connaît pas : avec ce lot, le jeu les garde.
+
+## 25 décembre 2026 : pose du joueur projeté au Last Stand (spec 006, critère 34), choix provisoires (P)
+
+Affichage seulement. Vu sur captures, pas joué.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Bras du joueur projeté en arrière | Ouverts et détendus, un devant et un derrière, mains sous les épaules | L'ancienne pose, mains devant le visage (se confond avec une parade) |
+| Projeté en avant, ou envoyé vers le bas | Inchangés, le défaut ne s'y voit pas | Les reprendre dans le même esprit |
+
+## 25 décembre 2026 : flash d'une touche découverte en retard, en ligne (spec 006, critères 15 à 17), choix provisoires (P)
+
+Last Stand et Sabre, affichage seulement. Prouvé par des tests à vraies corrections de rollback, pas joué.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Durée du flash en ligne | 3 pas à partir du moment où la touche est découverte ; un pas hors ligne et en relecture, inchangé | Un seul pas partout, à partir de la découverte |
+| Unité | Des pas affichés | Temps réel |
+| Touche qui devient un recul de parade, ou annulée | Le flash s'arrête | Il finit ses 3 pas |
+| Recul de parade qui devient une vraie touche | Le joueur flashe | Rien, comme le son |
+| Fin, départ, erreur ou coupure du réseau | Le flash s'arrête, personne ne reste figé en blanc | Le laisser |
+
+Limite : deux vraies touches sur le même joueur à 8 pas ou moins ne font qu'un flash en ligne, comme pour le son. Une touche annulée puis rétablie par deux corrections peut refaire un flash, ou l'écourter.
