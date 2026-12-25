@@ -1453,21 +1453,13 @@ impl SimDisplay {
             .map_or_else(VarDictionary::new, |b| burst_to_dict(&b))
     }
 
-    /// Flash blanc d'une image sur le joueur touché (critère 43) : vrai au pas où la touche est
-    /// reçue (`FighterView::hit_at`, ou `ContenderView::hit_at` au Last Stand, sauf recul de
-    /// parade). Faux hors des jeux à coups.
+    /// Flash blanc sur le joueur touché (critère 43 ; `FighterView::hit_at`, ou
+    /// `ContenderView::hit_at` au Last Stand, sauf recul de parade) : au pas de la touche hors
+    /// ligne, quelques pas à partir de sa découverte en ligne (`Host::player_hit_flash`). Faux
+    /// hors des jeux à coups.
     #[func]
     fn player_hit_flash(&self, slot: i64) -> bool {
-        let step = self.game().map_or(0, |g| g.step());
-        if let Some(last_stand) = self.host.last_stand() {
-            let contenders: Vec<_> = (0..last_stand.player_count())
-                .map(|i| last_stand.contender_view(i))
-                .collect();
-            return usize::try_from(slot)
-                .is_ok_and(|slot| last_stand_display::hit_flash(&contenders, slot, step));
-        }
-        self.fighter_of(slot)
-            .is_some_and(|f| sabre_display::hit_flash(&f, step))
+        usize::try_from(slot).is_ok_and(|slot| self.host.player_hit_flash(slot))
     }
 
     /// Opacité du corps et de la lame du joueur `slot` (spec 005, critère 17) : 1.0, ou

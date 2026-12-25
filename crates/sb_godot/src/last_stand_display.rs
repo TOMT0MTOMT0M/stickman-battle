@@ -172,13 +172,34 @@ pub fn strike_signal(c: &ContenderView, online: bool) -> u32 {
 /// Le dernier recul du joueur `slot` vient-il seulement de parades ? Le simulateur le note alors
 /// comme une touche (`hit_at`), mais il n'a pas de son de touche : celui de la parade suffit.
 pub fn knocked_by_parry(contenders: &[ContenderView], slot: usize) -> bool {
+    all_authors(contenders, slot, |parried_at, hit_at| parried_at == hit_at)
+}
+
+/// La même question pour le flash en ligne, qui la repose bien après le pas du recul : la vue ne
+/// garde que la dernière parade de chacun, donc une parade plus récente d'un auteur vaut encore
+/// (sinon le joueur paré flasherait sans avoir été touché).
+///
+/// `>=` suppose qu'un attaquant qui touche vraiment ne peut pas parer avant que sa touche soit
+/// découverte : de son dernier pas actif à sa première parade il y a 13 pas (12 de récupération),
+/// et une touche est lue au plus 12 pas après le sien (7 pas non confirmés, plus 5 pas rattrapés
+/// dans la même image). `no_parry_before_a_hit_is_discovered` casse si l'une des durées change.
+pub fn knocked_by_parry_since(contenders: &[ContenderView], slot: usize) -> bool {
+    all_authors(contenders, slot, |parried_at, hit_at| parried_at >= hit_at)
+}
+
+/// Le joueur `slot` a-t-il reculé, et `parry` est-il vrai de chaque auteur de ce recul ?
+fn all_authors(
+    contenders: &[ContenderView],
+    slot: usize,
+    parry: impl Fn(u32, u32) -> bool,
+) -> bool {
     let c = &contenders[slot];
     c.hit_at != 0
         && contenders
             .iter()
             .enumerate()
             .filter(|&(author, _)| c.hit_by & (1 << author) != 0)
-            .all(|(_, author)| author.parried_at == c.hit_at)
+            .all(|(_, author)| parry(author.parried_at, c.hit_at))
 }
 
 /// Flash blanc d'un pas sur le joueur `slot` touché, même règle qu'au Sabre. Un recul qui ne
