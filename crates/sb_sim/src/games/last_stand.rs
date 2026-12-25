@@ -1019,6 +1019,15 @@ impl MiniGame for LastStand {
         }
         self.players.iter().map(|c| c.place).collect()
     }
+
+    /// False from the end of the step of the elimination, and for everyone, the winner too, from
+    /// the end of the round: `advance` reads no input any more (spec 013, choice 1). True for a
+    /// player knocked, hanging or in a missed parry, whose inputs will count again. Panics if
+    /// `slot` is not below the player count, even after the end.
+    fn is_active(&self, slot: usize) -> bool {
+        // The slot first: `over_at` alone would hide a wrong one.
+        self.players[slot].eliminated_at == 0 && self.over_at == 0
+    }
 }
 
 impl Contender {
