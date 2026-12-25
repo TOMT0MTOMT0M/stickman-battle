@@ -177,6 +177,9 @@ impl Game {
     }
 }
 
+// Every method of the contract is forwarded: a forgotten one with a default value would answer
+// that default without an error.
+#[deny(clippy::missing_trait_methods)]
 impl MiniGame for Game {
     fn advance(&mut self, inputs: &[StepInput]) {
         match self {

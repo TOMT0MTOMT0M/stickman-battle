@@ -29,6 +29,31 @@ fn wild(step: u32) -> StepInput {
     }
 }
 
+/// Action held, without a new press: a charge goes on.
+fn held() -> StepInput {
+    StepInput {
+        action: HOLD,
+        ..idle()
+    }
+}
+
+/// Plays `steps` steps on copies of `game` that differ only by the inputs of `slots`, all
+/// inactive: empty, everything pressed, Action held. The states stay equal at each step.
+fn assert_inputs_ignored(game: &LastStand, slots: &[usize], steps: u32) {
+    let (mut quiet, mut noisy, mut holding) = (game.clone(), game.clone(), game.clone());
+    let all = |input: StepInput| slots.iter().map(|&s| (s, input)).collect::<Vec<_>>();
+    for step in 0..steps {
+        play(&mut quiet, &[]);
+        play(&mut noisy, &all(wild(step)));
+        play(&mut holding, &all(held()));
+        assert_eq!(noisy.checksum(), quiet.checksum(), "{step} steps after");
+        assert_eq!(holding.checksum(), quiet.checksum(), "{step} steps after");
+        assert_eq!(noisy, quiet, "{step} steps after");
+        assert_eq!(holding, quiet, "{step} steps after");
+        assert!(slots.iter().all(|&slot| !quiet.is_active(slot)));
+    }
+}
+
 /// Steps after which the checksum first depends on the input of `slot`, active all along: a jump
 /// pressed again at each step against the empty input. Panics if it never does within 120 steps.
 fn steps_until_inputs_count(game: &LastStand, slot: usize) -> u32 {
@@ -88,6 +113,53 @@ fn everyone_falling_together_is_inactive() {
         assert_eq!(game.round_view().over_at, 1);
         assert_eq!(active(&game), vec![false; players]);
     }
+}
+
+// Deux chutes au même pas dans une manche qui continue : les deux inactifs dès la fin de ce pas,
+// les autres actifs, et les entrées des deux sans effet.
+#[test]
+fn two_players_falling_together_are_inactive_and_the_round_goes_on() {
+    for players in [5, 8] {
+        let mut game = steady(players, 17);
+        for slot in [1, 3] {
+            above_the_line(&mut game, slot, FIRST_FALL);
+        }
+        play(&mut game, &[]);
+        assert_eq!(game.round_view().over_at, 0);
+        for slot in 0..players {
+            let out = slot == 1 || slot == 3;
+            assert_eq!(view(&game, slot).eliminated_at, u32::from(out));
+            assert_eq!(game.is_active(slot), !out, "{players} players, slot {slot}");
+        }
+        assert_inputs_ignored(&game, &[1, 3], 120);
+    }
+}
+
+// Le vainqueur charge encore au pas de fin : tenir, relâcher ou presser de nouveau Action après
+// la fin ne change rien. Témoin : sans la fin, relâcher au même pas change la partie.
+#[test]
+fn the_charge_of_the_winner_stops_counting_at_the_end() {
+    let mut game = steady(2, 18);
+    play(&mut game, &[(1, strike(Vertical::None))]);
+    while view(&game, 1).action != ContenderAction::Charging {
+        play(&mut game, &[(1, held())]);
+    }
+    let mut going_on = game.clone();
+    above_the_line(&mut game, 0, FIRST_FALL);
+    play(&mut game, &[(1, held())]);
+    assert_eq!(game.round_view().over_at, game.step());
+    assert_eq!(view(&game, 1).eliminated_at, 0, "the winner");
+    assert_eq!(view(&game, 1).action, ContenderAction::Charging);
+    assert_eq!(active(&game), [false; 2]);
+    assert_inputs_ignored(&game, &[1], 120);
+    assert_inputs_ignored(&game, &[0, 1], 120);
+
+    play(&mut going_on, &[(1, held())]);
+    assert_eq!(active(&going_on), [true; 2]);
+    let mut released = going_on.clone();
+    play(&mut going_on, &[(1, held())]);
+    play(&mut released, &[]);
+    assert_ne!(released.checksum(), going_on.checksum());
 }
 
 // Projeté (perte de contrôle, critère 12 de la spec 006) : ses entrées sont ignorées un moment,
@@ -168,15 +240,15 @@ fn is_active_past_the_players_panics_after_the_end_too() {
 const AFTER_THE_END: u32 = 120;
 
 // « Inactif = entrées sans effet » : une manche tirée, jouée jusqu'à la fin et 120 pas après.
-// À chaque pas, trois parties ne diffèrent que par les entrées des emplacements inactifs :
-// tirées, vides, et toutes les touches à la fois. Même somme et même état à chaque pas.
+// À chaque pas, quatre parties ne diffèrent que par les entrées des emplacements inactifs :
+// tirées, vides, toutes les touches à la fois, Action tenue sans nouvel appui. Même somme et même état à chaque pas.
 #[test]
 fn the_inputs_of_an_inactive_slot_change_nothing() {
     for players in COUNTS {
         let mut game = LastStand::new(players, 5);
         let mut rng = Rng::from_seed(77 + u64::try_from(players).unwrap());
         let mut last = vec![idle(); players];
-        let (mut quiet, mut noisy) = (game.clone(), game.clone());
+        let (mut quiet, mut noisy, mut holding) = (game.clone(), game.clone(), game.clone());
         let mut left = AFTER_THE_END;
         // Inputs replaced by another one, during the round and after it.
         let (mut replaced_in_play, mut replaced_after) = (0, 0);
@@ -192,6 +264,7 @@ fn the_inputs_of_an_inactive_slot_change_nothing() {
             let (empty, pressed) = (with(idle()), with(wild(game.step())));
             quiet.advance(&empty);
             noisy.advance(&pressed);
+            holding.advance(&with(held()));
             let replaced = last.iter().zip(&empty).filter(|(a, b)| a != b).count();
             if over {
                 replaced_after += replaced;
@@ -203,8 +276,14 @@ fn the_inputs_of_an_inactive_slot_change_nothing() {
             let step = game.step();
             assert_eq!(quiet.checksum(), game.checksum(), "{players}, step {step}");
             assert_eq!(noisy.checksum(), game.checksum(), "{players}, step {step}");
+            assert_eq!(
+                holding.checksum(),
+                game.checksum(),
+                "{players}, step {step}"
+            );
             assert_eq!(quiet, game, "{players}, step {step}");
             assert_eq!(noisy, game, "{players}, step {step}");
+            assert_eq!(holding, game, "{players}, step {step}");
             for (slot, (now, before)) in active(&game).into_iter().zip(before).enumerate() {
                 assert!(before || !now, "slot {slot} active again at step {step}");
                 let out = view(&game, slot).eliminated_at != 0;

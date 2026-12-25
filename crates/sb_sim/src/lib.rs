@@ -95,8 +95,9 @@ pub trait MiniGame: Clone {
         StepInput::default()
     }
     /// False once the inputs of `slot` change nothing any more, for ever: it never becomes true
-    /// again. Inputs ignored only for a while leave it true. By default, always true, whatever
-    /// `slot` is.
+    /// again along one sequence of inputs. Inputs ignored only for a while leave it true. Under
+    /// rollback, a predicted state may answer false, then true once corrected: only keep the
+    /// answer of a confirmed state. By default, always true, whatever `slot` is.
     fn is_active(&self, _slot: usize) -> bool {
         true
     }
