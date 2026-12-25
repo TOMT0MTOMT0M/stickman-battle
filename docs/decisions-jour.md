@@ -947,6 +947,12 @@ Le reste est sous « Pris, réversible » dans la spec, et repris ci-dessous.
 | Deux départs établis au même passage, dont un silence | Le silence compte : « Connexion perdue » | Le `Leave` compte : une victoire donnée dans le doute |
 | Enveloppes de jeu (tâche 2) | `Game` (`sb_replay`) et `Logged` (tests de `sb_net`) transmettent `bot_input` et `is_active` | Aucune : sinon elles prennent les valeurs par défaut sans erreur |
 | Découpage | Tâches 1b, 1c (essai seulement), 3a, 7b et 10b ajoutées ; 3b dépend de 3a ; 4 et 5 dépendent de 3b ; 9 et 10 dépendent de 7b ; 9 dépend de 10 ; 11 dépend de 10 | Tout coder dans les tâches 3b, 7 et 10 : plus d'une demi-journée |
+| Groupe commencé à 2 (n° 7) | Il garde l'arrêt actuel, sans bot | Bot aussi à 2 : la règle n° 26 arrête la manche aussitôt |
+| Éliminé figé quand un autre joueur part (n° 8) | Les autres attendent son rapport, 3 s au plus | Décider sans lui, au risque de lui couper le spectacle |
+| Replay d'une partie avec bot (n° 5) | Il ne dit pas qui était un bot : format 1 gardé | Un champ de plus, format 2 |
+| Deux versions dont le bot diffère (n° 6) | Même build pour tous, puis version exigée par le lobby (jalon 6) | Une poignée de main de version dans `sb_net` |
+| Machine à qui il manque une entrée (n° 22) | Elle s'arrête seule ; les autres continuent | Arrêt pour tous |
+| Envoi d'`Excluded` (n° 23) | 3 envois, puis un toutes les 30 images au plus (H) ; reçu en tâche 7b | Aucun message : le joueur exclu attend sans savoir |
 
 **Relu dans le code, sans rien lancer**
 
@@ -957,3 +963,14 @@ Le reste est sous « Pris, réversible » dans la spec, et repris ci-dessous.
 - CI : l'essai `injection_experiment.rs` tourne en debug et en release, sous Windows et Linux ; aucun cas n'est `#[ignore]` ; en debug, à 8 joueurs, un cas sur trois des séries longues.
 
 **Textes dépassés corrigés** : « Rien n'est codé » (la tâche 1 est fusionnée, PR 140 dans la PR 143) et « la CI n'a pas encore tourné » (verte sur la PR 143 et sur `main`).
+
+## 25 décembre 2026 : lecture des fichiers de parcours (spec 007, tâche 9, PR 157), choix provisoires (P)
+
+Techniques, pris là où l'ADR 0022 se tait, sans effet pour le joueur. Reportés de la description de la PR.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| (P) Départ mal placé (refus 19 à 23) | L'erreur donne la ligne de `start` | Celle du bloc, des piques ou du segment touché |
+| (P) Plusieurs erreurs sur une même ligne | Le refus au plus petit numéro gagne | Les lister toutes |
+| (P) Deux zones de piques au même rectangle | Départagées par leur côté | Les refuser |
+| (P) Zéros en tête (`course 01`, `id 007`) | Acceptés | Les refuser |
