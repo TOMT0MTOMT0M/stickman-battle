@@ -4,6 +4,22 @@
 cd "$(dirname "$0")/../.." || exit 1
 : "${GODOT4_BIN:?GODOT4_BIN is not set}"
 
+# `user://` est commun à tous les arbres git : deux lancements en même temps se marchent dessus
+# (playback_test, 25 décembre 2026). Chaque lancement a donc son dossier, vide au départ et supprimé
+# à la fin, comme sur un runner neuf. GODOT_SMOKE_DATA_DIR en impose un, qui est alors gardé.
+if [ -n "${GODOT_SMOKE_DATA_DIR:-}" ]; then
+  data_dir=$GODOT_SMOKE_DATA_DIR
+  mkdir -p "$data_dir" || exit 1
+else
+  data_dir=$(mktemp -d) || exit 1
+  trap 'rm -rf "$data_dir"' EXIT
+fi
+data_dir=$(cd "$data_dir" && pwd) || exit 1
+# Godot est un programme Windows : il lui faut un chemin avec une lettre de lecteur.
+if command -v cygpath > /dev/null; then data_dir=$(cygpath -m "$data_dir") || exit 1; fi
+# Windows lit APPDATA, Linux XDG_DATA_HOME.
+export APPDATA=$data_dir XDG_DATA_HOME=$data_dir
+
 # Godot ne découvre les extensions qu'à l'import.
 import_project() { "$GODOT4_BIN" --headless --path godot --import; }
 
