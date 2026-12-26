@@ -175,12 +175,13 @@ var _pushed_bindings: Array = []
 
 
 ## `--menu` ouvre le menu à la place de la partie directe. Les arguments de lancement
-## (`--duel`, `--room`, `--track`, `--box`) gagnent : sans eux rien ne change. ADR 0018, point 2.
+## (`--duel`, `--room`, `--track`, `--box`, `--arena`) gagnent : sans eux rien ne change.
+## ADR 0018, point 2.
 static func _wants_menu(args: PackedStringArray) -> bool:
 	if "--menu" not in args:
 		return false
 	for arg in args:
-		for launch_argument in ["--duel", "--room", "--track", "--box"]:
+		for launch_argument in ["--duel", "--room", "--track", "--box", "--arena"]:
 			if arg == launch_argument or arg.begins_with(launch_argument + "="):
 				print("--menu ignored: %s starts the game directly" % arg)
 				return false
@@ -293,10 +294,13 @@ func _ready() -> void:
 		_start_game(0)
 		if "--track" in OS.get_cmdline_user_args():
 			_start_game(1)
-		_start_duel_from_arguments(OS.get_cmdline_user_args())
-		# Un duel refusé n'ouvre rien d'autre derrière son écran.
-		if not _refused:
-			_start_room_from_arguments(OS.get_cmdline_user_args())
+		# `--arena` prend la main : avec `--duel` ou `--room`, le pont refuse et rien d'autre
+		# ne démarre.
+		if not _start_arena_from_arguments(OS.get_cmdline_user_args()):
+			_start_duel_from_arguments(OS.get_cmdline_user_args())
+			# Un duel refusé n'ouvre rien d'autre derrière son écran.
+			if not _refused:
+				_start_room_from_arguments(OS.get_cmdline_user_args())
 	_choose_anim_kit_from_arguments(OS.get_cmdline_user_args())
 	_configure_report_from_arguments(OS.get_cmdline_user_args())
 	# Lancée sans le menu : la musique de combat démarre ici. Lancée par le menu, c'est le menu qui
@@ -478,6 +482,27 @@ func _show_refusal(text: String) -> void:
 		music.play_track(&"menu")
 	queue_redraw()
 	printerr(text)
+
+
+## `--arena=<nom>` (spec 016, provisoire en attendant les menus) : une arène nouvelle, en local.
+## Le pont vérifie tout et décide ; un refus ne laisse que son message (`_show_refusal`). Rend
+## vrai si l'argument est là, même refusé.
+func _start_arena_from_arguments(args: PackedStringArray) -> bool:
+	var name := _argument(args, "arena")
+	if name.is_empty() and "--arena" not in args and "--arena=" not in args:
+		return false
+	var online_asked := false
+	for arg in args:
+		if arg.get_slice("=", 0) in ["--duel", "--room"]:
+			online_asked = true
+	var result := Launch.arena_local(_sim, name, online_asked)
+	if not result["ok"]:
+		_show_refusal(result["message"])
+		return true
+	_show_notice(result["message"])
+	print(result["message"])
+	_after_new_game()
+	return true
 
 
 ## Kit d'animation (spec 004) : `--anim-kit=souple|sec|lourd` après `--`, pour les tests et les
@@ -851,7 +876,7 @@ func _draw() -> void:
 	if _refused:
 		return
 	draw_rect(_frame, BACKGROUND)
-	# Last Stand : plateforme et bande annoncée, relues dans la vue à chaque image. Le cadre est
+	# Last Stand : sols et bandes annoncées, relues dans la vue à chaque image. Le cadre est
 	# fixe, donc sans repères de défilement.
 	var last_stand := _sim.last_stand_platform()
 	if last_stand.is_empty():
@@ -862,8 +887,10 @@ func _draw() -> void:
 	for solid in _solids:
 		draw_rect(solid, SOLID)
 	if not last_stand.is_empty():
-		draw_rect(last_stand["platform"], SOLID)
-		# Par-dessus la plateforme : le rouge-orangé à 30 % ne sert qu'à cette annonce.
+		# La plateforme, puis les sols au-dessus d'elle (spec 016).
+		for floor_rect: Rect2 in last_stand["floors"]:
+			draw_rect(floor_rect, SOLID)
+		# Par-dessus les sols : le rouge-orangé à 30 % ne sert qu'à cette annonce.
 		for band: Rect2 in last_stand["bands"]:
 			draw_rect(band, last_stand["band_color"])
 	_drawn_pose.resize(_sim.player_count())

@@ -68,7 +68,9 @@ fn room(players: usize, seed: u64) -> Room {
     };
     let (mesh, sockets) = MemoryMesh::new(&ids, quick, seed).unwrap();
     let header = Header {
-        game: GameSetup::LastStand,
+        game: GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
         players: players as u8,
         seed,
         checkpoint_interval: sb_replay::DEFAULT_CHECKPOINT_INTERVAL,
@@ -535,7 +537,12 @@ fn an_online_last_stand_is_saved_then_played_back_after_a_departure() {
     )
     .unwrap();
     assert_eq!((run.steps as usize, run.final_state), (confirmed, last));
-    assert_eq!(run.header.game, GameSetup::LastStand);
+    assert_eq!(
+        run.header.game,
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat
+        }
+    );
 
     // L'autre joueur part : la session finit après son délai (horloge manuelle ici).
     let clock = sb_net::SessionClock::manual();

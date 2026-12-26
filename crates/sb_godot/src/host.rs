@@ -68,7 +68,9 @@ impl Start {
         Self {
             players: Sabre::PLAYERS,
             seed: LOCAL_SABRE_SEED,
-            game: GameSetup::Sabre,
+            game: GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat,
+            },
         }
     }
 
@@ -77,7 +79,9 @@ impl Start {
         Self {
             players,
             seed: LOCAL_LAST_STAND_SEED,
-            game: GameSetup::LastStand,
+            game: GameSetup::LastStand {
+                arena: sb_sim::LastStandArenaId::Flat,
+            },
         }
     }
 }
@@ -170,6 +174,8 @@ struct RoundMarks {
     shrink: SettledMark,
     sudden_death: SettledMark,
 }
+
+mod arena_launch;
 
 #[derive(Debug, Default)]
 pub struct Host {
@@ -1377,7 +1383,12 @@ mod tests {
             .replay()
             .unwrap()
             .header();
-        assert_eq!(header.game, GameSetup::Sabre);
+        assert_eq!(
+            header.game,
+            GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat
+            }
+        );
         assert_eq!(header.players, 2);
         // Les deux combattants sont dans l'arène du Sabre, lue dans le jeu.
         let arena = host.game().unwrap().arena();
@@ -1576,7 +1587,12 @@ mod tests {
                 .replay()
                 .unwrap()
                 .header();
-            assert_eq!(header.game, GameSetup::LastStand);
+            assert_eq!(
+                header.game,
+                GameSetup::LastStand {
+                    arena: sb_sim::LastStandArenaId::Flat
+                }
+            );
             assert_eq!(usize::from(header.players), players);
             // Les stickmen sont tous distincts, sur la plateforme (aucun présupposé de 2).
             let feet: Vec<_> = (0..players)

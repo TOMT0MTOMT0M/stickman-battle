@@ -48,7 +48,9 @@ pub const ROOM_SEED: u64 = 0x5ab2_e006;
 /// Le jeu d'un groupe, lu dans `--room-game` : Last Stand sans rien (texte vide).
 pub fn room_game(text: &str) -> Result<GameSetup, String> {
     match text.trim() {
-        "" | "last-stand" => Ok(GameSetup::LastStand),
+        "" | "last-stand" => Ok(GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        }),
         "sandbox" => Ok(GameSetup::Sandbox {
             arena: ArenaId::TestArena,
         }),
@@ -553,7 +555,13 @@ mod tests {
         let mut addrs = free_addrs(2);
         addrs.insert(0, taken.local_addr().unwrap().to_string());
         let args = RoomUdpArgs::parse("0", &addrs[0], &list(&addrs)).unwrap();
-        let error = launch_udp(&args, GameSetup::LastStand).expect_err("the port is taken");
+        let error = launch_udp(
+            &args,
+            GameSetup::LastStand {
+                arena: sb_sim::LastStandArenaId::Flat,
+            },
+        )
+        .expect_err("the port is taken");
         assert!(
             error.contains("déjà pris") && error.contains(&addrs[0]),
             "{error}"
@@ -616,7 +624,13 @@ mod tests {
             for slot in [0, players - 1] {
                 let args =
                     RoomUdpArgs::parse(&slot.to_string(), &addrs[slot], &list(&addrs)).unwrap();
-                let online = launch_udp(&args, GameSetup::LastStand).unwrap();
+                let online = launch_udp(
+                    &args,
+                    GameSetup::LastStand {
+                        arena: sb_sim::LastStandArenaId::Flat,
+                    },
+                )
+                .unwrap();
                 assert_eq!(online.local_slot(), Some(slot));
                 assert_eq!(online.players(), players);
                 assert_eq!(online.status(), OnlineStatus::Synchronizing);
@@ -725,15 +739,24 @@ mod tests {
         let epoch = host.epoch();
         // Le joueur local n'est pas dans la liste : refus, l'hôte n'a pas bougé.
         let wrong = RoomRequest::Room(vec![id(1), id(2), id(3)]);
-        let error =
-            start_with(&mut host, wrong, GameSetup::LastStand, || Ok(fake(&ids, 0))).unwrap_err();
+        let error = start_with(
+            &mut host,
+            wrong,
+            GameSetup::LastStand {
+                arena: sb_sim::LastStandArenaId::Flat,
+            },
+            || Ok(fake(&ids, 0)),
+        )
+        .unwrap_err();
         assert!(error.contains("pas dans la liste"), "{error}");
         assert!(!host.is_online() && host.lp().is_some() && host.epoch() == epoch);
         // Un Steam qui refuse de s'initialiser : idem, et la liste n'est pas lue plus loin.
         let error = start_with::<FakeSteam>(
             &mut host,
             RoomRequest::Room(ids.to_vec()),
-            GameSetup::LastStand,
+            GameSetup::LastStand {
+                arena: sb_sim::LastStandArenaId::Flat,
+            },
             || Err("Steam n'est pas lancé".to_owned()),
         )
         .unwrap_err();
@@ -743,7 +766,9 @@ mod tests {
         let shown = start_with(
             &mut host,
             RoomRequest::ShowOwnId,
-            GameSetup::LastStand,
+            GameSetup::LastStand {
+                arena: sb_sim::LastStandArenaId::Flat,
+            },
             || Ok(fake(&ids, 0)),
         )
         .unwrap();
@@ -753,7 +778,9 @@ mod tests {
         let started = start_with(
             &mut host,
             RoomRequest::Room(ids.to_vec()),
-            GameSetup::LastStand,
+            GameSetup::LastStand {
+                arena: sb_sim::LastStandArenaId::Flat,
+            },
             || Ok(fake(&ids, 0)),
         )
         .unwrap();
@@ -770,7 +797,9 @@ mod tests {
         let error = start_with(
             &mut host,
             RoomRequest::Room(ids.to_vec()),
-            GameSetup::LastStand,
+            GameSetup::LastStand {
+                arena: sb_sim::LastStandArenaId::Flat,
+            },
             || {
                 called = true;
                 Ok(fake(&ids, 1))
@@ -782,8 +811,18 @@ mod tests {
 
     #[test]
     fn the_game_is_the_last_stand_unless_the_sandbox_is_asked() {
-        assert_eq!(room_game(""), Ok(GameSetup::LastStand));
-        assert_eq!(room_game(" last-stand "), Ok(GameSetup::LastStand));
+        assert_eq!(
+            room_game(""),
+            Ok(GameSetup::LastStand {
+                arena: sb_sim::LastStandArenaId::Flat
+            })
+        );
+        assert_eq!(
+            room_game(" last-stand "),
+            Ok(GameSetup::LastStand {
+                arena: sb_sim::LastStandArenaId::Flat
+            })
+        );
         let sandbox = room_game("sandbox").unwrap();
         assert_eq!(sandbox.game_id(), sb_replay::SANDBOX_GAME_ID);
         let error = room_game("sabre").unwrap_err();
@@ -878,9 +917,20 @@ mod tests {
                         let args =
                             RoomUdpArgs::parse(&slot.to_string(), &addrs[slot], &list(&addrs))?;
                         if slot == 2 {
-                            launch_udp_with(&args, GameSetup::LastStand, older)
+                            launch_udp_with(
+                                &args,
+                                GameSetup::LastStand {
+                                    arena: sb_sim::LastStandArenaId::Flat,
+                                },
+                                older,
+                            )
                         } else {
-                            launch_udp(&args, GameSetup::LastStand)
+                            launch_udp(
+                                &args,
+                                GameSetup::LastStand {
+                                    arena: sb_sim::LastStandArenaId::Flat,
+                                },
+                            )
                         }
                     })
                     .collect::<Result<Vec<_>, _>>()

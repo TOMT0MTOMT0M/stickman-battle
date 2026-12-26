@@ -35,7 +35,9 @@ pub fn duel_settings() -> DuelSettings {
 /// et Steam, seule la graine change (ADR 0012, point 4).
 pub fn sabre_header(seed: u64) -> Header {
     Header {
-        game: GameSetup::Sabre,
+        game: GameSetup::Sabre {
+            arena: sb_sim::SabreArenaId::Flat,
+        },
         players: Sabre::PLAYERS as u8,
         seed,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,

@@ -9,7 +9,9 @@
 //!
 //! Le signe **(H)** marque un choix d'affichage que la spec ne tranche pas.
 
-use sb_sim::{ContenderAction, ContenderView, PlatformView, RoundView, STEPS_PER_SECOND};
+use sb_sim::{
+    ContenderAction, ContenderView, LastStand, PlatformView, RoundView, STEPS_PER_SECOND,
+};
 
 use crate::sabre_display;
 use crate::view::{Px, PxRect, units_to_px};
@@ -78,6 +80,17 @@ pub fn shown_platform(p: &PlatformView, alpha: f64) -> ShownPlatform {
         body: rect(left, right),
         bands,
     }
+}
+
+/// Tous les sols de la partie à l'avancement `alpha` (spec 016) : la plateforme d'abord, puis
+/// les sols au-dessus d'elle (le toit), dans l'ordre de la simulation. Chacun a ses bandes ; un
+/// sol qui disparaît au prochain palier est couvert en entier par les deux siennes.
+pub fn shown_floors(game: &LastStand, alpha: f64) -> Vec<ShownPlatform> {
+    let upper = (0..).map_while(|index| game.upper_floor_view(index));
+    std::iter::once(game.platform_view())
+        .chain(upper)
+        .map(|view| shown_platform(&view, alpha))
+        .collect()
 }
 
 /// Un joueur éliminé n'est plus dessiné (critère 34 ; son éclatement est la tâche 19).

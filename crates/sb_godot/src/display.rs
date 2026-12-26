@@ -95,6 +95,18 @@ impl SimDisplay {
         outcome(result)
     }
 
+    /// `--arena=<nom>` (spec 016, provisoire) : lance en local Les Corniches (`ledges`) ou Le
+    /// Toit suspendu (`hanging_roof`, à `players` joueurs). `online_asked` : un `--duel` ou un
+    /// `--room` est aussi là, ce qui est refusé. Dictionnaire : `ok` et `message`.
+    #[func]
+    fn start_arena(&mut self, name: GString, players: i64, online_asked: bool) -> VarDictionary {
+        let result = self
+            .host
+            .start_arena(&name.to_string(), players, online_asked);
+        self.provoke_panic &= result.is_err();
+        outcome(result)
+    }
+
     /// Nombre de joueurs du Last Stand local quand rien ne le précise (8).
     #[func]
     fn default_last_stand_players() -> i64 {
@@ -905,23 +917,30 @@ impl SimDisplay {
         }
     }
 
-    /// Plateforme du Last Stand à dessiner, lue dans la vue du dernier pas et interpolée avec
-    /// l'alpha du dessin ; Godot la relit à chaque image. Dictionnaire : `platform` (Rect2),
-    /// `bands` (Array de Rect2 : ce qui disparaît au prochain palier, vide hors annonce) et
-    /// `band_color` (rouge-orangé à 30 %). Vide hors du Last Stand.
+    /// Sols du Last Stand à dessiner, lus dans les vues du dernier pas et interpolés avec
+    /// l'alpha du dessin ; Godot les relit à chaque image. Dictionnaire : `platform` (Rect2, la
+    /// plateforme principale), `floors` (Array de Rect2 : tous les sols encore là, la plateforme
+    /// d'abord, puis le toit de l'arène qui en a un), `bands` (Array de Rect2 : ce qui disparaît
+    /// au prochain palier, de tous les sols, vide hors annonce) et `band_color` (rouge-orangé à
+    /// 30 %). Vide hors du Last Stand.
     #[func]
     fn last_stand_platform(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
         let Some(last_stand) = self.host.last_stand() else {
             return d;
         };
-        let shown = last_stand_display::shown_platform(&last_stand.platform_view(), self.alpha());
+        let shown = last_stand_display::shown_floors(last_stand, self.alpha());
+        let mut floors = Array::<Rect2>::new();
         let mut bands = Array::<Rect2>::new();
-        for band in shown.bands {
-            bands.push(rect2(band));
+        for floor in &shown {
+            floors.push(rect2(floor.body));
+            for band in &floor.bands {
+                bands.push(rect2(*band));
+            }
         }
         let [r, g, b] = last_stand_display::ANNOUNCE_COLOR;
-        d.set("platform", rect2(shown.body));
+        d.set("platform", rect2(shown[0].body));
+        d.set("floors", &floors.to_variant());
         d.set("bands", &bands.to_variant());
         d.set(
             "band_color",
@@ -1024,13 +1043,13 @@ impl SimDisplay {
 
     /// Solides de l'arène, en px de simulation. Au Sabre, les murs bougent (spec 009, critère
     /// 5) : ce sont ceux du dernier pas lus dans la vue des murs, faces intérieures interpolées
-    /// avec l'alpha du dessin (`view::sabre_solids`) ; Godot les relit à chaque image.
+    /// avec l'alpha du dessin, puis les solides intérieurs de l'arène, fixes (spec 016,
+    /// `view::sabre_shown_solids`) ; Godot les relit à chaque image.
     #[func]
     fn solids_px(&self) -> Array<Rect2> {
         let mut out = Array::new();
         if let Some(sabre) = self.host.sabre() {
-            let shown = view::sabre_solids(&sabre.solids(), &sabre.walls_view(), self.alpha());
-            for solid in shown {
+            for solid in view::sabre_shown_solids(sabre, self.alpha()) {
                 out.push(rect2(solid));
             }
         } else if let Some(game) = self.game() {

@@ -389,3 +389,61 @@ fn no_parry_before_a_hit_is_discovered() {
         parry - last_active
     );
 }
+
+// Spec 016, critères 12 et 20 : les sols et les bandes montrés sont ceux de la simulation, à
+// chaque palier et à chaque annonce, sur chaque arène. L'arène plate n'a que sa plateforme.
+#[test]
+fn the_shown_floors_and_bands_are_the_ones_of_the_simulation() {
+    use sb_sim::LastStandArenaId;
+
+    for arena in LastStandArenaId::ALL {
+        let mut game = LastStand::in_arena(8, 1, arena);
+        let inputs = vec![StepInput::default(); 8];
+        let data = arena.data();
+        let mut step = 0;
+        // Départ, puis chaque palier : dans son annonce et juste après.
+        let mut steps = vec![0_usize];
+        for change in 1..6 {
+            steps.extend([change * 600 - 30, change * 600 + 1]);
+        }
+        for target in steps {
+            while step < target {
+                game.advance(&inputs);
+                step += 1;
+            }
+            let shown = shown_floors(&game, 1.0);
+            let stage = step / 600;
+            let now = data.floors[stage.min(5)];
+            assert_eq!(shown.len(), now.len(), "{arena:?}, step {step}");
+            let announced = game.platform_view().change_at != 0;
+            assert_eq!(announced, step % 600 == 570, "{arena:?}, step {step}");
+            for (number, (floor, rect)) in shown.iter().zip(now).enumerate() {
+                let body = floor.body;
+                assert_eq!(
+                    body,
+                    crate::view::rect_to_px(*rect),
+                    "{arena:?}, step {step}"
+                );
+                if !announced {
+                    assert!(floor.bands.is_empty(), "{arena:?}, step {step}");
+                    continue;
+                }
+                assert_eq!(floor.bands.len(), 2, "{arena:?}, step {step}");
+                let (left, right) = (floor.bands[0], floor.bands[1]);
+                assert_eq!(left.pos, body.pos);
+                assert_eq!(right.pos.x + right.size.x, body.pos.x + body.size.x);
+                match data.floors[stage + 1].get(number) {
+                    // Entre les deux bandes : exactement ce qui reste.
+                    Some(next) => {
+                        let next = crate::view::rect_to_px(*next);
+                        assert_eq!(left.pos.x + left.size.x, next.pos.x);
+                        assert_eq!(right.pos.x, next.pos.x + next.size.x);
+                    }
+                    // Le toit qui disparaît : couvert en entier, sans recouvrement.
+                    None => assert_eq!(left.pos.x + left.size.x, right.pos.x),
+                }
+            }
+        }
+        assert_eq!(shown_floors(&game, 1.0).len(), 1, "{arena:?}: flat at 50 s");
+    }
+}

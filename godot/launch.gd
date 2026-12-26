@@ -30,6 +30,12 @@ static func last_stand_local(sim: SimDisplay, players: int) -> Dictionary:
 	return sim.toggle_last_stand(players)
 
 
+## Local game on a new arena, by name (`--arena=<nom>`, spec 016). `online_asked`: the command
+## line also asks for an online game, which the bridge refuses. {ok, message}.
+static func arena_local(sim: SimDisplay, name: String, online_asked: bool) -> Dictionary:
+	return sim.start_arena(name, last_stand_players(), online_asked)
+
+
 ## Number of players of the local Last Stand: `--last-stand-players=<n>` after `--`, else the
 ## bridge's default (8). Text that is not an integer gives -1, which the bridge refuses with its
 ## own message. Shared by F8 (main.gd) and the launch screen.

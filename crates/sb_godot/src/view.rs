@@ -88,6 +88,15 @@ pub fn sabre_solids(solids: &[Rect; 4], walls: &WallsView, alpha: f64) -> [PxRec
     out
 }
 
+/// Tous les solides du Sabre à dessiner (spec 016) : les quatre côtés (`sabre_solids`), puis les
+/// solides intérieurs de l'arène, fixes. Un mur qui avance recouvre la corniche : les deux ont la
+/// même couleur.
+pub fn sabre_shown_solids(sabre: &Sabre, alpha: f64) -> Vec<PxRect> {
+    let sides = sabre_solids(&sabre.solids(), &sabre.walls_view(), alpha);
+    let inner = sabre.inner_solids().iter().map(|solid| rect_to_px(*solid));
+    sides.into_iter().chain(inner).collect()
+}
+
 /// Boîte du corps : position interpolée (milieu des pieds), taille du dernier pas.
 /// La boîte va de `x - w/2` à `x + w/2` et de `y - h` à `y`.
 pub fn body_box(view: &PlayerView, alpha: f64) -> PxRect {
@@ -443,6 +452,41 @@ mod tests {
         let shown = sabre_solids(&game.solids(), &game.walls_view(), 0.3);
         assert_eq!(shown[0].size.x, 456.0);
         assert_eq!(shown[1].pos.x, 856.0);
+    }
+
+    // Spec 016, critère 20 : au Sabre, l'image montre les solides de la simulation, les côtés puis
+    // les solides intérieurs, à plusieurs places des murs. L'arène plate n'a que ses côtés.
+    #[test]
+    fn the_shown_sabre_solids_are_the_ones_of_the_simulation() {
+        use sb_sim::{MiniGame, Sabre, SabreArenaId, StepInput};
+        for arena in SabreArenaId::ALL {
+            let mut game = Sabre::in_arena(2, 3, arena);
+            for advance in [0, 150, 300, 450, 600] {
+                while game.walls_view().advance_steps < advance {
+                    game.advance(&[StepInput::default(); 2]);
+                }
+                // Le pas suivant : les murs sont arrêtés ou avancent, `alpha` 1 les met à leur
+                // place du dernier pas.
+                let shown = sabre_shown_solids(&game, 1.0);
+                let simulated: Vec<PxRect> = game
+                    .solids()
+                    .iter()
+                    .chain(game.inner_solids())
+                    .map(|r| rect_to_px(*r))
+                    .collect();
+                assert_eq!(shown, simulated, "{arena:?}, {advance}");
+                assert_eq!(&shown[4..], &simulated[4..]);
+            }
+            let inner = match arena {
+                SabreArenaId::Flat => 0,
+                SabreArenaId::Ledges => 3,
+            };
+            assert_eq!(sabre_shown_solids(&game, 0.5).len(), 4 + inner);
+            assert_eq!(
+                &sabre_shown_solids(&game, 0.5)[..4],
+                sabre_solids(&game.solids(), &game.walls_view(), 0.5).as_slice()
+            );
+        }
     }
 
     fn px(v: i32) -> i32 {
