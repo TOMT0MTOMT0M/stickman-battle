@@ -37,9 +37,7 @@ pub fn duel_settings() -> DuelSettings {
 /// donc l'arène.
 pub fn sabre_header(seed: u64, arena: SabreArenaId) -> Header {
     Header {
-        game: GameSetup::Sabre {
-            arena: sb_sim::SabreArenaId::Flat,
-        },
+        game: GameSetup::Sabre { arena },
         players: Sabre::PLAYERS as u8,
         seed,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
