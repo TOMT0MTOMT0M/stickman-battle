@@ -8,9 +8,9 @@
 
 | Parcours | Longueur | Visé | Route sûre | Route rapide | Ce qu'on y apprend |
 |---|---|---|---|---|---|
-| 1. Premiers bonds | 10 800 px | 20 s | 21,7 s | 13,7 s | Courir, sauter, double saut |
-| 2. Dash et glissade | 15 400 px | 30 s | 31,5 s | 21,3 s | Dash, glissade, dash vers le haut |
-| 3. Tout enchaîner | 18 300 px | 45 s | 46,2 s | 29,4 s | Tout, dans une tour et une descente plus hautes qu'un écran |
+| 1. Premiers bonds | 10 800 px | 20 s | 21,9 s | 13,7 s | Courir, sauter, double saut |
+| 2. Dash et glissade | 15 400 px | 30 s | 31,6 s | 21,3 s | Dash, glissade, dash vers le haut |
+| 3. Tout enchaîner | 18 300 px | 45 s | 46,5 s | 29,4 s | Tout, dans une tour et une descente plus hautes qu'un écran |
 
 **Ces temps sont ceux de pilotes automatiques** : ils ne ratent rien et n'hésitent jamais. Un humain sera plus lent, surtout aux premiers essais. Personne n'a encore joué ces parcours à la main.
 
@@ -18,7 +18,7 @@ Règles communes aux trois :
 
 - Des blocs et des piques immobiles, rien d'autre. Toucher une pique tue. Il n'y a pas de vide sans fond : en bas, on voit soit un sol, soit des piques.
 - À chaque choix, les deux routes se séparent au même endroit et se rejoignent avant le point de passage suivant.
-- La route sûre ne demande ni bunnyhop, ni dash-saut, ni plafond, ni saut mural. La route rapide est jouée avec bunnyhop, dash-saut et plafond dans chaque parcours (fiche, p. 4).
+- La route sûre se finit sans bunnyhop, ni dash-saut, ni plafond, ni saut mural, ni saut de glissade. La route rapide est jouée avec bunnyhop, dash-saut et plafond dans chaque parcours (fiche, p. 4).
 - Rater un grand vide de la route rapide fait souvent tomber dans la vallée de la route sûre : on perd du temps, ou l'on tombe sur ses piques.
 - Tomber dans une cave ou une vallée ne bloque jamais : on en ressort par la route sûre.
 
@@ -44,7 +44,7 @@ Dans tout ce document, les positions sont en px de simulation depuis le bord gau
 - les trois rangées de la vallée : 7 620 à 7 760, 8 060 à 8 220, 8 560 à 8 720 ;
 - la dernière fosse : 10 100 à 10 300.
 
-**Temps aux points de passage**, en secondes. Sûre : 4,07 ; 9,34 ; 12,90 ; 19,59. Rapide : 2,25 ; 5,61 ; 9,03 ; 12,41.
+**Temps aux points de passage**, en secondes. Sûre : 4,07 ; 9,34 ; 13,04 ; 19,79. Rapide : 2,25 ; 5,61 ; 9,03 ; 12,41.
 
 ## Parcours 2 : Dash et glissade
 
@@ -67,7 +67,7 @@ Dans tout ce document, les positions sont en px de simulation depuis le bord gau
 - la seconde, 400 px de piques, à passer au dash ou au double saut : 10 460 à 10 860 ;
 - la fosse qui suit la descente du mur : 13 260 à 13 680.
 
-**Temps aux points de passage**, en secondes. Sûre : 4,33 ; 9,86 ; 17,48 ; 26,38. Rapide : 2,54 ; 6,60 ; 12,76 ; 17,78.
+**Temps aux points de passage**, en secondes. Sûre : 4,33 ; 9,92 ; 17,55 ; 26,45. Rapide : 2,54 ; 6,60 ; 12,76 ; 17,78.
 
 ## Parcours 3 : Tout enchaîner
 
@@ -97,7 +97,7 @@ Dans tout ce document, les positions sont en px de simulation depuis le bord gau
 - les piques sous le dernier plafond : 16 180 à 16 400 (route rapide) ;
 - la dernière fosse : 17 500 à 17 660.
 
-**Temps aux points de passage**, en secondes. Sûre : 10,38 ; 18,09 ; 26,14 ; 34,78 ; 38,42. Rapide : 6,65 ; 11,68 ; 16,16 ; 20,18 ; 23,66.
+**Temps aux points de passage**, en secondes. Sûre : 10,37 ; 18,16 ; 26,21 ; 34,85 ; 38,64. Rapide : 6,65 ; 11,68 ; 16,16 ; 20,18 ; 23,66.
 
 ## Le kit mesuré, qui a servi à dessiner
 

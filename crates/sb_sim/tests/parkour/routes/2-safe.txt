@@ -14,7 +14,7 @@ x>3400 ground : left
 x<3370 ground : jump
 x<3150 ground : right
 x>3140 ground : jump
-x>3410 ground : jump
+x>3450 ground : jump
 x>4550 ground : jump
 
 # Les marches basses, communes : glisser, sauter, glisser.

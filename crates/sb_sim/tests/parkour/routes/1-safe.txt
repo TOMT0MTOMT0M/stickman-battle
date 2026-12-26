@@ -15,10 +15,10 @@ x<3840 ground : right
 x>3830 ground : jump
 
 # Les piliers, communs : de petits sauts en montant, puis en descendant.
-x>4890 ground : jump
-x>5290 ground : jump
-x>5630 ground : jump
-x>6090 ground : jump
+x>4840 ground : jump
+x>5245 ground : jump
+x>5640 ground : jump
+x>6095 ground : jump
 
 # Choix 2 : par la vallée (sûre), ou deux grands vides au-dessus (rapide).
 x>7560 ground : jump

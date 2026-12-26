@@ -12,7 +12,7 @@ x>1600 : level
 x>3320 ground : down
 x>3700 : level
 x>3840 ground : jump
-x>4260 ground : jump
+x>4270 ground : jump
 x>4500 ground : left
 x<4550 ground : jump
 x<4340 ground : right
@@ -32,7 +32,7 @@ x>6000 ground : left
 x<5990 ground : jump
 x<5740 ground : right
 x>5740 ground : jump
-x>6000 ground : jump
+x>6060 ground : jump
 x>6250 ground : jump
 
 # Choix 3 : par la vallée haute (sûre), ou deux grands vides et une glissade (rapide).
@@ -54,10 +54,10 @@ y>420 ground : left
 y>760 ground : right
 
 # Les piliers, communs.
-x>12840 ground : jump
-x>13240 ground : jump
-x>13595 ground : jump
-x>14085 ground : jump
+x>12790 ground : jump
+x>13195 ground : jump
+x>13605 ground : jump
+x>14100 ground : jump
 
 # Choix 5 : par la dernière cave (sûre), ou un dash-saut puis le plafond (rapide).
 x>15660 ground : jump
