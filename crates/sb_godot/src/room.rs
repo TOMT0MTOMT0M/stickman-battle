@@ -33,7 +33,7 @@ use sb_net::{PeerId, Session, SessionSettings};
 use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header, LAST_STAND_GAME_ID};
 use sb_sim::{ArenaId, LastStandArenaId, MAX_PLAYERS};
 
-use crate::duel::{game_tracks, match_card, read_arena};
+use crate::duel::{discard_waiting, game_tracks, match_card, read_arena};
 use crate::duel_steam::{SteamStarted, steam_id_shape_ok};
 use crate::host::Host;
 use crate::host::{internal_refusal, note_detail};
@@ -82,6 +82,7 @@ fn card_session(
     mut socket: impl CardSocket,
     card: MatchCard,
 ) -> Result<Session<Game>, String> {
+    discard_waiting(&mut socket);
     let check = socket.require_card(card);
     let mut session = Session::new(
         game,
@@ -402,6 +403,7 @@ pub fn start_with<S: RoomSide>(
                 ),
                 local_id,
                 duel: false,
+                arena: None,
             });
         }
         RoomRequest::Room(ids) => ids,
@@ -418,6 +420,7 @@ pub fn start_with<S: RoomSide>(
         ),
         local_id,
         duel: true,
+        arena: Some(host.arena_number()),
     })
 }
 
@@ -453,9 +456,13 @@ pub fn start_steam(
     _host: &mut Host,
     _ids: &str,
     _ids_file: &str,
-    _game: &str,
-    _arena: i64,
+    game: &str,
+    arena: i64,
 ) -> Result<SteamStarted, String> {
+    // Une arène inconnue garde son propre refus.
+    if room_game(game).is_ok() {
+        room_setup(game, arena)?;
+    }
     crate::duel_steam::note_no_steam();
     Err(crate::duel_steam::NO_STEAM_BUILD.to_owned())
 }
@@ -487,6 +494,7 @@ mod tests {
     use sb_net::transport::mesh::{MemoryMesh, MeshSocket};
 
     use super::*;
+    use crate::duel_steam::fake_relay::FakeRelay;
     use crate::online_loop::OnlineStatus;
 
     fn free_addrs(count: usize) -> Vec<String> {
@@ -1027,32 +1035,49 @@ mod tests {
         ids.join(",")
     }
 
-    // Spec 016, critère 18 : à 2 et à 3, le dernier joueur sur une autre arène. Refus partout avant
+    // Spec 016, critère 18 : à 2, à 3 et à 8, le dernier joueur sur une autre arène. Refus partout avant
     // le premier pas, avec les noms des joueurs et des deux arènes.
     #[test]
     fn two_arenas_never_enter_a_steam_room() {
         const FIX: &str = "Choisis la même arène sur tous les PC, puis relance la partie.";
-        for players in [2, 3] {
+        for players in [2, 3, 8] {
             let (ids, steams) = udp_linked(players);
             let last = players - 1;
             let mut hosts: Vec<Host> = (0..players).map(|_| Host::default()).collect();
             for (slot, steam) in steams.into_iter().enumerate() {
                 let arena = i64::from(slot == last);
                 let texts = [&id_text(&ids), "", ""];
-                read_and_start(&mut hosts[slot], texts, arena, || Ok(steam)).unwrap();
+                let started = read_and_start(&mut hosts[slot], texts, arena, || Ok(steam)).unwrap();
+                assert_eq!(started.arena.map(i64::from), Some(arena));
             }
             until_stopped(&mut hosts);
             for (slot, host) in hosts.iter().enumerate() {
                 let text = host.failure().unwrap();
                 if slot == last {
-                    // Il s'arrête dès le premier refus reçu : un ou plusieurs noms.
-                    let who = ["J1 joue", "J2 joue", "J1 et J2 jouent"].map(|who| {
-                        format!(
-                            "Partie en ligne refusée : {who} sur l'arène plate, tu joues sur Le \
-                             Toit suspendu. {FIX}"
-                        )
-                    });
-                    assert!(who.iter().any(|who| who == text), "{text}");
+                    // Il s'arrête dès le premier refus reçu : un ou plusieurs noms, jamais le sien.
+                    let who = text
+                        .strip_prefix("Partie en ligne refusée : ")
+                        .and_then(|text| {
+                            text.strip_suffix(&format!(
+                                " sur l'arène plate, tu joues sur Le Toit suspendu. {FIX}"
+                            ))
+                        })
+                        .unwrap_or_else(|| panic!("{text}"));
+                    let names = who
+                        .strip_suffix(" joue")
+                        .or_else(|| who.strip_suffix(" jouent"))
+                        .unwrap_or_else(|| panic!("{text}"));
+                    let names: Vec<&str> =
+                        names.split(", ").flat_map(|n| n.split(" et ")).collect();
+                    assert_eq!(names.len() > 1, who.ends_with(" jouent"), "{text}");
+                    assert!(names.is_sorted(), "{text}");
+                    for name in names {
+                        let others = 1..players;
+                        assert!(
+                            others.into_iter().any(|n| name == format!("J{n}")),
+                            "{text}"
+                        );
+                    }
                 } else {
                     assert_eq!(
                         text,
@@ -1065,6 +1090,77 @@ mod tests {
                 assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
                 assert_eq!(host.online_confirmed_steps(), 0);
                 assert!(host.online_refused());
+            }
+        }
+    }
+
+    /// La machine `me` d'un `FakeRelay`.
+    struct QueuedSteam<'a> {
+        relay: &'a FakeRelay,
+        me: usize,
+    }
+
+    impl RoomSide for QueuedSteam<'_> {
+        fn local_id(&self) -> PeerId {
+            self.relay.id(self.me)
+        }
+
+        fn session(
+            &self,
+            game: Game,
+            pairing: &RoomPairing,
+            card: MatchCard,
+        ) -> Result<Session<Game>, String> {
+            let socket = self.relay.open(self.me);
+            card_session(game, pairing.local_slot, &pairing.peers, socket, card)
+        }
+    }
+
+    // Spec 016, critère 18 : comme `a_duel_starts_again_after_a_refusal`, à 3 : J1 s'était trompé
+    // d'arène. `order` : qui relance le premier, le deuxième, le dernier.
+    #[test]
+    fn a_room_starts_again_after_a_refusal() {
+        for order in [[0, 1, 2], [2, 1, 0]] {
+            let ids: Vec<PeerId> = (1..=3).map(id).collect();
+            let relay = FakeRelay::new(&ids);
+            let mut hosts: Vec<Host> = (0..3).map(|_| Host::default()).collect();
+            let launch = |hosts: &mut [Host], me: usize, arena: i64| {
+                let steam = QueuedSteam { relay: &relay, me };
+                hosts[me] = Host::default();
+                let texts = [&id_text(&ids), "", ""];
+                read_and_start(&mut hosts[me], texts, arena, || Ok(steam)).unwrap();
+            };
+            for me in 0..3 {
+                launch(&mut hosts, me, i64::from(me != 0));
+            }
+            let refused = |hosts: &[Host]| hosts.iter().filter(|h| h.online_refused()).count();
+            relay.run(&mut hosts, &[0], |_| {
+                relay.waiting(1) > 0 && relay.waiting(2) > 0
+            });
+            relay.run(&mut hosts, &[1, 2], |hosts| refused(hosts) == 2);
+            relay.run(&mut hosts, &[0], |hosts| refused(hosts) == 3);
+            // Plus que ce qu'un seul appel lit.
+            for me in [1, 2] {
+                assert!(relay.waiting(me) > 0, "the cards of the refused game");
+                relay.repeat_last(me, 200);
+            }
+
+            for (rank, &me) in order.iter().enumerate() {
+                launch(&mut hosts, me, 1);
+                if let Some(&next) = order.get(rank + 1) {
+                    let before = relay.waiting(next);
+                    let done = |_: &[Host]| relay.waiting(next) > before + 1;
+                    relay.run(&mut hosts, &order[..=rank], done);
+                }
+            }
+            relay.run(&mut hosts, &[0, 1, 2], |hosts| {
+                hosts
+                    .iter()
+                    .all(|h| h.failure().is_some() || h.online_confirmed_steps() > 60)
+            });
+            for host in &hosts {
+                assert_eq!(host.failure(), None, "{order:?}");
+                assert_eq!(host.arena_number(), LastStandArenaId::HangingRoof as u8);
             }
         }
     }
@@ -1148,6 +1244,12 @@ mod tests {
                 );
             }
         }
+        // Le vrai lancement, avec ou sans la feature `steam` : refusé pour l'arène, sans ouvrir Steam.
+        let error = start_steam(&mut host, &ids, "", "", 2).unwrap_err();
+        assert!(
+            error.starts_with("cette arène n'existe pas à Last Stand."),
+            "{error}"
+        );
         assert!(!host.is_online() && host.lp().is_some());
         assert_eq!(host.epoch(), epoch);
     }

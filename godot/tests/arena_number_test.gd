@@ -22,7 +22,12 @@ func _init() -> void:
 		for entry in [[sim.start_duel_steam(""), 0], [sim.start_duel_steam("", 1), 1],
 				[sim.start_room_steam("", ""), 0], [sim.start_room_steam("", "", "", 1), 1]]:
 			var result: Dictionary = entry[0]
-			_check(not result["ok"] and result["arena"] == entry[1], "arena %d: %s" % [entry[1], result])
+			_check(not result["ok"] and result["asked_arena"] == entry[1] and result["arena"] == -1,
+					"arena %d: %s" % [entry[1], result])
+			_check(not "arène" in result["message"], "arena %d exists: %s" % [entry[1], result])
+		# A number the game does not have reaches the launch: the refusal names the arena, not Steam.
+		for result: Dictionary in [sim.start_duel_steam("", 2), sim.start_room_steam("", "", "", 2)]:
+			_check(result["message"].begins_with("cette arène n'existe pas"), "unknown number: %s" % result)
 	if _failed:
 		quit(1)
 	else:

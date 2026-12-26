@@ -95,6 +95,20 @@ pub fn read_arena<A>(
         })
 }
 
+/// Lectures de `discard_waiting` : 64 messages chacune au plus, soit plus d'une minute de cartes
+/// de sept machines qui attendent.
+const DISCARD_READS: usize = 64;
+
+/// Jette ce qui attend déjà sur `socket`, avant sa carte : Steam peut garder les messages d'une
+/// partie refusée, et une vieille carte ferait refuser la bonne partie. Rien n'est perdu d'une
+/// machine lancée avant celle-ci : elle renvoie sa poignée de main, carte comprise, jusqu'à la
+/// réponse.
+pub fn discard_waiting(socket: &mut impl CardSocket) {
+    for _ in 0..DISCARD_READS {
+        socket.receive_all_messages();
+    }
+}
+
 /// La session d'un duel sur `socket`, UDP ou Steam : elle ne joue qu'avec une machine qui a la même
 /// `card`, et s'arrête sur `NetError::OtherMatch` devant une autre (critère 58).
 pub fn card_session(
@@ -104,6 +118,7 @@ pub fn card_session(
     mut socket: impl CardSocket,
     card: MatchCard,
 ) -> Result<DuelSession<Game>, String> {
+    discard_waiting(&mut socket);
     let check = socket.require_card(card);
     let mut session = DuelSession::new(
         game,

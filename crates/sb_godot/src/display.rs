@@ -494,12 +494,13 @@ impl SimDisplay {
     /// remplacée) et `steam_id` (texte, vide sans Steam). Un refus ne touche à rien.
     /// `arena` : numéro de l'arène du Sabre (spec 016), 0 pour l'arène plate ; les deux joueurs
     /// doivent choisir la même. Un numéro inconnu est refusé avant d'ouvrir Steam. Le dictionnaire
-    /// le rend dans `arena`, tel que reçu.
+    /// rend dans `arena` l'arène de la partie lancée, -1 sans partie, et dans `asked_arena` le
+    /// numéro reçu.
     #[func]
     fn start_duel_steam(&mut self, peer: GString, #[opt(default = 0)] arena: i64) -> VarDictionary {
         let result = duel_steam::start_steam(&mut self.host, &peer.to_string(), arena);
         let mut d = self.steam_outcome(result, false);
-        d.set("arena", arena);
+        d.set("asked_arena", arena);
         d
     }
 
@@ -551,7 +552,7 @@ impl SimDisplay {
             arena,
         );
         let mut d = self.steam_outcome(result, true);
-        d.set("arena", arena);
+        d.set("asked_arena", arena);
         d
     }
 
@@ -1883,6 +1884,8 @@ impl SimDisplay {
         }
         let mut d = outcome(result.map(|s| s.message));
         d.set("duel", started.as_ref().is_some_and(|s| s.duel));
+        let arena = started.as_ref().and_then(|s| s.arena);
+        d.set("arena", arena.map_or(-1, i64::from));
         let id = started.map_or(String::new(), |s| s.local_id.0.to_string());
         d.set("steam_id", &GString::from(&id).to_variant());
         d

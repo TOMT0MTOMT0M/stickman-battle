@@ -567,7 +567,7 @@ func _arena_choice() -> void:
 		field.text = entry[2]
 		for attempt in 2:
 			var asked: Dictionary = screen._launch_attempt(SimDisplay.new())
-			_check(asked["arena"] == 1, "%s: the bridge receives the arena shown (%s)" % [id, asked])
+			_check(asked["asked_arena"] == 1, "%s: the bridge receives the arena shown (%s)" % [id, asked])
 			_check(not asked["ok"] and asked["message"] != Launch.UNKNOWN_ARENA, "%s: refused for the entry" % id)
 			button.pressed.emit()
 			await process_frame
@@ -579,7 +579,7 @@ func _arena_choice() -> void:
 		if not SimDisplay.steam_build():
 			screen.get_node("Form/ShowId").pressed.emit()
 			await process_frame
-			_check(screen._id_attempt(SimDisplay.new())["arena"] == 0, "%s: the identifier asks no arena" % id)
+			_check(screen._id_attempt(SimDisplay.new())["asked_arena"] == 0, "%s: the identifier asks no arena" % id)
 			_check(not FileAccess.get_file_as_string(REMEMBER_PATH).contains(entry[4]),
 					"%s: pressing for the identifier writes nothing" % id)
 		screen._after_attempt({"ok": true, "message": "x", "duel": false, "steam_id": FAKE_STEAM_ID})

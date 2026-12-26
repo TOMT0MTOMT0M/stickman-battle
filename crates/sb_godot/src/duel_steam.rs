@@ -121,6 +121,8 @@ pub struct SteamStarted {
     pub local_id: PeerId,
     /// Vrai si un duel a remplacé la partie locale ; faux pour `ShowOwnId`.
     pub duel: bool,
+    /// Numéro de l'arène, lu dans la partie lancée ; `None` pour `ShowOwnId`.
+    pub arena: Option<u8>,
 }
 
 /// Refus d'un adversaire qui est le joueur local (critère 59).
@@ -174,6 +176,7 @@ pub fn start_with<S: SteamSide>(
                 ),
                 local_id,
                 duel: false,
+                arena: None,
             });
         }
         SteamRequest::Duel(peer) => peer,
@@ -188,6 +191,7 @@ pub fn start_with<S: SteamSide>(
         ),
         local_id,
         duel: true,
+        arena: Some(host.arena_number()),
     })
 }
 
@@ -211,9 +215,10 @@ pub fn start_steam(host: &mut Host, peer: &str, arena: i64) -> Result<SteamStart
 }
 
 /// `--duel=steam` dans un binaire sans la feature `steam` : refusé avec le moyen de compiler,
-/// avant même de lire l'identifiant.
+/// avant même de lire l'identifiant. Une arène inconnue garde son propre refus.
 #[cfg(not(feature = "steam"))]
-pub fn start_steam(_host: &mut Host, _peer: &str, _arena: i64) -> Result<SteamStarted, String> {
+pub fn start_steam(_host: &mut Host, _peer: &str, arena: i64) -> Result<SteamStarted, String> {
+    read_arena(arena, SABRE_GAME_ID, SabreArenaId::from_u8)?;
     note_no_steam();
     Err(NO_STEAM_BUILD.to_owned())
 }
@@ -299,6 +304,126 @@ pub(crate) mod real {
     }
 }
 
+/// Un faux Steam dont la file de messages survit à une partie, pour les tests du duel et du groupe.
+#[cfg(test)]
+pub(crate) mod fake_relay {
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+    use std::net::{SocketAddr, UdpSocket};
+
+    use sb_net::PeerId;
+    use sb_net::transport::udp::UdpPeerSocket;
+
+    use crate::host::Host;
+
+    /// Le relais et le client Steam de chaque machine. `wires[me][other]` est l'adresse de `other`
+    /// vue par le jeu de `me` ; ces sockets sont gardés d'un bout à l'autre. Un message attend dans
+    /// la file de sa machine jusqu'à ce qu'un jeu la lise : le jeu d'après aussi.
+    pub struct FakeRelay {
+        ids: Vec<PeerId>,
+        wires: Vec<Vec<UdpSocket>>,
+        queues: Vec<RefCell<VecDeque<(usize, Vec<u8>)>>>,
+        /// Adresse du dernier jeu lancé sur chaque machine.
+        games: Vec<Cell<Option<SocketAddr>>>,
+    }
+
+    impl FakeRelay {
+        pub fn new(ids: &[PeerId]) -> Self {
+            let wire = |_| {
+                let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+                socket.set_nonblocking(true).unwrap();
+                socket
+            };
+            FakeRelay {
+                ids: ids.to_vec(),
+                wires: ids
+                    .iter()
+                    .map(|_| (0..ids.len()).map(wire).collect())
+                    .collect(),
+                queues: ids.iter().map(|_| RefCell::default()).collect(),
+                games: ids.iter().map(|_| Cell::new(None)).collect(),
+            }
+        }
+
+        pub fn id(&self, me: usize) -> PeerId {
+            self.ids[me]
+        }
+
+        /// Le socket d'un nouveau jeu sur la machine `me` : il trouve d'abord ce qui attendait.
+        pub fn open(&self, me: usize) -> UdpPeerSocket {
+            let mut socket = UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+            for other in (0..self.ids.len()).filter(|&other| other != me) {
+                let address = self.wires[me][other].local_addr().unwrap();
+                socket.add_peer(self.ids[other], address).unwrap();
+            }
+            self.games[me].set(Some(socket.local_addr().unwrap()));
+            self.carry();
+            self.deliver(me);
+            // Le temps que la boucle locale les remette.
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            socket
+        }
+
+        /// Range ce que les jeux ont envoyé dans la file de chaque destinataire.
+        fn carry(&self) {
+            let mut buffer = [0; 2048];
+            for (me, wires) in self.wires.iter().enumerate() {
+                for (other, wire) in wires.iter().enumerate() {
+                    loop {
+                        match wire.recv_from(&mut buffer) {
+                            Ok((length, _)) => self.queues[other]
+                                .borrow_mut()
+                                .push_back((me, buffer[..length].to_vec())),
+                            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                            // Windows : le jeu d'avant a fermé son port.
+                            Err(_) => {}
+                        }
+                    }
+                }
+            }
+        }
+
+        fn deliver(&self, me: usize) {
+            let game = self.games[me].get().unwrap();
+            for (from, bytes) in self.queues[me].borrow_mut().drain(..) {
+                self.wires[me][from].send_to(&bytes, game).unwrap();
+            }
+        }
+
+        /// Messages qui attendent sur la machine `me`.
+        pub fn waiting(&self, me: usize) -> usize {
+            self.queues[me].borrow().len()
+        }
+
+        /// Ajoute `count` copies du dernier message qui attend sur la machine `me`.
+        pub fn repeat_last(&self, me: usize, count: usize) {
+            let mut queue = self.queues[me].borrow_mut();
+            let last = queue.back().unwrap().clone();
+            queue.extend(std::iter::repeat_n(last, count));
+        }
+
+        /// Fait tourner les jeux des machines `who`, et elles seules, jusqu'à `done`. Un jeu arrêté
+        /// ne lit plus sa file.
+        pub fn run(&self, hosts: &mut [Host], who: &[usize], done: impl Fn(&[Host]) -> bool) {
+            let start = std::time::Instant::now();
+            while !done(hosts) {
+                for &me in who {
+                    if hosts[me].online_active() {
+                        self.deliver(me);
+                    }
+                    hosts[me]
+                        .update(1.0 / 60.0, sb_sim::StepInput::default)
+                        .unwrap();
+                    self.carry();
+                }
+                let failures: Vec<_> = hosts.iter().map(Host::failure).collect();
+                assert!(start.elapsed().as_secs() < 30, "stuck: {failures:?}");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
@@ -307,6 +432,7 @@ mod tests {
     use sb_net::transport::udp::UdpPeerSocket;
     use sb_sim::{Sabre, StepInput};
 
+    use super::fake_relay::FakeRelay;
     use super::*;
     use crate::duel::{card_session, duel_settings};
 
@@ -709,7 +835,9 @@ mod tests {
             (0, HIGH, low, SabreArenaId::Flat as i64),
             (1, LOW, high, SabreArenaId::Ledges as i64),
         ] {
-            read_and_start(&mut hosts[host], &peer.0.to_string(), arena, || Ok(steam)).unwrap();
+            let peer = peer.0.to_string();
+            let started = read_and_start(&mut hosts[host], &peer, arena, || Ok(steam)).unwrap();
+            assert_eq!(started.arena.map(i64::from), Some(arena));
         }
         until_stopped(&mut hosts);
         for (host, text) in hosts.iter().zip([
@@ -722,6 +850,71 @@ mod tests {
             assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
             assert_eq!(host.online_confirmed_steps(), 0);
             assert!(host.online_refused());
+        }
+    }
+
+    /// La machine `me` d'un `FakeRelay`.
+    struct QueuedSteam<'a> {
+        relay: &'a FakeRelay,
+        me: usize,
+    }
+
+    impl SteamSide for QueuedSteam<'_> {
+        fn local_id(&self) -> PeerId {
+            self.relay.id(self.me)
+        }
+
+        fn session(
+            &self,
+            game: Game,
+            pairing: &SteamPairing,
+            card: MatchCard,
+        ) -> Result<DuelSession<Game>, String> {
+            let socket = self.relay.open(self.me);
+            card_session(game, pairing.local_slot, pairing.peer, socket, card)
+        }
+    }
+
+    // Spec 016, critère 18 : après un refus, les deux joueurs relancent sur la même arène et jouent,
+    // même si Steam a gardé les cartes de la partie refusée. `first` relance le premier et attend :
+    // ce qu'il a envoyé avant l'autre peut être jeté, il n'est pas perdu.
+    #[test]
+    fn a_duel_starts_again_after_a_refusal() {
+        for first in [0, 1] {
+            let relay = FakeRelay::new(&[LOW, HIGH]);
+            let mut hosts = [sabre_host(), sabre_host()];
+            let launch = |hosts: &mut [Host; 2], me: usize, arena: SabreArenaId| {
+                let peer = relay.id(1 - me).0.to_string();
+                let steam = QueuedSteam { relay: &relay, me };
+                // Comme le jeu, qui relance avec un hôte neuf : l'ancien a fermé son client Steam.
+                hosts[me] = sabre_host();
+                read_and_start(&mut hosts[me], &peer, arena as i64, || Ok(steam)).unwrap();
+            };
+            launch(&mut hosts, 0, SabreArenaId::Flat);
+            launch(&mut hosts, 1, SabreArenaId::Ledges);
+            // Le second refuse le premier et ne lit plus rien, puis le premier refuse à son tour.
+            relay.run(&mut hosts, &[0], |_| relay.waiting(1) > 0);
+            relay.run(&mut hosts, &[1], |hosts| hosts[1].online_refused());
+            relay.run(&mut hosts, &[0], |hosts| hosts[0].online_refused());
+            assert!(relay.waiting(1) >= 3, "the cards of the refused duel");
+            // Plus que ce qu'un seul appel lit.
+            relay.repeat_last(1, 200);
+
+            launch(&mut hosts, first, SabreArenaId::Ledges);
+            let before = relay.waiting(1 - first);
+            relay.run(&mut hosts, &[first], |_| {
+                relay.waiting(1 - first) > before + 1
+            });
+            launch(&mut hosts, 1 - first, SabreArenaId::Ledges);
+            relay.run(&mut hosts, &[0, 1], |hosts| {
+                hosts
+                    .iter()
+                    .all(|h| h.failure().is_some() || h.online_confirmed_steps() > 60)
+            });
+            for host in &hosts {
+                assert_eq!(host.failure(), None, "{first} first");
+                assert_eq!(host.arena_number(), SabreArenaId::Ledges as u8);
+            }
         }
     }
 
@@ -778,6 +971,12 @@ mod tests {
                 );
             }
         }
+        // Le vrai lancement, avec ou sans la feature `steam` : refusé pour l'arène, sans ouvrir Steam.
+        let error = start_steam(&mut host, &HIGH.0.to_string(), 2).unwrap_err();
+        assert!(
+            error.starts_with("cette arène n'existe pas au Sabre."),
+            "{error}"
+        );
         assert!(!host.is_online() && host.lp().is_some());
         assert_eq!(host.epoch(), epoch);
     }
