@@ -307,12 +307,18 @@ mod tests {
     #[test]
     fn addresses_off_the_loopback_are_refused() {
         assert!(refused("0", "0.0.0.0:47001", PEER).contains("ton adresse « 0.0.0.0:47001 »"));
-        assert!(refused("0", "192.168.1.5:47001", PEER).contains("Steam"));
+        assert!(
+            refused("0", "192.168.1.5:47001", PEER)
+                .contains("« SABRE, duel à 2 » dans « JOUER EN LIGNE »")
+        );
         assert!(
             refused("0", LOCAL, "192.168.1.6:47002")
                 .contains("de l'adversaire « 192.168.1.6:47002 »")
         );
-        assert!(refused("0", LOCAL, "10.0.0.2:47002").contains("Steam"));
+        assert!(
+            refused("0", LOCAL, "10.0.0.2:47002")
+                .contains("« SABRE, duel à 2 » dans « JOUER EN LIGNE »")
+        );
         assert!(refused("0", "[::]:47001", "[::1]:47002").contains("ton adresse"));
         assert!(refused("0", "[::1]:47001", "[fe80::1]:47002").contains("de l'adversaire"));
         assert!(UdpArgs::parse("0", "127.0.0.2:47001", "127.1.2.3:47002").is_ok());

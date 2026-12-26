@@ -333,7 +333,6 @@ func _hud_texts(window: Rect2) -> Dictionary:
 		"sudden death": _line("MORT SUBITE", 56, middle - 300.0, 72.0, 600.0, centre),
 		"players left": _line("8 joueurs en jeu", 30, middle - 200.0, 108.0, 400.0, centre),
 		"sabre round": _line("MANCHE 5   0:45", 30, middle - 200.0, 108.0, 400.0, centre),
-		"ranking": _line("8.  J8", 26, middle - 150.0, LastStandHud.RANK_TOP, 300.0, centre),
 		"sabre end": _line("JOUEUR 2 GAGNE LE MATCH", 84, middle - 600.0, 480.0, 1200.0, centre),
 		"ping": _line("Ping max : 9999 ms", 30, right - 432.0, 44.0, 400.0, to_right),
 		"ping warning": _line("Ping élevé : au-dessus de 150 ms, la partie risque de saccader.", 26,
@@ -342,6 +341,10 @@ func _hud_texts(window: Rect2) -> Dictionary:
 		# The banner is wrapped in 1400 px around the middle: its whole width.
 		"online banner": Rect2(middle - 700.0, 620.0 - ThemeDB.fallback_font.get_ascent(44), 1400.0, 200.0),
 	}
+	# The ranking of 8 players: the whole place of each line, outline of the local player included.
+	var ranking := range(8).map(func(i): return {"place": i + 1, "slot": i})
+	for line in LastStandHud.ranking_lines(ThemeDB.fallback_font, {"ranking": ranking, "you": 7}, middle):
+		texts["ranking %s" % line["text"]] = line["rect"]
 	var banners := ["FIN DE MANCHE"]
 	for player in range(1, 9):
 		banners.append("JOUEUR %d GAGNE" % player)

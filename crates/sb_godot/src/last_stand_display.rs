@@ -102,10 +102,11 @@ pub fn is_drawn(c: &ContenderView) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hud {
     /// Temps restant « m:ss », ou « MORT SUBITE » quand la mort subite est en cours (H : elle
-    /// prend la place du temps, comme au Sabre).
+    /// prend la place du temps, comme au Sabre). Vide une fois la manche finie.
     pub clock: String,
     pub sudden_death: bool,
-    /// « 5 joueurs en jeu » (H : critère 35, formulation provisoire).
+    /// « 5 joueurs en jeu » (H : critère 35, formulation provisoire). Vide une fois la manche
+    /// finie : il ne reste que le résultat.
     pub in_play: String,
     /// Grand texte au milieu, vide pendant la manche : le gagnant à la fin.
     pub banner: String,
@@ -135,7 +136,9 @@ pub fn hud(round: &RoundView, contenders: &[ContenderView]) -> Hud {
     let over = round.over_at != 0;
     // La mort subite ne s'annonce que s'il reste plusieurs survivants (critère 35).
     let sudden = round.sudden_death && round.in_play > 1;
-    let clock = if sudden {
+    let clock = if over {
+        String::new()
+    } else if sudden {
         "MORT SUBITE".to_owned()
     } else {
         clock_text(round.steps_left)
@@ -161,7 +164,11 @@ pub fn hud(round: &RoundView, contenders: &[ContenderView]) -> Hud {
     Hud {
         clock,
         sudden_death: sudden,
-        in_play: in_play_text(round.in_play),
+        in_play: if over {
+            String::new()
+        } else {
+            in_play_text(round.in_play)
+        },
         banner,
         banner_slot,
         ranking,
