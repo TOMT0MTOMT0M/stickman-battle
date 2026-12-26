@@ -81,7 +81,7 @@ func _sync_panic() -> void:
 	_check(main._error_label.visible and main._error_label.text == sim.failure_message()
 			and not main._hud.visible, "only the bridge's text: %s" % main._error_label.text)
 	_check(main._error_label.text.begins_with("Duel refusé : "), "a duel says so: %s" % main._error_label.text)
-	_check("Fermez-le, puis relancez-le." in main._error_label.text
+	_check("Ferme-le, puis relance-le." in main._error_label.text
 			and not ("panic" in main._error_label.text), "a sentence for the player, not the panic: %s"
 			% main._error_label.text)
 	_check(music.current == &"menu", "without the menu, the menu track after a refusal: %s" % music.current)
@@ -135,6 +135,22 @@ func _refusal_by_menu() -> void:
 		var card: Control = screen.get_node("Card")
 		var off := card.get_global_rect().get_center() - root.get_visible_rect().get_center()
 		_check(off.length() < 4.0, "the card is in the middle (off by %s)" % off)
+		# A long message wraps, and the card stays in the window.
+		var short := message.text
+		var window := root.size
+		message.text = "C:/dossier/" + "a".repeat(200) + " " + "message très long ".repeat(30)
+		for size in [Vector2i(1920, 1080), Vector2i(1920, 1200)]:
+			root.size = size
+			for i in 3:
+				await process_frame
+			var view := root.get_visible_rect()
+			_check(view.encloses(card.get_global_rect()) and message.get_line_count() > 1
+					and message.get_visible_line_count() == message.get_line_count(),
+					"%s: a long message stays in view %s" % [size, card.get_global_rect()])
+		message.text = short
+		root.size = window
+		for i in 3:
+			await process_frame
 		_check(root.gui_get_focus_owner() == back, "the button has the focus")
 		back.pressed.emit()
 		await process_frame

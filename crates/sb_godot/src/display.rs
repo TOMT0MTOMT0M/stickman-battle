@@ -344,6 +344,11 @@ impl SimDisplay {
     /// (chemin du fichier, vide en cas d'échec). Une erreur ne fait jamais paniquer le jeu.
     #[func]
     fn save_recording(&self, dir: GString) -> VarDictionary {
+        let write = |rec: &recording::Recording| {
+            let dir = dir.to_string();
+            recording::save(rec, std::path::Path::new(&dir), unix_seconds())
+                .map_err(|e| e.message())
+        };
         let outcome = match self.host.lp() {
             _ if self.host.recording_refusal().is_some() => {
                 Err(self.host.recording_refusal().unwrap_or_default().to_owned())
@@ -351,22 +356,19 @@ impl SimDisplay {
             _ if self.host.is_replaying() => {
                 Err("Rien n'est écrit : une relecture est en cours.".to_owned())
             }
+            // Une revanche s'ouvre : c'est encore le match qui vient de finir.
+            _ if self.host.kept_recording().is_some() => self
+                .host
+                .kept_recording()
+                .map_or_else(|| Err(String::new()), write),
             // Duel en ligne : l'enregistrement est celui de la boucle, même après une erreur.
             None if self.host.is_online() => self.host.recording().map_or_else(
                 || Err("Rien n'est écrit : ce duel n'est pas enregistré.".to_owned()),
-                |rec| {
-                    let dir = dir.to_string();
-                    recording::save(rec, std::path::Path::new(&dir), unix_seconds())
-                        .map_err(|e| e.message())
-                },
+                write,
             ),
             Some(lp) if lp.session.game().is_some() => lp.recording().map_or_else(
                 || Err("Rien n'est écrit : cette partie n'est pas enregistrée.".to_owned()),
-                |rec| {
-                    let dir = dir.to_string();
-                    recording::save(rec, std::path::Path::new(&dir), unix_seconds())
-                        .map_err(|e| e.message())
-                },
+                write,
             ),
             _ => Err("Rien n'est écrit : la simulation est arrêtée.".to_owned()),
         };
@@ -1932,10 +1934,20 @@ impl SimDisplay {
         if !self.report.enabled() {
             return Ok(None);
         }
-        let Some(text) = self.host.online_report() else {
+        // Avec F5 pendant qu'une revanche s'ouvre, le replay est celui du match fini : son relevé
+        // aussi.
+        let kept = self.host.kept_match().filter(|_| replay.is_some());
+        let text = match kept {
+            Some(finished) => Some(finished.report.clone()),
+            None => self.host.online_report(),
+        };
+        let Some(text) = text else {
             return Ok(None);
         };
-        let slot = self.host.online().and_then(|online| online.local_slot());
+        let slot = match kept {
+            Some(finished) => finished.local_slot,
+            None => self.host.online().and_then(|online| online.local_slot()),
+        };
         let path = self.report.path(replay, slot, unix_seconds());
         report::write(&path, &text)?;
         Ok(Some(path))
@@ -2156,6 +2168,9 @@ fn report_outcome(result: Result<Option<std::path::PathBuf>, String>) -> VarDict
 
 /// `ok` et `message` pour GDScript, d'après le résultat d'une touche de fonction.
 fn outcome(result: Result<String, String>) -> VarDictionary {
+    for detail in crate::host::take_details() {
+        godot_print!("sb_godot: {detail}");
+    }
     let (ok, message) = match result {
         Ok(message) => (true, message),
         Err(message) => (false, message),

@@ -15,10 +15,9 @@
 //!
 //! Les durées sont comptées en temps d'image (`dt`), comme les pas.
 
-use sb_replay::Game;
-
 use super::{Host, Start};
 use crate::online_loop::OnlineStatus;
+use crate::recording::Recording;
 use crate::rematch::{KNOWN_AFTER, Verdict, Vote, rematch_seed};
 
 /// Après la décision, attente d'un nouveau pas confirmé avant de changer de match sans lui. Assez
@@ -89,6 +88,8 @@ pub(super) struct Rematch {
     leaving: f64,
     joining: f64,
     finished: Option<FinishedMatch>,
+    /// Le match fini, tant que le suivant n'a aucun pas : F5 écrit encore celui-là.
+    kept: Option<(Recording, FinishedMatch)>,
 }
 
 impl Rematch {
@@ -189,6 +190,16 @@ impl Host {
         self.rematch.finished.take()
     }
 
+    /// L'enregistrement du match fini, tant que sa revanche n'a aucun pas confirmé.
+    pub fn kept_recording(&self) -> Option<&Recording> {
+        self.rematch.kept.as_ref().map(|(recording, _)| recording)
+    }
+
+    /// Le relevé qui va avec `kept_recording`.
+    pub fn kept_match(&self) -> Option<&FinishedMatch> {
+        self.rematch.kept.as_ref().map(|(_, finished)| finished)
+    }
+
     /// Après chaque image en ligne.
     pub(super) fn follow_rematch(&mut self, dt: f64) {
         match self.rematch.stage {
@@ -255,7 +266,10 @@ impl Host {
         let Some(online) = &self.online else { return };
         self.rematch.joining += dt;
         // Un pas confirmé : tout le monde joue. Une erreur garde son écran.
-        if online.confirmed_step() > 0 || online.failure().is_some() {
+        if online.confirmed_step() > 0 {
+            self.rematch.stage = Stage::Idle;
+            self.rematch.kept = None;
+        } else if online.failure().is_some() {
             self.rematch.stage = Stage::Idle;
         } else if online.status().is_final() || self.rematch.joining >= JOIN_LIMIT {
             self.rematch.stage = Stage::Left {
@@ -275,14 +289,19 @@ impl Host {
             report,
             local_slot: old.local_slot(),
         };
-        let local = if old.game().and_then(Game::as_sabre).is_some() {
-            Start::sabre()
-        } else {
-            Start::last_stand(old.players())
-        };
+        let recording = old.recording().cloned();
+        // La même partie, d'après son en-tête : jeu, options, joueurs.
+        let replay = recording.as_ref().and_then(|r| r.replay().ok());
+        let local = replay.map_or_else(Start::sabre, |replay| Start {
+            players: usize::from(replay.header().players),
+            seed: replay.header().seed,
+            game: replay.header().game,
+        });
         let keep = old.keeps_confirmed();
         let relaunch = old.take_relaunch();
         drop(old);
+        // Seule la graine change ici : le reste de la partie (jeu, places, options comme l'arène)
+        // est retenu par `launch`, écrit au premier lancement (`duel.rs`, `room.rs`...).
         let opened = relaunch.map(|mut relaunch| {
             relaunch.number += 1;
             relaunch.seed = rematch_seed(relaunch.seed, relaunch.number);
@@ -307,6 +326,7 @@ impl Host {
         };
         self.rematch = Rematch {
             stage,
+            kept: recording.map(|recording| (recording, finished.clone())),
             finished: Some(finished),
             ..Rematch::default()
         };

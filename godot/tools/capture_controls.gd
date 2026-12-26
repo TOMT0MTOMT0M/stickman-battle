@@ -26,9 +26,14 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(_out)
 	var settings := get_node(^"/root/Reglages")
 	settings.use_test_path(TEST_PATH)
-	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	# Setting the mode, even unchanged, makes Windows activate the window.
+	if get_window().mode != Window.MODE_WINDOWED:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	get_window().size = SIZE
-	get_window().position = Vector2i(0, 0)
+	# Stay on the screen the window opened on (scripts/dev/capture-fenetre.sh picks it); the
+	# offset keeps the frame off the screen next door.
+	get_window().position = DisplayServer.screen_get_position(get_window().current_screen) \
+			+ Vector2i(8, 32)
 	await _settle(20)
 	await _run()
 	DirAccess.remove_absolute(TEST_PATH)

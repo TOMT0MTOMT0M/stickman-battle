@@ -12,7 +12,7 @@
 use std::path::Path;
 
 use sb_replay::{Game, GameSetup, Header};
-use sb_sim::{Arena, ArenaId, LastStand, PlayerView, Sabre, StepInput};
+use sb_sim::{Arena, ArenaId, LastStand, Parkour, PlayerView, Sabre, StepInput};
 
 use crate::game_loop::{FrameLoop, StepError};
 use crate::last_stand_display::{self, SettledMark};
@@ -22,14 +22,64 @@ use crate::replaying::{self, PlayState, PlaybackSession};
 use crate::smoothing::HitFlash;
 
 /// Refus de tout départ après une panique (ou sans partie) : il faut relancer le jeu.
+/// Détails techniques en attente du journal de Godot (`display.rs` les y écrit) : dans le `.exe`,
+/// la sortie d'erreur seule est perdue.
+static DETAILS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Garde un détail pour le journal, sans identifiant Steam.
+pub(crate) fn note_detail(detail: impl std::fmt::Display) {
+    if let Ok(mut details) = DETAILS.lock() {
+        details.push(without_ids(&detail.to_string()));
+    }
+}
+
+pub(crate) fn take_details() -> Vec<String> {
+    DETAILS
+        .lock()
+        .map(|mut d| std::mem::take(&mut *d))
+        .unwrap_or_default()
+}
+
+/// `text` où chaque suite d'au moins 15 chiffres (un identifiant Steam) est masquée.
+fn without_ids(text: &str) -> String {
+    let mut out = String::new();
+    let mut digits = String::new();
+    for c in text.chars().map(Some).chain([None]) {
+        match c {
+            Some(c) if c.is_ascii_digit() => digits.push(c),
+            _ => {
+                if digits.len() >= 15 {
+                    out.push_str("<id>");
+                } else {
+                    out.push_str(&digits);
+                }
+                digits.clear();
+                out.extend(c);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod detail_tests {
+    #[test]
+    fn a_detail_never_holds_a_steam_id() {
+        assert_eq!(
+            super::without_ids("peer 76561197960265729: 127.0.0.1:47000"),
+            "peer <id>: 127.0.0.1:47000"
+        );
+    }
+}
+
 /// Refus d'un lancement pour une raison interne : une phrase pour le joueur, le détail dans la
 /// console.
 pub(crate) fn internal_refusal(detail: impl std::fmt::Display) -> String {
-    eprintln!("sb_godot: online launch refused: {detail}");
-    "le jeu n'a pas pu préparer la partie. Fermez-le, puis relancez-le.".to_owned()
+    note_detail(format!("online launch refused: {detail}"));
+    "le jeu n'a pas pu préparer la partie. Ferme-le, puis relance-le.".to_owned()
 }
 
-const STOPPED: &str = "Rien ne repart : la simulation est arrêtée, relancez le jeu.";
+const STOPPED: &str = "Rien ne repart : la simulation est arrêtée, relance le jeu.";
 
 /// Refus d'une touche pendant un duel en ligne.
 const ONLINE_REFUSAL: &str = "{key} est indisponible pendant une partie en ligne.";
@@ -97,6 +147,7 @@ impl Shown for Game {
             Game::Sandbox(sandbox) => sandbox.player_count(),
             Game::Sabre(_) => Sabre::PLAYERS,
             Game::LastStand(last_stand) => last_stand.player_count(),
+            Game::Parkour(_) => Parkour::PLAYERS,
         }
     }
 
@@ -105,6 +156,7 @@ impl Shown for Game {
             Game::Sandbox(sandbox) => sandbox.arena(),
             Game::Sabre(sabre) => sabre.arena(),
             Game::LastStand(last_stand) => last_stand.arena(),
+            Game::Parkour(parkour) => &parkour.course().arena,
         }
     }
 
@@ -113,6 +165,10 @@ impl Shown for Game {
             Game::Sandbox(sandbox) => sandbox.view(slot),
             Game::Sabre(sabre) => sabre.player_view(slot),
             Game::LastStand(last_stand) => last_stand.player_view(slot),
+            Game::Parkour(parkour) => {
+                assert!(slot < Parkour::PLAYERS, "no player {slot} in the Parkour");
+                parkour.player_view()
+            }
         }
     }
 }
@@ -346,8 +402,12 @@ impl Host {
     }
 
     /// L'enregistrement de la partie affichée : celui du duel s'il y en a un (pas confirmés
-    /// seulement), sinon celui de la partie locale.
+    /// seulement), sinon celui de la partie locale. Pendant qu'une revanche s'ouvre, celui du match
+    /// qui vient de finir.
     pub fn recording(&self) -> Option<&Recording> {
+        if let Some(kept) = self.kept_recording() {
+            return Some(kept);
+        }
         match &self.online {
             Some(online) => online.recording(),
             None => self.lp.as_ref()?.recording(),
@@ -395,6 +455,9 @@ impl Host {
     /// Pourquoi F5 n'écrit rien en ligne, `None` hors ligne et quand il y a de quoi écrire :
     /// pendant la synchronisation, ou avant le premier pas confirmé, il n'y a rien.
     pub fn recording_refusal(&self) -> Option<&'static str> {
+        if self.kept_recording().is_some() {
+            return None;
+        }
         let online = self.online.as_ref()?;
         if online.status() == OnlineStatus::Synchronizing {
             return Some(
@@ -481,13 +544,14 @@ impl Host {
         self.sabre().is_some() || self.last_stand().is_some()
     }
 
-    /// Le jeu affiché : numéro du jeu de l'en-tête (0 bac à sable, 1 Sabre, 2 Last Stand),
-    /// `None` sans partie.
+    /// Le jeu affiché : numéro du jeu de l'en-tête (0 bac à sable, 1 Sabre, 2 Last Stand,
+    /// 3 Parkour), `None` sans partie.
     pub fn game_id(&self) -> Option<u8> {
         Some(match self.game()? {
             Game::Sandbox(_) => sb_replay::SANDBOX_GAME_ID,
             Game::Sabre(_) => sb_replay::SABRE_GAME_ID,
             Game::LastStand(_) => sb_replay::LAST_STAND_GAME_ID,
+            Game::Parkour(_) => sb_replay::PARKOUR_GAME_ID,
         })
     }
 
@@ -879,7 +943,7 @@ impl Host {
             return Err(STOPPED.to_owned());
         }
         let path = replaying::latest_replay(dir)?
-            .ok_or_else(|| "Aucun replay à rejouer : enregistrez une partie avec F5.".to_owned())?;
+            .ok_or_else(|| "Aucun replay à rejouer : enregistre une partie avec F5.".to_owned())?;
         let session = PlaybackSession::open(&path)?;
         let message = format!("Relecture de {}.", session.file());
         self.sound_marks = vec![SoundMarks::default(); session.players()];
@@ -1277,7 +1341,7 @@ mod tests {
             Err(StepError::Stopped)
         );
         let error = host.begin_playback(&dir).unwrap_err();
-        assert!(error.contains("relancez le jeu"), "{error}");
+        assert!(error.contains("relance le jeu"), "{error}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1324,7 +1388,7 @@ mod tests {
         let _ = host.lp_mut().unwrap().session.advance(&[]);
         assert!(host.game().is_none());
         let error = host.begin_playback(&dir).unwrap_err();
-        assert!(error.contains("relancez le jeu"), "{error}");
+        assert!(error.contains("relance le jeu"), "{error}");
         assert!(!host.is_replaying());
         // F2 et F4 refusent eux-mêmes : aucune partie neuve ne repart.
         let epoch = host.epoch();
@@ -1332,7 +1396,7 @@ mod tests {
             host.switch_arena().unwrap_err(),
             host.toggle_sabre().unwrap_err(),
         ] {
-            assert!(error.contains("relancez le jeu"), "{error}");
+            assert!(error.contains("relance le jeu"), "{error}");
         }
         assert!(host.game().is_none() && host.lp().is_some_and(|lp| lp.session.game().is_none()));
         assert_eq!(host.epoch(), epoch);

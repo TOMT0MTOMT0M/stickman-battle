@@ -324,6 +324,12 @@ impl Group {
         }
     }
 
+    /// L'en-tête du match enregistré, graine mise à part : ce que la revanche garde.
+    fn setup(&self, slot: usize) -> (GameSetup, u8) {
+        let replay = self.host(slot).recording().unwrap().replay().unwrap();
+        (replay.header().game, replay.header().players)
+    }
+
     fn replay(&self, slot: usize) -> Vec<u8> {
         let recording = self.host(slot).recording().unwrap();
         recording.replay().unwrap().to_bytes()
@@ -378,12 +384,53 @@ fn matches_in_a_row(players: usize, sabre: bool, rematches: u32) {
             assert_eq!(host.rematch_slots().len(), players - 1);
         }
         group.assert_same_steps(100);
+        let setup = group.setup(0);
+        let slots: Vec<_> = group
+            .hosts
+            .iter()
+            .flatten()
+            .map(|h| h.online().unwrap().local_slot())
+            .collect();
         group.all_accept();
         let next = rematch_seed(seed, number);
         assert_ne!(next, seed);
         seed = next;
         group.play_the_rematch(seed, 60);
+        for slot in group.present() {
+            assert_eq!(group.setup(slot), setup, "same game, options and players");
+            let host = group.host(slot);
+            assert_eq!(host.online().unwrap().local_slot(), slots[slot]);
+        }
     }
+}
+
+// F5 écrit le match qui vient de finir pendant tout le vote, et encore pendant que la revanche
+// s'ouvre ; puis la revanche, dès son premier pas.
+#[test]
+fn the_finished_match_can_be_saved_until_the_rematch_plays() {
+    let _alone = alone();
+    let mut group = Group::launch(2, true);
+    group.play_the_match();
+    group.until(5, "the recording is complete", |group| {
+        let end = end_of(group.host(0)).unwrap();
+        group.host(0).recording().unwrap().step_count() == end + KNOWN_AFTER - 1
+    });
+    let finished = group.replay(0);
+    group.all_accept();
+    let mut seen = [false; 2];
+    group.until(15, "the rematch plays", |group| {
+        let host = group.host(0);
+        if host.rematch_state() == RematchState::Off {
+            return true;
+        }
+        seen[usize::from(host.online_seed() != Some(DUEL_SEED))] = true;
+        assert_eq!(host.recording_refusal(), None);
+        assert!(group.replay(0) == finished, "still the finished match");
+        false
+    });
+    assert_eq!(seen, [true, true], "before and after the session changed");
+    let replay = group.host(0).recording().unwrap().replay().unwrap();
+    assert_eq!(replay.header().seed, rematch_seed(DUEL_SEED, 1));
 }
 
 #[test]

@@ -1,12 +1,13 @@
-//! Tests de la tâche 12 de la spec 013 : le bot de Last Stand survit (choix 4, règles 1 à 4 ;
-//! critères 17, 18 et 19). Convention : l'entrée du pas 101 se lit dans l'état de la fin du
+//! Tests des tâches 12 et 13 de la spec 013 : le bot de Last Stand survit (choix 4, règles 1 à 4 ;
+//! critères 17, 18 et 19), puis attaque (règles 5 et 6 ; critère 20). Convention : l'entrée du pas 101 se lit dans l'état de la fin du
 //! pas 100.
 //!
 //! « Seul sur la plateforme » : la manche finit quand il reste un joueur, donc un autre reste en
 //! jeu, posé 110 000 px au-dessus et 2 000 px à côté du cadre. Il y tombe pendant plus de 70 s
-//! (25 px par pas au plus) sans jamais approcher la plateforme.
+//! (25 px par pas au plus) sans jamais approcher la plateforme. Le bot, lui, l'approche (règle 6) :
+//! il court vers le bord de ce côté et s'arrête avant. Le côté compte donc dans ces tests.
 
-use super::strikes::{play, view};
+use super::strikes::{play, velocity, view};
 use super::*;
 use crate::movement::GRAVITY;
 
@@ -21,22 +22,20 @@ const SEVENTY_SECONDS: u32 = 4200;
 /// No return lasts longer: the bot is back or out well before.
 const RETURN_STEPS: u32 = 600;
 
-/// Puts `slot` so high beside the frame that it falls for more than 70 s.
-fn into_the_sky(game: &mut LastStand, slot: usize) {
-    game.place(
-        slot,
-        Vec2 {
-            x: px(-2_000),
-            y: px(-110_000),
-        },
-    );
+/// Puts `slot` so high beside the frame, on `side`, that it falls for more than 70 s.
+fn into_the_sky(game: &mut LastStand, slot: usize, side: LedgeSide) {
+    let x = match side {
+        LedgeSide::Left => px(-2_000),
+        _ => 2 * MIDDLE_X + px(2_000),
+    };
+    game.place(slot, Vec2 { x, y: px(-110_000) });
 }
 
-/// Two players at the end of `step`, slot 1 in the sky. Slot 0 is left to the test.
+/// Two players at the end of `step`, slot 1 in the sky on the left. Slot 0 is left to the test.
 fn alone_at(step: u32) -> LastStand {
     let mut game = steady(2, 21);
     game.step = step;
-    into_the_sky(&mut game, 1);
+    into_the_sky(&mut game, 1, LedgeSide::Left);
     game
 }
 
@@ -520,8 +519,12 @@ fn a_shrink_during_the_flight_back_does_not_lose_the_bot() {
     assert!(flying > 0);
 }
 
+/// Enough steps for a still bot to run out of the widest announced band, 130 px.
+const LEAVE_THE_BAND: u32 = 16;
+
 // Un palier tombe sous le bot encore sur la bande annoncée : repris de 1 à 60 pas avant, partout
-// sur la bande, immobile ou courant vers le bord, il survit.
+// sur la bande, immobile ou courant vers le bord, il survit ; immobile et repris assez tôt, il l'a
+// déjà quittée et ne perd pas le sol. L'adversaire est du côté de la bande : seule la règle 4 l'en fait sortir.
 #[test]
 fn a_shrink_under_the_bot_on_the_announced_band_does_not_lose_it() {
     let mut dropped = 0;
@@ -533,12 +536,17 @@ fn a_shrink_under_the_bot_on_the_announced_band_does_not_lose_it() {
                         let throw = (px(out), 0);
                         let gap = -px(inside);
                         let mut game = thrown(change - before, side, gap, 0, throw);
+                        into_the_sky(&mut game, 1, side);
                         assert!(body(&game, 0).on_ground);
                         while game.step() < change {
                             play_bot(&mut game);
                         }
                         let p = body(&game, 0);
                         dropped += u32::from(!p.on_ground);
+                        assert!(
+                            p.on_ground || out != 0 || before < LEAVE_THE_BAND,
+                            "{before} steps before {change}, {side:?}, {inside} px, {out} px/s"
+                        );
                         assert!(
                             p.on_ground || comes_back(game.clone(), None),
                             "{before} steps before {change}, {side:?}, {inside} px, {out} px/s"
@@ -555,6 +563,8 @@ fn a_shrink_under_the_bot_on_the_announced_band_does_not_lose_it() {
 // ---------------------------------------------------------------------------------------------
 // Règle 4 : trop près du bord, bande annoncée comprise.
 
+// L'adversaire est du côté de ce bord : la règle 6 y mène, et doit s'arrêter avant la marge. Au
+// bord de celle-ci, le bot ne fait donc rien, au lieu d'alterner entre les deux règles.
 #[test]
 fn too_close_to_the_edge_the_bot_goes_back_towards_the_middle() {
     let margin = px(60);
@@ -562,6 +572,7 @@ fn too_close_to_the_edge_the_bot_goes_back_towards_the_middle() {
         // The middle of the body `inside` units from the edge `half` px from the middle.
         let input = |step: u32, half: i32, inside: i32, up: i32| {
             let mut game = alone_at(step);
+            into_the_sky(&mut game, 1, side);
             let sign = if side == LedgeSide::Left { -1 } else { 1 };
             let x = MIDDLE_X + sign * (px(half) - inside);
             game.place(
@@ -590,15 +601,16 @@ fn too_close_to_the_edge_the_bot_goes_back_towards_the_middle() {
 }
 
 // Critère 18 : seul sur la plateforme, il n'en sort jamais pendant 70 s, les cinq rétrécissements
-// compris, sur 100 graines, à 2 et à 8 joueurs (toutes les places de départ). Témoin : à la même
-// place, l'entrée vide tombe.
+// compris, sur 100 graines, à 2 et à 8 joueurs (toutes les places de départ). L'autre, dans le ciel
+// à gauche ou à droite selon la graine, l'attire vers un bord (règle 6). Témoin : à la même place,
+// l'entrée vide tombe.
 #[test]
 fn alone_the_bot_never_leaves_the_platform_in_70_s() {
     for players in [2, 8] {
         let mut idle_falls = 0;
         for seed in 0..100 {
             let mut game = LastStand::new(players, seed);
-            into_the_sky(&mut game, 1);
+            into_the_sky(&mut game, 1, SIDES[(seed % 2) as usize]);
             for slot in 2..players {
                 above_the_line(&mut game, slot, FIRST_FALL);
             }
@@ -623,6 +635,529 @@ fn alone_the_bot_never_leaves_the_platform_in_70_s() {
             idle_falls > 0,
             "{players} players: the scene proves nothing"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tâche 13, règles 5 et 6 : attaquer (critère 20).
+
+/// Half a body, and the reach of a strike from the middle of the body: 90 px.
+const HALF_BODY: i32 = BODY_WIDTH / 2;
+const REACH: i32 = 90 * PX;
+
+/// 10 s (criterion 20).
+const TEN_SECONDS: u32 = 600;
+
+/// The least number of steps between two strikes of the bot (criterion 20).
+const CADENCE: u32 = 30;
+
+/// Slot 0 at `x` and slot 1 at `other`, on the platform of the end of `step`, slot 0 facing
+/// `facing`, neutral for long.
+fn face_to_face(step: u32, x: i32, facing: Facing, other: i32) -> LastStand {
+    let mut game = steady(2, 24);
+    game.step = step;
+    for (slot, x) in [(0, x), (1, other)] {
+        game.place(slot, Vec2 { x, y: PLATFORM_TOP });
+    }
+    game.players[0].body.facing = facing;
+    game
+}
+
+fn plain_strike() -> StepInput {
+    StepInput {
+        action: PRESS,
+        ..idle()
+    }
+}
+
+/// `towards` a side as a facing.
+fn facing_to(side: LedgeSide) -> Facing {
+    match side {
+        LedgeSide::Left => Facing::Left,
+        _ => Facing::Right,
+    }
+}
+
+fn away(side: LedgeSide) -> Horizontal {
+    if side == LedgeSide::Left { L } else { R }
+}
+
+// Règle 5 : à portée devant lui, un coup normal. La portée est celle du coup : 90 px du milieu du
+// corps, le corps de l'adversaire effleuré non compris. De dos, il se tourne d'abord.
+#[test]
+fn an_opponent_in_reach_in_front_is_struck() {
+    let reach = REACH + HALF_BODY;
+    for side in SIDES {
+        let sign = if side == LedgeSide::Left { -1 } else { 1 };
+        let input = |distance: i32, up: i32| {
+            let mut game = face_to_face(200, MIDDLE_X, facing_to(side), MIDDLE_X + sign * distance);
+            let pos = body(&game, 1).pos;
+            game.place(
+                1,
+                Vec2 {
+                    y: pos.y - up,
+                    ..pos
+                },
+            );
+            game.bot_input(0)
+        };
+        assert_eq!(input(reach - 1, 0), plain_strike(), "{side:?}");
+        assert_eq!(input(reach, 0), go(away(side)));
+        assert_eq!(input(0, 0), plain_strike());
+        assert_eq!(input(1 - HALF_BODY, 0), plain_strike(), "bodies overlap");
+        assert_eq!(input(-HALF_BODY, 0), go(towards(side)), "behind: turns");
+        // Above the head or under the feet, the normal strike does not reach: it waits there.
+        assert_eq!(input(px(50), BODY_HEIGHT - 1), plain_strike());
+        assert_eq!(input(px(50), BODY_HEIGHT), idle());
+        assert_eq!(input(px(50), -BODY_HEIGHT), idle());
+    }
+}
+
+// Règle 6 : vers le plus proche en jeu ; à égalité, le plus petit emplacement ; un éliminé, même
+// plus proche, ne compte pas.
+#[test]
+fn the_bot_goes_towards_the_nearest_opponent_in_play() {
+    let input = |others: [i32; 3], out: Option<usize>| {
+        let mut game = steady(4, 25);
+        for (slot, dx) in (1..).zip(others) {
+            game.place(
+                slot,
+                Vec2 {
+                    x: MIDDLE_X + px(dx),
+                    y: PLATFORM_TOP,
+                },
+            );
+        }
+        if let Some(slot) = out {
+            game.players[slot].eliminated_at = 1;
+        }
+        game.bot_input(0)
+    };
+    assert_eq!(input([300, -299, 400], None), go(L));
+    assert_eq!(input([-300, 299, -400], None), go(R));
+    assert_eq!(input([300, -300, -300], None), go(R), "tie: slot 1");
+    assert_eq!(input([-300, 300, 300], None), go(L), "tie: slot 1");
+    assert_eq!(input([400, -300, 300], None), go(L), "tie: slot 2");
+    assert_eq!(input([-200, 300, 400], Some(1)), go(R));
+}
+
+// La survie passe avant l'attaque : trop près du bord, un adversaire à portée devant lui, il
+// revient d'abord vers le centre.
+#[test]
+fn too_close_to_the_edge_the_bot_does_not_strike() {
+    for side in SIDES {
+        let edge = beside(&face_to_face(200, 0, Facing::Left, 0), side, -HALF_BODY, 0).x;
+        let sign = if side == LedgeSide::Left { 1 } else { -1 };
+        let input = |inside: i32| {
+            let x = edge + sign * inside;
+            face_to_face(200, x, facing_to(side), x - sign * px(30)).bot_input(0)
+        };
+        assert_eq!(input(px(60) - 1), go(towards(side)), "{side:?}");
+        assert_eq!(input(px(60)), plain_strike(), "{side:?}");
+    }
+}
+
+// Critère 20 : un adversaire immobile est touché en moins de 10 s, où qu'il se tienne sur la
+// plateforme (jusqu'à n'y poser qu'un pixel), d'où que parte le bot, de face comme de dos, juste
+// après chacun des paliers (un palier qui tombe pendant l'essai emporterait l'immobile).
+#[test]
+fn a_still_opponent_is_touched_within_10_s_wherever_it_stands() {
+    let mut slowest = 0;
+    for step in [100, 600, 1200, 1800, 2400, 3100] {
+        let platform = platform_at(step);
+        let (left, right) = (platform.min.x, platform.max.x);
+        let mut others = vec![left - HALF_BODY + PX, right + HALF_BODY - PX];
+        others.extend((left..=right).step_by(47 * 256));
+        let mut starts = vec![left, right];
+        for x in 59..=65 {
+            starts.extend([left + px(x), right - px(x)]);
+        }
+        starts.extend((left..=right).step_by(61 * 256));
+        for &other in &others {
+            for &x in &starts {
+                for facing in [Facing::Left, Facing::Right] {
+                    let mut game = face_to_face(step, x, facing, other);
+                    while view(&game, 1).hit_at == 0 {
+                        assert!(
+                            game.step() - step < TEN_SECONDS,
+                            "step {step}, from {x} {facing:?}, opponent at {other}"
+                        );
+                        play_bot(&mut game);
+                    }
+                    assert_eq!(view(&game, 1).hit_by, bit(0));
+                    slowest = slowest.max(game.step() - step);
+                }
+            }
+        }
+    }
+    std::println!("slowest touch of a still opponent: {slowest} steps");
+}
+
+// Critère 20, depuis les vraies places de départ : contre un à sept immobiles, 50 graines.
+#[test]
+fn from_the_starts_a_still_opponent_is_touched_within_10_s() {
+    for players in 2..=8 {
+        let mut slowest = 0;
+        for seed in 0..50 {
+            let mut game = LastStand::new(players, seed);
+            while (1..players).all(|slot| view(&game, slot).hit_at == 0) {
+                assert!(game.step() < TEN_SECONDS, "{players} players, seed {seed}");
+                play_bot(&mut game);
+            }
+            slowest = slowest.max(game.step());
+        }
+        std::println!("{players} players: slowest first touch at step {slowest}");
+    }
+}
+
+/// Plays the bot of slot 0 until the step of its next strike, slot 1 put back 50 px in front of
+/// it before each step. That step.
+fn next_strike(game: &mut LastStand) -> u32 {
+    for _ in 0..200 {
+        let p = body(game, 0);
+        let sign = if p.facing == Facing::Left { -1 } else { 1 };
+        let pos = Vec2 {
+            x: p.pos.x + sign * px(50),
+            y: PLATFORM_TOP,
+        };
+        game.place(1, pos);
+        let pressed = game.bot_input(0).action.pressed;
+        play_bot(game);
+        if pressed {
+            let v = view(game, 0);
+            assert_eq!(
+                (v.action, v.action_since, v.strike),
+                (ContenderAction::Preparation, game.step(), Strike::Normal),
+                "a press is a strike"
+            );
+            return game.step();
+        }
+    }
+    panic!("no strike in 200 steps");
+}
+
+// Critère 20, la cadence : un coup pressé au pas 200 occupe les pas 200 à 221 ; le suivant part
+// au pas 253, après 31 pas sans attaque. Toujours pareil, l'adversaire restant à portée.
+#[test]
+fn a_bot_strikes_every_53_steps_at_most() {
+    let mut game = face_to_face(199, MIDDLE_X, Facing::Right, MIDDLE_X + px(50));
+    let mut last = next_strike(&mut game);
+    assert_eq!(last, 200);
+    for _ in 0..20 {
+        let next = next_strike(&mut game);
+        assert_eq!(next - last, 53);
+        last = next;
+    }
+}
+
+// La cadence se lit dans l'état : le coup de l'humain remplacé compte, un coup reçu ne la rallonge
+// ni ne la raccourcit. Coup pressé au pas 200, touché au pas `hit` (sans être déplacé).
+#[test]
+fn a_hit_received_does_not_break_the_cadence() {
+    let next = |hit: Option<u32>| {
+        let mut game = face_to_face(199, MIDDLE_X, Facing::Right, MIDDLE_X + px(500));
+        play(&mut game, &[(0, plain_strike())]);
+        while let Some(hit) = hit
+            && game.step() < hit
+        {
+            play(&mut game, &[]);
+        }
+        if let Some(hit) = hit {
+            game.players[0].knock(Vec2::default(), bit(1), hit, true);
+        }
+        next_strike(&mut game)
+    };
+    assert_eq!(next(None), 253);
+    // The strike is cancelled, in its preparation, active or in its recovery: the bot counts from
+    // the hit, and 30 steps go by between them.
+    for hit in [201, 205, 206, 209, 210, 221] {
+        assert_eq!(next(Some(hit)), hit + CADENCE + 1, "hit at {hit}");
+    }
+    // Already neutral: only the 18 steps of loss of control can delay the strike.
+    for (hit, strike) in [(222, 253), (230, 253), (234, 253), (235, 254), (252, 271)] {
+        assert_eq!(next(Some(hit)), strike, "hit at {hit}");
+    }
+}
+
+// Parade réussie de l'humain, puis reprise : `action_since` est un pas en avance sur le pas
+// courant. Ni panique ni coup immédiat ; le bot compte depuis ce pas.
+#[test]
+fn a_successful_parry_does_not_break_the_cadence() {
+    let mut game = face_to_face(199, MIDDLE_X, Facing::Right, MIDDLE_X + px(50));
+    game.players[1].body.facing = Facing::Left;
+    play(&mut game, &[(1, plain_strike())]);
+    for _ in 201..=204 {
+        play(&mut game, &[]);
+    }
+    let parry = StepInput {
+        parry: PRESS,
+        ..idle()
+    };
+    play(&mut game, &[(0, parry)]);
+    play(&mut game, &[]);
+    let v = view(&game, 0);
+    assert_eq!(game.step(), 206);
+    assert_eq!((v.parried_at, v.action_since), (206, 207));
+    assert_eq!(v.action, ContenderAction::Neutral);
+    assert!(!game.bot_input(0).action.pressed);
+    assert_eq!(next_strike(&mut game), 207 + CADENCE + 1);
+}
+
+// Le coup du bot paré par l'adversaire : renvoyé, il va au bout de sa récupération, et la cadence
+// est la même.
+#[test]
+fn a_parried_strike_does_not_break_the_cadence() {
+    let mut game = face_to_face(199, MIDDLE_X, Facing::Right, MIDDLE_X + px(50));
+    game.players[1].body.facing = Facing::Left;
+    assert_eq!(game.bot_input(0), plain_strike());
+    let parry = StepInput {
+        parry: PRESS,
+        ..idle()
+    };
+    for step in 200..=206 {
+        let input = game.bot_input(0);
+        let other = if step == 204 { parry } else { idle() };
+        play(&mut game, &[(0, input), (1, other)]);
+    }
+    assert_eq!(view(&game, 1).parried_at, 206);
+    assert_eq!(view(&game, 0).hit_at, 206);
+    assert_eq!(next_strike(&mut game), 253);
+}
+
+// Critère 20 : ni charge ni parade, ni aucun autre bouton. Des bots contre des entrées tirées et
+// entre eux : au moins 30 pas entre la fin d'un coup et l'appui suivant, tous des coups normaux.
+#[test]
+fn bots_only_strike_plainly_and_wait_30_steps() {
+    let mut strikes = 0;
+    let mut shortest = u32::MAX;
+    for players in [2, 3, 5, 8] {
+        for seed in 0..40 {
+            let mut game = LastStand::new(players, seed);
+            let mut rng = Rng::from_seed(seed);
+            let mut last = vec![idle(); players];
+            let mut pressed_at = [0; MAX_PLAYERS];
+            let mut busy_at = [0; MAX_PLAYERS];
+            // Even seeds: bots only. Odd ones: one slot in two is drawn.
+            let is_bot = |slot: usize| seed % 2 == 0 || slot.is_multiple_of(2);
+            while game.step() < 4200 && game.round_view().over_at == 0 {
+                for (slot, input) in last.iter_mut().enumerate() {
+                    if is_bot(slot) {
+                        *input = game.bot_input(slot);
+                        assert_eq!((input.parry, input.defense), (NONE, NONE));
+                        assert_eq!(input.direction.vertical, Vertical::None);
+                        assert!([PRESS, NONE].contains(&input.action));
+                    } else {
+                        *input = draw_input(&mut rng, *input);
+                    }
+                }
+                game.advance(&last);
+                let step = game.step();
+                for slot in (0..players).filter(|&slot| is_bot(slot)) {
+                    let v = view(&game, slot);
+                    if last[slot].action.pressed && v.eliminated_at != step {
+                        // Pressed only when it can go: only a hit at this very step cancels it.
+                        assert!(v.action == ContenderAction::Preparation || v.hit_at == step);
+                        strikes += 1;
+                        if pressed_at[slot] != 0 {
+                            let free = step - busy_at[slot] - 1;
+                            assert!(free >= CADENCE, "{free} steps between two strikes");
+                            shortest = shortest.min(step - pressed_at[slot]);
+                        }
+                        pressed_at[slot] = step;
+                    }
+                    // A strike cancelled by a hit still took this step.
+                    let cancelled = v.hit_at == step && v.action_since == step;
+                    if v.action != ContenderAction::Neutral || cancelled {
+                        busy_at[slot] = step;
+                    }
+                    assert_ne!(v.action, ContenderAction::Charging);
+                    assert_ne!(v.action, ContenderAction::Parry);
+                    assert_eq!(v.strike, Strike::Normal);
+                    assert!(v.held_steps <= 1);
+                }
+            }
+        }
+    }
+    std::println!("{strikes} strikes, {shortest} steps at least from a press to the next one");
+    assert!(strikes > 1000);
+    assert!(shortest >= CADENCE);
+}
+
+// L'exception au « ne charge pas » : l'humain remplacé tenait Action. Le bot ne la tient pas, donc
+// le coup part au premier pas du bot, avec la charge de l'humain (critère 13 de la spec 006), et
+// celle-ci n'augmente plus. Le coup suivant, celui du bot, n'est pas chargé.
+#[test]
+fn a_charge_begun_by_the_replaced_player_goes_at_the_first_step_of_the_bot() {
+    for held in [1, 5, 6, 7, 20, 50] {
+        let mut game = face_to_face(199, MIDDLE_X, Facing::Right, MIDDLE_X + px(50));
+        for n in 0..held {
+            let action = if n == 0 { PRESS } else { HOLD };
+            play(&mut game, &[(0, StepInput { action, ..idle() })]);
+        }
+        let charging = held > PREPARATION_STEPS;
+        let action = view(&game, 0).action;
+        assert_eq!(action == ContenderAction::Charging, charging, "held {held}");
+        let first = game.step() + 1;
+        assert_eq!(game.bot_input(0).action, NONE);
+        while view(&game, 0).action != ContenderAction::Active {
+            play_bot(&mut game);
+        }
+        // Active at the first step of the bot, or at the end of the preparation.
+        assert_eq!(game.step(), first.max(206), "held {held}");
+        let v = view(&game, 0);
+        assert_eq!(v.held_steps, held);
+        assert_eq!(charge_permille(v.held_steps) > 1000, charging);
+        assert_eq!(view(&game, 1).hit_at, game.step());
+        assert_eq!(next_strike(&mut game), first.max(206) + 16 + CADENCE + 1);
+        assert!(view(&game, 0).held_steps <= 1);
+    }
+}
+
+// Règle 6, l'arrêt avant le bord : il ne court vers lui que s'il peut encore s'arrêter avant la
+// marge de 60 px, soit 27 px de plus à pleine vitesse, bande annoncée comprise. Un adversaire posé
+// sur cette bande ou au-delà n'y change rien.
+#[test]
+fn the_bot_stops_its_approach_before_the_margin() {
+    for side in SIDES {
+        let sign = if side == LedgeSide::Left { -1 } else { 1 };
+        let input = |step: u32, half: i32, inside: i32| {
+            let x = MIDDLE_X + sign * (px(half) - inside);
+            face_to_face(step, x, facing_to(side), MIDDLE_X + sign * px(half + 60)).bot_input(0)
+        };
+        // Announced at the end of step 540: 700 px, then 595 px from the middle.
+        for (step, half) in [(200, 700), (539, 700), (540, 595), (3000, 150)] {
+            assert_eq!(
+                input(step, half, px(87)),
+                go(away(side)),
+                "{side:?}, {step}"
+            );
+            assert_eq!(input(step, half, px(87) - 1), idle(), "{side:?}, {step}");
+        }
+    }
+}
+
+// La survie passe avant l'attaque : un adversaire qui change de bord toutes les 100 images, posé au
+// bord même ou juste à côté, fait courir le bot d'un bord à l'autre pendant 70 s, paliers compris.
+// Il n'en sort jamais, et il le touche.
+#[test]
+fn lured_to_the_edges_the_bot_never_leaves_the_platform() {
+    for gap in [-20, 10, 40] {
+        let mut game = face_to_face(1, MIDDLE_X, Facing::Left, MIDDLE_X);
+        let mut touched = 0;
+        while game.step() < SEVENTY_SECONDS {
+            let side = SIDES[(game.step() / 100 % 2) as usize];
+            let at = beside(&game, side, px(gap), 0);
+            game.place(1, at);
+            play_bot(&mut game);
+            assert!(body(&game, 0).on_ground, "{gap} px, step {}", game.step());
+            touched += u32::from(view(&game, 1).hit_at == game.step());
+        }
+        assert_eq!(view(&game, 0).left_platform_at, 0);
+        std::println!("{gap} px outside the edge: touched {touched} times");
+        assert!(gap > 0 || touched > 20);
+    }
+}
+
+// Pas de tremblement : devant un adversaire qui ne bouge pas, où qu'il soit (sur la plateforme, au
+// bord, à côté, au-dessus, accroché plus bas), le bot s'arrête pour de bon, à plus de 60 px du
+// bord, tourné vers lui s'il est à portée, et n'en repart plus. En chemin, il ne change de sens
+// qu'une fois au plus.
+#[test]
+fn before_a_still_opponent_the_bot_does_not_tremble() {
+    let mut most = 0;
+    for step in [3100, 1200] {
+        let platform = platform_at(step);
+        let (left, right) = (platform.min.x, platform.max.x);
+        let mut others: Vec<(i32, i32)> = Vec::new();
+        for up in [0, 300, -120] {
+            for x in [-300, -40, -13, 10, 40, 55, 75, 100, 150] {
+                others.extend([(left + px(x), px(up)), (right - px(x), px(up))]);
+            }
+        }
+        // Finer around the 60 px of the margin.
+        let mut starts = vec![left, right];
+        for x in (15..=135)
+            .step_by(15)
+            .map(px)
+            .chain((px(59)..px(66)).step_by(90))
+        {
+            starts.extend([left + x, right - x]);
+        }
+        for &(other, up) in &others {
+            for &x in &starts {
+                for facing in [Facing::Left, Facing::Right] {
+                    let mut game = face_to_face(step, x, facing, MIDDLE_X);
+                    let at = Vec2 {
+                        x: other,
+                        y: PLATFORM_TOP - up,
+                    };
+                    let case = std::format!("step {step}, {x} {facing:?}, opponent {at:?}");
+                    let mut steers = Vec::new();
+                    let mut last_steer = 0;
+                    for n in 1..=200 {
+                        game.place(1, at);
+                        let input = game.bot_input(0);
+                        play(&mut game, &[(0, input)]);
+                        let h = input.direction.horizontal;
+                        if h != N {
+                            last_steer = n;
+                            if steers.last() != Some(&h) {
+                                steers.push(h);
+                            }
+                        }
+                    }
+                    assert!(last_steer < 120, "{case}: still steering");
+                    assert!(steers.len() <= 2, "{case}: {steers:?}");
+                    most = most.max(steers.len());
+                    let p = body(&game, 0);
+                    assert!(p.on_ground && p.vel.x == 0, "{case}");
+                    let inside = (p.pos.x - left).min(right - p.pos.x);
+                    assert!(inside >= px(60), "{case}: {inside} units from the edge");
+                    let dx = other - p.pos.x;
+                    if dx.abs() < REACH + HALF_BODY && dx.abs() >= HALF_BODY {
+                        assert_eq!(p.facing == Facing::Right, dx > 0, "{case}");
+                    }
+                }
+            }
+        }
+    }
+    std::println!("{most} runs at most, one way then the other");
+}
+
+// Ce que le bot lit des adversaires : leur position, et s'ils sont en jeu. Le reste peut changer
+// sans changer son entrée : vitesse, perte de contrôle, dernier coup, double saut, charge.
+#[test]
+fn the_bot_only_reads_what_a_player_sees_of_its_opponents() {
+    let changes: [Change<Contender>; 12] = [
+        ("vel", |c| c.body.vel = velocity(300, -400)),
+        ("rem_x", |c| c.body.rem_x = 7),
+        ("double_jump_ready", |c| c.body.double_jump_ready ^= true),
+        ("buffer_left", |c| c.body.buffer_left = 3),
+        ("coyote_left", |c| c.body.coyote_left = 3),
+        ("knocked_left", |c| c.knocked_left = 9),
+        ("hit_at", |c| (c.hit_at, c.hit_by) = (3, 0b101)),
+        ("pushes", |c| c.pushes = 5),
+        ("left_platform_at", |c| c.left_platform_at = 9),
+        ("action_end", |c| c.action_end = 999),
+        ("struck", |c| (c.struck, c.held_steps) = (0b11, 30)),
+        ("ledge_used", |c| c.ledge_used ^= true),
+    ];
+    for players in [2, 3, 5, 8] {
+        let mut game = LastStand::new(players, 6);
+        let mut rng = Rng::from_seed(77);
+        let mut last = vec![idle(); players];
+        for n in 0..300 {
+            drawn_run(&mut game, &mut rng, &mut last, 1);
+            let input = game.bot_input(0);
+            for (name, change) in changes {
+                let mut other = game.clone();
+                for c in &mut other.players[1..] {
+                    change(c);
+                }
+                assert!(n != 0 || other != game, "{name} changes nothing");
+                assert_eq!(other.bot_input(0), input, "{name}, step {}", game.step());
+            }
+        }
     }
 }
 
@@ -689,7 +1224,7 @@ fn games_with_bots_are_deterministic() {
         }
         out
     }
-    let mut jumps = [0; 2];
+    let (mut jumps, mut strikes) = ([0; 2], [0; 2]);
     for players in [2, 3, 5, 8] {
         let start = || {
             (
@@ -710,13 +1245,116 @@ fn games_with_bots_are_deterministic() {
         assert_eq!(run(&mut again, &mut rng, &mut last, 1500), second);
         assert_eq!(again, game);
 
-        // The returns are replayed too, before and after the copy.
+        // The returns and the strikes are replayed too, before and after the copy.
         for (part, run) in [&first, &second].into_iter().enumerate() {
             jumps[part] += run.1.iter().filter(|i| i[0].jump.pressed).count();
+            strikes[part] += run.1.iter().filter(|i| i[0].action.pressed).count();
         }
     }
     std::println!("jumps of slot 0 before and after the copy: {jumps:?}");
-    assert!(jumps.iter().all(|&n| n > 0));
+    std::println!("strikes of slot 0 before and after the copy: {strikes:?}");
+    assert!(jumps.iter().chain(&strikes).all(|&n| n > 0));
+}
+
+/// Drawn inputs that stay on the platform for a while: now and then, a turn towards the middle.
+fn drawn_human(rng: &mut Rng, last: StepInput, x: i32) -> StepInput {
+    let mut input = draw_input(rng, last);
+    if rng.below(BACK_ODDS) == 0 {
+        input.direction.horizontal = if x < MIDDLE_X { R } else { L };
+    }
+    input
+}
+
+// Retour en arrière (ADR 0021) : l'humain de l'emplacement 0 joue jusqu'au pas `left`, le bot
+// ensuite. La partie avance de 1 à 8 pas sur de fausses entrées des autres, le bot y répondant,
+// puis revient et rejoue les vraies, le bot recalculé depuis l'état. Elle donne à chaque pas la
+// somme et l'entrée du bot de la partie jouée d'une traite. Des retours tombent avant la reprise,
+// pendant un coup du bot et pendant son attente de 30 pas.
+#[test]
+fn a_rollback_across_the_takeover_gives_the_same_game() {
+    let (mut across, mut in_a_strike, mut in_the_wait, mut wrong) = (0, 0, 0, 0);
+    for players in [2, 3, 5, 8] {
+        for seed in 0..12 {
+            let mut rng = Rng::from_seed(500 + seed);
+            let left = 40 + rng.below(120);
+            // In one go: the inputs of each step, and the sum at its end.
+            let mut whole = LastStand::new(players, seed);
+            let mut inputs: Vec<Vec<StepInput>> = Vec::new();
+            let mut sums = Vec::new();
+            let mut last = vec![idle(); players];
+            while whole.step() < 700 && whole.is_active(0) {
+                for (slot, input) in last.iter_mut().enumerate() {
+                    *input = if slot == 0 && whole.step() >= left {
+                        whole.bot_input(0)
+                    } else {
+                        drawn_human(&mut rng, *input, body(&whole, slot).pos.x)
+                    };
+                }
+                whole.advance(&last);
+                inputs.push(last.clone());
+                sums.push(whole.checksum());
+            }
+
+            let mut game = LastStand::new(players, seed);
+            while game.step() < whole.step() {
+                let from = game.step();
+                let to = (from + 1 + rng.below(8)).min(whole.step());
+                let saved = game.clone();
+                // Ahead: the last inputs received go on (what GGRS predicts), or others are drawn.
+                let mut guess = from
+                    .checked_sub(1)
+                    .map_or_else(|| vec![idle(); players], |i| inputs[i as usize].clone());
+                let drawn = rng.below(2) == 0;
+                while game.step() < to {
+                    for (slot, input) in guess.iter_mut().enumerate() {
+                        if slot == 0 && game.step() >= left {
+                            *input = game.bot_input(0);
+                        } else if drawn {
+                            *input = draw_input(&mut rng, *input);
+                        }
+                    }
+                    game.advance(&guess);
+                }
+                wrong += u32::from(game.checksum() != sums[to as usize - 1]);
+                // Back, then the right inputs.
+                game = saved;
+                across += u32::from(from < left && to > left);
+                if from > left {
+                    let v = view(&game, 0);
+                    let struck_since = inputs[left as usize..from as usize]
+                        .iter()
+                        .any(|i| i[0].action.pressed);
+                    let neutral = v.action == ContenderAction::Neutral;
+                    in_a_strike += u32::from(struck_since && !neutral);
+                    let waits = neutral && from.saturating_sub(v.action_since) < CADENCE;
+                    in_the_wait += u32::from(struck_since && waits);
+                }
+                while game.step() < to {
+                    let step = game.step() as usize;
+                    let mut right = inputs[step].clone();
+                    if game.step() >= left {
+                        right[0] = game.bot_input(0);
+                    }
+                    assert_eq!(
+                        right, inputs[step],
+                        "{players} players, seed {seed}, {step}"
+                    );
+                    game.advance(&right);
+                    assert_eq!(
+                        game.checksum(),
+                        sums[step],
+                        "{players} players, seed {seed}"
+                    );
+                }
+            }
+            assert_eq!(game, whole);
+        }
+    }
+    std::println!(
+        "returns: {across} across the takeover, {in_a_strike} in a strike of the bot, \
+         {in_the_wait} in its wait; {wrong} had gone wrong"
+    );
+    assert!(across > 20 && in_a_strike > 50 && in_the_wait > 50 && wrong > 200);
 }
 
 #[test]

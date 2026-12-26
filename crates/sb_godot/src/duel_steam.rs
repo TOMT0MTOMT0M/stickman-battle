@@ -26,7 +26,9 @@ use sb_net::transport::steam::SteamPairing;
 use sb_net::{DuelSession, PeerId};
 use sb_replay::Game;
 
-use crate::duel::{Meeting, match_card, sabre_header};
+use crate::duel::{Meeting, game_tracks, match_card, sabre_header};
+#[cfg(not(feature = "steam"))]
+use crate::host::note_detail;
 use crate::host::{Host, internal_refusal};
 use crate::match_end::end_step;
 use crate::online_loop::{OnlineLoop, Relaunch};
@@ -35,8 +37,21 @@ use crate::recording::Recording;
 /// Message de `--duel=steam` dans un binaire compilé sans la feature `steam`.
 #[cfg(not(feature = "steam"))]
 pub const NO_STEAM_BUILD: &str = "cette version du jeu ne contient pas Steam : le jeu en ligne \
-     par Steam n'y est pas disponible. Demandez la version avec Steam à la personne qui vous a \
+     par Steam n'y est pas disponible. Demande la version avec Steam à la personne qui t'a \
      envoyé le jeu.";
+
+/// Ce que le joueur lit quand Steam refuse ; le détail de Steam va au journal.
+pub const STEAM_NOT_RUNNING: &str = "Steam n'est pas lancé, ou le jeu ne le joint pas. Ouvre \
+     Steam, connecte-toi, puis relance le jeu.";
+pub const STEAM_OUTDATED: &str = "Steam n'est pas à jour. Mets Steam à jour, puis relance le jeu.";
+pub const STEAM_INIT_FAILED: &str = "Steam n'a pas répondu au jeu. Ouvre Steam, connecte-toi, \
+     puis relance le jeu.";
+
+/// Note au journal comment compiler le pont avec Steam.
+#[cfg(not(feature = "steam"))]
+pub(crate) fn note_no_steam() {
+    note_detail("built without Steam (cargo build -p sb_godot --features steam)");
+}
 
 /// Les 32 bits hauts de l'identifiant Steam 64 bits d'un compte de joueur : univers public (1),
 /// compte individuel (1), instance du bureau (1). Les 32 bits bas sont le numéro du compte.
@@ -70,14 +85,14 @@ impl SteamRequest {
             format!(
                 "identifiant Steam « {text} » illisible. Il faut celui de l'autre joueur, 17 \
                  chiffres (en général 7656119…) : il l'obtient avec « Afficher mon identifiant \
-                 Steam » dans « Duel Steam »."
+                 Steam » sur l'écran « SABRE »."
             )
         })?;
         if !steam_id_shape_ok(id) {
             return Err(format!(
                 "« {text} » n'est pas l'identifiant Steam d'un joueur (17 chiffres, en général \
                  7656119…). Le code ami de Steam ne convient pas : l'autre joueur obtient le bon \
-                 avec « Afficher mon identifiant Steam » dans « Duel Steam »."
+                 avec « Afficher mon identifiant Steam » sur l'écran « SABRE »."
             ));
         }
         Ok(SteamRequest::Duel(PeerId(id)))
@@ -112,7 +127,7 @@ pub struct SteamStarted {
 
 /// Refus d'un adversaire qui est le joueur local (critère 59).
 fn own_id_refusal() -> String {
-    "C'est votre propre identifiant Steam : il faut celui de l'autre joueur.".to_owned()
+    "C'est ton propre identifiant Steam : il faut celui de l'autre joueur.".to_owned()
 }
 
 /// Le Sabre à 2 joueurs sous une session Steam, prêt à être confié à l'hôte : emplacement et
@@ -139,7 +154,8 @@ fn steam_match<S: SteamSide>(
     let recording = Recording::new(header).map_err(internal_refusal)?;
     Ok(OnlineLoop::new(session)
         .with_duel_texts()
-        .with_recording(recording))
+        .with_recording(recording)
+        .with_smoothing(game_tracks))
 }
 
 /// Tout le lancement, Steam fourni par `init`, appelé seulement si les arguments sont lus et
@@ -160,8 +176,8 @@ pub fn start_with<S: SteamSide + 'static>(
         SteamRequest::ShowOwnId => {
             return Ok(SteamStarted {
                 message: format!(
-                    "Votre identifiant Steam : {}. Donnez-le à l'autre joueur, tapez le sien \
-                     dans « Duel Steam », puis lancez.",
+                    "Ton identifiant Steam : {}. Donne-le à l'autre joueur, tape le sien \
+                     sur l'écran « SABRE », puis lance.",
                     local_id.0
                 ),
                 local_id,
@@ -171,13 +187,15 @@ pub fn start_with<S: SteamSide + 'static>(
         SteamRequest::Duel(peer) => peer,
     };
     let (online, pairing) = launch_steam(&steam, peer)?;
+    // ARENA SEAM (spec 016) : l'arène du premier match entre dans cette fermeture, comme `setup` dans
+    // `room.rs` ; la revanche rejoue la même.
     let online = online.with_relaunch(Relaunch::new(pairing.seed, end_step, move |seed| {
         steam_match(&steam, &pairing, seed, Meeting::Rematch)
     }));
     host.start_online(online)?;
     Ok(SteamStarted {
         message: format!(
-            "Duel en ligne (Steam) : vous êtes {}, emplacement {} ; adversaire {}. \
+            "Duel en ligne (Steam) : tu es {}, emplacement {} ; adversaire {}. \
              Synchronisation en cours.",
             local_id.0, pairing.local_slot, peer.0
         ),
@@ -197,7 +215,7 @@ pub fn start_steam(host: &mut Host, peer: &str) -> Result<SteamStarted, String> 
 /// avant même de lire l'identifiant.
 #[cfg(not(feature = "steam"))]
 pub fn start_steam(_host: &mut Host, _peer: &str) -> Result<SteamStarted, String> {
-    eprintln!("sb_godot: built without Steam (cargo build -p sb_godot --features steam)");
+    note_no_steam();
     Err(NO_STEAM_BUILD.to_owned())
 }
 
@@ -224,8 +242,9 @@ pub(crate) mod real {
     use sb_net::transport::steam::{SteamClient, SteamError, SteamPairing};
     use sb_replay::Game;
 
-    use super::{SteamSide, own_id_refusal};
+    use super::{STEAM_INIT_FAILED, STEAM_NOT_RUNNING, STEAM_OUTDATED, SteamSide, own_id_refusal};
     use crate::duel::{Meeting, card_session};
+    use crate::host::note_detail;
 
     impl SteamSide for SteamClient {
         fn local_id(&self) -> sb_net::PeerId {
@@ -256,30 +275,16 @@ pub(crate) mod real {
         SteamClient::init().map_err(|error| error_text(&error))
     }
 
-    /// Les erreurs de Steam, pour le joueur. Le détail donné par Steam est gardé entre
-    /// parenthèses : c'est lui qu'il faut noter si rien ne marche.
+    /// Les erreurs de Steam, pour le joueur. Le détail donné par Steam va au journal.
     pub fn error_text(error: &SteamError) -> String {
         let (sentence, detail) = match error {
-            SteamError::NotRunning(detail) => (
-                "Steam n'est pas lancé, ou ce jeu ne le joint pas : lancez Steam, connectez-vous, \
-                 puis relancez le jeu",
-                detail,
-            ),
-            SteamError::OutdatedClient(detail) => (
-                "le client Steam n'est pas à jour : mettez Steam à jour, puis relancez le jeu",
-                detail,
-            ),
-            SteamError::InitFailed(detail) => (
-                "Steam n'a pas pu s'initialiser pour l'application 480 (Spacewar) : vérifiez que \
-                 Steam est lancé et connecté, puis relancez le jeu",
-                detail,
-            ),
+            SteamError::NotRunning(detail) => (STEAM_NOT_RUNNING, detail),
+            SteamError::OutdatedClient(detail) => (STEAM_OUTDATED, detail),
+            SteamError::InitFailed(detail) => (STEAM_INIT_FAILED, detail),
             SteamError::SelfAsPeer(_) => return own_id_refusal(),
         };
-        match detail.trim() {
-            "" => format!("{sentence}."),
-            detail => format!("{sentence} (Steam : {detail})."),
-        }
+        note_detail(format!("Steam: {}", detail.trim()));
+        sentence.to_owned()
     }
 
     #[cfg(test)]
@@ -291,11 +296,14 @@ pub(crate) mod real {
         fn steam_errors_read_in_french() {
             let text = error_text(&SteamError::NotRunning("no pipe".to_owned()));
             assert!(text.starts_with("Steam n'est pas lancé"), "{text}");
-            assert!(text.ends_with("(Steam : no pipe)."), "{text}");
+            assert!(!text.contains("no pipe"), "{text}");
             assert!(error_text(&SteamError::OutdatedClient(" ".to_owned())).ends_with("jeu."));
-            assert!(error_text(&SteamError::InitFailed("x".to_owned())).contains("480"));
+            assert_eq!(
+                error_text(&SteamError::InitFailed("x".to_owned())),
+                STEAM_INIT_FAILED
+            );
             let own = error_text(&SteamError::SelfAsPeer(sb_net::PeerId(7)));
-            assert!(own.contains("votre propre identifiant"), "{own}");
+            assert!(own.contains("ton propre identifiant"), "{own}");
         }
     }
 }
@@ -509,7 +517,7 @@ mod tests {
         let error = start_with(&mut host, SteamRequest::Duel(LOW), || Ok(low)).unwrap_err();
         assert_eq!(
             error,
-            "C'est votre propre identifiant Steam : il faut celui de l'autre joueur."
+            "C'est ton propre identifiant Steam : il faut celui de l'autre joueur."
         );
         assert!(!host.is_online() && host.lp().is_some());
         assert_eq!(host.epoch(), epoch);
@@ -761,12 +769,65 @@ mod tests {
             let text = host.failure().unwrap();
             assert!(
                 text.contains(&format!(
-                    "votre adversaire a les règles {there}, vous les règles {here}."
+                    "ton adversaire a les règles {there}, toi les {here}."
                 )),
                 "{text}"
             );
             assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
             assert!(host.online_refused());
+        }
+    }
+
+    // ADR 0011 : le duel lancé par Steam lisse les corrections. Lien retardé, sans perte ni gigue
+    // (rien n'attend donc la relance de GGRS), et des directions qui changent : la prédiction est
+    // fausse, puis plus personne ne bouge.
+    #[test]
+    fn a_steam_duel_smooths_the_corrections() {
+        let lag = LinkSettings {
+            delay_tours: 3,
+            ..LinkSettings::default()
+        };
+        let (link, low, high) = MemoryLink::new([LOW, HIGH], lag, 3);
+        let fake = |id, socket| FakeSteam {
+            id,
+            socket: RefCell::new(Some(socket)),
+            card: Cell::new(None),
+        };
+        let mut loops = [(fake(LOW, low), HIGH), (fake(HIGH, high), LOW)]
+            .map(|(steam, peer)| launch_steam(&steam, peer).unwrap().0);
+        let mut smoothed = [false; 2];
+        for tour in 0..400 {
+            for (index, online) in loops.iter_mut().enumerate() {
+                let input = if (tour / 20) % 2 == 0 {
+                    input_of(index)
+                } else {
+                    input_of(1 - index)
+                };
+                online.run_frame(STEP, || input).expect("the duel runs");
+                // L'adversaire : c'est lui que le réseau corrige.
+                let offset = online.display_offset(1 - index);
+                smoothed[index] |= offset.x != 0.0 || offset.y != 0.0;
+            }
+            link.next_tour();
+        }
+        assert_eq!(
+            smoothed, [true; 2],
+            "a correction of the opponent is smoothed"
+        );
+        for _ in 0..200 {
+            for online in &mut loops {
+                online
+                    .run_frame(STEP, StepInput::default)
+                    .expect("the duel runs");
+            }
+            link.next_tour();
+        }
+        for online in &loops {
+            assert!(online.replayed_total() > 0, "there were rollbacks");
+            for slot in 0..2 {
+                let offset = online.display_offset(slot);
+                assert_eq!((offset.x, offset.y), (0.0, 0.0), "back to zero");
+            }
         }
     }
 

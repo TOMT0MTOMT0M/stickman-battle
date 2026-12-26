@@ -4,6 +4,7 @@ extends SceneTree
 ## sandbox or after a panic. No display. The match is played by calling the bridge's step directly.
 ## Run: godot --headless --path godot --script res://tests/menu_result_test.gd
 
+const Build := preload("res://build.gd")
 const Launch := preload("res://launch.gd")
 const MenuScreen := preload("res://menus/menu_screen.gd")
 const MenuRootScene := preload("res://menus/menu_root.tscn")
@@ -316,7 +317,10 @@ func _never() -> void:
 func _exported_game() -> void:
 	for exported in [false, true]:
 		var main: Node = load("res://main.tscn").instantiate()
-		main.exported = exported
+		Build.exported = exported
+		# A game already started: in the exported game, main.tscn alone would open the menus.
+		var display := SimDisplay.new()
+		main.adopt_display(display, Launch.sandbox(display, 0))
 		root.add_child(main)
 		await _frames(3)
 		_check(main._speed_label.visible == not exported, "exported %s: speed measure at start" % exported)
@@ -333,4 +337,5 @@ func _exported_game() -> void:
 		for i in 30:
 			await process_frame
 			OS.delay_msec(10)
+	Build.exported = false
 	sections_done += 1
