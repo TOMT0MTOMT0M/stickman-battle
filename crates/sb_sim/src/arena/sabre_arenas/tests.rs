@@ -3,12 +3,12 @@
 use alloc::vec::Vec;
 
 use super::*;
+use crate::Sabre;
 use crate::arena::ArenaId;
 use crate::arena::test_support::*;
 use crate::geom::Vec2;
 use crate::input::{Horizontal, StepInput};
 use crate::player::PlayerState;
-use crate::{MiniGame, Sabre};
 
 /// The four sides then the inner solids.
 fn solids(id: SabreArenaId) -> Vec<Rect> {

@@ -220,3 +220,87 @@ fn roofed_runs_are_deterministic() {
     };
     assert_eq!(run(), run());
 }
+
+/// Slot 0 strikes `strike` at the next step, from `from`, on slot 1 at `to`. True if it hits.
+fn strikes(strike: Strike, from: Vec2, to: Vec2) -> bool {
+    let mut game = roofed(2);
+    game.place(0, from);
+    game.place(1, to);
+    let next = game.step() + 1;
+    let attacker = &mut game.players[0];
+    attacker.strike = strike;
+    attacker.begin(ContenderAction::Active, next, ACTIVE_STEPS);
+    game.advance(&[idle(); 2]);
+    assert_free(&game);
+    game.contender_view(1).hit_at == next
+}
+
+// (P) Les coups ne lisent pas les solides : ils passent à travers un étage fin (spec 016, choix 9).
+#[test]
+fn a_strike_up_or_down_goes_through_the_roof() {
+    // Head against the underside (feet at 492), target standing on the roof.
+    let under = at(838, 396 + 96);
+    let on = at(838, ROOF_Y);
+    assert!(strikes(Strike::Up, under, on));
+    assert!(!strikes(Strike::Normal, under, on));
+    // In the air just above the roof, target in the air with its head under it.
+    let above = at(838, ROOF_Y - 1);
+    assert!(strikes(Strike::Down, above, under));
+    assert!(!strikes(Strike::Normal, above, under));
+}
+
+// Critère 16, la part tenue : seul, le bot tient 70 s sur 100 graines sur Le Toit suspendu.
+#[test]
+fn alone_the_bot_lasts_70_s_in_the_hanging_roof() {
+    for players in [2, 8] {
+        for seed in 0..100 {
+            let mut game = LastStand::in_arena(players, seed, LastStandArenaId::HangingRoof);
+            // Slot 1 falls from very high beside the frame for more than 70 s; the others are out
+            // at the first step.
+            let x = if seed % 2 == 0 {
+                px(-2_000)
+            } else {
+                2 * MIDDLE_X + px(2_000)
+            };
+            game.place(1, Vec2 { x, y: px(-110_000) });
+            for slot in 2..players {
+                above_the_line(&mut game, slot, 1);
+            }
+            while game.step() < 4200 {
+                let mut inputs = first(&game, idle());
+                inputs[0] = game.bot_input(0);
+                game.advance(&inputs);
+                assert_eq!(
+                    game.contender_view(0).eliminated_at,
+                    0,
+                    "{players} players, seed {seed}"
+                );
+            }
+        }
+    }
+}
+
+// ADR 0025 : la plateforme principale est le premier sol à tous les paliers, et chaque sol garde
+// son rang : il rétrécit sur place ou disparaît avec ceux qui le suivent dans la liste.
+#[test]
+fn each_floor_keeps_its_rank_from_a_stage_to_the_next() {
+    for id in LastStandArenaId::ALL {
+        let floors = id.data().floors;
+        for stage in 0..floors.len() {
+            let step = if stage == 0 {
+                0
+            } else {
+                CHANGE_STEPS[stage - 1]
+            };
+            assert_eq!(stage_at(step), stage);
+            assert_eq!(floors[stage][0], platform_at(step), "{id:?}, stage {stage}");
+        }
+        for pair in floors.windows(2) {
+            assert!(pair[1].len() <= pair[0].len(), "{id:?}");
+            for (before, after) in pair[0].iter().zip(pair[1]) {
+                assert_eq!((after.min.y, after.max.y), (before.min.y, before.max.y));
+                assert!(after.min.x >= before.min.x && after.max.x <= before.max.x);
+            }
+        }
+    }
+}
