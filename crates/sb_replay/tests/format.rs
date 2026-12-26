@@ -1114,7 +1114,15 @@ fn a_sabre_file_reads_as_game_1() {
 // Options non vides pour le Sabre : erreur existante de longueur d'options.
 #[test]
 fn refuses_options_for_the_sabre() {
-    for options in [vec![0], vec![2], vec![0, 0], vec![1; 300]] {
+    // One byte is an arena number (spec 016): 0 and an unknown number are refused as such.
+    for number in [0, 2] {
+        let raw = Raw {
+            options: vec![number],
+            ..raw_sabre()
+        };
+        assert_eq!(raw.read(), Err(ReplayError::UnknownArena(number)));
+    }
+    for options in [vec![0, 0], vec![1; 300]] {
         let length = u16::try_from(options.len()).unwrap();
         let raw = Raw {
             options,
@@ -1172,16 +1180,16 @@ fn the_player_count_of_the_game_is_checked_after_1_to_8_and_before_the_inputs() 
         ..raw
     };
     let options = |raw: Raw| Raw {
-        options: vec![0],
+        options: vec![0, 0],
         ..raw
     };
     assert_eq!(
         options(players(9, raw_sabre())).read(),
-        Err(ReplayError::UnexpectedOptionsLength { game: 1, length: 1 })
+        Err(ReplayError::UnexpectedOptionsLength { game: 1, length: 2 })
     );
     assert_eq!(
         options(players(3, raw_sabre())).read(),
-        Err(ReplayError::UnexpectedOptionsLength { game: 1, length: 1 })
+        Err(ReplayError::UnexpectedOptionsLength { game: 1, length: 2 })
     );
     for n in [0, 9] {
         assert_eq!(

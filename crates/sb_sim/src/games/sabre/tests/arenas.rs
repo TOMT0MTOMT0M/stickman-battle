@@ -86,15 +86,91 @@ fn ledges_runs_are_deterministic() {
     assert_eq!(run(SabreArenaId::Ledges), run(SabreArenaId::Ledges));
 }
 
+// Critère 5 : après une vraie fin de manche (ici au chrono), murs avancés.
 #[test]
-fn a_new_round_starts_on_the_floor_of_the_arena() {
+fn a_new_round_starts_on_the_floor_of_the_arena_with_the_walls_back() {
     let mut game = ledges();
     game.place(0, at(100, 440));
-    game.restart(game.step());
-    for slot in 0..2 {
-        let p = body(&game, slot);
+    game.wall_steps = 300;
+    game.fighters[1].touches_left = 2;
+    game.round_steps_left = 2;
+    while game.match_view().round == 1 {
+        game.advance(&[idle(); 2]);
+        assert!(game.step() < 60, "the round did not end");
+    }
+    assert_eq!(game.match_view().phase, MatchPhase::Neutral);
+    let (a, b) = (body(&game, 0), body(&game, 1));
+    assert_eq!(b.pos.x - a.pos.x, 400 * PX);
+    assert_eq!((a.facing, b.facing), (Facing::Right, Facing::Left));
+    for (slot, p) in [a, b].into_iter().enumerate() {
         assert_eq!(p.pos.x, SabreArenaId::Ledges.data().start_x[slot]);
+        assert_eq!(p.pos.y, SABRE_FLOOR_TOP_PX * PX);
         assert!(p.on_ground);
+    }
+    let walls = game.walls_view();
+    assert_eq!((walls.left, walls.right), (16 * PX, 1296 * PX));
+}
+
+// Critère 6 : à chaque position des murs, lue dans le jeu, 100 px au moins jusqu'à la poutre.
+#[test]
+fn every_position_of_the_walls_leaves_100_px_beside_the_beam() {
+    let mut game = ledges();
+    let beams: Vec<Rect> = game
+        .inner_solids()
+        .iter()
+        .filter(|r| r.min.x > 16 * PX && r.max.x < 1296 * PX)
+        .copied()
+        .collect();
+    assert_eq!(beams.len(), 1);
+    for n in 0..=WALLS_ADVANCE_STEPS {
+        game.wall_steps = n;
+        let solids = game.solids();
+        for beam in &beams {
+            assert!(beam.min.x - solids[LEFT_WALL].max.x >= 100 * PX, "{n}");
+            assert!(solids[RIGHT_WALL].min.x - beam.max.x >= 100 * PX, "{n}");
+        }
+    }
+}
+
+// Critère 10 : poussé à la vitesse du mur, puis la chute avec saut mural et double saut, sans
+// touche perdue.
+#[test]
+fn a_swallowed_ledge_keeps_the_wall_speed_the_jumps_and_the_touches() {
+    for side in [0, 1] {
+        let mut game = ledges();
+        game.place(0, at(from_wall(side, 100), 440));
+        close_walls_from(&mut game, 0);
+        let mut moved = false;
+        while body(&game, 0).on_ground {
+            let (x, wall) = (body(&game, 0).pos.x, game.walls_view().left);
+            adv(&mut game, idle());
+            let push = (body(&game, 0).pos.x - x).abs();
+            if moved {
+                assert_eq!(push, game.walls_view().left - wall, "side {side}");
+            }
+            moved |= push != 0;
+            assert!(game.step() < 700);
+        }
+        // Past the coyote time.
+        for _ in 0..6 {
+            adv(&mut game, idle());
+        }
+        assert!(body(&game, 0).pos.y < 600 * PX);
+        let p = adv(&mut game, with_jump(N, PRESS));
+        assert_eq!(p.pose, Pose::WallJump, "side {side}");
+        assert!(p.vel.y < 0);
+        for _ in 0..10 {
+            adv(&mut game, idle());
+        }
+        let p = adv(&mut game, with_jump(N, PRESS));
+        assert_eq!(p.pose, Pose::DoubleJump, "side {side}");
+        assert!(p.vel.y < 0);
+        for _ in 0..180 {
+            adv(&mut game, idle());
+            assert_free(&game);
+        }
+        assert_on_the_floor(&game);
+        assert_eq!(game.fighter_view(0).touches_left, TOUCHES);
     }
 }
 
@@ -110,20 +186,37 @@ fn a_standing_fighter_is_pushed_off_a_swallowed_ledge_with_no_input() {
     }
 }
 
+// La glissade, Bas tenu vers le mur : la boîte est encore basse quand le mur pousse.
 #[test]
 fn a_sliding_fighter_is_pushed_off_a_swallowed_ledge() {
-    for (side, away) in [(0, R), (1, L)] {
+    for (side, towards) in [(0, L), (1, R)] {
         let mut game = ledges();
-        game.place(0, at(from_wall(side, 40), 440));
-        // The face is at 16 + 440 × 120 / 600 = 104 px: it reaches the slide on its way.
-        for _ in 0..8 {
-            adv(&mut game, go(away, Vertical::None));
+        game.place(0, at(from_wall(side, 195), 440));
+        // The faces are at 89 px from the sides of the frame.
+        close_walls_from(&mut game, 100);
+        for _ in 0..7 {
+            adv(&mut game, go(towards, Vertical::None));
         }
-        assert_eq!(adv(&mut game, go(away, Vertical::Down)).pose, Pose::Slide);
-        let x = body(&game, 0).pos.x / PX;
-        assert!(body(&game, 0).on_ground);
-        let face = if side == 0 { x - 16 } else { 1296 - x };
-        close_walls_from(&mut game, u16::try_from((face - 12) * 600 / 440).unwrap());
+        let mut pushed = false;
+        for step in 0..30 {
+            let p = adv(&mut game, go(towards, Vertical::Down));
+            assert_free(&game);
+            // Against the face at the end of a step: the wall, which moves after the body,
+            // has pushed it.
+            let (walls, b) = (game.walls_view(), p.body_box());
+            let against = if side == 0 {
+                b.min.x == walls.left
+            } else {
+                b.max.x == walls.right
+            };
+            if against {
+                assert!(p.low_box && p.pose == Pose::Slide, "side {side}, {step}");
+                assert_eq!(p.pos.y, 440 * PX);
+                pushed = true;
+                break;
+            }
+        }
+        assert!(pushed, "side {side}");
         run_the_walls(&mut game, idle());
         assert_on_the_floor(&game);
     }

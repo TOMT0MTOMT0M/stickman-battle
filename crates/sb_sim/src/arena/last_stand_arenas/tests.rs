@@ -1,5 +1,6 @@
 //! Spec 016, tâche 1 : critères 2, 8, 9, 11, 13 et 15 de Last Stand.
 
+use alloc::vec;
 use alloc::vec::Vec;
 
 use super::*;
@@ -37,8 +38,7 @@ fn floors_have_the_literal_values_of_the_spec() {
         let data = id.data();
         assert!(core::ptr::eq(data.arena, ArenaId::LastStand.data()));
         for stage in 0..LAST_STAND_STAGES {
-            let mut expected = Vec::new();
-            expected.push(px_rect(lefts[stage], 560, 1676 - lefts[stage], 576));
+            let mut expected = vec![px_rect(lefts[stage], 560, 1676 - lefts[stage], 576)];
             if let (LastStandArenaId::HangingRoof, Some((x0, x1))) = (id, roofs[stage]) {
                 expected.push(px_rect(x0, 380, x1, 396));
             }
@@ -105,7 +105,7 @@ fn starts_stand_clear_of_every_solid() {
         let floors = id.data().floors[0];
         for players in 2..=8 {
             for seed in 0..20 {
-                let game = LastStand::new(players, seed);
+                let game = LastStand::in_arena(players, seed, id);
                 let mut xs: Vec<i32> = (0..players).map(|s| game.player_view(s).pos.x).collect();
                 for (slot, &x) in xs.iter().enumerate() {
                     let feet = game.player_view(slot).pos.y;
