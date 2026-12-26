@@ -13,6 +13,7 @@ const MainScene := preload("res://main.tscn")
 ## Made up, well formed (universe, individual account, a low number): never a real account.
 const FAKE_STEAM_ID := "76561197960265729"
 const MenuScreen := preload("res://menus/menu_screen.gd")
+const Build := preload("res://build.gd")
 const REMEMBER_PATH := "user://settings_steam_entries_test.cfg"
 const PLAYERS := 3
 const MAX_FRAMES := 3000
@@ -256,8 +257,12 @@ func _fill(screen: Control, values: Dictionary) -> void:
 func _expect_refusal(menu: Node, screen: Control, expected: String, what: String) -> void:
 	var button: Button = screen.get_node("Form/Launch")
 	var depth: int = menu.stack().depth()
+	var nodes := root.get_child_count()
 	button.pressed.emit()
-	await process_frame
+	# A few frames: nothing opens later either, and the message stays.
+	for i in 5:
+		await process_frame
+	_check(root.get_child_count() == nodes, "%s: no scene is opened" % what)
 	var message: Label = screen.get_node("Message")
 	_check(menu.game == null and menu.stack().top() == screen and menu.stack().depth() == depth,
 			"%s: nothing started, the screen stays" % what)
@@ -294,10 +299,10 @@ func _refusals_are_shown_as_is() -> void:
 		_fill(screen, values)
 		await _expect_refusal(menu, screen, expected["message"], "udp group, " + case[0])
 		# The command line says the same, with its own prefix.
-		main._notice_label.visible = false
+		main._error_label.visible = false
 		main._start_room_from_arguments(PackedStringArray(["--room=udp", "--slot=" + values["Slot"],
 				"--local=" + values["Local"], "--peers=" + values["Peers"]]))
-		_check(main._notice_label.text == "Partie en ligne refusée, jeu local : " + expected["message"],
+		_check(main._error_label.visible and main._error_label.text == "Partie en ligne refusée : " + expected["message"],
 				"udp group, %s: the arguments show the same text" % case[0])
 	await _close(menu)
 
@@ -503,7 +508,8 @@ func _online_entries() -> void:
 	var games := ["DuelSteam", "RoomSteam", "Sabre", "LastStand"]
 	for exported in [false, true]:
 		var menu := await _open_menu()
-		menu.push(&"launch", {"exported": exported})
+		Build.exported = exported
+		menu.push(&"launch")
 		await process_frame
 		var screen: Control = menu.stack().top()
 		var expected := games + (["Back"] if exported else ["Sandbox", "RoomUdp", "Flow", "Back"])
@@ -527,6 +533,7 @@ func _online_entries() -> void:
 			menu.pop()
 			await process_frame
 		await _close(menu)
+	Build.exported = false
 	sections_done += 1
 
 

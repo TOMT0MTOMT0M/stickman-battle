@@ -245,6 +245,8 @@ l'emplacement 0).
 
 Autres touches pendant un duel :
 
+Dans le `.exe`, **F5** (écrire le replay) et F11 marchent toujours ; F1 à F4 et F6 à F8 ne font rien sauf si le jeu est lancé avec `-- --dev-keys`. Depuis Godot, comme dans les commandes de ce document, toutes marchent. Les replays sont dans ce dossier, à coller dans la barre d'adresse de l'Explorateur : `%APPDATA%\Godot\app_userdata\Stickman Battle\replays`.
+
 - **F5** écrit le replay du duel (seulement les pas confirmés par les deux PC). Message attendu :
   `Replay enregistré : C:\Users\<vous>\AppData\Roaming\Godot\app_userdata\Stickman
   Battle\replays\replay-AAAAMMJJ-HHMMSS.sbr` (heure UTC). Pendant la synchronisation : `Rien n'est
@@ -288,11 +290,16 @@ sans cocher cette liste ligne par ligne : tout est à vérifier avec la version 
 | [ ] | F5 (critère 47) | Pendant la synchronisation, `Rien n'est écrit…` ; en jeu, `Replay enregistré : …`, et `replay-check` accepte le fichier |
 | [ ] | F2, F4, F6, F8 | Refusés avec `… est indisponible pendant une partie en ligne.` |
 | [ ] | Coupure (critère 49) | Fermer un jeu : pause et compte à rebours chez l'autre, puis `Victoire par forfait` à 60 s |
-| [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé, jeu local : --peer=abc : identifiant Steam illisible…`, le jeu local tourne |
-| [ ] | Son propre identifiant | `Duel refusé, jeu local : C'est votre propre identifiant Steam : il faut celui de l'autre joueur.` |
-| [ ] | Deux versions différentes par Steam (critère 58) | Un PC avec une version aux règles différentes, qui a déjà cette vérification : aucun duel, et `Versions différentes : votre adversaire a les règles N, vous les règles M…` sur les **deux** écrans |
-| [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé, jeu local : Steam n'est pas lancé, ou ce jeu ne le joint pas : lancez Steam, connectez-vous, puis relancez le jeu (Steam : …).`, le jeu local tourne |
-| [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé, jeu local : ce binaire est compilé sans Steam. …` (puis refaire les étapes 3 et 4) |
+| [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé : --peer=abc : identifiant Steam illisible…`, sans arène ni jeu derrière ; le message reste |
+| [ ] | Son propre identifiant | `Duel refusé : C'est votre propre identifiant Steam : il faut celui de l'autre joueur.`, sans arène ni jeu derrière ; le message reste |
+| [ ] | Deux versions différentes par Steam (critère 58) | Un PC avec une version aux règles différentes, qui a déjà cette vérification : aucun duel, l'arène se ferme et `Versions différentes : votre adversaire a les règles N, vous les règles M…` reste seul sur les **deux** écrans |
+| [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé : Steam n'est pas lancé, ou ce jeu ne le joint pas : lancez Steam, connectez-vous, puis relancez le jeu (Steam : …).`, sans arène ni jeu derrière ; le message reste |
+| [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé : ce binaire est compilé sans Steam. …`, sans arène ni jeu derrière ; le message reste (puis refaire les étapes 3 et 4) |
+
+Les lignes « sans arène » décrivent la tâche 18 de la spec 003. Avant elle, un refus au lancement
+commence par `Duel refusé, jeu local :`, s'efface au bout de quelques secondes et l'arène de test
+s'ouvre derrière ; un refus à la synchronisation s'affiche dans l'écran `La simulation s'est arrêtée
+sur une erreur… Relancez le jeu.`
 
 ## Jouer seul sur un PC
 
@@ -338,6 +345,8 @@ L'accroche au rebord est automatique (1 s au plus). Il n'y a pas de dash.
 
 Touches utiles (sans menu ouvert) :
 
+Dans le `.exe`, **F5** (écrire le replay) et F11 marchent toujours ; F1 à F4 et F6 à F8 ne font rien sauf si le jeu est lancé avec `-- --dev-keys`. Depuis Godot, comme dans les commandes de ce document, toutes marchent.
+
 | Touche | Effet |
 |---|---|
 | F1 | Montre ou cache la boîte de collision |
@@ -374,7 +383,7 @@ et `git log -1 --oneline` des deux PC.
 erreurs de `main.gd`) : la bibliothèque Steam n'est pas à côté du jeu, ou le jeu n'est pas
 compilé. Refaire les étapes 3 et 4 dans l'ordre, puis l'import de l'étape 4.
 
-**`Duel refusé, jeu local : ce binaire est compilé sans Steam`** : un `cargo build` sans
+**`Duel refusé : ce binaire est compilé sans Steam`** : un `cargo build` sans
 `--features steam` est passé après l'étape 3. Refaire les étapes 3 et 4.
 
 **`Steam n'est pas lancé, ou ce jeu ne le joint pas`** : lancer Steam, se connecter, attendre que
@@ -406,6 +415,9 @@ relance.
    d'entreprise ou d'école peut bloquer le relais de Steam (UDP) : essayer un partage de connexion.
 5. Fermer les deux jeux, relancer les deux. Puis faire le test 5c : s'il échoue aussi, le problème
    est Steam ou le réseau, pas le jeu ; s'il passe, c'est le jeu (noter tout ce qui précède).
+
+Pour les deux cas suivants, les fichiers `.sbr` sont dans `%APPDATA%\Godot\app_userdata\Stickman Battle\replays` (à coller dans l'Explorateur).
+Limite actuelle : si le jeu a été lancé par ses menus, F5 ne répond plus une fois l'écran de fin affiché.
 
 **Écran d'erreur `Désynchronisation : les deux machines ne calculent plus la même partie (contrôle du
 pas N).`** : c'est grave et important. Noter N. Sur les deux PC, appuyer sur F5 (le replay des pas

@@ -13,6 +13,7 @@ mod input_reader;
 mod last_stand_display;
 mod last_stand_poses;
 mod last_stand_script;
+mod match_end;
 mod online_loop;
 mod online_texts;
 mod parkour_display;

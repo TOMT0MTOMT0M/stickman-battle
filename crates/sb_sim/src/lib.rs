@@ -64,8 +64,9 @@ pub const MAX_PLAYERS: usize = 8;
 /// the courses only if a course changed (`FROZEN_COURSE_PRINTS`, `crates/sb_sim/src/course.rs`,
 /// ADR 0022 point 4), then record the frozen replays of `sb_replay` again
 /// (`SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays`): those of the sandbox
-/// from the new reference replay, that of the sabre duel (`sabre.sbr`) from its script, and that of
-/// Last Stand (`last_stand.sbr`) from its pilot.
+/// from the new reference replay, that of the sabre duel (`sabre.sbr`) from its script, and those of
+/// Last Stand (`last_stand.sbr`) and of the Parkour (`parkour-test.sbr`) from their pilots; then copy
+/// the verified times of the latter (`FROZEN_PARKOUR_TIMES`, in the same test).
 /// Recording without bumping it still passes the tests: the review has to see it. Since the
 /// frozen replay of the sabre duel (spec 003, task 5), this holds for its rules too (ADR 0009
 /// point 9), and since that of Last Stand (spec 006, task 21), for the rules of Last Stand (ADR

@@ -31,3 +31,6 @@ art/elevenlabs/out-19-12/
 
 # Studio : tableaux de travail des directions, plan de session, notes de l'éclaireur
 .studio/
+
+# Captures : réglage temporaire écrit par scripts/dev/capture-fenetre.sh
+godot/override.cfg
