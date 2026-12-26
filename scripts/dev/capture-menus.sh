@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Captures des écrans de menus (spec 008, critère 34) : un PNG (1920x1080 par défaut) par écran de
 # MenuScreens.LIST et par état, dans docs/menus/ (ou le dossier donné). Outil de développement,
-# hors CI. Ouvre une fenêtre brièvement : ne marche pas sans affichage.
+# hors CI. Ouvre une fenêtre sur l'écran Acer, sans focus (scripts/dev/CAPTURES.md) : ne marche
+# pas sans affichage.
 #
 # Usage : scripts/dev/capture-menus.sh [dossier de sortie] [--size=LxH]
 # --size : taille de la fenêtre (défaut 1920x1080). Une autre taille écrit dans <dossier>/LxH/.
@@ -21,7 +22,8 @@ for a in "$@"; do
 done
 mkdir -p "$out" || exit 1
 out=$(cd "$out" && pwd -W 2>/dev/null || pwd)
-timeout -k 5 120 "$GODOT4_BIN" --path godot res://tools/capture_menus.tscn -- "--out=$out" "--size=$size"
+bash scripts/dev/capture-fenetre.sh --arbre . --taille "$size" --duree 120 -- \
+  res://tools/capture_menus.tscn -- "--out=$out" "--size=$size"
 code=$?
 [ "$code" -eq 0 ] || echo "capture-menus: échec (code $code)" >&2
 exit "$code"

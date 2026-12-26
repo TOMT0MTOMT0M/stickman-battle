@@ -244,6 +244,8 @@ l'emplacement 0).
 
 Autres touches pendant un duel :
 
+Dans le `.exe`, **F5** (écrire le replay) et F11 marchent toujours ; F1 à F4 et F6 à F8 ne font rien sauf si le jeu est lancé avec `-- --dev-keys`. Depuis Godot, comme dans les commandes de ce document, toutes marchent. Les replays sont dans ce dossier, à coller dans la barre d'adresse de l'Explorateur : `%APPDATA%\Godot\app_userdata\Stickman Battle\replays`.
+
 - **F5** écrit le replay du duel (seulement les pas confirmés par les deux PC). Message attendu :
   `Replay enregistré : C:\Users\<vous>\AppData\Roaming\Godot\app_userdata\Stickman
   Battle\replays\replay-AAAAMMJJ-HHMMSS.sbr` (heure UTC). Pendant la synchronisation : `Rien n'est
@@ -337,6 +339,8 @@ L'accroche au rebord est automatique (1 s au plus). Il n'y a pas de dash.
 
 Touches utiles (sans menu ouvert) :
 
+Dans le `.exe`, **F5** (écrire le replay) et F11 marchent toujours ; F1 à F4 et F6 à F8 ne font rien sauf si le jeu est lancé avec `-- --dev-keys`. Depuis Godot, comme dans les commandes de ce document, toutes marchent.
+
 | Touche | Effet |
 |---|---|
 | F1 | Montre ou cache la boîte de collision |
@@ -405,6 +409,9 @@ relance.
    d'entreprise ou d'école peut bloquer le relais de Steam (UDP) : essayer un partage de connexion.
 5. Fermer les deux jeux, relancer les deux. Puis faire le test 5c : s'il échoue aussi, le problème
    est Steam ou le réseau, pas le jeu ; s'il passe, c'est le jeu (noter tout ce qui précède).
+
+Pour les deux cas suivants, les fichiers `.sbr` sont dans `%APPDATA%\Godot\app_userdata\Stickman Battle\replays` (à coller dans l'Explorateur).
+Limite actuelle : si le jeu a été lancé par ses menus, F5 ne répond plus une fois l'écran de fin affiché.
 
 **Écran d'erreur `Désynchronisation : les deux machines ne calculent plus la même partie (contrôle du
 pas N).`** : c'est grave et important. Noter N. Sur les deux PC, appuyer sur F5 (le replay des pas

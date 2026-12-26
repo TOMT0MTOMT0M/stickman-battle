@@ -7,7 +7,9 @@
 //!
 //! L'outil affiche le fichier, puis, si l'en-tête se lit ([`Replay::peek`]), la version de la
 //! simulation, le jeu, l'arène, les joueurs et les pas ; puis « vérifié » avec le classement et
-//! la somme finale, ou « Refusé » avec la raison ([`Refusal::message_fr`]). Limites :
+//! la somme finale, ou « Refusé » avec la raison ([`Refusal::message_fr`]). Pour le Parkour (ADR
+//! 0023, point 8), le temps vérifié ([`verify_record`]) suit la somme, et un essai qui n'atteint pas
+//! l'arrivée est refusé ([`RecordRefusal::message_fr`]). Limites :
 //! [`Limits::UNLIMITED`]. Codes de sortie : voir [`VerifyStatus::exit_code`], les mêmes que
 //! `replay-check`. Le texte et le code sont rendus par [`record_verify`], que les tests appellent
 //! sans lancer de processus ; le binaire ne fait que les écrire. `replay-check` ne change pas.
@@ -18,8 +20,11 @@ use std::path::Path;
 
 use sb_sim::ArenaId;
 
-use crate::check::describe_ranking;
-use crate::{GameSetup, Limits, Refusal, Replay, ReplayInfo, SANDBOX_GAME_ID, verify_replay};
+use crate::check::{describe_course, describe_ranking};
+use crate::{
+    GameSetup, Limits, PARKOUR_GAME_ID, RecordRefusal, Refusal, Replay, ReplayInfo,
+    SANDBOX_GAME_ID, verify_record, verify_replay,
+};
 
 /// Outcome of a verification, and the exit code of the tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +33,8 @@ pub enum VerifyStatus {
     Verified,
     /// A checkpoint differs.
     Diverged,
-    /// Any other refusal: unreadable file, format, playback, panic of the simulation.
+    /// Any other refusal: unreadable file, format, playback, panic of the simulation, run of the
+    /// Parkour without a finish.
     Refused,
     /// No file, or more than one argument.
     Usage,
@@ -88,26 +94,53 @@ where
 /// [`Limits::UNLIMITED`].
 pub fn verify_record_bytes(name: &str, bytes: &[u8]) -> VerifyReport {
     let mut text = format!("Fichier : {name}\n");
-    let result = verify_replay(bytes, Limits::UNLIMITED);
-    if let Ok(info) = Replay::peek(bytes) {
+    let info = Replay::peek(bytes).ok();
+    // The run, and its time for the Parkour only.
+    let result = match &info {
+        Some(info) if info.game == PARKOUR_GAME_ID => {
+            verify_record(bytes, Limits::UNLIMITED).map(|record| (record.run, Some(record.time_ms)))
+        }
+        _ => verify_replay(bytes, Limits::UNLIMITED)
+            .map(|run| (run, None))
+            .map_err(RecordRefusal::Replay),
+    };
+    if let Some(info) = &info {
         // The words of the game and the arena only for a file the format accepts.
-        let accepted = !matches!(result, Err(Refusal::TooLarge { .. } | Refusal::Format(_)));
-        describe_info(&mut text, &info, accepted);
+        let accepted = !matches!(
+            result,
+            Err(RecordRefusal::Replay(
+                Refusal::TooLarge { .. } | Refusal::Format(_)
+            ))
+        );
+        describe_info(&mut text, info, accepted);
     }
     let status = match result {
-        Ok(run) => {
+        Ok((run, time_ms)) => {
             text.push_str("Résultat : vérifié\n");
             let ranking = describe_ranking(&run.ranking);
             writeln!(text, "Classement : {ranking}").unwrap();
             writeln!(text, "Somme finale : {:016x}", run.final_state).unwrap();
+            if let Some(ms) = time_ms {
+                writeln!(text, "Temps : {} ({ms} ms)", seconds_text(ms)).unwrap();
+            }
             VerifyStatus::Verified
         }
         Err(refusal) => {
             writeln!(text, "Refusé : {}", refusal.message_fr()).unwrap();
-            status_of(&refusal)
+            match &refusal {
+                RecordRefusal::Replay(refusal) => status_of(refusal),
+                RecordRefusal::NotARecordGame { .. } | RecordRefusal::NoFinish { .. } => {
+                    VerifyStatus::Refused
+                }
+            }
         }
     };
     VerifyReport { status, text }
+}
+
+/// A time in seconds, with its three decimals. Never negative: from 0 to 5 minutes.
+fn seconds_text(ms: i32) -> String {
+    format!("{},{:03} s", ms / 1000, ms % 1000)
 }
 
 fn status_of(refusal: &Refusal) -> VerifyStatus {
@@ -147,6 +180,7 @@ fn describe_info(text: &mut String, info: &ReplayInfo, accepted: bool) {
             writeln!(text, "Jeu : Last Stand").unwrap();
             writeln!(text, "Arène : cadre du Last Stand").unwrap();
         }
+        Some(GameSetup::Parkour { course }) => describe_course(text, course),
         None => {
             writeln!(text, "Jeu : {}", info.game).unwrap();
             if let (SANDBOX_GAME_ID, &[arena]) = (info.game, info.options.as_slice()) {
@@ -162,6 +196,13 @@ fn describe_info(text: &mut String, info: &ReplayInfo, accepted: bool) {
 mod tests {
     use super::*;
     use crate::{Checkpoint, Divergence, PlaybackError, ReplayError};
+
+    #[test]
+    fn a_time_keeps_its_three_decimals() {
+        for (ms, text) in [(0, "0,000 s"), (5042, "5,042 s"), (75123, "75,123 s")] {
+            assert_eq!(seconds_text(ms), text);
+        }
+    }
 
     #[test]
     fn exit_codes_are_those_of_replay_check() {

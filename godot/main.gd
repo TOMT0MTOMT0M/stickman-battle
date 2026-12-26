@@ -54,6 +54,7 @@ const BUS_EFFECTS := &"Effets"
 const COMBAT_POLYPHONY := 4
 const MOVEMENT_POLYPHONY := 8
 const SabreHud := preload("res://sabre_hud.gd")
+const Build := preload("res://build.gd")
 const LastStandHud := preload("res://last_stand_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
 const Launch := preload("res://launch.gd")
@@ -174,15 +175,18 @@ var keys_enabled := true
 var _pushed_bindings: Array = []
 
 
-## `--menu` ouvre le menu à la place de la partie directe. Les arguments de lancement
-## (`--duel`, `--room`, `--track`, `--box`) gagnent : sans eux rien ne change. ADR 0018, point 2.
-static func _wants_menu(args: PackedStringArray) -> bool:
-	if "--menu" not in args:
+## `--menu` ouvre le menu à la place de la partie directe. Le jeu exporté (`exported`, spec 015)
+## l'ouvre sans `--menu` : le double-clic arrive sur les menus. Les arguments de lancement
+## (`--duel`, `--room`, `--track`, `--box`) gagnent dans les deux cas. ADR 0018, point 2.
+static func _wants_menu(args: PackedStringArray, exported := false) -> bool:
+	var asked := "--menu" in args
+	if not asked and not exported:
 		return false
 	for arg in args:
 		for launch_argument in ["--duel", "--room", "--track", "--box"]:
 			if arg == launch_argument or arg.begins_with(launch_argument + "="):
-				print("--menu ignored: %s starts the game directly" % arg)
+				if asked:
+					print("--menu ignored: %s starts the game directly" % arg)
 				return false
 	return true
 
@@ -198,7 +202,7 @@ func adopt_display(display: SimDisplay, launch: Dictionary) -> void:
 
 
 func _ready() -> void:
-	if not _adopted and _wants_menu(OS.get_cmdline_user_args()):
+	if not _adopted and _wants_menu(OS.get_cmdline_user_args(), Build.exported):
 		set_process(false)
 		set_process_input(false)
 		# Les nœuds créés par les valeurs initiales des champs n'entrent jamais dans l'arbre
@@ -232,6 +236,7 @@ func _ready() -> void:
 	_hud = hud
 	hud.layer = 15
 	add_child(hud)
+	_speed_label.visible = not Build.exported
 	_speed_label.position = Vector2(32, 24)
 	_speed_label.add_theme_font_size_override("font_size", 36)
 	_speed_label.add_theme_color_override("font_color", BODY_BOX)
@@ -743,6 +748,9 @@ func _update_camera() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# Jeu exporté : les touches de développement ne font rien (`--dev-keys` les rend).
+	if Build.blocks(event):
+		return
 	if (not keys_enabled or _refused) and event is InputEventKey and event.physical_keycode != KEY_F11:
 		return
 	# F1 lu directement comme touche : pas d'action d'InputMap (section [input] de la tâche 10).
@@ -832,6 +840,16 @@ func _toggle_playback() -> void:
 		_update_camera()
 	_banner_label.text = _sim.playback_banner()
 	_banner_label.visible = not _banner_label.text.is_empty()
+
+
+## Hides the passing message at once (the result screen: it lies over the floor).
+func hide_notice() -> void:
+	_notice_label.visible = false
+
+
+## Hides the speed measure (F3) at once: it has no place on an end screen.
+func hide_dev_measure() -> void:
+	_speed_label.visible = false
 
 
 func _show_notice(text: String) -> void:

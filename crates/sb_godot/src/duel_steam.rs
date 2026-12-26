@@ -26,7 +26,7 @@ use sb_net::transport::steam::SteamPairing;
 use sb_net::{DuelSession, PeerId};
 use sb_replay::Game;
 
-use crate::duel::{match_card, sabre_header};
+use crate::duel::{game_tracks, match_card, sabre_header};
 #[cfg(not(feature = "steam"))]
 use crate::host::note_detail;
 use crate::host::{Host, internal_refusal};
@@ -141,7 +141,8 @@ pub fn launch_steam<S: SteamSide>(
     Ok((
         OnlineLoop::new(session)
             .with_duel_texts()
-            .with_recording(recording),
+            .with_recording(recording)
+            .with_smoothing(game_tracks),
         pairing,
     ))
 }
@@ -655,6 +656,59 @@ mod tests {
             );
             assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
             assert!(host.online_refused());
+        }
+    }
+
+    // ADR 0011 : le duel lancé par Steam lisse les corrections. Lien retardé, sans perte ni gigue
+    // (rien n'attend donc la relance de GGRS), et des directions qui changent : la prédiction est
+    // fausse, puis plus personne ne bouge.
+    #[test]
+    fn a_steam_duel_smooths_the_corrections() {
+        let lag = LinkSettings {
+            delay_tours: 3,
+            ..LinkSettings::default()
+        };
+        let (link, low, high) = MemoryLink::new([LOW, HIGH], lag, 3);
+        let fake = |id, socket| FakeSteam {
+            id,
+            socket: RefCell::new(Some(socket)),
+            card: Cell::new(None),
+        };
+        let mut loops = [(fake(LOW, low), HIGH), (fake(HIGH, high), LOW)]
+            .map(|(steam, peer)| launch_steam(&steam, peer).unwrap().0);
+        let mut smoothed = [false; 2];
+        for tour in 0..400 {
+            for (index, online) in loops.iter_mut().enumerate() {
+                let input = if (tour / 20) % 2 == 0 {
+                    input_of(index)
+                } else {
+                    input_of(1 - index)
+                };
+                online.run_frame(STEP, || input).expect("the duel runs");
+                // L'adversaire : c'est lui que le réseau corrige.
+                let offset = online.display_offset(1 - index);
+                smoothed[index] |= offset.x != 0.0 || offset.y != 0.0;
+            }
+            link.next_tour();
+        }
+        assert_eq!(
+            smoothed, [true; 2],
+            "a correction of the opponent is smoothed"
+        );
+        for _ in 0..200 {
+            for online in &mut loops {
+                online
+                    .run_frame(STEP, StepInput::default)
+                    .expect("the duel runs");
+            }
+            link.next_tour();
+        }
+        for online in &loops {
+            assert!(online.replayed_total() > 0, "there were rollbacks");
+            for slot in 0..2 {
+                let offset = online.display_offset(slot);
+                assert_eq!((offset.x, offset.y), (0.0, 0.0), "back to zero");
+            }
         }
     }
 
