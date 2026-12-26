@@ -114,12 +114,13 @@ func _follow() -> void:
 					lines.append(tr(&"RESULT_LEFT_MANY") % _names(now[1]))
 	if state in ["vote", "waiting"] and not now[2].is_empty():
 		lines.append(tr(&"RESULT_ACCEPTED") % _names(now[2]))
-	_status.text = "\n".join(lines)
+	var written := "\n".join(lines)
+	_status.text = written
 	if state == "left" and not had_left:
 		# One way out, under another name: a press meant for the old buttons does not count.
 		guard = GUARD
 		_rematch.visible = false
-		_menu_button.text = "RESULT_CONTINUE"
+		_menu_button.text = tr(&"RESULT_CONTINUE")
 		_menu_button.grab_focus()
 
 

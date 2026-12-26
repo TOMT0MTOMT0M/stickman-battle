@@ -134,9 +134,25 @@ func _rematch_then_the_other_leaves() -> void:
 	if not await _until(40.0, "the end is confirmed", func(): return sim.rematch_state() == "vote"):
 		return
 	_check(menu.stack().is_empty(), "the end stays alone on screen first")
+	# F5 before the screen opens: its message moves up with the card, it is not hidden.
+	var replays := ProjectSettings.globalize_path("user://menu_rematch_online_test")
+	scene.replay_dir = replays
+	_tap(KEY_F5)
+	var notice: Label = scene._notice_label
+	var file: String = str(scene._last_save.get("path", "")).get_file()
+	_check(scene._last_save.get("ok", false) and notice.visible and not file.is_empty() and file in notice.text,
+			"F5 at the end of the match: '%s'" % notice.text)
+	print("F5 message, %d lines: %s" % [notice.get_line_count(), notice.text.c_escape()])
 	if not await _until(5.0, "the result screen opens", _result_is_open):
 		return
 	var screen: Control = menu.stack().top()
+	await process_frame
+	var message := notice.get_global_rect()
+	var card_top: float = screen.get_node("Card").get_global_rect().position.y
+	_check(notice.visible and file in notice.text and message.position.y >= 0.0 and message.end.y <= card_top,
+			"the message of F5 stays readable above the card (%s, card at %s)" % [message, card_top])
+	for old in DirAccess.get_files_at(replays):
+		DirAccess.remove_absolute(replays.path_join(old))
 	_check(not screen.get_node("Card/Row/ChangeGame").visible, "online: no change of game")
 	_check(root.gui_get_focus_owner() == screen.get_node("Card/Row/Rematch"), "the focus is on Rematch")
 	_check(_status() == "", "nobody answered yet: '%s'" % _status())
@@ -180,7 +196,7 @@ func _rematch_then_the_other_leaves() -> void:
 	await process_frame
 	await process_frame
 	_check(_status() == "J2 est parti", "the screen says who left: '%s'" % _status())
-	_check(menu.stack().top().get_node("Card/Row/MainMenu").text == "RESULT_CONTINUE"
+	_check(menu.stack().top().get_node("Card/Row/MainMenu").text == "CONTINUER"
 			and root.gui_get_focus_owner() == menu.stack().top().get_node("Card/Row/MainMenu"),
 			"one button left, with the focus")
 	_check_card("left")

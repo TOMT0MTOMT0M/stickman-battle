@@ -434,8 +434,9 @@ pub fn duel_other_match_text(others: &[(usize, MatchDifference)]) -> String {
              Choisis « SABRE, duel à 2 » dans « JOUER EN LIGNE » sur les deux PC."
         ),
         MatchDifference::Seed => {
-            "ton adversaire n'attend pas le même duel que toi. Vérifie l'identifiant de \
-             l'adversaire sur les deux PC, puis relance le duel."
+            "ton adversaire n'attend pas le même duel que toi. Il est peut-être encore dans la \
+             partie d'avant : qu'il revienne au menu. Sinon, vérifie l'identifiant de l'adversaire \
+             sur les deux PC. Puis relance le duel."
                 .to_owned()
         }
     }
@@ -1046,8 +1047,9 @@ mod tests {
             ),
             (
                 MatchDifference::Seed,
-                "ton adversaire n'attend pas le même duel que toi. Vérifie l'identifiant de \
-                 l'adversaire sur les deux PC, puis relance le duel.",
+                "ton adversaire n'attend pas le même duel que toi. Il est peut-être encore dans la \
+                 partie d'avant : qu'il revienne au menu. Sinon, vérifie l'identifiant de \
+                 l'adversaire sur les deux PC. Puis relance le duel.",
             ),
         ];
         for (difference, expected) in cases {

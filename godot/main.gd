@@ -133,6 +133,9 @@ var _kit_until_ms := 0
 const NOTICE_MS := 8000
 const NOTICE_Y := 940
 const NOTICE_OVER_SCREEN_Y := 860
+## Sous un écran de menu, un message de plusieurs lignes finit ici, au-dessus de la carte de
+## l'écran de résultat (qui reste sous le sol du Sabre, à 946).
+const NOTICE_OVER_SCREEN_END := 940
 ## Le nom du kit d'animation (F7) ne reste qu'un instant.
 const KIT_NOTICE_MS := 2000
 ## Dossier des replays (critère 22), et résultat du dernier F5 (dictionnaire de
@@ -170,7 +173,10 @@ var _adopted := false
 var _launch := {}
 ## Faux tant qu'un écran de menu est ouvert par-dessus la partie : les touches de développement
 ## (F1 à F7) sont alors ignorées. F11 reste à cette scène. Posé par MenuRoot (ADR 0018, point 4).
-var keys_enabled := true
+var keys_enabled := true:
+	set(value):
+		keys_enabled = value
+		_place_notice()
 ## Table des touches donnée au lecteur la dernière fois : il n'est rappelé que si elle change,
 ## car `set_bindings` relâche toutes les touches à chaque appel accepté (F11 ou un volume changé
 ## en partie ne doivent rien relâcher).
@@ -883,11 +889,20 @@ static func without_user(message: String, path: String, appdata: String,
 
 
 func _show_notice(text: String) -> void:
-	# Sous un écran de menu, plus haut : la carte de l'écran de résultat couvre le bas.
-	_notice_label.position.y = NOTICE_Y if keys_enabled else NOTICE_OVER_SCREEN_Y
 	_notice_label.text = text
 	_notice_label.visible = true
 	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS
+	_place_notice()
+
+
+## Sous un écran de menu, le message est plus haut : la carte de l'écran de résultat couvre le bas.
+## Appelé aussi quand un écran s'ouvre ou se ferme, pour un message déjà affiché.
+func _place_notice() -> void:
+	if keys_enabled:
+		_notice_label.position.y = NOTICE_Y
+	else:
+		var height := _notice_label.get_combined_minimum_size().y
+		_notice_label.position.y = minf(NOTICE_OVER_SCREEN_Y, NOTICE_OVER_SCREEN_END - height)
 
 
 ## Le nom du kit d'animation, un instant, au-dessus du texte d'information.

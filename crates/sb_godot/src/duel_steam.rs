@@ -661,27 +661,38 @@ mod tests {
     #[test]
     fn a_rematch_keeps_one_steam_client_and_one_socket() {
         let _alone = crate::host::alone_for_tests();
-        let addresses = {
-            let probes =
-                [0, 1].map(|_| UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap());
-            probes.each_ref().map(|s| s.local_addr().unwrap())
+        let launch = || -> Result<_, String> {
+            let addresses = {
+                let probes =
+                    [0, 1].map(|_| UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap());
+                probes.each_ref().map(|s| s.local_addr().unwrap())
+            };
+            let mut hosts = [sabre_host(), sabre_host()];
+            let clients = [0, 1].map(|_| std::rc::Rc::new(Cell::new(0)));
+            let matches = [0, 1].map(|_| std::rc::Rc::new(RefCell::new(Vec::new())));
+            for (slot, (id, peer)) in [(LOW, HIGH), (HIGH, LOW)].into_iter().enumerate() {
+                start_with(&mut hosts[slot], SteamRequest::Duel(peer), || {
+                    clients[slot].set(clients[slot].get() + 1);
+                    Ok(OneClient {
+                        id,
+                        local: addresses[slot],
+                        peer: addresses[1 - slot],
+                        clients: clients[slot].clone(),
+                        matches: matches[slot].clone(),
+                    })
+                })?;
+            }
+            Ok((hosts, clients, matches))
         };
-        let mut hosts = [sabre_host(), sabre_host()];
-        let clients = [0, 1].map(|_| std::rc::Rc::new(Cell::new(0)));
-        let matches = [0, 1].map(|_| std::rc::Rc::new(RefCell::new(Vec::new())));
-        for (slot, (id, peer)) in [(LOW, HIGH), (HIGH, LOW)].into_iter().enumerate() {
-            start_with(&mut hosts[slot], SteamRequest::Duel(peer), || {
-                clients[slot].set(clients[slot].get() + 1);
-                Ok(OneClient {
-                    id,
-                    local: addresses[slot],
-                    peer: addresses[1 - slot],
-                    clients: clients[slot].clone(),
-                    matches: matches[slot].clone(),
-                })
-            })
-            .unwrap();
+        // Un port sondé peut être repris par un autre test avant d'être lié.
+        let mut launched = launch();
+        for _ in 1..5 {
+            if launched.is_ok() {
+                break;
+            }
+            launched = launch();
         }
+        let (mut hosts, clients, matches) = launched.unwrap_or_else(|e| panic!("{e}"));
         crate::host::play_a_sabre_rematch(&mut hosts);
         let seed = SteamPairing::new(LOW, HIGH).unwrap().seed;
         let expected = vec![

@@ -551,21 +551,35 @@ fn a_player_who_accepted_can_still_leave() {
 #[test]
 fn an_acceptance_and_a_departure_at_the_same_time_agree() {
     let _alone = alone();
-    for wait in [0, 4, 8, 12, 16] {
+    // Images entre l'acceptation et le départ ; `None` : juste après que J2 a lu l'accord.
+    let mut read_before_leaving = [0; 2];
+    for wait in [Some(0), Some(4), Some(8), Some(12), None] {
         let mut group = Group::launch(2, true);
         group.play_the_match();
         group.all_accept();
-        for _ in 0..wait {
-            group.turn(REAL_FRAME);
+        match wait {
+            Some(frames) => {
+                for _ in 0..frames {
+                    group.turn(REAL_FRAME);
+                }
+            }
+            None => group.until(5, "J2 reads the agreement", |group| {
+                group.host(1).rematch_state() == RematchState::Starting
+            }),
         }
         // Tant que l'accord n'est pas lu chez lui, son départ compte chez tous.
         let before_the_agreement = group.host(1).rematch_state() == RematchState::Waiting;
+        read_before_leaving[usize::from(!before_the_agreement)] += 1;
         assert!(group.host_mut(1).leave_rematch());
         if before_the_agreement {
             group.until(5, "J1 reads the departure", |group| {
                 group.host(0).rematch_state() == RematchState::Left
             });
-            assert_eq!(group.host(0).online_seed(), Some(DUEL_SEED), "wait {wait}");
+            assert_eq!(
+                group.host(0).online_seed(),
+                Some(DUEL_SEED),
+                "wait {wait:?}"
+            );
         } else {
             // Trop tard : il part tout de suite, J1 l'attend au match suivant puis le lit.
             assert_eq!(group.host(1).rematch_state(), RematchState::Bye);
@@ -574,8 +588,110 @@ fn an_acceptance_and_a_departure_at_the_same_time_agree() {
                 group.host(0).rematch_state() == RematchState::Left
             });
         }
-        assert_eq!(group.host(0).rematch_slots(), [1], "wait {wait}");
+        assert_eq!(group.host(0).rematch_slots(), [1], "wait {wait:?}");
     }
+    let [before, after] = read_before_leaving;
+    assert!(
+        before > 0 && after > 0,
+        "{before} before the agreement, {after} after"
+    );
+}
+
+/// Quand le jeu d'un joueur se fige.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Freeze {
+    BeforeVoting,
+    /// Il a accepté, son vote n'est pas encore parti.
+    Accepted,
+    /// Il a lu l'accord de tous, pas encore la décision.
+    Agreed,
+}
+
+// Un jeu figé 6 s, puis de retour : les autres l'ont tenu pour parti, il doit lire qu'ils partent.
+// S'il avait lu l'accord, soit tous jouent la revanche, soit personne.
+#[test]
+fn a_player_back_from_a_freeze_agrees_with_the_others() {
+    let _alone = alone();
+    for (players, moment) in [
+        (2, Freeze::BeforeVoting),
+        (2, Freeze::Accepted),
+        (2, Freeze::Agreed),
+        (3, Freeze::Accepted),
+        (3, Freeze::Agreed),
+    ] {
+        let what = format!("{players} players, {moment:?}");
+        let sabre = players == 2;
+        let last = players - 1;
+        let next = rematch_seed(first_seed(sabre), 1);
+        let mut group = Group::launch(players, sabre);
+        group.play_the_match();
+        for slot in 0..players {
+            if slot != last || moment != Freeze::BeforeVoting {
+                assert!(group.host_mut(slot).accept_rematch());
+            }
+        }
+        if moment == Freeze::Agreed {
+            group.until(5, "the agreement", |group| {
+                group.host(last).rematch_state() == RematchState::Starting
+            });
+        }
+        let frozen = group.hosts[last].take();
+        let start = std::time::Instant::now();
+        group.until(15, &what, |group| {
+            let gone = group.states().iter().all(|&s| s == RematchState::Left);
+            start.elapsed() >= Duration::from_secs(6) && (gone || moment == Freeze::Agreed)
+        });
+        if moment != Freeze::Agreed {
+            for slot in 0..last {
+                assert_eq!(group.host(slot).rematch_slots(), [last], "{what}");
+            }
+        }
+        group.hosts[last] = frozen;
+        group.until(30, &what, |group| {
+            let states = group.states();
+            let nobody = states.iter().all(|&s| s == RematchState::Left);
+            let everybody = states.iter().all(|&s| s == RematchState::Off)
+                && group.seeds().iter().all(|&s| s == Some(next));
+            nobody || (everybody && moment == Freeze::Agreed)
+        });
+        if moment != Freeze::Agreed {
+            let left = group.host(last).rematch_slots();
+            assert!(
+                !left.is_empty() && !left.contains(&last),
+                "{what}: {left:?}"
+            );
+            assert_eq!(group.host(last).online_seed(), Some(first_seed(sabre)));
+        }
+    }
+}
+
+// Panique pendant l'ouverture de la revanche : l'erreur, plus aucun écran de résultat, et rien ne
+// repart (critère 32).
+#[test]
+fn a_panic_while_the_rematch_opens_ends_everything() {
+    let _alone = alone();
+    let mut group = Group::launch(2, true);
+    group.play_the_match();
+    group.all_accept();
+    group.until(12, "J1 opens the rematch", |group| {
+        group.host(0).online_seed() != Some(DUEL_SEED)
+    });
+    let host = group.host_mut(0);
+    assert_eq!(host.rematch_state(), RematchState::Starting);
+    assert!(matches!(
+        host.provoke_online_panic(),
+        Err(StepError::Panicked(_))
+    ));
+    assert!(host.failure().is_some());
+    assert_eq!(host.rematch_state(), RematchState::Off);
+    assert!(!host.accept_rematch() && !host.leave_rematch());
+    assert!(host.online_refusal().is_some() && host.switch_arena().is_err());
+    // L'autre l'attend, puis lit qu'il est parti.
+    group.hosts[0] = None;
+    group.until(20, "J2 stops waiting", |group| {
+        group.host(1).rematch_state() == RematchState::Left
+    });
+    assert_eq!(group.host(1).rematch_slots(), [0]);
 }
 
 // Coupure pendant le vote (jeu fermé, câble débranché) : l'absent est nommé après 5 s environ.

@@ -224,7 +224,7 @@ impl SimDisplay {
                 let path = self.report.path(None, finished.local_slot, unix_seconds());
                 log_report(report::write(&path, &finished.report).map(|()| Some(path)));
             }
-            self.report.enable();
+            self.report.next_match();
         }
         // Fin de la session d'un groupe : le relevé s'écrit, une seule fois.
         if self.report.enabled()
@@ -1944,11 +1944,16 @@ impl SimDisplay {
         let Some(text) = text else {
             return Ok(None);
         };
-        let slot = match kept {
-            Some(finished) => finished.local_slot,
-            None => self.host.online().and_then(|online| online.local_slot()),
+        let path = match kept {
+            Some(finished) => {
+                let slot = finished.local_slot;
+                self.report.finished_path(replay, slot, unix_seconds())
+            }
+            None => {
+                let slot = self.host.online().and_then(|online| online.local_slot());
+                self.report.path(replay, slot, unix_seconds())
+            }
         };
-        let path = self.report.path(replay, slot, unix_seconds());
         report::write(&path, &text)?;
         Ok(Some(path))
     }

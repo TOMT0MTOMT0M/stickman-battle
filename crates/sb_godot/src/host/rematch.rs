@@ -2,10 +2,12 @@
 //! le vote (`crate::rematch`), ferme la session du match fini et en ouvre une autre, ou dit qui est
 //! parti. Godot lit un état (`RematchState`) et transmet un choix : rien ne se décide là-bas.
 //!
-//! **Fermer sans perdre personne.** Une machine ne ferme sa session qu'une fois sûre que toutes ont
-//! lu la décision (`KNOWN_AFTER` pas confirmés plus loin). Une machine à qui manquent alors les
-//! derniers paquets connaît donc déjà la décision : si plus rien n'est confirmé pendant
-//! `STALL_LIMIT`, elle passe aussi au match suivant.
+//! **Fermer sans perdre personne.** La première machine qui ferme sa session le fait, en règle
+//! générale, sûre que toutes ont lu la décision (`KNOWN_AFTER` pas confirmés plus loin). Une machine
+//! à qui manquent alors les derniers paquets connaît donc déjà la décision : si plus rien n'est
+//! confirmé pendant `STALL_LIMIT`, elle passe aussi au match suivant. Ce second chemin ne prouve
+//! rien sur les autres : après une vraie coupure, l'un peut ouvrir la revanche et l'autre avoir
+//! renoncé. Aucun match ne commence alors, puisqu'il faut tout le monde, et `JOIN_LIMIT` y met fin.
 //!
 //! **Se retrouver.** Pendant ce décalage, la machine en retard répond aux demandes de la nouvelle
 //! session par sa carte de l'ancien match (`sb_net::transport::card`). La session d'une revanche ne
@@ -101,6 +103,10 @@ impl Rematch {
 
 impl Host {
     pub fn rematch_state(&self) -> RematchState {
+        // Panique ou erreur de session, même pendant l'ouverture d'une revanche : l'écran d'erreur.
+        if self.failure().is_some() {
+            return RematchState::Off;
+        }
         match self.rematch.stage {
             Stage::Joining => return RematchState::Starting,
             Stage::Left { .. } => return RematchState::Left,
@@ -111,9 +117,6 @@ impl Host {
         else {
             return RematchState::Off;
         };
-        if online.failure().is_some() {
-            return RematchState::Off;
-        }
         match online.vote() {
             Some(Vote::Leave) => RematchState::Leaving,
             _ if ballot.agreed() => RematchState::Starting,
@@ -260,18 +263,37 @@ impl Host {
             }
             None => {}
         }
+        // Un joueur tenu pour parti peut revenir, tant que cet écran est ouvert : qu'il lise que nous
+        // partons, au lieu d'attendre une revanche. S'il a déjà lu l'accord, ce départ arrive trop
+        // tard pour changer la décision (la même chez tous) : sa revanche nous attend, puis
+        // `JOIN_LIMIT` le lui dit.
+        if matches!(self.rematch.stage, Stage::Left { .. })
+            && let Some(online) = self.online.as_mut()
+        {
+            online.set_vote(Vote::Leave);
+        }
     }
 
     fn follow_join(&mut self, dt: f64) {
         let Some(online) = &self.online else { return };
-        self.rematch.joining += dt;
+        let status = online.status();
+        // Poignée de main faite, `JOIN_LIMIT` ne compte plus : reste le silence, comme pendant le vote.
+        match status {
+            OnlineStatus::Synchronizing => self.rematch.joining += dt,
+            OnlineStatus::Interrupted { .. } => self.rematch.silent += dt,
+            _ => self.rematch.silent = 0.0,
+        }
+        let synchronizing = status == OnlineStatus::Synchronizing;
         // Un pas confirmé : tout le monde joue. Une erreur garde son écran.
         if online.confirmed_step() > 0 {
             self.rematch.stage = Stage::Idle;
             self.rematch.kept = None;
         } else if online.failure().is_some() {
             self.rematch.stage = Stage::Idle;
-        } else if online.status().is_final() || self.rematch.joining >= JOIN_LIMIT {
+        } else if status.is_final()
+            || (synchronizing && self.rematch.joining >= JOIN_LIMIT)
+            || self.rematch.silent >= SILENCE_LIMIT
+        {
             self.rematch.stage = Stage::Left {
                 slots: online.absent_slots(),
                 parked: true,

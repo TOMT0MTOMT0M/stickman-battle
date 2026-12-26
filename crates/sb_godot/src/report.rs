@@ -125,6 +125,8 @@ pub struct ReportPlan {
     dir: PathBuf,
     file: Option<PathBuf>,
     final_written: bool,
+    /// Revanches jouées depuis le lancement : 0 au premier match.
+    rematch: u32,
 }
 
 impl ReportPlan {
@@ -132,6 +134,13 @@ impl ReportPlan {
     pub fn enable(&mut self) {
         self.enabled = true;
         self.final_written = false;
+        self.rematch = 0;
+    }
+
+    /// Une revanche remplace le match fini : un autre relevé est dû, dans un autre fichier.
+    pub fn next_match(&mut self) {
+        self.final_written = false;
+        self.rematch += 1;
     }
 
     pub fn enabled(&self) -> bool {
@@ -157,11 +166,39 @@ impl ReportPlan {
         self.final_written
     }
 
-    /// Le fichier à écrire : celui de `--report-file` s'il y en a un ; sinon, à côté du replay
-    /// `replay` (même dossier, nom dérivé) ; sinon dans le dossier par défaut sous un nom daté.
+    /// Le fichier à écrire : celui de `--report-file` s'il y en a un (`relevé.txt`, puis
+    /// `relevé-1.txt` à la première revanche) ; sinon, à côté du replay `replay` (même dossier, nom
+    /// dérivé) ; sinon dans le dossier par défaut sous un nom daté.
     pub fn path(&self, replay: Option<&Path>, slot: Option<usize>, unix_seconds: u64) -> PathBuf {
+        self.path_of(self.rematch, replay, slot, unix_seconds)
+    }
+
+    /// Comme `path`, pour le match que la revanche en cours a remplacé.
+    pub fn finished_path(
+        &self,
+        replay: Option<&Path>,
+        slot: Option<usize>,
+        unix_seconds: u64,
+    ) -> PathBuf {
+        self.path_of(self.rematch.saturating_sub(1), replay, slot, unix_seconds)
+    }
+
+    fn path_of(
+        &self,
+        rematch: u32,
+        replay: Option<&Path>,
+        slot: Option<usize>,
+        unix_seconds: u64,
+    ) -> PathBuf {
         if let Some(file) = &self.file {
-            return file.clone();
+            if rematch == 0 {
+                return file.clone();
+            }
+            let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+            let extension = file
+                .extension()
+                .map_or_else(String::new, |e| format!(".{}", e.to_string_lossy()));
+            return file.with_file_name(format!("{stem}-{rematch}{extension}"));
         }
         if let Some(replay) = replay
             && let (Some(parent), Some(name)) = (replay.parent(), replay.file_stem())
@@ -310,6 +347,30 @@ mod tests {
             plan.path(Some(Path::new("d/replay-1.sbr")), None, 9),
             Path::new("mine.txt")
         );
+    }
+
+    // Spec 008, critère 31 bis : le relevé d'une revanche n'écrase pas celui du match fini.
+    #[test]
+    fn each_rematch_has_its_own_report_file() {
+        let mut plan = ReportPlan::default();
+        plan.configure("out", "logs/mine.txt");
+        plan.enable();
+        let path = |plan: &ReportPlan| plan.path(None, Some(0), 9);
+        assert_eq!(path(&plan), Path::new("logs/mine.txt"));
+        assert!(plan.final_due(true));
+        plan.next_match();
+        assert!(!plan.final_written(), "another report is due");
+        assert_eq!(path(&plan), Path::new("logs").join("mine-1.txt"));
+        assert_eq!(
+            plan.finished_path(None, Some(0), 9),
+            Path::new("logs/mine.txt")
+        );
+        plan.next_match();
+        assert_eq!(path(&plan), Path::new("logs").join("mine-2.txt"));
+        plan.configure("out", "mine");
+        assert_eq!(path(&plan), Path::new("mine-2"));
+        plan.enable();
+        assert_eq!(path(&plan), Path::new("mine"), "a new launch");
     }
 
     #[test]
