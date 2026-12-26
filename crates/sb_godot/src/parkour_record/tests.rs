@@ -8,8 +8,7 @@ use sb_sim::{
 
 use super::*;
 
-#[path = "../../../sb_sim/tests/parkour/pilot.rs"]
-mod pilot;
+use crate::parkour_pilot as pilot;
 
 const COURSE: CourseId = CourseId::Test;
 

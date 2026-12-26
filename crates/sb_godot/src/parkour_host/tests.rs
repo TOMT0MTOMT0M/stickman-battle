@@ -5,8 +5,7 @@ use sb_sim::{
 use super::*;
 use crate::input::{Control, InputAccumulator, binding};
 
-#[path = "../../../sb_sim/tests/parkour/pilot.rs"]
-mod pilot;
+use crate::parkour_pilot as pilot;
 
 const STEP: f64 = 1.0 / 60.0;
 const COUNTDOWN: u32 = PARKOUR_COUNTDOWN_STEPS as u32;
