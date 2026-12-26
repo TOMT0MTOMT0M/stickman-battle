@@ -94,6 +94,9 @@ fn a_new_round_starts_on_the_floor_of_the_arena_with_the_walls_back() {
     game.wall_steps = 300;
     game.fighters[1].touches_left = 2;
     game.round_steps_left = 2;
+    // Back to back, so that the facing has to be set again.
+    game.fighters[0].body.facing = Facing::Left;
+    game.fighters[1].body.facing = Facing::Right;
     while game.match_view().round == 1 {
         game.advance(&[idle(); 2]);
         assert!(game.step() < 60, "the round did not end");

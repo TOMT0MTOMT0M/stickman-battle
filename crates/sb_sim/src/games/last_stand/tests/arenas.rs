@@ -427,12 +427,13 @@ fn held_back(game: &LastStand, slot: usize, mut input: StepInput) -> StepInput {
     input
 }
 
-// Critère 15 : 100 parties à 8 aux entrées tirées, aucun joueur dans un solide.
-#[test]
-fn a_hundred_drawn_rounds_of_8_never_enter_a_solid() {
+/// 100 rounds of 8 players in `arena`, drawn inputs held back from the ends (`held_back`), up to
+/// the end of the round or step 3 100: nobody in a solid. Returns the rounds that go past step
+/// 3 000, and the steps at which someone stands at the height of the roof.
+fn hundred_drawn_rounds(arena: LastStandArenaId) -> (u32, u32) {
     let (mut past_the_roof, mut on_the_roof) = (0u32, 0u32);
     for seed in 0..100 {
-        let mut game = roofed(8);
+        let mut game = LastStand::in_arena(8, seed, arena);
         let mut rng = crate::rng::Rng::from_seed(seed);
         while game.round_view().over_at == 0 && game.step() < 3100 {
             let inputs: Vec<StepInput> = (0..8)
@@ -452,8 +453,18 @@ fn a_hundred_drawn_rounds_of_8_never_enter_a_solid() {
         past_the_roof += u32::from(game.step() > 3000);
     }
     std::println!(
-        "rounds past step 3000: {past_the_roof}, steps with the roof in use: {on_the_roof}"
+        "{arena:?}: rounds past step 3000: {past_the_roof}, steps with the roof in use: {on_the_roof}"
     );
-    assert!(past_the_roof > 0, "no round sees the roof disappear");
-    assert!(on_the_roof > 0, "nobody stands on the roof");
+    (past_the_roof, on_the_roof)
+}
+
+// Critère 15 : 100 parties à 8 aux entrées tirées, par arène, aucun joueur dans un solide.
+#[test]
+fn a_hundred_drawn_rounds_of_8_never_enter_a_solid() {
+    for arena in LastStandArenaId::ALL {
+        let (past_the_roof, on_the_roof) = hundred_drawn_rounds(arena);
+        // All 100 go past it when this is written.
+        assert!(past_the_roof >= 95, "{arena:?}: {past_the_roof}");
+        assert_eq!(on_the_roof > 0, arena == LastStandArenaId::HangingRoof);
+    }
 }
