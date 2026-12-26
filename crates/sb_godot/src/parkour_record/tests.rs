@@ -1,0 +1,596 @@
+//! Tests du record local, sans Godot : des essais joués par `ParkourSolo`, dans des dossiers
+//! temporaires.
+
+use sb_replay::{Fnv1a64, Replay, verify_record};
+use sb_sim::{
+    Horizontal, PARKOUR_COUNTDOWN_STEPS, PARKOUR_RESTART_STEPS, ParkourSolo, SoloPhase, StepInput,
+};
+
+use super::*;
+
+#[path = "../../../sb_sim/tests/parkour/pilot.rs"]
+mod pilot;
+
+const COURSE: CourseId = CourseId::Test;
+
+/// A folder of its own, removed at the end of the test.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(tag: &str) -> Self {
+        let name = format!("sb_godot-record-{tag}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        Folder(dir)
+    }
+
+    fn file(&self) -> PathBuf {
+        self.0.join("parkour-255.rec")
+    }
+
+    fn text(&self) -> String {
+        std::fs::read_to_string(self.file()).unwrap()
+    }
+
+    fn put(&self, text: &str) {
+        std::fs::create_dir_all(&self.0).unwrap();
+        std::fs::write(self.file(), text).unwrap();
+    }
+
+    fn open(&self) -> ParkourRecords {
+        ParkourRecords::open(&self.0, COURSE)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Inputs of a run that reaches the finish, after `wait` steps without moving: each step of
+/// waiting makes it slower by one step.
+fn finishing(wait: usize) -> Vec<StepInput> {
+    let (run, _, status) = pilot::run_inputs(0, 0, 0, 0);
+    assert_eq!(status, RunStatus::Finished);
+    let mut inputs = vec![StepInput::default(); wait];
+    inputs.extend(run);
+    inputs
+}
+
+/// A solo session on the screen, at the "Go".
+fn session() -> ParkourSolo {
+    let mut solo = ParkourSolo::new(COURSE);
+    for _ in 0..PARKOUR_COUNTDOWN_STEPS {
+        solo.tick(&StepInput::default(), false);
+    }
+    solo
+}
+
+/// Plays the inputs as the screen will, and gives the results returned.
+fn play(
+    solo: &mut ParkourSolo,
+    records: &mut ParkourRecords,
+    inputs: &[StepInput],
+) -> Vec<RunOutcome> {
+    let mut outcomes = Vec::new();
+    for input in inputs {
+        let tick = solo.tick(input, false);
+        outcomes.extend(records.on_tick(tick, solo.game()));
+    }
+    outcomes
+}
+
+/// From any phase of a run to the next run.
+fn restart(solo: &mut ParkourSolo, records: &mut ParkourRecords) {
+    for call in 0..=u32::from(PARKOUR_RESTART_STEPS) {
+        let tick = solo.tick(&StepInput::default(), call == 0);
+        records.on_tick(tick, solo.game());
+    }
+    assert_eq!(solo.phase(), SoloPhase::Ready);
+}
+
+/// One run that reaches the finish, on a new session.
+fn run(records: &mut ParkourRecords, wait: usize) -> RunOutcome {
+    let mut solo = session();
+    // A new session starts without `new_attempt`: the screen restarts the recording this way.
+    records.on_new_session();
+    let mut outcomes = play(&mut solo, records, &finishing(wait));
+    assert_eq!(outcomes.len(), 1);
+    outcomes.remove(0)
+}
+
+fn time_of(outcome: &RunOutcome) -> i32 {
+    match *outcome {
+        RunOutcome::NewRecord { time_ms, .. } | RunOutcome::NoRecord { time_ms, .. } => time_ms,
+        RunOutcome::Refused(ref text) => panic!("refused: {text}"),
+    }
+}
+
+/// A folder with the record of a run that waited 30 steps, and the text of its file.
+fn with_record(tag: &str) -> (Folder, LocalRecord, String) {
+    let folder = Folder::new(tag);
+    let mut records = folder.open();
+    run(&mut records, 30);
+    let record = records.record().unwrap().clone();
+    let text = folder.text();
+    (folder, record, text)
+}
+
+/// `text` with the field `index` of its `best` line replaced.
+fn with_best_field(text: &str, index: usize, value: &str) -> String {
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| {
+            let mut fields: Vec<&str> = line.split(' ').collect();
+            if fields[0] == "best" {
+                fields[index] = value;
+            }
+            fields.join(" ") + "\n"
+        })
+        .collect();
+    lines.concat()
+}
+
+#[test]
+fn the_first_finish_is_a_record_written_verified_and_read_back() {
+    let folder = Folder::new("first");
+    let mut records = folder.open();
+    assert_eq!((records.record(), records.notice()), (None, None));
+    assert!(!folder.0.exists(), "opening writes nothing");
+
+    let outcome = run(&mut records, 0);
+    let record = records.record().unwrap().clone();
+    assert_eq!(
+        outcome,
+        RunOutcome::NewRecord {
+            time_ms: record.time_ms,
+            previous_ms: None,
+            not_saved: None,
+        }
+    );
+    let verified = verify_record(&record.replay, Limits::UNLIMITED).unwrap();
+    assert_eq!(verified.time_ms, record.time_ms);
+    assert_eq!(record.gate_ms.len(), usize::from(verified.gates_passed));
+    assert_eq!(record.gate_ms, verified.gate_ms[..record.gate_ms.len()]);
+
+    let reopened = folder.open();
+    assert_eq!(reopened.record(), Some(&record));
+    assert_eq!(reopened.notice(), None);
+}
+
+#[test]
+fn the_recording_holds_the_inputs_played_from_the_first_step() {
+    let folder = Folder::new("inputs");
+    let mut records = folder.open();
+    run(&mut records, 5);
+    let replay = Replay::from_bytes(&records.record().unwrap().replay).unwrap();
+    let recorded: Vec<StepInput> = replay.steps().map(|inputs| inputs[0]).collect();
+    let played = finishing(5);
+    assert_eq!(recorded, played[..recorded.len()]);
+}
+
+#[test]
+fn only_a_strictly_faster_run_beats_the_record() {
+    let (folder, first, text) = with_record("faster");
+    let mut records = folder.open();
+
+    let equal = run(&mut records, 30);
+    assert_eq!(
+        equal,
+        RunOutcome::NoRecord {
+            time_ms: first.time_ms,
+            record_ms: first.time_ms,
+        }
+    );
+    let slower = run(&mut records, 60);
+    assert!(matches!(slower, RunOutcome::NoRecord { .. }));
+    assert!(time_of(&slower) > first.time_ms);
+    assert_eq!(folder.text(), text);
+
+    let faster = run(&mut records, 0);
+    let time_ms = time_of(&faster);
+    assert!(time_ms < first.time_ms);
+    assert_eq!(
+        faster,
+        RunOutcome::NewRecord {
+            time_ms,
+            previous_ms: Some(first.time_ms),
+            not_saved: None,
+        }
+    );
+    assert_eq!(folder.open().record().unwrap().time_ms, time_ms);
+}
+
+#[test]
+fn a_restart_starts_a_new_recording() {
+    let folder = Folder::new("restart");
+    let mut records = folder.open();
+    let mut solo = session();
+    // Some steps of a first run, then a restart: nothing of them stays.
+    assert!(play(&mut solo, &mut records, &finishing(0)[..20]).is_empty());
+    restart(&mut solo, &mut records);
+    let outcomes = play(&mut solo, &mut records, &finishing(0));
+    assert!(matches!(outcomes[..], [RunOutcome::NewRecord { .. }]));
+    // And after a finish.
+    restart(&mut solo, &mut records);
+    let outcomes = play(&mut solo, &mut records, &finishing(0));
+    assert!(matches!(outcomes[..], [RunOutcome::NoRecord { .. }]));
+}
+
+#[test]
+fn a_run_not_recorded_from_its_first_step_is_refused_and_not_written() {
+    let folder = Folder::new("hole");
+    let mut records = folder.open();
+    let mut solo = session();
+    let inputs = finishing(1);
+    solo.tick(&inputs[0], false);
+    let outcomes = play(&mut solo, &mut records, &inputs[1..]);
+    let [RunOutcome::Refused(text)] = &outcomes[..] else {
+        panic!("{outcomes:?}");
+    };
+    assert!(text.contains("premier pas"), "{text}");
+    assert_eq!(records.record(), None);
+    assert!(!folder.file().exists());
+}
+
+#[test]
+fn a_run_that_does_not_reach_the_finish_gives_nothing() {
+    let folder = Folder::new("unfinished");
+    let mut records = folder.open();
+    let mut left = StepInput::default();
+    left.direction.horizontal = Horizontal::Left;
+    let mut solo = session();
+    assert!(play(&mut solo, &mut records, &[left; 200]).is_empty());
+    assert!(!folder.file().exists());
+}
+
+#[test]
+fn a_failed_write_keeps_the_record_of_before() {
+    let (folder, first, text) = with_record("failed");
+    let mut records = folder.open();
+    // The temporary file cannot be created: a folder has its name.
+    let temporary = folder.file().with_extension("tmp");
+    std::fs::create_dir(&temporary).unwrap();
+    let outcome = run(&mut records, 0);
+    let RunOutcome::NewRecord {
+        time_ms,
+        previous_ms,
+        not_saved: Some(why),
+    } = outcome
+    else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(previous_ms, Some(first.time_ms));
+    assert!(why.contains("impossible"), "{why}");
+    // In memory for this session, the file untouched.
+    assert_eq!(records.record().unwrap().time_ms, time_ms);
+    assert_eq!(folder.text(), text);
+    assert_eq!(folder.open().record(), Some(&first));
+}
+
+#[test]
+fn a_leftover_temporary_file_changes_nothing() {
+    let (folder, first, _) = with_record("leftover");
+    std::fs::write(folder.file().with_extension("tmp"), b"half a fi").unwrap();
+    let mut records = folder.open();
+    assert_eq!(records.record(), Some(&first));
+    run(&mut records, 0);
+    assert!(!folder.file().with_extension("tmp").exists());
+}
+
+#[test]
+fn a_record_of_another_version_or_course_is_kept_without_being_shown() {
+    for (tag, field, value) in [
+        ("version", 1, (SIM_VERSION - 1).to_string()),
+        ("course", 2, format!("{:016x}", COURSE.data().print ^ 1)),
+    ] {
+        let (folder, first, text) = with_record(tag);
+        let stale = with_best_field(&text, field, &value);
+        folder.put(&stale);
+        let mut records = folder.open();
+        assert_eq!(records.record(), None, "{tag}");
+        assert_eq!(records.notice(), Some(OUTDATED), "{tag}");
+        assert_eq!(folder.text(), stale, "opening writes nothing");
+
+        // A slower time than the old one is a record: the ranking starts again.
+        let outcome = run(&mut records, 60);
+        assert!(
+            matches!(
+                outcome,
+                RunOutcome::NewRecord {
+                    previous_ms: None,
+                    not_saved: None,
+                    ..
+                }
+            ),
+            "{outcome:?}"
+        );
+        // The old time stays, without its replay, after this write and the next one.
+        let best: Vec<&str> = stale.lines().nth(1).unwrap().split(' ').collect();
+        let old = format!("old {} {} {}", best[1], best[2], first.time_ms);
+        assert_eq!(folder.text().lines().nth(1), Some(old.as_str()), "{tag}");
+        run(&mut records, 0);
+        assert_eq!(folder.text().lines().nth(1), Some(old.as_str()), "{tag}");
+        assert_eq!(folder.text().lines().count(), 3);
+        assert_eq!(folder.open().notice(), None);
+    }
+}
+
+#[test]
+fn only_the_best_old_time_of_a_version_is_kept() {
+    let mut old = OldTimes::new();
+    let time = |sim_version, time_ms| OldTime {
+        sim_version,
+        print: 7,
+        time_ms,
+    };
+    for t in [time(1, 900), time(1, 800), time(2, 950), time(1, 850)] {
+        keep_old(&mut old, t);
+    }
+    assert_eq!(old, OldTimes::from([((1, 7), 800), ((2, 7), 950)]));
+}
+
+#[test]
+fn a_damaged_or_unverified_record_is_never_shown_and_is_copied_before_being_replaced() {
+    let (_source, first, text) = with_record("source");
+    let mut bytes = first.replay.clone();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 1;
+    let damaged: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let cases = [
+        ("empty", String::new()),
+        ("garbage", "not a record\n".to_owned()),
+        ("cut", text[..text.len() / 2].to_owned()),
+        ("odd", with_best_field(&text, 4, "abc")),
+        ("accent", with_best_field(&text, 4, "é0é0")),
+        ("replay", with_best_field(&text, 4, &damaged)),
+        ("time", with_best_field(&text, 3, "1")),
+        ("twice", text.clone() + text.lines().nth(1).unwrap() + "\n"),
+    ];
+    for (tag, content) in cases {
+        let folder = Folder::new(tag);
+        folder.put(&content);
+        let mut records = folder.open();
+        assert_eq!(records.record(), None, "{tag}");
+        assert!(records.notice().is_some(), "{tag}");
+        assert_eq!(folder.text(), content, "opening writes nothing");
+        run(&mut records, 0);
+        let copy = folder.file().with_extension("1.damaged");
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), content, "{tag}");
+        assert!(folder.open().record().is_some(), "{tag}");
+    }
+}
+
+#[test]
+fn bytes_that_are_not_text_are_a_damaged_file() {
+    let folder = Folder::new("binary");
+    std::fs::create_dir_all(&folder.0).unwrap();
+    std::fs::write(folder.file(), [0xff, 0xfe, 0x00]).unwrap();
+    let records = folder.open();
+    assert_eq!((records.record(), records.notice()), (None, Some(DAMAGED)));
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_never_replaced() {
+    let folder = Folder::new("unreadable");
+    // A folder in the place of the file: it exists and cannot be read.
+    std::fs::create_dir_all(folder.file()).unwrap();
+    let mut records = folder.open();
+    assert_eq!(records.record(), None);
+    assert!(records.notice().is_some());
+    let outcome = run(&mut records, 0);
+    assert!(
+        matches!(
+            outcome,
+            RunOutcome::NewRecord {
+                not_saved: Some(_),
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert!(folder.file().is_dir());
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn not_saved(outcome: &RunOutcome) -> &str {
+    match outcome {
+        RunOutcome::NewRecord {
+            not_saved: Some(why),
+            ..
+        } => why,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_record_not_written_is_written_at_the_next_finish() {
+    let folder = Folder::new("retry");
+    let mut records = folder.open();
+    let temporary = folder.file().with_extension("tmp");
+    std::fs::create_dir_all(&temporary).unwrap();
+    let first = run(&mut records, 0);
+    not_saved(&first);
+    assert!(!folder.file().exists());
+
+    std::fs::remove_dir(&temporary).unwrap();
+    let slower = run(&mut records, 30);
+    assert!(matches!(slower, RunOutcome::NoRecord { .. }), "{slower:?}");
+    assert_eq!(folder.open().record().unwrap().time_ms, time_of(&first));
+}
+
+#[test]
+fn a_file_readable_again_is_compared_before_being_written() {
+    let (_faster, faster, faster_text) = {
+        let folder = Folder::new("readable-faster");
+        let mut records = folder.open();
+        run(&mut records, 0);
+        let record = records.record().unwrap().clone();
+        let text = folder.text();
+        (folder, record, text)
+    };
+    let (_slower, slower, slower_text) = with_record("readable-slower");
+
+    // The session ran 15 steps of waiting, between the two files.
+    for (tag, file, text) in [
+        ("keeps", &faster, &faster_text),
+        ("replaces", &slower, &slower_text),
+    ] {
+        let folder = Folder::new(tag);
+        std::fs::create_dir_all(folder.file()).unwrap();
+        let mut records = folder.open();
+        let session = run(&mut records, 15);
+        not_saved(&session);
+        std::fs::remove_dir(folder.file()).unwrap();
+        folder.put(text);
+
+        // Worse than both: what is written depends on the session and the file only.
+        let outcome = run(&mut records, 60);
+        let best = file.time_ms.min(time_of(&session));
+        assert_eq!(
+            outcome,
+            RunOutcome::NoRecord {
+                time_ms: time_of(&outcome),
+                record_ms: best,
+            },
+            "{tag}"
+        );
+        assert_eq!(folder.open().record().unwrap().time_ms, best, "{tag}");
+        assert!(time_of(&session) != slower.time_ms);
+        if tag == "keeps" {
+            assert_eq!(folder.text(), *text);
+        }
+    }
+}
+
+#[test]
+fn a_file_too_large_is_a_damaged_file() {
+    let (_source, _, text) = with_record("large-source");
+    let line = format!("old 1 {:016x} 5\n", 7);
+    let large = text + &line.repeat(MAX_FILE_BYTES as usize / line.len() + 1);
+    let folder = Folder::new("large");
+    folder.put(&large);
+    let mut records = folder.open();
+    assert_eq!((records.record(), records.notice()), (None, Some(DAMAGED)));
+    run(&mut records, 0);
+    let copy = folder.file().with_extension("1.damaged");
+    assert_eq!(std::fs::read_to_string(copy).unwrap(), large);
+    assert!(folder.open().record().is_some());
+}
+
+#[test]
+fn a_file_of_a_newer_game_is_never_replaced() {
+    let (_source, _, text) = with_record("newer-source");
+    let version = with_best_field(&text, 1, &(SIM_VERSION + 1).to_string());
+    let format = "sb-parkour-record 2\nsomething else".to_owned();
+    for (tag, content) in [("newer-sim", version), ("newer-format", format)] {
+        let folder = Folder::new(tag);
+        folder.put(&content);
+        let mut records = folder.open();
+        assert_eq!(records.record(), None, "{tag}");
+        assert_eq!(records.notice(), Some(NEWER), "{tag}");
+        for wait in [30, 0] {
+            let outcome = run(&mut records, wait);
+            assert!(not_saved(&outcome).contains("plus récente"), "{tag}");
+        }
+        assert_eq!(folder.text(), content, "{tag}");
+        assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 1, "{tag}");
+    }
+}
+
+#[test]
+fn a_run_refused_by_the_verification_writes_nothing() {
+    let folder = Folder::new("refused");
+    let mut records = folder.open();
+    let mut solo = session();
+    let mut outcomes = Vec::new();
+    for (index, input) in finishing(0).iter().enumerate() {
+        let mut tick = solo.tick(input, false);
+        // The recorder is told another input than the one played.
+        if index == 10 {
+            let played = tick.played.as_mut().unwrap();
+            played.direction.horizontal = Horizontal::Left;
+        }
+        outcomes.extend(records.on_tick(tick, solo.game()));
+    }
+    let [RunOutcome::Refused(text)] = &outcomes[..] else {
+        panic!("{outcomes:?}");
+    };
+    assert!(text.contains("point de contrôle"), "{text}");
+    assert_eq!(records.record(), None);
+    assert!(!folder.0.exists());
+}
+
+#[test]
+fn a_button_held_at_the_go_is_recorded_as_played() {
+    let folder = Folder::new("held");
+    let mut records = folder.open();
+    let mut held = StepInput::default();
+    held.jump.held = true;
+    // A jump on the spot, then the run once back on the ground.
+    let mut inputs = vec![held];
+    inputs.extend(finishing(120));
+    let outcomes = play(&mut session(), &mut records, &inputs);
+    assert!(
+        matches!(
+            outcomes[..],
+            [RunOutcome::NewRecord {
+                not_saved: None,
+                ..
+            }]
+        ),
+        "{outcomes:?}"
+    );
+    let replay = Replay::from_bytes(&records.record().unwrap().replay).unwrap();
+    let first = replay.steps().next().unwrap()[0];
+    assert!(first.jump.pressed && first.jump.held);
+}
+
+#[test]
+fn the_run_after_a_death_is_recorded_from_its_first_step() {
+    let folder = Folder::new("death");
+    let mut records = folder.open();
+    let mut solo = session();
+    let mut left = StepInput::default();
+    left.direction.horizontal = Horizontal::Left;
+    for (input, until_ready) in [(left, false), (StepInput::default(), true)] {
+        let mut calls = 0;
+        while if until_ready {
+            solo.phase() != SoloPhase::Ready
+        } else {
+            !matches!(solo.phase(), SoloPhase::Restarting { .. })
+        } {
+            let tick = solo.tick(&input, false);
+            assert_eq!(records.on_tick(tick, solo.game()), None);
+            calls += 1;
+            assert!(calls < 1000);
+        }
+    }
+    let outcomes = play(&mut solo, &mut records, &finishing(0));
+    assert!(
+        matches!(outcomes[..], [RunOutcome::NewRecord { .. }]),
+        "{outcomes:?}"
+    );
+}
+
+#[test]
+fn a_replay_that_diverges_in_a_sound_file_is_not_shown() {
+    let (_source, first, text) = with_record("diverged-source");
+    let mut bytes = first.replay.clone();
+    // The state of the last checkpoint, before its digest and the file hash.
+    let at = bytes.len() - 24;
+    bytes[at] ^= 1;
+    let body = bytes.len() - 8;
+    let hash = Fnv1a64::hash(&bytes[..body]);
+    bytes[body..].copy_from_slice(&hash.to_le_bytes());
+    let folder = Folder::new("diverged");
+    folder.put(&with_best_field(&text, 4, &hex(&bytes)));
+    let records = folder.open();
+    assert_eq!(records.record(), None);
+    let notice = records.notice().unwrap();
+    assert!(notice.contains("point de contrôle"), "{notice}");
+}

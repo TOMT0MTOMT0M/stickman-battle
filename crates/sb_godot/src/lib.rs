@@ -18,6 +18,7 @@ mod online_loop;
 mod online_texts;
 mod parkour_display;
 mod parkour_host;
+mod parkour_record;
 mod recording;
 mod replaying;
 mod report;
