@@ -146,7 +146,7 @@ where
 
 #[test]
 fn a_rollback_of_8_frames_on_the_new_arenas_costs_less_than_2_ms() {
-    let inputs = drawn_inputs(DRAWN_SEED, Sabre::PLAYERS, FIGHT_STEPS);
+    let inputs = drawn_inputs(DRAWN_SEED, Sabre::PLAYERS, WARM_UP + FIGHT_STEPS);
     for arena in [SabreArenaId::Flat, SabreArenaId::Ledges] {
         let new_game = || Sabre::in_arena(Sabre::PLAYERS, GAME_SEED, arena);
         let mut game = new_game();

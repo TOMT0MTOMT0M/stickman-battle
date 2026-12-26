@@ -12,7 +12,7 @@
 //! La manche passe sous une `SyncTestSession` (retours en arrière de 2 et de 7 images), puis entre
 //! 8 `GroupSession` en mémoire (retard, gigue, 5 % de perte). Les événements sont lus dans la
 //! partie confirmée et comptés, et des rollbacks doivent rejouer des pas qui les contiennent.
-//! Avant la mêlée, le pilote fait basculer « Haut » hors des coups, sans effet sur le
+//! Le pilote fait basculer « Haut » hors des coups, sans effet sur le
 //! déplacement : les prédictions se trompent, et les rollbacks traversent aussi le toit.
 
 mod common;
@@ -222,10 +222,9 @@ fn pilot() -> (Vec<Vec<StepInput>>, usize) {
             .map(|(slot, memory)| {
                 memory.wait = memory.wait.saturating_sub(1);
                 memory.cooldown = memory.cooldown.saturating_sub(1);
-                if game.step() >= BRAWL_FROM {
-                    return brawler(&game, slot, memory, &mut draw);
-                }
-                let mut input = if slot < 2 {
+                let mut input = if game.step() >= BRAWL_FROM {
+                    brawler(&game, slot, memory, &mut draw)
+                } else if slot < 2 {
                     roof_player(&game, slot, memory, &mut draw)
                 } else {
                     floor_player(&game, slot, memory, &mut draw)
