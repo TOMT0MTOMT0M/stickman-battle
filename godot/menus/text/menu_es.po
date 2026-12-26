@@ -30,10 +30,6 @@ msgid "LAUNCH_LAST_STAND"
 msgstr "ENTRENAMIENTO LAST STAND"
 
 #. PROVISOIRE
-msgid "LAUNCH_FLOW"
-msgstr "FLOW SOLO   (HERRAMIENTA DEV)"
-
-#. PROVISOIRE
 msgid "LAUNCH_DUEL_STEAM"
 msgstr "SABRE, duelo a 2"
 
@@ -657,3 +653,87 @@ msgstr "CAMBIAR DE JUEGO"
 #. PROVISOIRE
 msgid "RESULT_MAIN_MENU"
 msgstr "VOLVER AL MENÚ"
+
+#. PROVISOIRE
+msgid "SOLO_SUBTITLE"
+msgstr "Elige un juego."
+
+#. PROVISOIRE
+msgid "SOLO_FLOW"
+msgstr "FLOW"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE"
+msgstr "RECORRIDO"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_1"
+msgstr "1: Primeros saltos"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_2"
+msgstr "2: Dash y deslizamiento"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_3"
+msgstr "3: Encadénalo todo"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_TEST"
+msgstr "Recorrido de prueba"
+
+#. PROVISOIRE
+msgid "SOLO_BACK"
+msgstr "VOLVER"
+
+#. PROVISOIRE
+msgid "FLOW_FINISH"
+msgstr "META"
+
+#. PROVISOIRE
+msgid "FLOW_RESTART_HINT"
+msgstr "Reiniciar: %s"
+
+#. PROVISOIRE
+msgid "FLOW_RECORD"
+msgstr "Récord: %s"
+
+#. PROVISOIRE
+msgid "FLOW_NEW_RECORD"
+msgstr "Nuevo récord"
+
+#. PROVISOIRE
+msgid "FLOW_ERROR"
+msgstr "La simulación se ha detenido por un error.\n\n%s\n\nReinicia el juego."
+
+#. PROVISOIRE
+msgid "FLOW_NO_F9_ONLINE"
+msgstr "F9 no está disponible durante una partida en línea."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_DAMAGED"
+msgstr "Archivo de récord dañado: no se muestra ningún récord."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_OUTDATED"
+msgstr "Récord de una versión anterior: la clasificación empieza de cero."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_NEWER"
+msgstr "Récord de una versión más reciente del juego: no se muestra."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_UNREADABLE"
+msgstr "No se puede leer el archivo de récord."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_UNVERIFIED"
+msgstr "Récord sin verificar: no se muestra."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_NOT_SAVED"
+msgstr "No se ha podido guardar el récord."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_REFUSED"
+msgstr "Intento sin verificar: no cuenta."

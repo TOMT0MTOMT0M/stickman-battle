@@ -4,9 +4,10 @@
 //!
 //! Le signe **(H)** marque un choix d'affichage que la spec ne tranche pas.
 
-use sb_sim::{RunView, STEPS_PER_SECOND, Side, SoloPhase};
+use sb_sim::{PARKOUR_RESTART_STEPS, RunView, STEPS_PER_SECOND, Side, SoloPhase};
 
 use crate::last_stand_display;
+use crate::last_stand_poses::{self, Burst};
 use crate::view::{Px, PxRect, camera_center_x};
 
 /// Rouge-orangé du danger (ADR 0005, point 4) : les piques.
@@ -38,31 +39,40 @@ pub fn passed_splits(run: &RunView) -> &[i32] {
     &run.gate_ms[..passed]
 }
 
-/// Les textes du HUD. Les champs vides ne sont pas dessinés.
+/// Les valeurs du HUD. Les mots (« ARRIVÉE », « Recommencer ») sont dans les catalogues de Godot.
+/// Les champs vides ne sont pas dessinés.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hud {
-    /// En haut au centre : le chrono, figé à la fin de l'essai.
+    /// En haut au centre : le chrono, figé à la fin d'un essai ; caché à l'arrivée, où le temps
+    /// final le remplace.
     pub clock: String,
     /// Grand chiffre au milieu.
     pub countdown: String,
-    /// « ARRIVÉE » au milieu, avec le temps et le rappel de Recommencer.
-    pub banner: String,
+    pub finished: bool,
+    /// À l'arrivée seulement.
     pub final_time: String,
-    pub reminder: String,
 }
 
-/// `restart_keys` : le nom des touches de Recommencer, donné par Godot qui les nomme.
-pub fn hud(phase: SoloPhase, run: &RunView, restart_keys: &str) -> Hud {
-    let clock = time_text(run.elapsed_ms);
+pub fn hud(phase: SoloPhase, run: &RunView) -> Hud {
+    let time = time_text(run.elapsed_ms);
     let finished = phase == SoloPhase::Finished;
-    let only_finished = |text: String| if finished { text } else { String::new() };
     Hud {
+        clock: if finished {
+            String::new()
+        } else {
+            time.clone()
+        },
         countdown: countdown_text(phase),
-        banner: only_finished("ARRIVÉE".to_owned()),
-        final_time: only_finished(clock.clone()),
-        reminder: only_finished(format!("Recommencer : {restart_keys}")),
-        clock,
+        finished,
+        final_time: if finished { time } else { String::new() },
     }
+}
+
+/// Éclatement en traits d'une mort dans les piques, `age` pas après elle. C'est celui du Last
+/// Stand, resserré pour finir au retour au départ (H) : les 0,3 s ne changent pas.
+pub fn death_burst(age: f64, feet: Px, right: bool) -> Option<Burst> {
+    let scale = f64::from(last_stand_poses::BURST_STEPS) / f64::from(PARKOUR_RESTART_STEPS);
+    last_stand_poses::burst_at(feet, right, age * scale)
 }
 
 /// Centre de la caméra : elle suit le milieu du corps affiché, en largeur et en hauteur, sans

@@ -2,6 +2,8 @@ extends SceneTree
 ## `--flow` (après `--`) : la scène principale ouvre Flow, une seule fois, et F9 rend la partie.
 ##   godot --headless --path godot --script res://tests/flow_argument_test.gd -- --flow
 
+const Flow := preload("res://flow.gd")
+
 var _failed := false
 
 
@@ -26,6 +28,8 @@ func _scene_is(script: String, what: String) -> void:
 
 func _run() -> void:
 	_check("--flow" in OS.get_cmdline_user_args(), "run it with -- --flow")
+	# Aucun test n'écrit dans le dossier du joueur.
+	Flow.records_dir = OS.get_temp_dir().path_join("sb-flow-argument-test")
 	await process_frame
 	change_scene_to_file("res://main.tscn")
 	await _scene_is("res://flow.gd", "--flow opens Flow")

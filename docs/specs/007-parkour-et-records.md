@@ -241,6 +241,16 @@ Ce que cette piste ne donne pas : un « record ». Sans Parkour, il n'y a ni arr
 | 23 | Tableau des temps et choix du fantôme, provisoires | `godot-dev` | 18, 22, H15, H17, H18 | 1/2 j | critères 39 (affichage), 35 |
 | 24 | Concours de records, à la main | Tom et les potes (aucun agent) | 23, T2, T11 | une soirée | critère 40 ; notes dans `docs/playtests/` |
 
+**Fait à l'écran (26/12, tâches 15 et 17, et le chrono de la tâche 16 ; choix d'affichage provisoires)** :
+
+- Flow se lance depuis l'écran SOLO du menu principal (spec 008, critère 43), avec une ligne « PARCOURS » : le parcours de test seul tant que les parcours provisoires ne sont pas intégrés. `--flow` et F9 restent des outils de développement ; F9 ne fait rien dans le jeu exporté.
+- Record local : lu et écrit dans `user://records`. À l'arrivée, sous le temps final, « Nouveau record » ou « Record : m:ss,mmm » ; un message dit pourquoi un record n'est ni montré ni enregistré. Le chrono du haut se cache : le temps n'est écrit qu'une fois.
+- « Recommencer » ne nomme que la touche du dernier appareil utilisé (clavier-souris ou manette), en plus grand.
+- Mort dans les piques : éclatement en traits du Last Stand, resserré sur les 18 pas ; affichage seulement.
+- Tous les textes de Flow sont dans les trois catalogues, au tutoiement (spec 008, réponse 60).
+
+Reste : médailles et écarts aux points de passage (tâche 16), fantôme (tâche 18).
+
 ## Questions pour Hugo
 
 Hugo a répondu le 20/12 (réponses 34 à 52 de `reponses-hugo-104.md`) ; chaque réponse est sous sa question et reportée dans les critères.

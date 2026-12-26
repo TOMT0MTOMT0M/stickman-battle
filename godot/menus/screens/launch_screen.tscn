@@ -61,18 +61,6 @@ layout_mode = 2
 text = "LAUNCH_ROOM_STEAM"
 alignment = 0
 
-[node name="Sabre" type="Button" parent="List"]
-custom_minimum_size = Vector2(0, 64)
-layout_mode = 2
-text = "LAUNCH_SABRE"
-alignment = 0
-
-[node name="LastStand" type="Button" parent="List"]
-custom_minimum_size = Vector2(0, 64)
-layout_mode = 2
-text = "LAUNCH_LAST_STAND"
-alignment = 0
-
 [node name="Sandbox" type="Button" parent="List" groups=["dev_tool"]]
 custom_minimum_size = Vector2(0, 64)
 layout_mode = 2
@@ -83,12 +71,6 @@ alignment = 0
 custom_minimum_size = Vector2(0, 64)
 layout_mode = 2
 text = "LAUNCH_ROOM_UDP"
-alignment = 0
-
-[node name="Flow" type="Button" parent="List" groups=["dev_tool"]]
-custom_minimum_size = Vector2(0, 64)
-layout_mode = 2
-text = "LAUNCH_FLOW"
 alignment = 0
 
 [node name="Back" type="Button" parent="List"]

@@ -75,6 +75,11 @@ var _ended := false
 var result_delay := 2.0
 ## Seconds the match has been over without any screen open.
 var _over_for := 0.0
+## The screens above the title when the running game was launched: "change game" stacks them
+## again. Empty when the game was not launched from a screen.
+var _came_from: Array[StringName] = []
+## The course chosen on the Solo screen, kept between visits; 0: none yet.
+var flow_course := 0
 ## True while several screens are stacked at once: no slide, no sound.
 var _rebuilding := false
 
@@ -281,6 +286,7 @@ func transitions() -> CanvasLayer:
 ## lets go of its own reference to `display`.
 func start_game(display: SimDisplay, result: Dictionary) -> Node:
 	assert(game == null, "a game is already running")
+	_remember_origin()
 	_stack.reset()
 	game = MainScene.instantiate()
 	game.adopt_display(display, result)
@@ -294,18 +300,21 @@ func start_game(display: SimDisplay, result: Dictionary) -> Node:
 	return game
 
 
-## Flow en solo (JOUER EN LIGNE, outil de développement) : sa scène, avec le même fondu et le même
-## menu de partie que les autres jeux.
-func launch_flow() -> void:
+## Flow en solo (écran SOLO), sur le parcours `course` (0 : celui des tests) : sa scène, avec le
+## même fondu et le même menu de partie que les autres jeux.
+func launch_flow(course := 0) -> void:
 	if not _transitions.is_fading():
-		_transitions.fade_then(start_flow)
+		_transitions.fade_then(start_flow.bind(course))
 
 
-func start_flow() -> Node:
+func start_flow(course := 0) -> Node:
 	assert(game == null, "a game is already running")
+	_remember_origin()
 	_stack.reset()
 	game = FlowScene.instantiate()
 	game.adopted = true
+	game.course = course
+	game.keys_last = _source.keys_last
 	sim = game.sim
 	game.closed.connect(leave_game, CONNECT_DEFERRED)
 	_game_host.add_child(game)
@@ -313,6 +322,14 @@ func start_flow() -> Node:
 	_ended = false
 	_music_to(&"combat")
 	return game
+
+
+## A launch from a screen: what is above the title is where "change game" returns. A rematch or
+## F9 launches with no screen open and keeps what was remembered.
+func _remember_origin() -> void:
+	var ids: Array = _stack.ids()
+	if ids.size() > 1:
+		_came_from.assign(ids.slice(1))
 
 
 ## F9 dans une partie lancée par le menu.
@@ -383,9 +400,13 @@ func _restart(display: SimDisplay, result: Dictionary) -> void:
 	start_game(display, result)
 
 
-## Change game: back to the screen where the game is chosen, with the menus under it.
+## Change game: back to the screen the game was launched from, with the menus under it. A game
+## launched without a screen returns to Solo, where the local games are.
 func change_game() -> void:
-	_leave_to([&"main_menu", &"launch"])
+	var screens: Array[StringName] = [&"main_menu", &"solo"]
+	if not _came_from.is_empty():
+		screens = _came_from.duplicate()
+	_leave_to(screens)
 
 
 func leave_to_main_menu() -> void:

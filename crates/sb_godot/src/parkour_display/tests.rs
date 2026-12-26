@@ -1,5 +1,5 @@
 use super::*;
-use sb_sim::{MAX_GATES, RunStatus};
+use sb_sim::{MAX_GATES, PARKOUR_RESTART_STEPS, RunStatus};
 
 fn run(elapsed_ms: i32, gates_passed: u8) -> RunView {
     let mut gate_ms = [-7; MAX_GATES];
@@ -46,16 +46,24 @@ fn only_the_passed_gates_are_read() {
 }
 
 #[test]
-fn the_final_time_and_the_reminder_only_show_at_the_finish() {
-    let shown = hud(SoloPhase::Finished, &run(5_001, 0), "R / Y");
-    assert_eq!(shown.clock, "0:05,001");
+fn the_time_is_written_once_at_the_finish() {
+    let shown = hud(SoloPhase::Finished, &run(5_001, 0));
+    assert!(shown.finished);
+    assert_eq!(shown.clock, "");
     assert_eq!(shown.final_time, "0:05,001");
-    assert_eq!(shown.banner, "ARRIVÉE");
-    assert_eq!(shown.reminder, "Recommencer : R / Y");
-    let running = hud(SoloPhase::Running, &run(5_001, 0), "R / Y");
+    let running = hud(SoloPhase::Running, &run(5_001, 0));
+    assert!(!running.finished);
     assert_eq!(running.clock, "0:05,001");
-    assert!(running.banner.is_empty() && running.final_time.is_empty());
-    assert!(running.reminder.is_empty() && running.countdown.is_empty());
+    assert_eq!(running.final_time, "");
+}
+
+#[test]
+fn the_burst_of_a_death_ends_with_the_return_to_the_start() {
+    let feet = Px { x: 100.0, y: 200.0 };
+    assert!(death_burst(0.0, feet, true).is_some());
+    let last = death_burst(f64::from(PARKOUR_RESTART_STEPS) - 0.5, feet, true).unwrap();
+    assert!(last.alpha < 0.2, "{}", last.alpha);
+    assert!(death_burst(f64::from(PARKOUR_RESTART_STEPS), feet, true).is_none());
 }
 
 #[test]

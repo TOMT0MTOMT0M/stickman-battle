@@ -6,10 +6,12 @@
 //! deux pas arrive une seule fois). Aucune règle de jeu ici.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 
-use sb_sim::{CourseId, ParkourSolo, StepInput};
+use sb_sim::{CourseId, PARKOUR_RESTART_STEPS, ParkourSolo, RunStatus, SoloPhase, StepInput};
 
 use crate::game_loop::{StepError, panic_message};
+use crate::parkour_record::{LocalRecord, ParkourRecords, RunOutcome};
 use crate::view::StepClock;
 
 pub struct FlowHost {
@@ -24,6 +26,10 @@ pub struct FlowHost {
     attempts: u32,
     /// Test seulement : le prochain pas panique.
     provoke_panic: bool,
+    /// Record local, `None` sans dossier.
+    records: Option<ParkourRecords>,
+    /// Ce que l'arrivée de l'essai affiché a donné.
+    outcome: Option<RunOutcome>,
 }
 
 impl FlowHost {
@@ -36,7 +42,61 @@ impl FlowHost {
             failure: None,
             attempts: 0,
             provoke_panic: false,
+            records: None,
+            outcome: None,
         }
+    }
+
+    /// Comme [`FlowHost::new`], avec le record local du parcours, lu et écrit dans `dir`.
+    pub fn with_records(course: CourseId, dir: &Path) -> Self {
+        Self {
+            records: Some(ParkourRecords::open(dir, course)),
+            ..Self::new(course)
+        }
+    }
+
+    pub fn record(&self) -> Option<&LocalRecord> {
+        self.records.as_ref()?.record()
+    }
+
+    /// L'arrivée affichée a battu le record (ou c'est le premier).
+    pub fn new_record(&self) -> bool {
+        matches!(self.outcome, Some(RunOutcome::NewRecord { .. }))
+    }
+
+    /// Clé de catalogue du message sur le record, `None` s'il n'y a rien à dire.
+    pub fn record_notice_key(&self) -> Option<&'static str> {
+        match &self.outcome {
+            Some(RunOutcome::Refused(_)) => Some("FLOW_RECORD_REFUSED"),
+            Some(RunOutcome::NewRecord {
+                not_saved: Some(_), ..
+            }) => Some("FLOW_RECORD_NOT_SAVED"),
+            Some(_) => None,
+            None => self.records.as_ref()?.notice_key(),
+        }
+    }
+
+    /// Le détail en français du même message, pour la console.
+    pub fn record_detail(&self) -> Option<&str> {
+        match &self.outcome {
+            Some(RunOutcome::Refused(why)) => Some(why),
+            Some(RunOutcome::NewRecord {
+                not_saved: Some(why),
+                ..
+            }) => Some(why),
+            Some(_) => None,
+            None => self.records.as_ref()?.notice(),
+        }
+    }
+
+    /// Pas écoulés (interpolés) depuis la mort dans les piques, tant que l'essai mort est affiché.
+    pub fn spike_death_age(&self) -> Option<f64> {
+        let solo = self.solo.as_ref()?;
+        let SoloPhase::Restarting { left } = solo.phase() else {
+            return None;
+        };
+        (solo.game().run_view().status == RunStatus::Spiked)
+            .then(|| f64::from(PARKOUR_RESTART_STEPS - left) + self.alpha())
     }
 
     pub fn solo(&self) -> Option<&ParkourSolo> {
@@ -101,15 +161,25 @@ impl FlowHost {
             };
             let restart = std::mem::take(&mut self.restart_pending);
             let provoke = std::mem::take(&mut self.provoke_panic);
+            let records = &mut self.records;
             let result = catch_unwind(AssertUnwindSafe(|| {
                 assert!(!provoke, "panic asked by a test");
                 let tick = solo.tick(&next_input(), restart);
-                (solo, tick)
+                let outcome = records
+                    .as_mut()
+                    .and_then(|records| records.on_tick(tick, solo.game()));
+                (solo, tick, outcome)
             }));
             match result {
-                Ok((solo, tick)) => {
+                Ok((solo, tick, outcome)) => {
                     self.solo = Some(solo);
                     self.attempts += u32::from(tick.new_attempt);
+                    if tick.new_attempt {
+                        self.outcome = None;
+                    }
+                    if outcome.is_some() {
+                        self.outcome = outcome;
+                    }
                 }
                 Err(payload) => {
                     let message = panic_message(payload.as_ref());

@@ -2,6 +2,8 @@ extends SceneTree
 ## Spec 008, critère 32, dans Flow : après une panique de la simulation, ni F9 ni Recommencer ne
 ## relancent quoi que ce soit. La panique écrit les deux lignes ERROR attendues par le script de CI.
 
+const Flow := preload("res://flow.gd")
+
 var _failed := false
 
 
@@ -26,6 +28,8 @@ func _key(code: Key) -> void:
 
 
 func _run() -> void:
+	# Aucun test n'écrit dans le dossier du joueur.
+	Flow.records_dir = OS.get_temp_dir().path_join("sb-flow-panic-test")
 	var flow: Node = load("res://flow.tscn").instantiate()
 	flow.adopted = true
 	var closed := [0]

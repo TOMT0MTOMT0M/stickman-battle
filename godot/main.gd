@@ -804,7 +804,7 @@ func _input(event: InputEvent) -> void:
 ## F9 : Flow en solo (outil de développement). Jamais pendant une partie en ligne.
 func _open_flow() -> void:
 	if _sim.online_status() != "offline":
-		_show_notice("F9 est indisponible pendant une partie en ligne.")
+		_show_notice(tr(&"FLOW_NO_F9_ONLINE"))
 	elif _adopted:
 		flow_requested.emit()
 	else:

@@ -4,13 +4,16 @@
 //! Elle répond aussi aux appels que le menu fait à une partie (`online_status`, `can_pause`,
 //! `set_menu_open`, `failure_message`, `write_report_on_exit`).
 
+use std::path::Path;
+
 use godot::prelude::*;
 use sb_sim::{
-    Button, Course, CourseId, Direction, Horizontal, MiniGame, ParkourSolo, PlayerView, SoloPhase,
-    StepInput, Vertical,
+    Button, Course, CourseId, Direction, Facing, Horizontal, MiniGame, ParkourSolo, PlayerView,
+    SoloPhase, StepInput, Vertical,
 };
 
 use crate::anim_kit::{self, Animator, Kit};
+use crate::display::burst_to_dict;
 use crate::input_reader::InputReader;
 use crate::parkour_display;
 use crate::parkour_host::FlowHost;
@@ -26,6 +29,10 @@ struct Marks {
 }
 
 const SIGNALS: usize = 7;
+
+/// Les parcours proposés à l'écran Solo. Le parcours de test tant que les parcours provisoires ne
+/// sont pas intégrés (`feat/007-parcours-provisoires`).
+const PLAYABLE: [CourseId; 1] = [CourseId::Test];
 
 /// Les sons de mouvement, sous les noms de `main.gd` et `game_sounds.gd`.
 fn signals(v: &PlayerView, step: u32) -> [(&'static str, u32); SIGNALS] {
@@ -56,20 +63,36 @@ struct FlowDisplay {
 
 #[godot_api]
 impl FlowDisplay {
-    /// Numéro du seul parcours d'aujourd'hui, celui des tests.
+    /// Numéro du parcours des tests, celui de `--flow` et de F9.
     #[func]
     fn test_course() -> i64 {
         CourseId::Test as i64
     }
 
-    /// Nouvelle session sur le parcours `course`, compte à rebours compris. Faux : parcours
-    /// inconnu, rien ne change.
+    /// Numéros des parcours proposés à l'écran Solo, au moins un.
     #[func]
-    fn start(&mut self, course: i64) -> bool {
+    fn playable_courses() -> PackedInt32Array {
+        let numbers: Vec<i32> = PLAYABLE.iter().map(|&course| course as i32).collect();
+        PackedInt32Array::from(numbers.as_slice())
+    }
+
+    /// Nouvelle session sur le parcours `course`, compte à rebours compris. Faux : parcours
+    /// inconnu, rien ne change. `record_dir` : le dossier du record local ; vide, ni lu ni écrit.
+    #[func]
+    fn start(&mut self, course: i64, record_dir: GString) -> bool {
         let Some(id) = u8::try_from(course).ok().and_then(CourseId::from_number) else {
             return false;
         };
-        self.host = Some(FlowHost::new(id));
+        let dir = record_dir.to_string();
+        let host = if dir.is_empty() {
+            FlowHost::new(id)
+        } else {
+            FlowHost::with_records(id, Path::new(&dir))
+        };
+        if let Some(detail) = host.record_detail() {
+            godot_print!("sb_godot: {detail}");
+        }
+        self.host = Some(host);
         self.animator = Animator::default();
         self.marks = Marks::default();
         self.seen_attempt = 0;
@@ -84,6 +107,8 @@ impl FlowDisplay {
             return false;
         };
         let test_input = &mut self.test_input;
+        let was_new_record = host.new_record();
+        let detail = host.record_detail().map(str::to_owned);
         let result = host.run_frame(delta, || match test_input {
             Some(input) => {
                 let out = *input;
@@ -95,6 +120,12 @@ impl FlowDisplay {
                 .as_mut()
                 .map_or(StepInput::default(), |r| r.bind_mut().take_step_input()),
         });
+        // Le détail d'un record refusé ou non écrit, une fois, à l'arrivée.
+        if (host.record_detail() != detail.as_deref() || host.new_record() != was_new_record)
+            && let Some(detail) = host.record_detail()
+        {
+            godot_print!("sb_godot: {detail}");
+        }
         let paused = host.is_paused();
         let attempt = host.attempts();
         match result {
@@ -191,29 +222,57 @@ impl FlowDisplay {
         })
     }
 
-    /// Textes du HUD : `clock`, `countdown`, `banner`, `final_time`, `reminder`. `restart_keys` :
-    /// le nom des touches de Recommencer. Vide sans partie.
+    /// Valeurs du HUD : `clock`, `countdown`, `final_time` (textes), `finished`, et à l'arrivée
+    /// `new_record` et `record_time` (vide pour un nouveau record : le temps n'est écrit qu'une
+    /// fois). `notice` : clé de catalogue d'un message sur le record. Vide sans partie.
     #[func]
-    fn hud(&self, restart_keys: GString) -> VarDictionary {
+    fn hud(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
-        let Some(solo) = self.solo() else {
+        let (Some(host), Some(solo)) = (self.host.as_ref(), self.solo()) else {
             return d;
         };
-        let hud = parkour_display::hud(
-            solo.phase(),
-            &solo.game().run_view(),
-            &restart_keys.to_string(),
-        );
+        let hud = parkour_display::hud(solo.phase(), &solo.game().run_view());
+        let new_record = hud.finished && host.new_record();
+        let record_time = match host.record() {
+            Some(record) if hud.finished && !new_record => {
+                parkour_display::time_text(record.time_ms)
+            }
+            _ => String::new(),
+        };
         for (key, text) in [
-            ("clock", &hud.clock),
+            ("clock", hud.clock.as_str()),
             ("countdown", &hud.countdown),
-            ("banner", &hud.banner),
             ("final_time", &hud.final_time),
-            ("reminder", &hud.reminder),
+            ("record_time", &record_time),
+            ("notice", host.record_notice_key().unwrap_or("")),
         ] {
             d.set(key, &GString::from(text).to_variant());
         }
+        d.set("finished", hud.finished);
+        d.set("new_record", new_record);
         d
+    }
+
+    /// Mort dans les piques, affichée jusqu'au retour au départ : le stickman n'est plus dessiné.
+    #[func]
+    fn player_spiked(&self) -> bool {
+        self.host
+            .as_ref()
+            .is_some_and(|host| host.spike_death_age().is_some())
+    }
+
+    /// Éclatement en traits d'une mort dans les piques, même dictionnaire que
+    /// `SimDisplay.player_burst`. Vide hors de ce cas.
+    #[func]
+    fn player_burst(&self) -> VarDictionary {
+        let (Some(age), Some(v)) = (
+            self.host.as_ref().and_then(FlowHost::spike_death_age),
+            self.view(),
+        ) else {
+            return VarDictionary::new();
+        };
+        parkour_display::death_burst(age, self.shown_feet(&v), v.facing == Facing::Right)
+            .map_or_else(VarDictionary::new, |b| burst_to_dict(&b))
     }
 
     #[func]

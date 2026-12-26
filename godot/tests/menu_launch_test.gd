@@ -147,9 +147,9 @@ func _local_modes() -> void:
 	_check(sim.step_count() > steps, "sandbox: the game runs")
 	await _close(menu)
 
-	# Sabre local.
+	# Sabre local, on the Solo screen.
 	menu = await _open_menu()
-	screen = menu.push(&"launch")
+	screen = menu.push(&"solo")
 	await process_frame
 	screen.get_node("List/Sabre").grab_focus()
 	await _enter()
@@ -167,7 +167,7 @@ func _local_modes() -> void:
 	# from the first frame; then, after leaving, the sandbox, the Sabre and Last Stand again, each
 	# with its own frame and zoom. (The in-game menu, resume and leave are menu_return_test.gd's.)
 	menu = await _open_menu()
-	screen = menu.push(&"launch")
+	screen = menu.push(&"solo")
 	await process_frame
 	var button: Button = screen.get_node("List/LastStand")
 	_check(button.is_in_group(Launch.GROUP) and button.text == "LAUNCH_LAST_STAND",
@@ -191,7 +191,7 @@ func _local_modes() -> void:
 		menu.leave_game()
 		for i in 3:
 			await process_frame
-		menu.push(&"launch")
+		menu.push(&"launch" if mode[0] == &"Sandbox" else &"solo")
 		await process_frame
 		menu.stack().top().get_node("List/%s" % mode[0]).pressed.emit()
 		menu.finish_transitions()
@@ -505,17 +505,17 @@ func _remembered_entries() -> void:
 func _online_entries() -> void:
 	var names := func(screen: Control) -> Array:
 		return MenuScreen.focusables(screen).map(func(control): return String(control.name))
-	var games := ["DuelSteam", "RoomSteam", "Sabre", "LastStand"]
+	var games := ["DuelSteam", "RoomSteam"]
 	for exported in [false, true]:
 		var menu := await _open_menu()
 		Build.exported = exported
 		menu.push(&"launch")
 		await process_frame
 		var screen: Control = menu.stack().top()
-		var expected := games + (["Back"] if exported else ["Sandbox", "RoomUdp", "Flow", "Back"])
+		var expected := games + (["Back"] if exported else ["Sandbox", "RoomUdp", "Back"])
 		var at := "exported" if exported else "development"
 		_check(names.call(screen) == expected, "%s: the entries, in order (%s)" % [at, names.call(screen)])
-		for tool in ["Sandbox", "RoomUdp", "Flow"]:
+		for tool in ["Sandbox", "RoomUdp"]:
 			_check(screen.has_node("List/%s" % tool) != exported, "%s: %s" % [at, tool])
 		_check(_focus() == screen.get_node("List/DuelSteam"), "%s: the focus starts on the Sabre" % at)
 		# Down walks the whole list and comes back to the first entry; Up goes to the last.
@@ -532,6 +532,21 @@ func _online_entries() -> void:
 			_check(menu.stack().top().screen_id == entry[1], "%s: %s opens %s" % [at, entry[0], entry[1]])
 			menu.pop()
 			await process_frame
+		# The Solo screen is the same in the exported game: Flow is no development tool.
+		menu.pop()
+		var solo: Control = menu.push(&"solo")
+		await process_frame
+		var wanted := ["Flow", "Course", "Sabre", "LastStand", "Back"]
+		_check(names.call(solo) == wanted, "%s: the Solo entries (%s)" % [at, names.call(solo)])
+		_check(_focus() == solo.get_node("List/Flow"), "%s: the focus starts on Flow" % at)
+		for entry in ["Flow", "Sabre", "LastStand"]:
+			_check(solo.get_node("List/%s" % entry).is_in_group(Launch.GROUP), "%s launches" % entry)
+		# One course today: the row has nothing to change.
+		var course: Button = solo.get_node("List/Course")
+		var shown: String = course.value_label
+		_check(not shown.is_empty() and course.greyed, "%s: the course row (%s)" % [at, shown])
+		course.pressed.emit()
+		_check(course.value_label == shown and menu.game == null, "%s: it starts nothing" % at)
 		await _close(menu)
 	Build.exported = false
 	sections_done += 1

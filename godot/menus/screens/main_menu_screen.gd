@@ -1,7 +1,7 @@
 extends "res://menus/menu_screen.gd"
 ## Main menu (mock-up 10, spec 008 task 15). Five entries; the selected one is bigger and white
 ## (the theme gives the white and the left bar). Play online opens the provisional launch screen,
-## the three others (solo, profile, pass) open "coming soon" with their name, options opens the options. The mouse over an entry selects it (MenuRoot
+## solo opens the Solo screen, profile and pass open "coming soon" with their name, options opens the options. The mouse over an entry selects it (MenuRoot
 ## gives it the focus): one look for mouse, keyboard and gamepad.
 ## The language flag, top right, is not one of the entries (the list wraps without it): Right from
 ## an entry goes to it, Left or Down goes back to the entry that was left.
@@ -18,7 +18,7 @@ const SIZE_NAME := 40
 ## What each entry opens: button name -> [screen id, params].
 const ENTRIES := {
 	&"Online": [&"launch", {}],
-	&"Solo": [&"coming_soon", {"section": "MAIN_SOLO"}],
+	&"Solo": [&"solo", {}],
 	&"Profile": [&"coming_soon", {"section": "MAIN_PROFILE"}],
 	&"Pass": [&"coming_soon", {"section": "MAIN_PASS"}],
 	&"Options": [&"options", {}],

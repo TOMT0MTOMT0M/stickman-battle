@@ -7,6 +7,8 @@ const LIST := {
 	&"title": "res://menus/screens/title_screen.tscn",
 	&"main_menu": "res://menus/screens/main_menu_screen.tscn",
 	&"coming_soon": "res://menus/screens/coming_soon_screen.tscn",
+	# PROVISIONAL (criterion 43, without the three record tables): Flow and the two trainings.
+	&"solo": "res://menus/screens/solo_screen.tscn",
 	# PROVISIONAL (task 6): reached from "play online"; the development launch tools.
 	&"launch": "res://menus/screens/launch_screen.tscn",
 	# PROVISIONAL (task 7): the entry forms of the network modes, opened from the launch screen.

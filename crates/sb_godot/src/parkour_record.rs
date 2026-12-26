@@ -25,7 +25,7 @@
 //! record d'une `SIM_VERSION` plus grande que celle-ci. Un record pas encore écrit est retenté à
 //! chaque arrivée.
 
-// Not plugged into the screen yet (spec 007, task 15, written in parallel).
+// Some of it waits for the ghost and the split gaps (spec 007, tasks 16 and 18).
 #![cfg_attr(not(test), allow(dead_code))]
 
 use std::collections::BTreeMap;
@@ -52,6 +52,7 @@ const MAX_FILE_BYTES: u64 = 1 << 20;
 const MAX_DAMAGED_COPIES: u32 = 100;
 
 const DAMAGED: &str = "Fichier de record abîmé : aucun record affiché.";
+const UNREADABLE: &str = "Record illisible";
 const OUTDATED: &str =
     "Record d'une ancienne version du jeu ou du parcours : le classement repart à zéro.";
 const NEWER: &str = "Record écrit par une version plus récente du jeu : il n'est pas affiché et \
@@ -174,6 +175,22 @@ impl ParkourRecords {
         self.notice.as_deref()
     }
 
+    /// Catalogue key (Godot, three languages) of [`ParkourRecords::notice`].
+    pub fn notice_key(&self) -> Option<&'static str> {
+        let notice = self.notice()?;
+        Some(if notice == DAMAGED {
+            "FLOW_RECORD_DAMAGED"
+        } else if notice == OUTDATED {
+            "FLOW_RECORD_OUTDATED"
+        } else if notice == NEWER {
+            "FLOW_RECORD_NEWER"
+        } else if notice.starts_with(UNREADABLE) {
+            "FLOW_RECORD_UNREADABLE"
+        } else {
+            "FLOW_RECORD_UNVERIFIED"
+        })
+    }
+
     /// To call after each `ParkourSolo::tick`, with what it returned and `ParkourSolo::game`.
     /// Gives a result at the call that reaches the finish, `None` at every other one. That call
     /// plays the whole run back and writes the file.
@@ -267,7 +284,7 @@ impl ParkourRecords {
             Err(error) if error.kind() == ErrorKind::NotFound => return,
             Err(error) => {
                 self.disk = Disk::Unreadable;
-                self.notice = Some(format!("Record illisible : {error}"));
+                self.notice = Some(format!("{UNREADABLE} : {error}"));
                 return;
             }
         };

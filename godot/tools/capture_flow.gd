@@ -5,6 +5,7 @@ extends Node
 ##   bash scripts/dev/capture-fenetre.sh -- res://tools/capture_flow.tscn -- --out=<folder>
 
 const FlowScene := preload("res://flow.tscn")
+const FlowScript := preload("res://flow.gd")
 const STEP := 1.0 / 60.0
 ## Where the script presses jump (px): the pit of spikes, the low block, the second pit.
 const JUMPS := [760.0, 1040.0, 1470.0]
@@ -24,6 +25,8 @@ func _ready() -> void:
 	if _out.is_empty():
 		_out = ProjectSettings.globalize_path("res://../target/captures-flow")
 	DirAccess.make_dir_recursive_absolute(_out)
+	# Le record des captures ne va pas dans le dossier du joueur.
+	FlowScript.records_dir = _out.path_join("records")
 	await _run()
 	get_tree().quit()
 

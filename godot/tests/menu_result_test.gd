@@ -239,9 +239,26 @@ func _three_choices() -> void:
 	menu = await _menu_on_result()
 	menu.stack().top().get_node("Card/Row/ChangeGame").pressed.emit()
 	await process_frame
-	_check(menu.game == null and menu.stack().ids() == [&"title", &"main_menu", &"launch"],
-			"change game leads to the launch screen: %s" % [menu.stack().ids()])
+	_check(menu.game == null and menu.stack().ids() == [&"title", &"main_menu", &"solo"],
+			"change game without a screen leads to Solo: %s" % [menu.stack().ids()])
 	_check(menu.stack().top().is_ancestor_of(root.gui_get_focus_owner()), "with a focus")
+	await _close(menu)
+
+	# Launched from a screen: back there, even after a rematch.
+	menu = await _open_menu()
+	menu.push(&"main_menu")
+	menu.push(&"launch")
+	var display := SimDisplay.new()
+	menu.start_game(display, Launch.sabre_local(display))
+	display = null
+	await _frames(3)
+	menu.rematch()
+	menu.finish_transitions()
+	await _frames(3)
+	menu.change_game()
+	await process_frame
+	_check(menu.stack().ids() == [&"title", &"main_menu", &"launch"],
+			"change game returns to the screen of the launch: %s" % [menu.stack().ids()])
 	await _close(menu)
 
 	for way in ["button", "escape", "pad_b", "right_click"]:

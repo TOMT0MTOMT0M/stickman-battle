@@ -204,3 +204,102 @@ fn a_finish_waits_for_a_restart() {
     assert_eq!(phase(&host), SoloPhase::Ready);
     assert_eq!(host.attempts(), 1);
 }
+
+/// Un dossier à part dans le dossier temporaire du système, effacé à la fin : jamais celui du
+/// joueur.
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new(tag: &str) -> Self {
+        let name = format!("sb_godot-flow-host-{tag}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        Folder(dir)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Joue le pilote de la graine `seed`, à partir d'un essai au départ. Vrai s'il atteint
+/// l'arrivée.
+fn race(host: &mut FlowHost, seed: u64) -> bool {
+    let mut pilot = pilot::Pilot::new(seed, 0);
+    for _ in 0..3000 {
+        let input = pilot.input(host.solo().expect("a game").game());
+        host.run_frame(STEP * 1.000_001, || input).expect("a step");
+        match phase(host) {
+            SoloPhase::Finished => return true,
+            SoloPhase::Running | SoloPhase::Ready => {}
+            _ => return false,
+        }
+    }
+    false
+}
+
+fn restart(host: &mut FlowHost) {
+    host.request_restart();
+    idle(host, u32::from(PARKOUR_RESTART_STEPS) + 1);
+    assert_eq!(phase(host), SoloPhase::Ready);
+}
+
+#[test]
+fn a_finish_writes_the_record_and_says_whether_it_is_beaten() {
+    let folder = Folder::new("record");
+    let seed = (0..200)
+        .find(|&seed| finishes(seed).is_some())
+        .expect("a seed that finishes");
+    let mut host = FlowHost::with_records(CourseId::Test, &folder.0);
+    assert!(host.record().is_none());
+    idle(&mut host, COUNTDOWN);
+    assert!(race(&mut host, seed));
+    assert!(host.new_record());
+    assert_eq!(host.record_notice_key(), None);
+    let time = host.record().expect("a record").time_ms;
+    assert!(folder.0.join("parkour-255.rec").exists());
+    restart(&mut host);
+    assert!(!host.new_record());
+    // La même course, à la session suivante, n'est pas meilleure.
+    let mut host = FlowHost::with_records(CourseId::Test, &folder.0);
+    idle(&mut host, COUNTDOWN);
+    assert!(race(&mut host, seed));
+    assert!(!host.new_record());
+    assert_eq!(host.record().unwrap().time_ms, time);
+    // Relu à l'ouverture suivante.
+    let again = FlowHost::with_records(CourseId::Test, &folder.0);
+    assert_eq!(again.record().map(|record| record.time_ms), Some(time));
+}
+
+#[test]
+fn without_a_folder_there_is_no_record() {
+    let host = (0..200).find_map(finishes).expect("a seed that finishes");
+    assert!(host.record().is_none());
+    assert!(!host.new_record());
+}
+
+#[test]
+fn only_a_death_on_spikes_has_an_age() {
+    let mut host = FlowHost::new(CourseId::Test);
+    idle(&mut host, COUNTDOWN + 5);
+    host.request_restart();
+    idle(&mut host, 2);
+    assert_eq!(host.spike_death_age(), None, "a restart asked is no death");
+    idle(&mut host, u32::from(PARKOUR_RESTART_STEPS));
+    let mut steps = 0;
+    while !matches!(phase(&host), SoloPhase::Restarting { .. }) && steps < 1000 {
+        host.run_frame(STEP * 1.000_001, right).unwrap();
+        steps += 1;
+    }
+    assert_eq!(
+        host.solo().unwrap().game().run_view().status,
+        RunStatus::Spiked
+    );
+    let first = host.spike_death_age().expect("dead on spikes");
+    idle(&mut host, 3);
+    assert!(host.spike_death_age().expect("still dead") > first + 2.0);
+    idle(&mut host, u32::from(PARKOUR_RESTART_STEPS));
+    assert_eq!(host.spike_death_age(), None);
+}

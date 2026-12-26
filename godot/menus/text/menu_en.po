@@ -30,10 +30,6 @@ msgid "LAUNCH_LAST_STAND"
 msgstr "LAST STAND TRAINING"
 
 #. PROVISOIRE
-msgid "LAUNCH_FLOW"
-msgstr "FLOW SOLO   (DEV TOOL)"
-
-#. PROVISOIRE
 msgid "LAUNCH_DUEL_STEAM"
 msgstr "SABRE, 2-player duel"
 
@@ -657,3 +653,87 @@ msgstr "CHANGE GAME"
 #. PROVISOIRE
 msgid "RESULT_MAIN_MENU"
 msgstr "BACK TO MENU"
+
+#. PROVISOIRE
+msgid "SOLO_SUBTITLE"
+msgstr "Choose a game."
+
+#. PROVISOIRE
+msgid "SOLO_FLOW"
+msgstr "FLOW"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE"
+msgstr "COURSE"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_1"
+msgstr "1: First leaps"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_2"
+msgstr "2: Dash and slide"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_3"
+msgstr "3: Chain it all"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_TEST"
+msgstr "Test course"
+
+#. PROVISOIRE
+msgid "SOLO_BACK"
+msgstr "BACK"
+
+#. PROVISOIRE
+msgid "FLOW_FINISH"
+msgstr "FINISH"
+
+#. PROVISOIRE
+msgid "FLOW_RESTART_HINT"
+msgstr "Restart: %s"
+
+#. PROVISOIRE
+msgid "FLOW_RECORD"
+msgstr "Record: %s"
+
+#. PROVISOIRE
+msgid "FLOW_NEW_RECORD"
+msgstr "New record"
+
+#. PROVISOIRE
+msgid "FLOW_ERROR"
+msgstr "The simulation stopped on an error.\n\n%s\n\nRestart the game."
+
+#. PROVISOIRE
+msgid "FLOW_NO_F9_ONLINE"
+msgstr "F9 is not available during an online game."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_DAMAGED"
+msgstr "Damaged record file: no record shown."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_OUTDATED"
+msgstr "Record from an older version: the ranking starts again."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_NEWER"
+msgstr "Record from a newer version of the game: it is not shown."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_UNREADABLE"
+msgstr "The record file cannot be read."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_UNVERIFIED"
+msgstr "Unverified record: it is not shown."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_NOT_SAVED"
+msgstr "The record could not be saved."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_REFUSED"
+msgstr "Unverified run: it does not count."

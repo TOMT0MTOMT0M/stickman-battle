@@ -1,7 +1,7 @@
 extends Node2D
 ## Flow (parkour chrono) en solo : dessine le parcours, le stickman et le HUD, et transmet les
 ## entrées à FlowDisplay. Aucune règle ici : le compte à rebours, la mort, la relance et le temps
-## viennent de la simulation. Lancé par `--flow`, par F9 ou par le menu (JOUER EN LIGNE).
+## viennent de la simulation. Lancé par `--flow`, par F9 ou par le menu (SOLO).
 
 ## Posé par MenuRoot quand la partie vient du menu : F9 rend alors la main au menu.
 signal closed
@@ -13,11 +13,21 @@ const RefusalSound := preload("res://refusal_sound.gd")
 const ParkourHud := preload("res://parkour_hud.gd")
 const Touches := preload("res://touches.gd")
 const NomTouche := preload("res://nom_touche.gd")
+const Build := preload("res://build.gd")
 const FINISH_WIDTH := 8.0
+
+## Dossier du record local. Un test y met un dossier à part AVANT d'instancier la scène : aucun
+## test n'écrit dans celui du joueur.
+static var records_dir := ProjectSettings.globalize_path("user://records")
 
 var sim := FlowDisplay.new()
 ## Vrai quand MenuRoot a instancié la scène.
 var adopted := false
+## Le parcours choisi à l'écran Solo ; 0 : celui des tests (`--flow`, F9).
+var course := 0
+## Le dernier appareil utilisé est le clavier ou la souris : le rappel de Recommencer ne nomme
+## que sa touche. MenuRoot la pose avec ce qu'il a vu dans les menus.
+var keys_last := true
 ## Faux tant qu'un écran de menu est ouvert par-dessus (MenuRoot).
 var keys_enabled := true
 var _zoom: float = SimDisplay.display_zoom()
@@ -48,7 +58,7 @@ var joy_name: Callable = func(device: int) -> String: return Input.get_joy_name(
 
 
 func _ready() -> void:
-	if not sim.start(FlowDisplay.test_course()):
+	if not sim.start(course if course != 0 else FlowDisplay.test_course(), records_dir):
 		push_error("FlowDisplay.start refused the course")
 	_frame = sim.frame_px()
 	_solids = sim.solids_px()
@@ -111,11 +121,28 @@ func _push_controls() -> void:
 	_reader.set_dead_zone(settings.dead_zone())
 
 
-## Les noms des deux touches de Recommencer, pour le rappel à l'arrivée.
+## Le nom de la touche de Recommencer du dernier appareil utilisé : on ne mélange pas clavier et
+## manette (guide de style).
 func _write_reminder() -> void:
 	var playstation := NomTouche.is_playstation(joy_name.call(_pad))
-	_hud.restart_keys = "%s / %s" % [NomTouche.name_of(_restart_binding("keyboard"), playstation),
-			NomTouche.name_of(_restart_binding("gamepad"), playstation)]
+	_hud.restart_key = NomTouche.name_of(
+			_restart_binding("keyboard" if keys_last else "gamepad"), playstation)
+
+
+## Retient l'appareil d'un vrai appui (un stick au repos qui bruite ne compte pas).
+func _follow_device(event: InputEvent) -> void:
+	var keys := keys_last
+	var pad := _pad
+	if (event is InputEventKey or event is InputEventMouseButton) and event.pressed:
+		keys = true
+	elif (event is InputEventJoypadButton and event.pressed) \
+			or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.5):
+		keys = false
+		pad = event.device
+	if keys != keys_last or pad != _pad:
+		keys_last = keys
+		_pad = pad
+		_write_reminder()
 
 
 func _notification(what: int) -> void:
@@ -136,9 +163,7 @@ func _restart_binding(device: String) -> String:
 
 
 func _input(event: InputEvent) -> void:
-	if (event is InputEventJoypadButton or event is InputEventJoypadMotion) and event.device != _pad:
-		_pad = event.device
-		_write_reminder()
+	_follow_device(event)
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F11:
 			var settings := get_node_or_null(^"/root/Reglages")
@@ -146,7 +171,9 @@ func _input(event: InputEvent) -> void:
 				settings.toggle_fullscreen()
 			return
 		# Après une panique, plus aucune partie dans ce processus (spec 008, critère 32).
-		if event.physical_keycode == KEY_F9 and keys_enabled and not _crashed:
+		# F9 est une touche de développement : rien dans le jeu exporté.
+		if event.physical_keycode == KEY_F9 and not Build.blocks(event) and keys_enabled \
+				and not _crashed:
 			if adopted:
 				closed.emit()
 			else:
@@ -188,8 +215,7 @@ func _process(delta: float) -> void:
 		return
 	if not sim.update(delta, _reader):
 		_crashed = true
-		_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelancez le jeu." \
-				% sim.failure_message()
+		_error_label.text = tr(&"FLOW_ERROR") % sim.failure_message()
 		_error_label.visible = true
 		return
 	_sounds.advance(delta)
@@ -236,6 +262,10 @@ func _draw() -> void:
 	for tooth in _teeth:
 		draw_colored_polygon(tooth, FlowDisplay.spike_color())
 	var color := SimDisplay.slot_color(0)
+	# Mort dans les piques : il éclate en traits au lieu d'être dessiné.
+	if sim.player_spiked():
+		StickmanDraw.draw_burst(self, sim.player_burst(), color)
+		return
 	StickmanDraw.draw_skeleton(self, sim.player_skeleton(), color, SimDisplay.slot_far_color(0))
 	StickmanDraw.draw_wall_dust(self, sim.player_wall_dust())
 	var flashing := sim.player_dash_flash_gray()
