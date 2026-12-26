@@ -316,13 +316,16 @@ pub(crate) mod fake_relay {
 
     use crate::host::Host;
 
+    /// Les messages qui attendent sur une machine : qui les a envoyés, et leurs octets.
+    type Queue = VecDeque<(usize, Vec<u8>)>;
+
     /// Le relais et le client Steam de chaque machine. `wires[me][other]` est l'adresse de `other`
     /// vue par le jeu de `me` ; ces sockets sont gardés d'un bout à l'autre. Un message attend dans
     /// la file de sa machine jusqu'à ce qu'un jeu la lise : le jeu d'après aussi.
     pub struct FakeRelay {
         ids: Vec<PeerId>,
         wires: Vec<Vec<UdpSocket>>,
-        queues: Vec<RefCell<VecDeque<(usize, Vec<u8>)>>>,
+        queues: Vec<RefCell<Queue>>,
         /// Adresse du dernier jeu lancé sur chaque machine.
         games: Vec<Cell<Option<SocketAddr>>>,
     }
