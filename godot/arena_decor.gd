@@ -225,6 +225,9 @@ static func _draw_rope(canvas: Object, platform: Rect2, bands: Array) -> void:
 	var x0 := platform.position.x
 	var x1 := platform.end.x
 	for band: Rect2 in bands:
+		# `bands` compte aussi celles du toit : elles ne raccourcissent pas la corde.
+		if not platform.intersects(band):
+			continue
 		# Une bande touche un des deux bouts : la corde s'arrête avant elle.
 		if band.get_center().x < platform.get_center().x:
 			x0 = maxf(x0, band.end.x)

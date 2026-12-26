@@ -165,9 +165,13 @@ func _check_roof() -> void:
 				_check(shape.position.x >= roof.position.x - EPS and shape.end.x <= roof.end.x + EPS
 						and shape.position.y >= roof.end.y - EPS,
 						"a tassel hangs under the roof: %s" % shape)
-	# Pendant l'annonce, la corde s'arrête avant les bandes.
-	var bands: Array = [Rect2(138, 560, 105, 16), Rect2(1433, 560, 105, 16)]
+	# Pendant l'annonce, la corde s'arrête avant les bandes de la plateforme, pas avant celles du
+	# toit, que le pont donne dans la même liste.
+	var bands: Array = [Rect2(138, 560, 105, 16), Rect2(1433, 560, 105, 16),
+			Rect2(628, 380, 42, 16), Rect2(1006, 380, 42, 16)]
 	var announced := _details(ArenaDecor.Decor.HANGING_ROOF, [], bands, Rect2())
+	_check(announced.shapes[0].size.x == 1400.0 - 2.0 * (105.0 + ArenaDecor.ROPE_INSET),
+			"the bands of the roof do not cut the rope: %s" % announced.shapes[0])
 	for shape in announced.shapes:
 		for band: Rect2 in bands:
 			_check(not band.intersects(shape), "the rope stays off the announced band")
