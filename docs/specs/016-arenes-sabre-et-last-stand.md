@@ -26,7 +26,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 
 1. Repère du cadre, en px de simulation, y vers le bas. Rectangles `(x0, y0, x1, y1)`, épais de 16 px, pleins de tous les côtés : on se cogne la tête dessous, on ne traverse pas.
 2. Arène symétrique gauche-droite.
-3. D'un étage au suivant : 190 px au plus, donc un saut simple (200 px) suffit.
+3. D'un étage au suivant : 190 px au plus en hauteur, donc à portée d'un saut simple (200 px) quand l'étage est au-dessus ou tout près. S'il est loin sur le côté, il peut demander le double saut, jamais le dash.
 4. Passage entre deux surfaces : 140 px au moins (un stickman debout fait 96 px).
 5. Pas de cloison verticale fine entre deux joueurs : le coup de sabre porte à 110 px et ne regarde pas les murs, il passerait à travers.
 6. Même taille de cadre en hauteur qu'aujourd'hui : ni le zoom ni la place du score ne changent.
@@ -64,6 +64,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 ```
 
 - Cadre 1 312 × 632. En plus des quatre côtés actuels : `(16, 440, 216, 456)`, `(1096, 440, 1296, 456)`, `(556, 280, 756, 296)`. Étages à 176 et 336 px du sol. Départs : x = 456 et 856.
+- **Accès** : de la corniche à la poutre (340 px de travers), il faut le double saut. Le saut depuis une glissade et le bunnyhop n'ont pas été essayés.
 - **Intention** : le sol reste libre, le duel de Tom y est intact. On prend de la hauteur par une corniche, puis la poutre centrale ; on se suspend sous la poutre et on tombe sur l'autre. Quand les murs se ferment, il reste le sol et la poutre, avec 100 px de chaque côté.
 - **Risques** : camper sur une corniche, dos au mur (elle ne fait que 200 px, on y monte aussi par la poutre, et le mur l'avale à partir de 30 s de calme, ou 10 s après la première touche). Un mur ne peut plus être grimpé d'une traite : il faut contourner la corniche.
 - **Maquette** : `07-arene-flottante.jpg` (thème validé).
@@ -173,7 +174,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 | Largeur | 420 | 336 | 252 | 168 | 84 | 0 |
 
 - **Intention** : le toit du ring, décor sur la maquette, devient un perchoir que tout le monde veut et qui fond sous les pieds. En haut on évite la mêlée, mais il y a peu de place et on se fait pousser dans le tas.
-- **Risques** : tasser 8 joueurs au centre ; toit qui arrête les coups vers le haut et sauve celui qui est dessous ; un double saut depuis le toit fait sortir la tête de l'écran d'au plus 76 px, une demi-seconde (personne n'est éliminé par le haut).
+- **Risques** : tasser 8 joueurs au centre ; toit qui arrête la projection vers le haut (pas les coups, choix 9) et sauve celui qui est dessous ; un double saut depuis le toit fait sortir la tête de l'écran d'au plus 76 px, une demi-seconde (personne n'est éliminé par le haut).
 - **Maquette** : `08.jpg`, le toit à glands.
 
 ### L2 — Les Gradins
@@ -254,6 +255,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 | Plateau | `(558, 460, 1118, 476)` | réduit à 688–988 à 50 s |
 
 - **Intention** : le centre est aussi le sommet. Poussé dehors, on descend d'une marche avant le vide : deux chances de revenir au lieu d'une.
+- **Ordre des sols (ADR 0025)** : la plateforme principale est le premier sol à tous les paliers et chaque sol garde son rang ; un sol ne disparaît que par la fin de la liste. Ce schéma devra être réordonné avant d'être codé : plateau, marche et montant du milieu, puis marche et montant bas.
 - **Départs (P)** : à distance égale en x, comme la fiche, mais pas à la même hauteur dès 3 joueurs ; places tirées au sort. Alternative : tous sur le plateau, serrés à 62 px l'un de l'autre à 8.
 - **Risques** : départ en bas jugé injuste ; le plateau final est 100 px plus haut qu'aujourd'hui, donc plus de temps pour revenir ; le bot ne sait pas monter une marche.
 - **Maquette** : `06-toits.jpg` pour les toits en escalier, `08.jpg` pour le ring.
@@ -291,7 +293,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 14. Accroche seulement aux deux bouts au-dessus du vide ; un joueur suspendu tombe si son bout disparaît.
 14 bis. **Sur le toit et dessous** : un coup pousse sur le toit comme au sol, mêmes valeurs. Projeté vers le haut sous le toit, on s'y cogne et on retombe, sans rester collé. Tomber du toit sur la tête d'un joueur ne fait rien : les corps se traversent, ni touche, ni rebond, ni élimination. Quand le toit disparaît sous un joueur, il tombe sur la plateforme et garde ses sauts.
 15. 100 parties à 8 aux entrées tirées, par arène : aucun joueur dans un solide, aucune panique.
-16. L1 et L2 : seul, le bot tient 70 s sur 100 graines, comme au critère 18 de la spec 013. Il ne sait pas monter : il reste sur la plateforme et n'attaque pas un joueur perché hors de sa portée. C'est accepté s'il ne se bloque pas ; posé ou projeté sur le toit, il en descend ou y survit jusqu'à sa disparition. L3 : même exigence, après avoir appris les marches ; tant que ce n'est pas fait, L3 n'est pas proposée. Le bot garde sa seule plateforme, la principale : retour, marge de 60 px et approche se calculent sur elle. Il peut marcher sous un joueur perché sans pouvoir le toucher. Les bots en ligne viennent après les mini-jeux : apprendre les étages au bot n'est pas dans cette spec, sauf pour Les Marches.
+16. L1 et L2 : seul, le bot tient 70 s sur 100 graines, comme au critère 18 de la spec 013. **Non tenu pour le reste aujourd'hui** : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version (viser d'abord un adversaire à sa hauteur, descendre du toit par l'extérieur). Sans effet pour le joueur : le bot n'est branché dans aucune partie. L3 : même exigence, après avoir appris les marches ; tant que ce n'est pas fait, L3 n'est pas proposée. Le bot garde sa seule plateforme, la principale : retour, marge de 60 px et approche se calculent sur elle. Il peut marcher sous un joueur perché sans pouvoir le toucher. Les bots en ligne viennent après les mini-jeux : apprendre les étages au bot n'est pas dans cette spec, sauf pour Les Marches.
 
 **En ligne et dans le jeu**
 17. Un test de synchronisation par arène (2 joueurs au Sabre, 8 à Last Stand), avec retours en arrière, sans écart ; `cargo test` en debug et en `--release` pour `sb_sim`, `sb_net` et `sb_replay`.
@@ -334,3 +336,5 @@ Plateformes qui bougent, pièges, glace, arènes à bonus, plateformes qu'on tra
 | 6 | Les Marches : départs à des hauteurs différentes, tirés au sort | Tous sur le plateau |
 | 7 | Arène choisie dans l'écran où l'on lance la partie (SOLO en local), la même pour tous en ligne ; « Au hasard » (tiré de la graine, à parts égales) en local seulement pour commencer, en ligne plus tard | Tirage obligatoire à chaque match, ou une arène par manche |
 | 8 | Se suspendre sous les poutres du Sabre | Plafond de l'arène seulement |
+| 9 | Un coup vers le haut ou vers le bas touche à travers un étage fin de Last Stand | Un étage arrête les coups |
+| 10 | Quitter le toit compte comme quitter la plateforme pour départager deux joueurs éliminés au même pas, et se poser sur le toit recharge l'accroche au rebord | Seule la plateforme principale compte |

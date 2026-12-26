@@ -1184,7 +1184,7 @@ Pris là où l'ADR 0023 se tait. `SIM_VERSION` passe à 10 : les replays enregis
 
 ## 26 décembre 2026 : nouvelles arènes (spec 016), choix provisoires (P)
 
-Validés par le producteur à la place de Tom, à confirmer par Hugo à son retour. Seules les données des Corniches et du Toit suspendu existent ; le jeu ne permet pas encore de jouer dessus.
+Validés par le producteur à la place de Tom, à confirmer par Hugo à son retour. Les Corniches et Le Toit suspendu sont branchés dans les règles et les replays (`SIM_VERSION` 12 : les replays d'avant ne se relisent plus, deux PC doivent avoir le même jeu) ; le choix dans les menus est un autre lot.
 
 | N° | Choix provisoire | Alternative |
 |---|---|---|
@@ -1194,3 +1194,5 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 | 4 | Accroche aux seuls bouts au-dessus du vide | Accroche à tous les bords |
 | 7 | Arène choisie dans l'écran où l'on lance la partie (SOLO en local), la même pour tous en ligne ; « Au hasard » (tiré de la graine, à parts égales) en local seulement pour commencer, en ligne plus tard | Tirage obligatoire à chaque match, ou une arène par manche |
 | 8 | Se suspendre sous les poutres du Sabre | Plafond de l'arène seulement |
+| 9 | Un coup vers le haut ou vers le bas touche à travers un étage fin de Last Stand. **Pour Hugo** | Un étage arrête les coups |
+| 10 | Quitter le toit compte comme quitter la plateforme pour départager deux joueurs éliminés au même pas, et se poser sur le toit recharge l'accroche au rebord | Seule la plateforme principale compte |
