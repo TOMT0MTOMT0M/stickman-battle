@@ -57,6 +57,8 @@ jobs:
         # Display only: the step above already ran this test and its 2 ms limit (spec 002,
         # criterion 13). This prints the medians, on the lines that start with "rollback-cost:".
         run: cargo test --locked -p sb_net --release --test rollback_cost -- --nocapture
+      - name: Test the bridge (release)
+        run: cargo test --locked -p sb_godot --release
       - name: Install Godot
         run: |
           zip="Godot_v${GODOT_VERSION}_${{ matrix.godot }}.zip"
