@@ -2001,10 +2001,12 @@ mod tests {
                 binding::MOUSE_LEFT,
                 !approach && (slot == 0 || (t / 150) % 2 == 1) && (t + 5 * slot) % 17 < 2,
             );
+            // Un appui tous les 36 tours : la fenêtre (14 pas) et la parade ratée (18 pas) sont
+            // finies avant le suivant.
             acc.set(
                 Control::Parry,
                 binding::MOUSE_RIGHT,
-                !approach && slot == 1 && (t / 150).is_multiple_of(2) && t % 20 < 1,
+                !approach && slot == 1 && (t / 150).is_multiple_of(2) && t % 36 < 1,
             );
         }
     }
