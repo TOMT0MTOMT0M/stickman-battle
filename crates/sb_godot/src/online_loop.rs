@@ -2368,6 +2368,7 @@ mod tests {
             ready, real_ready,
             "one ready announcement per neutral phase"
         );
+        assert!(real_over >= 1, "the script ends a match: {real_over}");
         assert_eq!(over, real_over, "one victory per match end ({real_over})");
     }
 
