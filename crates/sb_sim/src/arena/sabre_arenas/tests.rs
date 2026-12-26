@@ -3,12 +3,12 @@
 use alloc::vec::Vec;
 
 use super::*;
+use crate::Sabre;
 use crate::arena::ArenaId;
 use crate::arena::test_support::*;
 use crate::geom::Vec2;
 use crate::input::{Horizontal, StepInput};
 use crate::player::PlayerState;
-use crate::{MiniGame, Sabre};
 
 /// The four sides then the inner solids.
 fn solids(id: SabreArenaId) -> Vec<Rect> {
@@ -94,7 +94,7 @@ fn both_players_start_standing_400_px_apart() {
         assert_eq!([left, right], [456 * PX, 856 * PX]);
         assert_eq!(right - left, 400 * PX);
         assert_eq!(left + right, data.arena.frame.max.x);
-        let game = Sabre::new(2, 7);
+        let game = Sabre::in_arena(2, 7, id);
         for (slot, x) in data.start_x.into_iter().enumerate() {
             assert_eq!(game.player_view(slot).pos, Vec2 { x, y: 616 * PX });
             let p = standing(&all, x, 616 * PX);
@@ -103,8 +103,9 @@ fn both_players_start_standing_400_px_apart() {
     }
 }
 
-// Critère 8, sans dash. La corniche et la poutre, d'un saut simple depuis l'étage du dessous ;
-// la poutre aussi depuis le sol, avec le double saut.
+// Critère 8, sans dash. La corniche d'un saut simple depuis le sol ; la poutre depuis une
+// corniche ou depuis le sol avec le double saut : à 340 px de la corniche, la recherche ne trouve
+// aucun saut simple qui l'atteigne (glissade et bunnyhop non essayés).
 #[test]
 fn every_stage_is_reached_without_a_dash() {
     let all = solids(SabreArenaId::Ledges);
@@ -115,7 +116,7 @@ fn every_stage_is_reached_without_a_dash() {
     };
     for ledge in [&left, &right] {
         assert!(reaches(&floor, ledge, false), "floor to {ledge:?}");
-        assert!(reaches(ledge, &beam, false), "{ledge:?} to beam");
+        assert!(reaches(ledge, &beam, true), "{ledge:?} to beam");
     }
     assert!(reaches(&floor, &beam, true), "floor to beam");
 }

@@ -61,8 +61,8 @@ pub(super) fn hangs_under(p: &PlayerState, solid: &Rect) -> bool {
 }
 
 /// Looks for a script without any dash, from a stickman standing on `from`, that makes `goal`
-/// true: a jump pressed and held from the first step, one direction held during a while, and at
-/// most one more press (the double jump). `goal` is read after each step; `at_end` asks for it
+/// true: one direction held during a while, a jump pressed and held, at once or after a run-up,
+/// and at most one more press (the double jump). `goal` is read after each step; `at_end` asks for it
 /// after the last one only (a landing that lasts).
 pub(super) fn some_jump_reaches(
     solids: &[Rect],
@@ -85,37 +85,40 @@ pub(super) fn some_jump_reaches(
             continue;
         }
         for side in [Horizontal::None, Horizontal::Left, Horizontal::Right] {
-            for delay in [0, 6, 12, 18, 24] {
-                for length in [8, 16, 30, 90] {
-                    for &second in seconds {
-                        let mut p = start.clone();
-                        let mut reached = false;
-                        for step in 1..=110 {
-                            let t = step - 1;
-                            let horizontal = if (delay..delay + length).contains(&t) {
-                                side
-                            } else {
-                                Horizontal::None
-                            };
-                            let input = StepInput {
-                                direction: Direction {
-                                    horizontal,
-                                    vertical: Vertical::None,
-                                },
-                                jump: Button {
-                                    pressed: t == 0 || t == second,
-                                    held: true,
-                                },
-                                ..StepInput::default()
-                            };
-                            advance(&mut p, &input, step, solids, kit);
-                            reached = goal(&p);
-                            if reached && !at_end {
+            for jump_at in [0u32, 8, 16, 24] {
+                for delay in [0, 6, 12, 18, 24] {
+                    for length in [8, 16, 30, 90] {
+                        for &second in seconds {
+                            let mut p = start.clone();
+                            let mut reached = false;
+                            for step in 1..=130 {
+                                let t = step - 1;
+                                let horizontal = if (delay..delay + length).contains(&t) {
+                                    side
+                                } else {
+                                    Horizontal::None
+                                };
+                                let input = StepInput {
+                                    direction: Direction {
+                                        horizontal,
+                                        vertical: Vertical::None,
+                                    },
+                                    jump: Button {
+                                        pressed: t == jump_at
+                                            || t == jump_at.saturating_add(second),
+                                        held: t >= jump_at,
+                                    },
+                                    ..StepInput::default()
+                                };
+                                advance(&mut p, &input, step, solids, kit);
+                                reached = goal(&p);
+                                if reached && !at_end {
+                                    return true;
+                                }
+                            }
+                            if reached {
                                 return true;
                             }
-                        }
-                        if reached {
-                            return true;
                         }
                     }
                 }
