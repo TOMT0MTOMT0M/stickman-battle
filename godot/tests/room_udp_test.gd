@@ -139,6 +139,7 @@ func _run_arguments() -> void:
 		_check(sim.online_status() == "offline" and sim.view_epoch() == epoch, "%s: no group is started" % case[0])
 		_check(main._error_label.visible and main._error_label.text.begins_with("Partie en ligne refusée : "),
 				"%s: a message is shown: %s" % [case[0], main._error_label.text])
+		_check(not ("--" in main._error_label.text), "%s: no launch argument on screen: %s" % [case[0], main._error_label.text])
 		_check(not main._hud.visible, "%s: nothing of the game is shown" % case[0])
 		var steps := sim.step_count()
 		await _frame(main)
@@ -158,7 +159,7 @@ func _run_arguments() -> void:
 	var second := SimDisplay.new()
 	_check(second.start(1, 1, 0), "the second host starts a local game")
 	var taken := second.start_room_udp("0", addrs[0], peers)
-	_check(not taken["ok"] and "lier" in taken["message"], "a taken port is refused: %s" % taken["message"])
+	_check(not taken["ok"] and "déjà pris" in taken["message"], "a taken port is refused: %s" % taken["message"])
 	_check(second.online_status() == "offline" and second.player_count() > 0, "the second host stays local")
 	var again := first.start_room_udp("1", addrs[1], peers)
 	_check(not again["ok"], "no second group during a group")
@@ -308,8 +309,8 @@ func _run_two_games() -> void:
 	_check(main._error_label.visible and main._error_label.text == main._sim.failure_message(),
 			"the refusal screen shows the bridge's text as is: %s" % main._error_label.text)
 	_check(not main._hud.visible and not main._crashed, "a refusal screen, not a game nor a crash")
-	for entry in [[main._sim, "J2 joue au bac à sable, vous jouez à Last Stand."],
-			[other, "J1 joue à Last Stand, vous jouez au bac à sable."]]:
+	for entry in [[main._sim, "Partie en ligne refusée : J2 joue au bac à sable, tu joues à Last Stand."],
+			[other, "Partie en ligne refusée : J1 joue à Last Stand, tu joues au bac à sable."]]:
 		var sim: SimDisplay = entry[0]
 		_check(sim.online_status() == "failed" and entry[1] in sim.failure_message(),
 				"the refusal is clear: %s" % sim.failure_message())

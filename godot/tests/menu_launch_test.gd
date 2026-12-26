@@ -13,6 +13,7 @@ const MainScene := preload("res://main.tscn")
 ## Made up, well formed (universe, individual account, a low number): never a real account.
 const FAKE_STEAM_ID := "76561197960265729"
 const MenuScreen := preload("res://menus/menu_screen.gd")
+const Build := preload("res://build.gd")
 const REMEMBER_PATH := "user://settings_steam_entries_test.cfg"
 const PLAYERS := 3
 const MAX_FRAMES := 3000
@@ -31,10 +32,11 @@ func _init() -> void:
 	await _group_udp()
 	await _steam_identifier()
 	await _remembered_entries()
+	await _arena_choice()
 	await _online_entries()
 	await _fields_do_not_trap_the_focus()
 	# A script error ends a coroutine silently: every part counts itself when it reaches its end.
-	_check(sections_done == 7, "every part of the test ran to its end (%d of 7)" % sections_done)
+	_check(sections_done == 8, "every part of the test ran to its end (%d of 8)" % sections_done)
 	if failures == 0:
 		print("menu launch ok")
 	quit(1 if failures > 0 else 0)
@@ -344,7 +346,7 @@ func _group_udp() -> void:
 	# 2. Corrected, but the port is taken: refused with the bridge's text.
 	_fill(screen, good)
 	var busy: Dictionary = Launch.room_udp(SimDisplay.new(), "0", addrs[0], peers)
-	_check(not busy["ok"] and "lier" in busy["message"], "the bridge says the port is taken: %s" % busy["message"])
+	_check(not busy["ok"] and "déjà pris" in busy["message"], "the bridge says the port is taken: %s" % busy["message"])
 	await _expect_refusal(menu, screen, busy["message"], "port taken")
 	# 3. The port is free again (the holder is dropped): the same values start the group. Nothing
 	# stayed bound by the refusals, or this would be refused too.
@@ -499,6 +501,109 @@ func _remembered_entries() -> void:
 	sections_done += 1
 
 
+# --- spec 016: the arena row of the Steam screens ---
+
+## `point` is in the menu's coordinates; the event is in the window's.
+func _click(point: Vector2) -> void:
+	var at: Vector2 = root.get_final_transform() * point
+	var motion := InputEventMouseMotion.new()
+	motion.position = at
+	motion.global_position = at
+	Input.parse_input_event(motion)
+	Input.flush_buffered_events()
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.position = at
+		event.global_position = at
+		event.pressed = down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+	await process_frame
+
+
+## Keyboard, gamepad and mouse change the value; it reaches launch.gd; it is remembered after an
+## accepted launch only. A launch on a non flat arena is refused before the bridge: no Steam.
+func _arena_choice() -> void:
+	var settings := root.get_node("Reglages")
+	settings.use_test_path(REMEMBER_PATH)
+	DirAccess.remove_absolute(REMEMBER_PATH)
+	# A real window size, so that a click lands on a control.
+	var size_before := root.size
+	root.size = Vector2i(1152, 648)
+	for entry in [[&"duel_steam", "Peer", "11111111111111111", "ledges", "duel_arena"],
+			[&"room_steam", "Ids", "22222222222222222,33333333333333333", "hanging_roof", "group_arena"]]:
+		var id: StringName = entry[0]
+		var other: String = entry[3]
+		var form := await _open_form(id)
+		var menu: Node = form[0]
+		var screen: Control = form[1]
+		menu.finish_transitions()
+		await process_frame
+		var row: Button = screen.get_node("Form/Arena")
+		var button: Button = screen.get_node("Form/Launch")
+		var field := _field_named(screen, entry[1])
+		_check(screen.arena == "flat" and row.value_label == screen.tr(&"ARENA_FLAT"), "%s: the flat arena first" % id)
+		_check(_focus() == field and &"change" in screen.help_actions(), "%s: focus on the field, the bar says change" % id)
+		var order: Array = MenuScreen.focusables(screen).map(func(control): return String(control.name))
+		_check(order == ["ShowId", entry[1], "Arena", "Launch", "Back"], "%s: the order of the instruction (%s)" % [id, order])
+		await _tap_key(KEY_ENTER)
+		_check(_focus() == button and screen.arena == "flat" and not screen.get_node("Message").visible,
+				"%s: Enter in the field goes to Launch, past the arena, and launches nothing" % id)
+		field.grab_focus()
+		await _tap_key(KEY_DOWN)
+		_check(_focus() == row, "%s: down from the field reaches the row" % id)
+		for press in [_tap_key.bind(KEY_RIGHT), _tap_key.bind(KEY_LEFT), _pad.bind(JOY_BUTTON_DPAD_RIGHT),
+				_pad.bind(JOY_BUTTON_DPAD_LEFT), _tap_key.bind(KEY_ENTER), _pad.bind(JOY_BUTTON_A),
+				_click.bind(row.get_global_rect().get_center())]:
+			var before: String = screen.arena
+			await press.call()
+			_check(screen.arena == (other if before == "flat" else "flat") and _focus() == row,
+					"%s: %s changes the value (%s)" % [id, press, screen.arena])
+		_check(screen.arena == other and row.value_label != screen.tr(&"ARENA_FLAT"), "%s: the other arena is shown" % id)
+
+		# Given to launch.gd: refused with its text, no game, nothing written.
+		field.text = entry[2]
+		button.pressed.emit()
+		await process_frame
+		_check(screen.get_node("Message").text == Launch.ARENA_NOT_WIRED and menu.game == null
+				and not menu.is_entering_game(), "%s: the other arena is refused, no game" % id)
+		_check(not FileAccess.get_file_as_string(REMEMBER_PATH).contains(entry[4]), "%s: a refused launch writes nothing" % id)
+		# Without the feature the bridge refuses before Steam: safe to press.
+		if not SimDisplay.steam_build():
+			screen.get_node("Form/ShowId").pressed.emit()
+			await process_frame
+			_check(screen.get_node("Message").text != Launch.ARENA_NOT_WIRED, "%s: the identifier asks no arena" % id)
+			_check(not FileAccess.get_file_as_string(REMEMBER_PATH).contains(entry[4]),
+					"%s: pressing for the identifier writes nothing" % id)
+		screen._after_attempt({"ok": true, "message": "x", "duel": false, "steam_id": FAKE_STEAM_ID})
+		_check(not FileAccess.get_file_as_string(REMEMBER_PATH).contains(entry[4]), "%s: the own identifier writes nothing" % id)
+		screen._after_attempt({"ok": true, "message": "x", "duel": true})
+		await _close(menu)
+
+		settings.load_file()
+		form = await _open_form(id)
+		screen = form[1]
+		_check(screen.arena == other and _focus() == screen.get_node("Form/Launch"),
+				"%s: the accepted arena is read back, focus on Launch" % id)
+		_check(settings.get(entry[4].insert(0, "_")) == other, "%s: kept under its own key" % id)
+		await _close(form[0])
+	_check(settings.duel_arena() == "ledges" and settings.group_arena() == "hanging_roof", "one arena per game")
+
+	# An unknown value in the file is the flat arena.
+	var file := FileAccess.open(REMEMBER_PATH, FileAccess.WRITE)
+	file.store_string("[steam]\nduel_arena=\"moon\"\n")
+	file.close()
+	settings.load_file()
+	var unknown := await _open_form(&"duel_steam")
+	_check(unknown[1].arena == "flat", "an unknown arena shows the flat one")
+	await _close(unknown[0])
+	DirAccess.remove_absolute(REMEMBER_PATH)
+	settings.use_test_path(REMEMBER_PATH)
+	root.size = size_before
+	sections_done += 1
+
+
 # --- criterion 47: the games by their name, no development tool in the exported game ---
 
 func _online_entries() -> void:
@@ -507,7 +612,8 @@ func _online_entries() -> void:
 	var games := ["DuelSteam", "RoomSteam", "Sabre", "LastStand"]
 	for exported in [false, true]:
 		var menu := await _open_menu()
-		menu.push(&"launch", {"exported": exported})
+		Build.exported = exported
+		menu.push(&"launch")
 		await process_frame
 		var screen: Control = menu.stack().top()
 		var expected := games + (["Back"] if exported else ["Sandbox", "RoomUdp", "Back"])
@@ -531,6 +637,7 @@ func _online_entries() -> void:
 			menu.pop()
 			await process_frame
 		await _close(menu)
+	Build.exported = false
 	sections_done += 1
 
 

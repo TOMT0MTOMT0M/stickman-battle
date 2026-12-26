@@ -171,8 +171,19 @@ func _development_keys_do_nothing_under_the_menu() -> void:
 		return [menu.sim.game_id(), menu.sim.sandbox_arena(), menu.sim.view_epoch(),
 				menu.sim.is_playing_back(), menu.sim.recorded_steps(), menu.sim.player_count(),
 				DirAccess.get_files_at(replays).size()]
+	# F5 alone answers under the pause (spec 008, criterion 48): it writes the replay, and nothing
+	# else changes, the menu stays and the game stays paused.
 	var before: Array = state.call()
-	for code in [KEY_F2, KEY_F4, KEY_F5, KEY_F6, KEY_F8]:
+	await _key(KEY_F5)
+	await _frames(2)
+	var saved: Array = state.call()
+	_check(saved.slice(0, -1) == before.slice(0, -1) and saved[-1] == before[-1] + 1,
+			"F5 writes the replay under the menu: %s, then %s" % [before, saved])
+	_check(menu.stack().ids() == [&"in_game"] and menu.sim.is_paused(), "F5 neither closes nor resumes")
+	for file in DirAccess.get_files_at(replays):
+		DirAccess.remove_absolute(replays.path_join(file))
+	before = state.call()
+	for code in [KEY_F2, KEY_F4, KEY_F6, KEY_F8]:
 		await _key(code)
 		await _frames(2)
 		_check(state.call() == before, "%s does nothing under the menu: %s, then %s" % [OS.get_keycode_string(code), before, state.call()])
