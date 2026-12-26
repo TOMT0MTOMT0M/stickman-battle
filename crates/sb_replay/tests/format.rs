@@ -13,6 +13,7 @@ use sb_replay::{
     BuildError, Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, FORMAT_VERSION, GameSetup, Header, MAGIC,
     Replay, ReplayError, checkpoint_steps,
 };
+use sb_sim::SabreArenaId;
 use sb_sim::{ArenaId, Button, Direction, Horizontal, SIM_VERSION, StepInput, Vertical};
 
 // ---------------------------------------------------------------------------------------------
@@ -1078,10 +1079,27 @@ fn raw_sabre() -> Raw {
 #[test]
 fn a_sabre_file_reads_as_game_1() {
     let replay = raw_sabre().read().unwrap();
-    assert_eq!(replay.header().game, GameSetup::Sabre);
+    assert_eq!(
+        replay.header().game,
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        }
+    );
     assert_eq!(replay.header().players, 2);
-    assert_eq!(GameSetup::Sabre.game_id(), 1);
-    assert_eq!(GameSetup::Sabre.required_players(), Some(2));
+    assert_eq!(
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        }
+        .game_id(),
+        1
+    );
+    assert_eq!(
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        }
+        .required_players(),
+        Some(2)
+    );
     for arena in [ArenaId::TestArena, ArenaId::TestTrack, ArenaId::Sabre] {
         assert_eq!(GameSetup::Sandbox { arena }.required_players(), None);
     }

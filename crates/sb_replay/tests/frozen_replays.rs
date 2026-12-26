@@ -89,6 +89,7 @@ use sb_sim::{
     ArenaId, Button, CourseId, FighterAction, FighterView, Horizontal, MAX_GATES, MatchPhase,
     MiniGame, PARKOUR_SOLO_SEED, Pose, RunStatus, SIM_VERSION, Sabre, StepInput, UNITS_PER_PIXEL,
 };
+use sb_sim::{LastStandArenaId, SabreArenaId};
 
 /// Environment variable that records the frozen replays again before checking them.
 const RECORD_VAR: &str = "SB_REPLAY_RECORD";
@@ -477,7 +478,9 @@ impl Script {
 
 fn sabre_header() -> Header {
     Header {
-        game: GameSetup::Sabre,
+        game: GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        },
         players: 2,
         seed: SABRE_SEED,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -757,7 +760,9 @@ const LAST_STAND_MAX_STEPS: usize = 12_000;
 
 fn last_stand_header() -> Header {
     Header {
-        game: GameSetup::LastStand,
+        game: GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        },
         players: FROZEN_PLAYERS,
         seed: LAST_STAND_SEED,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,

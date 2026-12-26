@@ -14,6 +14,7 @@ use sb_replay::{
     verify_record_bytes, verify_replay,
 };
 use sb_sim::{Button, Horizontal, LastStand, MiniGame, SIM_VERSION, StepInput, Vertical};
+use sb_sim::{LastStandArenaId, SabreArenaId};
 
 const SEED: u64 = 0x1a57_57a4_d000_0002;
 /// Player counts of the round trips.
@@ -79,7 +80,9 @@ fn drawn_inputs(seed: u64, players: u8, steps: usize) -> Vec<Vec<StepInput>> {
 
 fn header(players: u8) -> Header {
     Header {
-        game: GameSetup::LastStand,
+        game: GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        },
         players,
         seed: SEED,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -204,10 +207,34 @@ fn a_changed_last_stand_input_diverges() {
 #[test]
 fn the_number_and_the_player_range_of_each_game() {
     assert_eq!(LAST_STAND_GAME_ID, 2);
-    assert_eq!(GameSetup::LastStand.game_id(), 2);
-    assert_eq!(GameSetup::LastStand.player_range(), (2, 8));
-    assert_eq!(GameSetup::LastStand.required_players(), None);
-    assert_eq!(GameSetup::Sabre.player_range(), (2, 2));
+    assert_eq!(
+        GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        }
+        .game_id(),
+        2
+    );
+    assert_eq!(
+        GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        }
+        .player_range(),
+        (2, 8)
+    );
+    assert_eq!(
+        GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        }
+        .required_players(),
+        None
+    );
+    assert_eq!(
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        }
+        .player_range(),
+        (2, 2)
+    );
     let arena = sb_sim::ArenaId::TestArena;
     assert_eq!(GameSetup::Sandbox { arena }.player_range(), (1, 8));
 }
@@ -243,7 +270,12 @@ fn every_count_from_2_to_8_starts_and_the_others_are_refused_when_writing() {
     }
 
     let (game, min, max, got) = (2, 2, 8, 1);
-    let (playback, record, build) = refusals(GameSetup::LastStand, 1);
+    let (playback, record, build) = refusals(
+        GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        },
+        1,
+    );
     #[rustfmt::skip]
     assert_eq!(playback, PlaybackError::GamePlayerRange { game, min, max, got });
     #[rustfmt::skip]
@@ -262,7 +294,12 @@ fn every_count_from_2_to_8_starts_and_the_others_are_refused_when_writing() {
     // Outside 1 to 8, the older error comes first.
     for players in [0, 9] {
         assert_eq!(
-            refusals(GameSetup::LastStand, players),
+            refusals(
+                GameSetup::LastStand {
+                    arena: LastStandArenaId::Flat,
+                },
+                players
+            ),
             (
                 PlaybackError::PlayerCount(players),
                 RecordError::PlayerCount(players),

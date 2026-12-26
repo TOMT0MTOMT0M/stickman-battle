@@ -575,7 +575,7 @@ fn moving_walls_are_deterministic_and_survive_a_rollback() {
     let saved = game.clone();
     // Another branch: fresh bodies close to each other, and a touch that stops the walls.
     for slot in 0..2 {
-        game.fighters[slot].body = start_body(slot, game.step());
+        game.fighters[slot].body = start_body(slot, game.step(), SabreArenaId::Flat);
         game.fighters[slot].dash_rest_left = 0;
     }
     close_in(&mut game, 0, NEAR);

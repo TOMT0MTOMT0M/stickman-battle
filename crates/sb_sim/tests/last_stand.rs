@@ -131,7 +131,7 @@ fn whole_rounds_are_deterministic_and_frozen() {
     }
 
     assert_eq!(
-        SIM_VERSION, 11,
+        SIM_VERSION, 12,
         "new simulation version: freeze the new values below"
     );
     let new_values: String = actual

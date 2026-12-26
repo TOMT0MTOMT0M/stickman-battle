@@ -106,7 +106,7 @@ pub enum ReplayError {
     UnknownGame(u8),
     /// Options length not the one of the game.
     UnexpectedOptionsLength { game: u8, length: u16 },
-    /// Arena number unknown to the sandbox.
+    /// Arena number unknown to the game of the header (sandbox, sabre duel, Last Stand).
     UnknownArena(u8),
     /// Course number unknown to the Parkour.
     UnknownCourse(u8),
