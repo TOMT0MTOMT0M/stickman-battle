@@ -2080,6 +2080,9 @@ fn report_outcome(result: Result<Option<std::path::PathBuf>, String>) -> VarDict
 
 /// `ok` et `message` pour GDScript, d'après le résultat d'une touche de fonction.
 fn outcome(result: Result<String, String>) -> VarDictionary {
+    for detail in crate::host::take_details() {
+        godot_print!("sb_godot: {detail}");
+    }
     let (ok, message) = match result {
         Ok(message) => (true, message),
         Err(message) => (false, message),

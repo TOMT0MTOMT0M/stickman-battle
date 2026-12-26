@@ -2525,14 +2525,43 @@ mod tests {
         assert_eq!(online.status(), OnlineStatus::Synchronizing);
         clock.advance(GROUP_SYNC_TIMEOUT + Duration::from_secs(1));
         online.run_frame(STEP, StepInput::default).unwrap();
-        let expected = "J2 et J3 n'ont pas répondu en 30 s. Vérifiez que chaque joueur a lancé \
-                        la partie, puis relancez-la.";
+        let expected = "J2 et J3 n'ont pas répondu en 30 s. Vérifie que chaque joueur a lancé \
+                        la partie, puis relance-la.";
         assert_eq!(online.status(), OnlineStatus::Failed(expected.to_owned()));
         assert_eq!(
             online.failure(),
             Some(format!("Partie en ligne refusée : {expected}").as_str())
         );
         assert!(online.refused(), "no step was ever played");
+    }
+
+    #[test]
+    fn a_panic_while_a_group_synchronizes_is_a_group_refusal() {
+        use sb_net::transport::mesh::MemoryMesh;
+        use sb_net::{Session, SessionSettings};
+        use sb_sim::{ArenaId, Sandbox};
+
+        let ids = [PeerId(1), PeerId(2), PeerId(3)];
+        let (_mesh, mut sockets) = MemoryMesh::new(&ids, LinkSettings::default(), 9).unwrap();
+        let session = Session::new(
+            Sandbox::new(3, 7, ArenaId::TestArena),
+            3,
+            0,
+            &[(1, ids[1]), (2, ids[2])],
+            sockets.remove(0),
+            SessionSettings::group(),
+        )
+        .unwrap();
+        let mut online = OnlineLoop::new(session);
+        let _ = online.abort("boom".to_owned());
+        assert_eq!(
+            online.failure(),
+            Some(
+                "Partie en ligne refusée : le jeu a rencontré une erreur. Ferme-le, puis \
+                 relance-le."
+            )
+        );
+        assert!(online.refused());
     }
 
     /// J1 et J2 se synchronisent, J3 n'est pas lancé, J2 ferme : la session dit `Interrupted`

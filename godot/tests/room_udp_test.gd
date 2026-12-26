@@ -309,8 +309,8 @@ func _run_two_games() -> void:
 	_check(main._error_label.visible and main._error_label.text == main._sim.failure_message(),
 			"the refusal screen shows the bridge's text as is: %s" % main._error_label.text)
 	_check(not main._hud.visible and not main._crashed, "a refusal screen, not a game nor a crash")
-	for entry in [[main._sim, "Partie en ligne refusée : J2 joue au bac à sable, vous jouez à Last Stand."],
-			[other, "Partie en ligne refusée : J1 joue à Last Stand, vous jouez au bac à sable."]]:
+	for entry in [[main._sim, "Partie en ligne refusée : J2 joue au bac à sable, tu joues à Last Stand."],
+			[other, "Partie en ligne refusée : J1 joue à Last Stand, tu joues au bac à sable."]]:
 		var sim: SimDisplay = entry[0]
 		_check(sim.online_status() == "failed" and entry[1] in sim.failure_message(),
 				"the refusal is clear: %s" % sim.failure_message())

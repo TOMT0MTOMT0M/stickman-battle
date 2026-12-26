@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use sb_net::transport::card::MatchDifference;
+use sb_net::transport::pairing::{MAX_PLAYERS as PAIRING_MAX, PairingError};
 use sb_net::{GROUP_SYNC_TIMEOUT, NetError, PeerLink, PeerView, SyncProgress};
 
 use crate::online_loop::OnlineStatus;
@@ -305,9 +306,9 @@ pub fn net_error_text_for(error: &NetError, players: usize) -> String {
         NetError::Desync { step } if group => group_desync_text(*step),
         NetError::SyncTimeout { missing } => sync_timeout_text(missing),
         NetError::Desync { step } => desync_text(*step),
-        NetError::Setup(_) | NetError::Session(_) => {
-            "la connexion n'a pas pu se faire. Relancez la partie.".to_owned()
-        }
+        NetError::Setup(_) => "la connexion n'a pas pu se faire. Relance la partie.".to_owned(),
+        // Arrive aussi en pleine partie (`session.rs`, `advance_frame`).
+        NetError::Session(_) => "la connexion a été perdue. Relance la partie.".to_owned(),
         NetError::Rollback(_) => "le rollback ne colle plus au jeu (erreur interne)".to_owned(),
         NetError::ConfirmedStepReplayed { step, .. } => {
             format!("un pas déjà confirmé a été rejoué (pas {step})")
@@ -349,8 +350,8 @@ fn other_match_text(others: &[(usize, MatchDifference)]) -> String {
         MatchDifference::Seed => 3,
     };
     let Some((_, first)) = others.iter().min_by_key(|(_, difference)| rank(difference)) else {
-        return "les PC ne jouent pas à la même partie. Choisissez le même jeu dans le menu, puis \
-                relancez la partie."
+        return "les PC ne jouent pas à la même partie. Choisis le même jeu dans le menu, puis \
+                relance la partie."
             .to_owned();
     };
     let slots: Vec<usize> = others
@@ -371,23 +372,23 @@ fn other_match_text(others: &[(usize, MatchDifference)]) -> String {
                 None => String::new(),
             };
             format!(
-                "{who} {has} pas la même version du jeu{detail}. Installez la même version sur \
-                 tous les PC, puis relancez la partie."
+                "{who} {has} pas la même version du jeu{detail}. Installe la même version sur \
+                 tous les PC, puis relance la partie."
             )
         }
         MatchDifference::Game { here, there } => format!(
-            "{who} {plays} {}, vous jouez {}. Choisissez le même jeu dans le menu sur tous les PC, \
-             puis relancez la partie.",
+            "{who} {plays} {}, tu joues {}. Choisis le même jeu dans le menu sur tous les PC, \
+             puis relance la partie.",
             playing(there),
             playing(here)
         ),
         MatchDifference::Players { here, there } => format!(
-            "{who} {waits} une partie à {there} joueurs, vous à {here} joueurs. Entrez la même \
-             liste de joueurs sur tous les PC, puis relancez la partie."
+            "{who} {waits} une partie à {there} joueurs, toi à {here} joueurs. Entre la même \
+             liste de joueurs sur tous les PC, puis relance la partie."
         ),
         MatchDifference::Seed => format!(
-            "{who} {has} pas la même liste de joueurs que vous. Entrez la même liste sur tous les \
-             PC, puis relancez la partie."
+            "{who} {has} pas la même liste de joueurs que toi. Entre la même liste sur tous les \
+             PC, puis relance la partie."
         ),
     }
 }
@@ -397,7 +398,7 @@ fn other_match_text(others: &[(usize, MatchDifference)]) -> String {
 /// noms (J1, J2) sont les siens.
 pub fn duel_other_match_text(others: &[(usize, MatchDifference)]) -> String {
     let Some(&(_, difference)) = others.first() else {
-        return "les deux PC ne jouent pas à la même partie. Choisissez le même jeu dans le menu \
+        return "les deux PC ne jouent pas à la même partie. Choisis le même jeu dans le menu \
                 sur les deux PC."
             .to_owned();
     };
@@ -405,25 +406,25 @@ pub fn duel_other_match_text(others: &[(usize, MatchDifference)]) -> String {
         MatchDifference::Version(versions) => {
             let detail = match versions {
                 Some((here, there)) => {
-                    format!("votre adversaire a les règles {there}, vous les règles {here}")
+                    format!("ton adversaire a les règles {there}, toi les {here}")
                 }
-                None => "votre adversaire n'a pas la même version du jeu que vous".to_owned(),
+                None => "ton adversaire n'a pas la même version du jeu que toi".to_owned(),
             };
-            format!("{detail}. Mettez le jeu à jour sur les deux PC, puis relancez le duel.")
+            format!("{detail}. Mets le jeu à jour sur les deux PC, puis relance le duel.")
         }
         MatchDifference::Game { here, there } => format!(
-            "votre adversaire joue {}, vous jouez {}. Choisissez le même jeu dans le menu sur les \
+            "ton adversaire joue {}, tu joues {}. Choisis le même jeu dans le menu sur les \
              deux PC.",
             playing(there),
             playing(here)
         ),
         MatchDifference::Players { here, there } => format!(
-            "votre adversaire attend une partie à {there} joueurs, vous à {here} joueurs. \
-             Choisissez « Duel Steam » dans le menu sur les deux PC."
+            "ton adversaire attend une partie à {there} joueurs, toi à {here} joueurs. \
+             Choisis « SABRE, duel à 2 » dans « JOUER EN LIGNE » sur les deux PC."
         ),
         MatchDifference::Seed => {
-            "votre adversaire n'attend pas le même duel que vous. Dans « Duel Steam », vérifiez \
-             l'identifiant de l'adversaire sur les deux PC, puis relancez le duel."
+            "ton adversaire n'attend pas le même duel que toi. Vérifie l'identifiant de \
+             l'adversaire sur les deux PC, puis relance le duel."
                 .to_owned()
         }
     }
@@ -447,7 +448,7 @@ fn sync_timeout_text(missing: &[usize]) -> String {
         [one] => format!("{} n'a pas répondu en {limit} s", slot_name(*one)),
         many => format!("{} n'ont pas répondu en {limit} s", slot_names(many)),
     };
-    format!("{who}. Vérifiez que chaque joueur a lancé la partie, puis relancez-la.")
+    format!("{who}. Vérifie que chaque joueur a lancé la partie, puis relance-la.")
 }
 
 fn desync_text(step: u32) -> String {
@@ -455,6 +456,40 @@ fn desync_text(step: u32) -> String {
         "Désynchronisation : les deux machines ne calculent plus la même partie \
          (contrôle du pas {step})."
     )
+}
+
+/// Les textes de `PairingError` (`sb_net`) au tutoiement (spec 008, réponse 60).
+pub fn pairing_text(error: &PairingError) -> String {
+    match error {
+        PairingError::TooFew { count } => format!(
+            "liste de joueurs trop courte : {count} identifiant(s), il en faut au moins 2 (le tien \
+             compris)"
+        ),
+        PairingError::TooMany { count } => format!(
+            "liste de joueurs trop longue : {count} identifiants, {PAIRING_MAX} au plus (le tien \
+             compris)"
+        ),
+        PairingError::Duplicate(id) => format!(
+            "l'identifiant {} figure deux fois dans la liste de joueurs",
+            id.0
+        ),
+        PairingError::LocalMissing(id) => format!(
+            "ton identifiant Steam ({}) n'est pas dans la liste de joueurs : entre la même liste \
+             sur tous les PC, chaque joueur compris",
+            id.0
+        ),
+        PairingError::Unreadable { line, text } => {
+            let line = line.map_or(String::new(), |line| format!("ligne {line} : "));
+            if text.is_empty() {
+                format!("{line}identifiant vide dans la liste de joueurs")
+            } else {
+                format!(
+                    "{line}« {text} » n'est pas un identifiant Steam 64 bits (un nombre de 17 \
+                     chiffres en général)"
+                )
+            }
+        }
+    }
 }
 
 /// Le début d'un refus, d'après le jeu et non le nombre de joueurs (spec 003, critère 59) : `duel`
@@ -472,7 +507,7 @@ pub fn refusal_text(duel: bool, reason: &str) -> String {
 pub fn sync_panic_text(duel: bool) -> String {
     refusal_text(
         duel,
-        "le jeu a rencontré une erreur. Fermez-le, puis relancez-le.",
+        "le jeu a rencontré une erreur. Ferme-le, puis relance-le.",
     )
 }
 
@@ -597,9 +632,12 @@ mod tests {
         error_text_for(status, 2, true, true)
     }
 
-    // Aucun texte de refus lu par un joueur ne parle d'un argument de lancement.
+    // Aucun texte de refus lu par un joueur ne cite un argument de lancement, un chemin, une
+    // commande ou un ancien nom de menu.
     #[test]
-    fn no_refusal_text_holds_a_launch_argument() {
+    fn no_refusal_text_holds_an_argument_a_path_or_a_command() {
+        use sb_net::transport::pairing::PairingError;
+
         use crate::duel::UdpArgs;
         use crate::duel_steam::SteamRequest;
         use crate::room::{RoomRequest, RoomUdpArgs, room_game};
@@ -657,10 +695,50 @@ mod tests {
         for (ids, file) in [("abc", ""), ("42,43", ""), ("1", "f"), ("", "no-such-file")] {
             texts.push(RoomRequest::read(ids, file).unwrap_err());
         }
-        #[cfg(not(feature = "steam"))]
+        texts.push(net_error_text_for(&NetError::Session("x".into()), 2));
         texts.push(crate::duel_steam::NO_STEAM_BUILD.to_owned());
+        texts.push(crate::duel_steam::STEAM_NOT_RUNNING.to_owned());
+        texts.push(crate::duel_steam::STEAM_OUTDATED.to_owned());
+        texts.push(crate::duel_steam::STEAM_INIT_FAILED.to_owned());
+        texts.push(crate::duel_steam::own_id_refusal());
+        texts.push(crate::host::internal_refusal("x"));
+        for error in [
+            PairingError::TooFew { count: 1 },
+            PairingError::TooMany { count: 9 },
+            PairingError::Duplicate(sb_net::PeerId(7)),
+            PairingError::LocalMissing(sb_net::PeerId(7)),
+            PairingError::Unreadable {
+                line: Some(2),
+                text: "abc".to_owned(),
+            },
+            PairingError::Unreadable {
+                line: None,
+                text: String::new(),
+            },
+        ] {
+            texts.push(pairing_text(&error));
+        }
         for text in texts {
-            assert!(!text.contains("--"), "{text}");
+            for forbidden in [
+                "--",
+                "cargo",
+                ".ps1",
+                ".md",
+                ".rs",
+                "scripts/",
+                "Duel Steam",
+                "Groupe Steam",
+                "Spacewar",
+            ] {
+                assert!(!text.contains(forbidden), "{forbidden}: {text}");
+            }
+            // Spec 008, réponse 60 : le jeu tutoie.
+            let lower = text.to_lowercase();
+            for word in lower.split(|c: char| !c.is_alphabetic()) {
+                let formal = ["vous", "votre", "vos", "vôtre"].contains(&word)
+                    || (word.ends_with("ez") && !["chez", "assez", "nez"].contains(&word));
+                assert!(!formal, "{word}: {text}");
+            }
         }
     }
 
@@ -881,8 +959,8 @@ mod tests {
         );
         assert_eq!(
             timeout,
-            "J3 et J6 n'ont pas répondu en 30 s. Vérifiez que chaque joueur a lancé la partie, \
-             puis relancez-la."
+            "J3 et J6 n'ont pas répondu en 30 s. Vérifie que chaque joueur a lancé la partie, \
+             puis relance-la."
         );
         let one = net_error_text_for(&NetError::SyncTimeout { missing: vec![1] }, 3);
         assert!(one.starts_with("J2 n'a pas répondu en 30 s."), "{one}");
@@ -902,13 +980,13 @@ mod tests {
         let game = MatchDifference::Game { here: 2, there: 0 };
         assert_eq!(
             text(vec![(2, game)]),
-            "J3 joue au bac à sable, vous jouez à Last Stand. Choisissez le même jeu dans le menu \
-             sur tous les PC, puis relancez la partie."
+            "J3 joue au bac à sable, tu joues à Last Stand. Choisis le même jeu dans le menu \
+             sur tous les PC, puis relance la partie."
         );
         assert_eq!(
             text(vec![(1, game), (4, MatchDifference::Version(Some((9, 8))))]),
-            "J5 n'a pas la même version du jeu (règles 8, ici 9). Installez la même version sur \
-             tous les PC, puis relancez la partie."
+            "J5 n'a pas la même version du jeu (règles 8, ici 9). Installe la même version sur \
+             tous les PC, puis relance la partie."
         );
         let two = text(vec![
             (1, MatchDifference::Version(None)),
@@ -920,12 +998,12 @@ mod tests {
         );
         let players = text(vec![(0, MatchDifference::Players { here: 8, there: 3 })]);
         assert!(
-            players.starts_with("J1 attend une partie à 3 joueurs, vous à 8 joueurs."),
+            players.starts_with("J1 attend une partie à 3 joueurs, toi à 8 joueurs."),
             "{players}"
         );
         let list = text(vec![(6, MatchDifference::Seed)]);
         assert!(
-            list.starts_with("J7 n'a pas la même liste de joueurs que vous."),
+            list.starts_with("J7 n'a pas la même liste de joueurs que toi."),
             "{list}"
         );
     }
@@ -936,28 +1014,28 @@ mod tests {
         let cases = [
             (
                 MatchDifference::Version(Some((10, 9))),
-                "votre adversaire a les règles 9, vous les règles 10. Mettez le jeu à jour sur les \
-                 deux PC, puis relancez le duel.",
+                "ton adversaire a les règles 9, toi les 10. Mets le jeu à jour sur les \
+                 deux PC, puis relance le duel.",
             ),
             (
                 MatchDifference::Version(None),
-                "votre adversaire n'a pas la même version du jeu que vous. Mettez le jeu à jour sur \
-                 les deux PC, puis relancez le duel.",
+                "ton adversaire n'a pas la même version du jeu que toi. Mets le jeu à jour sur \
+                 les deux PC, puis relance le duel.",
             ),
             (
                 MatchDifference::Game { here: 1, there: 2 },
-                "votre adversaire joue à Last Stand, vous jouez au Sabre. Choisissez le même jeu \
+                "ton adversaire joue à Last Stand, tu joues au Sabre. Choisis le même jeu \
                  dans le menu sur les deux PC.",
             ),
             (
                 MatchDifference::Players { here: 2, there: 3 },
-                "votre adversaire attend une partie à 3 joueurs, vous à 2 joueurs. Choisissez \
-                 « Duel Steam » dans le menu sur les deux PC.",
+                "ton adversaire attend une partie à 3 joueurs, toi à 2 joueurs. Choisis \
+                 « SABRE, duel à 2 » dans « JOUER EN LIGNE » sur les deux PC.",
             ),
             (
                 MatchDifference::Seed,
-                "votre adversaire n'attend pas le même duel que vous. Dans « Duel Steam », vérifiez \
-                 l'identifiant de l'adversaire sur les deux PC, puis relancez le duel.",
+                "ton adversaire n'attend pas le même duel que toi. Vérifie l'identifiant de \
+                 l'adversaire sur les deux PC, puis relance le duel.",
             ),
         ];
         for (difference, expected) in cases {

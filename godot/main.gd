@@ -432,7 +432,7 @@ func _start_steam_room(ids: String, ids_file: String, game: String) -> bool:
 
 ## L'identifiant Steam du joueur local, en haut à droite, et dans la sortie.
 func _show_steam_id(steam_id: String) -> void:
-	_steam_label.text = "Votre identifiant Steam : %s" % steam_id
+	_steam_label.text = "Ton identifiant Steam : %s" % steam_id
 	_steam_label.visible = true
 	print(_steam_label.text)
 
@@ -452,7 +452,7 @@ func _show_adopted_launch() -> void:
 ## dit au joueur quoi faire.
 func _bad_mode(refused: Callable, detail: String) -> void:
 	printerr(detail)
-	refused.call("ce mode de jeu n'existe pas. Fermez le jeu, relancez-le et choisissez "
+	refused.call("ce mode de jeu n'existe pas. Ferme le jeu, relance-le et choisis "
 			+ "« Jouer en ligne » dans le menu.")
 
 
@@ -729,7 +729,7 @@ func _stop_on_crash() -> void:
 	var message := _sim.failure_message()
 	if message.is_empty():
 		message = "no game is running (SimDisplay.start refused its parameters)"
-	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelancez le jeu." \
+	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelance le jeu." \
 			% message
 	_error_label.visible = true
 	queue_redraw()
@@ -821,7 +821,7 @@ func _save_recording() -> void:
 ## dans sb_godot), ou arrête la relecture en cours. Ici on affiche seulement son message.
 func _toggle_playback() -> void:
 	if _crashed:
-		_show_notice("Rien ne repart : la simulation est arrêtée, relancez le jeu.")
+		_show_notice("Rien ne repart : la simulation est arrêtée, relance le jeu.")
 		return
 	_last_playback = _sim.toggle_playback(replay_dir)
 	_show_notice(_last_playback["message"])
