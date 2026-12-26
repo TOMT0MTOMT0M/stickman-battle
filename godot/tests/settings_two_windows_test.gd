@@ -8,7 +8,7 @@ const Reglages := preload("res://reglages.gd")
 const Touches := preload("res://touches.gd")
 const TEST_PATH := "user://settings_two_windows_test.cfg"
 const MISSING_FOLDER := "user://two_windows_test_missing"
-const SECTIONS := 10
+const SECTIONS := 11
 
 var failures := 0
 var sections_done := 0
@@ -27,6 +27,7 @@ func _init() -> void:
 	_failed_then_successful_write()
 	_launch_argument_never_written()
 	_format_unchanged()
+	_steam_entries()
 	_close_windows()
 	DirAccess.remove_absolute(TEST_PATH)
 	_check(sections_done == SECTIONS, "every part of the test ran to its end (%d of %d)" % [sections_done, SECTIONS])
@@ -283,4 +284,19 @@ func _format_unchanged() -> void:
 	_write(_text().replace("[sound]\n", "[sound]\n\nlater=3\n"))
 	w[0].set_value(&"volume_music", 30)
 	_check("later=3" in _text(), "an unknown key is kept")
+	sections_done += 1
+
+
+## Made up identifiers only.
+func _steam_entries() -> void:
+	var w := _two_windows()
+	w[1].remember_duel_peer("11111111111111111")
+	w[0].set_value(&"volume_music", 40)
+	w[0].remember_group_ids("22222222222222222")
+	var after := _next_launch()
+	_check(after.duel_peer() == "11111111111111111" and after.group_ids() == "22222222222222222"
+			and after.get_value(&"volume_music") == 40, "each window keeps the other's Steam entry")
+	w[0].remember_duel_peer("33333333333333333")
+	w[1].remember_duel_peer("11111111111111111")
+	_check(_next_launch().duel_peer() == "11111111111111111", "the last accepted entry wins, even an unchanged one")
 	sections_done += 1

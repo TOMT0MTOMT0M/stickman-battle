@@ -293,9 +293,9 @@ func _play() -> void:
 	_sim.test_set_parry(2)
 	await _advance(3)
 	await _shot("jeu-3-parade")
-	await _advance(12)
+	await _advance(19)
 	await _shot("jeu-4-parade-ratee")
-	await _advance(30)
+	await _advance(23)
 	# Vers la droite jusqu'à quitter la plateforme, puis on revient se placer le long du flanc
 	# pendant la chute : il s'y accroche.
 	var edge: float = _sim.last_stand_platform()["platform"].end.x

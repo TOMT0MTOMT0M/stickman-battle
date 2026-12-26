@@ -455,7 +455,7 @@ pub fn touch_bar(touches_left: u8) -> [Segment; TOUCH_SEGMENTS] {
 pub struct Hud {
     /// Manches gagnées par chaque emplacement.
     pub score: [u8; 2],
-    /// « MANCHE 2 ».
+    /// « MANCHE 2 ». Vide une fois le match fini, comme le chrono : il ne reste que le score.
     pub round_text: String,
     /// Chrono « 0:45 », ou « MORT SUBITE » (plus de chrono).
     pub clock: String,
@@ -474,7 +474,10 @@ pub fn clock_text(steps_left: u16) -> String {
 
 /// Ce que dit le match : `fighters` dans l'ordre des emplacements.
 pub fn hud(m: &MatchView, fighters: &[FighterView; 2]) -> Hud {
-    let clock = if m.sudden_death {
+    let over = m.phase == MatchPhase::Over;
+    let clock = if over {
+        String::new()
+    } else if m.sudden_death {
         "MORT SUBITE".to_owned()
     } else {
         clock_text(m.round_steps_left)
@@ -500,7 +503,11 @@ pub fn hud(m: &MatchView, fighters: &[FighterView; 2]) -> Hud {
     };
     Hud {
         score: [fighters[0].rounds_won, fighters[1].rounds_won],
-        round_text: format!("MANCHE {}", m.round),
+        round_text: if over {
+            String::new()
+        } else {
+            format!("MANCHE {}", m.round)
+        },
         clock,
         banner,
         banner_slot,

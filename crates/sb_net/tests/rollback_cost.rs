@@ -46,9 +46,10 @@ const WARM_UP_STEPS: usize = 600;
 /// Steps of inputs a measure needs.
 const STEPS: usize = WARM_UP_STEPS + MAX_PREDICTION + 1 + REPETITIONS;
 
-/// Seed of the pilot of Last Stand: chosen among the first ones for a state at the end of the warm
-/// up as busy as the test requires.
-const PILOT_SEED: u64 = 47;
+/// Seed of the pilot of Last Stand: chosen among the first 2 000 for a state at the end of the warm
+/// up as busy as the test requires. 1825 since the parry window of 14 steps (`SIM_VERSION` 11): with
+/// 47, no player acted any more. 7 of the 8 players act, two knockbacks in the replayed steps.
+const PILOT_SEED: u64 = 1825;
 
 /// Repetitions of each measure; the median is kept.
 const REPETITIONS: usize = 1000;

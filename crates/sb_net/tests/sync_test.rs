@@ -32,6 +32,10 @@ use sb_sim::{
 
 const GAME_SEED: u64 = 0x5eed_0003;
 
+/// Seed of the drawn fights of Last Stand. Not `DRAWN_SEED` since the parry window of 14 steps
+/// (`SIM_VERSION` 11): its fight of 8 players had no downward strike any more.
+const FIGHT_SEED: u64 = 2562;
+
 const CHECK_DISTANCES: [usize; 2] = [2, 7];
 
 const INPUT_DELAYS: [usize; 2] = [0, 2];
@@ -91,7 +95,7 @@ fn sync_test_passes(arena: ArenaId, players: usize) {
 fn sync_test_passes_at_the_last_stand() {
     for players in [2, 3, 5, MAX_PLAYERS] {
         let inputs = drawn_fight(
-            DRAWN_SEED,
+            FIGHT_SEED,
             LastStand::new(players, GAME_SEED),
             players,
             DRAWN_STEPS,
@@ -105,7 +109,7 @@ fn sync_test_passes_at_the_last_stand() {
 #[test]
 fn the_drawn_fight_reaches_the_whole_last_stand() {
     let inputs = drawn_fight(
-        DRAWN_SEED,
+        FIGHT_SEED,
         LastStand::new(MAX_PLAYERS, GAME_SEED),
         MAX_PLAYERS,
         DRAWN_STEPS,
