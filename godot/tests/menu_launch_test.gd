@@ -257,8 +257,12 @@ func _fill(screen: Control, values: Dictionary) -> void:
 func _expect_refusal(menu: Node, screen: Control, expected: String, what: String) -> void:
 	var button: Button = screen.get_node("Form/Launch")
 	var depth: int = menu.stack().depth()
+	var nodes := root.get_child_count()
 	button.pressed.emit()
-	await process_frame
+	# A few frames: nothing opens later either, and the message stays.
+	for i in 5:
+		await process_frame
+	_check(root.get_child_count() == nodes, "%s: no scene is opened" % what)
 	var message: Label = screen.get_node("Message")
 	_check(menu.game == null and menu.stack().top() == screen and menu.stack().depth() == depth,
 			"%s: nothing started, the screen stays" % what)
@@ -295,10 +299,10 @@ func _refusals_are_shown_as_is() -> void:
 		_fill(screen, values)
 		await _expect_refusal(menu, screen, expected["message"], "udp group, " + case[0])
 		# The command line says the same, with its own prefix.
-		main._notice_label.visible = false
+		main._error_label.visible = false
 		main._start_room_from_arguments(PackedStringArray(["--room=udp", "--slot=" + values["Slot"],
 				"--local=" + values["Local"], "--peers=" + values["Peers"]]))
-		_check(main._notice_label.text == "Partie en ligne refusée, jeu local : " + expected["message"],
+		_check(main._error_label.visible and main._error_label.text == "Partie en ligne refusée : " + expected["message"],
 				"udp group, %s: the arguments show the same text" % case[0])
 	await _close(menu)
 

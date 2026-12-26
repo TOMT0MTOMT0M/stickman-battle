@@ -1031,8 +1031,8 @@ impl MiniGame for LastStand {
         self.players[slot].eliminated_at == 0 && self.over_at == 0
     }
 
-    /// The bot that takes over the player of `slot` (spec 013, choice 4): it survives; it does not
-    /// strike yet (task 13). Panics if `slot` is not below the player count.
+    /// The bot that takes over the player of `slot` (spec 013, choice 4): it survives, then
+    /// strikes, never charged, and never parries. Panics if `slot` is not below the player count.
     fn bot_input(&self, slot: usize) -> StepInput {
         bot::input(self, slot)
     }

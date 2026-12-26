@@ -79,7 +79,7 @@ func _wants_menu(args: PackedStringArray) -> bool   # "--menu" présent, ET aucu
 - **Ce qui change dans `main.gd`** (tout le reste est intact : champs, noms, textes, ordre) :
   1. `adopt_display(display: SimDisplay, launch: Dictionary)` : pose `_sim = display`, `_adopted = true`, garde `launch`.
   2. `_ready`, en mode adopté : saute `_start_game(0)`, `--track`, `_start_duel_from_arguments` et `_start_room_from_arguments` (la partie est déjà lancée ; `_start_game(0)` ferait refuser `host.start` sur une partie en ligne) ; fait `_after_new_game()`, montre `launch["message"]` en avis et dans la sortie, remplit `_steam_label` si `launch.get("steam_id", "")` n'est pas vide ; garde `--box`, `_choose_anim_kit_from_arguments`, `_configure_report_from_arguments`, `--provoke-panic`.
-  3. Les cinq appels directs au pont deviennent des appels à `Launch` (ci-dessous). Les textes de refus, `print`, `printerr`, `push_error` ne changent pas d'un caractère : critère 23, et les tests existants lisent `_notice_label.text`.
+  3. Les cinq appels directs au pont deviennent des appels à `Launch` (ci-dessous). Les textes de refus, `print`, `printerr`, `push_error` ne changent pas d'un caractère : critère 23, et les tests existants lisent `_notice_label.text`. (Complément du 25 décembre 2026 : une partie en ligne refusée par argument n'ouvre plus d'arène et son message change, spec 003, critère 59.)
   4. `_wants_menu`, `keys_enabled` (point 2).
 - **`godot/launch.gd`** (fonctions statiques, chacune appelle **une** méthode du pont, rend son dictionnaire sans le toucher ; les textes sont ceux de la ligne de commande, bruts, aucun contrôle en GDScript) :
 
