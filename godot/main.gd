@@ -131,6 +131,8 @@ var _notice_until_ms := 0
 var _kit_label := Label.new()
 var _kit_until_ms := 0
 const NOTICE_MS := 8000
+const NOTICE_Y := 940
+const NOTICE_OVER_SCREEN_Y := 860
 ## Le nom du kit d'animation (F7) ne reste qu'un instant.
 const KIT_NOTICE_MS := 2000
 ## Dossier des replays (critère 22), et résultat du dernier F5 (dictionnaire de
@@ -249,7 +251,7 @@ func _ready() -> void:
 	_stats_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_stats_label)
 	_notice_label.visible = false
-	_notice_label.position = Vector2(32, 940)
+	_notice_label.position = Vector2(32, NOTICE_Y)
 	_notice_label.custom_minimum_size = Vector2(1856, 0)
 	_notice_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_notice_label.add_theme_font_size_override("font_size", 28)
@@ -743,7 +745,10 @@ func _input(event: InputEvent) -> void:
 	# Jeu exporté : les touches de développement ne font rien (`--dev-keys` les rend).
 	if Build.blocks(event):
 		return
-	if (not keys_enabled or _refused) and event is InputEventKey and event.physical_keycode != KEY_F11:
+	# F11 passe toujours ; F5 aussi sous un écran de menu : c'est après un problème, écran de fin
+	# ouvert, qu'un joueur écrit son replay.
+	if event is InputEventKey and event.physical_keycode != KEY_F11 \
+			and (_refused or (not keys_enabled and event.physical_keycode != KEY_F5)):
 		return
 	# F1 lu directement comme touche : pas d'action d'InputMap (section [input] de la tâche 10).
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -807,12 +812,13 @@ func _update_stats() -> void:
 ## logique est dans sb_godot) ; ici on ne fait qu'afficher son message.
 func _save_recording() -> void:
 	_last_save = _sim.save_recording(replay_dir)
-	var message: String = _last_save["message"]
+	var appdata := OS.get_environment("APPDATA")
+	var message := without_user(_last_save["message"], _last_save["path"], appdata, "\nFichier : ")
 	# Groupe en ligne : le relevé des compteurs s'écrit au même moment, à côté du replay (rien
 	# hors groupe). Une erreur d'écriture s'affiche et la partie continue.
 	var report := _sim.write_report(_last_save["path"])
 	if not report["message"].is_empty():
-		message += "\n" + report["message"]
+		message += "\n" + without_user(report["message"], report["path"], appdata, "\\")
 	_show_notice(message)
 	print(message)
 
@@ -844,7 +850,22 @@ func hide_dev_measure() -> void:
 	_speed_label.visible = false
 
 
+## `message` sans le nom d'utilisateur Windows : si `path` est sous `appdata`, il y devient son
+## dossier écrit avec %APPDATA% (collable dans l'Explorateur), puis `before_name` et son nom.
+## Sinon le message reste tel quel, chemin complet compris.
+static func without_user(message: String, path: String, appdata: String,
+		before_name: String) -> String:
+	var file := path.replace("\\", "/")
+	var base := appdata.replace("\\", "/").trim_suffix("/")
+	if base.is_empty() or not file.to_lower().begins_with(base.to_lower() + "/"):
+		return message
+	var folder := ("%APPDATA%" + file.get_base_dir().substr(base.length())).replace("/", "\\")
+	return message.replace(path, folder + before_name + file.get_file())
+
+
 func _show_notice(text: String) -> void:
+	# Sous un écran de menu, plus haut : la carte de l'écran de résultat couvre le bas.
+	_notice_label.position.y = NOTICE_Y if keys_enabled else NOTICE_OVER_SCREEN_Y
 	_notice_label.text = text
 	_notice_label.visible = true
 	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS

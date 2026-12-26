@@ -417,7 +417,7 @@ relance.
    est Steam ou le réseau, pas le jeu ; s'il passe, c'est le jeu (noter tout ce qui précède).
 
 Pour les deux cas suivants, les fichiers `.sbr` sont dans `%APPDATA%\Godot\app_userdata\Stickman Battle\replays` (à coller dans l'Explorateur).
-Limite actuelle : si le jeu a été lancé par ses menus, F5 ne répond plus une fois l'écran de fin affiché.
+F5 répond aussi une fois l'écran de fin affiché.
 
 **Écran d'erreur `Désynchronisation : les deux machines ne calculent plus la même partie (contrôle du
 pas N).`** : c'est grave et important. Noter N. Sur les deux PC, appuyer sur F5 (le replay des pas
