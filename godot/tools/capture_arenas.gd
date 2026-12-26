@@ -1,56 +1,148 @@
 extends SceneTree
-## Dev tool (spec 016, task 3a): pictures of the two new arenas, at the start and while they
-## change. The game is the real scene, opened like `--arena=<name>`; idle players, the steps are
-## played faster than real time. Only through the capture door (scripts/dev/CAPTURES.md):
-##   bash scripts/dev/capture-fenetre.sh -- --script res://tools/capture_arenas.gd -- --out=<folder>
+## Dev tool (spec 016): pictures of the two new arenas with their decor, at the start and while
+## they change, plus the two flat arenas. The game is the real scene, opened like `--arena=<name>`;
+## idle players, the steps are played faster than real time. Only through the capture door
+## (scripts/dev/CAPTURES.md):
+##   bash scripts/dev/capture-fenetre.sh --taille 1920x1080 --duree 300 -- \
+##       --script res://tools/capture_arenas.gd -- --out=<folder> [--only=<file,file>] [--suffix=<text>]
+## With `--cost=<seconds>`: no picture, the mean time per frame of each arena of `--only`, at its
+## step. Compare two runs on the same machine, one after the other.
 
 const STEP := 1.0 / 60.0
 ## [file, arena, step of the picture]. Sabre: the walls start at step 1800 and take 600 steps.
-## Last Stand: a shrink every 600 steps, announced 60 steps before.
+## Last Stand: a shrink every 600 steps, announced 60 steps before; no roof after step 3000.
 const SHOTS := [
 	["corniches-depart", "ledges", 30],
 	["corniches-murs-debut", "ledges", 1950],
 	["corniches-murs-avances", "ledges", 2160],
+	["corniches-murs-fermes", "ledges", 2460],
 	["toit-8-depart", "hanging_roof", 30],
 	["toit-8-annonce-avant-10s", "hanging_roof", 570],
 	["toit-8-annonce-avant-50s", "hanging_roof", 2970],
+	["toit-8-sans-toit", "hanging_roof", 3060],
+	["plate-sabre", "flat_sabre", 30],
+	["plate-last-stand-8", "flat_last_stand", 570],
+	["relecture-corniches", "replay", 60],
 ]
+
+var _out := ""
 
 
 func _init() -> void:
 	_run()
 
 
-func _run() -> void:
-	var out := ""
+func _argument(name: String) -> String:
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--out="):
-			out = arg.substr("--out=".length())
-	if out.is_empty() or DirAccess.make_dir_recursive_absolute(out) != OK:
+		if arg.begins_with("--%s=" % name):
+			return arg.substr(name.length() + 3)
+	return ""
+
+
+func _run() -> void:
+	_out = _argument("out")
+	var cost := float(_argument("cost"))
+	if cost <= 0.0 and (_out.is_empty() or DirAccess.make_dir_recursive_absolute(_out) != OK):
 		printerr("capture_arenas: --out=<folder> is missing or cannot be created")
 		quit(1)
 		return
+	var only := _argument("only").split(",", false)
 	var failed := false
 	for shot in SHOTS:
+		if not only.is_empty() and shot[0] not in only:
+			continue
 		var main: Node = load("res://main.tscn").instantiate()
 		root.add_child(main)
 		await process_frame
 		main.set_process(false)
 		main.silence()
-		main._start_arena_from_arguments(PackedStringArray(["--arena=" + shot[1]]))
-		var sim: SimDisplay = main._sim
-		var guard := 0
-		while sim.step_count() < shot[2] and guard < 2000:
-			main._process(STEP * mini(5, shot[2] - sim.step_count()))
-			await process_frame
-			guard += 1
-		await RenderingServer.frame_post_draw
-		var path: String = "%s/%s.png" % [out, shot[0]]
-		if root.get_texture().get_image().save_png(path) == OK:
-			print("capture_arenas: %s at step %d" % [path, sim.step_count()])
-		else:
-			printerr("capture_arenas: cannot write ", path)
+		if not await _open(main, shot[1]):
+			printerr("capture_arenas: cannot open ", shot[1])
 			failed = true
+		await _until(main, shot[2])
+		if cost > 0.0:
+			await _measure(main, shot[0], cost)
+		else:
+			failed = not await _save(main, shot[0] + _argument("suffix")) or failed
 		main.queue_free()
 		await process_frame
 	quit(1 if failed else 0)
+
+
+func _open(main: Node, arena: String) -> bool:
+	match arena:
+		"flat_sabre":
+			main._sim.toggle_sabre()
+			main._after_new_game()
+			return main._sim.game_id() == 1 and main._sim.arena_number() == 0
+		"flat_last_stand":
+			main._sim.toggle_last_stand(8)
+			main._after_new_game()
+			return main._sim.game_id() == 2 and main._sim.arena_number() == 0
+		"replay":
+			# A game on the Ledges is saved, then watched (F6) from the Hanging Roof.
+			main.replay_dir = _out.path_join("replay-tmp")
+			main._start_arena_from_arguments(PackedStringArray(["--arena=ledges"]))
+			await _until(main, 90)
+			main._save_recording()
+			main._start_arena_from_arguments(PackedStringArray(["--arena=hanging_roof"]))
+			await _until(main, 30)
+			main._toggle_playback()
+			for file in DirAccess.get_files_at(main.replay_dir):
+				DirAccess.remove_absolute(main.replay_dir.path_join(file))
+			DirAccess.remove_absolute(main.replay_dir)
+			return main._sim.is_playing_back() and main._sim.game_id() == 1
+	return main._start_arena_from_arguments(PackedStringArray(["--arena=" + arena]))
+
+
+func _until(main: Node, step: int) -> void:
+	var sim: SimDisplay = main._sim
+	var guard := 0
+	while sim.step_count() < step and guard < 2000:
+		main._process(STEP * mini(5, step - sim.step_count()))
+		await process_frame
+		guard += 1
+
+
+func _save(main: Node, name: String) -> bool:
+	await RenderingServer.frame_post_draw
+	var path := "%s/%s.png" % [_out, name]
+	if root.get_texture().get_image().save_png(path) != OK:
+		printerr("capture_arenas: cannot write ", path)
+		return false
+	print("capture_arenas: %s at step %d, decor %s" % [path, main._sim.step_count(), main.get("_decor")])
+	return true
+
+
+## The picture stays at the same step (a zero delta), so that both runs draw the same thing: the
+## script time of `_draw`, then the whole frame, without VSync.
+func _measure(main: Node, name: String, seconds: float) -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var viewport := root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(viewport, true)
+	for i in 60:
+		main._process(0.0)
+		await process_frame
+	var frames := PackedFloat64Array()
+	var cpu := 0.0
+	var gpu := 0.0
+	var end := Time.get_ticks_usec() + int(seconds * 1e6)
+	var last := Time.get_ticks_usec()
+	while last < end:
+		main._process(0.0)
+		await process_frame
+		var now := Time.get_ticks_usec()
+		frames.append((now - last) / 1000.0)
+		last = now
+		cpu += RenderingServer.viewport_get_measured_render_time_cpu(viewport)
+		gpu += RenderingServer.viewport_get_measured_render_time_gpu(viewport)
+	var total := 0.0
+	for time in frames:
+		total += time
+	var count := frames.size()
+	frames.sort()
+	print("COST %s: %d players, %d frames, mean %.3f ms, median %.3f, p99 %.3f; render cpu %.3f, gpu %.3f; draw calls %d" % [
+			name, main._sim.player_count(), count, total / count, frames[count / 2],
+			frames[int(count * 0.99)], cpu / count, gpu / count,
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
