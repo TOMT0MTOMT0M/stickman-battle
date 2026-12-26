@@ -123,7 +123,7 @@ pub struct SteamStarted {
 }
 
 /// Refus d'un adversaire qui est le joueur local (critère 59).
-fn own_id_refusal() -> String {
+pub(crate) fn own_id_refusal() -> String {
     "C'est ton propre identifiant Steam : il faut celui de l'autre joueur.".to_owned()
 }
 

@@ -183,7 +183,7 @@ ping. Si ce test ne passe pas, le jeu ne passera pas non plus : voir « Si ça n
 
 Attendu : le jeu s'ouvre sur l'arène de test ; en haut à droite, `Ton identifiant Steam :
 7656119...` ; en bas, `Ton identifiant Steam : ... Donne-le à l'autre joueur, tape le sien
-sur l'écran « SABRE », puis lance.` L'identifiant s'écrit aussi dans PowerShell : copiez-le de là. Fermez le jeu (croix de la fenêtre).
+sur l'écran « SABRE », puis lance.` L'identifiant n'est plus écrit dans PowerShell : recopiez-le depuis l'écran. Fermez le jeu (croix de la fenêtre).
 
 ## 7. Lancer le duel
 
@@ -278,7 +278,7 @@ sans cocher cette liste ligne par ligne : tout est à vérifier avec la version 
 |---|---|---|
 | [ ] | 5a sur chaque PC | `test result: ok`, un identifiant de 17 chiffres |
 | [ ] | 5c, duel sans affichage | `ok` des deux côtés, emplacements 0 et 1, même `seed`, **même `checksum of step 600`** ; noter le ping |
-| [ ] | Identifiant affiché (critère 55) | En haut à droite et dans PowerShell, avec `--duel=steam` seul et pendant le duel |
+| [ ] | Identifiant affiché (critère 55) | En haut à droite, avec `--duel=steam` seul et pendant le duel |
 | [ ] | Synchronisation (critère 55) | `Synchronisation avec l'adversaire…`, puis le combat ; noter le temps qu'elle prend |
 | [ ] | Emplacements | Cyan à gauche chez les deux (emplacement 0 = le plus petit identifiant), chacun dirige le sien |
 | [ ] | Ping (critère 48) | `Ping : —` pendant la synchronisation, puis `Ping : N ms` qui change en jeu ; noter la valeur ; avertissement seulement au-dessus de 150 ms |
@@ -380,7 +380,7 @@ compilé. Refaire les étapes 3 et 4 dans l'ordre, puis l'import de l'étape 4.
 **`Duel refusé : cette version du jeu ne contient pas Steam`** : un `cargo build` sans
 `--features steam` est passé après l'étape 3. Refaire les étapes 3 et 4.
 
-**`Steam n'est pas lancé, ou ce jeu ne le joint pas`** : lancer Steam, se connecter, attendre que
+**`Steam n'est pas lancé, ou le jeu ne le joint pas`** : lancer Steam, se connecter, attendre que
 la fenêtre de Steam soit prête, puis relancer le jeu. Steam ne doit pas être en « mode hors ligne ».
 
 **`Steam n'a pas répondu au jeu`** : vérifier que Steam est connecté. Si

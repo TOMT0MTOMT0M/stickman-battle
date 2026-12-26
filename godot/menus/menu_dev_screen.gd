@@ -32,12 +32,17 @@ func _ready() -> void:
 	_style_tree(self, bold)
 
 
+## Enter in a text field: the focus goes to the next control.
+func _submitted(field: LineEdit) -> void:
+	_move(field, SIDE_BOTTOM)
+
+
 func _style_tree(node: Node, bold: Font) -> void:
 	if node is Button:
 		_style_button(node, bold)
 	elif node is LineEdit:
 		node.gui_input.connect(_field_input.bind(node))
-		node.text_submitted.connect(func(_text): _move(node, SIDE_BOTTOM))
+		node.text_submitted.connect(func(_text): _submitted(node))
 	elif node is Label and String(node.name).ends_with("Caption"):
 		node.add_theme_color_override("font_color", MenuTheme.TEXT_DIM)
 		node.add_theme_font_size_override("font_size", SIZE_CAPTION)

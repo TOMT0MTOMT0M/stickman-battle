@@ -53,6 +53,11 @@ func initial_focus() -> Control:
 	return _entry_field() if _entry_field().text.is_empty() else _launch_button
 
 
+## Enter in the field goes to Launch, past the arena: paste, Enter, Enter launches as it is.
+func _submitted(_field: LineEdit) -> void:
+	_launch_button.grab_focus()
+
+
 ## A filled field opens on Launch: Enter then launches, it does not go to the next control.
 func help_actions() -> Array:
 	var actions := super()
