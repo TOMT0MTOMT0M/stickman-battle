@@ -2,8 +2,9 @@ extends SceneTree
 ## Décor des arènes de la spec 016 (arena_decor.gd), sans affichage : un enregistreur reçoit les
 ## appels de dessin à la place d'un CanvasItem. Vérifie que les joints et la corde restent dans
 ## les solides, que les rochers restent hors du cadre et loin du score, que rien n'est dessiné
-## pour une arène plate, et qu'un toit étroit ou absent ne casse rien. Les rectangles ci-dessous
-## sont des exemples d'essai, pas la géométrie du jeu. L'image se juge sur des captures.
+## pour une arène plate, et qu'un toit étroit ou absent ne casse rien. Puis, dans la vraie scène :
+## le décor suit la partie affichée, relecture (F6) comprise. Les rectangles ci-dessous sont des
+## exemples d'essai, pas la géométrie du jeu. L'image se juge sur des captures.
 ## Run: godot --headless --path godot --script res://tests/arena_decor_test.gd
 
 const ArenaDecor := preload("res://arena_decor.gd")
@@ -70,6 +71,7 @@ func _init() -> void:
 	_check_background()
 	_check_roof()
 	_check_backdrop()
+	await _check_scene()
 	if failures == 0:
 		print("arena decor ok")
 	quit(1 if failures > 0 else 0)
@@ -185,6 +187,61 @@ func _check_backdrop() -> void:
 	_check(backdrop.show_arena(ArenaDecor.Decor.LEDGES, FRAME, ZOOM), "redraw on a new arena")
 	_check(not backdrop.show_arena(ArenaDecor.Decor.LEDGES, FRAME, ZOOM), "no redraw if unchanged")
 	backdrop.free()
+
+
+## La vraie scène : chaque partie a son décor, l'arène plate et le bac à sable n'en ont pas, et une
+## relecture montre le décor de la partie rejouée, puis rend celui d'avant.
+func _check_scene() -> void:
+	var main: Node = load("res://main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main.set_process(false)
+	main.silence()
+	main.replay_dir = ProjectSettings.globalize_path("user://test-arena-decor")
+	_clean(main.replay_dir)
+	_check_decor(main, ArenaDecor.Decor.NONE, "the sandbox")
+	main._start_arena_from_arguments(PackedStringArray(["--arena=ledges"]))
+	_check_decor(main, ArenaDecor.Decor.LEDGES, "the Ledges")
+	for i in 20:
+		main._process(1.0 / 60.0)
+		await process_frame
+	main._save_recording()
+	_check(main._last_save["ok"], "the game on the Ledges is saved: %s" % main._last_save)
+	main._start_arena_from_arguments(PackedStringArray(["--arena=hanging_roof"]))
+	_check_decor(main, ArenaDecor.Decor.HANGING_ROOF, "the Hanging Roof")
+	main._toggle_playback()
+	main._process(1.0 / 60.0)
+	await process_frame
+	_check(main._sim.is_playing_back(), "the replay runs: %s" % main._last_playback)
+	_check_decor(main, ArenaDecor.Decor.LEDGES, "the replay of the Ledges")
+	main._toggle_playback()
+	main._process(1.0 / 60.0)
+	await process_frame
+	_check(not main._sim.is_playing_back(), "the replay is stopped")
+	_check_decor(main, ArenaDecor.Decor.HANGING_ROOF, "back to the Hanging Roof")
+	main._sim.toggle_last_stand(8)
+	main._sim.toggle_last_stand(8)
+	main._after_new_game()
+	_check(main._sim.game_id() == 2, "a flat Last Stand")
+	_check_decor(main, ArenaDecor.Decor.NONE, "the flat Last Stand")
+	_check(main._bands.color == main.BACKGROUND, "the flat arena keeps the interface bands")
+	_clean(main.replay_dir)
+	main.queue_free()
+	await process_frame
+
+
+func _check_decor(main: Node, decor: ArenaDecor.Decor, what: String) -> void:
+	_check(main._decor == decor and main._backdrop._decor == decor
+			and main._backdrop._frame == main._frame,
+			"%s: decor %s, backdrop %s" % [what, main._decor, main._backdrop._decor])
+
+
+func _clean(dir: String) -> void:
+	if not DirAccess.dir_exists_absolute(dir):
+		return
+	for file in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(file))
+	DirAccess.remove_absolute(dir)
 
 
 func _check(ok: bool, what: String) -> void:
