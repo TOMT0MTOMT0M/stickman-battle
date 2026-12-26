@@ -112,6 +112,8 @@ run --script res://tests/sounds_test.gd || exit 1
 # `--duel=steam` refusé sans jamais initialiser Steam (critère 55) : sans la feature, le message
 # dit comment compiler ; avec elle, seuls des identifiants invalides sont essayés.
 run --script res://tests/duel_steam_test.gd || exit 1
+# Nom d'une arène vers le numéro que le pont attend en ligne (spec 016, critère 18).
+run --script res://tests/arena_number_test.gd || exit 1
 # Refus au lancement par la ligne de commande (critère 59) : le message seul, ni arène ni panique.
 run --script res://tests/refusal_screen_test.gd -- --duel=carrier-pigeon --provoke-panic || exit 1
 # Duel en UDP entre deux hôtes d'un même processus (critères 45 et 46). Le test se borne lui-même
