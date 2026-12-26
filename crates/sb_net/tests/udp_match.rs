@@ -2,10 +2,17 @@
 //! `transport::card`) : deux machines qui ne jouent pas à la même partie s'arrêtent toutes les
 //! deux pendant la poignée de main, sans un pas joué, et disent en quoi elles diffèrent.
 //! L'horloge des échéances est manuelle : aucune n'arrive, le refus vient bien de la carte.
+//!
+//! Aucun test ne rend son port au système : un autre test ou programme pourrait le prendre avant
+//! la réouverture. Un socket reste ouvert dans le test, passe d'une session à la suivante, et sa
+//! file est vidée entre les deux, là où un port fermé aurait perdu les paquets.
 
+use std::cell::RefCell;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use ggrs::{Message, NonBlockingSocket};
 use sb_net::transport::card::{MatchCard, MatchDifference};
 use sb_net::transport::udp::UdpPeerSocket;
 use sb_net::{NetError, PeerId, Session, SessionClock, SessionSettings, SessionStatus};
@@ -28,23 +35,39 @@ fn socket() -> (UdpPeerSocket, SocketAddr) {
     (socket, address)
 }
 
-/// Side `slot` of a pair, reaching the other at `other`, with its card if it has one.
-fn side(
-    slot: usize,
-    mut socket: UdpPeerSocket,
-    other: SocketAddr,
-    card: Option<MatchCard>,
-) -> Session<LastStand> {
-    let peer = PeerId(u64::from(slot == 0));
-    socket.add_peer(peer, other).unwrap();
-    let check = card.map(|card| socket.require_card(card));
+/// A socket the test keeps, and so its port, while sessions use it one after the other.
+#[derive(Clone)]
+struct Held(Rc<RefCell<UdpPeerSocket>>);
+
+impl NonBlockingSocket<PeerId> for Held {
+    fn send_to(&mut self, msg: &Message, addr: &PeerId) {
+        self.0.borrow_mut().send_to(msg, addr);
+    }
+
+    fn receive_all_messages(&mut self) -> Vec<(PeerId, Message)> {
+        self.0.borrow_mut().receive_all_messages()
+    }
+}
+
+/// The socket of side `slot` of a pair, which reaches the other at `other`.
+fn connect(slot: usize, mut socket: UdpPeerSocket, other: SocketAddr) -> Held {
+    socket
+        .add_peer(PeerId(u64::from(slot == 0)), other)
+        .unwrap();
+    Held(Rc::new(RefCell::new(socket)))
+}
+
+/// A new session of side `slot` on its socket, with its card if it has one. The card starts the
+/// socket over: it forgets the sessions of the match before.
+fn side(slot: usize, socket: &Held, card: Option<MatchCard>) -> Session<LastStand> {
+    let check = card.map(|card| socket.0.borrow_mut().require_card(card));
     let remote = usize::from(slot == 0);
     let mut session = Session::new(
         LastStand::new(2, 77),
         2,
         slot,
-        &[(remote, peer)],
-        socket,
+        &[(remote, PeerId(u64::from(slot == 0)))],
+        socket.clone(),
         SessionSettings::group(),
     )
     .unwrap();
@@ -55,9 +78,28 @@ fn side(
     session
 }
 
-fn pair(cards: [Option<MatchCard>; 2]) -> [Session<LastStand>; 2] {
+/// Throws away what waits on a socket that no session reads, as a closed port would have.
+/// Nobody must be sending to it any more.
+fn drain(socket: &mut UdpPeerSocket) {
+    // Le temps que les derniers paquets envoyés soient dans la file.
+    std::thread::sleep(Duration::from_millis(20));
+    loop {
+        let before = socket.stats();
+        socket.receive_all_messages();
+        if socket.stats() == before {
+            break;
+        }
+    }
+}
+
+fn sockets() -> [Held; 2] {
     let ((a, at_a), (b, at_b)) = (socket(), socket());
-    [side(0, a, at_b, cards[0]), side(1, b, at_a, cards[1])]
+    [connect(0, a, at_b), connect(1, b, at_a)]
+}
+
+fn pair(cards: [Option<MatchCard>; 2]) -> [Session<LastStand>; 2] {
+    let [a, b] = sockets();
+    [side(0, &a, cards[0]), side(1, &b, cards[1])]
 }
 
 /// Plays both sides until `done`, or panics at the deadline.
@@ -155,14 +197,21 @@ fn a_machine_without_a_card_never_starts_with_a_group() {
 // arrive. Celle-ci l'apprend quand même, par la carte que la première lui renvoie en refusant.
 #[test]
 fn a_late_machine_learns_the_refusal() {
-    let ((a, at_a), (b, at_b)) = (socket(), socket());
-    drop(b);
-    let mut first = side(0, a, at_b, Some(CARD));
+    let ((a, at_a), (mut b, at_b)) = (socket(), socket());
+    let mut first = side(0, &connect(0, a, at_b), Some(CARD));
     for _ in 0..10 {
         first.poll();
     }
-    let late = UdpPeerSocket::bind(at_b).expect("the port just freed");
-    let mut late = side(1, late, at_a, Some(MatchCard { game: 0, ..CARD }));
+    // Les demandes parties avant l'arrivée de la seconde sont perdues : sans pair dans sa table,
+    // son socket les jette et les compte.
+    let start = Instant::now();
+    while b.stats().unknown_source == 0 {
+        b.receive_all_messages();
+        assert!(start.elapsed() < DEADLINE, "nothing sent: {:?}", b.stats());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    drain(&mut b);
+    let mut late = side(1, &connect(1, b, at_a), Some(MatchCard { game: 0, ..CARD }));
     let start = Instant::now();
     while late.failure().is_none() || first.failure().is_none() {
         late.poll();
@@ -179,16 +228,17 @@ fn a_late_machine_learns_the_refusal() {
 // paniquerait sur leur numéro d'image), qui attend, puis joue quand l'autre relance aussi.
 #[test]
 fn a_machine_left_in_the_previous_match_does_not_break_the_next_one() {
-    let ((a, at_a), (b, at_b)) = (socket(), socket());
-    let mut previous = [side(0, a, at_b, Some(CARD)), side(1, b, at_a, Some(CARD))];
+    let [a, b] = sockets();
+    let mut previous = [side(0, &a, Some(CARD)), side(1, &b, Some(CARD))];
     // Au-delà des 128 images que GGRS garde par joueur.
     play(&mut previous, |sessions| {
         sessions.iter().all(|s| s.counters().new_steps >= 300)
     });
     let [first, mut left] = previous;
     drop(first);
-    let again = UdpPeerSocket::bind(at_a).expect("the port just freed");
-    let mut first = side(0, again, at_b, Some(CARD));
+    // Ce qui attendait la session quittée ne doit pas atteindre la suivante par la file.
+    drain(&mut a.0.borrow_mut());
+    let mut first = side(0, &a, Some(CARD));
     // GGRS renvoie les entrées sans réponse toutes les 200 ms.
     let start = Instant::now();
     while start.elapsed() < Duration::from_millis(700) {
@@ -198,8 +248,8 @@ fn a_machine_left_in_the_previous_match_does_not_break_the_next_one() {
         std::thread::sleep(Duration::from_millis(1));
     }
     drop(left);
-    let again = UdpPeerSocket::bind(at_b).expect("the port just freed");
-    let mut sessions = [first, side(1, again, at_a, Some(CARD))];
+    drain(&mut b.0.borrow_mut());
+    let mut sessions = [first, side(1, &b, Some(CARD))];
     play(&mut sessions, |sessions| {
         sessions.iter().all(|s| s.counters().new_steps >= 60)
     });
