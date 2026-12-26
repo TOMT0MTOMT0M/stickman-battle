@@ -20,12 +20,13 @@ func _init() -> void:
 	root.get_node("Reglages").use_test_path(TEST_PATH)
 	await _exported_direct_game()
 	await _exported_menu_contexts()
+	_shown_path()
 	await _development(false, PackedStringArray())
 	await _development(true, PackedStringArray([Build.DEV_KEYS_ARGUMENT]))
 	Build.exported = false
 	Build.args = PackedStringArray()
 	DirAccess.remove_absolute(TEST_PATH)
-	_check(sections_done == 4, "every part of the test ran to its end (%d of 4)" % sections_done)
+	_check(sections_done == 5, "every part of the test ran to its end (%d of 5)" % sections_done)
 	if failures == 0:
 		print("dev keys ok")
 	quit(1 if failures > 0 else 0)
@@ -89,8 +90,9 @@ func _f5_writes(main: Node, where: String) -> void:
 	main.replay_dir = ProjectSettings.globalize_path(REPLAY_PATH)
 	main._notice_label.visible = false
 	await _tap(KEY_F5)
-	_check(main._notice_label.visible and main._notice_label.text.begins_with("Replay enregistré : "),
-			"%s: F5 writes the replay (%s)" % [where, main._notice_label.text.left(30)])
+	var text: String = main._notice_label.text
+	_check(main._notice_label.visible and text.begins_with("Replay enregistré : %APPDATA%\\")
+			and "\nFichier : replay-" in text, "%s: F5 writes the replay (%s)" % [where, text.left(40)])
 	for file in DirAccess.get_files_at(REPLAY_PATH):
 		DirAccess.remove_absolute(REPLAY_PATH.path_join(file))
 	DirAccess.remove_absolute(REPLAY_PATH)
@@ -130,6 +132,14 @@ func _exported_menu_contexts() -> void:
 				"exported, menus: %s does nothing" % OS.get_keycode_string(code))
 		menu.pop()
 	_check(menu.stack().ids() == ids, "exported, menus: back where it started")
+	# No match: F5 writes nothing and changes nothing.
+	# (Not the title, which any key passes.)
+	menu.push(&"main_menu")
+	var at_main: Array = menu.stack().ids()
+	await _tap(KEY_F5)
+	_check(menu.game == null and menu.stack().ids() == at_main
+			and not DirAccess.dir_exists_absolute(REPLAY_PATH), "exported, main menu: F5 does nothing")
+	menu.pop()
 	await _f11_toggles("exported, menus")
 	var display := SimDisplay.new()
 	menu.start_game(display, Launch.sandbox(display, 0))
@@ -141,9 +151,30 @@ func _exported_menu_contexts() -> void:
 		menu.push(screen)
 		await _frames()
 		await _nothing_happens(menu.game, "exported, %s screen" % screen)
+		var where := "exported, %s screen" % screen
+		_check(not menu.game.keys_enabled, "%s: the other keys of the game are off" % where)
+		await _f5_writes(menu.game, where)
+		_check(menu.game != null and menu.stack().ids() == [screen], "%s: F5 does not act on the screen" % where)
+		var label: Label = menu.game._notice_label
+		if screen == &"result":
+			var card: Control = menu.stack().top().get_node("Card")
+			_check(label.get_global_rect().end.y <= card.get_global_rect().position.y,
+					"%s: the message is above the card (%s, %s)" % [where, label.get_global_rect(), card.get_global_rect()])
 		menu.stack().reset()
 		await _frames()
 	await _close(menu)
+	sections_done += 1
+
+
+## The folder on screen: under APPDATA it is written with %APPDATA%, elsewhere it stays whole.
+func _shown_path() -> void:
+	var shown := func(path: String, appdata: String) -> String:
+		return load("res://main.gd").without_user("R : " + path, path, appdata, " | ")
+	_check(shown.call("C:/u/x/AppData/Roaming/Godot/r\\a.sbr", "c:\\u\\x\\AppData\\Roaming")
+			== "R : %APPDATA%\\Godot\\r | a.sbr", "under APPDATA")
+	for appdata in ["", "C:/u/y", "C:/u/x/App"]:
+		_check(shown.call("C:/u/x/AppData/a.sbr", appdata) == "R : C:/u/x/AppData/a.sbr",
+				"not under APPDATA (%s): the whole path" % appdata)
 	sections_done += 1
 
 
