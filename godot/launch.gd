@@ -12,6 +12,10 @@ const GROUP := &"launches"
 ## What `SimDisplay.start` refuses (it only says yes or no): the one text main.gd always pushed.
 const SANDBOX_REFUSED := "SimDisplay.start refused its parameters"
 
+## The arena every online game has today, and the refusal of any other one.
+const FLAT_ARENA := "flat"
+const ARENA_NOT_WIRED := "Cette arène n'est pas encore branchée en ligne. Choisis l'arène plate."
+
 
 ## Local sandbox on `arena` (0 test arena, 1 test track). {ok, message}; message empty if ok.
 static func sandbox(sim: SimDisplay, arena: int) -> Dictionary:
@@ -47,8 +51,11 @@ static func duel_udp(sim: SimDisplay, slot: String, local: String, peer: String)
 
 
 ## Steam duel, or (empty `peer`) the own Steam identifier only. {ok, message, duel, steam_id}.
-## An empty `peer` initialises Steam.
-static func duel_steam(sim: SimDisplay, peer: String) -> Dictionary:
+## An empty `peer` initialises Steam. `arena`: see `_arena_refusal`.
+static func duel_steam(sim: SimDisplay, peer: String, arena := FLAT_ARENA) -> Dictionary:
+	# ARENA SEAM (spec 016): the bridge has no arena parameter yet, pass `arena` to it here.
+	if arena != FLAT_ARENA:
+		return _arena_refusal()
 	return sim.start_duel_steam(peer)
 
 
@@ -60,8 +67,17 @@ static func room_udp(sim: SimDisplay, slot: String, local: String, peers: String
 
 
 ## Steam group from a list of identifiers or a file of identifiers. Same result as `duel_steam`.
-static func room_steam(sim: SimDisplay, ids: String, ids_file: String, game := "") -> Dictionary:
+static func room_steam(sim: SimDisplay, ids: String, ids_file: String, game := "",
+		arena := FLAT_ARENA) -> Dictionary:
+	# ARENA SEAM (spec 016): the bridge has no arena parameter yet, pass `arena` to it here.
+	if arena != FLAT_ARENA:
+		return _arena_refusal()
 	return sim.start_room_steam(ids, ids_file, game)
+
+
+## Never a game on another arena than the one chosen: refused, without calling the bridge.
+static func _arena_refusal() -> Dictionary:
+	return {"ok": false, "message": ARENA_NOT_WIRED}
 
 
 ## True if the result is a game that started: `ok`, and `duel` when the bridge says it (an

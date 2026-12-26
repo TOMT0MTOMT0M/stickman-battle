@@ -125,7 +125,7 @@ func _after_attempt(_result: Dictionary) -> void:
 
 ## The forms: move between fields, Enter goes to the next, paste (Ctrl+V, or A on the gamepad).
 func help_actions() -> Array:
-	return [&"field", &"next", &"paste", &"back"]
+	return [&"choose", &"next", &"paste", &"back"]
 
 
 ## Focus moves in the direction of `side` (the neighbours are the stack's, edges included).
