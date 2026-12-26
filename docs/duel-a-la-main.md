@@ -183,7 +183,7 @@ ping. Si ce test ne passe pas, le jeu ne passera pas non plus : voir « Si ça n
 
 Attendu : le jeu s'ouvre sur l'arène de test ; en haut à droite, `Ton identifiant Steam :
 7656119...` ; en bas, `Ton identifiant Steam : ... Donne-le à l'autre joueur, tape le sien
-sur l'écran « SABRE, duel à 2 », puis lance.` L'identifiant s'écrit aussi dans PowerShell : copiez-le de là. Fermez le jeu (croix de la fenêtre).
+sur l'écran « SABRE », puis lance.` L'identifiant s'écrit aussi dans PowerShell : copiez-le de là. Fermez le jeu (croix de la fenêtre).
 
 ## 7. Lancer le duel
 

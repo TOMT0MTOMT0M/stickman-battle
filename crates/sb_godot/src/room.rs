@@ -296,7 +296,7 @@ impl RoomRequest {
             return Err(format!(
                 "{} n'est pas l'identifiant Steam d'un joueur (17 chiffres, en général \
                  7656119…). Le code ami de Steam ne convient pas : chaque joueur obtient le bon \
-                 avec « Afficher mon identifiant Steam » sur l'écran « LAST STAND, 2 à 8 ».",
+                 avec « Afficher mon identifiant Steam » sur l'écran « LAST STAND ».",
                 wrong.0
             ));
         }
@@ -367,8 +367,8 @@ pub fn start_with<S: RoomSide>(
         RoomRequest::ShowOwnId => {
             return Ok(SteamStarted {
                 message: format!(
-                    "Ton identifiant Steam : {}. Donne-le aux autres joueurs, entre dans \
-                     « LAST STAND, 2 à 8 » les identifiants de tous les joueurs, le tien compris, \
+                    "Ton identifiant Steam : {}. Donne-le aux autres joueurs, entre \
+                     sur l'écran « LAST STAND » les identifiants de tous les joueurs, le tien compris, \
                      séparés par des virgules, puis lance.",
                     local_id.0
                 ),

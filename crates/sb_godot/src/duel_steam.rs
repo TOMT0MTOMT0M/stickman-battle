@@ -84,14 +84,14 @@ impl SteamRequest {
             format!(
                 "identifiant Steam « {text} » illisible. Il faut celui de l'autre joueur, 17 \
                  chiffres (en général 7656119…) : il l'obtient avec « Afficher mon identifiant \
-                 Steam » sur l'écran « SABRE, duel à 2 »."
+                 Steam » sur l'écran « SABRE »."
             )
         })?;
         if !steam_id_shape_ok(id) {
             return Err(format!(
                 "« {text} » n'est pas l'identifiant Steam d'un joueur (17 chiffres, en général \
                  7656119…). Le code ami de Steam ne convient pas : l'autre joueur obtient le bon \
-                 avec « Afficher mon identifiant Steam » sur l'écran « SABRE, duel à 2 »."
+                 avec « Afficher mon identifiant Steam » sur l'écran « SABRE »."
             ));
         }
         Ok(SteamRequest::Duel(PeerId(id)))
@@ -165,7 +165,7 @@ pub fn start_with<S: SteamSide>(
             return Ok(SteamStarted {
                 message: format!(
                     "Ton identifiant Steam : {}. Donne-le à l'autre joueur, tape le sien \
-                     sur l'écran « SABRE, duel à 2 », puis lance.",
+                     sur l'écran « SABRE », puis lance.",
                     local_id.0
                 ),
                 local_id,
