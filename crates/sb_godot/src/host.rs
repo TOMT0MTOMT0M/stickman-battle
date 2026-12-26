@@ -22,6 +22,13 @@ use crate::replaying::{self, PlayState, PlaybackSession};
 use crate::smoothing::HitFlash;
 
 /// Refus de tout départ après une panique (ou sans partie) : il faut relancer le jeu.
+/// Refus d'un lancement pour une raison interne : une phrase pour le joueur, le détail dans la
+/// console.
+pub(crate) fn internal_refusal(detail: impl std::fmt::Display) -> String {
+    eprintln!("sb_godot: online launch refused: {detail}");
+    "le jeu n'a pas pu préparer la partie. Fermez-le, puis relancez-le.".to_owned()
+}
+
 const STOPPED: &str = "Rien ne repart : la simulation est arrêtée, relancez le jeu.";
 
 /// Refus d'une touche pendant un duel en ligne.
