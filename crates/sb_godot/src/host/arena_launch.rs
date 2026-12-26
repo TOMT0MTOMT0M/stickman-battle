@@ -4,7 +4,7 @@
 //! Le nom dit le jeu et l'arène. Tout est décidé ici : `main.gd` ne fait que lire l'argument et
 //! afficher la réponse. Un refus ne touche pas la partie affichée.
 
-use sb_replay::GameSetup;
+use sb_replay::{Game, GameSetup};
 use sb_sim::{LastStand, LastStandArenaId, SabreArenaId};
 
 use super::{Host, Start};
@@ -62,6 +62,22 @@ fn arena_start(name: &str, players: i64) -> Result<(Start, String), String> {
 }
 
 impl Host {
+    /// Nom de l'arène de la partie affichée, celui de `--arena` ; `None` sur une arène plate, au
+    /// bac à sable et sans partie.
+    pub(super) fn arena_name(&self) -> Option<&'static str> {
+        match self.game()? {
+            Game::Sabre(sabre) => match sabre.arena_id() {
+                SabreArenaId::Flat => None,
+                SabreArenaId::Ledges => Some("ledges"),
+            },
+            Game::LastStand(last_stand) => match last_stand.arena_id() {
+                LastStandArenaId::Flat => None,
+                LastStandArenaId::HangingRoof => Some("hanging_roof"),
+            },
+            _ => None,
+        }
+    }
+
     /// Partie locale neuve sur l'arène `name`. `online_asked` : un `--duel` ou un `--room` est
     /// aussi sur la ligne de commande, ce qui est refusé. `Ok` : le texte à afficher.
     pub fn start_arena(
@@ -103,6 +119,53 @@ mod tests {
             let last_stand = host.last_stand().unwrap();
             assert_eq!(last_stand.player_count(), players as usize);
             assert!(last_stand.upper_floor_view(0).is_some());
+        }
+    }
+
+    // Le numéro est celui de la partie affichée : pendant une relecture, celui de la partie relue.
+    #[test]
+    fn the_arena_number_is_the_one_of_the_shown_game() {
+        let mut host = Host::default();
+        assert_eq!(host.arena_number(), 0, "no game");
+        assert!(host.start(Start::sandbox(1, 1, sb_sim::ArenaId::TestTrack)));
+        assert_eq!(host.arena_number(), 0, "the sandbox");
+        for start in [Start::sabre(), Start::last_stand(2)] {
+            assert!(host.start(start));
+            assert_eq!(host.arena_number(), 0, "{start:?}");
+        }
+        assert!(host.start_arena("hanging_roof", 2, false).is_ok());
+        assert_eq!(host.arena_number(), 1);
+        assert!(host.start_arena("ledges", 8, false).is_ok());
+        assert_eq!(host.arena_number(), 1);
+
+        let dir =
+            std::env::temp_dir().join(format!("sb_godot-arena-number-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for _ in 0..30 {
+            host.update(1.0 / 60.0, sb_sim::StepInput::default).unwrap();
+        }
+        let recording = host.lp.as_ref().unwrap().recording().unwrap();
+        crate::recording::save(recording, &dir, 1000).unwrap();
+        assert!(host.start(Start::sabre()));
+        assert_eq!(host.arena_number(), 0);
+        host.begin_playback(&dir).unwrap();
+        assert!(host.is_replaying());
+        assert_eq!(host.arena_number(), 1, "the replayed game");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_arena_is_named_only_when_it_is_not_flat() {
+        let mut host = Host::default();
+        assert_eq!(host.arena_name(), None);
+        for start in [Start::sabre(), Start::last_stand(2)] {
+            assert!(host.start(start));
+            assert_eq!(host.arena_name(), None, "{start:?}");
+        }
+        // Le nom rendu est celui que `--arena` accepte.
+        for name in ["ledges", "hanging_roof"] {
+            assert!(host.start_arena(name, 2, false).is_ok());
+            assert_eq!(host.arena_name(), Some(name));
         }
     }
 

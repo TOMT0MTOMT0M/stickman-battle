@@ -6,7 +6,7 @@
 
 use sb_sim::{
     FighterAction, FighterView, MatchPhase, MatchView, PlayerView, Pose, Rect, STEPS_PER_SECOND,
-    UNITS_PER_PIXEL, Vec2, WallsView,
+    Sabre, UNITS_PER_PIXEL, Vec2, WallsView,
 };
 
 /// Zoom d'affichage de l'ADR 0003 : le stickman de 96 px de simulation mesure 130 px à l'écran.

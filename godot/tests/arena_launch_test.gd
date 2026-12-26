@@ -36,10 +36,11 @@ func _close(main: Node) -> void:
 func _run() -> void:
 	var main: Node = await _launch([])
 	_check(main._sim.game_id() == 0 and not main._notice_label.visible, "nothing without --arena")
+	_check(main._sim.arena_number() == 0, "the sandbox: arena 0")
 	await _close(main)
 
 	main = await _launch(["--arena=ledges"])
-	_check(main._sim.game_id() == 1, "ledges: the Sabre")
+	_check(main._sim.game_id() == 1 and main._sim.arena_number() == 1, "ledges: the Sabre")
 	_check(main._solids.size() == 7, "ledges: four sides and three inner solids (%s)" % [main._solids])
 	_check(main._solids.slice(4) == [Rect2(16, 440, 200, 16), Rect2(1096, 440, 200, 16),
 			Rect2(556, 280, 200, 16)], "ledges: the inner solids (%s)" % [main._solids])
@@ -48,6 +49,7 @@ func _run() -> void:
 
 	main = await _launch(["--arena=hanging_roof"])
 	_check(main._sim.game_id() == 2 and main._sim.player_count() == 8, "roof: Last Stand of 8")
+	_check(main._sim.arena_number() == 1, "roof: the arena number")
 	var shown: Dictionary = main._sim.last_stand_platform()
 	_check(shown["floors"] == [Rect2(138, 560, 1400, 16), Rect2(628, 380, 420, 16)],
 			"roof: the floors (%s)" % [shown["floors"]])
