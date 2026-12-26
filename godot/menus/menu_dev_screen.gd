@@ -32,12 +32,17 @@ func _ready() -> void:
 	_style_tree(self, bold)
 
 
+## Enter in a text field: the focus goes to the next control.
+func _submitted(field: LineEdit) -> void:
+	_move(field, SIDE_BOTTOM)
+
+
 func _style_tree(node: Node, bold: Font) -> void:
 	if node is Button:
 		_style_button(node, bold)
 	elif node is LineEdit:
 		node.gui_input.connect(_field_input.bind(node))
-		node.text_submitted.connect(func(_text): _move(node, SIDE_BOTTOM))
+		node.text_submitted.connect(func(_text): _submitted(node))
 	elif node is Label and String(node.name).ends_with("Caption"):
 		node.add_theme_color_override("font_color", MenuTheme.TEXT_DIM)
 		node.add_theme_font_size_override("font_size", SIZE_CAPTION)
@@ -125,7 +130,7 @@ func _after_attempt(_result: Dictionary) -> void:
 
 ## The forms: move between fields, Enter goes to the next, paste (Ctrl+V, or A on the gamepad).
 func help_actions() -> Array:
-	return [&"field", &"next", &"paste", &"back"]
+	return [&"choose", &"next", &"paste", &"back"]
 
 
 ## Focus moves in the direction of `side` (the neighbours are the stack's, edges included).

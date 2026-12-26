@@ -256,6 +256,34 @@ func _keys_in_the_file() -> void:
 	sections_done += 1
 
 
+## Spec 016: the arena of the last accepted Steam launch, one per game. Unknown: the flat one.
+func _arena_entries() -> void:
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.use_test_path(TEST_PATH)
+	_check(settings.duel_arena() == "flat" and settings.group_arena() == "flat", "no file: the flat arenas")
+	settings.remember_duel_arena("ledges")
+	var next := _next_start()
+	_check(next.duel_arena() == "ledges" and next.group_arena() == "flat", "the duel arena alone is kept")
+	next.free()
+	settings.remember_group_arena("hanging_roof")
+	settings.remember_duel_arena("hanging_roof")
+	settings.remember_group_arena("ledges")
+	settings.reset_all()
+	next = _next_start()
+	_check(next.duel_arena() == "ledges" and next.group_arena() == "hanging_roof",
+			"one arena per game, an arena of the other one replaces nothing, RESET keeps both")
+	next.free()
+	var file := FileAccess.get_file_as_string(TEST_PATH)
+	_check(file.contains('duel_arena="ledges"') and file.contains('group_arena="hanging_roof"'), "the written values")
+	for bad in ['"moon"', '""', '12', 'true', '"ledges']:
+		_write("[sound]\nmusic=40\n[steam]\nduel_peer=\"11111111111111111\"\nduel_arena=%s\ngroup_arena=%s\n" % [bad, bad])
+		next = _next_start()
+		_check(next.duel_arena() == "flat" and next.group_arena() == "flat"
+				and next.duel_peer() == "11111111111111111" and next.get_value(&"volume_music") == 40,
+				"an unknown arena is the flat one, the rest is read (%s)" % bad)
+		next.free()
+
+
 ## Criterion 47: the last accepted Steam entries. Every identifier here is made up.
 func _steam_entries() -> void:
 	DirAccess.remove_absolute(TEST_PATH)
@@ -295,6 +323,7 @@ func _steam_entries() -> void:
 		_check(next.duel_peer() == "" and next.group_ids() == "" and next.get_value(&"volume_music") == 40,
 				"a damaged entry gives an empty field, the rest is read (%s)" % bad.left(12))
 		next.free()
+	_arena_entries()
 	DirAccess.remove_absolute(TEST_PATH)
 	settings.use_test_path(TEST_PATH)
 	sections_done += 1

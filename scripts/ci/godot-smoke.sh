@@ -59,7 +59,7 @@ run_expecting_panic() {
 # Deux hôtes qui lancent deux jeux différents : chacun écrit une ligne ERROR attendue, le refus de
 # la poignée de main. Exactement deux, et aucune autre ligne ERROR ou WARNING.
 run_expecting_two_refusals() {
-  local out status refusal='^ERROR: sb_godot: the online game stopped: .*Lancez le même jeu'
+  local out status refusal='^ERROR: sb_godot: the online game stopped: .*le même jeu'
   out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
   status=$?
   printf '%s\n' "$out"
@@ -73,7 +73,7 @@ run_expecting_two_refusals() {
 # différents. Exactement ces six lignes ERROR, et aucune autre ligne ERROR ou WARNING.
 run_expecting_refusals_and_panics() {
   local out status panic='^ERROR: \[panic .*online_loop\.rs' stopped='^ERROR: sb_godot: the simulation panicked'
-  local refusal='^ERROR: sb_godot: the online game stopped: .*Lancez le même jeu'
+  local refusal='^ERROR: sb_godot: the online game stopped: .*le même jeu'
   out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
   status=$?
   printf '%s\n' "$out"
@@ -147,7 +147,7 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/match_end_you_test.g
 # contient ERROR ni WARNING : `menu_text_test.gd` imprime les clés provisoires, et `run` les lirait
 # comme une erreur. Les tests qui jouent l'UDP (groupe de 3 hôtes) sont sous `timeout` comme le duel. Le test du retour au menu provoque une
 # panique exprès : il passe par le même contrôle que panic_test.gd.
-for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test settings_two_windows_test; do
+for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test settings_two_windows_test dev_keys_test; do
   run --script "res://tests/$test.gd" || exit 1
 done
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_launch_test.gd || {

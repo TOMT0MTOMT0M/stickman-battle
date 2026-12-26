@@ -238,10 +238,6 @@ msgid "HELP_CHANGE"
 msgstr "CHANGE"
 
 #. PROVISOIRE
-msgid "HELP_FIELD"
-msgstr "FIELD"
-
-#. PROVISOIRE
 msgid "HELP_NEXT"
 msgstr "NEXT"
 
@@ -640,6 +636,26 @@ msgstr "D-PAD"
 #. PROVISOIRE
 msgid "CTL_DEAD_ZONE"
 msgstr "STICK DEAD ZONE"
+
+#. PROVISOIRE
+msgid "ARENA_ROW"
+msgstr "ARENA"
+
+#. PROVISOIRE
+msgid "ARENA_FLAT"
+msgstr "Flat arena"
+
+#. PROVISOIRE
+msgid "ARENA_LEDGES"
+msgstr "Ledges"
+
+#. PROVISOIRE
+msgid "ARENA_HANGING_ROOF"
+msgstr "Hanging Roof"
+
+#. PROVISOIRE
+msgid "ARENA_SAME"
+msgstr "Pick the same arena as the other players."
 
 # Résultat d'un match local (réponse 58).
 #. PROVISOIRE

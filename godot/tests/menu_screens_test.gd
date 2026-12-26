@@ -175,6 +175,7 @@ func _start_argument() -> void:
 	_check(main._wants_menu(PackedStringArray(), true), "exported, no argument: menu")
 	_check(main._wants_menu(PackedStringArray(["--report-file=r.txt"]), true),
 			"exported, a setting: menu")
+	_check(main._wants_menu(PackedStringArray(["--dev-keys"]), true), "exported, --dev-keys: menu")
 	for launch_argument in ["--duel=udp", "--room=steam", "--track", "--box"]:
 		_check(not main._wants_menu(PackedStringArray([launch_argument]), true),
 				"exported, %s starts the game directly" % launch_argument)
