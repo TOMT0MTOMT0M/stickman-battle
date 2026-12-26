@@ -164,6 +164,9 @@ func _real_match_and_rematch() -> void:
 	var screen: Control = menu.stack().top()
 	_check(not menu.game._notice_label.visible, "the launch message is hidden under the result screen")
 	_check(not menu.game._speed_label.visible, "no speed measure on the result screen")
+	var hud: Dictionary = menu.sim.last_stand_hud()
+	_check(hud["clock"] == "" and hud["in_play"] == "" and not str(hud["banner"]).is_empty(),
+			"a finished round shows its result, no clock nor player count: %s" % hud)
 	_check(screen.guard > 0.0, "the guard runs when the screen opens (%s)" % screen.guard)
 	var rematch: Button = screen.get_node("Card/Row/Rematch")
 	_check(rematch.get_global_rect().has_point(future), "the mouse is held where Rematch is (%s)" % future)
