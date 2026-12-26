@@ -152,6 +152,8 @@ fn the_ranking_is_shown_at_the_end_with_the_winner_as_banner() {
     assert_eq!(end.ranking, vec![(1, 1), (2, 2), (3, 0)]);
     assert_eq!(end.banner, "JOUEUR 2 GAGNE");
     assert_eq!(end.banner_slot, Some(1));
+    // Une fois la manche finie, ni temps ni nombre de joueurs au-dessus du gagnant.
+    assert_eq!((end.clock.as_str(), end.in_play.as_str()), ("", ""));
     // Pas de place connue : pas de gagnant inventé.
     let none = hud(&round(2000, 1, 950, false), &[contender(0, 0); 3]);
     assert_eq!(none.banner, "FIN DE MANCHE");

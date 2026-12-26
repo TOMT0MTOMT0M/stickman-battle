@@ -23,12 +23,22 @@ extends Node
 ## disque et n'y change que ce que cette fenêtre a changé (`_pending`). Les touches d'un
 ## périphérique forment un seul bloc, à cause des échanges. Le même réglage changé des deux côtés :
 ## la dernière écriture gagne. Une fenêtre n'applique pas en direct les changements de l'autre.
+##
+## Identifiants Steam (spec 008, critère 47) : `[steam] duel_peer` et `group_ids`, la dernière saisie
+## acceptée par le pont sur chaque écran Steam. Données personnelles : jamais affichées dans la
+## sortie ni dans un relevé.
 
 const DEFAULT_PATH := "user://settings.cfg"
 const Touches := preload("res://touches.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 ## Version du format : absente = 1. Elle ne monte que si le sens d'une clé change.
 const FILE_VERSION := 1
+## Longueur maximale gardée pour un identifiant Steam et pour la liste d'un groupe de 8.
+const DUEL_PEER_MAX := 32
+const GROUP_IDS_MAX := 256
+## Les blancs Unicode que le pont ignore autour d'un identifiant (`char::is_whitespace` de Rust).
+const BLANKS := [9, 10, 11, 12, 13, 32, 0x85, 0xA0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004,
+		0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
 
 ## Une valeur a changé (menu, F11, réinitialisation). Pour les touches : `bindings`, `move` ou
 ## `dead_zone` ; pour la langue : `language`.
@@ -90,6 +100,10 @@ var _dead_zone := Touches.DEAD_ZONE_DEFAULT
 ## Langue choisie par le joueur avec le drapeau, "" tant qu'il n'a rien choisi (spec 008,
 ## critère 39). Hors de FIELDS : RÉINITIALISER ne change pas la langue.
 var _language := ""
+## Dernières saisies acceptées des écrans Steam, telles que tapées sans les espaces autour, "" sans.
+## Hors de FIELDS : RÉINITIALISER les garde.
+var _duel_peer := ""
+var _group_ids := ""
 ## Fonctions que les tests remplacent. La langue du système : "" sans affichage, pour que les tests
 ## et la CI restent en français. La langue de Steam n'ouvre jamais Steam (`steam_language` du pont).
 var system_locale: Callable = func() -> String:
@@ -106,7 +120,7 @@ var _stored := {}
 ## Réglages dont la valeur affichée vient d'un argument de lancement.
 var _imposed := {}
 ## Ce que cette fenêtre a changé et pas encore écrit : clés de FIELDS, `keyboard`, `gamepad` (le
-## bloc des touches), `move`, `dead_zone`, `language`.
+## bloc des touches), `move`, `dead_zone`, `language`, `duel_peer`, `group_ids`.
 var _pending := {}
 ## Place que prend la barre de titre autour d'une fenêtre, en px, pour ne proposer que des tailles
 ## dont la barre reste visible. Mesurée sur la vraie fenêtre une fois en mode fenêtre ; les tests
@@ -246,6 +260,8 @@ func reset_values() -> void:
 	_language = ""
 	_noted_steam = ""
 	_detected = ""
+	_duel_peer = ""
+	_group_ids = ""
 	_apply_language()
 	apply_all()
 
@@ -264,6 +280,8 @@ func load_file() -> void:
 	_pending.clear()
 	_language = ""
 	_noted_steam = ""
+	_duel_peer = ""
+	_group_ids = ""
 	_read_file()
 	_detected = _noted_steam if not _noted_steam.is_empty() else str(system_locale.call())
 	_apply_language()
@@ -298,6 +316,8 @@ func _read_file() -> void:
 		_bindings[device] = Touches.repair(device, table)
 	_language = _language_code(file.get_value("game", "language", ""))
 	_noted_steam = _language_code(file.get_value("game", "steam_language", ""))
+	_duel_peer = _steam_entry(file.get_value("steam", "duel_peer", ""), DUEL_PEER_MAX)
+	_group_ids = _steam_entry(file.get_value("steam", "group_ids", ""), GROUP_IDS_MAX)
 	_move = Touches.sanitize_move(file.get_value(Touches.GAMEPAD, "move", Touches.DEFAULT_MOVE))
 	_dead_zone = Touches.sanitize_dead_zone(
 			file.get_value(Touches.GAMEPAD, "dead_zone", Touches.DEAD_ZONE_DEFAULT))
@@ -376,10 +396,11 @@ func save_file() -> bool:
 		var table := _block_to_write(disk, device)
 		for action in Touches.ACTIONS[device]:
 			file.set_value(device, action, table[action])
-	for entry in [["language", &"language", _language], ["steam_language", &"steam_language", _noted_steam]]:
-		var code = _to_write(disk, "game", entry[0], entry[1], entry[2])
-		if not (code is String and code.is_empty()):
-			file.set_value("game", entry[0], code)
+	for entry in [["game", &"language", _language], ["game", &"steam_language", _noted_steam],
+			["steam", &"duel_peer", _duel_peer], ["steam", &"group_ids", _group_ids]]:
+		var text = _to_write(disk, entry[0], entry[1], entry[1], entry[2])
+		if not (text is String and text.is_empty()):
+			file.set_value(entry[0], entry[1], text)
 	file.set_value(Touches.GAMEPAD, "move", _to_write(disk, Touches.GAMEPAD, "move", &"move", _move))
 	file.set_value(Touches.GAMEPAD, "dead_zone",
 			_to_write(disk, Touches.GAMEPAD, "dead_zone", &"dead_zone", _dead_zone))
@@ -536,6 +557,52 @@ func set_language(code: String) -> void:
 
 func _apply_language() -> void:
 	MenuText.set_language(language())
+
+
+## --- Identifiants Steam (spec 008, critère 47) ---
+
+func duel_peer() -> String:
+	return _duel_peer
+
+
+func group_ids() -> String:
+	return _group_ids
+
+
+## L'adversaire d'un duel que le pont a accepté. Une saisie qui ne se relirait pas est ignorée.
+func remember_duel_peer(text: String) -> void:
+	var entry := _steam_entry(text, DUEL_PEER_MAX)
+	if not entry.is_empty():
+		_duel_peer = entry
+		_pending[&"duel_peer"] = true
+		save_file()
+
+
+## La liste d'un groupe que le pont a acceptée. Même règle que `remember_duel_peer`.
+func remember_group_ids(text: String) -> void:
+	var entry := _steam_entry(text, GROUP_IDS_MAX)
+	if not entry.is_empty():
+		_group_ids = entry
+		_pending[&"group_ids"] = true
+		save_file()
+
+
+## `raw`, chaque blanc devenu une espace simple et sans les espaces autour, s'il n'a que les
+## caractères d'identifiants (chiffres, « + », virgules, espaces) et tient dans `max_length`, ""
+## sinon. Le pont seul juge de la valeur.
+static func _steam_entry(raw, max_length: int) -> String:
+	if not raw is String:
+		return ""
+	var spaced := ""
+	for i in raw.length():
+		spaced += " " if raw.unicode_at(i) in BLANKS else raw[i]
+	var text := spaced.strip_edges()
+	if text.length() > max_length:
+		return ""
+	for i in text.length():
+		if text[i] not in "0123456789+, ":
+			return ""
+	return text
 
 
 ## --- Touches (ADR 0020) ---

@@ -25,7 +25,7 @@ const MAX_STEPS: usize = 12_000;
 /// for rounds that go through every event of `Event::ALL`; with 5 and 8 players, two players are
 /// also eliminated at the same step (the tie break of criterion 9), the last two at 5. With the
 /// parry window of 14 steps (`SIM_VERSION` 11), the seeds 7, 13 and 2 of 3, 5 and 8 players no longer
-/// went through all of that.
+/// went through all of that: no ledge grab with 7 and 13, no two eliminated together with 13 and 2.
 const ROUNDS: [(usize, u64); 4] = [(2, 8), (3, 18), (5, 38), (8, 20)];
 
 fn new_game(players: usize) -> LastStand {
@@ -186,5 +186,9 @@ fn the_frozen_rounds_go_through_every_rule() {
         out.sort_unstable();
         let together = out.windows(2).any(|pair| pair[0] == pair[1]);
         assert_eq!(together, players >= 5, "{players} players: {out:?}");
+        if players == 5 {
+            // The last two eliminated fall together: the tie break decides the second place.
+            assert_eq!(out[out.len() - 2], out[out.len() - 1], "{out:?}");
+        }
     }
 }

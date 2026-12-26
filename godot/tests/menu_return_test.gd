@@ -291,6 +291,7 @@ func _launch_key_is_not_a_game_input() -> void:
 		await process_frame
 		menu.push(&"launch")
 		await process_frame
+		menu.stack().top().get_node("List/Sandbox").grab_focus()
 		_key(code, true)
 		_key(code, false)
 		menu.finish_transitions()
