@@ -61,6 +61,15 @@ func _close(node: Node) -> void:
 		OS.delay_msec(10)
 
 
+## A game scene without the menus: in the exported game, main.tscn alone would open them.
+func _game_scene() -> Node:
+	var display := SimDisplay.new()
+	var main: Node = MainScene.instantiate()
+	main.adopt_display(display, Launch.sandbox(display, 0))
+	root.add_child(main)
+	return main
+
+
 ## Everything a development key can change in a game scene.
 func _state(main: Node) -> Array:
 	return [main._show_box, main._speed_label.visible, main._sim.game_id(), main._sim.player_count(),
@@ -97,12 +106,11 @@ func _f11_toggles(where: String) -> void:
 func _exported_direct_game() -> void:
 	Build.exported = true
 	Build.args = PackedStringArray()
-	var main: Node = MainScene.instantiate()
-	root.add_child(main)
+	var main := _game_scene()
 	await _frames(3)
-	await _nothing_happens(main, "exported, game started by arguments")
+	await _nothing_happens(main, "exported, game scene alone")
 	await _f11_toggles("exported, game")
-	await _f5_writes(main, "exported, game started by arguments")
+	await _f5_writes(main, "exported, game scene alone")
 	await _close(main)
 	sections_done += 1
 
@@ -144,8 +152,7 @@ func _development(exported: bool, args: PackedStringArray) -> void:
 	Build.exported = exported
 	Build.args = args
 	var where := "exported with --dev-keys" if exported else "editor"
-	var main: Node = MainScene.instantiate()
-	root.add_child(main)
+	var main := _game_scene()
 	await _frames(3)
 	for code in [KEY_F1, KEY_F3, KEY_F7, KEY_F4]:
 		var before := _state(main)
