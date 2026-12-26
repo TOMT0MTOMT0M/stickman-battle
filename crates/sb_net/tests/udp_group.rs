@@ -292,7 +292,9 @@ fn eight_sessions_over_the_loopback_play_the_same_confirmed_steps() {
 fn eight_sessions_over_the_loopback_play_the_last_stand() {
     eight_play(
         LastStand::new(PLAYERS, GAME_SEED),
-        GameSetup::LastStand,
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
         drawn_fight(
             DRAWN_SEED,
             LastStand::new(PLAYERS, GAME_SEED),
