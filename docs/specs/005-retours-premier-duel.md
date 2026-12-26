@@ -45,7 +45,7 @@ Précisions données ensuite par Tom, le même soir :
 
 - Toute valeur du kit de mouvement (fiches du prototype).
 - La zone de coup (110 px, 3 pas actifs) : inchangée.
-- Les durées de l'attaque et de la fenêtre de parade, le nombre de touches et de manches, le chrono.
+- Les durées de l'attaque et de la fenêtre de parade (la fenêtre a changé ensuite, critère 5 : Tom, 25/12/2026, (P) à confirmer par Hugo ; alternative 9), le nombre de touches et de manches, le chrono.
 - Le réseau, le rollback, le transport Steam, le lanceur.
 - Un menu de réglages des touches.
 - Les autres mini-jeux.
@@ -68,9 +68,10 @@ Précisions données ensuite par Tom, le même soir :
 
 4. Une seule garde : la garde basse, le niveau d'une attaque et la feinte disparaissent (critères 11 à 14 de la spec 003). La direction verticale ne fait plus rien au Sabre. La zone de coup est celle de l'ancienne garde haute : la moitié haute de la boîte, 110 px à partir du milieu du corps ; un joueur en glissade passe dessous (Hugo, 20/12, question 1).
 4 bis. Le bloc automatique disparaît (critère 17 de la spec 003) : un coup qui donne un contact hors d'une parade touche. Le recul de 120 px du bloc disparaît avec lui.
-5. La parade pare un coup qui donne un contact pendant sa fenêtre de 7 pas.
+5. La parade pare un coup qui donne un contact pendant sa fenêtre de **14 pas** (0,23 s ; Tom, 25/12/2026, (P) à confirmer par Hugo ; alternative 9). Pressée au pas 100, elle pare aux pas 100 à 113. Avant : 7 pas (fiche, p. 5) ; l'alternative de 9 pas est la borne haute du GDD (p. 6 : 100 à 150 ms). Décision prise après une partie par Steam (`docs/playtests/2026-12-25-duel-steam-avec-un-ami.md`, retour 4).
 6. La parade ne pare pas de dos : si le défenseur regarde dans le même sens que l'attaquant au pas du contact, le coup touche, même pendant la fenêtre.
-7. Une parade ratée laisse vulnérable 18 pas, comme aujourd'hui. **Elle rend aussi immobile (Hugo, 20/12, série 2, n° 7 ; codé, spec 009, tâche 6)** : le déplacement libre d'aujourd'hui disparaît.
+6 bis. **Le regard suit la direction pendant la fenêtre** (Tom, 25/12/2026, (P) à confirmer par Hugo ; alternative 9 pour la durée ; règle déjà dans le code, écrite ici) : à chaque pas de la fenêtre, appui compris, une direction gauche ou droite tenue tourne le joueur de ce côté **avant** que le coup soit jugé, au sol comme en l'air, et c'est ce regard qui décide. Tourner vers l'attaquant au pas même du contact pare ; lui tourner le dos à ce pas-là fait toucher. Direction relâchée : le joueur reste tourné du dernier côté tenu. **Exception (tranché par le producteur, (P))** : pendant les 8 pas d'un saut mural, son premier pas compris, le kit ignore la direction (spec 001, critère 22) : le joueur garde le dos au mur, et la parade juge ce regard-là. **Dash dans la fenêtre (P)** : pendant le temps mort de 6 pas d'un dash lancé dans la fenêtre, la direction est ignorée aussi, et aucun coup n'est paré (spec 003, critère 8) ; si la fenêtre dure encore après ce temps mort, elle pare de nouveau. Parade au pas 100, dash-saut au pas 101, temps mort aux pas 102 à 107 : touché au pas 107, paré aux pas 108 à 113. C'était impossible avec 7 pas ; comportement gardé tel quel, sans code en plus.
+7. Une parade ratée laisse vulnérable 18 pas, comme aujourd'hui, juste après la fenêtre (pas 114 à 131 pour un appui au pas 100, neutre au pas 132 ; Tom, 25/12/2026, (P) à confirmer par Hugo ; alternative 9 pour la fenêtre, les 18 pas ne changent pas). **Elle rend aussi immobile (Hugo, 20/12, série 2, n° 7 ; codé, spec 009, tâche 6)** : le déplacement libre d'aujourd'hui disparaît.
 
 **Attaquant paré : étourdi**
 

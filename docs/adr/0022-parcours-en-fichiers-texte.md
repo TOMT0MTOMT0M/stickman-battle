@@ -93,7 +93,7 @@ impl CourseId { pub fn data(self) -> &'static Course; pub fn from_number(n: u8) 
 
 ### 3. Les refus (tâche 9 : un test par refus)
 
-L'analyseur s'arrête au premier refus et donne sa ligne (la première ligne porte le numéro 1). Il lit de haut en bas (refus 1 à 15), puis contrôle les absences (16), puis les règles entre éléments (17 à 23), dans cet ordre. Pour une absence, la ligne est la dernière du fichier (0 si le fichier est vide). Pour une règle entre éléments, c'est la ligne de l'élément fautif.
+L'analyseur s'arrête au premier refus et donne sa ligne (la première ligne porte le numéro 1). Il lit de haut en bas (refus 1 à 15), puis contrôle les absences (16), puis les règles entre éléments (17 à 24), dans cet ordre. Pour une absence, la ligne est la dernière du fichier (0 si le fichier est vide). Pour une règle entre éléments, c'est la ligne de l'élément fautif.
 
 1. Caractère interdit : marque d'ordre d'octets, ou caractère de contrôle autre que la tabulation.
 2. Ligne de plus de 200 octets (H).
@@ -118,6 +118,7 @@ L'analyseur s'arrête au premier refus et donne sa ligne (la première ligne por
 21. Départ : la boîte chevauche un `spikes`.
 22. Départ : pas posé. Aucun `solid` n'a son dessus à la hauteur des pieds en passant sous la boîte.
 23. Départ : la boîte touche un `gate` ou `finish`. « Touche » : le `x` du segment est entre les deux bords de la boîte, bords compris, et les hauteurs ont au moins une unité en commun (bout à bout en hauteur ne compte pas).
+24. Arrivée : un bout de `finish` n'est pas fermé. Fermé : au bord de `bounds`, ou pris dans un `solid` (faces comprises) qui s'étend sur au moins 31 px de chaque côté de la ligne (H, ADR 0023, points 4 et 12). Un seul bloc doit suffire : deux blocs jointifs ne ferment pas un bout (P).
 
 Hors de l'analyseur, dans le script de build, sans numéro de ligne : fichier illisible ou qui n'est pas en UTF-8.
 

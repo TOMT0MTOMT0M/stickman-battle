@@ -35,7 +35,7 @@
 //! dash arrêté net, saut gardé en mémoire et saut mural perdus) ; pendant les 18 pas, le kit reçoit
 //! l'entrée vide : ni course, ni saut, ni dash, ni retournement ; attaque et parade restent
 //! refusées. (P, question 6 pour Hugo) En l'air, il tombe tout droit sans contrôle, comme
-//! l'étourdi. Au pas qui suit (125 pour une parade pressée au pas 100), il est neutre.
+//! l'étourdi. Au pas qui suit (132 pour une parade pressée au pas 100), il est neutre.
 //!
 //! Spec 009, tâche 2 (Hugo, 20/12, série 2, n° 1 et 2, critère 5) : les murs se rapprochent.
 //! `quiet_steps` compte les pas de combat sans touche depuis la dernière touche ou le début de la
@@ -118,8 +118,8 @@
 //! combat à partir du pas 25. Attaque pressée au pas 100 : préparation aux pas 100 à 108, coup
 //! actif aux pas 109 à 111, récupération aux pas 112 à 126, neutre au pas 127. Touche au pas 100
 //! (hors fin de manche) : arrêt sur image aux pas 101 à 104, combat au pas 105. Parade pressée au
-//! pas 100 : fenêtre aux pas 100 à 106 ; ratée, vulnérable et immobile aux pas 107 à 124, neutre
-//! au pas 125 ; réussie au pas 103, défenseur neutre au pas 104, attaquant étourdi aux pas 104 à
+//! pas 100 : fenêtre aux pas 100 à 113 ; ratée, vulnérable et immobile aux pas 114 à 131, neutre
+//! au pas 132 ; réussie au pas 103, défenseur neutre au pas 104, attaquant étourdi aux pas 104 à
 //! 133, neutre au pas 134, figé aux pas 104 à 133. Choc au pas 100 : les deux en récupération aux pas 101 à
 //! 115, neutres au pas 116, en glissade aux pas 101 à 110 (15 px de plus à la fin de chacun).
 //!
@@ -168,10 +168,12 @@ const RECOVERY_STEPS: u32 = 15;
 /// (H) Width of the hit zone, from the middle of the body towards the facing (criterion 15).
 const HIT_REACH: i32 = 110 * UNITS_PER_PIXEL;
 
-/// Parry window (criterion 20, convention): steps 100 to 106 for a parry pressed at step 100.
-const PARRY_STEPS: u32 = 7;
+/// Parry window (spec 003 criterion 20, spec 005 criterion 5): steps 100 to 113 for a parry
+/// pressed at step 100. 14 steps, not the 7 of the sheets: decision of Tom, 25/12/2026, (P) until
+/// Hugo confirms it; the alternative is 9.
+const PARRY_STEPS: u32 = 14;
 
-/// Missed parry (criterion 22, convention): vulnerable at steps 107 to 124.
+/// Missed parry (criterion 22, convention): vulnerable at steps 114 to 131.
 const PARRY_MISSED_STEPS: u32 = 18;
 
 /// Stunned after a parried hit (spec 005 criterion 8, 0.5 s): steps 104 to 133 for a parry at
@@ -960,7 +962,7 @@ impl Fighter {
         // Clash slide in progress (spec 009 criterion 4).
         let recoiling = self.recoil_left != 0;
         // Missed parry (Hugo, 20/12, series 2, no. 7, spec 009 criterion 11): immobile, as in
-        // Last Stand, for its 18 steps (107 to 124 for a parry pressed at step 100). `act` starts
+        // Last Stand, for its 18 steps (114 to 131 for a parry pressed at step 100). `act` starts
         // it after the moves, at the step after the window: the first one is read here, and
         // `freeze` stops at once what the kit would still do by itself (a dash in progress stops
         // dead, with no rest after it).
