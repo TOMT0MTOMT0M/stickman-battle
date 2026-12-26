@@ -1,6 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://menus/screens/duel_steam_screen.gd" id="1"]
+[ext_resource type="Script" path="res://menus/menu_option_row.gd" id="2"]
 
 [node name="DuelSteamScreen" type="Control"]
 layout_mode = 3
@@ -58,6 +59,18 @@ text = "DUEL_STEAM_PEER_LABEL"
 custom_minimum_size = Vector2(0, 64)
 layout_mode = 2
 placeholder_text = "DUEL_STEAM_PEER_HINT"
+
+[node name="ArenaCaption" type="Label" parent="Form"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "ARENA_SAME"
+
+[node name="Arena" type="Button" parent="Form"]
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+text = "ARENA_ROW"
+alignment = 0
+script = ExtResource("2")
 
 [node name="Launch" type="Button" parent="Form"]
 custom_minimum_size = Vector2(0, 68)

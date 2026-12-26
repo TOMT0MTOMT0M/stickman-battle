@@ -27,6 +27,7 @@ extends Node
 ## Identifiants Steam (spec 008, critère 47) : `[steam] duel_peer` et `group_ids`, la dernière saisie
 ## acceptée par le pont sur chaque écran Steam. Données personnelles : jamais affichées dans la
 ## sortie ni dans un relevé.
+## Arènes (spec 016) : `[steam] duel_arena` et `group_arena`, l'arène du dernier lancement accepté.
 
 const DEFAULT_PATH := "user://settings.cfg"
 const Touches := preload("res://touches.gd")
@@ -36,6 +37,10 @@ const FILE_VERSION := 1
 ## Longueur maximale gardée pour un identifiant Steam et pour la liste d'un groupe de 8.
 const DUEL_PEER_MAX := 32
 const GROUP_IDS_MAX := 256
+## Les arènes proposées sur les écrans Steam, la première par défaut. Ce sont les textes écrits
+## dans le fichier.
+const DUEL_ARENAS: Array[String] = ["flat", "ledges"]
+const GROUP_ARENAS: Array[String] = ["flat", "hanging_roof"]
 ## Les blancs Unicode que le pont ignore autour d'un identifiant (`char::is_whitespace` de Rust).
 const BLANKS := [9, 10, 11, 12, 13, 32, 0x85, 0xA0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004,
 		0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
@@ -104,6 +109,9 @@ var _language := ""
 ## Hors de FIELDS : RÉINITIALISER les garde.
 var _duel_peer := ""
 var _group_ids := ""
+## Arènes du dernier lancement Steam accepté, "" sans. Même règle que les identifiants.
+var _duel_arena := ""
+var _group_arena := ""
 ## Fonctions que les tests remplacent. La langue du système : "" sans affichage, pour que les tests
 ## et la CI restent en français. La langue de Steam n'ouvre jamais Steam (`steam_language` du pont).
 var system_locale: Callable = func() -> String:
@@ -120,7 +128,8 @@ var _stored := {}
 ## Réglages dont la valeur affichée vient d'un argument de lancement.
 var _imposed := {}
 ## Ce que cette fenêtre a changé et pas encore écrit : clés de FIELDS, `keyboard`, `gamepad` (le
-## bloc des touches), `move`, `dead_zone`, `language`, `duel_peer`, `group_ids`.
+## bloc des touches), `move`, `dead_zone`, `language`, `duel_peer`, `group_ids`,
+## `duel_arena`, `group_arena`.
 var _pending := {}
 ## Place que prend la barre de titre autour d'une fenêtre, en px, pour ne proposer que des tailles
 ## dont la barre reste visible. Mesurée sur la vraie fenêtre une fois en mode fenêtre ; les tests
@@ -262,6 +271,8 @@ func reset_values() -> void:
 	_detected = ""
 	_duel_peer = ""
 	_group_ids = ""
+	_duel_arena = ""
+	_group_arena = ""
 	_apply_language()
 	apply_all()
 
@@ -282,6 +293,8 @@ func load_file() -> void:
 	_noted_steam = ""
 	_duel_peer = ""
 	_group_ids = ""
+	_duel_arena = ""
+	_group_arena = ""
 	_read_file()
 	_detected = _noted_steam if not _noted_steam.is_empty() else str(system_locale.call())
 	_apply_language()
@@ -318,6 +331,8 @@ func _read_file() -> void:
 	_noted_steam = _language_code(file.get_value("game", "steam_language", ""))
 	_duel_peer = _steam_entry(file.get_value("steam", "duel_peer", ""), DUEL_PEER_MAX)
 	_group_ids = _steam_entry(file.get_value("steam", "group_ids", ""), GROUP_IDS_MAX)
+	_duel_arena = _arena_entry(file.get_value("steam", "duel_arena", ""), DUEL_ARENAS)
+	_group_arena = _arena_entry(file.get_value("steam", "group_arena", ""), GROUP_ARENAS)
 	_move = Touches.sanitize_move(file.get_value(Touches.GAMEPAD, "move", Touches.DEFAULT_MOVE))
 	_dead_zone = Touches.sanitize_dead_zone(
 			file.get_value(Touches.GAMEPAD, "dead_zone", Touches.DEAD_ZONE_DEFAULT))
@@ -397,7 +412,8 @@ func save_file() -> bool:
 		for action in Touches.ACTIONS[device]:
 			file.set_value(device, action, table[action])
 	for entry in [["game", &"language", _language], ["game", &"steam_language", _noted_steam],
-			["steam", &"duel_peer", _duel_peer], ["steam", &"group_ids", _group_ids]]:
+			["steam", &"duel_peer", _duel_peer], ["steam", &"group_ids", _group_ids],
+			["steam", &"duel_arena", _duel_arena], ["steam", &"group_arena", _group_arena]]:
 		var text = _to_write(disk, entry[0], entry[1], entry[1], entry[2])
 		if not (text is String and text.is_empty()):
 			file.set_value(entry[0], entry[1], text)
@@ -585,6 +601,37 @@ func remember_group_ids(text: String) -> void:
 		_group_ids = entry
 		_pending[&"group_ids"] = true
 		save_file()
+
+
+## --- Arènes des parties Steam (spec 016) ---
+
+func duel_arena() -> String:
+	return DUEL_ARENAS[0] if _duel_arena.is_empty() else _duel_arena
+
+
+func group_arena() -> String:
+	return GROUP_ARENAS[0] if _group_arena.is_empty() else _group_arena
+
+
+## L'arène d'un duel que le pont a accepté. Une valeur inconnue est ignorée.
+func remember_duel_arena(value: String) -> void:
+	if value in DUEL_ARENAS:
+		_duel_arena = value
+		_pending[&"duel_arena"] = true
+		save_file()
+
+
+## L'arène d'un groupe que le pont a accepté. Même règle que `remember_duel_arena`.
+func remember_group_arena(value: String) -> void:
+	if value in GROUP_ARENAS:
+		_group_arena = value
+		_pending[&"group_arena"] = true
+		save_file()
+
+
+## `raw` si c'est une des `arenas`, "" sinon (lu alors comme l'arène plate).
+static func _arena_entry(raw, arenas: Array[String]) -> String:
+	return raw if raw is String and raw in arenas else ""
 
 
 ## `raw`, chaque blanc devenu une espace simple et sans les espaces autour, s'il n'a que les

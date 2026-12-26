@@ -590,3 +590,23 @@ msgstr "CROIX"
 #. PROVISOIRE
 msgid "CTL_DEAD_ZONE"
 msgstr "ZONE MORTE DU STICK"
+
+#. PROVISOIRE
+msgid "ARENA_ROW"
+msgstr "ARÈNE"
+
+#. PROVISOIRE
+msgid "ARENA_FLAT"
+msgstr "Arène plate"
+
+#. PROVISOIRE
+msgid "ARENA_LEDGES"
+msgstr "Les Corniches"
+
+#. PROVISOIRE
+msgid "ARENA_HANGING_ROOF"
+msgstr "Le Toit suspendu"
+
+#. PROVISOIRE
+msgid "ARENA_SAME"
+msgstr "Tous les joueurs doivent choisir la même arène."

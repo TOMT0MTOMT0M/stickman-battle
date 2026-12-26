@@ -640,3 +640,23 @@ msgstr "CRUCETA"
 #. PROVISOIRE
 msgid "CTL_DEAD_ZONE"
 msgstr "ZONA MUERTA DEL STICK"
+
+#. PROVISOIRE
+msgid "ARENA_ROW"
+msgstr "ARENA"
+
+#. PROVISOIRE
+msgid "ARENA_FLAT"
+msgstr "Arena plana"
+
+#. PROVISOIRE
+msgid "ARENA_LEDGES"
+msgstr "Las Cornisas"
+
+#. PROVISOIRE
+msgid "ARENA_HANGING_ROOF"
+msgstr "El Tejado Colgante"
+
+#. PROVISOIRE
+msgid "ARENA_SAME"
+msgstr "Todos los jugadores deben elegir la misma arena."
