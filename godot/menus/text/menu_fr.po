@@ -606,3 +606,16 @@ msgstr "Le Toit suspendu"
 #. PROVISOIRE
 msgid "ARENA_SAME"
 msgstr "Choisis la même arène que les autres joueurs."
+
+# Résultat d'un match local (réponse 58).
+#. PROVISOIRE
+msgid "RESULT_REMATCH"
+msgstr "REVANCHE"
+
+#. PROVISOIRE
+msgid "RESULT_CHANGE_GAME"
+msgstr "CHANGER DE JEU"
+
+#. PROVISOIRE
+msgid "RESULT_MAIN_MENU"
+msgstr "RETOUR AU MENU"

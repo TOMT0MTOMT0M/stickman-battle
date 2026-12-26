@@ -656,3 +656,16 @@ msgstr "Hanging Roof"
 #. PROVISOIRE
 msgid "ARENA_SAME"
 msgstr "Pick the same arena as the other players."
+
+# Résultat d'un match local (réponse 58).
+#. PROVISOIRE
+msgid "RESULT_REMATCH"
+msgstr "REMATCH"
+
+#. PROVISOIRE
+msgid "RESULT_CHANGE_GAME"
+msgstr "CHANGE GAME"
+
+#. PROVISOIRE
+msgid "RESULT_MAIN_MENU"
+msgstr "BACK TO MENU"

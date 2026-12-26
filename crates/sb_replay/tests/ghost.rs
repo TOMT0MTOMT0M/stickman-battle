@@ -16,7 +16,13 @@ use sb_replay::{
 };
 use sb_sim::{ArenaId, Button, Horizontal, MAX_PLAYERS, MiniGame, SIM_VERSION, StepInput};
 
-const FROZEN: [&str; 4] = ["arena.sbr", "track.sbr", "sabre.sbr", "last_stand.sbr"];
+const FROZEN: [&str; 5] = [
+    "arena.sbr",
+    "track.sbr",
+    "sabre.sbr",
+    "last_stand.sbr",
+    "parkour-test.sbr",
+];
 const SABRE_SIM2_FILE: &str = "sabre-sim2.sbr";
 /// Offset of the simulation version in the header (ADR 0008).
 const SIM_VERSION_AT: usize = 6;
@@ -167,6 +173,10 @@ fn assert_same_game(ghost: &Game, direct: &Game, players: usize, what: &str) {
                     "{what}, slot {slot}"
                 );
             }
+        }
+        (Game::Parkour(a), Game::Parkour(b)) => {
+            assert_eq!(a.player_view(), b.player_view(), "{what}");
+            assert_eq!(a.run_view(), b.run_view(), "{what}");
         }
         _ => panic!("{what}: not the same game"),
     }

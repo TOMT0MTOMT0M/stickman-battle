@@ -656,3 +656,16 @@ msgstr "El Tejado Colgante"
 #. PROVISOIRE
 msgid "ARENA_SAME"
 msgstr "Elige la misma arena que los demás."
+
+# Résultat d'un match local (réponse 58).
+#. PROVISOIRE
+msgid "RESULT_REMATCH"
+msgstr "REVANCHA"
+
+#. PROVISOIRE
+msgid "RESULT_CHANGE_GAME"
+msgstr "CAMBIAR DE JUEGO"
+
+#. PROVISOIRE
+msgid "RESULT_MAIN_MENU"
+msgstr "VOLVER AL MENÚ"
