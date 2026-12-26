@@ -67,6 +67,8 @@ func _open() -> bool:
 		var addrs := _addresses()
 		var display := SimDisplay.new()
 		other = SimDisplay.new()
+		# Without a folder, its counters would land in the project.
+		other.configure_report(ProjectSettings.globalize_path("user://menu_rematch_online_test"), "")
 		var result: Dictionary = display.start_room_udp("0", addrs[0], ",".join(addrs))
 		if result["ok"] and other.start_room_udp("1", addrs[1], ",".join(addrs))["ok"]:
 			display.test_keep_confirmed()
