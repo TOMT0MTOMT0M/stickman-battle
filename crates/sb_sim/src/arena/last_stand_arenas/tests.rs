@@ -105,7 +105,7 @@ fn starts_stand_clear_of_every_solid() {
         let floors = id.data().floors[0];
         for players in 2..=8 {
             for seed in 0..20 {
-                let game = LastStand::new(players, seed);
+                let game = LastStand::in_arena(players, seed, id);
                 let mut xs: Vec<i32> = (0..players).map(|s| game.player_view(s).pos.x).collect();
                 for (slot, &x) in xs.iter().enumerate() {
                     let feet = game.player_view(slot).pos.y;

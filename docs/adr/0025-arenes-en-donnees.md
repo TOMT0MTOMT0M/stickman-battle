@@ -31,5 +31,6 @@ La spec 016 ajoute des arènes au Sabre et à Last Stand. Le rollback sauvegarde
 ## Conséquences
 
 - Changer la géométrie d'une arène jouée est un changement de règle : `SIM_VERSION` monte.
+- Ajouter une arène monte aussi `SIM_VERSION`, comme un changement de géométrie : sinon deux versions de même numéro n'ont pas la même liste d'arènes, et un replay ou une partie en ligne serait refusé pour une mauvaise raison. Une fois une version publiée, toute retouche de règle prend un nouveau numéro.
 - 15 arènes au plus par jeu, et 16 numéros de jeu au plus sur l'octet de la carte.
 - Une arène de Sabre plus étroite pointera sur un autre cadre.

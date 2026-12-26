@@ -1195,3 +1195,4 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 | 7 | Arène choisie dans l'écran où l'on lance la partie (SOLO en local), la même pour tous en ligne ; « Au hasard » (tiré de la graine, à parts égales) en local seulement pour commencer, en ligne plus tard | Tirage obligatoire à chaque match, ou une arène par manche |
 | 8 | Se suspendre sous les poutres du Sabre | Plafond de l'arène seulement |
 | 9 | Un coup vers le haut ou vers le bas touche à travers un étage fin de Last Stand. **Pour Hugo** | Un étage arrête les coups |
+| 10 | Quitter le toit compte comme quitter la plateforme pour départager deux joueurs éliminés au même pas, et se poser sur le toit recharge l'accroche au rebord | Seule la plateforme principale compte |

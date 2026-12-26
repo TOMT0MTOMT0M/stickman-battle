@@ -94,7 +94,7 @@ fn both_players_start_standing_400_px_apart() {
         assert_eq!([left, right], [456 * PX, 856 * PX]);
         assert_eq!(right - left, 400 * PX);
         assert_eq!(left + right, data.arena.frame.max.x);
-        let game = Sabre::new(2, 7);
+        let game = Sabre::in_arena(2, 7, id);
         for (slot, x) in data.start_x.into_iter().enumerate() {
             assert_eq!(game.player_view(slot).pos, Vec2 { x, y: 616 * PX });
             let p = standing(&all, x, 616 * PX);
