@@ -365,20 +365,20 @@ func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 		_duel_refused(result["message"])
 		return false
 	_show_notice(result["message"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_after_new_game()
 	return true
 
 
 ## Duel par Steam (critère 55). L'identifiant Steam du joueur local reste affiché en haut à droite
-## (`_steam_label`) et part dans la sortie : c'est lui que l'autre joueur doit taper.
+## (`_steam_label`) : c'est lui que l'autre joueur doit taper. Il n'est pas écrit dans la sortie.
 func _start_steam_duel(peer: String) -> bool:
 	var result := Launch.duel_steam(_sim, peer)
 	if not result["ok"]:
 		_duel_refused(result["message"])
 		return false
 	_show_steam_id(result["steam_id"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	if not result["duel"]:
 		# Pas de duel : le message reste affiché tant que le jeu tourne.
 		_show_notice(result["message"])
@@ -416,7 +416,7 @@ func _start_room_from_arguments(args: PackedStringArray) -> bool:
 		_room_refused(result["message"])
 		return false
 	_show_notice(result["message"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_after_new_game()
 	return true
 
@@ -428,7 +428,7 @@ func _start_steam_room(ids: String, ids_file: String, game: String) -> bool:
 		_room_refused(result["message"])
 		return false
 	_show_steam_id(result["steam_id"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_show_notice(result["message"])
 	if not result["duel"]:
 		_notice_until_ms = 1 << 62
@@ -437,11 +437,19 @@ func _start_steam_room(ids: String, ids_file: String, game: String) -> bool:
 	return true
 
 
-## L'identifiant Steam du joueur local, en haut à droite, et dans la sortie.
+## `text` dans la sortie, sans identifiant Steam (le journal peut être envoyé à quelqu'un).
+static func _print_without_ids(text: String) -> void:
+	print(_without_ids(text))
+
+
+static func _without_ids(text: String) -> String:
+	return RegEx.create_from_string("\\d{15,}").sub(text, "<identifiant>", true)
+
+
+## L'identifiant Steam du joueur local, en haut à droite. Jamais dans la sortie, qui va au journal.
 func _show_steam_id(steam_id: String) -> void:
 	_steam_label.text = "Ton identifiant Steam : %s" % steam_id
 	_steam_label.visible = true
-	print(_steam_label.text)
 
 
 ## Partie lancée par le menu : son message (comme après un lancement par argument) en avis et
@@ -451,7 +459,7 @@ func _show_adopted_launch() -> void:
 		_show_steam_id(_launch["steam_id"])
 	var message := str(_launch.get("message", ""))
 	if not message.is_empty():
-		print(message)
+		_print_without_ids(message)
 		_show_notice(message)
 
 
@@ -484,7 +492,7 @@ func _show_refusal(text: String) -> void:
 	if music != null and music.current != &"":
 		music.play_track(&"menu")
 	queue_redraw()
-	printerr(text)
+	printerr(_without_ids(text))
 
 
 ## Kit d'animation (spec 004) : `--anim-kit=souple|sec|lourd` après `--`, pour les tests et les

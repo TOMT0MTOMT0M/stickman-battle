@@ -547,6 +547,10 @@ func _arena_choice() -> void:
 		_check(_focus() == field and &"change" in screen.help_actions(), "%s: focus on the field, the bar says change" % id)
 		var order: Array = MenuScreen.focusables(screen).map(func(control): return String(control.name))
 		_check(order == ["ShowId", entry[1], "Arena", "Launch", "Back"], "%s: the order of the instruction (%s)" % [id, order])
+		await _tap_key(KEY_ENTER)
+		_check(_focus() == button and screen.arena == "flat" and not screen.get_node("Message").visible,
+				"%s: Enter in the field goes to Launch, past the arena, and launches nothing" % id)
+		field.grab_focus()
 		await _tap_key(KEY_DOWN)
 		_check(_focus() == row, "%s: down from the field reaches the row" % id)
 		for press in [_tap_key.bind(KEY_RIGHT), _tap_key.bind(KEY_LEFT), _pad.bind(JOY_BUTTON_DPAD_RIGHT),
@@ -565,13 +569,15 @@ func _arena_choice() -> void:
 		_check(screen.get_node("Message").text == Launch.ARENA_NOT_WIRED and menu.game == null
 				and not menu.is_entering_game(), "%s: the other arena is refused, no game" % id)
 		_check(not FileAccess.get_file_as_string(REMEMBER_PATH).contains(entry[4]), "%s: a refused launch writes nothing" % id)
-		screen._after_attempt({"ok": true, "message": "x", "duel": false, "steam_id": FAKE_STEAM_ID})
-		_check(not FileAccess.get_file_as_string(REMEMBER_PATH).contains(entry[4]), "%s: the own identifier writes nothing" % id)
 		# Without the feature the bridge refuses before Steam: safe to press.
 		if not SimDisplay.steam_build():
 			screen.get_node("Form/ShowId").pressed.emit()
 			await process_frame
 			_check(screen.get_node("Message").text != Launch.ARENA_NOT_WIRED, "%s: the identifier asks no arena" % id)
+			_check(not FileAccess.get_file_as_string(REMEMBER_PATH).contains(entry[4]),
+					"%s: pressing for the identifier writes nothing" % id)
+		screen._after_attempt({"ok": true, "message": "x", "duel": false, "steam_id": FAKE_STEAM_ID})
+		_check(not FileAccess.get_file_as_string(REMEMBER_PATH).contains(entry[4]), "%s: the own identifier writes nothing" % id)
 		screen._after_attempt({"ok": true, "message": "x", "duel": true})
 		await _close(menu)
 
