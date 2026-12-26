@@ -1246,3 +1246,26 @@ Retour de jeu de Tom. Les textes ont été réécrits ensuite pour un joueur, au
 | Sabre et Last Stand en local dans le jeu exporté | Restent proposés, « ENTRAÎNEMENT SABRE » et « ENTRAÎNEMENT LAST STAND » (le GDD dit : en ligne seulement) | Les retirer du jeu exporté |
 | Bac à sable et « GROUPE UDP LOCAL » | Retirés du jeu exporté, gardés en développement | Tout garder |
 | Jeux en ligne | Proposés par leur nom, aussi sur les écrans Steam qui suivent | Par mode : duel, groupe |
+
+## 25 décembre 2026 : parade à 14 images, Sabre et Last Stand (specs 003, 005 et 006), choix provisoires (P)
+
+Décision de Tom après une partie par Steam, sans Hugo. `SIM_VERSION` passe à 11 : les replays d'avant ne se relisent plus, et les joueurs doivent avoir la même version.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Fenêtre de parade. **Visible du joueur** | 14 images (233 ms) au lieu de 7, hors de la borne du GDD (p. 6, 100 à 150 ms). La parade ratée reste à 18 images | 9 images, le maximum du GDD |
+| Direction pendant la parade | Tenir gauche ou droite tourne déjà le joueur, et ce regard décide si le coup est paré. « Pas de parade de dos » ne change pas ; des tests garantissent qu'on pare en se tournant à l'image de l'impact | Si Tom dit que courir en parant le gêne : pendant la fenêtre, gauche et droite orientent sans faire courir |
+| Exceptions | Les 8 images après un saut mural, et accroché au rebord à Last Stand : la direction ne tourne pas le joueur | Pas donnée |
+| Sabre, parade puis dash-saut | La fenêtre pare de nouveau pendant ses 6 dernières images, après le temps mort du dash. Impossible avec 7 images | Un dash ferme la fenêtre |
+| Last Stand en ligne | Un seul appui peut donner deux sons de parade, si la première est annulée par une correction. Rare, son seulement | Pas donnée |
+
+Risque à juger en jouant : une parade trop forte. Celui qui la martèle est protégé 44 % du temps au lieu de 28 %.
+
+## 25 décembre 2026 : arrivée fermée des parcours (spec 007, tâche 13, partie sans Hugo), choix provisoires (P)
+
+Pour qui dessine un parcours. Rien à jouer.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Bouts d'une arrivée courte | Chacun pris dans un seul bloc qui dépasse de 31 px de chaque côté de la ligne ; deux blocs jointifs ne suffisent pas (ADR 0022, refus 24) | Pas donnée |
+| Points de passage près de l'arrivée | Aucun à moins de 31 px : du côté opposé au départ pour une ligne de haut en bas, des deux côtés pour une ligne courte (ADR 0023, point 12). Un point au même x que l'arrivée est accepté | Pas donnée |
