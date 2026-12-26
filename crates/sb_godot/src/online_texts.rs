@@ -7,9 +7,9 @@
 use std::time::Duration;
 
 use sb_net::transport::card::MatchDifference;
-use sb_net::transport::pairing::{MAX_PLAYERS as PAIRING_MAX, PairingError};
+use sb_net::transport::pairing::PairingError;
 use sb_net::{GROUP_SYNC_TIMEOUT, NetError, PeerLink, PeerView, SyncProgress};
-use sb_sim::{LastStandArenaId, SabreArenaId};
+use sb_sim::{LastStandArenaId, MAX_PLAYERS as PAIRING_MAX, SabreArenaId};
 
 use crate::duel::split_card_game;
 use crate::online_loop::OnlineStatus;
@@ -783,6 +783,7 @@ mod tests {
             texts.push(RoomRequest::read(ids, file).unwrap_err());
         }
         texts.push(net_error_text_for(&NetError::Session("x".into()), 2));
+        #[cfg(not(feature = "steam"))]
         texts.push(crate::duel_steam::NO_STEAM_BUILD.to_owned());
         texts.push(crate::duel_steam::STEAM_NOT_RUNNING.to_owned());
         texts.push(crate::duel_steam::STEAM_OUTDATED.to_owned());

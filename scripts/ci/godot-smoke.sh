@@ -50,9 +50,10 @@ run_expecting_panic() {
   status=$?
   printf '%s\n' "$out"
   [ "$status" -eq 0 ] || return 1
-  [ "$(grep -cE '^ERROR: \[panic .*sandbox\.rs' <<< "$out")" -eq 1 ] || return 1
+  local where=${PANIC_FILE:-sandbox}'\.rs'
+  [ "$(grep -cE "^ERROR: \[panic .*$where" <<< "$out")" -eq 1 ] || return 1
   [ "$(grep -c 'the simulation panicked' <<< "$out")" -eq 1 ] || return 1
-  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE 'the simulation panicked|^ERROR: \[panic .*sandbox\.rs'
+  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE "the simulation panicked|^ERROR: \[panic .*$where"
 }
 
 # Deux hôtes qui lancent deux jeux différents : chacun écrit une ligne ERROR attendue, le refus de
@@ -145,7 +146,7 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/room_udp_8_test.gd |
 # contient ERROR ni WARNING : `menu_text_test.gd` imprime les clés provisoires, et `run` les lirait
 # comme une erreur. Les tests qui jouent l'UDP (groupe de 3 hôtes) sont sous `timeout` comme le duel. Le test du retour au menu provoque une
 # panique exprès : il passe par le même contrôle que panic_test.gd.
-for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test settings_two_windows_test; do
+for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test settings_two_windows_test dev_keys_test; do
   run --script "res://tests/$test.gd" || exit 1
 done
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_launch_test.gd || {
@@ -159,6 +160,11 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_pause_test.gd |
   exit 1
 }
 export -f run_expecting_panic
+# Résultat d'un match local : joue de vrais matchs, et provoque une panique exprès.
+PANIC_FILE=last_stand timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_result_test.gd || {
+  echo "menu_result_test.gd failed or timed out" >&2
+  exit 1
+}
 timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_return_test.gd || {
   echo "menu_return_test.gd failed or timed out" >&2
   exit 1

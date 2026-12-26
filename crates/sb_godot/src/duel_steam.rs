@@ -27,7 +27,7 @@ use sb_net::{DuelSession, PeerId};
 use sb_replay::{Game, SABRE_GAME_ID};
 use sb_sim::SabreArenaId;
 
-use crate::duel::{match_card, read_arena, sabre_header};
+use crate::duel::{game_tracks, match_card, read_arena, sabre_header};
 #[cfg(not(feature = "steam"))]
 use crate::host::note_detail;
 use crate::host::{Host, internal_refusal};
@@ -85,14 +85,14 @@ impl SteamRequest {
             format!(
                 "identifiant Steam « {text} » illisible. Il faut celui de l'autre joueur, 17 \
                  chiffres (en général 7656119…) : il l'obtient avec « Afficher mon identifiant \
-                 Steam » sur l'écran « SABRE, duel à 2 »."
+                 Steam » sur l'écran « SABRE »."
             )
         })?;
         if !steam_id_shape_ok(id) {
             return Err(format!(
                 "« {text} » n'est pas l'identifiant Steam d'un joueur (17 chiffres, en général \
                  7656119…). Le code ami de Steam ne convient pas : l'autre joueur obtient le bon \
-                 avec « Afficher mon identifiant Steam » sur l'écran « SABRE, duel à 2 »."
+                 avec « Afficher mon identifiant Steam » sur l'écran « SABRE »."
             ));
         }
         Ok(SteamRequest::Duel(PeerId(id)))
@@ -124,7 +124,7 @@ pub struct SteamStarted {
 }
 
 /// Refus d'un adversaire qui est le joueur local (critère 59).
-fn own_id_refusal() -> String {
+pub(crate) fn own_id_refusal() -> String {
     "C'est ton propre identifiant Steam : il faut celui de l'autre joueur.".to_owned()
 }
 
@@ -144,7 +144,8 @@ pub fn launch_steam<S: SteamSide>(
     Ok((
         OnlineLoop::new(session)
             .with_duel_texts()
-            .with_recording(recording),
+            .with_recording(recording)
+            .with_smoothing(game_tracks),
         pairing,
     ))
 }
@@ -168,7 +169,7 @@ pub fn start_with<S: SteamSide>(
             return Ok(SteamStarted {
                 message: format!(
                     "Ton identifiant Steam : {}. Donne-le à l'autre joueur, tape le sien \
-                     sur l'écran « SABRE, duel à 2 », puis lance.",
+                     sur l'écran « SABRE », puis lance.",
                     local_id.0
                 ),
                 local_id,
@@ -805,6 +806,59 @@ mod tests {
                 assert!(!text.contains("arène"), "{text}");
                 assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
                 assert!(host.online_refused());
+            }
+        }
+    }
+
+    // ADR 0011 : le duel lancé par Steam lisse les corrections. Lien retardé, sans perte ni gigue
+    // (rien n'attend donc la relance de GGRS), et des directions qui changent : la prédiction est
+    // fausse, puis plus personne ne bouge.
+    #[test]
+    fn a_steam_duel_smooths_the_corrections() {
+        let lag = LinkSettings {
+            delay_tours: 3,
+            ..LinkSettings::default()
+        };
+        let (link, low, high) = MemoryLink::new([LOW, HIGH], lag, 3);
+        let fake = |id, socket| FakeSteam {
+            id,
+            socket: RefCell::new(Some(socket)),
+            card: Cell::new(None),
+        };
+        let mut loops = [(fake(LOW, low), HIGH), (fake(HIGH, high), LOW)]
+            .map(|(steam, peer)| launch_steam(&steam, peer, SabreArenaId::Flat).unwrap().0);
+        let mut smoothed = [false; 2];
+        for tour in 0..400 {
+            for (index, online) in loops.iter_mut().enumerate() {
+                let input = if (tour / 20) % 2 == 0 {
+                    input_of(index)
+                } else {
+                    input_of(1 - index)
+                };
+                online.run_frame(STEP, || input).expect("the duel runs");
+                // L'adversaire : c'est lui que le réseau corrige.
+                let offset = online.display_offset(1 - index);
+                smoothed[index] |= offset.x != 0.0 || offset.y != 0.0;
+            }
+            link.next_tour();
+        }
+        assert_eq!(
+            smoothed, [true; 2],
+            "a correction of the opponent is smoothed"
+        );
+        for _ in 0..200 {
+            for online in &mut loops {
+                online
+                    .run_frame(STEP, StepInput::default)
+                    .expect("the duel runs");
+            }
+            link.next_tour();
+        }
+        for online in &loops {
+            assert!(online.replayed_total() > 0, "there were rollbacks");
+            for slot in 0..2 {
+                let offset = online.display_offset(slot);
+                assert_eq!((offset.x, offset.y), (0.0, 0.0), "back to zero");
             }
         }
     }

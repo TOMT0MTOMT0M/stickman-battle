@@ -1,16 +1,30 @@
 extends "res://menus/menu_dev_screen.gd"
 ## Base of the two PROVISIONAL Steam screens (duel and group). Nodes the scene must have, under
-## Form: Launch, ShowId (Button), OwnId (Label), Back (Button).
+## Form: Arena (a `menu_option_row.gd` choice), Launch, ShowId (Button), OwnId (Label), Back
+## (Button).
 ##
 ## The own Steam identifier comes from the bridge only (`steam_id` of a launch result: asking for
 ## it initialises Steam), so only a press on ShowId or on Launch with the list empty can show it;
 ## nothing here calls Steam when the screen opens. Once the bridge has given it, ShowId copies it
 ## to the clipboard. Without the `steam` feature the bridge refuses with its own text and no
 ## identifier is ever shown: it is never invented.
+##
+## The last entry the bridge accepted is remembered by `Reglages` (spec 008, criterion 47) and fills
+## the field when the screen opens; the focus is then on Launch. Never printed: it is personal.
+##
+## The arena row (spec 016): Left and Right, Enter, A or a click change it. It is remembered like the
+## entry, after an accepted launch only. Every player has to choose the same one.
 
+const MenuOptionRow := preload("res://menus/menu_option_row.gd")
+const Reglages := preload("res://reglages.gd")
+
+## The chosen arena, as written in the settings file and given to launch.gd.
+var arena := Launch.FLAT_ARENA
 ## The own identifier the bridge gave, "" until it did.
 var steam_id := ""
+var _settings: Node
 
+@onready var _arena_row: Button = $Form/Arena
 @onready var _launch_button: Button = $Form/Launch
 @onready var _show_id: Button = $Form/ShowId
 @onready var _own_id: Label = $Form/OwnId
@@ -25,6 +39,81 @@ func _ready() -> void:
 	_show_id.pressed.connect(_on_show_id)
 	_back_button.pressed.connect(func(): menu.pop())
 	_own_id.add_theme_font_size_override("font_size", SIZE_CAPTION)
+	_settings = get_node_or_null(^"/root/Reglages")
+	if _settings != null:
+		_entry_field().text = _remembered_entry()
+		arena = _remembered_arena()
+	_arena_row.kind = MenuOptionRow.KIND_CHOICE
+	_arena_row.stepped.connect(_step_arena)
+	_arena_row.pressed.connect(_step_arena.bind(1))
+	_show_arena()
+
+
+func initial_focus() -> Control:
+	return _entry_field() if _entry_field().text.is_empty() else _launch_button
+
+
+## Enter in the field goes to Launch, past the arena: paste, Enter, Enter launches as it is.
+func _submitted(_field: LineEdit) -> void:
+	_launch_button.grab_focus()
+
+
+## A filled field opens on Launch: Enter then launches, it does not go to the next control.
+func help_actions() -> Array:
+	var actions := super()
+	actions.insert(actions.find(&"next"), &"change")
+	if not _entry_field().text.is_empty():
+		actions[actions.find(&"next")] = &"confirm"
+	return actions
+
+
+## The field of the screen: the opponent, or the list of the group.
+func _entry_field() -> LineEdit:
+	return null
+
+
+## What `Reglages` kept for this screen.
+func _remembered_entry() -> String:
+	return ""
+
+
+## Gives `Reglages` an entry the bridge accepted.
+func _remember_entry(_text: String) -> void:
+	pass
+
+
+## The arenas of the mode, the default first.
+func _arenas() -> Array[String]:
+	return [Launch.FLAT_ARENA]
+
+
+## What `Reglages` kept of the arena for this screen.
+func _remembered_arena() -> String:
+	return Launch.FLAT_ARENA
+
+
+## Gives `Reglages` the arena of an accepted launch.
+func _remember_arena(_value: String) -> void:
+	pass
+
+
+func _step_arena(direction: int) -> void:
+	var arenas := _arenas()
+	arena = arenas[posmod(arenas.find(arena) + direction, arenas.size())]
+	# The refusal of the previous choice no longer applies.
+	_show_message("")
+	_show_arena()
+
+
+## The value of the row, written by code (again when the language changes).
+func _show_arena() -> void:
+	var label := tr(&"ARENA_FLAT")
+	match arena:
+		"ledges":
+			label = tr(&"ARENA_LEDGES")
+		"hanging_roof":
+			label = tr(&"ARENA_HANGING_ROOF")
+	_arena_row.show_value(label)
 
 
 ## The launch function of the mode, with the fields as they are (set by the screen).
@@ -46,6 +135,11 @@ func _on_show_id() -> void:
 
 
 func _after_attempt(result: Dictionary) -> void:
+	# `duel` is true only when a game starts with what was typed: never a refusal, never the own
+	# identifier alone (empty field, or ShowId).
+	if _settings != null and result.get("ok", false) and result.get("duel", false):
+		_remember_entry(_entry_field().text)
+		_remember_arena(arena)
 	var id := str(result.get("steam_id", ""))
 	if id.is_empty():
 		return
@@ -56,6 +150,7 @@ func _after_attempt(result: Dictionary) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
 		_write_id()
+		_show_arena()
 
 
 ## The two texts written by code once the bridge gave the identifier.

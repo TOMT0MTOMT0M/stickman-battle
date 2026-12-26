@@ -6,6 +6,8 @@ extends Node
 ##   godot --path godot res://tools/capture_menus.tscn -- --out=<folder> [--size=1280x800] [--lang=en]
 ## The settings are always the default ones: the menus are in French unless --lang (fr, en, es)
 ## says otherwise, never in the player's choice. With --lang the files go to a "<lang>" subfolder.
+## `--result=yes` writes only the result screen over two real local matches played to their end by a
+## small script (result-sabre.png, result-last_stand-8.png).
 ## It walks MenuScreens.LIST: a screen added later is captured without touching this file.
 ## The picture is taken from the real window, resized to --size=WxH (default 1920x1080), with the
 ## project's own stretch (canvas_items, expand) and the same bands as the game (bands.gd, layer 10),
@@ -19,6 +21,7 @@ const MenuScreen := preload("res://menus/menu_screen.gd")
 const Bands := preload("res://bands.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 const MenuStack := preload("res://menus/menu_stack.gd")
+const Launch := preload("res://launch.gd")
 const BACKGROUND := Color("#1E2230")  # same as main.gd BACKGROUND
 var SIZE := Vector2i(1920, 1080)
 const SETTLE_FRAMES := 4
@@ -91,6 +94,13 @@ func _select_flag(screen: Control) -> bool:
 
 
 func _run() -> void:
+	if _arg("result", "") == "yes":
+		var sabre_ok := await _capture_result("result-sabre", Launch.sabre_local)
+		var last_ok := await _capture_result("result-last_stand-8",
+				func(sim): return Launch.last_stand_local(sim, 8))
+		print("CAPTURE done: %d files in %s" % [_written.size(), _out])
+		get_tree().quit(0 if sabre_ok and last_ok else 1)
+		return
 	var ids: Array = MenuScreens.LIST.keys()
 	ids.sort_custom(func(a, b): return String(a) < String(b))
 	var failed := false
@@ -99,6 +109,64 @@ func _run() -> void:
 			failed = true
 	print("CAPTURE done: %d files in %s" % [_written.size(), _out])
 	get_tree().quit(1 if failed else 0)
+
+
+## A real local match started like a launch button does, played to its end, then the screen the
+## menu opens by itself over it.
+func _capture_result(name: String, launch: Callable) -> bool:
+	var root: Node = load("res://menus/menu_root.tscn").instantiate()
+	add_child(root)
+	var sim := SimDisplay.new()
+	root.start_game(sim, launch.call(sim))
+	for i in 10:
+		await get_tree().process_frame
+	var ok := _finish_match(sim)
+	if not ok:
+		printerr("capture_menus: the match of %s did not end" % name)
+	# A wait in time, not in frames: the screen comes after `result_delay` seconds.
+	var start := Time.get_ticks_msec()
+	while ok and root.stack().is_empty() and Time.get_ticks_msec() - start < 10000:
+		await get_tree().process_frame
+	if ok and root.stack().is_empty():
+		printerr("capture_menus: no result screen for %s" % name)
+		ok = false
+	if ok:
+		for i in 60:
+			await get_tree().process_frame
+		await _settle()
+		ok = _save(get_viewport(), name)
+	root.queue_free()
+	await get_tree().process_frame
+	return ok
+
+
+## Player 1 plays alone against still players: wait for the knockbacks to grow (Last Stand), then go
+## to the nearest player still on the floor and strike. All the steps run at once.
+func _finish_match(sim: SimDisplay) -> bool:
+	var wait := 14400 if sim.game_id() == 2 else 0
+	for i in 60000:
+		if sim.match_over():
+			sim.test_clear_input()
+			return true
+		var me: Vector2 = sim.player_feet_px(0)
+		var gap := INF
+		var floor_y := me.y
+		for slot in range(1, sim.player_count()):
+			var at: Vector2 = sim.player_feet_px(slot)
+			# 640: under both floors; above it and lower than player 1 means knocked off or in the air.
+			if at.y <= floor_y + 1.0 and at.y < 640.0 and absf(at.x - me.x) < absf(gap):
+				gap = at.x - me.x
+		var way := 0
+		# Before that, to the middle of the Last Stand platform, the part that stays.
+		if i < wait and absf(838.0 - me.x) > 8.0:
+			way = int(signf(838.0 - me.x))
+		elif i >= wait and gap != INF and (absf(gap) > 60.0 or sim.player_facing(0) != int(signf(gap))):
+			way = int(signf(gap))
+		sim.test_set_input(way, 0, 0, 0)
+		sim.test_set_action(2 if i >= wait and way == 0 and i % 30 == 0 else 0)
+		if not sim.update(1.0 / 60.0, null):
+			return false
+	return false
 
 
 func _capture_screen(id: StringName) -> bool:

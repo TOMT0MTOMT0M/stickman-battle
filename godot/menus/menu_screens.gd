@@ -28,6 +28,8 @@ const LIST := {
 	&"quit_game": "res://menus/screens/quit_game_screen.tscn",
 	# PROVISIONAL (task 9): opened by MenuRoot when an online game is over (or stopped on an error).
 	&"game_over": "res://menus/screens/game_over_screen.tscn",
+	# PROVISIONAL (task 21, local part): opened by MenuRoot when a local match is over.
+	&"result": "res://menus/screens/result_screen.tscn",
 }
 
 ## The screen the menu opens on. Back never leaves it.

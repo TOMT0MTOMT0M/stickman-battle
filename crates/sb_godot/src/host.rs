@@ -61,17 +61,6 @@ fn without_ids(text: &str) -> String {
     out
 }
 
-#[cfg(test)]
-mod detail_tests {
-    #[test]
-    fn a_detail_never_holds_a_steam_id() {
-        assert_eq!(
-            super::without_ids("peer 76561197960265729: 127.0.0.1:47000"),
-            "peer <id>: 127.0.0.1:47000"
-        );
-    }
-}
-
 /// Refus d'un lancement pour une raison interne : une phrase pour le joueur, le détail dans la
 /// console.
 pub(crate) fn internal_refusal(detail: impl std::fmt::Display) -> String {
@@ -989,6 +978,14 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_detail_never_holds_a_steam_id() {
+        assert_eq!(
+            without_ids("peer 76561197960265729: 127.0.0.1:47000"),
+            "peer <id>: 127.0.0.1:47000"
+        );
+    }
     use crate::recording::save;
     use crate::replaying::tests::{input_at, make_replay};
     use sb_replay::{Checkpoint, Replay};

@@ -54,6 +54,7 @@ const BUS_EFFECTS := &"Effets"
 const COMBAT_POLYPHONY := 4
 const MOVEMENT_POLYPHONY := 8
 const SabreHud := preload("res://sabre_hud.gd")
+const Build := preload("res://build.gd")
 const LastStandHud := preload("res://last_stand_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
 const Launch := preload("res://launch.gd")
@@ -130,6 +131,8 @@ var _notice_until_ms := 0
 var _kit_label := Label.new()
 var _kit_until_ms := 0
 const NOTICE_MS := 8000
+const NOTICE_Y := 940
+const NOTICE_OVER_SCREEN_Y := 860
 ## Le nom du kit d'animation (F7) ne reste qu'un instant.
 const KIT_NOTICE_MS := 2000
 ## Dossier des replays (critère 22), et résultat du dernier F5 (dictionnaire de
@@ -174,16 +177,19 @@ var keys_enabled := true
 var _pushed_bindings: Array = []
 
 
-## `--menu` ouvre le menu à la place de la partie directe. Les arguments de lancement
-## (`--duel`, `--room`, `--track`, `--box`, `--arena`) gagnent : sans eux rien ne change.
-## ADR 0018, point 2.
-static func _wants_menu(args: PackedStringArray) -> bool:
-	if "--menu" not in args:
+## `--menu` ouvre le menu à la place de la partie directe. Le jeu exporté (`exported`, spec 015)
+## l'ouvre sans `--menu` : le double-clic arrive sur les menus. Les arguments de lancement
+## (`--duel`, `--room`, `--track`, `--box`, `--arena`) gagnent dans les deux cas. ADR 0018,
+## point 2.
+static func _wants_menu(args: PackedStringArray, exported := false) -> bool:
+	var asked := "--menu" in args
+	if not asked and not exported:
 		return false
 	for arg in args:
 		for launch_argument in ["--duel", "--room", "--track", "--box", "--arena"]:
 			if arg == launch_argument or arg.begins_with(launch_argument + "="):
-				print("--menu ignored: %s starts the game directly" % arg)
+				if asked:
+					print("--menu ignored: %s starts the game directly" % arg)
 				return false
 	return true
 
@@ -199,7 +205,7 @@ func adopt_display(display: SimDisplay, launch: Dictionary) -> void:
 
 
 func _ready() -> void:
-	if not _adopted and _wants_menu(OS.get_cmdline_user_args()):
+	if not _adopted and _wants_menu(OS.get_cmdline_user_args(), Build.exported):
 		set_process(false)
 		set_process_input(false)
 		# Les nœuds créés par les valeurs initiales des champs n'entrent jamais dans l'arbre
@@ -233,6 +239,7 @@ func _ready() -> void:
 	_hud = hud
 	hud.layer = 15
 	add_child(hud)
+	_speed_label.visible = not Build.exported
 	_speed_label.position = Vector2(32, 24)
 	_speed_label.add_theme_font_size_override("font_size", 36)
 	_speed_label.add_theme_color_override("font_color", BODY_BOX)
@@ -245,7 +252,7 @@ func _ready() -> void:
 	_stats_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_stats_label)
 	_notice_label.visible = false
-	_notice_label.position = Vector2(32, 940)
+	_notice_label.position = Vector2(32, NOTICE_Y)
 	_notice_label.custom_minimum_size = Vector2(1856, 0)
 	_notice_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_notice_label.add_theme_font_size_override("font_size", 28)
@@ -362,20 +369,20 @@ func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 		_duel_refused(result["message"])
 		return false
 	_show_notice(result["message"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_after_new_game()
 	return true
 
 
 ## Duel par Steam (critère 55). L'identifiant Steam du joueur local reste affiché en haut à droite
-## (`_steam_label`) et part dans la sortie : c'est lui que l'autre joueur doit taper.
+## (`_steam_label`) : c'est lui que l'autre joueur doit taper. Il n'est pas écrit dans la sortie.
 func _start_steam_duel(peer: String) -> bool:
 	var result := Launch.duel_steam(_sim, peer)
 	if not result["ok"]:
 		_duel_refused(result["message"])
 		return false
 	_show_steam_id(result["steam_id"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	if not result["duel"]:
 		# Pas de duel : le message reste affiché tant que le jeu tourne.
 		_show_notice(result["message"])
@@ -413,7 +420,7 @@ func _start_room_from_arguments(args: PackedStringArray) -> bool:
 		_room_refused(result["message"])
 		return false
 	_show_notice(result["message"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_after_new_game()
 	return true
 
@@ -425,7 +432,7 @@ func _start_steam_room(ids: String, ids_file: String, game: String) -> bool:
 		_room_refused(result["message"])
 		return false
 	_show_steam_id(result["steam_id"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_show_notice(result["message"])
 	if not result["duel"]:
 		_notice_until_ms = 1 << 62
@@ -434,11 +441,19 @@ func _start_steam_room(ids: String, ids_file: String, game: String) -> bool:
 	return true
 
 
-## L'identifiant Steam du joueur local, en haut à droite, et dans la sortie.
+## `text` dans la sortie, sans identifiant Steam (le journal peut être envoyé à quelqu'un).
+static func _print_without_ids(text: String) -> void:
+	print(_without_ids(text))
+
+
+static func _without_ids(text: String) -> String:
+	return RegEx.create_from_string("\\d{15,}").sub(text, "<identifiant>", true)
+
+
+## L'identifiant Steam du joueur local, en haut à droite. Jamais dans la sortie, qui va au journal.
 func _show_steam_id(steam_id: String) -> void:
 	_steam_label.text = "Ton identifiant Steam : %s" % steam_id
 	_steam_label.visible = true
-	print(_steam_label.text)
 
 
 ## Partie lancée par le menu : son message (comme après un lancement par argument) en avis et
@@ -448,7 +463,7 @@ func _show_adopted_launch() -> void:
 		_show_steam_id(_launch["steam_id"])
 	var message := str(_launch.get("message", ""))
 	if not message.is_empty():
-		print(message)
+		_print_without_ids(message)
 		_show_notice(message)
 
 
@@ -481,7 +496,7 @@ func _show_refusal(text: String) -> void:
 	if music != null and music.current != &"":
 		music.play_track(&"menu")
 	queue_redraw()
-	printerr(text)
+	printerr(_without_ids(text))
 
 
 ## `--arena=<nom>` (spec 016, provisoire en attendant les menus) : une arène nouvelle, en local.
@@ -768,7 +783,13 @@ func _update_camera() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if (not keys_enabled or _refused) and event is InputEventKey and event.physical_keycode != KEY_F11:
+	# Jeu exporté : les touches de développement ne font rien (`--dev-keys` les rend).
+	if Build.blocks(event):
+		return
+	# F11 passe toujours ; F5 aussi sous un écran de menu : c'est après un problème, écran de fin
+	# ouvert, qu'un joueur écrit son replay.
+	if event is InputEventKey and event.physical_keycode != KEY_F11 \
+			and (_refused or (not keys_enabled and event.physical_keycode != KEY_F5)):
 		return
 	# F1 lu directement comme touche : pas d'action d'InputMap (section [input] de la tâche 10).
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -832,12 +853,13 @@ func _update_stats() -> void:
 ## logique est dans sb_godot) ; ici on ne fait qu'afficher son message.
 func _save_recording() -> void:
 	_last_save = _sim.save_recording(replay_dir)
-	var message: String = _last_save["message"]
+	var appdata := OS.get_environment("APPDATA")
+	var message := without_user(_last_save["message"], _last_save["path"], appdata, "\nFichier : ")
 	# Groupe en ligne : le relevé des compteurs s'écrit au même moment, à côté du replay (rien
 	# hors groupe). Une erreur d'écriture s'affiche et la partie continue.
 	var report := _sim.write_report(_last_save["path"])
 	if not report["message"].is_empty():
-		message += "\n" + report["message"]
+		message += "\n" + without_user(report["message"], report["path"], appdata, "\\")
 	_show_notice(message)
 	print(message)
 
@@ -859,7 +881,32 @@ func _toggle_playback() -> void:
 	_banner_label.visible = not _banner_label.text.is_empty()
 
 
+## Hides the passing message at once (the result screen: it lies over the floor).
+func hide_notice() -> void:
+	_notice_label.visible = false
+
+
+## Hides the speed measure (F3) at once: it has no place on an end screen.
+func hide_dev_measure() -> void:
+	_speed_label.visible = false
+
+
+## `message` sans le nom d'utilisateur Windows : si `path` est sous `appdata`, il y devient son
+## dossier écrit avec %APPDATA% (collable dans l'Explorateur), puis `before_name` et son nom.
+## Sinon le message reste tel quel, chemin complet compris.
+static func without_user(message: String, path: String, appdata: String,
+		before_name: String) -> String:
+	var file := path.replace("\\", "/")
+	var base := appdata.replace("\\", "/").trim_suffix("/")
+	if base.is_empty() or not file.to_lower().begins_with(base.to_lower() + "/"):
+		return message
+	var folder := ("%APPDATA%" + file.get_base_dir().substr(base.length())).replace("/", "\\")
+	return message.replace(path, folder + before_name + file.get_file())
+
+
 func _show_notice(text: String) -> void:
+	# Sous un écran de menu, plus haut : la carte de l'écran de résultat couvre le bas.
+	_notice_label.position.y = NOTICE_Y if keys_enabled else NOTICE_OVER_SCREEN_Y
 	_notice_label.text = text
 	_notice_label.visible = true
 	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS
