@@ -215,7 +215,7 @@ func _process(delta: float) -> void:
 		return
 	if not sim.update(delta, _reader):
 		_crashed = true
-		_error_label.text = tr(&"FLOW_ERROR") % sim.failure_message()
+		_error_label.text = tr(&"FLOW_CRASHED") % sim.failure_message()
 		_error_label.visible = true
 		return
 	_sounds.advance(delta)

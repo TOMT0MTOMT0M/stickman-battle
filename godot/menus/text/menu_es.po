@@ -719,7 +719,7 @@ msgid "FLOW_NEW_RECORD"
 msgstr "Nuevo récord"
 
 #. PROVISOIRE
-msgid "FLOW_ERROR"
+msgid "FLOW_CRASHED"
 msgstr "La simulación se ha detenido por un error.\n\n%s\n\nReinicia el juego."
 
 #. PROVISOIRE

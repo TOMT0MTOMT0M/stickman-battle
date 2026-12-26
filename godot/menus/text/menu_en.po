@@ -719,7 +719,7 @@ msgid "FLOW_NEW_RECORD"
 msgstr "New record"
 
 #. PROVISOIRE
-msgid "FLOW_ERROR"
+msgid "FLOW_CRASHED"
 msgstr "The simulation stopped on an error.\n\n%s\n\nRestart the game."
 
 #. PROVISOIRE
