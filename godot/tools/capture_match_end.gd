@@ -48,8 +48,9 @@ func _launch(players: int, sabre: bool) -> bool:
 
 func _inputs(sabre: bool, frame: int) -> void:
 	if not sabre:
-		for sim in _hosts:
-			sim.test_set_input(1, 0, 0, 0)
+		# Tous marchent hors de la plateforme, sauf J8, au milieu : il gagne, debout.
+		for i in _hosts.size():
+			_hosts[i].test_set_input(0 if i == 7 else 1, 0, 0, 0)
 		return
 	# J1 va au contact et frappe ; J2 ne fait rien.
 	var gap := _hosts[0].player_feet_px(1).x - _hosts[0].player_feet_px(0).x
