@@ -485,9 +485,11 @@ impl SimDisplay {
     /// 55, `duel_steam.rs`), ou, `peer` vide, initialise Steam pour donner l'identifiant du
     /// joueur local. Dictionnaire : `ok`, `message`, `duel` (vrai si la partie locale est
     /// remplacée) et `steam_id` (texte, vide sans Steam). Un refus ne touche à rien.
+    /// `arena` : numéro de l'arène du Sabre (spec 016), 0 pour l'arène plate ; les deux joueurs
+    /// doivent choisir la même. Un numéro inconnu est refusé avant d'ouvrir Steam.
     #[func]
-    fn start_duel_steam(&mut self, peer: GString) -> VarDictionary {
-        let result = duel_steam::start_steam(&mut self.host, &peer.to_string());
+    fn start_duel_steam(&mut self, peer: GString, #[opt(default = 0)] arena: i64) -> VarDictionary {
+        let result = duel_steam::start_steam(&mut self.host, &peer.to_string(), arena);
         self.steam_outcome(result, false)
     }
 
@@ -521,18 +523,22 @@ impl SimDisplay {
     /// critère 37, `room.rs`), ou, sans liste, initialise Steam pour donner l'identifiant du joueur
     /// local. `game` : comme `start_room_udp`. Même retour que `start_duel_steam` : `ok`, `message`, `duel` (vrai si la partie
     /// locale est remplacée) et `steam_id`.
+    /// `arena` : numéro de l'arène de Last Stand (spec 016), 0 pour l'arène plate et pour le bac à
+    /// sable ; même règle que `start_duel_steam`.
     #[func]
     fn start_room_steam(
         &mut self,
         ids: GString,
         ids_file: GString,
         #[opt(default = "")] game: GString,
+        #[opt(default = 0)] arena: i64,
     ) -> VarDictionary {
         let result = room::start_steam(
             &mut self.host,
             &ids.to_string(),
             &ids_file.to_string(),
             &game.to_string(),
+            arena,
         );
         self.steam_outcome(result, true)
     }

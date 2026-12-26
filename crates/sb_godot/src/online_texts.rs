@@ -9,7 +9,9 @@ use std::time::Duration;
 use sb_net::transport::card::MatchDifference;
 use sb_net::transport::pairing::{MAX_PLAYERS as PAIRING_MAX, PairingError};
 use sb_net::{GROUP_SYNC_TIMEOUT, NetError, PeerLink, PeerView, SyncProgress};
+use sb_sim::{LastStandArenaId, SabreArenaId};
 
+use crate::duel::split_card_game;
 use crate::online_loop::OnlineStatus;
 
 /// À partir de ce nombre de joueurs, la partie en ligne est un groupe : textes de groupe (qui
@@ -340,14 +342,79 @@ fn playing(game: u8) -> String {
     }
 }
 
+/// Nom d'une arène dans une phrase, après « sur ». `game` et `arena` : les numéros de
+/// `duel::split_card_game`. Une arène que ce jeu ne connaît pas n'a pas de nom.
+fn arena_name(game: u8, arena: u8) -> &'static str {
+    const FLAT: &str = "l'arène plate";
+    const UNKNOWN: &str = "une arène inconnue";
+    match game {
+        sb_replay::SABRE_GAME_ID => match SabreArenaId::from_u8(arena) {
+            Some(SabreArenaId::Flat) => FLAT,
+            Some(SabreArenaId::Ledges) => "Les Corniches",
+            None => UNKNOWN,
+        },
+        sb_replay::LAST_STAND_GAME_ID => match LastStandArenaId::from_u8(arena) {
+            Some(LastStandArenaId::Flat) => FLAT,
+            Some(LastStandArenaId::HangingRoof) => "Le Toit suspendu",
+            None => UNKNOWN,
+        },
+        _ => UNKNOWN,
+    }
+}
+
+/// Refus, avant d'ouvrir Steam, d'un numéro d'arène que le jeu `game` n'a pas.
+pub fn unknown_arena_text(game: u8) -> String {
+    format!(
+        "cette arène n'existe pas {}. Choisis une autre arène, puis relance la partie.",
+        playing(game)
+    )
+}
+
+/// Ce qui diffère entre deux cartes, l'octet du jeu séparé en jeu et arène (`split_card_game`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mismatch {
+    Version(Option<(u32, u32)>),
+    Game { here: u8, there: u8 },
+    Arena { game: u8, here: u8, there: u8 },
+    Players { here: u8, there: u8 },
+    Seed,
+}
+
+impl From<MatchDifference> for Mismatch {
+    fn from(difference: MatchDifference) -> Self {
+        match difference {
+            MatchDifference::Version(versions) => Mismatch::Version(versions),
+            MatchDifference::Game { here, there } => {
+                let ((game, here), (other, there)) =
+                    (split_card_game(here), split_card_game(there));
+                if game == other {
+                    Mismatch::Arena { game, here, there }
+                } else {
+                    Mismatch::Game {
+                        here: game,
+                        there: other,
+                    }
+                }
+            }
+            MatchDifference::Players { here, there } => Mismatch::Players { here, there },
+            MatchDifference::Seed => Mismatch::Seed,
+        }
+    }
+}
+
 /// Des machines ne jouent pas à la même partie : la première chose à corriger (version, puis jeu,
-/// puis nombre de joueurs, puis liste), les joueurs qui diffèrent, et quoi faire.
+/// puis arène, puis nombre de joueurs, puis liste), les joueurs qui diffèrent, et quoi faire.
 fn other_match_text(others: &[(usize, MatchDifference)]) -> String {
-    let rank = |difference: &MatchDifference| match difference {
-        MatchDifference::Version(_) => 0,
-        MatchDifference::Game { .. } => 1,
-        MatchDifference::Players { .. } => 2,
-        MatchDifference::Seed => 3,
+    let others: Vec<(usize, Mismatch)> = others
+        .iter()
+        .map(|&(slot, difference)| (slot, difference.into()))
+        .collect();
+    let rank = |difference: &Mismatch| match difference {
+        Mismatch::Version(_) => 0,
+        Mismatch::Game { .. } => 1,
+        Mismatch::Arena { .. } => 2,
+        Mismatch::Players { .. } => 3,
+        Mismatch::Seed => 4,
     };
     let Some((_, first)) = others.iter().min_by_key(|(_, difference)| rank(difference)) else {
         return "les PC ne jouent pas à la même partie. Choisis le même jeu dans le menu, puis \
@@ -366,7 +433,7 @@ fn other_match_text(others: &[(usize, MatchDifference)]) -> String {
         ("n'ont", "jouent", "attendent")
     };
     match *first {
-        MatchDifference::Version(versions) => {
+        Mismatch::Version(versions) => {
             let detail = match versions {
                 Some((here, there)) => format!(" (règles {there}, ici {here})"),
                 None => String::new(),
@@ -376,17 +443,23 @@ fn other_match_text(others: &[(usize, MatchDifference)]) -> String {
                  tous les PC, puis relance la partie."
             )
         }
-        MatchDifference::Game { here, there } => format!(
+        Mismatch::Game { here, there } => format!(
             "{who} {plays} {}, tu joues {}. Choisis le même jeu dans le menu sur tous les PC, \
              puis relance la partie.",
             playing(there),
             playing(here)
         ),
-        MatchDifference::Players { here, there } => format!(
+        Mismatch::Arena { game, here, there } => format!(
+            "{who} {plays} sur {}, tu joues sur {}. Choisis la même arène sur tous les PC, puis \
+             relance la partie.",
+            arena_name(game, there),
+            arena_name(game, here)
+        ),
+        Mismatch::Players { here, there } => format!(
             "{who} {waits} une partie à {there} joueurs, toi à {here} joueurs. Entre la même \
              liste de joueurs sur tous les PC, puis relance la partie."
         ),
-        MatchDifference::Seed => format!(
+        Mismatch::Seed => format!(
             "{who} {has} pas la même liste de joueurs que toi. Entre la même liste sur tous les \
              PC, puis relance la partie."
         ),
@@ -402,8 +475,8 @@ pub fn duel_other_match_text(others: &[(usize, MatchDifference)]) -> String {
                 sur les deux PC."
             .to_owned();
     };
-    match difference {
-        MatchDifference::Version(versions) => {
+    match Mismatch::from(difference) {
+        Mismatch::Version(versions) => {
             let detail = match versions {
                 Some((here, there)) => {
                     format!("ton adversaire a les règles {there}, toi les {here}")
@@ -412,17 +485,23 @@ pub fn duel_other_match_text(others: &[(usize, MatchDifference)]) -> String {
             };
             format!("{detail}. Mets le jeu à jour sur les deux PC, puis relance le duel.")
         }
-        MatchDifference::Game { here, there } => format!(
+        Mismatch::Game { here, there } => format!(
             "ton adversaire joue {}, tu joues {}. Choisis le même jeu dans le menu sur les \
              deux PC.",
             playing(there),
             playing(here)
         ),
-        MatchDifference::Players { here, there } => format!(
+        Mismatch::Arena { game, here, there } => format!(
+            "ton adversaire joue sur {}, tu joues sur {}. Choisis la même arène sur les deux PC, \
+             puis relance le duel.",
+            arena_name(game, there),
+            arena_name(game, here)
+        ),
+        Mismatch::Players { here, there } => format!(
             "ton adversaire attend une partie à {there} joueurs, toi à {here} joueurs. \
              Choisis « SABRE, duel à 2 » dans « JOUER EN LIGNE » sur les deux PC."
         ),
-        MatchDifference::Seed => {
+        Mismatch::Seed => {
             "ton adversaire n'attend pas le même duel que toi. Vérifie l'identifiant de \
              l'adversaire sur les deux PC, puis relance le duel."
                 .to_owned()
@@ -647,6 +726,11 @@ mod tests {
             MatchDifference::Version(Some((10, 9))),
             MatchDifference::Version(None),
             MatchDifference::Game { here: 2, there: 0 },
+            MatchDifference::Game { here: 1, there: 17 },
+            MatchDifference::Game {
+                here: 18,
+                there: 242,
+            },
             MatchDifference::Players { here: 2, there: 3 },
             MatchDifference::Seed,
         ] {
@@ -689,6 +773,9 @@ mod tests {
             texts.push(RoomUdpArgs::parse(slot, local, peers).unwrap_err());
         }
         texts.push(room_game("chess").unwrap_err());
+        for game in 0..=3 {
+            texts.push(unknown_arena_text(game));
+        }
         for peer in ["abc", "42"] {
             texts.push(SteamRequest::parse(peer).unwrap_err());
         }
@@ -1041,6 +1128,76 @@ mod tests {
         for (difference, expected) in cases {
             for slot in [0, 1] {
                 assert_eq!(duel_other_match_text(&[(slot, difference)]), expected);
+            }
+        }
+    }
+
+    // Spec 016, critère 18 : même jeu, deux arènes. L'octet du jeu est `jeu + 16 × arène`.
+    #[test]
+    fn two_arenas_are_refused_with_both_names() {
+        let arena = |here, there| MatchDifference::Game { here, there };
+        assert_eq!(
+            duel_other_match_text(&[(1, arena(1, 17))]),
+            "ton adversaire joue sur Les Corniches, tu joues sur l'arène plate. Choisis la même \
+             arène sur les deux PC, puis relance le duel."
+        );
+        assert_eq!(
+            duel_other_match_text(&[(0, arena(17, 1))]),
+            "ton adversaire joue sur l'arène plate, tu joues sur Les Corniches. Choisis la même \
+             arène sur les deux PC, puis relance le duel."
+        );
+        let roof = arena(2, 18);
+        assert_eq!(
+            other_match_text(&[(1, roof)]),
+            "J2 joue sur Le Toit suspendu, tu joues sur l'arène plate. Choisis la même arène sur \
+             tous les PC, puis relance la partie."
+        );
+        assert_eq!(
+            other_match_text(&[(0, arena(18, 2)), (1, arena(18, 2))]),
+            "J1 et J2 jouent sur l'arène plate, tu joues sur Le Toit suspendu. Choisis la même \
+             arène sur tous les PC, puis relance la partie."
+        );
+        // Une arène inconnue ici (dont 15, « Au hasard ») se dit sans numéro.
+        for there in [2 + 16 * 2, 2 + 16 * 15] {
+            assert!(
+                other_match_text(&[(1, arena(2, there))])
+                    .starts_with("J2 joue sur une arène inconnue, tu joues sur l'arène plate."),
+            );
+        }
+    }
+
+    // L'écart d'arène passe après le jeu et avant le nombre de joueurs ; deux jeux se nomment sans
+    // leur arène, et tous les joueurs du même autre jeu sont nommés ensemble.
+    #[test]
+    fn an_arena_comes_after_the_game_and_before_the_number_of_players() {
+        let roof = (1, MatchDifference::Game { here: 2, there: 18 });
+        let players = (2, MatchDifference::Players { here: 8, there: 3 });
+        let text = other_match_text(&[players, roof]);
+        assert!(text.starts_with("J2 joue sur Le Toit suspendu"), "{text}");
+        let sabre = |slot, there| (slot, MatchDifference::Game { here: 18, there });
+        let text = other_match_text(&[
+            (1, MatchDifference::Game { here: 18, there: 2 }),
+            sabre(2, 1),
+            sabre(3, 17),
+        ]);
+        assert_eq!(
+            text,
+            "J3 et J4 jouent au Sabre, tu joues à Last Stand. Choisis le même jeu dans le menu \
+             sur tous les PC, puis relance la partie."
+        );
+        // Aucun octet reçu ne fait paniquer, ni n'affiche un numéro d'arène comme un jeu.
+        for there in 0..=u8::MAX {
+            for here in [0, 1, 2, 17, 18] {
+                let difference = MatchDifference::Game { here, there };
+                for text in [
+                    duel_other_match_text(&[(1, difference)]),
+                    other_match_text(&[(1, difference)]),
+                ] {
+                    let numbered = there % 16 > 2;
+                    let game = format!("Jeu n° {},", there % 16);
+                    assert_eq!(text.contains("Jeu n°"), numbered, "{there}: {text}");
+                    assert_eq!(text.contains(&game), numbered, "{there}: {text}");
+                }
             }
         }
     }

@@ -26,14 +26,14 @@
 
 use std::net::SocketAddr;
 
-use sb_net::transport::card::MatchCard;
+use sb_net::transport::card::{CardSocket, MatchCard};
 use sb_net::transport::pairing::{PairingError, RoomPairing, parse_id_file, parse_id_list};
 use sb_net::transport::udp::UdpPeerSocket;
 use sb_net::{PeerId, Session, SessionSettings};
-use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header};
-use sb_sim::{ArenaId, MAX_PLAYERS};
+use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header, LAST_STAND_GAME_ID};
+use sb_sim::{ArenaId, LastStandArenaId, MAX_PLAYERS};
 
-use crate::duel::{game_tracks, match_card};
+use crate::duel::{game_tracks, match_card, read_arena};
 use crate::duel_steam::{SteamStarted, steam_id_shape_ok};
 use crate::host::Host;
 use crate::host::{internal_refusal, note_detail};
@@ -58,6 +58,42 @@ pub fn room_game(text: &str) -> Result<GameSetup, String> {
             "jeu de groupe « {other} » inconnu : « last-stand » (par défaut) ou « sandbox »"
         )),
     }
+}
+
+/// Le jeu de `room_game` sur l'arène de numéro `arena` : 0, l'arène plate ; sinon un numéro de
+/// `LastStandArenaId`. Le bac à sable n'a que 0.
+fn room_setup(game: &str, arena: i64) -> Result<GameSetup, String> {
+    match room_game(game)? {
+        GameSetup::LastStand { .. } => Ok(GameSetup::LastStand {
+            arena: read_arena(arena, LAST_STAND_GAME_ID, LastStandArenaId::from_u8)?,
+        }),
+        other => read_arena(arena, other.game_id(), |number| {
+            (number == 0).then_some(other)
+        }),
+    }
+}
+
+/// La session d'un groupe sur `socket`, UDP ou Steam : elle ne joue qu'avec des machines qui ont la
+/// même `card` (comme `duel::card_session`).
+fn card_session(
+    game: Game,
+    local_slot: usize,
+    peers: &[(usize, PeerId)],
+    mut socket: impl CardSocket,
+    card: MatchCard,
+) -> Result<Session<Game>, String> {
+    let check = socket.require_card(card);
+    let mut session = Session::new(
+        game,
+        peers.len() + 1,
+        local_slot,
+        peers,
+        socket,
+        SessionSettings::group(),
+    )
+    .map_err(internal_refusal)?;
+    session.watch_match(check);
+    Ok(session)
 }
 
 /// En-tête d'une partie de groupe de `players` joueurs.
@@ -214,17 +250,7 @@ fn launch_udp_with(
         socket.add_peer(peer, *address).map_err(internal_refusal)?;
         remote.push((slot, peer));
     }
-    let check = socket.require_card(card(&header));
-    let mut session = Session::new(
-        game,
-        players,
-        args.slot,
-        &remote,
-        socket,
-        SessionSettings::group(),
-    )
-    .map_err(internal_refusal)?;
-    session.watch_match(check);
+    let session = card_session(game, args.slot, &remote, socket, card(&header))?;
     let recording = Recording::new(header).map_err(internal_refusal)?;
     Ok(OnlineLoop::new(session)
         .with_recording(recording)
@@ -395,6 +421,18 @@ pub fn start_with<S: RoomSide>(
     })
 }
 
+/// Lit la liste, le jeu et le numéro d'arène, puis `start_with` : un argument refusé n'ouvre pas
+/// Steam et ne touche à rien.
+fn read_and_start<S: RoomSide>(
+    host: &mut Host,
+    [ids, ids_file, game]: [&str; 3],
+    arena: i64,
+    init: impl FnOnce() -> Result<S, String>,
+) -> Result<SteamStarted, String> {
+    let request = RoomRequest::read(ids, ids_file)?;
+    start_with(host, request, room_setup(game, arena)?, init)
+}
+
 /// `--room=steam` : lit les arguments, puis initialise Steam et ouvre la partie.
 #[cfg(feature = "steam")]
 pub fn start_steam(
@@ -402,14 +440,10 @@ pub fn start_steam(
     ids: &str,
     ids_file: &str,
     game: &str,
+    arena: i64,
 ) -> Result<SteamStarted, String> {
-    let request = RoomRequest::read(ids, ids_file)?;
-    start_with(
-        host,
-        request,
-        room_game(game)?,
-        crate::duel_steam::real::init,
-    )
+    let init = crate::duel_steam::real::init;
+    read_and_start(host, [ids, ids_file, game], arena, init)
 }
 
 /// `--room=steam` dans un binaire sans la feature `steam` : même refus que le duel, avec le moyen
@@ -420,6 +454,7 @@ pub fn start_steam(
     _ids: &str,
     _ids_file: &str,
     _game: &str,
+    _arena: i64,
 ) -> Result<SteamStarted, String> {
     crate::duel_steam::note_no_steam();
     Err(crate::duel_steam::NO_STEAM_BUILD.to_owned())
@@ -437,21 +472,10 @@ impl RoomSide for sb_net::transport::steam::SteamClient {
         pairing: &RoomPairing,
         card: MatchCard,
     ) -> Result<Session<Game>, String> {
-        let mut socket = self
+        let socket = self
             .room_socket(pairing)
             .map_err(|e| crate::duel_steam::real::error_text(&e))?;
-        let check = socket.require_card(card);
-        let mut session = Session::new(
-            game,
-            pairing.players(),
-            pairing.local_slot,
-            &pairing.peers,
-            socket,
-            SessionSettings::group(),
-        )
-        .map_err(internal_refusal)?;
-        session.watch_match(check);
-        Ok(session)
+        card_session(game, pairing.local_slot, &pairing.peers, socket, card)
     }
 }
 
@@ -954,6 +978,178 @@ mod tests {
             assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
             assert!(host.online_refused());
         }
+    }
+
+    /// Un faux Steam dont le relais est un socket UDP, qui lit les cartes comme celui de Steam.
+    struct UdpSteam {
+        id: PeerId,
+        socket: RefCell<Option<UdpPeerSocket>>,
+    }
+
+    impl RoomSide for UdpSteam {
+        fn local_id(&self) -> PeerId {
+            self.id
+        }
+
+        fn session(
+            &self,
+            game: Game,
+            pairing: &RoomPairing,
+            card: MatchCard,
+        ) -> Result<Session<Game>, String> {
+            let socket = self.socket.take().ok_or("socket already taken")?;
+            card_session(game, pairing.local_slot, &pairing.peers, socket, card)
+        }
+    }
+
+    /// `players` faux Steam reliés par UDP et leurs identifiants, par emplacement. Les ports sont
+    /// ceux du système, gardés d'un bout à l'autre.
+    fn udp_linked(players: usize) -> (Vec<PeerId>, Vec<UdpSteam>) {
+        let ids: Vec<PeerId> = (1..=players as u64).map(id).collect();
+        let mut sockets: Vec<UdpPeerSocket> = (0..players)
+            .map(|_| UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap())
+            .collect();
+        let addresses: Vec<SocketAddr> = sockets.iter().map(|s| s.local_addr().unwrap()).collect();
+        for (slot, socket) in sockets.iter_mut().enumerate() {
+            for other in (0..players).filter(|&other| other != slot) {
+                socket.add_peer(ids[other], addresses[other]).unwrap();
+            }
+        }
+        let steams = ids.iter().zip(sockets).map(|(&id, socket)| UdpSteam {
+            id,
+            socket: RefCell::new(Some(socket)),
+        });
+        (ids.clone(), steams.collect())
+    }
+
+    fn id_text(ids: &[PeerId]) -> String {
+        let ids: Vec<String> = ids.iter().map(|id| id.0.to_string()).collect();
+        ids.join(",")
+    }
+
+    // Spec 016, critère 18 : à 2 et à 3, le dernier joueur sur une autre arène. Refus partout avant
+    // le premier pas, avec les noms des joueurs et des deux arènes.
+    #[test]
+    fn two_arenas_never_enter_a_steam_room() {
+        const FIX: &str = "Choisis la même arène sur tous les PC, puis relance la partie.";
+        for players in [2, 3] {
+            let (ids, steams) = udp_linked(players);
+            let last = players - 1;
+            let mut hosts: Vec<Host> = (0..players).map(|_| Host::default()).collect();
+            for (slot, steam) in steams.into_iter().enumerate() {
+                let arena = i64::from(slot == last);
+                let texts = [&id_text(&ids), "", ""];
+                read_and_start(&mut hosts[slot], texts, arena, || Ok(steam)).unwrap();
+            }
+            until_stopped(&mut hosts);
+            for (slot, host) in hosts.iter().enumerate() {
+                let text = host.failure().unwrap();
+                if slot == last {
+                    // Il s'arrête dès le premier refus reçu : un ou plusieurs noms.
+                    let who = ["J1 joue", "J2 joue", "J1 et J2 jouent"].map(|who| {
+                        format!(
+                            "Partie en ligne refusée : {who} sur l'arène plate, tu joues sur Le \
+                             Toit suspendu. {FIX}"
+                        )
+                    });
+                    assert!(who.iter().any(|who| who == text), "{text}");
+                } else {
+                    assert_eq!(
+                        text,
+                        format!(
+                            "Partie en ligne refusée : J{players} joue sur Le Toit suspendu, tu \
+                             joues sur l'arène plate. {FIX}"
+                        )
+                    );
+                }
+                assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
+                assert_eq!(host.online_confirmed_steps(), 0);
+                assert!(host.online_refused());
+            }
+        }
+    }
+
+    // Spec 016, critère 18 : trois machines sur la même arène, cartes comprises. Mêmes pas
+    // confirmés, et chaque replay nomme l'arène et se rejoue à l'identique.
+    #[test]
+    fn three_machines_on_the_same_arena_play_it_and_record_it() {
+        for arena in LastStandArenaId::ALL {
+            let setup = GameSetup::LastStand { arena };
+            let (ids, steams) = udp_linked(3);
+            let mut loops: Vec<OnlineLoop<Game>> = steams
+                .iter()
+                .map(|steam| {
+                    let (mut online, _) = launch_steam(steam, &ids, setup).unwrap();
+                    online.keep_confirmed(true);
+                    online
+                })
+                .collect();
+            let start = std::time::Instant::now();
+            while loops.iter().any(|online| online.confirmed_step() < 300) {
+                for (slot, online) in loops.iter_mut().enumerate() {
+                    let input = || {
+                        let mut input = sb_sim::StepInput::default();
+                        input.direction.horizontal =
+                            [sb_sim::Horizontal::Right, sb_sim::Horizontal::Left][slot % 2];
+                        input
+                    };
+                    online.run_frame(1.0 / 60.0, input).unwrap();
+                    assert!(!online.status().is_final(), "{:?}", online.status());
+                }
+                assert!(start.elapsed().as_secs() < 30, "stuck on {arena:?}");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let confirmed: Vec<_> = loops.iter_mut().map(OnlineLoop::take_confirmed).collect();
+            for (online, own) in loops.iter().zip(&confirmed) {
+                assert_eq!(own[..300], confirmed[0][..300], "{arena:?}");
+                let game = online.game().and_then(Game::as_last_stand).unwrap();
+                assert_eq!(game.arena_id(), arena);
+                let bytes = online.recording().unwrap().replay().unwrap().to_bytes();
+                let run = sb_replay::verify_replay(&bytes, sb_replay::Limits::UNLIMITED).unwrap();
+                assert_eq!(run.header.game, setup);
+                assert_eq!(run.steps as usize, own.len());
+                assert_eq!(run.final_state, own.last().unwrap().checksum);
+            }
+        }
+    }
+
+    // Spec 016, critère 18 : un numéro que le jeu n'a pas, ou une arène demandée au bac à sable, est
+    // refusé avant Steam ; la partie locale continue.
+    #[test]
+    fn an_unknown_arena_is_refused_before_steam() {
+        assert_eq!(room_setup("", 0), room_game(""));
+        assert_eq!(room_setup("sandbox", 0), room_game("sandbox"));
+        assert_eq!(
+            room_setup("", 1),
+            Ok(GameSetup::LastStand {
+                arena: LastStandArenaId::HangingRoof
+            })
+        );
+        let mut host = Host::default();
+        assert!(host.start(crate::host::Start::sabre()));
+        let epoch = host.epoch();
+        let ids = id_text(&[id(1), id(2)]);
+        let cases = [2, 15, 16, 256, -1, i64::MAX, i64::MIN]
+            .map(|arena| ("", arena, "à Last Stand"))
+            .into_iter()
+            .chain([("sandbox", 1, "au bac à sable")]);
+        for (game, arena, place) in cases {
+            for ids in ["", &ids] {
+                let error = read_and_start::<UdpSteam>(&mut host, [ids, "", game], arena, || {
+                    panic!("Steam is not opened for arena {arena}")
+                })
+                .unwrap_err();
+                assert_eq!(
+                    error,
+                    format!(
+                        "cette arène n'existe pas {place}. Choisis une autre arène, puis relance \
+                         la partie."
+                    )
+                );
+            }
+        }
+        assert!(!host.is_online() && host.lp().is_some());
+        assert_eq!(host.epoch(), epoch);
     }
 
     // Même adresse, même jeu, mais une liste de 2 joueurs contre une de 3 : le nombre est dit.
