@@ -120,6 +120,13 @@ impl SimDisplay {
         self.host.game_id().map_or(-1, i64::from)
     }
 
+    /// Numéro de l'arène de la partie affichée, relecture comprise (spec 016) : 0 pour l'arène
+    /// plate, le bac à sable et sans partie ; 1 pour Les Corniches ou Le Toit suspendu.
+    #[func]
+    fn arena_number(&self) -> i64 {
+        i64::from(self.host.arena_number())
+    }
+
     /// Arène du dernier bac à sable démarré : 0 arène de test, 1 piste de test (celle que F2
     /// change, et où F4 revient).
     #[func]

@@ -61,6 +61,10 @@ struct MarkChange {
 }
 
 fn room(players: usize, seed: u64) -> Room {
+    room_in(players, seed, sb_sim::LastStandArenaId::Flat)
+}
+
+fn room_in(players: usize, seed: u64, arena: sb_sim::LastStandArenaId) -> Room {
     let ids: Vec<PeerId> = (0..players as u64).map(PeerId).collect();
     let quick = LinkSettings {
         loss_percent: 0,
@@ -68,9 +72,7 @@ fn room(players: usize, seed: u64) -> Room {
     };
     let (mesh, sockets) = MemoryMesh::new(&ids, quick, seed).unwrap();
     let header = Header {
-        game: GameSetup::LastStand {
-            arena: sb_sim::LastStandArenaId::Flat,
-        },
+        game: GameSetup::LastStand { arena },
         players: players as u8,
         seed,
         checkpoint_interval: sb_replay::DEFAULT_CHECKPOINT_INTERVAL,
@@ -508,13 +510,32 @@ fn every_shrink_and_the_sudden_death_are_announced_once() {
 // F6 est refusé.
 #[test]
 fn an_online_last_stand_is_saved_then_played_back_after_a_departure() {
+    saved_then_played_back(sb_sim::LastStandArenaId::Flat, None);
+}
+
+// Spec 016 : sur une autre arène, le relevé la nomme, et la partie locale relancée après la
+// relecture la garde.
+#[test]
+fn an_online_arena_is_named_in_the_report_and_kept_after_the_playback() {
+    saved_then_played_back(sb_sim::LastStandArenaId::HangingRoof, Some("hanging_roof"));
+}
+
+fn saved_then_played_back(arena: sb_sim::LastStandArenaId, name: Option<&str>) {
     let _alone = alone();
-    let dir = std::env::temp_dir().join(format!("sb-last-stand-online-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "sb-last-stand-online-{}-{}",
+        arena as u8,
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let mut room = room(2, 3);
+    let mut room = room_in(2, 3, arena);
     room.synchronize();
     room.play_to(400, &mut fighter);
+    let report = room.hosts[0].online_report().unwrap();
+    let line = report.lines().find(|line| line.starts_with("arena "));
+    assert_eq!(line, name.map(|n| format!("arena {n}")).as_deref());
+    assert!(report.starts_with("game last_stand\n"), "{report}");
     // J2 se tait trois images : J1 a des pas prédits, pas encore confirmés.
     for _ in 0..3 {
         room.frame(1, &mut fighter);
@@ -537,12 +558,7 @@ fn an_online_last_stand_is_saved_then_played_back_after_a_departure() {
     )
     .unwrap();
     assert_eq!((run.steps as usize, run.final_state), (confirmed, last));
-    assert_eq!(
-        run.header.game,
-        GameSetup::LastStand {
-            arena: sb_sim::LastStandArenaId::Flat
-        }
-    );
+    assert_eq!(run.header.game, GameSetup::LastStand { arena });
 
     // L'autre joueur part : la session finit après son délai (horloge manuelle ici).
     let clock = sb_net::SessionClock::manual();
@@ -567,9 +583,10 @@ fn an_online_last_stand_is_saved_then_played_back_after_a_departure() {
         }
         host.update(STEP * 5.0, StepInput::default).unwrap();
     }
-    // La fin de la relecture relance une partie locale du même jeu.
+    // La fin de la relecture relance une partie locale du même jeu, sur la même arène.
     assert!(!host.is_replaying() && !host.is_online());
     assert_eq!(host.game_id(), Some(sb_replay::LAST_STAND_GAME_ID));
+    assert_eq!(host.arena_number(), arena as u8);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

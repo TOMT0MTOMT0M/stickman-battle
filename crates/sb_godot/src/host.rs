@@ -379,6 +379,7 @@ impl Host {
         };
         let info = crate::report::ReportInfo {
             game,
+            arena: self.arena_name(),
             players: online.players(),
             local_slot: online.local_slot(),
             status: &status,
@@ -495,6 +496,17 @@ impl Host {
             Game::LastStand(_) => sb_replay::LAST_STAND_GAME_ID,
             Game::Parkour(_) => sb_replay::PARKOUR_GAME_ID,
         })
+    }
+
+    /// Numéro de l'arène de la partie affichée, relecture comprise (spec 016, pour le décor) :
+    /// celui de `SabreArenaId` ou de `LastStandArenaId`. 0 : l'arène plate, le bac à sable et sans
+    /// partie.
+    pub fn arena_number(&self) -> u8 {
+        match self.game() {
+            Some(Game::Sabre(sabre)) => sabre.arena_id() as u8,
+            Some(Game::LastStand(last_stand)) => last_stand.arena_id() as u8,
+            _ => 0,
+        }
     }
 
     /// Numéro de l'arène du bac à sable de la dernière partie de bac à sable (0 sans partie).
@@ -886,12 +898,22 @@ impl Host {
         self.round_marks = RoundMarks::default();
         self.replay = Some(session);
         if ended {
-            // La fin de la relecture relance une partie locale : du même jeu si l'hôte n'en a
-            // jamais eu.
+            // La fin de la relecture relance une partie locale : du même jeu, sur la même arène
+            // (spec 016), si l'hôte n'en a jamais eu.
             let players = self.online.take().map_or(0, |online| online.players());
-            let start = match self.game_id() {
-                Some(sb_replay::LAST_STAND_GAME_ID) => Start::last_stand(players),
-                Some(sb_replay::SABRE_GAME_ID) => Start::sabre(),
+            let start = match self.game() {
+                Some(Game::LastStand(last_stand)) => Start {
+                    game: GameSetup::LastStand {
+                        arena: last_stand.arena_id(),
+                    },
+                    ..Start::last_stand(players)
+                },
+                Some(Game::Sabre(sabre)) => Start {
+                    game: GameSetup::Sabre {
+                        arena: sabre.arena_id(),
+                    },
+                    ..Start::sabre()
+                },
                 _ => Start::sandbox(1, 1, ArenaId::TestArena),
             };
             self.last_start.get_or_insert(start);
