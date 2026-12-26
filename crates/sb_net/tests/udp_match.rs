@@ -12,6 +12,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use common::held::{Held, drain};
+use ggrs::NonBlockingSocket;
 use sb_net::transport::card::{MatchCard, MatchDifference};
 use sb_net::transport::udp::UdpPeerSocket;
 use sb_net::{NetError, PeerId, Session, SessionClock, SessionSettings, SessionStatus};
@@ -169,6 +170,7 @@ fn a_late_machine_learns_the_refusal() {
     // son socket les jette et les compte.
     let start = Instant::now();
     while b.stats().unknown_source == 0 {
+        first.poll();
         b.receive_all_messages();
         assert!(start.elapsed() < DEADLINE, "nothing sent: {:?}", b.stats());
         std::thread::sleep(Duration::from_millis(1));
