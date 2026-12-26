@@ -181,10 +181,9 @@ ping. Si ce test ne passe pas, le jeu ne passera pas non plus : voir « Si ça n
 & $godot --path godot -- --duel=steam
 ```
 
-Attendu : le jeu s'ouvre sur l'arène de test ; en haut à droite, `Votre identifiant Steam :
-7656119...` ; en bas, `Votre identifiant Steam : ... Donnez-le à l'autre joueur, puis relancez le
-jeu avec --duel=steam --peer=<son identifiant>.` La même chose s'écrit dans PowerShell : copiez-la
-de là. Fermez le jeu (croix de la fenêtre).
+Attendu : le jeu s'ouvre sur l'arène de test ; en haut à droite, `Ton identifiant Steam :
+7656119...` ; en bas, `Ton identifiant Steam : ... Donne-le à l'autre joueur, tape le sien
+sur l'écran « SABRE », puis lance.` L'identifiant n'est plus écrit dans PowerShell : recopiez-le depuis l'écran. Fermez le jeu (croix de la fenêtre).
 
 ## 7. Lancer le duel
 
@@ -196,9 +195,9 @@ Chacun, avec l'identifiant **de l'autre** (pas le sien), à peu près en même t
 
 Ce qu'on doit voir, dans l'ordre :
 
-1. En bas : `Duel en ligne (Steam) : vous êtes ..., emplacement 0 ; adversaire .... Synchronisation
+1. En bas : `Duel en ligne (Steam) : tu es ..., emplacement 0 ; adversaire .... Synchronisation
    en cours.` (`emplacement 0` chez l'un, `emplacement 1` chez l'autre). En haut à droite : `Ping :
-   —` et `Votre identifiant Steam : ...`.
+   —` et `Ton identifiant Steam : ...`.
 2. Au milieu : `Synchronisation avec l'adversaire…`. Le jeu attend l'autre aussi longtemps qu'il
    faut ; par le relais de Steam, quelques secondes après que les deux jeux sont lancés.
 3. Le texte disparaît, l'arène du Sabre s'affiche, `MANCHE 1`, puis le combat. En haut à droite :
@@ -279,7 +278,7 @@ sans cocher cette liste ligne par ligne : tout est à vérifier avec la version 
 |---|---|---|
 | [ ] | 5a sur chaque PC | `test result: ok`, un identifiant de 17 chiffres |
 | [ ] | 5c, duel sans affichage | `ok` des deux côtés, emplacements 0 et 1, même `seed`, **même `checksum of step 600`** ; noter le ping |
-| [ ] | Identifiant affiché (critère 55) | En haut à droite et dans PowerShell, avec `--duel=steam` seul et pendant le duel |
+| [ ] | Identifiant affiché (critère 55) | En haut à droite, avec `--duel=steam` seul et pendant le duel |
 | [ ] | Synchronisation (critère 55) | `Synchronisation avec l'adversaire…`, puis le combat ; noter le temps qu'elle prend |
 | [ ] | Emplacements | Cyan à gauche chez les deux (emplacement 0 = le plus petit identifiant), chacun dirige le sien |
 | [ ] | Ping (critère 48) | `Ping : —` pendant la synchronisation, puis `Ping : N ms` qui change en jeu ; noter la valeur ; avertissement seulement au-dessus de 150 ms |
@@ -290,16 +289,11 @@ sans cocher cette liste ligne par ligne : tout est à vérifier avec la version 
 | [ ] | F5 (critère 47) | Pendant la synchronisation, `Rien n'est écrit…` ; en jeu, `Replay enregistré : …`, et `replay-check` accepte le fichier |
 | [ ] | F2, F4, F6, F8 | Refusés avec `… est indisponible pendant une partie en ligne.` |
 | [ ] | Coupure (critère 49) | Fermer un jeu : pause et compte à rebours chez l'autre, puis `Victoire par forfait` à 60 s |
-| [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé : --peer=abc : identifiant Steam illisible…`, sans arène ni jeu derrière ; le message reste |
-| [ ] | Son propre identifiant | `Duel refusé : C'est votre propre identifiant Steam : il faut celui de l'autre joueur.`, sans arène ni jeu derrière ; le message reste |
-| [ ] | Deux versions différentes par Steam (critère 58) | Un PC avec une version aux règles différentes, qui a déjà cette vérification : aucun duel, l'arène se ferme et `Versions différentes : votre adversaire a les règles N, vous les règles M…` reste seul sur les **deux** écrans |
-| [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé : Steam n'est pas lancé, ou ce jeu ne le joint pas : lancez Steam, connectez-vous, puis relancez le jeu (Steam : …).`, sans arène ni jeu derrière ; le message reste |
-| [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé : ce binaire est compilé sans Steam. …`, sans arène ni jeu derrière ; le message reste (puis refaire les étapes 3 et 4) |
-
-Les lignes « sans arène » décrivent la tâche 18 de la spec 003. Avant elle, un refus au lancement
-commence par `Duel refusé, jeu local :`, s'efface au bout de quelques secondes et l'arène de test
-s'ouvre derrière ; un refus à la synchronisation s'affiche dans l'écran `La simulation s'est arrêtée
-sur une erreur… Relancez le jeu.`
+| [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé : identifiant Steam « abc » illisible…`, ni arène ni jeu derrière, le message reste |
+| [ ] | Son propre identifiant | `Duel refusé : C'est ton propre identifiant Steam : il faut celui de l'autre joueur.` |
+| [ ] | Deux versions différentes par Steam (critère 58) | Un PC avec une version aux règles différentes, qui a déjà cette vérification : aucun duel, l'arène se ferme et `Duel refusé : ton adversaire a les règles N, toi les M…` reste seul sur les **deux** écrans |
+| [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé : Steam n'est pas lancé, ou le jeu ne le joint pas. Ouvre Steam, connecte-toi, puis relance le jeu.`, ni arène ni jeu derrière, le message reste |
+| [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé : cette version du jeu ne contient pas Steam : …` (puis refaire les étapes 3 et 4) |
 
 ## Jouer seul sur un PC
 
@@ -383,21 +377,21 @@ et `git log -1 --oneline` des deux PC.
 erreurs de `main.gd`) : la bibliothèque Steam n'est pas à côté du jeu, ou le jeu n'est pas
 compilé. Refaire les étapes 3 et 4 dans l'ordre, puis l'import de l'étape 4.
 
-**`Duel refusé : ce binaire est compilé sans Steam`** : un `cargo build` sans
+**`Duel refusé : cette version du jeu ne contient pas Steam`** : un `cargo build` sans
 `--features steam` est passé après l'étape 3. Refaire les étapes 3 et 4.
 
-**`Steam n'est pas lancé, ou ce jeu ne le joint pas`** : lancer Steam, se connecter, attendre que
+**`Steam n'est pas lancé, ou le jeu ne le joint pas`** : lancer Steam, se connecter, attendre que
 la fenêtre de Steam soit prête, puis relancer le jeu. Steam ne doit pas être en « mode hors ligne ».
 
-**`Steam n'a pas pu s'initialiser pour l'application 480`** : vérifier que Steam est connecté. Si
+**`Steam n'a pas répondu au jeu`** : vérifier que Steam est connecté. Si
 cela continue, ajouter Spacewar à votre bibliothèque Steam (gratuit) : dans le navigateur, ouvrir
 `steam://install/480`, accepter dans Steam, puis relancer le jeu. Noter que cela a été nécessaire.
 
-**`identifiant Steam illisible` ou `ce n'est pas l'identifiant Steam 64 bits d'un joueur`** :
+**`identifiant Steam « … » illisible` ou `« … » n'est pas l'identifiant Steam d'un joueur`** :
 l'identifiant doit faire 17 chiffres (en général `7656119…`). Le « code ami » de Steam (8 à 10
 chiffres) ne convient pas. Reprendre celui de l'étape 5a ou 6.
 
-**`Versions différentes : votre adversaire a les règles N, vous les règles M`** : les deux PC n'ont
+**`Duel refusé : ton adversaire a les règles N, toi les M`** : les deux PC n'ont
 pas la même version du jeu, le duel ne démarre pas. Mettre les deux à jour (étape 2, puis 3 et 4),
 relancer les deux. Face à une version trop ancienne pour le vérifier, un seul joueur lit ce message
 (sans les numéros) ; l'autre reste sur `Synchronisation avec l'adversaire…`. C'est pareil, même entre
@@ -417,7 +411,7 @@ relance.
    est Steam ou le réseau, pas le jeu ; s'il passe, c'est le jeu (noter tout ce qui précède).
 
 Pour les deux cas suivants, les fichiers `.sbr` sont dans `%APPDATA%\Godot\app_userdata\Stickman Battle\replays` (à coller dans l'Explorateur).
-Limite actuelle : si le jeu a été lancé par ses menus, F5 ne répond plus une fois l'écran de fin affiché.
+F5 répond aussi une fois l'écran de fin affiché.
 
 **Écran d'erreur `Désynchronisation : les deux machines ne calculent plus la même partie (contrôle du
 pas N).`** : c'est grave et important. Noter N. Sur les deux PC, appuyer sur F5 (le replay des pas

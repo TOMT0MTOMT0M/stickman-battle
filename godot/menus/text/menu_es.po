@@ -238,10 +238,6 @@ msgid "HELP_CHANGE"
 msgstr "CAMBIAR"
 
 #. PROVISOIRE
-msgid "HELP_FIELD"
-msgstr "CAMPO"
-
-#. PROVISOIRE
 msgid "HELP_NEXT"
 msgstr "SIGUIENTE"
 
@@ -640,6 +636,26 @@ msgstr "CRUCETA"
 #. PROVISOIRE
 msgid "CTL_DEAD_ZONE"
 msgstr "ZONA MUERTA DEL STICK"
+
+#. PROVISOIRE
+msgid "ARENA_ROW"
+msgstr "ARENA"
+
+#. PROVISOIRE
+msgid "ARENA_FLAT"
+msgstr "Arena plana"
+
+#. PROVISOIRE
+msgid "ARENA_LEDGES"
+msgstr "Las Cornisas"
+
+#. PROVISOIRE
+msgid "ARENA_HANGING_ROOF"
+msgstr "El Tejado Colgante"
+
+#. PROVISOIRE
+msgid "ARENA_SAME"
+msgstr "Elige la misma arena que los demás."
 
 # Résultat d'un match local (réponse 58).
 #. PROVISOIRE

@@ -134,6 +134,8 @@ var _notice_until_ms := 0
 var _kit_label := Label.new()
 var _kit_until_ms := 0
 const NOTICE_MS := 8000
+const NOTICE_Y := 940
+const NOTICE_OVER_SCREEN_Y := 860
 ## Le nom du kit d'animation (F7) ne reste qu'un instant.
 const KIT_NOTICE_MS := 2000
 ## Dossier des replays (critère 22), et résultat du dernier F5 (dictionnaire de
@@ -259,7 +261,7 @@ func _ready() -> void:
 	_stats_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_stats_label)
 	_notice_label.visible = false
-	_notice_label.position = Vector2(32, 940)
+	_notice_label.position = Vector2(32, NOTICE_Y)
 	_notice_label.custom_minimum_size = Vector2(1856, 0)
 	_notice_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_notice_label.add_theme_font_size_override("font_size", 28)
@@ -359,13 +361,13 @@ func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 		# `--duel` sans valeur : un oubli, pas l'absence de duel.
 		for arg in args:
 			if arg == "--duel" or arg == "--duel=":
-				_duel_refused("--duel sans valeur : --duel=udp ou --duel=steam est attendu")
+				_bad_mode(_duel_refused, "--duel has no value (udp or steam)")
 				return false
 		return false
 	if mode == "steam":
 		return _start_steam_duel(_argument(args, "peer"))
 	if mode != "udp":
-		_duel_refused("--duel=%s : --duel=udp ou --duel=steam est attendu" % mode)
+		_bad_mode(_duel_refused, "--duel=%s (udp or steam expected)" % mode)
 		return false
 	var result := Launch.duel_udp(_sim, _argument(args, "slot"), _argument(args, "local"),
 			_argument(args, "peer"))
@@ -373,20 +375,20 @@ func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 		_duel_refused(result["message"])
 		return false
 	_show_notice(result["message"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_after_new_game()
 	return true
 
 
 ## Duel par Steam (critère 55). L'identifiant Steam du joueur local reste affiché en haut à droite
-## (`_steam_label`) et part dans la sortie : c'est lui que l'autre joueur doit taper.
+## (`_steam_label`) : c'est lui que l'autre joueur doit taper. Il n'est pas écrit dans la sortie.
 func _start_steam_duel(peer: String) -> bool:
 	var result := Launch.duel_steam(_sim, peer)
 	if not result["ok"]:
 		_duel_refused(result["message"])
 		return false
 	_show_steam_id(result["steam_id"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	if not result["duel"]:
 		# Pas de duel : le message reste affiché tant que le jeu tourne.
 		_show_notice(result["message"])
@@ -409,14 +411,14 @@ func _start_room_from_arguments(args: PackedStringArray) -> bool:
 	if mode.is_empty():
 		for arg in args:
 			if arg == "--room" or arg == "--room=":
-				_room_refused("--room sans valeur : --room=udp ou --room=steam est attendu")
+				_bad_mode(_room_refused, "--room has no value (udp or steam)")
 				return false
 		return false
 	var game := _argument(args, "room-game")
 	if mode == "steam":
 		return _start_steam_room(_argument(args, "ids"), _argument(args, "ids-file"), game)
 	if mode != "udp":
-		_room_refused("--room=%s : --room=udp ou --room=steam est attendu" % mode)
+		_bad_mode(_room_refused, "--room=%s (udp or steam expected)" % mode)
 		return false
 	var result := Launch.room_udp(_sim, _argument(args, "slot"), _argument(args, "local"),
 			_argument(args, "peers"), game)
@@ -424,7 +426,7 @@ func _start_room_from_arguments(args: PackedStringArray) -> bool:
 		_room_refused(result["message"])
 		return false
 	_show_notice(result["message"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_after_new_game()
 	return true
 
@@ -436,7 +438,7 @@ func _start_steam_room(ids: String, ids_file: String, game: String) -> bool:
 		_room_refused(result["message"])
 		return false
 	_show_steam_id(result["steam_id"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_show_notice(result["message"])
 	if not result["duel"]:
 		_notice_until_ms = 1 << 62
@@ -445,11 +447,19 @@ func _start_steam_room(ids: String, ids_file: String, game: String) -> bool:
 	return true
 
 
-## L'identifiant Steam du joueur local, en haut à droite, et dans la sortie.
+## `text` dans la sortie, sans identifiant Steam (le journal peut être envoyé à quelqu'un).
+static func _print_without_ids(text: String) -> void:
+	print(_without_ids(text))
+
+
+static func _without_ids(text: String) -> String:
+	return RegEx.create_from_string("\\d{15,}").sub(text, "<identifiant>", true)
+
+
+## L'identifiant Steam du joueur local, en haut à droite. Jamais dans la sortie, qui va au journal.
 func _show_steam_id(steam_id: String) -> void:
-	_steam_label.text = "Votre identifiant Steam : %s" % steam_id
+	_steam_label.text = "Ton identifiant Steam : %s" % steam_id
 	_steam_label.visible = true
-	print(_steam_label.text)
 
 
 ## Partie lancée par le menu : son message (comme après un lancement par argument) en avis et
@@ -459,8 +469,16 @@ func _show_adopted_launch() -> void:
 		_show_steam_id(_launch["steam_id"])
 	var message := str(_launch.get("message", ""))
 	if not message.is_empty():
-		print(message)
+		_print_without_ids(message)
 		_show_notice(message)
+
+
+## Mode de partie en ligne illisible sur la ligne de commande : le détail va à la console, l'écran
+## dit au joueur quoi faire.
+func _bad_mode(refused: Callable, detail: String) -> void:
+	printerr(detail)
+	refused.call("ce mode de jeu n'existe pas. Ferme le jeu, relance-le et choisis "
+			+ "« Jouer en ligne » dans le menu.")
 
 
 func _room_refused(message: String) -> void:
@@ -484,7 +502,7 @@ func _show_refusal(text: String) -> void:
 	if music != null and music.current != &"":
 		music.play_track(&"menu")
 	queue_redraw()
-	printerr(text)
+	printerr(_without_ids(text))
 
 
 ## Kit d'animation (spec 004) : `--anim-kit=souple|sec|lourd` après `--`, pour les tests et les
@@ -736,7 +754,7 @@ func _stop_on_crash() -> void:
 	var message := _sim.failure_message()
 	if message.is_empty():
 		message = "no game is running (SimDisplay.start refused its parameters)"
-	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelancez le jeu." \
+	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelance le jeu." \
 			% message
 	_error_label.visible = true
 	queue_redraw()
@@ -753,7 +771,10 @@ func _input(event: InputEvent) -> void:
 	# Jeu exporté : les touches de développement ne font rien (`--dev-keys` les rend).
 	if Build.blocks(event):
 		return
-	if (not keys_enabled or _refused) and event is InputEventKey and event.physical_keycode != KEY_F11:
+	# F11 passe toujours ; F5 aussi sous un écran de menu : c'est après un problème, écran de fin
+	# ouvert, qu'un joueur écrit son replay.
+	if event is InputEventKey and event.physical_keycode != KEY_F11 \
+			and (_refused or (not keys_enabled and event.physical_keycode != KEY_F5)):
 		return
 	# F1 lu directement comme touche : pas d'action d'InputMap (section [input] de la tâche 10).
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -829,12 +850,13 @@ func _update_stats() -> void:
 ## logique est dans sb_godot) ; ici on ne fait qu'afficher son message.
 func _save_recording() -> void:
 	_last_save = _sim.save_recording(replay_dir)
-	var message: String = _last_save["message"]
+	var appdata := OS.get_environment("APPDATA")
+	var message := without_user(_last_save["message"], _last_save["path"], appdata, "\nFichier : ")
 	# Groupe en ligne : le relevé des compteurs s'écrit au même moment, à côté du replay (rien
 	# hors groupe). Une erreur d'écriture s'affiche et la partie continue.
 	var report := _sim.write_report(_last_save["path"])
 	if not report["message"].is_empty():
-		message += "\n" + report["message"]
+		message += "\n" + without_user(report["message"], report["path"], appdata, "\\")
 	_show_notice(message)
 	print(message)
 
@@ -843,7 +865,7 @@ func _save_recording() -> void:
 ## dans sb_godot), ou arrête la relecture en cours. Ici on affiche seulement son message.
 func _toggle_playback() -> void:
 	if _crashed:
-		_show_notice("Rien ne repart : la simulation est arrêtée, relancez le jeu.")
+		_show_notice("Rien ne repart : la simulation est arrêtée, relance le jeu.")
 		return
 	_last_playback = _sim.toggle_playback(replay_dir)
 	_show_notice(_last_playback["message"])
@@ -866,7 +888,22 @@ func hide_dev_measure() -> void:
 	_speed_label.visible = false
 
 
+## `message` sans le nom d'utilisateur Windows : si `path` est sous `appdata`, il y devient son
+## dossier écrit avec %APPDATA% (collable dans l'Explorateur), puis `before_name` et son nom.
+## Sinon le message reste tel quel, chemin complet compris.
+static func without_user(message: String, path: String, appdata: String,
+		before_name: String) -> String:
+	var file := path.replace("\\", "/")
+	var base := appdata.replace("\\", "/").trim_suffix("/")
+	if base.is_empty() or not file.to_lower().begins_with(base.to_lower() + "/"):
+		return message
+	var folder := ("%APPDATA%" + file.get_base_dir().substr(base.length())).replace("/", "\\")
+	return message.replace(path, folder + before_name + file.get_file())
+
+
 func _show_notice(text: String) -> void:
+	# Sous un écran de menu, plus haut : la carte de l'écran de résultat couvre le bas.
+	_notice_label.position.y = NOTICE_Y if keys_enabled else NOTICE_OVER_SCREEN_Y
 	_notice_label.text = text
 	_notice_label.visible = true
 	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS

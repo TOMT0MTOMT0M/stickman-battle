@@ -339,6 +339,9 @@ func _exported_game() -> void:
 	for exported in [false, true]:
 		var main: Node = load("res://main.tscn").instantiate()
 		Build.exported = exported
+		# A game already started: in the exported game, main.tscn alone would open the menus.
+		var display := SimDisplay.new()
+		main.adopt_display(display, Launch.sandbox(display, 0))
 		root.add_child(main)
 		await _frames(3)
 		_check(main._speed_label.visible == not exported, "exported %s: speed measure at start" % exported)

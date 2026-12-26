@@ -6,7 +6,7 @@ extends "res://menus/menu_steam_screen.gd"
 
 
 func _launch_attempt(sim: SimDisplay) -> Dictionary:
-	return Launch.duel_steam(sim, _peer.text)
+	return Launch.duel_steam(sim, _peer.text, arena)
 
 
 func _id_attempt(sim: SimDisplay) -> Dictionary:
@@ -23,3 +23,15 @@ func _remembered_entry() -> String:
 
 func _remember_entry(text: String) -> void:
 	_settings.remember_duel_peer(text)
+
+
+func _arenas() -> Array[String]:
+	return Reglages.DUEL_ARENAS
+
+
+func _remembered_arena() -> String:
+	return _settings.duel_arena()
+
+
+func _remember_arena(value: String) -> void:
+	_settings.remember_duel_arena(value)
