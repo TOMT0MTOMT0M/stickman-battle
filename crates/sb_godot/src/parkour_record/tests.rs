@@ -594,3 +594,33 @@ fn a_replay_that_diverges_in_a_sound_file_is_not_shown() {
     let notice = records.notice().unwrap();
     assert!(notice.contains("point de contrôle"), "{notice}");
 }
+
+#[test]
+fn another_window_never_has_its_faster_record_overwritten() {
+    let folder = Folder::new("two-windows");
+    let mut first = folder.open();
+    let mut second = folder.open();
+    let fast = run(&mut second, 0);
+    let text = folder.text();
+    // `first` read the folder before that record was written.
+    let slow = run(&mut first, 60);
+    assert_eq!(
+        slow,
+        RunOutcome::NoRecord {
+            time_ms: time_of(&slow),
+            record_ms: time_of(&fast),
+        }
+    );
+    assert_eq!(folder.text(), text);
+    assert_eq!(first.record().unwrap().time_ms, time_of(&fast));
+}
+
+#[test]
+fn a_saved_record_ends_the_notice_about_the_file() {
+    let folder = Folder::new("notice-over");
+    folder.put("not a record\n");
+    let mut records = folder.open();
+    assert_eq!(records.notice(), Some(DAMAGED));
+    run(&mut records, 0);
+    assert_eq!(records.notice(), None);
+}

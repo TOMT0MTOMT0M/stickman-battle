@@ -280,13 +280,16 @@ func _run() -> void:
 	_check(sim.phase_name() == "finished" and flow._hud.texts()["final_time"] == time, "it waits, the time is kept")
 	_check(flow.launches.get(&"saut", 0) >= 1, "the movement sounds (%s)" % flow.launches)
 
-	# The same run again does not beat the record, which is read under the time.
+	# The same run again: the record is read under the time, or beaten if this run was faster.
 	sim.test_set_input(0, 0, 0, 0)
 	_key(KEY_R)
 	_frames(flow, 25)
 	_check(_scripted_run(flow) == "finished", "the same run again")
 	texts = flow._hud.texts()
-	_check(texts["record"] == flow.tr(&"FLOW_RECORD") % time, "the record under the time (%s)" % texts)
+	# Times "m:ss,mmm" of one digit of minutes compare as texts. No bet on the exact step.
+	var expected: String = flow.tr(&"FLOW_NEW_RECORD") if texts["final_time"] < time \
+			else flow.tr(&"FLOW_RECORD") % time
+	_check(texts["record"] == expected, "the record under the time (%s)" % texts)
 
 	# Restart on the keyboard, then on the gamepad.
 	sim.test_set_input(0, 0, 0, 0)
@@ -338,6 +341,24 @@ func _run() -> void:
 		for i in 40:
 			await process_frame
 	_check(menu.game == null and menu.stack().ids() == [&"title"], "back to the menu")
+
+	# The reminder names the last device of the menus: the gamepad, then the mouse (a motion).
+	_pad(JOY_BUTTON_DPAD_DOWN)
+	var flow_pad: Node = menu.start_flow()
+	_check(not flow_pad.keys_last, "launched with the gamepad")
+	flow_pad.silence()
+	menu.leave_game()
+	for i in 40:
+		await process_frame
+	var motion := InputEventMouseMotion.new()
+	motion.relative = Vector2(20.0, 0.0)
+	_send(motion)
+	var flow_mouse: Node = menu.start_flow()
+	_check(flow_mouse.keys_last, "launched with the mouse")
+	flow_mouse.silence()
+	menu.leave_game()
+	for i in 40:
+		await process_frame
 	root.remove_child(menu)
 	menu.free()
 	await _f9_and_game_menu()

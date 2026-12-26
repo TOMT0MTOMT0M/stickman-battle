@@ -70,5 +70,12 @@ func initial_focus() -> Control:
 	return $List/Online
 
 
+## Focuses the entry that opens the screen `id`, if there is one.
+func focus_entry(id: StringName) -> void:
+	for button: Button in _list.get_children():
+		if ENTRIES[button.name][0] == id:
+			button.grab_focus()
+
+
 func _size_of(button: Button, size: int) -> void:
 	button.add_theme_font_size_override("font_size", size)

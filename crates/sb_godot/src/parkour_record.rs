@@ -23,7 +23,8 @@
 //! Un fichier abîmé, trop gros ou au record refusé est copié (`.damaged`) avant d'être remplacé.
 //! Ne sont jamais remplacés : un fichier qui existe mais ne se lit pas, un format inconnu et un
 //! record d'une `SIM_VERSION` plus grande que celle-ci. Un record pas encore écrit est retenté à
-//! chaque arrivée.
+//! chaque arrivée. Le fichier est relu à chaque arrivée avant de comparer : deux fenêtres du jeu
+//! ne s'écrasent pas un record.
 
 // Some of it waits for the ghost and the split gaps (spec 007, tasks 16 and 18).
 #![cfg_attr(not(test), allow(dead_code))]
@@ -231,9 +232,8 @@ impl ParkourRecords {
 
     /// Keeps `run`, already verified, if it beats the record.
     fn offer(&mut self, run: LocalRecord) -> RunOutcome {
-        if self.disk == Disk::Unreadable {
-            self.reload();
-        }
+        // Always: another window of the game may have written a faster record since the last read.
+        self.reload();
         let time_ms = run.time_ms;
         let previous_ms = self.record.as_ref().map(|record| record.time_ms);
         let beaten = previous_ms.is_none_or(|record_ms| time_ms < record_ms);
@@ -257,8 +257,8 @@ impl ParkourRecords {
         }
     }
 
-    /// Reads again a file that could not be read: its record counts, and the one of this session
-    /// only replaces it if it is faster.
+    /// Reads the file again: its record counts, and the one of this session only replaces it if
+    /// it is faster.
     fn reload(&mut self) {
         let session = self.record.take();
         self.load();
@@ -269,6 +269,7 @@ impl ParkourRecords {
                 .is_none_or(|read| session.time_ms < read.time_ms)
         {
             self.record = Some(session);
+            self.unsaved = true;
         } else {
             self.unsaved = false;
         }
@@ -373,6 +374,8 @@ impl ParkourRecords {
             ));
         }
         self.unsaved = false;
+        // What was wrong with the file is over: it holds the record now.
+        self.notice = None;
         Ok(())
     }
 }

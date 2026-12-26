@@ -314,7 +314,7 @@ func start_flow(course := 0) -> Node:
 	game = FlowScene.instantiate()
 	game.adopted = true
 	game.course = course
-	game.keys_last = _source.keys_last
+	game.keys_last = _source.last == InputSource.KEYBOARD_MOUSE
 	sim = game.sim
 	game.closed.connect(leave_game, CONNECT_DEFERRED)
 	_game_host.add_child(game)
@@ -420,6 +420,10 @@ func _leave_to(screens: Array[StringName]) -> void:
 	_rebuilding = true
 	leave_game()
 	for id in screens:
+		# The entry that leads to the next screen keeps the focus, so that "back" returns to it.
+		var below: Control = _stack.top()
+		if below.has_method("focus_entry"):
+			below.focus_entry(id)
 		push(id)
 	_rebuilding = false
 

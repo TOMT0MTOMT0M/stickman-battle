@@ -242,6 +242,10 @@ func _three_choices() -> void:
 	_check(menu.game == null and menu.stack().ids() == [&"title", &"main_menu", &"solo"],
 			"change game without a screen leads to Solo: %s" % [menu.stack().ids()])
 	_check(menu.stack().top().is_ancestor_of(root.gui_get_focus_owner()), "with a focus")
+	menu.pop()
+	await process_frame
+	_check(root.gui_get_focus_owner() == menu.stack().top().get_node("List/Solo"),
+			"back from Solo returns to its entry: %s" % root.gui_get_focus_owner())
 	await _close(menu)
 
 	# Launched from a screen: back there, even after a rematch.
