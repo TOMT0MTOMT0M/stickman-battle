@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 use core::mem::size_of;
 
 use super::*;
-use crate::arena::ArenaId;
+use crate::arena::{ArenaId, SABRE_INNER_LEFT_PX, SABRE_INNER_RIGHT_PX};
 use crate::input::{Direction, Horizontal, Vertical};
 use crate::movement::{DASH_STEPS, RUN_SPEED, WALL_JUMP_STEPS};
 use crate::player::Pose;

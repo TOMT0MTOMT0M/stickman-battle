@@ -9,6 +9,8 @@ mod last_stand_arenas;
 mod sabre_arenas;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod probe;
 
 pub use last_stand_arenas::{LAST_STAND_STAGES, LastStandArena, LastStandArenaId};
 pub use sabre_arenas::{SabreArena, SabreArenaId};
@@ -189,9 +191,11 @@ const SABRE_WIDTH_PX: i32 = 1312;
 const SABRE_HEIGHT_PX: i32 = 632;
 /// Top of the floor of the sabre arena, 600 px under the underside of the ceiling.
 pub(crate) const SABRE_FLOOR_TOP_PX: i32 = SABRE_HEIGHT_PX - THICKNESS_PX;
-/// x of the inner faces of the walls of the sabre arena at the start, 1 280 px apart: the walls
-/// of the duel move from there (spec 009, criterion 5).
+/// x of the inner faces of the walls of the sabre arena at the start, 1 280 px apart. For the tests:
+/// the duel reads the faces from the sides of its arena, whose width is not always this one.
+#[cfg(test)]
 pub(crate) const SABRE_INNER_LEFT_PX: i32 = THICKNESS_PX;
+#[cfg(test)]
 pub(crate) const SABRE_INNER_RIGHT_PX: i32 = SABRE_WIDTH_PX - THICKNESS_PX;
 const SABRE_LEFT_WALL: Rect = px_rect(0, 0, THICKNESS_PX, SABRE_HEIGHT_PX);
 const SABRE_RIGHT_WALL: Rect = px_rect(

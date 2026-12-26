@@ -44,7 +44,8 @@
 //! leurs faces intérieures sont à 400 px l'une de l'autre (P : 400 px entre les murs, question 5),
 //! et ils ne bougent plus. La position se calcule à partir du nombre de pas d'avance
 //! (`wall_steps`), sans dérive : chaque mur est à `440 px × wall_steps / 600` de sa place de
-//! départ, arrondi vers le bas en unités, donc exactement à 440 px au 600e pas et jamais au-delà.
+//! départ, arrondi vers le bas en unités, donc exactement à 440 px au 600e pas et jamais au-delà
+//! (200 px au lieu de 440 dans Le Puits, plus étroit : spec 016, choix 5).
 //! Une touche remet `quiet_steps` à 0 : les murs restent où ils sont, puis repartent après 600 pas
 //! (10 s) de combat sans nouvelle touche (Hugo, 21/12, question 8) : dès qu'une touche a eu lieu
 //! dans la manche (`touched_in_round`), le seuil est 600 au lieu de 1 800, même si les murs n'ont
@@ -127,9 +128,7 @@
 //! pas 100, avec `action_since` = 101, leur premier pas (comme `phase_since` pour l'arrêt sur
 //! image) : `action_since` peut donc dépasser le pas affiché d'une unité.
 
-use crate::arena::{
-    Arena, SABRE_FLOOR_TOP_PX, SABRE_INNER_LEFT_PX, SABRE_INNER_RIGHT_PX, SabreArenaId,
-};
+use crate::arena::{Arena, SABRE_FLOOR_TOP_PX, SabreArenaId};
 use crate::checksum::Checksum;
 use crate::collision::{Obstacles, detect_surfaces, push_x};
 use crate::geom::{Rect, Vec2};
@@ -224,11 +223,6 @@ const WALLS_ADVANCE_STEPS: u16 = 600;
 /// their inner faces, the gap of the starts.
 const WALLS_MIN_WIDTH: i32 = 400 * UNITS_PER_PIXEL;
 
-/// (P, spec 009 question 5 bis) Travel of each wall, both moving the same way towards the middle:
-/// (1 280 - 400) / 2 = 440 px.
-const WALL_TRAVEL: i32 =
-    ((SABRE_INNER_RIGHT_PX - SABRE_INNER_LEFT_PX) * UNITS_PER_PIXEL - WALLS_MIN_WIDTH) / 2;
-
 /// Index of the left and the right wall in the solids of the sabre arena (`Sabre::solids`).
 const LEFT_WALL: usize = 0;
 const RIGHT_WALL: usize = 1;
@@ -318,9 +312,11 @@ pub struct WallsView {
     pub prev_left: i32,
     /// x of the inner face of the right wall at the end of the previous step.
     pub prev_right: i32,
-    /// x of the inner face of the left wall: 16 px at the start, 456 px at most.
+    /// x of the inner face of the left wall: 16 px at the start, 456 px at most (216 px in the
+    /// Well).
     pub left: i32,
-    /// x of the inner face of the right wall: 1 296 px at the start, 856 px at least.
+    /// x of the inner face of the right wall: 1 296 px at the start, 856 px at least (816 and
+    /// 616 px in the Well).
     pub right: i32,
     /// Fighting steps without a touch since the last touch or the start of the round, 1 800 at
     /// most: the walls move at each fighting step that starts with 1 800.
@@ -429,7 +425,8 @@ impl Sabre {
         }
     }
 
-    /// Frame, death limits and the four sides at the start (`ArenaId::Sabre`).
+    /// Frame, death limits and the four sides at the start: those of `ArenaId::Sabre`, but in the
+    /// Well, which has its own narrower frame.
     pub fn arena(&self) -> &'static Arena {
         self.arena.data().arena
     }
@@ -487,8 +484,8 @@ impl Sabre {
         } else {
             self.wall_steps
         };
-        let (prev_left, prev_right) = wall_faces(prev_steps);
-        let (left, right) = wall_faces(self.wall_steps);
+        let (prev_left, prev_right) = wall_faces(self.arena, prev_steps);
+        let (left, right) = wall_faces(self.arena, self.wall_steps);
         WallsView {
             prev_left,
             prev_right,
@@ -506,7 +503,7 @@ impl Sabre {
     pub fn solids(&self) -> [Rect; 4] {
         let base = self.arena.data().arena.solids;
         let mut solids = [base[0], base[1], base[2], base[3]];
-        let (left, right) = wall_faces(self.wall_steps);
+        let (left, right) = wall_faces(self.arena, self.wall_steps);
         solids[LEFT_WALL].max.x = left;
         solids[RIGHT_WALL].min.x = right;
         solids
@@ -810,20 +807,24 @@ impl Sabre {
     }
 }
 
-/// x of the inner faces of the left and the right wall after `wall_steps` steps of advance, in
-/// units: each wall at `WALL_TRAVEL × wall_steps / 600` from its start, rounded down, so that the
-/// place never drifts, the speed is constant to one unit, and the walls are exactly 400 px apart
-/// at the 600th step, never closer.
-fn wall_faces(wall_steps: u16) -> (i32, i32) {
+/// x of the inner faces of the left and the right wall of `arena` after `wall_steps` steps of
+/// advance, in units: each wall at travel × `wall_steps` / 600 from its start, rounded down, so
+/// that the place never drifts, the speed is constant to one unit, and the walls are exactly 400 px
+/// apart at the 600th step, never closer.
+///
+/// (P, spec 009 question 5 bis) Both walls travel the same way towards the middle: half of what the
+/// inside of the arena has above 400 px, (1 280 - 400) / 2 = 440 px, but (800 - 400) / 2 = 200 px in
+/// the narrower Well (P, spec 016 choice 5: slower there, the same 10 s everywhere).
+fn wall_faces(arena: SabreArenaId, wall_steps: u16) -> (i32, i32) {
     debug_assert!(
         wall_steps <= WALLS_ADVANCE_STEPS,
         "{wall_steps} steps of advance"
     );
-    let offset = WALL_TRAVEL * i32::from(wall_steps) / i32::from(WALLS_ADVANCE_STEPS);
-    (
-        SABRE_INNER_LEFT_PX * UNITS_PER_PIXEL + offset,
-        SABRE_INNER_RIGHT_PX * UNITS_PER_PIXEL - offset,
-    )
+    let sides = arena.data().arena.solids;
+    let (left, right) = (sides[LEFT_WALL].max.x, sides[RIGHT_WALL].min.x);
+    let travel = (right - left - WALLS_MIN_WIDTH) / 2;
+    let offset = travel * i32::from(wall_steps) / i32::from(WALLS_ADVANCE_STEPS);
+    (left + offset, right - offset)
 }
 
 /// Steps from `since` to `step`, 0 when `since` is after `step` (`phase_since` and

@@ -443,8 +443,8 @@ fn a_wall_that_just_reaches_a_fighter_touches_it() {
     let mut game = Sabre::new(2, 3);
     idle_until(&mut game, FIRST_MOVE + 100);
     let n = walls(&game).advance_steps;
-    let (now, _) = wall_faces(n);
-    let (next, _) = wall_faces(n + 1);
+    let (now, _) = wall_faces(SabreArenaId::Flat, n);
+    let (next, _) = wall_faces(SabreArenaId::Flat, n + 1);
     assert!(next > now);
     // In the air, at rest, exactly `next - now` units from the wall.
     game.place(
