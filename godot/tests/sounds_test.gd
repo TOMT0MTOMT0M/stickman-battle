@@ -277,7 +277,7 @@ func _sabre_actions() -> void:
 	_sim.test_set_parry(2)
 	await _frame()
 	_sim.test_set_parry(0)
-	await _frames(14)
+	await _frames(21)
 	_check(_played("parade_ratee") == 1, "a parry in the void: one sound (%d)" % _played("parade_ratee"))
 	await _frames(30)
 	_check(_played("parade_ratee") == 1, "once")

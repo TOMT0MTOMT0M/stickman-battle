@@ -1,6 +1,6 @@
 # 016 — De nouvelles arènes pour le Sabre et Last Stand
 
-> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5 et 6 attendent leurs arènes. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`.
+> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5 et 6 attendent leurs arènes. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`. Choix 9 et 10 : appliqués, à trancher par Hugo.
 
 ## But
 
@@ -292,7 +292,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 13. De 2 à 8 joueurs : départs à distance égale en x, chacun debout sur du sol, personne dans un solide.
 14. Accroche seulement aux deux bouts au-dessus du vide ; un joueur suspendu tombe si son bout disparaît.
 14 bis. **Sur le toit et dessous** : un coup pousse sur le toit comme au sol, mêmes valeurs. Projeté vers le haut sous le toit, on s'y cogne et on retombe, sans rester collé. Tomber du toit sur la tête d'un joueur ne fait rien : les corps se traversent, ni touche, ni rebond, ni élimination. Quand le toit disparaît sous un joueur, il tombe sur la plateforme et garde ses sauts.
-15. 100 parties à 8 aux entrées tirées, par arène : aucun joueur dans un solide, aucune panique.
+15. 100 parties à 8 aux entrées tirées, par arène : aucun joueur dans un solide, aucune panique. À moins de 60 px d'un bout de la plateforme (ou au-delà), la direction tirée est ramenée vers le centre, sans quoi aucune partie ne dure jusqu'à la disparition du toit ; les parties s'arrêtent au pas 3 100.
 16. L1 et L2 : seul, le bot tient 70 s sur 100 graines, comme au critère 18 de la spec 013. **Non tenu pour le reste aujourd'hui** : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version (viser d'abord un adversaire à sa hauteur, descendre du toit par l'extérieur). Sans effet pour le joueur : le bot n'est branché dans aucune partie. L3 : même exigence, après avoir appris les marches ; tant que ce n'est pas fait, L3 n'est pas proposée. Le bot garde sa seule plateforme, la principale : retour, marge de 60 px et approche se calculent sur elle. Il peut marcher sous un joueur perché sans pouvoir le toucher. Les bots en ligne viennent après les mini-jeux : apprendre les étages au bot n'est pas dans cette spec, sauf pour Les Marches.
 
 **En ligne et dans le jeu**

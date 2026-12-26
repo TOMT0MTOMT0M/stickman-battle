@@ -125,9 +125,12 @@ impl Table {
         self.next_tour();
     }
 
+    /// GGRS relance ses envois sur l'horloge réelle (200 ms au plus) : tant qu'un hôte attend,
+    /// le tour dure 1 ms, sinon une boucle rapide (`--release`) épuise ses images avant la
+    /// relance et la partie paraît bloquée.
     fn next_tour(&mut self) {
         self.mesh.next_tour();
-        if self.hosts.iter().any(|h| h.game().unwrap().step() == 0) {
+        if self.hosts.iter().any(Host::online_waiting) {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -540,6 +543,8 @@ fn a_hit_found_during_or_after_an_interruption_flashes_once() {
         }
         table.frame(&charged_strike);
     }
+    let reached = table.hosts[0].game().unwrap().step();
+    assert!(reached >= 320, "stopped before the strike: {reached}");
     for seen in &table.seen {
         assert!(seen[1].found.is_empty(), "cut before the hit: {seen:?}");
     }
