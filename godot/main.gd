@@ -131,7 +131,10 @@ var _notice_until_ms := 0
 var _kit_label := Label.new()
 var _kit_until_ms := 0
 const NOTICE_MS := 8000
-const NOTICE_Y := 940
+## Sous le cadre du Sabre, qui finit vers y = 968. Un message trop long pour l'écran remonte :
+## son bas s'arrête à NOTICE_BOTTOM.
+const NOTICE_Y := 980
+const NOTICE_BOTTOM := 1064
 const NOTICE_OVER_SCREEN_Y := 860
 ## Le nom du kit d'animation (F7) ne reste qu'un instant.
 const KIT_NOTICE_MS := 2000
@@ -905,9 +908,11 @@ static func without_user(message: String, path: String, appdata: String,
 
 
 func _show_notice(text: String) -> void:
-	# Sous un écran de menu, plus haut : la carte de l'écran de résultat couvre le bas.
-	_notice_label.position.y = NOTICE_Y if keys_enabled else NOTICE_OVER_SCREEN_Y
 	_notice_label.text = text
+	# Sous un écran de menu, plus haut : la carte de l'écran de résultat couvre le bas.
+	_notice_label.position.y = NOTICE_OVER_SCREEN_Y
+	if keys_enabled:
+		_notice_label.position.y = minf(NOTICE_Y, NOTICE_BOTTOM - _notice_label.get_minimum_size().y)
 	_notice_label.visible = true
 	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS
 
