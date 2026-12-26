@@ -439,8 +439,22 @@ fn named(counts: [usize; EVENTS.len()]) -> String {
         .join(", ")
 }
 
+/// A wall pushes a standing player on a ledge (J1, then maybe J2 too), and a sliding one.
+const PUSHED_STANDING: usize = 5;
+const PUSHED_SLIDING: usize = 10;
+/// Enough steps of standing push to be sure that the ledge of J1 was swallowed under it.
+const SWALLOWED_STEPS: usize = 100;
+
 fn assert_all(counts: [usize; EVENTS.len()], context: &str) {
-    for (name, count) in EVENTS.iter().zip(counts) {
+    assert_all_but(counts, None, context);
+}
+
+/// Every event happened, `left_out` aside.
+fn assert_all_but(counts: [usize; EVENTS.len()], left_out: Option<usize>, context: &str) {
+    for (event, (name, count)) in EVENTS.iter().zip(counts).enumerate() {
+        if Some(event) == left_out {
+            continue;
+        }
         assert!(count > 0, "{context}: never \"{name}\" ({})", named(counts));
     }
 }
@@ -460,6 +474,11 @@ fn sync_test_passes_on_a_whole_match_on_the_ledges() {
         named(count(&truth))
     );
     assert_all(count(&truth), "Ledges");
+    assert!(
+        count(&truth)[PUSHED_STANDING] >= SWALLOWED_STEPS,
+        "Ledges: {}",
+        named(count(&truth))
+    );
 
     for check_distance in [2, 7] {
         let settings = SyncSettings {
@@ -531,5 +550,7 @@ fn two_sessions_stay_synchronized_over_a_whole_match_on_the_ledges() {
         duel.link.stats(),
         named(totals)
     );
-    assert_all(totals, context);
+    // The push in a slide lasts a single step: whether a rollback reaches it here is chance. It
+    // is only printed; the played game and the sync test require it.
+    assert_all_but(totals, Some(PUSHED_SLIDING), context);
 }
