@@ -1181,3 +1181,68 @@ Pris là où l'ADR 0023 se tait. `SIM_VERSION` passe à 10 : les replays enregis
 | (P) Temps d'arrivée | La formule telle quelle, même s'il est plus petit que le dernier temps de passage (possible seulement si un point de passage est posé après l'arrivée et franchi au même pas) | Prendre le plus grand des deux |
 | (P) Essais figés des tests | Quatre essais à graine qui vont jusqu'à l'arrivée et un qui meurt sur les piques, joués par un pilote partagé avec `sb_net` | Un script fixe, plus court, qui couvre moins de mouvements |
 | (P) Cartes d'exemple des tests de `sb_net` | `sim_version: 9` y reste (valeurs arbitraires) | Les passer à 10 |
+
+## 25 décembre 2026 : bot de Last Stand (spec 013, tâches 12 et 13), choix provisoires (P)
+
+Le bot existe dans la simulation, pas encore en partie. Question n° 15 pour Hugo : quel niveau pour ce bot.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Niveau. **Visible du joueur** | Il revient de 300 px du bord et de tout coup normal non chargé, hors mort subite ; plus loin, il peut tomber | Plus faible (un joueur parti devient une poussée facile), ou plus fort (il cherche le meilleur saut et prend plus de points pour un absent) |
+| Plateforme qui rétrécit dans la seconde après un coup non chargé | Le bot tombe (mesuré aux cinq paliers) | Le rendre plus fort pour ce seul cas |
+| Trop près du bord | 60 px : il se recentre tôt | Moins, il reste plus au bord |
+| Rythme de ses coups | 30 pas entiers d'attente après la fin de sa dernière action, donc un coup toutes les 0,88 s face à un immobile ; aucun avant le pas 31 de la manche | Pas donnée |
+| Course vers un bord | Seulement s'il lui reste 27 px avant la marge de 60 px | Pas donnée |
+| Adversaire dans son dos | Il se retourne d'un pas ; trop près de la marge, il va d'abord vers le centre | Pas donnée |
+| « Le plus proche » | En ligne droite, hauteur comprise ; un joueur qui tombe à côté peut l'attirer vers ce bord, sans l'en faire sortir | Pas donnée |
+| Adversaire en glissade, plus bas que lui | Vu debout : le bot peut frapper au-dessus | Pas donnée |
+| `PROTOCOL` | Monté à chaque réglage du bot, dès qu'il jouera en ligne | Rien, et deux versions différentes se désynchronisent |
+
+## 25 décembre 2026 : version du duel et refus sans arène (spec 003, critères 58 et 59, tâches 17 et 18), choix provisoires (P)
+
+Retour de jeu de Tom. Les textes ont été réécrits ensuite pour un joueur, au « tu » ; la spec 003 donne les textes en vigueur.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Deux versions différentes en duel | Refus des deux côtés, avec un texte qui dit de mettre le jeu à jour | Le texte du groupe |
+| Ce qui est comparé | Les règles (`SIM_VERSION`) et le format (`PROTOCOL`) : deux versions aux mêmes règles jouent ensemble | Exiger exactement le même numéro de version |
+| Toute partie en ligne lancée par argument et refusée | Aucune arène, un message qui reste | Seulement pour son propre identifiant ; les autres refus gardent le jeu local |
+| `--duel` ou `--room` sans valeur ou avec une valeur inconnue | Même règle, pas d'arène | Garder le jeu local pour ces fautes de frappe |
+| `--duel=steam` ou `--room=steam` seuls, pour afficher son identifiant | Gardent le jeu local | Pas d'arène non plus |
+| `--duel` refusé | `--room` n'est pas essayé | Essayer `--room` |
+| Groupe de 2 lancé par `--room` | Garde les textes du groupe | Les textes du duel dès qu'il y a 2 joueurs |
+| Panique pendant la synchronisation | Même écran qu'un refus, avec son propre texte ; lancée par le menu, la carte « Retour au menu » reste | Garder l'écran de panique ; aucun retour, il faut fermer le jeu |
+| Musique quand le refus arrive pendant la connexion | Celle du menu, même si la partie a été lancée sans menu (refus dès le lancement : silence) | Silence |
+| Touches sur l'écran de refus | F1 à F8 ne font rien, F5 compris ; F11 (plein écran) marche | F2 et F4 ouvrent une partie locale |
+
+## 25 décembre 2026 : jeu en `.exe` autonome (spec 015, ADR 0024), choix provisoires (P)
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Double-clic sur le jeu exporté | Les menus s'ouvrent, alors que Tom avait gardé le menu derrière `--menu` jusqu'à la fin du jalon 6 ; le lancement depuis Godot ne change pas | Le launcher passe `-- --menu` |
+| Nom du jeu | Stickman Battle | SKILLSTICK, le nom de l'écran titre, que Hugo a noté provisoire (réponse 72) |
+| Fichiers | Données dans le `.exe`, exporté depuis une copie du commit | Un `.pck` à côté, si un antivirus bloque le `.exe` |
+| Bibliothèque Visual C++ | Intégrée à `sb_godot.dll` pour ce build | Livrer `vcruntime140.dll` |
+| Réglages et replays | Partagés avec le jeu lancé depuis Godot | Un dossier propre au jeu exporté |
+| Démarrage | Fond uni sans logo de Godot ; l'icône reste celle de Godot | Tom fournit une icône et une image |
+| `version.txt` | Cinq clés ; on en ajoute, on n'en retire pas | `game_version` = le numéro donné à la publication par le launcher |
+| Touches de développement (pris le 26/12, à confirmer par Tom) | F1 à F4 et F6 à F8 ne font rien dans le jeu exporté, sauf avec `-- --dev-keys` ; F5, qui enregistre le replay, reste actif | Tout garder ; ou couper aussi F5 |
+
+## 25 décembre 2026 : replays de Flow (spec 007, tâche 12), choix provisoires (P)
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Essai sans arrivée, texte pour qui vérifie un record | La raison (« encore en cours », « mort sur des piques », « sorti des limites du parcours », « 5 minutes écoulées »), puis la longueur du replay | Pas donnée |
+| Fichier de Flow illisible ou abîmé | L'outil de vérification écrit « Jeu : 3 » (le numéro de Flow), sans ligne d'arène. À part : `replay-check` n'affiche pas de classement pour Flow | Pas donnée |
+| Limite de pas plus basse donnée par l'appelant | Reste valable sous les 18 000 | Pas donnée |
+
+À trancher avant les records en ligne : la vérification accepte n'importe quelle graine, alors qu'un essai solo doit porter la graine 0. Sans effet sur le temps. L'ADR 0023 n'en dit rien.
+
+## 25 décembre 2026 : écran « JOUER EN LIGNE » (spec 008, critère 47, tâche 39), choix provisoires (P)
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| « SOLO » | Ouvre Flow dès que son écran existe, « À venir » d'ici là | Garder « À venir » jusqu'au vrai écran Solo |
+| Sabre et Last Stand en local dans le jeu exporté | Restent proposés, « ENTRAÎNEMENT SABRE » et « ENTRAÎNEMENT LAST STAND » (le GDD dit : en ligne seulement) | Les retirer du jeu exporté |
+| Bac à sable et « GROUPE UDP LOCAL » | Retirés du jeu exporté, gardés en développement | Tout garder |
+| Jeux en ligne | Proposés par leur nom, aussi sur les écrans Steam qui suivent | Par mode : duel, groupe |
