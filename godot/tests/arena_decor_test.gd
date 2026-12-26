@@ -1,0 +1,193 @@
+extends SceneTree
+## Décor des arènes de la spec 016 (arena_decor.gd), sans affichage : un enregistreur reçoit les
+## appels de dessin à la place d'un CanvasItem. Vérifie que les joints et la corde restent dans
+## les solides, que les rochers restent hors du cadre et loin du score, que rien n'est dessiné
+## pour une arène plate, et qu'un toit étroit ou absent ne casse rien. Les rectangles ci-dessous
+## sont des exemples d'essai, pas la géométrie du jeu. L'image se juge sur des captures.
+## Run: godot --headless --path godot --script res://tests/arena_decor_test.gd
+
+const ArenaDecor := preload("res://arena_decor.gd")
+const ArenaBackdrop := preload("res://arena_backdrop.gd")
+
+const ZOOM := 1.354
+const FRAME := Rect2(0, 0, 1312, 632)
+const PLATFORM := Rect2(138, 560, 1400, 16)
+## Tolérance des comparaisons de flottants.
+const EPS := 0.01
+
+var failures := 0
+
+
+## Reçoit les appels de dessin et garde, pour chacun, le rectangle couvert en coordonnées du
+## canvas.
+class Recorder:
+	extends RefCounted
+	var shapes: Array[Rect2] = []
+	var colors: Array[Color] = []
+	var calls := 0
+	var origin := Vector2.ZERO
+
+	func draw_set_transform(position: Vector2) -> void:
+		origin = position
+
+	func draw_rect(rect: Rect2, color: Color) -> void:
+		calls += 1
+		_add(Rect2(rect.position + origin, rect.size), color)
+
+	func draw_line(from: Vector2, to: Vector2, color: Color, width: float) -> void:
+		calls += 1
+		_segment(from, to, color, width)
+
+	func draw_multiline(points: PackedVector2Array, color: Color, width: float) -> void:
+		calls += 1
+		for i in range(0, points.size() - 1, 2):
+			_segment(points[i], points[i + 1], color, width)
+
+	func draw_colored_polygon(points: PackedVector2Array, color: Color) -> void:
+		calls += 1
+		var box := Rect2(points[0] + origin, Vector2.ZERO)
+		for point in points:
+			box = box.expand(point + origin)
+		_add(box, color)
+
+	## Un trait épais sans embout : il ne s'élargit que de travers.
+	func _segment(from: Vector2, to: Vector2, color: Color, width: float) -> void:
+		var side := (to - from).normalized().orthogonal() * width / 2.0
+		var box := Rect2(from + side + origin, Vector2.ZERO)
+		for point in [from - side, to + side, to - side]:
+			box = box.expand(point + origin)
+		_add(box, color)
+
+	func _add(box: Rect2, color: Color) -> void:
+		shapes.append(box)
+		colors.append(color)
+
+
+func _init() -> void:
+	await process_frame
+	_check_flat()
+	_check_stone()
+	_check_background()
+	_check_roof()
+	_check_backdrop()
+	if failures == 0:
+		print("arena decor ok")
+	quit(1 if failures > 0 else 0)
+
+
+## Les quatre côtés puis les solides intérieurs, les murs avancés de `advance` px.
+func _ledges(advance: float) -> Array[Rect2]:
+	return [
+		Rect2(0, 0, 16 + advance, 632), Rect2(1296 - advance, 0, 16 + advance, 632),
+		Rect2(0, 0, 1312, 16), Rect2(0, 616, 1312, 16),
+		Rect2(16, 440, 200, 16), Rect2(1096, 440, 200, 16), Rect2(556, 280, 200, 16)]
+
+
+func _details(decor: ArenaDecor.Decor, solids: Array[Rect2], bands: Array, roof: Rect2) -> Recorder:
+	var canvas := Recorder.new()
+	ArenaDecor.draw_details(canvas, decor, FRAME, solids, PLATFORM, bands, roof, ZOOM)
+	_check(canvas.origin == Vector2.ZERO, "the transform is reset")
+	return canvas
+
+
+func _check_flat() -> void:
+	var canvas := _details(ArenaDecor.Decor.NONE, _ledges(0), [], Rect2(628, 380, 420, 16))
+	ArenaDecor.draw_background(canvas, ArenaDecor.Decor.NONE, FRAME, ZOOM)
+	_check(canvas.calls == 0, "nothing is drawn for a flat arena")
+	_check(ArenaDecor.background_color(ArenaDecor.Decor.NONE, Color.RED) == Color.RED,
+			"a flat arena keeps the caller's background")
+
+
+func _check_stone() -> void:
+	# Murs au départ, en cours de route (dont une face au milieu d'un bout de corniche) et au bout.
+	for advance in [0.0, 0.5, 20.0, 120.0, 200.0, 440.0]:
+		var solids := _ledges(advance)
+		var canvas := _details(ArenaDecor.Decor.LEDGES, solids, [], Rect2())
+		_check(canvas.calls > 0 and canvas.calls <= 12, "at most 12 calls: %d" % canvas.calls)
+		var left_face: float = solids[0].end.x
+		var right_face: float = solids[1].position.x
+		for shape in canvas.shapes:
+			var in_wall := solids[0].encloses(shape) or solids[1].encloses(shape)
+			var in_inner := false
+			for i in range(4, solids.size()):
+				in_inner = in_inner or solids[i].encloses(shape)
+			_check(in_wall or (in_inner and shape.position.x >= left_face - EPS
+					and shape.end.x <= right_face + EPS),
+					"a joint stays in a visible solid (walls at %s): %s" % [advance, shape])
+	# Les joints d'un mur avancent d'un bloc avec sa face.
+	var start := _details(ArenaDecor.Decor.LEDGES, _ledges(0), [], Rect2())
+	var moved := _details(ArenaDecor.Decor.LEDGES, _ledges(0.25), [], Rect2())
+	_check(is_equal_approx(moved.shapes[0].position.x - start.shapes[0].position.x, 0.25)
+			and moved.shapes[0].position.y == start.shapes[0].position.y, "joints follow the wall")
+	_check(_details(ArenaDecor.Decor.LEDGES, [], [], Rect2()).calls == 0, "no solid, no joint")
+
+
+func _check_background() -> void:
+	var canvas := Recorder.new()
+	ArenaDecor.draw_background(canvas, ArenaDecor.Decor.LEDGES, FRAME, ZOOM)
+	_check(canvas.shapes[0] == FRAME and canvas.colors[0] == ArenaDecor.LEDGES_BACKGROUND,
+			"the frame is filled first")
+	var rocks := 0
+	var score := Rect2(FRAME.get_center().x - 220.0, -200.0, 440.0, 200.0)
+	for i in range(1, canvas.shapes.size()):
+		var shape := canvas.shapes[i]
+		if canvas.colors[i] == ArenaDecor.ROCK:
+			rocks += 1
+			_check(not FRAME.intersects(shape), "a rock stays outside the frame: %s" % shape)
+			_check(not score.intersects(shape), "no rock behind the score: %s" % shape)
+		else:
+			_check(FRAME.encloses(shape), "a dot stays in the frame: %s" % shape)
+	_check(rocks == ArenaDecor.ROCKS.size(), "all rocks drawn")
+	var frame := Rect2(0, 0, 1676, 943)
+	canvas = Recorder.new()
+	ArenaDecor.draw_background(canvas, ArenaDecor.Decor.HANGING_ROOF, frame, 110.0 / 96.0)
+	_check(canvas.calls == 2, "the roof background takes two calls: %d" % canvas.calls)
+	for point in ArenaDecor.stripe_segments(frame):
+		_check(frame.grow(EPS).has_point(point), "a stripe ends on the frame: %s" % point)
+
+
+func _check_roof() -> void:
+	# Largeurs des paliers, puis un toit presque disparu, puis pas de toit.
+	var counts := {420.0: 4, 336.0: 4, 252.0: 3, 168.0: 2, 84.0: 1, 40.0: 1, 10.0: 0, 0.0: 0}
+	for width: float in counts:
+		_check(ArenaDecor.tassel_count(width) == counts[width], "tassels for %s px" % width)
+		var roof := Rect2(838 - width / 2.0, 380, width, 16) if width > 0.0 else Rect2()
+		var canvas := _details(ArenaDecor.Decor.HANGING_ROOF, [], [], roof)
+		# Trois appels pour la corde, trois par gland.
+		_check(canvas.calls == 3 + 3 * counts[width], "calls for %s px: %d" % [width, canvas.calls])
+		for i in canvas.shapes.size():
+			var shape := canvas.shapes[i]
+			if canvas.colors[i] == ArenaDecor.ROPE:
+				_check(PLATFORM.encloses(shape), "the rope stays in the platform: %s" % shape)
+			else:
+				_check(shape.position.x >= roof.position.x - EPS and shape.end.x <= roof.end.x + EPS
+						and shape.position.y >= roof.end.y - EPS,
+						"a tassel hangs under the roof: %s" % shape)
+	# Pendant l'annonce, la corde s'arrête avant les bandes.
+	var bands: Array = [Rect2(138, 560, 105, 16), Rect2(1433, 560, 105, 16)]
+	var announced := _details(ArenaDecor.Decor.HANGING_ROOF, [], bands, Rect2())
+	for shape in announced.shapes:
+		for band: Rect2 in bands:
+			_check(not band.intersects(shape), "the rope stays off the announced band")
+	# Toute la plateforme annoncée, ou pas de plateforme : pas de corde, pas d'erreur.
+	var all: Array = [Rect2(138, 560, 700, 16), Rect2(838, 560, 700, 16)]
+	_check(_details(ArenaDecor.Decor.HANGING_ROOF, [], all, Rect2()).calls == 0, "no rope left")
+	var canvas := Recorder.new()
+	ArenaDecor.draw_details(canvas, ArenaDecor.Decor.HANGING_ROOF, FRAME, [], Rect2(), [], Rect2(),
+			ZOOM)
+	_check(canvas.calls == 0, "no platform, no roof, nothing")
+
+
+func _check_backdrop() -> void:
+	var backdrop := ArenaBackdrop.new()
+	_check(backdrop.show_behind_parent, "behind its parent")
+	_check(not backdrop.show_arena(ArenaDecor.Decor.NONE, Rect2(), 1.0), "nothing to redraw")
+	_check(backdrop.show_arena(ArenaDecor.Decor.LEDGES, FRAME, ZOOM), "redraw on a new arena")
+	_check(not backdrop.show_arena(ArenaDecor.Decor.LEDGES, FRAME, ZOOM), "no redraw if unchanged")
+	backdrop.free()
+
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		printerr("FAIL ", what)
+		failures += 1
