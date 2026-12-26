@@ -238,10 +238,6 @@ msgid "HELP_CHANGE"
 msgstr "CAMBIAR"
 
 #. PROVISOIRE
-msgid "HELP_FIELD"
-msgstr "CAMPO"
-
-#. PROVISOIRE
 msgid "HELP_NEXT"
 msgstr "SIGUIENTE"
 
@@ -659,4 +655,4 @@ msgstr "El Tejado Colgante"
 
 #. PROVISOIRE
 msgid "ARENA_SAME"
-msgstr "Todos los jugadores deben elegir la misma arena."
+msgstr "Elige la misma arena que los demás."

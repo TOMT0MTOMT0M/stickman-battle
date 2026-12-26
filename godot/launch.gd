@@ -14,7 +14,7 @@ const SANDBOX_REFUSED := "SimDisplay.start refused its parameters"
 
 ## The arena every online game has today, and the refusal of any other one.
 const FLAT_ARENA := "flat"
-const ARENA_NOT_WIRED := "Cette arène n'est pas encore branchée en ligne. Choisissez l'arène plate."
+const ARENA_NOT_WIRED := "Cette arène n'est pas encore branchée en ligne. Choisis l'arène plate."
 
 
 ## Local sandbox on `arena` (0 test arena, 1 test track). {ok, message}; message empty if ok.

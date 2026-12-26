@@ -15,7 +15,7 @@ msgstr "JOUER EN LIGNE"
 
 #. PROVISOIRE
 msgid "LAUNCH_SUBTITLE"
-msgstr "Choisissez un jeu."
+msgstr "Choisis un jeu."
 
 # Outil de développement : le GDD veut un jeu en ligne uniquement.
 #. PROVISOIRE
@@ -106,7 +106,7 @@ msgstr "COPIER MON IDENTIFIANT STEAM"
 
 #. PROVISOIRE
 msgid "STEAM_OWN_ID"
-msgstr "Votre identifiant Steam : %s"
+msgstr "Ton identifiant Steam : %s"
 
 #. PROVISOIRE
 msgid "STEAM_COPIED"
@@ -118,7 +118,7 @@ msgstr "SABRE"
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_SUBTITLE"
-msgstr "Donnez votre identifiant à l'autre joueur, collez le sien, puis lancez."
+msgstr "Donne ton identifiant à l'autre joueur, colle le sien, puis lance."
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_PEER_LABEL"
@@ -134,7 +134,7 @@ msgstr "LAST STAND"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_SUBTITLE"
-msgstr "Donnez votre identifiant, collez la même liste sur chaque PC (vous compris), puis lancez."
+msgstr "Donne ton identifiant, colle la même liste sur chaque PC (toi compris), puis lance."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_LABEL"
@@ -154,7 +154,7 @@ msgstr "Provisoire. Sur ce PC seulement (boucle locale), une instance du jeu par
 
 #. PROVISOIRE
 msgid "ROOM_UDP_SLOT_LABEL"
-msgstr "Votre emplacement (0 pour le premier joueur)"
+msgstr "Ton emplacement (0 pour le premier joueur)"
 
 #. PROVISOIRE
 msgid "ROOM_UDP_SLOT_HINT"
@@ -162,7 +162,7 @@ msgstr "0"
 
 #. PROVISOIRE
 msgid "ROOM_UDP_LOCAL_LABEL"
-msgstr "Votre adresse (ip:port)"
+msgstr "Ton adresse (ip:port)"
 
 #. PROVISOIRE
 msgid "ROOM_UDP_LOCAL_HINT"
@@ -235,10 +235,6 @@ msgstr "CHOISIR"
 #. PROVISOIRE
 msgid "HELP_CHANGE"
 msgstr "CHANGER"
-
-#. PROVISOIRE
-msgid "HELP_FIELD"
-msgstr "CHAMP"
 
 #. PROVISOIRE
 msgid "HELP_NEXT"
@@ -609,4 +605,4 @@ msgstr "Le Toit suspendu"
 
 #. PROVISOIRE
 msgid "ARENA_SAME"
-msgstr "Tous les joueurs doivent choisir la même arène."
+msgstr "Choisis la même arène que les autres joueurs."

@@ -540,7 +540,8 @@ func _arena_choice() -> void:
 		var field := _field_named(screen, entry[1])
 		_check(screen.arena == "flat" and row.value_label == screen.tr(&"ARENA_FLAT"), "%s: the flat arena first" % id)
 		_check(_focus() == field and &"change" in screen.help_actions(), "%s: focus on the field, the bar says change" % id)
-		_check(row.get_index() < button.get_index(), "%s: the row is above Launch" % id)
+		var order: Array = MenuScreen.focusables(screen).map(func(control): return String(control.name))
+		_check(order == ["ShowId", entry[1], "Arena", "Launch", "Back"], "%s: the order of the instruction (%s)" % [id, order])
 		await _tap_key(KEY_DOWN)
 		_check(_focus() == row, "%s: down from the field reaches the row" % id)
 		for press in [_tap_key.bind(KEY_RIGHT), _tap_key.bind(KEY_LEFT), _pad.bind(JOY_BUTTON_DPAD_RIGHT),
