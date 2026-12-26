@@ -3,16 +3,15 @@
 //! deux pendant la poignée de main, sans un pas joué, et disent en quoi elles diffèrent.
 //! L'horloge des échéances est manuelle : aucune n'arrive, le refus vient bien de la carte.
 //!
-//! Aucun test ne rend son port au système : un autre test ou programme pourrait le prendre avant
-//! la réouverture. Un socket reste ouvert dans le test, passe d'une session à la suivante, et sa
-//! file est vidée entre les deux, là où un port fermé aurait perdu les paquets.
+//! Aucun test ne rend son port au système (`common::held`) : un socket passe d'une session à la
+//! suivante, et sa file est vidée entre les deux, là où un port fermé aurait perdu les paquets.
 
-use std::cell::RefCell;
+mod common;
+
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use ggrs::{Message, NonBlockingSocket};
+use common::held::{Held, drain};
 use sb_net::transport::card::{MatchCard, MatchDifference};
 use sb_net::transport::udp::UdpPeerSocket;
 use sb_net::{NetError, PeerId, Session, SessionClock, SessionSettings, SessionStatus};
@@ -35,32 +34,10 @@ fn socket() -> (UdpPeerSocket, SocketAddr) {
     (socket, address)
 }
 
-/// A socket the test keeps, and so its port, while sessions use it one after the other.
-#[derive(Clone)]
-struct Held(Rc<RefCell<UdpPeerSocket>>);
-
-impl NonBlockingSocket<PeerId> for Held {
-    fn send_to(&mut self, msg: &Message, addr: &PeerId) {
-        self.0.borrow_mut().send_to(msg, addr);
-    }
-
-    fn receive_all_messages(&mut self) -> Vec<(PeerId, Message)> {
-        self.0.borrow_mut().receive_all_messages()
-    }
-}
-
-/// The socket of side `slot` of a pair, which reaches the other at `other`.
-fn connect(slot: usize, mut socket: UdpPeerSocket, other: SocketAddr) -> Held {
-    socket
-        .add_peer(PeerId(u64::from(slot == 0)), other)
-        .unwrap();
-    Held(Rc::new(RefCell::new(socket)))
-}
-
 /// A new session of side `slot` on its socket, with its card if it has one. The card starts the
 /// socket over: it forgets the sessions of the match before.
 fn side(slot: usize, socket: &Held, card: Option<MatchCard>) -> Session<LastStand> {
-    let check = card.map(|card| socket.0.borrow_mut().require_card(card));
+    let check = card.map(|card| socket.require_card(card));
     let remote = usize::from(slot == 0);
     let mut session = Session::new(
         LastStand::new(2, 77),
@@ -78,23 +55,9 @@ fn side(slot: usize, socket: &Held, card: Option<MatchCard>) -> Session<LastStan
     session
 }
 
-/// Throws away what waits on a socket that no session reads, as a closed port would have.
-/// Nobody must be sending to it any more.
-fn drain(socket: &mut UdpPeerSocket) {
-    // Le temps que les derniers paquets envoyés soient dans la file.
-    std::thread::sleep(Duration::from_millis(20));
-    loop {
-        let before = socket.stats();
-        socket.receive_all_messages();
-        if socket.stats() == before {
-            break;
-        }
-    }
-}
-
 fn sockets() -> [Held; 2] {
     let ((a, at_a), (b, at_b)) = (socket(), socket());
-    [connect(0, a, at_b), connect(1, b, at_a)]
+    [Held::connect(0, a, at_b), Held::connect(1, b, at_a)]
 }
 
 fn pair(cards: [Option<MatchCard>; 2]) -> [Session<LastStand>; 2] {
@@ -198,7 +161,7 @@ fn a_machine_without_a_card_never_starts_with_a_group() {
 #[test]
 fn a_late_machine_learns_the_refusal() {
     let ((a, at_a), (mut b, at_b)) = (socket(), socket());
-    let mut first = side(0, &connect(0, a, at_b), Some(CARD));
+    let mut first = side(0, &Held::connect(0, a, at_b), Some(CARD));
     for _ in 0..10 {
         first.poll();
     }
@@ -211,7 +174,11 @@ fn a_late_machine_learns_the_refusal() {
         std::thread::sleep(Duration::from_millis(1));
     }
     drain(&mut b);
-    let mut late = side(1, &connect(1, b, at_a), Some(MatchCard { game: 0, ..CARD }));
+    let mut late = side(
+        1,
+        &Held::connect(1, b, at_a),
+        Some(MatchCard { game: 0, ..CARD }),
+    );
     let start = Instant::now();
     while late.failure().is_none() || first.failure().is_none() {
         late.poll();
@@ -237,7 +204,7 @@ fn a_machine_left_in_the_previous_match_does_not_break_the_next_one() {
     let [first, mut left] = previous;
     drop(first);
     // Ce qui attendait la session quittée ne doit pas atteindre la suivante par la file.
-    drain(&mut a.0.borrow_mut());
+    a.drain();
     let mut first = side(0, &a, Some(CARD));
     // GGRS renvoie les entrées sans réponse toutes les 200 ms.
     let start = Instant::now();
@@ -248,7 +215,7 @@ fn a_machine_left_in_the_previous_match_does_not_break_the_next_one() {
         std::thread::sleep(Duration::from_millis(1));
     }
     drop(left);
-    drain(&mut b.0.borrow_mut());
+    b.drain();
     let mut sessions = [first, side(1, &b, Some(CARD))];
     play(&mut sessions, |sessions| {
         sessions.iter().all(|s| s.counters().new_steps >= 60)
