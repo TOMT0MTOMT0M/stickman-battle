@@ -19,10 +19,10 @@ func _init() -> void:
 	# The bridge takes the number, and can leave it out. Without the feature it refuses before Steam.
 	if not SimDisplay.steam_build():
 		var sim := SimDisplay.new()
-		var text: String = sim.start_duel_steam("")["message"]
-		for result: Dictionary in [sim.start_duel_steam("", 1), sim.start_room_steam("", "", "", 1),
-				sim.start_room_steam("", "")]:
-			_check(not result["ok"] and result["message"] == text, "the bridge answers: %s" % result)
+		for entry in [[sim.start_duel_steam(""), 0], [sim.start_duel_steam("", 1), 1],
+				[sim.start_room_steam("", ""), 0], [sim.start_room_steam("", "", "", 1), 1]]:
+			var result: Dictionary = entry[0]
+			_check(not result["ok"] and result["arena"] == entry[1], "arena %d: %s" % [entry[1], result])
 	if _failed:
 		quit(1)
 	else:

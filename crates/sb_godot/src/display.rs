@@ -493,11 +493,14 @@ impl SimDisplay {
     /// joueur local. Dictionnaire : `ok`, `message`, `duel` (vrai si la partie locale est
     /// remplacée) et `steam_id` (texte, vide sans Steam). Un refus ne touche à rien.
     /// `arena` : numéro de l'arène du Sabre (spec 016), 0 pour l'arène plate ; les deux joueurs
-    /// doivent choisir la même. Un numéro inconnu est refusé avant d'ouvrir Steam.
+    /// doivent choisir la même. Un numéro inconnu est refusé avant d'ouvrir Steam. Le dictionnaire
+    /// le rend dans `arena`, tel que reçu.
     #[func]
     fn start_duel_steam(&mut self, peer: GString, #[opt(default = 0)] arena: i64) -> VarDictionary {
         let result = duel_steam::start_steam(&mut self.host, &peer.to_string(), arena);
-        self.steam_outcome(result, false)
+        let mut d = self.steam_outcome(result, false);
+        d.set("arena", arena);
+        d
     }
 
     /// Lance un groupe de 2 à 8 joueurs en UDP sur la boucle locale (`--room=udp --slot --local
@@ -547,7 +550,9 @@ impl SimDisplay {
             &game.to_string(),
             arena,
         );
-        self.steam_outcome(result, true)
+        let mut d = self.steam_outcome(result, true);
+        d.set("arena", arena);
+        d
     }
 
     /// Où écrire le relevé des compteurs d'un groupe (spec 006, critères 27 et 38) : `dir`, dossier

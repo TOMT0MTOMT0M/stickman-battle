@@ -2,7 +2,8 @@ extends RefCounted
 ## Shared launch code (ADR 0018, section 3). One function per mode, called by BOTH the command
 ## line arguments (main.gd) and the menu screens: the two paths are the same code. Each function
 ## calls ONE method of the bridge and returns its dictionary untouched; nothing is checked here
-## (the bridge reads, checks and decides), so a refusal reads the same wherever it comes from.
+## (the bridge reads, checks and decides), so a refusal reads the same wherever it comes from. One
+## exception: the bridge takes the number of an arena, so an unknown name is refused here.
 ## A refusal leaves the SimDisplay untouched (no half-started game, no socket bound).
 
 ## Group of the menu buttons that start a game: a test that walks every button of every screen
@@ -12,9 +13,11 @@ const GROUP := &"launches"
 ## What `SimDisplay.start` refuses (it only says yes or no): the one text main.gd always pushed.
 const SANDBOX_REFUSED := "SimDisplay.start refused its parameters"
 
-## The arena every online game has today, and the refusal of any other one.
+const ArenaNumber := preload("res://arena_number.gd")
+
+## The arena of an online game that chose none, and the refusal of a name its game does not have.
 const FLAT_ARENA := "flat"
-const ARENA_NOT_WIRED := "Cette arène n'est pas encore branchée en ligne. Choisis l'arène plate."
+const UNKNOWN_ARENA := "cette arène n'existe pas dans ce jeu. Choisis une autre arène, puis relance la partie."
 
 
 ## Local sandbox on `arena` (0 test arena, 1 test track). {ok, message}; message empty if ok.
@@ -57,12 +60,14 @@ static func duel_udp(sim: SimDisplay, slot: String, local: String, peer: String)
 
 
 ## Steam duel, or (empty `peer`) the own Steam identifier only. {ok, message, duel, steam_id}.
-## An empty `peer` initialises Steam. `arena`: see `_arena_refusal`.
+## An empty `peer` initialises Steam. `arena`: a name of `ArenaNumber.DUEL`; both players must
+## choose the same, or the bridge refuses the game before its first step (spec 016). The result also
+## has `arena`, the number the bridge received.
 static func duel_steam(sim: SimDisplay, peer: String, arena := FLAT_ARENA) -> Dictionary:
-	# ARENA SEAM (spec 016): the bridge has no arena parameter yet, pass `arena` to it here.
-	if arena != FLAT_ARENA:
-		return _arena_refusal()
-	return sim.start_duel_steam(peer)
+	var number := ArenaNumber.of(ArenaNumber.DUEL, arena)
+	if number == ArenaNumber.UNKNOWN:
+		return {"ok": false, "message": UNKNOWN_ARENA}
+	return sim.start_duel_steam(peer, number)
 
 
 ## UDP group of 2 to 8 on the loopback; `peers` lists every address, in slot order. `game`: text
@@ -72,18 +77,14 @@ static func room_udp(sim: SimDisplay, slot: String, local: String, peers: String
 	return sim.start_room_udp(slot, local, peers, game)
 
 
-## Steam group from a list of identifiers or a file of identifiers. Same result as `duel_steam`.
+## Steam group from a list of identifiers or a file of identifiers. Same result as `duel_steam`,
+## `arena` being a name of `ArenaNumber.GROUP`.
 static func room_steam(sim: SimDisplay, ids: String, ids_file: String, game := "",
 		arena := FLAT_ARENA) -> Dictionary:
-	# ARENA SEAM (spec 016): the bridge has no arena parameter yet, pass `arena` to it here.
-	if arena != FLAT_ARENA:
-		return _arena_refusal()
-	return sim.start_room_steam(ids, ids_file, game)
-
-
-## Never a game on another arena than the one chosen: refused, without calling the bridge.
-static func _arena_refusal() -> Dictionary:
-	return {"ok": false, "message": ARENA_NOT_WIRED}
+	var number := ArenaNumber.of(ArenaNumber.GROUP, arena)
+	if number == ArenaNumber.UNKNOWN:
+		return {"ok": false, "message": UNKNOWN_ARENA}
+	return sim.start_room_steam(ids, ids_file, game, number)
 
 
 ## True if the result is a game that started: `ok`, and `duel` when the bridge says it (an

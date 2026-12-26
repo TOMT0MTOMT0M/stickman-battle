@@ -467,7 +467,7 @@ fn other_match_text(others: &[(usize, MatchDifference)]) -> String {
 }
 
 /// Le même refus dans un duel lancé par `--duel` (spec 003, critère 58) : une seule machine en
-/// face, « votre adversaire ». Un groupe de 2 joueurs (`--room`) garde `other_match_text`, dont les
+/// face, « ton adversaire ». Un groupe de 2 joueurs (`--room`) garde `other_match_text`, dont les
 /// noms (J1, J2) sont les siens.
 pub fn duel_other_match_text(others: &[(usize, MatchDifference)]) -> String {
     let Some(&(_, difference)) = others.first() else {

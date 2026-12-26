@@ -5,8 +5,7 @@ extends RefCounted
 
 const DUEL := {"flat": 0, "ledges": 1}
 const GROUP := {"flat": 0, "hanging_roof": 1}
-## Any other name, one of the other game included. No game has this arena: the bridge refuses it
-## with its own text, before Steam.
+## Any other name, one of the other game included: launch.gd refuses it without calling the bridge.
 const UNKNOWN := -1
 
 
