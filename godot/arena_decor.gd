@@ -38,21 +38,23 @@ const STRIPE_STEP := 48.0
 const WALL_STRIP := 16.0
 ## Hauteurs des trois groupes de joints d'un mur, en parts de la hauteur du cadre.
 const WALL_CLUSTERS: Array[float] = [0.2, 0.46, 0.8]
+## Les tracés sont des `static var`, jamais modifiés : GDScript 4.7 refuse un PackedVector2Array
+## construit dans une constante.
 ## Un groupe de joints de mur (segments deux à deux), depuis le coin haut gauche de la bande.
-const WALL_LEFT_JOINTS: PackedVector2Array = PackedVector2Array([
+static var WALL_LEFT_JOINTS: PackedVector2Array = PackedVector2Array([
 	Vector2(2, 0), Vector2(14, 0), Vector2(2, 14), Vector2(14, 14), Vector2(2, 28),
 	Vector2(14, 28), Vector2(6, 0), Vector2(6, 14), Vector2(10, 14), Vector2(10, 28)])
-const WALL_RIGHT_JOINTS: PackedVector2Array = PackedVector2Array([
+static var WALL_RIGHT_JOINTS: PackedVector2Array = PackedVector2Array([
 	Vector2(2, 0), Vector2(14, 0), Vector2(2, 14), Vector2(14, 14), Vector2(2, 28),
 	Vector2(14, 28), Vector2(10, 0), Vector2(10, 14), Vector2(6, 14), Vector2(6, 28)])
 
 ## Joints d'un bout de corniche ou de poutre, depuis ce bout (épaisseur : 16 px).
 const END_WIDTH := 44.0
 const END_HEIGHT := 16.0
-const LEFT_END_JOINTS: PackedVector2Array = PackedVector2Array([
+static var LEFT_END_JOINTS: PackedVector2Array = PackedVector2Array([
 	Vector2(8, 8), Vector2(40, 8), Vector2(20, 2), Vector2(20, 8), Vector2(32, 8),
 	Vector2(32, 14)])
-const RIGHT_END_JOINTS: PackedVector2Array = PackedVector2Array([
+static var RIGHT_END_JOINTS: PackedVector2Array = PackedVector2Array([
 	Vector2(-8, 8), Vector2(-40, 8), Vector2(-20, 2), Vector2(-20, 8), Vector2(-32, 8),
 	Vector2(-32, 14)])
 
@@ -70,7 +72,7 @@ const TASSEL_INSET := 48.0
 ## Gland, depuis le dessous du toit : cordon, nœud, trois brins. 28 px en tout.
 const TASSEL_CORD := Vector2(0, 8)
 const TASSEL_HEAD := Rect2(-4, 8, 8, 7)
-const TASSEL_FRINGE: PackedVector2Array = PackedVector2Array([
+static var TASSEL_FRINGE: PackedVector2Array = PackedVector2Array([
 	Vector2(-2.5, 15), Vector2(-4, 28), Vector2(0, 15), Vector2(0, 28), Vector2(2.5, 15),
 	Vector2(4, 28)])
 
@@ -79,7 +81,7 @@ const TASSEL_FRINGE: PackedVector2Array = PackedVector2Array([
 ## où s'affiche le score.
 const ROCK_ANCHORS: Array[Vector2] = [
 	Vector2(0, 0.56), Vector2(1, 0.43), Vector2(1, 0.86), Vector2(0.17, 0), Vector2(0.72, 1)]
-const ROCKS: Array[PackedVector2Array] = [
+static var ROCKS: Array[PackedVector2Array] = [
 	PackedVector2Array([Vector2(-50, -14), Vector2(-30, -30), Vector2(-7, -10), Vector2(-14, 16),
 			Vector2(-32, 34), Vector2(-48, 12)]),
 	PackedVector2Array([Vector2(12, -8), Vector2(26, -17), Vector2(34, -4), Vector2(23, 14)]),
@@ -91,7 +93,7 @@ const ROCKS: Array[PackedVector2Array] = [
 ]
 
 
-## Couleur du fond d'une arène à thème (utile aussi aux bandes d'un écran qui n'est pas 16:9).
+## Couleur du fond d'une arène à thème.
 static func background_color(decor: Decor, fallback: Color) -> Color:
 	match decor:
 		Decor.LEDGES:
@@ -99,6 +101,13 @@ static func background_color(decor: Decor, fallback: Color) -> Color:
 		Decor.HANGING_ROOF:
 			return ROOF_BACKGROUND
 	return fallback
+
+
+## Couleur de ce qui entoure le cadre, bandes d'un écran qui n'est pas 16:9 comprises. Le cadre du
+## Toit remplit la zone de jeu : son fond continue dans les bandes. Aux Corniches, le tour du cadre
+## reste le fond d'interface.
+static func surround_color(decor: Decor, fallback: Color) -> Color:
+	return ROOF_BACKGROUND if decor == Decor.HANGING_ROOF else fallback
 
 
 ## Avant les solides : le fond du cadre, sa trame et, aux Corniches, les rochers autour. La trame
