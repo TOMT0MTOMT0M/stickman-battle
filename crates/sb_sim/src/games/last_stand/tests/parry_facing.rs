@@ -57,6 +57,10 @@ fn contact_after(
     game.players[1].body.facing = facing(first);
     while game.step() < contact {
         let step = game.step() + 1;
+        if step == contact {
+            // Read before the contact: the knockback of a touch takes slot 1 off the ground.
+            assert_eq!(body(&game, 1).on_ground, !airborne);
+        }
         if airborne {
             game.place(1, at(dx, -20));
         }
@@ -74,7 +78,7 @@ fn contact_after(
         };
         play(&mut game, &[(0, attacker), (1, defender)]);
     }
-    assert_eq!(body(&game, 1).on_ground, !airborne);
+    assert!(!(airborne && body(&game, 1).on_ground));
     game
 }
 
