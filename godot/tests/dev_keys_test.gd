@@ -1,6 +1,7 @@
 extends SceneTree
-## Criterion 48: in the exported game F1 to F8 do nothing (title, game, pause, end screens), unless
-## `--dev-keys` is given; from the editor they work; F11 works for everyone.
+## Criterion 48: in the exported game F1 to F4 and F6 to F8 do nothing (title, game, pause, end
+## screens), unless `--dev-keys` is given; from the editor they work; F5 and F11 work for everyone
+## (F5 in an online game: duel_udp_test.gd).
 ## Run: godot --headless --path godot --script res://tests/dev_keys_test.gd
 
 const Build := preload("res://build.gd")
@@ -8,6 +9,7 @@ const Launch := preload("res://launch.gd")
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const MainScene := preload("res://main.tscn")
 const TEST_PATH := "user://settings_dev_keys_test.cfg"
+const REPLAY_PATH := "user://dev_keys_test_replays"
 
 var failures := 0
 var sections_done := 0
@@ -74,6 +76,17 @@ func _nothing_happens(main: Node, where: String) -> void:
 		_check(_state(main) == before, "%s: %s does nothing" % [where, OS.get_keycode_string(code)])
 
 
+func _f5_writes(main: Node, where: String) -> void:
+	main.replay_dir = ProjectSettings.globalize_path(REPLAY_PATH)
+	main._notice_label.visible = false
+	await _tap(KEY_F5)
+	_check(main._notice_label.visible and main._notice_label.text.begins_with("Replay enregistré : "),
+			"%s: F5 writes the replay (%s)" % [where, main._notice_label.text.left(30)])
+	for file in DirAccess.get_files_at(REPLAY_PATH):
+		DirAccess.remove_absolute(REPLAY_PATH.path_join(file))
+	DirAccess.remove_absolute(REPLAY_PATH)
+
+
 func _f11_toggles(where: String) -> void:
 	var settings := root.get_node("Reglages")
 	var before: bool = settings.get_value(&"fullscreen")
@@ -89,6 +102,7 @@ func _exported_direct_game() -> void:
 	await _frames(3)
 	await _nothing_happens(main, "exported, game started by arguments")
 	await _f11_toggles("exported, game")
+	await _f5_writes(main, "exported, game started by arguments")
 	await _close(main)
 	sections_done += 1
 
@@ -114,6 +128,7 @@ func _exported_menu_contexts() -> void:
 	display = null
 	await _frames(3)
 	await _nothing_happens(menu.game, "exported, game started by the menu")
+	await _f5_writes(menu.game, "exported, game started by the menu")
 	for screen in [&"in_game", &"result", &"game_over"]:
 		menu.push(screen)
 		await _frames()
