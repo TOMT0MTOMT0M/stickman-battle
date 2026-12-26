@@ -529,6 +529,9 @@ fn the_end_of_the_match_names_the_winner_from_the_rounds_won() {
             let h = hud(&m, &fighters);
             assert_eq!(h.banner, format!("JOUEUR {} GAGNE LE MATCH", winner + 1));
             assert_eq!(h.banner_slot, Some(winner));
+            // Le score reste, c'est le résultat ; ni manche ni chrono.
+            assert_eq!(h.score, won);
+            assert_eq!((h.round_text.as_str(), h.clock.as_str()), ("", ""));
         }
     }
     let tie = hud(&match_view(MatchPhase::Over), &[fighter(); 2]);
