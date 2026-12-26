@@ -288,10 +288,16 @@ sans cocher cette liste ligne par ligne : tout est à vérifier avec la version 
 | [ ] | F5 (critère 47) | Pendant la synchronisation, `Rien n'est écrit…` ; en jeu, `Replay enregistré : …`, et `replay-check` accepte le fichier |
 | [ ] | F2, F4, F6, F8 | Refusés avec `… est indisponible pendant une partie en ligne.` |
 | [ ] | Coupure (critère 49) | Fermer un jeu : pause et compte à rebours chez l'autre, puis `Victoire par forfait` à 60 s |
-| [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé, jeu local : --peer=abc : identifiant Steam illisible…`, le jeu local tourne |
-| [ ] | Son propre identifiant | `Duel refusé, jeu local : --peer=... est votre propre identifiant Steam : donnez celui de l'autre joueur.` |
-| [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé, jeu local : Steam n'est pas lancé, ou ce jeu ne le joint pas : lancez Steam, connectez-vous, puis relancez le jeu (Steam : …).`, le jeu local tourne |
-| [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé, jeu local : ce binaire est compilé sans Steam. …` (puis refaire les étapes 3 et 4) |
+| [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé : --peer=abc : identifiant Steam illisible…`, sans arène ni jeu derrière ; le message reste |
+| [ ] | Son propre identifiant | `Duel refusé : C'est votre propre identifiant Steam : il faut celui de l'autre joueur.`, sans arène ni jeu derrière ; le message reste |
+| [ ] | Deux versions différentes par Steam (critère 58) | Un PC avec une version aux règles différentes, qui a déjà cette vérification : aucun duel, l'arène se ferme et `Versions différentes : votre adversaire a les règles N, vous les règles M…` reste seul sur les **deux** écrans |
+| [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé : Steam n'est pas lancé, ou ce jeu ne le joint pas : lancez Steam, connectez-vous, puis relancez le jeu (Steam : …).`, sans arène ni jeu derrière ; le message reste |
+| [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé : ce binaire est compilé sans Steam. …`, sans arène ni jeu derrière ; le message reste (puis refaire les étapes 3 et 4) |
+
+Les lignes « sans arène » décrivent la tâche 18 de la spec 003. Avant elle, un refus au lancement
+commence par `Duel refusé, jeu local :`, s'efface au bout de quelques secondes et l'arène de test
+s'ouvre derrière ; un refus à la synchronisation s'affiche dans l'écran `La simulation s'est arrêtée
+sur une erreur… Relancez le jeu.`
 
 ## Jouer seul sur un PC
 
@@ -373,7 +379,7 @@ et `git log -1 --oneline` des deux PC.
 erreurs de `main.gd`) : la bibliothèque Steam n'est pas à côté du jeu, ou le jeu n'est pas
 compilé. Refaire les étapes 3 et 4 dans l'ordre, puis l'import de l'étape 4.
 
-**`Duel refusé, jeu local : ce binaire est compilé sans Steam`** : un `cargo build` sans
+**`Duel refusé : ce binaire est compilé sans Steam`** : un `cargo build` sans
 `--features steam` est passé après l'étape 3. Refaire les étapes 3 et 4.
 
 **`Steam n'est pas lancé, ou ce jeu ne le joint pas`** : lancer Steam, se connecter, attendre que
@@ -387,10 +393,18 @@ cela continue, ajouter Spacewar à votre bibliothèque Steam (gratuit) : dans le
 l'identifiant doit faire 17 chiffres (en général `7656119…`). Le « code ami » de Steam (8 à 10
 chiffres) ne convient pas. Reprendre celui de l'étape 5a ou 6.
 
+**`Versions différentes : votre adversaire a les règles N, vous les règles M`** : les deux PC n'ont
+pas la même version du jeu, le duel ne démarre pas. Mettre les deux à jour (étape 2, puis 3 et 4),
+relancer les deux. Face à une version trop ancienne pour le vérifier, un seul joueur lit ce message
+(sans les numéros) ; l'autre reste sur `Synchronisation avec l'adversaire…`. C'est pareil, même entre
+deux versions à jour, si les paquets de refus se perdent tous : cela dure jusqu'à ce que l'adversaire
+relance.
+
 **La synchronisation ne finit pas** (`Synchronisation avec l'adversaire…` plus d'une minute) :
 
-1. Chacun a-t-il mis l'identifiant **de l'autre** ? (Si les deux ont mis le même, ou leur propre
-   identifiant, la synchronisation n'aboutit jamais.)
+1. Chacun a-t-il mis l'identifiant **de l'autre** ? (Avec celui d'une troisième personne, la
+   synchronisation n'aboutit jamais. Son propre identifiant, lui, est refusé dès le lancement : si
+   l'autre joueur lit ce refus, son jeu n'est pas dans le duel.)
 2. Les deux PC sont-ils sur le même commit (`git log -1 --oneline`) ?
 3. Steam est-il connecté des deux côtés, pas en mode hors ligne ?
 4. Pare-feu : si Windows a demandé d'autoriser Godot, autorisez-le (réseaux privés). Un réseau

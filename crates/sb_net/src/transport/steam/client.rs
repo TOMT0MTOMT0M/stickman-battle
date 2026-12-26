@@ -43,7 +43,7 @@ use super::{
     socket_peers,
 };
 use crate::PeerId;
-use crate::transport::card::{FAREWELLS, MatchCard, MatchCheck};
+use crate::transport::card::{CardSocket, FAREWELLS, MatchCard, MatchCheck};
 use crate::transport::pairing::RoomPairing;
 use crate::transport::wire::{MAX_PACKETS_PER_RECEIVE, PeerSet, TransportStats};
 
@@ -220,7 +220,7 @@ impl SteamPeerSocket {
     }
 
     /// Plays only with peers of the match `card` (`transport::card`). Give what it returns to
-    /// `Session::watch_match`. Never called for a duel, whose packets do not change.
+    /// `Session::watch_match`.
     pub fn require_card(&mut self, card: MatchCard) -> MatchCheck {
         self.link.require_card(card)
     }
@@ -230,6 +230,12 @@ impl SteamPeerSocket {
             traffic: self.link.stats(),
             refused_sessions: self.gate.refused(),
         }
+    }
+}
+
+impl CardSocket for SteamPeerSocket {
+    fn require_card(&mut self, card: MatchCard) -> MatchCheck {
+        SteamPeerSocket::require_card(self, card)
     }
 }
 
@@ -266,7 +272,7 @@ impl NonBlockingSocket<PeerId> for SteamPeerSocket {
         let (refused, farewell) = self.link.take_farewells();
         for rank in refused {
             for _ in 0..FAREWELLS {
-                // Une erreur vaut un paquet perdu : l'autre bout a son échéance.
+                // Une erreur vaut un paquet perdu (module `card`).
                 let _ = self.messages.send_message_to_user(
                     self.identities[rank].clone(),
                     SEND_FLAGS,

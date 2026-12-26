@@ -79,7 +79,7 @@ fn is_active(&self, slot: usize) -> bool { true }
 | --- | --- |
 | Déterminisme | Le bot suit les garde-fous de `sb_sim` (entiers, pas de hasard, pas d'horloge). Même état, donc même entrée ; un rollback la recalcule |
 | État | Aucun champ ajouté, aucun tirage consommé : la taille et les sommes ne changent pas |
-| `SIM_VERSION` | Reste à 9 : les règles et les fichiers figés ne bougent pas |
+| `SIM_VERSION` | Inchangée (10 depuis le Parkour, spec 007) : les règles et les fichiers figés ne bougent pas |
 | Contrat | Le jeu ne sait pas quels emplacements sont des bots (ADR 0015, point 12, respecté). Bac à sable et Sabre gardent les valeurs par défaut |
 | Replay | Il garde les entrées que le bot a jouées : format inchangé, et un replay reste juste si le bot est réglé plus tard |
 
@@ -183,14 +183,21 @@ Les messages `Leave`, `Report` et `Excluded` passent par les mêmes transports (
 
 ### 4. Le bot de Last Stand (P)
 
-Sans mémoire, sans hasard, sans triche : il lit seulement ce qu'un joueur voit (positions, vitesses, regards, actions et leur ancienneté, plateforme et bande annoncée), plus son propre double saut. Il ne lit ni le tirage, ni les entrées des autres, ni un rétrécissement pas encore annoncé. Première règle vraie, première appliquée :
+Sans mémoire, sans hasard, sans triche : il lit seulement ce qu'un joueur voit (positions, vitesses, regards, actions et leur ancienneté, plateforme et bande annoncée), plus son propre double saut et depuis quand il a quitté la plateforme. Il ne lit ni le tirage, ni les entrées des autres, ni un rétrécissement pas encore annoncé. Première règle vraie, première appliquée :
 
 1. Éliminé, sans contrôle ou en parade ratée : rien.
 2. Accroché au rebord : sauter vers la plateforme après 12 pas (H).
 3. Hors de la plateforme : aller vers elle ; sauter, puis double saut, en retombant.
 4. Trop près du bord, bande annoncée comprise : revenir vers le centre.
-5. Un adversaire à portée devant lui, et aucune attaque de sa part depuis 30 pas (H) : un coup normal, jamais chargé.
+5. Un adversaire à portée devant lui, et aucune attaque de sa part depuis 30 pas (H) : un coup normal, jamais chargé. Les 30 pas se comptent depuis la fin de sa dernière action, quelle qu'elle soit, parade de l'humain remplacé comprise ; au début d'une manche, depuis le pas 0. Il ne donne donc aucun coup avant le pas 31 de la manche (P, à confirmer par Hugo).
 6. Sinon : avancer vers l'adversaire en jeu le plus proche sans quitter la zone sûre. À égalité, le plus petit emplacement.
+
+Valeurs de travail (H), à régler en jouant : « trop près du bord » veut dire à moins de 60 px ; le double saut part quand les pieds sont 80 px sous le dessus ; la tête sous la plateforme, il vise 12 px à côté du flanc, pour ne pas se cogner dessous, et ne saute que si, à sa vitesse, il ressort avant que sa tête touche le dessous (oui ou non pour le pas présent, sans comparer plusieurs moments).
+
+**Ce qu'il doit réussir, et ce qu'il a le droit de rater** (P, pris par le producteur ; question n° 15 pour Hugo). Hugo demande un bot « simple » (fiche p. 7 ; GDD p. 28), sans dire de quel niveau.
+
+- **Il doit réussir** à revenir de 300 px du bord, la largeur de la dernière plateforme, quand il reprend le contrôle avec les pieds à hauteur du dessus et son double saut, à la vitesse où un coup normal non chargé l'a laissé. Et donc à revenir de tout coup normal non chargé, même reçu au bord, hors mort subite et si aucun rétrécissement ne tombe pendant son vol.
+- **Il a le droit de rater** plus loin. Les 300 px se comptent depuis le bord tel qu'il est quand il reprend le contrôle : si un rétrécissement tombe pendant son vol, le bord recule de 105 px (130 px au dernier palier), et il peut se retrouver hors de la borne (P). Il saute toujours à la même hauteur et ne cherche pas le meilleur moment : un joueur habile revient d'un peu plus loin que lui. C'est voulu : un bot trop fort donnerait des points à un joueur absent.
 
 Il ne pare jamais dans cette version. Il réagit sans le temps de réaction d'un humain : les 30 pas entre deux coups et l'absence de parade compensent.
 
@@ -378,13 +385,13 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 
 17. `bot_input` est pure : même état, même entrée ; l'appeler ne change ni l'état ni sa somme. Deux états qui ne diffèrent que par le tirage donnent la même entrée.
 18. Seul sur la plateforme, le bot n'en tombe pas pendant les 70 premières secondes, rétrécissements compris, sur 100 graines.
-19. Projeté hors de la plateforme avec son double saut, à une distance qu'un saut et un double saut permettent de couvrir, il y revient.
+19. Projeté hors de la plateforme avec son double saut, il y revient jusqu'à la distance choisie au choix 4 : 300 px du bord, pieds à hauteur du dessus, à la vitesse que laisse un coup normal non chargé quand le contrôle revient, et de toute distance plus courte, des deux côtés. Un vrai coup normal non chargé, reçu au bord hors mort subite et sans rétrécissement pendant le vol, ne l'élimine pas. Témoin : un départ plus lointain où un autre moment de saut ramène, et où il tombe.
 20. Il touche un adversaire immobile en moins de 10 s (H), laisse au moins 30 pas entre deux coups (H), ne charge pas et ne pare pas.
 21. Un rollback de 8 images à 8 joueurs dont 6 bots reste sous 2 ms en release (médiane, comme `rollback_cost.rs`).
 
 **Compatibilité**
 
-22. `SIM_VERSION` reste à 9 ; aucun fichier figé ne change ; `scripts/ci/check-no-floats.sh` passe.
+22. `SIM_VERSION` ne change pas : elle vaut 10 depuis le Parkour (spec 007), et ce lot n'y touche pas ; aucun fichier figé ne change ; `scripts/ci/check-no-floats.sh` passe.
 23. Le replay d'une partie avec reprise se relit avec la même somme finale, sans réseau, au format actuel.
 
 **Affichage**
@@ -443,6 +450,8 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 - **Non couvert par la CI** : Steam réel, coupure d'un vrai réseau, ressenti du bot. Tâche 18.
 
 ## Découpage
+
+**Tâches réseau repoussées** (décision de Tom du 25 décembre 2026, relayée par le producteur) : les tâches 3 à 11 et la tâche 14 passent après tous les mini-jeux. La tâche 13 est la dernière faite d'ici là.
 
 Une demi-journée au plus par tâche. Les tâches réseau 1, 3, 4, 7, 8 et 9 ont la relecture à 3 (conformité, déterminisme, rollback) ; de même 1b, 1c, 3a, 3b, 7b, 10 et 10b (P). La tâche 1 est **faite** (PR 140, contenue dans la PR 143). Les tâches 1b, 1c, 3a, 7b et 10b ont été ajoutées le 25 décembre 2026. « Tom 1 » est le n° 1 de la section « Tranché par le producteur à la place de Tom », qui réunit les anciennes questions 1, 2 et 3 : il est tranché, ce n'est plus une attente. **Aucune tâche n'attend plus Hugo, sauf l'essai à la main 18** : les n° 2, 3, 4, 8, 10 et 13 sont pris par le producteur (P), et les tâches 9, 11 et 16 gardent chacun de ces choix dans une fonction ou une constante à part, pour qu'il se change seul au retour de Hugo. Aucune question restée ouverte (1, 7, 12, 14) ne bloque une tâche.
 
@@ -662,7 +671,7 @@ Répéter toutes les 4 réduit le risque, sans l'annuler. Aucune partie n'a éch
 1. **L'injection repose sur la forme privée des messages de GGRS 0.13.0.** Le couplage existe déjà en lecture ; il devient plus fort. La version est figée ; toute montée devra repasser la tâche 1.
 2. **Le mécanisme n'est prouvé que dans un test** (tâche 1) : arbitre joué par le test, réseau en mémoire, `Session` pas encore branchée.
 3. **Partition du groupe** : deux résultats possibles pour une même partie, à régler avant un classement en ligne.
-4. **Bot différent selon la version du jeu** : désynchronisation détectée, mais partie perdue.
+4. **Bot différent selon la version du jeu** : désynchronisation détectée, mais partie perdue. `SIM_VERSION` ne l'empêche pas : régler le bot ne la monte pas, car ses entrées sont écrites dans les replays. Dès que le bot joue en ligne (tâche 8), on monte donc `PROTOCOL` (`sb_net`, carte de partie) à chaque réglage du bot, et la doc de la constante le dit (P, technique).
 5. **Faux départs** : le délai de silence (3 s, P) suffit à remplacer un joueur définitivement.
 6. **Joueur hostile** : il peut arrêter la partie quand il veut, avec deux versions de ses entrées. Ce n'est pas pire qu'aujourd'hui, où un simple départ arrête tout. Un survivant peut aussi mentir sur les dernières entrées du partant sans être vu. Accepté dans le prototype.
 7. **Les règles de l'éliminé encore connecté viennent d'une lecture** (25 décembre) : garde de file, entrées réelles, accusé répété, abandon dans `G`, ordre des accusations. La garde de file et l'accusé répété tiennent en mémoire (tâche 1b ; l'accusé, sans perte, à 4 passages). Les tâches 1c et 9 peuvent encore renverser une des autres. Les seuils 100, 112, 4, 30 et 60 sont des valeurs de travail.
@@ -673,9 +682,11 @@ Répéter toutes les 4 réduit le risque, sans l'annuler. Aucune partie n'a éch
 
 ## Questions pour Hugo
 
-Hugo est absent jusqu'au début de janvier 2027 : rien ici n'a d'échéance plus tôt. Les numéros d'origine sont gardés. Trois tas. Quatre questions restent ouvertes, sans réponse. Six ont été prises par le producteur le 25 décembre 2026, option (a) à chaque fois, à confirmer par Hugo à son retour. Trois détails à régler en jouant sont pris en provisoire. Tout ce qui est pris est copié dans `docs/decisions-jour.md` avec son alternative.
+Hugo est absent jusqu'au début de janvier 2027 : rien ici n'a d'échéance plus tôt. Les numéros d'origine sont gardés. Trois tas. Cinq questions restent ouvertes, sans réponse. Six ont été prises par le producteur le 25 décembre 2026, option (a) à chaque fois, à confirmer par Hugo à son retour. Trois détails à régler en jouant sont pris en provisoire. Tout ce qui est pris est copié dans `docs/decisions-jour.md` avec son alternative.
 
 **Question 9, retirée : Hugo y a déjà répondu.** Le bot joue aussi les manches suivantes. La fiche p. 7 dit : « un bot simple reprend le stickman jusqu'à la fin du jeu ». Et un jeu compte ses manches : « En soirée, 3 manches avec les points cumulés » (GDD p. 20, Last Stand).
+
+**Pour information :** Le bot remplaçant en ligne est repoussé après les mini-jeux (décision de Tom du 25/12/2026) ; d'ici là, un départ arrête la partie pour tous.
 
 ### Change les règles ou le ressenti (questions ouvertes)
 
@@ -685,6 +696,7 @@ Aucune réponse n'est prise, et aucune de ces questions ne bloque une tâche.
 7. **Le retour du joueur : deux textes à départager.** La fiche p. 7 dit : « un bot simple reprend le stickman jusqu'à la fin du jeu, comme le veut la règle générale. Les autres peuvent voter une pause. » Le GDD p. 3 dit : « remplacé par un bot le temps du jeu, et les autres choisissent de faire une pause jusqu'à son retour ou de continuer sans lui. » Lequel l'emporte ? (a) La fiche : pas de retour dans le jeu en cours ; la pause votée n'attend qu'un joueur encore connecté. (b) Le GDD : le joueur peut revenir dans le jeu en cours ; il faut alors envoyer l'état complet, qui n'a pas de format aujourd'hui (ADR 0007), dans une spec à part. Et au jeu suivant, où le bot n'est plus là : le joueur revient-il, ou sa place reste-t-elle vide ? Cette spec est écrite sans retour : c'est un écart avec le GDD tant que la question est ouverte. Ne bloque aucune tâche de cette spec.
 12. **Deux spectateurs éliminés dont le lien mutuel tombe.** Aucun des deux n'a besoin de l'autre pour regarder, mais chacun cesse de répondre à l'autre. (a) Les deux perdent le spectacle : c'est ce que donnent les règles sans rien ajouter. (b) Seul celui au plus grand emplacement le perd, au prix d'un seuil de plus (il n'abandonne l'autre qu'à 115 images au lieu de 100). **À savoir, depuis le choix du n° 13** : s'ils étaient les deux seuls autres humains, avec (a) le joueur en jeu reste seul et sa manche s'arrête sur une victoire ; avec (b) il reste 2 humains et la manche continue. Ne bloque rien : (a) est ce que fait le code sans règle en plus, et (b) est un seuil à ajouter.
 14. **L'éliminé qui a perdu le spectacle sans l'avoir voulu, aux manches suivantes.** (a) Un bot joue à sa place jusqu'à la fin du jeu, et les points sont pour lui : la fiche p. 7 à la lettre. (b) Il reprend sa place au début de la manche suivante : c'est un retour entre deux manches, lié à la question 7. Ne bloque aucune tâche : l'enchaînement des manches est au jalon 6.
+15. **Quel niveau pour le bot qui remplace un joueur ?** Tu as écrit « un bot simple » (fiche p. 7), sans niveau. (a) Moyen : il revient de tout coup normal non chargé, mais peut tomber sur un coup chargé ; il attaque sans charger et ne pare jamais. (b) Plus faible : il revient rarement, et chaque joueur parti devient une poussée facile. (c) Plus fort : il cherche le meilleur saut, et prend plus de points pour un absent. En attendant, le code suit (a), en provisoire (choix 4, critère 19). Ne bloque rien : ce sont des constantes du bot.
 
 ### Pris par le producteur (P), à confirmer par Hugo à son retour
 

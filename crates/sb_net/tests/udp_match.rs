@@ -137,7 +137,7 @@ fn both_sides_refuse_another_match_and_name_the_difference() {
     }
 }
 
-// Une machine sans carte (version d'avant, ou duel) : la machine du groupe refuse. L'autre, qui
+// Une machine sans carte (version d'avant) : la machine du groupe refuse. L'autre, qui
 // ne connaît pas les cartes, continue sa poignée de main sans jamais entrer en jeu.
 #[test]
 fn a_machine_without_a_card_never_starts_with_a_group() {

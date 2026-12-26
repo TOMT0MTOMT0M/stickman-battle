@@ -3,6 +3,8 @@
 //! Le jeu 1 est le Duel au sabre (spec 003, ADR 0009) : options vides, 2 joueurs exactement.
 //! Le jeu 2 est Last Stand (spec 006, critère 21 ; ADR 0015, point 10) : options vides, de 2 à
 //! 8 joueurs.
+//! Le jeu 3 est le Parkour, « Flow » à l'écran (spec 007, critère 28 ; ADR 0023, point 8) : 9
+//! octets d'options, le numéro du parcours puis son empreinte, et 1 joueur exactement.
 //! Les numéros écrits ici ne changent plus : un nouveau jeu ou une nouvelle arène prend le
 //! numéro suivant.
 //!
@@ -11,7 +13,9 @@
 //! compilateur réclame (numéro, options, lecture, création, délégation du contrat). Rien
 //! d'autre ne change : l'enregistreur et la relecture ne connaissent que `MiniGame`.
 
-use sb_sim::{ArenaId, LastStand, MAX_PLAYERS, MiniGame, Sabre, Sandbox, StepInput};
+use sb_sim::{
+    ArenaId, CourseId, LastStand, MAX_PLAYERS, MiniGame, Parkour, Sabre, Sandbox, StepInput,
+};
 
 use crate::error::PlayerCountRefusal;
 use crate::{Header, PlaybackError, ReplayError};
@@ -25,6 +29,9 @@ pub const SABRE_GAME_ID: u8 = 1;
 /// Game number of Last Stand in the header (spec 006, criterion 21).
 pub const LAST_STAND_GAME_ID: u8 = 2;
 
+/// Game number of the Parkour in the header (spec 007, criterion 28).
+pub const PARKOUR_GAME_ID: u8 = 3;
+
 /// The game a replay plays, with its options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameSetup {
@@ -34,6 +41,9 @@ pub enum GameSetup {
     Sabre,
     /// Last Stand (game 2). No options; 2 to 8 players.
     LastStand,
+    /// One run of the Parkour (game 3). Options: the course number, then its print, 8 bytes in
+    /// little endian; exactly 1 player.
+    Parkour { course: CourseId },
 }
 
 impl GameSetup {
@@ -43,6 +53,7 @@ impl GameSetup {
             GameSetup::Sandbox { .. } => SANDBOX_GAME_ID,
             GameSetup::Sabre => SABRE_GAME_ID,
             GameSetup::LastStand => LAST_STAND_GAME_ID,
+            GameSetup::Parkour { .. } => PARKOUR_GAME_ID,
         }
     }
 
@@ -52,6 +63,7 @@ impl GameSetup {
             GameSetup::Sandbox { .. } => (1, MAX_PLAYERS as u8),
             GameSetup::Sabre => (Sabre::PLAYERS as u8, Sabre::PLAYERS as u8),
             GameSetup::LastStand => (LastStand::MIN_PLAYERS as u8, LastStand::MAX_PLAYERS as u8),
+            GameSetup::Parkour { .. } => (Parkour::PLAYERS as u8, Parkour::PLAYERS as u8),
         }
     }
 
@@ -93,11 +105,17 @@ impl GameSetup {
         match self {
             GameSetup::Sandbox { arena } => vec![arena_number(arena)],
             GameSetup::Sabre | GameSetup::LastStand => Vec::new(),
+            GameSetup::Parkour { course } => {
+                let mut options = vec![course as u8];
+                options.extend_from_slice(&course.data().print.to_le_bytes());
+                options
+            }
         }
     }
 
     /// Content checks of the game and its options, in the order of ADR 0008: unknown game,
-    /// then unexpected options length, then unknown arena.
+    /// then unexpected options length, then unknown arena; for the Parkour, unknown course, then
+    /// a print that is not the one of this build (ADR 0023, point 8).
     pub(crate) fn decode(game: u8, options: &[u8]) -> Result<Self, ReplayError> {
         match game {
             SANDBOX_GAME_ID => {
@@ -123,6 +141,26 @@ impl GameSetup {
                     GameSetup::LastStand
                 })
             }
+            PARKOUR_GAME_ID => {
+                let &[number, p0, p1, p2, p3, p4, p5, p6, p7] = options else {
+                    return Err(ReplayError::UnexpectedOptionsLength {
+                        game,
+                        length: u16::try_from(options.len()).unwrap_or(u16::MAX),
+                    });
+                };
+                let course =
+                    CourseId::from_number(number).ok_or(ReplayError::UnknownCourse(number))?;
+                let recorded = u64::from_le_bytes([p0, p1, p2, p3, p4, p5, p6, p7]);
+                let expected = course.data().print;
+                if recorded != expected {
+                    return Err(ReplayError::CoursePrint {
+                        course: number,
+                        recorded,
+                        expected,
+                    });
+                }
+                Ok(GameSetup::Parkour { course })
+            }
             _ => Err(ReplayError::UnknownGame(game)),
         }
     }
@@ -134,6 +172,7 @@ pub enum Game {
     Sandbox(Sandbox),
     Sabre(Sabre),
     LastStand(LastStand),
+    Parkour(Parkour),
 }
 
 impl Game {
@@ -149,6 +188,9 @@ impl Game {
             }
             GameSetup::Sabre => Game::Sabre(Sabre::new(players, header.seed)),
             GameSetup::LastStand => Game::LastStand(LastStand::new(players, header.seed)),
+            GameSetup::Parkour { course } => {
+                Game::Parkour(Parkour::new(players, header.seed, course))
+            }
         })
     }
 
@@ -156,7 +198,7 @@ impl Game {
     pub fn as_sandbox(&self) -> Option<&Sandbox> {
         match self {
             Game::Sandbox(sandbox) => Some(sandbox),
-            Game::Sabre(_) | Game::LastStand(_) => None,
+            Game::Sabre(_) | Game::LastStand(_) | Game::Parkour(_) => None,
         }
     }
 
@@ -164,7 +206,7 @@ impl Game {
     pub fn as_sabre(&self) -> Option<&Sabre> {
         match self {
             Game::Sabre(sabre) => Some(sabre),
-            Game::Sandbox(_) | Game::LastStand(_) => None,
+            Game::Sandbox(_) | Game::LastStand(_) | Game::Parkour(_) => None,
         }
     }
 
@@ -172,7 +214,16 @@ impl Game {
     pub fn as_last_stand(&self) -> Option<&LastStand> {
         match self {
             Game::LastStand(last_stand) => Some(last_stand),
-            Game::Sandbox(_) | Game::Sabre(_) => None,
+            Game::Sandbox(_) | Game::Sabre(_) | Game::Parkour(_) => None,
+        }
+    }
+
+    /// The run of the Parkour, if this is the Parkour, for its time and the display (its views,
+    /// ADR 0023).
+    pub fn as_parkour(&self) -> Option<&Parkour> {
+        match self {
+            Game::Parkour(parkour) => Some(parkour),
+            Game::Sandbox(_) | Game::Sabre(_) | Game::LastStand(_) => None,
         }
     }
 }
@@ -186,6 +237,7 @@ impl MiniGame for Game {
             Game::Sandbox(sandbox) => sandbox.advance(inputs),
             Game::Sabre(sabre) => sabre.advance(inputs),
             Game::LastStand(last_stand) => last_stand.advance(inputs),
+            Game::Parkour(parkour) => parkour.advance(inputs),
         }
     }
 
@@ -194,6 +246,7 @@ impl MiniGame for Game {
             Game::Sandbox(sandbox) => sandbox.step(),
             Game::Sabre(sabre) => sabre.step(),
             Game::LastStand(last_stand) => last_stand.step(),
+            Game::Parkour(parkour) => parkour.step(),
         }
     }
 
@@ -202,6 +255,7 @@ impl MiniGame for Game {
             Game::Sandbox(sandbox) => sandbox.checksum(),
             Game::Sabre(sabre) => sabre.checksum(),
             Game::LastStand(last_stand) => last_stand.checksum(),
+            Game::Parkour(parkour) => parkour.checksum(),
         }
     }
 
@@ -210,6 +264,7 @@ impl MiniGame for Game {
             Game::Sandbox(sandbox) => sandbox.ranking(),
             Game::Sabre(sabre) => sabre.ranking(),
             Game::LastStand(last_stand) => last_stand.ranking(),
+            Game::Parkour(parkour) => parkour.ranking(),
         }
     }
 
@@ -218,6 +273,7 @@ impl MiniGame for Game {
             Game::Sandbox(sandbox) => sandbox.bot_input(slot),
             Game::Sabre(sabre) => sabre.bot_input(slot),
             Game::LastStand(last_stand) => last_stand.bot_input(slot),
+            Game::Parkour(parkour) => parkour.bot_input(slot),
         }
     }
 
@@ -226,6 +282,7 @@ impl MiniGame for Game {
             Game::Sandbox(sandbox) => sandbox.is_active(slot),
             Game::Sabre(sabre) => sabre.is_active(slot),
             Game::LastStand(last_stand) => last_stand.is_active(slot),
+            Game::Parkour(parkour) => parkour.is_active(slot),
         }
     }
 }

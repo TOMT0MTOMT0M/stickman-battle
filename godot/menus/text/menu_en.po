@@ -11,11 +11,11 @@ msgstr ""
 
 #. PROVISOIRE
 msgid "LAUNCH_TITLE"
-msgstr "LAUNCH"
+msgstr "PLAY ONLINE"
 
 #. PROVISOIRE
 msgid "LAUNCH_SUBTITLE"
-msgstr "Temporary dev screen. The final game will be online only."
+msgstr "Choose a game."
 
 #. PROVISOIRE
 msgid "LAUNCH_SANDBOX"
@@ -23,23 +23,23 @@ msgstr "SANDBOX   (DEV TOOL)"
 
 #. PROVISOIRE
 msgid "LAUNCH_SABRE"
-msgstr "LOCAL SABRE   (DEV TOOL)"
+msgstr "SABRE TRAINING"
 
 #. PROVISOIRE
 msgid "LAUNCH_LAST_STAND"
-msgstr "LOCAL LAST STAND   (DEV TOOL)"
+msgstr "LAST STAND TRAINING"
 
 #. PROVISOIRE
 msgid "LAUNCH_DUEL_STEAM"
-msgstr "STEAM DUEL"
+msgstr "SABRE, 2-player duel"
 
 #. PROVISOIRE
 msgid "LAUNCH_ROOM_UDP"
-msgstr "LOCAL UDP ROOM"
+msgstr "LOCAL UDP ROOM   (DEV TOOL)"
 
 #. PROVISOIRE
 msgid "LAUNCH_ROOM_STEAM"
-msgstr "STEAM ROOM"
+msgstr "LAST STAND, 2 to 8"
 
 #. PROVISOIRE
 msgid "LAUNCH_BACK"
@@ -115,11 +115,11 @@ msgstr "ID copied to the clipboard."
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_TITLE"
-msgstr "STEAM DUEL"
+msgstr "SABRE"
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_SUBTITLE"
-msgstr "Temporary. Give your ID to the other player, type theirs, then launch."
+msgstr "Give your ID to the other player, paste theirs, then launch."
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_PEER_LABEL"
@@ -131,11 +131,11 @@ msgstr "the other player's ID"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_TITLE"
-msgstr "STEAM ROOM"
+msgstr "LAST STAND"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_SUBTITLE"
-msgstr "Temporary. The same list on every machine, with your own ID in it."
+msgstr "Give your ID, paste the same list on every PC (yours included), then launch."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_LABEL"

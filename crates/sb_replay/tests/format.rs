@@ -759,8 +759,8 @@ fn refuses_another_simulation_version_and_names_both() {
 
 #[test]
 fn refuses_an_unknown_game() {
-    // Number 2 is Last Stand since spec 006 (criterion 21): 3 is the first unknown.
-    for game in [3, 4, u8::MAX] {
+    // Number 3 is the Parkour since spec 007 (criterion 28): 4 is the first unknown.
+    for game in [4, 5, u8::MAX] {
         let raw = Raw {
             game,
             ..Raw::valid()

@@ -1,17 +1,27 @@
 extends "res://menus/menu_dev_screen.gd"
-## PROVISIONAL launch screen (spec 008, tasks 6 and 7): the development tools that replace the
-## command line arguments. The two local modes start a game right here, through the functions of
-## launch.gd (the same code as the arguments of main.gd). The GDD says the game is online only:
-## the local modes are development tools and say so in their label. The three network modes open
-## their own entry form.
+## PROVISIONAL "play online" screen (spec 008, tasks 6, 7 and 39, criterion 47): the online games
+## by their name (each opens its own entry form), then the same two games on this PC, then the
+## development tools, then back. The two local games and the sandbox start right here, through the
+## functions of launch.gd (the same code as the arguments of main.gd).
+## The exported game has no development tool: the nodes of the group DEV_TOOL are freed, so they
+## are neither seen nor reached. A new tool is one button of the scene in that group.
+
+## Scene group of the development tools.
+const DEV_TOOL := &"dev_tool"
+## What each network entry opens: button name -> screen id.
+const FORMS := {&"DuelSteam": &"duel_steam", &"RoomUdp": &"room_udp", &"RoomSteam": &"room_steam"}
+
+## True in the exported game. A test imposes it with the screen parameter `exported`.
+var _exported := OS.has_feature("template")
 
 @onready var _sandbox: Button = $List/Sandbox
 @onready var _sabre: Button = $List/Sabre
 @onready var _last_stand: Button = $List/LastStand
 @onready var _back: Button = $List/Back
 
-## What each network entry opens: button name -> screen id.
-const FORMS := {&"DuelSteam": &"duel_steam", &"RoomUdp": &"room_udp", &"RoomSteam": &"room_steam"}
+
+func setup(params: Dictionary) -> void:
+	_exported = params.get("exported", _exported)
 
 
 func _ready() -> void:
@@ -27,6 +37,10 @@ func _ready() -> void:
 	for name in FORMS:
 		get_node("List/%s" % name).pressed.connect(func(): menu.push(FORMS[name]))
 	_back.pressed.connect(func(): menu.pop())
+	if _exported:
+		for tool in $List.get_children().filter(func(node): return node.is_in_group(DEV_TOOL)):
+			$List.remove_child(tool)
+			tool.free()
 
 
 func help_actions() -> Array:
@@ -34,4 +48,4 @@ func help_actions() -> Array:
 
 
 func initial_focus() -> Control:
-	return _sandbox
+	return $List/DuelSteam
