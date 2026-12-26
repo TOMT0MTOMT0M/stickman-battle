@@ -2001,10 +2001,12 @@ mod tests {
                 binding::MOUSE_LEFT,
                 !approach && (slot == 0 || (t / 150) % 2 == 1) && (t + 5 * slot) % 17 < 2,
             );
+            // Un appui tous les 36 tours : la fenêtre (14 pas) et la parade ratée (18 pas) sont
+            // finies avant le suivant.
             acc.set(
                 Control::Parry,
                 binding::MOUSE_RIGHT,
-                !approach && slot == 1 && (t / 150).is_multiple_of(2) && t % 20 < 1,
+                !approach && slot == 1 && (t / 150).is_multiple_of(2) && t % 36 < 1,
             );
         }
     }
@@ -2089,6 +2091,29 @@ mod tests {
         assert!(real >= 1, "the script gets a parry: {real}");
         assert_eq!(online, real, "one sound per real parry");
         assert!(online <= offline, "never more sounds than the old rule");
+    }
+
+    #[test]
+    fn a_rollback_crosses_a_successful_parry_in_the_fight_script() {
+        let mut pair = smoothed_pair(lagging());
+        let mut crossed = std::collections::BTreeSet::new();
+        for t in 0..1500 {
+            fight_script(&mut pair, t);
+            let before = pair.loops[0].game().unwrap().step();
+            let replayed_before = pair.replayed[0];
+            pair.tour([true; 2]);
+            let replayed = (pair.replayed[0] - replayed_before) as u32;
+            let game = pair.loops[0].game().unwrap();
+            let parried_at = game.as_sabre().unwrap().fighter_view(1).parried_at;
+            // Le rollback de ce tour a rejoué le pas de la parade, et l'y revoit.
+            if parried_at != 0 && parried_at <= before && before < parried_at + replayed {
+                crossed.insert(parried_at);
+            }
+        }
+        assert!(
+            !crossed.is_empty(),
+            "no rollback crossed a successful parry"
+        );
     }
 
     /// Pour les signaux de mouvement, denses et à prédire (une entrée qui change fait un saut ou un
