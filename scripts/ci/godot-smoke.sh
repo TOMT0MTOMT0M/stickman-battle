@@ -144,6 +144,11 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/room_udp_8_test.gd |
   echo "room_udp_8_test.gd failed or timed out" >&2
   exit 1
 }
+# Fin d'un match en ligne : repère « c'est toi » et taille du classement (spec 008, critère 31).
+timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/match_end_you_test.gd || {
+  echo "match_end_you_test.gd failed or timed out" >&2
+  exit 1
+}
 # Menus (spec 008, réponse de Tom à la question T2). Sans affichage. Aucune clé de texte ne
 # contient ERROR ni WARNING : `menu_text_test.gd` imprime les clés provisoires, et `run` les lirait
 # comme une erreur. Les tests qui jouent l'UDP (groupe de 3 hôtes) sont sous `timeout` comme le duel. Le test du retour au menu provoque une

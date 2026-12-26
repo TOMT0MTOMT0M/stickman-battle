@@ -565,7 +565,10 @@ mod tests {
         assert!(
             refused("0", "0.0.0.0:47001", &format!("0.0.0.0:47001,{B}")).contains("0.0.0.0:47001")
         );
-        assert!(refused("0", A, &format!("{A},192.168.1.6:47002")).contains("Steam"));
+        assert!(
+            refused("0", A, &format!("{A},192.168.1.6:47002"))
+                .contains("« LAST STAND, 2 à 8 » dans « JOUER EN LIGNE »")
+        );
         assert!(refused("0", A, &format!("{A},10.0.0.2:47002,{C}")).contains("« 10.0.0.2"));
         assert!(refused("0", "[::]:47001", "[::]:47001,[::1]:47002").contains("boucle locale"));
         assert!(
