@@ -3,8 +3,8 @@ extends SceneTree
 ## critère 31). Sans affichage : on relit ce que les deux HUD vont dessiner.
 ##
 ## 1. Mise en page du classement, de 2 à 8 joueurs, en 16:9, 16:10 et 21:9 : lignes deux fois plus
-##    grosses qu'avant, sous le texte du gagnant, au-dessus d'un gagnant debout sur la plateforme et
-##    des boutons du vrai écran de résultat.
+##    grosses qu'avant, sous le texte du gagnant, au-dessus d'un gagnant debout sur la plateforme,
+##    jamais sous la carte du vrai écran de résultat (en local) ni de fin de partie (en ligne).
 ## 2. Last Stand en UDP à 8 hôtes dans ce processus (127.0.0.1), joué jusqu'à la fin : chaque hôte
 ##    marque sa ligne et elle seule, rien avant la fin ; le replay écrit par un hôte ne marque rien.
 ## 3. Sabre en UDP à 2 hôtes, joué jusqu'à la fin : même chose, sous le texte du gagnant.
@@ -90,19 +90,23 @@ func _ranking_fits() -> void:
 	var camera: Vector2 = display.camera_center_px(BASE / zoom)
 	var platform: Rect2 = display.last_stand_platform()["platform"]
 	var head := platform.position.y - display.player_box_px(0).size.y
-	menu.push(&"result")
 	for size: Vector2i in SIZES:
 		root.size = size
-		for i in 3:
-			await process_frame
-		var view := root.get_visible_rect().size
-		var card: Control = menu.stack().top().get_node("Card")
-		var buttons := card.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, card.size)
-		var head_y := view.y / 2.0 + (head - camera.y) * zoom
-		for players in range(2, 9):
-			for you in players:
-				_check_layout(_fake_hud(players, you), view, head_y, buttons,
-						"%s, %d players, J%d" % [size, players, you + 1])
+		for screen: StringName in [&"result", &"game_over"]:
+			menu.stack().reset()
+			menu.push(screen, {"error": false} if screen == &"game_over" else {})
+			menu.finish_transitions()
+			for i in 3:
+				await process_frame
+			var view := root.get_visible_rect().size
+			var node: Control = menu.stack().top().get_node("Card")
+			var card := node.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, node.size)
+			_check(card.has_area(), "%s, %s: the card is measured" % [size, screen])
+			var head_y := view.y / 2.0 + (head - camera.y) * zoom
+			for players in range(2, 9):
+				for you in players:
+					_check_layout(_fake_hud(players, you), view, head_y, card,
+							"%s, %s, %d players, J%d" % [size, screen, players, you + 1])
 	menu.leave_game()
 	root.remove_child(menu)
 	menu.free()
@@ -112,7 +116,7 @@ func _ranking_fits() -> void:
 	sections_done += 1
 
 
-func _check_layout(hud: Dictionary, view: Vector2, head_y: float, buttons: Rect2, what: String) -> void:
+func _check_layout(hud: Dictionary, view: Vector2, head_y: float, card: Rect2, what: String) -> void:
 	var lines := LastStandHud.ranking_lines(font, hud, view.x / 2.0)
 	_check(lines.size() == hud["ranking"].size(), "%s: one line per player" % what)
 	_check(_marked(hud) == [hud["you"]], "%s: this line and no other is marked" % what)
@@ -125,8 +129,8 @@ func _check_layout(hud: Dictionary, view: Vector2, head_y: float, buttons: Rect2
 				"%s: line %d under the winner text" % [what, i])
 		_check(rect.end.y + YouMark.WIDTH < head_y,
 				"%s: line %d above a standing winner (%s, head at %s)" % [what, i, rect, head_y])
-		_check(rect.end.y < buttons.position.y,
-				"%s: line %d above the buttons (%s, %s)" % [what, i, rect, buttons])
+		_check(not rect.grow(YouMark.WIDTH).intersects(card),
+				"%s: line %d not under the card (%s, %s)" % [what, i, rect, card])
 		for other in i:
 			_check(not rect.intersects(lines[other]["rect"]), "%s: lines %d and %d" % [what, other, i])
 

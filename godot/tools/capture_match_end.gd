@@ -1,8 +1,9 @@
 extends Node
 ## Outil de développement (spec 008, critère 31) : joue une vraie partie en ligne (hôtes en UDP
 ## dans ce processus, 127.0.0.1) jusqu'à la fin, montrée par la vraie scène vue par un des joueurs,
-## et écrit une image pleine de la fin, puis une avec les boutons de l'écran de résultat. Ne fait
-## partie ni du jeu ni de la CI. Avec une fenêtre, par scripts/dev/capture-fenetre.sh :
+## et écrit une image pleine de la fin, puis une avec la carte qui s'ouvre quand un joueur part
+## (« game_over », la seule en ligne). Ne fait partie ni du jeu ni de la CI. Avec une fenêtre,
+## par scripts/dev/capture-fenetre.sh :
 ##   res://tools/capture_match_end.tscn -- --out=<dossier> --game=last-stand|sabre --slot=<0 à 7>
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
@@ -94,10 +95,10 @@ func _run() -> void:
 	var name := "%s-j%d-%dx%d" % ["sabre" if sabre else "last-stand", slot + 1,
 			get_window().size.x, get_window().size.y]
 	await _shot("%s/%s.png" % [out, name])
-	menu.push(&"result")
+	menu.push(&"game_over", {"error": false})
 	for i in 30:
 		await get_tree().process_frame
-	await _shot("%s/%s-boutons.png" % [out, name])
+	await _shot("%s/%s-carte.png" % [out, name])
 	get_tree().quit()
 
 
