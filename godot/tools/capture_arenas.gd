@@ -5,6 +5,8 @@ extends SceneTree
 ## (scripts/dev/CAPTURES.md):
 ##   bash scripts/dev/capture-fenetre.sh --taille 1920x1080 --duree 300 -- \
 ##       --script res://tools/capture_arenas.gd -- --out=<folder> [--only=<file,file>] [--suffix=<text>]
+## `--exact`: the scene is drawn in a 1920x1080 viewport of its own; the title bar takes 19 px of a
+## window that size on a 1080p screen. Without it, the picture is the window (other sizes).
 ## With `--cost=<seconds>`: no picture, the mean time per frame of each arena of `--only`, at its
 ## step. Compare two runs on the same machine, one after the other.
 
@@ -26,6 +28,7 @@ const SHOTS := [
 ]
 
 var _out := ""
+var _viewport: SubViewport
 
 
 func _init() -> void:
@@ -52,7 +55,7 @@ func _run() -> void:
 		if not only.is_empty() and shot[0] not in only:
 			continue
 		var main: Node = load("res://main.tscn").instantiate()
-		root.add_child(main)
+		_holder().add_child(main)
 		await process_frame
 		main.set_process(false)
 		main.silence()
@@ -67,6 +70,19 @@ func _run() -> void:
 		main.queue_free()
 		await process_frame
 	quit(1 if failed else 0)
+
+
+## Where the scene goes: the window, or with `--exact` a viewport of the base size.
+func _holder() -> Viewport:
+	if "--exact" not in OS.get_cmdline_user_args():
+		return root
+	if _viewport == null:
+		_viewport = SubViewport.new()
+		_viewport.size = Vector2i(1920, 1080)
+		_viewport.msaa_2d = root.msaa_2d
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		root.add_child(_viewport)
+	return _viewport
 
 
 func _open(main: Node, arena: String) -> bool:
@@ -107,7 +123,7 @@ func _until(main: Node, step: int) -> void:
 func _save(main: Node, name: String) -> bool:
 	await RenderingServer.frame_post_draw
 	var path := "%s/%s.png" % [_out, name]
-	if root.get_texture().get_image().save_png(path) != OK:
+	if _holder().get_texture().get_image().save_png(path) != OK:
 		printerr("capture_arenas: cannot write ", path)
 		return false
 	print("capture_arenas: %s at step %d, decor %s" % [path, main._sim.step_count(), main.get("_decor")])
@@ -119,7 +135,7 @@ func _save(main: Node, name: String) -> bool:
 func _measure(main: Node, name: String, seconds: float) -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
-	var viewport := root.get_viewport_rid()
+	var viewport := _holder().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(viewport, true)
 	for i in 60:
 		main._process(0.0)
