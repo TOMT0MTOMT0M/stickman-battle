@@ -201,8 +201,10 @@ mod tests {
             prints, FROZEN_COURSE_PRINTS,
             "the print of a course changed: bump SIM_VERSION, follow its procedure \
              (crates/sb_sim/src/lib.rs), then copy the new print in FROZEN_COURSE_PRINTS. \
-             No bump, only the line here, for a course only added, and for a change of courses 1 \
-             to 3 as long as they are provisional: not once the courses of Hugo are in, nor once \
+             No bump for a course only added, only the line here, nor for a change of courses 1 to \
+             3 as long as they are provisional, only the line here and, if a route meets the \
+             change, its sums in FROZEN_ROUTE_SUMS (crates/sb_sim/tests/parkour_routes.rs): not \
+             once the courses of Hugo are in, nor once \
              Flow is played online (the online handshake does not carry the print), nor once an \
              online leaderboard exists (ADR 0022, point 4)"
         );
