@@ -397,7 +397,7 @@ pub(crate) mod tests {
     const SESSION: u16 = 7;
 
     /// An `Input` message of the session `session`.
-    fn input(session: u16) -> Message {
+    pub(crate) fn input(session: u16) -> Message {
         let mut bytes = input_bytes(2, &[5, 6, 7]);
         bytes[..2].copy_from_slice(&session.to_le_bytes());
         bincode::deserialize(&bytes).expect("an Input message")
@@ -409,7 +409,7 @@ pub(crate) mod tests {
     }
 
     /// The `SyncRequest` or the `SyncReply` of the session `session` with the number `nonce`.
-    fn sync(session: u16, variant: u8, nonce: u32) -> Message {
+    pub(crate) fn sync(session: u16, variant: u8, nonce: u32) -> Message {
         let mut bytes = session.to_le_bytes().to_vec();
         bytes.extend([variant, 0, 0, 0]);
         bytes.extend(nonce.to_le_bytes());

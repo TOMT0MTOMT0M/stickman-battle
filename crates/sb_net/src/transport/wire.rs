@@ -481,6 +481,44 @@ pub(crate) mod tests {
         );
     }
 
+    // Le chemin du socket Steam, sans Steam (`transport::card`) : une poignée de main entière entre
+    // deux ensembles de pairs, puis une entrée lue. Avant la dernière réponse, et d'une autre
+    // session ensuite, l'entrée est jetée et comptée.
+    #[test]
+    fn a_peer_set_with_a_card_reads_inputs_once_the_handshake_is_over() {
+        use crate::session::SYNC_ROUNDTRIPS;
+        use crate::transport::card::tests::{CARD, input, sync};
+        const HERE: u16 = 21;
+        const THERE: u16 = 22;
+        let peers = seven();
+        let (mut here, mut there) = (PeerSet::new(&peers).unwrap(), PeerSet::one(C));
+        here.require_card(CARD);
+        there.require_card(CARD);
+        let from = Some(peers[0]);
+        let playing = there.outgoing(&input(THERE), C).unwrap().to_vec();
+        for nonce in 0..SYNC_ROUNDTRIPS {
+            assert_eq!(here.incoming(from, &playing), None);
+            let ask = sync(HERE, 0, nonce);
+            let packet = here.outgoing(&ask, peers[0]).unwrap().to_vec();
+            assert_eq!(there.incoming(Some(C), &packet), Some((C, ask)));
+            let answer = sync(THERE, 1, nonce);
+            let packet = there.outgoing(&answer, C).unwrap().to_vec();
+            assert_eq!(here.incoming(from, &packet), Some((peers[0], answer)));
+        }
+        assert_eq!(
+            here.incoming(from, &playing),
+            Some((peers[0], input(THERE)))
+        );
+        let stale = there.outgoing(&input(THERE + 1), C).unwrap().to_vec();
+        assert_eq!(here.incoming(from, &stale), None);
+        assert_eq!(here.incoming(Some(peers[1]), &playing), None);
+        let rounds = u64::from(SYNC_ROUNDTRIPS);
+        assert_eq!(
+            (here.stats().received, here.stats().other_match),
+            (rounds + 1, rounds + 2)
+        );
+    }
+
     // Un groupe (`transport::card`) : un pair d'une autre partie n'arrive jamais à la session,
     // est compté, et reçoit un adieu une seule fois. Le même match passe.
     #[test]
