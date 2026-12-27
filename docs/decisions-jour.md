@@ -1414,3 +1414,29 @@ Prouvé par les tests et vu sur captures, pas joué à la main.
 | Fin d'une relecture d'une partie « Au hasard » | La même partie repart, et le choix « Au hasard » reste pour la revanche | Tirer de nouveau |
 | Message de lancement | Dit l'arène tirée | Garder la surprise |
 | « Au hasard » en ligne | Refusé avec son propre texte ; il viendra quand la revanche changera le tirage | Le proposer dès maintenant |
+
+## 27 décembre 2026 : les parcours de Flow dans SOLO (spec 007), choix provisoires (P)
+
+Prouvé par les tests et vu sur captures, pas joué à la main.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Parcours proposés | Les parcours provisoires 1, 2 et 3, dans cet ordre, le 1 à l'ouverture. Le parcours de test s'ouvre par F9 et `--flow` seulement | Le garder en quatrième, ou seulement dans la version de développement |
+| Garde du choix | Pendant la session seulement : le 1 revient à chaque lancement du jeu | Retenir le dernier parcours choisi dans les réglages |
+
+## 27 décembre 2026 : la fin d'un match au Sabre (spec 011), choix provisoires (P)
+
+Affichage seulement. Vu sur captures, pas joué à la main.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Pose du perdant | À genoux, tête basse, épée à terre devant lui | À genoux, appuyé sur son épée plantée ; ou le « désarmé » de la spec 011 (debout, mains basses : se lit mal en miniature) |
+| Gagnant | Garde sa pose, debout, épée levée, dessiné devant | Une pose de victoire (le guide la réserve aux cosmétiques) |
+| Joueurs à moins de 82 px | Le perdant tombe à l’opposé du gagnant (et s’écarte de 12 px au plus à moins de 24 px), à l’écran seulement | Toujours devant lui, sans bouger |
+| Épée quand il se retourne | Elle saute par-dessus sa tête, 24 pas | Elle passe devant le corps (interdit par le guide) |
+| Mur ou bord trop proche pour l'épée, gagnant près | L'épée se plante droite devant ses genoux, il recule un peu pour elle | La poser contre le mur ; la laisser tomber de la plateforme ; se tourner vers le gagnant (elle finit alors à ses pieds) |
+| Même cas, gagnant à 24 px ou moins | Le perdant passe derrière lui, du côté libre, l'épée à plat | L'épée plantée au travers de ses genoux |
+| Seuil de 82 px | 20 + 48 + 14 px : l'épée ne peut plus toucher la boîte du gagnant | 70 px (demandé d'abord) : à 71 px, la pointe finit encore à 3 px du milieu du gagnant |
+| Joueur arrêté en l'air | Il retombe au sol à l'écran | Le laisser figé en l'air |
+| Début de la chute | 8 pas après la fin du match, partout | Tout de suite hors ligne, à la confirmation en ligne (les images d'un replay seraient alors décalées) |
+| Durée | 18 pas (souple), 12 (sec), 22 (lourd) | Une seule durée |

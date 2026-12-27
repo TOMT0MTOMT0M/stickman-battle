@@ -243,7 +243,7 @@ Ce que cette piste ne donne pas : un « record ». Sans Parkour, il n'y a ni arr
 
 **Fait à l'écran (26 et 27/12, tâches 15 à 18, sauf les médailles en jeu ; choix d'affichage provisoires (P), avec leur autre possibilité dans `docs/decisions-jour.md`)** :
 
-- Flow se lance depuis l'écran SOLO du menu principal (spec 008, critère 43), avec une ligne « PARCOURS » : le parcours de test seul tant que les parcours provisoires ne sont pas intégrés. `--flow` et F9 restent des outils de développement ; F9 ne fait rien dans le jeu exporté.
+- Flow se lance depuis l'écran SOLO du menu principal (spec 008, critère 43), avec une ligne « PARCOURS » : les trois parcours provisoires, le 1 d'abord ; le parcours de test n'y est plus. `--flow` et F9 restent des outils de développement ; F9 ne fait rien dans le jeu exporté.
 - Record local : lu et écrit dans `user://records`. Un message dit pourquoi un record n'est ni montré ni enregistré. Une écriture ratée est dite, et retentée.
 - Écran d'arrivée (27/12, remplace celui du 26/12), de haut en bas : le temps final en plus grand ; ARRIVÉE ; le record ; l'aide, avec les touches de Recommencer et de Menu dans des pastilles. Le chrono du haut se cache : le temps n'est écrit qu'une fois. Ligne du record :
   - battu : « Nouveau record (avant : m:ss,mmm) », sans parenthèse pour un premier ;
