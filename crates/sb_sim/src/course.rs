@@ -203,7 +203,8 @@ mod tests {
              (crates/sb_sim/src/lib.rs), then copy the new print in FROZEN_COURSE_PRINTS. \
              No bump, only the line here, for a course only added, and for a change of courses 1 \
              to 3 as long as they are provisional: not once the courses of Hugo are in, nor once \
-             an online leaderboard exists (ADR 0022, point 4)"
+             Flow is played online (the online handshake does not carry the print), nor once an \
+             online leaderboard exists (ADR 0022, point 4)"
         );
     }
 }

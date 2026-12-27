@@ -132,7 +132,8 @@ Hors de l'analyseur, dans le script de build, sans numéro de ligne : fichier il
 - **`SIM_VERSION` ne monte pas** pour ce qui est sans effet sur l'empreinte, pour un réglage de médaille (point 6), ni pour un parcours ajouté : aucun replay existant n'est touché.
 - **Exception pour les parcours provisoires** (tranchée par le producteur le 26/12/2026, (P) à confirmer par Hugo) : tant que les parcours 1, 2 et 3 sont provisoires (`docs/specs/007-parcours-provisoires.md`), les retoucher ne monte pas `SIM_VERSION`. Seule leur ligne de `FROZEN_COURSE_PRINTS` change.
   - Pourquoi c'est sûr : l'empreinte refuse déjà un replay fait sur un ancien tracé, avant tout pas (`GameSetup::decode` rend `ReplayError::CoursePrint`). Les replays des autres jeux et des autres parcours restent lisibles.
-  - Fin de l'exception : dès que les parcours de Hugo arrivent, ou dès qu'un classement en ligne existe. La règle normale reprend alors.
+  - Fin de l'exception, au premier des trois : les parcours de Hugo arrivent, Flow se joue en ligne, ou un classement en ligne existe. La règle normale reprend alors.
+  - Pourquoi le jeu en ligne y met fin : la carte échangée en ligne porte `SIM_VERSION`, pas l'empreinte du parcours. Sans montée, deux joueurs au tracé différent ne seraient pas refusés, et leurs parties divergeraient.
   - Pas concernés : le parcours de test (`id 255`), la conversion, le calcul de l'empreinte et les règles de contact. Ils montent toujours la version.
 
 ### 5. Les piques
@@ -205,7 +206,7 @@ Repères utiles. « Calculé » : refait à la main sur les formules de `movemen
 
 **Tranché par le producteur à la place de Tom (25/12/2026)** (difficile à défaire, ou change ce que vit le joueur)
 1. Un script de build dans `sb_sim` : **oui**. Repli si besoin : fichier généré commité.
-2. `SIM_VERSION` monte à chaque retouche d'un parcours (T5 à la lettre). Cela remet à zéro les records des 3 parcours, périme aussi tous les replays du bac à sable, du Sabre et de Last Stand, et demande tout le réenregistrement de l'ADR 0002 (replay de référence, parties longues figées, replays figés de `sb_replay`). **Gardé au prototype**, les retouches regroupées en une montée ; à revoir avant les 8 parcours de la sortie.
+2. `SIM_VERSION` monte à chaque retouche d'un parcours (T5 à la lettre), sauf l'exception du point 4 pour les parcours provisoires. Cela remet à zéro les records des 3 parcours, périme aussi tous les replays du bac à sable, du Sabre et de Last Stand, et demande tout le réenregistrement de l'ADR 0002 (replay de référence, parties longues figées, replays figés de `sb_replay`). **Gardé au prototype**, les retouches regroupées en une montée ; à revoir avant les 8 parcours de la sortie.
 
 **Pris, réversible** (Tom peut les changer sans rien casser)
 - Limites (H) : 100 000 px, 1 000 blocs, 1 000 zones de piques, 5 points de passage, 4 096 lignes, 200 octets par ligne, nom de 40 caractères. À resserrer après mesure.
