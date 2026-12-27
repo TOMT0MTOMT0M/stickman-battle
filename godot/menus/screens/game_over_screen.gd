@@ -158,6 +158,11 @@ func initial_focus() -> Control:
 	return _back
 
 
+## The card is at the top left (in the middle over an error).
+func leaves_low_place_free() -> bool:
+	return true
+
+
 ## No help bar: the card is all this screen shows over the game.
 func help_actions() -> Array:
 	return []

@@ -599,7 +599,9 @@ fn a_sabre_match_is_played_to_the_end_between_two_sessions() {
     // Critères 32 et 34.
     duel.assert_confirmed_steps(&expected[..checked], &sums[..checked], context);
     duel.assert_confirmed_replays(
-        GameSetup::Sabre,
+        GameSetup::Sabre {
+            arena: sb_sim::SabreArenaId::Flat,
+        },
         GAME_SEED,
         (&expected, &sums),
         checked,

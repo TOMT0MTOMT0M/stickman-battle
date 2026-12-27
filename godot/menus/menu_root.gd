@@ -427,6 +427,9 @@ func _isolate_game() -> void:
 	if reader != null:
 		reader.set_suspended(open)
 	game.keys_enabled = not open
+	# Where the game may write its passing message (a test's fake game has none).
+	if &"low_place_free" in game:
+		game.low_place_free = open and _stack.top().leaves_low_place_free()
 	# The bridge decides what an open menu does to the game: pause offline, nothing online.
 	if sim != null and sim.has_method("set_menu_open"):
 		sim.set_menu_open(open)

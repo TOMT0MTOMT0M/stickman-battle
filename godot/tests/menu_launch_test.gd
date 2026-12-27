@@ -562,18 +562,24 @@ func _arena_choice() -> void:
 					"%s: %s changes the value (%s)" % [id, press, screen.arena])
 		_check(screen.arena == other and row.value_label != screen.tr(&"ARENA_FLAT"), "%s: the other arena is shown" % id)
 
-		# Given to launch.gd: refused with its text, no game, nothing written.
+		# Given to the bridge by its number. The entry is not the identifier of a player: the bridge
+		# refuses it before Steam, with or without the feature. A second try gives the same arena.
 		field.text = entry[2]
-		button.pressed.emit()
-		await process_frame
-		_check(screen.get_node("Message").text == Launch.ARENA_NOT_WIRED and menu.game == null
-				and not menu.is_entering_game(), "%s: the other arena is refused, no game" % id)
+		for attempt in 2:
+			var asked: Dictionary = screen._launch_attempt(SimDisplay.new())
+			_check(asked["asked_arena"] == 1, "%s: the bridge receives the arena shown (%s)" % [id, asked])
+			_check(not asked["ok"] and asked["message"] != Launch.UNKNOWN_ARENA, "%s: refused for the entry" % id)
+			button.pressed.emit()
+			await process_frame
+			_check(screen.get_node("Message").text == asked["message"] and menu.game == null
+					and not menu.is_entering_game(), "%s: refused, no game" % id)
+			_check(screen.arena == other, "%s: the arena stays after a refusal" % id)
 		_check(not FileAccess.get_file_as_string(REMEMBER_PATH).contains(entry[4]), "%s: a refused launch writes nothing" % id)
 		# Without the feature the bridge refuses before Steam: safe to press.
 		if not SimDisplay.steam_build():
 			screen.get_node("Form/ShowId").pressed.emit()
 			await process_frame
-			_check(screen.get_node("Message").text != Launch.ARENA_NOT_WIRED, "%s: the identifier asks no arena" % id)
+			_check(screen._id_attempt(SimDisplay.new())["asked_arena"] == 0, "%s: the identifier asks no arena" % id)
 			_check(not FileAccess.get_file_as_string(REMEMBER_PATH).contains(entry[4]),
 					"%s: pressing for the identifier writes nothing" % id)
 		screen._after_attempt({"ok": true, "message": "x", "duel": false, "steam_id": FAKE_STEAM_ID})
@@ -589,6 +595,13 @@ func _arena_choice() -> void:
 		_check(settings.get(entry[4].insert(0, "_")) == other, "%s: kept under its own key" % id)
 		await _close(form[0])
 	_check(settings.duel_arena() == "ledges" and settings.group_arena() == "hanging_roof", "one arena per game")
+
+	# A name the game does not have is refused without calling the bridge (no `arena` in the result).
+	for refused: Dictionary in [Launch.duel_steam(SimDisplay.new(), "abc", "hanging_roof"),
+			Launch.room_steam(SimDisplay.new(), "abc", "", "", "ledges"),
+			Launch.duel_steam(SimDisplay.new(), "abc", "moon"),
+			Launch.room_steam(SimDisplay.new(), "abc", "", "", "")]:
+		_check(refused == {"ok": false, "message": Launch.UNKNOWN_ARENA}, "an unknown arena is refused: %s" % refused)
 
 	# An unknown value in the file is the flat arena.
 	var file := FileAccess.open(REMEMBER_PATH, FileAccess.WRITE)
