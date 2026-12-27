@@ -75,6 +75,17 @@ class SpyMain:
 		super()
 
 	@warning_ignore("native_method_override")
+	func draw_rect(rect: Rect2, color: Color, filled := true, width := -1.0, aa := false) -> void:
+		if color == ArenaDecor.ROPE:
+			recorder.draw_rect(rect, color)
+		super(rect, color, filled, width, aa)
+
+	@warning_ignore("native_method_override")
+	func draw_multiline(points: PackedVector2Array, color: Color, width := -1.0, aa := false) -> void:
+		recorder.draw_multiline(points, color, width)
+		super(points, color, width, aa)
+
+	@warning_ignore("native_method_override")
 	func draw_line(from: Vector2, to: Vector2, color: Color, width := -1.0, aa := false) -> void:
 		if color == ArenaDecor.ROPE or color in ArenaDecor.TASSEL_COLORS:
 			recorder.draw_line(from, to, color, width)
@@ -105,6 +116,7 @@ func _init() -> void:
 	await _check_scene()
 	await _check_window()
 	await _check_drawn_roof()
+	await _check_drawn_ledges()
 	await _check_refusal()
 	if failures == 0:
 		print("arena decor ok")
@@ -453,11 +465,13 @@ func _check_window() -> void:
 
 
 ## Ce que main.gd donne vraiment au décor pendant une manche à 8 : les glands pendent sous le toit
-## (et pas sous la plateforme), la corde est dans la plateforme, et tout part avec le toit.
+## (et pas sous la plateforme) et partent avec lui ; la corde est toujours là, dans la plateforme,
+## et ne passe sur aucune bande annoncée.
 func _check_drawn_roof() -> void:
 	var main: Node = await _open(SpyMain, "hanging_roof")
 	var with_roof := 0
 	var without := 0
+	var beside_bands := 0
 	while main._sim.step_count() < 3060:
 		main._process(4.0 / 60.0)
 		await process_frame
@@ -466,15 +480,22 @@ func _check_drawn_roof() -> void:
 		var roofs: Array = shown["floors"].filter(func(rect: Rect2) -> bool:
 			return rect.position.y < platform.position.y)
 		var tassels := 0
+		var rope := 0
 		for i in main.recorder.shapes.size():
 			var shape: Rect2 = main.recorder.shapes[i]
 			if main.recorder.colors[i] == ArenaDecor.ROPE:
+				rope += 1
 				_check(platform.encloses(shape), "the drawn rope is in the platform: %s" % shape)
+				for band: Rect2 in shown["bands"]:
+					_check(not band.intersects(shape), "the rope is on a falling part: %s, %s" % [shape, band])
 				continue
 			tassels += 1
 			_check(roofs.size() == 1 and absf(shape.position.y - roofs[0].end.y) < 10.0
 					and shape.end.y < platform.position.y,
 					"a drawn tassel hangs under the roof: %s, floors %s" % [shape, shown["floors"]])
+		_check(rope == 3, "a rope and its two knots, step %d: %d" % [main._sim.step_count(), rope])
+		if not shown["bands"].is_empty():
+			beside_bands += 1
 		if roofs.is_empty():
 			without += 1
 			_check(tassels == 0, "no tassel once the roof is gone: %d" % tassels)
@@ -483,6 +504,34 @@ func _check_drawn_roof() -> void:
 			_check(tassels == 2 * ArenaDecor.tassel_count(roofs[0].size.x),
 					"a cord and a body per tassel: %d for %s" % [tassels, roofs[0]])
 	_check(with_roof > 100 and without > 0, "both seen: %d with, %d without" % [with_roof, without])
+	_check(beside_bands > 40, "the five warnings are seen: %d" % beside_bands)
+	await _close(main)
+
+
+## Les joints que main.gd dessine vraiment aux Corniches : toujours dans un solide de l'image, murs
+## en mouvement compris (de 30 à 40 s).
+func _check_drawn_ledges() -> void:
+	# À la taille de base : l'épaisseur d'un joint est un vrai pixel de la fenêtre.
+	var before := root.size
+	root.size = Vector2i(1920, 1080)
+	var main: Node = await _open(SpyMain, "ledges")
+	var moving := 0
+	var last := Rect2()
+	while main._sim.step_count() < 2100:
+		main._process(4.0 / 60.0)
+		await process_frame
+		_check(main.recorder.shapes.size() > 20, "step %d: the joints are drawn: %d"
+				% [main._sim.step_count(), main.recorder.shapes.size()])
+		for i in main.recorder.shapes.size():
+			var shape: Rect2 = main.recorder.shapes[i]
+			_check(main.recorder.colors[i] == ArenaDecor.JOINT
+					and main._solids.any(func(solid: Rect2) -> bool: return solid.grow(EPS).encloses(shape)),
+					"step %d: a joint out of the stone: %s" % [main._sim.step_count(), shape])
+		if main._solids[0] != last:
+			moving += 1
+			last = main._solids[0]
+	_check(moving > 50, "the walls move: %d places" % moving)
+	root.size = before
 	await _close(main)
 
 
@@ -502,6 +551,10 @@ func _check_refusal() -> void:
 				"%s: the bands are back too" % arena)
 		main._stop_on_crash()
 		_check_no_decor(main, arena + ", stopped on an error")
+		# Ni les solides, ni les joueurs : `_draw` s'arrête avant d'écrire les poses.
+		main._drawn_pose.clear()
+		await process_frame
+		_check(main._drawn_pose.is_empty(), "%s, stopped on an error: the arena is still drawn" % arena)
 		await _close(main)
 		main = await _open(null, arena)
 		_check_decor(main, decor, arena + ", next game in a new scene")
