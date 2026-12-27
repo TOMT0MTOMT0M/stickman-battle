@@ -74,8 +74,12 @@ impl Watch {
     }
 }
 
-/// What a player who reads the beams knows of the passes: a pass `after` steps after the start
-/// of its path, a tricked one `after` steps after the start of the notice (24 steps).
+/// What the pilot of criterion 24 knows of the passes: a pass `after` steps after the start of
+/// its path, a tricked one `after` steps after the start of the notice (24 steps).
+///
+/// It knows more than a player sees: from the start of a tricked path, it knows that the path is
+/// tricked, so it holds no date at all where a player would hold a wrong one. A feint of 100 steps
+/// starts like a steady path of 62. `Eyes` is the one that can be fooled.
 struct Reader<'a> {
     passes: &'a [Pass],
     /// First pass still to come.
@@ -245,18 +249,41 @@ fn the_pilot_that_reads_the_queue_survives_every_solo_run() {
 }
 
 // Critère 24 : le pilote « qui lit » connaît un passage 15 pas après le début de son trajet, un
-// passage piégé 15 pas après le début du préavis. Il agit au plus tôt au pas suivant.
+// passage piégé 15 pas après le début du préavis. Il agit au plus tôt au pas suivant. Les suites
+// lues contiennent des passages piégés des deux lasers, sinon le test ne dirait rien d'eux.
 #[test]
 fn the_pilot_that_reads_the_beams_survives() {
-    let failures: Vec<String> = seeds(250, 30)
-        .filter_map(|seed| {
-            let styles = [HELD, TAPPED];
-            survive(seed, &styles, VERSUS_STEPS, None)
-                .and_then(|passes| survive(seed, &styles, VERSUS_STEPS, Some((&passes, 15))))
-                .err()
-        })
-        .collect();
+    let styles = [HELD, TAPPED];
+    let mut tricked = [0, 0];
+    let mut failures = Vec::new();
+    for seed in seeds(250, 30) {
+        let read = survive(seed, &styles, VERSUS_STEPS, None).and_then(|passes| {
+            for (count, beam) in tricked.iter_mut().zip([Beam::Low, Beam::High]) {
+                *count += passes
+                    .iter()
+                    .filter(|pass| pass.tricked && pass.beam == beam)
+                    .count();
+            }
+            survive(seed, &styles, VERSUS_STEPS, Some((&passes, 15)))
+        });
+        failures.extend(read.err());
+    }
     no_failure(&failures);
+    println!("tricked passes read, low and high: {tricked:?}");
+    assert!(tricked.iter().all(|&count| count > 100), "{tricked:?}");
+}
+
+// Témoin du critère 24 : le retard de lecture compte vraiment. Sur la même graine, 16 pas passent
+// en saut tenu et 19 en saut tapé, un pas de plus tue.
+#[test]
+fn reading_one_step_too_late_kills() {
+    let passes = survive(0, &[HELD, TAPPED], VERSUS_STEPS, None).unwrap();
+    for (style, after) in [(HELD, 16), (TAPPED, 19)] {
+        let read = |after| survive(0, &[style; 2], VERSUS_STEPS, Some((&passes, after)));
+        no_failure(&Vec::from_iter(read(after).err()));
+        let late = read(after + 1).expect_err("one step more has to kill");
+        assert!(late.starts_with("out"), "{late}");
+    }
 }
 
 // La marge du tableau « Le calcul », jouée pour de bon en saut tenu : on peut perdre 8 pas sur
@@ -283,18 +310,19 @@ fn every_jump_can_be_late_by_the_margin_of_the_table() {
 // ---------------------------------------------------------------------------------------------
 // Criteria 9 and 10.
 
-/// The beams after each step of `round`, up to its end.
-fn beams(round: &Round) -> Vec<[Option<BeamView>; 2]> {
+/// The beams after each step of `round`, up to its end, and the round over.
+fn beams(round: &Round) -> (Vec<[Option<BeamView>; 2]>, Hop) {
     let (inputs, over_at) = round_inputs(round, 0, 0, VERSUS_STEPS);
     assert_eq!(inputs.len(), over_at as usize, "{round:?}");
     let mut game = Hop::new(round.players, round.game_seed);
-    inputs
+    let beams = inputs
         .iter()
         .map(|step| {
             game.advance(step);
             [Beam::Low, Beam::High].map(|beam| game.beam_view(beam))
         })
-        .collect()
+        .collect();
+    (beams, game)
 }
 
 // Critère 9 : à 2 ou 8 joueurs, tous debout, six tombés en route ou tous tombés au premier
@@ -318,14 +346,26 @@ fn the_passes_do_not_depend_on_the_players() {
                 faults,
             })
         };
-        let two = play(2, &[]);
+        // The slots out before the safety end.
+        let out = |game: &Hop| -> Vec<usize> {
+            (0..game.player_count())
+                .filter(|&slot| game.hopper_view(slot).eliminated_at != 0)
+                .collect()
+        };
+        let (two, end) = play(2, &[]);
         assert_eq!(two.len(), VERSUS_STEPS as usize);
-        assert!(play(8, &[]) == two, "seed {game_seed}: 8 players");
-        assert!(play(8, SIX_OUT) == two, "seed {game_seed}: 6 out of 8");
+        assert!(out(&end).is_empty(), "seed {game_seed}");
+        let (eight, end) = play(8, &[]);
+        assert!(eight == two, "seed {game_seed}: 8 players");
+        assert!(out(&end).is_empty(), "seed {game_seed}");
+        let (six_out, end) = play(8, SIX_OUT);
+        assert!(six_out == two, "seed {game_seed}: 6 out of 8");
+        assert_eq!(out(&end), [0, 2, 3, 4, 6, 7], "seed {game_seed}");
         // The closing goes on without anybody.
-        let nobody = play(2, ALL_OUT);
+        let (nobody, end) = play(2, ALL_OUT);
         assert_eq!(nobody.len(), 270, "seed {game_seed}");
         assert!(nobody == two[..270], "seed {game_seed}: nobody left");
+        assert_eq!(out(&end), [0, 1], "seed {game_seed}");
     }
 }
 
