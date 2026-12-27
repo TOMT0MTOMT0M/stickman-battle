@@ -7,7 +7,7 @@
 //!
 //! L'outil affiche le jeu, l'arène, le nombre de joueurs et le nombre de pas, puis
 //! « identique », le premier écart (pas, sommes et empreintes attendues et obtenues) ou le refus
-//! (fichier illisible, refusé par le format ou par la relecture). Un Last Stand identique affiche
+//! (fichier illisible, refusé par le format ou par la relecture). Un Last Stand ou un Hop identique affiche
 //! aussi son classement : la place de chaque joueur, dans l'ordre des emplacements. Codes de
 //! sortie : voir [`CheckStatus::exit_code`]. Le texte et le code sont rendus par [`replay_check`], que les
 //! tests appellent sans lancer de processus ; le binaire ne fait que les écrire.
@@ -110,9 +110,10 @@ pub fn check_replay_bytes(name: &str, bytes: &[u8]) -> CheckReport {
     let status = match playback.run_to_end() {
         Verdict::Identical => {
             text.push_str("Résultat : identique\n");
-            // Only for Last Stand: the text of the other games does not change.
-            if let Some(last_stand) = playback.game().as_last_stand() {
-                let ranking = describe_ranking(&last_stand.ranking());
+            // Only for Last Stand and Hop: the text of the other games does not change.
+            let game = playback.game();
+            if game.as_last_stand().is_some() || game.as_hop().is_some() {
+                let ranking = describe_ranking(&game.ranking());
                 writeln!(text, "Classement : {ranking}").unwrap();
             }
             CheckStatus::Identical
@@ -178,6 +179,7 @@ fn describe_header(text: &mut String, replay: &Replay) {
             writeln!(text, "Arène : {arena}").unwrap();
         }
         GameSetup::Parkour { course } => describe_course(text, course),
+        GameSetup::Hop => describe_hop(text),
     }
     writeln!(text, "Joueurs : {}", header.players).unwrap();
     writeln!(text, "Pas : {}", replay.step_count()).unwrap();
@@ -196,6 +198,13 @@ pub(crate) fn describe_course(text: &mut String, course: CourseId) {
     writeln!(text, "Jeu : Flow").unwrap();
     let (number, name) = (course as u8, course.data().name);
     writeln!(text, "Arène : parcours {number} ({name})").unwrap();
+}
+
+/// The lines of the game and of its only arena for Hop. The words of `replay-check` and
+/// `record-verify`.
+pub(crate) fn describe_hop(text: &mut String) {
+    writeln!(text, "Jeu : Hop").unwrap();
+    writeln!(text, "Arène : piste de Hop").unwrap();
 }
 
 /// The place of each player, in slot order; « aucun » while the game has no ranking. The words

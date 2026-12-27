@@ -35,7 +35,7 @@ fn hit_at(game: &Game, slot: usize) -> u32 {
     match game {
         Game::Sabre(sabre) => sabre.fighter_view(slot).hit_at,
         Game::LastStand(last_stand) => last_stand.contender_view(slot).hit_at,
-        Game::Sandbox(_) | Game::Parkour(_) => 0,
+        Game::Sandbox(_) | Game::Parkour(_) | Game::Hop(_) => 0,
     }
 }
 

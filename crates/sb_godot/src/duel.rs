@@ -69,7 +69,7 @@ fn card_game(game: GameSetup) -> u8 {
         GameSetup::Sabre { arena } => arena as u8,
         GameSetup::LastStand { arena } => arena as u8,
         // Aucun choix d'arène en ligne pour ces jeux.
-        GameSetup::Sandbox { .. } | GameSetup::Parkour { .. } => 0,
+        GameSetup::Sandbox { .. } | GameSetup::Parkour { .. } | GameSetup::Hop => 0,
     };
     game.game_id() + CARD_ARENA * arena
 }

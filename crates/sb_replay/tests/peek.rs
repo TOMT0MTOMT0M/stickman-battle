@@ -91,6 +91,7 @@ fn info_of(replay: &Replay) -> ReplayInfo {
             options.extend(course.data().print.to_le_bytes());
             options
         }
+        GameSetup::Hop => Vec::new(),
     };
     ReplayInfo {
         format_version: FORMAT_VERSION,

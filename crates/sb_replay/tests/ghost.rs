@@ -14,7 +14,7 @@ use sb_replay::{
     MAX_PLAYBACK_STEPS, Playback, PlaybackError, Recorder, Refusal, Replay, ReplayError,
     checkpoint_steps,
 };
-use sb_sim::{ArenaId, Button, Horizontal, MAX_PLAYERS, MiniGame, SIM_VERSION, StepInput};
+use sb_sim::{ArenaId, Beam, Button, Horizontal, MAX_PLAYERS, MiniGame, SIM_VERSION, StepInput};
 
 const FROZEN: [&str; 5] = [
     "arena.sbr",
@@ -177,6 +177,24 @@ fn assert_same_game(ghost: &Game, direct: &Game, players: usize, what: &str) {
         (Game::Parkour(a), Game::Parkour(b)) => {
             assert_eq!(a.player_view(), b.player_view(), "{what}");
             assert_eq!(a.run_view(), b.run_view(), "{what}");
+        }
+        (Game::Hop(a), Game::Hop(b)) => {
+            assert_eq!(a.round_view(), b.round_view(), "{what}");
+            for beam in [Beam::Low, Beam::High] {
+                assert_eq!(a.beam_view(beam), b.beam_view(beam), "{what}, {beam:?}");
+            }
+            for slot in 0..players {
+                assert_eq!(
+                    a.player_view(slot),
+                    b.player_view(slot),
+                    "{what}, slot {slot}"
+                );
+                assert_eq!(
+                    a.hopper_view(slot),
+                    b.hopper_view(slot),
+                    "{what}, slot {slot}"
+                );
+            }
         }
         _ => panic!("{what}: not the same game"),
     }

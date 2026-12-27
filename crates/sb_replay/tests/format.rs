@@ -760,8 +760,8 @@ fn refuses_another_simulation_version_and_names_both() {
 
 #[test]
 fn refuses_an_unknown_game() {
-    // Number 3 is the Parkour since spec 007 (criterion 28): 4 is the first unknown.
-    for game in [4, 5, u8::MAX] {
+    // Number 4 is Hop since spec 017 (criterion 11): 5 is the first unknown.
+    for game in [5, 6, u8::MAX] {
         let raw = Raw {
             game,
             ..Raw::valid()
@@ -954,7 +954,7 @@ fn content_checks_follow_the_order_of_adr_0008() {
         sim_version: SIM_VERSION + 3,
         ..raw
     };
-    let unknown_game = |raw: Raw| Raw { game: 4, ..raw };
+    let unknown_game = |raw: Raw| Raw { game: 5, ..raw };
     let bad_options = |raw: Raw| Raw {
         options: vec![0, 0],
         ..raw
@@ -982,7 +982,7 @@ fn content_checks_follow_the_order_of_adr_0008() {
     );
     assert_eq!(
         unknown_game(bad_options(nine_players(base()))).read(),
-        Err(ReplayError::UnknownGame(4))
+        Err(ReplayError::UnknownGame(5))
     );
     assert_eq!(
         bad_options(nine_players(base())).read(),

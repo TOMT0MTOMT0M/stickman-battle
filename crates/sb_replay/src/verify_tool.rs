@@ -20,7 +20,7 @@ use std::path::Path;
 
 use sb_sim::{ArenaId, LastStandArenaId, SabreArenaId};
 
-use crate::check::{describe_course, describe_ranking};
+use crate::check::{describe_course, describe_hop, describe_ranking};
 use crate::{
     GameSetup, Limits, PARKOUR_GAME_ID, RecordRefusal, Refusal, Replay, ReplayInfo,
     SANDBOX_GAME_ID, verify_record, verify_replay,
@@ -189,6 +189,7 @@ fn describe_info(text: &mut String, info: &ReplayInfo, accepted: bool) {
             writeln!(text, "Arène : {arena}").unwrap();
         }
         Some(GameSetup::Parkour { course }) => describe_course(text, course),
+        Some(GameSetup::Hop) => describe_hop(text),
         None => {
             writeln!(text, "Jeu : {}", info.game).unwrap();
             if let (SANDBOX_GAME_ID, &[arena]) = (info.game, info.options.as_slice()) {
