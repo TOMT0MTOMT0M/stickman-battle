@@ -344,8 +344,10 @@ func _hud_texts(window: Rect2) -> Dictionary:
 	var centre := HORIZONTAL_ALIGNMENT_CENTER
 	var to_right := HORIZONTAL_ALIGNMENT_RIGHT
 	var texts := {
-		"sudden death": _line("MORT SUBITE", 56, middle - 300.0, 72.0, 600.0, centre),
-		"players left": _line("8 joueurs en jeu", 30, middle - 200.0, 108.0, 400.0, centre),
+		"sudden death": _line("MORT SUBITE", LastStandHud.CLOCK_SIZE, middle - 300.0,
+				LastStandHud.CLOCK_BASELINE, 600.0, centre),
+		"players left": _line("8 joueurs en jeu", LastStandHud.IN_PLAY_SIZE, middle - 200.0,
+				LastStandHud.IN_PLAY_BASELINE, 400.0, centre),
 		"sabre round": _line("MANCHE 5   0:45", SabreHud.ROUND_SIZE, middle - 200.0,
 				SabreHud.ROUND_BASELINE, 400.0, centre),
 		"ping": _line("Ping max : 9999 ms", 30, right - 432.0, 44.0, 400.0, to_right),

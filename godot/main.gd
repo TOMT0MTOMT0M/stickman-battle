@@ -60,6 +60,7 @@ const OnlineHud := preload("res://online_hud.gd")
 const Launch := preload("res://launch.gd")
 const ArenaDecor := preload("res://arena_decor.gd")
 const ArenaBackdrop := preload("res://arena_backdrop.gd")
+const AlertDraw := preload("res://alert_draw.gd")
 
 var _sim := SimDisplay.new()
 var _zoom: float = SimDisplay.display_zoom()
@@ -76,6 +77,8 @@ var _backdrop: Node2D
 ## Pose lue (SimDisplay.player_pose) pour chaque stickman au dernier dessin : skeleton_test.gd
 ## vérifie que le dessin lit bien la pose exposée.
 var _drawn_pose: Array[int] = []
+## Morceaux entourés au dernier dessin (alert_draw.gd), lus par last_stand_alert_test.gd.
+var _drawn_alerts: Array[Rect2] = []
 ## Vrai après une panique de la simulation : plus rien n'avance, plus rien ne repart.
 var _crashed := false
 ## Vrai après le refus d'une partie en ligne (`_show_refusal`) : il ne reste que le message.
@@ -161,9 +164,14 @@ var _last_save := {}
 var _quit_after := 0
 ## Résultat du dernier F6 (dictionnaire de SimDisplay.toggle_playback, lu par les tests).
 var _last_playback := {}
-## Texte de la relecture, en haut sous la vitesse : permanent tant qu'elle dure (fabriqué par le
-## pont). Gris d'interface, comme F3 et F5 : ni danger, ni objectif.
+## Texte de la relecture, en haut à droite : permanent tant qu'elle dure (fabriqué par le pont).
+## Gris d'interface, comme F3 et F5 : ni danger, ni objectif.
 var _banner_label := Label.new()
+## Sa place : à droite du score ou du temps (au plus 200 px de part et d'autre du milieu), sur deux
+## lignes au-dessus du cadre du Sabre (y 110 en 16:9). À gauche il y a la vitesse et la carte de fin.
+const BANNER_TOP := 20.0
+const BANNER_FROM_CENTRE := 220.0
+const BANNER_MARGIN := 32.0
 ## Dernier SimDisplay.view_epoch() vu : quand il change, la partie affichée a changé (début ou
 ## fin d'une relecture) et le cadre et les solides sont relus.
 var _view_epoch := -1
@@ -281,9 +289,8 @@ func _ready() -> void:
 	_kit_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_kit_label)
 	_banner_label.visible = false
-	_banner_label.position = Vector2(32, 72)
-	_banner_label.custom_minimum_size = Vector2(1856, 0)
-	_banner_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_banner_label.add_theme_font_size_override("font_size", 28)
 	_banner_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_banner_label)
@@ -701,8 +708,7 @@ func _process(delta: float) -> void:
 	var event := _sim.take_event()
 	if not event.is_empty():
 		_show_notice(event)
-	_banner_label.text = _sim.playback_banner()
-	_banner_label.visible = not _banner_label.text.is_empty()
+	_show_playback_banner()
 	var eliminated := false
 	# Événements de cette image, par son : plusieurs joueurs au même pas ne lancent qu'un son,
 	# monté de min(3, 10 log10 n) dB (`_fire_all`).
@@ -912,8 +918,20 @@ func _toggle_playback() -> void:
 	if _sim.view_epoch() != _view_epoch:
 		_read_arena()
 		_update_camera()
+	_show_playback_banner()
+
+
+## Le texte de la relecture, ou rien. Placé à chaque fois : la fenêtre peut changer de forme.
+func _show_playback_banner() -> void:
 	_banner_label.text = _sim.playback_banner()
 	_banner_label.visible = not _banner_label.text.is_empty()
+	if not _banner_label.visible:
+		return
+	var width := get_viewport_rect().size.x
+	var left := width / 2.0 + BANNER_FROM_CENTRE
+	_banner_label.position = Vector2(left, BANNER_TOP)
+	_banner_label.custom_minimum_size = Vector2(width - BANNER_MARGIN - left, 0.0)
+	_banner_label.size = Vector2(width - BANNER_MARGIN - left, 0.0)
 
 
 ## Hides the passing message at once (the result screen: it lies over the floor).
@@ -998,13 +1016,14 @@ func _draw() -> void:
 			x += GRID_STEP_PX
 	for solid in _solids:
 		draw_rect(solid, SOLID)
+	_drawn_alerts.clear()
 	if not last_stand.is_empty():
 		# La plateforme, puis les sols au-dessus d'elle (spec 016).
 		for floor_rect: Rect2 in last_stand["floors"]:
 			draw_rect(floor_rect, SOLID)
-		# Par-dessus les sols : le rouge-orangé à 30 % ne sert qu'à cette annonce.
-		for band: Rect2 in last_stand["bands"]:
-			draw_rect(band, last_stand["band_color"])
+		# Par-dessus les sols, sous les joueurs : le rouge-orangé ne sert qu'à cette annonce.
+		_drawn_alerts = AlertDraw.draw(self, last_stand["bands"], last_stand["band_color"], _zoom,
+				ArenaBackdrop.pixel_stretch(self))
 	if _decor != ArenaDecor.Decor.NONE:
 		# Le toit est le sol au-dessus de la plateforme, tant qu'il existe.
 		var floors: Array = last_stand.get("floors", [])

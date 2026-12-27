@@ -1213,3 +1213,16 @@ Affichage seulement, aucune règle touchée. À confirmer par Tom et Hugo sur le
 | 13 | Fond du Toit suspendu prune `#2A1E2C`, comme la maquette et l'image de Tom | Le vert sapin `#1C2A26` de la planche des fonds de Hugo |
 | — | Traits de briques jusqu'au bord de la pierre ; un mur qui avance découvre la suite des briques | Petits groupes de joints enfermés dans une bande de 16 px (essayé : on aurait dit des lettres) |
 | — | Gland blanc de la maquette ramené à un gris `#8F8B84`, pour ne pas attirer l'œil devant les joueurs | Blanc cassé `#A9A59C` |
+
+## 27 décembre 2026 : annonces de chute et haut de l'écran (spec 016), choix provisoires (P)
+
+Affichage seulement, aucune règle touchée. Le contour plein est accordé par le producteur et déjà écrit dans l'ADR 0005 (point 3). À confirmer par Tom et Hugo sur les captures.
+
+| N° | Choix provisoire | Alternative |
+|---|---|---|
+| 14 | Contour de 4 px en 1080p, peint dans la bande, et remplissage pâle à 30 % gardé : il dit quelle partie part, le contour dit où elle s'arrête | Contour seul, l'intérieur reste blanc |
+| 15 | Un étage qui part en entier (le toit à 50 s) n'a qu'un contour | Un contour par bande, avec un double trait au milieu |
+| 16 | Le temps et « 8 joueurs en jeu » pâlissent à 25 % quand un joueur passe derrière eux, puis reviennent | Les laisser pleins, ou les écarter sur les côtés |
+| 17 | Le texte « RELECTURE … » est en haut à droite, sur deux lignes, à côté du score ou du temps | En bas de l'écran, où passent déjà les phrases d'information |
+
+Limite : un double saut depuis le toit fait toujours sortir la tête par le haut de l'écran un court instant (spec 016, L1). L'éviter demanderait de changer la caméra ou le zoom.

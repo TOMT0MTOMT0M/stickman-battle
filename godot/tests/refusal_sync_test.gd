@@ -4,8 +4,9 @@ extends SceneTree
 ##    l'écran de refus, avec le seul texte du pont ;
 ## 2. partie lancée par le menu, deux hôtes à deux jeux différents : même écran, et l'invite de
 ##    retour au menu (spec 008, critère 31) reste utilisable par-dessus ;
-## 3. une erreur en cours de partie garde l'écran d'erreur d'avant.
-## Écrit exprès deux paniques et deux refus (voir scripts/ci/godot-smoke.sh).
+## 3. une erreur en cours de partie garde l'écran d'erreur d'avant ;
+## 4. la même, partie lancée par le menu : le message passe dans la carte, au milieu de l'écran.
+## Écrit exprès trois paniques et deux refus (voir scripts/ci/godot-smoke.sh).
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const STEP := 1.0 / 60.0
@@ -53,6 +54,7 @@ func _run() -> void:
 	await _sync_panic()
 	await _refusal_by_menu()
 	await _error_in_game()
+	await _error_in_game_by_menu()
 	for i in 30:
 		await process_frame
 		OS.delay_msec(10)
@@ -202,3 +204,48 @@ func _error_in_game() -> void:
 			"the error screen of before: %s" % main._error_label.text)
 	main.queue_free()
 	await process_frame
+
+
+## A running duel launched by the menu, then a real error: the card of `game_over` holds the message,
+## in the middle of the window, and leads back to the title.
+func _error_in_game_by_menu() -> void:
+	var menu := MenuRootScene.instantiate()
+	root.add_child(menu)
+	await process_frame
+	var addrs := _addresses()
+	var sim := SimDisplay.new()
+	var other := SimDisplay.new()
+	var result: Dictionary = sim.start_duel_udp("0", addrs[0], addrs[1])
+	_check(result["ok"] and other.start_duel_udp("1", addrs[1], addrs[0])["ok"], "both hosts of the duel launch")
+	menu.start_game(sim, result)
+	var main: Node = menu.game
+	for frame in MAX_FRAMES:
+		other.update(STEP, null)
+		await process_frame
+		if sim.step_count() > 10:
+			break
+		OS.delay_msec(2)
+	_check(sim.online_status() == "running" and sim.step_count() > 10 and menu.stack().is_empty(),
+			"the duel of the menu is running")
+	sim.debug_provoke_panic()
+	for i in 10:
+		await process_frame
+	_check(main._crashed and not main._refused and not sim.online_refused(), "by the menu, not a refusal")
+	_check(menu.stack().ids() == [&"game_over"], "the error opens the card: %s" % [menu.stack().ids()])
+	if menu.stack().ids() == [&"game_over"]:
+		var screen: Control = menu.stack().top()
+		var card: Control = screen.get_node("Card")
+		var message: Label = screen.get_node("Card/Box/Message")
+		_check(screen.error and message.visible and message.text.begins_with(CRASH_PREFIX)
+				and message.text.contains(sim.failure_message()), "the card says what happened: %s" % message.text)
+		_check(not main.get_node("ErrorLayer").visible, "the message is there once")
+		var view := root.get_visible_rect()
+		var off := card.get_global_rect().get_center() - view.get_center()
+		_check(off.length() < 4.0 and view.encloses(card.get_global_rect()),
+				"the card of the error is in the middle (off by %s)" % off)
+		_check(root.gui_get_focus_owner() == screen.get_node("Card/Box/Back"), "its button has the focus")
+		screen.get_node("Card/Box/Back").pressed.emit()
+		await process_frame
+		_check(menu.game == null and menu.stack().ids() == [&"title"], "back at the title after the error")
+	root.remove_child(menu)
+	menu.free()

@@ -11,7 +11,11 @@ extends SceneTree
 ## step. Compare two runs on the same machine, one after the other.
 ## With --replay=<folder of a Last Stand replay on the roof>, one more picture, `toit-8-fin`:
 ## the end of that round (a second after the winner text).
+## `band`, `jump-*` and `replay:<arena>` below are played by scripted inputs or a replay made on the
+## spot. An unknown arena name after `replay:` fails.
 ## With --follow=<n>: after each picture, one more per step for the next n steps (`<file>-01`...).
+
+const RoofJump := preload("res://tests/roof_jump.gd")
 
 const STEP := 1.0 / 60.0
 ## [file, arena, step of the picture]. Sabre: the walls start at step 1800 and take 600 steps.
@@ -27,7 +31,18 @@ const SHOTS := [
 	["toit-8-sans-toit", "hanging_roof", 3060],
 	["plate-sabre", "flat_sabre", 30],
 	["plate-last-stand-8", "flat_last_stand", 570],
-	["relecture-corniches", "replay", 60],
+	["relecture-corniches", "replay:ledges", 60],
+	["relecture-sabre-plate", "replay:flat_sabre", 60],
+	["relecture-toit", "replay:hanging_roof", 60],
+	["relecture-last-stand-plate", "replay:flat_last_stand", 60],
+	# J1 stands on an announced end of the platform, 50 steps after it is announced (10 s, 50 s).
+	["toit-8-debout-10s", "hanging_roof", 590, "band"],
+	["toit-8-debout-50s", "hanging_roof", 2990, "band"],
+	["plate-8-debout-10s", "flat_last_stand", 590, "band"],
+	["plate-8-debout-50s", "flat_last_stand", 2990, "band"],
+	# J1 jumps twice from the middle of the roof: the head behind the top texts, then the highest.
+	["toit-saut-textes", "hanging_roof", 0, "jump-texts"],
+	["toit-saut-sommet", "hanging_roof", 0, "jump-top"],
 ]
 
 var _out := ""
@@ -66,7 +81,13 @@ func _run() -> void:
 		if not await _open(main, shot[1]):
 			printerr("capture_arenas: cannot open ", shot[1])
 			failed = true
-		await _until(main, shot[2])
+		var how: String = shot[3] if shot.size() > 3 else ""
+		if how == "band":
+			await _stand_on_band(main, shot[2])
+		elif how.begins_with("jump"):
+			await _jump_from_roof(main, how == "jump-texts")
+		else:
+			await _until(main, shot[2])
 		if cost > 0.0:
 			await _measure(main, shot[0], cost)
 		else:
@@ -101,6 +122,8 @@ func _holder() -> Viewport:
 
 
 func _open(main: Node, arena: String) -> bool:
+	if arena.begins_with("replay:"):
+		return await _open_replay(main, arena.trim_prefix("replay:"))
 	match arena:
 		"flat_sabre":
 			main._sim.toggle_sabre()
@@ -110,20 +133,53 @@ func _open(main: Node, arena: String) -> bool:
 			main._sim.toggle_last_stand(8)
 			main._after_new_game()
 			return main._sim.game_id() == 2 and main._sim.arena_number() == 0
-		"replay":
-			# A game on the Ledges is saved, then watched (F6) from the Hanging Roof.
-			main.replay_dir = _out.path_join("replay-tmp")
-			main._start_arena_from_arguments(PackedStringArray(["--arena=ledges"]))
-			await _until(main, 90)
-			main._save_recording()
-			main._start_arena_from_arguments(PackedStringArray(["--arena=hanging_roof"]))
-			await _until(main, 30)
-			main._toggle_playback()
-			for file in DirAccess.get_files_at(main.replay_dir):
-				DirAccess.remove_absolute(main.replay_dir.path_join(file))
-			DirAccess.remove_absolute(main.replay_dir)
-			return main._sim.is_playing_back() and main._sim.game_id() == 1
 	return main._start_arena_from_arguments(PackedStringArray(["--arena=" + arena]))
+
+
+## A game on `arena` is saved, then watched (F6) from another game.
+func _open_replay(main: Node, arena: String) -> bool:
+	main.replay_dir = _out.path_join("replay-tmp")
+	if not await _open(main, arena):
+		return false
+	var game: int = main._sim.game_id()
+	await _until(main, 90)
+	main._save_recording()
+	main._start_arena_from_arguments(PackedStringArray(["--arena=hanging_roof"]))
+	await _until(main, 30)
+	main._toggle_playback()
+	for file in DirAccess.get_files_at(main.replay_dir):
+		DirAccess.remove_absolute(main.replay_dir.path_join(file))
+	DirAccess.remove_absolute(main.replay_dir)
+	return main._sim.is_playing_back() and main._sim.game_id() == game
+
+
+## J1 waits near the middle, then 200 steps before `step` goes 60 px from the left end of the
+## platform, which is always in the part that falls next.
+func _stand_on_band(main: Node, step: int) -> void:
+	var sim: SimDisplay = main._sim
+	while sim.step_count() < step:
+		var platform: Rect2 = sim.last_stand_platform()["platform"]
+		var target := platform.get_center().x - 40.0 if sim.step_count() < step - 200 \
+				else platform.position.x + 60.0
+		var gap := target - sim.player_feet_px(0).x
+		sim.test_set_input(0 if absf(gap) < 10.0 else int(signf(gap)), 0, 0, 0)
+		main._process(STEP if sim.step_count() >= step - 205 else STEP * 3.0)
+		await process_frame
+	sim.test_clear_input()
+
+
+func _jump_from_roof(main: Node, at_texts: bool) -> void:
+	var sim: SimDisplay = main._sim
+	var jump := RoofJump.new()
+	for i in 900:
+		jump.play(sim)
+		main._process(STEP)
+		await process_frame
+		var head := sim.player_box_px(0).position.y * main._zoom
+		# The chest is behind « 8 joueurs en jeu » and the head behind the clock.
+		if jump.over or (at_texts and jump.jumping and head < 40.0):
+			break
+	print("capture_arenas: head at %.0f px" % (sim.player_box_px(0).position.y * main._zoom))
 
 
 func _until(main: Node, step: int) -> void:
