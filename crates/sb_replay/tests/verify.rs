@@ -14,6 +14,7 @@ use sb_replay::{
     PlaybackError, Refusal, Replay, ReplayError, Verdict, VerifiedRun, checkpoint_steps,
     verify_replay, verify_replay_with,
 };
+use sb_sim::SabreArenaId;
 use sb_sim::{ArenaId, Horizontal, MiniGame, SIM_VERSION, StepInput};
 
 const FROZEN: [&str; 5] = [
@@ -154,7 +155,12 @@ fn frozen_replays_verify_as_the_playback_computes() {
 #[test]
 fn the_frozen_sabre_replay_has_a_ranking() {
     let run = verify_replay(&frozen("sabre.sbr"), Limits::UNLIMITED).unwrap();
-    assert_eq!(run.header.game, GameSetup::Sabre);
+    assert_eq!(
+        run.header.game,
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        }
+    );
     assert_eq!(run.ranking.len(), 2);
     let mut places = run.ranking.clone();
     places.sort_unstable();

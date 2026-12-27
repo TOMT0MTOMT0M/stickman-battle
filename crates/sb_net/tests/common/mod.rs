@@ -118,7 +118,8 @@ pub fn save<G: MiniGame + 'static>(cell: &GameStateCell<G>, frame: Frame) -> Req
 /// Drawn inputs for `game` (Last Stand of `players` players, never advanced), played along
 /// here: every player walks to the nearest one, stays off the edges, then strikes, charges or
 /// parries at random. Played with an input delay, the game drifts from the one played here but
-/// keeps the fights; what they reach is checked in `sync_test.rs`.
+/// keeps the fights; what they reach depends on the seed: each test that plays one checks it
+/// (`last_stand::fight_events`).
 pub fn drawn_fight(
     seed: u64,
     mut game: LastStand,
