@@ -200,7 +200,7 @@ PANIC_FILE=last_stand timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --s
 # Après une panique, rien ne repart (spec 008, critère 32) : parties locales, relecture, partie en
 # ligne, revanche qui s'ouvre ; et l'exception de la synchronisation.
 export -f run_expecting_panics
-PANICS=8 REMATCHES=7 timeout -k 10 180 bash -c 'run_expecting_panics "$@"' _ --script res://tests/menu_panic_test.gd || {
+PANICS=9 REMATCHES=8 timeout -k 10 180 bash -c 'run_expecting_panics "$@"' _ --script res://tests/menu_panic_test.gd || {
   echo "menu_panic_test.gd failed or timed out" >&2
   exit 1
 }

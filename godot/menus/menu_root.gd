@@ -71,6 +71,8 @@ var _transitions: CanvasLayer
 var _source: Node
 ## True once the end-of-game screen was opened for this game (it opens once).
 var _ended := false
+## The card of a panic is open: nothing replaces it.
+var _panic_shown := false
 ## Seconds the end of a local match stays on screen alone before the result screen (a test
 ## shortens it).
 var result_delay := 2.0
@@ -295,6 +297,7 @@ func start_game(display: SimDisplay, result: Dictionary) -> Node:
 	_game_host.add_child(game)
 	_background.visible = false
 	_ended = false
+	_panic_shown = false
 	_over_for = 0.0
 	_online_result = false
 	_music_to(&"combat")
@@ -452,16 +455,20 @@ func _isolate_game() -> void:
 ## with one way out, closing the game (criterion 32). `interrupted` is a wait (the other host may come back): no screen. Anything
 ## open (the in-game menu) is closed first. Offline, a match that is over opens the result screen.
 func _process(delta: float) -> void:
-	if game == null or _follow_rematch(delta) or _ended:
+	if game == null or _follow_rematch(delta):
+		return
+	var panicked := _panicked()
+	# An end screen is already open: only a panic replaces it, its button would do nothing any more.
+	if _panic_shown or (_ended and not panicked):
 		return
 	var status: String = sim.online_status()
-	var panicked := _panicked()
 	var failed: bool = not panicked and status in FAILED
 	if not failed and not panicked and status != "disconnected":
 		if status == "offline":
 			_watch_result(delta)
 		return
 	_ended = true
+	_panic_shown = panicked
 	_stack.reset()
 	_hide_dev_measure()
 	# "Synchronising...", said at the launch, must not stay next to "the match has stopped".

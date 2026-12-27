@@ -11,8 +11,8 @@ const Launch := preload("res://launch.gd")
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const MenuText := preload("res://menus/menu_text.gd")
 const SIZES := [Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(1440, 1080), Vector2i(2560, 1080)]
-const PANICS := 8
-const SECTIONS := 8
+const PANICS := 9
+const SECTIONS := 9
 
 var failures := 0
 var sections_done := 0
@@ -30,6 +30,7 @@ func _init() -> void:
 	await _online_game()
 	await _rematch_that_opens()
 	await _rematch_that_never_opens()
+	await _end_screen_already_open()
 	await _synchronization()
 	await _error_that_is_not_a_panic()
 	await _texts_fit()
@@ -311,6 +312,23 @@ func _rematch_that_never_opens() -> void:
 	await _frames(4)
 	_check(menu.sim.online_status() == "offline" and not menu.sim.online_refused(), "no session left")
 	await _nothing_starts_again("launch of the rematch")
+	await _close()
+	sections_done += 1
+
+
+## The other player left, the ordinary card is open, then the simulation panics.
+func _end_screen_already_open() -> void:
+	if not await _open_online():
+		return
+	if not await _until(20.0, "the match runs", func(): return menu.sim.step_count() > 20):
+		return
+	other = null
+	menu.sim.test_expire_the_others()
+	await _frames(4)
+	_check(menu.stack().ids() == [&"game_over"] and not menu.stack().top().panic,
+			"the other player left, the ordinary card (%s)" % [menu.stack().ids()])
+	await _panic()
+	await _nothing_starts_again("end screen already open")
 	await _close()
 	sections_done += 1
 
