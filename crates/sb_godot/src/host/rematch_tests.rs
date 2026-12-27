@@ -1142,7 +1142,8 @@ fn a_player_already_in_the_rematch_does_not_wait_for_the_forfeit() {
 fn a_crash_while_the_rematch_opens_names_nobody_else() {
     let _alone = alone();
     let next = rematch_seed(ROOM_SEED, 1);
-    let moments: [(&str, fn(&Host) -> bool); 3] = [
+    type Moment = fn(&Host) -> bool;
+    let moments: [(&str, Moment); 3] = [
         ("the session is open", |_| true),
         ("the handshake is over", |host| {
             host.online_status() == Some(OnlineStatus::Running)
