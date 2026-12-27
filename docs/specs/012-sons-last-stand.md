@@ -15,6 +15,7 @@ Règle suivie : garder un son existant chaque fois qu'il suffit. **Cinq fichiers
 | Point | Source |
 |---|---|
 | « Un son court et distinct par événement (parade, coup, saut, mort, point marqué), audible même en vocal » | GDD, « Retours d'action sans effets visuels » |
+| « Une voix d'annonceur ponctue les moments forts (« KO ! », « Record ! ») » | GDD, « Retours d'action sans effets visuels » |
 | Un son différent pour toucher, parer et éliminer ; son de touche unique ; « ding » en plus « quand le coup élimine ou marque » ; son grave à l'élimination | Étude game feel, « Règles des coups » |
 | Coup chargé : jusqu'à 0,6 s et ×1,8, « on est visible en train de charger ». **Rien sur un son** | Fiches, « Roi de la plateforme » |
 | Bord annoncé 1 s avant, en rouge. **Rien sur un son** | Fiches ; GDD, jeu 12 |
@@ -39,11 +40,11 @@ Le « son qui monte pendant 1 s » du GDD est celui de Zero G (changement de gra
 
 | Moment | Ce qui le déclenche dans l'état | Son | Matière | Famille | À 8, au même pas |
 |---|---|---|---|---|---|
-| **Charge qui monte** | `ContenderView.action == Charging`, numéro de pas `action_since`, à partir de `held_steps` ≥ 10. État lisible, signal à créer | **Neuf** : `charge.wav`, 0,43 s (P) | Bâton de bois souple qu'on plie, tension qui monte, sans claquement | Mouvement (−22) (P) | Un lecteur par joueur ; niveau de chacun baissé de max(0, 10·log10 n − 3) dB pour n charges en cours |
+| **Charge qui monte** | `ContenderView.action == Charging`, numéro de pas `action_since`, à partir de `held_steps` ≥ 10. État lisible, signal à créer | **Neuf** : `charge.wav`, 0,43 s (P) | Bâton de bois souple qu'on plie, tension qui monte, sans claquement | Mouvement (−22) (P) | Un lecteur par joueur ; niveau de chacun baissé de max(0, 10·log10 n − 3) dB (P), n = nombre de `charge.wav` en train de jouer, recalculé à chaque image |
 | **Charge pleine** | Pas d'événement dans l'état. Même `action`, `held_steps` ≥ 36, numéro `action_since + LAST_STAND_CHARGE_STEPS − 1`. À créer | **Neuf** : `charge_pleine.wav`, 0,12 s au plus (P) | Petit cran de bois sec et clair | Mouvement (−22) (P) | Un seul lancement, monté de 3 dB au plus |
-| **Coup relâché, charge faible** | `strike_signal` (`last_stand_display.rs`) : `action_since` de `Active`, ou de `Recovery` en ligne. Existe. Force : `held_steps`, gardé jusqu'au coup suivant | **Neuf** : `poussee.wav`, remplace `coup.wav` | Souffle court de paume et de tissu, sans lame | Mouvement (−22) (P) | Un seul lancement, monté de 3 dB au plus |
-| **Coup relâché, moitié de charge ou plus** | Même signal, avec `charge_level(held_steps)` ≥ 0,5 (21 pas tenus, ×1,4). Lecture à créer | **Neuf** : `poussee_chargee.wav` (P) | Souffle plus grave et plus large, comme un gros pinceau | Partie (−20) (P) | Un seul lancement ; les deux sortes de coup peuvent partir ensemble |
-| **Touche** | `ContenderView.hit_at`, sauf recul dû aux seules parades (`knocked_by_parry`). Existe | Gardé : `touche.wav` | Bâtons de bois qui claquent | Combat | Un seul lancement, **sans montée** (P) |
+| **Coup relâché, charge faible** | `strike_signal` (`last_stand_display.rs`) : `action_since` de `Active`, ou de `Recovery` en ligne. Existe. Force : `held_steps`, gardé jusqu'au coup suivant | **Neuf** : `poussee.wav`, 0,25 s au plus (P), remplace `coup.wav` | Souffle court de paume et de tissu, sans lame | Mouvement (−22) (P) | Un seul lancement, monté de 3 dB au plus |
+| **Coup relâché, moitié de charge ou plus** | Même signal, avec `charge_level(held_steps)` ≥ 0,5 (21 pas tenus, ×1,4). Lecture à créer | **Neuf** : `poussee_chargee.wav`, 0,35 s au plus (P) | Souffle plus grave et plus large, comme un gros pinceau | Partie (−20) (P) | Un seul lancement ; les deux sortes de coup peuvent partir ensemble |
+| **Touche** | `ContenderView.hit_at`, sauf recul dû aux seules parades (`knocked_by_parry`). Existe | Gardé : `touche.wav` | Bâtons de bois qui claquent | Combat | Un seul lancement, **sans montée** au Last Stand (P) ; le Sabre garde la sienne |
 | **Projection** | Même pas que la touche ; `knocked_left` ne dit que la perte de contrôle | Aucun son en plus (P) | — | — | — |
 | **Parade réussie** | `ContenderView.parried_at`. Existe | Gardé : `parade.wav` (P) | Acier fin, une note | Combat | Un seul lancement, monté de 3 dB au plus. L'attaquant repoussé n'a pas de son de touche (déjà codé) |
 | **Parade ratée** | `ContenderView.action == ParryMissed`, numéro `action_since`. Lisible, branché au Sabre seulement : à créer | Réutilisé : `parade_ratee.wav`, baissé de 7 dB (P) | Bois sourd | Combat (−13), joué à −20 | Un seul lancement, monté de 3 dB au plus |
@@ -51,7 +52,7 @@ Le « son qui monte pendant 1 s » du GDD est celui de Zero G (changement de gra
 | **Accroche au rebord** | `ContenderView.ledge_since`. Lisible, signal à créer | Réutilisé : `atterrissage_1..3` (P) | Feutre sur bois | Mouvement | Compté avec les atterrissages du même pas |
 | **Remontée au rebord** | Pose `Jump` du kit. Existe | Gardé : `saut_1..3` | Pinceau | Mouvement | Comme les sauts |
 | **Élimination** | `ContenderView.eliminated_at`, pas confirmé. Existe | Gardé : `elimination.wav` | Choc grave, baguettes qui s'éparpillent | Combat | Un seul lancement sans montée, quel que soit le nombre de tombés (déjà codé) |
-| **Élimination due à un coup** | Pas d'événement direct. `hit_at` ≠ 0 et `eliminated_at − hit_at` ≤ 180, la règle de la poussée. Lecture à créer | Gardé : `elimination_ding.wav`, seulement dans ce cas (P) | Cloche de verre | Combat | Un seul ding si au moins un des tombés l'a été par un coup |
+| **Élimination due à un coup** | Pas d'événement direct. `hit_at` ≠ 0 et `eliminated_at − hit_at` ≤ 180, la règle de la poussée. `hit_at` compte aussi le recul d'une parade : un attaquant paré qui tombe a donc le ding. Lecture à créer | Gardé : `elimination_ding.wav`, seulement dans ce cas (P) | Cloche de verre | Combat | Un seul ding si au moins un des tombés l'a été par un coup |
 | **Annonce du rétrécissement** | `PlatformView.change_at` ≠ 0, pas confirmé. Existe (`shrink`) | **Neuf** : `retrecissement.wav`, 0,6 s au plus, remplace `decompte.wav` (P) | Planche tendue qui grince, sans choc grave ni baguettes qui cassent (réservés à l'élimination) | Partie (−20) | Un seul, commun à tous |
 | **Le bord disparaît** | Pas d'événement : `change_at` revient à 0 au pas du palier | Aucun (P) | — | — | Les chutes ont leurs sons |
 | **Mort subite** | `RoundView.sudden_death` et `in_play` > 1, pas confirmé. Existe | Gardé : voix « Mort subite ! » et `musique_tension.ogg`. **La musique n'est pas branchée** (constat 1) | Voix, percussions de bois | Annonceur, musique | Un seul |
@@ -73,7 +74,7 @@ Sauts, double saut, saut mural, glissade, pas et atterrissages : inchangés, dé
 |---|---|---|
 | 1 | La charge s'entend, pour tous les joueurs, au même niveau | Muette : la fiche dit seulement « visible ». On perd du calme à 8. Ou plus forte pour soi : on perd un meilleur retour personnel, mais tous n'entendraient plus la même chose |
 | 2 | Le son de charge part à 10 pas tenus, pas à 7 | Dès le début de la charge : on perd 3 pas (50 ms) d'avertissement. Un simple appui un peu long ferait alors un bruit de charge à chaque coup |
-| 3 | Un cran séparé à pleine charge, au pas où le poing se met à trembler à l'écran | Finir `charge.wav` par ce cran : on perd un fichier de moins. Découvert en retard en ligne, le son sonnerait plein trop tard |
+| 3 | Un cran séparé à pleine charge, au pas où le corps se met à trembler à l'écran | Finir `charge.wav` par ce cran : on perd un fichier de moins. Découvert en retard en ligne, le son sonnerait plein trop tard |
 | 4 | Deux forces de coup, seuil à la moitié de la charge | Un seul son (plus simple, mais on n'entend pas le danger), ou seuil à la pleine charge (un coup à ×1,7 sonnerait faible) |
 | 5 | Le même son pour les coups normal, haut et bas | Trois sons : on perd une information, déjà donnée par la pose. Cela ferait six fichiers avec la charge |
 | 6 | Coups en Mouvement (−22) et Partie (−20), sous la touche | Combat (−13), comme au Sabre : on perd des coups plus présents, mais ils couvrent la touche (constat 2) |
@@ -85,13 +86,16 @@ Sauts, double saut, saut mural, glissade, pas et atterrissages : inchangés, dé
 | 12 | Un son à l'annonce du palier, rien quand le bord disparaît | Un son aux deux : on perd un repère au moment exact. L'annonce est la seule utile pour bouger à temps |
 | 13 | Musique de tension dès 60 s, gardée en mort subite | Seulement à 70 s : on perd une vraie montée à la mort subite. En échange, la règle est celle du paquet 38 et du Sabre |
 | 14 | « Victoire ! » pour tout le monde, à la fin de l'unique manche | Un autre son pour les perdants (`fin_de_manche.wav`) : on perd une fin plus juste pour eux. Au Sabre aussi, tous entendent la victoire |
-| 15 | Pas de « K.O. ! » ((H), déjà codé), pas d'annonce au départ | « K.O. ! » jusqu'à 7 fois par manche ; « Partez ! » et `depart.wav` au premier pas : on perd un départ marqué |
+| 15 | Pas de « K.O. ! » ((H), déjà codé), alors que le GDD le cite ; pas d'annonce au départ | « K.O. ! » jusqu'à 7 fois par manche ; « Partez ! » et `depart.wav` au premier pas : on perd un départ marqué |
+| 16 | Plusieurs charges à la fois : chacune baissée selon leur nombre, 6 dB de moins à 8 | Niveau fixe : on perd une formule de moins, mais huit charges couvriraient la touche |
+| 17 | Une charge interrompue est fondue en 40 ms | La laisser finir : on perd un code plus simple, mais un joueur déjà éliminé s'entendrait charger |
+| 18 | La victoire attend le pas confirmé | À la prédiction : on perd environ 0,1 s, mais une victoire annoncée à tort serait pire qu'un retard |
 
 ## Rollback (ADR 0011)
 
 - **À la prédiction** : charge, charge pleine, coup, touche, parade, parade ratée, accroche. Un numéro de pas par événement, règle de `Host::signal_due` : en ligne, il sonne s'il dépasse le dernier joué de plus de 8 pas.
 - **Événement prédit puis annulé** : son bruit est déjà parti. Il n'est ni rattrapé, ni excusé par un autre son, ni rejoué si l'événement revient à 8 pas ou moins.
-- **Au pas confirmé** : élimination et ding, annonce du palier, mort subite, victoire. Ils partent jusqu'à 8 pas (133 ms) plus tard, jamais à tort. L'ADR 0011 (décision 4) dit « à la prédiction » pour tous les sons : l'écart vient de la spec 006, tâche 20 (H). Cette suite le garde et l'étend à la victoire (question 1 pour Tom).
+- **Au pas confirmé** : élimination et ding, annonce du palier, mort subite, victoire. Ils partent environ 8 pas (133 ms) plus tard, jamais à tort. L'ADR 0011 (décision 4) dit « à la prédiction » pour tous les sons : l'écart vient de la spec 006, tâche 20 (H). Cette suite le garde et l'étend à la victoire (question 1 pour Tom).
 - **Son qui dure** : seul `charge.wav` s'arrête avant sa fin. À chaque image, s'il ne correspond plus à une charge en cours, il est fondu en 40 ms : coup relâché, joueur touché, éliminé, manche finie, ou charge annulée par une correction. Un fondu, jamais une coupure nette (cas limite de la spec 012).
 - **Hors ligne et en relecture** : règle de l'ADR 0006, tout pas est confirmé.
 
@@ -101,13 +105,13 @@ Sauts, double saut, saut mural, glissade, pas et atterrissages : inchangés, dé
 9. **Fichiers** : les cinq sons neufs passent `test_sons.py` (crête, niveau de la famille, dynamique, format) sans que ce test soit affaibli. `charge.wav` dure 0,43 s à 0,02 près. La sonie de `poussee.wav` et de `poussee_chargee.wav` est au moins 1 dB sous celle de `touche.wav`.
 10. **Charge** : tenue 9 pas, aucun son de charge ; tenue 10 pas, un seul. Relâchée, touchée, éliminée ou manche finie : le lecteur est muet en 40 ms. Tenue 36 pas : un cran, un seul, même tenue 5 s ou figée par la fin de la manche.
 11. **Force du coup** : 20 pas tenus, `poussee` ; 21 pas tenus, `poussee_chargee`. Jamais les deux pour un même coup. `coup.wav` ne sonne plus jamais au Last Stand, et sonne comme avant au Sabre.
-12. **Parade et accroche** : une parade ratée et une accroche font chacune un son, une fois. Une parade réussie ne fait que le son de parade.
-13. **Élimination** : tombé 180 pas après un coup, ding et élimination ; 181 pas après, ou jamais touché, élimination seule. Trois tombés au même pas : un seul lancement de chaque.
+12. **Parade et accroche** : une parade ratée et une accroche font chacune un son, une fois. Une parade réussie fait le son de parade, sans son de touche pour l'attaquant repoussé ni parade ratée. Le son du coup paré reste.
+13. **Élimination** : tombé 180 pas après un coup, ding et élimination ; 181 pas après, ou jamais touché, élimination seule. Trois tombés au même pas : une seule élimination, et un seul ding si l'un d'eux au moins est tombé 180 pas ou moins après un coup.
 14. **Fin** : la victoire (jingle et voix) part une fois par manche, au pas confirmé, avec aussi le cas des deux derniers tombés ensemble.
-15. **Palier** : un son par annonce, cinq par manche complète, sur `retrecissement.wav`.
+15. **Palier** : un son par annonce, cinq par manche complète, aucun pour une annonce que la fin de la manche précède, sur `retrecissement.wav`.
 16. **Musique** : tension dès que `steps_left` ≤ 600, sans redémarrer à la mort subite ; retour au combat à la fin confirmée de la manche.
 17. **À 8** : au plus un lancement par son et par image, sauf `charge.wav` (un par joueur). Huit touches au même pas : aucune montée.
-18. **En ligne** : sous retard, gigue et perte, aucun son confirmé en trop ni en moins. Pour les sons prédits, l'écart reste dans la borne du test actuel (un quart, plus deux).
+18. **En ligne**, sous retard, gigue et perte : élimination, ding, mort subite et victoire sonnent exactement une fois par événement réel ; une annonce de palier aussi, sauf si la manche finit avant sa confirmation. Coup, touche, parade : borne du test actuel (un quart, plus deux). Charge, charge pleine, parade ratée, accroche : écart mesuré, borne écrite dans le test avec sa mesure ; le réseau prédit un bouton toujours tenu, un adversaire qui relâche juste avant 10 ou 36 pas donne donc un faux départ. Le scénario tient des charges nettes (par exemple 5, 20 et 45 pas).
 19. **Écoute** : Hugo ou Tom reconnaît, les yeux fermés, une charge, une charge pleine, une touche, une parade et une élimination sur des extraits. Tant que ce n'est pas fait, l'écrire : « personne n'a écouté ces sons ».
 
 ## Cas limites
@@ -120,7 +124,7 @@ Sauts, double saut, saut mural, glissade, pas et atterrissages : inchangés, dé
 - **Touché et paré au même pas** : touche et parade ensemble, ce sont deux événements.
 - **Fin avant la confirmation d'une annonce de palier** : pas de son (déjà codé).
 - **Partie en ligne arrêtée par un départ** : pas de `over_at`, donc pas de victoire.
-- **Nouvelle partie, relecture (F6), changement de jeu** : les lecteurs de charge s'arrêtent, les repères repartent à zéro.
+- **Nouvelle partie, relecture (F6), changement de jeu** : les huit lecteurs de charge s'arrêtent, pas seulement ceux des joueurs de la nouvelle partie, et les repères repartent à zéro (`view_epoch` : `_after_new_game` n'est appelé ni au début ni à la fin d'une relecture). La musique de tension s'arrête aussi quand on passe au bac à sable (F8).
 - **Fichier absent** : silence, sans erreur.
 
 ## Tests attendus
@@ -135,16 +139,23 @@ Sauts, double saut, saut mural, glissade, pas et atterrissages : inchangés, dé
 
 | # | Tâche | Agent | Dépend de | Taille | Vérification |
 |---|---|---|---|---|---|
-| 5 | Cinq sons : catalogue, génération, choix sur mesures, `.import`, `choix.md`, tableau des sons du README. Clé jamais affichée. Environ 400 crédits, 1 200 au plus | `godot-dev` | — | 1/4 j | 9 |
+| 5 | Cinq sons : catalogue, génération, choix sur mesures, `.import`, `choix.md`, tableau des sons du README. Clé jamais affichée. Garde-fous sous le tableau. Environ 400 crédits, 1 200 au plus | `godot-dev` | — | 1/4 j | 9 |
 | 6 | Pont : lectures et repères neufs (`last_stand_display.rs`, `host.rs`, `display.rs`), tests sans Godot | `godot-dev` | — | 1/2 j | 8, 10 à 14 côté pont |
-| 7 | Branchement des sons : `main.gd`, `game_sounds.gd` (huit lecteurs de charge, fondu, niveaux), victoire, tests Godot | `godot-dev` | 6 ; écoute des fichiers : 5 | 1/2 j | 10 à 15, 17 |
+| 7 | Branchement des sons : `main.gd`, `game_sounds.gd` (huit lecteurs de charge, fondu, niveaux), victoire, tests Godot. La parade ratée a sa propre entrée dans `SOUNDS` (même fichier, `"db": -7.0`), celle du Sabre ne change pas. Lignes du README des sons que ce branchement rend fausses | `godot-dev` | 6 ; écoute des fichiers : 5 | 1/2 j | 10 à 15, 17 |
 | 8 | Musique : `steps_left` et fin confirmée ajoutés à `last_stand_hud()`, `_update_music`, test | `godot-dev` | 7 (mêmes fichiers) | 1/4 j | 16 |
 | 9 | Sons sous rollback : test à 3 joueurs étendu | `godot-dev` | 6 | 1/2 j | 18 |
 | 10 | Suites complètes, sur le commit final | `test-runner` | 5, 7, 8, 9 | 1/4 j | 8, 9 et tous les tests |
 | 11 | Relecture contre cette suite, dont les sons sous rollback | `reviewer` | 10 | 1/4 j | 8 à 18 |
 | 12 | Extraits MP3 : chaque son seul, puis une mêlée à 8 mélangée par script, sans fenêtre de jeu ; écoute | `godot-dev` prépare, Hugo ou Tom écoute | 7 | 1/4 j | 19 |
 
-Les tâches 5 et 6 partent ensemble. `main.gd`, `display.rs` et `host.rs` sont aussi modifiés par d'autres lots : poser la tâche 7 après eux.
+Les tâches 5 et 6 partent ensemble. `main.gd`, `display.rs` et `host.rs` sont aussi modifiés par d'autres lots : poser les tâches 6 et 7 après eux.
+
+**Garde-fous de la tâche 5.** Les candidats déjà payés sont dans `T:\stick\art\elevenlabs\out\`, hors de git, donc absents d'une copie de travail, et `generate.py` réécrit tout `choix.md` avec les seuls sons présents dans `out/`.
+
+- Avant tout, copier ce dossier dans la copie de travail ; à la fin, y recopier les nouveaux candidats.
+- Toujours nommer les cinq sons dans la commande. Jamais `generate.py` seul, ni `--auto-pick --force` sans nom : tout le catalogue serait refait (environ 7 500 crédits).
+- Vérifier que `choix.md` ne fait que gagner cinq lignes.
+- Pour `charge` et `retrecissement`, le choix automatique préfère un claquement ou une attaque franche, l'inverse de ce qui est demandé : choisir avec `--pick`, raison écrite.
 
 Pistes de prompts pour la tâche 5, en anglais comme le catalogue :
 
@@ -160,7 +171,7 @@ Pistes de prompts pour la tâche 5, en anglais comme le catalogue :
 2. Le ding seulement quand un coup a fait tomber le joueur, ou à chaque élimination ?
 3. La musique monte-t-elle dès 60 s, ou seulement à la mort subite, à 70 s ?
 4. À la fin, les perdants entendent-ils aussi « Victoire ! » ?
-5. Faut-il un départ annoncé (« Partez ! ») et un « K.O. ! » à certaines éliminations ?
+5. Faut-il un départ annoncé (« Partez ! ») et un « K.O. ! », que ton GDD cite, à certaines éliminations ?
 6. La parade garde-t-elle son bruit d'acier dans un jeu sans épée ?
 7. Le thème du ring de sumo doit-il s'entendre (claquoirs de bois, tambour), et où ?
 
