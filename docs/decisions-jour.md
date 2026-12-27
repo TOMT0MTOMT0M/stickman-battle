@@ -1314,10 +1314,20 @@ Affichage seulement, aucune règle touchée. Le contour plein est accordé par l
 |---|---|---|
 | 21 | Contour de 4 px en 1080p, peint dans la bande, et remplissage pâle à 30 % gardé : il dit quelle partie part, le contour dit où elle s'arrête | Contour seul, l'intérieur reste blanc |
 | 22 | Un étage qui part en entier (le toit à 50 s) n'a qu'un contour | Un contour par bande, avec un double trait au milieu |
-| 23 | Le temps et « 8 joueurs en jeu » pâlissent à 25 % quand un joueur passe derrière eux, puis reviennent | Les laisser pleins, ou les écarter sur les côtés |
+| 23 | Le temps et « 8 joueurs en jeu » remontent sur les lignes du score et de la manche du Sabre (56 et 90 px au lieu de 72 et 108), **sur l'arène plate aussi**. Toujours pleins. **Pour Hugo** | Garder les anciennes hauteurs, plus près des joueurs ; ou les faire pâlir quand un joueur passe derrière (essayé, retiré : pour que le temps reste lisible, il ne pouvait pâlir que de 30 %) |
 | 24 | Le texte « RELECTURE … » est en haut à droite, sur deux lignes et un peu plus petit (24 px), à côté du score ou du temps | En bas de l'écran, où passent déjà les phrases d'information |
+| 25 | Relecture arrêtée sur un écart : une phrase courte à la même place ; les sommes de contrôle passent une fois en bas de l'écran | Tout le détail en permanence (il descendait sur le terrain) |
 
-Limite, vue sur capture : au sommet d'un double saut depuis le toit, il ne reste que les pieds à l'écran, un court instant (spec 016, L1). L'éviter demanderait de changer la caméra ou le zoom.
+## 27 décembre 2026 : cadre du Toit suspendu (spec 016), choix provisoires (P)
+
+Avant, un double saut depuis le toit sortait de l'écran : au sommet, il ne restait que les pieds. Affichage seulement : aucune règle, aucune donnée de la simulation. L'arène plate ne change pas. À confirmer par Tom et Hugo sur les captures.
+
+| N° | Choix provisoire | Alternative |
+|---|---|---|
+| 26 | Au Toit suspendu seulement, l'image est un peu plus petite (zoom 1 au lieu de 110/96 : un stickman fait 96 px au lieu de 110) et montre 82 px de plus en haut. La caméra ne bouge pas, la plateforme reste à la même hauteur, le classement reste dessous | Garder la taille d'avant et accepter la sortie d'écran ; ou zoom 1,05, avec la plateforme 34 px plus bas et le classement qui touche la phrase d'information |
+| 27 | On voit aussi 55 px sous la ligne d'élimination : la gerbe d'un éliminé part toujours du bas de l'écran | La faire partir de la ligne d'élimination |
+
+Reste possible : un joueur projeté vers le haut depuis le toit peut encore sortir de l'écran par le haut, comme sur l'arène plate.
 
 ## 27 décembre 2026 : trois parcours provisoires pour Flow (spec 007, tâche 13), choix provisoires (P)
 

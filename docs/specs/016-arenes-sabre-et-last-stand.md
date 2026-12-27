@@ -174,7 +174,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 | Largeur | 420 | 336 | 252 | 168 | 84 | 0 |
 
 - **Intention** : le toit du ring, décor sur la maquette, devient un perchoir que tout le monde veut et qui fond sous les pieds. En haut on évite la mêlée, mais il y a peu de place et on se fait pousser dans le tas.
-- **Risques** : tasser 8 joueurs au centre ; toit qui arrête la projection vers le haut (pas les coups, choix 9) et sauve celui qui est dessous ; un double saut depuis le toit fait sortir la tête de l'écran d'au plus 76 px, une demi-seconde (personne n'est éliminé par le haut).
+- **Risques** : tasser 8 joueurs au centre ; toit qui arrête la projection vers le haut (pas les coups, choix 9) et sauve celui qui est dessous ; un double saut depuis le toit monte la tête 75 px au-dessus du cadre : l'image de cette arène est donc un peu plus petite et va plus haut (zoom 1, ADR 0003), et le saut reste entier à l'écran.
 - **Maquette** : `08.jpg`, le toit à glands.
 
 ### L2 — Les Gradins
@@ -298,7 +298,7 @@ Affichage seulement (`godot/arena_decor.gd`, `godot/arena_backdrop.gd`) : aucun 
 
 **Last Stand**
 11. À chaque palier, les bouts du sol sont ceux d'aujourd'hui (tableau des 6 largeurs) ; aucun sol n'apparaît ; il ne reste que 300 px, plats, au pas 3 000.
-12. Tout morceau qui disparaît est annoncé en rouge-orangé pâle pendant les 60 pas qui précèdent, et aucun autre.
+12. Tout morceau qui disparaît est annoncé en rouge-orangé (contour plein, remplissage à 30 %) pendant les 60 pas qui précèdent, et aucun autre.
 13. De 2 à 8 joueurs : départs à distance égale en x, chacun debout sur du sol, personne dans un solide.
 14. Accroche seulement aux deux bouts au-dessus du vide ; un joueur suspendu tombe si son bout disparaît.
 14 bis. **Sur le toit et dessous** : un coup pousse sur le toit comme au sol, mêmes valeurs. Projeté vers le haut sous le toit, on s'y cogne et on retombe, sans rester collé. Tomber du toit sur la tête d'un joueur ne fait rien : les corps se traversent, ni touche, ni rebond, ni élimination. Quand le toit disparaît sous un joueur, il tombe sur la plateforme et garde ses sauts.
@@ -310,6 +310,7 @@ Affichage seulement (`godot/arena_decor.gd`, `godot/arena_backdrop.gd`) : aucun 
 18. En ligne, deux machines qui ont choisi la même arène jouent dessus ; deux choix différents donnent le message de refus, avec les deux noms d'arène, avant le premier pas.
 19. Chaque arène est jouable depuis les menus, au clavier et à la manette ; la revanche locale garde le choix de l'arène. En local, « Au hasard » est proposé ; sur 1 000 graines, chaque arène sort à 5 points près de sa part.
 19 bis. **Décor** : joints et corde toujours dans les solides, rochers hors du cadre et loin du score, rien pour une arène plate, une arène sans décor ou un écran de refus ; la trame du Toit va jusqu'aux bords de la fenêtre à toute largeur, fenêtre redimensionnée en cours de partie comprise ; un joint garde sa distance à la face du mur, en pixels entiers, pendant que le mur avance (`arena_decor_test.gd`). Joueurs, sols, murs et annonces se lisent avant le décor (captures en 1920×1080, 1280×720 et 21:9).
+19 ter. Au Toit suspendu, le sommet d'un double saut depuis le toit, tête comprise, est dans l'écran en 16:9, 16:10 et 21:9 (`top_texts_test.gd`). Sur l'arène plate, l'image est celle d'avant.
 20. L'image montre exactement les solides de la simulation, murs qui se ferment et paliers compris. Le `juge` confirme la lisibilité à 8 sur une capture.
 21. Joué à la main par Tom : au moins trois matchs par arène. **Sans cela, la ligne du lot dit « pas joué ».**
 
