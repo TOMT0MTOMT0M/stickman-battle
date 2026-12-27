@@ -58,6 +58,8 @@ const Build := preload("res://build.gd")
 const LastStandHud := preload("res://last_stand_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
 const Launch := preload("res://launch.gd")
+const ArenaDecor := preload("res://arena_decor.gd")
+const ArenaBackdrop := preload("res://arena_backdrop.gd")
 
 var _sim := SimDisplay.new()
 var _zoom: float = SimDisplay.display_zoom()
@@ -68,6 +70,9 @@ var _arena := 0
 ## celui du jeu affiché (SimDisplay.game_zoom) : 110/96 au Last Stand, relu avec le cadre.
 var _frame := Rect2()
 var _solids: Array[Rect2] = []
+## Décor de l'arène affichée (spec 016) et son fond, redessiné seulement quand elle change.
+var _decor := ArenaDecor.Decor.NONE
+var _backdrop: Node2D
 ## Pose lue (SimDisplay.player_pose) pour chaque stickman au dernier dessin : skeleton_test.gd
 ## vérifie que le dessin lit bien la pose exposée.
 var _drawn_pose: Array[int] = []
@@ -301,6 +306,8 @@ func _ready() -> void:
 	hud.add_child(_online_hud)
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_bands.color = BACKGROUND
+	_backdrop = ArenaBackdrop.new()
+	add_child(_backdrop)
 	_push_controls()
 	var settings := get_node_or_null(^"/root/Reglages")
 	if settings != null:
@@ -637,7 +644,21 @@ func _read_arena() -> void:
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_frame = _sim.frame_px()
 	_solids = _sim.solids_px()
+	_decor = _decor_of_game()
+	_backdrop.show_arena(_decor, _frame, _zoom)
+	_bands.color = ArenaDecor.surround_color(_decor, BACKGROUND)
+	_bands.queue_redraw()
 	_view_epoch = _sim.view_epoch()
+
+
+## Décor de l'arène affichée. Le pont donne son numéro (0 : plate, bac à sable, sans partie), le
+## même pour les deux jeux ; seul le Last Stand a une plateforme.
+func _decor_of_game() -> ArenaDecor.Decor:
+	if _sim.arena_number() == 0:
+		return ArenaDecor.Decor.NONE
+	if _sim.last_stand_platform().is_empty():
+		return ArenaDecor.Decor.LEDGES
+	return ArenaDecor.Decor.HANGING_ROOF
 
 
 ## Pour les tests qui ne parlent pas de son : retire tous les flux. Un son encore en cours à la
@@ -964,11 +985,13 @@ func _show_kit(text: String) -> void:
 func _draw() -> void:
 	if _refused:
 		return
-	draw_rect(_frame, BACKGROUND)
+	# Une arène à décor a son propre fond, derrière ce nœud : ne pas le recouvrir.
+	if _decor == ArenaDecor.Decor.NONE:
+		draw_rect(_frame, BACKGROUND)
 	# Last Stand : sols et bandes annoncées, relues dans la vue à chaque image. Le cadre est
 	# fixe, donc sans repères de défilement.
 	var last_stand := _sim.last_stand_platform()
-	if last_stand.is_empty():
+	if last_stand.is_empty() and _decor == ArenaDecor.Decor.NONE:
 		var x := _frame.position.x + GRID_STEP_PX
 		while x < _frame.end.x:
 			draw_line(Vector2(x, _frame.position.y), Vector2(x, _frame.end.y), GRID, 2.0 / _zoom)
@@ -982,6 +1005,12 @@ func _draw() -> void:
 		# Par-dessus les sols : le rouge-orangé à 30 % ne sert qu'à cette annonce.
 		for band: Rect2 in last_stand["bands"]:
 			draw_rect(band, last_stand["band_color"])
+	if _decor != ArenaDecor.Decor.NONE:
+		# Le toit est le sol au-dessus de la plateforme, tant qu'il existe.
+		var floors: Array = last_stand.get("floors", [])
+		ArenaDecor.draw_details(self, _decor, _frame, _solids,
+				last_stand.get("platform", Rect2()), last_stand.get("bands", []),
+				floors[1] if floors.size() > 1 else Rect2(), _zoom, ArenaBackdrop.pixel_stretch(self))
 	_drawn_pose.resize(_sim.player_count())
 	for slot in _sim.player_count():
 		# Un joueur éliminé du Last Stand n'est plus dessiné : il éclate en traits.
