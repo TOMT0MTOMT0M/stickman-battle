@@ -302,10 +302,14 @@ func _f9_and_game_menu() -> void:
 	display = null
 	await process_frame
 	menu.game.silence()
+	menu.flow_course = 3
 	_key(KEY_F9)
 	for i in 3:
 		await process_frame
 	_check(menu.sim is FlowDisplay and menu.stack().is_empty(), "F9 from a game of the menu opens Flow")
+	var test := FlowDisplay.new()
+	test.start(FlowDisplay.test_course(), "")
+	_check(menu.sim.frame_px() == test.frame_px(), "F9 runs the test course, not the one of the Solo screen")
 	for press: Callable in [_key.bind(KEY_ESCAPE), _pad.bind(JOY_BUTTON_START)]:
 		press.call()
 		await process_frame
