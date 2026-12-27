@@ -19,6 +19,12 @@ func help_actions() -> Array:
 	return [&"confirm", &"back"]
 
 
+## True if nothing of this screen is at the bottom of the window (neither the help bar nor a card):
+## over a game, its passing message then keeps its usual place, under the floor.
+func leaves_low_place_free() -> bool:
+	return false
+
+
 ## The control focused when the screen opens or comes back. Never null (criterion 4): a screen
 ## without any focusable control makes itself focusable.
 func initial_focus() -> Control:
