@@ -13,6 +13,8 @@
 # Une copie pas finie mais au repos depuis MENAGE_TARGET_H heures (48) perd seulement son dossier target, que Cargo refabrique.
 # Une branche locale sans copie se supprime si son commit est réuni (point 1) ; sinon elle reste, et le script dit
 # si elle est en ligne (sauvegardée sur origin) ou seulement sur ce PC.
+# Les dossiers de compilation des copies sont sur le SSD (C:\\stick-ssd\\targets, renvoi posé par .studio/cible-ssd.sh) :
+# celui d'une copie disparue est supprimé, celui d'une copie au repos depuis 48 h est vidé.
 # Jamais touchés : l'arbre principal, les copies posées sur une branche jour/*, les branches main et jour/*.
 set -u
 MODE="${1:-}"
@@ -20,6 +22,7 @@ case "$MODE" in ""|--faire|--auto) ;; *) echo "MÉNAGE: FAIL option inconnue : $
 AGE_H="${MENAGE_AGE_H:-6}"
 TARGET_H="${MENAGE_TARGET_H:-48}"
 DISK_MIN="${MENAGE_DISK_MIN:-100}"
+SSD="${MENAGE_SSD:-/c/stick-ssd/targets}" # dossiers de compilation des copies, posés là par .studio/cible-ssd.sh
 
 list="$(git -C "$(dirname "${BASH_SOURCE[0]}")" worktree list --porcelain)"
 main="$(printf '%s\n' "$list" | awk '/^worktree /{print substr($0,10); exit}')"
@@ -50,6 +53,7 @@ removed=0; kept=0; todo=0
 while IFS=$'\t' read -r h locked b w; do
   [ -z "$w" ] && continue
   [ "$w" = "$main" ] && continue
+  [ "$b" = "-" ] && b="" # copie détachée : pas de branche
   short="${w##*/}"
   case "$b" in jour/*) echo "gardée      $short : tient la branche $b"; kept=$((kept+1)); continue ;; esac
   if [ ! -d "$w" ]; then echo "disparue    $short (git worktree prune la retire)"; continue; fi
@@ -68,16 +72,23 @@ while IFS=$'\t' read -r h locked b w; do
     if [ "$MODE" = "--faire" ]; then
       if git -C "$main" worktree remove "$w" 2>/dev/null && [ ! -d "$w" ]; then
         echo "supprimée   $short (${b:-détachée}, au repos depuis $age h)"; removed=$((removed+1))
+      elif [ ! -e "$w/.git" ] && [ "$(ls -A "$w" 2>/dev/null)" = "target" ]; then
+        # Git a retiré la copie, mais Windows a gardé des fichiers de target (noms trop longs) : ce reste se refabrique.
+        rm -rf "$w/target"; rmdir "$w" 2>/dev/null
+        echo "supprimée   $short (${b:-détachée} ; reste de target retiré à part)"; removed=$((removed+1))
       else echo "ÉCHEC       $short : git refuse la suppression (fichier ouvert, ou travail en cours)"; kept=$((kept+1)); fi
     else echo "à supprimer $short (${b:-détachée}, au repos depuis $age h)"; todo=$((todo+1)); fi
   else
     kept=$((kept+1))
     if [ "$age" -ge "$TARGET_H" ] && [ -d "$w/target" ]; then
-      if [ "$MODE" = "--faire" ]; then rm -rf "$w/target"; echo "gardée      $short : $why. Dossier target supprimé (au repos depuis $age h)"
+      if [ "$MODE" = "--faire" ]; then
+        # target est un renvoi vers le SSD (cible-ssd.sh) : on vide le dossier du SSD et on garde le renvoi.
+        if [ -d "$SSD/$short" ]; then find "$SSD/$short" -mindepth 1 -delete 2>/dev/null; else rm -rf "$w/target"; fi
+        echo "gardée      $short : $why. Dossier target vidé (au repos depuis $age h)"
       else echo "gardée      $short : $why. Son dossier target partirait (au repos depuis $age h)"; fi
     else echo "gardée      $short : $why"; fi
   fi
-done < <(printf '%s\n\n' "$list" | awk '/^worktree /{w=substr($0,10)} /^HEAD /{h=$2} /^branch /{b=substr($0,19)} /^locked/{l=1} /^$/{if(w!=""){print h"\t"l+0"\t"b"\t"w}; w=""; l=0; b=""}')
+done < <(printf '%s\n\n' "$list" | awk '/^worktree /{w=substr($0,10)} /^HEAD /{h=$2} /^branch /{b=substr($0,19)} /^locked/{l=1} /^$/{if(w!=""){print h"\t"l+0"\t"(b==""?"-":b)"\t"w}; w=""; l=0; b=""}')
 
 git -C "$main" worktree prune
 
@@ -96,10 +107,23 @@ while IFS=$'\t' read -r b h; do
   else blocal=$((blocal+1)); echo "pas en ligne $b (${h:0:7}) : à pousser en sauvegarde"; fi
 done < <(git -C "$main" for-each-ref --format='%(refname:short)%09%(objectname)' refs/heads)
 
-free="$(df -BG "$main/.claude/worktrees" 2>/dev/null | awk 'NR==2{print $4}' | tr -dc 0-9)"
-[ -n "$free" ] && [ "$free" -lt "$DISK_MIN" ] && echo "PLACE: NON (${free} Go libres sur le disque des copies, plancher $DISK_MIN Go : le dire au producteur)"
+# Dossiers de compilation sur le SSD : celui d'une copie qui n'existe plus se supprime (il se refabrique).
+orphans=0
+if [ -d "$SSD" ]; then
+  for d in "$SSD"/*/; do
+    [ -d "$d" ] || continue
+    n="$(basename "$d")"
+    [ -e "$main/.claude/worktrees/$n/.git" ] && continue
+    orphans=$((orphans+1))
+    [ "$MODE" = "--faire" ] && rm -rf "$d"
+  done
+fi
+[ "$orphans" -gt 0 ] && echo "compilation $orphans dossier(s) du SSD sans copie de travail : $([ "$MODE" = "--faire" ] && echo supprimés || echo "à supprimer")"
+
+free="$(df -BG "$SSD" 2>/dev/null | awk 'NR==2{print $4}' | tr -dc 0-9)"
+[ -n "$free" ] && [ "$free" -lt "$DISK_MIN" ] && echo "PLACE: NON (${free} Go libres sur le SSD, plancher $DISK_MIN Go : le dire au producteur)"
 if [ "$MODE" = "--faire" ]; then
-  echo "MÉNAGE: $removed copie(s) supprimée(s), $kept gardée(s) ; $bdel branche(s) réunie(s) supprimée(s), $bonline gardée(s) en ligne, $blocal seulement sur ce PC ; ${free:-?} Go libres"
+  echo "MÉNAGE: $removed copie(s) supprimée(s), $kept gardée(s) ; $bdel branche(s) réunie(s) supprimée(s), $bonline gardée(s) en ligne, $blocal seulement sur ce PC ; ${free:-?} Go libres sur le SSD"
 else
-  echo "MÉNAGE: $todo copie(s) à supprimer, $kept gardée(s) ; $btodo branche(s) réunie(s) à supprimer, $bonline gardée(s) en ligne, $blocal seulement sur ce PC ; ${free:-?} Go libres (bash scripts/dev/menage.sh --faire)"
+  echo "MÉNAGE: $todo copie(s) à supprimer, $kept gardée(s) ; $btodo branche(s) réunie(s) à supprimer, $bonline gardée(s) en ligne, $blocal seulement sur ce PC ; ${free:-?} Go libres sur le SSD (bash scripts/dev/menage.sh --faire)"
 fi

@@ -108,10 +108,13 @@ Le four, c'est-à-dire le verrou des travaux lourds, est commun à tout le studi
 
 ### Le SSD
 
-- Les copies de travail (`.claude/worktrees`) et le dossier `target` de l'arbre principal sont sur le SSD, dans `C:\stick-ssd`, derrière des renvois (jonctions).
+- Ce qui se compile est sur le SSD, dans `C:\stick-ssd`, derrière des renvois (jonctions) : le dossier `target` de l'arbre principal (`C:\stick-ssd\target`) et celui de chaque copie de travail (`C:\stick-ssd\targets\<nom de la copie>`).
+- Les copies de travail elles-mêmes restent sur `T:` : l'application refuse de créer une copie quand `.claude\worktrees` est un renvoi (essayé le 27 décembre 2026). Ne pas retenter.
+- Le renvoi d'une copie se pose tout seul : `lourd-place.sh` appelle `bash /t/stick/.studio/cible-ssd.sh` (copie de `scripts/dev/cible-ssd.sh`) avant tout travail lourd. Sous 100 Go libres sur `C:`, il ne pose plus de renvoi et la compilation reste sur `T:`.
 - On écrit toujours l'adresse en `T:\stick\…`, jamais directement dans `C:\stick-ssd`. Le dépôt lui-même reste sur `T:`.
-- Un renvoi n'est pas une sauvegarde : la sauvegarde, c'est `origin`.
-- Plafond : 60 Go pour Stickman, et toujours 100 Go libres sur `C:`. Le ménage tient ce plancher.
+- Un renvoi n'est pas une sauvegarde : la sauvegarde, c'est `origin`. Rien de ce qui est sur le SSD n'est unique : tout s'y refabrique.
+- Plafond : 60 Go pour Stickman, et toujours 100 Go libres sur `C:`. Le ménage supprime le dossier de compilation d'une copie disparue et vide celui d'une copie au repos depuis 48 heures.
+- Mesures : compilation complète depuis zéro, machine au repos, 73 s avec `target` sur `T:` contre 60 s sur le SSD (27 décembre 2026) ; deux compilations en même temps, 119 s contre 77 s (26 décembre 2026).
 
 ### Ménage
 
