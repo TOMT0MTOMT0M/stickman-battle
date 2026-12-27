@@ -17,9 +17,10 @@ extends SceneTree
 ##    (`replay-check`), malgré les rollbacks de A : le replay vient des pas confirmés.
 ##
 ## Borné : au plus MAX_FRAMES images et DEADLINE_MS de temps réel, puis échec avec la raison. Les
-## ports viennent du système (port 0 sondé, puis relâché) : deux jobs de CI ne se gênent pas.
+## ports sont réservés à ce processus (`udp_ports.gd`) : deux suites ne se gênent pas.
 
 const Build := preload("res://build.gd")
+const UdpPorts := preload("res://tests/udp_ports.gd")
 
 const STEP := 1.0 / 60.0
 const CONFIRMED_TARGET := 600
@@ -29,6 +30,7 @@ const DEADLINE_MS := 90000
 const SLOW_WINDOWS := [[150, 210], [350, 410]]
 
 var _failed := false
+var _ports := UdpPorts.new()
 
 
 func _init() -> void:
@@ -47,18 +49,6 @@ func _finish() -> void:
 	else:
 		print("duel udp ok")
 		quit(0)
-
-
-## Deux ports libres distincts de 127.0.0.1, relâchés juste avant le lancement.
-func _free_ports() -> Array[int]:
-	var first := PacketPeerUDP.new()
-	var second := PacketPeerUDP.new()
-	first.bind(0, "127.0.0.1")
-	second.bind(0, "127.0.0.1")
-	var ports: Array[int] = [first.get_local_port(), second.get_local_port()]
-	first.close()
-	second.close()
-	return ports
 
 
 func _new_main() -> Node:
@@ -179,7 +169,7 @@ func _run() -> void:
 
 
 func _run_arguments() -> void:
-	var ports := _free_ports()
+	var ports := _ports.take(2)
 	var local := "127.0.0.1:%d" % ports[0]
 	var peer := "127.0.0.1:%d" % ports[1]
 	var main := await _new_main()
@@ -262,31 +252,18 @@ func _exported_f5(main: Node) -> void:
 
 
 func _run_duel() -> void:
-	var main_a: Node = null
-	var a: SimDisplay = null
-	var b: SimDisplay = null
-	var launched := false
-	var message_b := {}
-	# Un port sondé peut avoir été repris entre-temps : au plus 3 essais, chacun avec de nouveaux
-	# ports et deux hôtes neufs (l'ancien A, s'il s'était lancé, est libéré et son socket avec).
-	for attempt in 3:
-		if main_a != null:
-			main_a.queue_free()
-			await process_frame
-		main_a = await _new_main()
-		a = main_a._sim
-		b = SimDisplay.new()
-		var ports := _free_ports()
-		var addr_a := "127.0.0.1:%d" % ports[0]
-		var addr_b := "127.0.0.1:%d" % ports[1]
-		var args_a := PackedStringArray(["--duel=udp", "--slot=0", "--local=" + addr_a, "--peer=" + addr_b])
-		var launched_a: bool = main_a._start_duel_from_arguments(args_a)
-		message_b = {"ok": false, "message": "A refused: %s" % main_a._error_label.text}
-		if launched_a:
-			message_b = b.start_duel_udp("1", addr_b, addr_a)
-		launched = launched_a and message_b["ok"]
-		if launched:
-			break
+	var main_a := await _new_main()
+	var a: SimDisplay = main_a._sim
+	var b := SimDisplay.new()
+	var ports := _ports.take(2)
+	var addr_a := "127.0.0.1:%d" % ports[0]
+	var addr_b := "127.0.0.1:%d" % ports[1]
+	var args_a := PackedStringArray(["--duel=udp", "--slot=0", "--local=" + addr_a, "--peer=" + addr_b])
+	var launched_a: bool = main_a._start_duel_from_arguments(args_a)
+	var message_b := {"ok": false, "message": "A refused: %s" % main_a._error_label.text}
+	if launched_a:
+		message_b = b.start_duel_udp("1", addr_b, addr_a)
+	var launched: bool = launched_a and message_b["ok"]
 	_check(launched, "both hosts launch: %s" % message_b["message"])
 	if not launched:
 		return
