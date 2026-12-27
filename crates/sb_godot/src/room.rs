@@ -549,10 +549,12 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    use sb_net::transport::card::PROTOCOL;
     use sb_net::transport::memory::LinkSettings;
     use sb_net::transport::mesh::{MemoryMesh, MeshSocket};
 
     use super::*;
+    use crate::duel;
     use crate::duel_steam::fake_relay::FakeRelay;
     use crate::online_loop::OnlineStatus;
 
@@ -1050,6 +1052,129 @@ mod tests {
             assert!(!text.contains("adversaire"), "{text}");
             assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
             assert!(host.online_refused());
+        }
+    }
+
+    /// Le protocole de la 0.1.3, d'avant la revanche.
+    const BEFORE_THE_REMATCH: u8 = 1;
+
+    /// Entre une machine à jour et une 0.1.3 : le port par lequel chacune joint l'autre. La carte de
+    /// l'ancienne arrive avec le protocole 1, celle de la machine à jour avec un autre que le sien.
+    struct OldLink {
+        middle: std::net::UdpSocket,
+        new: std::net::SocketAddr,
+        old: std::net::SocketAddr,
+    }
+
+    impl OldLink {
+        fn between(new: &str, old: &str) -> Self {
+            let middle = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            middle.set_nonblocking(true).unwrap();
+            Self {
+                middle,
+                new: new.parse().unwrap(),
+                old: old.parse().unwrap(),
+            }
+        }
+
+        fn addr(&self) -> String {
+            self.middle.local_addr().unwrap().to_string()
+        }
+
+        fn forward(&self) {
+            const MAGIC: &[u8] = b"SB-ROOM";
+            let mut buffer = [0; 2048];
+            // Une erreur : plus rien à lire, ou un bout qui a fermé son port.
+            while let Ok((length, from)) = self.middle.recv_from(&mut buffer) {
+                let packet = &mut buffer[..length];
+                let (to, protocol) = if from == self.old {
+                    (self.new, BEFORE_THE_REMATCH)
+                } else {
+                    (self.old, PROTOCOL + 1)
+                };
+                if packet.starts_with(MAGIC) {
+                    assert_eq!(packet[MAGIC.len()], PROTOCOL);
+                    packet[MAGIC.len()] = protocol;
+                }
+                let _ = self.middle.send_to(packet, to);
+            }
+        }
+    }
+
+    // Spec 008, critère 31 bis : la 0.1.3 a les mêmes règles que la revanche, mais ne vote jamais.
+    // Mêmes règles, même jeu, même graine : le protocole seul la refuse, des deux côtés, avant le
+    // premier pas. Le texte parle de la version du jeu, sans numéro de règles, qui serait le même.
+    #[test]
+    fn a_game_of_protocol_1_is_refused_on_both_sides() {
+        for count in [2, 3] {
+            let old = count - 1;
+            // Un port sondé peut être repris par un autre test : cinq essais.
+            let (links, loops) = (0..5)
+                .find_map(|_| {
+                    let addrs = free_addrs(count);
+                    let links: Vec<OldLink> = addrs[..old]
+                        .iter()
+                        .map(|new| OldLink::between(new, &addrs[old]))
+                        .collect();
+                    let launch = |slot: usize| {
+                        let mut seen = addrs.clone();
+                        if slot == old {
+                            for (addr, link) in seen.iter_mut().zip(&links) {
+                                *addr = link.addr();
+                            }
+                        } else {
+                            seen[old] = links[slot].addr();
+                        }
+                        let slot_text = slot.to_string();
+                        if count == 2 {
+                            let args =
+                                duel::UdpArgs::parse(&slot_text, &seen[slot], &seen[1 - slot])?;
+                            return duel::launch_udp(args, sb_sim::SabreArenaId::Flat);
+                        }
+                        let args = RoomUdpArgs::parse(&slot_text, &seen[slot], &list(&seen))?;
+                        let arena = sb_sim::LastStandArenaId::Flat;
+                        launch_udp(&args, GameSetup::LastStand { arena })
+                    };
+                    let loops = (0..count).map(launch).collect::<Result<Vec<_>, _>>().ok()?;
+                    Some((links, loops))
+                })
+                .expect("free ports");
+            let mut hosts: Vec<Host> = loops
+                .into_iter()
+                .map(|online| {
+                    let mut host = Host::default();
+                    host.start_online(online).unwrap();
+                    host
+                })
+                .collect();
+            for _ in 0..5_000 {
+                for host in &mut hosts {
+                    host.update(1.0 / 60.0, sb_sim::StepInput::default).unwrap();
+                }
+                links.iter().for_each(OldLink::forward);
+                if hosts.iter().all(|host| !host.online_active()) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            for (slot, host) in hosts.iter_mut().enumerate() {
+                let text = host.failure().expect("refused").to_owned();
+                let expected = match (count, slot == old) {
+                    (2, _) => {
+                        "Duel refusé : ton adversaire n'a pas la même version du jeu que toi."
+                    }
+                    (_, false) => "Partie en ligne refusée : J3 n'a pas la même version du jeu.",
+                    (_, true) => "pas la même version du jeu.",
+                };
+                assert!(text.contains(expected), "{count}, slot {slot}: {text}");
+                assert!(!text.contains("règles"), "{text}");
+                assert!(!text.contains(&sb_sim::SIM_VERSION.to_string()), "{text}");
+                assert!(host.online_refused());
+                assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
+                assert_eq!(host.online_confirmed_steps(), 0);
+                assert_eq!(host.rematch_state(), crate::host::RematchState::Off);
+                assert!(!host.accept_rematch());
+            }
         }
     }
 

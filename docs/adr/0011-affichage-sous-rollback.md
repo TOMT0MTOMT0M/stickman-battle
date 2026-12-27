@@ -50,7 +50,7 @@ Cet ADR précise l'ADR 0006 sur ces deux points sans le remplacer.
 
 ## Revanche en ligne (25 décembre 2026)
 
-Spec 008, critère 31 bis. Code : `rematch.rs` (vote et graine, fonctions pures), `host/rematch.rs` (fermeture et relance). Rien ne change dans `sb_net` ni `sb_sim`.
+Spec 008, critère 31 bis. Code : `rematch.rs` (vote et graine, fonctions pures), `host/rematch.rs` (fermeture et relance). Rien ne change dans `sb_sim`. Dans `sb_net`, un seul nombre : `PROTOCOL` passe de 1 à 2.
 
 - **Le vote passe par les entrées.** Après la fin, la simulation est figée mais la session avance toujours. Une fois la fin confirmée, le pont n'envoie plus les touches du joueur : il envoie l'entrée vide, puis l'entrée convenue de son choix, à chaque pas. Chacun compte les votes dans les pas **confirmés**, donc tous comptent la même chose au même pas.
 - **Une seule borne, 11 pas** (`MAX_PREDICTION + INPUT_DELAY + 1`) : une machine qui a confirmé le pas `c` date son entrée du pas `c + 10` au plus. Les votes ne sont donc lus qu'à partir de `fin + 11` (aucune touche de jeu ne peut plus y arriver), et doivent tenir 6 pas de suite. L'enregistrement s'arrête au pas `fin + 10`.
@@ -61,6 +61,7 @@ Spec 008, critère 31 bis. Code : `rematch.rs` (vote et graine, fonctions pures)
 - **F5** : pendant le vote et tant que la revanche n'a aucun pas confirmé, F5 écrit le match qui vient de finir (l'hôte en garde l'enregistrement), avec son relevé. L'enregistrement s'arrête à `fin + 10`, au même pas partout, avant le premier vote lu.
 - **Même partie** : ce qui relance retient tout du premier lancement (jeu, options comme l'arène, places) ; seule la graine change.
 - **Steam** : ce qui relance garde le client ouvert d'un match à l'autre (ADR 0012) ; l'ancien socket est fermé avant d'ouvrir le nouveau.
+- **Version d'avant la revanche** : la 0.1.3 a les mêmes règles (12) mais ne vote jamais. `PROTOCOL`, dans la carte de partie, la refuse dès la poignée de main, des deux côtés, avec un texte sur la version du jeu et sans numéro de règles. `SIM_VERSION` ne bouge pas : les replays et les records de la 0.1.3 restent lisibles.
 - Écarté : un message de vote à part (demande un canal fiable dans `sb_net`) ; garder l'ancienne session ouverte à côté de la nouvelle (deux sockets actifs).
 
 ## Alternatives écartées
