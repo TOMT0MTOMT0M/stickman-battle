@@ -183,7 +183,7 @@ Les messages `Leave`, `Report` et `Excluded` passent par les mêmes transports (
 
 ### 4. Le bot de Last Stand (P)
 
-Sans mémoire, sans hasard, sans triche : il lit seulement ce qu'un joueur voit (positions, vitesses, regards, actions et leur ancienneté, plateforme et bande annoncée, présence d'un étage), plus son propre double saut et depuis quand il a quitté la plateforme. Il ne lit ni le tirage, ni les entrées des autres, ni un rétrécissement pas encore annoncé. Première règle vraie, première appliquée :
+Sans mémoire, sans hasard, sans triche : il lit seulement ce qu'un joueur voit (positions, vitesses, regards, actions et leur ancienneté, plateforme et bande annoncée, étages), plus son propre double saut et depuis quand il a quitté la plateforme. Il ne lit ni le tirage, ni les entrées des autres, ni un rétrécissement pas encore annoncé. Première règle vraie, première appliquée :
 
 1. Éliminé, sans contrôle ou en parade ratée : rien.
 2. Accroché au rebord : sauter vers la plateforme après 12 pas (H).
@@ -191,8 +191,8 @@ Sans mémoire, sans hasard, sans triche : il lit seulement ce qu'un joueur voit 
 4. Trop près du bord, bande annoncée comprise : revenir vers le centre.
 5. Un adversaire à portée devant lui, et aucune attaque de sa part depuis 30 pas (H) : un coup normal, jamais chargé. Les 30 pas se comptent depuis la fin de sa dernière action, quelle qu'elle soit, parade de l'humain remplacé comprise ; au début d'une manche, depuis le pas 0. Il ne donne donc aucun coup avant le pas 31 de la manche (P, à confirmer par Hugo).
 6. Sinon : avancer vers l'adversaire en jeu le plus proche sans quitter la zone sûre. À égalité, le plus petit emplacement.
-   - Tant qu'un étage existe (spec 016), un adversaire à sa hauteur (les corps se recouvrent en hauteur) passe avant un plus proche d'un autre niveau (P).
-   - Debout sur un étage, cible plus basse d'au moins un corps : il court vers l'extérieur, du côté du milieu de la plateforme où il est, et se laisse tomber (P).
+   - Dans une arène à étages (spec 016), un adversaire du même niveau passe avant un plus proche d'un autre niveau (P). Le niveau d'un joueur est l'étage sous ses pieds : le sol le plus haut parmi ceux à l'aplomb de son corps, dessus à ses pieds ou plus bas ; sinon la plateforme. Un saut sur place ne le change pas.
+   - Debout sur un étage, cible d'un niveau plus bas : il court vers l'extérieur, du côté du milieu de la plateforme où il est (au milieu exact, à droite), et se laisse tomber (P).
 
 Ce qu'il ne sait toujours pas faire : monter sur un étage (seul sous un joueur perché, il attend dessous, accepté (P)) ; jouer dans une arène à marches, qui ne doit pas lui être proposée.
 
@@ -392,7 +392,7 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 19. Projeté hors de la plateforme avec son double saut, il y revient jusqu'à la distance choisie au choix 4 : 300 px du bord, pieds à hauteur du dessus, à la vitesse que laisse un coup normal non chargé quand le contrôle revient, et de toute distance plus courte, des deux côtés. Un vrai coup normal non chargé, reçu au bord hors mort subite et sans rétrécissement pendant le vol, ne l'élimine pas. Témoin : un départ plus lointain où un autre moment de saut ramène, et où il tombe.
 20. Il touche un adversaire immobile en moins de 10 s (H), laisse au moins 30 pas entre deux coups (H), ne charge pas et ne pare pas.
 
-    20 bis. (Arène à étages, P.) Sur Le Toit suspendu, à chaque palier où le toit existe : du toit, le bot descend vers un adversaire resté dessous, des deux côtés, sans changer de sens ni remonter, sans tomber à côté de la plateforme, même si un palier tombe pendant la descente, et le touche en moins de 10 s (H). Deux bots l'un au-dessus de l'autre se battent en moins de 10 s (H). Un joueur à sa hauteur passe avant un joueur perché plus proche. Sans étage, il joue exactement comme avant.
+    20 bis. (Arène à étages, P.) Sur Le Toit suspendu, à chaque palier où le toit existe : du toit, le bot descend vers un adversaire resté dessous, des deux côtés, sans remonter, avec un demi-tour au plus (repris lancé vers le milieu, il le passe en freinant ; sinon aucun), sans tomber à côté de la plateforme, même si un palier tombe pendant la descente, et le touche en moins de 10 s (H). Deux bots l'un au-dessus de l'autre se battent en moins de 10 s (H). Un joueur de son niveau passe avant un joueur perché plus proche. Un adversaire qui saute sur place, au sol ou sur le toit, ne lui fait pas tourner le dos ni trembler, même près d'un bout du toit ou pendant un rétrécissement. Un retour en arrière pendant la descente, sur un palier ou sur un coup reçu redonne la même partie. Sans étage, il joue exactement comme avant.
 
 21. Un rollback de 8 images à 8 joueurs dont 6 bots reste sous 2 ms en release (médiane, comme `rollback_cost.rs`).
 
@@ -734,6 +734,9 @@ Détails à régler en jouant. Chaque choix est marqué (P) dans le texte.
 | 5 | Niveau du bot | Il revient sur la plateforme et donne des coups normaux ; il ne charge pas et ne pare pas | Un bot qui pare et charge : partie plus intéressante, mais des points donnés à un absent |
 | 6 | Marque et texte du remplacement | Marque « BOT » près du nom ; texte « J3 est parti, un bot le remplace » | Un autre texte, ou une autre marque |
 | 11 | Ce que lit l'éliminé qui perd le spectacle (machine muette 1,7 s, joueur en jeu injoignable, ou trop de retard) | Le même message que le joueur exclu (tâche 17) | Un texte à part, qui dit que la partie continue sans lui |
+| 16 | Arène à étages : qui le bot vise | D'abord un adversaire du même étage, même si un autre est plus proche au-dessus ou au-dessous | Le plus proche, atteignable ou non : il s'arrête sous un joueur perché et ignore celui du sol |
+| 17 | Arène à étages : comment il descend | Il court vers l'extérieur, du côté du milieu où il est, et se laisse tomber | Par le bout le plus proche de sa cible : plus direct, mais il peut hésiter quand elle bouge |
+| 18 | Seul sous un joueur perché | Il attend dessous : il ne sait pas monter | Lui apprendre à sauter sur l'étage : un lot de plus, et un bot plus fort |
 
 ## Tranché par le producteur à la place de Tom (25/12/2026)
 

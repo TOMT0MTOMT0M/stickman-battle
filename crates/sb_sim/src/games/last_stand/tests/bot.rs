@@ -1125,8 +1125,25 @@ fn before_a_still_opponent_the_bot_does_not_tremble() {
     std::println!("{most} runs at most, one way then the other");
 }
 
+/// Every arena with each of these numbers of players.
+fn in_each_arena<const C: usize>(counts: [usize; C]) -> Vec<(LastStandArenaId, usize)> {
+    let arenas = LastStandArenaId::ALL.into_iter();
+    arenas.flat_map(|id| counts.map(|n| (id, n))).collect()
+}
+
+/// Every 100 steps, slot 0 or 1 in turn is put on the roof, where there is one.
+fn perch(game: &mut LastStand) {
+    if game.step() % 100 == 20 && game.upper_floor_view(0).is_some() {
+        let slot = (game.step() / 100 % 2) as usize;
+        if game.is_active(slot) {
+            game.place(slot, on_the_roof(MIDDLE_X - px(30)));
+        }
+    }
+}
+
 // Ce que le bot lit des adversaires : leur position, et s'ils sont en jeu. Le reste peut changer
-// sans changer son entrée : vitesse, perte de contrôle, dernier coup, double saut, charge.
+// sans changer son entrée : vitesse, perte de contrôle, dernier coup, double saut, charge. Dans
+// chaque arène.
 #[test]
 fn the_bot_only_reads_what_a_player_sees_of_its_opponents() {
     let changes: [Change<Contender>; 12] = [
@@ -1143,11 +1160,12 @@ fn the_bot_only_reads_what_a_player_sees_of_its_opponents() {
         ("struck", |c| (c.struck, c.held_steps) = (0b11, 30)),
         ("ledge_used", |c| c.ledge_used ^= true),
     ];
-    for players in [2, 3, 5, 8] {
-        let mut game = LastStand::new(players, 6);
+    for (arena, players) in in_each_arena([2, 3, 5, 8]) {
+        let mut game = LastStand::in_arena(players, 6, arena);
         let mut rng = Rng::from_seed(77);
         let mut last = vec![idle(); players];
         for n in 0..300 {
+            perch(&mut game);
             drawn_run(&mut game, &mut rng, &mut last, 1);
             let input = game.bot_input(0);
             for (name, change) in changes {
@@ -1366,8 +1384,8 @@ fn an_opponent_at_its_level_goes_before_a_nearer_one_above_or_below() {
     }
 }
 
-// Personne à son niveau : le plus proche, comme avant. Et un corps plus bas, pas un pixel de moins,
-// pour descendre.
+// Personne à son niveau : le plus proche, comme avant. Le niveau d'un joueur est l'étage sous ses
+// pieds, à l'aplomb de son corps, à quelque hauteur qu'il soit au-dessus.
 #[test]
 fn without_anyone_at_its_level_the_bot_aims_at_the_nearest() {
     let input = |places: &[Vec2]| under_the_roof(100, places).bot_input(0);
@@ -1382,29 +1400,190 @@ fn without_anyone_at_its_level_the_bot_aims_at_the_nearest() {
     };
     assert_eq!(both(-110, 150), go(L));
     assert_eq!(both(-150, 110), go(R));
-    // On the roof, left of its middle: an opponent on the right, in the air, a body lower or not.
-    let lower = |by: i32| {
+    // On the roof, left of its middle: a lone opponent on the right, `over` units over its end.
+    let end = 210 * PX + HALF_BODY;
+    let input = |over: i32, up: i32| {
         input(&[
             on_the_roof(x(-10)),
             Vec2 {
-                x: x(250),
-                y: ROOF_TOP + by,
+                x: MIDDLE_X + end - over,
+                y: ROOF_TOP - up,
             },
         ])
     };
-    assert_eq!(lower(BODY_HEIGHT - 1), go(R), "at its level: towards it");
-    assert_eq!(lower(BODY_HEIGHT), go(L), "below: outwards");
-    // An opponent above the roof: nothing to come down for.
-    assert_eq!(
-        input(&[
-            on_the_roof(x(-10)),
-            Vec2 {
-                x: x(0),
-                y: px(100)
-            }
-        ]),
-        idle()
+    for up in [0, 1, px(50), px(200)] {
+        assert_eq!(input(1, up), go(R), "{up}: its floor is the roof");
+        assert_eq!(input(0, up), go(L), "{up}: beside the roof, outwards");
+    }
+    assert_eq!(input(1, -1), go(L), "under the top of the roof");
+    assert_eq!(input(end, px(200)), idle(), "right above the bot");
+}
+
+/// Slot `slot` jumps on the spot again and again, as high as the first jump goes.
+fn hop(game: &LastStand, slot: usize) -> StepInput {
+    let on_ground = body(game, slot).on_ground;
+    with_jump(N, if on_ground { PRESS } else { HOLD })
+}
+
+/// The bot in slot 0 against slot 1, which jumps on the spot, and slot 2, held at its place, until
+/// one of them is hit or `steps` have gone by: the runs of the bot, one after the other.
+fn runs_before_a_hopper(game: &mut LastStand, steps: u32) -> Vec<Horizontal> {
+    let mut runs = Vec::new();
+    let still = body(game, 2).pos;
+    for _ in 0..steps {
+        game.place(2, still);
+        let inputs = [game.bot_input(0), hop(game, 1), idle()];
+        let h = inputs[0].direction.horizontal;
+        if h != N && runs.last() != Some(&h) {
+            runs.push(h);
+        }
+        game.advance(&inputs);
+        if (1..3).any(|slot| view(game, slot).hit_at != 0) {
+            break;
+        }
+    }
+    runs
+}
+
+// Un saut sur place ne change pas le niveau d'un joueur, au sol comme sur le toit : le bot ne lui
+// tourne pas le dos pour un autre plus loin ou plus bas. Il va vers lui et le touche.
+#[test]
+fn a_jump_on_the_spot_does_not_turn_the_bot_away() {
+    for sign in [-1, 1] {
+        let towards = if sign < 0 { L } else { R };
+        let x = |dx: i32| MIDDLE_X + sign * px(dx);
+        for (name, places) in [
+            // Under the roof, the head of the opponent meets it: a low jump.
+            (
+                "under",
+                [
+                    on_the_floor(x(0)),
+                    on_the_floor(x(150)),
+                    on_the_floor(x(-600)),
+                ],
+            ),
+            (
+                "beside",
+                [
+                    on_the_floor(x(100)),
+                    on_the_floor(x(250)),
+                    on_the_floor(x(-500)),
+                ],
+            ),
+            (
+                "on",
+                [
+                    on_the_roof(x(-100)),
+                    on_the_roof(x(60)),
+                    on_the_floor(x(-100)),
+                ],
+            ),
+        ] {
+            let mut game = under_the_roof(100, &places);
+            let runs = runs_before_a_hopper(&mut game, 200);
+            assert_eq!(runs, [towards], "{name}, {sign}");
+            assert_ne!(view(&game, 1).hit_at, 0, "{name}, {sign}: no touch");
+        }
+    }
+}
+
+// Pas de tremblement près d'un bout du toit, à chaque palier et pendant chaque annonce jusqu'au
+// rétrécissement : l'adversaire saute sur place, posé de part et d'autre du bout, au sol ou sur le
+// toit ; le bot part du sol ou du toit. Un autre, au niveau du sol, est tenu trop loin pour être
+// jamais le plus proche : seul un changement de niveau pourrait tourner le bot vers lui.
+#[test]
+fn near_an_end_of_the_roof_a_hopper_does_not_make_the_bot_tremble() {
+    let mut count = [0; 6];
+    let steps = ROOF_STAGES.into_iter().chain(
+        CHANGE_STEPS
+            .into_iter()
+            .flat_map(|at| [at - 60, at - 40, at - 20, at - 5]),
     );
+    for step in steps {
+        let roof = under_the_roof(step, &[on_the_floor(MIDDLE_X); 2])
+            .upper_floor_view(0)
+            .unwrap();
+        for side in SIDES {
+            let (end, sign) = match side {
+                LedgeSide::Left => (roof.left, -1),
+                _ => (roof.right, 1),
+            };
+            for over in (-40..=40).step_by(4) {
+                let hopper = Vec2 {
+                    x: end - sign * px(over),
+                    y: 0,
+                };
+                for hopper_y in [ROOF_TOP, PLATFORM_TOP] {
+                    if hopper_y == ROOF_TOP && px(over) <= -HALF_BODY {
+                        continue;
+                    }
+                    for from in [-200, -110, -40, 0, 40, 110, 200] {
+                        for bot_y in [ROOF_TOP, PLATFORM_TOP] {
+                            let x = hopper.x + px(from);
+                            let on = x > roof.left - HALF_BODY && x < roof.right + HALF_BODY;
+                            if bot_y == ROOF_TOP && !on {
+                                continue;
+                            }
+                            let places = [
+                                Vec2 { x, y: bot_y },
+                                Vec2 {
+                                    y: hopper_y,
+                                    ..hopper
+                                },
+                                on_the_floor(MIDDLE_X - sign * px(3000)),
+                            ];
+                            let mut game = under_the_roof(step, &places);
+                            let runs = runs_before_a_hopper(&mut game, 300);
+                            count[runs.len().min(5)] += 1;
+                            assert!(
+                                runs.len() <= 3,
+                                "step {step}, {side:?}, {places:?}: {runs:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std::println!("games by number of runs: {count:?}");
+}
+
+// Le milieu exact de la plateforme choisit la droite, une unité avant, la gauche. Repris lancé vers
+// le milieu, le bot le passe en freinant : un demi-tour au plus, puis il descend de l'autre côté.
+#[test]
+fn from_the_middle_of_the_roof_the_bot_turns_once_at_most() {
+    let input =
+        |x: i32| under_the_roof(100, &[on_the_roof(x), on_the_floor(MIDDLE_X)]).bot_input(0);
+    assert_eq!(input(MIDDLE_X - 1), go(L));
+    assert_eq!(input(MIDDLE_X), go(R));
+    let mut turned = 0;
+    for step in ROOF_STAGES {
+        for (sign, out) in [(1, R), (-1, L)] {
+            for before in 0..=30 {
+                let places = [
+                    on_the_roof(MIDDLE_X - sign * px(before)),
+                    on_the_floor(MIDDLE_X),
+                ];
+                let mut game = under_the_roof(step, &places);
+                game.players[0].body.vel.x = sign * px(540);
+                let mut runs = Vec::new();
+                while body(&game, 0).on_ground {
+                    let h = game.bot_input(0).direction.horizontal;
+                    if runs.last() != Some(&h) {
+                        runs.push(h);
+                    }
+                    assert!(game.step() - step < 100, "{step}, {sign}, {before}");
+                    play_bot(&mut game);
+                }
+                assert!(runs.len() <= 2 && !runs.contains(&N), "{before}: {runs:?}");
+                turned += u32::from(runs.len() == 2);
+                if before == 5 {
+                    assert_eq!(runs.last(), Some(&out), "carried past the middle");
+                }
+            }
+        }
+    }
+    assert!(turned > 0);
 }
 
 // Accepté (P) : seul sous un joueur perché, le bot l'attend dessous ; il ne sait pas monter.
@@ -1436,17 +1615,24 @@ fn without_an_upper_floor_the_nearest_counts_whatever_its_height() {
         flat.place(slot, place);
     }
     assert_eq!(flat.bot_input(0), go(L));
-    assert_eq!(under_the_roof(2999, &places).bot_input(0), go(R));
+    assert_eq!(under_the_roof(100, &places).bot_input(0), go(R));
     assert_eq!(under_the_roof(3000, &places).bot_input(0), go(L));
 }
 
 // Déterminisme sur Le Toit suspendu : des bots partout, l'un remis sur le toit de temps en temps,
-// un emplacement sur deux tiré les graines impaires. Deux exécutions donnent la même somme à chaque
-// pas, et une copie prise au pas 300 finit dans le même état avec les mêmes entrées.
+// un emplacement sur deux tiré. Deux exécutions donnent la même somme à chaque pas, et une copie prise
+// pendant une descente du bot finit dans le même état avec les mêmes entrées.
 #[test]
 fn games_with_bots_under_the_roof_are_deterministic() {
-    fn run(game: &mut LastStand, rng: &mut Rng, last: &mut [StepInput], steps: u32) -> Vec<u64> {
-        let mut sums = Vec::new();
+    /// The bot of slot 0 runs on the roof, to come down.
+    fn runs_off(game: &LastStand) -> bool {
+        let p = body(game, 0);
+        let on_roof = p.on_ground && p.pos.y == ROOF_TOP;
+        on_roof && game.is_active(0) && game.bot_input(0).direction.horizontal != N
+    }
+    type Run = (Vec<u64>, u32);
+    fn run(game: &mut LastStand, rng: &mut Rng, last: &mut [StepInput], steps: u32) -> Run {
+        let (mut sums, mut downs) = (Vec::new(), 0);
         for _ in 0..steps {
             if game.step() % 150 == 100 && game.is_active(0) && game.upper_floor_view(0).is_some() {
                 game.place(0, on_the_roof(MIDDLE_X));
@@ -1458,10 +1644,12 @@ fn games_with_bots_under_the_roof_are_deterministic() {
                     draw_input(rng, *input)
                 };
             }
+            let ran = runs_off(game);
             game.advance(last);
+            downs += u32::from(ran && !body(game, 0).on_ground);
             sums.push(game.checksum());
         }
-        sums
+        (sums, downs)
     }
     for players in [2, 3, 5, 8] {
         let start = || {
@@ -1471,16 +1659,29 @@ fn games_with_bots_under_the_roof_are_deterministic() {
                 vec![idle(); players],
             )
         };
+        // The copy is made once the bot has begun to come down.
         let (mut game, mut rng, mut last) = start();
-        let first = run(&mut game, &mut rng, &mut last, SAVE_AT);
+        let mut save_at = 0;
+        while !runs_off(&game) {
+            run(&mut game, &mut rng, &mut last, 1);
+            save_at += 1;
+            assert!(save_at < 2000, "{players} players: no way down");
+        }
+        let (mut game, mut rng, mut last) = start();
+        let first = run(&mut game, &mut rng, &mut last, save_at);
         let (mut copy, mut copy_rng, mut copy_last) = (game.clone(), rng.clone(), last.clone());
         let second = run(&mut game, &mut rng, &mut last, 3000);
         assert_eq!(run(&mut copy, &mut copy_rng, &mut copy_last, 3000), second);
         assert_eq!(copy, game);
         let (mut again, mut rng, mut last) = start();
-        assert_eq!(run(&mut again, &mut rng, &mut last, SAVE_AT), first);
+        assert_eq!(run(&mut again, &mut rng, &mut last, save_at), first);
         assert_eq!(run(&mut again, &mut rng, &mut last, 3000), second);
         assert_eq!(again, game);
+        std::println!(
+            "{players} players: copy at {save_at}, then {} ways down",
+            second.1
+        );
+        assert!(second.1 > 0, "{players} players: no way down ended");
     }
 }
 
@@ -1491,12 +1692,13 @@ fn games_with_bots_under_the_roof_are_deterministic() {
 // et un autre tirage dans le même état donne la même entrée. Le bot agit bien dans ces états.
 #[test]
 fn the_bot_is_pure_and_does_not_read_the_draw() {
-    for players in [2, 3, 5, 8] {
-        let mut game = LastStand::new(players, 5);
+    for (arena, players) in in_each_arena([2, 3, 5, 8]) {
+        let mut game = LastStand::in_arena(players, 5, arena);
         let mut rng = Rng::from_seed(91 + u64::try_from(players).unwrap());
         let mut last = vec![idle(); players];
         let mut acts = 0;
         for _ in 0..DRAWN_STEPS {
+            perch(&mut game);
             drawn_run(&mut game, &mut rng, &mut last, 1);
             let (before, sum) = (game.clone(), game.checksum());
             let mut other_draw = game.clone();
@@ -1511,8 +1713,11 @@ fn the_bot_is_pure_and_does_not_read_the_draw() {
             assert_eq!(game, before);
             assert_eq!(game.checksum(), sum);
         }
-        std::println!("{players} players: over {}, acts {acts}", game.over_at);
-        assert!(acts > 0, "{players} players");
+        std::println!(
+            "{arena:?}, {players} players: over {}, acts {acts}",
+            game.over_at
+        );
+        assert!(acts > 0, "{arena:?}, {players} players");
     }
 }
 
@@ -1588,96 +1793,159 @@ fn drawn_human(rng: &mut Rng, last: StepInput, x: i32) -> StepInput {
     input
 }
 
-// Retour en arrière (ADR 0021) : l'humain de l'emplacement 0 joue jusqu'au pas `left`, le bot
-// ensuite. La partie avance de 1 à 8 pas sur de fausses entrées des autres, le bot y répondant,
-// puis revient et rejoue les vraies, le bot recalculé depuis l'état. Elle donne à chaque pas la
-// somme et l'entrée du bot de la partie jouée d'une traite. Des retours tombent avant la reprise,
-// pendant un coup du bot et pendant son attente de 30 pas.
+/// What the returns of `rollbacks` go through.
+#[derive(Default, Debug)]
+struct Returns {
+    across: u32,
+    in_a_strike: u32,
+    in_the_wait: u32,
+    /// The steps played ahead had gone wrong, and among these returns, the ones back to a step
+    /// where the bot is coming down from the roof, over a shrink, and over a hit on the bot.
+    wrong: u32,
+    wrong_on_the_way_down: u32,
+    wrong_over_a_shrink: u32,
+    wrong_over_a_hit: u32,
+}
+
+/// Retour en arrière (ADR 0021) : l'humain de l'emplacement 0 joue jusqu'au pas `left`, le bot
+/// ensuite, jusqu'au pas `until`. La partie avance de 1 à 8 pas sur de fausses entrées des autres,
+/// le bot y répondant, puis revient et rejoue les vraies, le bot recalculé depuis l'état. Elle
+/// donne à chaque pas la somme et l'entrée du bot de la partie jouée d'une traite.
+fn rollbacks(start: &LastStand, left: u32, until: u32, rng: &mut Rng, returns: &mut Returns) {
+    let (players, first) = (start.player_count(), start.step());
+    // In one go: the inputs of each step, and the sum at its end; whether the bot is coming down
+    // before it, and is hit at it.
+    let mut whole = start.clone();
+    let mut inputs: Vec<Vec<StepInput>> = Vec::new();
+    let mut sums = Vec::new();
+    let (mut down, mut hit) = (Vec::new(), Vec::new());
+    let mut last = vec![idle(); players];
+    while whole.step() < until && whole.is_active(0) {
+        for (slot, input) in last.iter_mut().enumerate() {
+            *input = if slot == 0 && whole.step() >= left {
+                whole.bot_input(0)
+            } else {
+                drawn_human(rng, *input, body(&whole, slot).pos.x)
+            };
+        }
+        // From its first run on the roof, nobody else up there, until it lands.
+        let p = body(&whole, 0);
+        let alone = (1..players).all(|slot| body(&whole, slot).pos.y > ROOF_TOP);
+        let runs = whole.step() >= left && last[0].direction.horizontal != N;
+        down.push(match p.on_ground {
+            true => p.pos.y == ROOF_TOP && alone && runs,
+            false => down.last() == Some(&true),
+        });
+        whole.advance(&last);
+        inputs.push(last.clone());
+        sums.push(whole.checksum());
+        hit.push(whole.step() > left && view(&whole, 0).hit_at == whole.step());
+    }
+
+    let mut game = start.clone();
+    while game.step() < whole.step() {
+        let from = game.step();
+        let to = (from + 1 + rng.below(8)).min(whole.step());
+        let saved = game.clone();
+        let (i, end) = ((from - first) as usize, (to - first) as usize);
+        // Ahead: the last inputs received go on (what GGRS predicts), or others are drawn.
+        let mut guess = i
+            .checked_sub(1)
+            .map_or_else(|| vec![idle(); players], |i| inputs[i].clone());
+        let drawn = rng.below(2) == 0;
+        while game.step() < to {
+            for (slot, input) in guess.iter_mut().enumerate() {
+                if slot == 0 && game.step() >= left {
+                    *input = game.bot_input(0);
+                } else if drawn {
+                    *input = draw_input(rng, *input);
+                }
+            }
+            game.advance(&guess);
+        }
+        if game.checksum() != sums[end - 1] {
+            returns.wrong += 1;
+            returns.wrong_on_the_way_down += u32::from(down[i]);
+            let shrinks = CHANGE_STEPS.iter().any(|&at| from < at && at <= to);
+            returns.wrong_over_a_shrink += u32::from(from >= left && shrinks);
+            returns.wrong_over_a_hit += u32::from(hit[i..end].contains(&true));
+        }
+        // Back, then the right inputs.
+        game = saved;
+        returns.across += u32::from(from < left && to > left);
+        if from > left {
+            let v = view(&game, 0);
+            let struck_since = inputs[(left - first) as usize..i]
+                .iter()
+                .any(|i| i[0].action.pressed);
+            let neutral = v.action == ContenderAction::Neutral;
+            returns.in_a_strike += u32::from(struck_since && !neutral);
+            let waits = neutral && from.saturating_sub(v.action_since) < CADENCE;
+            returns.in_the_wait += u32::from(struck_since && waits);
+        }
+        while game.step() < to {
+            let n = (game.step() - first) as usize;
+            let mut right = inputs[n].clone();
+            if game.step() >= left {
+                right[0] = game.bot_input(0);
+            }
+            assert_eq!(right, inputs[n], "{players} players, step {}", game.step());
+            game.advance(&right);
+            assert_eq!(game.checksum(), sums[n], "{players} players");
+        }
+    }
+    assert_eq!(game, whole);
+}
+
+// Sur l'arène plate : des retours tombent avant la reprise, pendant un coup du bot et pendant son
+// attente de 30 pas.
 #[test]
 fn a_rollback_across_the_takeover_gives_the_same_game() {
-    let (mut across, mut in_a_strike, mut in_the_wait, mut wrong) = (0, 0, 0, 0);
+    let mut returns = Returns::default();
     for players in [2, 3, 5, 8] {
         for seed in 0..12 {
             let mut rng = Rng::from_seed(500 + seed);
             let left = 40 + rng.below(120);
-            // In one go: the inputs of each step, and the sum at its end.
-            let mut whole = LastStand::new(players, seed);
-            let mut inputs: Vec<Vec<StepInput>> = Vec::new();
-            let mut sums = Vec::new();
-            let mut last = vec![idle(); players];
-            while whole.step() < 700 && whole.is_active(0) {
-                for (slot, input) in last.iter_mut().enumerate() {
-                    *input = if slot == 0 && whole.step() >= left {
-                        whole.bot_input(0)
-                    } else {
-                        drawn_human(&mut rng, *input, body(&whole, slot).pos.x)
-                    };
-                }
-                whole.advance(&last);
-                inputs.push(last.clone());
-                sums.push(whole.checksum());
-            }
-
-            let mut game = LastStand::new(players, seed);
-            while game.step() < whole.step() {
-                let from = game.step();
-                let to = (from + 1 + rng.below(8)).min(whole.step());
-                let saved = game.clone();
-                // Ahead: the last inputs received go on (what GGRS predicts), or others are drawn.
-                let mut guess = from
-                    .checked_sub(1)
-                    .map_or_else(|| vec![idle(); players], |i| inputs[i as usize].clone());
-                let drawn = rng.below(2) == 0;
-                while game.step() < to {
-                    for (slot, input) in guess.iter_mut().enumerate() {
-                        if slot == 0 && game.step() >= left {
-                            *input = game.bot_input(0);
-                        } else if drawn {
-                            *input = draw_input(&mut rng, *input);
-                        }
-                    }
-                    game.advance(&guess);
-                }
-                wrong += u32::from(game.checksum() != sums[to as usize - 1]);
-                // Back, then the right inputs.
-                game = saved;
-                across += u32::from(from < left && to > left);
-                if from > left {
-                    let v = view(&game, 0);
-                    let struck_since = inputs[left as usize..from as usize]
-                        .iter()
-                        .any(|i| i[0].action.pressed);
-                    let neutral = v.action == ContenderAction::Neutral;
-                    in_a_strike += u32::from(struck_since && !neutral);
-                    let waits = neutral && from.saturating_sub(v.action_since) < CADENCE;
-                    in_the_wait += u32::from(struck_since && waits);
-                }
-                while game.step() < to {
-                    let step = game.step() as usize;
-                    let mut right = inputs[step].clone();
-                    if game.step() >= left {
-                        right[0] = game.bot_input(0);
-                    }
-                    assert_eq!(
-                        right, inputs[step],
-                        "{players} players, seed {seed}, {step}"
-                    );
-                    game.advance(&right);
-                    assert_eq!(
-                        game.checksum(),
-                        sums[step],
-                        "{players} players, seed {seed}"
-                    );
-                }
-            }
-            assert_eq!(game, whole);
+            let start = LastStand::new(players, seed);
+            rollbacks(&start, left, 700, &mut rng, &mut returns);
         }
     }
-    std::println!(
-        "returns: {across} across the takeover, {in_a_strike} in a strike of the bot, \
-         {in_the_wait} in its wait; {wrong} had gone wrong"
-    );
-    assert!(across > 20 && in_a_strike > 50 && in_the_wait > 50 && wrong > 200);
+    std::println!("{returns:?}");
+    assert!(returns.across > 20 && returns.in_a_strike > 50);
+    assert!(returns.in_the_wait > 50 && returns.wrong > 200);
+}
+
+// Sur Le Toit suspendu : l'humain quitte sur le toit, autour de chaque rétrécissement. Des retours
+// après une prédiction fausse tombent pendant la descente du bot, sur un rétrécissement et sur un
+// coup qu'il reçoit.
+#[test]
+fn a_rollback_under_the_roof_gives_the_same_game() {
+    let mut returns = Returns::default();
+    for players in [2, 3, 5, 8] {
+        for change in CHANGE_STEPS {
+            for seed in 0..12 {
+                let mut rng = Rng::from_seed(900 + seed);
+                let step = change - 60 + rng.below(50);
+                let platform = platform_at(step);
+                let part = (platform.max.x - platform.min.x) / i32::try_from(players).unwrap();
+                let places: Vec<Vec2> = (0..)
+                    .take(players)
+                    .map(|i| match i {
+                        0 => on_the_roof(MIDDLE_X),
+                        _ => on_the_floor(platform.min.x + i * part),
+                    })
+                    .collect();
+                let start = under_the_roof(step, &places);
+                let left = step + rng.below(20);
+                rollbacks(&start, left, step + 300, &mut rng, &mut returns);
+            }
+        }
+    }
+    std::println!("{returns:?}");
+    assert!(returns.across > 100);
+    assert!(returns.wrong_on_the_way_down > 50, "{returns:?}");
+    assert!(returns.wrong_over_a_shrink > 50, "{returns:?}");
+    assert!(returns.wrong_over_a_hit > 50, "{returns:?}");
 }
 
 #[test]

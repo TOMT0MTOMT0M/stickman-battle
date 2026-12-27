@@ -9,8 +9,9 @@
 //! 5. un adversaire à portée devant lui, et 30 pas sans attaque : un coup normal, jamais chargé ;
 //! 6. sinon, approcher l'adversaire en jeu le plus proche, sans quitter la zone sûre.
 //!
-//! Dans une arène à étages (spec 016), la règle 6 vise d'abord un adversaire à sa hauteur ; et
-//! debout sur un étage, si sa cible est plus bas, le bot en descend en courant vers l'extérieur.
+//! Dans une arène à étages (spec 016), le niveau d'un joueur est l'étage sous ses pieds, qu'un saut
+//! sur place ne change pas. La règle 6 vise d'abord un adversaire du même niveau ; et debout sur un
+//! étage, si sa cible est d'un niveau plus bas, le bot en descend en courant vers l'extérieur.
 //! Il ne sait pas monter : seul sous un joueur perché, il l'attend. Une arène dont la plateforme
 //! principale n'est pas plate (Les Marches) lui est encore interdite.
 //!
@@ -82,15 +83,21 @@ const TOUCH_REACH: i32 = STRIKE_REACH + BODY_WIDTH / 2;
 /// [`Sight::of`] only, from the state at the end of the last step.
 struct Sight {
     me: Me,
-    /// Feet of the opponents in play, by slot; `None` for the bot, the eliminated ones and past
-    /// the player count. The rules need nothing else of them; they may also read their facing,
-    /// their action and its age, and nothing more.
-    opponents: [Option<Vec2>; MAX_PLAYERS],
+    /// The opponents in play, by slot; `None` for the bot, the eliminated ones and past the
+    /// player count.
+    opponents: [Option<Opponent>; MAX_PLAYERS],
     /// Its `next_left`, `next_right` and `change_at` only tell a change already announced.
     platform: PlatformView,
-    /// A floor stands above the platform now (spec 016). Without one, every opponent counts the
-    /// same, whatever its height.
-    upper_floor: bool,
+}
+
+/// The rules need nothing else of an opponent; they may also read its facing, its action and its
+/// age, and nothing more.
+#[derive(Clone, Copy)]
+struct Opponent {
+    /// Its feet.
+    pos: Vec2,
+    /// See `level_of`.
+    level: i32,
 }
 
 /// The stickman that the bot plays.
@@ -103,6 +110,8 @@ struct Me {
     missed_parry: bool,
     body: Rect,
     pos: Vec2,
+    /// See `level_of`.
+    level: i32,
     vel: Vec2,
     facing: Facing,
     /// Steps since its last action ended, 0 during an action. Also counts a parry of the replaced
@@ -143,7 +152,10 @@ impl Sight {
         let mut opponents = [None; MAX_PLAYERS];
         for (other, (seen, c)) in opponents.iter_mut().zip(&game.players).enumerate() {
             if other != slot && c.eliminated_at == 0 {
-                *seen = Some(c.body.pos);
+                *seen = Some(Opponent {
+                    pos: c.body.pos,
+                    level: level_of(game, &c.body.body_box()),
+                });
             }
         }
         Self {
@@ -154,6 +166,7 @@ impl Sight {
                 missed_parry,
                 body: c.body.body_box(),
                 pos: c.body.pos,
+                level: level_of(game, &c.body.body_box()),
                 vel: c.body.vel,
                 facing: c.body.facing,
                 neutral_for,
@@ -164,9 +177,21 @@ impl Sight {
                 double_jump_ready: c.body.double_jump_ready,
             },
             platform: game.platform_view(),
-            upper_floor: game.upper_floor_view(0).is_some(),
         }
     }
+}
+
+/// The level of a player whose box is `body` (spec 013 choice 4): the top of the highest floor
+/// plumb under it, its feet on it or above; else the one of the platform, also beside it. A jump
+/// on the spot does not change it. Without an upper floor, everyone has the same.
+fn level_of(game: &LastStand, body: &Rect) -> i32 {
+    (0..)
+        .map_while(|index| game.upper_floor_view(index))
+        .filter(|floor| {
+            body.max.y <= floor.top && body.max.x > floor.left && body.min.x < floor.right
+        })
+        .map(|floor| floor.top)
+        .fold(game.platform_view().top, i32::min)
 }
 
 /// The input of the bot in `slot` for the next step (`MiniGame::bot_input`).
@@ -180,7 +205,6 @@ fn decide(sight: &Sight) -> StepInput {
         me,
         opponents,
         platform,
-        upper_floor,
     } = sight;
     // Rule 1.
     if me.out || me.knocked || me.missed_parry {
@@ -210,7 +234,7 @@ fn decide(sight: &Sight) -> StepInput {
     }
     // Rule 5.
     let in_play = || opponents.iter().flatten().copied();
-    if me.neutral_for >= STRIKE_WAIT_STEPS && in_play().any(|them| me.touches(them)) {
+    if me.neutral_for >= STRIKE_WAIT_STEPS && in_play().any(|them| me.touches(them.pos)) {
         return StepInput {
             action: Button {
                 pressed: true,
@@ -219,20 +243,16 @@ fn decide(sight: &Sight) -> StepInput {
             ..StepInput::default()
         };
     }
-    // Rule 6. With an upper floor, those at its level first: a nearer one on another floor may be
-    // out of reach. Then the first of the nearest ones: the smallest slot.
-    let target = in_play().min_by_key(|&them| {
-        let other_level = *upper_floor && !me.is_level_with(them);
-        (other_level, distance_squared(me.pos, them))
-    });
-    let Some(them) = target else {
-        return StepInput::default();
-    };
-    let on_upper_floor = me.on_ground && me.pos.y < platform.top;
-    if on_upper_floor && them.y - me.pos.y >= BODY_HEIGHT {
-        return come_down(me, platform);
+    // Rule 6. Those of its level first: a nearer one on another floor may be out of reach. Then the
+    // first of the nearest ones: the smallest slot.
+    let target =
+        in_play().min_by_key(|them| (them.level != me.level, distance_squared(me.pos, them.pos)));
+    match target {
+        None => StepInput::default(),
+        // Downwards, y grows.
+        Some(them) if me.on_ground && them.level > me.level => come_down(me, platform),
+        Some(them) => approach_opponent(me, them.pos, platform),
     }
-    approach_opponent(me, them, platform)
 }
 
 impl Me {
@@ -249,12 +269,9 @@ impl Me {
     /// A normal strike would touch now the opponent whose feet are at `them`, seen as a standing
     /// body.
     fn touches(&self, them: Vec2) -> bool {
-        self.has_in_front(them.x) && self.is_level_with(them)
-    }
-
-    /// The opponent whose feet are at `them`, seen as a standing body, overlaps the bot in height.
-    fn is_level_with(&self, them: Vec2) -> bool {
-        them.y > self.body.min.y && them.y - BODY_HEIGHT < self.body.max.y
+        self.has_in_front(them.x)
+            && them.y > self.body.min.y
+            && them.y - BODY_HEIGHT < self.body.max.y
     }
 }
 
@@ -311,9 +328,11 @@ fn approach_opponent(me: &Me, them: Vec2, platform: &PlatformView) -> StepInput 
     }
 }
 
-/// Rule 6, from a floor above the platform towards an opponent below: off it by the outside. The
-/// side does not depend on the opponent and running does not change it, so the bot does not
-/// tremble. The fall ends on the platform: past the floor, rules 4 and 6 steer again.
+/// Rule 6, from an upper floor towards an opponent of a lower level: off it by the outside, on the
+/// side of the middle of the platform where the bot is, the exact middle to the right. Running that
+/// way does not change the side; a bot taken over while it runs across the middle turns once, when
+/// it has passed it braking. The fall ends on the platform: past the floor, rules 4 and 6 steer
+/// again.
 fn come_down(me: &Me, platform: &PlatformView) -> StepInput {
     let middle = platform.left + (platform.right - platform.left) / 2;
     steer(if me.pos.x < middle {
