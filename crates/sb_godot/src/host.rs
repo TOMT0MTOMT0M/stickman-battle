@@ -873,6 +873,7 @@ impl Host {
         }
         if let Some(replay) = self.replay.as_mut() {
             let _ = next_input();
+            let running = replay.state() == &PlayState::Running;
             replay.run_frame(dt);
             match replay.state() {
                 PlayState::Finished => {
@@ -889,6 +890,8 @@ impl Host {
                     self.epoch = self.epoch.wrapping_add(1);
                     return Err(StepError::Panicked(text));
                 }
+                // Elle reste affichée, arrêtée ; les sommes passent une seule fois.
+                PlayState::Diverged(_) if running => self.event = replay.end_message(),
                 PlayState::Running | PlayState::Diverged(_) => {}
             }
             return Ok(());
@@ -1312,7 +1315,8 @@ mod tests {
                 && banner.contains("F6"),
             "{banner}"
         );
-        assert_eq!(host.take_event(), "");
+        assert!(host.take_event().starts_with("Somme de l'état"));
+        assert_eq!(host.take_event(), "", "told once");
         assert!(host.end_playback());
         assert!(!host.is_replaying() && host.game().unwrap().step() == 0);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1359,6 +1363,7 @@ mod tests {
         host.start(start(ArenaId::TestArena));
         host.begin_playback(&dir).unwrap();
         let mut reads = 0;
+        let mut events = Vec::new();
         for frame in 1..=300 {
             // Images de durées variées : une lecture par image, pas par pas.
             let dt = if frame % 3 == 0 {
@@ -1372,8 +1377,14 @@ mod tests {
             })
             .unwrap();
             assert_eq!(reads, frame);
+            events.push(host.take_event());
         }
         assert!(host.is_replaying() && host.banner().contains("ARRÊTÉE"));
+        events.retain(|event| !event.is_empty());
+        assert!(
+            events.len() == 1 && events[0].starts_with("Somme de l'état"),
+            "the sums are told once: {events:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

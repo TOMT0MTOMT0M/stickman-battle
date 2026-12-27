@@ -139,7 +139,8 @@ impl PlaybackSession {
         played
     }
 
-    /// Texte affiché en permanence pendant la relecture (vide quand elle est finie).
+    /// Texte affiché en permanence pendant la relecture (vide quand elle est finie). Court : deux
+    /// lignes en haut de l'écran, à côté du score. Les sommes d'un écart sont dans `end_message`.
     pub fn banner(&self) -> String {
         match &self.state {
             PlayState::Running => format!(
@@ -149,21 +150,15 @@ impl PlaybackSession {
                 self.total_steps()
             ),
             PlayState::Diverged(d) => format!(
-                "RELECTURE ARRÊTÉE : écart au point de contrôle {} (pas {}).\n\
-                 Somme de l'état : {:016x} (attendue {:016x}) ; empreinte des pas : {:016x} \
-                 (attendue {:016x}).\nF6 : nouvelle partie.",
-                d.index + 1,
+                "RELECTURE ARRÊTÉE au pas {} : écart au point de contrôle {}. F6 : nouvelle partie.",
                 d.step(),
-                d.actual.state,
-                d.expected.state,
-                d.actual.digest,
-                d.expected.digest
+                d.index + 1
             ),
             PlayState::Panicked(_) | PlayState::Finished => String::new(),
         }
     }
 
-    /// Message d'une relecture qui se termine d'elle-même, vide sinon.
+    /// Message, une fois, d'une relecture qui se termine ou s'arrête d'elle-même, vide sinon.
     pub fn end_message(&self) -> String {
         match &self.state {
             PlayState::Finished => format!(
@@ -172,7 +167,12 @@ impl PlaybackSession {
                 self.file
             ),
             // Après une panique, l'hôte arrête tout et affiche l'erreur de la simulation.
-            PlayState::Running | PlayState::Diverged(_) | PlayState::Panicked(_) => String::new(),
+            PlayState::Diverged(d) => format!(
+                "Somme de l'état : {:016x} (attendue {:016x}).\n\
+                 Empreinte des pas : {:016x} (attendue {:016x}).",
+                d.actual.state, d.expected.state, d.actual.digest, d.expected.digest
+            ),
+            PlayState::Running | PlayState::Panicked(_) => String::new(),
         }
     }
 }
@@ -405,15 +405,23 @@ pub(crate) mod tests {
         assert_eq!(d.step(), checkpoints[1].step);
         assert_eq!(play.step(), checkpoints[1].step, "stopped at that step");
         let banner = play.banner();
-        assert!(
-            banner.contains("point de contrôle 2")
-                && banner.contains(&format!("pas {}", checkpoints[1].step)),
-            "{banner}"
+        // Même forme que dans godot/tests/top_texts_test.gd, qui vérifie sa place à l'écran.
+        assert_eq!(
+            banner,
+            format!(
+                "RELECTURE ARRÊTÉE au pas {} : écart au point de contrôle 2. F6 : nouvelle partie.",
+                checkpoints[1].step
+            )
         );
         // Arrêtée : elle ne bouge plus, et le texte reste.
         assert_eq!(play.run_frame(1.0), 0);
         assert_eq!(play.step(), checkpoints[1].step);
-        assert!(play.end_message().is_empty());
+        let sums = play.end_message();
+        assert!(
+            sums.contains(&format!("{:016x}", d.actual.state))
+                && sums.contains(&format!("(attendue {:016x})", d.expected.state)),
+            "{sums}"
+        );
     }
 
     #[test]

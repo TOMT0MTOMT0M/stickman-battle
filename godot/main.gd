@@ -68,7 +68,8 @@ var _show_box := false
 ## 0 = arène de test, 1 = piste de test (SimDisplay.start). F2 passe de l'une à l'autre.
 var _arena := 0
 ## Lus une seule fois au lancement (ADR 0006, section 4), puis seulement dessinés. Le zoom est
-## celui du jeu affiché (SimDisplay.game_zoom) : 110/96 au Last Stand, relu avec le cadre.
+## celui du jeu affiché (SimDisplay.game_zoom), relu avec le cadre : au Last Stand, il dépend de
+## l'arène (110/96 sur la plate, 1 au Toit suspendu).
 var _frame := Rect2()
 var _solids: Array[Rect2] = []
 ## Décor de l'arène affichée (spec 016) et son fond, redessiné seulement quand elle change.
@@ -167,6 +168,7 @@ var _last_playback := {}
 ## Texte de la relecture, en haut à droite : permanent tant qu'elle dure (fabriqué par le pont).
 ## Gris d'interface, comme F3 et F5 : ni danger, ni objectif.
 var _banner_label := Label.new()
+## « RELECTURE … » ou « RELECTURE ARRÊTÉE … », deux lignes au plus.
 ## Sa place : à droite du score ou du temps (au plus 200 px de part et d'autre du milieu), sur deux
 ## lignes au-dessus du cadre du Sabre (y 110 en 16:9). À gauche il y a la vitesse et la carte de fin.
 const BANNER_TOP := 20.0
@@ -1006,7 +1008,8 @@ func _show_kit(text: String) -> void:
 
 
 func _draw() -> void:
-	if _refused:
+	# Derrière un écran de refus ou d'erreur : le fond uni, rien de l'arène.
+	if _refused or _crashed:
 		return
 	# Une arène à décor a son propre fond, derrière ce nœud : ne pas le recouvrir.
 	if _decor == ArenaDecor.Decor.NONE:
