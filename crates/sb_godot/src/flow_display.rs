@@ -86,6 +86,8 @@ impl FlowDisplay {
         let Some(id) = u8::try_from(course).ok().and_then(CourseId::from_number) else {
             return false;
         };
+        // La session d'avant écrit d'abord : la nouvelle lit alors le fichier à jour.
+        self.close_host();
         let dir = record_dir.to_string();
         let host = if dir.is_empty() {
             FlowHost::new(id)
@@ -98,7 +100,6 @@ impl FlowDisplay {
         if let Some(why) = ghost_problem(&host) {
             godot_print!("sb_godot: {why}");
         }
-        self.close_host();
         self.host = Some(host);
         self.animator = Animator::default();
         self.ghost_pose.reset();

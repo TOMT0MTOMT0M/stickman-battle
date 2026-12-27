@@ -169,6 +169,88 @@ func _record_notice() -> void:
 	DirAccess.remove_absolute(file)
 
 
+## Dossier à la place du fichier temporaire : aucun record ne peut s'écrire. L'arrivée le dit dans
+## la ligne du record, battu ou gardé. Une nouvelle session écrit d'abord ce qui attendait.
+func _unsaved_record() -> void:
+	var file := _records.path_join("parkour-255.rec")
+	DirAccess.remove_absolute(file)
+	var blocked := _records.path_join("parkour-255.%d.tmp" % OS.get_process_id())
+	DirAccess.make_dir_recursive_absolute(blocked)
+	var flow: Node = load("res://flow.tscn").instantiate()
+	root.add_child(flow)
+	await process_frame
+	flow.set_process(false)
+	var sim: FlowDisplay = flow.sim
+	_frames(flow, 180)
+	var best := ""
+	for case in [["a first record", 2 * PAUSE], ["a record beaten", PAUSE], ["a slower run", 2 * PAUSE]]:
+		_check(_scripted_run(flow, case[1]) == "finished", "not saved, %s: the finish" % case[0])
+		var texts: Dictionary = flow._hud.texts()
+		var expected: String = flow.tr(&"FLOW_RECORD_NOT_SAVED")
+		if case[0] == "a slower run":
+			expected = flow.tr(&"FLOW_RECORD_KEPT_NOT_SAVED") % best
+		else:
+			best = texts["final_time"]
+		_check(texts["record"] == expected and texts["notice"] == "", "not saved, %s (%s)" % [case[0], texts])
+		sim.test_set_input(0, 0, 0, 0)
+		sim.request_restart()
+		_frames(flow, 25)
+	_check(not FileAccess.file_exists(file), "nothing is written")
+	DirAccess.remove_absolute(blocked)
+	_check(sim.start(FlowDisplay.test_course(), _records), "a new session")
+	_check(FileAccess.file_exists(file) and not sim.ghost_skeleton().is_empty(),
+			"the session before wrote its record first, the new one races it")
+	_check(_after_countdown(flow) == flow.tr(&"FLOW_RECORD") % best, "written: only the record")
+	flow.silence()
+	for i in 40:
+		await process_frame
+	root.remove_child(flow)
+	flow.free()
+	DirAccess.remove_absolute(file)
+
+
+## Recommencer quand le fantôme est encore près du départ : sa pose repart à neuf dès la première
+## image de l'essai, sans reste de sa course. Plus loin, l'animation le ferait d'elle-même.
+func _ghost_pose_restarts() -> void:
+	var flow: Node = load("res://flow.tscn").instantiate()
+	root.add_child(flow)
+	await process_frame
+	flow.set_process(false)
+	var sim: FlowDisplay = flow.sim
+	_frames(flow, 180)
+	var start := sim.player_feet_px().x
+	_check(_scripted_run(flow, PAUSE, [], start + 50.0) == "finished", "a record that stops near the start")
+	sim.test_set_input(0, 0, 0, 0)
+	sim.request_restart()
+	_frames(flow, 25)
+	sim.test_set_input(1, 0, 0, 0)
+	_frames(flow, 1)
+	sim.test_set_input(0, 0, 0, 0)
+	sim.request_restart()
+	var away := 0.0
+	for i in 60:
+		_frame(flow)
+		if sim.phase_name() == "ready":
+			break
+		away = sim.ghost_skeleton()["head"].x - sim.player_skeleton()["head"].x
+	_check(away > 20.0 and away < 90.0, "the ghost goes on, near the start (%f)" % away)
+	_check(sim.ghost_skeleton() == sim.player_skeleton(), "the pose of the ghost starts again too")
+	flow.silence()
+	for i in 40:
+		await process_frame
+	root.remove_child(flow)
+	flow.free()
+	DirAccess.remove_absolute(_records.path_join("parkour-255.rec"))
+
+
+## La ligne du record à l'arrivée d'une course lente, depuis le compte à rebours.
+func _after_countdown(flow: Node) -> String:
+	flow.sim.test_set_input(0, 0, 0, 0)
+	_frames(flow, 180)
+	_scripted_run(flow, 2 * PAUSE)
+	return flow._hud.texts()["record"]
+
+
 ## Recommencer remappé dans les réglages : la nouvelle touche, le bouton, la gâchette.
 func _remapped(flow: Node) -> void:
 	var settings: Node = root.get_node(^"/root/Reglages")
@@ -261,14 +343,14 @@ func _exported_f9() -> void:
 
 
 ## Court à droite et saute aux positions de JUMPS (double saut au sommet), après `pause` pas à
-## l'arrêt sur le premier sol. Rend la phase où l'essai s'arrête, et dans `gaps` les écarts vus.
-func _scripted_run(flow: Node, pause := 0, gaps := []) -> String:
+## l'arrêt sur le premier sol (à `pause_at` px). Rend la phase où l'essai s'arrête, et dans `gaps` les écarts vus.
+func _scripted_run(flow: Node, pause := 0, gaps := [], pause_at := PAUSE_AT) -> String:
 	var next := 0
 	var held := 0
 	var waited := 0
 	for i in 900:
 		var x: float = flow.sim.player_feet_px().x
-		if waited < pause and x >= PAUSE_AT:
+		if waited < pause and x >= pause_at:
 			waited += 1
 			flow.sim.test_set_input(0, 0, 0, 0)
 			_frame(flow)
@@ -310,6 +392,8 @@ func _run() -> void:
 	_check(FlowColors.BACKGROUND.to_html(false).to_upper() == "1B2233", "the background of the style guide")
 	_check(not flow._ghost.visible and sim.ghost_skeleton().is_empty(), "no record, no ghost")
 	_check(is_equal_approx(flow._ghost.self_modulate.a, 0.35), "the ghost at 35 %")
+	_check([flow._ghost._color, flow._ghost._far_color] == [SimDisplay.slot_color(0), SimDisplay.slot_far_color(0)],
+			"the ghost has the colors of the player")
 	_check(flow._ghost.get_index() < flow._runner.get_index(), "the player over its ghost")
 	sim.test_set_input(1, 0, 0, 0)
 	var start: Vector2 = sim.player_feet_px()
@@ -420,6 +504,8 @@ func _run() -> void:
 	flow.free()
 
 	await _record_notice()
+	await _unsaved_record()
+	await _ghost_pose_restarts()
 
 	# From the menu: the Solo screen, then back to it by "change game", then to the title.
 	var menu: Node = load("res://menus/menu_root.tscn").instantiate()

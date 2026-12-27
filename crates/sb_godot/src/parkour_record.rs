@@ -29,9 +29,6 @@
 //! chaque écriture : un record plus rapide d'une autre fenêtre du jeu, déjà écrit, est gardé. Il
 //! n'y a pas de verrou : si deux fenêtres écrivent au même instant, la dernière l'emporte.
 
-// Some of it waits for the ghost and the split gaps (spec 007, tasks 16 and 18).
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{ErrorKind, Read as _, Write as _};
@@ -134,6 +131,15 @@ enum Disk {
     Newer,
 }
 
+/// What the file on disk lacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unsaved {
+    Nothing,
+    /// The record is in it, but old times known by this session are not.
+    OldTimes,
+    Record,
+}
+
 /// The local record of one course, and the recording of the run going on.
 #[derive(Debug)]
 pub struct ParkourRecords {
@@ -142,10 +148,10 @@ pub struct ParkourRecords {
     record: Option<LocalRecord>,
     old: OldTimes,
     disk: Disk,
-    /// What is in memory is not in the file yet.
-    unsaved: bool,
+    /// What of the memory is not in the file yet.
+    unsaved: Unsaved,
     /// Why the last try to write it failed.
-    not_saved: Option<String>,
+    failed: Option<String>,
     notice: Option<String>,
     /// `None` only if the recorder refuses the header.
     attempt: Option<Recording>,
@@ -161,19 +167,13 @@ impl ParkourRecords {
             record: None,
             old: OldTimes::new(),
             disk: Disk::Replaceable,
-            unsaved: false,
-            not_saved: None,
+            unsaved: Unsaved::Nothing,
+            failed: None,
             notice: None,
             attempt: new_attempt(course),
         };
         records.load();
         records
-    }
-
-    /// To call when the screen makes a new `ParkourSolo` for the same course (it starts without
-    /// `new_attempt`): the recording starts again.
-    pub fn on_new_session(&mut self) {
-        self.attempt = new_attempt(self.course);
     }
 
     pub fn record(&self) -> Option<&LocalRecord> {
@@ -186,9 +186,12 @@ impl ParkourRecords {
         self.notice.as_deref()
     }
 
-    /// Why the record is still not written, as long as it is not.
+    /// Why the record is still not written, as long as it is not. `None` when only old times are
+    /// missing: the record shown is in the file.
     pub fn not_saved(&self) -> Option<&str> {
-        self.not_saved.as_deref()
+        self.failed
+            .as_deref()
+            .filter(|_| self.unsaved == Unsaved::Record)
     }
 
     /// Catalogue key (Godot, three languages) of [`ParkourRecords::notice`].
@@ -256,11 +259,11 @@ impl ParkourRecords {
         let beaten = previous_ms.is_none_or(|record_ms| time_ms < record_ms);
         if beaten {
             self.record = Some(run);
-            self.unsaved = true;
+            self.unsaved = Unsaved::Record;
         }
         // A record not written yet is tried again, whatever this run is worth.
         self.save_if_needed();
-        let not_saved = self.not_saved.clone();
+        let not_saved = self.not_saved().map(str::to_owned);
         match previous_ms {
             Some(record_ms) if !beaten => RunOutcome::NoRecord { time_ms, record_ms },
             _ => RunOutcome::NewRecord {
@@ -273,24 +276,29 @@ impl ParkourRecords {
 
     /// One more try for a record not written yet; nothing if there is none.
     fn retry(&mut self) {
-        if self.unsaved {
+        if self.unsaved != Unsaved::Nothing {
             self.reload();
             self.save_if_needed();
         }
     }
 
-    /// Leaving the course: the last try for a record still waiting, and why it is lost if it fails.
+    /// Leaving the course: the last try for what still waits, and what is lost if it fails, in
+    /// French and without the folder.
     pub fn close(&mut self) -> Option<String> {
         self.retry();
-        self.unsaved = false;
-        self.not_saved.take()
+        let lost = match std::mem::replace(&mut self.unsaved, Unsaved::Nothing) {
+            Unsaved::Nothing => return None,
+            Unsaved::OldTimes => "temps d'anciennes versions perdus, le record est bien enregistré",
+            Unsaved::Record => "record perdu, il n'a pas pu être enregistré",
+        };
+        Some(format!("{lost} : {}", self.failed.take()?))
     }
 
     fn save_if_needed(&mut self) {
-        self.not_saved = if self.unsaved {
-            self.save().err()
-        } else {
+        self.failed = if self.unsaved == Unsaved::Nothing {
             None
+        } else {
+            self.save().err()
         };
     }
 
@@ -305,7 +313,11 @@ impl ParkourRecords {
             return;
         }
         // Old times that the file lost (deleted or damaged since the last read) are written back.
-        self.unsaved = self.record.is_some() && self.old != old_in_file;
+        self.unsaved = if self.record.is_some() && self.old != old_in_file {
+            Unsaved::OldTimes
+        } else {
+            Unsaved::Nothing
+        };
         if let Some(session) = session
             && self
                 .record
@@ -313,7 +325,7 @@ impl ParkourRecords {
                 .is_none_or(|read| session.time_ms < read.time_ms)
         {
             self.record = Some(session);
-            self.unsaved = true;
+            self.unsaved = Unsaved::Record;
         }
     }
 
@@ -429,7 +441,7 @@ impl ParkourRecords {
             ));
         }
         remove_leftovers(&self.path);
-        self.unsaved = false;
+        self.unsaved = Unsaved::Nothing;
         // What was wrong with the file is over: it holds the record now.
         self.notice = None;
         Ok(())

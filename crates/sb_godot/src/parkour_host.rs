@@ -117,12 +117,9 @@ impl FlowHost {
     }
 
     /// En quittant le parcours : dernière tentative d'écrire un record en attente. Rend, en
-    /// français et sans dossier, pourquoi il est perdu.
+    /// français et sans dossier, ce qui est perdu et pourquoi.
     pub fn close(&mut self) -> Option<String> {
-        let why = self.records.as_mut()?.close()?;
-        Some(format!(
-            "record perdu, il n'a pas pu être enregistré : {why}"
-        ))
+        self.records.as_mut()?.close()
     }
 
     /// Pourquoi un record de la session n'est pas encore écrit.

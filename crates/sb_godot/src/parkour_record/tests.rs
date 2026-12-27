@@ -92,8 +92,8 @@ fn restart(solo: &mut ParkourSolo, records: &mut ParkourRecords) {
 /// One run that reaches the finish, on a new session.
 fn run(records: &mut ParkourRecords, wait: usize) -> RunOutcome {
     let mut solo = session();
-    // A new session starts without `new_attempt`: the screen restarts the recording this way.
-    records.on_new_session();
+    // A new session starts without `new_attempt`: the recording has to start again too.
+    records.attempt = new_attempt(records.course);
     let mut outcomes = play(&mut solo, records, &finishing(wait));
     assert_eq!(outcomes.len(), 1);
     outcomes.remove(0)
@@ -828,6 +828,36 @@ fn old_times_lost_by_another_window_are_written_back() {
     run(&mut records, 60);
     assert_eq!(folder.text().lines().nth(1), Some(old.as_str()));
     assert_eq!(folder.open().record(), Some(&first));
+}
+
+/// The record is in the file: not writing back the old times is not losing the record.
+#[test]
+fn old_times_not_written_back_are_not_a_record_not_saved() {
+    let old = format!("old {} {:016x} 1234", SIM_VERSION - 1, 7);
+    let (folder, first, text) = with_record("old-only");
+    folder.put(&text.replacen('\n', &format!("\n{old}\n"), 1));
+    let mut records = folder.open();
+    folder.put(&text);
+    let blocked = temporary_path(&folder.file());
+    std::fs::create_dir(&blocked).unwrap();
+    let slower = run(&mut records, 60);
+    assert!(matches!(slower, RunOutcome::NoRecord { .. }), "{slower:?}");
+    assert_eq!(records.not_saved(), None);
+    assert_eq!(folder.open().record(), Some(&first));
+    let lost = records.close().expect("the old times are lost");
+    assert!(lost.contains("le record est bien enregistré"), "{lost}");
+    assert!(!lost.contains("record perdu"), "{lost}");
+
+    // Still tried again: a run later writes them.
+    std::fs::remove_dir(&blocked).unwrap();
+    run(&mut records, 60);
+    assert_eq!(folder.text().lines().nth(1), Some(old.as_str()));
+
+    // A record waiting for good is lost, and said so.
+    std::fs::create_dir(&blocked).unwrap();
+    not_saved(&run(&mut records, 0));
+    let lost = records.close().expect("the record is lost");
+    assert!(lost.starts_with("record perdu"), "{lost}");
 }
 
 #[test]

@@ -380,6 +380,30 @@ fn finishing(wait: usize) -> Vec<StepInput> {
     inputs
 }
 
+/// Un repère tous les 12 pas : 12 se divise en images de 1, 2, 3 ou 4 pas.
+const MARK: usize = 12;
+
+/// Joue les entrées, complétées jusqu'à un repère, par images de `per_frame` pas. Rend à chaque
+/// repère la phase, le pas du fantôme et l'écart.
+fn play_in_frames(
+    host: &mut FlowHost,
+    mut inputs: Vec<StepInput>,
+    per_frame: usize,
+) -> Vec<(SoloPhase, Option<u32>, Option<Gap>)> {
+    inputs.resize(inputs.len().next_multiple_of(MARK), StepInput::default());
+    let mut marks = Vec::new();
+    for part in inputs.chunks(MARK) {
+        for frame in part.chunks(per_frame) {
+            let mut next = frame.iter();
+            let dt = STEP * 1.000_001 * frame.len() as f64;
+            let steps = host.run_frame(dt, || *next.next().expect("one input per step"));
+            assert_eq!(steps, Ok(u32::try_from(frame.len()).unwrap()));
+        }
+        marks.push((phase(host), ghost_step(host), host.gap()));
+    }
+    marks
+}
+
 fn ghost_step(host: &FlowHost) -> Option<u32> {
     let ghost = host.ghost()?;
     ghost.view().map(|_| ghost.step())
@@ -426,4 +450,77 @@ fn a_session_races_the_ghost_of_its_record_with_its_gaps() {
     idle(&mut host, 60);
     assert_eq!(ghost_step(&host), Some(steps(&fast)), "the new ghost");
     assert_eq!((host.new_record(), host.beaten_ms()), (false, None));
+}
+
+/// Une course dont le record est `wait` pas plus lent que la meilleure, puis une session neuve
+/// arrêtée au « Go ».
+fn against_a_record(folder: &Folder, wait: usize) -> FlowHost {
+    let mut host = FlowHost::with_records(CourseId::Test, &folder.0);
+    idle(&mut host, COUNTDOWN);
+    play(&mut host, &finishing(wait));
+    assert!(host.new_record());
+    let mut host = FlowHost::with_records(CourseId::Test, &folder.0);
+    idle(&mut host, COUNTDOWN);
+    host
+}
+
+#[test]
+fn several_steps_in_a_frame_give_the_same_ghost_and_gaps() {
+    let folder = Folder::new("frames");
+    // L'arrivée et la fin du fantôme seul, puis Recommencer et une course contre le nouveau
+    // record : tout tombe au milieu d'images de plusieurs pas.
+    let mut first = finishing(0);
+    first.resize(first.len() + 60, StepInput::default());
+    let mut second = vec![StepInput::default(); usize::from(PARKOUR_RESTART_STEPS) + 1];
+    second.extend(finishing(0));
+    let play_all = |per_frame| {
+        // Le même record pour chacun : l'arrivée plus rapide le remplace.
+        let _ = std::fs::remove_dir_all(&folder.0);
+        let mut host = against_a_record(&folder, 30);
+        let mut marks = play_in_frames(&mut host, first.clone(), per_frame);
+        host.request_restart();
+        marks.extend(play_in_frames(&mut host, second.clone(), per_frame));
+        assert_eq!(host.attempts(), 1);
+        marks
+    };
+    let expected = play_all(1);
+    for text in ["\u{2212}0,50 s", "0,00 s"] {
+        assert!(
+            expected
+                .iter()
+                .any(|(_, _, gap)| gap.as_ref().is_some_and(|gap| gap.text == text)),
+            "{text} in {expected:?}"
+        );
+    }
+    for per_frame in 2..=4 {
+        assert_eq!(play_all(per_frame), expected, "{per_frame} steps per frame");
+    }
+}
+
+#[test]
+fn the_ghost_and_the_gaps_come_back_after_a_death() {
+    let folder = Folder::new("death");
+    let mut host = against_a_record(&folder, 30);
+    let mut steps = 0;
+    while !matches!(phase(&host), SoloPhase::Restarting { .. }) && steps < 1000 {
+        host.run_frame(STEP * 1.000_001, right).unwrap();
+        steps += 1;
+    }
+    let status = host.solo().unwrap().game().run_view().status;
+    assert_eq!(status, RunStatus::Spiked);
+    assert_eq!(ghost_step(&host), Some(steps));
+    // La mort n'arrête pas le fantôme ; l'essai suivant le remet au départ, sans écart.
+    idle(&mut host, 3);
+    assert_eq!(ghost_step(&host), Some(steps + 3));
+    idle(&mut host, u32::from(PARKOUR_RESTART_STEPS));
+    assert_eq!((host.attempts(), phase(&host)), (1, SoloPhase::Ready));
+    assert_eq!((ghost_step(&host), host.gap()), (Some(0), None));
+
+    let gaps = play(&mut host, &finishing(0));
+    assert!(!gaps.is_empty());
+    assert!(
+        gaps.iter().all(|gap| gap.text == "\u{2212}0,50 s"),
+        "{gaps:?}"
+    );
+    assert_eq!(ghost_step(&host), Some(step_count(&host)));
 }
