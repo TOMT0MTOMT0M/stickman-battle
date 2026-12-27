@@ -104,6 +104,10 @@ run_expecting_panic --script res://tests/panic_test.gd || exit 1
 run_expecting_panic --script res://tests/recording_test.gd || exit 1
 run --script res://tests/playback_test.gd || exit 1
 run --script res://tests/sabre_local_test.gd || exit 1
+# La phrase d'information : sous le cadre du Sabre, entière dans l'écran.
+run --script res://tests/notice_test.gd || exit 1
+# Score, chrono et grand texte du Sabre : hors du cadre, des solides et des joueurs (spec 016).
+run --script res://tests/sabre_texts_test.gd || exit 1
 # Last Stand local à 8 joueurs (spec 006, tâche 17) : F8, cadre fixe, plateforme, HUD, replay F5/F6.
 run --script res://tests/last_stand_local_test.gd || exit 1
 # Flow en solo (spec 007, tâches 15 et 16) : compte à rebours, mort, relance, arrivée, Recommencer.
@@ -111,11 +115,18 @@ run --script res://tests/flow_solo_test.gd || exit 1
 run --script res://tests/flow_splits_test.gd || exit 1
 run --script res://tests/flow_argument_test.gd -- --flow || exit 1
 PANIC_FILE=parkour_host run_expecting_panic --script res://tests/flow_panic_test.gd || exit 1
+# `--arena=<nom>` (spec 016) : Les Corniches, Le Toit suspendu, les refus.
+run --script res://tests/arena_launch_test.gd || exit 1
+# Le vrai lancement : `_ready` lit la ligne de commande, seul puis avec un duel (refusé).
+run --script res://tests/arena_command_line_test.gd -- --arena=ledges || exit 1
+run --script res://tests/arena_command_line_test.gd -- --arena=ledges --duel=udp || exit 1
 # Sons de la spec 012 : bus, routage, déclencheurs, annonceur, musique (une quarantaine de secondes).
 run --script res://tests/sounds_test.gd || exit 1
 # `--duel=steam` refusé sans jamais initialiser Steam (critère 55) : sans la feature, le message
 # dit comment compiler ; avec elle, seuls des identifiants invalides sont essayés.
 run --script res://tests/duel_steam_test.gd || exit 1
+# Nom d'une arène vers le numéro que le pont attend en ligne (spec 016, critère 18).
+run --script res://tests/arena_number_test.gd || exit 1
 # Refus au lancement par la ligne de commande (critère 59) : le message seul, ni arène ni panique.
 run --script res://tests/refusal_screen_test.gd -- --duel=carrier-pigeon --provoke-panic || exit 1
 # Duel en UDP entre deux hôtes d'un même processus (critères 45 et 46). Le test se borne lui-même

@@ -575,7 +575,7 @@ fn moving_walls_are_deterministic_and_survive_a_rollback() {
     let saved = game.clone();
     // Another branch: fresh bodies close to each other, and a touch that stops the walls.
     for slot in 0..2 {
-        game.fighters[slot].body = start_body(slot, game.step());
+        game.fighters[slot].body = start_body(slot, game.step(), SabreArenaId::Flat);
         game.fighters[slot].dash_rest_left = 0;
     }
     close_in(&mut game, 0, NEAR);
@@ -639,4 +639,53 @@ fn the_resumed_walls_are_deterministic_and_survive_a_rollback() {
     assert_eq!(rest(&mut game), expected);
     assert_eq!(game, again);
     assert_eq!(walls(&game).advance_steps, 600);
+}
+
+// Spec 016, critères 7 et 10 : Les Corniches avec les murs mobiles, par le vrai jeu.
+#[test]
+fn the_ledges_with_moving_walls_never_hold_a_body_in_a_solid() {
+    let mut on_a_ledge = 0u32;
+    for seed in 0..200 {
+        let mut game = Sabre::in_arena(2, 11, SabreArenaId::Ledges);
+        let mut again = game.clone();
+        for input in wandering(seed, 2600) {
+            game.advance(&input);
+            again.advance(&input);
+            assert_eq!(game.checksum(), again.checksum(), "seed {seed}");
+            let frame = game.arena().frame;
+            let advance = walls(&game).advance_steps;
+            for slot in 0..2 {
+                let p = &game.fighters[slot].body;
+                let b = p.body_box();
+                for solid in game.solids().iter().chain(game.inner_solids()) {
+                    assert!(!b.overlaps(solid), "seed {seed}, step {}", game.step());
+                }
+                assert!(
+                    b.min.x >= frame.min.x
+                        && b.max.x <= frame.max.x
+                        && b.min.y >= frame.min.y
+                        && b.max.y <= frame.max.y
+                );
+                on_a_ledge +=
+                    u32::from(p.on_ground && p.pos.y == 440 * PX && (1..=272).contains(&advance));
+            }
+            // Nobody stays stuck: from here, a fixed script brings each one to the floor.
+            if game.step().is_multiple_of(130) {
+                let mut probe = game.clone();
+                let mut floored = [false; 2];
+                for t in 0..180 {
+                    let h = if t < 90 { R } else { L };
+                    probe.advance(&[go(h, Vertical::None); 2]);
+                    for (slot, done) in floored.iter_mut().enumerate() {
+                        let p = &probe.fighters[slot].body;
+                        *done |= p.on_ground && p.pos.y == SABRE_FLOOR_TOP_PX * PX;
+                    }
+                }
+                assert_eq!(floored, [true; 2], "seed {seed}, step {}", game.step());
+            }
+        }
+        assert_eq!(walls(&game).advance_steps, 600, "seed {seed}");
+    }
+    std::println!("steps on a ledge while the walls close in: {on_a_ledge}");
+    assert!(on_a_ledge > 0);
 }

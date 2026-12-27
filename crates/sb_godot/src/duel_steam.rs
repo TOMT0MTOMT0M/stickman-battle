@@ -24,9 +24,10 @@
 use sb_net::transport::card::MatchCard;
 use sb_net::transport::steam::SteamPairing;
 use sb_net::{DuelSession, PeerId};
-use sb_replay::Game;
+use sb_replay::{Game, SABRE_GAME_ID};
+use sb_sim::SabreArenaId;
 
-use crate::duel::{game_tracks, match_card, sabre_header};
+use crate::duel::{game_tracks, match_card, read_arena, sabre_header};
 #[cfg(not(feature = "steam"))]
 use crate::host::note_detail;
 use crate::host::{Host, internal_refusal};
@@ -120,6 +121,8 @@ pub struct SteamStarted {
     pub local_id: PeerId,
     /// Vrai si un duel a remplacé la partie locale ; faux pour `ShowOwnId`.
     pub duel: bool,
+    /// Numéro de l'arène, lu dans la partie lancée ; `None` pour `ShowOwnId`.
+    pub arena: Option<u8>,
 }
 
 /// Refus d'un adversaire qui est le joueur local (critère 59).
@@ -127,14 +130,16 @@ pub(crate) fn own_id_refusal() -> String {
     "C'est ton propre identifiant Steam : il faut celui de l'autre joueur.".to_owned()
 }
 
-/// Le Sabre à 2 joueurs sous une session Steam, prêt à être confié à l'hôte : emplacement et
-/// graine d'après les deux identifiants (`SteamPairing`), enregistrement depuis le pas 0.
+/// Le Sabre à 2 joueurs sur `arena` sous une session Steam, prêt à être confié à l'hôte :
+/// emplacement et graine d'après les deux identifiants (`SteamPairing`), enregistrement depuis le
+/// pas 0.
 pub fn launch_steam<S: SteamSide>(
     steam: &S,
     peer: PeerId,
+    arena: SabreArenaId,
 ) -> Result<(OnlineLoop<Game>, SteamPairing), String> {
     let pairing = SteamPairing::new(steam.local_id(), peer).ok_or_else(own_id_refusal)?;
-    let header = sabre_header(pairing.seed);
+    let header = sabre_header(pairing.seed, arena);
     let game = Game::from_header(&header).map_err(internal_refusal)?;
     let session = steam.session(game, &pairing, match_card(&header))?;
     let recording = Recording::new(header).map_err(internal_refusal)?;
@@ -153,6 +158,7 @@ pub fn launch_steam<S: SteamSide>(
 pub fn start_with<S: SteamSide>(
     host: &mut Host,
     request: SteamRequest,
+    arena: SabreArenaId,
     init: impl FnOnce() -> Result<S, String>,
 ) -> Result<SteamStarted, String> {
     if let Some(refusal) = host.online_refusal() {
@@ -170,11 +176,12 @@ pub fn start_with<S: SteamSide>(
                 ),
                 local_id,
                 duel: false,
+                arena: None,
             });
         }
         SteamRequest::Duel(peer) => peer,
     };
-    let (online, pairing) = launch_steam(&steam, peer)?;
+    let (online, pairing) = launch_steam(&steam, peer, arena)?;
     host.start_online(online)?;
     Ok(SteamStarted {
         message: format!(
@@ -184,20 +191,34 @@ pub fn start_with<S: SteamSide>(
         ),
         local_id,
         duel: true,
+        arena: Some(host.arena_number()),
     })
 }
 
-/// `--duel=steam --peer=<texte>` : lit le texte, puis initialise Steam et ouvre le duel.
-#[cfg(feature = "steam")]
-pub fn start_steam(host: &mut Host, peer: &str) -> Result<SteamStarted, String> {
+/// Lit l'identifiant et le numéro d'arène (`SabreArenaId`, 0 : l'arène plate), puis `start_with` :
+/// un texte ou un numéro refusé n'ouvre pas Steam et ne touche à rien.
+fn read_and_start<S: SteamSide>(
+    host: &mut Host,
+    peer: &str,
+    arena: i64,
+    init: impl FnOnce() -> Result<S, String>,
+) -> Result<SteamStarted, String> {
     let request = SteamRequest::parse(peer)?;
-    start_with(host, request, real::init)
+    let arena = read_arena(arena, SABRE_GAME_ID, SabreArenaId::from_u8)?;
+    start_with(host, request, arena, init)
+}
+
+/// `--duel=steam --peer=<texte>` : lit les arguments, puis initialise Steam et ouvre le duel.
+#[cfg(feature = "steam")]
+pub fn start_steam(host: &mut Host, peer: &str, arena: i64) -> Result<SteamStarted, String> {
+    read_and_start(host, peer, arena, real::init)
 }
 
 /// `--duel=steam` dans un binaire sans la feature `steam` : refusé avec le moyen de compiler,
-/// avant même de lire l'identifiant.
+/// avant même de lire l'identifiant. Une arène inconnue garde son propre refus.
 #[cfg(not(feature = "steam"))]
-pub fn start_steam(_host: &mut Host, _peer: &str) -> Result<SteamStarted, String> {
+pub fn start_steam(_host: &mut Host, _peer: &str, arena: i64) -> Result<SteamStarted, String> {
+    read_arena(arena, SABRE_GAME_ID, SabreArenaId::from_u8)?;
     note_no_steam();
     Err(NO_STEAM_BUILD.to_owned())
 }
@@ -283,6 +304,129 @@ pub(crate) mod real {
     }
 }
 
+/// Un faux Steam dont la file de messages survit à une partie, pour les tests du duel et du groupe.
+#[cfg(test)]
+pub(crate) mod fake_relay {
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+    use std::net::{SocketAddr, UdpSocket};
+
+    use sb_net::PeerId;
+    use sb_net::transport::udp::UdpPeerSocket;
+
+    use crate::host::Host;
+
+    /// Les messages qui attendent sur une machine : qui les a envoyés, et leurs octets.
+    type Queue = VecDeque<(usize, Vec<u8>)>;
+
+    /// Le relais et le client Steam de chaque machine. `wires[me][other]` est l'adresse de `other`
+    /// vue par le jeu de `me` ; ces sockets sont gardés d'un bout à l'autre. Un message attend dans
+    /// la file de sa machine jusqu'à ce qu'un jeu la lise : le jeu d'après aussi.
+    pub struct FakeRelay {
+        ids: Vec<PeerId>,
+        wires: Vec<Vec<UdpSocket>>,
+        queues: Vec<RefCell<Queue>>,
+        /// Adresse du dernier jeu lancé sur chaque machine.
+        games: Vec<Cell<Option<SocketAddr>>>,
+    }
+
+    impl FakeRelay {
+        pub fn new(ids: &[PeerId]) -> Self {
+            let wire = |_| {
+                let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+                socket.set_nonblocking(true).unwrap();
+                socket
+            };
+            FakeRelay {
+                ids: ids.to_vec(),
+                wires: ids
+                    .iter()
+                    .map(|_| (0..ids.len()).map(wire).collect())
+                    .collect(),
+                queues: ids.iter().map(|_| RefCell::default()).collect(),
+                games: ids.iter().map(|_| Cell::new(None)).collect(),
+            }
+        }
+
+        pub fn id(&self, me: usize) -> PeerId {
+            self.ids[me]
+        }
+
+        /// Le socket d'un nouveau jeu sur la machine `me` : il trouve d'abord ce qui attendait.
+        pub fn open(&self, me: usize) -> UdpPeerSocket {
+            let mut socket = UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+            for other in (0..self.ids.len()).filter(|&other| other != me) {
+                let address = self.wires[me][other].local_addr().unwrap();
+                socket.add_peer(self.ids[other], address).unwrap();
+            }
+            self.games[me].set(Some(socket.local_addr().unwrap()));
+            self.carry();
+            self.deliver(me);
+            // Le temps que la boucle locale les remette.
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            socket
+        }
+
+        /// Range ce que les jeux ont envoyé dans la file de chaque destinataire.
+        fn carry(&self) {
+            let mut buffer = [0; 2048];
+            for (me, wires) in self.wires.iter().enumerate() {
+                for (other, wire) in wires.iter().enumerate() {
+                    loop {
+                        match wire.recv_from(&mut buffer) {
+                            Ok((length, _)) => self.queues[other]
+                                .borrow_mut()
+                                .push_back((me, buffer[..length].to_vec())),
+                            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                            // Windows : le jeu d'avant a fermé son port.
+                            Err(_) => {}
+                        }
+                    }
+                }
+            }
+        }
+
+        fn deliver(&self, me: usize) {
+            let game = self.games[me].get().unwrap();
+            for (from, bytes) in self.queues[me].borrow_mut().drain(..) {
+                self.wires[me][from].send_to(&bytes, game).unwrap();
+            }
+        }
+
+        /// Messages qui attendent sur la machine `me`.
+        pub fn waiting(&self, me: usize) -> usize {
+            self.queues[me].borrow().len()
+        }
+
+        /// Ajoute `count` copies du dernier message qui attend sur la machine `me`.
+        pub fn repeat_last(&self, me: usize, count: usize) {
+            let mut queue = self.queues[me].borrow_mut();
+            let last = queue.back().unwrap().clone();
+            queue.extend(std::iter::repeat_n(last, count));
+        }
+
+        /// Fait tourner les jeux des machines `who`, et elles seules, jusqu'à `done`. Un jeu arrêté
+        /// ne lit plus sa file.
+        pub fn run(&self, hosts: &mut [Host], who: &[usize], done: impl Fn(&[Host]) -> bool) {
+            let start = std::time::Instant::now();
+            while !done(hosts) {
+                for &me in who {
+                    if hosts[me].online_active() {
+                        self.deliver(me);
+                    }
+                    hosts[me]
+                        .update(1.0 / 60.0, sb_sim::StepInput::default)
+                        .unwrap();
+                    self.carry();
+                }
+                let failures: Vec<_> = hosts.iter().map(Host::failure).collect();
+                assert!(start.elapsed().as_secs() < 30, "stuck: {failures:?}");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
@@ -291,6 +435,7 @@ mod tests {
     use sb_net::transport::udp::UdpPeerSocket;
     use sb_sim::{Sabre, StepInput};
 
+    use super::fake_relay::FakeRelay;
     use super::*;
     use crate::duel::{card_session, duel_settings};
 
@@ -415,7 +560,7 @@ mod tests {
         let mut host = sabre_host();
         let epoch = host.epoch();
         for peer in ["", "abc", &HIGH.0.to_string()] {
-            let error = start_steam(&mut host, peer).unwrap_err();
+            let error = start_steam(&mut host, peer, 0).unwrap_err();
             assert!(error.contains("ne contient pas Steam"), "{error}");
             assert!(!error.contains("--"), "{error}");
         }
@@ -436,9 +581,9 @@ mod tests {
     #[test]
     fn with_the_feature_refusals_come_before_steam() {
         let mut host = sabre_host();
-        let error = start_steam(&mut host, "abc").unwrap_err();
+        let error = start_steam(&mut host, "abc", 0).unwrap_err();
         assert!(error.contains("illisible"), "{error}");
-        let error = start_steam(&mut host, "42").unwrap_err();
+        let error = start_steam(&mut host, "42", 0).unwrap_err();
         assert!(error.contains("n'est pas l'identifiant"), "{error}");
         assert!(!host.is_online() && host.lp().is_some());
         // Un duel en UDP occupe l'hôte : le duel par Steam est refusé avant Steam.
@@ -448,7 +593,7 @@ mod tests {
         let (a_addr, b_addr) = (a.local_addr().unwrap(), b.local_addr().unwrap());
         drop((a, b));
         crate::duel::start_udp(&mut host, "0", &a_addr.to_string(), &b_addr.to_string()).unwrap();
-        let error = start_steam(&mut host, &HIGH.0.to_string()).unwrap_err();
+        let error = start_steam(&mut host, &HIGH.0.to_string(), 0).unwrap_err();
         assert!(error.contains("déjà"), "{error}");
     }
 
@@ -457,12 +602,23 @@ mod tests {
         // Duel déjà en cours : refus de l'hôte avant Steam.
         let (_link, low, high) = linked();
         let mut host = sabre_host();
-        start_with(&mut host, SteamRequest::Duel(HIGH), || Ok(low)).unwrap();
+        start_with(
+            &mut host,
+            SteamRequest::Duel(HIGH),
+            SabreArenaId::Flat,
+            || Ok(low),
+        )
+        .unwrap();
         let called = Cell::new(false);
-        let error = start_with(&mut host, SteamRequest::Duel(LOW), || {
-            called.set(true);
-            Ok(high)
-        })
+        let error = start_with(
+            &mut host,
+            SteamRequest::Duel(LOW),
+            SabreArenaId::Flat,
+            || {
+                called.set(true);
+                Ok(high)
+            },
+        )
         .unwrap_err();
         assert!(error.contains("déjà"), "{error}");
         assert!(!called.get(), "Steam is not initialized for a refused duel");
@@ -473,7 +629,7 @@ mod tests {
         let mut host = sabre_host();
         let epoch = host.epoch();
         for request in [SteamRequest::ShowOwnId, SteamRequest::Duel(HIGH)] {
-            let error = start_with::<FakeSteam>(&mut host, request, || {
+            let error = start_with::<FakeSteam>(&mut host, request, SabreArenaId::Flat, || {
                 Err("Steam n'est pas lancé".to_owned())
             })
             .unwrap_err();
@@ -488,7 +644,13 @@ mod tests {
         let (_link, low, _high) = linked();
         let mut host = sabre_host();
         let epoch = host.epoch();
-        let error = start_with(&mut host, SteamRequest::Duel(LOW), || Ok(low)).unwrap_err();
+        let error = start_with(
+            &mut host,
+            SteamRequest::Duel(LOW),
+            SabreArenaId::Flat,
+            || Ok(low),
+        )
+        .unwrap_err();
         assert_eq!(
             error,
             "C'est ton propre identifiant Steam : il faut celui de l'autre joueur."
@@ -502,7 +664,13 @@ mod tests {
         let (_link, low, _high) = linked();
         let mut host = sabre_host();
         let epoch = host.epoch();
-        let started = start_with(&mut host, SteamRequest::ShowOwnId, || Ok(low)).unwrap();
+        let started = start_with(
+            &mut host,
+            SteamRequest::ShowOwnId,
+            SabreArenaId::Flat,
+            || Ok(low),
+        )
+        .unwrap();
         assert!(!started.duel);
         assert_eq!(started.local_id, LOW);
         assert!(
@@ -521,8 +689,20 @@ mod tests {
     fn two_launches_pair_and_play_the_same_duel() {
         let (_first_link, low, high) = linked();
         let mut hosts = [sabre_host(), sabre_host()];
-        let on_low = start_with(&mut hosts[0], SteamRequest::Duel(HIGH), || Ok(low)).unwrap();
-        let on_high = start_with(&mut hosts[1], SteamRequest::Duel(LOW), || Ok(high)).unwrap();
+        let on_low = start_with(
+            &mut hosts[0],
+            SteamRequest::Duel(HIGH),
+            SabreArenaId::Flat,
+            || Ok(low),
+        )
+        .unwrap();
+        let on_high = start_with(
+            &mut hosts[1],
+            SteamRequest::Duel(LOW),
+            SabreArenaId::Flat,
+            || Ok(high),
+        )
+        .unwrap();
         assert!(on_low.duel && on_high.duel);
         assert!(
             on_low.message.contains("emplacement 0"),
@@ -547,7 +727,7 @@ mod tests {
         // sans Godot.
         let (link, low, high) = linked();
         let mut loops = [(low, HIGH), (high, LOW)].map(|(steam, peer)| {
-            let (mut online, _) = launch_steam(&steam, peer).unwrap();
+            let (mut online, _) = launch_steam(&steam, peer, SabreArenaId::Flat).unwrap();
             online.keep_confirmed(true);
             online
         });
@@ -572,17 +752,23 @@ mod tests {
     // l'appariement, la même des deux côtés.
     #[test]
     fn a_launch_gives_the_session_the_card_of_the_match() {
-        let (_link, low, high) = linked();
-        let (_, pairing) = launch_steam(&low, HIGH).unwrap();
-        launch_steam(&high, LOW).unwrap();
-        let card = MatchCard {
-            game: sb_replay::SABRE_GAME_ID,
-            sim_version: sb_sim::SIM_VERSION,
-            players: 2,
-            seed: pairing.seed,
-        };
-        assert_eq!(low.card.get(), Some(card));
-        assert_eq!(high.card.get(), Some(card));
+        // Spec 016, critère 18 : l'arène plate laisse la carte d'avant, une autre s'y ajoute.
+        for (arena, game) in [
+            (SabreArenaId::Flat, SABRE_GAME_ID),
+            (SabreArenaId::Ledges, SABRE_GAME_ID + 16),
+        ] {
+            let (_link, low, high) = linked();
+            let (_, pairing) = launch_steam(&low, HIGH, arena).unwrap();
+            launch_steam(&high, LOW, arena).unwrap();
+            let card = MatchCard {
+                game,
+                sim_version: sb_sim::SIM_VERSION,
+                players: 2,
+                seed: pairing.seed,
+            };
+            assert_eq!(low.card.get(), Some(card));
+            assert_eq!(high.card.get(), Some(card));
+        }
     }
 
     /// Un faux Steam dont le relais est un socket UDP, qui lit les cartes comme celui de Steam,
@@ -613,11 +799,9 @@ mod tests {
         }
     }
 
-    // Critère 58 : le lancement par Steam arrête les deux duels de versions différentes avant le
-    // premier pas, avec le texte du duel. La session est ouverte par `card_session`, comme avec le
-    // vrai client ; seul le socket n'est pas celui de Steam.
-    #[test]
-    fn two_versions_never_enter_a_steam_duel() {
+    /// Deux faux Steam reliés par UDP, celui de `LOW` et celui de `HIGH`. Les ports sont ceux du
+    /// système, gardés d'un bout à l'autre.
+    fn udp_linked(versions: [u32; 2]) -> [UdpSteam; 2] {
         let mut sockets =
             [0, 1].map(|_| UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap());
         let addresses = sockets.each_ref().map(|s| s.local_addr().unwrap());
@@ -629,33 +813,202 @@ mod tests {
             socket: RefCell::new(Some(socket)),
             sim_version,
         };
-        let mut hosts = [sabre_host(), sabre_host()];
-        start_with(&mut hosts[0], SteamRequest::Duel(HIGH), || {
-            Ok(fake(LOW, low, 9))
-        })
-        .unwrap();
-        start_with(&mut hosts[1], SteamRequest::Duel(LOW), || {
-            Ok(fake(HIGH, high, 10))
-        })
-        .unwrap();
+        [fake(LOW, low, versions[0]), fake(HIGH, high, versions[1])]
+    }
+
+    /// Conduit les deux hôtes jusqu'à la fin de leurs duels.
+    fn until_stopped(hosts: &mut [Host; 2]) {
         let start = std::time::Instant::now();
         while hosts.iter().any(Host::online_active) {
-            for host in &mut hosts {
+            for host in hosts.iter_mut() {
                 host.update(STEP, StepInput::default).unwrap();
             }
             assert!(start.elapsed().as_secs() < 30, "the duels never stopped");
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        for (host, [there, here]) in hosts.iter().zip([[10, 9], [9, 10]]) {
-            let text = host.failure().unwrap();
-            assert!(
-                text.contains(&format!(
-                    "ton adversaire a les règles {there}, toi les {here}."
-                )),
-                "{text}"
-            );
+    }
+
+    // Spec 016, critère 18 : deux arènes différentes, refus des deux côtés avant le premier pas,
+    // avec les deux noms.
+    #[test]
+    fn two_arenas_never_enter_a_steam_duel() {
+        let [low, high] = udp_linked([sb_sim::SIM_VERSION; 2]);
+        let mut hosts = [sabre_host(), sabre_host()];
+        for (host, peer, steam, arena) in [
+            (0, HIGH, low, SabreArenaId::Flat as i64),
+            (1, LOW, high, SabreArenaId::Ledges as i64),
+        ] {
+            let peer = peer.0.to_string();
+            let started = read_and_start(&mut hosts[host], &peer, arena, || Ok(steam)).unwrap();
+            assert_eq!(started.arena.map(i64::from), Some(arena));
+        }
+        until_stopped(&mut hosts);
+        for (host, text) in hosts.iter().zip([
+            "Duel refusé : ton adversaire joue sur Les Corniches, tu joues sur l'arène plate. \
+             Choisis la même arène sur les deux PC, puis relance le duel.",
+            "Duel refusé : ton adversaire joue sur l'arène plate, tu joues sur Les Corniches. \
+             Choisis la même arène sur les deux PC, puis relance le duel.",
+        ]) {
+            assert_eq!(host.failure().unwrap(), text);
             assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
+            assert_eq!(host.online_confirmed_steps(), 0);
             assert!(host.online_refused());
+        }
+    }
+
+    /// La machine `me` d'un `FakeRelay`.
+    struct QueuedSteam<'a> {
+        relay: &'a FakeRelay,
+        me: usize,
+    }
+
+    impl SteamSide for QueuedSteam<'_> {
+        fn local_id(&self) -> PeerId {
+            self.relay.id(self.me)
+        }
+
+        fn session(
+            &self,
+            game: Game,
+            pairing: &SteamPairing,
+            card: MatchCard,
+        ) -> Result<DuelSession<Game>, String> {
+            let socket = self.relay.open(self.me);
+            card_session(game, pairing.local_slot, pairing.peer, socket, card)
+        }
+    }
+
+    // Spec 016, critère 18 : après un refus, les deux joueurs relancent sur la même arène et jouent,
+    // même si Steam a gardé les cartes de la partie refusée. `first` relance le premier et attend :
+    // ce qu'il a envoyé avant l'autre peut être jeté, il n'est pas perdu.
+    #[test]
+    fn a_duel_starts_again_after_a_refusal() {
+        for first in [0, 1] {
+            let relay = FakeRelay::new(&[LOW, HIGH]);
+            let mut hosts = [sabre_host(), sabre_host()];
+            let launch = |hosts: &mut [Host; 2], me: usize, arena: SabreArenaId| {
+                let peer = relay.id(1 - me).0.to_string();
+                let steam = QueuedSteam { relay: &relay, me };
+                // Comme le jeu, qui relance avec un hôte neuf : l'ancien a fermé son client Steam.
+                hosts[me] = sabre_host();
+                read_and_start(&mut hosts[me], &peer, arena as i64, || Ok(steam)).unwrap();
+            };
+            launch(&mut hosts, 0, SabreArenaId::Flat);
+            launch(&mut hosts, 1, SabreArenaId::Ledges);
+            // Le second refuse le premier et ne lit plus rien, puis le premier refuse à son tour.
+            relay.run(&mut hosts, &[0], |_| relay.waiting(1) > 0);
+            relay.run(&mut hosts, &[1], |hosts| hosts[1].online_refused());
+            relay.run(&mut hosts, &[0], |hosts| hosts[0].online_refused());
+            assert!(relay.waiting(1) >= 3, "the cards of the refused duel");
+            // Plus que ce qu'un seul appel lit.
+            relay.repeat_last(1, 200);
+
+            launch(&mut hosts, first, SabreArenaId::Ledges);
+            let before = relay.waiting(1 - first);
+            relay.run(&mut hosts, &[first], |_| {
+                relay.waiting(1 - first) > before + 1
+            });
+            launch(&mut hosts, 1 - first, SabreArenaId::Ledges);
+            relay.run(&mut hosts, &[0, 1], |hosts| {
+                hosts
+                    .iter()
+                    .all(|h| h.failure().is_some() || h.online_confirmed_steps() > 60)
+            });
+            for host in &hosts {
+                assert_eq!(host.failure(), None, "{first} first");
+                assert_eq!(host.arena_number(), SabreArenaId::Ledges as u8);
+            }
+        }
+    }
+
+    // Spec 016, critère 18 : la même arène nouvelle des deux côtés, cartes comprises. Mêmes pas
+    // confirmés, et le replay de chaque machine nomme l'arène et se rejoue à l'identique.
+    #[test]
+    fn two_machines_on_the_same_arena_play_it_and_record_it() {
+        for arena in SabreArenaId::ALL {
+            let [low, high] = udp_linked([sb_sim::SIM_VERSION; 2]);
+            let mut loops = [(low, HIGH), (high, LOW)].map(|(steam, peer)| {
+                let (mut online, _) = launch_steam(&steam, peer, arena).unwrap();
+                online.keep_confirmed(true);
+                online
+            });
+            let start = std::time::Instant::now();
+            while loops.iter().any(|online| online.confirmed_step() < 300) {
+                for (index, online) in loops.iter_mut().enumerate() {
+                    online.run_frame(STEP, || input_of(index)).unwrap();
+                    assert!(!online.status().is_final(), "{:?}", online.status());
+                }
+                assert!(start.elapsed().as_secs() < 30, "stuck on {arena:?}");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let confirmed = loops.each_mut().map(OnlineLoop::take_confirmed);
+            assert_eq!(confirmed[0][..300], confirmed[1][..300], "{arena:?}");
+            for (online, confirmed) in loops.iter().zip(&confirmed) {
+                let sabre = online.game().and_then(Game::as_sabre).unwrap();
+                assert_eq!(sabre.arena_id(), arena);
+                let bytes = online.recording().unwrap().replay().unwrap().to_bytes();
+                let run = sb_replay::verify_replay(&bytes, sb_replay::Limits::UNLIMITED).unwrap();
+                assert_eq!(run.header.game, sb_replay::GameSetup::Sabre { arena });
+                assert_eq!(run.steps as usize, confirmed.len());
+                assert_eq!(run.final_state, confirmed.last().unwrap().checksum);
+            }
+        }
+    }
+
+    // Spec 016, critère 18 : un numéro que le Sabre n'a pas (15 est réservé à « Au hasard ») est
+    // refusé avant Steam, même pour afficher son identifiant ; la partie locale continue.
+    #[test]
+    fn an_unknown_arena_is_refused_before_steam() {
+        let mut host = sabre_host();
+        let epoch = host.epoch();
+        for arena in [2, 15, 16, 256, -1, i64::MAX, i64::MIN] {
+            for peer in [String::new(), HIGH.0.to_string()] {
+                let error = read_and_start::<FakeSteam>(&mut host, &peer, arena, || {
+                    panic!("Steam is not opened for arena {arena}")
+                })
+                .unwrap_err();
+                assert_eq!(
+                    error,
+                    "cette arène n'existe pas au Sabre. Choisis une autre arène, puis relance la \
+                     partie."
+                );
+            }
+        }
+        // Le vrai lancement, avec ou sans la feature `steam` : refusé pour l'arène, sans ouvrir Steam.
+        let error = start_steam(&mut host, &HIGH.0.to_string(), 2).unwrap_err();
+        assert!(
+            error.starts_with("cette arène n'existe pas au Sabre."),
+            "{error}"
+        );
+        assert!(!host.is_online() && host.lp().is_some());
+        assert_eq!(host.epoch(), epoch);
+    }
+
+    // Critère 58 : le lancement par Steam arrête les deux duels de versions différentes avant le
+    // premier pas, avec le texte du duel. La session est ouverte par `card_session`, comme avec le
+    // vrai client ; seul le socket n'est pas celui de Steam.
+    #[test]
+    fn two_versions_never_enter_a_steam_duel() {
+        // Avec deux arènes en plus (spec 016), c'est toujours la version qui se dit.
+        for other in SabreArenaId::ALL {
+            let [low, high] = udp_linked([11, 12]);
+            let mut hosts = [sabre_host(), sabre_host()];
+            let flat = SabreArenaId::Flat;
+            start_with(&mut hosts[0], SteamRequest::Duel(HIGH), flat, || Ok(low)).unwrap();
+            start_with(&mut hosts[1], SteamRequest::Duel(LOW), other, || Ok(high)).unwrap();
+            until_stopped(&mut hosts);
+            for (host, [there, here]) in hosts.iter().zip([[12, 11], [11, 12]]) {
+                let text = host.failure().unwrap();
+                assert!(
+                    text.contains(&format!(
+                        "ton adversaire a les règles {there}, toi les {here}."
+                    )),
+                    "{text}"
+                );
+                assert!(!text.contains("arène"), "{text}");
+                assert_eq!(sb_sim::MiniGame::step(host.game().unwrap()), 0);
+                assert!(host.online_refused());
+            }
         }
     }
 
@@ -675,7 +1028,7 @@ mod tests {
             card: Cell::new(None),
         };
         let mut loops = [(fake(LOW, low), HIGH), (fake(HIGH, high), LOW)]
-            .map(|(steam, peer)| launch_steam(&steam, peer).unwrap().0);
+            .map(|(steam, peer)| launch_steam(&steam, peer, SabreArenaId::Flat).unwrap().0);
         let mut smoothed = [false; 2];
         for tour in 0..400 {
             for (index, online) in loops.iter_mut().enumerate() {
