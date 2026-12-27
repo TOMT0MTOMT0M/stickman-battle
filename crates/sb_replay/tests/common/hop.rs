@@ -13,6 +13,10 @@ const JUMP_BEFORE: u32 = 39;
 /// Steps before a high pass at which the pilot crouches, if it stands on the ground.
 const CROUCH_BEFORE: u32 = 20;
 
+/// Fewest steps between passes of the two beams, except for a tight crossing (spec 017,
+/// « Réglages »).
+const LOOSE_CROSSING: u32 = 32;
+
 /// Test-only draw, fixed seed: SplitMix64, as in the other tests of the workspace.
 struct Draw(u64);
 
@@ -133,6 +137,8 @@ pub struct Seen {
     pub feints: u32,
     /// Ways to a pass, by either beam, on which it changes direction.
     pub returns: u32,
+    /// Passes of one beam close behind the other.
+    pub tight_crossings: u32,
 }
 
 /// The way of a beam since its last pass: the moves of each step.
@@ -175,6 +181,14 @@ impl Watcher {
             }
             if view.last_pass != game.step() {
                 continue;
+            }
+            let other = match beam {
+                Beam::Low => Beam::High,
+                Beam::High => Beam::Low,
+            };
+            let crossed = game.beam_view(other).map_or(0, |view| view.last_pass);
+            if crossed != 0 && game.step() - crossed < LOOSE_CROSSING {
+                self.seen.tight_crossings += 1;
             }
             match beam {
                 Beam::Low => self.seen.low_passes += 1,

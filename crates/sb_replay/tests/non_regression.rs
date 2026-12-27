@@ -311,6 +311,15 @@ fn the_single_input_changes_are_the_same_with_the_same_seed() {
 // ---------------------------------------------------------------------------------------------
 // Criterion 15: the coherent forgery.
 
+/// Step of the last elimination of a replay of Hop; `None` for another game.
+fn last_fall(replay: &Replay) -> Option<u32> {
+    let (_, game) = simulate(*replay.header(), &steps_of(replay));
+    let hop = game.as_hop()?;
+    (0..hop.player_count())
+        .map(|slot| hop.hopper_view(slot).eliminated_at)
+        .max()
+}
+
 /// LIMIT WRITTEN DOWN ON PURPOSE (ADR 0008, ADR 0017 point 4, GDD p. 29): a coherent forgery —
 /// inputs changed, then the checkpoints and the file hash computed again by the simulation — is
 /// ACCEPTED by `verify_replay`, with the result of the new inputs. The verification proves that
@@ -325,9 +334,14 @@ fn a_coherent_forgery_is_accepted_the_verification_proves_replayable_not_played_
         let replay = Replay::from_bytes(&bytes).unwrap();
         let honest = verify_replay(&bytes, Limits::UNLIMITED).unwrap();
 
-        // Forged inputs: every player turns round for 30 steps from a third of the replay.
+        // Forged inputs: every player turns round for 30 steps from a third of the replay. In a
+        // round of Hop, for the 30 steps up to the last fall: earlier, the next end of the track
+        // that stops a player puts both games back in the same place.
         let mut steps = steps_of(&replay);
-        let from = steps.len() / 3;
+        let from = match last_fall(&replay) {
+            Some(fall) => fall as usize - 30,
+            None => steps.len() / 3,
+        };
         for step in &mut steps[from..from + 30] {
             for input in step.iter_mut() {
                 *input = turned(*input);
@@ -357,9 +371,8 @@ fn a_coherent_forgery_is_accepted_the_verification_proves_replayable_not_played_
             "{file}"
         );
         // The sandbox never ends, so the forged end differs from the honest one. The Sabre match
-        // of the file may end on the same state: the forgery shows in its checkpoints (above). So
-        // may those of Hop: an end of the track stops both games at the same place.
-        if !["sabre.sbr", "hop.sbr", "hop-solo.sbr"].contains(&file) {
+        // of the file may end on the same state: the forgery shows in its checkpoints (above).
+        if file != "sabre.sbr" {
             assert_ne!(run.final_state, honest.final_state, "{file}");
         }
     }

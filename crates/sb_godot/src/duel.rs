@@ -461,7 +461,7 @@ mod tests {
         assert_eq!(confirmed[0][..common], confirmed[1][..common]);
     }
 
-    const EVERY_GAME: [(GameSetup, (u8, u8)); 6] = [
+    const EVERY_GAME: [(GameSetup, (u8, u8)); 7] = [
         (
             GameSetup::Sandbox {
                 arena: sb_sim::ArenaId::TestArena,
@@ -498,6 +498,7 @@ mod tests {
             },
             (3, 0),
         ),
+        (GameSetup::Hop, (4, 0)),
     ];
 
     // Spec 016, critère 18 : l'octet du jeu d'une carte, dans les deux sens.
