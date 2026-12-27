@@ -294,14 +294,15 @@ fn plays_on(table: &mut Table, context: &str) {
     // Le dernier pas gagné par tout le monde, quand, et la plus longue attente entre deux.
     let last = std::cell::Cell::new((slowest(&table.hosts), start));
     let longest = std::cell::Cell::new(std::time::Duration::ZERO);
-    // Bien plus que les 200 ms de la relance de GGRS ; 20 s laissent finir une machine chargée.
+    // Bloquée : 10 s sans un pas, bien plus que les 200 ms de la relance de GGRS. Pas de limite sur
+    // la durée totale, sauf les 30 s de `FakeRelay::run` : à 8, une machine chargée prend 15 s.
     table.run(&everyone, |_, hosts| {
         let (now, step) = (std::time::Instant::now(), slowest(hosts));
         longest.set(longest.get().max(now - last.get().1));
         if step != last.get().0 {
             last.set((step, now));
         }
-        start.elapsed().as_secs() >= 20
+        last.get().1.elapsed().as_secs() >= 10
             || hosts
                 .iter()
                 .all(|h| h.failure().is_some() || h.online_confirmed_steps() > steps + 300)
