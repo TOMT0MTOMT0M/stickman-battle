@@ -1294,7 +1294,7 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 
 ## 27 décembre 2026 : trois parcours provisoires pour Flow (spec 007, tâche 13), choix provisoires (P)
 
-En attendant les parcours de Hugo. Le détail et les questions arrivent avec le lot, dans `docs/specs/007-parcours-provisoires.md`.
+En attendant les parcours de Hugo. Le détail et les questions sont dans `docs/specs/007-parcours-provisoires.md`.
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
@@ -1383,3 +1383,11 @@ Sans effet pour le joueur : le bot n'est branché dans aucune partie. Sans étag
 | Seul sous un joueur perché | Il attend dessous : il ne sait pas monter | Lui apprendre à sauter sur l'étage : un lot de plus, et un bot plus fort |
 
 À savoir : il peut trembler sur l'arène des Gradins, pas encore jouable, et le coût d'un retour en arrière du réseau avec 6 bots n'est pas mesuré.
+
+## 27 décembre 2026 : temps du créateur de Flow (spec 007), choix provisoires (P)
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Preuve d'un temps du créateur | Il ne vaut que s'il vient d'un replay rangé dans le dépôt et revérifié par un test | Un temps écrit à la main |
+| Table des temps. **Visible du joueur** | Livrée vide, car ni Hugo ni Tom n'a couru : pas de temps du créateur, donc pas de médaille | Un temps provisoire : écarté, il se ferait passer pour une vraie course |
+| Place des replays du créateur | `crates/sb_replay/creator_times/` | À côté des parcours, dans `crates/sb_sim/courses/` |
