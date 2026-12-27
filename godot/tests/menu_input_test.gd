@@ -7,10 +7,12 @@ const MenuRootScene := preload("res://menus/menu_root.tscn")
 const InputSource := preload("res://menus/input_source.gd")
 const HelpBar := preload("res://menus/menu_help_bar.gd")
 const MenuText := preload("res://menus/menu_text.gd")
+const MenuScreens := preload("res://menus/menu_screens.gd")
 
-const PAD_TEXTS := ["A", "B", "Croix"]
+const PAD_TEXTS := ["A", "B", "Croix haut/bas"]
 
 var failures := 0
+var _widest := 0.0
 
 
 func _init() -> void:
@@ -22,6 +24,7 @@ func _init() -> void:
 	await _noise_does_not_switch()
 	await _forms_help()
 	await _names_match_input_map()
+	await _one_key_one_word()
 	if failures == 0:
 		print("menu input ok")
 	quit(1 if failures > 0 else 0)
@@ -302,10 +305,10 @@ func _forms_help() -> void:
 	await process_frame
 	_check(_keys_shown(menu) == ["Haut/Bas", "Entrée", "Ctrl+V", "Échap"], "form bar, keyboard (%s)" % [_keys_shown(menu)])
 	await _pad(JOY_BUTTON_DPAD_UP)
-	_check(_keys_shown(menu) == ["Croix", "A", "B"], "form bar, gamepad (%s)" % [_keys_shown(menu)])
+	_check(_keys_shown(menu) == ["Croix haut/bas", "A", "B"], "form bar, gamepad (%s)" % [_keys_shown(menu)])
 	menu.pop()
 	await process_frame
-	_check(_keys_shown(menu) == ["Croix", "A", "B"], "launch bar, gamepad (%s)" % [_keys_shown(menu)])
+	_check(_keys_shown(menu) == ["Croix haut/bas", "A", "B"], "launch bar, gamepad (%s)" % [_keys_shown(menu)])
 	_check(bar.get_parent() == menu.ui_root(), "one bar, on the UI root")
 	_check(menu.find_children("Help", "Label", true, false).is_empty(), "no per-screen help line is left")
 	await _close(menu)
@@ -336,4 +339,43 @@ func _names_match_input_map() -> void:
 	_check(catalogue.get_message(&"HELP_KEY_ENTER") == "Entrée" and catalogue.get_message(&"HELP_KEY_ESCAPE") == "Échap", "key names")
 	_check(catalogue.get_message(&"HELP_PAD_A") == "A" and catalogue.get_message(&"HELP_PAD_B") == "B", "pad names")
 	_check(catalogue.get_message(&"HELP_CONFIRM") == "VALIDER" and catalogue.get_message(&"HELP_BACK") == "RETOUR", "guide labels")
+	await _close(menu)
+
+
+## The top screen, on a device: no key shown for two words, and the bar fits its width.
+func _check_keys(menu: Node, at: String) -> void:
+	var bar := _bar(menu)
+	for device in [&"keyboard", &"gamepad"]:
+		_source(menu).last = device
+		for code in ["fr", "en", "es"]:
+			TranslationServer.set_locale(code)
+			bar.refresh()
+			var words := {}
+			for pair in bar.shown:
+				_check(not words.has(pair[0]), "%s, %s, %s: %s shown for %s and %s" % [at, device, code,
+						pair[0], words.get(pair[0]), pair[1]])
+				words[pair[0]] = pair[1]
+			var width: float = bar.get_combined_minimum_size().x
+			_widest = maxf(_widest, width)
+			_check(width <= 1720.0, "%s, %s, %s: the bar is %d px wide" % [at, device, code, width])
+
+
+## Two actions of one bar never show the same key: every screen, both devices, three languages.
+func _one_key_one_word() -> void:
+	var locale := TranslationServer.get_locale()
+	var menu := await _open()
+	for id in MenuScreens.LIST:
+		var screen: Node = menu.stack().top() if id == MenuScreens.ROOT else menu.push(id)
+		await process_frame
+		_check_keys(menu, str(id))
+		if screen.has_method("_entry_field") and screen._entry_field() != null:
+			# Filled, the form confirms: A would also be the key of paste.
+			screen._entry_field().text = "76561197960287930"
+			_check("confirm" in screen.help_actions(), "%s: a filled form confirms" % id)
+			_check_keys(menu, "%s filled" % id)
+		if id != MenuScreens.ROOT:
+			menu.pop()
+			await process_frame
+	print("menu input: the widest help bar is %d px of 1720" % _widest)
+	TranslationServer.set_locale(locale)
 	await _close(menu)

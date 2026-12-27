@@ -274,8 +274,12 @@ msgid "HELP_PAD_B"
 msgstr "B"
 
 #. PROVISOIRE
-msgid "HELP_PAD_DPAD"
-msgstr "D-pad"
+msgid "HELP_PAD_UP_DOWN"
+msgstr "D-pad up/down"
+
+#. PROVISOIRE
+msgid "HELP_PAD_LEFT_RIGHT"
+msgstr "D-pad left/right"
 
 #. PROVISOIRE
 msgid "GAME_OVER_TEXT"

@@ -274,8 +274,12 @@ msgid "HELP_PAD_B"
 msgstr "B"
 
 #. PROVISOIRE
-msgid "HELP_PAD_DPAD"
-msgstr "Cruceta"
+msgid "HELP_PAD_UP_DOWN"
+msgstr "Cruceta arriba/abajo"
+
+#. PROVISOIRE
+msgid "HELP_PAD_LEFT_RIGHT"
+msgstr "Cruceta izquierda/derecha"
 
 #. PROVISOIRE
 msgid "GAME_OVER_TEXT"
