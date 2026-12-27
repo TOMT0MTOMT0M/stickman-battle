@@ -2,7 +2,8 @@
 //! meilleure course de Hugo ou de Tom. Les trois médailles en découlent, calculées à l'affichage.
 //!
 //! Le temps vient d'un replay rangé dans `crates/sb_replay/creator_times/` (P). Les tests de ce
-//! module rejouent celui de chaque ligne qui vaut encore, et refusent un temps qui n'est pas le sien.
+//! module lisent l'en-tête du replay de chaque ligne, rejouent celui de chaque ligne qui vaut
+//! encore, et refusent une ligne qui ne dit pas ce que dit son replay.
 
 use sb_sim::{CourseId, SIM_VERSION};
 
@@ -21,16 +22,29 @@ struct CreatorTime {
 
 /// Empty until Hugo or Tom runs the courses: never the time of the pilot of the tests.
 ///
-/// To add a line:
-/// 1. put the replay of the run in `crates/sb_replay/creator_times/`;
-/// 2. `cargo run -p sb_replay --bin record-verify -- <file>` gives the course, the time in
-///    milliseconds and the `SIM_VERSION`;
-/// 3. copy the print of the course from `FROZEN_COURSE_PRINTS` (`sb_sim`);
-/// 4. replace the line of the course that is still valid, if there is one.
+/// To add a line, from Git Bash at the root of the repository, here for course 1:
+///
+/// 0. The game keeps the best run in a text file, its replay in hexadecimal on the line `best`.
+///    Take it before a new version of the game or of the course: the replay is dropped then.
+///    ```text
+///    REC="$APPDATA/Godot/app_userdata/Stickman Battle/records/parkour-1.rec"
+///    mkdir -p crates/sb_replay/creator_times
+///    sed -n 's/^best [^ ]* [^ ]* [^ ]* //p' "$REC" | xxd -r -p > crates/sb_replay/creator_times/parkour-1.sbr
+///    ```
+/// 1. `cargo run -p sb_replay --bin record-verify -- crates/sb_replay/creator_times/parkour-1.sbr`
+///    must say `Résultat : vérifié`, and gives the course.
+/// 2. `grep '^best ' "$REC" | cut -d ' ' -f 2-4` gives the `SIM_VERSION`, the print of the course
+///    and the time in milliseconds, in this order.
+/// 3. Write the line, in place of the one of the course that is still valid, if there is one.
+/// 4. `cargo test -p sb_replay creator` compares the line with its replay, and tells the right
+///    value if one is wrong.
+///
+/// No test knows who ran: the review must see that the run is one of Hugo or Tom.
 ///
 /// Version and print are written as numbers, never as `SIM_VERSION` nor `course.data().print`: the
-/// line would then stay valid after a change of the rules or of the course. An outdated line gives
-/// no time and blocks nothing; it can stay or be removed with its replay.
+/// tests would then refuse the line after a change of the rules or of the course, instead of
+/// letting it be outdated. An outdated line gives no time and blocks nothing. Keep it with its
+/// replay, the new one under another name, or remove both.
 ///
 /// ```text
 /// CreatorTime {
@@ -76,14 +90,14 @@ mod tests {
 
     use super::route::Route;
     use super::*;
-    use crate::{DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Limits, Recorder, verify_record};
+    use crate::{
+        DEFAULT_CHECKPOINT_INTERVAL, Fnv1a64, GameSetup, Header, Limits, PARKOUR_GAME_ID, Recorder,
+        Replay, verify_record,
+    };
 
-    const COURSES: [CourseId; 4] = [
-        CourseId::One,
-        CourseId::Two,
-        CourseId::Three,
-        CourseId::Test,
-    ];
+    fn courses() -> impl Iterator<Item = CourseId> {
+        (0..=u8::MAX).filter_map(CourseId::from_number)
+    }
 
     /// A line that is valid today.
     fn line(course: CourseId, time_ms: i32) -> CreatorTime {
@@ -96,30 +110,66 @@ mod tests {
         }
     }
 
+    /// What the header of a replay of the Parkour says, whatever its `SIM_VERSION` and its print:
+    /// version, number of the course, print.
+    fn header(bytes: &[u8]) -> Result<(u32, u8, u64), String> {
+        let info = Replay::peek(bytes).map_err(|error| error.to_string())?;
+        match (info.game, info.options.split_first()) {
+            (PARKOUR_GAME_ID, Some((&course, print))) if print.len() == 8 => {
+                let print = u64::from_le_bytes(print.try_into().unwrap());
+                Ok((info.sim_version, course, print))
+            }
+            (game, _) => Err(format!("not a run of the Parkour, game {game}")),
+        }
+    }
+
     /// The rules of the table. Every time is above zero, a course has at most one valid line, and
-    /// the replay of a valid line, given by `read`, is a run of this course in this time. The
-    /// replay of an outdated line is not read. Gives the number of replays checked.
+    /// every line has its replay, given by `read`, whose header has the version, the course and
+    /// the print of the line. The replay of a valid line is played back and has its time; the one
+    /// of an outdated line cannot be. The errors tell the value to write. Gives the number of
+    /// valid lines.
     fn check(
         lines: &[CreatorTime],
         read: impl Fn(&str) -> Result<Vec<u8>, String>,
     ) -> Result<usize, String> {
-        if let Some(line) = lines.iter().find(|line| line.time_ms <= 0) {
-            return Err(format!("time not above zero: {line:?}"));
-        }
-        let valid: Vec<_> = lines.iter().filter(|line| line.is_valid()).collect();
-        for (index, line) in valid.iter().enumerate() {
-            if valid[..index].iter().any(|one| one.course == line.course) {
-                return Err(format!("second valid line: {line:?}"));
+        let mut valid: Vec<&CreatorTime> = Vec::new();
+        for line in lines {
+            if line.time_ms <= 0 {
+                return Err(format!("time not above zero: {line:?}"));
             }
             let bytes = read(line.replay)?;
+            let (sim_version, course, print) =
+                header(&bytes).map_err(|error| format!("replay refused: {error}, {line:?}"))?;
+            if course != line.course as u8 {
+                return Err(format!("the replay says course {course}: {line:?}"));
+            }
+            if sim_version != line.sim_version {
+                return Err(format!(
+                    "the replay says sim_version: {sim_version}, not {}: {line:?}",
+                    line.sim_version
+                ));
+            }
+            if print != line.course_print {
+                return Err(format!(
+                    "the replay says course_print: {print:#018x}, not {:#018x}: {line:?}",
+                    line.course_print
+                ));
+            }
+            if !line.is_valid() {
+                continue;
+            }
+            if valid.iter().any(|one| one.course == line.course) {
+                return Err(format!("second valid line: {line:?}"));
+            }
             let record = verify_record(&bytes, Limits::UNLIMITED)
                 .map_err(|refusal| format!("replay refused: {refusal}, {line:?}"))?;
-            if record.course != line.course {
-                return Err(format!("replay of {:?}: {line:?}", record.course));
-            }
             if record.time_ms != line.time_ms {
-                return Err(format!("replay in {} ms: {line:?}", record.time_ms));
+                return Err(format!(
+                    "the replay says time_ms: {}: {line:?}",
+                    record.time_ms
+                ));
             }
+            valid.push(line);
         }
         Ok(valid.len())
     }
@@ -156,8 +206,7 @@ mod tests {
             let path = folder.join(name);
             std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))
         });
-        let with_a_time = COURSES
-            .into_iter()
+        let with_a_time = courses()
             .filter(|&course| creator_time_ms(course).is_some())
             .count();
         assert_eq!(checked, Ok(with_a_time));
@@ -174,7 +223,7 @@ mod tests {
 
     #[test]
     fn an_empty_table_gives_no_time() {
-        for course in COURSES {
+        for course in courses() {
             assert_eq!(time_in(&[], course), None);
         }
     }
@@ -213,47 +262,117 @@ mod tests {
         }
     }
 
+    /// `bytes` as written by a build of another version, or of another state of the course: `field`
+    /// replaced from byte `at` of the header, and the file hash that goes with it.
+    fn rewritten(bytes: &[u8], at: usize, field: &[u8]) -> Vec<u8> {
+        let mut bytes = bytes.to_vec();
+        bytes[at..at + field.len()].copy_from_slice(field);
+        let hashed = bytes.len() - 8;
+        let hash = Fnv1a64::hash(&bytes[..hashed]);
+        bytes[hashed..].copy_from_slice(&hash.to_le_bytes());
+        bytes
+    }
+
+    /// Places of ADR 0008 in the file.
+    const SIM_VERSION_AT: usize = 6;
+    const PRINT_AT: usize = 23;
+
     #[test]
-    fn the_check_accepts_the_verified_time_and_ignores_outdated_lines() {
+    fn the_check_accepts_the_verified_time_and_outdated_lines_with_their_replays() {
         let (bytes, time_ms) = pilot_run();
-        let mut lines = outdated_lines().map(|line| CreatorTime {
-            replay: "gone.sbr",
-            ..line
+        let good = line(CourseId::One, time_ms);
+        let files = outdated_lines().map(|line| {
+            let file = rewritten(&bytes, SIM_VERSION_AT, &line.sim_version.to_le_bytes());
+            let file = rewritten(&file, PRINT_AT, &line.course_print.to_le_bytes());
+            // It does not play back any more, only its header is read.
+            verify_record(&file, Limits::UNLIMITED).unwrap_err();
+            (line, file)
         });
-        let read = |name: &str| match name {
-            "run.sbr" => Ok(bytes.clone()),
-            _ => Err(format!("{name} read")),
-        };
-        assert_eq!(check(&lines, read), Ok(0));
-        lines[1] = line(CourseId::One, time_ms);
-        assert_eq!(check(&lines, read), Ok(1));
-        assert_eq!(check(&[], read), Ok(0));
+        for (outdated, file) in &files {
+            let outdated = CreatorTime {
+                replay: "old.sbr",
+                ..*outdated
+            };
+            let read = |name: &str| match name {
+                "old.sbr" => Ok(file.clone()),
+                _ => Ok(bytes.clone()),
+            };
+            assert_eq!(check(&[outdated], read), Ok(0));
+            assert_eq!(check(&[outdated, good], read), Ok(1));
+        }
+        assert_eq!(check(&[], |_| Err("read".to_owned())), Ok(0));
+    }
+
+    /// Why `check` refuses `lines`, all with the replay `bytes`.
+    fn refusal(lines: &[CreatorTime], bytes: &[u8]) -> String {
+        check(lines, |_| Ok(bytes.to_vec())).expect_err("table accepted")
+    }
+
+    // A line copied wrong gives no time, like an outdated one: only its replay tells them apart.
+    #[test]
+    fn the_check_refuses_a_line_that_its_replay_contradicts() {
+        let (bytes, time_ms) = pilot_run();
+        let good = line(CourseId::One, time_ms);
+        for sim_version in [SIM_VERSION - 1, SIM_VERSION + 1] {
+            let wrong = CreatorTime {
+                sim_version,
+                ..good
+            };
+            let text = refusal(&[wrong], &bytes);
+            let start = format!("the replay says sim_version: {SIM_VERSION}, not {sim_version}: ");
+            assert!(text.starts_with(&start), "{text}");
+        }
+        let (right, wrong) = (good.course_print, CourseId::Test.data().print);
+        let text = refusal(
+            &[CreatorTime {
+                course_print: wrong,
+                ..good
+            }],
+            &bytes,
+        );
+        let start = format!("the replay says course_print: {right:#018x}, not {wrong:#018x}: ");
+        assert!(text.starts_with(&start), "{text}");
+        // Valid for its own course, or with the print of the replay.
+        for course_print in [CourseId::Two.data().print, right] {
+            let wrong = CreatorTime {
+                course_print,
+                ..line(CourseId::Two, time_ms)
+            };
+            let text = refusal(&[wrong], &bytes);
+            assert!(text.starts_with("the replay says course 1: "), "{text}");
+        }
+        for wrong in [time_ms - 1, time_ms + 1] {
+            let text = refusal(&[line(CourseId::One, wrong)], &bytes);
+            let start = format!("the replay says time_ms: {time_ms}: ");
+            assert!(text.starts_with(&start), "{text}");
+        }
     }
 
     #[test]
-    fn the_check_refuses_a_table_that_does_not_tell_its_replays() {
+    fn the_check_refuses_a_bad_table_or_a_bad_replay() {
         let (bytes, time_ms) = pilot_run();
-        let refusal = |lines: &[CreatorTime], bytes: &[u8]| {
-            check(lines, |_| Ok(bytes.to_vec())).expect_err("table accepted")
-        };
         let good = line(CourseId::One, time_ms);
-        for wrong in [time_ms - 1, time_ms + 1] {
-            let text = refusal(&[line(CourseId::One, wrong)], &bytes);
-            assert!(text.starts_with("replay in "), "{text}");
-        }
-        let text = refusal(&[line(CourseId::Two, time_ms)], &bytes);
-        assert!(text.starts_with("replay of One"), "{text}");
-        let text = refusal(&[good], &bytes[..bytes.len() - 1]);
-        assert!(text.starts_with("replay refused"), "{text}");
         let text = refusal(&[good, good], &bytes);
         assert!(text.starts_with("second valid line"), "{text}");
         for wrong in [0, -1] {
             let text = refusal(&[line(CourseId::One, wrong)], &bytes);
             assert!(text.starts_with("time not above zero"), "{text}");
         }
-        assert_eq!(
-            check(&[good], |name| Err(format!("{name} missing"))),
-            Err("run.sbr missing".to_owned())
-        );
+        let text = refusal(&[good], &bytes[..bytes.len() - 1]);
+        assert!(text.starts_with("replay refused"), "{text}");
+        let sabre = include_bytes!("../tests/data/sabre.sbr");
+        let text = refusal(&[good], sabre);
+        assert!(text.contains("not a run of the Parkour"), "{text}");
+        // The header is right, a checkpoint is not.
+        let last = bytes.len() - 9;
+        let text = refusal(&[good], &rewritten(&bytes, last, &[!bytes[last]]));
+        assert!(text.starts_with("replay refused"), "{text}");
+        // Outdated or not, a line has its replay.
+        for line in outdated_lines().into_iter().chain([good]) {
+            assert_eq!(
+                check(&[line], |name| Err(format!("{name} missing"))),
+                Err("run.sbr missing".to_owned())
+            );
+        }
     }
 }
