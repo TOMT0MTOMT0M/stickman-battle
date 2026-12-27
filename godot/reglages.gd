@@ -4,12 +4,13 @@ extends Node
 ## et la limite d'images. La simulation reste à 60 pas par seconde quoi qu'il arrive (elle
 ## accumule le temps écoulé, voir `host.rs`).
 ##
-## Stockage : un `ConfigFile` dans `user://settings.cfg`. Fichier absent, abîmé ou valeur hors
+## Stockage : `user://settings.cfg`, au format de `ConfigFile`, lu et écrit ligne par ligne
+## (`Lines`) : ce que cette version ne comprend pas est recopié octet pour octet. Fichier absent, abîmé ou valeur hors
 ## bornes : valeur par défaut, sans plantage. Les valeurs par défaut donnent le jeu d'avant les
 ## options (volumes à 100 %, plein écran fenêtré, synchronisation verticale, pas de limite).
 ## Touches (ADR 0020, spec 008, tâche 24) : une ligne par action dans `[keyboard]` et `[gamepad]`,
 ## plus `move` et `dead_zone`, et `[file] version=1`. Les règles (échange, réparation) sont dans
-## `touches.gd`. Une ligne illisible est ignorée seule ; un contenu binaire donne les défauts.
+## `touches.gd`. Une ligne abîmée est ignorée seule ; un contenu binaire donne les défauts.
 ## En `--headless` rien ne touche à la fenêtre, rien ne s'écrit et le vrai fichier n'est pas lu
 ## (les réglages d'un PC n'influencent pas les tests). Pareil pour un outil (`res://tools/`), avec
 ## ou sans fenêtre.
@@ -20,8 +21,8 @@ extends Node
 ## fichier : on écrit ce que le joueur a choisi (`_stored`), pas ce que l'argument a imposé.
 ##
 ## Deux fenêtres du jeu sur un même PC partagent le fichier : une écriture repart du fichier sur
-## disque et n'y change que ce que cette fenêtre a changé (`_pending`). Les touches d'un
-## périphérique forment un seul bloc, à cause des échanges. Le même réglage changé des deux côtés :
+## disque et n'y change que ce que cette fenêtre a changé (`_pending`), touche par touche (voir
+## `_keys_to_write` pour deux actions sur une touche). Le même réglage changé des deux côtés :
 ## la dernière écriture gagne. Une fenêtre n'applique pas en direct les changements de l'autre.
 ##
 ## Identifiants Steam (spec 008, critère 47) : `[steam] duel_peer` et `group_ids`, la dernière saisie
@@ -34,6 +35,10 @@ const Touches := preload("res://touches.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 ## Version du format : absente = 1. Elle ne monte que si le sens d'une clé change.
 const FILE_VERSION := 1
+## Suffixes du nouveau fichier, écrit à côté avant de prendre la place du vrai, et de l'ancien,
+## gardé le temps du remplacement.
+const BESIDE := ".tmp"
+const ASIDE := ".old"
 ## Longueur maximale gardée pour un identifiant Steam et pour la liste d'un groupe de 8.
 const DUEL_PEER_MAX := 32
 const GROUP_IDS_MAX := 256
@@ -79,6 +84,12 @@ const FIELDS := {
 	&"show_fps": ["image", "show_fps", false],
 	&"show_ping": ["image", "show_ping", true],
 }
+
+## Changements qui sont une seule variable : `_<nom>`.
+const SINGLES: Array[StringName] = [&"move", &"dead_zone", &"language", &"duel_peer", &"group_ids",
+		&"duel_arena", &"group_arena"]
+## Un fichier tenu par un autre programme est réessayé à cet intervalle, en secondes.
+const READ_AGAIN := 1.0
 
 ## Fichier lu et écrit. Les tests le changent (`use_test_path`) : jamais le vrai fichier.
 var path := DEFAULT_PATH
@@ -127,10 +138,21 @@ var _values := {}
 var _stored := {}
 ## Réglages dont la valeur affichée vient d'un argument de lancement.
 var _imposed := {}
-## Ce que cette fenêtre a changé et pas encore écrit : clés de FIELDS, `keyboard`, `gamepad` (le
-## bloc des touches), `move`, `dead_zone`, `language`, `duel_peer`, `group_ids`,
+## Ce que cette fenêtre a changé et pas encore écrit : clés de FIELDS, `keyboard/<action>`,
+## `gamepad/<action>`, `move`, `dead_zone`, `language`, `duel_peer`, `group_ids`,
 ## `duel_arena`, `group_arena`.
 var _pending := {}
+## Vrai quand le fichier existe et n'a pas encore pu être lu (tenu par un autre programme) : les
+## valeurs en mémoire ne sont pas celles du joueur, et rien ne s'écrit avant de l'avoir lu.
+var _unread := false
+var _since_read := 0.0
+## Vrai à la fermeture du jeu : les réglages lus en retard servent à écrire, plus à la fenêtre.
+var _closing := false
+## Ouvrir (chemin, mode) et renommer un fichier ; les tests les remplacent pour qu'ils échouent.
+var open_file: Callable = func(file_path: String, mode: int) -> FileAccess:
+	return FileAccess.open(file_path, mode)
+var rename_file: Callable = func(from: String, to: String) -> bool:
+	return DirAccess.rename_absolute(from, to) == OK
 ## Place que prend la barre de titre autour d'une fenêtre, en px, pour ne proposer que des tailles
 ## dont la barre reste visible. Mesurée sur la vraie fenêtre une fois en mode fenêtre ; les tests
 ## la fixent.
@@ -145,8 +167,8 @@ func _ready() -> void:
 	if isolated:
 		reset_values()
 	else:
-		had_file = FileAccess.file_exists(path)
 		load_file()
+		had_file = FileAccess.file_exists(path) and not _unread
 	var actual := {}
 	if video_enabled:
 		actual = {
@@ -162,6 +184,15 @@ func _ready() -> void:
 				int(ProjectSettings.get_setting("display/window/size/mode", 0)) >= Window.MODE_FULLSCREEN))
 	start_with(args, had_file, actual)
 	apply_all()
+	set_process(_unread)
+
+
+## Tourne seulement tant que le fichier n'a pas pu être lu.
+func _process(delta: float) -> void:
+	_since_read += delta
+	if _since_read >= READ_AGAIN:
+		_since_read = 0.0
+		_retry_failed_write()
 
 
 ## Vrai si le jeu est lancé sur une scène ou un script de `res://tools/` (captures, mesures) : les
@@ -261,6 +292,7 @@ func use_test_path(test_path: String) -> void:
 func reset_values() -> void:
 	_imposed.clear()
 	_pending.clear()
+	_unread = false
 	_values.clear()
 	for key in FIELDS:
 		_values[key] = FIELDS[key][2]
@@ -289,80 +321,146 @@ func _reset_controls_values() -> void:
 ## suite : le premier écran (et l'annonceur, avec ou sans menus) la voit.
 func load_file() -> void:
 	_pending.clear()
-	_language = ""
-	_noted_steam = ""
-	_duel_peer = ""
-	_group_ids = ""
-	_duel_arena = ""
-	_group_arena = ""
-	_read_file()
-	_detected = _noted_steam if not _noted_steam.is_empty() else str(system_locale.call())
+	var file := _disk_file()
+	_unread = file == null
+	set_process(_unread)
+	_take(Lines.new() if _unread else file)
 	_apply_language()
 
 
-func _read_file() -> void:
+## Prend les réglages de `file` : ce qu'il n'a pas, ou qui n'est pas permis, est par défaut.
+func _take(file: Lines) -> void:
 	_values.clear()
 	for key in FIELDS:
 		_values[key] = FIELDS[key][2]
 	_stored = _values.duplicate()
 	_reset_controls_values()
-	if not FileAccess.file_exists(path):
-		return
-	var content = _file_text()
-	if content == null:
-		return
-	# ConfigFile écrit une erreur sur un fichier abîmé : on ne lui donne que les lignes qu'il sait
-	# lire, les autres sont perdues seules.
-	var file := ConfigFile.new()
-	if file.parse(readable_text(content)) != OK:
-		return
 	for key in FIELDS:
 		var field: Array = FIELDS[key]
-		if file.has_section_key(field[0], field[1]):
-			_stored[key] = sanitize(key, file.get_value(field[0], field[1], field[2]))
+		if file.has(field[0], field[1]):
+			_stored[key] = sanitize(key, file.read(field[0], field[1]))
 	_values = _stored.duplicate()
 	for device in Touches.ACTIONS:
 		var table := {}
 		for action in Touches.ACTIONS[device]:
-			if file.has_section_key(device, action):
-				table[action] = file.get_value(device, action)
+			if file.has(device, action):
+				table[action] = file.read(device, action)
 		_bindings[device] = Touches.repair(device, table)
-	_language = _language_code(file.get_value("game", "language", ""))
-	_noted_steam = _language_code(file.get_value("game", "steam_language", ""))
-	_duel_peer = _steam_entry(file.get_value("steam", "duel_peer", ""), DUEL_PEER_MAX)
-	_group_ids = _steam_entry(file.get_value("steam", "group_ids", ""), GROUP_IDS_MAX)
-	_duel_arena = _arena_entry(file.get_value("steam", "duel_arena", ""), DUEL_ARENAS)
-	_group_arena = _arena_entry(file.get_value("steam", "group_arena", ""), GROUP_ARENAS)
-	_move = Touches.sanitize_move(file.get_value(Touches.GAMEPAD, "move", Touches.DEFAULT_MOVE))
-	_dead_zone = Touches.sanitize_dead_zone(
-			file.get_value(Touches.GAMEPAD, "dead_zone", Touches.DEAD_ZONE_DEFAULT))
+	_language = _language_code(file.read("game", "language"))
+	_noted_steam = _language_code(file.read("game", "steam_language"))
+	_duel_peer = _steam_entry(file.read("steam", "duel_peer"), DUEL_PEER_MAX)
+	_group_ids = _steam_entry(file.read("steam", "group_ids"), GROUP_IDS_MAX)
+	_duel_arena = _arena_entry(file.read("steam", "duel_arena"), DUEL_ARENAS)
+	_group_arena = _arena_entry(file.read("steam", "group_arena"), GROUP_ARENAS)
+	_move = Touches.sanitize_move(file.read(Touches.GAMEPAD, "move"))
+	_dead_zone = Touches.sanitize_dead_zone(file.read(Touches.GAMEPAD, "dead_zone"))
+	_detected = _noted_steam if not _noted_steam.is_empty() else str(system_locale.call())
 
 
-## Le texte du fichier, ou null s'il ne s'ouvre pas, ne se lit pas en entier ou n'est pas du texte.
-func _file_text() -> Variant:
-	var source := FileAccess.open(path, FileAccess.READ)
+## Le fichier tenu au lancement se laisse enfin lire : ses réglages arrivent maintenant, sauf ceux
+## que le joueur a changés entre-temps. Appelée avant tout changement et toute écriture.
+func _catch_up() -> void:
+	if not _unread:
+		return
+	var file := _disk_file()
+	if file == null:
+		return
+	_unread = false
+	set_process(false)
+	var values := _values
+	var stored := _stored
+	var tables := _bindings
+	var singles := {}
+	for name in SINGLES:
+		singles[name] = get("_" + name)
+	var spoken := language()
+	_values = {}
+	_bindings = {}
+	_take(file)
+	for key in FIELDS:
+		if _pending.has(key):
+			_stored[key] = stored[key]
+			_values[key] = stored[key]
+		if _imposed.has(key):
+			_values[key] = values[key]
+	for name in SINGLES:
+		if _pending.has(name):
+			set("_" + name, singles[name])
+	for device in Touches.ACTIONS:
+		_bindings[device] = _with_changes(device, _bindings[device], tables[device])
+	if _closing:
+		return
+	if not _imposed.has(&"fullscreen"):
+		_window_free = true
+	apply_all()
+	if language() != spoken:
+		_apply_language()
+		changed.emit(&"language")
+	for key in FIELDS:
+		if _values[key] != values[key]:
+			changed.emit(key)
+	if _bindings != tables:
+		changed.emit(&"bindings")
+	for name in [&"move", &"dead_zone"]:
+		if get("_" + name) != singles[name]:
+			changed.emit(name)
+
+
+## `table` avec les touches de `mine` que le joueur a changées (même règle que `_keys_to_write`).
+func _with_changes(device: String, table: Dictionary, mine: Dictionary) -> Dictionary:
+	var out := {}
+	for action in table:
+		if _pending.has(_key_id(device, action)):
+			out[action] = mine[action]
+	_give_up_taken_keys(device, func(action): return table[action], mine, out)
+	return Touches.repair(device, table.merged(out, true))
+
+
+## Le fichier sur disque : vide s'il est absent ou si ce n'est pas du texte (`damaged`), null s'il
+## existe et ne se laisse pas lire pour l'instant. Un fichier tenu n'est pas un fichier vide.
+func _disk_file() -> Lines:
+	if not _finish_replacing():
+		return null
+	if not FileAccess.file_exists(path):
+		return Lines.new()
+	var source: FileAccess = open_file.call(path, FileAccess.READ)
 	if source == null:
 		return null
 	var length := source.get_length()
 	var bytes := source.get_buffer(length)
 	if bytes.size() != length:
 		return null
+	var content = _text_of(bytes)
+	if content == null:
+		var binary := Lines.new()
+		binary.damaged = true
+		return binary
+	return Lines.parse(content)
+
+
+## Le texte de `bytes`, ou null si ce n'est pas du texte.
+static func _text_of(bytes: PackedByteArray) -> Variant:
 	# BOM UTF-8 (ajouté par certains éditeurs) : sauté.
 	if bytes.size() >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
 		bytes = bytes.slice(3)
-	# Un octet de contrôle : ce n'est pas du texte, tout est par défaut. Un accent (commentaire
-	# ajouté à la main) ne rend pas le fichier illisible : remplacé par « ? », car le décodage d'un
-	# encodage inattendu écrirait des erreurs.
-	for i in bytes.size():
-		var code := bytes[i]
+	# Un octet de contrôle : ce n'est pas du texte, tout est par défaut.
+	for code in bytes:
 		if code < 9 or (code > 13 and code < 32) or code == 127:
 			return null
-		if code > 127:
-			bytes[i] = 63
+	# Un caractère par octet, accents compris, quel que soit l'encodage ; `_bytes_of` rend les mêmes.
 	return bytes.get_string_from_ascii()
 
 
-## Une ligne que ce fichier sait relire : vide, commentaire, `[section]`, `nom=nombre`,
+## L'inverse de `_text_of` : un octet par caractère (`to_ascii_buffer` refuse ceux après 127).
+static func _bytes_of(text: String) -> PackedByteArray:
+	var bytes := PackedByteArray()
+	bytes.resize(text.length())
+	for i in text.length():
+		bytes[i] = text.unicode_at(i)
+	return bytes
+
+
+## Une ligne que cette version écrit : vide, commentaire, `[section]`, `nom=nombre`,
 ## `nom=true|false` ou `nom="texte"`.
 const _LINE := '^\\s*(;.*|\\[[a-z_]+\\]|[a-z_]+\\s*=\\s*(-?[0-9]+(\\.[0-9]+)?|true|false|"[^"\\\\]*"))?\\s*$'
 
@@ -376,91 +474,292 @@ static func looks_valid(text: String) -> bool:
 	return true
 
 
-## `text` sans les lignes illisibles. Après un titre de section abîmé, les lignes suivantes sont
-## ignorées jusqu'au prochain titre lisible : elles iraient sinon dans la section précédente.
-static func readable_text(text: String) -> String:
-	var line_ok := RegEx.create_from_string(_LINE)
-	var kept: PackedStringArray = []
-	var skipping := false
-	for line in text.split("\n"):
-		var readable := line_ok.search(line) != null
-		if line.strip_edges().begins_with("["):
-			skipping = not readable
-		if readable and not skipping:
-			kept.append(line)
-	return "\n".join(kept)
+## Le texte du fichier, ligne par ligne. Seules les valeurs d'un type que cette version écrit se
+## lisent (`read`). Le reste (sections et noms inconnus, listes, valeurs sur plusieurs lignes,
+## commentaires) est gardé tel quel sans être interprété. Une ligne abîmée (titre ou valeur jamais
+## refermés, ligne sans « = ») est laissée de côté : elle disparaît à la prochaine écriture. Après
+## un titre abîmé, les lignes suivantes aussi, jusqu'au prochain titre : elles iraient sinon dans la
+## section précédente.
+class Lines:
+	const _TITLE := '^\\s*\\[((?:\\\\.|[^\\\\\\[\\]])+)\\]\\s*(;.*)?$'
+	const _NAME := '^\\s*("(?:\\\\.|[^"\\\\])*"|[^"=;\\[\\s][^"=]*?)\\s*=\\s*'
+	const _VALUE := '^(-?[0-9]+(\\.[0-9]+)?|true|false|"[^"\\\\]*")$'
+
+	## [texte, section, nom, valeur] : sans nom, un titre, un commentaire ou une ligne vide. Le texte
+	## d'une valeur sur plusieurs lignes les contient toutes.
+	var items: Array[Array] = []
+	## Vrai si des lignes abîmées ont été laissées de côté.
+	var damaged := false
+
+	static func parse(text: String) -> Lines:
+		var out := Lines.new()
+		var title := RegEx.create_from_string(_TITLE)
+		var name := RegEx.create_from_string(_NAME)
+		var section := ""
+		var skipping := false
+		var at := 0
+		while at < text.length():
+			var end := text.find("\n", at)
+			if end < 0:
+				end = text.length()
+			var line := text.substr(at, end - at)
+			var bare := line.strip_edges()
+			if bare.is_empty() or bare.begins_with(";"):
+				out.items.append([line, section, "", ""])
+			elif bare.begins_with("["):
+				var found := title.search(line)
+				skipping = found == null
+				if skipping:
+					out.damaged = true
+				else:
+					section = found.get_string(1)
+					out.items.append([line, section, "", ""])
+			else:
+				var found := name.search(line)
+				var stop := -1 if found == null else _end_of_value(text, at + found.get_end())
+				if stop >= 0:
+					end = stop
+				if stop < 0 or skipping:
+					out.damaged = true
+				else:
+					var from := at + found.get_end()
+					out.items.append([text.substr(at, end - at), section, found.get_string(1),
+							text.substr(from, end - from).strip_edges()])
+			at = end + 1
+		return out
+
+	## La fin de la dernière ligne de la valeur qui commence en `at`, ou -1 si elle est vide, jamais
+	## refermée, ou suivie d'autre chose qu'un commentaire.
+	static func _end_of_value(text: String, at: int) -> int:
+		var depth := 0
+		var quoted := false
+		var closed := false
+		var word := ""
+		var i := at
+		while i < text.length():
+			var c := text[i]
+			if quoted:
+				if c == "\\":
+					i += 1
+				elif c == "\"":
+					quoted = false
+					closed = depth == 0
+			elif c == "\"":
+				if depth == 0 and (closed or word not in ["", "&", "^"]):
+					return -1
+				quoted = true
+			elif c in "([{":
+				depth += 1
+			elif c in ")]}":
+				depth -= 1
+				if depth < 0:
+					return -1
+				closed = depth == 0
+			elif depth == 0 and c == "\n":
+				break
+			elif depth == 0 and c == ";":
+				var end := text.find("\n", i)
+				i = text.length() if end < 0 else end
+				break
+			elif depth == 0 and c not in " \t\r":
+				if closed:
+					return -1
+				word += c
+			i += 1
+		if quoted or depth > 0 or (word.is_empty() and not closed):
+			return -1
+		return mini(i, text.length())
+
+	## La dernière ligne de `name` : comme pour ConfigFile, c'est elle qui compte. -1 sans.
+	func _find(section: String, name: String) -> int:
+		for i in range(items.size() - 1, -1, -1):
+			if items[i][1] == section and items[i][2] == name:
+				return i
+		return -1
+
+	func has(section: String, name: String) -> bool:
+		return _find(section, name) >= 0
+
+	## La valeur, ou null si la ligne manque ou si cette version ne la comprend pas.
+	func read(section: String, name: String) -> Variant:
+		var i := _find(section, name)
+		if i < 0 or RegEx.create_from_string(_VALUE).search(items[i][3]) == null:
+			return null
+		return str_to_var(items[i][3])
+
+	## Change la ligne de `name`, ou l'ajoute à la fin de sa section. La même valeur ne change rien.
+	func put(section: String, name: String, value) -> void:
+		var written := var_to_str(value)
+		var line := [name + "=" + written, section, name, written]
+		var i := _find(section, name)
+		if i >= 0:
+			if items[i][3] != written:
+				if items[i][0].ends_with("\r"):
+					line[0] += "\r"
+				items[i] = line
+			return
+		for j in items.size():
+			if items[j][1] == section and (not items[j][2].is_empty() or items[j][0].strip_edges().begins_with("[")):
+				i = j
+		if i < 0:
+			if not items.is_empty() and not items[-1][0].strip_edges().is_empty():
+				items.append(["", section, "", ""])
+			items.append(["[%s]" % section, section, "", ""])
+			items.append(["", section, "", ""])
+			i = items.size() - 1
+		elif items[i][2].is_empty() and i + 1 < items.size() and items[i + 1][0].strip_edges().is_empty():
+			i += 1
+		items.insert(i + 1, line)
+
+	func text() -> String:
+		var out := PackedStringArray()
+		for item in items:
+			out.append(item[0])
+		return "" if out.is_empty() else "\n".join(out) + "\n"
 
 
 ## Écrit le fichier : ce qui est sur disque, avec les changements de cette fenêtre par-dessus. Ce
 ## que le disque n'a pas (fichier absent ou abîmé, ligne perdue) vient de la mémoire. Faux si les
 ## écritures sont coupées ou si l'écriture échoue (les changements restent à écrire, le jeu
-## continue).
+## continue). Un fichier d'une version plus récente du jeu garde son numéro de version, et ses
+## valeurs telles quelles tant que le joueur ne les change pas ici.
 func save_file() -> bool:
 	if not writes_enabled:
 		return false
-	var disk := _disk_file()
-	var file := ConfigFile.new()
-	file.set_value("file", "version", FILE_VERSION)
+	_catch_up()
+	var file := _disk_file()
+	if file == null:
+		return false
+	var newer := _is_newer(file)
+	if not newer:
+		file.put("file", "version", FILE_VERSION)
 	for key in FIELDS:
 		var field: Array = FIELDS[key]
 		var value = _stored[key]
 		if value is Vector2i:
 			value = "%dx%d" % [value.x, value.y]
-		file.set_value(field[0], field[1], _to_write(disk, field[0], field[1], key, value))
+		_put(file, newer, field[0], field[1], key, value)
 	for device in Touches.ACTIONS:
-		var table := _block_to_write(disk, device)
-		for action in Touches.ACTIONS[device]:
-			file.set_value(device, action, table[action])
+		var table := _keys_to_write(file, device, newer)
+		for action in table:
+			file.put(device, action, table[action])
 	for entry in [["game", &"language", _language], ["game", &"steam_language", _noted_steam],
 			["steam", &"duel_peer", _duel_peer], ["steam", &"group_ids", _group_ids],
 			["steam", &"duel_arena", _duel_arena], ["steam", &"group_arena", _group_arena]]:
-		var text = _to_write(disk, entry[0], entry[1], entry[1], entry[2])
-		if not (text is String and text.is_empty()):
-			file.set_value(entry[0], entry[1], text)
-	file.set_value(Touches.GAMEPAD, "move", _to_write(disk, Touches.GAMEPAD, "move", &"move", _move))
-	file.set_value(Touches.GAMEPAD, "dead_zone",
-			_to_write(disk, Touches.GAMEPAD, "dead_zone", &"dead_zone", _dead_zone))
-	# Les lignes que cette version ne connaît pas sont gardées.
-	for section in disk.get_sections():
-		for name in disk.get_section_keys(section):
-			if not file.has_section_key(section, name):
-				file.set_value(section, name, disk.get_value(section, name))
-	if file.save(path) != OK:
+		if not entry[2].is_empty():
+			_put(file, newer, entry[0], entry[1], entry[1], entry[2])
+	_put(file, newer, Touches.GAMEPAD, "move", &"move", _move)
+	_put(file, newer, Touches.GAMEPAD, "dead_zone", &"dead_zone", _dead_zone)
+	if not _replace_file(file):
 		return false
 	_pending.clear()
 	return true
 
 
-## Les lignes lisibles du fichier sur disque ; vide s'il est absent ou illisible.
-func _disk_file() -> ConfigFile:
-	var file := ConfigFile.new()
+## Une écriture ratée est retentée quand le joueur revient dans la fenêtre (il a pu faire de la
+## place ou fermer un autre programme), au retour d'une partie et à la fermeture du jeu, une fois à
+## chaque fois. Un autre changement la retente aussi.
+func _retry_failed_write() -> void:
+	_catch_up()
+	if not _pending.is_empty():
+		save_file()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_retry_failed_write()
+
+
+## Écrit `file` à côté, le relit, puis le met à la place du fichier : un jeu arrêté en pleine
+## écriture ou un disque plein ne laisse jamais un fichier à moitié écrit (`ConfigFile.save` vide
+## d'abord le fichier, et rend OK même sur un disque plein).
+func _replace_file(file: Lines) -> bool:
+	var bytes := _bytes_of(file.text())
+	var beside := path + BESIDE
+	var target: FileAccess = open_file.call(beside, FileAccess.WRITE)
+	if target == null:
+		return false
+	target.store_buffer(bytes)
+	target.close()
+	if FileAccess.get_file_as_bytes(beside) == bytes and _swap(beside):
+		return true
+	DirAccess.remove_absolute(beside)
+	return false
+
+
+## Met `beside` à la place du fichier. Un renommage de Godot sous Windows efface d'abord le fichier
+## qui porte déjà ce nom : l'ancien est donc mis de côté, jamais effacé avant que le nouveau soit en
+## place. Un fichier que le joueur a mis en lecture seule reste le sien.
+func _swap(beside: String) -> bool:
 	if not FileAccess.file_exists(path):
-		return file
-	var content = _file_text()
-	if content == null or file.parse(readable_text(content)) != OK:
-		return ConfigFile.new()
-	return file
+		return rename_file.call(beside, path)
+	var aside := path + ASIDE
+	if FileAccess.get_read_only_attribute(path) or not rename_file.call(path, aside):
+		return false
+	if rename_file.call(beside, path):
+		DirAccess.remove_absolute(aside)
+		return true
+	rename_file.call(aside, path)
+	return false
 
 
-## `mine` si cette fenêtre a changé `id` ou si le disque ne l'a pas, sinon la valeur du disque.
-func _to_write(disk: ConfigFile, section: String, name: String, id: StringName, mine) -> Variant:
-	if not _pending.has(id) and disk.has_section_key(section, name):
-		return disk.get_value(section, name)
-	return mine
+## Un remplacement arrêté au milieu laisse l'ancien fichier de côté : il reprend sa place si le
+## nouveau n'est pas arrivé, il est effacé sinon. Le fichier écrit à côté n'est jamais cru : rien ne
+## dit qu'il est entier, ni que le joueur n'a pas supprimé le vrai exprès. Faux si l'ancien ne peut
+## pas reprendre sa place pour l'instant (il ne faut alors ni lire ni écrire).
+func _finish_replacing() -> bool:
+	var aside := path + ASIDE
+	if not FileAccess.file_exists(aside):
+		return true
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(aside)
+		return true
+	return rename_file.call(aside, path)
 
 
-## La table des touches d'un périphérique à écrire : celle de cette fenêtre si elle l'a changée,
-## sinon celle du disque. Des lignes perdues sont complétées par les siennes ; si le mélange n'est
-## pas une table valide (deux actions sur une touche), la sienne est écrite en entier.
-func _block_to_write(disk: ConfigFile, device: String) -> Dictionary:
+## Vrai pour un fichier écrit par une version du jeu qui a changé le sens d'une clé.
+static func _is_newer(file: Lines) -> bool:
+	var version = file.read("file", "version")
+	if version == null:
+		return file.has("file", "version")
+	return _is_number(version) and version > FILE_VERSION
+
+
+## Pose `mine` si cette fenêtre a changé `id` ou si le disque ne l'a pas. Sinon la ligne du disque
+## reste. Dans un fichier d'une version plus récente, rien d'autre que les changements n'est ajouté.
+func _put(file: Lines, newer: bool, section: String, name: String, id: StringName, mine) -> void:
+	if _pending.has(id) or not (newer or file.has(section, name)):
+		file.put(section, name, mine)
+
+
+func _key_id(device: String, action: StringName) -> StringName:
+	return StringName("%s/%s" % [device, action])
+
+
+## Les touches à écrire : celles que le joueur a changées ici, et celles que le disque n'a pas (sauf
+## dans un fichier plus récent). Les autres lignes du disque restent, même refusées par cette
+## version. Une seule exception : une action dont la touche du disque vient d'être écrite pour une
+## autre action la cède, et reçoit celle qu'elle a dans cette fenêtre.
+func _keys_to_write(file: Lines, device: String, newer: bool) -> Dictionary:
 	var mine: Dictionary = _bindings[device]
-	if _pending.has(StringName(device)):
-		return mine
-	var merged := mine.duplicate()
+	var out := {}
 	for action in Touches.ACTIONS[device]:
-		if disk.has_section_key(device, action):
-			merged[action] = disk.get_value(device, action)
-	return merged if Touches.repair(device, merged) == merged else mine
+		if _pending.has(_key_id(device, action)) or not (newer or file.has(device, action)):
+			out[action] = mine[action]
+	_give_up_taken_keys(device, func(action): return file.read(device, action), mine, out)
+	return out
+
+
+## Ajoute à `out` (les touches prises) celles de `mine` pour chaque autre action dont la touche, rendue
+## par `current`, y est déjà.
+func _give_up_taken_keys(device: String, current: Callable, mine: Dictionary, out: Dictionary) -> void:
+	var settled := false
+	while not settled:
+		settled = true
+		for action in Touches.ACTIONS[device]:
+			if not out.has(action) and current.call(action) in out.values():
+				out[action] = mine[action]
+				settled = false
 
 
 ## `raw` ramené à une valeur permise de `key`, ou à sa valeur par défaut.
@@ -502,6 +801,7 @@ func get_value(key: StringName) -> Variant:
 ## Pose une valeur (ramenée aux bornes), l'applique, l'enregistre, la signale. Sans effet si elle
 ## ne change pas.
 func set_value(key: StringName, raw) -> void:
+	_catch_up()
 	var value = sanitize(key, raw)
 	# Une taille choisie s'applique aussi quand la fenêtre ne suivait pas encore l'option.
 	if _values.get(key) == value and not _imposed.has(key) and (key != &"resolution" or _window_free):
@@ -526,8 +826,10 @@ func language() -> String:
 
 
 ## Lit la langue de Steam (au retour d'une partie et à la fermeture du jeu) et la note si elle a
-## changé. Ni appliquée ni signalée : elle servira au prochain lancement.
+## changé. Ni appliquée ni signalée : elle servira au prochain lancement. Aux mêmes moments, une
+## écriture ratée est retentée.
 func remember_steam_language() -> void:
+	_retry_failed_write()
 	var code := _language_code(steam_language.call())
 	if code.is_empty() or code == _noted_steam or not writes_enabled:
 		return
@@ -539,15 +841,13 @@ func remember_steam_language() -> void:
 ## change que `game/steam_language`. Un fichier qui existe sans être lisible en entier n'est pas
 ## touché ; un fichier absent est créé avec cette seule clé. Faux si le fichier ne la porte pas.
 func _write_noted_steam(code: String) -> bool:
-	var file := ConfigFile.new()
-	if FileAccess.file_exists(path):
-		var content = _file_text()
-		if content == null or not looks_valid(content) or file.parse(content) != OK:
-			return false
-		if _language_code(file.get_value("game", "steam_language", "")) == code:
-			return true
-	file.set_value("game", "steam_language", code)
-	return file.save(path) == OK
+	var file := _disk_file()
+	if file == null or file.damaged:
+		return false
+	if _language_code(file.read("game", "steam_language")) == code:
+		return true
+	file.put("game", "steam_language", code)
+	return _replace_file(file)
 
 
 ## `raw` si c'est une de nos langues, "" sinon.
@@ -556,12 +856,14 @@ static func _language_code(raw) -> String:
 
 
 func _exit_tree() -> void:
+	_closing = true
 	remember_steam_language()
 
 
 ## Le choix du joueur ("fr", "en" ou "es") : appliqué à chaud, enregistré, signalé. Un autre code
 ## est ignoré.
 func set_language(code: String) -> void:
+	_catch_up()
 	if code not in MenuText.LANGUAGES or code == _language:
 		return
 	_language = code
@@ -674,16 +976,20 @@ func dead_zone() -> int:
 ## Donne `binding` à `action` avec les règles de `Touches.swap`, dont le dictionnaire est rendu.
 ## La table change seulement si `ok`.
 func set_binding(device: String, action: StringName, binding: String) -> Dictionary:
+	_catch_up()
 	var result := Touches.swap(device, _bindings[device], action, binding)
 	if result["ok"] and result["table"] != _bindings[device]:
+		for name in Touches.ACTIONS[device]:
+			if result["table"][name] != _bindings[device][name]:
+				_pending[_key_id(device, name)] = true
 		_bindings[device] = result["table"]
-		_pending[StringName(device)] = true
 		save_file()
 		changed.emit(&"bindings")
 	return result
 
 
 func set_move(raw) -> void:
+	_catch_up()
 	var value := Touches.sanitize_move(raw)
 	if value != _move:
 		_move = value
@@ -693,6 +999,7 @@ func set_move(raw) -> void:
 
 
 func set_dead_zone(raw) -> void:
+	_catch_up()
 	var value := Touches.sanitize_dead_zone(raw)
 	if value != _dead_zone:
 		_dead_zone = value
@@ -706,7 +1013,8 @@ func set_dead_zone(raw) -> void:
 func reset_controls() -> void:
 	_reset_controls_values()
 	for device in Touches.ACTIONS:
-		_pending[StringName(device)] = true
+		for action in Touches.ACTIONS[device]:
+			_pending[_key_id(device, action)] = true
 	_pending[&"move"] = true
 	_pending[&"dead_zone"] = true
 	save_file()

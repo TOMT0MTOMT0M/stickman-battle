@@ -156,6 +156,7 @@ pub fn verify_record(bytes: &[u8], limits: Limits) -> Result<VerifiedRecord, Rec
   2. `FROZEN_COURSE_PRINTS` (ADR 0022) : à recopier seulement si un parcours a changé.
   3. Replays figés, réenregistrés par la commande existante `SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays` : `parkour-test.sbr` (tâche 12), puis `parkour-N-safe.sbr` et `parkour-N-fast.sbr` par parcours (tâche 14). Leurs temps vérifiés sont figés dans `FROZEN_PARKOUR_TIMES`, que le message d'échec affiche.
   4. La table des temps du créateur (ADR 0022, point 6) : ses lignes ne valent plus après une montée, sans bloquer la CI.
+  5. `FROZEN_ROUTE_SUMS`, `crates/sb_sim/tests/parkour_routes.rs` (tâche 14, ajouté le 27/12) : somme finale et empreinte des sommes de tous les pas, pour les deux routes de chaque parcours, à recopier avec les valeurs du point 1, seulement si elles ont changé. Elles ne dépendent ni de `SIM_VERSION` ni de l'empreinte du parcours. Une retouche d'une route, du pilote (`crates/sb_sim/tests/parkour/route.rs`) ou d'un parcours provisoire les change sans montée.
 
 ### 10. Ce que Godot lit, et ce qu'il dessine quand rien n'avance
 

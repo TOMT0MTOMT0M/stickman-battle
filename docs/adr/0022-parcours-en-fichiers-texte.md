@@ -130,6 +130,11 @@ Hors de l'analyseur, dans le script de build, sans numéro de ligne : fichier il
 - **Où elle va** : le script de build l'écrit dans `Course::print`. Les options du replay du jeu 3 font 9 octets : le numéro du parcours (`u8`), puis l'empreinte (`u64`). À la lecture, un parcours inconnu ou une empreinte différente de celle du binaire est un refus avant tout pas, avec les deux empreintes dans le texte (critère 28). La version du format de l'ADR 0008 reste 1. Les records locaux et le classement prennent la clé (`SIM_VERSION`, numéro, empreinte) (T7).
 - **`SIM_VERSION` monte** quand l'empreinte d'un parcours du dépôt change, quand la conversion ou le calcul de l'empreinte change, et quand une règle de contact change (T5 : le parcours est couvert par la version). Un test fige l'empreinte de chaque parcours (`FROZEN_COURSE_PRINTS`) ; son message d'échec dit de monter la version et de suivre la procédure. Comme aujourd'hui, c'est la relecture qui voit la montée.
 - **`SIM_VERSION` ne monte pas** pour ce qui est sans effet sur l'empreinte, pour un réglage de médaille (point 6), ni pour un parcours ajouté : aucun replay existant n'est touché.
+- **Exception pour les parcours provisoires** (tranchée par le producteur le 26/12/2026, (P) à confirmer par Hugo) : tant que les parcours 1, 2 et 3 sont provisoires (`docs/specs/007-parcours-provisoires.md`), les retoucher ne monte pas `SIM_VERSION`. On recopie seulement leur empreinte dans `FROZEN_COURSE_PRINTS` et, si une route rencontre la retouche, les sommes de cette route dans `FROZEN_ROUTE_SUMS` (`crates/sb_sim/tests/parkour_routes.rs`).
+  - Pourquoi c'est sûr : l'empreinte refuse déjà un replay fait sur un ancien tracé, avant tout pas (`GameSetup::decode` rend `ReplayError::CoursePrint`). Les replays des autres jeux et des autres parcours restent lisibles.
+  - Fin de l'exception, au premier des trois : les parcours de Hugo arrivent, Flow se joue en ligne, ou un classement en ligne existe. La règle normale reprend alors.
+  - Pourquoi le jeu en ligne y met fin : la carte échangée en ligne porte `SIM_VERSION`, pas l'empreinte du parcours. Sans montée, deux joueurs au tracé différent ne seraient pas refusés, et leurs parties divergeraient.
+  - Pas concernés : le parcours de test (`id 255`), la conversion, le calcul de l'empreinte et les règles de contact. Ils montent toujours la version.
 
 ### 5. Les piques
 
@@ -142,6 +147,9 @@ Hors de l'analyseur, dans le script de build, sans numéro de ligne : fichier il
 - **Hors du fichier de géométrie, hors de l'empreinte, hors de `sb_sim`.** Régler une médaille ne change ni une somme, ni une empreinte, ni `SIM_VERSION` : aucun record n'est touché.
 - **Une table Rust dans `sb_replay`**, à côté de `verify_replay` : par parcours, le temps du créateur en millisecondes, avec la `SIM_VERSION` et l'empreinte sur lesquelles il a été couru. Les trois médailles se calculent en entiers depuis ce temps (+10 %, +25 %, +50 %, au centième vers le haut : Hugo, réponse 42 et série 2, n° 31).
 - Une ligne de la table ne vaut que pour sa version et son empreinte. Après un réglage, le parcours n'a plus de temps du créateur tant que Hugo ou Tom n'a pas recouru. Le jeu ne montre alors aucune médaille (P, pris par le producteur, à confirmer par Hugo). La CI ne bloque pas en attendant. Proposition (P), question ouverte de la spec 007 : ce temps vient d'un replay rangé dans le dépôt, et un test contrôle que la table dit le temps vérifié de ce replay.
+- **Codé (27/12/2026)** : `crates/sb_replay/src/creator.rs`. `creator_time_ms(course)` rend le temps en millisecondes (`i32`, comme `verify_record`), ou rien. Une ligne porte aussi le nom de son replay. Le test lit l'en-tête du replay de **chaque** ligne, périmée ou non : version, parcours et empreinte doivent être ceux de la ligne, sinon une ligne neuve mal recopiée passerait pour périmée. Il rejoue ensuite le replay des lignes qui valent encore. Il refuse aussi un autre temps, un replay absent ou refusé, un temps nul ou négatif, et deux lignes valables pour un parcours. Une montée de `SIM_VERSION` ou une retouche ne bloque pas la CI : la ligne et son replay vieillissent ensemble. Le replay d'une ligne périmée reste dans le dépôt : on garde les deux, ou on retire les deux (tranché par le producteur, 27/12/2026).
+- **Rangement (P)** : les replays du créateur vont dans `crates/sb_replay/creator_times/`, à part des replays figés de `tests/data/`, qui se réenregistrent par une commande : une course de Hugo ou de Tom ne se refait qu'à la main. Le dossier naîtra avec le premier replay.
+- **Reste à faire** : la table livrée est **vide**, donc aucun parcours n'a de temps du créateur. Hugo ou Tom court chaque parcours, puis on ajoute sa ligne (marche à suivre dans le commentaire de la table, depuis le record local du jeu). Conseil : attendre un tracé définitif ; une course sur un tracé provisoire est acceptée, et se périme à la première retouche. Aucun test ne sait qui a couru : c'est à la relecture de le voir. Les médailles se calculent côté écran (spec 007, tâche 16), à brancher sur `creator_time_ms`.
 
 ## Alternatives écartées
 
@@ -159,7 +167,7 @@ Hors de l'analyseur, dans le script de build, sans numéro de ligne : fichier il
 ## Conséquences
 
 - Facile : Hugo et Tom relisent un parcours dans un diff ; un fichier faux ne compile pas ; `Arena`, le kit et le dessin des blocs servent tels quels.
-- Difficile : il faut recompiler pour essayer un changement (accepté, T5). `sb_sim` gagne un script de build. Chaque retouche de géométrie monte `SIM_VERSION` : elle remet à zéro les records des 3 parcours et périme les replays de tous les jeux.
+- Difficile : il faut recompiler pour essayer un changement (accepté, T5). `sb_sim` gagne un script de build. Chaque retouche de géométrie monte `SIM_VERSION` (sauf l'exception du point 4 pour les parcours provisoires) : elle remet à zéro les records des 3 parcours et périme les replays de tous les jeux.
 - Les tâches 9 à 12 travaillent sur le parcours de test (`id 255`), marqué comme tel, jamais proposé au joueur.
 - **Ce dont l'ADR 0023 dépendra** : état réduit à `CourseId` et création du jeu ; moment du contrôle des piques et des limites dans le pas ; définition d'une traversée de `finish` et de `gate` (quel point du corps, formule du temps, ordre des points de passage) ; regard au départ ; noms des erreurs de replay pour les 9 octets d'options ; ajout de `FROZEN_COURSE_PRINTS` et des replays figés des parcours à la procédure de `SIM_VERSION` ; lecture de `Course` par Godot, une fois au lancement ; nom du module.
 
@@ -201,11 +209,11 @@ Repères utiles. « Calculé » : refait à la main sur les formules de `movemen
 
 **Tranché par le producteur à la place de Tom (25/12/2026)** (difficile à défaire, ou change ce que vit le joueur)
 1. Un script de build dans `sb_sim` : **oui**. Repli si besoin : fichier généré commité.
-2. `SIM_VERSION` monte à chaque retouche d'un parcours (T5 à la lettre). Cela remet à zéro les records des 3 parcours, périme aussi tous les replays du bac à sable, du Sabre et de Last Stand, et demande tout le réenregistrement de l'ADR 0002 (replay de référence, parties longues figées, replays figés de `sb_replay`). **Gardé au prototype**, les retouches regroupées en une montée ; à revoir avant les 8 parcours de la sortie.
+2. `SIM_VERSION` monte à chaque retouche d'un parcours (T5 à la lettre), sauf l'exception du point 4 pour les parcours provisoires. Cela remet à zéro les records des 3 parcours, périme aussi tous les replays du bac à sable, du Sabre et de Last Stand, et demande tout le réenregistrement de l'ADR 0002 (replay de référence, parties longues figées, replays figés de `sb_replay`). **Gardé au prototype**, les retouches regroupées en une montée ; à revoir avant les 8 parcours de la sortie.
 
 **Pris, réversible** (Tom peut les changer sans rien casser)
 - Limites (H) : 100 000 px, 1 000 blocs, 1 000 zones de piques, 5 points de passage, 4 096 lignes, 200 octets par ligne, nom de 40 caractères. À resserrer après mesure.
-- Table des temps du créateur dans `sb_replay`, remplie depuis un replay rangé dans le dépôt (le point (P) de la spec 007).
+- Table des temps du créateur dans `sb_replay`, remplie depuis un replay rangé dans le dépôt (le point (P) de la spec 007). Codée, encore vide (point 6).
 - Le parcours de test (`id 255`) reste dans le binaire après l'arrivée des 3 parcours, absent du choix du joueur : les replays figés des tâches 10 à 12 en dépendent.
 
 **Pris en provisoire (P), à corriger par Hugo** (détails à régler en jouant ; chacun est dans `docs/decisions-jour.md`)
@@ -218,5 +226,5 @@ Repères utiles. « Calculé » : refait à la main sur les formules de `movemen
 - « Ajustés après les tests » : seul le temps du créateur se règle à la main ; les trois médailles en découlent (+10 %, +25 %, +50 %, réponse 42). Autre choix : régler chaque médaille, ou les pourcentages, parcours par parcours.
 - Après un réglage du parcours : aucune médaille tant que le créateur n'a pas recouru. Autre choix : garder les anciennes médailles, marquées comme anciennes.
 
-**Pour Hugo** (reste ouverte : aucune réponse n'est prise à sa place)
-1. La durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la route rapide ? Sans recommandation : c'est son choix. Ne bloque aucun code ; il faut la réponse avant de fixer la longueur des 3 parcours (tâche 13).
+**Pour Hugo** (prise en (P) par le producteur : Hugo confirme ou change)
+1. La durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la route rapide ? Pris en (P) : la route sûre. Les trois parcours provisoires sont dessinés dessus (`docs/specs/007-parcours-provisoires.md`). Hugo ne l'a pas encore validé ; s'il choisit la route rapide, leur longueur est à revoir (tâche 13).

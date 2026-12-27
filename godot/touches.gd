@@ -12,8 +12,8 @@ const GAMEPAD := "gamepad"
 
 ## Ordre fixe des actions (la réparation le suit). `pause` est toujours la dernière.
 const ACTIONS := {
-	"keyboard": [&"left", &"right", &"up", &"down", &"jump", &"action", &"defense", &"parry", &"pause"],
-	"gamepad": [&"jump", &"action", &"defense", &"parry", &"pause"],
+	"keyboard": [&"left", &"right", &"up", &"down", &"jump", &"action", &"defense", &"parry", &"restart", &"pause"],
+	"gamepad": [&"jump", &"action", &"defense", &"parry", &"restart", &"pause"],
 }
 
 ## Les liaisons d'aujourd'hui (input.rs) : les mêmes touches par défaut.
@@ -21,11 +21,11 @@ const DEFAULTS := {
 	"keyboard": {
 		&"left": "key:65", &"right": "key:68", &"up": "key:87", &"down": "key:83",
 		&"jump": "key:32", &"action": "mouse:1", &"defense": "key:4194325", &"parry": "mouse:2",
-		&"pause": "key:4194305",
+		&"restart": "key:82", &"pause": "key:4194305",
 	},
 	"gamepad": {
 		&"jump": "button:0", &"action": "button:2", &"defense": "axis:5", &"parry": "button:1",
-		&"pause": "button:6",
+		&"restart": "button:3", &"pause": "button:6",
 	},
 }
 
@@ -42,8 +42,6 @@ const DEAD_ZONE_DEFAULT := 25
 const RESERVED := &"reserved"
 const WHEEL := &"wheel"
 const NO_POSITION := &"no_position"
-## Réservée à Recommencer (R, Y), ligne qui n'apparaîtra qu'avec le Parkour.
-const RESTART := &"restart"
 ## La seule exception à l'échange : Pause est sur Échap (ou Start) et la nouvelle touche est prise.
 const HELD := &"held"
 
@@ -54,7 +52,6 @@ const RESERVED_KEYS := [
 	KEY_F12, KEY_TAB, KEY_BACKTAB, KEY_ALT, KEY_META, KEY_CAPSLOCK, KEY_NUMLOCK, KEY_SCROLLLOCK,
 	KEY_PRINT, KEY_SYSREQ,
 ]
-const RESTART_BINDINGS := ["key:82", "button:3"]
 ## Menu de partie : jamais prises par une autre action que Pause.
 const MENU_BINDINGS := {"keyboard": "key:4194305", "gamepad": "button:6"}
 ## Clics acceptés : gauche, droit, milieu, les deux boutons latéraux.
@@ -90,8 +87,6 @@ static func refusal(device: String, action: StringName, binding: String) -> Stri
 		return RESERVED
 	var type: String = parsed["type"]
 	var code: int = parsed["code"]
-	if binding in RESTART_BINDINGS:
-		return RESTART
 	if binding == MENU_BINDINGS.get(device, ""):
 		return &"" if action == &"pause" else RESERVED
 	if device == KEYBOARD:

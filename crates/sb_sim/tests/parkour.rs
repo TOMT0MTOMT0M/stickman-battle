@@ -45,8 +45,8 @@ fn digest(sums: &[u64]) -> u64 {
 /// (`AFTER_OVER` steps later), and `digest` of the checksums, one per step.
 type FrozenRun = (u32, RunStatus, i32, [i32; MAX_GATES], u64, u64);
 
-/// Frozen values of the runs of `RUNS`, for `SIM_VERSION` 11 (the same as for 10: the parry
-/// window does not exist here). The same on Windows and Linux, in debug and in release (spec 007,
+/// Frozen values of the runs of `RUNS`, for `SIM_VERSION` 12 (the same as for 10: neither the
+/// parry window nor the arenas exist here). The same on Windows and Linux, in debug and in release (spec 007,
 /// criterion 22).
 ///
 /// After a change of the rules of the Parkour (bump `SIM_VERSION`, ADR 0002 and ADR 0023 point

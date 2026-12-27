@@ -12,12 +12,15 @@ extends SceneTree
 ## de temps réel (renvois de GGRS), on la laisse passer par une courte pause par image tant que la
 ## synchronisation n'est pas finie. Le test n'affirme rien sur sa durée (quelques secondes).
 
+const UdpPorts := preload("res://tests/udp_ports.gd")
+
 const STEP := 1.0 / 60.0
 const PLAYERS := 8
 const TARGET_STEPS := 300
 const MAX_FRAMES := 30000
 
 var _failed := false
+var _ports := UdpPorts.new()
 
 
 func _init() -> void:
@@ -36,20 +39,6 @@ func _finish() -> void:
 	else:
 		print("room udp 8 ok")
 		quit(0)
-
-
-## `count` ports libres distincts de 127.0.0.1, relâchés juste avant le lancement.
-func _free_ports(count: int) -> Array[int]:
-	var sockets: Array[PacketPeerUDP] = []
-	var ports: Array[int] = []
-	for i in count:
-		var socket := PacketPeerUDP.new()
-		socket.bind(0, "127.0.0.1")
-		sockets.append(socket)
-		ports.append(socket.get_local_port())
-	for socket in sockets:
-		socket.close()
-	return ports
 
 
 func _addresses(ports: Array[int]) -> PackedStringArray:
@@ -93,24 +82,15 @@ func _run() -> void:
 
 func _launch() -> Array[SimDisplay]:
 	var hosts: Array[SimDisplay] = []
-	# Un port sondé peut avoir été repris entre-temps : au plus 3 essais, chacun avec de nouveaux
-	# ports et des hôtes neufs (les anciens sont libérés, sockets compris).
-	for attempt in 3:
-		hosts.clear()
-		var peers := ",".join(_addresses(_free_ports(PLAYERS)))
-		var addrs := peers.split(",")
-		var ok := true
-		for slot in PLAYERS:
-			var sim := SimDisplay.new()
-			var result: Dictionary = sim.start_room_udp(str(slot), addrs[slot], peers)
-			if not result["ok"]:
-				printerr("launch of host %d refused: %s" % [slot, result["message"]])
-				ok = false
-				break
-			hosts.append(sim)
-		if ok:
-			return hosts
-	hosts.clear()
+	var addrs := _addresses(_ports.take(PLAYERS))
+	var peers := ",".join(addrs)
+	for slot in PLAYERS:
+		var sim := SimDisplay.new()
+		var result: Dictionary = sim.start_room_udp(str(slot), addrs[slot], peers)
+		if not result["ok"]:
+			printerr("launch of host %d refused: %s" % [slot, result["message"]])
+			break
+		hosts.append(sim)
 	return hosts
 
 
