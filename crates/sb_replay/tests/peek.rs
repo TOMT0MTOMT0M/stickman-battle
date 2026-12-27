@@ -11,6 +11,7 @@ use sb_replay::{
     arena_number, same_rules,
 };
 use sb_sim::SIM_VERSION;
+use sb_sim::{LastStandArenaId, SabreArenaId};
 
 /// Offsets in the header (ADR 0008).
 const SIM_VERSION_AT: usize = 6;
@@ -82,7 +83,9 @@ fn info_of(replay: &Replay) -> ReplayInfo {
     let header = replay.header();
     let options = match header.game {
         GameSetup::Sandbox { arena } => vec![arena_number(arena)],
-        GameSetup::Sabre | GameSetup::LastStand => Vec::new(),
+        GameSetup::Sabre { arena } if arena != SabreArenaId::Flat => vec![arena as u8],
+        GameSetup::LastStand { arena } if arena != LastStandArenaId::Flat => vec![arena as u8],
+        GameSetup::Sabre { .. } | GameSetup::LastStand { .. } => Vec::new(),
         GameSetup::Parkour { course } => {
             let mut options = vec![course as u8];
             options.extend(course.data().print.to_le_bytes());

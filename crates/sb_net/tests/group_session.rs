@@ -226,7 +226,9 @@ fn play_last_stand(players: usize) {
     let received = delayed(&inputs, INPUT_DELAY);
     let group = play_group(
         new_game(),
-        GameSetup::LastStand,
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
         inputs,
         Some(last_stand_probe),
     );

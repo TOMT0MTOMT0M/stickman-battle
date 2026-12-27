@@ -310,7 +310,9 @@ fn eight_sessions_over_the_loopback_play_the_last_stand() {
     );
     eight_play(
         new_game(),
-        GameSetup::LastStand,
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
         inputs,
         LAST_STAND_STEPS,
         Some(MatchCard {
