@@ -12,6 +12,12 @@ extends RefCounted
 ## NONE : arènes plates, bac à sable, piste. Rien n'est dessiné.
 enum Decor { NONE, LEDGES, HANGING_ROOF }
 
+## (jeu, arène) : 1 le Sabre, 2 le Last Stand.
+const DECORS := {
+	Vector2i(1, 1): Decor.LEDGES,
+	Vector2i(2, 1): Decor.HANGING_ROOF,
+}
+
 ## Fonds du guide de style (Sword Art, Last Stand) et leur trame, à peine plus claire.
 const LEDGES_BACKGROUND := Color("#2A1F30")
 const LEDGES_DOT := Color("#3A2D42")
@@ -29,13 +35,17 @@ const LEDGES_MARGIN := 200.0
 const JOINT := Color("#C4C6CE")
 ## Corde du ring : beige peu saturé.
 const ROPE := Color("#B8AD97")
-## Glands : vert profond, bleu ardoise, blanc grisé, anthracite. Tous plus sourds que les
+## Glands : vert profond, bleu ardoise, gris, anthracite. Tous plus sourds que les
 ## surfaces et que les joueurs.
 const TASSEL_COLORS: Array[Color] = [
-	Color("#3F6450"), Color("#526480"), Color("#8F8B84"), Color("#55525C")]
+	Color("#3F6450"), Color("#526480"), Color("#6E6A66"), Color("#55525C")]
+## Le gland qui reste seul, au dernier palier : le gris, loin du vert et du bleu des joueurs.
+const TASSEL_ALONE := 2
 
 ## Épaisseur d'un trait fin, en px d'une image en 1080p (voir `line_width`).
 const LINE_PX := 2.0
+## En dessous, deux points d'un contour sont confondus.
+const EPSILON := 0.01
 const DOT_STEP := 24.0
 const STRIPE_STEP := 48.0
 
@@ -65,13 +75,15 @@ const TASSEL_MAX := 4
 const TASSEL_SPACING := 80.0
 const TASSEL_MIN_ROOF := 40.0
 const TASSEL_INSET := 48.0
-## Gland, depuis le dessous du toit : cordon, corps (tête et jupe à franges), lien au cou. 28 px.
-const TASSEL_CORD := Vector2(0, 8)
-const TASSEL_NECK := Rect2(-3.5, 14, 7, 2)
+## Gland, depuis le dessous du toit : cordon, corps (petite tête, longue jupe à franges), lien au
+## cou. 34 px en tout.
+const TASSEL_CORD := Vector2(0, 6)
+const TASSEL_NECK := Rect2(-2, 11, 4, 2)
 static var TASSEL_BODY: PackedVector2Array = PackedVector2Array([
-	Vector2(-3, 8), Vector2(3, 8), Vector2(5, 11), Vector2(3, 15), Vector2(6, 28),
-	Vector2(3.5, 25), Vector2(1.5, 28), Vector2(0, 25), Vector2(-1.5, 28), Vector2(-3.5, 25),
-	Vector2(-6, 28), Vector2(-3, 15), Vector2(-5, 11)])
+	Vector2(-1.5, 5), Vector2(1.5, 5), Vector2(3, 7), Vector2(3, 9), Vector2(1.5, 12),
+	Vector2(4, 16), Vector2(5.5, 34), Vector2(3.5, 28), Vector2(2, 34), Vector2(0, 28),
+	Vector2(-2, 34), Vector2(-3.5, 28), Vector2(-5.5, 34), Vector2(-4, 16), Vector2(-1.5, 12),
+	Vector2(-3, 9), Vector2(-3, 7)])
 
 ## Grand toit du fond, depuis le milieu du haut du cadre : deux chevrons en pente et, entre eux,
 ## une tenture relevée au milieu, avec un gland à chaque bout. Aucun bord horizontal : rien qui
@@ -79,6 +91,10 @@ static var TASSEL_BODY: PackedVector2Array = PackedVector2Array([
 const FAR_TASSEL_X := 202.0
 const FAR_TASSEL_Y := 180.0
 const FAR_TASSEL_SCALE := 2.4
+static var FAR_TASSEL: PackedVector2Array = PackedVector2Array([
+	Vector2(-3, 8), Vector2(3, 8), Vector2(5, 11), Vector2(3, 15), Vector2(6, 28),
+	Vector2(3.5, 25), Vector2(1.5, 28), Vector2(0, 25), Vector2(-1.5, 28), Vector2(-3.5, 25),
+	Vector2(-6, 28), Vector2(-3, 15), Vector2(-5, 11)])
 static var FAR_RAFTER: PackedVector2Array = PackedVector2Array([
 	Vector2(110, 0), Vector2(196, 0), Vector2(322, 116), Vector2(284, 160)])
 static var FAR_DRAPE: PackedVector2Array = PackedVector2Array([
@@ -104,6 +120,13 @@ static var ROCKS: Array[PackedVector2Array] = [
 ]
 
 
+## Décor de l'arène `arena` du jeu `game`, avec les numéros du pont (`SimDisplay.game_id`,
+## `SimDisplay.arena_number`). Un numéro absent d'ici n'a pas de décor : ses solides sont justes, sur
+## le fond uni. Une arène nouvelle ne prend donc jamais le décor d'une autre.
+static func of_arena(game: int, arena: int) -> Decor:
+	return DECORS.get(Vector2i(game, arena), Decor.NONE)
+
+
 ## Couleur du fond d'une arène à thème.
 static func background_color(decor: Decor, fallback: Color) -> Color:
 	match decor:
@@ -114,8 +137,8 @@ static func background_color(decor: Decor, fallback: Color) -> Color:
 	return fallback
 
 
-## Couleur des bandes d'un écran qui n'est pas 16:9 : le fond de l'arène y continue, sans rien
-## d'autre. `fallback` pour une arène plate.
+## Couleur des bandes d'un écran qui n'est pas 16:9 : le fond de l'arène y continue (la trame du
+## Toit aussi, voir `draw_margins`). `fallback` pour une arène plate.
 static func surround_color(decor: Decor, fallback: Color) -> Color:
 	return background_color(decor, fallback)
 
@@ -172,18 +195,62 @@ static func dot_segments(frame: Rect2, size: float) -> PackedVector2Array:
 	return segments
 
 
-## Diagonales montantes à 45 degrés, coupées aux bords du cadre.
-static func stripe_segments(frame: Rect2) -> PackedVector2Array:
+## Diagonales montantes à 45 degrés, coupées aux bords de `area` (le cadre, si elle est vide). Elles
+## sont calées sur le cadre : deux zones voisines se raccordent.
+static func stripe_segments(frame: Rect2, area := Rect2()) -> PackedVector2Array:
 	var segments := PackedVector2Array()
+	var low := (area.position if area.has_area() else frame.position) - frame.position
+	var high := (area.end if area.has_area() else frame.end) - frame.position
 	# Chaque trait suit x + y = d, en coordonnées du cadre.
-	var d := STRIPE_STEP
-	while d < frame.size.x + frame.size.y:
-		var low := minf(d, frame.size.y)
-		var high := maxf(d - frame.size.x, 0.0)
-		segments.append(frame.position + Vector2(d - low, low))
-		segments.append(frame.position + Vector2(d - high, high))
+	var d := ceilf((low.x + low.y) / STRIPE_STEP) * STRIPE_STEP
+	while d < high.x + high.y:
+		var x0 := maxf(low.x, d - high.y)
+		var x1 := minf(high.x, d - low.y)
+		if x1 > x0:
+			segments.append(frame.position + Vector2(x0, d - x0))
+			segments.append(frame.position + Vector2(x1, d - x1))
 		d += STRIPE_STEP
 	return segments
+
+
+## Ce qui dépasse de la zone de jeu `zone`, centrée dans la fenêtre `view` : les mêmes rectangles
+## que bands.gd. Vide en 16:9.
+static func margin_rects(view: Vector2, zone: Vector2) -> Array[Rect2]:
+	var margin := ((view - zone) / 2.0).max(Vector2.ZERO)
+	var inside := view - 2.0 * margin
+	var rects: Array[Rect2] = []
+	for rect: Rect2 in [
+			Rect2(0, 0, margin.x, view.y), Rect2(view.x - margin.x, 0, margin.x, view.y),
+			Rect2(margin.x, 0, inside.x, margin.y),
+			Rect2(margin.x, view.y - margin.y, inside.x, margin.y)]:
+		if rect.has_area():
+			rects.append(rect)
+	return rects
+
+
+## Au Toit, la trame continue dans les bandes jusqu'aux bords de la fenêtre : arrêtée au bord de la
+## zone de jeu, elle dessinerait une limite d'arène qui n'existe pas. En hauteur, les chevrons du
+## grand toit continuent aussi. Coordonnées de la fenêtre (px logiques), le milieu du cadre au
+## milieu de la fenêtre. À dessiner PAR-DESSUS les bandes, qui cachent toujours ce qui sort de la
+## zone : un écran large ne montre pas plus de jeu.
+static func draw_margins(canvas: Object, decor: Decor, frame: Rect2, zoom: float, view: Vector2,
+		zone: Vector2, stretch := 1.0) -> void:
+	if decor != Decor.HANGING_ROOF or not frame.has_area() or zoom <= 0.0 or stretch <= 0.0:
+		return
+	var to_view := Transform2D(0.0, Vector2(zoom, zoom), 0.0,
+			view / 2.0 - frame.get_center() * zoom)
+	var lines := PackedVector2Array()
+	for rect in margin_rects(view, zone):
+		lines.append_array(to_view * stripe_segments(frame, to_view.affine_inverse() * rect))
+	if lines.is_empty():
+		return
+	canvas.draw_multiline(lines, ROOF_STRIPE, line_width(zoom, stretch) * zoom)
+	var above := maxf((view.y - zone.y) / 2.0, 0.0) / zoom
+	if above > 0.0:
+		var top := to_view * Transform2D(0.0, Vector2(frame.get_center().x, frame.position.y))
+		for side: float in [-1.0, 1.0]:
+			canvas.draw_colored_polygon(top * _rafter_above(above, side), FAR_ROOF)
+		canvas.draw_colored_polygon(top * _drape_above(above), FAR_CURTAIN)
 
 
 ## Nombre de glands d'un toit large de `width` px.
@@ -210,13 +277,46 @@ static func _draw_far_roof(canvas: Object, frame: Rect2) -> void:
 		canvas.draw_set_transform(top)
 		canvas.draw_colored_polygon(rafter, FAR_ROOF)
 	canvas.draw_colored_polygon(FAR_DRAPE, FAR_CURTAIN)
-	var tassel := TASSEL_BODY.duplicate()
+	var tassel := FAR_TASSEL.duplicate()
 	for i in tassel.size():
 		tassel[i] *= FAR_TASSEL_SCALE
 	for side: float in [-1.0, 1.0]:
 		canvas.draw_set_transform(top + Vector2(side * FAR_TASSEL_X, FAR_TASSEL_Y))
 		canvas.draw_colored_polygon(tassel, FAR_CURTAIN)
 	canvas.draw_set_transform(Vector2.ZERO)
+
+
+## Suite d'un chevron au-dessus du cadre, sur `height` px : ses deux bords gardent leur pente et
+## s'arrêtent au milieu, où il rejoint l'autre.
+static func _rafter_above(height: float, side: float) -> PackedVector2Array:
+	var inner := FAR_RAFTER[0].x
+	var outer := FAR_RAFTER[1].x
+	var inner_slope := (FAR_RAFTER[3].x - inner) / FAR_RAFTER[3].y
+	var outer_slope := (FAR_RAFTER[2].x - outer) / FAR_RAFTER[2].y
+	var top := minf(height, outer / outer_slope)
+	var points := PackedVector2Array([Vector2(inner, 0), Vector2(outer, 0)])
+	if outer - outer_slope * top > EPSILON:
+		points.append(Vector2(outer - outer_slope * top, -top))
+	if inner - inner_slope * top > 0.0:
+		points.append(Vector2(inner - inner_slope * top, -top))
+	else:
+		points.append(Vector2(0, -top))
+		points.append(Vector2(0, -inner / inner_slope))
+	return Transform2D(Vector2(side, 0), Vector2(0, 1), Vector2.ZERO) * points
+
+
+## Suite de la tenture entre les deux chevrons, au-dessus du cadre.
+static func _drape_above(height: float) -> PackedVector2Array:
+	var half := FAR_DRAPE[1].x
+	var slope := (FAR_DRAPE[2].x - half) / FAR_DRAPE[2].y
+	var top := minf(height, half / slope)
+	var points := PackedVector2Array([Vector2(-half, 0), Vector2(half, 0)])
+	if half - slope * top > EPSILON:
+		points.append(Vector2(half - slope * top, -top))
+		points.append(Vector2(slope * top - half, -top))
+	else:
+		points.append(Vector2(0, -top))
+	return points
 
 
 ## Murs, corniches et poutre. Un mur tient toute la hauteur du cadre ; le plafond et le sol toute
@@ -323,7 +423,7 @@ static func _draw_tassels(canvas: Object, roof: Rect2, width: float) -> void:
 		var x := roof.get_center().x
 		if count > 1:
 			x = lerpf(roof.position.x + inset, roof.end.x - inset, float(i) / float(count - 1))
-		var color: Color = TASSEL_COLORS[i]
+		var color: Color = TASSEL_COLORS[TASSEL_ALONE if count == 1 else i]
 		canvas.draw_set_transform(Vector2(x, roof.end.y))
 		canvas.draw_line(Vector2.ZERO, TASSEL_CORD, color, width)
 		canvas.draw_colored_polygon(TASSEL_BODY, color)

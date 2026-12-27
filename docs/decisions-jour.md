@@ -1209,4 +1209,6 @@ Affichage seulement, aucune règle touchée. À confirmer par Tom et Hugo sur le
 | 12 | Grand toit du ring tout au fond du Toit suspendu, presque ton sur ton, sans bord horizontal pour ne pas passer pour un sol | Pas de grand toit : seulement les diagonales |
 | 13 | Fond du Toit suspendu prune `#2A1E2C`, comme la maquette et l'image de Tom | Le vert sapin `#1C2A26` de la planche des fonds de Hugo |
 | — | Traits de briques jusqu'au bord de la pierre ; un mur qui avance découvre la suite des briques | Petits groupes de joints enfermés dans une bande de 16 px (essayé : on aurait dit des lettres) |
-| — | Gland blanc de la maquette ramené à un gris `#8F8B84`, pour ne pas attirer l'œil devant les joueurs | Blanc cassé `#A9A59C` |
+| — | Gland blanc de la maquette ramené à un gris `#6E6A66`, moins clair que le joueur le plus sombre (le violet) ; c'est lui qui reste au dernier palier | Blanc cassé `#A9A59C` ; le vert en dernier |
+| — | Au Toit, sur un écran plus large ou plus haut que 16:9, la trame va jusqu'aux bords de la fenêtre | Trame arrêtée au bord de la zone de jeu : on croit voir une limite d'arène |
+| — | Une arène nouvelle sans décor prévu se joue sur le fond uni | Lui prêter le décor des Corniches ou du Toit |

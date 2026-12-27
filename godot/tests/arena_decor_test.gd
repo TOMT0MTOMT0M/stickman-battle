@@ -3,7 +3,7 @@ extends SceneTree
 ## appels de dessin à la place d'un CanvasItem. Vérifie que les joints et la corde restent dans
 ## les solides, que les rochers restent hors du cadre et loin du score, que rien n'est dessiné
 ## pour une arène plate, et qu'un toit étroit ou absent ne casse rien. Puis, dans la vraie scène :
-## le décor suit la partie affichée, relecture (F6) comprise. Les rectangles ci-dessous sont des
+## le décor suit la partie affichée, relecture (F6) comprise, la taille de la fenêtre et les refus. Les rectangles ci-dessous sont des
 ## exemples d'essai, pas la géométrie du jeu. L'image se juge sur des captures.
 ## Run: godot --headless --path godot --script res://tests/arena_decor_test.gd
 
@@ -64,14 +64,48 @@ class Recorder:
 		colors.append(color)
 
 
+## La vraie scène, dont les appels de dessin du décor passent par un enregistreur : arena_decor.gd
+## reçoit le nœud comme un simple objet, ces fonctions passent donc avant celles de Godot.
+class SpyMain:
+	extends "res://main.gd"
+	var recorder := Recorder.new()
+
+	func _draw() -> void:
+		recorder = Recorder.new()
+		super()
+
+	@warning_ignore("native_method_override")
+	func draw_line(from: Vector2, to: Vector2, color: Color, width := -1.0, aa := false) -> void:
+		if color == ArenaDecor.ROPE or color in ArenaDecor.TASSEL_COLORS:
+			recorder.draw_line(from, to, color, width)
+		super(from, to, color, width, aa)
+
+	@warning_ignore("native_method_override")
+	func draw_colored_polygon(points: PackedVector2Array, color: Color,
+			uvs := PackedVector2Array(), texture: Texture2D = null) -> void:
+		recorder.draw_colored_polygon(points, color)
+		super(points, color, uvs, texture)
+
+	@warning_ignore("native_method_override")
+	func draw_set_transform(position: Vector2, rotation := 0.0, scale := Vector2.ONE) -> void:
+		recorder.draw_set_transform(position)
+		super(position, rotation, scale)
+
+
 func _init() -> void:
 	await process_frame
 	_check_flat()
+	_check_arenas()
 	_check_stone()
 	_check_background()
 	_check_roof()
+	_check_tassels()
+	_check_margins()
 	_check_backdrop()
 	await _check_scene()
+	await _check_window()
+	await _check_drawn_roof()
+	await _check_refusal()
 	if failures == 0:
 		print("arena decor ok")
 	quit(1 if failures > 0 else 0)
@@ -98,6 +132,81 @@ func _check_flat() -> void:
 	_check(canvas.calls == 0, "nothing is drawn for a flat arena")
 	_check(ArenaDecor.background_color(ArenaDecor.Decor.NONE, Color.RED) == Color.RED,
 			"a flat arena keeps the caller's background")
+
+
+## Le décor va avec le numéro 1 de chaque jeu, et rien d'autre : une arène qui arrive (numéros 2 et
+## 3) garde le fond uni.
+func _check_arenas() -> void:
+	for game in range(-1, 5):
+		for arena in 6:
+			var expected := ArenaDecor.Decor.NONE
+			if arena == 1 and game == 1:
+				expected = ArenaDecor.Decor.LEDGES
+			elif arena == 1 and game == 2:
+				expected = ArenaDecor.Decor.HANGING_ROOF
+			_check(ArenaDecor.of_arena(game, arena) == expected,
+					"game %d, arena %d: decor %d" % [game, arena, ArenaDecor.of_arena(game, arena)])
+
+
+## Un gland se voit moins que le plus sombre des joueurs ; le dernier est le gris.
+func _check_tassels() -> void:
+	var darkest := INF
+	for slot in 8:
+		darkest = minf(darkest, _light(SimDisplay.slot_color(slot)))
+	for color in ArenaDecor.TASSEL_COLORS:
+		_check(_light(color) < darkest, "the tassel %s is dimmer than every player" % color.to_html())
+	var alone := _details(ArenaDecor.Decor.HANGING_ROOF, [], [], Rect2(796, 380, 84, 16))
+	_check(alone.colors[3] == ArenaDecor.TASSEL_COLORS[2] and alone.colors[3].s < 0.1,
+			"the last tassel is grey: %s" % alone.colors[3].to_html())
+
+
+## Luminance relative (WCAG), celle d'un rapport de contraste.
+func _light(color: Color) -> float:
+	return color.srgb_to_linear().get_luminance()
+
+
+## Fenêtres 21:9, 32:9, 16:10 et 4:3 (px logiques) : la trame du Toit va jusqu'aux bords, dans le
+## prolongement de celle du cadre, sans rien dessiner sur la zone de jeu.
+func _check_margins() -> void:
+	var zone := Vector2(1920, 1080)
+	var zoom := 110.0 / 96.0
+	var frame := Rect2(0, 0, 1676, 943)
+	for view: Vector2 in [Vector2(2560, 1080), Vector2(3840, 1080), Vector2(1920, 1200),
+			Vector2(1920, 1440)]:
+		var rects := ArenaDecor.margin_rects(view, zone)
+		_check(rects.size() == 2, "two margins in %s: %s" % [view, rects])
+		var canvas := Recorder.new()
+		ArenaDecor.draw_margins(canvas, ArenaDecor.Decor.HANGING_ROOF, frame, zoom, view, zone)
+		var inside := Rect2((view - zone) / 2.0, zone)
+		var counts := [0, 0]
+		for i in canvas.shapes.size():
+			var shape := canvas.shapes[i]
+			# Un trait épais dépasse d'une demi-épaisseur au plus.
+			_check(not inside.grow(-1.5).intersects(shape), "%s: off the play zone: %s" % [view, shape])
+			if canvas.colors[i] != ArenaDecor.ROOF_STRIPE:
+				continue
+			for side in 2:
+				if rects[side].grow(1.5).encloses(shape):
+					counts[side] += 1
+			var middle := (shape.get_center() - view / 2.0) / zoom + frame.get_center()
+			var step := (middle.x + middle.y) / ArenaDecor.STRIPE_STEP
+			_check(absf(step - roundf(step)) < 0.01, "%s: in line with the frame: %s" % [view, step])
+		var box := canvas.shapes[0]
+		for shape in canvas.shapes:
+			box = box.merge(shape)
+		_check(box.grow(1.5).encloses(Rect2(Vector2.ZERO, view)), "%s: up to the edges: %s" % [view, box])
+		# Une diagonale tous les 48 px de cadre, le long de la zone et dans l'épaisseur de la bande.
+		for side in 2:
+			var expected := (rects[side].size.x + rects[side].size.y) / zoom / ArenaDecor.STRIPE_STEP
+			_check(absf(counts[side] - expected) < 1.5,
+					"%s: %d stripes, %.1f expected" % [view, counts[side], expected])
+	for decor: ArenaDecor.Decor in [ArenaDecor.Decor.NONE, ArenaDecor.Decor.LEDGES]:
+		var canvas := Recorder.new()
+		ArenaDecor.draw_margins(canvas, decor, frame, zoom, Vector2(2560, 1080), zone)
+		_check(canvas.calls == 0, "no stripes in the margins of decor %d" % decor)
+	var canvas := Recorder.new()
+	ArenaDecor.draw_margins(canvas, ArenaDecor.Decor.HANGING_ROOF, frame, zoom, zone, zone)
+	_check(canvas.calls == 0, "nothing to add on a 16:9 screen")
 
 
 func _check_stone() -> void:
@@ -281,6 +390,131 @@ func _check_scene() -> void:
 	_clean(main.replay_dir)
 	main.queue_free()
 	await process_frame
+
+
+func _open(script: Script, arena: String) -> Node:
+	var main: Node = load("res://main.tscn").instantiate()
+	if script != null:
+		# Les nœuds créés par les valeurs initiales de main.gd n'ont pas encore de parent :
+		# changer de script les perdrait.
+		for property in main.get_script().get_script_property_list():
+			var value: Variant = main.get(property["name"])
+			if value is Node and value.get_parent() == null:
+				value.free()
+		main.set_script(script)
+	root.add_child(main)
+	await process_frame
+	main.set_process(false)
+	main.silence()
+	if not arena.is_empty():
+		main._start_arena_from_arguments(PackedStringArray(["--arena=" + arena]))
+		main._process(1.0 / 60.0)
+		await process_frame
+	return main
+
+
+func _close(main: Node) -> void:
+	main.queue_free()
+	await process_frame
+
+
+## La fenêtre change de forme en cours de partie : les bandes sont redessinées, avec la trame du
+## Toit jusqu'aux bords, entre les bandes et le HUD.
+func _check_window() -> void:
+	var before := root.size
+	var main: Node = await _open(null, "hanging_roof")
+	var layer: CanvasLayer = main._backdrop._margins.get_parent()
+	_check(layer.layer > main.get_node("BandsLayer").layer and layer.layer < main._hud.layer,
+			"the margins are drawn over the bands, under the HUD")
+	_check(main._bands.color.a == 1.0, "the bands still hide what leaves the play zone")
+	var draws := [0]
+	main._backdrop._margins.draw.connect(func() -> void: draws[0] += 1)
+	for size: Vector2i in [Vector2i(1720, 720), Vector2i(1280, 800), Vector2i(1280, 720)]:
+		draws[0] = 0
+		root.size = size
+		await process_frame
+		await process_frame
+		_check(draws[0] > 0, "%s: the margins are drawn again" % size)
+		var view := root.get_visible_rect().size
+		var canvas := Recorder.new()
+		main._backdrop.draw_margins(canvas)
+		var wide := size != Vector2i(1280, 720)
+		_check((canvas.calls > 0) == wide, "%s: %d calls" % [size, canvas.calls])
+		var box := Rect2(view / 2.0, Vector2.ZERO)
+		for shape in canvas.shapes:
+			box = box.merge(shape)
+		_check(not wide or box.grow(1.5).encloses(Rect2(Vector2.ZERO, view)),
+				"%s: the stripes reach the edges of %s: %s" % [size, view, box])
+		# Le raccord suppose le milieu du cadre au milieu de la fenêtre : c'est la caméra qui le dit.
+		_check(main._camera.position.is_equal_approx(main._frame.get_center()),
+				"the camera is on the middle of the frame")
+	root.size = before
+	await _close(main)
+
+
+## Ce que main.gd donne vraiment au décor pendant une manche à 8 : les glands pendent sous le toit
+## (et pas sous la plateforme), la corde est dans la plateforme, et tout part avec le toit.
+func _check_drawn_roof() -> void:
+	var main: Node = await _open(SpyMain, "hanging_roof")
+	var with_roof := 0
+	var without := 0
+	while main._sim.step_count() < 3060:
+		main._process(4.0 / 60.0)
+		await process_frame
+		var shown: Dictionary = main._sim.last_stand_platform()
+		var platform: Rect2 = shown["platform"]
+		var roofs: Array = shown["floors"].filter(func(rect: Rect2) -> bool:
+			return rect.position.y < platform.position.y)
+		var tassels := 0
+		for i in main.recorder.shapes.size():
+			var shape: Rect2 = main.recorder.shapes[i]
+			if main.recorder.colors[i] == ArenaDecor.ROPE:
+				_check(platform.encloses(shape), "the drawn rope is in the platform: %s" % shape)
+				continue
+			tassels += 1
+			_check(roofs.size() == 1 and absf(shape.position.y - roofs[0].end.y) < 10.0
+					and shape.end.y < platform.position.y,
+					"a drawn tassel hangs under the roof: %s, floors %s" % [shape, shown["floors"]])
+		if roofs.is_empty():
+			without += 1
+			_check(tassels == 0, "no tassel once the roof is gone: %d" % tassels)
+		else:
+			with_roof += 1
+			_check(tassels == 2 * ArenaDecor.tassel_count(roofs[0].size.x),
+					"a cord and a body per tassel: %d for %s" % [tassels, roofs[0]])
+	_check(with_roof > 100 and without > 0, "both seen: %d with, %d without" % [with_roof, without])
+	await _close(main)
+
+
+## Refus en ligne et écran d'erreur : plus de décor derrière le message, bandes comprises. Il revient
+## avec la partie suivante, dans la même scène comme dans une neuve.
+func _check_refusal() -> void:
+	for arena: String in ["ledges", "hanging_roof"]:
+		var decor := ArenaDecor.Decor.LEDGES if arena == "ledges" else ArenaDecor.Decor.HANGING_ROOF
+		var main: Node = await _open(null, arena)
+		_check_decor(main, decor, arena)
+		main._show_refusal("Refus d'essai.")
+		_check_no_decor(main, arena + ", refused")
+		main._refused = false
+		main._start_arena_from_arguments(PackedStringArray(["--arena=" + arena]))
+		_check_decor(main, decor, arena + ", next game in the same scene")
+		_check(main._bands.color == ArenaDecor.background_color(decor, Color.BLACK),
+				"%s: the bands are back too" % arena)
+		main._stop_on_crash()
+		_check_no_decor(main, arena + ", stopped on an error")
+		await _close(main)
+		main = await _open(null, arena)
+		_check_decor(main, decor, arena + ", next game in a new scene")
+		await _close(main)
+
+
+func _check_no_decor(main: Node, what: String) -> void:
+	_check_decor(main, ArenaDecor.Decor.NONE, what)
+	_check(main._bands.color == main.BACKGROUND, "%s: the bands are the interface ones" % what)
+	var canvas := Recorder.new()
+	ArenaDecor.draw_background(canvas, main._backdrop._decor, main._frame, main._zoom)
+	main._backdrop.draw_margins(canvas)
+	_check(canvas.calls == 0, "%s: nothing behind the message" % what)
 
 
 func _check_decor(main: Node, decor: ArenaDecor.Decor, what: String) -> void:

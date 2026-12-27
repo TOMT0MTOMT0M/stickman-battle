@@ -505,6 +505,7 @@ func _show_refusal(text: String) -> void:
 	var music := _music()
 	if music != null and music.current != &"":
 		music.play_track(&"menu")
+	_show_decor()
 	queue_redraw()
 	printerr(_without_ids(text))
 
@@ -635,21 +636,24 @@ func _read_arena() -> void:
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_frame = _sim.frame_px()
 	_solids = _sim.solids_px()
+	_show_decor()
+	_view_epoch = _sim.view_epoch()
+
+
+## Fond et bandes de l'arène affichée. Derrière un écran de refus ou d'erreur : rien, le fond uni
+## (le fond est un nœud à part, `_draw` ne suffit pas à le cacher).
+func _show_decor() -> void:
 	_decor = _decor_of_game()
 	_backdrop.show_arena(_decor, _frame, _zoom)
 	_bands.color = ArenaDecor.surround_color(_decor, BACKGROUND)
 	_bands.queue_redraw()
-	_view_epoch = _sim.view_epoch()
 
 
-## Décor de l'arène affichée. Le pont donne son numéro (0 : plate, bac à sable, sans partie), le
-## même pour les deux jeux ; seul le Last Stand a une plateforme.
+## Décor de l'arène affichée : le jeu et le numéro d'arène viennent du pont.
 func _decor_of_game() -> ArenaDecor.Decor:
-	if _sim.arena_number() == 0:
+	if _refused or _crashed:
 		return ArenaDecor.Decor.NONE
-	if _sim.last_stand_platform().is_empty():
-		return ArenaDecor.Decor.LEDGES
-	return ArenaDecor.Decor.HANGING_ROOF
+	return ArenaDecor.of_arena(_sim.game_id(), _sim.arena_number())
 
 
 ## Pour les tests qui ne parlent pas de son : retire tous les flux. Un son encore en cours à la
@@ -796,6 +800,7 @@ func _stop_on_crash() -> void:
 	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelance le jeu." \
 			% message
 	_error_label.visible = true
+	_show_decor()
 	queue_redraw()
 
 
