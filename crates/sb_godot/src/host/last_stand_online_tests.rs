@@ -4,7 +4,7 @@
 //! pas confirmés. Aucun réseau, aucun Godot.
 
 use std::collections::BTreeSet;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sb_net::transport::memory::LinkSettings;
 use sb_net::transport::mesh::MemoryMesh;
@@ -23,9 +23,23 @@ const LINK: LinkSettings = LinkSettings {
 
 /// Une partie simulée à la fois : elles prennent chacune un cœur pendant des secondes, et d'autres
 /// tests de la crate mesurent du temps réel.
-fn alone() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn alone() -> std::sync::MutexGuard<'static, ()> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Temps réel laissé à une partie simulée, large : seule une partie vraiment arrêtée l'atteint.
+pub(super) const DEADLINE: Duration = Duration::from_secs(120);
+
+/// Plus long arrêt admis d'une partie : bien plus que la relance de GGRS (200 ms).
+const LONGEST_WAIT: Duration = Duration::from_secs(5);
+
+/// Aucun hôte n'est resté arrêté longtemps, même si la partie est repartie ensuite.
+pub(super) fn assert_never_frozen(hosts: &[Host]) {
+    for (slot, host) in hosts.iter().enumerate() {
+        let wait = host.online().unwrap().counters().unwrap().longest_wait;
+        assert!(wait < LONGEST_WAIT, "host {slot} was frozen for {wait:?}");
+    }
 }
 
 /// Ce qu'un hôte a joué, son par son.
@@ -150,18 +164,24 @@ impl Room {
         self.mesh.next_tour();
     }
 
-    /// Images jusqu'à `steps` pas confirmés chez tous. Une image n'est pas toujours un pas (attente
-    /// conseillée, fenêtre pleine) : compter les images dépendrait de la charge de la machine.
+    /// Images jusqu'à `steps` pas confirmés chez tous, sans limite en images : fenêtres pleines des
+    /// deux côtés, plus rien ne part avant la relance de GGRS, 200 ms d'horloge réelle, et une boucle
+    /// rapide y passe des centaines d'images (876 mesurées). La limite est donc en temps réel.
     fn play_to(&mut self, steps: u32, script: &mut impl FnMut(usize, &LastStand) -> StepInput) {
         let all = self.hosts.len();
-        for _ in 0..steps * 2 {
+        let start = Instant::now();
+        while start.elapsed() < DEADLINE {
             let reached = |host: &Host| host.online().unwrap().confirmed_step() >= steps;
             if self.hosts.iter().all(reached) {
+                assert_never_frozen(&self.hosts);
                 return;
             }
             self.frame(all, script);
+            if self.hosts.iter().any(Host::online_waiting) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
-        panic!("{steps} steps are not confirmed in {} frames", steps * 2);
+        panic!("{steps} steps are not confirmed in {DEADLINE:?}");
     }
 
     fn synchronize(&mut self) {
@@ -495,6 +515,25 @@ fn every_shrink_and_the_sudden_death_are_announced_once() {
         assert_eq!((heard.shrinks, heard.sudden_deaths), (5, 1));
         assert!(heard.eliminations.is_empty());
     }
+}
+
+// La limite en temps réel de `play_to` est large : une partie figée 6 s puis repartie la respecte,
+// et doit échouer quand même. J2 se tait, la fenêtre de J1 se remplit, l'horloge de J1 avance.
+#[test]
+#[should_panic(expected = "host 0 was frozen for 6")]
+fn a_game_frozen_then_resumed_does_not_pass() {
+    let _alone = alone();
+    let mut room = room(2, 1);
+    room.synchronize();
+    room.play_to(60, &mut fighter);
+    let clock = sb_net::SessionClock::manual();
+    let online = room.hosts[0].online.as_mut().unwrap();
+    online.session_mut().unwrap().set_clock(clock.clone());
+    for _ in 0..30 {
+        room.frame(1, &mut fighter);
+    }
+    clock.advance(Duration::from_secs(6));
+    room.play_to(120, &mut fighter);
 }
 
 // Critère 38 : l'enregistrement d'un hôte est exactement ses pas confirmés, se vérifie, et la
