@@ -7,7 +7,8 @@ frame 0 -700 15400 1400
 bounds 0 -1300 15400 1400
 start 150 800
 
-# Mise en jambes, commune : un passage bas à glisser, une fosse à passer au dash.
+# Mise en jambes, commune : un passage bas à glisser, une fosse large (dash, double saut, ou saut
+# tenu pris au bord).
 solid 0 -700 40 800
 solid 0 800 1800 1400
 solid 1290 -700 1540 728
@@ -45,7 +46,8 @@ solid 11920 610 12060 780
 solid 11700 440 11840 480
 solid 12060 320 12600 1400
 
-# Fin commune : une fosse au dash, un dernier passage bas.
+# Fin commune : une fosse large (dash, double saut, ou saut tenu pris au bord), un dernier passage
+# bas.
 solid 12600 800 13260 1400
 solid 13260 940 13680 1400
 spikes 13260 900 13680 940 up
