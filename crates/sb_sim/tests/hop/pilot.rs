@@ -11,8 +11,8 @@
 //! au plus tôt, c'est aussi retomber au plus tôt, donc aucun autre choix ne laisse plus de place
 //! à la suite. S'il meurt, la suite est donc infranchissable pour ce qu'il sait. S'il ne sait pas
 //! encore quand passe le laser haut, il attend le dernier moment. Il tient Bas au passage du laser
-//! haut. Le reste est tiré au hasard et ne doit rien changer : la marche, dont de longs moments
-//! contre un bord, le moment où il se baisse, et l'appui en l'air juste avant l'atterrissage, que
+//! haut. Le reste est tiré au hasard et ne doit rien changer : la marche, surtout
+//! près des bords de la piste, le moment où il se baisse, et l'appui en l'air juste avant l'atterrissage, que
 //! le kit garde en mémoire, pour deux sauts qui s'enchaînent.
 //!
 //! **Manche écrite** (`Round`). Chaque joueur a au plus une faute (`Fault`), à partir d'un pas
@@ -25,7 +25,7 @@
 // Each test crate uses its own part of this file.
 #![allow(dead_code)]
 
-use sb_sim::{Beam, Button, Hop, Horizontal, MiniGame, StepInput, Vertical};
+use sb_sim::{Beam, Button, Hop, Horizontal, MiniGame, StepInput, UNITS_PER_PIXEL, Vertical};
 
 /// Earliest jump over a low pass at step L: L − 39 (spec 017, « Le calcul »), tapped or held.
 pub const EARLIEST_JUMP: u32 = 39;
@@ -37,9 +37,12 @@ pub const HELD_FLIGHT: u32 = 45;
 /// Steps during which a held jump keeps the button: past the top, let go before the landing.
 const HOLD_STEPS: u32 = 38;
 
-/// A press in the air comes at most this many steps before the jump it asks for, within the
-/// memory of the kit (6 steps).
-const EARLY_STEPS: u32 = 4;
+/// A press in the air comes at most this many steps before the jump it asks for: the memory of
+/// the kit.
+const EARLY_STEPS: u32 = 6;
+
+/// Room to the end of the track under which the pilot stays around that end for a while.
+const NEAR_END: i32 = 250 * UNITS_PER_PIXEL;
 
 /// Test-only draw, fixed seed: SplitMix64, as in the other tests of the workspace.
 #[derive(Clone)]
@@ -150,13 +153,7 @@ impl Pilot {
     pub fn input_knowing(&mut self, game: &Hop, slot: usize, next: [Next; 2]) -> StepInput {
         let step = game.step() + 1;
         if step > self.walk_until {
-            self.walk = [Horizontal::None, Horizontal::Left, Horizontal::Right]
-                [self.draw.below(3) as usize];
-            // One walk in five may be long enough to stay against the end of the track.
-            let steps = if self.draw.one_in(5) { 400 } else { 60 };
-            self.walk_until = step + self.draw.below(steps);
-            self.crouch = 1 + self.draw.below(60);
-            self.early = self.draw.below(EARLY_STEPS + 1);
+            self.stroll(game, slot, step);
         }
         let mut input = StepInput::default();
         input.direction.horizontal = self.walk;
@@ -197,6 +194,36 @@ impl Pilot {
             input.jump.held = true;
         }
         input
+    }
+}
+
+impl Pilot {
+    /// Draws the next walk, and how the pilot crouches and chains its jumps during it.
+    fn stroll(&mut self, game: &Hop, slot: usize, step: u32) {
+        let x = game.player_view(slot).pos.x;
+        let track = game.arena().solids[0];
+        let (left, right) = (x - track.min.x, track.max.x - x);
+        let (outward, inward) = if left < right {
+            (Horizontal::Left, Horizontal::Right)
+        } else {
+            (Horizontal::Right, Horizontal::Left)
+        };
+        let steps = if left.min(right) < NEAR_END && !self.draw.one_in(8) {
+            // Stays there, in and out, to reach the end of the track in the air, at full speed.
+            self.walk = if self.walk == outward {
+                inward
+            } else {
+                outward
+            };
+            5 + self.draw.below(35)
+        } else {
+            self.walk = [Horizontal::None, Horizontal::Left, Horizontal::Right]
+                [self.draw.below(3) as usize];
+            self.draw.below(100)
+        };
+        self.walk_until = step + steps;
+        self.crouch = 1 + self.draw.below(60);
+        self.early = self.draw.below(EARLY_STEPS + 1);
     }
 }
 
