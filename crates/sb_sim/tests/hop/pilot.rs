@@ -164,7 +164,9 @@ impl Pilot {
         }
 
         let grounded = game.player_view(slot).pos.y == game.arena().spawn.y;
-        if grounded && may_jump(step, next) {
+        if self.jump_at == step {
+            // Asked for in the air: not a second press, that would hide a press lost by the kit.
+        } else if grounded && may_jump(step, next) {
             let since = *self.possible_since.get_or_insert(step);
             if step >= since + self.style.late {
                 self.possible_since = None;
