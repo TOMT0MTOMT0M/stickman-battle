@@ -1,6 +1,7 @@
 extends "res://menus/menu_option_row.gd"
-## A setting UNDER a game, in a list of games (the course of Flow, the arena of a training): set back and smaller than the games, close to the game above it, so that it does
-## not read as one more game. It styles itself: a screen that styles its buttons skips it.
+## A setting UNDER a game, in a list of games (the course of Flow, the arena of a training): set
+## back and smaller than the games, close to the game above it, so that it does not read as one
+## more game. It styles itself: a screen that styles its buttons skips it.
 ## The page tells how many values there are with `set_choice_count`. With one, the row has
 ## no triangles and changes nothing; it takes the focus and shows it like the others, in pure white.
 
