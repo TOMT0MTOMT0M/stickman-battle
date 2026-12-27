@@ -1326,6 +1326,7 @@ Avant, un double saut depuis le toit sortait de l'écran : au sommet, il ne rest
 |---|---|---|
 | 26 | Au Toit suspendu seulement, l'image est un peu plus petite (zoom 1 au lieu de 110/96 : un stickman fait 96 px au lieu de 110) et montre 82 px de plus en haut. La caméra ne bouge pas, la plateforme reste à la même hauteur, le classement reste dessous | Garder la taille d'avant et accepter la sortie d'écran ; ou zoom 1,05, avec la plateforme 34 px plus bas et le classement qui touche la phrase d'information |
 | 27 | On voit aussi 55 px sous la ligne d'élimination : la gerbe d'un éliminé part toujours du bas de l'écran | La faire partir de la ligne d'élimination |
+| 28 | Le temps et « 8 joueurs en jeu » sont dessinés derrière les joueurs, dans les deux arènes de Last Stand : au sommet d’un double saut au Toit, le chiffre coupait la tête du joueur. **Pour Hugo** | Les laisser par-dessus les joueurs, comme le reste de l’interface |
 
 Reste possible : un joueur projeté vers le haut depuis le toit peut encore sortir de l'écran par le haut, comme sur l'arène plate.
 
