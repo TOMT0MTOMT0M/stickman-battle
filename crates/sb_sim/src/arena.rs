@@ -5,6 +5,14 @@
 //! solides ni la place de chaque élément : toutes les positions ci-dessous sont des choix
 //! provisoires de Claude (H), à valider par Tom et Hugo à la séance de ressenti (tâche 13).
 
+mod last_stand_arenas;
+mod sabre_arenas;
+#[cfg(test)]
+mod test_support;
+
+pub use last_stand_arenas::{LAST_STAND_STAGES, LastStandArena, LastStandArenaId};
+pub use sabre_arenas::{SabreArena, SabreArenaId};
+
 use crate::UNITS_PER_PIXEL;
 use crate::checksum::Checksum;
 use crate::geom::{Rect, Vec2};

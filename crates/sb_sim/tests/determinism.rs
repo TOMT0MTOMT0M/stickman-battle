@@ -269,7 +269,7 @@ fn long_run_with_eight_players_is_deterministic() {
 
     // Frozen values, the same on every platform and in every build.
     assert_eq!(
-        SIM_VERSION, 11,
+        SIM_VERSION, 12,
         "new simulation version: freeze the new values below"
     );
     let new_values: String = actual
