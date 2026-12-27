@@ -10,12 +10,20 @@ use super::{Host, ONLINE_REFUSAL, STOPPED, Start};
 /// Nombre de joueurs de F10 quand rien ne le précise : 1, le solo (spec 017, découpage).
 pub const LOCAL_HOP_PLAYERS: usize = 1;
 
+/// Graine du Hop local à plusieurs : fixe, écrite ici, comme celle du Last Stand local (H).
+pub const LOCAL_HOP_SEED: u64 = 1;
+
 impl Start {
-    /// Hop local de `players` joueurs (1 à 8, sinon `Host::start` refuse).
+    /// Hop local de `players` joueurs (1 à 8, sinon `Host::start` refuse). Seul, la graine publique
+    /// du solo : un record ne se compare que sur la même suite de lasers (spec 017).
     pub fn hop(players: usize) -> Self {
         Self {
             players,
-            seed: HOP_SOLO_SEED,
+            seed: if players == 1 {
+                HOP_SOLO_SEED
+            } else {
+                LOCAL_HOP_SEED
+            },
             game: GameSetup::Hop,
         }
     }
@@ -82,4 +90,70 @@ pub fn players_refusal(players: impl std::fmt::Display) -> String {
         Hop::MIN_PLAYERS,
         Hop::MAX_PLAYERS
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use sb_replay::HOP_GAME_ID;
+    use sb_sim::{ArenaId, MiniGame, StepInput};
+
+    use super::*;
+
+    const STEP: f64 = 1.0 / 60.0;
+
+    fn idle(host: &mut Host, steps: u32) {
+        for _ in 0..steps {
+            host.update(STEP, StepInput::default).unwrap();
+        }
+    }
+
+    fn header_seed(host: &Host) -> u64 {
+        let recording = host.lp().unwrap().recording().unwrap();
+        recording.replay().unwrap().header().seed
+    }
+
+    #[test]
+    fn the_solo_has_the_public_seed_and_a_local_group_its_own() {
+        let mut host = Host::default();
+        host.start_hop(1, false).unwrap();
+        assert_eq!(header_seed(&host), HOP_SOLO_SEED);
+        for players in [2, 8] {
+            host.start_hop(players, false).unwrap();
+            assert_eq!(header_seed(&host), LOCAL_HOP_SEED);
+            assert_eq!(host.hop().unwrap().player_count(), players);
+        }
+    }
+
+    #[test]
+    fn f10_starts_again_and_the_other_keys_leave() {
+        let mut host = Host::default();
+        assert!(host.start(Start::sandbox(1, 1, ArenaId::TestArena)));
+        host.start_hop(1, false).unwrap();
+        assert_eq!(host.game_id(), Some(HOP_GAME_ID));
+        idle(&mut host, 20);
+        host.start_hop(1, false).unwrap();
+        assert_eq!(host.hop().unwrap().step(), 0, "a new game, not the sandbox");
+        assert!(host.switch_arena().unwrap_err().contains("Hop"));
+        host.toggle_sabre().unwrap();
+        assert!(host.hop().is_none() && host.sabre().is_some());
+        host.start_hop(3, false).unwrap();
+        host.toggle_last_stand(2).unwrap();
+        assert!(host.hop().is_none() && host.last_stand().is_some());
+    }
+
+    #[test]
+    fn a_refused_hop_leaves_the_game_shown() {
+        let mut host = Host::default();
+        assert!(host.start(Start::sandbox(1, 1, ArenaId::TestArena)));
+        let epoch = host.epoch();
+        for players in [0, 9] {
+            assert!(
+                host.start_hop(players, false)
+                    .unwrap_err()
+                    .contains("1 à 8")
+            );
+        }
+        assert!(host.start_hop(1, true).unwrap_err().contains("jeu local"));
+        assert_eq!(host.epoch(), epoch);
+    }
 }
