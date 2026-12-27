@@ -86,7 +86,7 @@ pub struct RoundView { pub steps_left: u16, pub in_play: u8, pub over_at: u32 /*
 
     **Note du 27/12/2026 (ADR 0021, spec 013)** : revu, et le point 12 tient en entier. La simulation ne sait **pas** quels emplacements sont repris par un bot : le bot est une fonction pure de l'état, `bot_input(slot)`, dont `sb_net` donnera le résultat au jeu comme une entrée ordinaire. `is_active(slot)` dit si les entrées d'un joueur comptent encore.
     - **Aujourd'hui** : les deux fonctions sont dans `games/last_stand.rs` et `games/last_stand/bot.rs`, mais `sb_net` ne les appelle pas. Un départ arrête la partie pour tous.
-    - **Quand les tâches réseau de la spec 013 seront faites** (après tous les mini-jeux, Tom, 25/12/2026) : le bot reprend et la manche continue. L'écart avec la réponse de Hugo est repoussé, pas annulé.
+    - **Quand les tâches réseau et la tâche 16 (pont) de la spec 013 seront faites** (après tous les mini-jeux, Tom, 25/12/2026) : le bot reprend et la manche continue. L'écart avec la réponse de Hugo est repoussé, pas annulé.
 
 ### Partie B : fixé par la fiche et par Hugo (20/12/2026)
 
@@ -188,7 +188,7 @@ Pour Tom :
 - ~~Noms proposés : `games/platform.rs`, `PlatformKing`, `ArenaId::Platform = 3`.~~ Tom (21/12) : `games/last_stand.rs`, `LastStand`, `ArenaId::LastStand = 3`, `GamePlayerRange`.
 - Liste de la procédure de l'ADR 0002 (accepté) : une note pour y ajouter `last_stand.sbr` et `FROZEN_LAST_STAND_RUN` au moment de la tâche 21 ? **Fait** avec la tâche 21 (21/12).
 - ~~La spec 006 se contredit (en-tête contre section « Questions pour Hugo »).~~ Corrigé le 20/12/2026 : l'en-tête et la section disent maintenant la même règle (une règle tranchée par Hugo se code avec sa valeur ; un (P) restant se code seulement s'il est écrit dans la spec et copié dans `docs/decisions-jour.md`).
-- La tâche 21 et le critère 25 supposaient une partie qui continue après une déconnexion : Hugo a tranché le 20/12 (réponses 22 et 24) : un bot reprend, la manche continue, les points du bot comptent pour le joueur parti, et l'arrêt de la partie pour tous n'est toléré que dans le prototype. Le critère 25 est marqué en conséquence ; la tâche 25 (bot) est à spécifier.
+- La tâche 21 et le critère 25 supposaient une partie qui continue après une déconnexion : Hugo a tranché le 20/12 (réponses 22 et 24) : un bot reprend, la manche continue, les points du bot comptent pour le joueur parti, et l'arrêt de la partie pour tous n'est toléré que dans le prototype. Le critère 25 est marqué en conséquence ; la tâche 25 (bot) est à spécifier. *(27/12/2026 : devenue la spec 013 ; bot pas encore en service.)*
 - Le point 12 de la partie A (« le jeu ne sait rien du réseau ») est à revoir avec le bot. *(27/12/2026 : revu, il tient ; la tâche 25 est devenue la spec 013. Voir la note du point 12.)*
 - Enchaînement de 3 manches avec points cumulés (Hugo, réponse 10) : dans quel jalon, et où vit le cumul (hors de `sb_sim` ?) ?
 - ~~Cadre élargi (réponse 11) : dimensions, écart à l'ADR 0003 (T7).~~ Tom (21/12) : 1 676 × 943 px, ADR 0003 mis à jour.
