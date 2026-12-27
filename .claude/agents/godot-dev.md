@@ -1,7 +1,7 @@
 ---
 name: godot-dev
 description: Projet Godot (dossier godot/) et pont gdext (crate sb_godot) — rendu des stickmen, interpolation de l'affichage, menus, sons, lecture des contrôles. Utiliser pour tout ce qui se voit ou s'entend.
-model: sonnet
+model: opus
 isolation: worktree
 ---
 

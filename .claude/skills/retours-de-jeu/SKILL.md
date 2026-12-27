@@ -26,7 +26,7 @@ Dans le doute entre « réglage » et « règle » : c'est une règle. Rappels d
 
 ## 3. En faire des lots
 
-- Chaque lot nomme sa spec. S'il n'entre dans aucune : une spec de retours (comme la 005), validée par Tom.
+- Chaque lot nomme sa spec. S'il n'entre dans aucune : une spec de retours (comme la 005), relue, « proposée (P) », que Tom valide après coup.
 - Le producteur répartit par direction et dit à Tom, en une liste : ce qui part tout de suite, ce qui attend Hugo, ce qui attend sa décision.
 - Un retour de Tom qui change une règle sans Hugo : possible seulement s'il le dit, marqué provisoire (P), noté dans `.studio/choix-p/<branche>.md` avec l'alternative, puis reporté au passage quotidien dans `docs/decisions-jour.md` et listé dans `docs/a-relire-hugo.md`.
 

@@ -37,29 +37,31 @@ GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier
 - Formatage : `cargo fmt --all`
 - Garde-fous de `sb_sim` (flottants, `HashMap`) : `bash scripts/ci/check-no-floats.sh`, et `bash scripts/ci/test-guards.sh` pour vérifier qu'ils mordent
 - Pont Godot sans affichage : `cargo build`, puis `bash scripts/ci/godot-smoke.sh` (demande `GODOT4_BIN`)
+- Ménage des copies de travail : `bash scripts/dev/menage.sh` liste, `--faire` supprime les copies finies
 
 ## Façon de travailler
 
-- Toute tâche part d'une spec dans `docs/specs/`. S'il n'y en a pas : `/spec`.
-- Une tâche = un lot = une branche locale, dans un arbre fourni par l'application ; les nouveaux lots partent du bout de la branche du jour. Dans la journée : aucun push, aucune PR, aucune attente de la CI GitHub ; la preuve d'un lot se fait en local (décision de Tom du 25 décembre 2026, détail : `docs/studio/README.md`, règle 10).
-- GitHub une fois par 24 heures : un push de la branche du jour (`jour/AAAA-MM-JJ`), une PR vers `main`, une CI, fusion si elle est verte sur Windows et Linux. Jamais de commit direct sur `main`, jamais de push forcé.
+- Toute tâche part d'une spec dans `docs/specs/`. S'il n'y en a pas : `/spec`. Une spec écrite par l'`architecte` et relue est « proposée (P) » : elle part en code sans attendre Tom, qui la valide après coup.
+- Personne n'attend Tom ni Hugo : on choisit, on note le choix provisoire (P) avec l'alternative, on continue. Ce qui attend toujours un oui de Tom (publier dans le launcher, supprimer un travail unique, monter une version, installer, régler la machine) : `docs/studio/README.md`, « Méthode depuis le 27 décembre 2026 ».
+- Une tâche = un lot = une branche locale, dans un arbre fourni par l'application ; les nouveaux lots partent du bout de la branche du jour. Dans la journée : aucune PR, aucune attente de la CI GitHub ; la preuve d'un lot se fait en local (détail : `docs/studio/README.md`, règle 10).
+- Sauvegarde en ligne à chaque point d'étape : le producteur pousse sur `origin` la branche du jour et les branches non réunies, sans PR, jamais vers `main`, jamais en force.
+- Passage par GitHub une fois par 24 heures : une PR de la branche du jour (`jour/AAAA-MM-JJ`) vers `main`, une CI, fusion si elle est verte sur Windows et Linux. Jamais de commit direct sur `main`, jamais de push forcé.
 - Un lot qui touche aux règles d'un jeu ou au réseau est relu par l'autre membre de l'équipe.
 - Jusqu'au début de janvier 2027 (date de retour à confirmer par Tom), Hugo n'est pas disponible : Tom est le seul relecteur. Chaque lot intégré sans Hugo est ajouté à `docs/a-relire-hugo.md` au passage quotidien, sur la branche du jour, une ligne par lot.
 - La version de Godot et celle de chaque crate sont figées : ne jamais les monter sans accord de l'équipe.
 - Les jalons du prototype sont dans docs/gdd/Equipe outils et jalons.pdf. On passe au suivant quand le précédent est « fini ».
 - Toute décision technique durable : un ADR via `/adr`.
 - Délégation : simulation → `sim-dev`, réseau → `net-dev`, Godot → `godot-dev`, relecture → `reviewer`, tests et builds → `test-runner`, décisions → `architecte`.
-- Une tâche n'est finie que si ses tests passent ET que le `reviewer` l'a relue contre sa spec.
-- Depuis le 25 décembre 2026 au soir (détail : `docs/studio/README.md`, « Méthode depuis le 25 décembre 2026 au soir ») : une seule relecture Sonnet par lot, à trois seulement pour les règles d'un jeu ou le cœur du réseau ; preuve limitée aux crates touchées ; en studio, verrou commun avant toute compilation, suite de tests ou export.
+- Une tâche n'est finie que si ses tests passent, que le `reviewer` l'a relue contre sa spec, et que six points sont vrais : commitée avec sa preuve écrite ; branchée dans le jeu ; image regardée ou extrait écouté si cela se voit ou s'entend ; documentée dans le même lot ; ce qui n'a pas été joué à la main est dit ; copie de travail supprimée une fois réunie.
+- Opus au moins pour tout agent qui écrit, relit, juge ou conseille. Un `reviewer` par lot ; trois de front pour les règles d'un jeu, le rollback, le réseau, les sauvegardes et les replays. Preuve limitée aux crates touchées ; en studio, verrou commun avant toute compilation, suite de tests ou export.
 - Rien qui ne serve pas directement le jeu : ni outil de suivi, ni tableau de bord, ni page annexe.
 
 ## Studio (plusieurs chantiers de front)
 
-- Pour une longue session à plusieurs chantiers : un producteur et jusqu'à quatre directions (`dir-regles`, `dir-reseau`, `dir-ecran`, `dir-qualite`) ; `dir-reseau` est en sommeil jusqu'à la fin de tous les mini-jeux. Charte : `docs/studio/README.md`. Ouverture : `/studio`, depuis une session ouverte dans `T:\stick`.
-- Le studio ne change aucune règle ci-dessus : spec validée par Tom, une branche locale par tâche, relecture. Le producteur fait intégrer à la branche du jour les lots relus et prouvés, et fait le passage quotidien par GitHub (décision de Tom du 25 décembre 2026) ; intégrer ou fusionner n'est pas valider une spec ou un ADR.
+- Pour une longue session à plusieurs chantiers : un producteur et jusqu'à cinq directions : `dir-regles`, `dir-ecran`, `dir-qualite`, `dir-arenes` (arènes et niveaux), et `dir-reseau`, en sommeil jusqu'à la fin de tous les mini-jeux. Jusqu'à dix agents de front par direction, sur des fichiers disjoints, lots assemblés en paquets. Charte : `docs/studio/README.md`. Ouverture : `/studio`, depuis une session ouverte dans `T:\stick`.
+- Le studio ne change aucune règle ci-dessus : spec écrite et relue, une branche locale par tâche, relecture. Le producteur fait intégrer à la branche du jour les lots relus et prouvés, et fait le passage quotidien par GitHub (décision de Tom du 25 décembre 2026) ; intégrer ou fusionner n'est pas valider une spec ou un ADR.
 - Une direction dirige et ne code pas ; elle ne change jamais la branche de l'arbre principal. Ses tableaux de travail sont dans `.studio/` (hors de git).
 - Skills du studio : `/fin-de-lot`, `/preuve`, `/cloture`, `/retours-de-jeu`, `/eclaireur`. Agents en plus : `juge` (ce qui se voit ou s'entend), `eclaireur` (une question, pas de code).
-- Fini veut dire aussi : branché dans le jeu, et ce qui n'a pas été joué à la main est dit.
 
 ## Langue
 
