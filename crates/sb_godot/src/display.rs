@@ -56,6 +56,8 @@ struct SimDisplay {
     animators: Vec<Animator>,
     /// Partie, époque et pas vus au dernier `update` : un changement remet les animateurs à zéro.
     anim_seen: (i64, u32, u32),
+    /// Hop : depuis quand chaque laser va dans le même sens, pour sa traînée. Affichage seulement.
+    hop_headings: hop_display::Headings,
     /// Relevé des compteurs d'un groupe en ligne (spec 006, critères 27 et 38) : où et quand.
     report: ReportPlan,
     base: Base<RefCounted>,
@@ -1093,7 +1095,7 @@ impl SimDisplay {
     #[func]
     fn hop_scene(&self) -> VarDictionary {
         self.host.hop().map_or_else(VarDictionary::new, |hop| {
-            hop_display::scene_dict(hop, self.alpha())
+            hop_display::scene_dict(hop, &self.hop_headings, self.alpha())
         })
     }
 
@@ -2180,6 +2182,10 @@ impl SimDisplay {
         self.anim_seen = seen;
         if new_game || self.animators.len() != count {
             self.animators = vec![Animator::default(); count];
+            self.hop_headings = hop_display::Headings::default();
+        }
+        if let Some(hop) = self.host.hop() {
+            self.hop_headings.watch(hop);
         }
         self.anim_clock += anim_kit::clock_advance(delta);
         let (now, kit) = (self.anim_clock, self.anim_kit);

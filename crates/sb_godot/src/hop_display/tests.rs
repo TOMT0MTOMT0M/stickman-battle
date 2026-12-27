@@ -37,7 +37,14 @@ fn hopper(eliminated_at: u32, place: u8) -> HopperView {
 fn at(which: Beam, angle: i32) -> ShownBeam {
     let game = Hop::new(1, 1);
     let view = beam(angle, angle, 0, 0);
-    let s = scene(game.arena(), &[(which, view)], &round(0, false, 1), 1, 1.0);
+    let s = scene(
+        game.arena(),
+        &[(which, view)],
+        &Headings::default(),
+        &round(0, false, 1),
+        1,
+        1.0,
+    );
     s.beams[0].clone()
 }
 
@@ -153,7 +160,14 @@ fn the_beams_differ_by_their_shape() {
 #[test]
 fn the_track_comes_from_the_arena() {
     let game = Hop::new(8, 1);
-    let s = scene(game.arena(), &[], &round(0, false, 8), 0, 0.0);
+    let s = scene(
+        game.arena(),
+        &[],
+        &Headings::default(),
+        &round(0, false, 8),
+        0,
+        0.0,
+    );
     assert!(s.beams.is_empty(), "no beam in play");
     let (x0, x1, y0, y1) = bounds(&disc(game.arena()));
     assert!(close(x0, 58.0) && close(x1, 1358.0));
@@ -239,8 +253,9 @@ fn the_trail_is_behind_the_tip_and_gone_when_the_beam_stops() {
         let s = scene(
             game.arena(),
             &[(Beam::Low, beam(prev, now, 0, 0))],
+            &Headings::default(),
             &round(0, false, 1),
-            1,
+            100,
             1.0,
         );
         s.beams[0].halves[0].clone()
@@ -256,6 +271,43 @@ fn the_trail_is_behind_the_tip_and_gone_when_the_beam_stops() {
     // A very fast step does not wind around the disc.
     let fast = trail(0, 1000);
     assert!(fast.trail.iter().all(|p| p.x > 700.0 && p.y < 604.0));
+}
+
+/// On the real rules, returns, feints and entries included: the trail never shows an angle the beam
+/// has not been through since it goes this way.
+#[test]
+fn the_trail_never_leaves_the_path_of_the_beam() {
+    let (mut returns, mut full) = (0, 0);
+    for seed in 0..6 {
+        let mut game = Hop::new(1, seed);
+        let mut headings = Headings::default();
+        // Way covered in the present direction, signed, per beam.
+        let mut covered = [0, 0];
+        for _ in 0..4_000 {
+            game.advance(&[stay_alive(&game)]);
+            headings.watch(&game);
+            for (i, (which, v)) in beams_of(&game).into_iter().enumerate() {
+                let turned = v.angle - v.prev_angle;
+                if turned * covered[i] < 0 {
+                    returns += 1;
+                    covered[i] = 0;
+                }
+                covered[i] += turned;
+                let steps = headings.trail_steps(which, game.step(), 1.0);
+                let shown = f64::from(turned.abs()) * steps;
+                // The way is rounded at each step: one unit per step shown.
+                assert!(
+                    shown <= f64::from(covered[i].abs()) + TRAIL_STEPS,
+                    "seed {seed}, step {}: {shown} of {}",
+                    game.step(),
+                    covered[i]
+                );
+                full += u32::from(steps == TRAIL_STEPS);
+            }
+        }
+    }
+    assert!(returns >= 6, "{returns} returns");
+    assert!(full > 10_000, "most of the time, the whole trail");
 }
 
 // ------------------------------------------------ texts
@@ -533,7 +585,14 @@ fn at_each_real_pass_the_drawing_is_the_killing_bands() {
             game.advance(&[stay_alive(&game)]);
             let step = game.step();
             let beams = beams_of(&game);
-            let s = scene(game.arena(), &beams, &game.round_view(), step, 1.0);
+            let s = scene(
+                game.arena(),
+                &beams,
+                &Headings::default(),
+                &game.round_view(),
+                step,
+                1.0,
+            );
             for ((which, view), shown) in beams.iter().zip(&s.beams) {
                 let sin = shown_angle(view, 1.0).sin().abs();
                 if view.last_pass != step {

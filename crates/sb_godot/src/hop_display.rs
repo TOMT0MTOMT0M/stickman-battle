@@ -32,7 +32,8 @@ const POST_WIDTH: f64 = 10.0;
 const POST_RISE: f64 = 14.0;
 /// (P) Demi-largeur de l'ombre d'une barre, dans le sens de la profondeur, au moins.
 const SHADOW_HALF_DEPTH: f64 = 1.5;
-/// (P) La traînée au sol montre le chemin des derniers pas, un quart de tour au plus.
+/// (P) La traînée au sol montre le chemin des derniers pas, un quart de tour au plus, et jamais
+/// au-delà du dernier demi-tour (`Headings`).
 const TRAIL_STEPS: f64 = 10.0;
 const TRAIL_POINTS: usize = 12;
 
@@ -104,6 +105,69 @@ pub fn fill(b: &BeamView, round: &HopRoundView, step: u32) -> Fill {
         Fill::Warning
     } else {
         Fill::Outline
+    }
+}
+
+/// Depuis quand chaque laser va dans le même sens. Les vues ne le disent pas : après un demi-tour,
+/// un laser a les mêmes angles qu'un laser régulier venu de l'autre côté. Sans cela, la traînée
+/// montrerait un arc que la barre n'a jamais parcouru. Affichage seulement ; les angles ne sont
+/// jamais corrigés en ligne (spec 017, « En ligne »), donc ce repère non plus.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Headings([Heading; 2]);
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Heading {
+    /// Vu en jeu au dernier relevé.
+    in_play: bool,
+    /// L'angle monte (`None` : il n'a pas encore bougé).
+    up: Option<bool>,
+    /// Pas du départ dans ce sens.
+    since: u32,
+}
+
+impl Headings {
+    fn index(beam: Beam) -> usize {
+        match beam {
+            Beam::Low => 0,
+            Beam::High => 1,
+        }
+    }
+
+    /// Relève les lasers de la partie, une fois par image.
+    pub fn watch(&mut self, game: &Hop) {
+        for beam in [Beam::Low, Beam::High] {
+            self.observe(beam, game.beam_view(beam), game.step());
+        }
+    }
+
+    fn observe(&mut self, beam: Beam, view: Option<BeamView>, step: u32) {
+        let heading = &mut self.0[Self::index(beam)];
+        let Some(view) = view else {
+            *heading = Heading::default();
+            return;
+        };
+        if !heading.in_play || step < heading.since {
+            *heading = Heading {
+                in_play: true,
+                up: None,
+                since: step,
+            };
+        }
+        let up = match view.angle - view.prev_angle {
+            0 => return,
+            turned => turned > 0,
+        };
+        if heading.up.is_some_and(|before| before != up) {
+            heading.since = step.saturating_sub(1);
+        }
+        heading.up = Some(up);
+    }
+
+    /// Longueur de la traînée, en pas.
+    fn trail_steps(&self, beam: Beam, step: u32, alpha: f64) -> f64 {
+        let since = self.0[Self::index(beam)].since;
+        (f64::from(step.saturating_sub(since)) - 1.0 + alpha.clamp(0.0, 1.0))
+            .clamp(0.0, TRAIL_STEPS)
     }
 }
 
@@ -179,6 +243,7 @@ pub fn disc(arena: &Arena) -> Vec<Px> {
 pub fn scene(
     arena: &Arena,
     beams: &[(Beam, BeamView)],
+    headings: &Headings,
     round: &HopRoundView,
     step: u32,
     alpha: f64,
@@ -207,19 +272,20 @@ pub fn scene(
             .map(|(beam, view)| {
                 let angle = shown_angle(view, alpha);
                 let turned = f64::from(view.angle - view.prev_angle) / TURN * TAU;
+                let trail = turned * headings.trail_steps(*beam, step, alpha);
                 ShownBeam {
                     beam: *beam,
                     fill: fill(view, round, step),
-                    halves: [1.0, -1.0].map(|side| half(&track, *beam, angle, turned, side)),
+                    halves: [1.0, -1.0].map(|side| half(&track, *beam, angle, trail, side)),
                 }
             })
             .collect(),
     }
 }
 
-/// La moitié de barre du côté `side` (1 : rayon positif, -1 : négatif). `turned` : chemin du
-/// dernier pas, en radians.
-fn half(track: &Track, beam: Beam, angle: f64, turned: f64, side: f64) -> Half {
+/// La moitié de barre du côté `side` (1 : rayon positif, -1 : négatif). `trail` : chemin que
+/// montre la traînée, en radians.
+fn half(track: &Track, beam: Beam, angle: f64, trail: f64, side: f64) -> Half {
     let r = side * track.reach;
     let sin = angle.sin();
     let bands = Hop::beam_bands(beam);
@@ -247,7 +313,7 @@ fn half(track: &Track, beam: Beam, angle: f64, turned: f64, side: f64) -> Half {
         .iter()
         .map(|&(low, _)| units_to_px(low))
         .fold(f64::INFINITY, f64::min);
-    let back = (turned * TRAIL_STEPS).clamp(-TAU / 4.0, TAU / 4.0);
+    let back = trail.clamp(-TAU / 4.0, TAU / 4.0);
     Half {
         front: side * sin < IN_PLANE,
         bars,
@@ -260,7 +326,7 @@ fn half(track: &Track, beam: Beam, angle: f64, turned: f64, side: f64) -> Half {
             },
         ),
         plumb: [track.point(r, angle, lowest), track.point(r, angle, 0.0)],
-        trail: if turned == 0.0 {
+        trail: if trail == 0.0 {
             Vec::new()
         } else {
             (0..=TRAIL_POINTS)
@@ -560,7 +626,7 @@ pub fn disc_points(game: &Hop) -> PackedVector2Array {
 }
 
 /// La scène de la partie, pour `hop_draw.gd`.
-pub fn scene_dict(game: &Hop, alpha: f64) -> VarDictionary {
+pub fn scene_dict(game: &Hop, headings: &Headings, alpha: f64) -> VarDictionary {
     let beams: Vec<(Beam, BeamView)> = [Beam::Low, Beam::High]
         .into_iter()
         .filter_map(|b| game.beam_view(b).map(|v| (b, v)))
@@ -568,6 +634,7 @@ pub fn scene_dict(game: &Hop, alpha: f64) -> VarDictionary {
     scene_to_dict(&scene(
         game.arena(),
         &beams,
+        headings,
         &game.round_view(),
         game.step(),
         alpha,
