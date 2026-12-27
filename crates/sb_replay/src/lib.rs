@@ -25,7 +25,8 @@
 //! Spec 007, tâche 12 (ADR 0023, point 8) : le Parkour est le jeu 3, à un joueur, et son temps
 //! vérifié ([`verify_record`], [`VerifiedRecord`], [`RecordRefusal`]).
 //!
-//! Spec 017, tâche 4 : Hop est le jeu 4, de 1 à 8 joueurs.
+//! Spec 017, tâche 4 : Hop est le jeu 4, de 1 à 8 joueurs, et le temps tenu d'un solo est vérifié
+//! ([`verify_survival`], [`VerifiedSurvival`], [`SurvivalRefusal`]).
 
 mod check;
 mod error;
@@ -37,6 +38,7 @@ mod playback;
 mod record;
 mod recorder;
 mod refusal;
+mod survival;
 mod text;
 mod verify;
 mod verify_tool;
@@ -59,6 +61,7 @@ pub use playback::{
 pub use record::{RecordRefusal, VerifiedRecord, verify_record};
 pub use recorder::Recorder;
 pub use refusal::{Limits, Refusal};
+pub use survival::{MAX_SURVIVAL_STEPS, SurvivalRefusal, VerifiedSurvival, verify_survival};
 pub use text::{REFERENCE_TEXT_INTERVAL, TextError, TextReplay, shifted_reference_inputs};
 pub use verify::{VerifiedRun, verify_replay, verify_replay_with};
 pub use verify_tool::{

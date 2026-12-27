@@ -4,6 +4,8 @@
 // Each test file uses its own part of these tools.
 #![allow(dead_code)]
 
+pub mod hop;
+
 use std::path::PathBuf;
 
 use sb_replay::{

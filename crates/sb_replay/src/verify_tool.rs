@@ -9,7 +9,8 @@
 //! simulation, le jeu, l'arène, les joueurs et les pas ; puis « vérifié » avec le classement et
 //! la somme finale, ou « Refusé » avec la raison ([`Refusal::message_fr`]). Pour le Parkour (ADR
 //! 0023, point 8), le temps vérifié ([`verify_record`]) suit la somme, et un essai qui n'atteint pas
-//! l'arrivée est refusé ([`RecordRefusal::message_fr`]). Limites :
+//! l'arrivée est refusé ([`RecordRefusal::message_fr`]). De même pour un solo de Hop (spec 017, critère
+//! 11), avec [`verify_survival`] et [`SurvivalRefusal::message_fr`] ; à plusieurs, pas de temps. Limites :
 //! [`Limits::UNLIMITED`]. Codes de sortie : voir [`VerifyStatus::exit_code`], les mêmes que
 //! `replay-check`. Le texte et le code sont rendus par [`record_verify`], que les tests appellent
 //! sans lancer de processus ; le binaire ne fait que les écrire. `replay-check` ne change pas.
@@ -22,8 +23,8 @@ use sb_sim::{ArenaId, LastStandArenaId, SabreArenaId};
 
 use crate::check::{describe_course, describe_hop, describe_ranking};
 use crate::{
-    GameSetup, Limits, PARKOUR_GAME_ID, RecordRefusal, Refusal, Replay, ReplayInfo,
-    SANDBOX_GAME_ID, verify_record, verify_replay,
+    GameSetup, HOP_GAME_ID, Limits, PARKOUR_GAME_ID, RecordRefusal, Refusal, Replay, ReplayInfo,
+    SANDBOX_GAME_ID, SurvivalRefusal, VerifiedRun, verify_record, verify_replay, verify_survival,
 };
 
 /// Outcome of a verification, and the exit code of the tool.
@@ -34,7 +35,7 @@ pub enum VerifyStatus {
     /// A checkpoint differs.
     Diverged,
     /// Any other refusal: unreadable file, format, playback, panic of the simulation, run of the
-    /// Parkour without a finish.
+    /// Parkour without a finish, solo of Hop that is not a record.
     Refused,
     /// No file, or more than one argument.
     Usage,
@@ -95,20 +96,12 @@ where
 pub fn verify_record_bytes(name: &str, bytes: &[u8]) -> VerifyReport {
     let mut text = format!("Fichier : {name}\n");
     let info = Replay::peek(bytes).ok();
-    // The run, and its time for the Parkour only.
-    let result = match &info {
-        Some(info) if info.game == PARKOUR_GAME_ID => {
-            verify_record(bytes, Limits::UNLIMITED).map(|record| (record.run, Some(record.time_ms)))
-        }
-        _ => verify_replay(bytes, Limits::UNLIMITED)
-            .map(|run| (run, None))
-            .map_err(RecordRefusal::Replay),
-    };
+    let result = verify(bytes, info.as_ref());
     if let Some(info) = &info {
         // The words of the game and the arena only for a file the format accepts.
         let accepted = !matches!(
             result,
-            Err(RecordRefusal::Replay(
+            Err(NotVerified::Replay(
                 Refusal::TooLarge { .. } | Refusal::Format(_)
             ))
         );
@@ -126,19 +119,49 @@ pub fn verify_record_bytes(name: &str, bytes: &[u8]) -> VerifyReport {
             VerifyStatus::Verified
         }
         Err(refusal) => {
-            writeln!(text, "Refusé : {}", refusal.message_fr()).unwrap();
-            match &refusal {
-                RecordRefusal::Replay(refusal) => status_of(refusal),
-                RecordRefusal::NotARecordGame { .. } | RecordRefusal::NoFinish { .. } => {
-                    VerifyStatus::Refused
-                }
-            }
+            let (message, status) = match refusal {
+                NotVerified::Replay(refusal) => (refusal.message_fr(), status_of(&refusal)),
+                NotVerified::NoRecord(message) => (message, VerifyStatus::Refused),
+            };
+            writeln!(text, "Refusé : {message}").unwrap();
+            status
         }
     };
     VerifyReport { status, text }
 }
 
-/// A time in seconds, with its three decimals. Never negative: from 0 to 5 minutes.
+/// Why a file has no result.
+enum NotVerified {
+    /// The replay itself is refused.
+    Replay(Refusal),
+    /// The replay is right, but it is not a record of its game: the reason in French.
+    NoRecord(String),
+}
+
+/// The run of `bytes`, and its time for the games that have one: the Parkour, and Hop alone.
+fn verify(
+    bytes: &[u8],
+    info: Option<&ReplayInfo>,
+) -> Result<(VerifiedRun, Option<i32>), NotVerified> {
+    let limits = Limits::UNLIMITED;
+    match info.map(|info| (info.game, info.players)) {
+        Some((PARKOUR_GAME_ID, _)) => match verify_record(bytes, limits) {
+            Ok(record) => Ok((record.run, Some(record.time_ms))),
+            Err(RecordRefusal::Replay(refusal)) => Err(NotVerified::Replay(refusal)),
+            Err(refusal) => Err(NotVerified::NoRecord(refusal.message_fr())),
+        },
+        Some((HOP_GAME_ID, 1)) => match verify_survival(bytes, limits) {
+            Ok(solo) => Ok((solo.run, Some(solo.time_ms))),
+            Err(SurvivalRefusal::Replay(refusal)) => Err(NotVerified::Replay(refusal)),
+            Err(refusal) => Err(NotVerified::NoRecord(refusal.message_fr())),
+        },
+        _ => verify_replay(bytes, limits)
+            .map(|run| (run, None))
+            .map_err(NotVerified::Replay),
+    }
+}
+
+/// A time in seconds, with its three decimals. Never negative: one hour at most.
 fn seconds_text(ms: i32) -> String {
     format!("{},{:03} s", ms / 1000, ms % 1000)
 }
