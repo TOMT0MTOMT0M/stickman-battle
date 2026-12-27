@@ -17,8 +17,14 @@
 //!
 //! Les durées sont comptées en temps d'image (`dt`), comme les pas.
 
+use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use sb_replay::Game;
+
 use super::{Host, Start};
-use crate::online_loop::OnlineStatus;
+use crate::game_loop::{FrameLoop, StepError, panic_message};
+use crate::online_loop::{OnlineLoop, OnlineStatus};
 use crate::recording::Recording;
 use crate::rematch::{KNOWN_AFTER, Verdict, Vote, rematch_seed};
 
@@ -27,8 +33,16 @@ use crate::rematch::{KNOWN_AFTER, Verdict, Vote, rematch_seed};
 const STALL_LIMIT: f64 = 2.0;
 
 /// Silence d'un joueur, compté depuis l'interruption signalée par la session (1 s), au bout
-/// duquel, le match fini, il est tenu pour parti : 5 s en tout (P).
+/// duquel, le match fini, il est tenu pour parti : 5 s en tout (P). Compté par joueur, et remis à
+/// zéro dès qu'il revient : deux courtes coupures ne s'additionnent pas.
 const SILENCE_LIMIT: f64 = 4.0;
+
+/// Un joueur n'est nommé « parti » que si plus rien n'arrive de lui depuis ce temps au moins : la
+/// session, elle, montre aussi interrompus ceux que le jeu attend, qui sont peut-être là.
+const GONE_AFTER: f64 = 1.0;
+/// Et seulement s'il s'est tu avec le premier qui s'est tu, à ce temps près : après un vrai départ,
+/// les autres ferment aussi leur session, chacun à son heure.
+const SAME_MOMENT: f64 = 1.0;
 
 /// Le plus long départ : au-delà, « Retour au menu » n'attend plus que les autres l'aient lu.
 const LEAVE_LIMIT: f64 = 1.5;
@@ -79,6 +93,16 @@ pub struct FinishedMatch {
     pub local_slot: Option<usize>,
 }
 
+/// Ce qu'on entend d'un autre joueur.
+#[derive(Clone, Copy, Debug, Default)]
+struct Hearing {
+    /// Messages reçus de lui, et temps depuis le dernier.
+    received: u64,
+    quiet: f64,
+    /// Depuis quand la session le dit interrompu.
+    interrupted: f64,
+}
+
 /// Où en est la revanche, et depuis quand.
 #[derive(Debug, Default)]
 pub(super) struct Rematch {
@@ -86,7 +110,8 @@ pub(super) struct Rematch {
     /// Dernier pas confirmé vu, et temps écoulé depuis.
     confirmed: u32,
     stalled: f64,
-    silent: f64,
+    /// Les autres joueurs, par emplacement.
+    others: BTreeMap<usize, Hearing>,
     leaving: f64,
     joining: f64,
     finished: Option<FinishedMatch>,
@@ -104,6 +129,57 @@ impl Rematch {
     pub(super) fn is_parked(&self) -> bool {
         matches!(self.stage, Stage::Left { parked: true, .. })
     }
+
+    /// Une image de plus : qui se tait, et depuis quand.
+    fn listen(&mut self, online: &OnlineLoop<Game>, dt: f64) {
+        let peers = online.counters().map_or_else(Vec::new, |all| all.peers);
+        self.hear(
+            peers.iter().map(|peer| (peer.slot, peer.received)),
+            &online.interrupted_slots(),
+            dt,
+        );
+    }
+
+    /// `heard` : emplacement de chacun, et messages reçus de lui depuis le début de la session.
+    fn hear(
+        &mut self,
+        heard: impl IntoIterator<Item = (usize, u64)>,
+        interrupted: &[usize],
+        dt: f64,
+    ) {
+        for (slot, received) in heard {
+            let hearing = self.others.entry(slot).or_default();
+            if received == hearing.received {
+                hearing.quiet += dt;
+            } else {
+                hearing.quiet = 0.0;
+            }
+            hearing.received = received;
+            if interrupted.contains(&slot) {
+                hearing.interrupted += dt;
+            } else {
+                hearing.interrupted = 0.0;
+            }
+        }
+    }
+
+    /// Un joueur est resté interrompu trop longtemps.
+    fn silent_for_too_long(&self) -> bool {
+        self.others
+            .values()
+            .any(|hearing| hearing.interrupted >= SILENCE_LIMIT)
+    }
+
+    /// Les joueurs dont l'absence est sûre, à nommer. Vide dans le doute : l'écran dit alors
+    /// seulement que la revanche ne s'est pas ouverte.
+    fn gone(&self) -> Vec<usize> {
+        let longest = self.others.values().map(|h| h.quiet).fold(0.0, f64::max);
+        self.others
+            .iter()
+            .filter(|(_, h)| h.quiet >= GONE_AFTER && h.quiet > longest - SAME_MOMENT)
+            .map(|(&slot, _)| slot)
+            .collect()
+    }
 }
 
 impl Host {
@@ -113,7 +189,9 @@ impl Host {
             return RematchState::Off;
         }
         match self.rematch.stage {
-            Stage::Joining => return RematchState::Starting,
+            // Un pas confirmé : le match s'affiche, même si tous n'y sont pas sûrs.
+            Stage::Joining if self.online_confirmed_steps() == 0 => return RematchState::Starting,
+            Stage::Joining => return RematchState::Off,
             Stage::Left { .. } => return RematchState::Left,
             Stage::Bye => return RematchState::Bye,
             Stage::Idle => {}
@@ -209,22 +287,27 @@ impl Host {
     }
 
     /// Après chaque image en ligne.
-    pub(super) fn follow_rematch(&mut self, dt: f64) {
+    pub(super) fn follow_rematch(&mut self, dt: f64) -> Result<(), StepError> {
         match self.rematch.stage {
             Stage::Idle => self.follow_vote(dt),
-            Stage::Joining => self.follow_join(dt),
-            Stage::Left { .. } | Stage::Bye => {}
+            Stage::Joining => {
+                self.follow_join(dt);
+                Ok(())
+            }
+            Stage::Left { .. } | Stage::Bye => Ok(()),
         }
     }
 
-    fn follow_vote(&mut self, dt: f64) {
-        let Some(online) = &self.online else { return };
+    fn follow_vote(&mut self, dt: f64) -> Result<(), StepError> {
+        let Some(online) = &self.online else {
+            return Ok(());
+        };
         let Some(ballot) = online.ballot() else {
-            return;
+            return Ok(());
         };
         // Désynchronisation ou erreur : l'écran d'erreur, comme pendant le match.
         if online.failure().is_some() {
-            return;
+            return Ok(());
         }
         let status = online.status();
         let confirmed = online.confirmed_step();
@@ -235,8 +318,7 @@ impl Host {
         } else {
             state.stalled += dt;
         }
-        let interrupted = matches!(status, OnlineStatus::Interrupted { .. });
-        state.silent = if interrupted { state.silent + dt } else { 0.0 };
+        state.listen(online, dt);
         let over = status.is_final();
         // Tous ont lu le pas de la décision.
         let known = |step: u32| confirmed >= step + KNOWN_AFTER;
@@ -246,12 +328,12 @@ impl Host {
             if told || over || state.leaving >= LEAVE_LIMIT {
                 state.stage = Stage::Bye;
             }
-            return;
+            return Ok(());
         }
         match ballot.verdict() {
             Some(Verdict::Rematch { step }) => {
                 if known(step) || over || state.stalled >= STALL_LIMIT {
-                    self.open_rematch();
+                    self.open_rematch()?;
                 }
             }
             Some(Verdict::Left { .. }) => {
@@ -260,9 +342,9 @@ impl Host {
                     parked: false,
                 };
             }
-            None if over || state.silent >= SILENCE_LIMIT => {
+            None if over || state.silent_for_too_long() => {
                 state.stage = Stage::Left {
-                    slots: online.absent_slots(),
+                    slots: state.gone(),
                     parked: false,
                 };
             }
@@ -277,41 +359,55 @@ impl Host {
         {
             online.set_vote(Vote::Leave);
         }
+        Ok(())
     }
 
+    /// Les délais courts de l'ouverture valent jusqu'à `KNOWN_AFTER` pas confirmés, pas jusqu'au
+    /// premier : confirmer un pas prouve que tous ont envoyé une entrée, pas que tous ont reçu les
+    /// nôtres. Un joueur qui n'a rien reçu renonce au bout de 5 s ; celui qui joue déjà attendrait
+    /// alors le forfait une minute.
     fn follow_join(&mut self, dt: f64) {
         let Some(online) = &self.online else { return };
+        let state = &mut self.rematch;
         let status = online.status();
+        state.listen(online, dt);
         // Poignée de main faite, `JOIN_LIMIT` ne compte plus : reste le silence, comme pendant le vote.
-        match status {
-            OnlineStatus::Synchronizing => self.rematch.joining += dt,
-            OnlineStatus::Interrupted { .. } => self.rematch.silent += dt,
-            _ => self.rematch.silent = 0.0,
-        }
         let synchronizing = status == OnlineStatus::Synchronizing;
-        // Un pas confirmé : tout le monde joue. Une erreur garde son écran.
-        if online.confirmed_step() > 0 {
-            self.rematch.stage = Stage::Idle;
-            self.rematch.kept = None;
-        } else if online.failure().is_some() {
-            self.rematch.stage = Stage::Idle;
+        if synchronizing {
+            state.joining += dt;
+        }
+        let confirmed = online.confirmed_step();
+        if confirmed > 0 {
+            state.kept = None;
+        }
+        // Tout le monde joue. Une erreur garde son écran.
+        if confirmed > KNOWN_AFTER || online.failure().is_some() {
+            state.stage = Stage::Idle;
         } else if status.is_final()
-            || (synchronizing && self.rematch.joining >= JOIN_LIMIT)
-            || self.rematch.silent >= SILENCE_LIMIT
+            || (synchronizing && state.joining >= JOIN_LIMIT)
+            || state.silent_for_too_long()
         {
-            self.rematch.stage = Stage::Left {
-                slots: online.absent_slots(),
+            state.stage = Stage::Left {
+                slots: state.gone(),
                 parked: true,
             };
         }
     }
 
+    /// Le match fini reste affiché, figé, sans session : la revanche ne s'est pas ouverte. Les
+    /// repères des sons ne bougent pas, donc rien ne se rejoue.
+    fn park_finished_game(&mut self, game: Game, players: usize, local: Start) {
+        self.lp = Some(FrameLoop::new(game, players));
+        self.last_start = Some(local);
+    }
+
     /// Ferme la session du match fini, puis ouvre celle de la revanche : jamais deux sockets.
-    fn open_rematch(&mut self) {
+    fn open_rematch(&mut self) -> Result<(), StepError> {
         let report = self.online_report().unwrap_or_default();
         let Some(mut old) = self.online.take() else {
-            return;
+            return Ok(());
         };
+        let game = old.game().cloned();
         let finished = FinishedMatch {
             report,
             local_slot: old.local_slot(),
@@ -332,19 +428,33 @@ impl Host {
         let opened = relaunch.map(|mut relaunch| {
             relaunch.number += 1;
             relaunch.seed = rematch_seed(relaunch.seed, relaunch.number);
-            let mut online = (relaunch.launch)(relaunch.seed)?;
-            online.keep_confirmed(keep);
-            Ok::<_, String>(online.with_relaunch(relaunch))
+            // Gardé comme un pas : une panique arrête la partie, pas Godot (ADR 0002).
+            let launched = catch_unwind(AssertUnwindSafe(|| (relaunch.launch)(relaunch.seed)))
+                .map_err(|payload| panic_message(payload.as_ref()))?;
+            Ok::<_, String>(launched.map(|mut online| {
+                online.keep_confirmed(keep);
+                online.with_relaunch(relaunch)
+            }))
         });
+        let mut panicked = None;
         let stage = match opened {
-            Some(Ok(online)) => {
+            Some(Ok(Ok(online))) => {
                 self.install_online(online);
                 Stage::Joining
             }
-            // Port repris entre-temps, Steam arrêté : l'écran garde une partie locale figée,
-            // le temps de dire que la revanche n'a pas pu s'ouvrir.
-            Some(Err(_)) | None => {
-                self.start(local);
+            Some(Err(message)) => {
+                panicked = Some(message);
+                Stage::Idle
+            }
+            // Port repris entre-temps, Steam arrêté : l'écran garde le match fini, le temps de dire
+            // que la revanche n'a pas pu s'ouvrir.
+            Some(Ok(Err(_))) | None => {
+                match game {
+                    Some(game) => self.park_finished_game(game, local.players, local),
+                    None => {
+                        self.start(local);
+                    }
+                }
                 Stage::Left {
                     slots: Vec::new(),
                     parked: true,
@@ -357,5 +467,64 @@ impl Host {
             finished: Some(finished),
             ..Rematch::default()
         };
+        // Plus aucune partie : rien ne repart, comme après une panique de la simulation.
+        if let Some(message) = panicked {
+            self.failure = Some(message.clone());
+            self.epoch = self.epoch.wrapping_add(1);
+            return Err(StepError::Panicked(message));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `seconds` à 60 images par seconde ; `quiet` : ceux dont plus rien n'arrive, `interrupted` : ceux
+    /// que la session montre interrompus. Trois joueurs, vus par J1.
+    fn wait(state: &mut Rematch, seconds: f64, quiet: &[usize], interrupted: &[usize]) {
+        for _ in 0..(seconds * 60.0) as u32 {
+            let heard = [1, 2].map(|slot| {
+                let before = state.others.get(&slot).map_or(0, |h| h.received);
+                (slot, before + u64::from(!quiet.contains(&slot)))
+            });
+            state.hear(heard, interrupted, 1.0 / 60.0);
+        }
+    }
+
+    #[test]
+    fn the_silences_of_two_players_or_of_two_moments_do_not_add_up() {
+        let mut state = Rematch::default();
+        wait(&mut state, 3.0, &[1], &[1]);
+        wait(&mut state, 0.5, &[1, 2], &[1, 2]);
+        wait(&mut state, 3.0, &[2], &[2]);
+        assert!(!state.silent_for_too_long(), "J2, then J3");
+        wait(&mut state, 0.1, &[], &[]);
+        wait(&mut state, 3.0, &[2], &[2]);
+        assert!(!state.silent_for_too_long(), "J3 came back in between");
+        wait(&mut state, 1.1, &[2], &[2]);
+        assert!(state.silent_for_too_long());
+        assert_eq!(state.gone(), [2]);
+    }
+
+    // Le jeu attend les deux, mais J2 parle encore : seul J3 est nommé. J2 ferme sa session plus tard :
+    // toujours seul J3. Les deux se taisent ensemble : les deux.
+    #[test]
+    fn only_the_players_surely_gone_are_named() {
+        let mut state = Rematch::default();
+        wait(&mut state, 4.5, &[2], &[1, 2]);
+        assert_eq!(state.gone(), [2]);
+        wait(&mut state, 4.0, &[1, 2], &[1, 2]);
+        assert_eq!(state.gone(), [2]);
+        let mut state = Rematch::default();
+        wait(&mut state, 4.5, &[1, 2], &[1, 2]);
+        assert_eq!(state.gone(), [1, 2]);
+        let mut state = Rematch::default();
+        wait(&mut state, 10.0, &[], &[1, 2]);
+        assert!(
+            state.silent_for_too_long() && state.gone().is_empty(),
+            "in doubt, nobody"
+        );
     }
 }

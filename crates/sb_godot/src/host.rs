@@ -910,8 +910,7 @@ impl Host {
         if let Some(online) = self.online.as_mut() {
             online.run_frame(dt, next_input)?;
             self.watch_hit_flashes();
-            self.follow_rematch(dt);
-            return Ok(());
+            return self.follow_rematch(dt);
         }
         let Some(lp) = self.lp.as_mut() else {
             return Err(StepError::Stopped);
