@@ -145,6 +145,8 @@ func _launch() -> bool:
 	_hosts.clear()
 	for slot in _players:
 		var sim := SimDisplay.new()
+		# Sans dossier, ses compteurs s'écriraient dans le projet.
+		sim.configure_report(_out, "")
 		var result: Dictionary
 		if _sabre:
 			result = sim.start_duel_udp(str(slot), addrs[slot], addrs[1 - slot])

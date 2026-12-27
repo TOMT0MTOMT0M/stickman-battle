@@ -1121,7 +1121,9 @@ fn a_player_already_in_the_rematch_does_not_wait_for_the_forfeit() {
     assert!(playing, "J1 confirmed at least one step");
     group.relay.cut[0][1] = false;
     everybody_gives_up(&mut group, 8, "J1 gives up too");
-    assert_eq!(group.host(0).rematch_slots(), [1]);
+    // J2 parlait encore quand le jeu s'est bloqué chez J1 : il n'est nommé que si plus rien n'arrive.
+    let left = group.host(0).rematch_slots();
+    assert!(left.is_empty() || left == [1], "{left:?}");
     assert_eq!(group.host(1).rematch_slots(), [0]);
 }
 
@@ -1236,6 +1238,7 @@ fn neither_the_sandbox_nor_a_playback_opens_a_vote() {
     let _ = std::fs::remove_dir_all(&dir);
     crate::recording::save(group.host(0).recording().unwrap(), &dir, 1000).unwrap();
     let mut host = Host::default();
+    assert!(host.start(Start::sabre()));
     host.begin_playback(&dir).unwrap();
     let mut end_shown = false;
     for _ in 0..40_000 {
