@@ -858,8 +858,8 @@ const PARKOUR_FILE: &str = "parkour-test.sbr";
 const PARKOUR_PILOT_SEED: u64 = 25;
 const PARKOUR_WANDER: u32 = 1200;
 
-/// Verified time and split times of each frozen replay of the Parkour, for `SIM_VERSION` 11. The
-/// same on Windows and Linux, in debug and in release.
+/// Verified time and split times of each frozen replay of the Parkour, for `SIM_VERSION` 12 (the
+/// same as for 11: the arenas do not exist here). The same on Windows and Linux, in debug and in release.
 const FROZEN_PARKOUR_TIMES: [(&str, i32, [i32; MAX_GATES]); 1] =
     [(PARKOUR_FILE, 22899, [1056, 11988, 13315, 0, 0])];
 
