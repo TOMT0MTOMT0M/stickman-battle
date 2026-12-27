@@ -229,6 +229,17 @@ fn a_missing_input_panics() {
     Hop::new(2, 0).advance(&[idle()]);
 }
 
+/// The count is checked before anything moves, the draw included.
+#[test]
+fn a_missing_input_leaves_the_game_untouched() {
+    let mut game = Hop::new(2, 0);
+    turn_until(&mut game, tuning::FIRST_PASS_STEP - 1);
+    let before = game.clone();
+    let call = std::panic::AssertUnwindSafe(|| game.advance(&[idle()]));
+    assert!(std::panic::catch_unwind(call).is_err());
+    assert_eq!(game, before);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Critère 3 : le tableau « Saut », tapé et tenu.
 
@@ -416,9 +427,7 @@ fn the_slide_is_the_one_of_the_kit_then_the_player_stays_low() {
     solo_steps(&mut game, 3, go(R));
     assert_eq!(body(&game, 0).vel.x, RUN_SPEED);
     let mut kit = body(&game, 0).clone();
-    let obstacles = Obstacles {
-        solids: HOP_ARENA.solids,
-    };
+    let obstacles = Obstacles { solids: &GROUND };
     let mut slid = 0;
     let mut end = 0;
     for step in 4..200 {
@@ -1300,6 +1309,91 @@ fn the_end_of_the_track_stops_the_player() {
             assert_ne!(body(&game, 0).pos.x, edge);
         }
     }
+}
+
+/// A press at the end of a jump is kept until the landing, as in the middle: the forecast of the
+/// kit does not know the ends of the track (`GROUND_MARGIN`).
+#[test]
+fn a_press_before_the_landing_is_kept_at_the_ends_as_in_the_middle() {
+    for (held, landing) in [(false, 43), (true, 46)] {
+        for press in landing - 8..=landing {
+            for side in [L, R] {
+                // Vertical state at each step, from a start at `x`.
+                let run = |x: i32| -> Vec<_> {
+                    let mut game = Hop::new(1, 0);
+                    solo_steps(&mut game, 20, go(side));
+                    game.hoppers[0].body.place_x(x);
+                    (1..=landing + 5)
+                        .map(|step| {
+                            let input = if step == press {
+                                with_jump(PRESS, go(side))
+                            } else {
+                                // Let go for one step before the second press.
+                                jump_at(1, held && step + 1 < press, step, go(side))
+                            };
+                            game.play(&[input], None);
+                            let b = body(&game, 0);
+                            (b.pos.y, b.vel.y, b.on_ground, b.buffer_left, b.pose)
+                        })
+                        .collect()
+                };
+                let middle = run(708 * PX);
+                let jumps_again = !middle[landing as usize].2;
+                assert_eq!(
+                    jumps_again,
+                    press > landing - 6,
+                    "held {held}, press {press}"
+                );
+                for back in (0..=500).step_by(4) {
+                    let x = if side == L {
+                        LEFTMOST + back * PX
+                    } else {
+                        RIGHTMOST - back * PX
+                    };
+                    assert_eq!(
+                        run(x),
+                        middle,
+                        "held {held}, press {press}, {side:?} {back}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The ground longer than the floor drawn changes nothing else: at every step, from the same
+/// state, both give the same body, but for a press kept in memory near an end.
+#[test]
+fn the_longer_ground_only_changes_the_presses_kept_near_the_ends() {
+    let drawn = Obstacles {
+        solids: Hop::new(1, 0).arena().solids,
+    };
+    let floor = drawn.solids[0];
+    assert_eq!((floor.min.x, floor.max.x), (58 * PX, 1_358 * PX));
+    let mut kept = 0;
+    for seed in 0..10 {
+        let mut game = Hop::new(8, seed);
+        let mut keys = keys_of(8, seed + 90);
+        for step in 1..=3_000 {
+            let inputs = next_inputs(&mut keys);
+            let mut other = game.hoppers.clone();
+            game.play(&inputs, None);
+            for ((h, other), input) in game.hoppers.iter().zip(&mut other).zip(&inputs) {
+                other.advance(input, step, &drawn);
+                if h == other {
+                    continue;
+                }
+                kept += 1;
+                let from_end = (h.body.pos.x - LEFTMOST).min(RIGHTMOST - h.body.pos.x);
+                assert!(input.jump.pressed && !h.body.on_ground);
+                assert!(from_end < GROUND_MARGIN, "{from_end} from the end");
+                other.body.buffer_left = h.body.buffer_left;
+                assert_eq!(h, other, "seed {seed} step {step}");
+            }
+        }
+    }
+    std::println!("{kept} presses kept near an end");
+    assert!(kept > 0);
 }
 
 // ---------------------------------------------------------------------------------------------

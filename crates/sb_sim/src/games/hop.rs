@@ -18,7 +18,7 @@ use crate::player::{BODY_WIDTH, PlayerState, PlayerView, Pose};
 use crate::rng::Rng;
 use crate::sandbox::move_player;
 use crate::trig::ANGLE_TURN;
-use crate::{MAX_PLAYERS, MiniGame};
+use crate::{MAX_PLAYERS, MiniGame, UNITS_PER_PIXEL};
 
 mod schedule;
 mod tuning;
@@ -41,6 +41,25 @@ static HOP_SOLIDS: [Rect; 1] = [Rect {
     },
     max: Vec2 {
         x: tuning::FLOOR_RIGHT,
+        y: tuning::FLOOR_TOP + tuning::FLOOR_THICKNESS,
+    },
+}];
+
+/// How far the ground of the simulation goes on past each end of the track, never drawn. The
+/// kit forecasts the landing of a jump kept in memory over 6 steps and does not know the ends of
+/// the track: 86.4 px at most, at 864 px/s, its fastest speed without a dash. Without this margin,
+/// the forecast falls off the floor and the press is lost.
+const GROUND_MARGIN: i32 = 100 * UNITS_PER_PIXEL;
+
+/// The ground that the kit reads: the floor drawn, longer by `GROUND_MARGIN` at each end. No
+/// body goes there (`keep_on_track`).
+static GROUND: [Rect; 1] = [Rect {
+    min: Vec2 {
+        x: tuning::FLOOR_LEFT - GROUND_MARGIN,
+        y: tuning::FLOOR_TOP,
+    },
+    max: Vec2 {
+        x: tuning::FLOOR_RIGHT + GROUND_MARGIN,
         y: tuning::FLOOR_TOP + tuning::FLOOR_THICKNESS,
     },
 }];
@@ -190,9 +209,8 @@ impl Hopper {
     }
 }
 
-/// The body box stays above the floor, from end to end: stopped there as by a wall, without a
-/// wall to jump from. A step covers less than the width of the body (14.4 px at 864 px/s, the
-/// fastest of the kit without a dash), so the ground is never lost before this.
+/// The body box stays above the floor drawn, from end to end: stopped there as by a wall, without
+/// a wall to jump from. The ground goes on past the ends (`GROUND`), so it is never lost.
 fn keep_on_track(body: &mut PlayerState) {
     let x = body.pos.x.clamp(
         tuning::FLOOR_LEFT + BODY_WIDTH / 2,
@@ -246,9 +264,7 @@ impl Hop {
             Self::MIN_PLAYERS,
             Self::MAX_PLAYERS
         );
-        let obstacles = Obstacles {
-            solids: HOP_ARENA.solids,
-        };
+        let obstacles = Obstacles { solids: &GROUND };
         let parts = i32::try_from(players + 1).expect("at most 9 parts");
         let hoppers = (1..parts)
             .map(|border| {
@@ -404,19 +420,13 @@ impl Hop {
         in_plane
     }
 
-    /// The rules of one step, `in_plane` being the beam in the plane at this step.
+    /// The rules of one step, `in_plane` being the beam in the plane at this step. `advance`
+    /// has checked the number of inputs.
     fn play(&mut self, inputs: &[StepInput], in_plane: Option<Beam>) {
-        assert_eq!(
-            inputs.len(),
-            self.hoppers.len(),
-            "one input per player is required"
-        );
         self.step += 1;
         let step = self.step;
         let over = self.over_at != 0;
-        let obstacles = Obstacles {
-            solids: HOP_ARENA.solids,
-        };
+        let obstacles = Obstacles { solids: &GROUND };
         for (hopper, input) in self.hoppers.iter_mut().zip(inputs) {
             if over || hopper.eliminated_at != 0 {
                 // Frozen, inputs ignored.
@@ -480,6 +490,11 @@ impl Hop {
 
 impl MiniGame for Hop {
     fn advance(&mut self, inputs: &[StepInput]) {
+        assert_eq!(
+            inputs.len(),
+            self.hoppers.len(),
+            "one input per player is required"
+        );
         // The draw never reads the players, nor they the angles: turning the beams before the
         // moves or after them gives the same state.
         let in_plane = self.turn_beams();
