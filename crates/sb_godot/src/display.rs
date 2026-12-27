@@ -727,6 +727,12 @@ impl SimDisplay {
         self.provoke_panic = true;
     }
 
+    /// RÉSERVÉ AUX TESTS : l'ouverture de la prochaine revanche en ligne paniquera.
+    #[func]
+    fn debug_provoke_rematch_panic(&mut self) {
+        self.host.provoke_rematch_panic();
+    }
+
     /// RÉSERVÉ AUX TESTS : impose l'entrée du joueur 0 à la place du lecteur. `h` : -1 gauche,
     /// 1 droite ; `v` : -1 haut, 1 bas ; `jump` et `defense` : 0 relâché, 1 tenu, 2 tenu avec un
     /// appui, vu par le premier pas qui suit seulement. L'attaque et la parade restent relâchées :

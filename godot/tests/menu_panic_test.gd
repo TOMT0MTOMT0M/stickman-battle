@@ -11,8 +11,8 @@ const Launch := preload("res://launch.gd")
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const MenuText := preload("res://menus/menu_text.gd")
 const SIZES := [Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(1440, 1080), Vector2i(2560, 1080)]
-const PANICS := 7
-const SECTIONS := 6
+const PANICS := 8
+const SECTIONS := 7
 
 var failures := 0
 var sections_done := 0
@@ -29,6 +29,7 @@ func _init() -> void:
 	await _playback()
 	await _online_game()
 	await _rematch_that_opens()
+	await _rematch_that_never_opens()
 	await _synchronization()
 	await _texts_fit()
 	_check(panics == PANICS, "%d panics provoked, the CI expects %d" % [panics, PANICS])
@@ -290,6 +291,25 @@ func _rematch_that_opens() -> void:
 	sim = null
 	await _panic()
 	await _nothing_starts_again("rematch")
+	await _close()
+	sections_done += 1
+
+
+## The panic is in the launch of the rematch: there is no session any more.
+func _rematch_that_never_opens() -> void:
+	if not await _open_online():
+		return
+	if not await _until(40.0, "the vote opens", func(): return menu.stack().ids() == [&"result"] and other.rematch_state() == "vote"):
+		return
+	panics += 1
+	menu.sim.debug_provoke_rematch_panic()
+	menu.accept_rematch()
+	other.accept_rematch()
+	if not await _until(15.0, "the launch panics", func(): return menu.sim.panicked()):
+		return
+	await _frames(4)
+	_check(menu.sim.online_status() == "offline" and not menu.sim.online_refused(), "no session left")
+	await _nothing_starts_again("launch of the rematch")
 	await _close()
 	sections_done += 1
 

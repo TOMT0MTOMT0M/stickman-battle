@@ -490,6 +490,18 @@ impl Host {
         Err(online.provoke_panic())
     }
 
+    /// RÉSERVÉ AUX TESTS : l'ouverture de la prochaine revanche paniquera, dans son lancement.
+    pub fn provoke_rematch_panic(&mut self) {
+        let Some(mut online) = self.online.take() else {
+            return;
+        };
+        if let Some(mut relaunch) = online.take_relaunch() {
+            relaunch.launch = Box::new(|_| panic!("debug_provoke_rematch_panic"));
+            online = online.with_relaunch(relaunch);
+        }
+        self.online = Some(online);
+    }
+
     /// RÉSERVÉ AUX TESTS : le prochain pas de la relecture panique, par le chemin gardé normal.
     pub fn provoke_playback_panic(&mut self) {
         if let Some(replay) = self.replay.as_mut() {
@@ -593,15 +605,14 @@ impl Host {
     /// panique pendant la synchronisation d'une partie lancée par le menu (exception du critère
     /// 32) ; une revanche qui s'ouvre n'est pas dans ce cas, un match a déjà été joué.
     pub fn panicked(&self) -> bool {
-        // Seule une panique retire son jeu à la boucle en ligne. Le match fini est gardé tant que
-        // sa revanche n'a aucun pas : c'est à cela qu'on la reconnaît.
+        // Seule une panique retire son jeu à la boucle en ligne.
         let online = self.online.as_ref().is_some_and(|o| o.game().is_none())
-            && (!self.online_refused() || self.kept_recording().is_some());
+            && (!self.online_refused() || self.rematch.is_opening());
         let local = self
             .lp
             .as_ref()
             .is_some_and(|lp| lp.session.failure().is_some());
-        // `failure` : une relecture a paniqué.
+        // `failure` : une relecture, ou l'ouverture d'une revanche, a paniqué.
         online || local || self.failure.is_some()
     }
 

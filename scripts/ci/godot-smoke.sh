@@ -60,7 +60,7 @@ run_expecting_panic() {
 # demande REMATCHES revanches que le menu doit refuser (un avertissement chacune). Exactement ces
 # nombres, et aucune autre ligne ERROR ou WARNING.
 run_expecting_panics() {
-  local out status panic='^ERROR: \[panic .*(sandbox|sabre|last_stand|online_loop|replaying)\.rs'
+  local out status panic='^ERROR: \[panic .*(sandbox|sabre|last_stand|online_loop|replaying|host)\.rs'
   local stopped='^ERROR: sb_godot: the simulation panicked' rematch='^WARNING: MenuRoot\.rematch: refused: '
   out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
   status=$?
@@ -200,7 +200,7 @@ PANIC_FILE=last_stand timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --s
 # Après une panique, rien ne repart (spec 008, critère 32) : parties locales, relecture, partie en
 # ligne, revanche qui s'ouvre ; et l'exception de la synchronisation.
 export -f run_expecting_panics
-PANICS=7 REMATCHES=6 timeout -k 10 180 bash -c 'run_expecting_panics "$@"' _ --script res://tests/menu_panic_test.gd || {
+PANICS=8 REMATCHES=7 timeout -k 10 180 bash -c 'run_expecting_panics "$@"' _ --script res://tests/menu_panic_test.gd || {
   echo "menu_panic_test.gd failed or timed out" >&2
   exit 1
 }

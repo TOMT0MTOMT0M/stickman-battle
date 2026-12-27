@@ -1097,6 +1097,7 @@ fn a_panic_while_launching_the_rematch_is_caught() {
     assert_eq!(stopped, Some(StepError::Panicked("boom".to_owned())));
     let host = group.host_mut(0);
     assert_eq!(host.failure(), Some("boom"));
+    assert!(host.panicked() && !host.online_refused() && !host.start(Start::sabre()));
     assert_eq!(host.rematch_state(), RematchState::Off);
     assert!(!host.accept_rematch() && !host.leave_rematch());
     assert!(host.online_refusal().is_some() && host.switch_arena().is_err());
