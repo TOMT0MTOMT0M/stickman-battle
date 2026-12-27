@@ -24,7 +24,7 @@ Cette décision est venue d'une lecture du code. La tâche 1 de la spec 013 a en
    - chaque machine répète son dernier accusé tous les 4 passages de l'enveloppe, car GGRS ne décode que contre ses 16 dernières images reçues ;
    - quand un seul lien est coupé dans les deux sens, un éliminé cède toujours à un joueur en jeu. Une exception est acceptée : si le lien tombe avant que l'un ou l'autre ait confirmé l'élimination, le joueur en jeu peut être remplacé. Et quand un seul sens est coupé, c'est celui qu'on n'entend plus qui sort, quel que soit son emplacement.
 
-Le duel garde son comportement (ADR 0010) : l'arrêt après 60 s, sans bot. Ce n'est pas encore le forfait que demande la fiche du duel (p. 6) ; il est hors de cette décision.
+Le duel garde son comportement (ADR 0010) : l'arrêt après 60 s, sans bot. Le pont annonce déjà le forfait à 60 s ; manque le forfait immédiat de celui qui quitte (n° 59) ; il est hors de cette décision.
 
 ## Vérification (21 décembre 2026)
 
