@@ -1909,3 +1909,6 @@ mod last_stand_online_tests;
 
 #[cfg(test)]
 mod hit_flash_tests;
+
+#[cfg(test)]
+mod arena_online_tests;

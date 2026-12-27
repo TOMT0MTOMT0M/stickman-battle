@@ -1275,3 +1275,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod relaunch_tests;
