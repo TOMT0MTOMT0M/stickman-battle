@@ -1204,7 +1204,7 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 
 ## 27 décembre 2026 : choix de l'arène en local (spec 016, tâche 3b, critère 19), choix provisoires (P)
 
-Vu sur captures, pas joué à la main.
+**En cours** : écrit, pas encore prouvé (ni tests lancés, ni captures), pas joué à la main.
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
