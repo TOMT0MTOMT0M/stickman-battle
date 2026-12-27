@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 use core::mem::size_of;
 
 use super::*;
+use crate::arena::ArenaId;
 use crate::input::{Direction, Horizontal, Vertical};
 use crate::math::percent;
 use crate::movement::{
@@ -1143,6 +1144,7 @@ fn every_field_changes_the_checksum() {
         rng: _,
         players: _,
         over_at: _,
+        arena: _,
     } = &base;
     let Contender {
         body: _,
@@ -1204,6 +1206,7 @@ fn every_field_changes_the_checksum() {
             let extra = g.players[0].clone();
             g.players.push(extra);
         }),
+        ("arena", |g| g.arena = LastStandArenaId::HangingRoof),
         ("over_at", |g| g.over_at += 1),
         ("over_at high byte", |g| g.over_at += 1 << 24),
     ];
@@ -1530,7 +1533,10 @@ fn drawn_runs_are_deterministic_at_2_3_5_and_8_players() {
 }
 
 mod active;
+mod arenas;
+mod bot;
 mod charge;
 mod ledge;
 mod parry;
+mod parry_facing;
 mod strikes;

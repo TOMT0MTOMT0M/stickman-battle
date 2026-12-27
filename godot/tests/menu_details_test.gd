@@ -9,6 +9,7 @@ const MenuTheme := preload("res://menus/menu_theme.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 const Launch := preload("res://launch.gd")
 const LastStandHud := preload("res://last_stand_hud.gd")
+const SabreHud := preload("res://sabre_hud.gd")
 const TEST_PATH := "user://test_menu_details.cfg"
 ## The last two are odd: 2561 wide puts the zone on half a unit.
 const SIZES := [Vector2i(1920, 1080), Vector2i(1280, 800), Vector2i(2560, 1080), Vector2i(1281, 801),
@@ -238,13 +239,22 @@ func _greyed_value() -> void:
 
 
 ## The card of the end of a game, against the texts of the HUD (they are placed from the top of the
-## window) and the stickmen of the three local games, where they start.
+## window) and the stickmen of the three local games, where they start, and of the Sabre at Les
+## Corniches, where the winner text is higher (spec 016).
 func _end_card() -> void:
 	menu.leave_game()
-	for game in ["sandbox", "sabre", "last stand"]:
+	for game in ["sandbox", "sabre", "sabre ledges", "last stand"]:
 		var display := SimDisplay.new()
-		var result: Dictionary = Launch.sandbox(display, 0) if game == "sandbox" else (
-				Launch.sabre_local(display) if game == "sabre" else Launch.last_stand_local(display, 8))
+		var result: Dictionary
+		match game:
+			"sandbox":
+				result = Launch.sandbox(display, 0)
+			"sabre":
+				result = Launch.sabre_local(display)
+			"sabre ledges":
+				result = Launch.arena_local(display, "ledges", false)
+			"last stand":
+				result = Launch.last_stand_local(display, 8)
 		menu.start_game(display, result)
 		display = null
 		for i in 30:
@@ -271,7 +281,11 @@ func _end_card() -> void:
 					_check(rect.size.x <= maxf(text.get_combined_minimum_size().x, back.get_combined_minimum_size().x) + 40.0,
 							"%s: just wide enough (%s)" % [label, rect.size.x])
 					var hud := _hud_texts(window)
-					for name in hud:
+					for name: String in hud:
+						# A real error has a message: the card is then in the middle (`_take_the_message`
+						# of the screen), so this wider one never meets the winner text raised by an arena.
+						if error and game == "sabre ledges" and name.begins_with("sabre end"):
+							continue
 						var other: Rect2 = hud[name]
 						_check(not rect.grow(GAP - 0.5).intersects(other), "%s: %d px from %s (%s, %s)" % [label, GAP, name, rect, other])
 					_check(screen.get_node_or_null(^"Veil") == null, "%s: no veil over the end of a game" % label)
@@ -332,9 +346,8 @@ func _hud_texts(window: Rect2) -> Dictionary:
 	var texts := {
 		"sudden death": _line("MORT SUBITE", 56, middle - 300.0, 72.0, 600.0, centre),
 		"players left": _line("8 joueurs en jeu", 30, middle - 200.0, 108.0, 400.0, centre),
-		"sabre round": _line("MANCHE 5   0:45", 30, middle - 200.0, 108.0, 400.0, centre),
-		"ranking": _line("8.  J8", 26, middle - 150.0, LastStandHud.RANK_TOP, 300.0, centre),
-		"sabre end": _line("JOUEUR 2 GAGNE LE MATCH", 84, middle - 600.0, 480.0, 1200.0, centre),
+		"sabre round": _line("MANCHE 5   0:45", SabreHud.ROUND_SIZE, middle - 200.0,
+				SabreHud.ROUND_BASELINE, 400.0, centre),
 		"ping": _line("Ping max : 9999 ms", 30, right - 432.0, 44.0, 400.0, to_right),
 		"ping warning": _line("Ping élevé : au-dessus de 150 ms, la partie risque de saccader.", 26,
 				right - 832.0, 84.0, 800.0, to_right),
@@ -342,6 +355,22 @@ func _hud_texts(window: Rect2) -> Dictionary:
 		# The banner is wrapped in 1400 px around the middle: its whole width.
 		"online banner": Rect2(middle - 700.0, 620.0 - ThemeDB.fallback_font.get_ascent(44), 1400.0, 200.0),
 	}
+	# The winner of the Sabre, over the arena shown; on the flat one outside the Sabre.
+	var baseline := SabreHud.BANNER_BASELINE
+	var gap := window.size.x
+	if menu.sim.game_id() == 1:
+		var solids: Array[Rect2] = SabreHud.shown_solids(menu.sim, window.size)
+		baseline = SabreHud.banner_baseline(solids, middle, menu.sim.game_zoom())
+		gap = solids[1].position.x - solids[0].end.x
+	for player in [1, 2]:
+		var winner := "JOUEUR %d GAGNE LE MATCH" % player
+		texts["sabre end J%d" % player] = _line(winner,
+				SabreHud.banner_size(ThemeDB.fallback_font, winner, gap, baseline), middle - 600.0,
+				baseline, 1200.0, centre)
+	# The ranking of 8 players: the whole place of each line, outline of the local player included.
+	var ranking := range(8).map(func(i): return {"place": i + 1, "slot": i})
+	for line in LastStandHud.ranking_lines(ThemeDB.fallback_font, {"ranking": ranking, "you": 7}, middle):
+		texts["ranking %s" % line["text"]] = line["rect"]
 	var banners := ["FIN DE MANCHE"]
 	for player in range(1, 9):
 		banners.append("JOUEUR %d GAGNE" % player)

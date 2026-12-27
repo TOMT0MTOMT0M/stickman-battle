@@ -20,6 +20,7 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use common::last_stand::fight_events;
 use common::sync::{
     SyncFailure, SyncSettings, assert_not_idle, delayed, run_sync_test, straight_sums,
 };
@@ -31,6 +32,19 @@ use sb_sim::{
 };
 
 const GAME_SEED: u64 = 0x5eed_0003;
+
+/// Seed of the drawn fight of Last Stand for each number of players. Not `DRAWN_SEED` since the
+/// parry window of 14 steps (`SIM_VERSION` 11): its fight of 8 players had no downward strike any
+/// more. That of seed 2562 has none with 3 players, and a single one with 2 and 5.
+fn fight_seed(players: usize) -> u64 {
+    match players {
+        2 => 1204,
+        3 => 111,
+        5 => 47,
+        MAX_PLAYERS => 2562,
+        _ => panic!("no fight chosen for {players} players"),
+    }
+}
 
 const CHECK_DISTANCES: [usize; 2] = [2, 7];
 
@@ -86,16 +100,24 @@ fn sync_test_passes(arena: ArenaId, players: usize) {
     );
 }
 
-// Last Stand, de la première à la dernière élimination et au-delà.
+// Last Stand, de la première à la dernière élimination et au-delà. À chaque effectif et avec chaque
+// délai d'entrée, le combat traverse tous les `FIGHT_EVENTS`.
 #[test]
 fn sync_test_passes_at_the_last_stand() {
     for players in [2, 3, 5, MAX_PLAYERS] {
         let inputs = drawn_fight(
-            DRAWN_SEED,
+            fight_seed(players),
             LastStand::new(players, GAME_SEED),
             players,
             DRAWN_STEPS,
         );
+        for input_delay in INPUT_DELAYS {
+            fight_events(
+                LastStand::new(players, GAME_SEED),
+                &delayed(&inputs, input_delay),
+                &format!("Last Stand, {players} players, input delay {input_delay}"),
+            );
+        }
         sync_test_passes_with(|| LastStand::new(players, GAME_SEED), "Last Stand", &inputs);
     }
 }
@@ -105,7 +127,7 @@ fn sync_test_passes_at_the_last_stand() {
 #[test]
 fn the_drawn_fight_reaches_the_whole_last_stand() {
     let inputs = drawn_fight(
-        DRAWN_SEED,
+        fight_seed(MAX_PLAYERS),
         LastStand::new(MAX_PLAYERS, GAME_SEED),
         MAX_PLAYERS,
         DRAWN_STEPS,

@@ -14,6 +14,7 @@ use sb_replay::{
     verify_record_bytes, verify_replay,
 };
 use sb_sim::{Button, Horizontal, LastStand, MiniGame, SIM_VERSION, StepInput, Vertical};
+use sb_sim::{LastStandArenaId, SabreArenaId};
 
 const SEED: u64 = 0x1a57_57a4_d000_0002;
 /// Player counts of the round trips.
@@ -79,7 +80,9 @@ fn drawn_inputs(seed: u64, players: u8, steps: usize) -> Vec<Vec<StepInput>> {
 
 fn header(players: u8) -> Header {
     Header {
-        game: GameSetup::LastStand,
+        game: GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        },
         players,
         seed: SEED,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -204,10 +207,34 @@ fn a_changed_last_stand_input_diverges() {
 #[test]
 fn the_number_and_the_player_range_of_each_game() {
     assert_eq!(LAST_STAND_GAME_ID, 2);
-    assert_eq!(GameSetup::LastStand.game_id(), 2);
-    assert_eq!(GameSetup::LastStand.player_range(), (2, 8));
-    assert_eq!(GameSetup::LastStand.required_players(), None);
-    assert_eq!(GameSetup::Sabre.player_range(), (2, 2));
+    assert_eq!(
+        GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        }
+        .game_id(),
+        2
+    );
+    assert_eq!(
+        GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        }
+        .player_range(),
+        (2, 8)
+    );
+    assert_eq!(
+        GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        }
+        .required_players(),
+        None
+    );
+    assert_eq!(
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        }
+        .player_range(),
+        (2, 2)
+    );
     let arena = sb_sim::ArenaId::TestArena;
     assert_eq!(GameSetup::Sandbox { arena }.player_range(), (1, 8));
 }
@@ -243,7 +270,12 @@ fn every_count_from_2_to_8_starts_and_the_others_are_refused_when_writing() {
     }
 
     let (game, min, max, got) = (2, 2, 8, 1);
-    let (playback, record, build) = refusals(GameSetup::LastStand, 1);
+    let (playback, record, build) = refusals(
+        GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        },
+        1,
+    );
     #[rustfmt::skip]
     assert_eq!(playback, PlaybackError::GamePlayerRange { game, min, max, got });
     #[rustfmt::skip]
@@ -262,7 +294,12 @@ fn every_count_from_2_to_8_starts_and_the_others_are_refused_when_writing() {
     // Outside 1 to 8, the older error comes first.
     for players in [0, 9] {
         assert_eq!(
-            refusals(GameSetup::LastStand, players),
+            refusals(
+                GameSetup::LastStand {
+                    arena: LastStandArenaId::Flat,
+                },
+                players
+            ),
             (
                 PlaybackError::PlayerCount(players),
                 RecordError::PlayerCount(players),
@@ -335,7 +372,13 @@ fn a_file_with_a_wrong_count_or_with_options_is_refused_when_reading() {
         check_replay_bytes("neuf.sbr", &nine).text,
         "Fichier : neuf.sbr\nRefusé : 9 joueurs, attendu de 1 à 8\n"
     );
-    for options in [vec![0], vec![3], vec![0, 0]] {
+    for number in [0, 3] {
+        assert_eq!(
+            Replay::from_bytes(&forged_file(2, 8, &[number])),
+            Err(ReplayError::UnknownArena(number))
+        );
+    }
+    for options in [vec![0, 0], vec![1, 0]] {
         assert_eq!(
             Replay::from_bytes(&forged_file(2, 8, &options)),
             Err(ReplayError::UnexpectedOptionsLength {
@@ -530,15 +573,16 @@ fn a_sandbox_in_the_frame_of_last_stand_reads_back_as_a_sandbox() {
 // ---------------------------------------------------------------------------------------------
 // The contract through the envelope (spec 013, task 2).
 
-// `Game` rend le `is_active` du Last Stand enveloppé, à chaque pas et pour chaque joueur, d'une
-// manche en cours avec des éliminés jusqu'après sa fin. `bot_input` se teste en tâche 12 : d'ici
-// là, tous les jeux rendent la valeur par défaut.
+// `Game` rend le `is_active` et le `bot_input` du Last Stand enveloppé, à chaque pas et pour
+// chaque joueur, d'une manche en cours avec des éliminés jusqu'après sa fin. Le bot n'y rend pas
+// que l'entrée vide, la valeur par défaut du contrat.
 #[test]
-fn the_envelope_gives_the_activity_of_its_last_stand() {
+fn the_envelope_gives_the_activity_and_the_bot_of_its_last_stand() {
     for players in COUNTS {
         let mut bare = LastStand::new(usize::from(players), SEED);
         let mut game = Game::from_header(&header(players)).unwrap();
         let mut out_in_play = 0;
+        let mut bot_acts = 0;
         for inputs in drawn_inputs(100 + u64::from(players), players, STEPS) {
             bare.advance(&inputs);
             game.advance(&inputs);
@@ -551,11 +595,20 @@ fn the_envelope_gives_the_activity_of_its_last_stand() {
                     bare.step()
                 );
                 out_in_play += u32::from(!active && bare.ranking().is_empty());
+                let bot = bare.bot_input(slot);
+                assert_eq!(
+                    game.bot_input(slot),
+                    bot,
+                    "{players} players, slot {slot}, step {}",
+                    bare.step()
+                );
+                bot_acts += u32::from(bot != StepInput::default());
             }
         }
         // Eliminated players were seen during the round (with 2, the first one ends it), then
         // everyone out after it.
         assert_eq!(out_in_play > 0, players > 2, "{players} players");
+        assert!(bot_acts > 0, "{players} players: only the default input");
         assert!(!bare.ranking().is_empty(), "{players} players");
         assert!((0..usize::from(players)).all(|slot| !game.is_active(slot)));
     }

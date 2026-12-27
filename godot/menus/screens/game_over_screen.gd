@@ -5,7 +5,8 @@ extends "res://menus/menu_screen.gd"
 ## the floor and the stickmen standing on it stay visible (one jumping up there can pass behind).
 ## One button leaves the game. `setup({"error": true})` is the same
 ## prompt over the error screen of main.gd (panic, desynchronisation, session error), which this
-## screen does not change: only the way back to the menu is added.
+## screen does not change: only the way back to the menu is added. Over an error (a refusal too),
+## the card takes that message and sits in the middle: title, message and button together.
 
 const MenuTheme := preload("res://menus/menu_theme.gd")
 const SIZE_TEXT := 32
@@ -18,6 +19,8 @@ const CARD_PADDING := 16.0
 const BUTTON_PADDING := 4.0
 
 var error := false
+## True once the card holds the message of the error screen, in the middle of the window.
+var _centred := false
 
 @onready var _text: Label = $Card/Box/Text
 @onready var _back: Button = $Card/Box/Back
@@ -36,9 +39,38 @@ func _ready() -> void:
 	_back.add_theme_font_size_override("font_size", SIZE_BUTTON)
 	_back.pressed.connect(_leave)
 	_slim()
-	# Deferred: the interface is centred again after this signal.
-	get_viewport().size_changed.connect(_place_card, CONNECT_DEFERRED)
-	_place_card()
+	_take_the_message()
+	if not _centred:
+		# Deferred: the interface is centred again after this signal.
+		get_viewport().size_changed.connect(_place_card, CONNECT_DEFERRED)
+		_place_card()
+
+
+## The message of main.gd's error screen moves into the card, which goes to the middle. The screen
+## itself is centred in the window (menu_root.tscn), so an anchor is enough.
+func _take_the_message() -> void:
+	var game: Node = menu.get("game") if menu != null else null
+	if not error or game == null or game.get("_error_label") == null:
+		return
+	var label: Label = game.get("_error_label")
+	if not label.visible:
+		return
+	_centred = true
+	game.get_node("ErrorLayer").visible = false
+	var message: Label = $Card/Box/Message
+	message.text = label.text
+	message.visible = true
+	_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_back.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var card: Control = $Card
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.offset_left = 0.0
+	card.offset_top = 0.0
+	card.offset_right = 0.0
+	card.offset_bottom = 0.0
+	card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	card.grow_vertical = Control.GROW_DIRECTION_BOTH
 
 
 ## The boxes of the theme, with small vertical margins.
@@ -60,7 +92,7 @@ func _slim() -> void:
 ## Puts the card at its place in the window, just wide and high enough for its texts.
 func _place_card() -> void:
 	# A deferred call can arrive after the screen was closed.
-	if not is_inside_tree():
+	if _centred or not is_inside_tree():
 		return
 	var card: Control = $Card
 	card.position = get_viewport_rect().position + CARD_POSITION - get_global_rect().position
@@ -93,6 +125,11 @@ func _leave() -> void:
 
 func initial_focus() -> Control:
 	return _back
+
+
+## The card is at the top left (in the middle over an error).
+func leaves_low_place_free() -> bool:
+	return true
 
 
 ## No help bar: the card is all this screen shows over the game.

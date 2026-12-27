@@ -988,7 +988,7 @@ fn a_mispredicted_new_press_is_corrected_by_the_rollback() {
     }
 }
 
-// Relâchement distant au pas 20, en retard, à travers la fenêtre de parade adverse (pas 16 à 22) :
+// Relâchement distant au pas 20, en retard, à travers la fenêtre de parade adverse (pas 16 à 29) :
 // parade réussie en vrai ; dans la fausse branche, la charge dure, la fenêtre se ferme et la parade
 // est ratée, puis le coup touche. Vraie et fausse branche échangées.
 #[test]
@@ -1004,16 +1004,16 @@ fn a_mispredicted_release_across_a_parry_is_corrected_by_the_rollback() {
         inputs
     };
     let released = |step| script(19, step);
-    let held = |step| script(29, step);
+    let held = |step| script(36, step);
     let real = straight(&start, &released, 90);
     let d = view(&real[20], 1);
     assert_eq!((d.parried_at, d.hit_at), (20, 0));
     assert_eq!(view(&real[90], 1).hit_at, 0);
     let wrong = straight(&start, &held, 90);
-    assert_eq!(action(&wrong[29], 1), (ContenderAction::ParryMissed, 23));
-    let d = view(&wrong[30], 1);
-    assert_eq!((d.parried_at, d.hit_at), (0, 30));
-    let until = [20, 22, 23, 27, 30, 45];
+    assert_eq!(action(&wrong[36], 1), (ContenderAction::ParryMissed, 30));
+    let d = view(&wrong[37], 1);
+    assert_eq!((d.parried_at, d.hit_at), (0, 37));
+    let until = [20, 29, 30, 34, 37, 52];
     assert_corrected("parry", &start, [&released, &held], 19, &until, 90);
 }
 

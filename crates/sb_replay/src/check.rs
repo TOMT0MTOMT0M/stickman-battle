@@ -16,7 +16,7 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use sb_sim::{ArenaId, MiniGame as _};
+use sb_sim::{ArenaId, CourseId, LastStandArenaId, MiniGame as _, SabreArenaId};
 
 use crate::{GameSetup, Playback, PlaybackError, Replay, ReplayError, Verdict};
 
@@ -161,14 +161,23 @@ fn describe_header(text: &mut String, replay: &Replay) {
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }
-        GameSetup::Sabre => {
+        GameSetup::Sabre { arena } => {
             writeln!(text, "Jeu : duel au sabre").unwrap();
-            writeln!(text, "Arène : arène du sabre").unwrap();
+            let arena = match arena {
+                SabreArenaId::Flat => "arène du sabre",
+                SabreArenaId::Ledges => "Les Corniches",
+            };
+            writeln!(text, "Arène : {arena}").unwrap();
         }
-        GameSetup::LastStand => {
+        GameSetup::LastStand { arena } => {
             writeln!(text, "Jeu : Last Stand").unwrap();
-            writeln!(text, "Arène : cadre du Last Stand").unwrap();
+            let arena = match arena {
+                LastStandArenaId::Flat => "cadre du Last Stand",
+                LastStandArenaId::HangingRoof => "Le Toit suspendu",
+            };
+            writeln!(text, "Arène : {arena}").unwrap();
         }
+        GameSetup::Parkour { course } => describe_course(text, course),
     }
     writeln!(text, "Joueurs : {}", header.players).unwrap();
     writeln!(text, "Pas : {}", replay.step_count()).unwrap();
@@ -179,6 +188,14 @@ fn describe_header(text: &mut String, replay: &Replay) {
         header.checkpoint_interval
     )
     .unwrap();
+}
+
+/// The lines of the game and of its course for the Parkour, « Flow » on screen (ADR 0023, point 8).
+/// The words of `replay-check` and `record-verify`.
+pub(crate) fn describe_course(text: &mut String, course: CourseId) {
+    writeln!(text, "Jeu : Flow").unwrap();
+    let (number, name) = (course as u8, course.data().name);
+    writeln!(text, "Arène : parcours {number} ({name})").unwrap();
 }
 
 /// The place of each player, in slot order; « aucun » while the game has no ranking. The words
@@ -247,6 +264,12 @@ mod tests {
             ReplayError::UnknownGame(7),
             ReplayError::UnexpectedOptionsLength { game: 0, length: 2 },
             ReplayError::UnknownArena(5),
+            ReplayError::UnknownCourse(5),
+            ReplayError::CoursePrint {
+                course: 5,
+                recorded: 1,
+                expected: 2,
+            },
             ReplayError::PlayerCount(9),
             ReplayError::GamePlayerCount {
                 game: 1,

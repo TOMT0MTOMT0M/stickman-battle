@@ -35,7 +35,7 @@ fn hit_at(game: &Game, slot: usize) -> u32 {
     match game {
         Game::Sabre(sabre) => sabre.fighter_view(slot).hit_at,
         Game::LastStand(last_stand) => last_stand.contender_view(slot).hit_at,
-        Game::Sandbox(_) => 0,
+        Game::Sandbox(_) | Game::Parkour(_) => 0,
     }
 }
 
@@ -125,9 +125,12 @@ impl Table {
         self.next_tour();
     }
 
+    /// GGRS relance ses envois sur l'horloge réelle (200 ms au plus) : tant qu'un hôte attend,
+    /// le tour dure 1 ms, sinon une boucle rapide (`--release`) épuise ses images avant la
+    /// relance et la partie paraît bloquée.
     fn next_tour(&mut self) {
         self.mesh.next_tour();
-        if self.hosts.iter().any(|h| h.game().unwrap().step() == 0) {
+        if self.hosts.iter().any(Host::online_waiting) {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -218,7 +221,14 @@ fn the_hit(seen: &Seen) -> (u32, u32) {
 
 #[test]
 fn a_charged_hit_found_late_flashes_once_for_three_steps_at_last_stand() {
-    let (_, seen) = play(GameSetup::LastStand, 2, 420, charged_strike);
+    let (_, seen) = play(
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
+        2,
+        420,
+        charged_strike,
+    );
     let (found, at) = the_hit(&seen[1][1]);
     assert!(
         found > at,
@@ -236,7 +246,14 @@ fn a_charged_hit_found_late_flashes_once_for_three_steps_at_last_stand() {
 
 #[test]
 fn two_players_hit_at_the_same_step_both_flash() {
-    let (_, seen) = play(GameSetup::LastStand, 3, 420, charged_strike);
+    let (_, seen) = play(
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
+        3,
+        420,
+        charged_strike,
+    );
     for (host, players) in seen.iter().enumerate() {
         let (first, second) = (the_hit(&players[1]), the_hit(&players[2]));
         assert_eq!(first, second, "one strike, two victims");
@@ -275,7 +292,14 @@ fn a_hit_found_late_flashes_once_for_three_steps_at_the_sabre() {
     let mut late = 0;
     for reach in [105, 115, 125, 135, 145] {
         for start in [240, 242, 244] {
-            let (_, seen) = play(GameSetup::Sabre, 2, 330, walk_into_the_blade(reach, start));
+            let (_, seen) = play(
+                GameSetup::Sabre {
+                    arena: sb_sim::SabreArenaId::Flat,
+                },
+                2,
+                330,
+                walk_into_the_blade(reach, start),
+            );
             let one = &seen[0][1];
             let [(found, at)] = one.found[..] else {
                 continue;
@@ -292,7 +316,14 @@ fn a_hit_found_late_flashes_once_for_three_steps_at_the_sabre() {
 
 #[test]
 fn a_new_game_forgets_the_flash_marks() {
-    let (mut hosts, _) = play(GameSetup::LastStand, 2, 420, charged_strike);
+    let (mut hosts, _) = play(
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
+        2,
+        420,
+        charged_strike,
+    );
     let host = &mut hosts[0];
     assert!(host.hit_flashes[1] != HitFlash::default(), "it has flashed");
     host.online = None;
@@ -378,7 +409,14 @@ fn two_parries(slot: usize, game: &Game) -> StepInput {
 // n'a jamais été touché, il n'est jamais blanc.
 #[test]
 fn a_second_parry_never_flashes_the_first_parried_player() {
-    let (hosts, seen) = play(GameSetup::LastStand, 3, 460, two_parries);
+    let (hosts, seen) = play(
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
+        3,
+        460,
+        two_parries,
+    );
     for host in &hosts {
         let last_stand = host.last_stand().unwrap();
         let view = |slot| last_stand.contender_view(slot);
@@ -403,7 +441,13 @@ fn a_second_parry_never_flashes_the_first_parried_player() {
 
 /// La victime du coup chargé vient d'être vue blanche chez elle : la table à cet instant.
 fn lit_victim(settings: SessionSettings) -> Table {
-    let mut table = table(GameSetup::LastStand, 2, settings);
+    let mut table = table(
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
+        2,
+        settings,
+    );
     for _ in 0..20_000 {
         table.frame(&charged_strike);
         if table.hosts[1].player_hit_flash(1) {
@@ -486,13 +530,21 @@ fn an_ended_game_cuts_the_flash() {
 // (il la prédit), chez la victime après elle (par correction). Chacun la montre une fois.
 #[test]
 fn a_hit_found_during_or_after_an_interruption_flashes_once() {
-    let mut table = table(GameSetup::LastStand, 2, SessionSettings::default());
+    let mut table = table(
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
+        2,
+        SessionSettings::default(),
+    );
     for _ in 0..20_000 {
         if table.hosts[0].game().unwrap().step() >= 320 {
             break;
         }
         table.frame(&charged_strike);
     }
+    let reached = table.hosts[0].game().unwrap().step();
+    assert!(reached >= 320, "stopped before the strike: {reached}");
     for seen in &table.seen {
         assert!(seen[1].found.is_empty(), "cut before the hit: {seen:?}");
     }
@@ -513,7 +565,13 @@ fn a_hit_found_during_or_after_an_interruption_flashes_once() {
 // lit, il la montre quand même, une fois.
 #[test]
 fn several_steps_in_one_frame_still_show_the_hit_once() {
-    let mut table = table(GameSetup::LastStand, 2, SessionSettings::default());
+    let mut table = table(
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
+        2,
+        SessionSettings::default(),
+    );
     let mut tour = 0;
     while !table.confirmed(420) {
         tour += 1;
@@ -550,7 +608,14 @@ fn the_first_hit_of_the_next_round_flashes_at_the_sabre() {
             walk(Horizontal::None, action)
         }
     };
-    let (hosts, seen) = play(GameSetup::Sabre, 2, 1500, strikes);
+    let (hosts, seen) = play(
+        GameSetup::Sabre {
+            arena: sb_sim::SabreArenaId::Flat,
+        },
+        2,
+        1500,
+        strikes,
+    );
     // La manche de chaque touche, sur la partie rejouée avec les pas confirmés.
     let mut game = Sabre::new(2, 1);
     let mut rounds = std::collections::BTreeMap::new();

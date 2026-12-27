@@ -1,6 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://menus/screens/duel_steam_screen.gd" id="1"]
+[ext_resource type="Script" path="res://menus/menu_option_row.gd" id="2"]
 
 [node name="DuelSteamScreen" type="Control"]
 layout_mode = 3
@@ -49,22 +50,6 @@ offset_right = 1200.0
 offset_bottom = 950.0
 theme_override_constants/separation = 10
 
-[node name="PeerCaption" type="Label" parent="Form"]
-custom_minimum_size = Vector2(0, 36)
-layout_mode = 2
-text = "DUEL_STEAM_PEER_LABEL"
-
-[node name="Peer" type="LineEdit" parent="Form"]
-custom_minimum_size = Vector2(0, 64)
-layout_mode = 2
-placeholder_text = "DUEL_STEAM_PEER_HINT"
-
-[node name="Launch" type="Button" parent="Form"]
-custom_minimum_size = Vector2(0, 68)
-layout_mode = 2
-text = "FORM_LAUNCH"
-alignment = 0
-
 [node name="ShowId" type="Button" parent="Form"]
 custom_minimum_size = Vector2(0, 68)
 layout_mode = 2
@@ -75,6 +60,34 @@ alignment = 0
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 vertical_alignment = 1
+
+[node name="PeerCaption" type="Label" parent="Form"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "DUEL_STEAM_PEER_LABEL"
+
+[node name="Peer" type="LineEdit" parent="Form"]
+custom_minimum_size = Vector2(0, 64)
+layout_mode = 2
+placeholder_text = "DUEL_STEAM_PEER_HINT"
+
+[node name="ArenaCaption" type="Label" parent="Form"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "ARENA_SAME"
+
+[node name="Arena" type="Button" parent="Form"]
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+text = "ARENA_ROW"
+alignment = 0
+script = ExtResource("2")
+
+[node name="Launch" type="Button" parent="Form"]
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+text = "FORM_LAUNCH"
+alignment = 0
 
 [node name="Back" type="Button" parent="Form"]
 custom_minimum_size = Vector2(0, 68)

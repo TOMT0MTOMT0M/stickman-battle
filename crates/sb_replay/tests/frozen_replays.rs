@@ -26,6 +26,12 @@
 //! (`crates/sb_sim/tests/last_stand/round.rs`), qui les tire en lisant la partie. Le test vérifie
 //! dans les vues, pas après pas, qu'elle traverse toutes les règles.
 //!
+//! **Parkour** (spec 007, critère 28, tâche 12 ; ADR 0023, point 9) : `parkour-test.sbr`, un essai
+//! entier sur le parcours de test, jusqu'à l'arrivée, puis 60 pas, intervalle par défaut. C'est le
+//! deuxième essai de `FROZEN_PARKOUR_RUN` (`sb_sim`), du même pilote
+//! (`crates/sb_sim/tests/parkour/pilot.rs`) : il se promène, passe par les onze poses, puis arrive.
+//! Son temps vérifié et ses temps de passage sont figés ici (`FROZEN_PARKOUR_TIMES`).
+//!
 //! Pour chaque fichier, le test le lit, le rejoue à l'identique (la CI le lance sous Windows et
 //! Linux, en debug et en release ; `replay_check.rs` le passe aussi à `replay-check`), puis
 //! vérifie qu'il est octet pour octet ce que redonnerait un enregistrement des mêmes entrées avec
@@ -42,9 +48,11 @@
 //! SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays
 //! ```
 //!
+//! et enfin recopier les temps vérifiés (`FROZEN_PARKOUR_TIMES`), que le message d'échec affiche.
+//!
 //! Ce n'est pas un test désactivé : avec la variable, les mêmes tests réécrivent les fichiers
 //! `tests/data/*.sbr` (ceux du bac à sable à partir du replay de référence de `sb_sim`, celui du
-//! Sabre à partir du script, celui de Last Stand à partir du pilote), puis font toutes les vérifications habituelles. Seule la valeur
+//! Sabre à partir du script, ceux de Last Stand et du Parkour à partir de leur pilote), puis font toutes les vérifications habituelles. Seule la valeur
 //! `1` enregistre, et jamais quand la variable `CI` est définie. Pour ne réécrire qu'une partie,
 //! filtrer par nom de test (`… --test frozen_replays sabre`). Les fichiers sont binaires
 //! (`*.sbr binary` dans `.gitattributes`) : relire leur taille et la sortie de `replay-check`
@@ -65,19 +73,23 @@ mod common;
 #[path = "../../sb_sim/tests/last_stand/round.rs"]
 mod round;
 
+#[path = "../../sb_sim/tests/parkour/pilot.rs"]
+mod pilot;
+
 use common::{
     FROZEN_PLAYERS, SESSIONS, frozen_inputs, frozen_path, frozen_recording, record_with_simulation,
     reference,
 };
 use round::{Event, Events, count, events, named, round_inputs};
 use sb_replay::{
-    Advance, CheckStatus, DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Playback, Recorder,
-    Replay, ReplayError, Verdict, check_replay_bytes,
+    Advance, CheckStatus, DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Limits, Playback,
+    Recorder, Replay, ReplayError, Verdict, check_replay_bytes, verify_record,
 };
 use sb_sim::{
-    ArenaId, Button, FighterAction, FighterView, Horizontal, MatchPhase, MiniGame, Pose,
-    SIM_VERSION, Sabre, StepInput, UNITS_PER_PIXEL,
+    ArenaId, Button, CourseId, FighterAction, FighterView, Horizontal, MAX_GATES, MatchPhase,
+    MiniGame, PARKOUR_SOLO_SEED, Pose, RunStatus, SIM_VERSION, Sabre, StepInput, UNITS_PER_PIXEL,
 };
+use sb_sim::{LastStandArenaId, SabreArenaId};
 
 /// Environment variable that records the frozen replays again before checking them.
 const RECORD_VAR: &str = "SB_REPLAY_RECORD";
@@ -87,7 +99,8 @@ const PROCEDURE: &str = "If the simulation changed on purpose: bump sb_sim::SIM_
      -p sb_sim --test reference_replay), copy the frozen values of the long runs \
      (FROZEN_LONG_RUN, FROZEN_SABRE_RUN, FROZEN_LAST_STAND_RUN, FROZEN_PARKOUR_RUN), then the \
      frozen replays of sb_replay \
-     (SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays). If not, the \
+     (SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays), then their verified \
+     times (FROZEN_PARKOUR_TIMES). If not, the \
      simulation changed by mistake: it is no longer deterministic or a rule moved.";
 
 /// True when the frozen replays must be recorded again: only for the exact value 1, and never
@@ -236,7 +249,7 @@ fn the_frozen_replays_play_back_identical_and_match_a_new_recording() {
 // de deux combattants immobiles et neutres, à portée l'un de l'autre (`Scene::Close`), puis
 // appuie à des pas fixés, comptés depuis le début de la scène. Les pas des actions sont ceux de
 // la convention de la spec 003 : préparation de 9 pas, coup actif de 3, récupération de 15 ;
-// fenêtre de parade de 7, parade ratée de 18 ; étourdi 30 (spec 005, critère 8). La parade se
+// fenêtre de parade de 14, parade ratée de 18 ; étourdi 30 (spec 005, critère 8). La parade se
 // fait sur son propre bouton (spec 005, critère 11). Une seule garde, ni bloc ni feinte (spec
 // 005, critères 4 et 4 bis). Après une touche qui ne finit pas la manche, les combattants restent
 // où ils sont et le touché est invincible 30 pas (spec 005, critères 14 à 16) : `Vulnerable`
@@ -306,14 +319,14 @@ const CLASH: Scene = Scene::Timed {
     presses: &[press(0, 0, Key::Action), press(1, 0, Key::Action)],
 };
 
-/// Slot 1 parries with nothing to parry: window from 0 to 6, missed parry from 7 to 24
-/// (criterion 22). Slot 0 attacks at 5: its hit, from 14, touches slot 1 in its missed parry.
+/// Slot 1 parries with nothing to parry: window from 0 to 13, missed parry from 14 to
+/// 31 (criterion 22). Slot 0 attacks at 12: its hit, from 21, touches slot 1 in its missed parry.
 const MISSED_PARRY: Scene = Scene::Timed {
-    steps: 20,
-    presses: &[press(1, 0, Key::Parry), press(0, 5, Key::Action)],
+    steps: 27,
+    presses: &[press(1, 0, Key::Parry), press(0, 12, Key::Action)],
 };
 
-/// Slot 1 attacks (hit from 9); slot 0 parries at 3 (window from 3 to 9): parried at 9, slot 1
+/// Slot 1 attacks (hit from 9); slot 0 parries at 3 (window from 3 to 16): parried at 9, slot 1
 /// stunned from 10 to 39, and standing still. Slot 0 counters at 10: its hit, from 19, touches
 /// (criterion 21).
 const PARRY_COUNTER: Scene = Scene::Timed {
@@ -333,7 +346,7 @@ const TOUCH: Scene = Scene::Timed {
 };
 
 /// Slot 1 turns its back to slot 0 at 0 (Right for one step), then parries at 3 (window from 3
-/// to 9); slot 0 attacks at 0: its hit, from 9, touches slot 1 in its parry window, from behind
+/// to 16); slot 0 attacks at 0: its hit, from 9, touches slot 1 in its parry window, from behind
 /// (spec 005 criterion 6 and edge case "back to back").
 const BACK_PARRY: Scene = Scene::Timed {
     steps: 15,
@@ -465,7 +478,9 @@ impl Script {
 
 fn sabre_header() -> Header {
     Header {
-        game: GameSetup::Sabre,
+        game: GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        },
         players: 2,
         seed: SABRE_SEED,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -706,7 +721,7 @@ const SABRE_SIM2_FILE: &str = "sabre-sim2.sbr";
 fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
     let bytes = std::fs::read(frozen_path(SABRE_SIM2_FILE)).unwrap();
     assert_eq!(
-        SIM_VERSION, 10,
+        SIM_VERSION, 12,
         "the old replay of this test is the one of version 2"
     );
     let error = Replay::from_bytes(&bytes).unwrap_err();
@@ -714,19 +729,19 @@ fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
         error,
         ReplayError::SimVersion {
             recorded: 2,
-            expected: 10
+            expected: 12
         }
     );
     assert_eq!(
         error.to_string(),
-        "replay recorded with simulation version 2, this build has version 10"
+        "replay recorded with simulation version 2, this build has version 12"
     );
     let report = check_replay_bytes(SABRE_SIM2_FILE, &bytes);
     assert_eq!(report.status, CheckStatus::Refused, "{}", report.text);
     assert_eq!(
         report.text,
         "Fichier : sabre-sim2.sbr\n\
-         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 10\n"
+         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 12\n"
     );
 }
 
@@ -738,14 +753,16 @@ const LAST_STAND_FILE: &str = "last_stand.sbr";
 /// The 8-player round of `FROZEN_LAST_STAND_RUN` (`crates/sb_sim/tests/last_stand.rs`): seed of
 /// the game, seed of the pilot.
 const LAST_STAND_SEED: u64 = 0x5eed_0021;
-const LAST_STAND_PILOT_SEED: u64 = 2;
+const LAST_STAND_PILOT_SEED: u64 = 20;
 
 /// A round longer than this is stuck.
 const LAST_STAND_MAX_STEPS: usize = 12_000;
 
 fn last_stand_header() -> Header {
     Header {
-        game: GameSetup::LastStand,
+        game: GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        },
         players: FROZEN_PLAYERS,
         seed: LAST_STAND_SEED,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -826,5 +843,110 @@ fn the_frozen_last_stand_replay_plays_back_identical_and_goes_through_the_rules(
          recording changed. {PROCEDURE}",
         bytes.len(),
         fresh.len()
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Parkour (spec 007, criterion 28, ADR 0023 point 9).
+
+const PARKOUR_FILE: &str = "parkour-test.sbr";
+
+/// The second run of `FROZEN_PARKOUR_RUN` (`crates/sb_sim/tests/parkour.rs`): seed of the pilot,
+/// steps of its walk before it goes to the finish.
+const PARKOUR_PILOT_SEED: u64 = 25;
+const PARKOUR_WANDER: u32 = 1200;
+
+/// Verified time and split times of each frozen replay of the Parkour, for `SIM_VERSION` 11. The
+/// same on Windows and Linux, in debug and in release.
+const FROZEN_PARKOUR_TIMES: [(&str, i32, [i32; MAX_GATES]); 1] =
+    [(PARKOUR_FILE, 22899, [1056, 11988, 13315, 0, 0])];
+
+fn parkour_header() -> Header {
+    Header {
+        game: GameSetup::Parkour {
+            course: CourseId::Test,
+        },
+        players: 1,
+        seed: PARKOUR_SOLO_SEED,
+        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+    }
+}
+
+/// What the frozen replay of the Parkour must be with the current simulation: the run of the
+/// pilot, recorded.
+fn parkour_recording() -> Replay {
+    let (inputs, _, status) = pilot::run_inputs(PARKOUR_PILOT_SEED, PARKOUR_WANDER, 0, AFTER_OVER);
+    assert_eq!(
+        status,
+        RunStatus::Finished,
+        "the run of the pilot does not reach the finish: choose another seed"
+    );
+    let inputs: Vec<Vec<StepInput>> = inputs.into_iter().map(|input| vec![input]).collect();
+    record_with_simulation(parkour_header(), &inputs)
+}
+
+// Critère 28 : le replay figé du Parkour se rejoue à l'identique ; il passe par les onze poses et
+// tous les points de passage ; il n'a de classement qu'à partir de l'arrivée ; il est octet pour
+// octet un nouvel enregistrement du pilote ; son temps vérifié est figé.
+#[test]
+fn the_frozen_parkour_replay_plays_back_identical_and_reaches_the_finish() {
+    let fresh = parkour_recording().to_bytes();
+    let (bytes, replay) = read_frozen(PARKOUR_FILE, &fresh);
+    assert_eq!(*replay.header(), parkour_header(), "{PARKOUR_FILE}");
+
+    let mut playback = Playback::from_replay(replay.clone()).unwrap();
+    let mut seen = [false; POSES.len()];
+    let mut over_at = None;
+    loop {
+        match playback.advance() {
+            Advance::Played { .. } | Advance::Checked { .. } => {}
+            Advance::Diverged(divergence) => panic!(
+                "{PARKOUR_FILE}: the frozen replay diverges with the current simulation: \
+                 {divergence}.\n{PROCEDURE}"
+            ),
+            Advance::Over => break,
+        }
+        let game = playback.game().as_parkour().unwrap();
+        seen[pose_index(game.player_view().pose)] = true;
+        let finished = game.run_view().status == RunStatus::Finished;
+        if finished {
+            over_at.get_or_insert(game.step());
+        }
+        assert_eq!(!game.ranking().is_empty(), finished, "step {}", game.step());
+    }
+    assert_eq!(playback.verdict(), Some(Verdict::Identical));
+    println!(
+        "{PARKOUR_FILE}: finish at {over_at:?}; {} steps, {} bytes, {} checkpoints",
+        replay.step_count(),
+        bytes.len(),
+        replay.checkpoints().len()
+    );
+    let end = playback.game().as_parkour().unwrap();
+    assert_eq!(over_at, Some(end.step() - AFTER_OVER));
+    assert_eq!(
+        usize::from(end.run_view().gates_passed),
+        end.course().gates.len()
+    );
+    assert!(
+        seen.iter().all(|&seen| seen),
+        "{PARKOUR_FILE}: a pose is missing: {seen:?}. {PROCEDURE}"
+    );
+
+    assert!(
+        bytes == fresh,
+        "{PARKOUR_FILE}: the frozen replay plays back identical, but is not the one a new \
+         recording of the pilot gives ({} bytes, new recording {} bytes): the pilot or the \
+         recording changed. {PROCEDURE}",
+        bytes.len(),
+        fresh.len()
+    );
+
+    let record = verify_record(&bytes, Limits::UNLIMITED)
+        .unwrap_or_else(|refusal| panic!("{PARKOUR_FILE}: {refusal}. {PROCEDURE}"));
+    assert_eq!(record.course, CourseId::Test);
+    let actual = [(PARKOUR_FILE, record.time_ms, record.gate_ms)];
+    assert_eq!(
+        actual, FROZEN_PARKOUR_TIMES,
+        "the verified times changed. {PROCEDURE}\nNew value of FROZEN_PARKOUR_TIMES: {actual:?}"
     );
 }

@@ -13,6 +13,7 @@ use sb_replay::{
     BuildError, Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, FORMAT_VERSION, GameSetup, Header, MAGIC,
     Replay, ReplayError, checkpoint_steps,
 };
+use sb_sim::SabreArenaId;
 use sb_sim::{ArenaId, Button, Direction, Horizontal, SIM_VERSION, StepInput, Vertical};
 
 // ---------------------------------------------------------------------------------------------
@@ -759,8 +760,8 @@ fn refuses_another_simulation_version_and_names_both() {
 
 #[test]
 fn refuses_an_unknown_game() {
-    // Number 2 is Last Stand since spec 006 (criterion 21): 3 is the first unknown.
-    for game in [3, 4, u8::MAX] {
+    // Number 3 is the Parkour since spec 007 (criterion 28): 4 is the first unknown.
+    for game in [4, 5, u8::MAX] {
         let raw = Raw {
             game,
             ..Raw::valid()
@@ -1078,10 +1079,27 @@ fn raw_sabre() -> Raw {
 #[test]
 fn a_sabre_file_reads_as_game_1() {
     let replay = raw_sabre().read().unwrap();
-    assert_eq!(replay.header().game, GameSetup::Sabre);
+    assert_eq!(
+        replay.header().game,
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        }
+    );
     assert_eq!(replay.header().players, 2);
-    assert_eq!(GameSetup::Sabre.game_id(), 1);
-    assert_eq!(GameSetup::Sabre.required_players(), Some(2));
+    assert_eq!(
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        }
+        .game_id(),
+        1
+    );
+    assert_eq!(
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        }
+        .required_players(),
+        Some(2)
+    );
     for arena in [ArenaId::TestArena, ArenaId::TestTrack, ArenaId::Sabre] {
         assert_eq!(GameSetup::Sandbox { arena }.required_players(), None);
     }
@@ -1096,7 +1114,15 @@ fn a_sabre_file_reads_as_game_1() {
 // Options non vides pour le Sabre : erreur existante de longueur d'options.
 #[test]
 fn refuses_options_for_the_sabre() {
-    for options in [vec![0], vec![2], vec![0, 0], vec![1; 300]] {
+    // One byte is an arena number (spec 016): 0 and an unknown number are refused as such.
+    for number in [0, 2] {
+        let raw = Raw {
+            options: vec![number],
+            ..raw_sabre()
+        };
+        assert_eq!(raw.read(), Err(ReplayError::UnknownArena(number)));
+    }
+    for options in [vec![0, 0], vec![1; 300]] {
         let length = u16::try_from(options.len()).unwrap();
         let raw = Raw {
             options,
@@ -1154,16 +1180,16 @@ fn the_player_count_of_the_game_is_checked_after_1_to_8_and_before_the_inputs() 
         ..raw
     };
     let options = |raw: Raw| Raw {
-        options: vec![0],
+        options: vec![0, 0],
         ..raw
     };
     assert_eq!(
         options(players(9, raw_sabre())).read(),
-        Err(ReplayError::UnexpectedOptionsLength { game: 1, length: 1 })
+        Err(ReplayError::UnexpectedOptionsLength { game: 1, length: 2 })
     );
     assert_eq!(
         options(players(3, raw_sabre())).read(),
-        Err(ReplayError::UnexpectedOptionsLength { game: 1, length: 1 })
+        Err(ReplayError::UnexpectedOptionsLength { game: 1, length: 2 })
     );
     for n in [0, 9] {
         assert_eq!(

@@ -11,12 +11,19 @@ use sb_replay::{
     arena_number, same_rules,
 };
 use sb_sim::SIM_VERSION;
+use sb_sim::{LastStandArenaId, SabreArenaId};
 
 /// Offsets in the header (ADR 0008).
 const SIM_VERSION_AT: usize = 6;
 const GAME_AT: usize = 10;
 
-const ACCEPTED: [&str; 4] = ["arena.sbr", "track.sbr", "sabre.sbr", "last_stand.sbr"];
+const ACCEPTED: [&str; 5] = [
+    "arena.sbr",
+    "track.sbr",
+    "sabre.sbr",
+    "last_stand.sbr",
+    "parkour-test.sbr",
+];
 
 fn frozen(file: &str) -> Vec<u8> {
     let path = frozen_path(file);
@@ -62,6 +69,8 @@ fn is_content_error(error: ReplayError) -> bool {
             | ReplayError::UnknownGame(_)
             | ReplayError::UnexpectedOptionsLength { .. }
             | ReplayError::UnknownArena(_)
+            | ReplayError::UnknownCourse(_)
+            | ReplayError::CoursePrint { .. }
             | ReplayError::PlayerCount(_)
             | ReplayError::GamePlayerCount { .. }
             | ReplayError::GamePlayerRange { .. }
@@ -74,7 +83,14 @@ fn info_of(replay: &Replay) -> ReplayInfo {
     let header = replay.header();
     let options = match header.game {
         GameSetup::Sandbox { arena } => vec![arena_number(arena)],
-        GameSetup::Sabre | GameSetup::LastStand => Vec::new(),
+        GameSetup::Sabre { arena } if arena != SabreArenaId::Flat => vec![arena as u8],
+        GameSetup::LastStand { arena } if arena != LastStandArenaId::Flat => vec![arena as u8],
+        GameSetup::Sabre { .. } | GameSetup::LastStand { .. } => Vec::new(),
+        GameSetup::Parkour { course } => {
+            let mut options = vec![course as u8];
+            options.extend(course.data().print.to_le_bytes());
+            options
+        }
     };
     ReplayInfo {
         format_version: FORMAT_VERSION,

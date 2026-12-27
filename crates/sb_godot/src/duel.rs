@@ -4,17 +4,21 @@
 //! ici, et rien n'est modifié tant que tout n'est pas valide (pas de duel à moitié lancé).
 //!
 //! Les deux bouts doivent avoir les mêmes réglages de session et la même graine (GGRS ne le
-//! vérifie pas) : ils sont écrits ici, dans le pont, pas dans les arguments.
+//! vérifie pas) : ils sont écrits ici, dans le pont, pas dans les arguments. Ils doivent aussi
+//! avoir la même version du jeu : chaque socket exige la carte de la partie (`match_card`), et deux
+//! machines qui diffèrent sont refusées des deux côtés avant le premier pas (critère 58).
 
 use std::net::SocketAddr;
 
+use sb_net::transport::card::{CardSocket, MatchCard};
 use sb_net::transport::udp::UdpPeerSocket;
 use sb_net::{DuelSession, DuelSettings, PeerId};
 use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header};
-use sb_sim::Sabre;
+use sb_sim::{SIM_VERSION, Sabre, SabreArenaId};
 
-use crate::host::{Host, Shown};
+use crate::host::{Host, Shown, internal_refusal, note_detail};
 use crate::online_loop::OnlineLoop;
+use crate::online_texts::unknown_arena_text;
 use crate::recording::Recording;
 use crate::smoothing::Track;
 use crate::view::vec_to_px;
@@ -28,15 +32,105 @@ pub fn duel_settings() -> DuelSettings {
     DuelSettings::default()
 }
 
-/// En-tête du Sabre à 2 joueurs d'un duel en ligne, avec la graine `seed` : le même pour l'UDP
-/// et Steam, seule la graine change (ADR 0012, point 4).
-pub fn sabre_header(seed: u64) -> Header {
+/// En-tête du Sabre à 2 joueurs d'un duel en ligne sur `arena`, avec la graine `seed` : le même
+/// pour l'UDP (toujours l'arène plate) et Steam (ADR 0012, point 4). Le replay porte cet en-tête,
+/// donc l'arène.
+pub fn sabre_header(seed: u64, arena: SabreArenaId) -> Header {
     Header {
-        game: GameSetup::Sabre,
+        game: GameSetup::Sabre { arena },
         players: Sabre::PLAYERS as u8,
         seed,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
     }
+}
+
+/// Ce que toutes les machines d'une partie doivent avoir en commun, d'après son en-tête : la carte
+/// d'un duel comme celle d'un groupe (`room.rs`), en UDP comme par Steam.
+///
+/// L'arène est dans l'octet du jeu (`card_game`), que `sb_net` compare sans l'interpréter.
+pub fn match_card(header: &Header) -> MatchCard {
+    MatchCard {
+        game: card_game(header.game),
+        sim_version: SIM_VERSION,
+        players: header.players,
+        seed: header.seed,
+    }
+}
+
+/// Part du numéro de l'arène dans l'octet du jeu d'une carte (spec 016, ADR 0025, point 5) : 16
+/// numéros de jeu, puis 16 numéros d'arène. L'arène 15 est réservée à « Au hasard ».
+const CARD_ARENA: u8 = 16;
+
+/// L'octet du jeu d'une carte : numéro du jeu + 16 × numéro de l'arène. L'arène plate est 0 :
+/// l'octet est alors le numéro du jeu, comme avant les arènes. Le numéro du jeu d'un replay, lui,
+/// ne porte jamais l'arène. Seul lecteur : `split_card_game`.
+fn card_game(game: GameSetup) -> u8 {
+    let arena = match game {
+        GameSetup::Sabre { arena } => arena as u8,
+        GameSetup::LastStand { arena } => arena as u8,
+        // Aucun choix d'arène en ligne pour ces jeux.
+        GameSetup::Sandbox { .. } | GameSetup::Parkour { .. } => 0,
+    };
+    game.game_id() + CARD_ARENA * arena
+}
+
+/// L'inverse de `card_game`, pour tout octet : (numéro du jeu, numéro de l'arène). L'octet vient
+/// de l'autre machine : les deux numéros peuvent être inconnus ici.
+pub fn split_card_game(byte: u8) -> (u8, u8) {
+    (byte % CARD_ARENA, byte / CARD_ARENA)
+}
+
+/// L'arène de numéro `number` du jeu `game`, lue par `from_number`, ou le refus à afficher.
+pub fn read_arena<A>(
+    number: i64,
+    game: u8,
+    from_number: impl FnOnce(u8) -> Option<A>,
+) -> Result<A, String> {
+    u8::try_from(number)
+        .ok()
+        .and_then(from_number)
+        .ok_or_else(|| {
+            note_detail(format!("game {game} has no arena {number}"));
+            unknown_arena_text(game)
+        })
+}
+
+/// Lectures de `discard_waiting` : 64 messages chacune au plus, soit plus d'une minute de cartes
+/// de sept machines qui attendent.
+const DISCARD_READS: usize = 64;
+
+/// Jette ce qui attend déjà sur `socket`, avant sa carte : Steam peut garder les messages d'une
+/// partie refusée, et une vieille carte ferait refuser la bonne partie. Rien n'est perdu d'une
+/// machine lancée avant celle-ci : elle renvoie sa poignée de main, carte comprise, jusqu'à la
+/// réponse.
+pub fn discard_waiting(socket: &mut impl CardSocket) {
+    for _ in 0..DISCARD_READS {
+        socket.receive_all_messages();
+    }
+}
+
+/// La session d'un duel sur `socket`, UDP ou Steam : elle ne joue qu'avec une machine qui a la même
+/// `card`, et s'arrête sur `NetError::OtherMatch` devant une autre (critère 58).
+pub fn card_session(
+    game: Game,
+    local_slot: usize,
+    peer: (usize, PeerId),
+    mut socket: impl CardSocket,
+    card: MatchCard,
+) -> Result<DuelSession<Game>, String> {
+    discard_waiting(&mut socket);
+    let check = socket.require_card(card);
+    let mut session = DuelSession::new(
+        game,
+        Sabre::PLAYERS,
+        local_slot,
+        &[peer],
+        socket,
+        duel_settings(),
+    )
+    .map_err(internal_refusal)?;
+    session.watch_match(check);
+    Ok(session)
 }
 
 /// Arguments d'un duel en UDP, lus et vérifiés.
@@ -53,20 +147,21 @@ impl UdpArgs {
         let slot = match slot.trim() {
             "0" => 0,
             "1" => 1,
-            "" => return Err("--slot manque : 0 ou 1 est attendu".to_owned()),
-            other => return Err(format!("--slot={other} : 0 ou 1 est attendu")),
+            "" => return Err("il manque ton emplacement : 0 ou 1".to_owned()),
+            other => return Err(format!("emplacement « {other} » : 0 ou 1 est attendu")),
         };
-        let local = address("--local", local)?;
-        let peer = address("--peer", peer)?;
+        let local = address("ton adresse", local)?;
+        let peer = address("l'adresse de l'adversaire", peer)?;
         if local.is_ipv4() != peer.is_ipv4() {
             return Err(format!(
-                "--local={local} et --peer={peer} ne sont pas de la même famille d'adresses \
-                 (IPv4 ou IPv6)"
+                "ton adresse ({local}) et celle de l'adversaire ({peer}) ne sont pas de la même \
+                 famille (IPv4 ou IPv6)"
             ));
         }
         if local == peer {
             return Err(format!(
-                "--local et --peer sont la même adresse ({local}) : chaque bout a la sienne"
+                "ton adresse et celle de l'adversaire sont la même ({local}) : chaque joueur a \
+                 la sienne"
             ));
         }
         Ok(Self { slot, local, peer })
@@ -78,22 +173,22 @@ impl UdpArgs {
 fn address(name: &str, text: &str) -> Result<SocketAddr, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err(format!("{name} manque : une adresse ip:port est attendue"));
+        return Err(format!("il manque {name} (ip:port)"));
     }
     let address: SocketAddr = text.parse().map_err(|_| {
         format!(
-            "{name}={text} : adresse illisible, ip:port est attendu (par exemple 127.0.0.1:7000)"
+            "{name} « {text} » est illisible : ip:port est attendu (par exemple 127.0.0.1:7000)"
         )
     })?;
     if address.port() == 0 {
-        return Err(format!("{name}={text} : le port doit être fixe, pas 0"));
+        return Err(format!("{name} « {text} » : le port doit être fixe, pas 0"));
     }
     // Spec 003, critère 45 et ADR 0010 point 4 : l'UDP sert aux deux fenêtres d'un PC, jamais
-    // hors de la boucle locale. Cela ferme aussi `--local=0.0.0.0:p --peer=127.0.0.1:p`.
+    // hors de la boucle locale. Cela ferme aussi une adresse locale 0.0.0.0.
     if !address.ip().is_loopback() {
         return Err(format!(
-            "{name}={text} : seule la boucle locale (127.0.0.1 ou [::1]) est acceptée en UDP ; \
-             le duel entre deux PC passe par Steam (--duel=steam)"
+            "{name} « {text} » : seule la boucle locale (127.0.0.1 ou [::1]) est acceptée ici. \
+             Entre deux PC, choisis « SABRE, duel à 2 » dans « JOUER EN LIGNE »."
         ));
     }
     Ok(address)
@@ -103,32 +198,34 @@ fn address(name: &str, text: &str) -> Result<SocketAddr, String> {
 /// un port pris donne une erreur et rien n'est gardé. La poignée de main commence au premier
 /// appel de la boucle.
 pub fn launch_udp(args: UdpArgs) -> Result<OnlineLoop<Game>, String> {
-    let header = sabre_header(DUEL_SEED);
-    let game = Game::from_header(&header).map_err(|error| format!("jeu refusé : {error}"))?;
+    launch_udp_with(args, match_card)
+}
+
+/// `launch_udp`, avec la carte que rend `card` : le jeu n'y passe que `match_card`. Les tests y
+/// donnent celle d'une autre version ; privée, donc rien ne la règle dans le jeu livré.
+fn launch_udp_with(
+    args: UdpArgs,
+    card: impl FnOnce(&Header) -> MatchCard,
+) -> Result<OnlineLoop<Game>, String> {
+    let header = sabre_header(DUEL_SEED, SabreArenaId::Flat);
+    let game = Game::from_header(&header).map_err(internal_refusal)?;
     let mut socket = UdpPeerSocket::bind(args.local).map_err(|error| {
+        note_detail(format!("cannot bind {}: {error}", args.local));
         format!(
-            "impossible de lier {} (port déjà pris, ou adresse absente de cette machine) : {error}",
+            "impossible d'utiliser l'adresse {} : le port est déjà pris, ou l'adresse n'est pas \
+             sur ce PC. Change-la, puis relance.",
             args.local
         )
     })?;
     let remote_slot = 1 - args.slot;
     let peer = PeerId(remote_slot as u64);
-    socket
-        .add_peer(peer, args.peer)
-        .map_err(|error| format!("adresse de l'adversaire refusée : {error}"))?;
-    let session = DuelSession::new(
-        game,
-        Sabre::PLAYERS,
-        args.slot,
-        &[(remote_slot, peer)],
-        socket,
-        duel_settings(),
-    )
-    .map_err(|error| format!("duel refusé : {error}"))?;
+    socket.add_peer(peer, args.peer).map_err(internal_refusal)?;
+    let session = card_session(game, args.slot, (remote_slot, peer), socket, card(&header))?;
     // L'enregistrement part avec la session, au pas 0 : il reçoit les pas confirmés dès le pas 1
     // (tâche 13), même celui d'avant une panique ou une erreur.
-    let recording = Recording::new(header).map_err(|error| format!("replay refusé : {error}"))?;
+    let recording = Recording::new(header).map_err(internal_refusal)?;
     Ok(OnlineLoop::new(session)
+        .with_duel_texts()
         .with_recording(recording)
         .with_smoothing(game_tracks))
 }
@@ -164,6 +261,8 @@ pub fn game_tracks(game: &Game) -> Vec<Track> {
 
 #[cfg(test)]
 mod tests {
+    use sb_sim::{Horizontal, LastStandArenaId, MiniGame, StepInput};
+
     use super::*;
 
     const LOCAL: &str = "127.0.0.1:47001";
@@ -184,16 +283,16 @@ mod tests {
 
     #[test]
     fn a_missing_or_invalid_argument_names_itself() {
-        assert!(refused("", LOCAL, PEER).contains("--slot"));
-        assert!(refused("2", LOCAL, PEER).contains("--slot=2"));
-        assert!(refused("-1", LOCAL, PEER).contains("--slot"));
-        assert!(refused("a", LOCAL, PEER).contains("--slot"));
-        assert!(refused("0", "", PEER).contains("--local"));
-        assert!(refused("0", "localhost", PEER).contains("--local=localhost"));
-        assert!(refused("0", "127.0.0.1", PEER).contains("--local"));
-        assert!(refused("0", "127.0.0.1:99999", PEER).contains("--local"));
-        assert!(refused("0", LOCAL, "").contains("--peer"));
-        assert!(refused("0", LOCAL, "nope:1").contains("--peer"));
+        assert!(refused("", LOCAL, PEER).contains("ton emplacement"));
+        assert!(refused("2", LOCAL, PEER).contains("« 2 »"));
+        assert!(refused("-1", LOCAL, PEER).contains("emplacement « -1 »"));
+        assert!(refused("a", LOCAL, PEER).contains("emplacement « a »"));
+        assert!(refused("0", "", PEER).contains("ton adresse"));
+        assert!(refused("0", "localhost", PEER).contains("ton adresse « localhost »"));
+        assert!(refused("0", "127.0.0.1", PEER).contains("ton adresse"));
+        assert!(refused("0", "127.0.0.1:99999", PEER).contains("ton adresse"));
+        assert!(refused("0", LOCAL, "").contains("de l'adversaire"));
+        assert!(refused("0", LOCAL, "nope:1").contains("de l'adversaire « nope:1 »"));
     }
 
     #[test]
@@ -202,17 +301,26 @@ mod tests {
         assert!(refused("0", LOCAL, "127.0.0.1:0").contains("port"));
         assert!(refused("0", LOCAL, "[::1]:47002").contains("famille"));
         assert!(refused("0", "[::1]:47001", PEER).contains("famille"));
-        assert!(refused("0", LOCAL, LOCAL).contains("même adresse"));
+        assert!(refused("0", LOCAL, LOCAL).contains("sont la même"));
     }
 
     #[test]
     fn addresses_off_the_loopback_are_refused() {
-        assert!(refused("0", "0.0.0.0:47001", PEER).contains("--local=0.0.0.0:47001"));
-        assert!(refused("0", "192.168.1.5:47001", PEER).contains("Steam"));
-        assert!(refused("0", LOCAL, "192.168.1.6:47002").contains("--peer=192.168.1.6:47002"));
-        assert!(refused("0", LOCAL, "10.0.0.2:47002").contains("Steam"));
-        assert!(refused("0", "[::]:47001", "[::1]:47002").contains("--local"));
-        assert!(refused("0", "[::1]:47001", "[fe80::1]:47002").contains("--peer"));
+        assert!(refused("0", "0.0.0.0:47001", PEER).contains("ton adresse « 0.0.0.0:47001 »"));
+        assert!(
+            refused("0", "192.168.1.5:47001", PEER)
+                .contains("« SABRE, duel à 2 » dans « JOUER EN LIGNE »")
+        );
+        assert!(
+            refused("0", LOCAL, "192.168.1.6:47002")
+                .contains("de l'adversaire « 192.168.1.6:47002 »")
+        );
+        assert!(
+            refused("0", LOCAL, "10.0.0.2:47002")
+                .contains("« SABRE, duel à 2 » dans « JOUER EN LIGNE »")
+        );
+        assert!(refused("0", "[::]:47001", "[::1]:47002").contains("ton adresse"));
+        assert!(refused("0", "[::1]:47001", "[fe80::1]:47002").contains("de l'adversaire"));
         assert!(UdpArgs::parse("0", "127.0.0.2:47001", "127.1.2.3:47002").is_ok());
     }
 
@@ -226,7 +334,7 @@ mod tests {
             peer: free_addr().parse().unwrap(),
         };
         let error = launch_udp(args).expect_err("the port is taken");
-        assert!(error.contains("lier"), "{error}");
+        assert!(error.contains("déjà pris"), "{error}");
         assert!(error.contains(&local.to_string()), "{error}");
     }
 
@@ -279,5 +387,206 @@ mod tests {
             assert_eq!(online.local_slot(), Some(slot));
             assert!(online.game().and_then(Game::as_sabre).is_some());
         }
+    }
+
+    /// Deux duels en UDP reliés, chacun avec la carte de `cards`. Un port sondé peut être repris par
+    /// un autre test avant d'être lié : cinq essais.
+    fn two_duels(cards: [fn(&Header) -> MatchCard; 2]) -> [OnlineLoop<Game>; 2] {
+        let mut last = String::new();
+        for _ in 0..5 {
+            let probes =
+                [0, 1].map(|_| UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap());
+            let addresses = probes.each_ref().map(|socket| socket.local_addr().unwrap());
+            drop(probes);
+            let launch = |slot: usize| {
+                let args = UdpArgs {
+                    slot,
+                    local: addresses[slot],
+                    peer: addresses[1 - slot],
+                };
+                launch_udp_with(args, cards[slot])
+            };
+            match (launch(0), launch(1)) {
+                (Ok(a), Ok(b)) => {
+                    return [a, b].map(|mut online| {
+                        online.keep_confirmed(true);
+                        online
+                    });
+                }
+                (Err(error), _) | (_, Err(error)) => last = error,
+            }
+        }
+        panic!("{last}");
+    }
+
+    /// Conduit les deux duels jusqu'à `done`.
+    fn run_until(loops: &mut [OnlineLoop<Game>; 2], done: impl Fn(&[OnlineLoop<Game>; 2]) -> bool) {
+        let start = std::time::Instant::now();
+        while !done(loops) {
+            for (slot, online) in loops.iter_mut().enumerate() {
+                online.run_frame(1.0 / 60.0, || walk(slot)).unwrap();
+            }
+            assert!(
+                start.elapsed().as_secs() < 30,
+                "stuck: {:?}",
+                loops.each_ref().map(OnlineLoop::status)
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    fn walk(slot: usize) -> StepInput {
+        let mut input = StepInput::default();
+        input.direction.horizontal = [Horizontal::Right, Horizontal::Left][slot];
+        input
+    }
+
+    fn step(online: &OnlineLoop<Game>) -> u32 {
+        online.game().map_or(0, MiniGame::step)
+    }
+
+    // Critère 58 : avec la même version, le duel démarre et les sommes sont égales.
+    #[test]
+    fn the_same_version_plays_the_same_udp_duel() {
+        let mut loops = two_duels([match_card; 2]);
+        run_until(&mut loops, |loops| {
+            assert!(!loops.iter().any(OnlineLoop::refused));
+            loops
+                .iter()
+                .all(|online| online.confirmed_step() >= 200 || online.status().is_final())
+        });
+        let confirmed = loops.each_mut().map(OnlineLoop::take_confirmed);
+        let common = confirmed[0].len().min(confirmed[1].len());
+        assert!(common >= 200, "only {common} common confirmed steps");
+        assert_eq!(confirmed[0][..common], confirmed[1][..common]);
+    }
+
+    const EVERY_GAME: [(GameSetup, (u8, u8)); 6] = [
+        (
+            GameSetup::Sandbox {
+                arena: sb_sim::ArenaId::TestArena,
+            },
+            (0, 0),
+        ),
+        (
+            GameSetup::Sabre {
+                arena: SabreArenaId::Flat,
+            },
+            (1, 0),
+        ),
+        (
+            GameSetup::Sabre {
+                arena: SabreArenaId::Ledges,
+            },
+            (1, 1),
+        ),
+        (
+            GameSetup::LastStand {
+                arena: LastStandArenaId::Flat,
+            },
+            (2, 0),
+        ),
+        (
+            GameSetup::LastStand {
+                arena: LastStandArenaId::HangingRoof,
+            },
+            (2, 1),
+        ),
+        (
+            GameSetup::Parkour {
+                course: sb_sim::CourseId::Test,
+            },
+            (3, 0),
+        ),
+    ];
+
+    // Spec 016, critère 18 : l'octet du jeu d'une carte, dans les deux sens.
+    #[test]
+    fn the_card_byte_holds_the_game_and_the_arena() {
+        let mut seen = Vec::new();
+        for (game, (id, arena)) in EVERY_GAME {
+            let byte = card_game(game);
+            assert_eq!(byte, id + 16 * arena, "{game:?}");
+            assert_eq!(split_card_game(byte), (id, arena), "{game:?}");
+            assert_eq!(game.game_id(), id, "the game number of a replay: {game:?}");
+            assert!(!seen.contains(&byte), "{game:?}");
+            seen.push(byte);
+        }
+        for arena in SabreArenaId::ALL {
+            let byte = card_game(GameSetup::Sabre { arena });
+            assert_eq!(split_card_game(byte), (1, arena as u8));
+            assert!((arena as u8) < 15, "15 is kept for a random arena");
+        }
+        for arena in LastStandArenaId::ALL {
+            let byte = card_game(GameSetup::LastStand { arena });
+            assert_eq!(split_card_game(byte), (2, arena as u8));
+            assert!((arena as u8) < 15, "15 is kept for a random arena");
+        }
+        // Tout octet reçu se lit, sans panique.
+        for byte in 0..=u8::MAX {
+            let (game, arena) = split_card_game(byte);
+            assert_eq!(game + 16 * arena, byte);
+        }
+    }
+
+    // Une carte plate a les octets d'avant les arènes : le numéro du jeu, et rien d'autre ne change.
+    #[test]
+    fn a_flat_card_is_the_card_of_before() {
+        for (game, (id, arena)) in EVERY_GAME {
+            let header = Header {
+                game,
+                players: 2,
+                seed: 77,
+                checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+            };
+            let before = MatchCard {
+                game: id,
+                sim_version: SIM_VERSION,
+                players: 2,
+                seed: 77,
+            };
+            assert_eq!(match_card(&header) == before, arena == 0, "{game:?}");
+        }
+    }
+
+    /// La carte d'un jeu d'une version des règles en arrière.
+    fn older(header: &Header) -> MatchCard {
+        MatchCard {
+            sim_version: SIM_VERSION - 1,
+            ..match_card(header)
+        }
+    }
+
+    // Critère 58 : refus des deux côtés avant le premier pas, chacun avec les deux versions.
+    #[test]
+    fn two_versions_never_enter_a_udp_duel() {
+        let mut loops = two_duels([match_card, older]);
+        run_until(&mut loops, |loops| {
+            loops
+                .iter()
+                .all(|online| online.status().is_final() || step(online) >= 60)
+        });
+        assert_eq!(
+            loops.each_ref().map(step),
+            [0, 0],
+            "steps played by two versions of the game: {:?}",
+            loops.each_ref().map(OnlineLoop::status)
+        );
+        assert_eq!(loops.each_ref().map(OnlineLoop::refused), [true; 2]);
+        let text = |there: u32, here: u32| {
+            format!(
+                "Duel refusé : ton adversaire a les règles {there}, toi les {here}. \
+                 Mets le jeu à jour sur les deux PC, puis relance le duel."
+            )
+        };
+        assert_eq!(
+            loops
+                .each_ref()
+                .map(|online| online.failure().map(str::to_owned)),
+            [
+                Some(text(SIM_VERSION - 1, SIM_VERSION)),
+                Some(text(SIM_VERSION, SIM_VERSION - 1)),
+            ]
+        );
     }
 }

@@ -106,11 +106,21 @@ pub enum ReplayError {
     UnknownGame(u8),
     /// Options length not the one of the game.
     UnexpectedOptionsLength { game: u8, length: u16 },
-    /// Arena number unknown to the sandbox.
+    /// Arena number unknown to the game of the header (sandbox, sabre duel, Last Stand).
     UnknownArena(u8),
+    /// Course number unknown to the Parkour.
+    UnknownCourse(u8),
+    /// The course changed since the recording: the print in the file is not the one of this build
+    /// (ADR 0022, point 4).
+    CoursePrint {
+        course: u8,
+        recorded: u64,
+        expected: u64,
+    },
     /// Player count outside 1 to 8.
     PlayerCount(u8),
-    /// Player count from 1 to 8, but not the one the game requires (the sabre duel: 2).
+    /// Player count from 1 to 8, but not the one the game requires (the sabre duel: 2, the
+    /// Parkour: 1).
     GamePlayerCount { game: u8, expected: u8, got: u8 },
     /// Player count from 1 to 8, but outside the range of the game (Last Stand: 2 to 8).
     GamePlayerRange { game: u8, min: u8, max: u8, got: u8 },
@@ -167,6 +177,16 @@ impl fmt::Display for ReplayError {
                 write!(f, "unexpected options length {length} for game {game}")
             }
             ReplayError::UnknownArena(arena) => write!(f, "unknown arena {arena}"),
+            ReplayError::UnknownCourse(course) => write!(f, "unknown course {course}"),
+            ReplayError::CoursePrint {
+                course,
+                recorded,
+                expected,
+            } => write!(
+                f,
+                "course {course} changed since the recording (print {recorded:#018x}, this build \
+                 has {expected:#018x})"
+            ),
             ReplayError::PlayerCount(players) => {
                 write!(
                     f,
@@ -418,6 +438,15 @@ impl ReplayError {
                 format!("options de {length} octets inattendues pour le jeu {game}")
             }
             ReplayError::UnknownArena(arena) => format!("arène {arena} inconnue"),
+            ReplayError::UnknownCourse(course) => format!("parcours {course} inconnu"),
+            ReplayError::CoursePrint {
+                course,
+                recorded,
+                expected,
+            } => format!(
+                "parcours {course} modifié depuis l'enregistrement (empreinte {recorded:016x}, ce \
+                 build a {expected:016x})"
+            ),
             ReplayError::PlayerCount(players) => {
                 format!("{players} joueurs, attendu de 1 à {}", sb_sim::MAX_PLAYERS)
             }

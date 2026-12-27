@@ -5,7 +5,7 @@
 use std::any::Any;
 
 use sb_net::INPUT_DELAY;
-use sb_sim::{LastStand, MiniGame, StepInput};
+use sb_sim::{ContenderAction, LastStand, MAX_PLAYERS, MiniGame, StepInput};
 
 use super::duel::{Flags, StepLog};
 use super::sync::delayed;
@@ -13,7 +13,7 @@ use super::sync::delayed;
 #[path = "../../../sb_sim/tests/last_stand/round.rs"]
 pub mod round;
 
-use round::{Event, Events, events, round_inputs};
+use round::{Event, Events, round_inputs};
 
 /// A round longer than this is stuck.
 const MAX_STEPS: usize = 12_000;
@@ -25,7 +25,8 @@ pub struct Round {
     pub inputs: Vec<Vec<StepInput>>,
     /// The inputs as the game receives them: `INPUT_DELAY` steps later.
     pub received: Vec<Vec<StepInput>>,
-    /// Checksum after each step of `received`, and the events of that step.
+    /// Checksum after each step of `received`, and what the probe reads at that step: its
+    /// events, and the open parry windows (`probed`).
     pub sums: Vec<u64>,
     pub events: Vec<Events>,
     /// Step at which the round ends.
@@ -53,7 +54,7 @@ pub fn whole_round(players: usize, game_seed: u64, draw_seed: u64, after_over: u
     for step in &received {
         end.advance(step);
         sums.push(end.checksum());
-        all.push(events(&end));
+        all.push(probed(&end));
     }
     assert_eq!(end.round_view().over_at, over_at);
     Round {
@@ -66,9 +67,61 @@ pub fn whole_round(players: usize, game_seed: u64, draw_seed: u64, after_over: u
     }
 }
 
-/// The probe of the logs (`StepLog::probe`): the events of the last step.
+/// The events a drawn fight (`drawn_fight`) is there to go through, whatever its length.
+pub const FIGHT_EVENTS: [Event; 9] = [
+    Event::StrikeNormal,
+    Event::StrikeUp,
+    Event::StrikeDown,
+    Event::Charge,
+    Event::ChargedStrike,
+    Event::Parry,
+    Event::MissedParry,
+    Event::Knockback,
+    Event::Elimination,
+];
+
+/// What the probe reads after each step of `received`, the inputs as `game` (never advanced) gets
+/// them, played straight through. Panics if one of `FIGHT_EVENTS` never happens.
+pub fn fight_events(
+    mut game: LastStand,
+    received: &[Vec<StepInput>],
+    context: &str,
+) -> Vec<Events> {
+    let events: Vec<Events> = received
+        .iter()
+        .map(|step| {
+            game.advance(step);
+            probed(&game)
+        })
+        .collect();
+    let counts = round::count(&events);
+    eprintln!("{context}: {}", round::named(&counts));
+    for event in FIGHT_EVENTS {
+        assert!(
+            counts[event as usize] > 0,
+            "{context}: no {event:?} in the fight"
+        );
+    }
+    events
+}
+
+/// First bit of the open parry windows, one bit per slot, after the bits of the events.
+const PARRYING: usize = 8 * Event::ALL.len();
+
+/// The events of the last step of `game`, and the players whose parry window is open after it.
+fn probed(game: &LastStand) -> Flags {
+    let mut flags = round::events(game);
+    for slot in 0..game.player_count() {
+        if game.contender_view(slot).action == ContenderAction::Parry {
+            flags |= 1 << (PARRYING + slot);
+        }
+    }
+    flags
+}
+
+/// The probe of the logs (`StepLog::probe`): `probed` of the game under the session.
 pub fn last_stand_probe(game: &dyn Any) -> Flags {
-    events(
+    probed(
         game.downcast_ref::<LastStand>()
             .expect("the game under the session is Last Stand"),
     )
@@ -87,6 +140,9 @@ pub struct Crossed {
     /// For each event: events (one player at one step) that the first pass of a step got wrong,
     /// missing or invented, and that the rollbacks put right.
     pub corrected: [u32; Event::ALL.len()],
+    /// Rollbacks that loaded a state where the window of a parry of the confirmed round was
+    /// already open, then replayed the steps up to the strike it sends back, and saw it there.
+    pub inside_parry_window: u32,
 }
 
 /// Reads the rollbacks of `log` against `truth`, the events of the round played straight through
@@ -120,6 +176,10 @@ pub fn crossed(log: &StepLog, truth: &[Events], context: &str) -> Crossed {
         for (count, event) in crossed.through.iter_mut().zip(Event::ALL) {
             *count += u32::from(seen & event.mask() != 0);
         }
+        crossed.inside_parry_window += u32::from((0..MAX_PLAYERS).any(|slot| {
+            let parry = 1 << (8 * Event::Parry as usize + slot);
+            rollback.resumes_window(truth, 1 << (PARRYING + slot), parry)
+        }));
     }
     crossed
 }

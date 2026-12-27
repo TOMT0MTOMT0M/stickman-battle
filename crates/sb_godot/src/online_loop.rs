@@ -119,6 +119,10 @@ pub struct OnlineLoop<G: MiniGame + 'static> {
     /// Joueurs de la partie, le joueur local compris : les textes de groupe commencent à
     /// `GROUP_MIN_PLAYERS`.
     players: usize,
+    /// Lancée par `--duel` (`with_duel_texts`) : une autre partie en face se dit avec les mots du duel.
+    duel: bool,
+    /// Un pas a été demandé au jeu : la partie a commencé, même si ce pas a échoué.
+    started: bool,
     /// Ce que la session dit de ses pairs, relu à chaque image d'un groupe (jamais au duel).
     group: Option<GroupView>,
     /// Message de la panique qui a supprimé la session.
@@ -174,6 +178,8 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             status: OnlineStatus::Synchronizing,
             ping: None,
             players,
+            duel: false,
+            started: false,
             group,
             failure: None,
             blocked: false,
@@ -196,6 +202,13 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
     /// Attache l'enregistrement du duel (à son pas 0) : tous les pas confirmés, dès le pas 1.
     pub fn with_recording(mut self, recording: Recording) -> Self {
         self.recording = Some(recording);
+        self
+    }
+
+    /// La partie est un duel (`--duel`), pas un groupe de 2 (`--room`) : le refus d'une autre partie
+    /// parle de « votre adversaire » (`online_texts::duel_other_match_text`).
+    pub fn with_duel_texts(mut self) -> Self {
+        self.duel = true;
         self
     }
 
@@ -285,6 +298,13 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         self.status.clone()
     }
 
+    /// La partie s'est arrêtée sur une erreur sans qu'aucun pas ait été demandé au jeu (spec 003,
+    /// critère 58) : autre version, autre partie, échéance de la poignée de main, ou panique pendant
+    /// celle-ci. Le texte est celui de `failure`.
+    pub fn refused(&self) -> bool {
+        !self.started && matches!(self.status, OnlineStatus::Failed(_))
+    }
+
     /// Avancement dans le pas affiché : 1 tant que l'interpolation est figée.
     pub fn alpha(&self) -> f64 {
         if self.frozen { 1.0 } else { self.clock.alpha() }
@@ -366,6 +386,13 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                 frame.skipped += 1;
                 self.unplayed.skipped += 1;
                 continue;
+            }
+            // Avant l'entrée et l'appel : un premier pas qui échoue est une erreur en cours de jeu.
+            // `Interrupted` ne suffit pas : dans un groupe, un joueur déjà synchronisé peut se taire
+            // alors qu'un autre manque encore, et aucun pas n'est possible.
+            if !self.started {
+                self.started =
+                    self.guarded(|session| session.sync_progress().missing.is_empty())?;
             }
             let fresh = self.read(&mut next_input)?;
             let input = match self.held_back.take() {
@@ -513,6 +540,9 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
                 },
             },
             SessionStatus::Failed => OnlineStatus::Failed(match error {
+                Some(NetError::OtherMatch { others }) if self.duel => {
+                    online_texts::duel_other_match_text(&others)
+                }
                 Some(e) => online_texts::net_error_text_for(&e, players),
                 None => "la session est arrêtée".to_owned(),
             }),
@@ -523,7 +553,8 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
             self.ping = None;
             // Désynchronisation ou erreur de session : l'écran d'erreur, comme pour une panique.
             if self.failure.is_none() {
-                self.failure = online_texts::error_text_for(&self.status, players);
+                self.failure =
+                    online_texts::error_text_for(&self.status, players, self.duel, self.started);
             }
         }
         Ok(())
@@ -541,7 +572,12 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         self.ping = None;
         self.waiting = false;
         self.frozen = true;
-        self.failure = Some(message.clone());
+        // Avant le premier pas, c'est un refus : le joueur lit une phrase, la console le détail.
+        self.failure = Some(if self.started {
+            message.clone()
+        } else {
+            online_texts::sync_panic_text(self.duel)
+        });
         self.status = OnlineStatus::Failed(message.clone());
         StepError::Panicked(message)
     }
@@ -722,7 +758,9 @@ mod tests {
 
     fn sabre_recording() -> Recording {
         Recording::new(Header {
-            game: GameSetup::Sabre,
+            game: GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat,
+            },
             players: 2,
             seed: 1,
             checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -1165,6 +1203,7 @@ mod tests {
             pair.loops[0].status(),
             OnlineStatus::Disconnected { slot: 1 }
         ));
+        assert!(!pair.loops[0].refused(), "a disconnection is not a refusal");
         // La boucle est arrêtée : plus de pas, aucune erreur, mais l'entrée est lue et jetée.
         let (step, reads) = (pair.loops[0].game().unwrap().step(), pair.reads[0].len());
         pair.acc[0].set(Control::Jump, binding::SPACE, true);
@@ -1190,6 +1229,42 @@ mod tests {
                 .is_empty()
         );
         assert!(pair.loops[0].take_confirmed().is_empty());
+    }
+
+    // Spec 003, critère 58 : `refused` ne vaut que pour une erreur d'avant le premier pas.
+    #[test]
+    fn only_an_error_before_the_first_step_is_a_refusal() {
+        // Panique pendant la poignée de main : aucun pas joué, rien à montrer.
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        pair.tour([true; 2]);
+        assert_eq!(pair.loops[0].status(), OnlineStatus::Synchronizing);
+        assert!(!pair.loops[0].refused(), "synchronizing");
+        pair.loops[0].provoke_panic();
+        assert!(pair.loops[0].refused());
+
+        // Partie normale : faux à chaque image, puis après une panique en jeu.
+        let mut pair = sabre_pair(LinkSettings::default(), DuelSettings::default());
+        for _ in 0..200 {
+            pair.tour([true; 2]);
+            assert!(!pair.loops.iter().any(OnlineLoop::refused));
+        }
+        assert!(pair.loops[0].game().unwrap().step() > 100);
+        pair.loops[0].provoke_panic();
+        assert!(matches!(pair.loops[0].status(), OnlineStatus::Failed(_)));
+        assert!(!pair.loops[0].refused(), "the game had started");
+
+        // Erreurs en cours de jeu, dont une dès le premier pas : le jeu avait commencé.
+        for games in [
+            [0, 1].map(|_| odd(Fault::Stuck(40))),
+            [0, 1].map(|_| odd(Fault::Stuck(1))),
+            [0, 1].map(|_| odd(Fault::Panic(1))),
+            [odd(Fault::Skew(0)), odd(Fault::Skew(1))],
+        ] {
+            let mut pair = pair_of(games, LinkSettings::default(), DuelSettings::default());
+            pair.run_until("no error", |p| p.loops[0].status().is_final());
+            assert!(pair.loops[0].failure().is_some());
+            assert!(!pair.loops[0].refused(), "{:?}", pair.loops[0].status());
+        }
     }
 
     #[test]
@@ -1518,7 +1593,12 @@ mod tests {
         // La partie neuve a son propre enregistrement, vide, à son en-tête ; F5 n'y est pas refusé.
         let fresh = host.recording().unwrap();
         assert_eq!(fresh.step_count(), 0);
-        assert_eq!(fresh.replay().unwrap().header().game, GameSetup::Sabre);
+        assert_eq!(
+            fresh.replay().unwrap().header().game,
+            GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat
+            }
+        );
         assert!(host.recording_refusal().is_none());
         // Pareil pour un bac à sable.
         let sandbox = crate::host::Start::sandbox(1, 3, sb_sim::ArenaId::TestArena);
@@ -1934,10 +2014,12 @@ mod tests {
                 binding::MOUSE_LEFT,
                 !approach && (slot == 0 || (t / 150) % 2 == 1) && (t + 5 * slot) % 17 < 2,
             );
+            // Un appui tous les 36 tours : la fenêtre (14 pas) et la parade ratée (18 pas) sont
+            // finies avant le suivant.
             acc.set(
                 Control::Parry,
                 binding::MOUSE_RIGHT,
-                !approach && slot == 1 && (t / 150).is_multiple_of(2) && t % 20 < 1,
+                !approach && slot == 1 && (t / 150).is_multiple_of(2) && t % 36 < 1,
             );
         }
     }
@@ -2299,6 +2381,7 @@ mod tests {
             ready, real_ready,
             "one ready announcement per neutral phase"
         );
+        assert!(real_over >= 1, "the script ends a match: {real_over}");
         assert_eq!(over, real_over, "one victory per match end ({real_over})");
     }
 
@@ -2452,11 +2535,97 @@ mod tests {
         assert_eq!(online.status(), OnlineStatus::Synchronizing);
         clock.advance(GROUP_SYNC_TIMEOUT + Duration::from_secs(1));
         online.run_frame(STEP, StepInput::default).unwrap();
-        let expected = "la synchronisation n'a pas abouti en 30 s : J2 et J3 n'ont pas répondu";
+        let expected = "J2 et J3 n'ont pas répondu en 30 s. Vérifie que chaque joueur a lancé \
+                        la partie, puis relance-la.";
         assert_eq!(online.status(), OnlineStatus::Failed(expected.to_owned()));
         assert_eq!(
             online.failure(),
-            Some(format!("Erreur de la partie en ligne : {expected}").as_str())
+            Some(format!("Partie en ligne refusée : {expected}").as_str())
         );
+        assert!(online.refused(), "no step was ever played");
+    }
+
+    #[test]
+    fn a_panic_while_a_group_synchronizes_is_a_group_refusal() {
+        use sb_net::transport::mesh::MemoryMesh;
+        use sb_net::{Session, SessionSettings};
+        use sb_sim::{ArenaId, Sandbox};
+
+        let ids = [PeerId(1), PeerId(2), PeerId(3)];
+        let (_mesh, mut sockets) = MemoryMesh::new(&ids, LinkSettings::default(), 9).unwrap();
+        let session = Session::new(
+            Sandbox::new(3, 7, ArenaId::TestArena),
+            3,
+            0,
+            &[(1, ids[1]), (2, ids[2])],
+            sockets.remove(0),
+            SessionSettings::group(),
+        )
+        .unwrap();
+        let mut online = OnlineLoop::new(session);
+        let _ = online.abort("boom".to_owned());
+        assert_eq!(
+            online.failure(),
+            Some(
+                "Partie en ligne refusée : le jeu a rencontré une erreur. Ferme-le, puis \
+                 relance-le."
+            )
+        );
+        assert!(online.refused());
+    }
+
+    /// J1 et J2 se synchronisent, J3 n'est pas lancé, J2 ferme : la session dit `Interrupted`
+    /// pendant la poignée de main, sans qu'aucun pas soit possible. L'échéance reste un refus.
+    #[test]
+    fn a_peer_leaving_during_the_handshake_does_not_start_the_game() {
+        use sb_net::transport::mesh::MemoryMesh;
+        use sb_net::{GROUP_SYNC_TIMEOUT, Session, SessionClock, SessionSettings};
+        use sb_sim::{ArenaId, Sandbox};
+
+        let ids = [PeerId(1), PeerId(2), PeerId(3)];
+        let (mesh, sockets) = MemoryMesh::new(&ids, LinkSettings::default(), 9).unwrap();
+        let clock = SessionClock::manual();
+        let mut loops: Vec<OnlineLoop<Sandbox>> = sockets
+            .into_iter()
+            .take(2)
+            .enumerate()
+            .map(|(slot, socket)| {
+                let peers: Vec<(usize, PeerId)> =
+                    (0..3).filter(|&s| s != slot).map(|s| (s, ids[s])).collect();
+                let settings = SessionSettings {
+                    disconnect_notify_delay: Duration::from_millis(100),
+                    ..SessionSettings::group()
+                };
+                let game = Sandbox::new(3, 7, ArenaId::TestArena);
+                let mut session = Session::new(game, 3, slot, &peers, socket, settings).unwrap();
+                session.set_clock(clock.clone());
+                OnlineLoop::new(session)
+            })
+            .collect();
+        let start = Instant::now();
+        let frame = |loops: &mut [OnlineLoop<Sandbox>]| {
+            for online in loops {
+                online.run_frame(STEP, StepInput::default).unwrap();
+            }
+            mesh.next_tour();
+            std::thread::sleep(Duration::from_millis(1));
+            assert!(start.elapsed() < DEADLINE);
+        };
+        while loops[0].group_view().unwrap().sync.missing != [2] {
+            frame(&mut loops);
+        }
+        loops.truncate(1);
+        while !matches!(loops[0].status(), OnlineStatus::Interrupted { slot: 1, .. }) {
+            frame(&mut loops);
+        }
+        for _ in 0..10 {
+            frame(&mut loops);
+        }
+        assert!(!loops[0].refused(), "still waiting");
+        clock.advance(GROUP_SYNC_TIMEOUT + Duration::from_secs(1));
+        frame(&mut loops);
+        assert!(matches!(loops[0].status(), OnlineStatus::Failed(_)));
+        assert_eq!(loops[0].game().unwrap().step(), 0);
+        assert!(loops[0].refused(), "no step was ever asked");
     }
 }

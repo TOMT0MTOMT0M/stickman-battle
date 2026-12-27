@@ -73,7 +73,11 @@ func _run() -> void:
 	_check(path.begins_with(dir) and path.ends_with(".sbr"), "the file is in user://replays: %s" % path)
 	_check(FileAccess.file_exists(path), "the file exists")
 	_check(path in saved.get("message", ""), "the message gives the path")
-	_check(main._notice_label.visible and path in main._notice_label.text, "the path is on screen")
+	# On screen: the folder with %APPDATA% and the file name, never the user's own folder.
+	var shown: String = main._notice_label.text
+	_check(main._notice_label.visible and "%APPDATA%\\" in shown and path.get_file() in shown
+			and not OS.get_environment("APPDATA").replace("\\", "/") in shown.replace("\\", "/"),
+			"the folder and the file are on screen: %s" % shown)
 	_check(sim.file_matches_recording(path), "the file reads back as the recorded replay")
 	var report := sim.check_replay_file(path)
 	_check(report["identical"], "the file passes the replay check: %s" % report["text"])
