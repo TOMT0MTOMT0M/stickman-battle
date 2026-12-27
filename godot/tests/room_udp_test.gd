@@ -12,8 +12,10 @@ extends SceneTree
 ##
 ## Borné par un nombre d'images (MAX_FRAMES), jamais par une durée : la poignée de main a besoin
 ## de temps réel (renvois de GGRS), on le laisse passer par une courte pause par image tant que la
-## synchronisation n'est pas finie, et le test n'affirme rien sur sa durée. Les ports viennent du
-## système (port 0 sondé, puis relâché) : deux jobs de CI ne se gênent pas.
+## synchronisation n'est pas finie, et le test n'affirme rien sur sa durée. Les ports sont
+## réservés à ce processus (`udp_ports.gd`) : deux suites ne se gênent pas.
+
+const UdpPorts := preload("res://tests/udp_ports.gd")
 
 const STEP := 1.0 / 60.0
 const PLAYERS := 3
@@ -21,6 +23,7 @@ const TARGET_STEPS := 300
 const MAX_FRAMES := 20000
 
 var _failed := false
+var _ports := UdpPorts.new()
 
 
 func _init() -> void:
@@ -39,20 +42,6 @@ func _finish() -> void:
 	else:
 		print("room udp ok")
 		quit(0)
-
-
-## `count` ports libres distincts de 127.0.0.1, relâchés juste avant le lancement.
-func _free_ports(count: int) -> Array[int]:
-	var sockets: Array[PacketPeerUDP] = []
-	var ports: Array[int] = []
-	for i in count:
-		var socket := PacketPeerUDP.new()
-		socket.bind(0, "127.0.0.1")
-		sockets.append(socket)
-		ports.append(socket.get_local_port())
-	for socket in sockets:
-		socket.close()
-	return ports
 
 
 func _addresses(ports: Array[int]) -> PackedStringArray:
@@ -109,7 +98,7 @@ func _run() -> void:
 
 
 func _run_arguments() -> void:
-	var ports := _free_ports(3)
+	var ports := _ports.take(3)
 	var addrs := _addresses(ports)
 	var peers := ",".join(addrs)
 	var main := await _new_main()
@@ -167,31 +156,19 @@ func _run_arguments() -> void:
 
 
 func _run_room() -> void:
-	var main_a: Node = null
-	var hosts: Array[SimDisplay] = []
-	var launched := false
-	var last_message := ""
-	# Un port sondé peut avoir été repris entre-temps : au plus 3 essais, chacun avec de nouveaux
-	# ports et des hôtes neufs (les anciens sont libérés, sockets compris).
-	for attempt in 3:
-		if main_a != null:
-			main_a.queue_free()
-			await process_frame
-		main_a = await _new_main()
-		hosts = [main_a._sim, SimDisplay.new(), SimDisplay.new()]
-		var addrs := _addresses(_free_ports(PLAYERS))
-		var peers := ",".join(addrs)
-		var args := PackedStringArray(["--room=udp", "--slot=0", "--local=" + addrs[0], "--peers=" + peers])
-		launched = main_a._start_room_from_arguments(args)
-		last_message = main_a._notice_label.text if launched else main_a._error_label.text
-		for slot in [1, 2]:
-			if not launched:
-				break
-			var result: Dictionary = hosts[slot].start_room_udp(str(slot), addrs[slot], peers)
-			launched = result["ok"]
-			last_message = result["message"]
-		if launched:
+	var main_a := await _new_main()
+	var hosts: Array[SimDisplay] = [main_a._sim, SimDisplay.new(), SimDisplay.new()]
+	var addrs := _addresses(_ports.take(PLAYERS))
+	var peers := ",".join(addrs)
+	var args := PackedStringArray(["--room=udp", "--slot=0", "--local=" + addrs[0], "--peers=" + peers])
+	var launched: bool = main_a._start_room_from_arguments(args)
+	var last_message: String = main_a._notice_label.text if launched else main_a._error_label.text
+	for slot in [1, 2]:
+		if not launched:
 			break
+		var result: Dictionary = hosts[slot].start_room_udp(str(slot), addrs[slot], peers)
+		launched = result["ok"]
+		last_message = result["message"]
 	_check(launched, "the three hosts launch: %s" % last_message)
 	if not launched:
 		return
@@ -277,16 +254,11 @@ func _run_room() -> void:
 func _run_two_games() -> void:
 	var main := await _new_main()
 	var other := SimDisplay.new()
-	var launched := false
-	for attempt in 3:
-		var addrs := _addresses(_free_ports(2))
-		var peers := ",".join(addrs)
-		other = SimDisplay.new()
-		launched = other.start_room_udp("1", addrs[1], peers, "sandbox")["ok"] \
-				and main._start_room_from_arguments(PackedStringArray(["--room=udp", "--slot=0",
-						"--local=" + addrs[0], "--peers=" + peers]))
-		if launched:
-			break
+	var addrs := _addresses(_ports.take(2))
+	var peers := ",".join(addrs)
+	var launched: bool = other.start_room_udp("1", addrs[1], peers, "sandbox")["ok"] \
+			and main._start_room_from_arguments(PackedStringArray(["--room=udp", "--slot=0",
+					"--local=" + addrs[0], "--peers=" + peers]))
 	_check(launched and main._sim.game_id() == 2 and other.game_id() == 0, "two hosts, two games")
 	# Le relevé s'écrit à l'arrêt : dans un dossier à ce test, jamais dans celui du joueur.
 	var dir := ProjectSettings.globalize_path("user://room_udp_two_games_%d" % OS.get_process_id())

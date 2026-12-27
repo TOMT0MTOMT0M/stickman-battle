@@ -1,14 +1,17 @@
 extends SceneTree
 ## Online rematch (spec 008, criterion 31 bis): two hosts linked by UDP on 127.0.0.1, one of them
 ## behind the real menus, at Last Stand. Rematch accepted by both, then a departure read by the
-## menu, then a departure from the menu read by the other host. No display. Real time (GGRS), every
+## menu, then a departure from the menu read by the other host, then one from the in-game menu, before
+## the result screen. No display. Real time (GGRS), every
 ## wait is bounded.
 ## Run: godot --headless --path godot --script res://tests/menu_rematch_online_test.gd
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const MenuText := preload("res://menus/menu_text.gd")
+const UdpPorts := preload("res://tests/udp_ports.gd")
 const STEP := 1.0 / 60.0
 
+var _ports := UdpPorts.new()
 var failures := 0
 var sections_done := 0
 var menu: Node
@@ -20,7 +23,8 @@ func _init() -> void:
 	root.size = Vector2i(1920, 1080)
 	await _rematch_then_the_other_leaves()
 	await _the_menu_leaves()
-	_check(sections_done == 2, "every part of the test ran to its end (%d of 2)" % sections_done)
+	await _the_in_game_menu_leaves()
+	_check(sections_done == 3, "every part of the test ran to its end (%d of 3)" % sections_done)
 	if failures == 0:
 		print("menu rematch online ok")
 	quit(1 if failures > 0 else 0)
@@ -45,15 +49,9 @@ func _tap(code: Key) -> void:
 
 
 func _addresses() -> PackedStringArray:
-	var sockets: Array[PacketPeerUDP] = []
 	var out := PackedStringArray()
-	for i in 2:
-		var socket := PacketPeerUDP.new()
-		socket.bind(0, "127.0.0.1")
-		sockets.append(socket)
-		out.append("127.0.0.1:%d" % socket.get_local_port())
-	for socket in sockets:
-		socket.close()
+	for port in _ports.take(2):
+		out.append("127.0.0.1:%d" % port)
 	return out
 
 
@@ -62,7 +60,7 @@ func _open() -> bool:
 	menu = MenuRootScene.instantiate()
 	root.add_child(menu)
 	await process_frame
-	# A probed port can be taken again before the launch: a few tries.
+	# A program foreign to the tests can still take a port: a few tries.
 	for attempt in 3:
 		var addrs := _addresses()
 		var display := SimDisplay.new()
@@ -221,6 +219,32 @@ func _the_menu_leaves() -> void:
 	await _until(5.0, "the main menu comes", func(): return menu.game == null)
 	_check(menu.stack().ids() == [&"title", &"main_menu"], "main menu: %s" % [menu.stack().ids()])
 	await _until(5.0, "the other host reads it", func(): return other.rematch_state() == "left")
+	_check(other.rematch_slots() == PackedInt32Array([0]), "it knows who left")
+	await _close()
+	sections_done += 1
+
+
+# --- the player leaves by the in-game menu, right after the end ---
+
+func _the_in_game_menu_leaves() -> void:
+	if not await _open():
+		return
+	# The result screen never comes by itself here.
+	menu.result_delay = 1000.0
+	if not await _until(40.0, "the vote", func():
+			return menu.sim.rematch_state() == "vote" and other.rematch_state() == "vote"):
+		return
+	menu.push(&"in_game")
+	menu.push(&"quit_confirm")
+	await process_frame
+	menu.stack().top().get_node("List/Quit").pressed.emit()
+	_check(menu.sim != null and menu.sim.rematch_state() == "leaving", "the others are told first")
+	await process_frame
+	await process_frame
+	_check(menu.sim == null or menu.stack().ids() == [&"result"], "the screen says it: %s" % [menu.stack().ids()])
+	await _until(5.0, "the main menu comes", func(): return menu.game == null)
+	_check(menu.stack().ids() == [&"title", &"main_menu"], "main menu: %s" % [menu.stack().ids()])
+	await _until(2.0, "the other host reads it at once", func(): return other.rematch_state() == "left")
 	_check(other.rematch_slots() == PackedInt32Array([0]), "it knows who left")
 	await _close()
 	sections_done += 1

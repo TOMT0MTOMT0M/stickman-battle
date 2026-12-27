@@ -8,11 +8,13 @@ extends SceneTree
 ## Écrit exprès deux paniques et deux refus (voir scripts/ci/godot-smoke.sh).
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
+const UdpPorts := preload("res://tests/udp_ports.gd")
 const STEP := 1.0 / 60.0
 const MAX_FRAMES := 5000
 const CRASH_PREFIX := "La simulation s'est arrêtée sur une erreur."
 
 var _failed := false
+var _ports := UdpPorts.new()
 
 
 func _init() -> void:
@@ -25,17 +27,10 @@ func _check(ok: bool, what: String) -> void:
 		_failed = true
 
 
-## Deux adresses libres de 127.0.0.1.
+## Deux adresses de 127.0.0.1 réservées à ce processus.
 func _addresses() -> PackedStringArray:
-	var first := PacketPeerUDP.new()
-	var second := PacketPeerUDP.new()
-	first.bind(0, "127.0.0.1")
-	second.bind(0, "127.0.0.1")
-	var out := PackedStringArray(["127.0.0.1:%d" % first.get_local_port(),
-			"127.0.0.1:%d" % second.get_local_port()])
-	first.close()
-	second.close()
-	return out
+	var ports := _ports.take(2)
+	return PackedStringArray(["127.0.0.1:%d" % ports[0], "127.0.0.1:%d" % ports[1]])
 
 
 func _duel_main(addrs: PackedStringArray) -> Node:

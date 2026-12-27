@@ -278,20 +278,12 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         self.vote = Some(vote);
     }
 
-    /// Les joueurs qui manquent : partis, muets, pas encore synchronisés, ou attendus.
-    pub fn absent_slots(&self) -> Vec<usize> {
-        let Some(session) = &self.session else {
-            return Vec::new();
-        };
-        [
-            session.disconnected().to_vec(),
-            session.sync_progress().missing,
-            session.interrupted(),
-            session.waiting_for(),
-        ]
-        .into_iter()
-        .find(|slots| !slots.is_empty())
-        .unwrap_or_default()
+    /// Les joueurs que la session dit interrompus : muets, ou attendus par le jeu. Un joueur attendu
+    /// n'est pas forcément absent : il peut attendre lui-même quelqu'un d'autre.
+    pub fn interrupted_slots(&self) -> Vec<usize> {
+        self.session
+            .as_ref()
+            .map_or_else(Vec::new, DuelSession::interrupted)
     }
 
     /// La partie est un duel (`--duel`), pas un groupe de 2 (`--room`) : le refus d'une autre partie

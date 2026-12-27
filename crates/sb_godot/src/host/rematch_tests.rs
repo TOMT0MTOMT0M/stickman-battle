@@ -31,6 +31,10 @@ struct Relay {
     tour: u32,
     random: u64,
     loss_percent: u64,
+    /// Un paquet arrive `delay.0` tours plus tard, plus jusqu'à `delay.1` au hasard : l'ordre change.
+    delay: (u32, u64),
+    /// Paquets qui arrivent deux fois, à deux moments.
+    double_percent: u64,
     /// `cut[a][b]` : rien de ce que `a` envoie n'arrive à `b`.
     cut: Vec<Vec<bool>>,
 }
@@ -52,6 +56,8 @@ impl Relay {
             tour: 0,
             random: 0x9e37_79b9,
             loss_percent: 5,
+            delay: (2, 2),
+            double_percent: 0,
             cut: vec![vec![false; players]; players],
         }
     }
@@ -74,7 +80,7 @@ impl Relay {
         self.random % below
     }
 
-    /// Un tour : prend ce qui est arrivé, rend ce qui est dû (2 à 4 tours plus tard).
+    /// Un tour : prend ce qui est arrivé, rend ce qui est dû.
     fn turn(&mut self) {
         self.tour += 1;
         let mut buffer = [0; 2048];
@@ -85,9 +91,14 @@ impl Relay {
                     match self.views[from][to].recv_from(&mut buffer) {
                         Ok((size, source)) => {
                             let lost = self.draw(100) < self.loss_percent;
-                            let due = self.tour + 2 + self.draw(3) as u32;
-                            if source == self.hosts[from] && !lost && !self.cut[from][to] {
-                                self.queue.push((due, from, to, buffer[..size].to_vec()));
+                            let twice =
+                                self.double_percent > 0 && self.draw(100) < self.double_percent;
+                            for _ in 0..=u32::from(twice) {
+                                let due =
+                                    self.tour + self.delay.0 + self.draw(self.delay.1 + 1) as u32;
+                                if source == self.hosts[from] && !lost && !self.cut[from][to] {
+                                    self.queue.push((due, from, to, buffer[..size].to_vec()));
+                                }
                             }
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -419,6 +430,14 @@ fn rematches_of(mut group: Group, sabre: bool, rematches: u32) {
             assert_eq!(host.online().unwrap().local_slot(), slots[slot]);
             assert_eq!(host.arena_number(), arena, "the arena never changes");
         }
+    }
+    // Le replay de la dernière revanche se rejoue à l'identique, sur la même arène.
+    for slot in group.present() {
+        let bytes = group.replay(slot);
+        let run = sb_replay::verify_replay(&bytes, sb_replay::Limits::UNLIMITED).unwrap();
+        assert_eq!(run.header.seed, seed);
+        assert_eq!((run.header.game, run.header.players), group.setup(slot));
+        assert!(run.steps >= 60, "{} steps", run.steps);
     }
 }
 
@@ -837,9 +856,18 @@ fn a_cut_right_after_the_handshake_of_the_rematch_ends_it() {
         assert_eq!(group.host(first).rematch_state(), RematchState::Starting);
         let start = group.relay.tour;
         let mut stopped = None;
+        let mut silent = 0;
         group.until(20, "everybody stops waiting", |group| {
             for slot in 0..players {
-                if group.host(slot).online_seed() == Some(next) {
+                let host = group.host(slot);
+                if host.online_seed() == Some(next) {
+                    // Le match n'a pas commencé : ni forfait, ni fin de partie à annoncer.
+                    let read = host.online_hud().unwrap().banner.text;
+                    assert!(
+                        !read.contains("orfait") && !read.contains("Fin de la partie"),
+                        "{read}"
+                    );
+                    silent += u32::from(read.contains(". La revanche attend."));
                     assert_eq!(
                         group.host(slot).online_confirmed_steps(),
                         0,
@@ -853,6 +881,7 @@ fn a_cut_right_after_the_handshake_of_the_rematch_ends_it() {
             }
             group.states().iter().all(|&s| s == RematchState::Left)
         });
+        assert!(silent > 60, "read for {silent} frames");
         // Le silence, pas l'échéance de la poignée de main (`JOIN_LIMIT`, 600 images).
         let stopped = stopped.unwrap();
         assert!(stopped < 540, "{players} players: {stopped} frames");
@@ -969,15 +998,324 @@ fn a_rematch_that_cannot_open_says_so() {
     let online = group.host_mut(0).online.take().unwrap();
     group.host_mut(0).online = Some(online.with_relaunch(relaunch));
     group.all_accept();
+    let shown = picture(group.host(0));
     group.until(20, "both stop", |group| {
         group.states().iter().all(|&s| s == RematchState::Left)
     });
     assert!(group.host(0).rematch_slots().is_empty());
-    assert!(group.host(0).game().is_some(), "something is still drawn");
+    // Le match fini et son résultat restent à l'écran, et F5 l'écrit encore.
+    assert!(!group.host(0).is_online());
+    assert_eq!(picture(group.host(0)), shown);
+    assert_eq!(crate::local_player::slot_at_end(group.host(0)), Some(0));
+    let end = end_of(group.host(0)).unwrap();
+    assert!(group.host(0).recording().unwrap().step_count() >= end);
     assert_eq!(group.host(1).rematch_slots(), [0]);
     let finished = group.host_mut(0).take_finished_match().unwrap();
     assert!(finished.report.contains("state running"));
     assert!(group.host_mut(0).take_finished_match().is_none());
+}
+
+/// Mène le match jusqu'à ce que `slot` en voie la fin sans qu'elle soit confirmée chez lui.
+fn play_to_a_predicted_end(group: &mut Group, slot: usize) -> u32 {
+    for _ in 0..40_000 {
+        let host = group.host(slot);
+        if let Some(end) = end_of(host) {
+            assert!(host.online_confirmed_steps() < end, "already confirmed");
+            return end;
+        }
+        group.turn(Duration::from_millis(1));
+    }
+    panic!("the match never ended");
+}
+
+// Une fin seulement prédite n'ouvre aucun vote, chez aucun joueur. Si l'adversaire part à ce moment,
+// personne ne lit « victoire par forfait », ni le perdant ni le gagnant.
+#[test]
+fn a_predicted_end_opens_no_vote_and_announces_no_forfeit() {
+    let _alone = alone();
+    for slot in [0, 1] {
+        let mut group = Group::launch(2, true);
+        // Assez de retard pour que la fin soit vue plusieurs pas avant d'être confirmée.
+        group.relay.delay = (7, 0);
+        group.relay.loss_percent = 0;
+        let end = play_to_a_predicted_end(&mut group, slot);
+        assert_eq!(group.host(slot).rematch_state(), RematchState::Off);
+        group.hosts[1 - slot] = None;
+        group.relay.cut = vec![vec![true; 2]; 2];
+        group.relay.queue.clear();
+        // Le délai de déconnexion est d'une minute : une horloge à la main le fait passer.
+        let clock = sb_net::SessionClock::manual();
+        let online = group.host_mut(slot).online.as_mut().unwrap();
+        online.session_mut().unwrap().set_clock(clock.clone());
+        let mut read = Vec::new();
+        for _ in 0..90 {
+            group.turn(Duration::from_millis(1));
+            clock.advance(Duration::from_secs(1));
+            let host = group.host_mut(slot);
+            assert!(host.online_confirmed_steps() < end, "never confirmed");
+            assert_eq!(host.rematch_state(), RematchState::Off);
+            assert!(!host.accept_rematch());
+            let text = host.online_hud().unwrap().banner.text;
+            if read.last() != Some(&text) {
+                read.push(text);
+            }
+        }
+        let who = 2 - slot;
+        assert_eq!(
+            read.iter().filter(|t| !t.is_empty()).collect::<Vec<_>>(),
+            [
+                &format!("J{who} ne répond plus. Le résultat n'est pas encore confirmé."),
+                &format!("J{who} est parti avant la confirmation du résultat."),
+            ]
+        );
+    }
+}
+
+// Une panique dans l'ouverture elle-même : gardée comme un pas, elle arrête la partie et pas Godot.
+// Rien ne repart chez J1 ; J2 lit qu'il est parti.
+#[test]
+fn a_panic_while_launching_the_rematch_is_caught() {
+    let _alone = alone();
+    let mut group = Group::launch(2, true);
+    group.play_the_match();
+    let mut online = group.host_mut(0).online.take().unwrap();
+    let mut relaunch = online.take_relaunch().unwrap();
+    relaunch.launch = Box::new(|_| panic!("boom"));
+    group.host_mut(0).online = Some(online.with_relaunch(relaunch));
+    group.all_accept();
+    let mut stopped = None;
+    for _ in 0..12 * 60 {
+        let tour = group.relay.tour;
+        frame(group.host_mut(1), 1, tour);
+        stopped = group.host_mut(0).update(STEP, StepInput::default).err();
+        if stopped.is_some() {
+            break;
+        }
+        group.relay.turn();
+        std::thread::sleep(REAL_FRAME);
+    }
+    assert_eq!(stopped, Some(StepError::Panicked("boom".to_owned())));
+    let host = group.host_mut(0);
+    assert_eq!(host.failure(), Some("boom"));
+    assert_eq!(host.rematch_state(), RematchState::Off);
+    assert!(!host.accept_rematch() && !host.leave_rematch());
+    assert!(host.online_refusal().is_some() && host.switch_arena().is_err());
+    assert_eq!(
+        host.update(STEP, StepInput::default),
+        Err(StepError::Stopped)
+    );
+    assert!(host.recording().is_some(), "F5 still writes the match");
+    group.hosts[0] = None;
+    group.until(20, "J2 stops waiting", |group| {
+        group.host(1).rematch_state() == RematchState::Left
+    });
+    assert_eq!(group.host(1).rematch_slots(), [0]);
+}
+
+/// Ouvre la revanche de tous, jusqu'à ce que `moment` soit vrai.
+fn open_the_rematch(group: &mut Group, what: &str, moment: impl Fn(&Group) -> bool) {
+    group.play_the_match();
+    group.all_accept();
+    group.until(15, what, |group| moment(group));
+}
+
+/// Temps que chacun met à renoncer, avec les délais d'ouverture seulement : 10 s de poignée de main,
+/// ou 5 s de silence, plus le temps qu'il a fallu aux autres.
+fn everybody_gives_up(group: &mut Group, seconds: u32, what: &str) {
+    group.until(seconds, what, |group| {
+        group.states().iter().all(|&s| s == RematchState::Left)
+    });
+}
+
+// J1 joue déjà (un pas confirmé, écran de résultat fermé) quand ses paquets se perdent : J2, qui n'a
+// rien reçu, renonce. J1 renonce avec le même délai, au lieu d'attendre le forfait une minute.
+#[test]
+fn a_player_already_in_the_rematch_does_not_wait_for_the_forfeit() {
+    let _alone = alone();
+    let next = rematch_seed(DUEL_SEED, 1);
+    let mut group = Group::launch(2, true);
+    open_the_rematch(&mut group, "J1 is in the rematch", |group| {
+        (0..2).all(|slot| {
+            let host = group.host(slot);
+            host.online_seed() == Some(next) && host.online_status() == Some(OnlineStatus::Running)
+        })
+    });
+    group.relay.cut[0][1] = true;
+    group
+        .relay
+        .queue
+        .retain(|&(_, from, to, _)| (from, to) != (0, 1));
+    let mut playing = false;
+    group.until(8, "J2 gives up", |group| {
+        let j1 = group.host(0);
+        // Le premier pas confirmé ferme l'écran de résultat, sans attendre les suivants.
+        assert_eq!(
+            j1.rematch_state() == RematchState::Off,
+            j1.online_confirmed_steps() > 0
+        );
+        playing |= j1.online_confirmed_steps() > 0;
+        group.host(1).rematch_state() == RematchState::Left
+    });
+    assert!(playing, "J1 confirmed at least one step");
+    group.relay.cut[0][1] = false;
+    everybody_gives_up(&mut group, 8, "J1 gives up too");
+    // Son écran de résultat était fermé : le bandeau le dit, jusqu'à ce qu'il se rouvre.
+    let banner = |host: &Host| host.online_hud().unwrap().banner.text;
+    let read = banner(group.host(0));
+    assert!(
+        read.contains("revanche") && !read.contains("orfait"),
+        "{read}"
+    );
+    group.host_mut(0).set_menu_open(true);
+    assert_eq!(banner(group.host(0)), "");
+    // J2 parlait encore quand le jeu s'est bloqué chez J1 : il n'est nommé que si plus rien n'arrive.
+    let left = group.host(0).rematch_slots();
+    assert!(left.is_empty() || left == [1], "{left:?}");
+    assert_eq!(group.host(1).rematch_slots(), [0]);
+}
+
+// À 3, le jeu de J3 se ferme pendant l'ouverture, à trois moments : J1 et J2 renoncent avec les
+// délais d'ouverture, et ne nomment jamais l'autre, qui est là.
+#[test]
+fn a_crash_while_the_rematch_opens_names_nobody_else() {
+    let _alone = alone();
+    let next = rematch_seed(ROOM_SEED, 1);
+    type Moment = fn(&Host) -> bool;
+    let moments: [(&str, Moment); 3] = [
+        ("the session is open", |_| true),
+        ("the handshake is over", |host| {
+            host.online_status() == Some(OnlineStatus::Running)
+        }),
+        ("a step is confirmed", |host| {
+            host.online_confirmed_steps() > 0
+        }),
+    ];
+    let mut named = 0;
+    for (what, moment) in moments {
+        let mut group = Group::launch(3, false);
+        open_the_rematch(&mut group, what, |group| {
+            (0..3).any(|slot| {
+                let host = group.host(slot);
+                host.online_seed() == Some(next) && moment(host)
+            })
+        });
+        group.hosts[2] = None;
+        let mut read = 0;
+        group.until(18, what, |group| {
+            for slot in [0, 1] {
+                let host = group.host(slot);
+                if host.online_seed() != Some(next) {
+                    continue;
+                }
+                let text = host.online_hud().unwrap().banner.text;
+                if text.contains("répond") || text.contains("parti") {
+                    read += 1;
+                    let other = format!("J{}", 2 - slot);
+                    assert!(!text.contains(&other), "{what}, J{}: {text}", slot + 1);
+                }
+            }
+            group.states().iter().all(|&s| s == RematchState::Left)
+        });
+        assert!(read > 0, "{what}: the banner was read");
+        for slot in [0, 1] {
+            let left = group.host(slot).rematch_slots();
+            assert!(
+                left.is_empty() || left == [2],
+                "{what}, J{}: {left:?}",
+                slot + 1
+            );
+            named += left.len();
+        }
+    }
+    assert!(named >= 4, "J3 is named most of the time ({named} of 6)");
+}
+
+// À 8 : J3 choisit de partir, et le jeu de J5 se ferme au même moment ou un peu après. Les six autres
+// lisent une fin, et personne de présent n'est nommé.
+#[test]
+fn a_departure_then_a_crash_at_8_end_the_vote_for_everyone() {
+    let _alone = alone();
+    for wait in [0, 12] {
+        let mut group = Group::launch(8, false);
+        group.play_the_match();
+        for slot in [0, 1, 3, 4, 5] {
+            assert!(group.host_mut(slot).accept_rematch());
+        }
+        assert!(group.host_mut(2).leave_rematch());
+        for _ in 0..wait {
+            group.turn(REAL_FRAME);
+        }
+        group.hosts[4] = None;
+        group.until(5, "J3 goes", |group| {
+            group.host(2).rematch_state() == RematchState::Bye
+        });
+        group.hosts[2] = None;
+        everybody_gives_up(&mut group, 10, "the others");
+        for slot in group.present() {
+            let left = group.host(slot).rematch_slots();
+            assert!(
+                !left.is_empty() && left.iter().all(|gone| [2, 4].contains(gone)),
+                "wait {wait}, J{}: {left:?}",
+                slot + 1
+            );
+        }
+    }
+}
+
+// Un mauvais réseau : 150 à 300 ms d'aller-retour, un paquet sur sept perdu, un sur dix en double, tous
+// dans le désordre. Deux revanches de suite, à 2 et à 3.
+#[test]
+fn rematches_survive_a_bad_network() {
+    let _alone = alone();
+    for (players, sabre) in [(2, true), (3, false)] {
+        let mut group = Group::launch(players, sabre);
+        group.relay.delay = (4, 5);
+        group.relay.loss_percent = 15;
+        group.relay.double_percent = 10;
+        rematches_of(group, sabre, 2);
+    }
+}
+
+// Au bac à sable en ligne, qui ne finit jamais, et pendant la relecture d'un match fini, rien n'est
+// proposé.
+#[test]
+fn neither_the_sandbox_nor_a_playback_opens_a_vote() {
+    let _alone = alone();
+    let mut group = Group::launch_on(
+        2,
+        GameSetup::Sandbox {
+            arena: ArenaId::TestArena,
+        },
+    );
+    group.until(20, "the sandbox runs", |group| {
+        assert!(group.states().iter().all(|&s| s == RematchState::Off));
+        (0..2).all(|slot| group.host(slot).online_confirmed_steps() > 240)
+    });
+    for host in group.hosts.iter_mut().flatten() {
+        assert!(host.online().unwrap().ballot().is_none());
+        assert!(!host.accept_rematch() && !host.leave_rematch());
+    }
+
+    let mut group = Group::launch(2, true);
+    group.play_the_match();
+    let dir = std::env::temp_dir().join(format!("sb_godot-rematch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    crate::recording::save(group.host(0).recording().unwrap(), &dir, 1000).unwrap();
+    let mut host = Host::default();
+    assert!(host.start(Start::sabre()));
+    host.begin_playback(&dir).unwrap();
+    let mut end_shown = false;
+    for _ in 0..40_000 {
+        if !host.is_replaying() {
+            break;
+        }
+        end_shown |= end_of(&host).is_some();
+        assert_eq!(host.rematch_state(), RematchState::Off);
+        assert!(!host.accept_rematch() && !host.leave_rematch());
+        host.update(STEP, StepInput::default).unwrap();
+    }
+    assert!(end_shown && !host.is_replaying(), "played to its end");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // Hors ligne, au bac à sable en ligne ou pendant le match, rien n'est proposé.

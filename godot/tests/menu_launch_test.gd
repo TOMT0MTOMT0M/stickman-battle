@@ -14,12 +14,14 @@ const MainScene := preload("res://main.tscn")
 const FAKE_STEAM_ID := "76561197960265729"
 const MenuScreen := preload("res://menus/menu_screen.gd")
 const Build := preload("res://build.gd")
+const UdpPorts := preload("res://tests/udp_ports.gd")
 const REMEMBER_PATH := "user://settings_steam_entries_test.cfg"
 const PLAYERS := 3
 const MAX_FRAMES := 3000
 const STEP := 1.0 / 60.0
 
 var failures := 0
+var _ports := UdpPorts.new()
 var sections_done := 0
 
 
@@ -218,19 +220,6 @@ func _local_modes() -> void:
 
 # --- task 7: the entry forms ---
 
-func _free_ports(count: int) -> Array[int]:
-	var sockets: Array[PacketPeerUDP] = []
-	var ports: Array[int] = []
-	for i in count:
-		var socket := PacketPeerUDP.new()
-		socket.bind(0, "127.0.0.1")
-		sockets.append(socket)
-		ports.append(socket.get_local_port())
-	for socket in sockets:
-		socket.close()
-	return ports
-
-
 func _addresses(ports: Array[int]) -> PackedStringArray:
 	var out := PackedStringArray()
 	for port in ports:
@@ -275,7 +264,7 @@ func _expect_refusal(menu: Node, screen: Control, expected: String, what: String
 ## Criteria 22 and 25: for refused values, the screen shows what the bridge says for the same
 ## texts, which is what the command line shows (main.gd adds its own prefix, nothing else).
 func _refusals_are_shown_as_is() -> void:
-	var addrs := _addresses(_free_ports(3))
+	var addrs := _addresses(_ports.take(3))
 	var peers := ",".join(addrs)
 	var main := await _main_by_arguments()
 	main.set_process(false)
@@ -330,7 +319,7 @@ func _refusals_are_shown_as_is() -> void:
 ## starts the group, and its three hosts reach `running`. Real time: the handshake needs a few
 ## milliseconds, as in room_udp_test.gd.
 func _group_udp() -> void:
-	var addrs := _addresses(_free_ports(PLAYERS))
+	var addrs := _addresses(_ports.take(PLAYERS))
 	var peers := ",".join(addrs)
 	# Another host already holds slot 0's port.
 	var occupant := SimDisplay.new()

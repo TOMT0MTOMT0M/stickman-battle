@@ -753,14 +753,7 @@ impl Host {
     /// La partie en ligne est-elle finie pour de bon, résultat confirmé (manche au Last Stand, match
     /// au Sabre) ? Un départ ne change alors plus rien.
     pub fn online_round_settled(&self) -> bool {
-        if self.online.as_ref().is_some_and(|o| o.ballot().is_some()) {
-            return true;
-        }
-        self.online.is_some()
-            && self.last_stand().is_some_and(|last_stand| {
-                let over_at = last_stand.round_view().over_at;
-                over_at != 0 && over_at <= self.settled_step()
-            })
+        self.online.as_ref().is_some_and(|o| o.ballot().is_some())
     }
 
     /// Le joueur `slot` est-il blanc à ce pas affiché (flash de touche) ? Hors ligne et en
@@ -944,8 +937,7 @@ impl Host {
         if let Some(online) = self.online.as_mut() {
             online.run_frame(dt, next_input)?;
             self.watch_hit_flashes();
-            self.follow_rematch(dt);
-            return Ok(());
+            return self.follow_rematch(dt);
         }
         let Some(lp) = self.lp.as_mut() else {
             return Err(StepError::Stopped);
@@ -1047,6 +1039,7 @@ impl Host {
     }
 }
 
+mod online_hud;
 mod rematch;
 pub use rematch::RematchState;
 

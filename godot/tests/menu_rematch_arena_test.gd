@@ -11,11 +11,13 @@ const MenuRootScene := preload("res://menus/menu_root.tscn")
 const LastStandHud := preload("res://last_stand_hud.gd")
 const ArenaNumber := preload("res://arena_number.gd")
 const NoticeTest := preload("res://tests/notice_test.gd")
+const UdpPorts := preload("res://tests/udp_ports.gd")
 const SETTINGS_PATH := "user://menu_rematch_arena_test.cfg"
 const REPORT_DIR := "user://menu_rematch_arena_test"
 const STEP := 1.0 / 60.0
 const SIZES := [Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(1280, 800), Vector2i(2560, 1080)]
 
+var _ports := UdpPorts.new()
 var failures := 0
 var sections_done := 0
 
@@ -41,19 +43,13 @@ func _check(ok: bool, what: String) -> void:
 # --- helpers ---
 
 func _addresses(count: int) -> PackedStringArray:
-	var sockets: Array[PacketPeerUDP] = []
 	var out := PackedStringArray()
-	for i in count:
-		var socket := PacketPeerUDP.new()
-		socket.bind(0, "127.0.0.1")
-		sockets.append(socket)
-		out.append("127.0.0.1:%d" % socket.get_local_port())
-	for socket in sockets:
-		socket.close()
+	for port in _ports.take(count):
+		out.append("127.0.0.1:%d" % port)
 	return out
 
 
-## `count` linked hosts. A probed port can be taken again before the launch: a few tries.
+## `count` linked hosts. A program foreign to the tests can still take a port: a few tries.
 func _launch(count: int, launch: Callable) -> Array[SimDisplay]:
 	for attempt in 5:
 		var addrs := _addresses(count)

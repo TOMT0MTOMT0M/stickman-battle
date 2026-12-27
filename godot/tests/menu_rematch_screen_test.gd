@@ -15,11 +15,13 @@ var failure := ""
 var slots := PackedInt32Array()
 var accepted := PackedInt32Array()
 var calls := []
+var over := false
 func online_status(): return status
 func failure_message(): return failure
 func rematch_state(): return state
 func rematch_slots(): return slots
 func rematch_accepted(): return accepted
+func match_over(): return over
 func accept_rematch():
 	calls.append("accept")
 	state = "waiting"
@@ -51,7 +53,12 @@ func _init() -> void:
 	await _session_error()
 	await _panic()
 	await _gamepad()
-	_check(sections_done == 7, "every part of the test ran to its end (%d of 7)" % sections_done)
+	await _mashing()
+	await _mashing_offline()
+	await _held()
+	await _already_left()
+	await _mouse()
+	_check(sections_done == 12, "every part of the test ran to its end (%d of 12)" % sections_done)
 	if failures == 0:
 		print("menu rematch screen ok")
 	quit(1 if failures > 0 else 0)
@@ -88,7 +95,7 @@ func _pad(button: JoyButton) -> void:
 
 
 ## A menu on the result screen of a fake online match, guard elapsed.
-func _open() -> Node:
+func _open(prepare := Callable()) -> Node:
 	var menu := MenuRootScene.instantiate()
 	root.add_child(menu)
 	await process_frame
@@ -98,6 +105,8 @@ func _open() -> Node:
 	menu.stack().reset()
 	menu.game = game
 	menu.sim = _script(FAKE_SIM)
+	if prepare.is_valid():
+		prepare.call(menu.sim)
 	menu.result_delay = 0.0
 	menu.left_delay = 1000.0
 	await _frames(3)
@@ -300,5 +309,163 @@ func _gamepad() -> void:
 	sim = menu.sim
 	_pad(JOY_BUTTON_B)
 	_check(sim.calls == ["leave"], "B leaves: %s" % [sim.calls])
+	await _close(menu)
+	sections_done += 1
+
+
+# --- a player still mashing the buttons of the game: neither choice, for him or for the others ---
+
+## Every press of the game that is also a choice here, over the button when it is a click.
+func _mash(menu: Node, i: int) -> void:
+	match i % 6:
+		0:
+			_pad(JOY_BUTTON_A)
+		1:
+			_pad(JOY_BUTTON_B)
+		2:
+			_key(KEY_SPACE)
+		3:
+			_click(MOUSE_BUTTON_RIGHT, _node(menu, "Rematch").get_global_rect().get_center())
+		4:
+			_click(MOUSE_BUTTON_LEFT, _node(menu, "MainMenu").get_global_rect().get_center())
+		5:
+			_key(KEY_RIGHT)
+
+
+func _key(code: Key, echo := false, release := true) -> void:
+	for down in [true, false]:
+		if down or release:
+			var e := InputEventKey.new()
+			e.keycode = code
+			e.physical_keycode = code
+			e.pressed = down
+			e.echo = echo and down
+			Input.parse_input_event(e)
+			Input.flush_buffered_events()
+
+
+func _click(button: MouseButton, at: Vector2) -> void:
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = button
+		e.position = at
+		e.global_position = at
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+
+
+## Presses for three times the guard, at a human pace.
+func _mash_for_a_while(menu: Node) -> void:
+	var screen: Control = menu.stack().top()
+	screen.guard = screen.GUARD
+	var start := Time.get_ticks_msec()
+	var i := 0
+	while Time.get_ticks_msec() - start < 3000.0 * screen.GUARD and menu.game != null:
+		_mash(menu, i)
+		i += 1
+		await create_timer(0.06).timeout
+	_check(i > 12, "enough presses (%d)" % i)
+
+
+func _mashing() -> void:
+	var menu := await _open()
+	menu.sim.slots = _slots(1, 2)
+	await _mash_for_a_while(menu)
+	_check(menu.game != null and menu.sim.calls.is_empty() and menu.sim.state == "vote",
+			"mashing chooses nothing")
+	if menu.game != null:
+		_check(root.gui_get_focus_owner() == _node(menu, "Rematch"), "mashing does not move the focus")
+		await create_timer(menu.stack().top().GUARD + 0.1).timeout
+		_pad(JOY_BUTTON_A)
+		await _frames(2)
+		_check(menu.sim.calls == ["accept"], "after a rest, one press chooses: %s" % [menu.sim.calls])
+	await _close(menu)
+	sections_done += 1
+
+
+func _mashing_offline() -> void:
+	var menu := await _open(func(sim: Object) -> void:
+		sim.status = "offline"
+		sim.state = ""
+		sim.over = true)
+	_check(not menu.stack().top().online, "the screen of a local match")
+	await _mash_for_a_while(menu)
+	_check(menu.game != null and menu.stack().ids() == [&"result"] and not menu.is_entering_game(),
+			"mashing chooses nothing offline: %s" % [menu.stack().ids()])
+	if menu.game != null:
+		await create_timer(menu.stack().top().GUARD + 0.1).timeout
+		_pad(JOY_BUTTON_B)
+		await _frames(2)
+		_check(menu.game == null, "after a rest, one press leaves")
+	await _close(menu)
+	sections_done += 1
+
+
+## A key and a stick held since the match (a key repeats, a stick trembles) block nothing.
+func _held() -> void:
+	var menu := await _open()
+	var screen: Control = menu.stack().top()
+	screen.guard = screen.GUARD
+	_key(KEY_SPACE, false, false)
+	var start := Time.get_ticks_msec()
+	var i := 0
+	while screen.guard > 0.0 and Time.get_ticks_msec() - start < 3000:
+		_key(KEY_SPACE, true, false)
+		_stick(0.9 + 0.01 * (i % 3))
+		i += 1
+		await create_timer(0.03).timeout
+	_check(screen.guard <= 0.0, "a held key and a held stick do not block the screen")
+	_check(menu.sim.calls.is_empty(), "nor choose anything: %s" % [menu.sim.calls])
+	_stick(0.0)
+	_pad(JOY_BUTTON_B)
+	await _frames(2)
+	_check(menu.sim.calls == ["leave"], "a new press chooses: %s" % [menu.sim.calls])
+	await _close(menu)
+	sections_done += 1
+
+
+func _stick(value: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.axis = JOY_AXIS_LEFT_X
+	e.axis_value = value
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+# --- the other player left before the screen opened ---
+
+func _already_left() -> void:
+	var menu := await _open(func(sim: Object) -> void:
+		sim.state = "left"
+		sim.slots = _slots(0, 1))
+	_check(_node(menu, "Status").text == "J1 est parti", "said at once: '%s'" % _node(menu, "Status").text)
+	_check(not _node(menu, "Rematch").visible and _node(menu, "MainMenu").text == "CONTINUER"
+			and root.gui_get_focus_owner() == _node(menu, "MainMenu"),
+			"one button, with the focus: %s" % root.gui_get_focus_owner())
+	_check_card(menu, "already left")
+	_pad(JOY_BUTTON_A)
+	await _frames(2)
+	_check(menu.game == null and menu.stack().ids() == [&"title", &"main_menu", &"launch"],
+			"continue leads to the online screen: %s" % [menu.stack().ids()])
+	await _close(menu)
+	sections_done += 1
+
+
+# --- the vote with the mouse ---
+
+func _mouse() -> void:
+	var menu := await _open()
+	menu.sim.slots = _slots(1, 2)
+	_click(MOUSE_BUTTON_LEFT, Vector2(960.0, 300.0))
+	await _frames(2)
+	_check(menu.sim.calls.is_empty(), "a click beside the card chooses nothing")
+	_click(MOUSE_BUTTON_LEFT, _node(menu, "Rematch").get_global_rect().get_center())
+	await _frames(2)
+	_check(menu.sim.calls == ["accept"] and _node(menu, "Status").text == "En attente de J2",
+			"a click accepts the rematch: %s" % [menu.sim.calls])
+	_click(MOUSE_BUTTON_LEFT, _node(menu, "MainMenu").get_global_rect().get_center())
+	await _frames(2)
+	_check(menu.sim.calls == ["accept", "leave"], "a click leaves: %s" % [menu.sim.calls])
 	await _close(menu)
 	sections_done += 1
