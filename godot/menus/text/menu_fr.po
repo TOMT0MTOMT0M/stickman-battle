@@ -282,6 +282,14 @@ msgstr "LA PARTIE S'EST ARRÊTÉE"
 msgid "GAME_OVER_BACK"
 msgstr "RETOUR AU MENU"
 
+#. PROVISOIRE
+msgid "GAME_OVER_PANIC_TEXT"
+msgstr "Le jeu a rencontré une erreur et ne peut plus lancer de partie. Ferme-le, puis relance-le."
+
+#. PROVISOIRE
+msgid "GAME_OVER_QUIT"
+msgstr "QUITTER LE JEU"
+
 # Options (tâche 18, première tranche : Son et Image). Les noms des rubriques et des réglages
 # viennent de Hugo (réponse 67) ; les autres mots sont provisoires.
 msgid "OPT_SOUND"

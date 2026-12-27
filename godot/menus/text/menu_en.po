@@ -290,6 +290,14 @@ msgid "GAME_OVER_BACK"
 msgstr "BACK TO MENU"
 
 #. PROVISOIRE
+msgid "GAME_OVER_PANIC_TEXT"
+msgstr "The game ran into an error and can't start another match. Close it, then launch it again."
+
+#. PROVISOIRE
+msgid "GAME_OVER_QUIT"
+msgstr "QUIT THE GAME"
+
+#. PROVISOIRE
 msgid "OPT_SOUND"
 msgstr "SOUND"
 

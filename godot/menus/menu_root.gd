@@ -36,6 +36,8 @@ const MENU_ACTIONS := [&"ui_accept", &"ui_cancel", &"ui_up", &"ui_down", &"ui_le
 		&"ui_focus_next", &"ui_focus_prev"]
 ## Screens that close on back while alone on the stack (the end prompts, the in-game menu).
 const CLOSING_ALONE := [&"game_over", &"in_game", &"result"]
+## The final states of `online_status` that are errors, not departures.
+const FAILED := ["desynchronized", "failed"]
 ## Numbers of `SimDisplay.game_id` of the two games that have a result screen.
 const GAME_SABRE := 1
 const GAME_LAST_STAND := 2
@@ -308,9 +310,10 @@ func close_game_menu() -> void:
 
 ## Back to the menu: the report of a group is written (once: the bridge knows), the stack is
 ## emptied, the game scene leaves the tree and the last reference to the SimDisplay goes with it
-## (host, session, socket), then the root screen opens with its initial focus.
+## (host, session, socket), then the root screen opens with its initial focus. Never after a panic:
+## this is the only way to another game, so nothing starts again in this process (criterion 32).
 func leave_game() -> void:
-	if game == null:
+	if game == null or _panicked():
 		return
 	_drop_game()
 	_background.visible = true
@@ -405,7 +408,7 @@ func _follow_rematch(delta: float) -> bool:
 
 ## Leaves the game and stacks `screens` over the root, at once and in silence.
 func _leave_to(screens: Array[StringName]) -> void:
-	if game == null or is_entering_game():
+	if game == null or is_entering_game() or _panicked():
 		return
 	_rebuilding = true
 	leave_game()
@@ -431,25 +434,33 @@ func _isolate_game() -> void:
 
 ## The end of a game (ADR 0018, point 7): `disconnected` opens the end screen once, over the online
 ## HUD that stays readable. A desynchronisation or a session error keep the existing error screen
-## of main.gd and get the same way back to the menu (criterion 31). A panic (a failure message
-## with no failed session) keeps the error screen alone: no menu, no new game in this process
-## (criterion 32). `interrupted` is a wait (the other host may come back): no screen. Anything
+## of main.gd and get the same way back to the menu (criterion 31). A panic opens the same card
+## with one way out, closing the game (criterion 32). `interrupted` is a wait (the other host may come back): no screen. Anything
 ## open (the in-game menu) is closed first. Offline, a match that is over opens the result screen.
 func _process(delta: float) -> void:
 	if game == null or _follow_rematch(delta) or _ended:
 		return
 	var status: String = sim.online_status()
-	var failed: bool = status in ["desynchronized", "failed"]
-	var crashed: bool = not failed and not sim.failure_message().is_empty()
-	if not failed and not crashed and status != "disconnected":
+	var panicked := _panicked()
+	var failed: bool = not panicked and status in FAILED
+	if not failed and not panicked and status != "disconnected":
 		if status == "offline":
 			_watch_result(delta)
 		return
 	_ended = true
 	_stack.reset()
 	_hide_dev_measure()
-	if not crashed:
-		push(&"game_over", {"error": failed})
+	push(&"game_over", {"panic": true} if panicked else {"error": failed})
+
+
+## The simulation panicked: no game may start again in this process, whatever the game was. The
+## bridge says it. A display without `panicked` has no session that fails: any failure is a panic.
+func _panicked() -> bool:
+	if sim == null:
+		return false
+	if sim.has_method("panicked"):
+		return sim.panicked()
+	return not sim.failure_message().is_empty() and sim.online_status() not in FAILED
 
 
 ## The development measure of the game never stays on an end screen (a test's fake game has none).

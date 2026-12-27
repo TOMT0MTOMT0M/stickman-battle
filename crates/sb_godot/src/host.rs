@@ -248,8 +248,9 @@ pub struct Host {
 impl Host {
     /// Nouvelle partie, enregistrée depuis son pas 0 (critère 22). Met fin à une relecture.
     pub fn start(&mut self, start: Start) -> bool {
-        // Un duel en ligne qui n'est pas fini ne se remplace pas (F2, F4 et `start` de Godot).
-        if self.online_active() {
+        // Un duel en ligne qui n'est pas fini ne se remplace pas (F2, F4 et `start` de Godot), et
+        // rien ne repart après une panique.
+        if self.online_active() || self.panicked() {
             return false;
         }
         if !(1..=sb_sim::MAX_PLAYERS).contains(&start.players) {
@@ -561,8 +562,27 @@ impl Host {
         }
     }
 
-    /// La simulation a-t-elle paniqué ? Alors rien ne repart : ni F2, ni F4, ni F6 (ADR 0002).
-    /// Un hôte neuf, sans partie, n'est pas arrêté : F2 et F4 peuvent le démarrer.
+    /// La simulation a paniqué, en partie locale, en ligne ou en relecture : aucune partie ne doit
+    /// plus commencer dans ce processus (ADR 0002 ; spec 008, critère 32). Faux pour une
+    /// déconnexion, un refus, une désynchronisation ou une erreur de session. Faux aussi pour une
+    /// panique pendant la synchronisation d'une partie lancée par le menu (exception du critère
+    /// 32) ; une revanche qui s'ouvre n'est pas dans ce cas, un match a déjà été joué.
+    pub fn panicked(&self) -> bool {
+        // Seule une panique retire son jeu à la boucle en ligne. Le match fini est gardé tant que
+        // sa revanche n'a aucun pas : c'est à cela qu'on la reconnaît.
+        let online = self.online.as_ref().is_some_and(|o| o.game().is_none())
+            && (!self.online_refused() || self.kept_recording().is_some());
+        let local = self
+            .lp
+            .as_ref()
+            .is_some_and(|lp| lp.session.failure().is_some());
+        // `failure` : une relecture a paniqué.
+        online || local || self.failure.is_some()
+    }
+
+    /// Tout est-il arrêté (panique, ou partie en ligne finie sur une erreur) ? Alors rien ne
+    /// repart : ni F2, ni F4, ni F6 (ADR 0002). Un hôte neuf, sans partie, n'est pas arrêté : F2 et
+    /// F4 peuvent le démarrer.
     fn is_stopped(&self) -> bool {
         self.failure().is_some()
     }
@@ -1339,6 +1359,7 @@ mod tests {
         );
         let error = host.begin_playback(&dir).unwrap_err();
         assert!(error.contains("relance le jeu"), "{error}");
+        assert!(host.panicked() && !host.start(Start::sabre()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1395,6 +1416,7 @@ mod tests {
         ] {
             assert!(error.contains("relance le jeu"), "{error}");
         }
+        assert!(host.panicked() && !host.start(Start::sabre()));
         assert!(host.game().is_none() && host.lp().is_some_and(|lp| lp.session.game().is_none()));
         assert_eq!(host.epoch(), epoch);
         let _ = std::fs::remove_dir_all(&dir);

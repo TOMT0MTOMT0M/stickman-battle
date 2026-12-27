@@ -4,9 +4,12 @@ extends "res://menus/menu_screen.gd"
 ## belongs to the big texts of the HUD and the right to the ping (online_hud.gd), so the HUD texts,
 ## the floor and the stickmen standing on it stay visible (one jumping up there can pass behind).
 ## One button leaves the game. `setup({"error": true})` is the same
-## prompt over the error screen of main.gd (panic, desynchronisation, session error), which this
+## prompt over the error screen of main.gd (desynchronisation, session error), which this
 ## screen does not change: only the way back to the menu is added. Over an error (a refusal too),
 ## the card takes that message and sits in the middle: title, message and button together.
+## `setup({"panic": true})`: the simulation panicked (criterion 32). Same card in the middle, a
+## sentence for the player instead of the technical text (it is in the log), and one button that
+## closes the game: nothing leads back to the menus.
 
 const MenuTheme := preload("res://menus/menu_theme.gd")
 const SIZE_TEXT := 32
@@ -18,7 +21,14 @@ const CARD_POSITION := Vector2(32.0, 90.0)
 const CARD_PADDING := 16.0
 const BUTTON_PADDING := 4.0
 
+## After a panic, seconds during which no new press counts: the card opens in the middle of a game,
+## and a player mashing a button must not close the program before reading it.
+const GUARD := 1.0
+
 var error := false
+var panic := false
+## What is left of GUARD (always 0 without a panic).
+var guard := 0.0
 ## True once the card holds the message of the error screen, in the middle of the window.
 var _centred := false
 
@@ -27,7 +37,9 @@ var _centred := false
 
 
 func setup(params: Dictionary) -> void:
-	error = bool(params.get("error", false))
+	panic = bool(params.get("panic", false))
+	error = panic or bool(params.get("error", false))
+	guard = GUARD if panic else 0.0
 
 
 func _ready() -> void:
@@ -46,19 +58,24 @@ func _ready() -> void:
 		_place_card()
 
 
+func _process(delta: float) -> void:
+	guard = maxf(guard - delta, 0.0)
+
+
 ## The message of main.gd's error screen moves into the card, which goes to the middle. The screen
 ## itself is centred in the window (menu_root.tscn), so an anchor is enough.
 func _take_the_message() -> void:
 	var game: Node = menu.get("game") if menu != null else null
-	if not error or game == null or game.get("_error_label") == null:
-		return
-	var label: Label = game.get("_error_label")
-	if not label.visible:
+	var label: Label = game.get("_error_label") if game != null else null
+	var shown := error and label != null and label.visible
+	if not shown and not panic:
 		return
 	_centred = true
-	game.get_node("ErrorLayer").visible = false
+	if shown:
+		game.get_node("ErrorLayer").visible = false
 	var message: Label = $Card/Box/Message
-	message.text = label.text
+	if not panic:
+		message.text = label.text
 	message.visible = true
 	_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_back.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -109,6 +126,17 @@ func _notification(what: int) -> void:
 func _write_text() -> void:
 	if error:
 		_text.text = tr(&"GAME_OVER_STOPPED_TEXT")
+	if panic:
+		$Card/Box/Message.text = tr(&"GAME_OVER_PANIC_TEXT")
+		_back.text = &"GAME_OVER_QUIT"
+
+
+func _input(event: InputEvent) -> void:
+	if guard <= 0.0:
+		return
+	if event.is_action_pressed(&"ui_accept", true) or event.is_action_pressed(&"ui_cancel", true) \
+			or (event is InputEventMouseButton and event.pressed):
+		get_viewport().set_input_as_handled()
 
 
 ## Escape, B and the right click do what the button does (one press, echoes ignored). The stack
@@ -120,7 +148,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _leave() -> void:
-	menu.leave_game()
+	if panic:
+		menu.quit_game()
+	else:
+		menu.leave_game()
 
 
 func initial_focus() -> Control:

@@ -453,6 +453,13 @@ impl SimDisplay {
         self.host.online_waiting()
     }
 
+    /// La simulation a paniqué : le menu ne propose plus que de quitter le jeu (spec 008, critère
+    /// 32 ; la règle et ses exceptions sont dans `Host::panicked`).
+    #[func]
+    fn panicked(&self) -> bool {
+        self.host.panicked()
+    }
+
     /// Emplacement du joueur local dans le duel en ligne, -1 hors ligne.
     #[func]
     fn online_local_slot(&self) -> i64 {

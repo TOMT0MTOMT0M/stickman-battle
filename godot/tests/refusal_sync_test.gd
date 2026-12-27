@@ -123,6 +123,7 @@ func _refusal_by_menu() -> void:
 			and not ("--" in main._error_label.text),
 			"a group of two is not a duel, and no argument: %s" % main._error_label.text)
 	_check(music.current == &"menu", "by the menu, the menu track after a refusal: %s" % music.current)
+	_check(not sim.panicked(), "a refusal is not a panic")
 	_check(menu.stack().ids() == [&"game_over"], "the way back to the menu is offered: %s" % [menu.stack().ids()])
 	if menu.stack().ids() == [&"game_over"]:
 		var screen: Control = menu.stack().top()

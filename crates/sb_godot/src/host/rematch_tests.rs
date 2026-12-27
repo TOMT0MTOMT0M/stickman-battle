@@ -683,8 +683,7 @@ fn a_player_back_from_a_freeze_agrees_with_the_others() {
 }
 
 // Panique pendant l'ouverture de la revanche : l'erreur, plus aucun écran de résultat, et cet hôte
-// refuse tout (revanche, départ, changement d'arène). Seul le pont est testé ici : que les menus ne
-// laissent pas relancer une partie ensuite (critère 32) ne l'est pas.
+// refuse tout (revanche, départ, changement d'arène). Les menus : `menu_panic_test.gd`.
 #[test]
 fn a_panic_while_the_rematch_opens_ends_everything() {
     let _alone = alone();
@@ -701,6 +700,8 @@ fn a_panic_while_the_rematch_opens_ends_everything() {
         Err(StepError::Panicked(_))
     ));
     assert!(host.failure().is_some());
+    // Pas l'exception de la synchronisation : un match a déjà été joué.
+    assert!(host.online_refused() && host.panicked() && !host.start(Start::sabre()));
     assert_eq!(host.rematch_state(), RematchState::Off);
     assert!(!host.accept_rematch() && !host.leave_rematch());
     assert!(host.online_refusal().is_some() && host.switch_arena().is_err());
@@ -710,6 +711,43 @@ fn a_panic_while_the_rematch_opens_ends_everything() {
         group.host(1).rematch_state() == RematchState::Left
     });
     assert_eq!(group.host(1).rematch_slots(), [0]);
+}
+
+// Critère 32 : en cours de partie, une panique arrête tout ; pendant la synchronisation d'une partie
+// lancée par le menu, c'est un refus. L'autre hôte ne voit qu'un départ.
+#[test]
+fn a_panic_is_told_from_a_refusal_and_a_departure() {
+    let _alone = alone();
+    let mut group = Group::launch(2, true);
+    let _ = group.host_mut(0).provoke_online_panic();
+    assert!(group.host(0).online_refused() && !group.host(0).panicked());
+    assert!(!group.host(1).panicked());
+
+    let mut group = Group::launch(2, true);
+    group.until(15, "the match runs", |group| {
+        (0..2).all(|slot| group.host(slot).online_confirmed_steps() > 10)
+    });
+    assert!(!group.host(0).panicked());
+    let _ = group.host_mut(0).provoke_online_panic();
+    let host = group.host_mut(0);
+    assert!(host.panicked() && !host.online_refused());
+    assert!(!host.start(Start::sabre()), "nothing starts again");
+    group.hosts[0] = None;
+    // Le délai de déconnexion passe d'un coup (horloge manuelle).
+    let clock = sb_net::SessionClock::manual();
+    let online = group.host_mut(1).online.as_mut().unwrap();
+    online.session_mut().unwrap().set_clock(clock.clone());
+    for _ in 0..60 {
+        group.turn(Duration::from_millis(1));
+    }
+    clock.advance(sb_net::SessionSettings::default().disconnect_timeout + Duration::from_secs(1));
+    group.turn(Duration::from_millis(1));
+    assert_eq!(
+        group.host(1).online_status(),
+        Some(OnlineStatus::Disconnected { slot: 0 })
+    );
+    assert!(!group.host(1).panicked());
+    assert!(group.host_mut(1).start(Start::sabre()));
 }
 
 // Coupure pendant le vote (jeu fermé, câble débranché) : l'absent est nommé après 5 s environ.

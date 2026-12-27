@@ -56,6 +56,19 @@ run_expecting_panic() {
   ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE "the simulation panicked|^ERROR: \[panic .*$where"
 }
 
+# Comme `run_expecting_panic`, pour un test qui en provoque PANICS, dans plusieurs jeux.
+run_expecting_panics() {
+  local out status panic='^ERROR: \[panic .*(sandbox|sabre|last_stand|online_loop)\.rs'
+  local stopped='^ERROR: sb_godot: the simulation panicked'
+  out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
+  status=$?
+  printf '%s\n' "$out"
+  [ "$status" -eq 0 ] || return 1
+  [ "$(grep -cE "$panic" <<< "$out")" -eq "$PANICS" ] || return 1
+  [ "$(grep -c "$stopped" <<< "$out")" -eq "$PANICS" ] || return 1
+  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -vE "$panic" | grep -qv "$stopped"
+}
+
 # Deux hôtes qui lancent deux jeux différents : chacun écrit une ligne ERROR attendue, le refus de
 # la poignée de main. Exactement deux, et aucune autre ligne ERROR ou WARNING.
 run_expecting_two_refusals() {
@@ -164,6 +177,13 @@ export -f run_expecting_panic
 # Résultat d'un match local : joue de vrais matchs, et provoque une panique exprès.
 PANIC_FILE=last_stand timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_result_test.gd || {
   echo "menu_result_test.gd failed or timed out" >&2
+  exit 1
+}
+# Après une panique, rien ne repart (spec 008, critère 32) : parties locales, relecture, partie en
+# ligne, revanche qui s'ouvre ; et l'exception de la synchronisation.
+export -f run_expecting_panics
+PANICS=7 timeout -k 10 180 bash -c 'run_expecting_panics "$@"' _ --script res://tests/menu_panic_test.gd || {
+  echo "menu_panic_test.gd failed or timed out" >&2
   exit 1
 }
 # Revanche en ligne : deux hôtes en UDP, plusieurs matchs joués en temps réel.

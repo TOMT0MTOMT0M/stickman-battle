@@ -310,7 +310,7 @@ func _never() -> void:
 	crashed.sim.debug_provoke_panic()
 	await _frames(40)
 	_check(not crashed.sim.failure_message().is_empty(), "the game panicked")
-	_check(not crashed.sim.match_over() and crashed.stack().is_empty(), "after a panic: no result screen")
+	_check(not crashed.sim.match_over() and crashed.stack().ids() == [&"game_over"], "after a panic: no result screen")
 	await _close(crashed)
 	sections_done += 1
 

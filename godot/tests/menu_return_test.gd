@@ -342,11 +342,12 @@ func _crash_leaves_no_menu() -> void:
 	menu.sim.debug_provoke_panic()
 	await _frames(4)
 	_check(not menu.sim.failure_message().is_empty(), "the game panicked")
-	_check(menu.stack().is_empty(), "the crash closes the in-game menu: %s" % [menu.stack().ids()])
+	_check(menu.stack().ids() == [&"game_over"], "the crash replaces the in-game menu: %s" % [menu.stack().ids()])
 	await _tap(KEY_ESCAPE)
 	await _frames(3)
-	# Criterion 32: the error screen stays alone, no menu, no way to a new game in this process.
-	_check(menu.stack().is_empty(), "Escape opens nothing after a crash")
+	# Criterion 32: the error screen stays alone, no menu, no way to a new game in this process
+	# (menu_panic_test.gd).
+	_check(menu.stack().ids() == [&"game_over"] and menu.stack().top().panic, "Escape opens nothing after a crash")
 	_check(menu.game != null and menu.game._error_label.visible, "the existing error screen is shown")
 	await _close(menu)
 	sections_done += 1
@@ -386,11 +387,13 @@ func _end_states_with_a_fake() -> void:
 		["desynchronized", "desync text", true],
 		["failed", "failed text", true],
 	]
-	# A panic (a failure with no failed session) opens nothing: criterion 32.
+	# A panic (a failure with no failed session) only offers to close the game: criterion 32.
 	var crashed: Array = await _menu_with_fake()
 	crashed[1].failure = "a panic text"
 	await _frames(3)
-	_check(crashed[0].stack().is_empty(), "a panic: no end screen")
+	_check(crashed[0].stack().ids() == [&"game_over"] and crashed[0].stack().top().panic, "a panic: the card without a way back")
+	crashed[0].leave_game()
+	_check(crashed[0].game != null and crashed[1].reports == 0, "a panic: the game is never left")
 	await _close(crashed[0])
 	for case in cases:
 		for way in ["button", "escape", "pad_b", "right_click"]:
