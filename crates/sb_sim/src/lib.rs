@@ -64,7 +64,8 @@ pub const MAX_PLAYERS: usize = 8;
 /// `crates/sb_sim/tests/determinism.rs`, `FROZEN_SABRE_RUN`, `crates/sb_sim/tests/sabre.rs`,
 /// `FROZEN_LAST_STAND_RUN`, `crates/sb_sim/tests/last_stand.rs`, `FROZEN_PARKOUR_RUN`,
 /// `crates/sb_sim/tests/parkour.rs`, and `FROZEN_HOP_RUN`, `crates/sb_sim/tests/hop.rs`, which
-/// their failure messages print), copy the new prints of
+/// their failure messages print), copy the sums of the routes of the Parkour if they changed
+/// (`FROZEN_ROUTE_SUMS`, `crates/sb_sim/tests/parkour_routes.rs`, printed too), copy the new prints of
 /// the courses only if a course changed (`FROZEN_COURSE_PRINTS`, `crates/sb_sim/src/course.rs`,
 /// ADR 0022 point 4), then record the frozen replays of `sb_replay` again
 /// (`SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays`): those of the sandbox

@@ -1,0 +1,32 @@
+# Parcours 1, route rapide : bunnyhop, dash-saut et plafond.
+# Provisoire (P), à réécrire avec le parcours. Format : parkour/route.rs.
+
+# Mise en jambes, commune : deux fosses et une marche.
+x>0 : right
+x>200 ground : dash
+t>5 : jump
+ground : jump
+ground : jump
+
+# Choix 1 : en bas par la cave (sûre), ou accroché au plafond au-dessus des piques (rapide).
+x>2400 ground : jump
+x>3020 ground : hold
+x>3570 : release
+x>3700 : jump
+
+# Les piliers, communs : de petits sauts en montant, puis en descendant.
+x>4890 ground : jump
+ground : jump
+ground : jump
+ground : jump
+
+# Choix 2 : par la vallée (sûre), ou deux grands vides au-dessus (rapide).
+x>6750 ground ready : dash
+t>5 : jump
+t>30 falling : jump
+x>8000 ground : jump
+t>30 falling : jump
+ground : jump
+
+# Dernière ligne droite, commune.
+ground : jump

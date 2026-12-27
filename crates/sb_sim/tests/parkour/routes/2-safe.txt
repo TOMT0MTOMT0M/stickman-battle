@@ -1,0 +1,55 @@
+# Parcours 2, route sûre : sans technique avancée.
+# Provisoire (P), à réécrire avec le parcours. Format : parkour/route.rs.
+
+# Mise en jambes, commune : un passage bas à glisser, une fosse large (dash, double saut, ou saut
+# tenu pris au bord).
+x>0 : right
+x>1200 ground : down
+x>1580 : level
+x>1740 ground : jump
+t>16 : dash
+
+# Choix 1 : par-dessus la tour (sûre), ou dessous, au plafond au-dessus des piques (rapide).
+x>3170 ground : jump
+x>3400 ground : left
+x<3370 ground : jump
+x<3150 ground : right
+x>3140 ground : jump
+x>3450 ground : jump
+x>4550 ground : jump
+
+# Les marches basses, communes : glisser, sauter, glisser.
+x>5220 ground : down
+x>5580 : level
+x>5780 ground : jump
+x>6260 ground : down
+x>6620 : level
+
+# Choix 2 : le mur, par les corniches (sûre) ou tout droit au dash vers le haut (rapide).
+x>7420 ground : jump
+x>7600 ground : left
+x<7590 ground : jump
+x<7340 ground : right
+x>7330 ground : jump
+falling : jump
+
+# Choix 3 : par la vallée (sûre), ou trois grands vides au-dessus (rapide).
+x>9360 ground : jump
+x>9700 ground : down
+x>10100 : level
+x>10400 ground : jump
+t>16 : dash
+x>11020 ground : down
+x>11460 : level
+x>11720 ground : jump
+x>11960 ground : left
+x<12010 ground : jump
+x<11800 ground : right
+x>11790 ground : jump
+
+# Fin commune : une fosse large (dash, double saut, ou saut tenu pris au bord), un dernier passage
+# bas.
+x>13200 ground : jump
+t>16 : dash
+x>14320 ground : down
+x>14680 : level

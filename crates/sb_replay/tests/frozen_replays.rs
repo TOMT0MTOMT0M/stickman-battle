@@ -48,7 +48,8 @@
 //! replay de référence de `sb_sim` (`SB_SIM_RECORD_REPLAY=1 cargo test -p sb_sim --test
 //! reference_replay`), recopier les valeurs figées des parties longues (`FROZEN_LONG_RUN`,
 //! `FROZEN_SABRE_RUN`, `FROZEN_LAST_STAND_RUN`, `FROZEN_PARKOUR_RUN` et `FROZEN_HOP_RUN`, que leurs
-//! messages d'échec affichent), puis :
+//! messages d'échec affichent), et les sommes des routes de Flow si elles ont changé
+//! (`FROZEN_ROUTE_SUMS`, `crates/sb_sim/tests/parkour_routes.rs`, affichées aussi), puis :
 //!
 //! ```text
 //! SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays
@@ -108,7 +109,7 @@ const PROCEDURE: &str = "If the simulation changed on purpose: bump sb_sim::SIM_
      (ADR 0002), record the reference replay of sb_sim again (SB_SIM_RECORD_REPLAY=1 cargo test \
      -p sb_sim --test reference_replay), copy the frozen values of the long runs \
      (FROZEN_LONG_RUN, FROZEN_SABRE_RUN, FROZEN_LAST_STAND_RUN, FROZEN_PARKOUR_RUN, \
-     FROZEN_HOP_RUN), then the \
+     FROZEN_HOP_RUN), and FROZEN_ROUTE_SUMS if it changed, then the \
      frozen replays of sb_replay \
      (SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays), then their verified \
      times (FROZEN_PARKOUR_TIMES, FROZEN_HOP_TIME). If not, the \
@@ -867,8 +868,8 @@ const PARKOUR_FILE: &str = "parkour-test.sbr";
 const PARKOUR_PILOT_SEED: u64 = 25;
 const PARKOUR_WANDER: u32 = 1200;
 
-/// Verified time and split times of each frozen replay of the Parkour, for `SIM_VERSION` 11. The
-/// same on Windows and Linux, in debug and in release.
+/// Verified time and split times of each frozen replay of the Parkour, for `SIM_VERSION` 14 (the
+/// same as for 11: neither the arenas nor Hop change it). The same on Windows and Linux, in debug and in release.
 const FROZEN_PARKOUR_TIMES: [(&str, i32, [i32; MAX_GATES]); 1] =
     [(PARKOUR_FILE, 22899, [1056, 11988, 13315, 0, 0])];
 

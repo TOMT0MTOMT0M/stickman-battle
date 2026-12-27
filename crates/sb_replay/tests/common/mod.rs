@@ -9,8 +9,9 @@ pub mod hop;
 use std::path::PathBuf;
 
 use sb_replay::{
-    DEFAULT_CHECKPOINT_INTERVAL, Game, Header, Recorder, Replay, TextReplay,
-    shifted_reference_inputs,
+    CheckStatus, DEFAULT_CHECKPOINT_INTERVAL, Fnv1a64, Game, Ghost, Header, Limits, RecordRefusal,
+    Recorder, Refusal, Replay, ReplayError, TextReplay, VerifyStatus, check_replay_bytes,
+    shifted_reference_inputs, verify_record, verify_record_bytes, verify_replay,
 };
 use sb_sim::{ArenaId, MAX_PLAYERS, MiniGame, StepInput};
 
@@ -80,4 +81,34 @@ pub fn frozen_recording(reference: &TextReplay) -> Replay {
         ..reference.header(DEFAULT_CHECKPOINT_INTERVAL)
     };
     record_with_simulation(header, &frozen_inputs(reference))
+}
+
+/// Rewrites the file hash after a change by hand.
+pub fn rehash(bytes: &mut [u8]) {
+    let body = bytes.len() - 8;
+    let hash = Fnv1a64::hash(&bytes[..body]);
+    bytes[body..].copy_from_slice(&hash.to_le_bytes());
+}
+
+pub fn format_error(error: ReplayError) -> RecordRefusal {
+    RecordRefusal::Replay(Refusal::Format(error))
+}
+
+/// `bytes` is refused with `error` by every reader, before any step.
+pub fn refused_by_every_reader(bytes: &[u8], error: ReplayError) {
+    let unlimited = Limits::UNLIMITED;
+    assert_eq!(Replay::from_bytes(bytes), Err(error));
+    assert_eq!(verify_replay(bytes, unlimited), Err(Refusal::Format(error)));
+    assert_eq!(verify_record(bytes, unlimited), Err(format_error(error)));
+    assert_eq!(
+        Ghost::from_bytes(bytes, unlimited).unwrap_err(),
+        Refusal::Format(error)
+    );
+    let text = format!("Fichier : f.sbr\nRefusé : {}\n", error.message_fr());
+    let checked = check_replay_bytes("f.sbr", bytes);
+    assert_eq!((checked.status, checked.text), (CheckStatus::Refused, text));
+    let verified = verify_record_bytes("f.sbr", bytes);
+    assert_eq!(verified.status, VerifyStatus::Refused, "{}", verified.text);
+    let last = format!("\nRefusé : {}\n", error.message_fr());
+    assert!(verified.text.ends_with(&last), "{}", verified.text);
 }

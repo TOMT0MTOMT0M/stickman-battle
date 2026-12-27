@@ -7,13 +7,13 @@
 
 mod common;
 
-use common::{hop::round, record_with_simulation};
+use common::{hop::round, record_with_simulation, rehash};
 use sb_replay::{
-    BuildError, CheckStatus, Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, Fnv1a64, Game, GameSetup,
-    HOP_GAME_ID, Header, Limits, MAX_SURVIVAL_STEPS, PlaybackError, RecordError, RecordRefusal,
-    Recorder, Refusal, Replay, ReplayError, SurvivalRefusal, Verdict, VerifyStatus,
-    check_replay_bytes, checkpoint_steps, play_back, verify_record, verify_record_bytes,
-    verify_replay, verify_survival,
+    BuildError, CheckStatus, Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, HOP_GAME_ID,
+    Header, Limits, MAX_SURVIVAL_STEPS, PlaybackError, RecordError, RecordRefusal, Recorder,
+    Refusal, Replay, ReplayError, SurvivalRefusal, Verdict, VerifyStatus, check_replay_bytes,
+    checkpoint_steps, play_back, verify_record, verify_record_bytes, verify_replay,
+    verify_survival,
 };
 use sb_sim::{HOP_SOLO_SEED, Hop, MiniGame, SIM_VERSION, SabreArenaId, StepInput};
 
@@ -83,13 +83,6 @@ fn refused(refusal: Refusal) -> Result<sb_replay::VerifiedSurvival, SurvivalRefu
 /// Nobody presses anything: everyone falls at the first pass, step 240.
 fn idle(players: u8, steps: usize) -> Vec<Vec<StepInput>> {
     vec![vec![StepInput::default(); usize::from(players)]; steps]
-}
-
-/// Rewrites the file hash after a change by hand.
-fn rehash(bytes: &mut [u8]) {
-    let body = bytes.len() - 8;
-    let hash = Fnv1a64::hash(&bytes[..body]);
-    bytes[body..].copy_from_slice(&hash.to_le_bytes());
 }
 
 // ---------------------------------------------------------------------------------------------

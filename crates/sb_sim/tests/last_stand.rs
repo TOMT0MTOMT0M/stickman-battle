@@ -52,8 +52,8 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the rounds of `ROUNDS`, for `SIM_VERSION` 11 (the parry window
-/// of 14 steps): number of players, step at which the round ends, checksum of
+/// Frozen values of the rounds of `ROUNDS`, for `SIM_VERSION` 14 (the same as for 11:
+/// the flat arena keeps its sums, spec 016): number of players, step at which the round ends, checksum of
 /// the state after the last step (`AFTER_OVER` steps later), and `digest` of the checksums, one
 /// per step. The same on Windows and Linux, in debug and in release (spec 006, criterion 20).
 ///

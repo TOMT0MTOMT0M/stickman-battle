@@ -358,8 +358,8 @@ fn a_coherent_forgery_is_accepted_the_verification_proves_replayable_not_played_
         );
         // The sandbox never ends, so the forged end differs from the honest one. The Sabre match
         // of the file may end on the same state: the forgery shows in its checkpoints (above). So
-        // may the round of Hop: an end of the track stops both games at the same place.
-        if !["sabre.sbr", "hop.sbr"].contains(&file) {
+        // may those of Hop: an end of the track stops both games at the same place.
+        if !["sabre.sbr", "hop.sbr", "hop-solo.sbr"].contains(&file) {
             assert_ne!(run.final_state, honest.final_state, "{file}");
         }
     }

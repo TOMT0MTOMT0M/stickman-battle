@@ -327,7 +327,7 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the long run, for `SIM_VERSION` 11 (the parry window of 14 steps; draw seed 2000 since then):
+/// Frozen values of the long run, for `SIM_VERSION` 14 (the same as for 11, the parry window of 14 steps and draw seed 2000: the flat arena keeps its sums, spec 016):
 /// checksum of the state after the last step, `digest` of the checksums, one per step, and the
 /// matches over. The same on Windows and Linux, in debug and in release (criterion 9). Version 3
 /// was recorded again without a bump by spec 005, tasks 4 (a single guard) and 5 (no replacement
