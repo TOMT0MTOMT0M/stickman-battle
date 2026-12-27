@@ -334,7 +334,7 @@ pub fn game_title(game: u8) -> String {
 }
 
 /// Le même nom dans une phrase : « au bac à sable », « à Last Stand ».
-fn playing(game: u8) -> String {
+pub(crate) fn playing(game: u8) -> String {
     match game {
         sb_replay::SANDBOX_GAME_ID => "au bac à sable".to_owned(),
         sb_replay::SABRE_GAME_ID => "au Sabre".to_owned(),
@@ -344,7 +344,7 @@ fn playing(game: u8) -> String {
 
 /// Nom d'une arène dans une phrase, après « sur ». `game` et `arena` : les numéros de
 /// `duel::split_card_game`. Une arène que ce jeu ne connaît pas n'a pas de nom.
-fn arena_name(game: u8, arena: u8) -> &'static str {
+pub(crate) fn arena_name(game: u8, arena: u8) -> &'static str {
     const FLAT: &str = "l'arène plate";
     const UNKNOWN: &str = "une arène inconnue";
     match game {

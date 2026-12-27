@@ -9,7 +9,7 @@ const Launch := preload("res://launch.gd")
 const MenuScreen := preload("res://menus/menu_screen.gd")
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 
-const FAKE_SIM := "extends RefCounted\nvar status := \"offline\"\nvar over := true\nvar kind := 1\nfunc online_status(): return status\nfunc failure_message(): return \"\"\nfunc match_over(): return over\nfunc game_id(): return kind\nfunc player_count(): return 2\nfunc write_report_on_exit():\n\treturn {\"message\": \"\"}\n"
+const FAKE_SIM := "extends RefCounted\nvar status := \"offline\"\nvar over := true\nvar kind := 1\nfunc online_status(): return status\nfunc failure_message(): return \"\"\nfunc match_over(): return over\nfunc game_id(): return kind\nfunc player_count(): return 2\nfunc arena_choice(): return \"flat\"\nfunc write_report_on_exit():\n\treturn {\"message\": \"\"}\n"
 const FAKE_GAME := "extends Node\nvar keys_enabled := true\n"
 
 var failures := 0

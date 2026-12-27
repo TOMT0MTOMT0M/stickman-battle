@@ -19,6 +19,10 @@ const ArenaNumber := preload("res://arena_number.gd")
 const FLAT_ARENA := "flat"
 const UNKNOWN_ARENA := "cette arène n'existe pas dans ce jeu. Choisis une autre arène, puis relance la partie."
 
+## "At random" (spec 016): a choice of the local games, never the name of an arena. Refused online.
+const RANDOM_ARENA := "random"
+const RANDOM_ONLINE := "« Au hasard » se joue en local seulement. Choisis une arène, la même sur tous les PC, puis relance la partie."
+
 
 ## Local sandbox on `arena` (0 test arena, 1 test track). {ok, message}; message empty if ok.
 static func sandbox(sim: SimDisplay, arena: int) -> Dictionary:
@@ -37,10 +41,26 @@ static func last_stand_local(sim: SimDisplay, players: int) -> Dictionary:
 	return sim.toggle_last_stand(players)
 
 
-## Local game on a new arena, by name (`--arena=<nom>`, spec 016). `online_asked`: the command
-## line also asks for an online game, which the bridge refuses. {ok, message}.
+## Local game on a new arena, by name, or `random` (`--arena=<nom>`, spec 016). `online_asked`: the
+## command line also asks for an online game, which the bridge refuses. {ok, message}.
 static func arena_local(sim: SimDisplay, name: String, online_asked: bool) -> Dictionary:
-	return sim.start_arena(name, last_stand_players(), online_asked)
+	var last_stand_asked := false
+	for arg in OS.get_cmdline_user_args():
+		last_stand_asked = last_stand_asked or arg.begins_with("--last-stand-players=")
+	return sim.start_arena(name, last_stand_players(), online_asked, last_stand_asked)
+
+
+## Local Sabre (`game` 1) or Last Stand (`game` 2, of `players`) on the arena `choice`: one of
+## `local_arenas(game)`. The rematch gives `sim.arena_choice()` back: a chosen arena returns,
+## `random` draws again. {ok, message}.
+static func game_local(sim: SimDisplay, game: int, choice: String, players: int) -> Dictionary:
+	return sim.start_local(game, choice, players)
+
+
+## What a local game of `game` offers, in the order of the screen: at random, the flat arena, then
+## every other one. The list is the bridge's.
+static func local_arenas(game: int) -> PackedStringArray:
+	return PackedStringArray([RANDOM_ARENA]) + SimDisplay.arena_names(game)
 
 
 ## Number of players of the local Last Stand: `--last-stand-players=<n>` after `--`, else the
@@ -64,6 +84,8 @@ static func duel_udp(sim: SimDisplay, slot: String, local: String, peer: String)
 ## choose the same, or the bridge refuses the game before its first step (spec 016). The result also
 ## has `arena`, the number the bridge received.
 static func duel_steam(sim: SimDisplay, peer: String, arena := FLAT_ARENA) -> Dictionary:
+	if arena == RANDOM_ARENA:
+		return {"ok": false, "message": RANDOM_ONLINE}
 	var number := ArenaNumber.of(ArenaNumber.DUEL, arena)
 	if number == ArenaNumber.UNKNOWN:
 		return {"ok": false, "message": UNKNOWN_ARENA}
@@ -81,6 +103,8 @@ static func room_udp(sim: SimDisplay, slot: String, local: String, peers: String
 ## `arena` being a name of `ArenaNumber.GROUP`.
 static func room_steam(sim: SimDisplay, ids: String, ids_file: String, game := "",
 		arena := FLAT_ARENA) -> Dictionary:
+	if arena == RANDOM_ARENA:
+		return {"ok": false, "message": RANDOM_ONLINE}
 	var number := ArenaNumber.of(ArenaNumber.GROUP, arena)
 	if number == ArenaNumber.UNKNOWN:
 		return {"ok": false, "message": UNKNOWN_ARENA}

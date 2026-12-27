@@ -1,5 +1,6 @@
 //! Pont gdext : expose la simulation à Godot. Aucune règle de jeu ici (ADR 0001).
 
+mod arena_choice;
 mod duel;
 // Sans la feature `steam`, le cœur du lancement par Steam ne sert qu'aux tests (transport en
 // mémoire) : le binaire refuse `--duel=steam` avant lui.

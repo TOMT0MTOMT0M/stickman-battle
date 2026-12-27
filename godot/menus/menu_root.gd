@@ -330,18 +330,14 @@ func _drop_game() -> void:
 
 ## --- Result screen of a local match (spec 008, criterion 31; Hugo, answer 58) ---
 
-## Rematch: the same game with the same number of players, through the functions of launch.gd (a
-## new display, so the same draw), behind the same fade as a launch.
+## Rematch: the same game with the same number of players and the same CHOICE of arena, through
+## launch.gd, behind the same fade as a launch. A chosen arena returns, "at random" draws again
+## (spec 016, criterion 19).
 func rematch() -> void:
 	if game == null or is_entering_game():
 		return
 	var display := SimDisplay.new()
-	var result := {}
-	match sim.game_id():
-		GAME_SABRE:
-			result = Launch.sabre_local(display)
-		GAME_LAST_STAND:
-			result = Launch.last_stand_local(display, sim.player_count())
+	var result := Launch.game_local(display, sim.game_id(), sim.arena_choice(), sim.player_count())
 	if not Launch.started(result):
 		push_warning("MenuRoot.rematch: refused: %s" % result)
 		refused()
