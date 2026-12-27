@@ -16,7 +16,6 @@ use crate::last_stand_poses;
 use crate::last_stand_script;
 use crate::local_player;
 use crate::online_loop::OnlineStatus;
-use crate::online_texts;
 use crate::recording;
 use crate::report::{self, ReportPlan};
 use crate::room;
@@ -680,37 +679,17 @@ impl SimDisplay {
 
     /// Ce que le duel en ligne affiche en plus du jeu (tâche 13, critères 48 et 49), vide hors
     /// ligne : `online` (bool), `ping` (texte, « Ping : — » sans mesure), `ping_warning` (bool :
-    /// plus de 150 ms) et `ping_warning_text` (vide sans avertissement), `banner` (synchronisation, pause avant forfait,
-    /// victoire par forfait ; vide en jeu) et `banner_slot` (joueur dont la couleur teinte le
+    /// plus de 150 ms) et `ping_warning_text` (vide sans avertissement), `banner` (synchronisation,
+    /// pause avant forfait, victoire par forfait, départ après la fin ; vide en jeu) et `banner_slot` (joueur dont la couleur teinte le
     /// texte, -1 sinon). Dans un groupe (3 joueurs ou plus), `ping` est le ping maximal, `peers`
     /// donne une ligne par pair (« J2 : 12 ms »), et le texte est celui du groupe ; `peers` est
     /// vide au duel. Les erreurs ont leur écran : `failure_message`.
     #[func]
     fn online_hud(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
-        let (Some(status), Some(online)) = (self.host.online_status(), self.host.online()) else {
+        let Some(hud) = self.host.online_hud() else {
             return d;
         };
-        let mut hud = online_texts::hud_for(
-            &status,
-            online.local_slot(),
-            online.ping_ms(),
-            online.group_view(),
-        );
-        if self.host.online_round_settled()
-            && let Some(banner) = online_texts::after_round_banner(
-                &status,
-                online.group_view(),
-                self.game().is_some_and(|game| game.as_sabre().is_some()),
-            )
-        {
-            hud.banner = banner;
-        }
-        // La revanche ne s'est pas ouverte : l'écran de résultat dit pourquoi, plus rien n'est
-        // attendu ici.
-        if self.host.rematch_state() == RematchState::Left && !status.is_final() {
-            hud.banner = online_texts::Banner::default();
-        }
         d.set("online", true);
         d.set("ping", &GString::from(&hud.ping).to_variant());
         d.set("ping_warning", hud.warning.is_some());

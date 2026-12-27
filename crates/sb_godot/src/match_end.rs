@@ -10,14 +10,8 @@ use crate::host::Host;
 /// terminé, hors ligne. Faux en ligne, pendant une relecture, après une panique, au bac à sable et
 /// sans partie.
 pub fn match_over(host: &Host) -> bool {
-    if host.is_online() || host.is_replaying() || host.failure().is_some() {
-        return false;
-    }
-    if let Some(sabre) = host.sabre() {
-        return sabre.match_view().phase == MatchPhase::Over;
-    }
-    host.last_stand()
-        .is_some_and(|last_stand| last_stand.round_view().over_at != 0)
+    !(host.is_online() || host.is_replaying() || host.failure().is_some())
+        && host.game().and_then(end_step).is_some()
 }
 
 /// Le pas où le match affiché s'est terminé (match entier au Sabre, manche au Last Stand), `None`

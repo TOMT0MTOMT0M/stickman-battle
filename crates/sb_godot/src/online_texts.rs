@@ -220,15 +220,8 @@ pub fn group_banner(status: &OnlineStatus, group: &GroupView) -> Banner {
     Banner { text, slot }
 }
 
-/// Un joueur part, ou ne répond plus, alors que la manche est finie et ses pas confirmés : le
-/// classement affiché ne changera pas. Ni forfait ni fin de partie à annoncer, à 2 joueurs comme
-/// à plus. `None` : rien à dire, l'état a son texte ordinaire.
-/// `sabre` : un match de Sabre, sinon une manche.
-pub fn after_round_banner(
-    status: &OnlineStatus,
-    group: Option<&GroupView>,
-    sabre: bool,
-) -> Option<Banner> {
+/// « J2 ne répond plus », « J2 et J4 sont partis » ; `None` si personne ne manque.
+fn departure(status: &OnlineStatus, group: Option<&GroupView>) -> Option<String> {
     let (slot, known, verb) = match status {
         OnlineStatus::Interrupted { slot, .. } => (
             *slot,
@@ -245,17 +238,51 @@ pub fn after_round_banner(
     let who = known
         .filter(|slots| !slots.is_empty())
         .map_or_else(|| vec![slot], Vec::clone);
-    let verb = verb[usize::from(who.len() > 1)];
+    Some(format!(
+        "{} {}",
+        slot_names(&who),
+        verb[usize::from(who.len() > 1)]
+    ))
+}
+
+/// Un joueur part, ou ne répond plus, alors que la manche est finie et ses pas confirmés : le
+/// classement affiché ne changera pas. Ni forfait ni fin de partie à annoncer, à 2 joueurs comme
+/// à plus. `None` : rien à dire, l'état a son texte ordinaire.
+/// `sabre` : un match de Sabre, sinon une manche.
+pub fn after_round_banner(
+    status: &OnlineStatus,
+    group: Option<&GroupView>,
+    sabre: bool,
+) -> Option<Banner> {
+    let end = if sabre {
+        "Le match est fini, le résultat reste."
+    } else {
+        "La manche est finie, le classement reste."
+    };
     Some(Banner {
-        text: format!(
-            "{} {verb}. {}",
-            slot_names(&who),
-            if sabre {
-                "Le match est fini, le résultat reste."
-            } else {
-                "La manche est finie, le classement reste."
-            }
-        ),
+        text: format!("{}. {end}", departure(status, group)?),
+        slot: None,
+    })
+}
+
+/// La même chose quand la fin affichée n'est encore que prédite : le perdant ne doit pas lire qu'il a
+/// gagné par forfait un match dont il voit la défaite, et rien ne dit que cette fin restait vraie.
+pub fn unconfirmed_end_banner(status: &OnlineStatus, group: Option<&GroupView>) -> Option<Banner> {
+    let gone = departure(status, group)?;
+    Some(Banner {
+        text: if status.is_final() {
+            format!("{gone} avant la confirmation du résultat.")
+        } else {
+            format!("{gone}. Le résultat n'est pas encore confirmé.")
+        },
+        slot: None,
+    })
+}
+
+/// La même chose pendant qu'une revanche s'ouvre : personne ne gagne un match qui n'a pas commencé.
+pub fn rematch_opening_banner(status: &OnlineStatus, group: Option<&GroupView>) -> Option<Banner> {
+    Some(Banner {
+        text: format!("{}. La revanche attend.", departure(status, group)?),
         slot: None,
     })
 }

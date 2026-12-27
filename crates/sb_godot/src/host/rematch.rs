@@ -95,6 +95,11 @@ pub(super) struct Rematch {
 }
 
 impl Rematch {
+    /// La session de la revanche s'ouvre, personne n'est sûr d'y jouer avec tous.
+    pub(super) fn is_opening(&self) -> bool {
+        self.stage == Stage::Joining
+    }
+
     /// Il ne reste aucune session à faire avancer.
     pub(super) fn is_parked(&self) -> bool {
         matches!(self.stage, Stage::Left { parked: true, .. })

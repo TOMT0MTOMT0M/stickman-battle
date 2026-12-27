@@ -31,6 +31,10 @@ struct Relay {
     tour: u32,
     random: u64,
     loss_percent: u64,
+    /// Un paquet arrive `delay.0` tours plus tard, plus jusqu'à `delay.1` au hasard : l'ordre change.
+    delay: (u32, u64),
+    /// Paquets qui arrivent deux fois, à deux moments.
+    double_percent: u64,
     /// `cut[a][b]` : rien de ce que `a` envoie n'arrive à `b`.
     cut: Vec<Vec<bool>>,
 }
@@ -52,6 +56,8 @@ impl Relay {
             tour: 0,
             random: 0x9e37_79b9,
             loss_percent: 5,
+            delay: (2, 2),
+            double_percent: 0,
             cut: vec![vec![false; players]; players],
         }
     }
@@ -74,7 +80,7 @@ impl Relay {
         self.random % below
     }
 
-    /// Un tour : prend ce qui est arrivé, rend ce qui est dû (2 à 4 tours plus tard).
+    /// Un tour : prend ce qui est arrivé, rend ce qui est dû.
     fn turn(&mut self) {
         self.tour += 1;
         let mut buffer = [0; 2048];
@@ -85,9 +91,14 @@ impl Relay {
                     match self.views[from][to].recv_from(&mut buffer) {
                         Ok((size, source)) => {
                             let lost = self.draw(100) < self.loss_percent;
-                            let due = self.tour + 2 + self.draw(3) as u32;
-                            if source == self.hosts[from] && !lost && !self.cut[from][to] {
-                                self.queue.push((due, from, to, buffer[..size].to_vec()));
+                            let twice =
+                                self.double_percent > 0 && self.draw(100) < self.double_percent;
+                            for _ in 0..=u32::from(twice) {
+                                let due =
+                                    self.tour + self.delay.0 + self.draw(self.delay.1 + 1) as u32;
+                                if source == self.hosts[from] && !lost && !self.cut[from][to] {
+                                    self.queue.push((due, from, to, buffer[..size].to_vec()));
+                                }
                             }
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -799,9 +810,18 @@ fn a_cut_right_after_the_handshake_of_the_rematch_ends_it() {
         assert_eq!(group.host(first).rematch_state(), RematchState::Starting);
         let start = group.relay.tour;
         let mut stopped = None;
+        let mut silent = 0;
         group.until(20, "everybody stops waiting", |group| {
             for slot in 0..players {
-                if group.host(slot).online_seed() == Some(next) {
+                let host = group.host(slot);
+                if host.online_seed() == Some(next) {
+                    // Le match n'a pas commencé : ni forfait, ni fin de partie à annoncer.
+                    let read = host.online_hud().unwrap().banner.text;
+                    assert!(
+                        !read.contains("orfait") && !read.contains("Fin de la partie"),
+                        "{read}"
+                    );
+                    silent += u32::from(read.contains(". La revanche attend."));
                     assert_eq!(
                         group.host(slot).online_confirmed_steps(),
                         0,
@@ -815,6 +835,7 @@ fn a_cut_right_after_the_handshake_of_the_rematch_ends_it() {
             }
             group.states().iter().all(|&s| s == RematchState::Left)
         });
+        assert!(silent > 60, "read for {silent} frames");
         // Le silence, pas l'échéance de la poignée de main (`JOIN_LIMIT`, 600 images).
         let stopped = stopped.unwrap();
         assert!(stopped < 540, "{players} players: {stopped} frames");
@@ -940,6 +961,62 @@ fn a_rematch_that_cannot_open_says_so() {
     let finished = group.host_mut(0).take_finished_match().unwrap();
     assert!(finished.report.contains("state running"));
     assert!(group.host_mut(0).take_finished_match().is_none());
+}
+
+/// Mène le match jusqu'à ce que `slot` en voie la fin sans qu'elle soit confirmée chez lui.
+fn play_to_a_predicted_end(group: &mut Group, slot: usize) -> u32 {
+    for _ in 0..40_000 {
+        let host = group.host(slot);
+        if let Some(end) = end_of(host) {
+            assert!(host.online_confirmed_steps() < end, "already confirmed");
+            return end;
+        }
+        group.turn(Duration::from_millis(1));
+    }
+    panic!("the match never ended");
+}
+
+// Une fin seulement prédite n'ouvre aucun vote, chez aucun joueur. Si l'adversaire part à ce moment,
+// personne ne lit « victoire par forfait », ni le perdant ni le gagnant.
+#[test]
+fn a_predicted_end_opens_no_vote_and_announces_no_forfeit() {
+    let _alone = alone();
+    for slot in [0, 1] {
+        let mut group = Group::launch(2, true);
+        // Assez de retard pour que la fin soit vue plusieurs pas avant d'être confirmée.
+        group.relay.delay = (7, 0);
+        group.relay.loss_percent = 0;
+        let end = play_to_a_predicted_end(&mut group, slot);
+        assert_eq!(group.host(slot).rematch_state(), RematchState::Off);
+        group.hosts[1 - slot] = None;
+        group.relay.cut = vec![vec![true; 2]; 2];
+        group.relay.queue.clear();
+        // Le délai de déconnexion est d'une minute : une horloge à la main le fait passer.
+        let clock = sb_net::SessionClock::manual();
+        let online = group.host_mut(slot).online.as_mut().unwrap();
+        online.session_mut().unwrap().set_clock(clock.clone());
+        let mut read = Vec::new();
+        for _ in 0..90 {
+            group.turn(Duration::from_millis(1));
+            clock.advance(Duration::from_secs(1));
+            let host = group.host_mut(slot);
+            assert!(host.online_confirmed_steps() < end, "never confirmed");
+            assert_eq!(host.rematch_state(), RematchState::Off);
+            assert!(!host.accept_rematch());
+            let text = host.online_hud().unwrap().banner.text;
+            if read.last() != Some(&text) {
+                read.push(text);
+            }
+        }
+        let who = 2 - slot;
+        assert_eq!(
+            read.iter().filter(|t| !t.is_empty()).collect::<Vec<_>>(),
+            [
+                &format!("J{who} ne répond plus. Le résultat n'est pas encore confirmé."),
+                &format!("J{who} est parti avant la confirmation du résultat."),
+            ]
+        );
+    }
 }
 
 // Hors ligne, au bac à sable en ligne ou pendant le match, rien n'est proposé.
