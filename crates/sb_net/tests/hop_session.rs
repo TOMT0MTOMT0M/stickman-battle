@@ -16,8 +16,17 @@
 //! - Branche prédite : ce que la spec dit toujours juste (« En ligne », tableau « Attendre ? »)
 //!   l'est à chaque pas : les lasers, la mort subite, le corps et l'élimination du joueur local,
 //!   `over_at`, et le classement d'une fin qui n'est pas la fin de sûreté.
-//! - Le test ne passe pas à vide : il compte les éliminations, les places et les pas E que la
-//!   prédiction avait faux.
+//! - Manche acquise : dès que `decided_at` est non nul au pas confirmé, les places lues dans la
+//!   branche prédite (0 lu comme 1) sont déjà celles du classement final, clôture comprise.
+//! - Le test ne passe pas à vide : il compte les éliminations, les places, les survivants et les
+//!   pas E que la prédiction avait faux, et les pas de clôture où la manche était acquise.
+//!
+//! Ce test simplifie une session P2P : les joueurs distants ont tous reçu les mêmes pas, jusqu'à
+//! `c` ; le rejeu part toujours de `c`, alors que GGRS recharge la première image mal prédite, et
+//! même quand la prédiction était juste ; il a toujours toutes les vraies entrées, jamais une
+//! seconde prédiction ; une seule sauvegarde sert par branche, sans l'anneau de cellules. Le
+//! rechargement en cours de branche est dans `misprediction.rs`. Une vraie session P2P sur Hop
+//! attend le réveil du réseau.
 //!
 //! Le même essai se refait autour de la fin de sûreté (`LATE_ROUNDS`), où une chute fausse et la
 //! fin de la manche tiennent dans la même prédiction.
@@ -112,25 +121,24 @@ const EVENTS: [&str; 11] = [
     "after the end",
 ];
 
-/// Way of a beam from one pass to the next, in angle units.
-const HALF_TURN: i32 = 2_048;
-
-/// How fast a beam goes, next to the steady path between the same two passes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Pace {
-    Steady,
-    Fast,
-    Slow,
-}
+/// Difference of speed, in angle units per step, that is a real change: the divisions of the
+/// simulation move a steady speed by one unit at most.
+const NEW_SPEED: i32 = 2;
 
 /// Reads, from the views alone, how one beam goes from its last pass to the next.
+///
+/// A feint is a speed that drops, then rises again, without a new direction in between: true
+/// whatever its speeds and the length of the path. A beam that turns back slows down too, in the
+/// step of the turn, so a drop only counts once the speed has risen in the same direction.
 #[derive(Clone, Copy, Default)]
 struct BeamReader {
     /// The pass this path starts from.
     from: u32,
     direction: i32,
-    pace: Option<Pace>,
-    feints: bool,
+    /// Highest speed since the last change, then the first step under it and the lowest speed
+    /// since.
+    fastest: i32,
+    drop: Option<(u32, i32)>,
 }
 
 /// What a beam did in one step.
@@ -138,12 +146,13 @@ struct BeamReader {
 struct Moves {
     enters: bool,
     turns_back: bool,
-    slows_down: bool,
-    feint_over: bool,
+    /// The feint is over at this step; it slowed down at the one given.
+    feint: Option<u32>,
 }
 
 impl BeamReader {
-    fn step(&mut self, before: Option<BeamView>, now: Option<BeamView>) -> Moves {
+    /// `now` is the view after step `step`, `before` the one before it.
+    fn step(&mut self, step: u32, before: Option<BeamView>, now: Option<BeamView>) -> Moves {
         let mut moves = Moves::default();
         let Some(now) = now else {
             return moves;
@@ -152,7 +161,7 @@ impl BeamReader {
             moves.enters = true;
             return moves;
         };
-        // An entry has no trick, and does not cover half a turn.
+        // An entry has no trick.
         if before.last_pass == 0 {
             return moves;
         }
@@ -163,28 +172,25 @@ impl BeamReader {
             };
         }
         let covered = now.angle - now.prev_angle;
-        let direction = covered.signum();
+        let (direction, speed) = (covered.signum(), covered.abs());
         if direction != 0 {
-            moves.turns_back = self.direction == -direction;
+            if self.direction == -direction {
+                moves.turns_back = true;
+                self.fastest = speed;
+                self.drop = None;
+            }
             self.direction = direction;
         }
-        // A feint goes at 160 %, then 40 %, then 100 % of the steady pace. Halfway between those,
-        // well over the one unit that the divisions may move.
-        let length = i32::try_from(before.next_pass - before.last_pass).unwrap();
-        let tenths = covered.abs() * length * 10 / HALF_TURN;
-        let pace = match tenths {
-            13.. => Pace::Fast,
-            7..=12 => Pace::Steady,
-            _ => Pace::Slow,
-        };
-        if self.pace == Some(Pace::Fast) && pace == Pace::Slow {
-            moves.slows_down = true;
-            self.feints = true;
+        match &mut self.drop {
+            None if speed + NEW_SPEED <= self.fastest => self.drop = Some((step, speed)),
+            None => self.fastest = self.fastest.max(speed),
+            Some((from, slowest)) if speed >= *slowest + NEW_SPEED => {
+                moves.feint = Some(*from);
+                self.fastest = speed;
+                self.drop = None;
+            }
+            Some((_, slowest)) => *slowest = speed.min(*slowest),
         }
-        if self.feints && self.pace == Some(Pace::Slow) && pace == Pace::Steady {
-            moves.feint_over = true;
-        }
-        self.pace = Some(pace);
         moves
     }
 }
@@ -192,33 +198,38 @@ impl BeamReader {
 /// `events[i]`: what happens at step `i + 1` of a round, one bit per name of `EVENTS`.
 fn events(run: &Straight) -> Vec<u32> {
     let mut readers = [BeamReader::default(); 2];
-    run.games
-        .windows(2)
-        .map(|pair| {
-            let [before, now] = pair else { unreachable!() };
-            let step = now.step();
-            let (was, is) = (before.round_view(), now.round_view());
-            let mut bits = 0;
-            let mut set = |event: usize, on: bool| bits |= u32::from(on) << event;
-            for (index, beam) in BEAMS.into_iter().enumerate() {
-                let view = now.beam_view(beam);
-                let moves = readers[index].step(before.beam_view(beam), view);
-                set(0, moves.enters);
-                // The beams stop with the round.
-                let playing = was.over_at == 0;
-                set(1, playing && moves.turns_back);
-                set(2, playing && moves.slows_down);
-                set(3, playing && moves.feint_over);
-                set(4 + index, view.is_some_and(|view| view.last_pass == step));
+    let mut events = vec![0; run.end()];
+    for (before, now) in run.games.iter().zip(&run.games[1..]) {
+        let step = now.step();
+        let mut set = |event: usize, step: u32, on: bool| {
+            events[step as usize - 1] |= u32::from(on) << event;
+        };
+        let (was, is) = (before.round_view(), now.round_view());
+        for (index, beam) in BEAMS.into_iter().enumerate() {
+            let view = now.beam_view(beam);
+            // The beams stop with the round.
+            if was.over_at == 0 {
+                let moves = readers[index].step(step, before.beam_view(beam), view);
+                set(0, step, moves.enters);
+                set(1, step, moves.turns_back);
+                if let Some(slowed_at) = moves.feint {
+                    set(2, slowed_at, true);
+                    set(3, step, true);
+                }
             }
-            set(6, is.survivors < was.survivors);
-            set(7, is.decided_at == step);
-            set(8, was.decided_at != 0 && was.over_at == 0);
-            set(9, is.over_at == step);
-            set(10, was.over_at != 0);
-            bits
-        })
-        .collect()
+            set(
+                4 + index,
+                step,
+                view.is_some_and(|view| view.last_pass == step),
+            );
+        }
+        set(6, step, is.survivors < was.survivors);
+        set(7, step, is.decided_at == step);
+        set(8, step, was.decided_at != 0 && was.over_at == 0);
+        set(9, step, is.over_at == step);
+        set(10, step, was.over_at != 0);
+    }
+    events
 }
 
 fn named(counts: [usize; EVENTS.len()]) -> String {
@@ -327,9 +338,17 @@ struct Corrected {
     /// Places, the one of the local player included.
     places: usize,
     own_places: usize,
+    /// Number of survivors.
+    survivors: usize,
     /// E predicted, not reached; reached, not predicted.
     false_ends: usize,
     missed_ends: usize,
+    /// Predicted steps of the closing, from a confirmed step where E is known: every place read was
+    /// already the final one.
+    steps_won: usize,
+    /// Those of `steps_won` where a player was predicted out, or in play, by mistake: the last
+    /// one standing, who stays first either way.
+    steps_won_wrong: usize,
     /// Predicted steps where the round is over: `over_at` was right at each of them.
     steps_over: usize,
     /// Branches that showed a wrong ranking, at the safety end.
@@ -348,8 +367,11 @@ impl Corrected {
             missed_eliminations,
             places,
             own_places,
+            survivors,
             false_ends,
             missed_ends,
+            steps_won,
+            steps_won_wrong,
             steps_over,
             rankings,
             rankings_decided,
@@ -360,12 +382,22 @@ impl Corrected {
         self.missed_eliminations += missed_eliminations;
         self.places += places;
         self.own_places += own_places;
+        self.survivors += survivors;
         self.false_ends += false_ends;
         self.missed_ends += missed_ends;
+        self.steps_won += steps_won;
+        self.steps_won_wrong += steps_won_wrong;
         self.steps_over += steps_over;
         self.rankings += rankings;
         self.rankings_decided += rankings_decided;
     }
+}
+
+/// Places as they are read once the round is won (spec 017, « En ligne »): 0 means first.
+fn places_read(game: &Hop) -> Vec<u8> {
+    (0..game.player_count())
+        .map(|slot| game.hopper_view(slot).place.max(1))
+        .collect()
 }
 
 fn frame(step: usize) -> Frame {
@@ -421,6 +453,8 @@ fn predicted_branch(
 ) -> Corrected {
     let players = run.round.players;
     let confirmed = game.step() as usize;
+    let won = game.round_view().decided_at != 0;
+    let ranking_at_the_end = run.games.last().unwrap().ranking();
     let mut corrected = Corrected {
         branches: 1,
         ..Corrected::default()
@@ -428,7 +462,7 @@ fn predicted_branch(
     // One bit per slot.
     let [mut falsely_out, mut missed_out] = [0_u32; 2];
     let [mut place, mut own_place, mut false_end, mut missed_end] = [false; 4];
-    let [mut ranking, mut ranking_decided] = [false; 2];
+    let [mut survivors, mut ranking, mut ranking_decided] = [false; 3];
     for step in confirmed + 1..=last {
         let inputs = (0..players)
             .map(|slot| {
@@ -498,6 +532,18 @@ fn predicted_branch(
         }
 
         corrected.divergent_steps += usize::from(game.checksum() != run.sums[step]);
+        if won {
+            assert!(
+                places_read(game) == ranking_at_the_end,
+                "round won, places {:?} != {ranking_at_the_end:?}, {}",
+                places_read(game),
+                case()
+            );
+            let closing = seen.over_at == 0;
+            corrected.steps_won += usize::from(closing);
+            corrected.steps_won_wrong += usize::from(closing && seen.survivors != real.survivors);
+        }
+        survivors |= seen.survivors != real.survivors;
         for slot in 0..players {
             let (seen, real) = (game.hopper_view(slot), truth.hopper_view(slot));
             let out = |at: u32| u32::from(at != 0) << slot;
@@ -513,6 +559,7 @@ fn predicted_branch(
     corrected.missed_eliminations = missed_out.count_ones() as usize;
     corrected.places = usize::from(place);
     corrected.own_places = usize::from(own_place);
+    corrected.survivors = usize::from(survivors);
     corrected.false_ends = usize::from(false_end);
     corrected.missed_ends = usize::from(missed_end);
     corrected.rankings = usize::from(ranking);
@@ -532,7 +579,9 @@ fn wrong_predictions_are_corrected(players: usize) {
     println!("Hop, {players} players, whole round: {corrected:?}");
     assert!(corrected.false_eliminations > 0, "{corrected:?}");
     assert!(corrected.places > 0, "{corrected:?}");
+    assert!(corrected.survivors > 0, "{corrected:?}");
     assert!(corrected.false_ends > 0, "{corrected:?}");
+    assert!(corrected.steps_won > 0, "{corrected:?}");
     // Each slot saw the end and what comes after it.
     assert_eq!(corrected.steps_over, players * (AFTER_OVER + 1));
 }
@@ -603,6 +652,7 @@ fn wrong_predictions_are_corrected_around_the_safety_end() {
         println!("Hop, {round:?}: {corrected:?}");
         assert!(corrected.false_eliminations > 0, "{round:?}: {corrected:?}");
         assert!(corrected.places > 0, "{round:?}: {corrected:?}");
+        assert!(corrected.survivors > 0, "{round:?}: {corrected:?}");
         assert!(corrected.rankings > 0, "{round:?}: {corrected:?}");
         assert_eq!(
             corrected.steps_over,
@@ -616,6 +666,46 @@ fn wrong_predictions_are_corrected_around_the_safety_end() {
     assert!(total.own_places > 0, "{total:?}");
     assert!(total.false_ends > 0, "{total:?}");
     assert!(total.missed_ends > 0, "{total:?}");
+    assert!(total.steps_won > 0, "{total:?}");
     // A round that looks won, over and all, while two players really hold.
     assert!(total.rankings_decided > 0, "{total:?}");
+}
+
+/// Rounds won by slot 0 where a high pass comes during the closing. The seeds are chosen (first
+/// 400 seeds read) for the predictions to be wrong about slot 0 at that pass.
+const WON_ROUNDS: [Round; 2] = [
+    // Slot 0 crouches at the last moment: predicted out, it holds.
+    Round {
+        players: 2,
+        game_seed: 121,
+        faults: &[(1, 7_400, Fault::Stands)],
+    },
+    // Slot 0 stands up at the pass, step 7 476: predicted in play, it falls, and stays first.
+    Round {
+        players: 2,
+        game_seed: 6,
+        faults: &[(1, 7_400, Fault::Stands), (0, 7_476, Fault::Stands)],
+    },
+];
+
+// Manche acquise (spec 017, « En ligne ») : vue par le perdant, dès que E est confirmé, la chute
+// du gagnant pendant la clôture peut être prédite à tort, ou manquée ; les places n'en bougent pas.
+#[test]
+fn a_round_is_won_as_soon_as_step_e_is_confirmed() {
+    const LOSER: usize = 1;
+    let corrected = WON_ROUNDS.map(|round| {
+        let run = Straight::play(&round);
+        let end = run.games.last().unwrap();
+        assert_eq!(end.ranking(), [1, 2], "{round:?}");
+        let decided_at = end.round_view().decided_at as usize;
+        let mut corrected = Corrected::default();
+        for phase in 0..MAX_PREDICTION {
+            corrected.add(play_online(&run, LOSER, decided_at + phase));
+        }
+        println!("Hop, {round:?}, from step E: {corrected:?}");
+        assert!(corrected.steps_won_wrong > 0, "{round:?}: {corrected:?}");
+        corrected
+    });
+    assert!(corrected[0].false_eliminations > 0, "{corrected:?}");
+    assert!(corrected[1].missed_eliminations > 0, "{corrected:?}");
 }
