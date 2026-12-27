@@ -18,6 +18,7 @@ mod match_end;
 mod online_loop;
 mod online_texts;
 mod parkour_display;
+mod parkour_ghost;
 mod parkour_host;
 // Le pilote des essais de `sb_sim`, une seule fois pour tous les tests de cette crate.
 #[cfg(test)]
