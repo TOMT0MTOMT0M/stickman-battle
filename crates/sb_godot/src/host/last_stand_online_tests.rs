@@ -596,3 +596,60 @@ fn an_open_menu_never_pauses_an_online_last_stand() {
         assert_eq!(host.online_status(), Some(OnlineStatus::Running));
     }
 }
+
+/// Les vues de 3 joueurs où J2 a reculé au pas `hit_at` par l'action de `by`, et où J1 a paré pour
+/// la dernière fois au pas `parried_at`.
+fn knocked(hit_at: u32, by: usize, parried_at: u32) -> Vec<sb_sim::ContenderView> {
+    let game = LastStand::new(3, 1);
+    let mut contenders: Vec<_> = (0..3).map(|slot| game.contender_view(slot)).collect();
+    contenders[1].hit_at = hit_at;
+    contenders[1].hit_by = 1 << by;
+    contenders[0].parried_at = parried_at;
+    contenders
+}
+
+/// À quelles images J2 fait entendre une touche, d'après les vues affichées l'une après l'autre.
+fn hits_heard(host: &Host, shown: &[Vec<sb_sim::ContenderView>]) -> Vec<usize> {
+    let mut mark = 0;
+    (0..shown.len())
+        .filter(|&i| host.hit_due(&mut mark, &shown[i], 1))
+        .collect()
+}
+
+// Un recul de parade n'a pas de son de touche et ne retient pas le repère : prédit puis annulé, il
+// ne rend pas muette la vraie touche qui le suit de près (J1 est le pareur, J3 l'autre attaquant).
+#[test]
+fn a_cancelled_parry_knockback_does_not_silence_the_real_hit_after_it() {
+    let room = room(3, 1);
+    let first = || knocked(129, 2, 0);
+    let shown = [first(), knocked(189, 0, 189), first(), knocked(195, 2, 0)];
+    assert_eq!(hits_heard(&room.hosts[0], &shown), [0, 3]);
+}
+
+#[test]
+fn a_parry_knockback_never_sounds_like_a_hit() {
+    let room = room(3, 1);
+    let mut local = Host::default();
+    assert!(local.start(Start::last_stand(3)));
+    for host in [&room.hosts[0], &local] {
+        // Le recul reste affiché, puis J1 pare de nouveau, contre quelqu'un d'autre.
+        let parry = || knocked(189, 0, 189);
+        let shown = [parry(), parry(), knocked(189, 0, 240), knocked(189, 0, 240)];
+        assert_eq!(hits_heard(host, &shown), [] as [usize; 0]);
+        // Une vraie touche sonne une fois, même si son auteur pare ensuite.
+        let shown = [knocked(189, 0, 0), knocked(189, 0, 0), knocked(189, 0, 240)];
+        assert_eq!(hits_heard(host, &shown), [0]);
+    }
+}
+
+// En ligne, une correction change la nature du même recul : la touche sonne quand elle apparaît,
+// une seule fois, et la parade jamais.
+#[test]
+fn a_requalified_knockback_sounds_once_and_only_as_a_hit() {
+    let room = room(3, 1);
+    let (parry, hit) = (|| knocked(189, 0, 189), || knocked(189, 0, 0));
+    let heard = |shown: &[_]| hits_heard(&room.hosts[0], shown);
+    assert_eq!(heard(&[parry(), hit(), hit()]), [1]);
+    assert_eq!(heard(&[hit(), parry(), parry()]), [0]);
+    assert_eq!(heard(&[parry(), hit(), parry(), hit()]), [1]);
+}
