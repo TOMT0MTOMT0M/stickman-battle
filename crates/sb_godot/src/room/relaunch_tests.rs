@@ -282,6 +282,11 @@ fn plays_on_when_it_arrives(mut table: Table, context: &str) {
     table.settle();
     table.assert_playing_together(context);
     table.relay.arrive(1);
+    plays_on(&mut table, context);
+}
+
+/// La partie en cours continue, longtemps, pour tout le monde.
+fn plays_on(table: &mut Table, context: &str) {
     let steps = table.hosts[1].online_confirmed_steps();
     let start = std::time::Instant::now();
     let everyone = table.everyone();
@@ -311,22 +316,18 @@ fn an_old_card_of_another_arena_during_the_game_changes_nothing() {
     an_old_message_during_the_game(4, false, 0);
 }
 
-// DÉFAUT CONNU, gardé tel quel : la partie se bloque pour tout le monde, sans message. J3 avait déjà
-// la bonne arène dans la partie refusée ; sa vieille poignée de main porte donc la même carte, et
-// `CardGate::greet` (sb_net, transport/card.rs) remplace la session en cours de J3 par l'ancienne.
-// J2 jette ensuite toutes les entrées de J3. À lancer avec `--ignored` ; retirer `ignore` quand
-// c'est corrigé.
+// J3 avait déjà la bonne arène dans la partie refusée : sa vieille poignée de main porte donc la
+// même carte que la partie en cours. Elle bloquait la partie pour tout le monde, sans message
+// (spec 006, critère 41).
 #[test]
-#[ignore = "known defect: an old handshake with the same card freezes a running game"]
 fn an_old_handshake_of_the_same_arena_during_the_game_changes_nothing() {
     an_old_message_during_the_game(4, false, 2);
 }
 
-// Même défaut en duel, sans aucun refus : J1 lance son jeu, le ferme et le relance avant que J2
+// La même chose en duel, sans aucun refus : J1 lance son jeu, le ferme et le relance avant que J2
 // n'arrive. La poignée de main de son premier lancement porte la même carte, et n'arrive chez J2
 // qu'une fois le duel commencé.
 #[test]
-#[ignore = "known defect: an old handshake with the same card freezes a running game"]
 fn an_old_handshake_of_a_first_launch_during_the_duel_changes_nothing() {
     let mut table = Table::new(2, true);
     table.launch(0, NEW_ARENA);
@@ -335,4 +336,83 @@ fn an_old_handshake_of_a_first_launch_during_the_duel_changes_nothing() {
     table.launch(0, NEW_ARENA);
     table.launch(1, NEW_ARENA);
     plays_on_when_it_arrives(table, "duel, J1 launched twice");
+}
+
+/// Quand les poignées de main des parties quittées arrivent chez les autres.
+#[derive(Clone, Copy, Debug)]
+enum Arrival {
+    /// Toutes, avant la première de la partie en cours.
+    First,
+    /// Une par image, à partir du lancement : pendant la poignée de main, puis en jeu.
+    OneByOne,
+    /// Toutes, une fois la partie commencée.
+    InGame,
+}
+
+/// J1 lance puis ferme son jeu `launches` fois avant que les autres n'arrivent, puis tout le monde
+/// lance la même partie : les poignées de main d'avant, répétées, portent la même carte.
+fn old_handshakes_from_j1(players: usize, launches: usize, arrival: Arrival) {
+    let context = format!("{players} players, {launches} old launches, {arrival:?}");
+    let mut table = Table::new(players, players == 2);
+    let others: Vec<usize> = (1..players).collect();
+    for _ in 0..launches {
+        table.launch(0, NEW_ARENA);
+        table.run(&[0], |relay, _| {
+            others.iter().all(|&me| relay.waiting(me) > 0)
+        });
+        for &me in &others {
+            table.relay.repeat_last(me, 20);
+            assert!(table.relay.hold_back(me, 0) > 20, "{context}: nothing old");
+        }
+    }
+    // Les autres d'abord : rien de la nouvelle partie de J1 ne les attend encore.
+    for me in table.everyone().into_iter().rev() {
+        table.launch(me, NEW_ARENA);
+    }
+    match arrival {
+        Arrival::First => others.iter().for_each(|&me| table.relay.arrive(me)),
+        Arrival::OneByOne => loop {
+            let any = others
+                .iter()
+                .fold(false, |any, &me| table.relay.arrive_one(me) || any);
+            if !any {
+                break;
+            }
+            let calls = std::cell::Cell::new(0);
+            table.run(&table.everyone(), |_, _| {
+                calls.replace(calls.get() + 1) == 1
+            });
+        },
+        Arrival::InGame => {}
+    }
+    table.settle();
+    table.assert_playing_together(&context);
+    if matches!(arrival, Arrival::InGame) {
+        others.iter().for_each(|&me| table.relay.arrive(me));
+    }
+    plays_on(&mut table, &context);
+}
+
+// Spec 006, critère 41 : une ou deux relances de suite, dans tous les ordres d'arrivée.
+#[test]
+fn old_handshakes_never_stop_a_duel() {
+    old_handshakes_in_every_order(2);
+}
+
+#[test]
+fn old_handshakes_never_stop_a_room_of_4() {
+    old_handshakes_in_every_order(4);
+}
+
+#[test]
+fn old_handshakes_never_stop_a_room_of_8() {
+    old_handshakes_in_every_order(8);
+}
+
+fn old_handshakes_in_every_order(players: usize) {
+    for launches in [1, 2] {
+        for arrival in [Arrival::First, Arrival::OneByOne, Arrival::InGame] {
+            old_handshakes_from_j1(players, launches, arrival);
+        }
+    }
 }

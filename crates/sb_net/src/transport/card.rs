@@ -21,9 +21,16 @@
 //!
 //! - **Un pair resté dans la partie d'avant** renvoie ses entrées jusqu'à 60 s à qui relance le
 //!   jeu. GGRS les prendrait pour celles de la nouvelle partie, et paniquerait sur leur grand
-//!   numéro d'image. Un message en jeu n'est donc rendu que s'il vient de la session (l'en-tête
-//!   de GGRS) dont la dernière poignée de main portait la bonne carte. Rien de légitime ne se
-//!   perd : un pair n'entre en jeu qu'après nos réponses à ses demandes, donc après sa carte.
+//!   numéro d'image. Un message en jeu n'est donc rendu qu'une fois la poignée de main finie avec
+//!   ce pair, et seulement s'il vient de la session (l'en-tête de GGRS) qui l'a finie.
+//! - **La session qui finit la poignée de main** est celle de la réponse à notre dernière demande
+//!   (`SYNC_ROUNDTRIPS` réponses comptées, chacune à un nombre que GGRS vient de tirer ici). C'est
+//!   aussi celle que GGRS retient alors, pour toujours. Une vieille poignée de main porte la même
+//!   carte mais aucun de ces nombres : qu'elle arrive avant la bonne, après, plusieurs fois ou en
+//!   pleine partie, elle ne compte pas. GGRS ne suffit pas seul : avant la fin de sa poignée de
+//!   main, il prend les entrées de n'importe quelle session.
+//! - **Ce qui se perd** : les messages en jeu d'un pair entré en jeu un peu avant nous. Comme pour
+//!   un paquet perdu, GGRS renvoie ses entrées tant qu'elles n'ont pas de réponse.
 //!
 //! La carte commence par `MAGIC`, qu'aucun message de GGRS ne peut porter (le numéro de variante
 //! y serait hors limites) : une version du jeu d'avant la carte la jette comme illisible.
@@ -42,6 +49,7 @@ use ggrs::{Message, NonBlockingSocket};
 
 use super::wire::{decode, encode};
 use crate::PeerId;
+use crate::session::SYNC_ROUNDTRIPS;
 
 const MAGIC: [u8; 7] = *b"SB-ROOM";
 
@@ -189,6 +197,14 @@ fn is_handshake(message: &[u8]) -> bool {
     matches!(message.get(2..6), Some([0 | 1, 0, 0, 0]))
 }
 
+/// The number a `SyncRequest` (`variant` 0) asks for, or a `SyncReply` (`variant` 1) gives back.
+fn nonce_of(message: &[u8], variant: u8) -> Option<[u8; 4]> {
+    match message.get(2..10)? {
+        &[kind, 0, 0, 0, a, b, c, d] if kind == variant => Some([a, b, c, d]),
+        _ => None,
+    }
+}
+
 /// The number a GGRS session draws for itself, at the head of each of its messages.
 fn session_of(message: &[u8]) -> Option<[u8; 2]> {
     message.first_chunk().copied()
@@ -201,7 +217,8 @@ pub(crate) enum Incoming {
     Unreadable,
     /// The same card alone: nothing to do.
     SameMatch,
-    /// Another match, already said to that peer, or a message left from a previous one: dropped.
+    /// Another match, already said to that peer, or an in-game message of a session that has not
+    /// finished the handshake (left from a previous match, or too early): dropped.
     Refused,
     /// Another match, seen for the first time: send it `farewell` (`FAREWELLS` times).
     RefusedNow,
@@ -234,33 +251,65 @@ impl MatchCheck {
 #[derive(Default)]
 pub(crate) struct CardGate {
     card: Option<(MatchCard, MatchCheck)>,
-    /// The session of each peer whose last handshake had the right card.
-    sessions: RefCell<Vec<(PeerId, [u8; 2])>>,
+    /// Numbers of our `SyncRequest`s without an answer yet, for every peer. As many as GGRS keeps:
+    /// forgetting one would miss a reply that GGRS counts.
+    asked: RefCell<Vec<[u8; 4]>>,
+    handshakes: RefCell<Vec<(PeerId, Handshake)>>,
+}
+
+/// How far the handshake is with one peer, counted as GGRS counts it.
+#[derive(Default)]
+struct Handshake {
+    replies: u32,
+    /// The session that gave the last reply: the only one GGRS listens to from then on.
+    session: Option<[u8; 2]>,
 }
 
 impl CardGate {
     pub(crate) fn require(&mut self, card: MatchCard) -> MatchCheck {
         let check = MatchCheck::default();
         self.card = Some((card, check.clone()));
-        self.sessions.borrow_mut().clear();
+        self.asked.borrow_mut().clear();
+        self.handshakes.borrow_mut().clear();
         check
     }
 
-    /// Notes the session of `from`, which has just shown the right card.
-    fn greet(&self, from: PeerId, session: Option<[u8; 2]>) {
-        let Some(session) = session else { return };
-        let mut sessions = self.sessions.borrow_mut();
-        match sessions.iter_mut().find(|(peer, _)| *peer == from) {
-            Some((_, known)) => *known = session,
-            None => sessions.push((from, session)),
+    /// Counts `message`, a handshake message of `from` with the right card, if it answers one of
+    /// our requests.
+    fn count_reply(&self, from: PeerId, message: &[u8]) {
+        let Some(nonce) = nonce_of(message, 1) else {
+            return;
+        };
+        let mut asked = self.asked.borrow_mut();
+        let Some(rank) = asked.iter().position(|&known| known == nonce) else {
+            return;
+        };
+        asked.swap_remove(rank);
+        let mut handshakes = self.handshakes.borrow_mut();
+        let rank = handshakes
+            .iter()
+            .position(|&(peer, _)| peer == from)
+            .unwrap_or_else(|| {
+                handshakes.push((from, Handshake::default()));
+                handshakes.len() - 1
+            });
+        let handshake = &mut handshakes[rank].1;
+        if handshake.session.is_none() {
+            handshake.replies += 1;
+            if handshake.replies == SYNC_ROUNDTRIPS {
+                handshake.session = session_of(message);
+            }
         }
     }
 
-    fn greeted(&self, from: PeerId, session: Option<[u8; 2]>) -> bool {
-        self.sessions
-            .borrow()
-            .iter()
-            .any(|&(peer, known)| peer == from && Some(known) == session)
+    /// `true` if `session` is the one that finished the handshake with `from`.
+    fn in_game(&self, from: PeerId, session: Option<[u8; 2]>) -> bool {
+        session.is_some()
+            && self
+                .handshakes
+                .borrow()
+                .iter()
+                .any(|(peer, handshake)| *peer == from && handshake.session == session)
     }
 
     /// `wire::encode`, with the card before a handshake message.
@@ -271,6 +320,7 @@ impl CardGate {
         if let Some((card, _)) = &self.card
             && is_handshake(out)
         {
+            self.asked.borrow_mut().extend(nonce_of(out, 0));
             let mut prefix = Vec::with_capacity(CARD_BYTES);
             card.write(&mut prefix);
             out.splice(..0, prefix);
@@ -305,7 +355,7 @@ impl CardGate {
                 Incoming::Message(_) if is_handshake(packet) => {
                     refused(MatchDifference::Version(None))
                 }
-                Incoming::Message(_) if !self.greeted(from, session_of(packet)) => {
+                Incoming::Message(_) if !self.in_game(from, session_of(packet)) => {
                     Incoming::Refused
                 }
                 other => other,
@@ -318,7 +368,7 @@ impl CardGate {
                 None if is_handshake(rest) => {
                     let read = whole(rest);
                     if matches!(read, Incoming::Message(_)) {
-                        self.greet(from, session_of(rest));
+                        self.count_reply(from, rest);
                     }
                     read
                 }
@@ -357,6 +407,22 @@ pub(crate) mod tests {
         bincode::deserialize(&[7, 0, variant, 0, 0, 0, 1, 2, 3, 4]).expect("a sync message")
     }
 
+    /// The `SyncRequest` or the `SyncReply` of the session `session` with the number `nonce`.
+    fn sync(session: u16, variant: u8, nonce: u32) -> Message {
+        let mut bytes = session.to_le_bytes().to_vec();
+        bytes.extend([variant, 0, 0, 0]);
+        bytes.extend(nonce.to_le_bytes());
+        bincode::deserialize(&bytes).expect("a sync message")
+    }
+
+    /// Asks for `nonce` and reads the answer of the session `session` of `from`.
+    fn round_trip(gate: &CardGate, from: PeerId, session: u16, nonce: u32) {
+        bytes(gate, &sync(99, 0, nonce));
+        let reply = sync(session, 1, nonce);
+        let packet = bytes(gate, &reply);
+        assert_eq!(gate.read(from, &packet), Incoming::Message(reply));
+    }
+
     fn gate(card: MatchCard) -> (CardGate, MatchCheck) {
         let mut gate = CardGate::default();
         let check = gate.require(card);
@@ -392,6 +458,9 @@ pub(crate) mod tests {
             assert!(decode(&sent).is_none(), "an older build drops it");
             assert_eq!(gate.read(B, &sent), Incoming::Message(message));
         }
+        for nonce in 0..SYNC_ROUNDTRIPS {
+            round_trip(&gate, B, SESSION, nonce);
+        }
         for message in [message(SESSION), input(SESSION)] {
             let raw = bincode::serialize(&message).unwrap();
             assert_eq!(bytes(&gate, &message), raw);
@@ -417,12 +486,75 @@ pub(crate) mod tests {
 
         let hello = bytes(&gate, &handshake(0));
         assert_eq!(gate.read(B, &hello), Incoming::Message(handshake(0)));
+        // Tant que la poignée de main n'est pas finie, GGRS prendrait les entrées de n'importe qui.
+        for nonce in 0..SYNC_ROUNDTRIPS {
+            assert_eq!(gate.read(B, &raw(&old)), Incoming::Refused);
+            assert_eq!(gate.read(B, &raw(&new)), Incoming::Refused);
+            round_trip(&gate, B, SESSION, nonce);
+        }
         assert_eq!(gate.read(B, &raw(&old)), Incoming::Refused);
         assert_eq!(gate.read(B, &raw(&new)), Incoming::Message(new.clone()));
         // La carte d'un pair ne vaut pas pour un autre.
         let other = PeerId(B.0 + 1);
         assert_eq!(gate.read(other, &raw(&new)), Incoming::Refused);
         assert!(check.others().is_empty());
+    }
+
+    // Deux parties quittées de même carte : leurs poignées de main et leurs entrées arrivent à
+    // n'importe quel moment, plusieurs fois. Aucune entrée d'avant ne passe, et celles de la
+    // session en cours passent dès la fin de sa poignée de main, pour toujours.
+    #[test]
+    fn an_old_handshake_changes_nothing_whenever_it_comes() {
+        let raw = |message: &Message| bincode::serialize(message).unwrap();
+        for at in 0..=SYNC_ROUNDTRIPS + 2 {
+            for copies in [1, 7] {
+                let (gate, check) = gate(CARD);
+                let stale = || {
+                    for session in [SESSION + 1, SESSION + 2] {
+                        for _ in 0..copies {
+                            for variant in [0, 1] {
+                                // Une réponse à une demande de la partie d'avant.
+                                let old = sync(session, variant, 1000 + u32::from(session));
+                                let packet = {
+                                    let (there, _) = self::gate(CARD);
+                                    bytes(&there, &old)
+                                };
+                                assert_eq!(gate.read(B, &packet), Incoming::Message(old));
+                            }
+                            assert_eq!(gate.read(B, &raw(&input(session))), Incoming::Refused);
+                        }
+                    }
+                };
+                for turn in 0..=SYNC_ROUNDTRIPS + 2 {
+                    if turn == at {
+                        stale();
+                    }
+                    if turn < SYNC_ROUNDTRIPS {
+                        round_trip(&gate, B, SESSION, turn);
+                    }
+                    let expected = if turn + 1 < SYNC_ROUNDTRIPS {
+                        Incoming::Refused
+                    } else {
+                        Incoming::Message(input(SESSION))
+                    };
+                    assert_eq!(gate.read(B, &raw(&input(SESSION))), expected);
+                }
+                assert!(check.others().is_empty());
+            }
+        }
+    }
+
+    // Une réponse répétée par le réseau ne compte qu'une fois, comme chez GGRS.
+    #[test]
+    fn a_repeated_reply_counts_once() {
+        let (gate, _) = gate(CARD);
+        round_trip(&gate, B, SESSION, 0);
+        let again = bytes(&gate, &sync(SESSION, 1, 0));
+        let playing = bincode::serialize(&input(SESSION)).unwrap();
+        for _ in 0..2 * SYNC_ROUNDTRIPS {
+            gate.read(B, &again);
+            assert_eq!(gate.read(B, &playing), Incoming::Refused);
+        }
     }
 
     // Chaque différence est nommée, dans l'ordre version, jeu, nombre, liste ; le message n'est

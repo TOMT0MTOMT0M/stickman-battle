@@ -428,6 +428,15 @@ pub(crate) mod fake_relay {
             std::mem::swap(&mut *late, &mut *queue);
         }
 
+        /// Le plus ancien des messages de `hold_back` arrive seul, après ceux qui attendent déjà.
+        /// `false` s'il n'en reste pas.
+        pub fn arrive_one(&self, me: usize) -> bool {
+            let one = self.late[me].borrow_mut().pop_front();
+            let any = one.is_some();
+            self.queues[me].borrow_mut().extend(one);
+            any
+        }
+
         /// Fait tourner les jeux des machines `who`, et elles seules, jusqu'à `done`. Un jeu arrêté
         /// ne lit plus sa file.
         pub fn run(&self, hosts: &mut [Host], who: &[usize], done: impl Fn(&[Host]) -> bool) {

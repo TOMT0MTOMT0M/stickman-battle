@@ -64,8 +64,8 @@ pub struct TransportStats {
     /// On Windows, also a datagram longer than the buffer, which the system drops. Steam never
     /// reports a receive error.
     pub receive_failed: u64,
-    /// Packets from a peer in another match, or left from a previous one (`transport::card`):
-    /// dropped. Always 0 without a card.
+    /// Packets from a peer in another match, or in-game packets of a session that has not finished
+    /// the handshake (`transport::card`): dropped. Always 0 without a card.
     pub other_match: u64,
 }
 
