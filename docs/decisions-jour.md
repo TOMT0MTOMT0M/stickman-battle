@@ -1341,7 +1341,7 @@ Une spec proposée, dans `docs/specs/012-sons-last-stand.md` : aucun son n'est p
 
 ## 27 décembre 2026 : défaut connu en ligne, partie bloquée après une relance
 
-- **Ce que voit le joueur** : après une relance, la partie se bloque pour tout le monde, sans message.
+- **Ce que voit le joueur** : après une relance, la partie se bloque pour tout le monde. Au bout de 1 s, le joueur lit « Connexion interrompue » avec le temps restant ; au bout de 60 s, un joueur pourtant présent est déclaré déconnecté : forfait injuste en duel, fin de la partie en groupe. (Corrigé le même jour : cette ligne disait « sans message ».)
 - **Que faire** : tout le monde quitte et relance.
 - **Cause** : une vieille poignée de main, portant la même carte de partie, arrive en retard et remplace la session en cours (`CardGate::greet`, `crates/sb_net/src/transport/card.rs`).
 - **Où** : reproduit sur un faux relais, en duel et à 4. Fréquence avec le vrai Steam inconnue. Le code date du 21 décembre : le défaut est aussi dans les versions 0.1.1 et 0.1.2, il ne vient pas des arènes.
@@ -1349,7 +1349,7 @@ Une spec proposée, dans `docs/specs/012-sons-last-stand.md` : aucun son n'est p
 
 ## 27 décembre 2026 : partie bloquée après une relance, corrigé (spec 006, critère 41)
 
-- **Ce qui change pour le joueur** : relancer une partie en ligne ne peut plus la bloquer à cause d'un vieux message. Chaque joueur doit avoir la version corrigée pour être protégé ; elle joue encore avec la 0.1.3.
+- **Ce qui change pour le joueur** : un vieux message de la partie d'avant ne peut plus bloquer une partie relancée, ni donc faire déclarer forfait un joueur présent. Chaque joueur doit avoir la version corrigée pour être protégé ; elle joue encore avec la 0.1.3.
 - **Choix** : un pair n'entre en jeu chez nous que lorsque sa poignée de main est finie (5 réponses à des nombres que nous venons de tirer), et seule la session qui l'a finie est écoutée. C'est la règle de GGRS, appliquée aussi à ce qui arrive avant la fin.
 - **Écarté** : garder la première session vue (une vieille poignée de main arrivée d'abord bloquerait la partie) ; accepter plusieurs sessions et laisser GGRS trier (avant la fin de sa poignée de main, GGRS prend les entrées de n'importe quelle session, donc celles de la partie d'avant).
 - **Trouvé en route** : avec l'ancienne règle, une vieille poignée de main suivie de vieilles entrées, arrivées avant la bonne, faisait déjà jouer ces entrées dans la nouvelle partie.

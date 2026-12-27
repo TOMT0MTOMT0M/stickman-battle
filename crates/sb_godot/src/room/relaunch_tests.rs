@@ -288,10 +288,19 @@ fn plays_on_when_it_arrives(mut table: Table, context: &str) {
 /// La partie en cours continue, longtemps, pour tout le monde.
 fn plays_on(table: &mut Table, context: &str) {
     let steps = table.hosts[1].online_confirmed_steps();
-    let start = std::time::Instant::now();
     let everyone = table.everyone();
+    let slowest = |hosts: &[Host]| hosts.iter().map(Host::online_confirmed_steps).min();
+    let start = std::time::Instant::now();
+    // Le dernier pas gagné par tout le monde, quand, et la plus longue attente entre deux.
+    let last = std::cell::Cell::new((slowest(&table.hosts), start));
+    let longest = std::cell::Cell::new(std::time::Duration::ZERO);
     // Bien plus que les 200 ms de la relance de GGRS ; 20 s laissent finir une machine chargée.
     table.run(&everyone, |_, hosts| {
+        let (now, step) = (std::time::Instant::now(), slowest(hosts));
+        longest.set(longest.get().max(now - last.get().1));
+        if step != last.get().0 {
+            last.set((step, now));
+        }
         start.elapsed().as_secs() >= 20
             || hosts
                 .iter()
@@ -304,7 +313,8 @@ fn plays_on(table: &mut Table, context: &str) {
         .collect();
     assert!(
         after.iter().all(|&after| after > steps + 300),
-        "{context}: stuck at {after:?}, {steps} steps before the old message"
+        "{context}: at {after:?}, {steps} steps before the old message; {:?} at most without a step",
+        longest.get()
     );
     table.assert_playing_together(context);
 }
@@ -317,8 +327,8 @@ fn an_old_card_of_another_arena_during_the_game_changes_nothing() {
 }
 
 // J3 avait déjà la bonne arène dans la partie refusée : sa vieille poignée de main porte donc la
-// même carte que la partie en cours. Elle bloquait la partie pour tout le monde, sans message
-// (spec 006, critère 41).
+// même carte que la partie en cours. Elle bloquait la partie : « Connexion interrompue »
+// au bout de 1 s, puis un forfait contre un joueur présent (spec 006, critère 41).
 #[test]
 fn an_old_handshake_of_the_same_arena_during_the_game_changes_nothing() {
     an_old_message_during_the_game(4, false, 2);

@@ -194,7 +194,7 @@ Aucun n'est décidé dans cette spec. Numéros indicatifs.
 
 **Relancer (`sb_net`, tâche 20, ajouté le 27/12/2026)**
 
-41. Une partie n'est jamais bloquée par un message de la partie d'avant, même si les deux ont la même carte (même jeu, mêmes règles, mêmes joueurs, même graine), en duel comme en groupe. Les messages en jeu d'un pair n'atteignent GGRS qu'une fois sa poignée de main finie avec nous, et seulement s'ils viennent de la session qui l'a finie. Une vieille poignée de main ne change rien : avant la bonne, après, répétée, en pleine partie, après une ou deux relances (à 2, 4 et 8 joueurs). Aucune entrée d'une partie précédente n'est jouée dans la nouvelle. Aucun octet ne change sur le réseau : `PROTOCOL` reste à 1, et une version d'avant joue encore avec celle-ci ; elle garde le défaut de son côté.
+41. Une partie n'est jamais bloquée par un message de la partie d'avant (avant la correction : « Connexion interrompue » au bout de 1 s, puis un joueur présent déclaré déconnecté au bout de 60 s), même si les deux ont la même carte (même jeu, mêmes règles, mêmes joueurs, même graine), en duel comme en groupe. Les messages en jeu d'un pair n'atteignent GGRS qu'une fois sa poignée de main finie avec nous, et seulement s'ils viennent de la session qui l'a finie. Une vieille poignée de main ne change rien : avant la bonne, après, répétée, en pleine partie, après une ou deux relances (à 2, 4 et 8 joueurs). Aucune entrée d'une partie précédente n'est jouée dans la nouvelle. Aucun octet ne change sur le réseau : `PROTOCOL` reste à 1, et une version d'avant joue encore avec celle-ci ; elle garde le défaut de son côté.
 
 ## Cas limites
 
