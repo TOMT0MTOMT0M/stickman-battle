@@ -1,0 +1,61 @@
+# Parcours 1. Provisoire, à valider par Hugo (P) : docs/specs/007-parcours-provisoires.md.
+course 1
+id 1
+name Premiers bonds (provisoire)
+
+frame 0 0 10800 1400
+bounds 0 -600 10800 1400
+start 150 800
+
+# Mise en jambes, commune : deux fosses et une marche.
+solid 0 0 40 800
+solid 0 800 800 1400
+solid 800 900 960 1400
+spikes 800 860 960 900 up
+solid 960 800 1900 1400
+solid 1400 710 1560 800
+solid 1900 900 2140 1400
+spikes 1900 860 2140 900 up
+solid 2140 800 3100 1400
+
+# Choix 1 : en bas par la cave (sûre), ou accroché au plafond au-dessus des piques (rapide).
+solid 3100 1260 4100 1400
+solid 3280 800 3740 960
+solid 3140 0 3610 524
+spikes 3330 636 3550 800 up
+solid 3960 1090 4100 1260
+solid 3740 920 3880 960
+solid 4100 800 4950 1400
+
+# Les piliers, communs : de petits sauts en montant, puis en descendant.
+solid 4950 940 6300 1400
+spikes 4950 900 5120 940 up
+solid 5120 730 5320 940
+spikes 5320 900 5480 940 up
+solid 5480 660 5680 940
+spikes 5680 900 5880 940 up
+solid 5880 730 6140 940
+spikes 6140 900 6300 940 up
+solid 6300 800 7000 1400
+
+# Choix 2 : par la vallée (sûre), ou deux grands vides au-dessus (rapide).
+solid 7000 1260 9300 1400
+spikes 7620 1220 7760 1260 up
+spikes 8060 1220 8220 1260 up
+solid 8000 800 8420 920
+spikes 8560 1220 8720 1260 up
+solid 9160 1090 9300 1260
+solid 8940 920 9080 960
+solid 9300 800 10100 1400
+
+# Dernière ligne droite, commune.
+solid 10100 900 10300 1400
+spikes 10100 860 10300 900 up
+solid 10300 800 10800 1400
+
+# Points de passage, puis l'arrivée
+gate 2350 -600 1400
+gate 4400 -600 1400
+gate 6400 -600 1400
+gate 9500 -600 1400
+finish 10650 -600 1400

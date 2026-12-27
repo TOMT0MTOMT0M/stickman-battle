@@ -94,7 +94,7 @@ func _value(id: StringName) -> String:
 	return page.rows[id].value_label
 
 
-const KEYBOARD_ROWS := ["Left", "Right", "Up", "Down", "Jump", "Action", "Defense", "Parry", "Pause", "Reset"]
+const KEYBOARD_ROWS := ["Left", "Right", "Up", "Down", "Jump", "Action", "Defense", "Parry", "Restart", "Pause", "Reset"]
 
 
 func _rows_follow_the_device() -> void:
@@ -108,7 +108,7 @@ func _rows_follow_the_device() -> void:
 	_check(_value(&"jump") == "A" and _value(&"defense") == "RT" and _value(&"pause") == "START", "names of the buttons")
 	await _key(KEY_DOWN)
 	_check(_shown() == KEYBOARD_ROWS, "back to the keyboard")
-	for name in ["Restart", "Sensitivity"]:
+	for name in ["Sensitivity"]:
 		_check(page.get_node_or_null("List/" + name) == null, "no %s row" % name)
 
 

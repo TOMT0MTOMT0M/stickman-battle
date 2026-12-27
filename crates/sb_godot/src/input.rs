@@ -343,8 +343,9 @@ pub struct InputAccumulator {
     stick_dirty: bool,
     bindings: Bindings,
     dead_zone: DeadZone,
-    /// Gâchettes tenues pendant un changement de réglage : muettes jusqu'à leur retour sous le
-    /// seuil, sinon leur prochain frémissement compterait comme un nouvel appui.
+    /// Gâchettes tenues pendant un changement de réglage, un menu ou l'absence de la fenêtre :
+    /// muettes jusqu'à leur retour sous le seuil, sinon leur prochain frémissement compterait comme
+    /// un nouvel appui.
     latched: Vec<(DeviceId, PadAxis)>,
 }
 
@@ -461,8 +462,8 @@ impl InputAccumulator {
         self.latched = latched;
     }
 
-    /// Une gâchette tenue à la reprise de la lecture (menu fermé) : elle ne compte pas comme un
-    /// nouvel appui avant d'être repassée sous le seuil.
+    /// Une gâchette tenue à la reprise de la lecture (menu fermé, fenêtre revenue) : elle ne compte
+    /// pas comme un nouvel appui avant d'être repassée sous le seuil.
     pub fn latch_trigger(&mut self, device: DeviceId, axis: PadAxis) {
         if !self.latched.contains(&(device, axis)) {
             self.latched.push((device, axis));
@@ -581,13 +582,17 @@ impl InputAccumulator {
         }
     }
 
-    /// Manette débranchée. Seule celle qu'on suit relâche tout ; une autre ne change rien.
+    /// Manette débranchée. Seule celle qu'on suit relâche tout ; une autre ne change rien. Ses
+    /// gâchettes retenues ne le sont plus : leur relâchement n'arrivera jamais.
     pub fn pad_disconnected(&mut self, device: DeviceId) {
+        let mut latched = std::mem::take(&mut self.latched);
+        latched.retain(|l| l.0 != device);
         if self.active_pad == Some(device) {
             self.release_all();
         } else {
             self.sticks.retain(|s| s.0 != device);
         }
+        self.latched = latched;
     }
 
     /// Applique le stick de la manette active, une fois, après tous les événements de l'image
@@ -1450,6 +1455,25 @@ mod tests {
         acc.pad_axis(0, PadAxis::Trigger, 0.0);
         acc.pad_axis(0, PadAxis::Trigger, 0.9);
         assert_eq!(acc.take_step().defense, PRESSED_HELD);
+    }
+
+    #[test]
+    fn unplugging_a_pad_forgets_its_latched_triggers_only() {
+        for active in [false, true] {
+            let mut acc = InputAccumulator::default();
+            acc.latch_trigger(0, PadAxis::Trigger);
+            acc.latch_trigger(1, PadAxis::Trigger);
+            if active {
+                acc.pad_button(0, PadButton::A, true);
+                acc.take_step();
+            }
+            acc.pad_disconnected(0);
+            acc.pad_axis(1, PadAxis::Trigger, 0.9);
+            assert_eq!(acc.take_step().defense, NONE);
+            // Rebranchée, une gâchette sans course passe d'un coup de 0 à 1.
+            acc.pad_axis(0, PadAxis::Trigger, 1.0);
+            assert_eq!(acc.take_step().defense, PRESSED_HELD);
+        }
     }
 
     #[test]

@@ -8,8 +8,10 @@ extends SceneTree
 const Launch := preload("res://launch.gd")
 const MenuTheme := preload("res://menus/menu_theme.gd")
 const MenuRootScene := preload("res://menus/menu_root.tscn")
+const UdpPorts := preload("res://tests/udp_ports.gd")
 
 var failures := 0
+var _ports := UdpPorts.new()
 var sections_done := 0
 var sections_expected := 0
 
@@ -496,19 +498,6 @@ const STEP := 1.0 / 60.0
 const INTERRUPT_DEADLINE_MS := 15000
 
 
-func _free_ports(count: int) -> Array[int]:
-	var sockets: Array[PacketPeerUDP] = []
-	var ports: Array[int] = []
-	for i in count:
-		var socket := PacketPeerUDP.new()
-		socket.bind(0, "127.0.0.1")
-		sockets.append(socket)
-		ports.append(socket.get_local_port())
-	for socket in sockets:
-		socket.close()
-	return ports
-
-
 ## Slot 0 through the menu, the other slots as plain hosts driven by this test. Waits for running.
 ## Returns [menu, others, addresses, peers] ("menu" null if the group did not start).
 func _group_through_menu(addrs: PackedStringArray, report: String) -> Array:
@@ -549,7 +538,7 @@ func _group_through_menu(addrs: PackedStringArray, report: String) -> Array:
 func _leave_and_relaunch() -> void:
 	var report := ProjectSettings.globalize_path("user://menu_return_report.txt")
 	DirAccess.remove_absolute(report)
-	var addrs := _addresses(_free_ports(GROUP))
+	var addrs := _addresses(_ports.take(GROUP))
 	var made: Array = await _group_through_menu(addrs, report)
 	var menu: Node = made[0]
 	var others: Array = made[1]
@@ -598,7 +587,7 @@ func _leave_and_relaunch() -> void:
 	others.clear()
 	# Relaunch in the same process: a group on the same addresses through the menu, left again,
 	# then the local modes and a duel.
-	var second: Array = await _group_through_menu(_addresses(_free_ports(GROUP)), report)
+	var second: Array = await _group_through_menu(_addresses(_ports.take(GROUP)), report)
 	_check(second[0].game != null, "a second group starts after leaving")
 	second[0].leave_game()
 	await _frames(3)
@@ -606,7 +595,7 @@ func _leave_and_relaunch() -> void:
 	DirAccess.remove_absolute(report)
 	_close_later(second[0])
 	for mode in [&"Sandbox", &"Sabre", &"LastStand"]:
-		menu.push(&"launch")
+		menu.push(&"launch" if mode == &"Sandbox" else &"solo")
 		await process_frame
 		menu.stack().top().get_node("List/%s" % mode).pressed.emit()
 		menu.finish_transitions()
@@ -617,7 +606,7 @@ func _leave_and_relaunch() -> void:
 		await _frames(2)
 		_check(menu.game == null and menu.stack().ids() == [&"title"], "%s left" % mode)
 	# A UDP duel, on its own pair of ports, then left.
-	var ports := _free_ports(2)
+	var ports := _ports.take(2)
 	var local := "127.0.0.1:%d" % ports[0]
 	var peer := "127.0.0.1:%d" % ports[1]
 	var duel := SimDisplay.new()
