@@ -1,0 +1,459 @@
+######## BASE: HOP_X=0
+[lib]
+thread 'games::hop::schedule::tests::skipping_a_pass_panics' (15224) panicked at crates\sb_sim\src\games\hop\schedule.rs:387:9:
+the pass of step 240 was skipped
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test games::hop::schedule::tests::a_feint_only_goes_forward ... ok
+--
+thread 'games::hop::tests::a_missing_input_leaves_the_game_untouched' (35080) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+--
+thread 'games::hop::tests::a_missing_input_panics' (27588) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+--
+test result: ok. 81 passed; 0 failed; 0 ignored; 0 measured; 663 filtered out; finished in 0.77s
+
+PACE plafond: passages/min 89,5, écart moyen 40,1, bas feintés/min 4,6, hauts feintés/min 4,5, demi-tours bas 3,8, hauts 3,6
+PACE mort subite: passages/min 98,5, écart moyen 36,5, bas feintés/min 4,7, hauts feintés/min 4,3, demi-tours bas 3,3, hauts 3,2
+== tapped, naive, believes its eyes from step 0: 249 deaths over 250 seeds, 1923 passes with a wrong date
+tricked passes read, low and high: [5103, 4991]
+== tapped, careful, believes its eyes from step 0: 226 deaths over 250 seeds, 2885 passes with a wrong date
+== tenu naïf: 250 manches avec au moins une mort
+  avant 7200: mal datés 4037, morts 862, SANS ISSUE 322 (dont même en tapant 0), évitables 540 (dont 34 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(11)
+     graine 0, mort 7145, saut 7119, dernier geste qui sauve 7119, croit [At(7161), At(7181)] au lieu de [At(7161), At(7145)] ; haut 7021 feinté (depuis 6887), haut 7055 (depuis 7021), bas 7099 (depuis 6975), haut 7145 feinté (depuis 7055), bas 7161 (depuis 7099), haut 7207 (depuis 7145)
+     graine 1, mort 3175, saut 3149, dernier geste qui sauve 3149, croit [At(3191), At(3211)] au lieu de [At(3191), At(3175)] ; bas 3070 (depuis 2941), bas 3129 (depuis 3070), haut 3175 feinté (depuis 3011), bas 3191 (depuis 3129), haut 3247 (depuis 3175)
+     graine 1, mort 5065, saut 5039, dernier geste qui sauve 5039, croit [At(5081), At(5101)] au lieu de [At(5081), At(5065)] ; haut 4969 demi-tour (depuis 4818), bas 5018 (depuis 4923), haut 5065 feinté (depuis 4969), bas 5081 (depuis 5018), haut 5127 (depuis 5065)
+     graine 2, mort 2793, saut 2771, dernier geste qui sauve 2771, croit [At(2813), At(2829)] au lieu de [At(2864), At(2793)] ; bas 2727 (depuis 2600), haut 2793 feinté (depuis 2661), bas 2864 feinté (depuis 2727)
+  mort subite: mal datés 2265, morts 871, SANS ISSUE 504 (dont même en tapant 0), évitables 367 (dont 43 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(4)
+     graine 0, mort 7694, saut 7680, dernier geste qui sauve 7680, croit [At(7722), At(7730)] au lieu de [At(7767), At(7694)] ; haut 7571 (depuis 7443), haut 7612 (depuis 7571), bas 7648 demi-tour (depuis 7529), haut 7694 feinté (depuis 7612), haut 7733 (depuis 7694), bas 7767 feinté (depuis 7648)
+     graine 2, mort 7221, saut 7199, dernier geste qui sauve 7194, croit [At(7229), At(7257)] au lieu de [At(7229), At(7221)] ; bas 7123 (depuis 7043), bas 7175 (depuis 7123), haut 7221 feinté (depuis 7077), bas 7229 (depuis 7175), bas 7279 (depuis 7229)
+     graine 3, mort 8284, saut 8270, dernier geste qui sauve 8268, croit [At(8292), At(8320)] au lieu de [At(8292), At(8284)] ; haut 8156 (depuis 8094), bas 8188 (depuis 8133), bas 8238 (depuis 8188), haut 8284 feinté (depuis 8156), bas 8292 (depuis 8238), bas 8342 (depuis 8292)
+     graine 3, mort 9910, saut 9901, dernier geste qui sauve 9897, croit [At(9911), At(9946)] au lieu de [At(9942), At(9910)] ; haut 9802 (depuis 9740), bas 9810 (depuis 9748), bas 9860 (depuis 9810), haut 9910 feinté (depuis 9802), bas 9942 feinté (depuis 9860), haut 9988 (depuis 9910)
+== tapped, careful, believes its eyes from step 7200: 172 deaths over 250 seeds, 1258 passes with a wrong date
+== tenu prudent: 236 manches avec au moins une mort
+  avant 7200: mal datés 4037, morts 292, SANS ISSUE 248 (dont même en tapant 0), évitables 44 (dont 26 à 3 pas de choix ou moins), attente min Some(1) méd Some(2) p90 Some(4) max Some(7)
+     graine 1, mort 3175, saut 3149, dernier geste qui sauve 3149, croit [At(3191), At(3211)] au lieu de [At(3191), At(3175)] ; bas 3070 (depuis 2941), bas 3129 (depuis 3070), haut 3175 feinté (depuis 3011), bas 3191 (depuis 3129), haut 3247 (depuis 3175)
+     graine 2, mort 2793, saut 2771, dernier geste qui sauve 2771, croit [At(2813), At(2829)] au lieu de [At(2864), At(2793)] ; bas 2727 (depuis 2600), haut 2793 feinté (depuis 2661), bas 2864 feinté (depuis 2727)
+     graine 3, mort 3802, saut 3776, dernier geste qui sauve 3776, croit [At(3818), At(3838)] au lieu de [At(3818), At(3802)] ; bas 3692 feinté (depuis 3595), bas 3753 (depuis 3692), haut 3802 feinté (depuis 3641), bas 3818 (depuis 3753), bas 3871 (depuis 3818)
+     graine 3, mort 4761, saut 4747, dernier geste qui sauve 4741, croit [At(4777), At(4797)] au lieu de [At(4777), At(4761)] ; bas 4663 feinté (depuis 4569), bas 4715 (depuis 4663), haut 4761 feinté (depuis 4615), bas 4777 (depuis 4715), haut 4825 (depuis 4761)
+  mort subite: mal datés 2265, morts 378, SANS ISSUE 322 (dont même en tapant 0), évitables 56 (dont 56 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(1)
+     graine 2, mort 7221, saut 7199, dernier geste qui sauve 7193, croit [At(7229), At(7257)] au lieu de [At(7229), At(7221)] ; bas 7123 (depuis 7043), bas 7175 (depuis 7123), haut 7221 feinté (depuis 7077), bas 7229 (depuis 7175), bas 7279 (depuis 7229)
+     graine 3, mort 8284, saut 8270, dernier geste qui sauve 8270, croit [At(8292), At(8320)] au lieu de [At(8292), At(8284)] ; haut 8156 (depuis 8094), bas 8188 (depuis 8133), bas 8238 (depuis 8188), haut 8284 feinté (depuis 8156), bas 8292 (depuis 8238), bas 8342 (depuis 8292)
+     graine 4, mort 7596, saut 7584, dernier geste qui sauve 7584, croit [At(7606), At(7632)] au lieu de [At(7640), At(7596)] ; bas 7500 feinté (depuis 7408), bas 7550 (depuis 7500), haut 7596 feinté (depuis 7463), haut 7632 (depuis 7596), bas 7640 feinté (depuis 7550)
+     graine 4, mort 7871, saut 7856, dernier geste qui sauve 7853, croit [At(7879), At(7907)] au lieu de [At(7912), At(7871)] ; bas 7775 (depuis 7690), bas 7825 (depuis 7775), haut 7871 feinté (depuis 7740), bas 7912 feinté (depuis 7825)
+== tapé naïf: 249 manches avec au moins une mort
+  avant 7200: mal datés 4037, morts 813, SANS ISSUE 0 (dont même en tapant 0), évitables 813 (dont 349 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(16) max Some(27)
+  mort subite: mal datés 2265, morts 674, SANS ISSUE 0 (dont même en tapant 0), évitables 674 (dont 350 à 3 pas de choix ou moins), attente min Some(1) méd Some(3) p90 Some(15) max Some(22)
+== tapé prudent: 226 manches avec au moins une mort
+  avant 7200: mal datés 4037, morts 318, SANS ISSUE 0 (dont même en tapant 0), évitables 318 (dont 286 à 3 pas de choix ou moins), attente min Some(1) méd Some(14) p90 Some(18) max Some(27)
+  mort subite: mal datés 2265, morts 293, SANS ISSUE 0 (dont même en tapant 0), évitables 293 (dont 220 à 3 pas de choix ou moins), attente min Some(1) méd Some(9) p90 Some(15) max Some(20)
+######## E: HOP_FAST=70 HOP_ONE=1 HOP_MIRROR=16 HOP_MIRROR_FEINTS=1
+[lib]
+thread 'games::hop::schedule::tests::skipping_a_pass_panics' (26448) panicked at crates\sb_sim\src\games\hop\schedule.rs:387:9:
+the pass of step 240 was skipped
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'games::hop::schedule::tests::every_rule_holds_on_every_seed_in_versus' (20400) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:307:9:
+seed 0: [("loose crossing", 11226), ("too soon for the pace", 11226), ("loose crossing", 11614), ("too soon for the pace", 11614)]
+test games::hop::schedule::tests::a_pass_always_costs_four_draws ... 
+thread 'games::hop::schedule::tests::every_rule_holds_on_every_seed_in_solo' (13420) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:309:9:
+seed 0: [("path as announced", 1943), ("path as announced", 5856), ("path as announced", 5985), ("path as announced", 7250), ("path as announced", 8159), ("path as announced", 8547), ("path as announced", 9524), ("path as announced", 10610), ("path as announce
+ok
+thread 'games::hop::schedule::tests::the_check_of_the_angles_bites' (29324) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:550:5:
+assertion failed: check_angles(&trace).is_empty()
+
+
+thread 'games::hop::schedule::tests::the_other_rules_of_the_draw_bite' (25340) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:496:5:
+assertion failed: check_passes(true, &round).is_empty()
+test games::hop::schedule::tests::each_threshold_counts_from_its_own_step ... ok
+test games::hop::schedule::tests::each_line_of_the_table_bites_at_one_step ... okSchedule: 84 bytes
+--
+test games::hop::schedule::tests::every_rule_holds_on_every_seed_in_versus ... FAILED
+test games::hop::schedule::tests::the_other_rules_of_the_draw_bite ... FAILED
+test games::hop::schedule::tests::the_check_of_the_angles_bites ... FAILED
+test games::hop::schedule::tests::every_rule_holds_on_every_seed_in_solo ... FAILED
+test games::hop::schedule::tests::the_state_stays_small ... ok
+test games::hop::schedule::tests::same_seed_same_sums_and_a_copy_goes_on_alike ... ok
+test games::hop::tests::a_buffered_jump_stands_the_player_up_under_a_high_beam ... ok
+--
+thread 'games::hop::schedule::tests::ways_of_each_path' (25568) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:624:5:
+assertion `left == right` failed
+  left: 582
+ right: 665
+--
+thread 'games::hop::tests::a_missing_input_leaves_the_game_untouched' (33872) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+--
+thread 'games::hop::tests::a_missing_input_panics' (12128) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+--
+test games::hop::schedule::tests::ways_of_each_path ... FAILED
+test games::hop::tests::a_missing_input_leaves_the_game_untouched ... ok
+test games::hop::tests::after_the_end_only_the_step_goes_on ... ok
+test games::hop::tests::a_missing_input_panics - should panic ... ok
+--
+thread 'games::hop::schedule::tests::shares_obtained' (35660) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:929:25:
+assertion `left == right` failed: seed 2: tight, at step 7237
+  left: 7237
+ right: 7229
+test games::hop::schedule::tests::shares_obtained ... FAILED
+passes standing on a minimum: {"high then low": 1861, "low then high": 344, "low then low": 3297, "tricked high": 1465, "tricked low": 1322, "two highs around lows": 1765, "two lows around a high": 2}
+test games::hop::schedule::tests::a_real_pass_moved_by_one_step_is_caught ... ok
+
+--
+test result: FAILED. 75 passed; 6 failed; 0 ignored; 0 measured; 663 filtered out; finished in 0.22s
+
+error: test failed, to rerun pass `-p sb_sim --lib`
+thread 'whole_rounds_are_deterministic_and_frozen' (31028) panicked at crates\sb_sim\tests\hop.rs:1135:5:
+test whole_rounds_are_deterministic_and_frozen ... FAILED
+PACE plafond: passages/min 89,7, écart moyen 40,1, bas feintés/min 4,1, hauts feintés/min 3,6, demi-tours bas 3,8, hauts 3,6
+PACE mort subite: passages/min 98,7, écart moyen 36,4, bas feintés/min 4,0, hauts feintés/min 3,5, demi-tours bas 3,3, hauts 3,2
+tricked passes read, low and high: [4667, 4490]
+== tapped, naive, believes its eyes from step 0: 43 deaths over 250 seeds, 4880 passes with a wrong date
+== tenu naïf: 50 manches avec au moins une mort
+  avant 7200: mal datés 3506, morts 48, SANS ISSUE 0 (dont même en tapant 0), évitables 48 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(2) max Some(4)
+  mort subite: mal datés 1878, morts 10, SANS ISSUE 0 (dont même en tapant 0), évitables 10 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(1)
+== tenu prudent: 7 manches avec au moins une mort
+  avant 7200: mal datés 3506, morts 7, SANS ISSUE 0 (dont même en tapant 0), évitables 7 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(2) p90 Some(3) max Some(4)
+  mort subite: mal datés 1878, morts 0, SANS ISSUE 0 (dont même en tapant 0), évitables 0 (dont 0 à 3 pas de choix ou moins), attente min None méd None p90 None max None
+== tapped, careful, believes its eyes from step 0: 5 deaths over 250 seeds, 5313 passes with a wrong date
+== tapé naïf: 43 manches avec au moins une mort
+  avant 7200: mal datés 3506, morts 37, SANS ISSUE 0 (dont même en tapant 0), évitables 37 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(2) max Some(4)
+  mort subite: mal datés 1878, morts 10, SANS ISSUE 0 (dont même en tapant 0), évitables 10 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(1)
+== tapped, careful, believes its eyes from step 7200: 0 deaths over 250 seeds, 1873 passes with a wrong date
+== tapé prudent: 5 manches avec au moins une mort
+  avant 7200: mal datés 3506, morts 5, SANS ISSUE 0 (dont même en tapant 0), évitables 5 (dont 0 à 3 pas de choix ou moins), attente min Some(2) méd Some(3) p90 Some(3) max Some(4)
+  mort subite: mal datés 1878, morts 0, SANS ISSUE 0 (dont même en tapant 0), évitables 0 (dont 0 à 3 pas de choix ou moins), attente min None méd None p90 None max None
+test result: FAILED. 12 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.50s
+######## A: HOP_MIRROR=34
+[lib]
+thread 'games::hop::schedule::tests::every_rule_holds_on_every_seed_in_versus' (38404) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:307:9:
+seed 0: [("loose crossing", 11957), ("too soon for the pace", 11957)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'games::hop::schedule::tests::every_rule_holds_on_every_seed_in_solo' (33164) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:307:9:
+seed 1: [("too soon for the pace", 3209), ("too soon for the pace", 5113)]
+
+thread 'games::hop::schedule::tests::shares_obtained' (30584) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:929:25:
+assertion `left == right` failed: seed 1: tight, at step 3209
+  left: 3209
+ right: 3191
+--
+thread 'games::hop::schedule::tests::skipping_a_pass_panics' (35800) panicked at crates\sb_sim\src\games\hop\schedule.rs:387:9:
+the pass of step 240 was skipped
+
+thread 'games::hop::schedule::tests::the_other_rules_of_the_draw_bite' (26412) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:496:5:
+assertion failed: check_passes(true, &round).is_empty()
+test games::hop::schedule::tests::each_threshold_counts_from_its_own_step ... ok
+test games::hop::schedule::tests::every_rule_holds_on_every_seed_in_versus ... FAILED
+test games::hop::schedule::tests::a_feint_only_goes_forward ... ok
+test games::hop::schedule::tests::the_check_of_the_angles_bites ... ok
+Schedule: 84 bytes
+--
+test games::hop::schedule::tests::every_rule_holds_on_every_seed_in_solo ... FAILED
+test games::hop::schedule::tests::shares_obtained ... FAILED
+test games::hop::schedule::tests::skipping_a_pass_panics - should panic ... ok
+test games::hop::schedule::tests::each_line_of_the_table_bites_at_one_step ... ok
+
+thread 'games::hop::tests::a_missing_input_panics' (7500) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+test games::hop::schedule::tests::the_other_rules_of_the_draw_bite ... FAILED
+test games::hop::schedule::tests::the_rare_smallest_gaps_are_those_of_the_table ... ok
+
+thread 'games::hop::tests::a_missing_input_leaves_the_game_untouched' (29544) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+--
+test result: FAILED. 77 passed; 4 failed; 0 ignored; 0 measured; 663 filtered out; finished in 0.33s
+
+error: test failed, to rerun pass `-p sb_sim --lib`
+thread 'the_frozen_rounds_go_through_every_rule' (39416) panicked at crates\sb_sim\tests\hop.rs:1170:9:
+test the_frozen_rounds_go_through_every_rule ... FAILED
+thread 'whole_rounds_are_deterministic_and_frozen' (34284) panicked at crates\sb_sim\tests\hop.rs:1135:5:
+test whole_rounds_are_deterministic_and_frozen ... FAILED
+PACE plafond: passages/min 89,2, écart moyen 40,3, bas feintés/min 4,9, hauts feintés/min 4,5, demi-tours bas 3,9, hauts 3,6
+PACE mort subite: passages/min 98,2, écart moyen 36,6, bas feintés/min 4,8, hauts feintés/min 4,3, demi-tours bas 3,4, hauts 3,2
+== tapped, naive, believes its eyes from step 0: 249 deaths over 250 seeds, 2061 passes with a wrong date
+tricked passes read, low and high: [5241, 5009]
+== tapped, careful, believes its eyes from step 0: 204 deaths over 250 seeds, 3502 passes with a wrong date
+== tenu naïf: 249 manches avec au moins une mort
+  avant 7200: mal datés 4092, morts 733, SANS ISSUE 196 (dont même en tapant 0), évitables 537 (dont 34 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(20)
+     graine 0, mort 7145, saut 7117, dernier geste qui sauve 7117, croit [At(7149), At(7181)] au lieu de [At(7179), At(7145)] ; haut 7021 feinté (depuis 6887), haut 7055 (depuis 7021), bas 7099 (depuis 6975), haut 7145 feinté (depuis 7055), bas 7179 feinté (depuis 7099)
+     graine 2, mort 2793, saut 2771, dernier geste qui sauve 2771, croit [At(2813), At(2829)] au lieu de [At(2864), At(2793)] ; bas 2727 (depuis 2600), haut 2793 feinté (depuis 2661), bas 2864 feinté (depuis 2727)
+     graine 3, mort 3802, saut 3776, dernier geste qui sauve 3776, croit [At(3805), At(3838)] au lieu de [At(3836), At(3802)] ; bas 3692 feinté (depuis 3595), bas 3753 (depuis 3692), haut 3802 feinté (depuis 3641), bas 3836 feinté (depuis 3753)
+     graine 3, mort 5675, saut 5663, dernier geste qui sauve 5663, croit [At(5705), At(5711)] au lieu de [At(5751), At(5675)] ; bas 5577 (depuis 5490), bas 5629 (depuis 5577), haut 5675 feinté (depuis 5534), haut 5709 (depuis 5675), bas 5751 feinté (depuis 5629)
+  mort subite: mal datés 2299, morts 588, SANS ISSUE 216 (dont même en tapant 0), évitables 372 (dont 46 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(4)
+     graine 0, mort 7712, saut 7698, dernier geste qui sauve 7698, croit [At(7740), At(7748)] au lieu de [At(7785), At(7712)] ; haut 7589 (depuis 7461), haut 7630 (depuis 7589), bas 7666 demi-tour (depuis 7547), haut 7712 feinté (depuis 7630), haut 7751 (depuis 7712), bas 7785 feinté (depuis 7666)
+     graine 2, mort 7239, saut 7217, dernier geste qui sauve 7212, croit [At(7243), At(7275)] au lieu de [At(7273), At(7239)] ; bas 7141 (depuis 7061), bas 7193 (depuis 7141), haut 7239 feinté (depuis 7095), bas 7273 feinté (depuis 7193)
+     graine 3, mort 9959, saut 9950, dernier geste qui sauve 9944, croit [At(9962), At(9995)] au lieu de [At(9993), At(9959)] ; haut 9851 (depuis 9789), bas 9859 (depuis 9797), bas 9909 (depuis 9859), haut 9959 feinté (depuis 9851), bas 9993 feinté (depuis 9909)
+     graine 4, mort 7614, saut 7602, dernier geste qui sauve 7597, croit [At(7624), At(7650)] au lieu de [At(7658), At(7614)] ; bas 7518 feinté (depuis 7425), bas 7568 (depuis 7518), haut 7614 feinté (depuis 7481), haut 7650 (depuis 7614), bas 7658 feinté (depuis 7568)
+== tenu prudent: 194 manches avec au moins une mort
+  avant 7200: mal datés 4092, morts 195, SANS ISSUE 155 (dont même en tapant 0), évitables 40 (dont 21 à 3 pas de choix ou moins), attente min Some(1) méd Some(2) p90 Some(5) max Some(11)
+     graine 2, mort 2793, saut 2771, dernier geste qui sauve 2771, croit [At(2813), At(2829)] au lieu de [At(2864), At(2793)] ; bas 2727 (depuis 2600), haut 2793 feinté (depuis 2661), bas 2864 feinté (depuis 2727)
+     graine 3, mort 3802, saut 3776, dernier geste qui sauve 3776, croit [At(3805), At(3838)] au lieu de [At(3836), At(3802)] ; bas 3692 feinté (depuis 3595), bas 3753 (depuis 3692), haut 3802 feinté (depuis 3641), bas 3836 feinté (depuis 3753)
+     graine 3, mort 5675, saut 5663, dernier geste qui sauve 5663, croit [At(5705), At(5711)] au lieu de [At(5751), At(5675)] ; bas 5577 (depuis 5490), bas 5629 (depuis 5577), haut 5675 feinté (depuis 5534), haut 5709 (depuis 5675), bas 5751 feinté (depuis 5629)
+     graine 4, mort 2372, saut 2358, dernier geste qui sauve 2358, croit [At(2400), At(2408)] au lieu de [At(2454), At(2372)] ; bas 2246 demi-tour (depuis 2006), bas 2310 (depuis 2246), haut 2372 feinté (depuis 2167)
+  mort subite: mal datés 2299, morts 188, SANS ISSUE 143 (dont même en tapant 0), évitables 45 (dont 45 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(1)
+     graine 2, mort 7239, saut 7217, dernier geste qui sauve 7214, croit [At(7243), At(7275)] au lieu de [At(7273), At(7239)] ; bas 7141 (depuis 7061), bas 7193 (depuis 7141), haut 7239 feinté (depuis 7095), bas 7273 feinté (depuis 7193)
+     graine 4, mort 7614, saut 7602, dernier geste qui sauve 7602, croit [At(7624), At(7650)] au lieu de [At(7658), At(7614)] ; bas 7518 feinté (depuis 7425), bas 7568 (depuis 7518), haut 7614 feinté (depuis 7481), haut 7650 (depuis 7614), bas 7658 feinté (depuis 7568)
+     graine 4, mort 7889, saut 7874, dernier geste qui sauve 7873, croit [At(7897), At(7925)] au lieu de [At(7930), At(7889)] ; bas 7793 (depuis 7708), bas 7843 (depuis 7793), haut 7889 feinté (depuis 7758), bas 7930 feinté (depuis 7843)
+     graine 8, mort 9390, saut 9376, dernier geste qui sauve 9375, croit [At(9394), At(9426)] au lieu de [At(9424), At(9390)] ; haut 9262 (depuis 9196), bas 9294 (depuis 9230), bas 9344 (depuis 9294), haut 9390 feinté (depuis 9262), bas 9424 feinté (depuis 9344)
+== tapped, careful, believes its eyes from step 7200: 143 deaths over 250 seeds, 1453 passes with a wrong date
+== tapé naïf: 249 manches avec au moins une mort
+  avant 7200: mal datés 4092, morts 668, SANS ISSUE 0 (dont même en tapant 0), évitables 668 (dont 206 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(17) max Some(27)
+  mort subite: mal datés 2299, morts 556, SANS ISSUE 0 (dont même en tapant 0), évitables 556 (dont 230 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(14) max Some(22)
+== tapé prudent: 204 manches avec au moins une mort
+  avant 7200: mal datés 4092, morts 211, SANS ISSUE 0 (dont même en tapant 0), évitables 211 (dont 176 à 3 pas de choix ou moins), attente min Some(1) méd Some(11) p90 Some(19) max Some(27)
+  mort subite: mal datés 2299, morts 206, SANS ISSUE 0 (dont même en tapant 0), évitables 206 (dont 163 à 3 pas de choix ou moins), attente min Some(1) méd Some(9) p90 Some(15) max Some(21)
+test result: FAILED. 11 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.85s
+######## B: HOP_NOTICE=36 HOP_MIRROR=22
+[lib]
+thread 'games::hop::schedule::tests::shares_obtained' (25380) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:929:25:
+assertion `left == right` failed: seed 1: tight, at step 3197
+  left: 3197
+ right: 3191
+--
+thread 'games::hop::schedule::tests::skipping_a_pass_panics' (32200) panicked at crates\sb_sim\src\games\hop\schedule.rs:387:9:
+the pass of step 240 was skipped
+
+thread 'games::hop::schedule::tests::the_other_rules_of_the_draw_bite' (38140) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:496:5:
+assertion failed: check_passes(true, &round).is_empty()
+
+thread 'games::hop::schedule::tests::every_rule_holds_on_every_seed_in_solo' (34444) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:307:9:
+seed 0: [("loose crossing", 7167), ("too soon for the pace", 7167), ("loose crossing", 9179), ("too soon for the pace", 9179), ("loose crossing", 11676), ("too soon for the pace", 11676)]
+
+thread 'games::hop::schedule::tests::every_rule_holds_on_every_seed_in_versus' (3372) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:307:9:
+seed 0: [("loose crossing", 7167), ("too soon for the pace", 7167), ("loose crossing", 9049), ("too soon for the pace", 9049), ("loose crossing", 11247), ("too soon for the pace", 11247), ("loose crossing", 11635), ("too soon for the pace", 11635)]
+
+thread 'games::hop::schedule::tests::the_check_of_the_angles_bites' (34320) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:550:5:
+assertion failed: check_angles(&trace).is_empty()
+test games::hop::schedule::tests::a_pass_always_costs_four_draws ... okfirst high from 720 to 821; first return after 1200, first feint after 1800, first tight crossing after 2700
+
+test games::hop::schedule::tests::shares_obtained ... FAILED
+test games::hop::schedule::tests::skipping_a_pass_panics - should panic ... ok
+test games::hop::schedule::tests::a_feint_only_goes_forward ... ok
+test games::hop::schedule::tests::a_high_is_put_off_only_if_it_had_the_room_for_a_trick ... ok
+test games::hop::schedule::tests::the_other_rules_of_the_draw_bite ... FAILED
+test games::hop::schedule::tests::every_rule_holds_on_every_seed_in_solo ... FAILED
+test games::hop::schedule::tests::same_seed_same_sums_and_a_copy_goes_on_alike ... ok
+test games::hop::schedule::tests::every_rule_holds_on_every_seed_in_versus ... FAILED
+test games::hop::schedule::tests::the_check_of_the_angles_bites ... FAILED
+test games::hop::schedule::tests::the_next_pass_is_always_known ... ok
+test games::hop::schedule::tests::each_line_of_the_table_bites_at_one_step ... ok
+test games::hop::schedule::tests::each_threshold_counts_from_its_own_step ... ok
+--
+thread 'games::hop::schedule::tests::ways_of_each_path' (38464) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:625:5:
+assertion `left == right` failed
+  left: 1216
+ right: 1331
+--
+thread 'games::hop::tests::a_missing_input_leaves_the_game_untouched' (34436) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+--
+thread 'games::hop::tests::a_missing_input_panics' (31544) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+--
+test games::hop::schedule::tests::ways_of_each_path ... FAILED
+test games::hop::tests::after_the_end_only_the_step_goes_on ... ok
+test games::hop::tests::an_eliminated_player_is_frozen_and_its_inputs_change_nothing ... ok
+test games::hop::tests::creation_from_1_to_8_players_follows_the_contract ... ok
+--
+test result: FAILED. 75 passed; 6 failed; 0 ignored; 0 measured; 663 filtered out; finished in 0.38s
+
+error: test failed, to rerun pass `-p sb_sim --lib`
+thread 'whole_rounds_are_deterministic_and_frozen' (21748) panicked at crates\sb_sim\tests\hop.rs:1135:5:
+test whole_rounds_are_deterministic_and_frozen ... FAILED
+PACE plafond: passages/min 89,5, écart moyen 40,2, bas feintés/min 4,6, hauts feintés/min 4,5, demi-tours bas 3,8, hauts 3,6
+PACE mort subite: passages/min 98,4, écart moyen 36,5, bas feintés/min 4,7, hauts feintés/min 4,3, demi-tours bas 3,3, hauts 3,2
+== tapped, naive, believes its eyes from step 0: 226 deaths over 250 seeds, 2695 passes with a wrong date
+tricked passes read, low and high: [5106, 4988]
+== tenu naïf: 234 manches avec au moins une mort
+  avant 7200: mal datés 4041, morts 488, SANS ISSUE 0 (dont même en tapant 0), évitables 488 (dont 2 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(8) max Some(20)
+  mort subite: mal datés 2258, morts 215, SANS ISSUE 0 (dont même en tapant 0), évitables 215 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(5) max Some(10)
+== tapped, careful, believes its eyes from step 0: 112 deaths over 250 seeds, 4748 passes with a wrong date
+== tenu prudent: 148 manches avec au moins une mort
+  avant 7200: mal datés 4041, morts 117, SANS ISSUE 0 (dont même en tapant 0), évitables 117 (dont 2 à 3 pas de choix ou moins), attente min Some(1) méd Some(6) p90 Some(10) max Some(16)
+  mort subite: mal datés 2258, morts 122, SANS ISSUE 0 (dont même en tapant 0), évitables 122 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(2) p90 Some(6) max Some(10)
+== tapped, careful, believes its eyes from step 7200: 59 deaths over 250 seeds, 1896 passes with a wrong date
+== tapé naïf: 226 manches avec au moins une mort
+  avant 7200: mal datés 4041, morts 417, SANS ISSUE 0 (dont même en tapant 0), évitables 417 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(8) max Some(15)
+  mort subite: mal datés 2258, morts 168, SANS ISSUE 0 (dont même en tapant 0), évitables 168 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(2) p90 Some(8) max Some(10)
+== tapé prudent: 112 manches avec au moins une mort
+  avant 7200: mal datés 4041, morts 99, SANS ISSUE 0 (dont même en tapant 0), évitables 99 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(5) p90 Some(10) max Some(15)
+  mort subite: mal datés 2258, morts 68, SANS ISSUE 0 (dont même en tapant 0), évitables 68 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(6) p90 Some(9) max Some(10)
+test result: FAILED. 12 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.53s
+######## C: HOP_FAST=70
+[lib]
+thread 'games::hop::schedule::tests::every_rule_holds_on_every_seed_in_solo' (13396) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:309:9:
+seed 0: [("path as announced", 1943), ("path as announced", 3767), ("path as announced", 5856), ("path as announced", 5985), ("path as announced", 7250), ("path as announced", 7782), ("path as announced", 8159), ("path as announced", 8547), ("path as announced
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'games::hop::schedule::tests::every_rule_holds_on_every_seed_in_versus' (32772) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:309:9:
+seed 0: [("path as announced", 1943), ("path as announced", 3767), ("path as announced", 5856), ("path as announced", 5985), ("path as announced", 7250), ("path as announced", 7767), ("path as announced", 8116), ("path as announced", 8469), ("path as announced
+
+thread 'games::hop::schedule::tests::the_check_of_the_angles_bites' (33024) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:550:5:
+assertion failed: check_angles(&trace).is_empty()
+
+thread 'games::hop::schedule::tests::skipping_a_pass_panics' (34728) panicked at crates\sb_sim\src\games\hop\schedule.rs:387:9:
+the pass of step 240 was skipped
+first high from 720 to 821; first return after 1200, first feint after 1800, first tight crossing after 2700
+test games::hop::schedule::tests::each_line_of_the_table_bites_at_one_step ... ok
+test games::hop::schedule::tests::every_rule_holds_on_every_seed_in_solo ... FAILED
+test games::hop::schedule::tests::every_rule_holds_on_every_seed_in_versus ... FAILED
+test games::hop::schedule::tests::the_check_of_the_angles_bites ... FAILED
+test games::hop::schedule::tests::a_high_is_put_off_only_if_it_had_the_room_for_a_trick ... ok
+test games::hop::schedule::tests::a_feint_only_goes_forward ... ok
+test games::hop::schedule::tests::a_pass_always_costs_four_draws ... ok
+--
+thread 'games::hop::tests::a_missing_input_leaves_the_game_untouched' (39144) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+--
+thread 'games::hop::tests::a_missing_input_panics' (28816) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+--
+thread 'games::hop::schedule::tests::ways_of_each_path' (31964) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:624:5:
+assertion `left == right` failed
+  left: 582
+ right: 665
+--
+test games::hop::schedule::tests::ways_of_each_path ... FAILED
+test games::hop::schedule::tests::the_state_stays_small ... ok
+test games::hop::tests::a_press_before_the_landing_is_kept_at_the_ends_as_in_the_middle ... ok
+test games::hop::tests::a_second_press_in_the_air_does_not_jump_again ... ok
+--
+test result: FAILED. 77 passed; 4 failed; 0 ignored; 0 measured; 663 filtered out; finished in 0.47s
+
+error: test failed, to rerun pass `-p sb_sim --lib`
+thread 'whole_rounds_are_deterministic_and_frozen' (35252) panicked at crates\sb_sim\tests\hop.rs:1135:5:
+test whole_rounds_are_deterministic_and_frozen ... FAILED
+PACE plafond: passages/min 89,5, écart moyen 40,1, bas feintés/min 4,6, hauts feintés/min 4,5, demi-tours bas 3,8, hauts 3,6
+PACE mort subite: passages/min 98,5, écart moyen 36,5, bas feintés/min 4,7, hauts feintés/min 4,3, demi-tours bas 3,3, hauts 3,2
+tricked passes read, low and high: [5103, 4991]
+== tapped, naive, believes its eyes from step 0: 181 deaths over 250 seeds, 4783 passes with a wrong date
+== tenu naïf: 185 manches avec au moins une mort
+  avant 7200: mal datés 4037, morts 80, SANS ISSUE 4 (dont même en tapant 4), évitables 76 (dont 3 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(4)
+     graine 39, mort 6785, saut 6756, dernier geste qui sauve 6756, croit [At(6798), At(6801)] au lieu de [At(6822), At(6785)] ; bas 6687 (depuis 6607), bas 6739 (depuis 6687), haut 6785 feinté (depuis 6647), bas 6822 feinté (depuis 6739)
+     graine 149, mort 7172, saut 7143, dernier geste qui sauve 7143, croit [At(7185), At(7188)] au lieu de [At(7208), At(7172)] ; haut 7081 (depuis 7039), bas 7126 (depuis 6993), haut 7172 feinté (depuis 7081), bas 7208 feinté (depuis 7126)
+     graine 165, mort 5411, saut 5381, dernier geste qui sauve 5381, croit [At(5422), At(5427)] au lieu de [At(5445), At(5411)] ; bas 5313 (depuis 5179), bas 5365 (depuis 5313), haut 5411 feinté (depuis 5271), bas 5445 feinté (depuis 5365)
+     graine 249, mort 6536, saut 6506, dernier geste qui sauve 6506, croit [At(6548), At(6552)] au lieu de [At(6571), At(6536)] ; bas 6438 feinté (depuis 6350), bas 6490 (depuis 6438), haut 6536 feinté (depuis 6396), bas 6571 feinté (depuis 6490)
+  mort subite: mal datés 2265, morts 255, SANS ISSUE 9 (dont même en tapant 9), évitables 246 (dont 8 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(2)
+     graine 2, mort 7221, saut 7191, dernier geste qui sauve 7191, croit [At(7229), At(7237)] au lieu de [At(7229), At(7221)] ; bas 7123 (depuis 7043), bas 7175 (depuis 7123), haut 7221 feinté (depuis 7077), bas 7229 (depuis 7175), bas 7279 (depuis 7229)
+     graine 44, mort 7644, saut 7614, dernier geste qui sauve 7614, croit [At(7652), At(7660)] au lieu de [At(7652), At(7644)] ; bas 7548 demi-tour (depuis 7432), bas 7598 (depuis 7548), haut 7644 feinté (depuis 7506), bas 7652 (depuis 7598), bas 7702 (depuis 7652)
+     graine 79, mort 7539, saut 7509, dernier geste qui sauve 7509, croit [At(7547), At(7555)] au lieu de [At(7547), At(7539)] ; bas 7443 feinté (depuis 7314), bas 7493 (depuis 7443), haut 7539 feinté (depuis 7401), bas 7547 (depuis 7493), bas 7597 (depuis 7547)
+     graine 90, mort 7333, saut 7303, dernier geste qui sauve 7303, croit [At(7341), At(7349)] au lieu de [At(7341), At(7333)] ; bas 7237 (depuis 7122), bas 7287 (depuis 7237), haut 7333 feinté (depuis 7193), bas 7341 (depuis 7287), haut 7395 (depuis 7333)
+== tapped, careful, believes its eyes from step 0: 43 deaths over 250 seeds, 5881 passes with a wrong date
+== tenu prudent: 11 manches avec au moins une mort
+  avant 7200: mal datés 4037, morts 10, SANS ISSUE 1 (dont même en tapant 1), évitables 9 (dont 3 à 3 pas de choix ou moins), attente min Some(1) méd Some(2) p90 Some(3) max Some(4)
+     graine 149, mort 7172, saut 7143, dernier geste qui sauve 7142, croit [At(7185), At(7188)] au lieu de [At(7208), At(7172)] ; haut 7081 (depuis 7039), bas 7126 (depuis 6993), haut 7172 feinté (depuis 7081), bas 7208 feinté (depuis 7126)
+  mort subite: mal datés 2265, morts 1, SANS ISSUE 0 (dont même en tapant 0), évitables 1 (dont 1 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(1)
+== tapped, careful, believes its eyes from step 7200: 30 deaths over 250 seeds, 2046 passes with a wrong date
+== tapé naïf: 181 manches avec au moins une mort
+  avant 7200: mal datés 4037, morts 69, SANS ISSUE 11 (dont même en tapant 11), évitables 58 (dont 2 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(4)
+     graine 11, mort 6195, saut 6167, dernier geste qui sauve 6167, croit [At(6206), At(6211)] au lieu de [At(6229), At(6195)] ; bas 6097 demi-tour (depuis 5979), bas 6149 (depuis 6097), haut 6195 feinté (depuis 6063), bas 6229 feinté (depuis 6149)
+     graine 37, mort 5793, saut 5767, dernier geste qui sauve 5767, croit [At(5806), At(5809)] au lieu de [At(5830), At(5793)] ; bas 5695 feinté (depuis 5571), bas 5747 (depuis 5695), haut 5793 feinté (depuis 5657), bas 5830 feinté (depuis 5747)
+     graine 37, mort 6868, saut 6841, dernier geste qui sauve 6841, croit [At(6880), At(6884)] au lieu de [At(6903), At(6868)] ; bas 6770 (depuis 6656), bas 6822 (depuis 6770), haut 6868 feinté (depuis 6732), bas 6903 feinté (depuis 6822)
+     graine 39, mort 6785, saut 6759, dernier geste qui sauve 6759, croit [At(6798), At(6801)] au lieu de [At(6822), At(6785)] ; bas 6687 (depuis 6607), bas 6739 (depuis 6687), haut 6785 feinté (depuis 6647), bas 6822 feinté (depuis 6739)
+  mort subite: mal datés 2265, morts 256, SANS ISSUE 140 (dont même en tapant 140), évitables 116 (dont 10 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(4)
+     graine 2, mort 7221, saut 7191, dernier geste qui sauve 7191, croit [At(7229), At(7237)] au lieu de [At(7229), At(7221)] ; bas 7123 (depuis 7043), bas 7175 (depuis 7123), haut 7221 feinté (depuis 7077), bas 7229 (depuis 7175), bas 7279 (depuis 7229)
+     graine 3, mort 8284, saut 8258, dernier geste qui sauve 8257, croit [At(8292), At(8300)] au lieu de [At(8292), At(8284)] ; haut 8156 (depuis 8094), bas 8188 (depuis 8133), bas 8238 (depuis 8188), haut 8284 feinté (depuis 8156), bas 8292 (depuis 8238), bas 8342 (depuis 8292)
+     graine 4, mort 9183, saut 9157, dernier geste qui sauve 9157, croit [At(9191), At(9199)] au lieu de [At(9191), At(9183)] ; haut 9055 (depuis 9021), bas 9087 feinté (depuis 8989), bas 9137 (depuis 9087), haut 9183 feinté (depuis 9055), bas 9191 (depuis 9137), haut 9245 (depuis 9183)
+     graine 8, mort 9309, saut 9283, dernier geste qui sauve 9282, croit [At(9319), At(9325)] au lieu de [At(9341), At(9309)] ; haut 9181 (depuis 9115), bas 9213 (depuis 9149), bas 9263 (depuis 9213), haut 9309 feinté (depuis 9181), bas 9341 feinté (depuis 9263)
+== tapé prudent: 43 manches avec au moins une mort
+  avant 7200: mal datés 4037, morts 16, SANS ISSUE 7 (dont même en tapant 7), évitables 9 (dont 4 à 3 pas de choix ou moins), attente min Some(1) méd Some(2) p90 Some(3) max Some(4)
+     graine 37, mort 5793, saut 5767, dernier geste qui sauve 5767, croit [At(5806), At(5809)] au lieu de [At(5830), At(5793)] ; bas 5695 feinté (depuis 5571), bas 5747 (depuis 5695), haut 5793 feinté (depuis 5657), bas 5830 feinté (depuis 5747)
+     graine 37, mort 6868, saut 6841, dernier geste qui sauve 6841, croit [At(6880), At(6884)] au lieu de [At(6903), At(6868)] ; bas 6770 (depuis 6656), bas 6822 (depuis 6770), haut 6868 feinté (depuis 6732), bas 6903 feinté (depuis 6822)
+     graine 52, mort 6125, saut 6098, dernier geste qui sauve 6097, croit [At(6137), At(6141)] au lieu de [At(6160), At(6125)] ; haut 6039 feinté (depuis 5956), bas 6079 (depuis 5993), haut 6125 feinté (depuis 6039), bas 6160 feinté (depuis 6079)
+     graine 83, mort 6218, saut 6192, dernier geste qui sauve 6192, croit [At(6231), At(6234)] au lieu de [At(6254), At(6218)] ; haut 6130 (depuis 6068), bas 6172 demi-tour (depuis 6084), haut 6218 feinté (depuis 6130), bas 6254 feinté (depuis 6172)
+  mort subite: mal datés 2265, morts 32, SANS ISSUE 17 (dont même en tapant 17), évitables 15 (dont 15 à 3 pas de choix ou moins), attente min Some(1) méd Some(2) p90 Some(3) max Some(4)
+     graine 13, mort 7407, saut 7377, dernier geste qui sauve 7377, croit [At(7415), At(7423)] au lieu de [At(7415), At(7407)] ; haut 7317 (depuis 7181), bas 7361 (depuis 7277), haut 7407 feinté (depuis 7317), bas 7415 (depuis 7361), haut 7469 (depuis 7407)
+     graine 17, mort 7243, saut 7216, dernier geste qui sauve 7216, croit [At(7255), At(7259)] au lieu de [At(7278), At(7243)] ; bas 7145 demi-tour (depuis 7073), bas 7197 (depuis 7145), haut 7243 feinté (depuis 7107), bas 7278 feinté (depuis 7197)
+     graine 61, mort 8199, saut 8169, dernier geste qui sauve 8169, croit [At(8207), At(8215)] au lieu de [At(8207), At(8199)] ; bas 8103 (depuis 7991), bas 8153 (depuis 8103), haut 8199 feinté (depuis 8064), bas 8207 (depuis 8153), haut 8261 (depuis 8199)
+     graine 110, mort 7799, saut 7771, dernier geste qui sauve 7770, croit [At(7807), At(7815)] au lieu de [At(7807), At(7799)] ; bas 7680 (depuis 7585), haut 7712 (depuis 7646), bas 7753 (depuis 7680), haut 7799 feinté (depuis 7712), bas 7807 (depuis 7753), haut 7861 (depuis 7799)
+test result: FAILED. 12 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.05s
+######## D: HOP_ONE=1
+[lib]
+thread 'games::hop::schedule::tests::skipping_a_pass_panics' (29296) panicked at crates\sb_sim\src\games\hop\schedule.rs:387:9:
+the pass of step 240 was skipped
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test games::hop::schedule::tests::skipping_a_pass_panics - should panic ... ok
+--
+thread 'games::hop::tests::a_missing_input_leaves_the_game_untouched' (2172) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+--
+thread 'games::hop::tests::a_missing_input_panics' (37428) panicked at crates\sb_sim\src\games\hop.rs:493:9:
+assertion `left == right` failed: one input per player is required
+  left: 1
+ right: 2
+--
+thread 'games::hop::schedule::tests::shares_obtained' (29648) panicked at crates\sb_sim\src\games\hop\schedule\tests.rs:1006:9:
+assertion failed: (190..=210).contains(&per_mille(low[3] + high[3], room))
+ok
+test games::hop::tests::down_below_the_slide_speed_brakes_on_the_spot ... ok
+--
+test games::hop::schedule::tests::shares_obtained ... FAILED
+test games::hop::tests::no_double_jump_is_in_reserve_at_the_start ... ok
+test games::hop::tests::no_jump_height_passes_the_high_beam_standing ... ok
+test games::hop::tests::ranking_and_activity_of_a_whole_round ... ok
+--
+test result: FAILED. 80 passed; 1 failed; 0 ignored; 0 measured; 663 filtered out; finished in 1.10s
+
+error: test failed, to rerun pass `-p sb_sim --lib`
+thread 'whole_rounds_are_deterministic_and_frozen' (3768) panicked at crates\sb_sim\tests\hop.rs:1135:5:
+test whole_rounds_are_deterministic_and_frozen ... FAILED
+PACE plafond: passages/min 89,7, écart moyen 40,1, bas feintés/min 4,1, hauts feintés/min 3,6, demi-tours bas 3,8, hauts 3,6
+PACE mort subite: passages/min 98,7, écart moyen 36,4, bas feintés/min 4,0, hauts feintés/min 3,5, demi-tours bas 3,3, hauts 3,2
+== tapped, naive, believes its eyes from step 0: 246 deaths over 250 seeds, 2187 passes with a wrong date
+tricked passes read, low and high: [4668, 4490]
+== tenu naïf: 249 manches avec au moins une mort
+  avant 7200: mal datés 3506, morts 576, SANS ISSUE 138 (dont même en tapant 0), évitables 438 (dont 9 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(4)
+     graine 0, mort 7145, saut 7119, dernier geste qui sauve 7119, croit [At(7161), At(7181)] au lieu de [At(7161), At(7145)] ; haut 7021 feinté (depuis 6887), haut 7055 (depuis 7021), bas 7099 (depuis 6975), haut 7145 feinté (depuis 7055), bas 7161 (depuis 7099), haut 7207 (depuis 7145)
+     graine 1, mort 3175, saut 3149, dernier geste qui sauve 3149, croit [At(3191), At(3211)] au lieu de [At(3191), At(3175)] ; bas 3070 (depuis 2941), bas 3129 (depuis 3070), haut 3175 feinté (depuis 3011), bas 3191 (depuis 3129), haut 3247 (depuis 3175)
+     graine 1, mort 5065, saut 5039, dernier geste qui sauve 5039, croit [At(5081), At(5101)] au lieu de [At(5081), At(5065)] ; haut 4969 demi-tour (depuis 4818), bas 5018 (depuis 4923), haut 5065 feinté (depuis 4969), bas 5081 (depuis 5018), haut 5127 (depuis 5065)
+     graine 4, mort 7010, saut 6991, dernier geste qui sauve 6989, croit [At(7026), At(7046)] au lieu de [At(7026), At(7010)] ; bas 6889 (depuis 6837), haut 6929 (depuis 6799), bas 6964 demi-tour (depuis 6889), haut 7010 feinté (depuis 6929), bas 7026 (depuis 6964), bas 7078 (depuis 7026)
+  mort subite: mal datés 1879, morts 631, SANS ISSUE 323 (dont même en tapant 0), évitables 308 (dont 0 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(1)
+     graine 2, mort 7221, saut 7199, dernier geste qui sauve 7195, croit [At(7229), At(7257)] au lieu de [At(7229), At(7221)] ; bas 7123 (depuis 7043), bas 7175 (depuis 7123), haut 7221 feinté (depuis 7077), bas 7229 (depuis 7175), bas 7279 (depuis 7229)
+     graine 3, mort 8275, saut 8261, dernier geste qui sauve 8255, croit [At(8283), At(8311)] au lieu de [At(8283), At(8275)] ; haut 8147 (depuis 8085), bas 8179 (depuis 8124), bas 8229 (depuis 8179), haut 8275 feinté (depuis 8147), bas 8283 (depuis 8229), bas 8333 (depuis 8283)
+     graine 3, mort 9902, saut 9893, dernier geste qui sauve 9891, croit [At(9934), At(9938)] au lieu de [At(9934), At(9902)] ; haut 9794 (depuis 9732), bas 9802 (depuis 9740), bas 9852 (depuis 9802), haut 9902 feinté (depuis 9794), bas 9934 (depuis 9852), haut 9968 (depuis 9902)
+     graine 7, mort 10290, saut 10281, dernier geste qui sauve 10279, croit [At(10322), At(10326)] au lieu de [At(10322), At(10290)] ; haut 10182 (depuis 10152), bas 10190 (depuis 10119), bas 10240 (depuis 10190), haut 10290 feinté (depuis 10182), bas 10322 (depuis 10240), haut 10354 (depuis 10290)
+== tapped, careful, believes its eyes from step 0: 162 deaths over 250 seeds, 3800 passes with a wrong date
+== tenu prudent: 191 manches avec au moins une mort
+  avant 7200: mal datés 3506, morts 113, SANS ISSUE 93 (dont même en tapant 0), évitables 20 (dont 12 à 3 pas de choix ou moins), attente min Some(1) méd Some(2) p90 Some(4) max Some(4)
+     graine 1, mort 3175, saut 3149, dernier geste qui sauve 3149, croit [At(3191), At(3211)] au lieu de [At(3191), At(3175)] ; bas 3070 (depuis 2941), bas 3129 (depuis 3070), haut 3175 feinté (depuis 3011), bas 3191 (depuis 3129), haut 3247 (depuis 3175)
+     graine 6, mort 3005, saut 2979, dernier geste qui sauve 2979, croit [At(3021), At(3041)] au lieu de [At(3021), At(3005)] ; bas 2936 (depuis 2725), haut 3005 feinté (depuis 2863), bas 3021 (depuis 2936), bas 3076 (depuis 3021)
+     graine 7, mort 5939, saut 5919, dernier geste qui sauve 5918, croit [At(5955), At(5975)] au lieu de [At(5955), At(5939)] ; bas 5841 demi-tour (depuis 5753), bas 5893 (depuis 5841), haut 5939 feinté (depuis 5799), bas 5955 (depuis 5893), haut 6001 (depuis 5939)
+     graine 12, mort 4916, saut 4893, dernier geste qui sauve 4892, croit [At(4932), At(4952)] au lieu de [At(4932), At(4916)] ; bas 4811 (depuis 4722), bas 4865 (depuis 4811), haut 4916 feinté (depuis 4769), bas 4932 (depuis 4865), bas 4984 (depuis 4932)
+  mort subite: mal datés 1879, morts 241, SANS ISSUE 204 (dont même en tapant 0), évitables 37 (dont 37 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(1) max Some(1)
+     graine 2, mort 7221, saut 7199, dernier geste qui sauve 7195, croit [At(7229), At(7257)] au lieu de [At(7229), At(7221)] ; bas 7123 (depuis 7043), bas 7175 (depuis 7123), haut 7221 feinté (depuis 7077), bas 7229 (depuis 7175), bas 7279 (depuis 7229)
+     graine 3, mort 8275, saut 8261, dernier geste qui sauve 8255, croit [At(8283), At(8311)] au lieu de [At(8283), At(8275)] ; haut 8147 (depuis 8085), bas 8179 (depuis 8124), bas 8229 (depuis 8179), haut 8275 feinté (depuis 8147), bas 8283 (depuis 8229), bas 8333 (depuis 8283)
+     graine 8, mort 9047, saut 9037, dernier geste qui sauve 9037, croit [At(9079), At(9083)] au lieu de [At(9079), At(9047)] ; bas 8951 (depuis 8884), bas 9001 (depuis 8951), haut 9047 feinté (depuis 8916), bas 9079 (depuis 9001), haut 9111 (depuis 9047)
+     graine 8, mort 9305, saut 9295, dernier geste qui sauve 9295, croit [At(9337), At(9341)] au lieu de [At(9337), At(9305)] ; haut 9177 (depuis 9111), bas 9209 (depuis 9145), bas 9259 (depuis 9209), haut 9305 feinté (depuis 9177), bas 9337 (depuis 9259)
+== tapped, careful, believes its eyes from step 7200: 99 deaths over 250 seeds, 1530 passes with a wrong date
+== tapé naïf: 246 manches avec au moins une mort
+  avant 7200: mal datés 3506, morts 539, SANS ISSUE 0 (dont même en tapant 0), évitables 539 (dont 149 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(15) max Some(20)
+  mort subite: mal datés 1879, morts 433, SANS ISSUE 0 (dont même en tapant 0), évitables 433 (dont 125 à 3 pas de choix ou moins), attente min Some(1) méd Some(1) p90 Some(14) max Some(22)
+== tapé prudent: 162 manches avec au moins une mort
+  avant 7200: mal datés 3506, morts 128, SANS ISSUE 0 (dont même en tapant 0), évitables 128 (dont 116 à 3 pas de choix ou moins), attente min Some(1) méd Some(15) p90 Some(16) max Some(20)
+  mort subite: mal datés 1879, morts 114, SANS ISSUE 0 (dont même en tapant 0), évitables 114 (dont 77 à 3 pas de choix ou moins), attente min Some(1) méd Some(10) p90 Some(15) max Some(19)
+test result: FAILED. 12 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.30s
+exit 0
