@@ -643,8 +643,9 @@ pub struct Burst {
 
 /// L'éclatement d'un éliminé à l'instant affiché, `None` s'il est en jeu ou une fois fini.
 /// Fonction du seul état : un rollback qui annule l'élimination (`eliminated_at` à 0) l'efface,
-/// un rollback qui la confirme ne le rejoue pas. Le corps est sous le cadre à cet instant : la
-/// gerbe part du bord bas, à sa verticale, et remonte dans la marge.
+/// un rollback qui la confirme ne le rejoue pas. `frame` est le cadre montré
+/// (`last_stand_display::shown_frame`), qui descend au Toit suspendu plus bas que la ligne
+/// d'élimination : la gerbe part du bas de l'image, à la verticale du corps, et y remonte.
 pub fn burst(
     c: &ContenderView,
     v: &PlayerView,

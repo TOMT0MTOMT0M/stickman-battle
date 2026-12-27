@@ -17,7 +17,7 @@ use sb_sim::{
 use crate::sabre_display;
 use crate::view::{Px, PxRect, units_to_px};
 
-/// Zoom du Last Stand (ADR 0003, exception) : 110 / 96. Le cadre de 1 676 × 943 px de
+/// Zoom de l'arène plate du Last Stand (ADR 0003, exception) : 110 / 96. Le cadre de 1 676 × 943 px de
 /// simulation tient alors exactement dans les 1 920 × 1 080 px de l'écran, sans défiler.
 pub const ZOOM_NUMERATOR: u32 = 110;
 pub const ZOOM_DENOMINATOR: u32 = 96;
