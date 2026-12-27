@@ -299,7 +299,6 @@ func _ready() -> void:
 	_bands.color = BACKGROUND
 	_backdrop = ArenaBackdrop.new()
 	add_child(_backdrop)
-	get_viewport().size_changed.connect(_show_backdrop)
 	_push_controls()
 	var settings := get_node_or_null(^"/root/Reglages")
 	if settings != null:
@@ -637,20 +636,10 @@ func _read_arena() -> void:
 	_frame = _sim.frame_px()
 	_solids = _sim.solids_px()
 	_decor = _decor_of_game()
-	_show_backdrop()
+	_backdrop.show_arena(_decor, _frame, _zoom)
 	_bands.color = ArenaDecor.surround_color(_decor, BACKGROUND)
 	_bands.queue_redraw()
 	_view_epoch = _sim.view_epoch()
-
-
-func _show_backdrop() -> void:
-	_backdrop.show_arena(_decor, _frame, _zoom, _pixel_stretch())
-
-
-## Vrais pixels par px logique (1 en 1080p, 2/3 en 720p) : les traits fins du décor se calent
-## dessus. Sans effet sur la partie.
-func _pixel_stretch() -> float:
-	return get_viewport().get_stretch_transform().get_scale().x
 
 
 ## Décor de l'arène affichée. Le pont donne son numéro (0 : plate, bac à sable, sans partie), le
@@ -984,7 +973,7 @@ func _draw() -> void:
 		var floors: Array = last_stand.get("floors", [])
 		ArenaDecor.draw_details(self, _decor, _frame, _solids,
 				last_stand.get("platform", Rect2()), last_stand.get("bands", []),
-				floors[1] if floors.size() > 1 else Rect2(), _zoom, _pixel_stretch())
+				floors[1] if floors.size() > 1 else Rect2(), _zoom, ArenaBackdrop.pixel_stretch(self))
 	_drawn_pose.resize(_sim.player_count())
 	for slot in _sim.player_count():
 		# Un joueur éliminé du Last Stand n'est plus dessiné : il éclate en traits.

@@ -23,7 +23,7 @@ const FAR_ROOF := Color("#302333")
 const FAR_CURTAIN := Color("#342738")
 ## Rochers lointains : à peine plus clairs que le fond, qui continue autour du cadre.
 const ROCK := Color("#352839")
-## Aux Corniches, le fond dépasse du cadre jusqu'au bord de la zone de jeu (95 px au plus).
+## Aux Corniches, le fond dépasse du cadre jusqu'au bord de la zone de jeu (83 px au plus).
 const LEDGES_MARGIN := 200.0
 ## Joints de pierre : gris clair sur le blanc des surfaces.
 const JOINT := Color("#C4C6CE")
