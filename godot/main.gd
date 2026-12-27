@@ -168,9 +168,9 @@ var _last_playback := {}
 ## Texte de la relecture, en haut à droite : permanent tant qu'elle dure (fabriqué par le pont).
 ## Gris d'interface, comme F3 et F5 : ni danger, ni objectif.
 var _banner_label := Label.new()
-## « RELECTURE … » ou « RELECTURE ARRÊTÉE … », deux lignes au plus.
-## Sa place, avec les mêmes lignes sur un écran large : à droite du score ou du temps (au plus 200 px de part et d'autre du milieu), sur deux
-## lignes au-dessus du cadre du Sabre (y 110 en 16:9). À gauche il y a la vitesse et la carte de fin.
+## « RELECTURE … » ou « RELECTURE ARRÊTÉE … », deux lignes au plus, les mêmes sur un écran large.
+## Sa place : à droite du score ou du temps (au plus 200 px de part et d'autre du milieu), au-dessus
+## du cadre du Sabre (y 110 en 16:9). À gauche il y a la vitesse et la carte de fin.
 const BANNER_TOP := 20.0
 const BANNER_WIDTH := 708.0
 const BANNER_MARGIN := 32.0
@@ -714,6 +714,9 @@ func _process(delta: float) -> void:
 	var event := _sim.take_event()
 	if not event.is_empty():
 		_show_notice(event)
+		# Dans la sortie aussi : les sommes d'une relecture arrêtée ne passent qu'une fois à l'écran.
+		# Sans `_print_without_ids`, qui cacherait une somme faite de chiffres.
+		print(event)
 	_show_playback_banner()
 	var eliminated := false
 	# Événements de cette image, par son : plusieurs joueurs au même pas ne lancent qu'un son,
