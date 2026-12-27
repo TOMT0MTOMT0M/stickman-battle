@@ -234,8 +234,6 @@ struct Sorted {
     moved: usize,
     /// Touches réelles sans flash à elles : à 8 pas ou moins de la précédente (limite de la règle).
     within_window: usize,
-    /// Secondes allumages d'une touche annulée puis rétablie.
-    relit: usize,
     /// Allumages d'un numéro encore prédit, ensuite annulé par une correction.
     cancelled: usize,
     /// Allumages d'un numéro au-delà du dernier pas confirmé de la partie : non jugeables.
@@ -286,18 +284,12 @@ fn sort_flashes(
             continue;
         }
         sorted.exact += 1;
-        // Rallumé : le repère doit être redescendu quand la touche était encore prédite.
-        for pair in lightings.windows(2) {
-            let cancelled = changes[pair[0] + 1..pair[1]].iter().any(|c| {
-                c.player == player && c.mark < at && !near(c.mark, at) && c.confirmed < at
-            });
-            if cancelled {
-                sorted.relit += 1;
-            } else {
-                sorted
-                    .unexplained
-                    .push(format!("J{player} hit at {at}: lit twice"));
-            }
+        // Annulée puis rétablie, elle ne se rallume pas : le repère reste (ADR 0011).
+        if lightings.len() > 1 {
+            sorted.unexplained.push(format!(
+                "J{player} hit at {at}: lit {} times",
+                lightings.len()
+            ));
         }
     }
     for c in lit().filter(|c| !real.contains(&(c.player, c.mark))) {
