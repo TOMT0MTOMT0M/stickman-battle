@@ -838,7 +838,7 @@ ADR 0022 (spec 007, tâche 8), accepté par le producteur à la place de Tom le 
 | (H) Ordre des blocs | Triés par l'analyseur : l'ordre des lignes est sans effet sur l'empreinte | Ordre du fichier gardé dans l'empreinte, par prudence |
 | (H) Parcours de test | `id 255`, seul parcours de la liste au début, jamais proposé au joueur | Attendre les parcours de Hugo |
 
-Une question reste ouverte pour Hugo : la durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ? Il faut la réponse avant de fixer la longueur des parcours (tâche 13). Les deux questions sur les médailles sont prises en (P) par le producteur (section de l'ADR 0023). Tranché par le producteur à la place de Tom : le script de build dans `sb_sim`, oui ; `SIM_VERSION` qui monte à chaque retouche d'un parcours, gardé au prototype, à revoir avant les 8 parcours de la sortie.
+Une question pour Hugo : la durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ? Depuis le 27 décembre, prise en (P) sans l'attendre : la route sûre (section du 27 décembre sur les parcours provisoires). Les deux questions sur les médailles sont prises en (P) par le producteur (section de l'ADR 0023). Tranché par le producteur à la place de Tom : le script de build dans `sb_sim`, oui ; `SIM_VERSION` qui monte à chaque retouche d'un parcours, gardé au prototype, à revoir avant les 8 parcours de la sortie ; une exception depuis, pour les parcours provisoires (section du 27 décembre).
 
 Repères calculés à la main pour Hugo, à vérifier en jeu (tableau de l'ADR) : saut en courant de 414 px tenu et 387 px tapé, saut à 864 px/s de 619 à 662 px, dash-saut de 845 à 888 px, double saut au sommet de 621 à 648 px, saut mural de 172 px de haut.
 
@@ -1177,10 +1177,100 @@ Pris là où l'ADR 0023 se tait. `SIM_VERSION` passe à 10 : les replays enregis
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
-| (P) Arrivée courte dépassée en diagonale par-dessus un bout, au milieu d'un pas. **Visible du joueur**, à confirmer par Hugo avant de dessiner un parcours à arrivée courte (écart possible avec sa réponse n° 30, « toute traversée compte ») | Pas comptée. Le contrôle des parcours (tâche 13, pas encore codé) refusera une arrivée courte non fermée aux deux bouts, donc le cas ne doit pas arriver en jeu | Compter tout le trajet du pas ; fait après des records, ce changement les efface |
+| (P) Arrivée courte dépassée en diagonale par-dessus un bout, au milieu d'un pas. **Visible du joueur**, à confirmer par Hugo avant de dessiner un parcours à arrivée courte (écart possible avec sa réponse n° 30, « toute traversée compte ») | Pas comptée. Le contrôle des parcours (tâche 13, codé depuis) refuse une arrivée courte non fermée aux deux bouts, donc le cas ne doit pas arriver en jeu | Compter tout le trajet du pas ; fait après des records, ce changement les efface |
 | (P) Temps d'arrivée | La formule telle quelle, même s'il est plus petit que le dernier temps de passage (possible seulement si un point de passage est posé après l'arrivée et franchi au même pas) | Prendre le plus grand des deux |
 | (P) Essais figés des tests | Quatre essais à graine qui vont jusqu'à l'arrivée et un qui meurt sur les piques, joués par un pilote partagé avec `sb_net` | Un script fixe, plus court, qui couvre moins de mouvements |
 | (P) Cartes d'exemple des tests de `sb_net` | `sim_version: 9` y reste (valeurs arbitraires) | Les passer à 10 |
+
+## 25 décembre 2026 : bot de Last Stand (spec 013, tâches 12 et 13), choix provisoires (P)
+
+Le bot existe dans la simulation, pas encore en partie. Question n° 15 pour Hugo : quel niveau pour ce bot.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Niveau. **Visible du joueur** | Il revient de 300 px du bord et de tout coup normal non chargé, hors mort subite ; plus loin, il peut tomber | Plus faible (un joueur parti devient une poussée facile), ou plus fort (il cherche le meilleur saut et prend plus de points pour un absent) |
+| Plateforme qui rétrécit dans la seconde après un coup non chargé | Le bot tombe (mesuré aux cinq paliers) | Le rendre plus fort pour ce seul cas |
+| Trop près du bord | 60 px : il se recentre tôt | Moins, il reste plus au bord |
+| Rythme de ses coups | 30 pas entiers d'attente après la fin de sa dernière action, donc un coup toutes les 0,88 s face à un immobile ; aucun avant le pas 31 de la manche | Pas donnée |
+| Course vers un bord | Seulement s'il lui reste 27 px avant la marge de 60 px | Pas donnée |
+| Adversaire dans son dos | Il se retourne d'un pas ; trop près de la marge, il va d'abord vers le centre | Pas donnée |
+| « Le plus proche » | En ligne droite, hauteur comprise ; un joueur qui tombe à côté peut l'attirer vers ce bord, sans l'en faire sortir | Pas donnée |
+| Adversaire en glissade, plus bas que lui | Vu debout : le bot peut frapper au-dessus | Pas donnée |
+| `PROTOCOL` | Monté à chaque réglage du bot, dès qu'il jouera en ligne | Rien, et deux versions différentes se désynchronisent |
+
+## 25 décembre 2026 : version du duel et refus sans arène (spec 003, critères 58 et 59, tâches 17 et 18), choix provisoires (P)
+
+Retour de jeu de Tom. Les textes ont été réécrits ensuite pour un joueur, au « tu » ; la spec 003 donne les textes en vigueur.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Deux versions différentes en duel | Refus des deux côtés, avec un texte qui dit de mettre le jeu à jour | Le texte du groupe |
+| Ce qui est comparé | Les règles (`SIM_VERSION`) et le format (`PROTOCOL`) : deux versions aux mêmes règles jouent ensemble | Exiger exactement le même numéro de version |
+| Toute partie en ligne lancée par argument et refusée | Aucune arène, un message qui reste | Seulement pour son propre identifiant ; les autres refus gardent le jeu local |
+| `--duel` ou `--room` sans valeur ou avec une valeur inconnue | Même règle, pas d'arène | Garder le jeu local pour ces fautes de frappe |
+| `--duel=steam` ou `--room=steam` seuls, pour afficher son identifiant | Gardent le jeu local | Pas d'arène non plus |
+| `--duel` refusé | `--room` n'est pas essayé | Essayer `--room` |
+| Groupe de 2 lancé par `--room` | Garde les textes du groupe | Les textes du duel dès qu'il y a 2 joueurs |
+| Panique pendant la synchronisation | Même écran qu'un refus, avec son propre texte ; lancée par le menu, la carte « Retour au menu » reste | Garder l'écran de panique ; aucun retour, il faut fermer le jeu |
+| Musique quand le refus arrive pendant la connexion | Celle du menu, même si la partie a été lancée sans menu (refus dès le lancement : silence) | Silence |
+| Touches sur l'écran de refus | F1 à F8 ne font rien, F5 compris ; F11 (plein écran) marche | F2 et F4 ouvrent une partie locale |
+
+## 25 décembre 2026 : jeu en `.exe` autonome (spec 015, ADR 0024), choix provisoires (P)
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Double-clic sur le jeu exporté | Les menus s'ouvrent, alors que Tom avait gardé le menu derrière `--menu` jusqu'à la fin du jalon 6 ; le lancement depuis Godot ne change pas | Le launcher passe `-- --menu` |
+| Nom du jeu | Stickman Battle | SKILLSTICK, le nom de l'écran titre, que Hugo a noté provisoire (réponse 72) |
+| Fichiers | Données dans le `.exe`, exporté depuis une copie du commit | Un `.pck` à côté, si un antivirus bloque le `.exe` |
+| Bibliothèque Visual C++ | Intégrée à `sb_godot.dll` pour ce build | Livrer `vcruntime140.dll` |
+| Réglages et replays | Partagés avec le jeu lancé depuis Godot | Un dossier propre au jeu exporté |
+| Démarrage | Fond uni sans logo de Godot ; l'icône reste celle de Godot | Tom fournit une icône et une image |
+| `version.txt` | Cinq clés ; on en ajoute, on n'en retire pas | `game_version` = le numéro donné à la publication par le launcher |
+| Touches de développement (pris le 26/12, à confirmer par Tom) | F1 à F4 et F6 à F8 ne font rien dans le jeu exporté, sauf avec `-- --dev-keys` ; F5, qui enregistre le replay, reste actif | Tout garder ; ou couper aussi F5 |
+
+## 25 décembre 2026 : replays de Flow (spec 007, tâche 12), choix provisoires (P)
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Essai sans arrivée, texte pour qui vérifie un record | La raison (« encore en cours », « mort sur des piques », « sorti des limites du parcours », « 5 minutes écoulées »), puis la longueur du replay | Pas donnée |
+| Fichier de Flow illisible ou abîmé | L'outil de vérification écrit « Jeu : 3 » (le numéro de Flow), sans ligne d'arène. À part : `replay-check` n'affiche pas de classement pour Flow | Pas donnée |
+| Limite de pas plus basse donnée par l'appelant | Reste valable sous les 18 000 | Pas donnée |
+
+À trancher avant les records en ligne : la vérification accepte n'importe quelle graine, alors qu'un essai solo doit porter la graine 0. Sans effet sur le temps. L'ADR 0023 n'en dit rien.
+
+## 25 décembre 2026 : écran « JOUER EN LIGNE » (spec 008, critère 47, tâche 39), choix provisoires (P)
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| « SOLO » | Ouvre Flow dès que son écran existe, « À venir » d'ici là | Garder « À venir » jusqu'au vrai écran Solo |
+| Sabre et Last Stand en local dans le jeu exporté | Restent proposés, « ENTRAÎNEMENT SABRE » et « ENTRAÎNEMENT LAST STAND » (le GDD dit : en ligne seulement) | Les retirer du jeu exporté |
+| Bac à sable et « GROUPE UDP LOCAL » | Retirés du jeu exporté, gardés en développement | Tout garder |
+| Jeux en ligne | Proposés par leur nom, aussi sur les écrans Steam qui suivent | Par mode : duel, groupe |
+
+## 25 décembre 2026 : parade à 14 images, Sabre et Last Stand (specs 003, 005 et 006), choix provisoires (P)
+
+Tom a décidé, après une partie par Steam et sans Hugo, les 14 images et la parade qui suit la direction ; le producteur a pris les autres choix. `SIM_VERSION` passe à 11 : les replays d'avant ne se relisent plus, et les joueurs doivent avoir une version aux mêmes règles.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Fenêtre de parade. **Visible du joueur** | 14 images (233 ms) au lieu de 7, hors de la borne du GDD (p. 6, 100 à 150 ms). La parade ratée reste à 18 images | 9 images, le maximum du GDD |
+| Direction pendant la parade | Tenir gauche ou droite tourne déjà le joueur, et ce regard décide si le coup est paré. « Pas de parade de dos » ne change pas ; des tests garantissent qu'on pare en se tournant à l'image de l'impact | Si Tom dit que courir en parant le gêne : pendant la fenêtre, gauche et droite orientent sans faire courir |
+| Exceptions | Les 8 images après un saut mural, et accroché au rebord à Last Stand : la direction ne tourne pas le joueur | Pas donnée |
+| Sabre, parade puis dash-saut | La fenêtre pare de nouveau après le temps mort du dash, 6 images au plus (dash-saut lancé juste après la parade). Impossible avec 7 images | Un dash ferme la fenêtre |
+| Last Stand en ligne | Un seul appui peut donner deux sons de parade, si la première parade, déjà entendue, est annulée par une correction du réseau et qu'un autre coup est paré plus de 8 images après. Rare, son seulement | Pas donnée |
+
+Risque à juger en jouant : une parade trop forte. Celui qui la martèle est protégé 44 % du temps au lieu de 28 %.
+
+## 25 décembre 2026 : arrivée fermée des parcours (spec 007, tâche 13, partie sans Hugo), choix provisoires (P)
+
+Pour qui dessine un parcours. Rien à jouer.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Bouts d'une arrivée courte (qui ne va pas du haut au bas du parcours) | Chacun est au bord des limites du parcours, ou pris dans un seul bloc qui dépasse d'au moins 31 px de chaque côté de la ligne ; deux blocs jointifs ne suffisent pas (ADR 0022, refus 24) | Pas donnée |
+| Points de passage près de l'arrivée | Aucun à moins de 31 px : du côté opposé au départ pour une ligne de haut en bas, des deux côtés pour une ligne courte (ADR 0023, point 12). Un point au même x que l'arrivée est accepté. La hauteur du point ne compte pas | Pas donnée |
+| Blocs près de l'arrivée | Aucun bord gauche ou droit de bloc à moins de 31 px de l'arrivée, à sa hauteur : la plus petite unité de hauteur en commun suffit, bout à bout ne compte pas (ADR 0023, point 4) | Pas donnée |
+| Ordre des messages d'erreur | Le refus 24 (arrivée) passe après ceux du départ (19 à 23) | Pas donnée |
 
 ## 26 décembre 2026 : nouvelles arènes (spec 016), choix provisoires (P)
 
@@ -1226,3 +1316,58 @@ Affichage seulement, aucune règle touchée. Le contour plein est accordé par l
 | 17 | Le texte « RELECTURE … » est en haut à droite, sur deux lignes et un peu plus petit (24 px), à côté du score ou du temps | En bas de l'écran, où passent déjà les phrases d'information |
 
 Limite, vue sur capture : au sommet d'un double saut depuis le toit, il ne reste que les pieds à l'écran, un court instant (spec 016, L1). L'éviter demanderait de changer la caméra ou le zoom.
+
+## 27 décembre 2026 : trois parcours provisoires pour Flow (spec 007, tâche 13), choix provisoires (P)
+
+En attendant les parcours de Hugo. Le détail et les questions arrivent avec le lot, dans `docs/specs/007-parcours-provisoires.md`.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Les trois parcours. **Visible du joueur** | Tracés, noms, points de passage et ordre : sauter ; dash et glissade ; tout enchaîner | Les parcours de Hugo |
+| Durée visée (20, 30, 45 s) | Celle de la route sûre | Celle de la route rapide |
+| Route rapide du parcours 3 | Sa cheminée demande des sauts muraux, que la fiche ne cite pas | Pas donnée |
+| Fosses de 400, 420 et 440 px | Elles se passent aussi d'un saut tenu pris au bord | Les élargir, pour obliger au dash ou au double saut |
+| `SIM_VERSION` | Retoucher un de ces parcours ne la monte pas : son empreinte refuse déjà un replay fait sur un ancien tracé. L'exception finit au premier des trois : parcours de Hugo, Flow joué en ligne, classement en ligne | La règle normale, qui périme tous les replays à chaque retouche |
+
+## 27 décembre 2026 : Last Stand, sortir par les côtés (spec 006), proposition (P)
+
+Aujourd'hui, le gagnant peut finir loin hors de l'image : l'écran de fin montre alors une plateforme vide. Rien n'est codé : la réponse de Hugo est attendue. Recommandation : A. B seul ne corrige pas l'image, il faudrait A en plus.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Règle | A : elle ne change pas, seule l'image de fin change | B : on est éliminé aussi par les côtés |
+| A : gagnant hors du cadre | Dessiné debout au milieu de la dernière plateforme | Une flèche de sa couleur au bord ; ou un dézoom |
+| A : moment | 30 images après la fin | Tout de suite |
+| B : distance hors du cadre | 2 000 px | 950 px, qui élimine des joueurs qui pouvaient revenir en mort subite |
+| B : haut du cadre | Aucune limite | Une ligne en haut |
+| B : éclatement d'une sortie de côté | Une gerbe au bord gauche ou droit, à la hauteur du joueur | La gerbe du bas, dans le coin |
+| B : mort subite | Distance fixe | Distance qui grandit avec le multiplicateur |
+
+## 27 décembre 2026 : le mini-jeu suivant est Hop, choix provisoire (P) du producteur
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Mini-jeu après Flow | Hop (sauter un laser bas, glisser sous un laser haut, le dernier debout gagne). Jouable de 1 à 8, donc Tom peut l'essayer seul ; il reprend le kit de mouvement et le chemin en ligne de Last Stand, alors que le GDD le met en classe A (chacun simule chez soi) | Bang Bang, premier de la liste écrite pour l'après-jalon 6 (Hop n'y est pas) et plus chiffré, mais à deux joueurs seulement ; nos appuis datés à 1/60 s y feraient trop d'égalités, et le corriger toucherait au réseau, en sommeil |
+
+La vitesse, la hauteur et la cadence des lasers seront prises en (P) dans la spec de Hop.
+
+## 27 décembre 2026 : sons du Last Stand (spec 012, suite), choix provisoires (P)
+
+Une spec proposée, dans `docs/specs/012-sons-last-stand.md` : aucun son n'est produit ni écouté. Ses dix-huit choix y sont, avec leur alternative. Les plus discutables :
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Charge | Elle s'entend, par tous. La fiche dit seulement qu'elle se voit | Muette |
+| Coups | Deux forces, seuil à la moitié de la charge | Un seul son |
+| « Ding » d'élimination | Seulement si un coup a causé la chute | À chaque élimination, comme aujourd'hui |
+| Parade | Elle garde l'acier du Sabre | Du bois |
+| Musique de tension | Dès 60 s | Seulement à la mort subite, à 70 s |
+| « Victoire ! » | Pour tous, perdants compris | Un autre son pour les perdants |
+
+## 27 décembre 2026 : défaut connu en ligne, partie bloquée après une relance
+
+- **Ce que voit le joueur** : après une relance, la partie se bloque pour tout le monde, sans message.
+- **Que faire** : tout le monde quitte et relance.
+- **Cause** : une vieille poignée de main, portant la même carte de partie, arrive en retard et remplace la session en cours (`CardGate::greet`, `crates/sb_net/src/transport/card.rs`).
+- **Où** : reproduit sur un faux relais, en duel et à 4. Fréquence avec le vrai Steam inconnue. Le code date du 21 décembre : le défaut est aussi dans les versions 0.1.1 et 0.1.2, il ne vient pas des arènes.
+- **Suite** : pas corrigé. Un lot à part, avant la Revanche en ligne. Le producteur juge qu'il n'empêche pas de publier la 0.1.3.
