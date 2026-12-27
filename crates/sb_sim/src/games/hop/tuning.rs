@@ -1,5 +1,7 @@
 //! Réglages de Hop (spec 017, « Réglages ») : le seul fichier à modifier après avoir joué. Tout
 //! est provisoire (P). Durées en pas (60 par seconde), longueurs en sous-pixels (1 px = 256).
+//! L'écart visé, la colonne des écarts minimaux (normal ou mort subite) et les seuils se lisent au
+//! pas du passage précédent, sauf `HIGH_FROM_STEP`, lu au pas du passage lui-même.
 //! Changer une valeur change tous les motifs : `SIM_VERSION` monte (ADR 0026).
 
 use crate::UNITS_PER_PIXEL;
@@ -8,7 +10,7 @@ const fn px(v: i32) -> i32 {
     v * UNITS_PER_PIXEL
 }
 
-// Pace. Every threshold and every gap is read at the step of the previous pass.
+// Pace.
 
 /// Passes known in advance, enough to hold the next one of each beam.
 pub(crate) const QUEUE_LEN: usize = 4;
@@ -27,8 +29,8 @@ pub(crate) const MAX_SAME_IN_A_ROW: u8 = 2;
 
 // Novelties: the step from which each one is allowed, and its share.
 
-/// The first pass allowed from this step on is a high one.
-pub(crate) const HIGH_FROM_STEP: u32 = 600;
+/// The first pass from this step on is a high one: read at the step of that pass itself.
+pub(crate) const HIGH_FROM_STEP: u32 = 720;
 /// Share of the high passes after that first one.
 pub(crate) const HIGH_PERCENT: u32 = 50;
 /// First step of the returns.
@@ -46,16 +48,18 @@ pub(crate) const TIGHT_PERCENT: u32 = 25;
 
 // Paths of a beam from one pass to the next.
 
-/// Notice: no change of speed nor of direction during this many steps before a pass.
+/// Notice: no change of speed nor of direction during this many steps before a pass. So it is
+/// also the minimum gap between two passes of one beam, even with the other beam in between.
 pub(crate) const NOTICE_STEPS: u32 = 24;
 /// Length of the entry of a beam, before its first pass.
 pub(crate) const ENTRY_STEPS: u32 = 120;
-/// A feint or a return needs at least this many steps between two passes of its beam.
+/// A feint or a return needs at least this many steps between two passes of its beam, before
+/// a high one is put off (`STEPS_PER_LOW`).
 pub(crate) const TRICK_MIN_STEPS: u32 = 72;
 /// Part of the way to the notice that a feint covers in the first half of that time.
 pub(crate) const FEINT_FAST_PERCENT: i32 = 80;
 
-// Minimum gaps between passes, normal then in sudden death.
+// Minimum gaps between passes, normal then in sudden death. `NOTICE_STEPS` is one more.
 
 /// Low then high.
 pub(crate) const LOW_HIGH_GAP: u32 = 20;
@@ -72,16 +76,16 @@ pub(crate) const SUDDEN_LOW_LOW_GAP: u32 = 50;
 /// High then high.
 pub(crate) const HIGH_HIGH_GAP: u32 = 24;
 /// High then high, in sudden death.
-pub(crate) const SUDDEN_HIGH_HIGH_GAP: u32 = 16;
+pub(crate) const SUDDEN_HIGH_HIGH_GAP: u32 = 24;
 /// Low then high or high then low, outside a tight crossing.
 pub(crate) const LOOSE_CROSS_GAP: u32 = 32;
 /// Steps kept for each low pass to jump, in every rule that counts them: two highs around k
-/// lows, a tricked low then the next high, a low then a tricked high.
+/// lows, a tricked low then the next high, a low then a tricked high (put off to this gap).
 pub(crate) const STEPS_PER_LOW: u32 = 46;
 /// Two highs around k lows: k × `STEPS_PER_LOW` + this.
-pub(crate) const HIGHS_AROUND_LOWS_EXTRA: u32 = 12;
+pub(crate) const HIGHS_AROUND_LOWS_EXTRA: u32 = 16;
 /// Two highs around k lows, in sudden death.
-pub(crate) const SUDDEN_HIGHS_AROUND_LOWS_EXTRA: u32 = 4;
+pub(crate) const SUDDEN_HIGHS_AROUND_LOWS_EXTRA: u32 = 16;
 
 // End of a round, versus only.
 
