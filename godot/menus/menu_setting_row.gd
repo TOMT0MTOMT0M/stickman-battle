@@ -89,3 +89,16 @@ func _draw() -> void:
 		var base: float = tip + side[1] * TRIANGLE
 		draw_colored_polygon(PackedVector2Array([Vector2(tip, middle), Vector2(base, middle - TRIANGLE),
 				Vector2(base, middle + TRIANGLE)]), color)
+
+
+## With triangles, the whole block: they stay in place. A single value: its text.
+func value_area() -> Rect2:
+	var width := VALUE_ROOM
+	if not has_arrows():
+		width = minf(value_room(), MenuTheme.bold_font().get_string_size(value_label,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x)
+	return Rect2(VALUE_LEFT, 0.0, width, size.y)
+
+
+func selected_name_size(_of_screen: int) -> int:
+	return NAME_SIZE_SELECTED
