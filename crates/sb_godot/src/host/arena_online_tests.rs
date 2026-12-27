@@ -186,6 +186,11 @@ impl Table {
             for (player, (flash, old)) in host.hit_flashes.iter().zip(before).enumerate() {
                 let (mark, from) = flash.probe();
                 let lit = from != 0 && from != old.1;
+                assert!(
+                    !lit || host.player_hit_flash(player),
+                    "host {slot}: J{} is not white on the image where the hit is found",
+                    player + 1
+                );
                 if lit || mark != old.0 {
                     self.flashes[slot].push(MarkChange {
                         player,
