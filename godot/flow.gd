@@ -14,6 +14,7 @@ const ParkourHud := preload("res://parkour_hud.gd")
 const Touches := preload("res://touches.gd")
 const NomTouche := preload("res://nom_touche.gd")
 const Build := preload("res://build.gd")
+const InputSource := preload("res://menus/input_source.gd")
 const FINISH_WIDTH := 8.0
 
 ## Dossier du record local. Un test y met un dossier à part AVANT d'instancier la scène : aucun
@@ -42,6 +43,9 @@ var _players := {}
 ## Sons demandés depuis le début, par nom (lu par les tests).
 var launches := {}
 var _hud: Node2D
+## Option « afficher les FPS », comme dans main.gd.
+var _stats_label := Label.new()
+var _stats_at_ms := -1000
 var _pushed_bindings: Array = []
 var _trigger_down := {}
 ## Même règle qu'InputReader : hors focus, Recommencer n'est pas lu (Godot lit encore la manette).
@@ -77,6 +81,13 @@ func _ready() -> void:
 	_hud = ParkourHud.new()
 	_hud.sim = sim
 	layer.add_child(_hud)
+	_stats_label.visible = false
+	_stats_label.position = Vector2(32, 1022)
+	_stats_label.custom_minimum_size = Vector2(1856, 0)
+	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_stats_label.add_theme_font_size_override("font_size", 26)
+	_stats_label.add_theme_color_override("font_color", Main.BODY_BOX)
+	layer.add_child(_stats_label)
 	# Lancé en arrière-plan, le jeu ne reçoit pas de perte de focus : on lit l'état réel.
 	_focused = get_window().has_focus()
 	var pads := Input.get_connected_joypads()
@@ -129,16 +140,17 @@ func _write_reminder() -> void:
 			_restart_binding("keyboard" if keys_last else "gamepad"), playstation)
 
 
-## Retient l'appareil d'un vrai appui (un stick au repos qui bruite ne compte pas).
+## Retient l'appareil d'un vrai geste, selon la règle des menus (un stick qui bruite et une gâchette
+## au repos à -1 ne comptent pas).
 func _follow_device(event: InputEvent) -> void:
 	var keys := keys_last
 	var pad := _pad
-	if (event is InputEventKey or event is InputEventMouseButton) and event.pressed:
-		keys = true
-	elif (event is InputEventJoypadButton and event.pressed) \
-			or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.5):
-		keys = false
-		pad = event.device
+	match InputSource.device_of(event):
+		InputSource.KEYBOARD_MOUSE:
+			keys = true
+		InputSource.GAMEPAD:
+			keys = false
+			pad = event.device
 	if keys != keys_last or pad != _pad:
 		keys_last = keys
 		_pad = pad
@@ -227,8 +239,19 @@ func _process(delta: float) -> void:
 		else:
 			_sounds.play(key, 1)
 	_update_camera()
+	_update_stats()
 	_hud.queue_redraw()
 	queue_redraw()
+
+
+## Les images par seconde, si l'option est active (même règle que main.gd).
+func _update_stats() -> void:
+	var settings := get_node_or_null(^"/root/Reglages")
+	_stats_label.visible = settings != null and settings.get_value(&"show_fps")
+	var now := Time.get_ticks_msec()
+	if _stats_label.visible and now - _stats_at_ms >= 250:
+		_stats_at_ms = now
+		_stats_label.text = "%d FPS" % roundi(Engine.get_frames_per_second())
 
 
 func _update_camera() -> void:

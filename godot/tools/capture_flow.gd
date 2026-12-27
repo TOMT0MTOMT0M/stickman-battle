@@ -1,7 +1,7 @@
 extends Node
-## Dev tool (spec 007, tasks 15 to 17): PNG of the Solo screen and of Flow (countdown, run with
-## spikes, death, finish with a first, a beaten and a kept record, keyboard and gamepad reminder),
-## in a real window (never --headless). The run is driven by scripted inputs. The window is left
+## Dev tool (spec 007, tasks 15 to 17): PNG of the Solo screen (keyboard and gamepad) and of Flow
+## (countdown, run with spikes, death, jumps, finish with a first, a beaten and a kept record,
+## keyboard and gamepad reminder, messages about a damaged and an unwritten record), in a real window (never --headless). The run is driven by scripted inputs. The window is left
 ## where the capture script puts it: never moved, resized or focused here.
 ##   bash scripts/dev/capture-fenetre.sh -- res://tools/capture_flow.tscn -- --out=<folder>
 
@@ -13,6 +13,8 @@ const STEP := 1.0 / 60.0
 const PAUSE_AT := 300.0
 ## Where the script presses jump (px): the pit of spikes, the low block, the second pit.
 const JUMPS := [760.0, 1040.0, 1470.0]
+## Pictures taken on the way of the first run that finishes (px -> name).
+const JUMP_SHOTS := {860.0: "08-jump-over-spikes", 1230.0: "09-jump-middle", 1570.0: "10-jump-last-pit"}
 
 var _out := ""
 var _flow: Node
@@ -28,7 +30,7 @@ func _ready() -> void:
 			_out = a.substr(6)
 	if _out.is_empty():
 		_out = ProjectSettings.globalize_path("res://../target/captures-flow")
-	DirAccess.make_dir_recursive_absolute(_out)
+	DirAccess.make_dir_recursive_absolute(_out.path_join("records"))
 	# Le record des captures ne va pas dans le dossier du joueur.
 	FlowScript.records_dir = _out.path_join("records")
 	await _run()
@@ -41,39 +43,66 @@ func _run() -> void:
 	var records := FlowScript.records_dir
 	for file in DirAccess.get_files_at(records):
 		DirAccess.remove_absolute(records.path_join(file))
-	_flow = FlowScene.instantiate()
-	add_child(_flow)
-	_flow.set_process(false)
+	_open_flow()
 	var sim: FlowDisplay = _flow.sim
 	await _steps(30)
-	await _save("2-countdown")
+	await _save("03-countdown")
 	await _steps(150)
 	# Walks right: the spikes come into view, then the death.
 	sim.test_set_input(1, 0, 0, 0)
 	while sim.player_feet_px().x < 640.0 and sim.phase_name() == "running":
 		await _steps(1)
-	await _save("3-run-spikes")
+	await _save("04-run-spikes")
 	while sim.phase_name() == "running":
 		await _steps(1)
 	await _steps(4)
-	await _save("4-death-burst")
+	await _save("05-death-burst")
 	await _steps(4)
-	await _save("5-death-burst-later")
+	await _save("06-death-burst-later")
 	sim.test_set_input(0, 0, 0, 0)
 	await _steps(20)
-	await _save("6-ready")
+	await _save("07-ready")
 	# A slow run (first record), a faster one (beaten), a slow one again (kept).
-	await _finish(30, "7-finish-first-record")
+	await _finish(30, "11-finish-first-record", JUMP_SHOTS)
 	await _restart()
-	await _finish(0, "8-finish-record-beaten")
+	await _finish(0, "12-finish-record-beaten")
 	_device(true)
-	await _save("9-finish-record-beaten-gamepad")
+	await _save("13-finish-record-beaten-gamepad")
 	await _restart()
 	_device(false)
-	await _finish(30, "10-finish-record-kept")
+	await _finish(30, "14-finish-record-kept")
 	_device(true)
-	await _save("11-finish-record-kept-gamepad")
+	await _save("15-finish-record-kept-gamepad")
+	await _close_flow()
+	# A damaged record file: said before the start.
+	var file := FileAccess.open(records.path_join("parkour-255.rec"), FileAccess.WRITE)
+	file.store_string("not a record\n")
+	file.close()
+	_open_flow()
+	await _steps(30)
+	await _save("16-record-damaged")
+	# A folder in the place of the temporary file: the record cannot be written.
+	var blocked := records.path_join("parkour-255.%d.tmp" % OS.get_process_id())
+	DirAccess.make_dir_absolute(blocked)
+	await _steps(150)
+	await _finish(0, "17-finish-record-not-saved")
+	DirAccess.remove_absolute(blocked)
+	await _close_flow()
+
+
+func _open_flow() -> void:
+	_flow = FlowScene.instantiate()
+	add_child(_flow)
+	_flow.set_process(false)
+
+
+## The sounds are let go of before the end of the program: nothing is reported as leaked.
+func _close_flow() -> void:
 	_flow.silence()
+	for i in 10:
+		await get_tree().process_frame
+	remove_child(_flow)
+	_flow.free()
 
 
 func _solo_screen() -> void:
@@ -85,7 +114,15 @@ func _solo_screen() -> void:
 	menu.finish_transitions()
 	for i in 3:
 		await get_tree().process_frame
-	await _save("1-solo-screen")
+	await _save("01-solo-screen")
+	# A button that moves nothing: only the help bar changes.
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_BACK
+	pad.pressed = true
+	Input.parse_input_event(pad)
+	for i in 3:
+		await get_tree().process_frame
+	await _save("02-solo-screen-gamepad")
 	remove_child(menu)
 	menu.free()
 
@@ -111,7 +148,8 @@ func _restart() -> void:
 
 
 ## Runs to the finish line, standing still `pause` steps on the way.
-func _finish(pause: int, shot: String) -> void:
+func _finish(pause: int, shot: String, on_the_way := {}) -> void:
+	var shots: Dictionary = on_the_way.duplicate()
 	var sim: FlowDisplay = _flow.sim
 	var next := 0
 	var held := 0
@@ -136,6 +174,9 @@ func _finish(pause: int, shot: String) -> void:
 				jump = 0
 		sim.test_set_input(1, 0, jump, 0)
 		await _steps(1)
+		if not shots.is_empty() and x >= shots.keys()[0]:
+			await _save(shots[shots.keys()[0]])
+			shots.erase(shots.keys()[0])
 		if sim.phase_name() != "running":
 			break
 	sim.test_set_input(0, 0, 0, 0)

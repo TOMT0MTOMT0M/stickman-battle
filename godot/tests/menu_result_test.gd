@@ -268,6 +268,21 @@ func _three_choices() -> void:
 			"change game returns to the screen of the launch: %s" % [menu.stack().ids()])
 	await _close(menu)
 
+	# Launched from an entry of Solo: the focus is back on it, not on the first one (criterion 7).
+	menu = await _open_menu()
+	menu.push(&"main_menu")
+	var solo: Control = menu.push(&"solo")
+	solo.get_node("List/Sabre").grab_focus()
+	solo.get_node("List/Sabre").pressed.emit()
+	menu.finish_transitions()
+	await _frames(3)
+	_check(menu.game != null and menu.sim.game_id() == 1, "a Sabre from Solo")
+	menu.change_game()
+	await process_frame
+	_check(root.gui_get_focus_owner() == menu.stack().top().get_node("List/Sabre"),
+			"change game returns to the entry of the launch: %s" % root.gui_get_focus_owner())
+	await _close(menu)
+
 	for way in ["button", "escape", "pad_b", "right_click"]:
 		menu = await _menu_on_result(2)
 		match way:

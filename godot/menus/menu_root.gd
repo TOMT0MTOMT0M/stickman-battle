@@ -78,6 +78,8 @@ var _over_for := 0.0
 ## The screens above the title when the running game was launched: "change game" stacks them
 ## again. Empty when the game was not launched from a screen.
 var _came_from: Array[StringName] = []
+## The entry of the last of them that launched the game.
+var _came_from_entry := NodePath()
 ## The course chosen on the Solo screen, kept between visits; 0: none yet.
 var flow_course := 0
 ## True while several screens are stacked at once: no slide, no sound.
@@ -330,6 +332,9 @@ func _remember_origin() -> void:
 	var ids: Array = _stack.ids()
 	if ids.size() > 1:
 		_came_from.assign(ids.slice(1))
+		var entry := get_viewport().gui_get_focus_owner()
+		var screen: Control = _stack.top()
+		_came_from_entry = screen.get_path_to(entry) if entry != null and screen.is_ancestor_of(entry) else NodePath()
 
 
 ## F9 dans une partie lancée par le menu.
@@ -406,15 +411,16 @@ func change_game() -> void:
 	var screens: Array[StringName] = [&"main_menu", &"solo"]
 	if not _came_from.is_empty():
 		screens = _came_from.duplicate()
-	_leave_to(screens)
+	_leave_to(screens, _came_from_entry)
 
 
 func leave_to_main_menu() -> void:
 	_leave_to([&"main_menu"])
 
 
-## Leaves the game and stacks `screens` over the root, at once and in silence.
-func _leave_to(screens: Array[StringName]) -> void:
+## Leaves the game and stacks `screens` over the root, at once and in silence. The focus goes to
+## `entry` of the last one, if it is there (criterion 7).
+func _leave_to(screens: Array[StringName], entry := NodePath()) -> void:
 	if game == null or is_entering_game():
 		return
 	_rebuilding = true
@@ -425,6 +431,9 @@ func _leave_to(screens: Array[StringName]) -> void:
 		if below.has_method("focus_entry"):
 			below.focus_entry(id)
 		push(id)
+	var left := _stack.top().get_node_or_null(entry) as Control if not entry.is_empty() else null
+	if left != null and MenuScreen.can_focus(left):
+		left.grab_focus()
 	_rebuilding = false
 
 

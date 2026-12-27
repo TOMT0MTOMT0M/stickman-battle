@@ -6,6 +6,10 @@ extends Node2D
 
 const TEXT := Color("#F2F2F2")
 const DIM := Color("#8A90A0")
+## (P) Contour de la couleur du fond : invisible sur lui, il garde le texte lisible devant un bloc
+## clair du parcours, et la grille ne le touche pas.
+const OUTLINE := Color("#1E2230")
+const OUTLINE_SIZE := 12
 ## Le rappel de Recommencer : la seule action proposée à l'arrivée.
 const REMINDER_SIZE := 44
 
@@ -76,4 +80,6 @@ func _draw() -> void:
 func _text(at: Vector2, text: String, size: int, color: Color, width: float) -> void:
 	if text.is_empty():
 		return
+	draw_string_outline(ThemeDB.fallback_font, at, text, HORIZONTAL_ALIGNMENT_CENTER, width, size,
+			OUTLINE_SIZE, OUTLINE)
 	draw_string(ThemeDB.fallback_font, at, text, HORIZONTAL_ALIGNMENT_CENTER, width, size, color)
