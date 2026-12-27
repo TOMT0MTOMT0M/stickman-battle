@@ -657,18 +657,24 @@ pub fn burst(
         return None;
     }
     let age = f64::from(step.checked_sub(c.eliminated_at)?) + alpha.clamp(0.0, 1.0);
-    if age >= f64::from(BURST_STEPS) {
-        return None;
-    }
     let left = frame.pos.x + BURST_MARGIN;
     let right = frame.pos.x + frame.size.x - BURST_MARGIN;
     let origin = p(
         units_to_px(v.pos.x).clamp(left, right),
         frame.pos.y + frame.size.y,
     );
+    burst_at(origin, v.facing == Facing::Right, age)
+}
+
+/// La même gerbe partie de `origin` (milieu des pieds du corps qui éclate), à l'âge `age` en pas ;
+/// `None` une fois finie. Sert aussi à la mort dans les piques de Flow.
+pub fn burst_at(origin: Px, right: bool, age: f64) -> Option<Burst> {
+    if age >= f64::from(BURST_STEPS) {
+        return None;
+    }
     let body = skeleton::skeleton(&Anim {
         pose: Pose::Jump,
-        right: v.facing == Facing::Right,
+        right,
         age: skeleton::STRETCH_STEPS,
         land_age: None,
         dash_forward: false,

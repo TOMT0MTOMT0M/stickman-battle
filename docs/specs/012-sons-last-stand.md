@@ -95,7 +95,7 @@ Sauts, double saut, saut mural, glissade, pas et atterrissages : inchangés, dé
 
 - **À la prédiction** : charge, charge pleine, coup, touche, parade, parade ratée, accroche. Un numéro de pas par événement, règle de `Host::signal_due` : en ligne, il sonne s'il dépasse le dernier joué de plus de 8 pas.
 - **Événement prédit puis annulé** : son bruit est déjà parti. Il n'est ni rattrapé, ni excusé par un autre son, ni rejoué si l'événement revient à 8 pas ou moins.
-- **Au pas confirmé** : élimination et ding, annonce du palier, mort subite, victoire. Ils partent environ 8 pas (133 ms) plus tard, jamais à tort. L'ADR 0011 (décision 4) dit « à la prédiction » pour tous les sons : l'écart vient de la spec 006, tâche 20 (H). Cette suite le garde et l'étend à la victoire (question 1 pour Tom).
+- **Au pas confirmé** : élimination et ding, annonce du palier, mort subite, victoire. Ils partent environ 8 pas (133 ms) plus tard, jamais à tort. L'ADR 0011 (décision 4) fait partir les sons à la prédiction, et note comme exceptions déjà codées l'élimination, l'annonce du palier et la mort subite (spec 006, tâche 20 (H)). Cette suite les garde et y ajoute la victoire (question 1 pour Tom).
 - **Son qui dure** : seul `charge.wav` s'arrête avant sa fin. À chaque image, s'il ne correspond plus à une charge en cours, il est fondu en 40 ms : coup relâché, joueur touché, éliminé, manche finie, ou charge annulée par une correction. Un fondu, jamais une coupure nette (cas limite de la spec 012).
 - **Hors ligne et en relecture** : règle de l'ADR 0006, tout pas est confirmé.
 
