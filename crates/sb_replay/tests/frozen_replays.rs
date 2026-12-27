@@ -42,7 +42,8 @@
 //! replay de référence de `sb_sim` (`SB_SIM_RECORD_REPLAY=1 cargo test -p sb_sim --test
 //! reference_replay`), recopier les valeurs figées des parties longues (`FROZEN_LONG_RUN`,
 //! `FROZEN_SABRE_RUN`, `FROZEN_LAST_STAND_RUN` et `FROZEN_PARKOUR_RUN`, que leurs messages d'échec
-//! affichent), puis :
+//! affichent), et les sommes des routes de Flow si elles ont changé (`FROZEN_ROUTE_SUMS`,
+//! `crates/sb_sim/tests/parkour_routes.rs`, affichées aussi), puis :
 //!
 //! ```text
 //! SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays
@@ -96,7 +97,8 @@ const RECORD_VAR: &str = "SB_REPLAY_RECORD";
 const PROCEDURE: &str = "If the simulation changed on purpose: bump sb_sim::SIM_VERSION \
      (ADR 0002), record the reference replay of sb_sim again (SB_SIM_RECORD_REPLAY=1 cargo test \
      -p sb_sim --test reference_replay), copy the frozen values of the long runs \
-     (FROZEN_LONG_RUN, FROZEN_SABRE_RUN, FROZEN_LAST_STAND_RUN, FROZEN_PARKOUR_RUN), then the \
+     (FROZEN_LONG_RUN, FROZEN_SABRE_RUN, FROZEN_LAST_STAND_RUN, FROZEN_PARKOUR_RUN), and \
+     FROZEN_ROUTE_SUMS if it changed, then the \
      frozen replays of sb_replay \
      (SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays), then their verified \
      times (FROZEN_PARKOUR_TIMES). If not, the \

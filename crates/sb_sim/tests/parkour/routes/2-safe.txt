@@ -1,7 +1,8 @@
 # Parcours 2, route sûre : sans technique avancée.
 # Provisoire (P), à réécrire avec le parcours. Format : parkour/route.rs.
 
-# Mise en jambes, commune : un passage bas à glisser, une fosse à passer au dash.
+# Mise en jambes, commune : un passage bas à glisser, une fosse large (dash, double saut, ou saut
+# tenu pris au bord).
 x>0 : right
 x>1200 ground : down
 x>1580 : level
@@ -46,7 +47,8 @@ x<12010 ground : jump
 x<11800 ground : right
 x>11790 ground : jump
 
-# Fin commune : une fosse au dash, un dernier passage bas.
+# Fin commune : une fosse large (dash, double saut, ou saut tenu pris au bord), un dernier passage
+# bas.
 x>13200 ground : jump
 t>16 : dash
 x>14320 ground : down

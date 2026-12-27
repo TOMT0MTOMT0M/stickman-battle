@@ -16,13 +16,13 @@ use std::num::NonZeroU16;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use common::{frozen_path, record_with_simulation};
+use common::{format_error, frozen_path, record_with_simulation, refused_by_every_reader, rehash};
 use pilot::{new_run, run_inputs};
 use sb_replay::{
-    BuildError, CheckStatus, Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, Fnv1a64, Game, GameSetup,
-    Ghost, Header, Limits, PARKOUR_GAME_ID, PlaybackError, RecordError, RecordRefusal, Recorder,
-    Refusal, Replay, ReplayError, SABRE_GAME_ID, VerifyStatus, check_replay_bytes,
-    checkpoint_steps, verify_record, verify_record_bytes, verify_replay,
+    BuildError, CheckStatus, Checkpoint, DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header,
+    Limits, PARKOUR_GAME_ID, PlaybackError, RecordError, RecordRefusal, Recorder, Refusal, Replay,
+    ReplayError, SABRE_GAME_ID, VerifyStatus, check_replay_bytes, checkpoint_steps, verify_record,
+    verify_record_bytes, verify_replay,
 };
 use sb_sim::{
     CourseId, Horizontal, MAX_GATES, MAX_RUN_STEPS, MiniGame, PARKOUR_SOLO_SEED, Parkour,
@@ -108,13 +108,6 @@ fn unplayed(game: GameSetup, players: u8, steps: u32) -> Vec<u8> {
         .to_bytes()
 }
 
-/// Rewrites the file hash after a change by hand.
-fn rehash(bytes: &mut [u8]) {
-    let body = bytes.len() - 8;
-    let hash = Fnv1a64::hash(&bytes[..body]);
-    bytes[body..].copy_from_slice(&hash.to_le_bytes());
-}
-
 /// `bytes`, a file of the Parkour, with other options.
 fn with_options(bytes: &[u8], options: &[u8]) -> Vec<u8> {
     let mut bytes = bytes.to_vec();
@@ -142,29 +135,6 @@ fn options(course: u8, print: u64) -> Vec<u8> {
 
 fn test_print() -> u64 {
     CourseId::Test.data().print
-}
-
-fn format_error(error: ReplayError) -> RecordRefusal {
-    RecordRefusal::Replay(Refusal::Format(error))
-}
-
-/// `bytes` is refused with `error` by every reader, before any step.
-fn refused_by_every_reader(bytes: &[u8], error: ReplayError) {
-    let unlimited = Limits::UNLIMITED;
-    assert_eq!(Replay::from_bytes(bytes), Err(error));
-    assert_eq!(verify_replay(bytes, unlimited), Err(Refusal::Format(error)));
-    assert_eq!(verify_record(bytes, unlimited), Err(format_error(error)));
-    assert_eq!(
-        Ghost::from_bytes(bytes, unlimited).unwrap_err(),
-        Refusal::Format(error)
-    );
-    let text = format!("Fichier : f.sbr\nRefusé : {}\n", error.message_fr());
-    let checked = check_replay_bytes("f.sbr", bytes);
-    assert_eq!((checked.status, checked.text), (CheckStatus::Refused, text));
-    let verified = verify_record_bytes("f.sbr", bytes);
-    assert_eq!(verified.status, VerifyStatus::Refused, "{}", verified.text);
-    let last = format!("\nRefusé : {}\n", error.message_fr());
-    assert!(verified.text.ends_with(&last), "{}", verified.text);
 }
 
 // ---------------------------------------------------------------------------------------------
