@@ -20,10 +20,7 @@ use crate::sandbox::move_player;
 use crate::trig::ANGLE_TURN;
 use crate::{MAX_PLAYERS, MiniGame};
 
-// Unused until the draw (task 1), which brings the last uses: both permissions go then.
-#[allow(dead_code)]
 mod schedule;
-#[allow(dead_code)]
 mod tuning;
 
 pub use schedule::Beam;

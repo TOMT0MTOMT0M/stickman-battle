@@ -1,7 +1,7 @@
 //! Tests des règles de Hop (spec 017, critères 3 à 7, 13, 15, 16, 18 à 20, 22 et 23) : tâche 2.
 //!
-//! Les passages sont donnés à `play` par chaque test, jamais tirés : le tirage et les angles ont
-//! leurs tests dans `schedule/tests.rs`. Un numéro de pas est celui de la fin du pas : après
+//! Presque partout, chaque test donne ses passages à `play` : le tirage et les angles ont leurs
+//! tests dans `schedule/tests.rs`. La section « Avec le vrai tirage » passe par `advance`. Un numéro de pas est celui de la fin du pas : après
 //! `play`, l'état est celui du pas `game.step()`.
 
 extern crate std;
@@ -1015,6 +1015,155 @@ fn the_previous_angle_is_the_way_really_covered() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Avec le vrai tirage : premier passage, fin au pas 10 800 (critère 19), angles (critère 21).
+
+/// Turns the beams up to the end of step `to` without the players: nobody is moved nor tested.
+fn turn_until(game: &mut Hop, to: u32) {
+    while game.step < to {
+        game.turn_beams();
+        game.step += 1;
+    }
+}
+
+#[test]
+fn the_first_pass_is_a_low_one_at_step_240_and_ends_the_round_of_idle_players() {
+    for players in [1, 2, 8] {
+        for seed in 0..20 {
+            let mut game = Hop::new(players, seed);
+            let inputs = vec![idle(); players];
+            for step in 1..=239 {
+                game.advance(&inputs);
+                assert_eq!(game.round_view().survivors as usize, players);
+                assert_eq!(game.beam_view(Beam::High), None);
+                // The entry starts 120 steps before the pass, a quarter of a turn away.
+                let low = game.beam_view(Beam::Low);
+                assert_eq!(low.is_some(), step >= 120, "step {step}");
+                if step == 120 {
+                    let quarter = ANGLE_TURN / 4;
+                    assert_eq!(
+                        low,
+                        Some(BeamView {
+                            angle: quarter,
+                            prev_angle: quarter,
+                            last_pass: 0,
+                            next_pass: 240,
+                        })
+                    );
+                }
+            }
+            game.advance(&inputs);
+            assert_eq!((game.passes, game.decided_at), (1, 240));
+            assert_eq!(game.round_view().survivors, 0);
+            let low = game.beam_view(Beam::Low).unwrap();
+            assert_eq!((low.angle, low.last_pass), (ANGLE_TURN / 2, 240));
+            let over_at = if players == 1 { 240 } else { 270 };
+            while game.step < over_at {
+                assert!(game.ranking().is_empty());
+                game.advance(&inputs);
+            }
+            assert_eq!(game.over_at, over_at);
+            assert_eq!(game.ranking(), vec![1; players]);
+
+            // Over: the draw stops too, however many passes would have come.
+            let end = game.clone();
+            for _ in 0..1_000 {
+                game.advance(&inputs);
+            }
+            assert_eq!(game.step, over_at + 1_000);
+            assert_eq!((&game.schedule, &game.rng), (&end.schedule, &end.rng));
+            assert_eq!(game.round_view(), end.round_view());
+            let (now, then) = (game.beam_view(Beam::Low), end.beam_view(Beam::Low));
+            let (now, then) = (now.unwrap(), then.unwrap());
+            assert_eq!((now.angle, now.prev_angle), (then.angle, then.angle));
+        }
+    }
+}
+
+/// First seed whose versus draw gives `wanted` at step 10 800, and its last pass before it.
+fn seed_with(wanted: Option<Beam>) -> (u64, u32) {
+    (0..2_000)
+        .find_map(|seed| {
+            let mut rng = Rng::from_seed(seed);
+            let mut schedule = Schedule::new(true, &mut rng);
+            let mut last = 0;
+            for step in 1..tuning::SAFETY_END_STEP {
+                if schedule.advance(step, &mut rng).is_some() {
+                    last = step;
+                }
+            }
+            (schedule.advance(tuning::SAFETY_END_STEP, &mut rng) == wanted).then_some((seed, last))
+        })
+        .expect("a seed among 2 000")
+}
+
+#[test]
+fn versus_ends_at_step_10_800_with_the_real_draw() {
+    for wanted in [None, LOW, HIGH] {
+        let (seed, last_pass) = seed_with(wanted);
+        let mut game = Hop::new(3, seed);
+        // The players come in after the last pass before the end.
+        turn_until(&mut game, last_pass);
+        let passes = [Beam::Low, Beam::High].map(|beam| game.schedule.next_pass(beam));
+        assert_eq!(passes.contains(&10_800), wanted.is_some());
+        while game.step < 10_800 {
+            assert!(game.ranking().is_empty());
+            // Slots 0 and 1 answer the pass, slot 2 does nothing.
+            let answer = match wanted {
+                Some(Beam::Low) => jump_at(10_799, true, game.step + 1, idle()),
+                Some(Beam::High) => down(N),
+                None => idle(),
+            };
+            game.advance(&[answer, answer, idle()]);
+        }
+        assert_eq!((game.decided_at, game.over_at), (0, 10_800), "{wanted:?}");
+        let third = if wanted.is_some() { 3 } else { 1 };
+        assert_eq!(game.ranking(), [1, 1, third], "{wanted:?}");
+        assert!(game.round_view().sudden_death);
+        game.advance(&[idle(); 3]);
+        assert_eq!((game.over_at, game.ranking()), (10_800, vec![1, 1, third]));
+    }
+}
+
+#[test]
+fn a_beam_turns_less_than_a_quarter_of_a_turn_per_step() {
+    let (mut turned_back, mut widest) = (0, 0);
+    for players in [1, 2] {
+        for seed in 0..60 {
+            let mut game = Hop::new(players, seed);
+            // View of the previous step and way of the last move, for each beam.
+            let mut before = [(None::<BeamView>, 0); Beam::COUNT];
+            while game.step < 12_000 {
+                let step = game.step + 1;
+                turn_until(&mut game, step);
+                for beam in [Beam::Low, Beam::High] {
+                    let (last, last_way) = &mut before[beam.index()];
+                    let Some(view) = game.beam_view(beam) else {
+                        assert_eq!(*last, None, "a beam in play stays in play");
+                        continue;
+                    };
+                    assert!((0..ANGLE_TURN).contains(&view.angle));
+                    let way = view.angle - view.prev_angle;
+                    if let Some(last) = last {
+                        assert_eq!(view.prev_angle.rem_euclid(ANGLE_TURN), last.angle);
+                    } else {
+                        assert_eq!(way, 0);
+                    }
+                    assert!(way.abs() < ANGLE_TURN / 4, "seed {seed} step {step}: {way}");
+                    widest = widest.max(way.abs());
+                    if way != 0 {
+                        turned_back += u32::from(way.signum() == -*last_way);
+                        *last_way = way.signum();
+                    }
+                    *last = Some(view);
+                }
+            }
+        }
+    }
+    std::println!("widest step {widest} of {ANGLE_TURN}, {turned_back} turns back");
+    assert!(turned_back > 100, "{turned_back} turns back");
 }
 
 // ---------------------------------------------------------------------------------------------
