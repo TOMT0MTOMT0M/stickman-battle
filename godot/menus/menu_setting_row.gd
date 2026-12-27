@@ -36,9 +36,9 @@ func _ready() -> void:
 		add_theme_stylebox_override(state, box)
 	for state in ["hover", "pressed"]:
 		add_theme_stylebox_override(state, get_theme_stylebox("normal"))
-	focus_entered.connect(_size_name)
-	focus_exited.connect(_size_name)
-	_size_name()
+	focus_entered.connect(_style_name)
+	focus_exited.connect(_style_name)
+	_style_name()
 
 
 ## To call at least once: how many values the setting has.
@@ -46,8 +46,14 @@ func set_choice_count(count: int) -> void:
 	greyed = count < 2
 
 
-func _size_name() -> void:
+## Selected: bigger, and as white as the value under the mouse too (the theme has another colour).
+func _style_name() -> void:
 	add_theme_font_size_override("font_size", _name_size())
+	for state in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		if has_focus():
+			add_theme_color_override(state, MenuTheme.SELECTED)
+		else:
+			remove_theme_color_override(state)
 
 
 func _name_size() -> int:

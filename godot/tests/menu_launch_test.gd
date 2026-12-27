@@ -853,6 +853,18 @@ func _solo_arenas() -> void:
 			_solo_layout(screen, what)
 			await _close(menu)
 
+	# Under the mouse, then with its button held: the name keeps the white of the value.
+	var pointed := await _open_solo()
+	var under: Button = pointed[1].get_node("List/SabreArena")
+	await _click(under.get_global_rect().get_center())
+	_check(under.has_focus() and under.get_draw_mode() == BaseButton.DRAW_HOVER, "the row is selected, under the mouse")
+	for state in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		_check(under.get_theme_color(state) == under._color() and under._color() == MenuTheme.SELECTED,
+				"selected: %s is the white of the value (%s)" % [state, under.get_theme_color(state)])
+	pointed[1].get_node("List/Flow").grab_focus()
+	_check(under.get_theme_color("font_hover_color") == MenuTheme.HOVER, "not selected: the usual colour under the mouse")
+	await _close(pointed[0])
+
 	# The names, whole and before the value, in the three languages.
 	var font := MenuTheme.bold_font()
 	var width := func(text: String, size: int) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
