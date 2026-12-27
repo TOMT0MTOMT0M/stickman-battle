@@ -30,12 +30,14 @@ use sb_replay::{
 };
 use sb_sim::{Horizontal, MiniGame, StepInput};
 
-const FROZEN: [&str; 5] = [
+const FROZEN: [&str; 7] = [
     "arena.sbr",
     "track.sbr",
     "sabre.sbr",
     "last_stand.sbr",
     "parkour-test.sbr",
+    "hop.sbr",
+    "hop-solo.sbr",
 ];
 
 /// Single-input changes per replay (criterion 14, H).
@@ -223,6 +225,10 @@ fn frozen_replays_give_the_same_end_by_playback_ghost_and_verification() {
                 [1],
                 "the frozen run of the Parkour reaches the finish"
             );
+        } else if file == "hop.sbr" {
+            assert_eq!(ranking, [2, 3, 1, 4], "the frozen round of Hop is over");
+        } else if file == "hop-solo.sbr" {
+            assert_eq!(ranking, [1], "the player of the frozen solo of Hop fell");
         } else {
             assert!(ranking.is_empty(), "{file}: the sandbox never ends");
         }

@@ -17,12 +17,14 @@ use sb_sim::{LastStandArenaId, SabreArenaId};
 const SIM_VERSION_AT: usize = 6;
 const GAME_AT: usize = 10;
 
-const ACCEPTED: [&str; 5] = [
+const ACCEPTED: [&str; 7] = [
     "arena.sbr",
     "track.sbr",
     "sabre.sbr",
     "last_stand.sbr",
     "parkour-test.sbr",
+    "hop.sbr",
+    "hop-solo.sbr",
 ];
 
 fn frozen(file: &str) -> Vec<u8> {

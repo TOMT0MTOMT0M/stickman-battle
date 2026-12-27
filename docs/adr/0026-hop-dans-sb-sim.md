@@ -33,4 +33,5 @@ On tire d'abord **le moment des passages**, puis on en déduit la rotation.
 - Un rollback n'a rien de spécial à refaire : file, `Rng` et pas suffisent à redonner les angles.
 - Feintes et demi-tours sont des formes de trajet : en ajouter une ne change pas les règles d'écart, sauf si elle réduit le préavis de 24 pas.
 - La vitesse de rotation est un résultat : on règle un rythme, pas des degrés par seconde.
+- Dans les replays (tâche 4, faite) : jeu 4, sans options, `SIM_VERSION` 14. `verify_survival` (`sb_replay`) rend le temps tenu d'un solo et refuse, avant de jouer un pas, plus d'un joueur, une autre graine que `HOP_SOLO_SEED` ou plus d'une heure (P) : un solo n'a pas de fin, il faut borner ce qu'on accepte de rejouer. Alternative : le plafond de 24 h de l'ADR 0008 ; aucun temps refusé, mais un petit fichier peut coûter des millions de pas à vérifier.
 - Changer un réglage ou l'ordre des tirages change tous les motifs : `SIM_VERSION` monte et les records repartent.

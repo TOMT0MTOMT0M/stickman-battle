@@ -16,12 +16,14 @@ use sb_replay::{
 };
 use sb_sim::{ArenaId, Beam, Button, Horizontal, MAX_PLAYERS, MiniGame, SIM_VERSION, StepInput};
 
-const FROZEN: [&str; 5] = [
+const FROZEN: [&str; 7] = [
     "arena.sbr",
     "track.sbr",
     "sabre.sbr",
     "last_stand.sbr",
     "parkour-test.sbr",
+    "hop.sbr",
+    "hop-solo.sbr",
 ];
 const SABRE_SIM2_FILE: &str = "sabre-sim2.sbr";
 /// Offset of the simulation version in the header (ADR 0008).

@@ -32,6 +32,12 @@
 //! (`crates/sb_sim/tests/parkour/pilot.rs`) : il se promène, passe par les onze poses, puis arrive.
 //! Son temps vérifié et ses temps de passage sont figés ici (`FROZEN_PARKOUR_TIMES`).
 //!
+//! **Hop** (spec 017, critère 11, tâche 4) : `hop.sbr`, une manche entière à 4 joueurs, et
+//! `hop-solo.sbr`, un solo sur la graine des records, jusqu'à la fin puis 60 pas, intervalle par
+//! défaut. Les entrées viennent d'un pilote par joueur (`common/hop.rs`), qui lâche tout à un pas
+//! écrit ici. Le test vérifie dans les vues que chaque replay voit passer les deux lasers, des
+//! feintes et des demi-tours. Le temps vérifié du solo est figé ici (`FROZEN_HOP_TIME`).
+//!
 //! Pour chaque fichier, le test le lit, le rejoue à l'identique (la CI le lance sous Windows et
 //! Linux, en debug et en release ; `replay_check.rs` le passe aussi à `replay-check`), puis
 //! vérifie qu'il est octet pour octet ce que redonnerait un enregistrement des mêmes entrées avec
@@ -48,11 +54,13 @@
 //! SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays
 //! ```
 //!
-//! et enfin recopier les temps vérifiés (`FROZEN_PARKOUR_TIMES`), que le message d'échec affiche.
+//! et enfin recopier les temps vérifiés (`FROZEN_PARKOUR_TIMES` et `FROZEN_HOP_TIME`), que les
+//! messages d'échec affichent.
 //!
 //! Ce n'est pas un test désactivé : avec la variable, les mêmes tests réécrivent les fichiers
 //! `tests/data/*.sbr` (ceux du bac à sable à partir du replay de référence de `sb_sim`, celui du
-//! Sabre à partir du script, ceux de Last Stand et du Parkour à partir de leur pilote), puis font toutes les vérifications habituelles. Seule la valeur
+//! Sabre à partir du script, ceux de Last Stand, du Parkour et de Hop à partir de leur pilote),
+//! puis font toutes les vérifications habituelles. Seule la valeur
 //! `1` enregistre, et jamais quand la variable `CI` est définie. Pour ne réécrire qu'une partie,
 //! filtrer par nom de test (`… --test frozen_replays sabre`). Les fichiers sont binaires
 //! (`*.sbr binary` dans `.gitattributes`) : relire leur taille et la sortie de `replay-check`
@@ -77,17 +85,19 @@ mod round;
 mod pilot;
 
 use common::{
-    FROZEN_PLAYERS, SESSIONS, frozen_inputs, frozen_path, frozen_recording, record_with_simulation,
-    reference,
+    FROZEN_PLAYERS, SESSIONS, frozen_inputs, frozen_path, frozen_recording,
+    hop::{self, Watcher},
+    record_with_simulation, reference,
 };
 use round::{Event, Events, count, events, named, round_inputs};
 use sb_replay::{
     Advance, CheckStatus, DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Limits, Playback,
-    Recorder, Replay, ReplayError, Verdict, check_replay_bytes, verify_record,
+    Recorder, Replay, ReplayError, Verdict, check_replay_bytes, verify_record, verify_survival,
 };
 use sb_sim::{
-    ArenaId, Button, CourseId, FighterAction, FighterView, Horizontal, MAX_GATES, MatchPhase,
-    MiniGame, PARKOUR_SOLO_SEED, Pose, RunStatus, SIM_VERSION, Sabre, StepInput, UNITS_PER_PIXEL,
+    ArenaId, Button, CourseId, FighterAction, FighterView, HOP_SOLO_SEED, Horizontal, MAX_GATES,
+    MatchPhase, MiniGame, PARKOUR_SOLO_SEED, Pose, RunStatus, SIM_VERSION, Sabre, StepInput,
+    UNITS_PER_PIXEL,
 };
 use sb_sim::{LastStandArenaId, SabreArenaId};
 
@@ -100,7 +110,7 @@ const PROCEDURE: &str = "If the simulation changed on purpose: bump sb_sim::SIM_
      (FROZEN_LONG_RUN, FROZEN_SABRE_RUN, FROZEN_LAST_STAND_RUN, FROZEN_PARKOUR_RUN), then the \
      frozen replays of sb_replay \
      (SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays), then their verified \
-     times (FROZEN_PARKOUR_TIMES). If not, the \
+     times (FROZEN_PARKOUR_TIMES, FROZEN_HOP_TIME). If not, the \
      simulation changed by mistake: it is no longer deterministic or a rule moved.";
 
 /// True when the frozen replays must be recorded again: only for the exact value 1, and never
@@ -721,7 +731,7 @@ const SABRE_SIM2_FILE: &str = "sabre-sim2.sbr";
 fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
     let bytes = std::fs::read(frozen_path(SABRE_SIM2_FILE)).unwrap();
     assert_eq!(
-        SIM_VERSION, 12,
+        SIM_VERSION, 14,
         "the old replay of this test is the one of version 2"
     );
     let error = Replay::from_bytes(&bytes).unwrap_err();
@@ -729,19 +739,19 @@ fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
         error,
         ReplayError::SimVersion {
             recorded: 2,
-            expected: 12
+            expected: 14
         }
     );
     assert_eq!(
         error.to_string(),
-        "replay recorded with simulation version 2, this build has version 12"
+        "replay recorded with simulation version 2, this build has version 14"
     );
     let report = check_replay_bytes(SABRE_SIM2_FILE, &bytes);
     assert_eq!(report.status, CheckStatus::Refused, "{}", report.text);
     assert_eq!(
         report.text,
         "Fichier : sabre-sim2.sbr\n\
-         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 12\n"
+         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 14\n"
     );
 }
 
@@ -948,5 +958,134 @@ fn the_frozen_parkour_replay_plays_back_identical_and_reaches_the_finish() {
     assert_eq!(
         actual, FROZEN_PARKOUR_TIMES,
         "the verified times changed. {PROCEDURE}\nNew value of FROZEN_PARKOUR_TIMES: {actual:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hop (spec 017, criterion 11).
+
+/// A frozen replay of Hop: file, seed of the game, seed of the first pilot, step from which each
+/// player lets go (`u32::MAX`: never), ranking.
+struct FrozenHop {
+    file: &'static str,
+    seed: u64,
+    pilot_seed: u64,
+    stops_at: &'static [u32],
+    ranking: &'static [u8],
+}
+
+const HOP_ROUNDS: [FrozenHop; 2] = [
+    FrozenHop {
+        file: "hop.sbr",
+        seed: 0x5eed_0017,
+        pilot_seed: 100,
+        stops_at: &[2600, 1300, u32::MAX, 600],
+        ranking: &[2, 3, 1, 4],
+    },
+    FrozenHop {
+        file: "hop-solo.sbr",
+        seed: HOP_SOLO_SEED,
+        pilot_seed: 200,
+        stops_at: &[3200],
+        ranking: &[1],
+    },
+];
+
+/// Verified time of `hop-solo.sbr`: step of the elimination, then milliseconds, for `SIM_VERSION`
+/// 14. The same on Windows and Linux, in debug and in release.
+const FROZEN_HOP_TIME: (u32, i32) = (3278, 54_633);
+
+/// A round longer than this is stuck.
+const HOP_MAX_STEPS: u32 = 6000;
+
+fn hop_header(round: &FrozenHop) -> Header {
+    Header {
+        game: GameSetup::Hop,
+        players: u8::try_from(round.stops_at.len()).unwrap(),
+        seed: round.seed,
+        checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
+    }
+}
+
+// Critère 11 : les replays figés de Hop se rejouent à l'identique ; les deux lasers y passent, avec
+// des feintes et des demi-tours ; ils n'ont de classement qu'à partir de la fin ; ils sont octet
+// pour octet un nouvel enregistrement des pilotes ; le temps vérifié du solo est figé.
+#[test]
+fn the_frozen_hop_replays_play_back_identical_and_see_both_beams() {
+    for round in &HOP_ROUNDS {
+        let file = round.file;
+        let (inputs, _) = hop::round(
+            round.seed,
+            round.pilot_seed,
+            round.stops_at,
+            AFTER_OVER,
+            HOP_MAX_STEPS,
+        );
+        let fresh = record_with_simulation(hop_header(round), &inputs).to_bytes();
+        let (bytes, replay) = read_frozen(file, &fresh);
+        assert_eq!(*replay.header(), hop_header(round), "{file}");
+
+        let mut playback = Playback::from_replay(replay.clone()).unwrap();
+        let mut watcher = Watcher::default();
+        loop {
+            match playback.advance() {
+                Advance::Played { .. } | Advance::Checked { .. } => {}
+                Advance::Diverged(divergence) => panic!(
+                    "{file}: the frozen replay diverges with the current simulation: \
+                     {divergence}.\n{PROCEDURE}"
+                ),
+                Advance::Over => break,
+            }
+            let game = playback.game().as_hop().unwrap();
+            watcher.watch(game);
+            assert_eq!(
+                game.ranking().is_empty(),
+                game.round_view().over_at == 0,
+                "{file}: step {}",
+                game.step()
+            );
+        }
+        assert_eq!(playback.verdict(), Some(Verdict::Identical), "{file}");
+        let end = playback.game().as_hop().unwrap();
+        let falls: Vec<u32> = (0..round.stops_at.len())
+            .map(|slot| end.hopper_view(slot).eliminated_at)
+            .collect();
+        let seen = watcher.seen;
+        println!(
+            "{file}: {seen:?}; falls at {falls:?}; {} steps, {} bytes, {} checkpoints",
+            replay.step_count(),
+            bytes.len(),
+            replay.checkpoints().len()
+        );
+        assert!(
+            seen.low_passes > 0 && seen.high_passes > 0 && seen.feints > 0 && seen.returns > 0,
+            "{file}: {seen:?}: choose another seed of the game. {PROCEDURE}"
+        );
+        for (fall, stops_at) in falls.iter().zip(round.stops_at) {
+            assert!(
+                *fall == 0 || fall >= stops_at,
+                "{file}: a pilot fell before letting go: {falls:?}. {PROCEDURE}"
+            );
+        }
+        assert_eq!(end.step(), end.round_view().over_at + AFTER_OVER, "{file}");
+        assert_eq!(end.ranking(), round.ranking, "{file}");
+
+        assert!(
+            bytes == fresh,
+            "{file}: the frozen replay plays back identical, but is not the one a new recording \
+             of the pilots gives ({} bytes, new recording {} bytes): the pilots or the recording \
+             changed. {PROCEDURE}",
+            bytes.len(),
+            fresh.len()
+        );
+    }
+
+    let solo = std::fs::read(frozen_path("hop-solo.sbr")).unwrap();
+    let solo = verify_survival(&solo, Limits::UNLIMITED)
+        .unwrap_or_else(|refusal| panic!("hop-solo.sbr: {refusal}. {PROCEDURE}"));
+    let actual = (solo.eliminated_at, solo.time_ms);
+    assert_eq!(
+        actual, FROZEN_HOP_TIME,
+        "the verified time changed. {PROCEDURE}\nNew value of FROZEN_HOP_TIME: {actual:?}"
     );
 }

@@ -17,12 +17,14 @@ use sb_replay::{
 use sb_sim::SabreArenaId;
 use sb_sim::{ArenaId, Horizontal, MiniGame, SIM_VERSION, StepInput};
 
-const FROZEN: [&str; 5] = [
+const FROZEN: [&str; 7] = [
     "arena.sbr",
     "track.sbr",
     "sabre.sbr",
     "last_stand.sbr",
     "parkour-test.sbr",
+    "hop.sbr",
+    "hop-solo.sbr",
 ];
 /// The frozen files short enough to be tried at each of their bytes (the time grows with the
 /// square of the size, and `last_stand.sbr` has 82 KB).

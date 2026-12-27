@@ -158,7 +158,7 @@ fn whole_runs_are_deterministic_and_frozen() {
     }
 
     assert_eq!(
-        SIM_VERSION, 12,
+        SIM_VERSION, 14,
         "new simulation version: freeze the new values below"
     );
     let new_values: String = actual

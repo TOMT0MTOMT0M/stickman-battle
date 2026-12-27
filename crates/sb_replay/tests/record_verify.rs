@@ -130,6 +130,8 @@ fn game_arena_players_and_steps_are_shown_as_replay_check_shows_them() {
         "sabre.sbr",
         "last_stand.sbr",
         "parkour-test.sbr",
+        "hop.sbr",
+        "hop-solo.sbr",
     ] {
         let bytes = frozen(file);
         let checked = check_replay_bytes(file, &bytes).text;
@@ -287,6 +289,8 @@ fn two_runs_give_the_same_report() {
         "sabre.sbr",
         "last_stand.sbr",
         "parkour-test.sbr",
+        "hop.sbr",
+        "hop-solo.sbr",
         "sabre-sim2.sbr",
     ] {
         let bytes = frozen(file);
@@ -318,6 +322,8 @@ fn the_binary_verifies_a_frozen_replay_on_the_standard_output() {
         "sabre.sbr",
         "last_stand.sbr",
         "parkour-test.sbr",
+        "hop.sbr",
+        "hop-solo.sbr",
     ] {
         let path = frozen_path(file);
         let output = run(&[path.as_os_str()]);
