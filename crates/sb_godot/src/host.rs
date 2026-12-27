@@ -22,7 +22,53 @@ use crate::replaying::{self, PlayState, PlaybackSession};
 use crate::smoothing::HitFlash;
 
 /// Refus de tout départ après une panique (ou sans partie) : il faut relancer le jeu.
-const STOPPED: &str = "Rien ne repart : la simulation est arrêtée, relancez le jeu.";
+/// Détails techniques en attente du journal de Godot (`display.rs` les y écrit) : dans le `.exe`,
+/// la sortie d'erreur seule est perdue.
+static DETAILS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Garde un détail pour le journal, sans identifiant Steam.
+pub(crate) fn note_detail(detail: impl std::fmt::Display) {
+    if let Ok(mut details) = DETAILS.lock() {
+        details.push(without_ids(&detail.to_string()));
+    }
+}
+
+pub(crate) fn take_details() -> Vec<String> {
+    DETAILS
+        .lock()
+        .map(|mut d| std::mem::take(&mut *d))
+        .unwrap_or_default()
+}
+
+/// `text` où chaque suite d'au moins 15 chiffres (un identifiant Steam) est masquée.
+fn without_ids(text: &str) -> String {
+    let mut out = String::new();
+    let mut digits = String::new();
+    for c in text.chars().map(Some).chain([None]) {
+        match c {
+            Some(c) if c.is_ascii_digit() => digits.push(c),
+            _ => {
+                if digits.len() >= 15 {
+                    out.push_str("<id>");
+                } else {
+                    out.push_str(&digits);
+                }
+                digits.clear();
+                out.extend(c);
+            }
+        }
+    }
+    out
+}
+
+/// Refus d'un lancement pour une raison interne : une phrase pour le joueur, le détail dans la
+/// console.
+pub(crate) fn internal_refusal(detail: impl std::fmt::Display) -> String {
+    note_detail(format!("online launch refused: {detail}"));
+    "le jeu n'a pas pu préparer la partie. Ferme-le, puis relance-le.".to_owned()
+}
+
+const STOPPED: &str = "Rien ne repart : la simulation est arrêtée, relance le jeu.";
 
 /// Refus d'une touche pendant un duel en ligne.
 const ONLINE_REFUSAL: &str = "{key} est indisponible pendant une partie en ligne.";
@@ -61,7 +107,9 @@ impl Start {
         Self {
             players: Sabre::PLAYERS,
             seed: LOCAL_SABRE_SEED,
-            game: GameSetup::Sabre,
+            game: GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat,
+            },
         }
     }
 
@@ -70,7 +118,9 @@ impl Start {
         Self {
             players,
             seed: LOCAL_LAST_STAND_SEED,
-            game: GameSetup::LastStand,
+            game: GameSetup::LastStand {
+                arena: sb_sim::LastStandArenaId::Flat,
+            },
         }
     }
 }
@@ -163,6 +213,8 @@ struct RoundMarks {
     shrink: SettledMark,
     sudden_death: SettledMark,
 }
+
+mod arena_launch;
 
 #[derive(Debug, Default)]
 pub struct Host {
@@ -366,6 +418,7 @@ impl Host {
         };
         let info = crate::report::ReportInfo {
             game,
+            arena: self.arena_name(),
             players: online.players(),
             local_slot: online.local_slot(),
             status: &status,
@@ -482,6 +535,17 @@ impl Host {
             Game::LastStand(_) => sb_replay::LAST_STAND_GAME_ID,
             Game::Parkour(_) => sb_replay::PARKOUR_GAME_ID,
         })
+    }
+
+    /// Numéro de l'arène de la partie affichée, relecture comprise (spec 016, pour le décor) :
+    /// celui de `SabreArenaId` ou de `LastStandArenaId`. 0 : l'arène plate, le bac à sable et sans
+    /// partie.
+    pub fn arena_number(&self) -> u8 {
+        match self.game() {
+            Some(Game::Sabre(sabre)) => sabre.arena_id() as u8,
+            Some(Game::LastStand(last_stand)) => last_stand.arena_id() as u8,
+            _ => 0,
+        }
     }
 
     /// Numéro de l'arène du bac à sable de la dernière partie de bac à sable (0 sans partie).
@@ -864,7 +928,7 @@ impl Host {
             return Err(STOPPED.to_owned());
         }
         let path = replaying::latest_replay(dir)?
-            .ok_or_else(|| "Aucun replay à rejouer : enregistrez une partie avec F5.".to_owned())?;
+            .ok_or_else(|| "Aucun replay à rejouer : enregistre une partie avec F5.".to_owned())?;
         let session = PlaybackSession::open(&path)?;
         let message = format!("Relecture de {}.", session.file());
         self.sound_marks = vec![SoundMarks::default(); session.players()];
@@ -873,12 +937,22 @@ impl Host {
         self.round_marks = RoundMarks::default();
         self.replay = Some(session);
         if ended {
-            // La fin de la relecture relance une partie locale : du même jeu si l'hôte n'en a
-            // jamais eu.
+            // La fin de la relecture relance une partie locale : du même jeu, sur la même arène
+            // (spec 016), si l'hôte n'en a jamais eu.
             let players = self.online.take().map_or(0, |online| online.players());
-            let start = match self.game_id() {
-                Some(sb_replay::LAST_STAND_GAME_ID) => Start::last_stand(players),
-                Some(sb_replay::SABRE_GAME_ID) => Start::sabre(),
+            let start = match self.game() {
+                Some(Game::LastStand(last_stand)) => Start {
+                    game: GameSetup::LastStand {
+                        arena: last_stand.arena_id(),
+                    },
+                    ..Start::last_stand(players)
+                },
+                Some(Game::Sabre(sabre)) => Start {
+                    game: GameSetup::Sabre {
+                        arena: sabre.arena_id(),
+                    },
+                    ..Start::sabre()
+                },
                 _ => Start::sandbox(1, 1, ArenaId::TestArena),
             };
             self.last_start.get_or_insert(start);
@@ -926,6 +1000,14 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_detail_never_holds_a_steam_id() {
+        assert_eq!(
+            without_ids("peer 76561197960265729: 127.0.0.1:47000"),
+            "peer <id>: 127.0.0.1:47000"
+        );
+    }
     use crate::recording::save;
     use crate::replaying::tests::{input_at, make_replay};
     use sb_replay::{Checkpoint, Replay};
@@ -1258,7 +1340,7 @@ mod tests {
             Err(StepError::Stopped)
         );
         let error = host.begin_playback(&dir).unwrap_err();
-        assert!(error.contains("relancez le jeu"), "{error}");
+        assert!(error.contains("relance le jeu"), "{error}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1305,7 +1387,7 @@ mod tests {
         let _ = host.lp_mut().unwrap().session.advance(&[]);
         assert!(host.game().is_none());
         let error = host.begin_playback(&dir).unwrap_err();
-        assert!(error.contains("relancez le jeu"), "{error}");
+        assert!(error.contains("relance le jeu"), "{error}");
         assert!(!host.is_replaying());
         // F2 et F4 refusent eux-mêmes : aucune partie neuve ne repart.
         let epoch = host.epoch();
@@ -1313,7 +1395,7 @@ mod tests {
             host.switch_arena().unwrap_err(),
             host.toggle_sabre().unwrap_err(),
         ] {
-            assert!(error.contains("relancez le jeu"), "{error}");
+            assert!(error.contains("relance le jeu"), "{error}");
         }
         assert!(host.game().is_none() && host.lp().is_some_and(|lp| lp.session.game().is_none()));
         assert_eq!(host.epoch(), epoch);
@@ -1370,7 +1452,12 @@ mod tests {
             .replay()
             .unwrap()
             .header();
-        assert_eq!(header.game, GameSetup::Sabre);
+        assert_eq!(
+            header.game,
+            GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat
+            }
+        );
         assert_eq!(header.players, 2);
         // Les deux combattants sont dans l'arène du Sabre, lue dans le jeu.
         let arena = host.game().unwrap().arena();
@@ -1569,7 +1656,12 @@ mod tests {
                 .replay()
                 .unwrap()
                 .header();
-            assert_eq!(header.game, GameSetup::LastStand);
+            assert_eq!(
+                header.game,
+                GameSetup::LastStand {
+                    arena: sb_sim::LastStandArenaId::Flat
+                }
+            );
             assert_eq!(usize::from(header.players), players);
             // Les stickmen sont tous distincts, sur la plateforme (aucun présupposé de 2).
             let feet: Vec<_> = (0..players)

@@ -54,6 +54,7 @@ const BUS_EFFECTS := &"Effets"
 const COMBAT_POLYPHONY := 4
 const MOVEMENT_POLYPHONY := 8
 const SabreHud := preload("res://sabre_hud.gd")
+const Build := preload("res://build.gd")
 const LastStandHud := preload("res://last_stand_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
 const Launch := preload("res://launch.gd")
@@ -72,6 +73,10 @@ var _solids: Array[Rect2] = []
 var _drawn_pose: Array[int] = []
 ## Vrai après une panique de la simulation : plus rien n'avance, plus rien ne repart.
 var _crashed := false
+## Vrai après le refus d'une partie en ligne (`_show_refusal`) : il ne reste que le message.
+var _refused := false
+## Calque de tout l'affichage de partie (HUD, textes, identifiant Steam).
+var _hud: CanvasLayer
 ## Nombre de sons de refus de dash lancés (lu par les tests).
 var _refusal_sounds_played := 0
 var _sound_player := AudioStreamPlayer.new()
@@ -126,6 +131,11 @@ var _notice_until_ms := 0
 var _kit_label := Label.new()
 var _kit_until_ms := 0
 const NOTICE_MS := 8000
+## Sous le cadre du Sabre, qui finit vers y = 968. Un message trop long pour l'écran remonte :
+## son bas s'arrête à NOTICE_BOTTOM.
+const NOTICE_Y := 980
+const NOTICE_BOTTOM := 1064
+const NOTICE_OVER_SCREEN_Y := 860
 ## Le nom du kit d'animation (F7) ne reste qu'un instant.
 const KIT_NOTICE_MS := 2000
 ## Dossier des replays (critère 22), et résultat du dernier F5 (dictionnaire de
@@ -170,15 +180,19 @@ var keys_enabled := true
 var _pushed_bindings: Array = []
 
 
-## `--menu` ouvre le menu à la place de la partie directe. Les arguments de lancement
-## (`--duel`, `--room`, `--track`, `--box`) gagnent : sans eux rien ne change. ADR 0018, point 2.
-static func _wants_menu(args: PackedStringArray) -> bool:
-	if "--menu" not in args:
+## `--menu` ouvre le menu à la place de la partie directe. Le jeu exporté (`exported`, spec 015)
+## l'ouvre sans `--menu` : le double-clic arrive sur les menus. Les arguments de lancement
+## (`--duel`, `--room`, `--track`, `--box`, `--arena`) gagnent dans les deux cas. ADR 0018,
+## point 2.
+static func _wants_menu(args: PackedStringArray, exported := false) -> bool:
+	var asked := "--menu" in args
+	if not asked and not exported:
 		return false
 	for arg in args:
-		for launch_argument in ["--duel", "--room", "--track", "--box"]:
+		for launch_argument in ["--duel", "--room", "--track", "--box", "--arena"]:
 			if arg == launch_argument or arg.begins_with(launch_argument + "="):
-				print("--menu ignored: %s starts the game directly" % arg)
+				if asked:
+					print("--menu ignored: %s starts the game directly" % arg)
 				return false
 	return true
 
@@ -194,7 +208,7 @@ func adopt_display(display: SimDisplay, launch: Dictionary) -> void:
 
 
 func _ready() -> void:
-	if not _adopted and _wants_menu(OS.get_cmdline_user_args()):
+	if not _adopted and _wants_menu(OS.get_cmdline_user_args(), Build.exported):
 		set_process(false)
 		set_process_input(false)
 		# Les nœuds créés par les valeurs initiales des champs n'entrent jamais dans l'arbre
@@ -225,8 +239,10 @@ func _ready() -> void:
 	_route_players()
 	add_child(_sounds)
 	var hud := CanvasLayer.new()
+	_hud = hud
 	hud.layer = 15
 	add_child(hud)
+	_speed_label.visible = not Build.exported
 	_speed_label.position = Vector2(32, 24)
 	_speed_label.add_theme_font_size_override("font_size", 36)
 	_speed_label.add_theme_color_override("font_color", BODY_BOX)
@@ -239,7 +255,7 @@ func _ready() -> void:
 	_stats_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_stats_label)
 	_notice_label.visible = false
-	_notice_label.position = Vector2(32, 940)
+	_notice_label.position = Vector2(32, NOTICE_Y)
 	_notice_label.custom_minimum_size = Vector2(1856, 0)
 	_notice_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_notice_label.add_theme_font_size_override("font_size", 28)
@@ -288,13 +304,18 @@ func _ready() -> void:
 		_start_game(0)
 		if "--track" in OS.get_cmdline_user_args():
 			_start_game(1)
-		_start_duel_from_arguments(OS.get_cmdline_user_args())
-		_start_room_from_arguments(OS.get_cmdline_user_args())
+		# `--arena` prend la main : avec `--duel` ou `--room`, le pont refuse et rien d'autre
+		# ne démarre.
+		if not _start_arena_from_arguments(OS.get_cmdline_user_args()):
+			_start_duel_from_arguments(OS.get_cmdline_user_args())
+			# Un duel refusé n'ouvre rien d'autre derrière son écran.
+			if not _refused:
+				_start_room_from_arguments(OS.get_cmdline_user_args())
 	_choose_anim_kit_from_arguments(OS.get_cmdline_user_args())
 	_configure_report_from_arguments(OS.get_cmdline_user_args())
 	# Lancée sans le menu : la musique de combat démarre ici. Lancée par le menu, c'est le menu qui
 	# la demande (MenuRoot.start_game).
-	if not _adopted:
+	if not _adopted and not _refused:
 		var music := _music()
 		if music != null:
 			music.play_track(&"combat")
@@ -329,7 +350,7 @@ func _on_setting_changed(key: StringName) -> void:
 ## --peer=<ip:port>` sur un PC, ou `--duel=steam --peer=<identifiant Steam 64 bits de l'autre>`
 ## entre deux PC (`--duel=steam` seul donne l'identifiant Steam du joueur). Ce script ne fait que
 ## lire les arguments et les passer au pont, qui vérifie tout et décide. Sans `--duel`, rien ne
-## change. Un refus laisse le jeu local, avec son message à l'écran et dans la sortie. Rend vrai
+## change. Un refus ne laisse que son message, à l'écran et dans la sortie. Rend vrai
 ## si le duel est lancé.
 func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 	var mode := _argument(args, "duel")
@@ -337,13 +358,13 @@ func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 		# `--duel` sans valeur : un oubli, pas l'absence de duel.
 		for arg in args:
 			if arg == "--duel" or arg == "--duel=":
-				_duel_refused("--duel sans valeur : --duel=udp ou --duel=steam est attendu")
+				_bad_mode(_duel_refused, "--duel has no value (udp or steam)")
 				return false
 		return false
 	if mode == "steam":
 		return _start_steam_duel(_argument(args, "peer"))
 	if mode != "udp":
-		_duel_refused("--duel=%s : --duel=udp ou --duel=steam est attendu" % mode)
+		_bad_mode(_duel_refused, "--duel=%s (udp or steam expected)" % mode)
 		return false
 	var result := Launch.duel_udp(_sim, _argument(args, "slot"), _argument(args, "local"),
 			_argument(args, "peer"))
@@ -351,20 +372,20 @@ func _start_duel_from_arguments(args: PackedStringArray) -> bool:
 		_duel_refused(result["message"])
 		return false
 	_show_notice(result["message"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_after_new_game()
 	return true
 
 
 ## Duel par Steam (critère 55). L'identifiant Steam du joueur local reste affiché en haut à droite
-## (`_steam_label`) et part dans la sortie : c'est lui que l'autre joueur doit taper.
+## (`_steam_label`) : c'est lui que l'autre joueur doit taper. Il n'est pas écrit dans la sortie.
 func _start_steam_duel(peer: String) -> bool:
 	var result := Launch.duel_steam(_sim, peer)
 	if not result["ok"]:
 		_duel_refused(result["message"])
 		return false
 	_show_steam_id(result["steam_id"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	if not result["duel"]:
 		# Pas de duel : le message reste affiché tant que le jeu tourne.
 		_show_notice(result["message"])
@@ -381,20 +402,20 @@ func _start_steam_duel(peer: String) -> bool:
 ## emplacements, la même liste sur chaque instance), ou `--room=steam --ids=<id>,<id>,...` /
 ## `--ids-file=<fichier>` entre plusieurs PC (`--room=steam` seul donne l'identifiant Steam du
 ## joueur). `--room-game=sandbox` joue au bac à sable à la place (essais et mesures). Comme pour le duel : ce script lit les arguments et les passe au pont, qui vérifie
-## tout et décide ; un refus laisse le jeu local. Rend vrai si la partie est lancée.
+## tout et décide ; un refus ne laisse que son message. Rend vrai si la partie est lancée.
 func _start_room_from_arguments(args: PackedStringArray) -> bool:
 	var mode := _argument(args, "room")
 	if mode.is_empty():
 		for arg in args:
 			if arg == "--room" or arg == "--room=":
-				_room_refused("--room sans valeur : --room=udp ou --room=steam est attendu")
+				_bad_mode(_room_refused, "--room has no value (udp or steam)")
 				return false
 		return false
 	var game := _argument(args, "room-game")
 	if mode == "steam":
 		return _start_steam_room(_argument(args, "ids"), _argument(args, "ids-file"), game)
 	if mode != "udp":
-		_room_refused("--room=%s : --room=udp ou --room=steam est attendu" % mode)
+		_bad_mode(_room_refused, "--room=%s (udp or steam expected)" % mode)
 		return false
 	var result := Launch.room_udp(_sim, _argument(args, "slot"), _argument(args, "local"),
 			_argument(args, "peers"), game)
@@ -402,7 +423,7 @@ func _start_room_from_arguments(args: PackedStringArray) -> bool:
 		_room_refused(result["message"])
 		return false
 	_show_notice(result["message"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_after_new_game()
 	return true
 
@@ -414,7 +435,7 @@ func _start_steam_room(ids: String, ids_file: String, game: String) -> bool:
 		_room_refused(result["message"])
 		return false
 	_show_steam_id(result["steam_id"])
-	print(result["message"])
+	_print_without_ids(result["message"])
 	_show_notice(result["message"])
 	if not result["duel"]:
 		_notice_until_ms = 1 << 62
@@ -423,11 +444,19 @@ func _start_steam_room(ids: String, ids_file: String, game: String) -> bool:
 	return true
 
 
-## L'identifiant Steam du joueur local, en haut à droite, et dans la sortie.
+## `text` dans la sortie, sans identifiant Steam (le journal peut être envoyé à quelqu'un).
+static func _print_without_ids(text: String) -> void:
+	print(_without_ids(text))
+
+
+static func _without_ids(text: String) -> String:
+	return RegEx.create_from_string("\\d{15,}").sub(text, "<identifiant>", true)
+
+
+## L'identifiant Steam du joueur local, en haut à droite. Jamais dans la sortie, qui va au journal.
 func _show_steam_id(steam_id: String) -> void:
-	_steam_label.text = "Votre identifiant Steam : %s" % steam_id
+	_steam_label.text = "Ton identifiant Steam : %s" % steam_id
 	_steam_label.visible = true
-	print(_steam_label.text)
 
 
 ## Partie lancée par le menu : son message (comme après un lancement par argument) en avis et
@@ -437,20 +466,61 @@ func _show_adopted_launch() -> void:
 		_show_steam_id(_launch["steam_id"])
 	var message := str(_launch.get("message", ""))
 	if not message.is_empty():
-		print(message)
+		_print_without_ids(message)
 		_show_notice(message)
 
 
+## Mode de partie en ligne illisible sur la ligne de commande : le détail va à la console, l'écran
+## dit au joueur quoi faire.
+func _bad_mode(refused: Callable, detail: String) -> void:
+	printerr(detail)
+	refused.call("ce mode de jeu n'existe pas. Ferme le jeu, relance-le et choisis "
+			+ "« Jouer en ligne » dans le menu.")
+
+
 func _room_refused(message: String) -> void:
-	var text := "Partie en ligne refusée, jeu local : %s" % message
-	_show_notice(text)
-	printerr(text)
+	_show_refusal("Partie en ligne refusée : %s" % message)
 
 
 func _duel_refused(message: String) -> void:
-	var text := "Duel refusé, jeu local : %s" % message
-	_show_notice(text)
-	printerr(text)
+	_show_refusal("Duel refusé : %s" % message)
+
+
+## Écran de refus (spec 003, critère 59) : le message seul, qui reste. La partie ne se dessine
+## plus, n'avance plus et les touches de développement sont ignorées. `text` est affiché tel quel.
+func _show_refusal(text: String) -> void:
+	_refused = true
+	_hud.visible = false
+	_error_label.text = text
+	_error_label.visible = true
+	# La musique de combat déjà lancée (refus à la synchronisation) cède à celle des menus (P).
+	# Au lancement, aucune piste n'est demandée : rien ne change.
+	var music := _music()
+	if music != null and music.current != &"":
+		music.play_track(&"menu")
+	queue_redraw()
+	printerr(_without_ids(text))
+
+
+## `--arena=<nom>` (spec 016, provisoire en attendant les menus) : une arène nouvelle, en local.
+## Le pont vérifie tout et décide ; un refus ne laisse que son message (`_show_refusal`). Rend
+## vrai si l'argument est là, même refusé.
+func _start_arena_from_arguments(args: PackedStringArray) -> bool:
+	var name := _argument(args, "arena")
+	if name.is_empty() and "--arena" not in args and "--arena=" not in args:
+		return false
+	var online_asked := false
+	for arg in args:
+		if arg.get_slice("=", 0) in ["--duel", "--room"]:
+			online_asked = true
+	var result := Launch.arena_local(_sim, name, online_asked)
+	if not result["ok"]:
+		_show_refusal(result["message"])
+		return true
+	_show_notice(result["message"])
+	print(result["message"])
+	_after_new_game()
+	return true
 
 
 ## Kit d'animation (spec 004) : `--anim-kit=souple|sec|lourd` après `--`, pour les tests et les
@@ -574,6 +644,8 @@ func _process(delta: float) -> void:
 	if _quit_after_reached():
 		get_tree().quit()
 		return
+	if _refused:
+		return
 	_update_stats()
 	if _notice_label.visible and Time.get_ticks_msec() >= _notice_until_ms:
 		_notice_label.visible = false
@@ -581,7 +653,13 @@ func _process(delta: float) -> void:
 		_kit_label.visible = false
 	if _crashed:
 		return
-	if not _sim.update(delta, _reader):
+	var running := _sim.update(delta, _reader)
+	# Refus à la synchronisation (critère 59) : l'arène ouverte se ferme, le texte du pont est
+	# affiché tel quel. Ce n'est pas l'écran d'erreur d'une partie commencée.
+	if _sim.online_refused():
+		_show_refusal(_sim.failure_message())
+		return
+	if not running:
 		_stop_on_crash()
 		return
 	_sounds.advance(delta)
@@ -694,7 +772,7 @@ func _stop_on_crash() -> void:
 	var message := _sim.failure_message()
 	if message.is_empty():
 		message = "no game is running (SimDisplay.start refused its parameters)"
-	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelancez le jeu." \
+	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelance le jeu." \
 			% message
 	_error_label.visible = true
 	queue_redraw()
@@ -708,7 +786,13 @@ func _update_camera() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not keys_enabled and event is InputEventKey and event.physical_keycode != KEY_F11:
+	# Jeu exporté : les touches de développement ne font rien (`--dev-keys` les rend).
+	if Build.blocks(event):
+		return
+	# F11 passe toujours ; F5 aussi sous un écran de menu : c'est après un problème, écran de fin
+	# ouvert, qu'un joueur écrit son replay.
+	if event is InputEventKey and event.physical_keycode != KEY_F11 \
+			and (_refused or (not keys_enabled and event.physical_keycode != KEY_F5)):
 		return
 	# F1 lu directement comme touche : pas d'action d'InputMap (section [input] de la tâche 10).
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -772,12 +856,13 @@ func _update_stats() -> void:
 ## logique est dans sb_godot) ; ici on ne fait qu'afficher son message.
 func _save_recording() -> void:
 	_last_save = _sim.save_recording(replay_dir)
-	var message: String = _last_save["message"]
+	var appdata := OS.get_environment("APPDATA")
+	var message := without_user(_last_save["message"], _last_save["path"], appdata, "\nFichier : ")
 	# Groupe en ligne : le relevé des compteurs s'écrit au même moment, à côté du replay (rien
 	# hors groupe). Une erreur d'écriture s'affiche et la partie continue.
 	var report := _sim.write_report(_last_save["path"])
 	if not report["message"].is_empty():
-		message += "\n" + report["message"]
+		message += "\n" + without_user(report["message"], report["path"], appdata, "\\")
 	_show_notice(message)
 	print(message)
 
@@ -786,7 +871,7 @@ func _save_recording() -> void:
 ## dans sb_godot), ou arrête la relecture en cours. Ici on affiche seulement son message.
 func _toggle_playback() -> void:
 	if _crashed:
-		_show_notice("Rien ne repart : la simulation est arrêtée, relancez le jeu.")
+		_show_notice("Rien ne repart : la simulation est arrêtée, relance le jeu.")
 		return
 	_last_playback = _sim.toggle_playback(replay_dir)
 	_show_notice(_last_playback["message"])
@@ -799,8 +884,35 @@ func _toggle_playback() -> void:
 	_banner_label.visible = not _banner_label.text.is_empty()
 
 
+## Hides the passing message at once (the result screen: it lies over the floor).
+func hide_notice() -> void:
+	_notice_label.visible = false
+
+
+## Hides the speed measure (F3) at once: it has no place on an end screen.
+func hide_dev_measure() -> void:
+	_speed_label.visible = false
+
+
+## `message` sans le nom d'utilisateur Windows : si `path` est sous `appdata`, il y devient son
+## dossier écrit avec %APPDATA% (collable dans l'Explorateur), puis `before_name` et son nom.
+## Sinon le message reste tel quel, chemin complet compris.
+static func without_user(message: String, path: String, appdata: String,
+		before_name: String) -> String:
+	var file := path.replace("\\", "/")
+	var base := appdata.replace("\\", "/").trim_suffix("/")
+	if base.is_empty() or not file.to_lower().begins_with(base.to_lower() + "/"):
+		return message
+	var folder := ("%APPDATA%" + file.get_base_dir().substr(base.length())).replace("/", "\\")
+	return message.replace(path, folder + before_name + file.get_file())
+
+
 func _show_notice(text: String) -> void:
 	_notice_label.text = text
+	# Sous un écran de menu, plus haut : la carte de l'écran de résultat couvre le bas.
+	_notice_label.position.y = NOTICE_OVER_SCREEN_Y
+	if keys_enabled:
+		_notice_label.position.y = minf(NOTICE_Y, NOTICE_BOTTOM - _notice_label.get_minimum_size().y)
 	_notice_label.visible = true
 	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS
 
@@ -813,8 +925,10 @@ func _show_kit(text: String) -> void:
 
 
 func _draw() -> void:
+	if _refused:
+		return
 	draw_rect(_frame, BACKGROUND)
-	# Last Stand : plateforme et bande annoncée, relues dans la vue à chaque image. Le cadre est
+	# Last Stand : sols et bandes annoncées, relues dans la vue à chaque image. Le cadre est
 	# fixe, donc sans repères de défilement.
 	var last_stand := _sim.last_stand_platform()
 	if last_stand.is_empty():
@@ -825,8 +939,10 @@ func _draw() -> void:
 	for solid in _solids:
 		draw_rect(solid, SOLID)
 	if not last_stand.is_empty():
-		draw_rect(last_stand["platform"], SOLID)
-		# Par-dessus la plateforme : le rouge-orangé à 30 % ne sert qu'à cette annonce.
+		# La plateforme, puis les sols au-dessus d'elle (spec 016).
+		for floor_rect: Rect2 in last_stand["floors"]:
+			draw_rect(floor_rect, SOLID)
+		# Par-dessus les sols : le rouge-orangé à 30 % ne sert qu'à cette annonce.
 		for band: Rect2 in last_stand["bands"]:
 			draw_rect(band, last_stand["band_color"])
 	_drawn_pose.resize(_sim.player_count())

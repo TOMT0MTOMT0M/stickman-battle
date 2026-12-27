@@ -512,8 +512,9 @@ impl Kit {
         }
     }
 
-    /// Pas en arrière de la parade, un pas après l'autre (réglé quand la fenêtre durait 7 pas ; elle
-    /// en dure 14 depuis `SIM_VERSION` 11 : le corps revient à la garde avant la fin).
+    /// Pas en arrière de la parade, un pas après l'autre. Réglé quand la fenêtre durait 7 pas ; elle
+    /// en dure 14 depuis `SIM_VERSION` 11 : le corps se replace avant la fin, la lame reste en
+    /// position de parade.
     fn back_step_curve(self) -> &'static [f64] {
         match self {
             Kit::Souple => &[0.5, 0.9, 1.0, 1.0, 0.8, 0.5, 0.25],

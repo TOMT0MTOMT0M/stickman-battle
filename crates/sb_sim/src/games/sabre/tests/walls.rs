@@ -645,7 +645,7 @@ fn the_resumed_walls_are_deterministic_and_survive_a_rollback() {
 #[test]
 fn the_ledges_with_moving_walls_never_hold_a_body_in_a_solid() {
     let mut on_a_ledge = 0u32;
-    for seed in 0..50 {
+    for seed in 0..200 {
         let mut game = Sabre::in_arena(2, 11, SabreArenaId::Ledges);
         let mut again = game.clone();
         for input in wandering(seed, 2600) {
@@ -673,7 +673,7 @@ fn the_ledges_with_moving_walls_never_hold_a_body_in_a_solid() {
             if game.step().is_multiple_of(130) {
                 let mut probe = game.clone();
                 let mut floored = [false; 2];
-                for t in 0..200 {
+                for t in 0..180 {
                     let h = if t < 90 { R } else { L };
                     probe.advance(&[go(h, Vertical::None); 2]);
                     for (slot, done) in floored.iter_mut().enumerate() {

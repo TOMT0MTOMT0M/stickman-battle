@@ -14,13 +14,13 @@ La spec 016 ajoute des arènes au Sabre et à Last Stand. Le rollback sauvegarde
 2. **Sabre.** Les quatre côtés, dont les murs bougent pendant la partie, plus des solides intérieurs fixes, et les deux x de départ.
 3. **Last Stand.** Pour chaque palier (0 à 5), la liste des sols, la plateforme principale en premier à tous les paliers. Chaque sol garde son rang d'un palier à l'autre : un sol ne disparaît que par la fin de la liste (la vue d'un étage le retrouve par son rang). Le schéma de L3 (Les Marches), où une marche basse disparaît la première, devra être réordonné avant d'être codé.
 4. **Replays.** L'arène va dans les options. L'arène plate écrit toujours des options vides : son replay garde ses octets, numéro de version mis à part. Une arène nouvelle écrit exactement 1 octet, son numéro. Au décodage : 0 octet = plate ; 1 octet inconnu = refus ; 1 octet valant 0 = refus (une seule écriture par arène) ; autre longueur = refus. Le numéro du jeu de l'en-tête ne change pas.
-5. **En ligne.** L'octet du jeu de `MatchCard` porte `jeu + 16 × arène` ; seule la fonction qui fabrique la carte y ajoute l'arène. `sb_net` compare cet octet sans l'interpréter et ne change pas. 15 est réservé à « Au hasard », qui n'est pas proposé en ligne au début (il viendra quand la revanche changera le tirage) ; il reste proposé en local.
+5. **En ligne.** L'octet du jeu de `MatchCard` porte `jeu + 16 × arène` ; seule la fonction qui fabrique la carte (`match_card`, dans `sb_godot`) y ajoute l'arène, lue dans l'en-tête de la partie ; son inverse est à côté, et seuls les textes de refus la lisent. Le bac à sable et le Parkour y écrivent 0. `sb_net` compare cet octet sans l'interpréter et ne change pas. 15 est réservé à « Au hasard », qui n'est pas proposé en ligne au début (il viendra quand la revanche changera le tirage) ; il reste proposé en local.
 
 ## Fait et prévu
 
 - Fait (tâche 1) : les points 1 à 3, avec les données des Corniches et du Toit suspendu.
 - Fait (tâche 2) : les jeux lisent l'arène, et le point 4. `SIM_VERSION` 12 ; les sommes des arènes plates ne changent pas.
-- Prévu : le point 5 (tâche 4).
+- Fait (tâche 4) : le point 5, dans `sb_godot`. Avant de poser sa carte, une session jette ce qui attend sur son socket (`discard_waiting`) : une vieille carte gardée par Steam ferait refuser la relance. Une vraie partie par Steam sur une arène nouvelle reste à jouer.
 
 ## Alternatives écartées
 

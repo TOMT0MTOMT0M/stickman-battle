@@ -4,19 +4,30 @@ extends Node2D
 ## RoundView et ContenderView : ici on ne fait que placer du texte. Rien n'est dessiné hors du
 ## Last Stand, et rien d'autre sur l'aire de jeu (guide de style). Couleurs : texte d'interface
 ## clair et gris, couleur du joueur pour le gagnant et le classement ; la mort subite est en blanc
-## (guide de style) ; ni rouge-orangé (danger) ni jaune (objectif).
+## (guide de style) ; ni rouge-orangé (danger) ni jaune (objectif). En ligne, à la fin de la
+## manche, la ligne du joueur local porte le repère « c'est toi » (you_mark.gd).
 
+const YouMark := preload("res://you_mark.gd")
 const TEXT := Color("#F2F2F2")
 const DIM := Color("#8A90A0")
 ## Classement de fin de manche : une ligne par joueur, du premier au dernier (H). Hauteurs en px
-## d'écran (1080p) : le titre a sa ligne de base à 230 (capitales de 84 pt, sommet vers 170, sous
-## le « 1 joueur en jeu » qui finit vers 115) ; la première ligne a la sienne à 285 (sommet vers
-## 265, 35 px sous le titre) ; 8 lignes de 26 pt tous les 32 px finissent à 285 + 7 x 32 = 509
-## (jambage à 515), au-dessus des têtes des stickmen (vers 532) et de la plateforme (642).
+## d'écran (1080p) : le titre a sa ligne de base à 230 (capitales de 84 pt, sommet vers 170) ; les
+## lignes font 60 px, tous les 64, de 250 à 502 au plus, au-dessus des têtes des stickmen (vers
+## 532) et de la plateforme (642). Il n'y a la place que pour 4 lignes de cette taille : à partir
+## de 5 joueurs, deux colonnes, la première à gauche. En 16:10 le terrain descend de 60 px et le
+## texte non ; en 21:9 seule la largeur change.
+## Sur une arène qui n'est pas plate (spec 016), un sol est là-haut : le classement passe sous la
+## plateforme, à RANK_UNDER px de son bas à l'écran (haut à 700 en 16:9, fin à 952), et y reste
+## même quand ce sol a disparu. En 16:10 il commence à 760 et finit à 1 012.
 const BANNER_Y := 230.0
-const RANK_TOP := 285.0
-const RANK_LINE := 32.0
-const RANK_SIZE := 26
+const RANK_TOP := 250.0
+const RANK_UNDER := 40.0
+const RANK_LINE := 64.0
+const RANK_HEIGHT := 60.0
+const RANK_BASELINE := 48.0
+const RANK_SIZE := 52
+const RANK_ROWS := 4
+const RANK_COLUMN := 420.0
 
 var sim: SimDisplay
 
@@ -39,13 +50,43 @@ func _draw() -> void:
 	var slot: int = hud["banner_slot"]
 	var color := TEXT if slot < 0 else sim.slot_color(slot)
 	_text(font, Vector2(cx - 600.0, BANNER_Y), banner, 84, color, 1200.0)
-	var row := 0
-	for line: Dictionary in hud["ranking"]:
-		var text := "%d.  J%d" % [line["place"], int(line["slot"]) + 1]
-		_text(font, Vector2(cx - 150.0, RANK_TOP + RANK_LINE * row), text,
-				RANK_SIZE,
-				sim.slot_color(line["slot"]), 300.0)
-		row += 1
+	for line in ranking_lines(font, hud, cx, ranking_top(sim, get_viewport_rect().size)):
+		var rect: Rect2 = line["rect"]
+		var baseline := rect.position.y + RANK_BASELINE
+		_text(font, Vector2(rect.position.x, baseline), line["text"], RANK_SIZE,
+				sim.slot_color(line["slot"]), rect.size.x)
+		if line.has("you"):
+			YouMark.draw(self, font, line["you"], RANK_SIZE, baseline)
+
+
+## Le haut du classement, dans une fenêtre de taille `view`.
+static func ranking_top(display: SimDisplay, view: Vector2) -> float:
+	if display.arena_number() == 0:
+		return RANK_TOP
+	var zoom := display.game_zoom()
+	var camera := display.camera_center_px(view / zoom)
+	var platform: Rect2 = display.last_stand_platform()["platform"]
+	return view.y / 2.0 + (platform.end.y - camera.y) * zoom + RANK_UNDER
+
+
+## Les lignes du classement autour de l'abscisse `cx`, à partir de la hauteur `top` : `slot`, `text`, `rect` (la place de la
+## ligne, texte au centre) et, pour le joueur local seulement, `you` (son contour).
+static func ranking_lines(font: Font, hud: Dictionary, cx: float,
+		top := RANK_TOP) -> Array[Dictionary]:
+	var ranking: Array = hud["ranking"]
+	var columns := 1 if ranking.size() <= RANK_ROWS else 2
+	var rows := ceili(float(ranking.size()) / columns)
+	var lines: Array[Dictionary] = []
+	for i in ranking.size():
+		var slot: int = ranking[i]["slot"]
+		var rect := Rect2(cx - RANK_COLUMN * columns / 2.0 + RANK_COLUMN * (i / rows),
+				top + RANK_LINE * (i % rows), RANK_COLUMN, RANK_HEIGHT)
+		var line := {"slot": slot, "text": "%d.  J%d" % [ranking[i]["place"], slot + 1], "rect": rect}
+		if slot == hud["you"]:
+			line["you"] = YouMark.outline(font, line["text"], RANK_SIZE, rect.get_center().x,
+					rect.position.y, rect.size.y)
+		lines.append(line)
+	return lines
 
 
 func _text(font: Font, at: Vector2, text: String, size: int, color: Color, width: float) -> void:

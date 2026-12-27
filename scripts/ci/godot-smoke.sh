@@ -50,21 +50,38 @@ run_expecting_panic() {
   status=$?
   printf '%s\n' "$out"
   [ "$status" -eq 0 ] || return 1
-  [ "$(grep -cE '^ERROR: \[panic .*sandbox\.rs' <<< "$out")" -eq 1 ] || return 1
+  local where=${PANIC_FILE:-sandbox}'\.rs'
+  [ "$(grep -cE "^ERROR: \[panic .*$where" <<< "$out")" -eq 1 ] || return 1
   [ "$(grep -c 'the simulation panicked' <<< "$out")" -eq 1 ] || return 1
-  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE 'the simulation panicked|^ERROR: \[panic .*sandbox\.rs'
+  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qvE "the simulation panicked|^ERROR: \[panic .*$where"
 }
 
 # Deux hôtes qui lancent deux jeux différents : chacun écrit une ligne ERROR attendue, le refus de
 # la poignée de main. Exactement deux, et aucune autre ligne ERROR ou WARNING.
 run_expecting_two_refusals() {
-  local out status refusal='^ERROR: sb_godot: the online game stopped: .*Lancez le même jeu'
+  local out status refusal='^ERROR: sb_godot: the online game stopped: .*le même jeu'
   out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
   status=$?
   printf '%s\n' "$out"
   [ "$status" -eq 0 ] || return 1
   [ "$(grep -c "$refusal" <<< "$out")" -eq 2 ] || return 1
   ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qv "$refusal"
+}
+
+# Refus à la synchronisation (critère 59) : le test provoque deux paniques de la boucle en ligne
+# (pendant la synchronisation, puis en cours de partie) et le refus de deux hôtes à deux jeux
+# différents. Exactement ces six lignes ERROR, et aucune autre ligne ERROR ou WARNING.
+run_expecting_refusals_and_panics() {
+  local out status panic='^ERROR: \[panic .*online_loop\.rs' stopped='^ERROR: sb_godot: the simulation panicked'
+  local refusal='^ERROR: sb_godot: the online game stopped: .*le même jeu'
+  out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
+  status=$?
+  printf '%s\n' "$out"
+  [ "$status" -eq 0 ] || return 1
+  [ "$(grep -cE "$panic" <<< "$out")" -eq 2 ] || return 1
+  [ "$(grep -c "$stopped" <<< "$out")" -eq 2 ] || return 1
+  [ "$(grep -c "$refusal" <<< "$out")" -eq 2 ] || return 1
+  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -vE "$panic" | grep -v "$stopped" | grep -qv "$refusal"
 }
 
 run --script res://tests/bridge_smoke.gd || exit 1
@@ -87,13 +104,24 @@ run_expecting_panic --script res://tests/panic_test.gd || exit 1
 run_expecting_panic --script res://tests/recording_test.gd || exit 1
 run --script res://tests/playback_test.gd || exit 1
 run --script res://tests/sabre_local_test.gd || exit 1
+# La phrase d'information : sous le cadre du Sabre, entière dans l'écran.
+run --script res://tests/notice_test.gd || exit 1
 # Last Stand local à 8 joueurs (spec 006, tâche 17) : F8, cadre fixe, plateforme, HUD, replay F5/F6.
 run --script res://tests/last_stand_local_test.gd || exit 1
+# `--arena=<nom>` (spec 016) : Les Corniches, Le Toit suspendu, les refus.
+run --script res://tests/arena_launch_test.gd || exit 1
+# Le vrai lancement : `_ready` lit la ligne de commande, seul puis avec un duel (refusé).
+run --script res://tests/arena_command_line_test.gd -- --arena=ledges || exit 1
+run --script res://tests/arena_command_line_test.gd -- --arena=ledges --duel=udp || exit 1
 # Sons de la spec 012 : bus, routage, déclencheurs, annonceur, musique (une quarantaine de secondes).
 run --script res://tests/sounds_test.gd || exit 1
 # `--duel=steam` refusé sans jamais initialiser Steam (critère 55) : sans la feature, le message
 # dit comment compiler ; avec elle, seuls des identifiants invalides sont essayés.
 run --script res://tests/duel_steam_test.gd || exit 1
+# Nom d'une arène vers le numéro que le pont attend en ligne (spec 016, critère 18).
+run --script res://tests/arena_number_test.gd || exit 1
+# Refus au lancement par la ligne de commande (critère 59) : le message seul, ni arène ni panique.
+run --script res://tests/refusal_screen_test.gd -- --duel=carrier-pigeon --provoke-panic || exit 1
 # Duel en UDP entre deux hôtes d'un même processus (critères 45 et 46). Le test se borne lui-même
 # (images et temps réel) ; `timeout` est la ceinture : le script ne reste jamais bloqué. Les ports
 # viennent du système, rien n'est lié hors de 127.0.0.1.
@@ -110,15 +138,25 @@ timeout -k 10 180 bash -c 'run_expecting_two_refusals "$@"' _ --script res://tes
   echo "room_udp_test.gd failed or timed out" >&2
   exit 1
 }
+export -f run_expecting_refusals_and_panics
+timeout -k 10 180 bash -c 'run_expecting_refusals_and_panics "$@"' _ --script res://tests/refusal_sync_test.gd || {
+  echo "refusal_sync_test.gd failed or timed out" >&2
+  exit 1
+}
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/room_udp_8_test.gd || {
   echo "room_udp_8_test.gd failed or timed out" >&2
+  exit 1
+}
+# Fin d'un match en ligne : repère « c'est toi » et taille du classement (spec 008, critère 31).
+timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/match_end_you_test.gd || {
+  echo "match_end_you_test.gd failed or timed out" >&2
   exit 1
 }
 # Menus (spec 008, réponse de Tom à la question T2). Sans affichage. Aucune clé de texte ne
 # contient ERROR ni WARNING : `menu_text_test.gd` imprime les clés provisoires, et `run` les lirait
 # comme une erreur. Les tests qui jouent l'UDP (groupe de 3 hôtes) sont sous `timeout` comme le duel. Le test du retour au menu provoque une
 # panique exprès : il passe par le même contrôle que panic_test.gd.
-for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test settings_two_windows_test; do
+for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test settings_two_windows_test dev_keys_test; do
   run --script "res://tests/$test.gd" || exit 1
 done
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_launch_test.gd || {
@@ -132,6 +170,11 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_pause_test.gd |
   exit 1
 }
 export -f run_expecting_panic
+# Résultat d'un match local : joue de vrais matchs, et provoque une panique exprès.
+PANIC_FILE=last_stand timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_result_test.gd || {
+  echo "menu_result_test.gd failed or timed out" >&2
+  exit 1
+}
 timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_return_test.gd || {
   echo "menu_return_test.gd failed or timed out" >&2
   exit 1

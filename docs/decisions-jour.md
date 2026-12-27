@@ -1196,3 +1196,5 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 | 8 | Se suspendre sous les poutres du Sabre | Plafond de l'arène seulement |
 | 9 | Un coup vers le haut ou vers le bas touche à travers un étage fin de Last Stand. **Pour Hugo** | Un étage arrête les coups |
 | 10 | Quitter le toit compte comme quitter la plateforme pour départager deux joueurs éliminés au même pas, et se poser sur le toit recharge l'accroche au rebord | Seule la plateforme principale compte |
+
+**Critère 16 de la spec 016 baissé** (bot sur Le Toit suspendu). Tenu : seul, il reste 70 s sur 100 graines. Non tenu : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version. Sans effet pour le joueur : le bot n'est branché dans aucune partie.

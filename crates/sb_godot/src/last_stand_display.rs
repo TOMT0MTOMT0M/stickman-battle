@@ -9,7 +9,9 @@
 //!
 //! Le signe **(H)** marque un choix d'affichage que la spec ne tranche pas.
 
-use sb_sim::{ContenderAction, ContenderView, PlatformView, RoundView, STEPS_PER_SECOND};
+use sb_sim::{
+    ContenderAction, ContenderView, LastStand, PlatformView, RoundView, STEPS_PER_SECOND,
+};
 
 use crate::sabre_display;
 use crate::view::{Px, PxRect, units_to_px};
@@ -80,6 +82,17 @@ pub fn shown_platform(p: &PlatformView, alpha: f64) -> ShownPlatform {
     }
 }
 
+/// Tous les sols de la partie à l'avancement `alpha` (spec 016) : la plateforme d'abord, puis
+/// les sols au-dessus d'elle (le toit), dans l'ordre de la simulation. Chacun a ses bandes ; un
+/// sol qui disparaît au prochain palier est couvert en entier par les deux siennes.
+pub fn shown_floors(game: &LastStand, alpha: f64) -> Vec<ShownPlatform> {
+    let upper = (0..).map_while(|index| game.upper_floor_view(index));
+    std::iter::once(game.platform_view())
+        .chain(upper)
+        .map(|view| shown_platform(&view, alpha))
+        .collect()
+}
+
 /// Un joueur éliminé n'est plus dessiné (critère 34 ; son éclatement est la tâche 19).
 pub fn is_drawn(c: &ContenderView) -> bool {
     c.eliminated_at == 0
@@ -89,10 +102,11 @@ pub fn is_drawn(c: &ContenderView) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hud {
     /// Temps restant « m:ss », ou « MORT SUBITE » quand la mort subite est en cours (H : elle
-    /// prend la place du temps, comme au Sabre).
+    /// prend la place du temps, comme au Sabre). Vide une fois la manche finie.
     pub clock: String,
     pub sudden_death: bool,
-    /// « 5 joueurs en jeu » (H : critère 35, formulation provisoire).
+    /// « 5 joueurs en jeu » (H : critère 35, formulation provisoire). Vide une fois la manche
+    /// finie : il ne reste que le résultat.
     pub in_play: String,
     /// Grand texte au milieu, vide pendant la manche : le gagnant à la fin.
     pub banner: String,
@@ -122,7 +136,9 @@ pub fn hud(round: &RoundView, contenders: &[ContenderView]) -> Hud {
     let over = round.over_at != 0;
     // La mort subite ne s'annonce que s'il reste plusieurs survivants (critère 35).
     let sudden = round.sudden_death && round.in_play > 1;
-    let clock = if sudden {
+    let clock = if over {
+        String::new()
+    } else if sudden {
         "MORT SUBITE".to_owned()
     } else {
         clock_text(round.steps_left)
@@ -148,7 +164,11 @@ pub fn hud(round: &RoundView, contenders: &[ContenderView]) -> Hud {
     Hud {
         clock,
         sudden_death: sudden,
-        in_play: in_play_text(round.in_play),
+        in_play: if over {
+            String::new()
+        } else {
+            in_play_text(round.in_play)
+        },
         banner,
         banner_slot,
         ranking,

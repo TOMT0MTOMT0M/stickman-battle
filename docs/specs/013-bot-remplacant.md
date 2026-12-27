@@ -79,7 +79,7 @@ fn is_active(&self, slot: usize) -> bool { true }
 | --- | --- |
 | Déterminisme | Le bot suit les garde-fous de `sb_sim` (entiers, pas de hasard, pas d'horloge). Même état, donc même entrée ; un rollback la recalcule |
 | État | Aucun champ ajouté, aucun tirage consommé : la taille et les sommes ne changent pas |
-| `SIM_VERSION` | Inchangée (10 depuis le Parkour, spec 007) : les règles et les fichiers figés ne bougent pas |
+| `SIM_VERSION` | Inchangée par ce lot (10 depuis le Parkour, spec 007 ; 11 depuis la fenêtre de parade de 14 pas, spec 005, critère 5) : les règles et les fichiers figés ne bougent pas |
 | Contrat | Le jeu ne sait pas quels emplacements sont des bots (ADR 0015, point 12, respecté). Bac à sable et Sabre gardent les valeurs par défaut |
 | Replay | Il garde les entrées que le bot a jouées : format inchangé, et un replay reste juste si le bot est réglé plus tard |
 
@@ -391,7 +391,7 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 
 **Compatibilité**
 
-22. `SIM_VERSION` ne change pas : elle vaut 10 depuis le Parkour (spec 007), et ce lot n'y touche pas ; aucun fichier figé ne change ; `scripts/ci/check-no-floats.sh` passe.
+22. `SIM_VERSION` ne change pas : elle valait 10 depuis le Parkour (spec 007), et ce lot n'y touche pas (elle vaut 11 depuis la fenêtre de parade de 14 pas, spec 005, critère 5) ; aucun fichier figé ne change ; `scripts/ci/check-no-floats.sh` passe.
 23. Le replay d'une partie avec reprise se relit avec la même somme finale, sans réseau, au format actuel.
 
 **Affichage**

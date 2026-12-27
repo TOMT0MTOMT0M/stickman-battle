@@ -79,9 +79,9 @@ func _tap(code: Key) -> void:
 	_key(code, false)
 
 
-func _click(down: bool) -> void:
+func _click(down: bool, button := MOUSE_BUTTON_LEFT) -> void:
 	var ev := InputEventMouseButton.new()
-	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.button_index = button
 	ev.pressed = down
 	ev.position = Vector2(960, 540)
 	Input.parse_input_event(ev)
@@ -282,7 +282,7 @@ func _polished_sabre_sheets() -> void:
 				"coup actif (3 pas) : fente, bras validé, traînée sur les deux premiers pas"],
 		["polies-sabre-recuperation", "recuperation", [0, 2, 4, 6, 9, 14],
 				"récupération : retour en garde"],
-		["polies-sabre-parade", "parade", [0, 1, 2, 3, 4, 6],
+		["polies-sabre-parade", "parade", [0, 1, 2, 4, 6, 10, 13],
 				"parade : lame verticale d'un coup, léger pas en arrière"],
 		["polies-sabre-parade-ratee", "parade-ratee", [0, 1, 2, 6, 12, 17],
 				"parade ratée : pieds immobiles sur les 18 pas"],
@@ -394,9 +394,10 @@ func _drive_sabre() -> void:
 			_mark("attaque", 16, 2)
 			_full_at = 51
 		100:
-			_tap(KEY_SHIFT)
+			_click(true, MOUSE_BUTTON_RIGHT)
+			_click(false, MOUSE_BUTTON_RIGHT)
 			_mark("parade", 16, 1)
-		107:
+		114:
 			_mark("parade-ratee", 14, 2)
 		140:
 			_key(KEY_D, true)
