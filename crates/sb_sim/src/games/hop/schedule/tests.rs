@@ -663,6 +663,8 @@ fn a_high_is_put_off_only_if_it_had_the_room_for_a_trick() {
             last: LOW,
             in_a_row: 1,
             high_not_before: 0,
+            low_not_before: 0,
+            feints: [0; 2],
         };
         let pass = spacing.draw_pass(false, rolls);
         assert_eq!((pass.beam, pass.step, pass.path), (HIGH, step, path));
@@ -686,6 +688,8 @@ fn the_rare_smallest_gaps_are_those_of_the_table() {
             last,
             in_a_row: 1,
             high_not_before: 0,
+            low_not_before: 0,
+            feints: [0; 2],
         };
         for (sudden_death, gap) in [(false, normal), (true, sudden)] {
             assert_eq!(
@@ -706,6 +710,8 @@ fn each_threshold_counts_from_its_own_step() {
             last: LOW,
             in_a_row: 1,
             high_not_before: 0,
+            low_not_before: 0,
+            feints: [0; 2],
         };
         let rolls = Rolls {
             beam: 0,

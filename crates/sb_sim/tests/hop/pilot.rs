@@ -124,7 +124,7 @@ pub const HELD: Style = Style {
 /// Plays one slot (module doc).
 #[derive(Clone)]
 pub struct Pilot {
-    style: Style,
+    pub style: Style,
     draw: Draw,
     walk: Horizontal,
     /// Last step of this walk.

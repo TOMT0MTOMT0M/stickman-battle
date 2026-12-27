@@ -439,7 +439,7 @@ impl Fooled {
     /// even the shortest jump lands after the high pass.
     fn dates_clash(&self) -> bool {
         matches!(self.eyes.next(), [Next::At(low), Next::At(high)]
-            if low < high && self.game.step() + 1 + TAPPED_FLIGHT > high)
+            if low < high && self.game.step() + 1 + flight(self.pilot.style) > high)
     }
 
     /// What slot 0 acts on. When its dates clash, a player who `doubts` waits for the last moment.
@@ -759,7 +759,9 @@ fn replay(from: &Fooled, style: Style, wait: u32, out_at: u32) -> Vec<Fooled> {
     while run.game.step() < out_at {
         let step = run.game.step() + 1;
         let mut next = run.mind(true);
-        let last = run.last_chance(flight(style));
+        // In the air, no jump is chosen yet: the last chance is judged on the ground.
+        let grounded = run.game.player_view(0).pos.y == run.game.arena().spawn.y;
+        let last = run.last_chance(flight(style)).filter(|_| grounded);
         waits &= step <= until && last.is_none_or(|last| step < last);
         if waits {
             next[0] = Next::Unread;
