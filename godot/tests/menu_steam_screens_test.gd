@@ -137,7 +137,9 @@ func _marked(screen: Control) -> Array:
 		var marked: bool = line.get_node("Mark").text == "!"
 		for label in line.get_children():
 			_check((label.get_theme_font("font") == MenuTheme.bold_font()) == marked, "line %d: bold if to correct" % number)
-			_check(not marked or label.get_theme_color("font_color") == MenuTheme.TEXT, "line %d: bright" % number)
+			var ink: Color = MenuTheme.BACKGROUND if label.name == "Mark" else MenuTheme.TEXT
+			_check(not marked or label.get_theme_color("font_color") == ink, "line %d: bright, the sign dark on light" % number)
+		_check(line.get_node("Mark").get_theme_stylebox("normal") is StyleBoxFlat == marked, "line %d: a light block behind the sign" % number)
 		if marked and line.visible:
 			out.append(number)
 	return out
@@ -231,7 +233,7 @@ func _group_layout() -> void:
 			for label in labels:
 				_check(_text_width(label) <= label.size.x and box.encloses(label.get_global_rect()),
 						"%s: \"%s\" is whole (%s of %s)" % [code, label.text, _text_width(label), label.size.x])
-				_check(label.get_theme_font_size("font_size") >= 28, "%s: at least the size of the captions" % code)
+				_check(label.name == "Mark" or label.get_theme_font_size("font_size") >= 28, "%s: at least the size of the captions" % code)
 		await _close(form[0])
 	MenuText.set_language("")
 	sections_done += 1

@@ -33,9 +33,9 @@ vertical_alignment = 1
 [node name="Message" type="Label" parent="."]
 layout_mode = 0
 offset_left = 100.0
-offset_top = 820.0
+offset_top = 834.0
 offset_right = 1800.0
-offset_bottom = 970.0
+offset_bottom = 990.0
 mouse_filter = 2
 
 autowrap_mode = 3
@@ -45,7 +45,7 @@ vertical_alignment = 0
 [node name="Form" type="VBoxContainer" parent="."]
 layout_mode = 0
 offset_left = 100.0
-offset_top = 250.0
+offset_top = 236.0
 offset_right = 1200.0
 offset_bottom = 950.0
 theme_override_constants/separation = 4
@@ -101,9 +101,9 @@ alignment = 0
 [node name="Players" type="VBoxContainer" parent="."]
 layout_mode = 0
 offset_left = 1290.0
-offset_top = 382.0
+offset_top = 368.0
 offset_right = 1800.0
-offset_bottom = 780.0
+offset_bottom = 766.0
 mouse_filter = 2
 theme_override_constants/separation = 0
 

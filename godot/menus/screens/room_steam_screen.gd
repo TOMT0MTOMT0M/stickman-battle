@@ -8,19 +8,22 @@ extends "res://menus/menu_steam_screen.gd"
 ## wrong: only the bridge judges it, and Launch is never blocked here. An empty item (two commas in a
 ## row, a last comma) keeps its place, as the bridge reads it. A longer list has one more line. With an
 ## empty place or one player too many, the title says to correct the list and the line at fault is
-## marked: a sign and bold, no colour (red is danger, yellow is a goal).
+## marked: a sign in a light block and bold, no colour (red is danger, yellow is a goal).
 
 ## Lines of the column (a group is 2 to 8, spec 006).
 const PLACES := 8
 const LINE_HEIGHT := 42.0
-const MARK_WIDTH := 24.0
-const NUMBER_WIDTH := 44.0
+const MARK_WIDTH := 22.0
+const NUMBER_WIDTH := 40.0
+const COLUMN_GAP := 6
 const SIZE_COUNT := 32
 const SIZE_ID := 30
+const SIZE_MARK := 24
 const EMPTY_PLACE := "—"
 ## Before the number of a line to correct.
 const MARK := "!"
 
+var _mark_block := StyleBoxFlat.new()
 ## The identifier labels, first place first, then the one of the line after the last place.
 var _lines: Array[Label] = []
 
@@ -29,6 +32,7 @@ var _lines: Array[Label] = []
 
 
 func _ready() -> void:
+	_mark_block.bg_color = MenuTheme.TEXT
 	# Before the base, which shows the entry.
 	for place in PLACES + 1:
 		_add_line(place + 1)
@@ -43,7 +47,7 @@ func _add_line(number: int) -> void:
 	line.name = "Line%d" % number
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.custom_minimum_size.y = LINE_HEIGHT
-	line.add_theme_constant_override("separation", 0)
+	line.add_theme_constant_override("separation", COLUMN_GAP)
 	for column in ["Mark", "Number", "Id"]:
 		var label := Label.new()
 		label.name = column
@@ -51,7 +55,12 @@ func _add_line(number: int) -> void:
 		label.size_flags_vertical = Control.SIZE_FILL
 		label.add_theme_font_size_override("font_size", SIZE_ID)
 		line.add_child(label)
-	line.get_node("Mark").custom_minimum_size.x = MARK_WIDTH
+	var mark: Label = line.get_node("Mark")
+	mark.custom_minimum_size.x = MARK_WIDTH
+	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mark.add_theme_font_size_override("font_size", SIZE_MARK)
+	mark.add_theme_color_override("font_color", MenuTheme.BACKGROUND)
 	var place: Label = line.get_node("Number")
 	place.custom_minimum_size.x = NUMBER_WIDTH
 	MenuText.show_raw(place, str(number))
@@ -109,6 +118,9 @@ func _write_line(line: int, number: String, words: String, bright: bool, to_corr
 			label.add_theme_font_override("font", MenuTheme.bold_font())
 		else:
 			label.remove_theme_font_override("font")
+		if i == 0:
+			label.add_theme_stylebox_override("normal", _mark_block if to_correct else StyleBoxEmpty.new())
+			continue
 		# The number of a right line is quieter than its identifier.
 		var light: bool = to_correct or (bright and i == 2)
 		label.add_theme_color_override("font_color", MenuTheme.TEXT if light else MenuTheme.TEXT_DIM)
