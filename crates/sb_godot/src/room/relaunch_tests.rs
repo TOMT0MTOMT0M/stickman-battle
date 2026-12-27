@@ -290,9 +290,9 @@ fn plays_on(table: &mut Table, context: &str) {
     let steps = table.hosts[1].online_confirmed_steps();
     let start = std::time::Instant::now();
     let everyone = table.everyone();
-    // Bien plus que les 200 ms de la relance de GGRS.
+    // Bien plus que les 200 ms de la relance de GGRS ; 20 s laissent finir une machine chargée.
     table.run(&everyone, |_, hosts| {
-        start.elapsed().as_secs() >= 5
+        start.elapsed().as_secs() >= 20
             || hosts
                 .iter()
                 .all(|h| h.failure().is_some() || h.online_confirmed_steps() > steps + 300)

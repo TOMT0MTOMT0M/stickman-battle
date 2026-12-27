@@ -301,7 +301,7 @@ fn no_input_of_the_previous_match_enters_the_next_one() {
     for old in [Old::First, Old::OneByOne, Old::InGame] {
         let (mut relay, [a, b]) = Relay::sockets();
         let start = Instant::now();
-        let mut turn = |relay: &mut Relay, sessions: &mut [Session<LastStand>; 2], input| {
+        let turn = |relay: &mut Relay, sessions: &mut [Session<LastStand>; 2], input| {
             let _ = sessions[0].advance(input);
             relay.carry();
             let _ = sessions[1].advance(StepInput::default());
