@@ -221,7 +221,9 @@ fn play_round(round: &Round, players: usize, mesh_seed: u64, totals: &mut Totals
     group.play_until(target as u32, DEADLINE);
 
     group.assert_confirmed(
-        GameSetup::LastStand,
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
         GAME_SEED,
         (&round.received, &round.sums),
         checked,
@@ -444,7 +446,9 @@ fn a_cut_player_ends_the_round(round: &Round, players: usize, cut: usize, cut_at
     }
     let checked = cut_at as usize + 1 - MAX_PREDICTION;
     let common = group.assert_confirmed_steps(
-        GameSetup::LastStand,
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
         GAME_SEED,
         (&round.received, &round.sums),
         checked,

@@ -9,6 +9,7 @@ use sb_replay::{
     Header, Playback, PlaybackError, RecordError, Recorder, Replay, SABRE_GAME_ID, Verdict,
     check_replay_bytes, play_back,
 };
+use sb_sim::SabreArenaId;
 use sb_sim::{Button, Horizontal, MiniGame, Pose, Sabre, StepInput, Vertical};
 
 const SEED: u64 = 0x5eed_5ab4_e000_0001;
@@ -63,7 +64,9 @@ fn drawn_inputs(seed: u64, steps: usize) -> Vec<Vec<StepInput>> {
 
 fn header(players: u8) -> Header {
     Header {
-        game: GameSetup::Sabre,
+        game: GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        },
         players,
         seed: SEED,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -92,7 +95,12 @@ fn a_sabre_replay_writes_reads_back_and_plays_back_identically() {
     let inputs = drawn_inputs(7, STEPS);
     let (replay, game, sums) = record(&inputs);
     assert_eq!(replay.step_count(), u32::try_from(STEPS).unwrap());
-    assert_eq!(replay.header().game, GameSetup::Sabre);
+    assert_eq!(
+        replay.header().game,
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        }
+    );
     assert_eq!(replay.header().game.game_id(), SABRE_GAME_ID);
     assert_eq!(SABRE_GAME_ID, 1);
 

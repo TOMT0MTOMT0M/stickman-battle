@@ -61,7 +61,7 @@ fn nobody_is_moved_after_a_touch() {
             let mut expected = at.clone();
             let input = if slot == a { run } else { idle() };
             // The defender rests: the kit gets the empty input (criterion 8 of spec 003).
-            move_player(&mut expected, &input, 105, &obstacles(), SABRE_TUNING);
+            move_player(&mut expected, &input, 105, &flat_obstacles(), SABRE_TUNING);
             assert_eq!(body(&game, slot), &expected, "{a} slot {slot}");
             assert_eq!(body(&game, slot).facing, at.facing);
         }
