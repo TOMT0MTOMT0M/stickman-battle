@@ -61,15 +61,15 @@ run_expecting_panic() {
 # nombres, et aucune autre ligne ERROR ou WARNING.
 run_expecting_panics() {
   local out status panic='^ERROR: \[panic .*(sandbox|sabre|last_stand|online_loop|replaying|host)\.rs'
-  local stopped='^ERROR: sb_godot: the simulation panicked' rematch='^WARNING: MenuRoot\.rematch: refused: '
+  local stopped='^ERROR: sb_godot: the simulation panicked' rematch='^WARNING: MenuRoot\.rematch: refused: [{] *[}][[:space:]]*$'
   out=$("$GODOT4_BIN" --headless --path godot "$@" 2>&1)
   status=$?
   printf '%s\n' "$out"
   [ "$status" -eq 0 ] || return 1
   [ "$(grep -cE "$panic" <<< "$out")" -eq "$PANICS" ] || return 1
   [ "$(grep -c "$stopped" <<< "$out")" -eq "$PANICS" ] || return 1
-  [ "$(grep -c "$rematch" <<< "$out")" -eq "$REMATCHES" ] || return 1
-  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -vE "$panic" | grep -v "$stopped" | grep -qv "$rematch"
+  [ "$(grep -cE "$rematch" <<< "$out")" -eq "$REMATCHES" ] || return 1
+  ! grep -E 'ERROR|WARNING' <<< "$out" | grep -vE "$panic" | grep -v "$stopped" | grep -qvE "$rematch"
 }
 
 # Deux hôtes qui lancent deux jeux différents : chacun écrit une ligne ERROR attendue, le refus de

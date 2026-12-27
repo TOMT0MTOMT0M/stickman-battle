@@ -350,7 +350,13 @@ func _crash_leaves_no_menu() -> void:
 	# Criterion 32: the error screen stays alone, no menu, no way to a new game in this process
 	# (menu_panic_test.gd).
 	_check(menu.stack().ids() == [&"game_over"] and menu.stack().top().panic, "Escape opens nothing after a crash")
-	_check(menu.game != null and menu.game._error_label.visible, "the existing error screen is shown")
+	var card: Control = menu.stack().top().get_node("Card")
+	var message: Label = card.get_node("Box/Message")
+	var button: Button = card.get_node("Box/Back")
+	_check(message.is_visible_in_tree() and message.text == tr(&"GAME_OVER_PANIC_TEXT") and button.is_visible_in_tree()
+			and button.text == tr(&"GAME_OVER_QUIT"), "the player reads the card (%s, %s)" % [message.text, button.text])
+	_check(root.get_visible_rect().encloses(card.get_global_rect()), "the card is in view: %s" % card.get_global_rect())
+	_check(menu.game != null and not menu.game._error_label.is_visible_in_tree(), "no second message under the card")
 	await _close(menu)
 	sections_done += 1
 
