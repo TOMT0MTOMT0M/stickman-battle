@@ -7,6 +7,7 @@ extends Node2D
 ## (guide de style) ; ni rouge-orangé (danger) ni jaune (objectif). En ligne, à la fin de la
 ## manche, la ligne du joueur local porte le repère « c'est toi » (you_mark.gd).
 
+const Bands := preload("res://bands.gd")
 const YouMark := preload("res://you_mark.gd")
 const SabreHud := preload("res://sabre_hud.gd")
 const TEXT := Color("#F2F2F2")
@@ -37,6 +38,39 @@ const RANK_COLUMN := 420.0
 
 var sim: SimDisplay
 
+## Le temps et le compte de joueurs sont dessinés par main.gd, dans le monde, DERRIÈRE les joueurs
+## (`draw_top`). En 16:10, la bande du haut les couvrirait à moitié : ce morceau-là est redessiné
+## ici, au même endroit, coupé au bord de la bande, où aucun joueur ne se montre.
+var _in_band := Control.new()
+
+
+func _init() -> void:
+	_in_band.clip_contents = true
+	_in_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_in_band.draw.connect(func() -> void: draw_top(_in_band, sim, get_viewport_rect().size.x / 2.0))
+	add_child(_in_band)
+
+
+## À appeler à chaque image, à la place de `queue_redraw`.
+func refresh() -> void:
+	var view := get_viewport_rect().size
+	_in_band.size = Vector2(view.x, maxf((view.y - Bands.zone_size().y) / 2.0, 0.0))
+	_in_band.visible = _in_band.size.y > 0.0
+	_in_band.queue_redraw()
+	queue_redraw()
+
+
+## En haut au centre, autour de l'abscisse `cx` : le temps, ou « MORT SUBITE » en blanc à sa place,
+## puis les joueurs en jeu. `canvas` est en px d'écran.
+static func draw_top(canvas: Object, display: SimDisplay, cx: float) -> void:
+	var hud := display.last_stand_hud()
+	if hud.is_empty():
+		return
+	var font := ThemeDB.fallback_font
+	_text(canvas, font, Vector2(cx - 300.0, CLOCK_BASELINE), hud["clock"], CLOCK_SIZE,
+			TEXT if hud["sudden_death"] else DIM, 600.0)
+	_text(canvas, font, Vector2(cx - 200.0, IN_PLAY_BASELINE), hud["in_play"], IN_PLAY_SIZE, DIM, 400.0)
+
 
 func _draw() -> void:
 	if sim == null:
@@ -46,21 +80,16 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	var cx := get_viewport_rect().size.x / 2.0
-	# En haut au centre : le temps, ou « MORT SUBITE » en blanc à sa place.
-	var sudden: bool = hud["sudden_death"]
-	_text(font, Vector2(cx - 300.0, CLOCK_BASELINE), hud["clock"], CLOCK_SIZE,
-			TEXT if sudden else DIM, 600.0)
-	_text(font, Vector2(cx - 200.0, IN_PLAY_BASELINE), hud["in_play"], IN_PLAY_SIZE, DIM, 400.0)
 	var banner: String = hud["banner"]
 	if banner.is_empty():
 		return
 	var slot: int = hud["banner_slot"]
 	var color := TEXT if slot < 0 else sim.slot_color(slot)
-	_text(font, Vector2(cx - 600.0, BANNER_Y), banner, 84, color, 1200.0)
+	_text(self, font, Vector2(cx - 600.0, BANNER_Y), banner, 84, color, 1200.0)
 	for line in ranking_lines(font, hud, cx, ranking_top(sim, get_viewport_rect().size)):
 		var rect: Rect2 = line["rect"]
 		var baseline := rect.position.y + RANK_BASELINE
-		_text(font, Vector2(rect.position.x, baseline), line["text"], RANK_SIZE,
+		_text(self, font, Vector2(rect.position.x, baseline), line["text"], RANK_SIZE,
 				sim.slot_color(line["slot"]), rect.size.x)
 		if line.has("you"):
 			YouMark.draw(self, font, line["you"], RANK_SIZE, baseline)
@@ -113,5 +142,6 @@ static func ranking_lines(font: Font, hud: Dictionary, cx: float,
 	return lines
 
 
-func _text(font: Font, at: Vector2, text: String, size: int, color: Color, width: float) -> void:
-	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, width, size, color)
+static func _text(canvas: Object, font: Font, at: Vector2, text: String, size: int, color: Color,
+		width: float) -> void:
+	canvas.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, width, size, color)

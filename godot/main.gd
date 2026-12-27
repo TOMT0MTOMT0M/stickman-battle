@@ -803,7 +803,7 @@ func _process(delta: float) -> void:
 	# image, à la place que donne le pont (même alpha que les stickmen).
 	_solids = _sim.solids_px()
 	_sabre_hud.queue_redraw()
-	_last_stand_hud.queue_redraw()
+	_last_stand_hud.refresh()
 	_online_hud.queue_redraw()
 	_speed_label.text = "%d px/s" % roundi(absf(_sim.player_velocity_px(0).x))
 	queue_redraw()
@@ -1040,6 +1040,11 @@ func _draw() -> void:
 		ArenaDecor.draw_details(self, _decor, _frame, _solids,
 				last_stand.get("platform", Rect2()), last_stand.get("bands", []),
 				floors[1] if floors.size() > 1 else Rect2(), _zoom, ArenaBackdrop.pixel_stretch(self))
+	if not last_stand.is_empty():
+		# Le temps et les joueurs en jeu : à leur place sur l'écran, mais derrière les joueurs.
+		draw_set_transform_matrix(get_global_transform_with_canvas().affine_inverse())
+		LastStandHud.draw_top(self, _sim, get_viewport_rect().size.x / 2.0)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
 	_drawn_pose.resize(_sim.player_count())
 	for slot in _sim.player_count():
 		# Un joueur éliminé du Last Stand n'est plus dessiné : il éclate en traits.

@@ -3,6 +3,7 @@ extends SceneTree
 ##
 ## 1. Last Stand : le temps et « 8 joueurs en jeu » sur les lignes du score et de la manche du Sabre.
 ## 2. Un vrai double saut depuis le milieu du Toit suspendu : le sommet, tête comprise, est à l'écran.
+##    Ces textes sont dessinés derrière les joueurs, à la même place dans toutes les fenêtres.
 ## 3. Relecture (F6) au Sabre et au Last Stand, sur leurs deux arènes : son texte ne touche ni le
 ##    score, ni le temps, ni la vitesse, ni le cadre du Sabre, même arrêtée sur un écart.
 ## Lancer : godot --headless --path godot --script res://tests/top_texts_test.gd
@@ -19,6 +20,31 @@ const SIZES := [Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(2560, 1080)
 const STOPPED := "RELECTURE ARRÊTÉE au pas 21600 : écart au point de contrôle 360. F6 : nouvelle partie."
 const ARENAS := ["flat_sabre", "ledges", "flat_last_stand", "hanging_roof"]
 
+
+
+## La vraie scène, qui note les textes dessinés dans le monde : leur place à l'écran, et s'ils
+## passent avant le premier joueur (`_drawn_pose`, vidé par le test avant l'image).
+class SpyMain:
+	extends "res://main.gd"
+	var texts := {}
+	var before_players := true
+
+	@warning_ignore("native_method_override")
+	func draw_set_transform_matrix(xform: Transform2D) -> void:
+		if not xform.is_equal_approx(Transform2D.IDENTITY):
+			before_players = _drawn_pose.is_empty()
+			texts["place"] = get_global_transform_with_canvas() * xform
+		super(xform)
+
+	@warning_ignore("native_method_override")
+	func draw_string(font_used: Font, at: Vector2, text: String, alignment := HORIZONTAL_ALIGNMENT_LEFT,
+			width := -1.0, size := 16, color := Color.WHITE, justification := 3, direction := 0,
+			orientation := 0, oversampling := 0.0) -> void:
+		texts[text] = at
+		super(font_used, at, text, alignment, width, size, color, justification, direction,
+				orientation, oversampling)
+
+
 var failures := 0
 var sections_done := 0
 var font: Font
@@ -33,9 +59,10 @@ func _run() -> void:
 	font = ThemeDB.fallback_font
 	_same_lines()
 	await _whole_jump()
+	await _behind_the_players()
 	for arena: String in ARENAS:
 		await _playback(arena)
-	_check(sections_done == 6, "every part of the test ran to its end (%d of 6)" % sections_done)
+	_check(sections_done == 7, "every part of the test ran to its end (%d of 7)" % sections_done)
 	if failures == 0:
 		print("top texts ok")
 	quit(1 if failures > 0 else 0)
@@ -47,8 +74,15 @@ func _check(ok: bool, what: String) -> void:
 		failures += 1
 
 
-func _open(arena: String) -> Node:
+func _open(arena: String, script: Script = null) -> Node:
 	var main: Node = load("res://main.tscn").instantiate()
+	if script != null:
+		# Les nœuds des valeurs initiales n'ont pas encore de parent : changer de script les perdrait.
+		for property in main.get_script().get_script_property_list():
+			var value: Variant = main.get(property["name"])
+			if value is Node and value.get_parent() == null:
+				value.free()
+		main.set_script(script)
 	root.add_child(main)
 	await process_frame
 	main.set_process(false)
@@ -105,6 +139,30 @@ func _whole_jump() -> void:
 		_check(highest >= top + 2.0 and highest < top + 40.0,
 				"%s: the head at the top of the jump, %s, is in the screen, from %s" % [size, highest, top])
 		sim.test_clear_input()
+		main.queue_free()
+		await process_frame
+	sections_done += 1
+
+
+func _behind_the_players() -> void:
+	for size: Vector2i in SIZES:
+		root.size = size
+		var main: Node = await _open("hanging_roof", SpyMain)
+		main._drawn_pose.clear()
+		main.texts.clear()
+		main._process(STEP)
+		await process_frame
+		var cx := root.get_visible_rect().size.x / 2.0
+		_check(main.before_players and main._drawn_pose.size() == 8, "%s: the texts come before the players" % size)
+		_check(main.texts.get("place", Transform2D()).is_equal_approx(Transform2D.IDENTITY),
+				"%s: the texts are drawn in screen px: %s" % [size, main.texts.get("place")])
+		_check(main.texts.get("8 joueurs en jeu") == Vector2(cx - 200.0, 90.0),
+				"%s: the place of the count: %s" % [size, main.texts])
+		# Dans la bande du haut (16:10), et là seulement, la suite du texte est sur l'interface.
+		var band: Control = main._last_stand_hud._in_band
+		var margin := (root.get_visible_rect().size.y - Bands.zone_size().y) / 2.0
+		_check(band.visible == (margin > 0.0) and band.clip_contents and is_equal_approx(band.size.y, margin),
+				"%s: the part in the band: %s, for %s" % [size, band.size, margin])
 		main.queue_free()
 		await process_frame
 	sections_done += 1
