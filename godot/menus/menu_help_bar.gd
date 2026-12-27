@@ -30,12 +30,12 @@ static var ACTIONS := {
 	&"choose": {
 		"label": &"HELP_CHOOSE",
 		"keyboard": {"name": &"HELP_KEY_UP_DOWN", "action": &"ui_down", "key": KEY_DOWN},
-		"gamepad": {"name": &"HELP_PAD_DPAD", "action": &"ui_down", "button": JOY_BUTTON_DPAD_DOWN},
+		"gamepad": {"name": &"HELP_PAD_UP_DOWN", "action": &"ui_down", "button": JOY_BUTTON_DPAD_DOWN},
 	},
 	&"change": {
 		"label": &"HELP_CHANGE",
 		"keyboard": {"name": &"HELP_KEY_LEFT_RIGHT", "action": &"ui_right", "key": KEY_RIGHT},
-		"gamepad": {"name": &"HELP_PAD_DPAD", "action": &"ui_right", "button": JOY_BUTTON_DPAD_RIGHT},
+		"gamepad": {"name": &"HELP_PAD_LEFT_RIGHT", "action": &"ui_right", "button": JOY_BUTTON_DPAD_RIGHT},
 	},
 	&"next": {
 		"label": &"HELP_NEXT",
@@ -105,11 +105,14 @@ func refresh() -> void:
 		return
 	var pad: bool = _source.last == &"gamepad"
 	var words := _words()
+	var keys := {}
 	for id in _wanted:
 		var spec: Dictionary = ACTIONS[id]
 		var glyph = spec["gamepad"] if pad else spec["keyboard"]
-		if glyph == null:
+		# One key, one word: on the gamepad A confirms and pastes, and the first declared wins.
+		if glyph == null or keys.has(glyph["name"]):
 			continue
+		keys[glyph["name"]] = true
 		var key_text: String = words[glyph["name"]]
 		var label_text: String = words[spec["label"]]
 		_add_item(key_text, glyph.get("disc", false), label_text)
@@ -134,7 +137,8 @@ func _words() -> Dictionary:
 		&"HELP_KEY_PASTE": tr(&"HELP_KEY_PASTE"),
 		&"HELP_PAD_A": tr(&"HELP_PAD_A"),
 		&"HELP_PAD_B": tr(&"HELP_PAD_B"),
-		&"HELP_PAD_DPAD": tr(&"HELP_PAD_DPAD"),
+		&"HELP_PAD_UP_DOWN": tr(&"HELP_PAD_UP_DOWN"),
+		&"HELP_PAD_LEFT_RIGHT": tr(&"HELP_PAD_LEFT_RIGHT"),
 	}
 
 

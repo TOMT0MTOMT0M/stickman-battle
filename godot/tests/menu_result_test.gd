@@ -231,6 +231,34 @@ func _real_match_and_rematch() -> void:
 
 # --- the three choices, by every device ---
 
+## The entry of the launch is gone or disabled when the player comes back: the focus goes to the
+## initial entry of the screen.
+func _lost_entry(how: String) -> void:
+	var menu := await _open_menu()
+	menu.push(&"main_menu")
+	var solo: Control = menu.push(&"solo")
+	solo.get_node("List/Sabre").grab_focus()
+	solo.get_node("List/Sabre").pressed.emit()
+	menu.finish_transitions()
+	await _frames(3)
+	# The screen is built again on the way back: its entry is lost as soon as it is there.
+	var stack: Node = menu.stack()
+	stack.changed.connect(func() -> void:
+		var entry: Button = null if stack.is_empty() else stack.top().get_node_or_null(^"List/Sabre")
+		if entry != null and how == "gone":
+			entry.name = &"Other"
+		elif entry != null:
+			entry.disabled = true)
+	menu.change_game()
+	await process_frame
+	var top: Control = stack.top()
+	_check(stack.ids()[-1] == &"solo" and root.gui_get_focus_owner() == top.initial_focus(),
+			"entry %s: the initial one has the focus: %s" % [how, root.gui_get_focus_owner()])
+	var other: Button = top.get_node_or_null(^"List/Other")
+	_check(other != null if how == "gone" else top.get_node("List/Sabre").disabled, "the entry is %s" % how)
+	await _close(menu)
+
+
 func _three_choices() -> void:
 	var menu := await _menu_on_result()
 	menu.rematch()
@@ -242,10 +270,48 @@ func _three_choices() -> void:
 	menu = await _menu_on_result()
 	menu.stack().top().get_node("Card/Row/ChangeGame").pressed.emit()
 	await process_frame
-	_check(menu.game == null and menu.stack().ids() == [&"title", &"main_menu", &"launch"],
-			"change game leads to the launch screen: %s" % [menu.stack().ids()])
+	_check(menu.game == null and menu.stack().ids() == [&"title", &"main_menu", &"solo"],
+			"change game without a screen leads to Solo: %s" % [menu.stack().ids()])
 	_check(menu.stack().top().is_ancestor_of(root.gui_get_focus_owner()), "with a focus")
+	menu.pop()
+	await process_frame
+	_check(root.gui_get_focus_owner() == menu.stack().top().get_node("List/Solo"),
+			"back from Solo returns to its entry: %s" % root.gui_get_focus_owner())
 	await _close(menu)
+
+	# Launched from a screen: back there, even after a rematch.
+	menu = await _open_menu()
+	menu.push(&"main_menu")
+	menu.push(&"launch")
+	var display := SimDisplay.new()
+	menu.start_game(display, Launch.sabre_local(display))
+	display = null
+	await _frames(3)
+	menu.rematch()
+	menu.finish_transitions()
+	await _frames(3)
+	menu.change_game()
+	await process_frame
+	_check(menu.stack().ids() == [&"title", &"main_menu", &"launch"],
+			"change game returns to the screen of the launch: %s" % [menu.stack().ids()])
+	await _close(menu)
+
+	# Launched from an entry of Solo: the focus is back on it, not on the first one (criterion 7).
+	menu = await _open_menu()
+	menu.push(&"main_menu")
+	var solo: Control = menu.push(&"solo")
+	solo.get_node("List/Sabre").grab_focus()
+	solo.get_node("List/Sabre").pressed.emit()
+	menu.finish_transitions()
+	await _frames(3)
+	_check(menu.game != null and menu.sim.game_id() == 1, "a Sabre from Solo")
+	menu.change_game()
+	await process_frame
+	_check(root.gui_get_focus_owner() == menu.stack().top().get_node("List/Sabre"),
+			"change game returns to the entry of the launch: %s" % root.gui_get_focus_owner())
+	await _close(menu)
+	for how: String in ["gone", "disabled"]:
+		await _lost_entry(how)
 
 	for way in ["button", "escape", "pad_b", "right_click"]:
 		menu = await _menu_on_result(2)

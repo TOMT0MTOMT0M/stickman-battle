@@ -294,8 +294,8 @@ func _fade_from_the_launch_screen() -> void:
 		_key(KEY_ENTER)
 		_key(KEY_ESCAPE)
 		_key(KEY_DOWN)
-		_click(screen.get_node("List/Sabre").get_global_rect().get_center())
-		screen.get_node("List/Sabre").pressed.emit()
+		_click(screen.get_node("List/Sandbox").get_global_rect().get_center())
+		screen.get_node("List/Sandbox").pressed.emit()
 		await process_frame
 	_check(menu.stack().ids() == ids and menu.game == null and menu.is_entering_game(),
 			"presses during the fade do nothing (%s)" % [menu.stack().ids()])
