@@ -7,8 +7,8 @@ extends SceneTree
 ##       --script res://tools/capture_arenas.gd -- --out=<folder> [--only=<file,file>] [--suffix=<text>]
 ## `--exact`: the scene is drawn in a 1920x1080 viewport of its own; the title bar takes 19 px of a
 ## window that size on a 1080p screen. Without it, the picture is the window (other sizes).
-## With `--cost=<seconds>`: no picture, the mean time per frame of each arena of `--only`, at its
-## step. Compare two runs on the same machine, one after the other.
+## With `--cost=<seconds>`: no picture, nothing written: the mean time per frame of each arena of
+## `--only`, at its step. Compare two runs on the same machine, one after the other.
 ## With --replay=<folder of a Last Stand replay on the roof>, one more picture, `toit-8-fin`:
 ## the end of that round (a second after the winner text).
 ## `band`, `jump-*` and `replay:<arena>` below are played by scripted inputs or a replay made on the
@@ -16,7 +16,7 @@ extends SceneTree
 ## With --follow=<n>: after each picture, one more per step for the next n steps (`<file>-01`...).
 
 const RoofJump := preload("res://tests/roof_jump.gd")
-
+const StickmanDraw := preload("res://stickman_draw.gd")
 const STEP := 1.0 / 60.0
 ## [file, arena, step of the picture]. Sabre: the walls start at step 1800 and take 600 steps.
 ## Last Stand: a shrink every 600 steps, announced 60 steps before; no roof after step 3000.
@@ -27,6 +27,10 @@ const SHOTS := [
 	["corniches-murs-fermes", "ledges", 2460],
 	["toit-8-depart", "hanging_roof", 30],
 	["toit-8-annonce-avant-10s", "hanging_roof", 570],
+	["toit-8-palier-20s", "hanging_roof", 1230],
+	["toit-8-palier-30s", "hanging_roof", 1830],
+	["toit-8-palier-40s", "hanging_roof", 2430],
+	["toit-8-devant-decor", "hanging_roof_staged", 30],
 	["toit-8-annonce-avant-50s", "hanging_roof", 2970],
 	["toit-8-sans-toit", "hanging_roof", 3060],
 	["plate-sabre", "flat_sabre", 30],
@@ -44,6 +48,26 @@ const SHOTS := [
 	["toit-saut-textes", "hanging_roof", 0, "jump-texts"],
 	["toit-saut-sommet", "hanging_roof", 0, "jump-top"],
 ]
+
+## Players put by the tool in front of the decor (`toit-8-devant-decor`): their real drawing, but
+## no player of the game is there. [slot (1 blue, 2 violet), feet, state, facing right]: the head
+## just under the roof, over a tassel, then in front of the far roof.
+const STAGED := [
+	[1, Vector2(784, 494), 0, true], [2, Vector2(892, 494), 0, false],
+	[2, Vector2(690, 205), 7, true], [1, Vector2(990, 205), 7, false],
+]
+
+
+class Staged:
+	extends Node2D
+
+	func _draw() -> void:
+		for player: Array in STAGED:
+			draw_set_transform(player[1])
+			StickmanDraw.draw_skeleton(self,
+					SimDisplay.preview_last_stand_skeleton(player[2], 0, player[3], true, 0),
+					SimDisplay.slot_color(player[0]), SimDisplay.slot_far_color(player[0]))
+
 
 var _out := ""
 var _viewport: SubViewport
@@ -133,12 +157,15 @@ func _open(main: Node, arena: String) -> bool:
 			main._sim.toggle_last_stand(8)
 			main._after_new_game()
 			return main._sim.game_id() == 2 and main._sim.arena_number() == 0
+		"hanging_roof_staged":
+			main.add_child(Staged.new())
+			return main._start_arena_from_arguments(PackedStringArray(["--arena=hanging_roof"]))
 	return main._start_arena_from_arguments(PackedStringArray(["--arena=" + arena]))
 
 
 ## A game on `arena` is saved, then watched (F6) from another game.
 func _open_replay(main: Node, arena: String) -> bool:
-	main.replay_dir = _out.path_join("replay-tmp")
+	main.replay_dir = ProjectSettings.globalize_path("user://capture-arenas-replay")
 	if not await _open(main, arena):
 		return false
 	var game: int = main._sim.game_id()
@@ -201,8 +228,8 @@ func _save(main: Node, name: String) -> bool:
 	return true
 
 
-## The picture stays at the same step (a zero delta), so that both runs draw the same thing: the
-## script time of `_draw`, then the whole frame, without VSync.
+## The picture stays at the same step (a zero delta), so that both runs draw the same thing. Without
+## VSync: the time of a whole frame, the rendering time of the viewport (CPU, GPU), the draw calls.
 func _measure(main: Node, name: String, seconds: float) -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0

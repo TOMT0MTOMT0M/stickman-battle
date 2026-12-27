@@ -1298,11 +1298,13 @@ Affichage seulement, aucune règle touchée. À confirmer par Tom et Hugo sur le
 
 | N° | Choix provisoire | Alternative |
 |---|---|---|
-| 11 | Tour du cadre des Corniches : le prune de l'arène, et des rochers à peine plus clairs. Un seul fond, comme sur l'image de Tom : le cadre blanc ressort seul | Le gris bleuté de l'interface, avec des rochers plus sombres (essayé, capture gardée) : deux fonds se voient en même temps |
-| 12 | Grand toit du ring tout au fond du Toit suspendu, presque ton sur ton, sans bord horizontal pour ne pas passer pour un sol | Pas de grand toit : seulement les diagonales |
-| 13 | Fond du Toit suspendu prune `#2A1E2C`, comme la maquette et l'image de Tom | Le vert sapin `#1C2A26` de la planche des fonds de Hugo |
-| — | Traits de briques jusqu'au bord de la pierre ; un mur qui avance découvre la suite des briques | Petits groupes de joints enfermés dans une bande de 16 px (essayé : on aurait dit des lettres) |
-| — | Gland blanc de la maquette ramené à un gris `#8F8B84`, pour ne pas attirer l'œil devant les joueurs | Blanc cassé `#A9A59C` |
+| 14 | Tour du cadre des Corniches : le prune de l'arène, et des rochers à peine plus clairs. Un seul fond, comme sur l'image de Tom : le cadre blanc ressort seul | Le gris bleuté de l'interface, avec des rochers plus sombres (essayé, capture gardée) : deux fonds se voient en même temps |
+| 15 | Grand toit du ring tout au fond du Toit suspendu, presque ton sur ton, sans bord horizontal pour ne pas passer pour un sol | Pas de grand toit : seulement les diagonales |
+| 16 | Fond du Toit suspendu prune `#2A1E2C`, comme la maquette et l'image de Tom | Le vert sapin `#1C2A26` de la planche des fonds de Hugo |
+| 17 | Traits de briques jusqu'au bord de la pierre ; un mur qui avance découvre la suite des briques | Petits groupes de joints enfermés dans une bande de 16 px (essayé : on aurait dit des lettres) |
+| 18 | Gland blanc de la maquette ramené à un gris `#6E6A66`, moins clair que le joueur le plus sombre (le violet) ; c'est lui qui reste au dernier palier | Blanc cassé `#A9A59C` ; le vert en dernier |
+| 19 | Au Toit, sur un écran plus large ou plus haut que 16:9, la trame va jusqu'aux bords de la fenêtre | Trame arrêtée au bord de la zone de jeu : on croit voir une limite d'arène |
+| 20 | Une arène nouvelle sans décor prévu se joue sur le fond uni | Lui prêter le décor des Corniches ou du Toit |
 
 ## 27 décembre 2026 : annonces de chute et haut de l'écran (spec 016), choix provisoires (P)
 
@@ -1310,10 +1312,10 @@ Affichage seulement, aucune règle touchée. Le contour plein est accordé par l
 
 | N° | Choix provisoire | Alternative |
 |---|---|---|
-| 14 | Contour de 4 px en 1080p, peint dans la bande, et remplissage pâle à 30 % gardé : il dit quelle partie part, le contour dit où elle s'arrête | Contour seul, l'intérieur reste blanc |
-| 15 | Un étage qui part en entier (le toit à 50 s) n'a qu'un contour | Un contour par bande, avec un double trait au milieu |
-| 16 | Le temps et « 8 joueurs en jeu » pâlissent à 25 % quand un joueur passe derrière eux, puis reviennent | Les laisser pleins, ou les écarter sur les côtés |
-| 17 | Le texte « RELECTURE … » est en haut à droite, sur deux lignes et un peu plus petit (24 px), à côté du score ou du temps | En bas de l'écran, où passent déjà les phrases d'information |
+| 21 | Contour de 4 px en 1080p, peint dans la bande, et remplissage pâle à 30 % gardé : il dit quelle partie part, le contour dit où elle s'arrête | Contour seul, l'intérieur reste blanc |
+| 22 | Un étage qui part en entier (le toit à 50 s) n'a qu'un contour | Un contour par bande, avec un double trait au milieu |
+| 23 | Le temps et « 8 joueurs en jeu » pâlissent à 25 % quand un joueur passe derrière eux, puis reviennent | Les laisser pleins, ou les écarter sur les côtés |
+| 24 | Le texte « RELECTURE … » est en haut à droite, sur deux lignes et un peu plus petit (24 px), à côté du score ou du temps | En bas de l'écran, où passent déjà les phrases d'information |
 
 Limite, vue sur capture : au sommet d'un double saut depuis le toit, il ne reste que les pieds à l'écran, un court instant (spec 016, L1). L'éviter demanderait de changer la caméra ou le zoom.
 
