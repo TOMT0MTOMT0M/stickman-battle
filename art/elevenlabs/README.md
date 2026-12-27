@@ -24,7 +24,7 @@ Le jeu montre des traits sur un fond sombre ; le son reprend cette matière au l
 - **Écouter** : `python generate.py --page` écrit `out/ecoute.html` (candidats, mesures, raisons d'écart). `--sheet` dessine les formes d'onde.
 - **Retraiter** : `--reprocess` refait tout depuis les sources reçues, sans crédit.
 - **Tests des mesures** : `python -m unittest test_audio` ; **contrôle des fichiers du jeu** : `python -m unittest test_sons`.
-- **Coût** : 40 crédits par seconde demandée (effets et boucles), 1 crédit par caractère (voix). Le plan gratuit donne 10 000 crédits par mois ; le catalogue complet en coûte environ 7 500. La musique par l'API musique est réservée aux plans payants : les boucles passent par l'API d'effets sonores (mode boucle, 22 s).
+- **Coût** : 40 crédits par seconde demandée (effets et boucles), 1 crédit par caractère (voix). Le plan gratuit donne 10 000 crédits par mois ; le catalogue complet en coûte environ 7 900. La musique par l'API musique est réservée aux plans payants : les boucles passent par l'API d'effets sonores (mode boucle, 22 s).
 
 ## Niveaux (spec 012, critère 3)
 
@@ -42,6 +42,18 @@ Sonie mesurée avec le filtre K de l'EBU R128 : la plus forte sur 100 ms pour un
 ## Choix (spec 012, critère 5)
 
 Un candidat est écarté si sa source est **saturée** (plus de 5 % des échantillons actifs à moins de 6 dB de la crête, et entassée contre sa crête : plus d'échantillons entre 0,9 et 1 fois la crête qu'entre 0,8 et 0,9 ; les débordements du MP3 au-delà de 0 dBFS ne comptent pas, presque toutes les sources en ont), s'il est **trop compressé** (facteur de crête sous 8 dB), vide, ou si une boucle **claque à la jointure**. Parmi les autres : combat, menus et signaux courts de partie, l'attaque la plus franche (temps pour arriver à −6 dB de la crête ; au combat, plus de 5 ms écarte le candidat, sauf pour les souffles : coup et plongeant) puis la dynamique ; boucles, la dynamique puis la jointure ; voix, celle de l'annonceur (`announcer_voice` : Daniel, la même pour toutes les annonces ; Brian traîne en français et en espagnol) ; le reste, la dynamique la plus naturelle. Le détail du choix, son par son, est dans `choix.md`. **Personne n'a encore écouté ces sons** : Tom et Hugo changent un choix à l'oreille avec `out/ecoute.html`.
+
+### Les cinq sons du Last Stand (27 décembre 2026)
+
+Choisis un par un avec `--pick`, sur mesures et formes d'onde ; **personne ne les a écoutés**. Le choix automatique ne convient pas ici : il préfère une attaque franche, donc un claquement.
+
+- **`charge`** : grincement continu qui remplit presque toute la durée (0,36 s actives sur 0,43, contre 0,21 à 0,25 pour les autres grincements) et s'éclaircit du début à la fin (fréquence moyenne de 2 800 à 3 960 Hz). Son niveau, lui, ne monte pas. Les quatre premiers candidats étaient des grondements, sous 250 Hz.
+- **`charge_pleine`** : le seul candidat à un seul cran ; les deux autres en ont deux.
+- **`poussee`** : le seul souffle large et régulier ; six des sept autres candidats ont plus de 95 % de leur énergie sous 250 Hz (un grondement), et le septième démarre plus tard.
+- **`poussee_chargee`** : un souffle large avec du poids dans le grave (58 % de l'énergie sous 250 Hz, contre 45 % pour `poussee`). Autre possibilité : `20261227-150109-061066`, bien plus grave, mais proche d'un choc sourd.
+- **`retrecissement`** : le grincement le plus long et le plus régulier (0,49 s actives sur 0,6), sans choc grave ; ses à-coups s'espacent vers la fin.
+
+`onset_db`, dans `prompts.json`, coupe la tête plus près de l'attaque pour `charge_pleine`, `poussee` et `poussee_chargee` : sans lui, un souffle très bas retardait leur attaque de 20 à 50 ms.
 
 ## Règles suivies
 
@@ -90,6 +102,11 @@ Spec 012, tâche 3 (21 décembre 2026). Chaque son part au pas où le pont le si
 | Départ de manche | `depart.wav` | Oui | `take_match_sounds` (`round_start`) | Effets |
 | Victoire | `victoire.wav` | Oui | `take_match_sounds` (`over`, le match passe à `Over`) | Effets |
 | Décompte | `decompte.wav` | Oui, provisoire | Last Stand : `take_match_sounds` (`shrink`, annonce d'un rétrécissement). Pas de décompte au Sabre : la phase `Neutral` ne dure que 24 pas (0,4 s), « Prêts ? » et « Partez ! » l'occupent déjà | Effets |
+| Last Stand : charge qui monte | `charge.wav` | Non : branchement à la tâche 7 de la spec (suite Last Stand) | `action == Charging`, à partir de 10 pas tenus ; fondu en 40 ms si la charge s'arrête | Effets |
+| Last Stand : charge pleine | `charge_pleine.wav` | Non : branchement à la tâche 7 de la spec (suite Last Stand) | même charge, à 36 pas tenus | Effets |
+| Last Stand : coup, moins de la moitié de la charge | `poussee.wav` | Non : branchement à la tâche 7 de la spec (suite Last Stand) | `strike_signal`, 20 pas tenus ou moins ; remplacera `coup.wav` | Effets |
+| Last Stand : coup, moitié de la charge ou plus | `poussee_chargee.wav` | Non : branchement à la tâche 7 de la spec (suite Last Stand) | `strike_signal`, 21 pas tenus ou plus | Effets |
+| Last Stand : annonce d'un rétrécissement | `retrecissement.wav` | Non : branchement à la tâche 7 de la spec (suite Last Stand) | `take_match_sounds` (`shrink`) ; remplacera `decompte.wav` | Effets |
 | Objectif (Parkour) | `objectif.wav` | Non | pas de Parkour sur `main` | |
 | Menus : déplacement, valider, retour | `menu_deplacement`, `menu_valider`, `menu_retour` | Oui | `MenuRoot` (focus, validation, retour) | Effets |
 | Menu : refus | `menu_erreur.wav` | Oui | `MenuRoot.refused()`, appelé quand un lancement est refusé par le pont (`menu_dev_screen.gd::_try_launch`) | Effets |
