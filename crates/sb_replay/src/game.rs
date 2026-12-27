@@ -1,8 +1,9 @@
 //! Liste des jeux qu'un replay sait décrire : numéro du jeu dans l'en-tête, puis ses options
 //! (ADR 0008). Le jeu 0 est le bac à sable ; ses options font 1 octet, le numéro de l'arène.
-//! Le jeu 1 est le Duel au sabre (spec 003, ADR 0009) : options vides, 2 joueurs exactement.
-//! Le jeu 2 est Last Stand (spec 006, critère 21 ; ADR 0015, point 10) : options vides, de 2 à
-//! 8 joueurs.
+//! Le jeu 1 est le Duel au sabre (spec 003, ADR 0009) : 2 joueurs exactement.
+//! Le jeu 2 est Last Stand (spec 006, critère 21 ; ADR 0015, point 10) : de 2 à 8 joueurs.
+//! Options des jeux 1 et 2 (spec 016, ADR 0025) : vides pour l'arène plate, sinon 1 octet, le
+//! numéro de l'arène. Un octet nul est refusé : l'arène plate ne s'écrit que d'une façon.
 //! Le jeu 3 est le Parkour, « Flow » à l'écran (spec 007, critère 28 ; ADR 0023, point 8) : 9
 //! octets d'options, le numéro du parcours puis son empreinte, et 1 joueur exactement.
 //! Les numéros écrits ici ne changent plus : un nouveau jeu ou une nouvelle arène prend le
@@ -14,7 +15,8 @@
 //! d'autre ne change : l'enregistreur et la relecture ne connaissent que `MiniGame`.
 
 use sb_sim::{
-    ArenaId, CourseId, LastStand, MAX_PLAYERS, MiniGame, Parkour, Sabre, Sandbox, StepInput,
+    ArenaId, CourseId, LastStand, LastStandArenaId, MAX_PLAYERS, MiniGame, Parkour, Sabre,
+    SabreArenaId, Sandbox, StepInput,
 };
 
 use crate::error::PlayerCountRefusal;
@@ -37,10 +39,11 @@ pub const PARKOUR_GAME_ID: u8 = 3;
 pub enum GameSetup {
     /// Sandbox of milestone 1 (game 0). Options: one byte, the arena number.
     Sandbox { arena: ArenaId },
-    /// Sabre duel (game 1). No options; exactly 2 players.
-    Sabre,
-    /// Last Stand (game 2). No options; 2 to 8 players.
-    LastStand,
+    /// Sabre duel (game 1). Options: none for the flat arena, else one byte, its number;
+    /// exactly 2 players.
+    Sabre { arena: SabreArenaId },
+    /// Last Stand (game 2). Options as for the sabre duel; 2 to 8 players.
+    LastStand { arena: LastStandArenaId },
     /// One run of the Parkour (game 3). Options: the course number, then its print, 8 bytes in
     /// little endian; exactly 1 player.
     Parkour { course: CourseId },
@@ -51,8 +54,8 @@ impl GameSetup {
     pub fn game_id(self) -> u8 {
         match self {
             GameSetup::Sandbox { .. } => SANDBOX_GAME_ID,
-            GameSetup::Sabre => SABRE_GAME_ID,
-            GameSetup::LastStand => LAST_STAND_GAME_ID,
+            GameSetup::Sabre { .. } => SABRE_GAME_ID,
+            GameSetup::LastStand { .. } => LAST_STAND_GAME_ID,
             GameSetup::Parkour { .. } => PARKOUR_GAME_ID,
         }
     }
@@ -61,8 +64,10 @@ impl GameSetup {
     pub fn player_range(self) -> (u8, u8) {
         match self {
             GameSetup::Sandbox { .. } => (1, MAX_PLAYERS as u8),
-            GameSetup::Sabre => (Sabre::PLAYERS as u8, Sabre::PLAYERS as u8),
-            GameSetup::LastStand => (LastStand::MIN_PLAYERS as u8, LastStand::MAX_PLAYERS as u8),
+            GameSetup::Sabre { .. } => (Sabre::PLAYERS as u8, Sabre::PLAYERS as u8),
+            GameSetup::LastStand { .. } => {
+                (LastStand::MIN_PLAYERS as u8, LastStand::MAX_PLAYERS as u8)
+            }
             GameSetup::Parkour { .. } => (Parkour::PLAYERS as u8, Parkour::PLAYERS as u8),
         }
     }
@@ -104,7 +109,14 @@ impl GameSetup {
     pub(crate) fn options(self) -> Vec<u8> {
         match self {
             GameSetup::Sandbox { arena } => vec![arena_number(arena)],
-            GameSetup::Sabre | GameSetup::LastStand => Vec::new(),
+            GameSetup::Sabre {
+                arena: SabreArenaId::Flat,
+            }
+            | GameSetup::LastStand {
+                arena: LastStandArenaId::Flat,
+            } => Vec::new(),
+            GameSetup::Sabre { arena } => vec![arena as u8],
+            GameSetup::LastStand { arena } => vec![arena as u8],
             GameSetup::Parkour { course } => {
                 let mut options = vec![course as u8];
                 options.extend_from_slice(&course.data().print.to_le_bytes());
@@ -128,18 +140,23 @@ impl GameSetup {
                 let arena = arena_from_number(arena).ok_or(ReplayError::UnknownArena(arena))?;
                 Ok(GameSetup::Sandbox { arena })
             }
-            SABRE_GAME_ID | LAST_STAND_GAME_ID => {
-                if !options.is_empty() {
-                    return Err(ReplayError::UnexpectedOptionsLength {
-                        game,
-                        length: u16::try_from(options.len()).unwrap_or(u16::MAX),
-                    });
-                }
-                Ok(if game == SABRE_GAME_ID {
-                    GameSetup::Sabre
-                } else {
-                    GameSetup::LastStand
-                })
+            SABRE_GAME_ID => {
+                let arena = match arena_option(game, options)? {
+                    None => SabreArenaId::Flat,
+                    Some(number) => SabreArenaId::from_u8(number)
+                        .filter(|&arena| arena != SabreArenaId::Flat)
+                        .ok_or(ReplayError::UnknownArena(number))?,
+                };
+                Ok(GameSetup::Sabre { arena })
+            }
+            LAST_STAND_GAME_ID => {
+                let arena = match arena_option(game, options)? {
+                    None => LastStandArenaId::Flat,
+                    Some(number) => LastStandArenaId::from_u8(number)
+                        .filter(|&arena| arena != LastStandArenaId::Flat)
+                        .ok_or(ReplayError::UnknownArena(number))?,
+                };
+                Ok(GameSetup::LastStand { arena })
             }
             PARKOUR_GAME_ID => {
                 let &[number, p0, p1, p2, p3, p4, p5, p6, p7] = options else {
@@ -166,6 +183,18 @@ impl GameSetup {
     }
 }
 
+/// The arena byte of the sabre duel and of Last Stand: none, or one. More is refused.
+fn arena_option(game: u8, options: &[u8]) -> Result<Option<u8>, ReplayError> {
+    match *options {
+        [] => Ok(None),
+        [number] => Ok(Some(number)),
+        _ => Err(ReplayError::UnexpectedOptionsLength {
+            game,
+            length: u16::try_from(options.len()).unwrap_or(u16::MAX),
+        }),
+    }
+}
+
 /// A game created from a replay header, played through the `MiniGame` contract.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Game {
@@ -186,8 +215,10 @@ impl Game {
             GameSetup::Sandbox { arena } => {
                 Game::Sandbox(Sandbox::new(players, header.seed, arena))
             }
-            GameSetup::Sabre => Game::Sabre(Sabre::new(players, header.seed)),
-            GameSetup::LastStand => Game::LastStand(LastStand::new(players, header.seed)),
+            GameSetup::Sabre { arena } => Game::Sabre(Sabre::in_arena(players, header.seed, arena)),
+            GameSetup::LastStand { arena } => {
+                Game::LastStand(LastStand::in_arena(players, header.seed, arena))
+            }
             GameSetup::Parkour { course } => {
                 Game::Parkour(Parkour::new(players, header.seed, course))
             }
@@ -310,3 +341,6 @@ pub fn arena_from_number(number: u8) -> Option<ArenaId> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests;
