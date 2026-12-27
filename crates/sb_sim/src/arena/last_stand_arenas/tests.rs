@@ -151,7 +151,7 @@ fn starts_stand_clear_of_every_solid() {
                     let p = standing(floors, x, feet);
                     let stands = |floor: &Rect| stands_on(&p, floor);
                     assert!(floors[..id.data().start_floors].iter().any(stands));
-                    assert_eq!(stands(&floors[0]) || id == LastStandArenaId::Stairs, true);
+                    assert!(stands(&floors[0]) || id == LastStandArenaId::Stairs);
                     assert!(free(floors, &p.body_box()));
                 }
                 xs.sort_unstable();
@@ -243,12 +243,14 @@ fn nobody_hangs_under_an_upper_floor() {
 }
 
 /// No input, except to walk off the upper floor, towards the middle, or right from one that covers
-/// it: the stickman ends on the main platform. In the Stairs, towards the middle too, with a jump
-/// held from each landing on a step.
+/// it: the stickman ends on the main platform. In the Stairs, while a step is left, towards the
+/// middle all the way, above the top too, with a jump held from each landing on a step: a jump whose
+/// direction is let go at the height of the top falls back on its step.
 fn comes_back_to_the_platform(mut p: PlayerState, step: u32, floors: &[Rect]) -> bool {
+    let steps = floors.iter().any(|floor| floor.min.y > floors[0].min.y);
     (0..180).any(|t| {
         let mut input = StepInput::default();
-        if p.pos.y > floors[0].min.y {
+        if steps {
             input.direction.horizontal = if p.pos.x > 838 * PX {
                 Horizontal::Left
             } else {
@@ -307,7 +309,7 @@ fn drawn_inputs_never_enter_a_solid_nor_get_stuck() {
                             *upstairs |= floors[1..].iter().any(|upper| stands_on(&p, upper));
                             assert!(
                                 comes_back_to_the_platform(p.clone(), step + 1, floors),
-                                "stage {stage} seed {seed} step {step}: {:?}",
+                                "{id:?} stage {stage} seed {seed} step {step}: {:?}",
                                 p.pos
                             );
                         }

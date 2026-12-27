@@ -1,6 +1,6 @@
 # 016 — De nouvelles arènes pour le Sabre et Last Stand
 
-> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5, 6, 11 et 12 sont appliqués dans la simulation avec Le Dojo, Le Puits, Les Gradins et Les Marches (cette dernière en cours), hors de la version 0.1.3. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`. Choix 9 et 10 : appliqués, à trancher par Hugo.
+> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5, 6, 11 et 12 sont appliqués dans la simulation avec Le Dojo, Le Puits, Les Gradins et Les Marches, hors de la version 0.1.3. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`. Choix 9 et 10 : appliqués, à trancher par Hugo.
 
 ## But
 
@@ -267,7 +267,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 - **Accès, mesurés dans la simulation** : chaque marche d'un saut simple depuis celle du dessous, des deux côtés, à chaque palier. De la marche basse au plateau, il faut le double saut.
 - **Cachette sous le plateau, essayée** : contre la face intérieure d'un montant haut, un joueur tient en sauts muraux et double saut jusqu'à ce que le montant disparaisse, à 40 s. Il n'y est pas à l'abri : un coup ne lit pas les montants, un adversaire debout sur la marche du milieu le touche en 99 pas au plus en frappant sans viser. La géométrie n'est donc pas changée. Reste à dire à la main si c'est agréable.
 - **Bot** : sur une marche, il va vers le centre et saute quand un sol lui barre la route ; de chaque place de départ, il est sur le plateau en 80 pas au plus. Il s'y bat sans en redescendre : un adversaire resté sur une marche ne le voit pas venir.
-- **En cours** (lot 8) : numéro 3, codée avec ses tests ; seul, le bot tient 70 s sur 100 graines. Un essai est rouge (`drawn_inputs_never_enter_a_solid_nor_get_stuck` : retour au plateau depuis une position en l'air, cause pas cherchée) et le test de synchronisation n'a pas été lancé. Reste ensuite : dessin, menus, partie en ligne, partie à la main.
+- **Fait** (lot 8) : numéro 3, critères 2, 3, 8 et 11 à 17 (part de la simulation) ; seul, le bot tient 70 s sur 100 graines. Reste : dessin, menus, partie en ligne, partie à la main.
 - **Maquette** : `06-toits.jpg` pour les toits en escalier, `08.jpg` pour le ring.
 
 ## Comment on tombe sur une arène

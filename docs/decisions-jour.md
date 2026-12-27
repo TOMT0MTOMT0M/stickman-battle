@@ -1201,6 +1201,6 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 | 11 | Les Marches : chacun part du sol le plus haut sous son corps, même avec 4 px d'appui (deux joueurs, dans les parties à 6) | Décaler ces deux joueurs de quelques px vers le centre |
 | 12 | Le Puits : la poutre haute, à 368 px, s'atteint depuis le sol par un saut mural ; cela compte pour « atteint depuis le sol », puisqu'il se fait sans dash | Baisser la poutre haute pour l'atteindre sans le mur |
 
-Le Dojo, Le Puits, Les Gradins et Les Marches sont branchés dans les règles et les replays (Les Marches : en cours, un essai rouge), hors de la version 0.1.3 : `SIM_VERSION` passe à 13, une seule fois pour les quatre (les replays d'avant ne se relisent plus). Leur dessin et leur choix dans les menus sont un autre lot.
+Le Dojo, Le Puits, Les Gradins et Les Marches sont branchés dans les règles et les replays, hors de la version 0.1.3 : `SIM_VERSION` passe à 13, une seule fois pour les quatre (les replays d'avant ne se relisent plus). Leur dessin et leur choix dans les menus sont un autre lot.
 
 **Critère 16 de la spec 016 baissé** (bot sur Le Toit suspendu). Tenu : seul, il reste 70 s sur 100 graines. Non tenu : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version. Sans effet pour le joueur : le bot n'est branché dans aucune partie.

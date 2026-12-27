@@ -21,7 +21,7 @@ La spec 016 ajoute des arènes au Sabre et à Last Stand. Le rollback sauvegarde
 - Fait (tâche 1) : les points 1 à 3, avec les données des Corniches et du Toit suspendu.
 - Fait (tâche 2) : les jeux lisent l'arène, et le point 4. `SIM_VERSION` 12 ; les sommes des arènes plates ne changent pas.
 - Fait (tâche 4) : le point 5, dans `sb_godot`. Avant de poser sa carte, une session jette ce qui attend sur son socket (`discard_waiting`) : une vieille carte gardée par Steam ferait refuser la relance. Une vraie partie par Steam sur une arène nouvelle reste à jouer.
-- Fait (tâches 5 à 7, hors de la version 0.1.3) : Le Dojo, Le Puits et Les Gradins, dans les règles et les replays. Les Marches (tâche 8) : en cours. `SIM_VERSION` 13, une fois pour les quatre ; les sommes des arènes d'avant ne changent pas. Leur dessin et leurs menus viennent dans un autre lot.
+- Fait (tâches 5 à 8, hors de la version 0.1.3) : Le Dojo, Le Puits, Les Gradins et Les Marches, dans les règles et les replays. `SIM_VERSION` 13, une fois pour les quatre ; les sommes des arènes d'avant ne changent pas. Leur dessin et leurs menus viennent dans un autre lot.
 
 ## Alternatives écartées
 
