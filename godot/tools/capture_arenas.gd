@@ -11,6 +11,7 @@ extends SceneTree
 ## step. Compare two runs on the same machine, one after the other.
 ## With --replay=<folder of a Last Stand replay on the roof>, one more picture, `toit-8-fin`:
 ## the end of that round (a second after the winner text).
+## With --follow=<n>: after each picture, one more per step for the next n steps (`<file>-01`...).
 
 const STEP := 1.0 / 60.0
 ## [file, arena, step of the picture]. Sabre: the walls start at step 1800 and take 600 steps.
@@ -70,10 +71,19 @@ func _run() -> void:
 			await _measure(main, shot[0], cost)
 		else:
 			failed = not await _save(main, shot[0] + _argument("suffix")) or failed
+			for i in int(_argument("follow")):
+				await _until(main, main._sim.step_count() + 1)
+				var next: String = "%s%s-%02d" % [shot[0], _argument("suffix"), i + 1]
+				failed = not await _save(main, next) or failed
 		main.queue_free()
 		await process_frame
 	if not replay.is_empty():
 		failed = not await _end_of_round(replay, _out + "/toit-8-fin.png") or failed
+	# A viewport still alive at the exit leaks its texture, and Godot reports it.
+	if _viewport != null:
+		_viewport.queue_free()
+		_viewport = null
+		await process_frame
 	quit(1 if failed else 0)
 
 
