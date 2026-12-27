@@ -20,13 +20,13 @@ Dans `docs/playtests/<date>-<sujet>.md` : la version jouée (commit), qui jouait
 | **Affichage, son, menus** | ce qui se voit ou s'entend sans changer une règle | lot de `dir-ecran` ; capture avant et après |
 | **Règle** | le comportement du jeu change, ou une valeur des fiches change | **pas de code** : question pour Hugo, ou décision de Tom notée ; puis spec, puis code |
 | **Idée** | un nouveau jeu, un nouveau mode, une envie | `docs/questions/`, pour Hugo ; rien d'autre |
-| **Réseau** | lag, décalage, déconnexion, désynchronisation | `dir-reseau`, avec le relevé des compteurs et, si possible, le replay |
+| **Réseau** | lag, décalage, déconnexion, désynchronisation | `dir-reseau` est en sommeil : noté avec le relevé des compteurs et, si possible, le replay, et dit à Tom ; aucun chantier réseau sans sa demande |
 
 Dans le doute entre « réglage » et « règle » : c'est une règle. Rappels du GDD à opposer d'office : pas d'élimination en sautant sur la tête, pas de 1 contre tous, aucun coup de pouce au dernier, une couleur = un sens.
 
 ## 3. En faire des lots
 
-- Chaque lot nomme sa spec. S'il n'entre dans aucune : une spec de retours (comme la 005), validée par Tom.
+- Chaque lot nomme sa spec. S'il n'entre dans aucune : une spec de retours (comme la 005), relue, « proposée (P) », que Tom valide après coup.
 - Le producteur répartit par direction et dit à Tom, en une liste : ce qui part tout de suite, ce qui attend Hugo, ce qui attend sa décision.
 - Un retour de Tom qui change une règle sans Hugo : possible seulement s'il le dit, marqué provisoire (P), noté dans `.studio/choix-p/<branche>.md` avec l'alternative, puis reporté au passage quotidien dans `docs/decisions-jour.md` et listé dans `docs/a-relire-hugo.md`.
 
