@@ -355,14 +355,14 @@ impl Schedule {
     }
 
     /// The beam in the plane at `step` (never both), then refills the queue. To call once per
-    /// step, in order, from step 1.
+    /// step, in order, from step 1: panics if a pass was skipped.
     pub(crate) fn advance(&mut self, step: u32, rng: &mut Rng) -> Option<Beam> {
         let Pass {
             step: due,
             beam,
             path,
         } = self.queue[0];
-        debug_assert!(step <= due, "the pass of step {due} was skipped");
+        assert!(step <= due, "the pass of step {due} was skipped");
         if step != due {
             return None;
         }
