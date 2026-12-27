@@ -333,6 +333,7 @@ fn no_input_of_the_previous_match_enters_the_next_one() {
             assert_eq!(second.status(), SessionStatus::Synchronizing);
         }
         let mut sessions = [side(0, &a, Some(CARD)), second];
+        let mut confirmed = [0; 2];
         while sessions.iter().any(|s| s.counters().new_steps < 300) {
             if old == Old::OneByOne
                 && let Some(packet) = kept.next()
@@ -343,14 +344,16 @@ fn no_input_of_the_previous_match_enters_the_next_one() {
                 kept.by_ref().for_each(|packet| relay.repeat(&packet));
             }
             turn(&mut relay, &mut sessions, StepInput::default());
+            for (session, count) in sessions.iter_mut().zip(&mut confirmed) {
+                for step in session.take_confirmed() {
+                    let neutral = [StepInput::default(); 2];
+                    assert_eq!(step.inputs, neutral, "{old:?}: step {}", step.step);
+                    *count += 1;
+                }
+            }
         }
         assert_eq!(kept.len(), 0, "{old:?}: every old packet came");
-        for session in &mut sessions {
-            assert_eq!(session.failure(), None, "{old:?}");
-            let steps = session.take_confirmed();
-            assert!(steps.len() > 200, "{old:?}");
-            let neutral = [StepInput::default(); 2];
-            assert!(steps.iter().all(|s| s.inputs == neutral), "{old:?}");
-        }
+        assert!(sessions.iter().all(|s| s.failure().is_none()), "{old:?}");
+        assert!(confirmed.iter().all(|&count| count > 200), "{old:?}");
     }
 }
