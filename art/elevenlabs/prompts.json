@@ -74,8 +74,8 @@
      "prompt": "short triumphant victory jingle, bright marimba and glass bells rising to a warm major chord with deep soft bass, clean modern, no drums"},
     {"id": "objectif", "kind": "sfx", "family": "partie", "hook": "objectif atteint (Parkour)", "duration": 0.7, "max_s": 0.5, "variants": 1, "n": 3,
      "prompt": "short bright positive two-note glass chime, rising, checkpoint reached, clean and rewarding"},
-    {"id": "poussee_chargee", "kind": "sfx", "family": "partie", "hook": "Last Stand : coup relâché, moitié de la charge ou plus", "duration": 0.5, "max_s": 0.35, "variants": 1, "n": 4,
-     "prompt": "one deep broad heavy whoosh of a large brush stroke, powerful, no blade, no impact"},
+    {"id": "poussee_chargee", "kind": "sfx", "family": "partie", "hook": "Last Stand : coup relâché, moitié de la charge ou plus", "duration": 0.5, "max_s": 0.35, "onset_db": 12, "variants": 1, "n": 4,
+     "prompt": "one deep broad breathy whoosh of a large paintbrush swept fast through the air, full and powerful, no blade, no impact, no low rumble"},
     {"id": "retrecissement", "kind": "sfx", "family": "partie", "hook": "Last Stand : annonce d'un rétrécissement de la plateforme", "duration": 0.8, "max_s": 0.6, "variants": 1, "n": 3,
      "prompt": "one long strained creak of a wooden plank under tension, no crack, no thud"},
 
