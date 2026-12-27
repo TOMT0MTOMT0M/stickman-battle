@@ -26,9 +26,10 @@ fn numbers_are_frozen_and_unknown_ones_refused() {
     assert_eq!(SabreArenaId::Flat as u8, 0);
     assert_eq!(SabreArenaId::Ledges as u8, 1);
     assert_eq!(SabreArenaId::Dojo as u8, 2);
+    assert_eq!(SabreArenaId::Well as u8, 3);
     for number in 0..=u8::MAX {
         let id = SabreArenaId::from_u8(number);
-        assert_eq!(id.map(|i| i as u8), (number < 3).then_some(number));
+        assert_eq!(id.map(|i| i as u8), (number < 4).then_some(number));
     }
     assert!(SabreArenaId::ALL.iter().all(|&id| (id as u8) < 15));
 }
@@ -69,6 +70,35 @@ fn the_dojo_has_the_geometry_of_the_spec() {
     );
 }
 
+// Le Puits a son propre cadre, plus étroit : 800 × 600 px à l'intérieur.
+#[test]
+fn the_well_has_the_geometry_of_the_spec() {
+    let data = SabreArenaId::Well.data();
+    assert_eq!(data.arena.frame, px_rect(0, 0, 832, 632));
+    assert_eq!(data.arena.bounds, data.arena.frame);
+    assert_eq!(
+        data.arena.spawn,
+        Vec2 {
+            x: 416 * PX,
+            y: 616 * PX
+        }
+    );
+    assert_eq!(
+        data.arena.solids,
+        [
+            px_rect(0, 0, 16, 632),
+            px_rect(816, 0, 832, 632),
+            px_rect(0, 0, 832, 16),
+            px_rect(0, 616, 832, 632),
+        ]
+    );
+    assert_eq!(
+        data.inner,
+        [px_rect(316, 432, 516, 448), px_rect(316, 248, 516, 264),]
+    );
+    assert_eq!(data.start_x, [216 * PX, 616 * PX]);
+}
+
 #[test]
 fn every_arena_follows_the_common_rules() {
     for id in SabreArenaId::ALL {
@@ -84,10 +114,13 @@ fn every_arena_follows_the_common_rules() {
         for r in data.inner {
             assert!(data.inner.contains(&mirrored(r, frame.max.x)), "{r:?}");
             assert_eq!(r.max.y - r.min.y, 16 * PX);
-            // Against a wall, or 100 px at least from where the walls stop (456 and 856).
-            let against_wall = r.min.x == 16 * PX || r.max.x == 1296 * PX;
+            // Against a wall, or 100 px at least from where the walls stop, 200 px on each side of
+            // the middle.
+            let sides = data.arena.solids;
+            let against_wall = r.min.x == sides[0].max.x || r.max.x == sides[1].min.x;
+            let middle = frame.max.x / 2;
             assert!(
-                against_wall || (r.min.x >= 556 * PX && r.max.x <= 756 * PX),
+                against_wall || (r.min.x >= middle - 100 * PX && r.max.x <= middle + 100 * PX),
                 "{r:?}"
             );
         }
@@ -106,7 +139,8 @@ fn both_players_start_standing_400_px_apart() {
         let data = id.data();
         let all = solids(id);
         let [left, right] = data.start_x;
-        assert_eq!([left, right], [456 * PX, 856 * PX]);
+        let middle = data.arena.frame.max.x / 2;
+        assert_eq!([left, right], [middle - 200 * PX, middle + 200 * PX]);
         assert_eq!(right - left, 400 * PX);
         assert_eq!(left + right, data.arena.frame.max.x);
         let game = Sabre::in_arena(2, 7, id);
@@ -151,6 +185,27 @@ fn every_stage_of_the_dojo_is_reached_without_a_dash() {
         assert!(reaches(&beam, gallery, true), "beam to {gallery:?}");
         assert!(reaches(&floor, gallery, true), "floor to {gallery:?}");
     }
+}
+
+// Critère 8, au Puits : la poutre basse d'un saut simple ; la poutre haute, au-dessus d'elle,
+// depuis elle en sortant du bord et en revenant, ou par le mur ; et depuis le sol, à 368 px, plus
+// qu'un double saut, avec un saut mural (choix 12 : il compte, il se fait sans dash).
+#[test]
+fn every_stage_of_the_well_is_reached_without_a_dash() {
+    let all = solids(SabreArenaId::Well);
+    let [floor, low, high] = [all[3], all[4], all[5]];
+    assert!(some_jump_reaches(
+        &all,
+        SABRE_KIT,
+        &floor,
+        false,
+        true,
+        |p| stands_on(p, &low)
+    ));
+    let reaches = |from, way| some_way_reaches(&all, SABRE_KIT, from, &high, way);
+    assert!(reaches(&low, Way::OutAndBack), "out of the low beam, back");
+    assert!(reaches(&low, Way::WallJump), "low beam, by the wall");
+    assert!(reaches(&floor, Way::WallJump), "floor, by the wall");
 }
 
 // Critère 9.

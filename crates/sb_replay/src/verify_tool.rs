@@ -178,6 +178,7 @@ fn describe_info(text: &mut String, info: &ReplayInfo, accepted: bool) {
                 SabreArenaId::Flat => "arène du sabre",
                 SabreArenaId::Ledges => "Les Corniches",
                 SabreArenaId::Dojo => "Le Dojo",
+                SabreArenaId::Well => "Le Puits",
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }

@@ -128,6 +128,80 @@ pub(super) fn some_jump_reaches(
     false
 }
 
+/// How `some_way_reaches` goes to a floor above, or behind the edge of the one it starts from.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Way {
+    /// A jump out on one side, then the double jump back in.
+    OutAndBack,
+    /// A jump to the wall, a wall jump off it, then the double jump.
+    WallJump,
+}
+
+/// Looks for a script without any dash, from a stickman standing on `from`, that lands it on
+/// `to` by `way`: towards one side, a jump, then `turn` steps later (`OutAndBack`) or `turn` steps
+/// after the contact with the wall (`WallJump`, with a wall jump there) towards the other side, and
+/// a double jump `second` steps after that.
+pub(super) fn some_way_reaches(
+    solids: &[Rect],
+    kit: KitTuning,
+    from: &Rect,
+    to: &Rect,
+    way: Way,
+) -> bool {
+    let mut x = from.min.x;
+    while x <= from.max.x {
+        let start = standing(solids, x, from.min.y);
+        x += 16 * PX;
+        if !start.on_ground || !free(solids, &start.body_box()) {
+            continue;
+        }
+        for (side, back) in [
+            (Horizontal::Left, Horizontal::Right),
+            (Horizontal::Right, Horizontal::Left),
+        ] {
+            for turn in [0u32, 4, 8, 12, 16, 20, 24, 30] {
+                for second in [8u32, 14, 20, 26, 32, 38] {
+                    let mut p = start.clone();
+                    // Step from which `turn` counts, then step of the turn.
+                    let mut from_step = match way {
+                        Way::OutAndBack => Some(0),
+                        Way::WallJump => None,
+                    };
+                    let mut turned: Option<u32> = None;
+                    for t in 0..180u32 {
+                        if from_step.is_none() && !p.on_ground && (p.wall_left || p.wall_right) {
+                            from_step = Some(t);
+                        }
+                        let turns = turned.is_none() && from_step.is_some_and(|f| t == f + turn);
+                        if turns {
+                            turned = Some(t);
+                        }
+                        let pressed = t == 0
+                            || (turns && matches!(way, Way::WallJump))
+                            || turned.is_some_and(|at| t == at + second);
+                        let input = StepInput {
+                            direction: Direction {
+                                horizontal: if turned.is_some() { back } else { side },
+                                vertical: Vertical::None,
+                            },
+                            jump: Button {
+                                pressed,
+                                held: true,
+                            },
+                            ..StepInput::default()
+                        };
+                        advance(&mut p, &input, t + 1, solids, kit);
+                        if stands_on(&p, to) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Drawn inputs: each draw is held from 1 to 30 steps; a button is pressed at its first step.
 pub(super) struct Drawn {
     rng: Rng,

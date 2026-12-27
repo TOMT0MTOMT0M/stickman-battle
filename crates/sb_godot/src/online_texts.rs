@@ -352,6 +352,7 @@ fn arena_name(game: u8, arena: u8) -> &'static str {
             Some(SabreArenaId::Flat) => FLAT,
             Some(SabreArenaId::Ledges) => "Les Corniches",
             Some(SabreArenaId::Dojo) => "Le Dojo",
+            Some(SabreArenaId::Well) => "Le Puits",
             None => UNKNOWN,
         },
         sb_replay::LAST_STAND_GAME_ID => match LastStandArenaId::from_u8(arena) {

@@ -98,6 +98,8 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 - **Intention** : les murs sont toujours à portée. On grimpe d'un saut mural à l'autre dans les deux couloirs de 300 px, on tourne autour des poutres. L'arène la plus rapide.
 - **Murs** : ils avancent de 200 px chacun au lieu de 440, en 10 s comme aujourd'hui ; même fin à 400 px **(P)**. Alternative : même vitesse qu'aujourd'hui, donc fermés en 4,5 s.
 - **Risques** : fuir en grimpant sans fin ; se retrouver collé à l'adversaire sans place pour parer (100 px de chaque côté des poutres à la fin). À mesurer dans des parties entre bots simples et à jouer à la main.
+- **Accès, mesurés dans la simulation**, murs ouverts, à mi-course et fermés : du sol à la poutre basse, un saut simple. De la poutre basse à la haute, sortir du bord et revenir au double saut (jusqu'à 32 pas de tolérance), ou par le mur. Du sol à la poutre haute, 368 px : un saut mural puis le double saut (30 à 36 pas de tolérance). **(P) 12** : un saut mural compte pour « atteint depuis le sol » (critère 8), puisqu'il se fait sans dash.
+- **Fait** (lot 5) : numéro 3, critères 2, 3, 5 à 9 et 17 (part de la simulation ; le 10 ne la concerne pas, aucune corniche). Reste : dessin, menus, partie en ligne, partie à la main ; les deux risques ci-dessus ne sont pas mesurés, le Sabre n'a pas de bot.
 - **Maquette** : `07-bambouseraie.jpg` (les tiges deviennent les murs).
 
 ### S3 — Le Dojo

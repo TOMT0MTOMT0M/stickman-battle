@@ -167,6 +167,7 @@ fn describe_header(text: &mut String, replay: &Replay) {
                 SabreArenaId::Flat => "arène du sabre",
                 SabreArenaId::Ledges => "Les Corniches",
                 SabreArenaId::Dojo => "Le Dojo",
+                SabreArenaId::Well => "Le Puits",
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }

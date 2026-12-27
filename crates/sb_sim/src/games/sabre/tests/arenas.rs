@@ -15,10 +15,6 @@ fn fighting(arena: SabreArenaId) -> Sabre {
     game
 }
 
-fn ledges() -> Sabre {
-    fighting(SabreArenaId::Ledges)
-}
-
 /// A solid against each wall, which the walls swallow (criterion 10), in px.
 struct Shelf {
     arena: SabreArenaId,
@@ -134,7 +130,7 @@ fn flat_is_the_default_arena_and_the_four_sides_do_not_change() {
         let game = Sabre::in_arena(2, 7, id);
         assert_eq!(game.arena_id(), id);
         assert_eq!(game.inner_solids(), id.data().inner);
-        assert_eq!(game.solids(), flat.solids());
+        assert_eq!(game.solids(), *id.data().arena.solids);
         assert_ne!(game.checksum(), flat.checksum());
     }
 }
@@ -156,8 +152,14 @@ fn runs_in_every_arena_are_deterministic() {
 // Critère 5 : après une vraie fin de manche (ici au chrono), murs avancés.
 #[test]
 fn a_new_round_starts_on_the_floor_of_the_arena_with_the_walls_back() {
-    let mut game = ledges();
-    game.place(0, at(100, 440));
+    for id in staged() {
+        a_new_round_starts_on_the_floor(id);
+    }
+}
+
+fn a_new_round_starts_on_the_floor(id: SabreArenaId) {
+    let mut game = fighting(id);
+    game.place(0, at(150, 440));
     game.wall_steps = 300;
     game.fighters[1].touches_left = 2;
     game.round_steps_left = 2;
@@ -173,18 +175,53 @@ fn a_new_round_starts_on_the_floor_of_the_arena_with_the_walls_back() {
     assert_eq!(b.pos.x - a.pos.x, 400 * PX);
     assert_eq!((a.facing, b.facing), (Facing::Right, Facing::Left));
     for (slot, p) in [a, b].into_iter().enumerate() {
-        assert_eq!(p.pos.x, SabreArenaId::Ledges.data().start_x[slot]);
+        assert_eq!(p.pos.x, id.data().start_x[slot]);
         assert_eq!(p.pos.y, SABRE_FLOOR_TOP_PX * PX);
         assert!(p.on_ground);
     }
-    let walls = game.walls_view();
-    assert_eq!((walls.left, walls.right), (16 * PX, 1296 * PX));
+    let (walls, sides) = (game.walls_view(), id.data().arena.solids);
+    assert_eq!((walls.left, walls.right), (sides[0].max.x, sides[1].min.x));
+}
+
+// Choix 5, au Puits : les murs font 200 px chacun au lieu de 440, dans les mêmes 600 pas, à vitesse
+// constante à une unité près, et s'arrêtent comme ailleurs à 400 px l'un de l'autre.
+#[test]
+fn the_walls_of_the_well_travel_200_px_in_the_same_600_steps() {
+    let mut game = fighting(SabreArenaId::Well);
+    let step = 200 * PX / 600;
+    let mut before = 16 * PX;
+    for n in 0..=WALLS_ADVANCE_STEPS {
+        game.wall_steps = n;
+        let walls = game.walls_view();
+        assert_eq!(walls.left + walls.right, 832 * PX);
+        assert!(n == 0 || (step..=step + 1).contains(&(walls.left - before)));
+        before = walls.left;
+    }
+    assert_eq!(before, 216 * PX);
+
+    // In a real match, from the same step and as long as in the flat arena.
+    let [mut well, mut flat] =
+        [SabreArenaId::Well, SabreArenaId::Flat].map(|id| Sabre::in_arena(2, 7, id));
+    for _ in 0..2_600 {
+        well.advance(&[idle(); 2]);
+        flat.advance(&[idle(); 2]);
+        let (a, b) = (well.walls_view(), flat.walls_view());
+        assert_eq!(a.advance_steps, b.advance_steps);
+        assert_free(&well);
+    }
+    let walls = well.walls_view();
+    assert_eq!(walls.advance_steps, WALLS_ADVANCE_STEPS);
+    assert_eq!((walls.left, walls.right), (216 * PX, 616 * PX));
 }
 
 // Critère 6 : à chaque position des murs, lue dans le jeu, 100 px au moins jusqu'à la poutre.
 #[test]
 fn every_position_of_the_walls_leaves_100_px_beside_the_beams() {
-    for (id, count) in [(SabreArenaId::Ledges, 1), (SabreArenaId::Dojo, 1)] {
+    for (id, count) in [
+        (SabreArenaId::Ledges, 1),
+        (SabreArenaId::Dojo, 1),
+        (SabreArenaId::Well, 2),
+    ] {
         let mut game = fighting(id);
         let start = game.solids();
         let beams: Vec<Rect> = game

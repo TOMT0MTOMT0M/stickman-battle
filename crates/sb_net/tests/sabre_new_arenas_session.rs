@@ -287,3 +287,8 @@ fn stays_synchronized(arena: SabreArenaId) {
 fn the_dojo_stays_synchronized() {
     stays_synchronized(SabreArenaId::Dojo);
 }
+
+#[test]
+fn the_well_stays_synchronized() {
+    stays_synchronized(SabreArenaId::Well);
+}

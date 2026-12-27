@@ -94,7 +94,7 @@ fn last_stand_sums(arena: LastStandArenaId) -> [u64; 2] {
 }
 
 /// `[drawn, still]`. Flat and Ledges: the values of version 12.
-const SABRE: [(SabreArenaId, [u64; 2]); 3] = [
+const SABRE: [(SabreArenaId, [u64; 2]); 4] = [
     (
         SabreArenaId::Flat,
         [0x912f_96a9_cb1b_41d6, 0xb05b_7094_6f10_50d6],
@@ -106,6 +106,10 @@ const SABRE: [(SabreArenaId, [u64; 2]); 3] = [
     (
         SabreArenaId::Dojo,
         [0x69e0_306e_b9dc_a272, 0x0662_8126_20c0_d0b1],
+    ),
+    (
+        SabreArenaId::Well,
+        [0x2057_c44c_f5d9_550d, 0xdb4a_1a83_b19d_3ff4],
     ),
 ];
 
