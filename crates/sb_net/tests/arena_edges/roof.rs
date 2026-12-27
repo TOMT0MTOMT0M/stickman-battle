@@ -16,13 +16,12 @@ use super::{
 use sb_net::transport::memory::LinkSettings;
 use sb_net::{INPUT_DELAY, MAX_PREDICTION};
 use sb_replay::GameSetup;
-use sb_sim::{Horizontal, LastStand, LastStandArenaId, MiniGame, StepInput};
+use sb_sim::{Horizontal, LastStand, LastStandArenaId, MiniGame, StepInput, Vertical};
 
 const ARENA: LastStandArenaId = LastStandArenaId::HangingRoof;
 const GAME_SEED: u64 = 0x5eed_0163;
 const PILOT_SEED: u64 = 163;
 const MESH_SEED: u64 = 0x0016_0019;
-const MESHES: u64 = 2;
 const MAX_STEPS: usize = 12_000;
 const AFTER_OVER: usize = 60;
 const DEADLINE: Duration = Duration::from_secs(600);
@@ -130,6 +129,12 @@ fn pilot(players: usize) -> (Vec<Vec<StepInput>>, usize) {
         assert!(inputs.len() < MAX_STEPS, "the round is not over");
         // The step that will receive the inputs drawn here.
         let step = game.step() + 1 + INPUT_DELAY as u32;
+        // At the three other stages, "up" pressed one step in two: it moves no one, but the others
+        // cannot guess it, so a rollback crosses the stage whatever the timing.
+        let up = step.is_multiple_of(2)
+            && STAGES
+                .iter()
+                .any(|&stage| !EDGES.contains(&stage) && step.abs_diff(stage) <= 8);
         let step_inputs = runners
             .iter_mut()
             .enumerate()
@@ -138,7 +143,7 @@ fn pilot(players: usize) -> (Vec<Vec<StepInput>>, usize) {
                     let kind = [Turn::Left, Turn::Right, Turn::Jump][slot % 3];
                     turn(kind, edge as i32 - step as i32)
                 });
-                if let Some(input) = turned {
+                let mut input = if let Some(input) = turned {
                     input
                 } else if game.step() >= BRAWL_FROM {
                     brawler(&game, slot, &mut draw)
@@ -147,7 +152,11 @@ fn pilot(players: usize) -> (Vec<Vec<StepInput>>, usize) {
                 } else {
                     let x = game.player_view(slot).pos.x;
                     runner.run(&mut draw, x, [MIDDLE - 110 * PX, MIDDLE + 110 * PX], 40)
+                };
+                if up {
+                    input.direction.vertical = Vertical::Up;
                 }
+                input
             })
             .collect();
         inputs.push(step_inputs);
@@ -210,7 +219,7 @@ fn turning_points(players: usize, received: &[Vec<StepInput>]) -> Vec<u32> {
     points
 }
 
-fn a_whole_round(players: usize) {
+fn a_whole_round(players: usize, meshes: u64) {
     let name = format!("Hanging roof, {players} players");
     let (inputs, over_at) = pilot(players);
     let checked = over_at + AFTER_OVER;
@@ -232,13 +241,13 @@ fn a_whole_round(players: usize) {
     );
 
     let link = LinkSettings {
-        delay_tours: 4,
+        delay_tours: 5,
         jitter_tours: 2,
         loss_percent: 5,
     };
     let mut across = vec![0; points.len()];
     let mut moves = [[0; 3]; EDGES.len()];
-    for mesh in 0..MESHES {
+    for mesh in 0..meshes {
         let context = format!("{name}, mesh {mesh}");
         let quiet = LinkSettings {
             loss_percent: 0,
@@ -289,10 +298,11 @@ fn a_whole_round(players: usize) {
 
 #[test]
 fn three_sessions_play_a_whole_round_under_the_hanging_roof() {
-    a_whole_round(3);
+    // 6 ways between machines against 20 at 5 players: more rounds, not to leave it to luck.
+    a_whole_round(3, 6);
 }
 
 #[test]
 fn five_sessions_play_a_whole_round_under_the_hanging_roof() {
-    a_whole_round(5);
+    a_whole_round(5, 2);
 }

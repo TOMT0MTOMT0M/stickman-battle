@@ -21,7 +21,7 @@ const GAME_SEED: u64 = 0x5eed_0164;
 const PILOT_SEED: u64 = 164;
 const LINK_SEED: u64 = 0x0016_0020;
 /// Games played by two sessions for each test, each with other losses.
-const LINKS: u64 = 6;
+const LINKS: u64 = 12;
 const PLAYERS: usize = Sabre::PLAYERS;
 const MAX_STEPS: usize = 8_000;
 const DEADLINE: Duration = Duration::from_secs(300);
@@ -158,7 +158,7 @@ fn two_sessions(
     let expected = delayed(inputs, INPUT_DELAY);
     let sums = straight_sums(&mut new_game(), &expected);
     let quiet = LinkSettings {
-        delay_tours: 4,
+        delay_tours: 5,
         jitter_tours: 2,
         loss_percent: 0,
     };
