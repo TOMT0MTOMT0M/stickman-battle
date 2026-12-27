@@ -52,7 +52,8 @@ const MAX_SYNC_TOURS := 20000
 const MAX_TOURS := 20000
 
 var _failed := false
-## Vrai quand `_play` est allé jusqu'au bout : une erreur de script l'arrête sans rien dire d'autre.
+## Vrai quand `_play` est allé jusqu'au bout : une erreur de script, là ou avant, arrête la fonction
+## sans rien dire d'autre.
 var _reported := false
 var _main: Node
 var _a: SimDisplay
@@ -75,7 +76,7 @@ func _run() -> void:
 	await process_frame
 	if await _launch() and await _synchronize():
 		await _play()
-		_check(_reported, "the exchanges are played and checked to the end")
+	_check(_reported, "the exchanges are played and checked to the end")
 	if _main != null:
 		_main.silence()
 	# Same as game_loop_test.gd: no sound left playing at exit.
