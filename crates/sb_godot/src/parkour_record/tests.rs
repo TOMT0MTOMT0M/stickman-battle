@@ -271,21 +271,31 @@ fn a_failed_write_keeps_the_record_of_before() {
 #[test]
 fn a_leftover_temporary_file_changes_nothing() {
     let (folder, first, _) = with_record("leftover");
-    // The name of before, this process, a game that was killed; and another course, left alone.
+    // The name of before, this process, a game that was killed; and left alone: another course,
+    // and a file that another window may be writing right now.
     let other = folder.0.join("parkour-2.7.tmp");
+    let recent = folder.file().with_extension("8.tmp");
     let leftovers = [
         folder.file().with_extension("tmp"),
         temporary_path(&folder.file()),
         folder.file().with_extension("7.tmp"),
     ];
+    let now = std::time::SystemTime::now();
+    let write = |path: &Path, age: Duration| {
+        let mut file = std::fs::File::create(path).unwrap();
+        file.write_all(b"half a fi").unwrap();
+        file.set_modified(now - age).unwrap();
+    };
     for path in leftovers.iter().chain([&other]) {
-        std::fs::write(path, b"half a fi").unwrap();
+        write(path, LEFTOVER_AGE + Duration::from_secs(1));
     }
+    write(&recent, LEFTOVER_AGE / 2);
     let mut records = folder.open();
     assert_eq!(records.record(), Some(&first));
     run(&mut records, 0);
     assert_eq!(leftovers.map(|path| path.exists()), [false; 3]);
     assert!(other.exists());
+    assert!(recent.exists());
 }
 
 #[test]
@@ -818,4 +828,31 @@ fn old_times_lost_by_another_window_are_written_back() {
     run(&mut records, 60);
     assert_eq!(folder.text().lines().nth(1), Some(old.as_str()));
     assert_eq!(folder.open().record(), Some(&first));
+}
+
+#[test]
+fn a_last_try_that_fails_says_why_without_the_folder() {
+    let (folder, _, text) = with_record("last-try");
+    let blocked = temporary_path(&folder.file());
+    let mut records = folder.open();
+    std::fs::create_dir(&blocked).unwrap();
+    run(&mut records, 0);
+    let why = records.close().expect("still not written");
+    assert!(why.contains("parkour-255.rec impossible"), "{why}");
+    let user_folder = std::env::temp_dir();
+    assert!(!why.contains(&*user_folder.to_string_lossy()), "{why}");
+    assert_eq!(folder.text(), text);
+    // It was the last one: nothing is written any more, and nothing is left to say.
+    std::fs::remove_dir(&blocked).unwrap();
+    assert_eq!(records.close(), None);
+    drop(records);
+    assert_eq!(folder.text(), text);
+
+    // Written at the last try: nothing to say.
+    let mut records = folder.open();
+    std::fs::create_dir(&blocked).unwrap();
+    run(&mut records, 0);
+    std::fs::remove_dir(&blocked).unwrap();
+    assert_eq!(records.close(), None);
+    assert_ne!(folder.text(), text);
 }

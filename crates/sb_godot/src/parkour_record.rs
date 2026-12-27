@@ -36,6 +36,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use sb_replay::{
     DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Limits, VerifiedRecord, verify_record,
@@ -54,6 +55,9 @@ const MAX_FILE_BYTES: u64 = 1 << 20;
 
 /// How many `.damaged` names are tried before giving up.
 const MAX_DAMAGED_COPIES: u32 = 100;
+
+/// From this age, a `.tmp` file is no longer being written.
+const LEFTOVER_AGE: Duration = Duration::from_secs(60);
 
 const DAMAGED: &str = "Fichier de record abîmé : aucun record affiché.";
 const UNREADABLE: &str = "Record illisible";
@@ -275,6 +279,13 @@ impl ParkourRecords {
         }
     }
 
+    /// Leaving the course: the last try for a record still waiting, and why it is lost if it fails.
+    pub fn close(&mut self) -> Option<String> {
+        self.retry();
+        self.unsaved = false;
+        self.not_saved.take()
+    }
+
     fn save_if_needed(&mut self) {
         self.not_saved = if self.unsaved {
             self.save().err()
@@ -397,7 +408,7 @@ impl ParkourRecords {
         let text = render(&self.old, self.course, record);
         let dir = self.path.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir)
-            .map_err(|error| format!("dossier {} impossible ({error})", dir.display()))?;
+            .map_err(|error| format!("dossier des records impossible ({error})"))?;
         let temporary = temporary_path(&self.path);
         let written = std::fs::File::create(&temporary).and_then(|mut file| {
             file.write_all(text.as_bytes())?;
@@ -411,9 +422,10 @@ impl ParkourRecords {
         });
         if let Err(error) = replaced {
             let _ = std::fs::remove_file(&temporary);
+            // The name alone: the folder holds the name of the user, and this goes to the console.
             return Err(format!(
                 "écriture de {} impossible ({error})",
-                self.path.display()
+                file_name(self.course)
             ));
         }
         remove_leftovers(&self.path);
@@ -424,7 +436,8 @@ impl ParkourRecords {
     }
 }
 
-/// Leaving the course (back to the menu, or the game closing) is the last try.
+/// Leaving the course (back to the menu, or the game closing) is the last try, unless
+/// [`ParkourRecords::close`] made it.
 impl Drop for ParkourRecords {
     fn drop(&mut self) {
         self.retry();
@@ -482,8 +495,8 @@ fn temporary_path(path: &Path) -> PathBuf {
     path.with_extension(format!("{}.tmp", std::process::id()))
 }
 
-/// Removes the `.tmp` files of `path` left by games that were killed. If one belongs to another
-/// window writing right now, its rename fails and its record stays waiting for the next try.
+/// Removes the `.tmp` files of `path` left by games that were killed. A recent one is kept: another
+/// window may be writing it right now. The clock of the system is only read for this.
 fn remove_leftovers(path: &Path) {
     let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else {
         return;
@@ -492,10 +505,18 @@ fn remove_leftovers(path: &Path) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(&start) && name.ends_with(".tmp") {
+        if name.starts_with(&start) && name.ends_with(".tmp") && is_old(&entry) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
+}
+
+/// Not written for [`LEFTOVER_AGE`]. Unknown, or dated in the future: no.
+fn is_old(entry: &std::fs::DirEntry) -> bool {
+    entry
+        .metadata()
+        .and_then(|data| data.modified())
+        .is_ok_and(|written| written.elapsed().is_ok_and(|age| age >= LEFTOVER_AGE))
 }
 
 /// Copies `path` under the first free `.damaged` name, unless a copy of the same bytes is there:

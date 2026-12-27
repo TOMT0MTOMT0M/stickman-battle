@@ -98,6 +98,7 @@ impl FlowDisplay {
         if let Some(why) = ghost_problem(&host) {
             godot_print!("sb_godot: {why}");
         }
+        self.close_host();
         self.host = Some(host);
         self.animator = Animator::default();
         self.ghost_pose.reset();
@@ -533,7 +534,20 @@ impl FlowDisplay {
     }
 }
 
+/// Retour au menu ou fermeture du jeu : ce qui n'a pas pu être écrit se dit dans la console.
+impl Drop for FlowDisplay {
+    fn drop(&mut self) {
+        self.close_host();
+    }
+}
+
 impl FlowDisplay {
+    fn close_host(&mut self) {
+        if let Some(why) = self.host.as_mut().and_then(FlowHost::close) {
+            godot_print!("sb_godot: {why}");
+        }
+    }
+
     fn solo(&self) -> Option<&ParkourSolo> {
         self.host.as_ref()?.solo()
     }
