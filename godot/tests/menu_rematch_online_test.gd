@@ -8,8 +8,10 @@ extends SceneTree
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const MenuText := preload("res://menus/menu_text.gd")
+const UdpPorts := preload("res://tests/udp_ports.gd")
 const STEP := 1.0 / 60.0
 
+var _ports := UdpPorts.new()
 var failures := 0
 var sections_done := 0
 var menu: Node
@@ -47,15 +49,9 @@ func _tap(code: Key) -> void:
 
 
 func _addresses() -> PackedStringArray:
-	var sockets: Array[PacketPeerUDP] = []
 	var out := PackedStringArray()
-	for i in 2:
-		var socket := PacketPeerUDP.new()
-		socket.bind(0, "127.0.0.1")
-		sockets.append(socket)
-		out.append("127.0.0.1:%d" % socket.get_local_port())
-	for socket in sockets:
-		socket.close()
+	for port in _ports.take(2):
+		out.append("127.0.0.1:%d" % port)
 	return out
 
 
@@ -64,7 +60,7 @@ func _open() -> bool:
 	menu = MenuRootScene.instantiate()
 	root.add_child(menu)
 	await process_frame
-	# A probed port can be taken again before the launch: a few tries.
+	# A program foreign to the tests can still take a port: a few tries.
 	for attempt in 3:
 		var addrs := _addresses()
 		var display := SimDisplay.new()

@@ -28,7 +28,9 @@ const SIZES := [Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(2560, 1080)
 ## Taille du classement avant ce changement, en pt.
 const OLD_RANK_SIZE := 26
 const Main := preload("res://main.gd")
+const UdpPorts := preload("res://tests/udp_ports.gd")
 
+var _ports := UdpPorts.new()
 var failures := 0
 var sections_done := 0
 var font: Font
@@ -185,21 +187,15 @@ func _check_layout(hud: Dictionary, view: Vector2, head_y: float, card: Rect2, w
 
 # --- hôtes en UDP ---
 
-## `count` ports libres distincts de 127.0.0.1, relâchés juste avant le lancement.
+## `count` adresses de 127.0.0.1 dont les ports sont à ce processus (`udp_ports.gd`).
 func _addresses(count: int) -> PackedStringArray:
-	var sockets: Array[PacketPeerUDP] = []
 	var out := PackedStringArray()
-	for i in count:
-		var socket := PacketPeerUDP.new()
-		socket.bind(0, "127.0.0.1")
-		sockets.append(socket)
-		out.append("127.0.0.1:%d" % socket.get_local_port())
-	for socket in sockets:
-		socket.close()
+	for port in _ports.take(count):
+		out.append("127.0.0.1:%d" % port)
 	return out
 
 
-## Un port sondé peut avoir été repris entre-temps : au plus 5 essais, avec de nouveaux ports.
+## Un programme étranger aux tests peut encore prendre un port : au plus 5 essais, avec d'autres ports.
 func _launch(players: int, game: String) -> Array[SimDisplay]:
 	var hosts: Array[SimDisplay] = []
 	for attempt in 5:
