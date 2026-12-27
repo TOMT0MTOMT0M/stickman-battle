@@ -27,11 +27,13 @@ extends Node
 ## Identifiants Steam (spec 008, critère 47) : `[steam] duel_peer` et `group_ids`, la dernière saisie
 ## acceptée par le pont sur chaque écran Steam. Données personnelles : jamais affichées dans la
 ## sortie ni dans un relevé.
-## Arènes (spec 016) : `[steam] duel_arena` et `group_arena`, l'arène du dernier lancement accepté.
+## Arènes (spec 016) : `[steam] duel_arena` et `group_arena`, l'arène du dernier lancement accepté ;
+## `[solo] sabre_arena` et `last_stand_arena`, le choix affiché sur l'écran SOLO, « Au hasard » compris.
 
 const DEFAULT_PATH := "user://settings.cfg"
 const Touches := preload("res://touches.gd")
 const MenuText := preload("res://menus/menu_text.gd")
+const Launch := preload("res://launch.gd")
 ## Version du format : absente = 1. Elle ne monte que si le sens d'une clé change.
 const FILE_VERSION := 1
 ## Longueur maximale gardée pour un identifiant Steam et pour la liste d'un groupe de 8.
@@ -41,6 +43,9 @@ const GROUP_IDS_MAX := 256
 ## dans le fichier.
 const DUEL_ARENAS: Array[String] = ["flat", "ledges"]
 const GROUP_ARENAS: Array[String] = ["flat", "hanging_roof"]
+## Le choix d'arène de l'écran SOLO : numéro du jeu -> nom dans le fichier. Ses valeurs sont celles
+## de `Launch.local_arenas(jeu)`, jamais les deux listes ci-dessus.
+const SOLO_ARENA_NAMES := {1: &"sabre_arena", 2: &"last_stand_arena"}
 ## Les blancs Unicode que le pont ignore autour d'un identifiant (`char::is_whitespace` de Rust).
 const BLANKS := [9, 10, 11, 12, 13, 32, 0x85, 0xA0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004,
 		0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
@@ -112,6 +117,8 @@ var _group_ids := ""
 ## Arènes du dernier lancement Steam accepté, "" sans. Même règle que les identifiants.
 var _duel_arena := ""
 var _group_arena := ""
+## Choix d'arène de l'écran SOLO, par numéro de jeu, "" sans. Hors de FIELDS aussi.
+var _solo_arenas := {1: "", 2: ""}
 ## Fonctions que les tests remplacent. La langue du système : "" sans affichage, pour que les tests
 ## et la CI restent en français. La langue de Steam n'ouvre jamais Steam (`steam_language` du pont).
 var system_locale: Callable = func() -> String:
@@ -129,7 +136,7 @@ var _stored := {}
 var _imposed := {}
 ## Ce que cette fenêtre a changé et pas encore écrit : clés de FIELDS, `keyboard`, `gamepad` (le
 ## bloc des touches), `move`, `dead_zone`, `language`, `duel_peer`, `group_ids`,
-## `duel_arena`, `group_arena`.
+## `duel_arena`, `group_arena`, `sabre_arena`, `last_stand_arena`.
 var _pending := {}
 ## Place que prend la barre de titre autour d'une fenêtre, en px, pour ne proposer que des tailles
 ## dont la barre reste visible. Mesurée sur la vraie fenêtre une fois en mode fenêtre ; les tests
@@ -273,6 +280,7 @@ func reset_values() -> void:
 	_group_ids = ""
 	_duel_arena = ""
 	_group_arena = ""
+	_solo_arenas = {1: "", 2: ""}
 	_apply_language()
 	apply_all()
 
@@ -295,6 +303,7 @@ func load_file() -> void:
 	_group_ids = ""
 	_duel_arena = ""
 	_group_arena = ""
+	_solo_arenas = {1: "", 2: ""}
 	_read_file()
 	_detected = _noted_steam if not _noted_steam.is_empty() else str(system_locale.call())
 	_apply_language()
@@ -333,6 +342,9 @@ func _read_file() -> void:
 	_group_ids = _steam_entry(file.get_value("steam", "group_ids", ""), GROUP_IDS_MAX)
 	_duel_arena = _arena_entry(file.get_value("steam", "duel_arena", ""), DUEL_ARENAS)
 	_group_arena = _arena_entry(file.get_value("steam", "group_arena", ""), GROUP_ARENAS)
+	for game: int in SOLO_ARENA_NAMES:
+		_solo_arenas[game] = _arena_entry(file.get_value("solo", SOLO_ARENA_NAMES[game], ""),
+				Launch.local_arenas(game))
 	_move = Touches.sanitize_move(file.get_value(Touches.GAMEPAD, "move", Touches.DEFAULT_MOVE))
 	_dead_zone = Touches.sanitize_dead_zone(
 			file.get_value(Touches.GAMEPAD, "dead_zone", Touches.DEAD_ZONE_DEFAULT))
@@ -413,7 +425,8 @@ func save_file() -> bool:
 			file.set_value(device, action, table[action])
 	for entry in [["game", &"language", _language], ["game", &"steam_language", _noted_steam],
 			["steam", &"duel_peer", _duel_peer], ["steam", &"group_ids", _group_ids],
-			["steam", &"duel_arena", _duel_arena], ["steam", &"group_arena", _group_arena]]:
+			["steam", &"duel_arena", _duel_arena], ["steam", &"group_arena", _group_arena],
+			["solo", SOLO_ARENA_NAMES[1], _solo_arenas[1]], ["solo", SOLO_ARENA_NAMES[2], _solo_arenas[2]]]:
 		var text = _to_write(disk, entry[0], entry[1], entry[1], entry[2])
 		if not (text is String and text.is_empty()):
 			file.set_value(entry[0], entry[1], text)
@@ -629,8 +642,23 @@ func remember_group_arena(value: String) -> void:
 		save_file()
 
 
+## --- Arènes de l'écran SOLO (spec 016, critère 19) ---
+
+## Le choix d'arène du jeu local `game` (1 Sabre, 2 Last Stand) : `Launch.RANDOM_ARENA` ou un nom.
+func solo_arena(game: int) -> String:
+	return Launch.FLAT_ARENA if _solo_arenas[game].is_empty() else _solo_arenas[game]
+
+
+## Le choix affiché, enregistré tout de suite, comme une option. Une valeur inconnue est ignorée.
+func remember_solo_arena(game: int, value: String) -> void:
+	if value in Launch.local_arenas(game) and value != _solo_arenas[game]:
+		_solo_arenas[game] = value
+		_pending[SOLO_ARENA_NAMES[game]] = true
+		save_file()
+
+
 ## `raw` si c'est une des `arenas`, "" sinon (lu alors comme l'arène plate).
-static func _arena_entry(raw, arenas: Array[String]) -> String:
+static func _arena_entry(raw, arenas: PackedStringArray) -> String:
 	return raw if raw is String and raw in arenas else ""
 
 

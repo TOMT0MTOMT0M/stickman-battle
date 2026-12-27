@@ -36,9 +36,6 @@ const MENU_ACTIONS := [&"ui_accept", &"ui_cancel", &"ui_up", &"ui_down", &"ui_le
 		&"ui_focus_next", &"ui_focus_prev"]
 ## Screens that close on back while alone on the stack (the end prompts, the in-game menu).
 const CLOSING_ALONE := [&"game_over", &"in_game", &"result"]
-## Numbers of `SimDisplay.game_id` of the two games that have a result screen.
-const GAME_SABRE := 1
-const GAME_LAST_STAND := 2
 
 ## Emitted for every menu sound asked (also without a file): tests count them instead of listening.
 signal sound_played(sound: StringName)

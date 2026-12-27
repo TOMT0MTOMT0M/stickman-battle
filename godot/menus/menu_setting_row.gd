@@ -1,6 +1,5 @@
 extends "res://menus/menu_option_row.gd"
-## A setting UNDER a game, in a list of games (the course of Flow; later the arena of the
-## trainings): set back and smaller than the games, close to the game above it, so that it does
+## A setting UNDER a game, in a list of games (the course of Flow, the arena of a training): set back and smaller than the games, close to the game above it, so that it does
 ## not read as one more game. It styles itself: a screen that styles its buttons skips it.
 ## The page tells how many values there are with `set_choice_count`. With one, the row is much
 ## darker, has no triangles and changes nothing; it still takes the focus, like any greyed row.
@@ -17,8 +16,8 @@ const TRIANGLE := 12.0
 ## Between a triangle and the text.
 const GAP := 16.0
 ## Empty room under the row, before the next game.
-const SPACE_BELOW := 20
-const ROW_HEIGHT := 78
+const SPACE_BELOW := 14
+const ROW_HEIGHT := 62
 
 
 func _ready() -> void:
@@ -65,6 +64,16 @@ func _color() -> Color:
 	if greyed:
 		return MenuTheme.TEXT_DIM if has_focus() else MenuTheme.SINGLE_VALUE
 	return super()
+
+
+## A click on the left triangle goes back; anywhere else the row is pressed (the next value).
+func _gui_input(event: InputEvent) -> void:
+	if has_arrows() and event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT and absf(event.position.x - VALUE_LEFT) <= TRIANGLE + GAP:
+		accept_event()
+		stepped.emit(-1)
+		return
+	super(event)
 
 
 ## Room for the text of the value.

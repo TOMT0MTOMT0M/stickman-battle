@@ -17,6 +17,7 @@ extends "res://menus/menu_dev_screen.gd"
 
 const MenuOptionRow := preload("res://menus/menu_option_row.gd")
 const Reglages := preload("res://reglages.gd")
+const ArenaText := preload("res://menus/arena_text.gd")
 
 ## The chosen arena, as written in the settings file and given to launch.gd.
 var arena := Launch.FLAT_ARENA
@@ -107,13 +108,7 @@ func _step_arena(direction: int) -> void:
 
 ## The value of the row, written by code (again when the language changes).
 func _show_arena() -> void:
-	var label := tr(&"ARENA_FLAT")
-	match arena:
-		"ledges":
-			label = tr(&"ARENA_LEDGES")
-		"hanging_roof":
-			label = tr(&"ARENA_HANGING_ROOF")
-	_arena_row.show_value(label)
+	_arena_row.show_value(ArenaText.label(arena))
 
 
 ## The launch function of the mode, with the fields as they are (set by the screen).

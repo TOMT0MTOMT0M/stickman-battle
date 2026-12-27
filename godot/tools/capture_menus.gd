@@ -8,6 +8,7 @@ extends Node
 ## says otherwise, never in the player's choice. With --lang the files go to a "<lang>" subfolder.
 ## `--result=yes` writes only the result screen over two real local matches played to their end by a
 ## small script (result-sabre.png, result-last_stand-8.png).
+## `--only=<screen id>` writes that screen alone.
 ## It walks MenuScreens.LIST: a screen added later is captured without touching this file.
 ## The picture is taken from the real window, resized to --size=WxH (default 1920x1080), with the
 ## project's own stretch (canvas_items, expand) and the same bands as the game (bands.gd, layer 10),
@@ -22,6 +23,7 @@ const Bands := preload("res://bands.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 const MenuStack := preload("res://menus/menu_stack.gd")
 const Launch := preload("res://launch.gd")
+const ArenaText := preload("res://menus/arena_text.gd")
 const BACKGROUND := Color("#1E2230")  # same as main.gd BACKGROUND
 var SIZE := Vector2i(1920, 1080)
 const SETTLE_FRAMES := 4
@@ -31,7 +33,7 @@ const SETTLE_FRAMES := 4
 ## (then nothing is written). Add a line here when a state exists (launch error, in-game menu...).
 ## Missing today: a launch refusal, the gamepad help bar, and the in_game and game_over screens over
 ## a real game (they are captured alone): nothing is faked.
-var STATES: Array = [["flag", _select_flag]]
+var STATES: Array = [["flag", _select_flag], ["random", _choose_random], ["random-gamepad", _press_gamepad]]
 
 var _out := ""
 var _written: Array[String] = []
@@ -93,6 +95,28 @@ func _select_flag(screen: Control) -> bool:
 	return true
 
 
+## The arenas of the Solo screen both at random, the first one selected.
+func _choose_random(screen: Control) -> bool:
+	if screen.screen_id != &"solo":
+		return false
+	for row in ["List/LastStandArena", "List/SabreArena"]:
+		screen.get_node(row).grab_focus()
+		while screen.get_node(row).value_label != ArenaText.label(Launch.RANDOM_ARENA):
+			screen.get_node(row).stepped.emit(-1)
+	return true
+
+
+## The same with the gamepad as the last device: a press that moves nothing.
+func _press_gamepad(screen: Control) -> bool:
+	if screen.screen_id != &"solo":
+		return false
+	var event := InputEventJoypadButton.new()
+	event.button_index = JOY_BUTTON_BACK
+	event.pressed = true
+	Input.parse_input_event(event)
+	return true
+
+
 func _run() -> void:
 	if _arg("result", "") == "yes":
 		var sabre_ok := await _capture_result("result-sabre", Launch.sabre_local)
@@ -103,12 +127,15 @@ func _run() -> void:
 		return
 	var ids: Array = MenuScreens.LIST.keys()
 	ids.sort_custom(func(a, b): return String(a) < String(b))
+	var only := _arg("only", "")
+	if not only.is_empty():
+		ids = ids.filter(func(id): return String(id) == only)
 	var failed := false
 	for id in ids:
 		if not await _capture_screen(id):
 			failed = true
 	print("CAPTURE done: %d files in %s" % [_written.size(), _out])
-	get_tree().quit(1 if failed else 0)
+	get_tree().quit(1 if failed or _written.is_empty() else 0)
 
 
 ## A real local match started like a launch button does, played to its end, then the screen the
