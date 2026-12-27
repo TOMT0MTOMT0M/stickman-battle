@@ -16,6 +16,7 @@ use sb_net::transport::mesh::MemoryMesh;
 use sb_net::{PeerId, Session, SessionSettings};
 use sb_sim::{Button, Horizontal, LastStandArenaId, MiniGame, Pose, SabreArenaId};
 
+use super::last_stand_online_tests::alone;
 use super::*;
 use crate::smoothing::SIGNAL_WINDOW_STEPS;
 
@@ -27,12 +28,6 @@ const LINK: LinkSettings = LinkSettings {
     jitter_tours: 2,
     loss_percent: 5,
 };
-
-/// Une partie simulée à la fois, comme dans `last_stand_online_tests.rs`.
-fn alone() -> std::sync::MutexGuard<'static, ()> {
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 /// Un son d'un joueur, ou de la manche (joueur 0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

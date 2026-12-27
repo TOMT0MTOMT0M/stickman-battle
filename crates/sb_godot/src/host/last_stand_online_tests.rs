@@ -23,7 +23,7 @@ const LINK: LinkSettings = LinkSettings {
 
 /// Une partie simulée à la fois : elles prennent chacune un cœur pendant des secondes, et d'autres
 /// tests de la crate mesurent du temps réel.
-fn alone() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn alone() -> std::sync::MutexGuard<'static, ()> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
