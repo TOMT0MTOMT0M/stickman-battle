@@ -1,12 +1,13 @@
 //! Les trois parcours provisoires (P) de Flow se finissent (spec 007, critère 27) : un pilote joue
 //! la route sûre et la route rapide de chacun jusqu'à l'arrivée, la rapide en moins de temps.
 //!
-//! Tout attend la validation de Hugo : aucun temps n'est figé, aucun replay n'est enregistré
-//! (tâche 14). Changer un parcours demande de réécrire ses deux routes, dans `parkour/routes/`, de
-//! recopier son empreinte dans `FROZEN_COURSE_PRINTS` (`src/course.rs`), et de corriger `announced`
-//! ci-dessous si le compte des techniques change. Les temps mesurés s'affichent avec
-//! `--nocapture` ; avec la variable `SB_PARKOUR_TRACE`, le trajet de chaque route est écrit dans ce
-//! dossier, pour les schémas.
+//! Tout attend la validation de Hugo : aucun temps ni aucun fichier de replay (`.sbr`) n'est figé.
+//! Les sommes des six routes le sont, à l'arrivée et à chaque pas (`FROZEN_ROUTE_SUMS`, tâche 14).
+//! Changer un parcours demande de réécrire ses deux routes, dans `parkour/routes/`, de recopier son
+//! empreinte dans `FROZEN_COURSE_PRINTS` (`src/course.rs`) et les sommes dans `FROZEN_ROUTE_SUMS`,
+//! et de corriger `announced` ci-dessous si le compte des techniques change. Les temps mesurés
+//! s'affichent avec `--nocapture` ; avec la variable `SB_PARKOUR_TRACE`, le trajet de chaque route
+//! est écrit dans ce dossier, pour les schémas.
 
 #[path = "parkour/route.rs"]
 mod route;

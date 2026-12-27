@@ -1,7 +1,8 @@
 # Parcours 2, route rapide : bunnyhop, dash-saut et plafond.
 # Provisoire (P), à réécrire avec le parcours. Format : parkour/route.rs.
 
-# Mise en jambes, commune : un passage bas à glisser, une fosse à passer au dash.
+# Mise en jambes, commune : un passage bas à glisser, une fosse large (dash, double saut, ou saut
+# tenu pris au bord).
 x>0 : right
 x>200 ground : dash
 t>5 : jump
@@ -41,7 +42,8 @@ t>30 falling : jump
 ground : jump
 t>25 falling : jump
 
-# Fin commune : une fosse au dash, un dernier passage bas.
+# Fin commune : une fosse large (dash, double saut, ou saut tenu pris au bord), un dernier passage
+# bas.
 ground : jump
 ground : jump
 falling : jump
