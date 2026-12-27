@@ -48,8 +48,9 @@ const SHOTS := [
 	# J1 jumps twice from the middle of the roof: the head behind the top texts, then the highest.
 	["toit-saut-textes", "hanging_roof", 0, "jump-texts"],
 	["toit-saut-sommet", "hanging_roof", 0, "jump-top"],
-	# J1 walks off, the others stay: the ranking of eight, a second after the end.
-	["toit-8-classement", "hanging_roof", 60, "over"],
+	# J1 walks off, the others stay: the ranking, a second after the end. Seven players, still two
+	# columns: with eight, two idle players stay on the last stage for ever.
+	["toit-7-classement", "hanging_roof_7", 60, "over"],
 ]
 
 ## Players put by the tool in front of the decor (`toit-8-devant-decor`): their real drawing, but
@@ -165,6 +166,10 @@ func _open(main: Node, arena: String) -> bool:
 			main._sim.toggle_last_stand(8)
 			main._after_new_game()
 			return main._sim.game_id() == 2 and main._sim.arena_number() == 0
+		"hanging_roof_7":
+			var ok: bool = main._sim.start_arena("hanging_roof", 7, false)["ok"]
+			main._after_new_game()
+			return ok
 		"hanging_roof_staged":
 			main.add_child(Staged.new())
 			return main._start_arena_from_arguments(PackedStringArray(["--arena=hanging_roof"]))
