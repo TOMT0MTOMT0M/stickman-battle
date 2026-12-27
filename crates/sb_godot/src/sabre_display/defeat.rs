@@ -192,9 +192,9 @@ fn fall_of(
     if !close && room(!right) >= FLAT_ROOM + inside(!right) {
         return fall(!right, inside(!right), None);
     }
-    // Presque l'un sur l'autre : il passe derrière le gagnant, du côté où il y a la place.
+    // Trop près pour reculer : il passe derrière le gagnant, du côté où il y a la place.
     let across = dx.abs() + SHIFT_MAX_PX;
-    if dx.abs() <= SHIFT_MAX_PX && close && room(!right) >= FLAT_ROOM + across {
+    if dx.abs() <= CLEAR_PX && close && room(!right) >= FLAT_ROOM + across {
         return fall(!right, across, None);
     }
     // Il ne recule ni sur le gagnant, ni dans le vide derrière lui.

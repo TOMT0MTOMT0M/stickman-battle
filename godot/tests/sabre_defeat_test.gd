@@ -202,6 +202,7 @@ func _beaten_on_the_wall() -> void:
 	var wall_slide := -1
 	var ended_at := -1
 	var strike := 0
+	var falling := 0
 	var floor_y := hosts[0].player_feet_px(LOSER).y
 	for frame in MAX_FRAMES:
 		var height := floor_y - hosts[0].player_feet_px(LOSER).y
@@ -229,9 +230,15 @@ func _beaten_on_the_wall() -> void:
 						and floor_y - sim.player_feet_px(LOSER).y > 5.0,
 						"host %d: the loser is beaten on the wall, in the air" % slot)
 				_check(not sim.player_wall_dust(LOSER).is_empty(), "host %d: dust at first" % slot)
+		for sim in hosts:
+			# Il a quitté le mur, à l'écran : la poussière ne tombe pas avec lui.
+			if sim.player_feet_px(LOSER).y > sim.player_box_px(LOSER).end.y + 0.5 and _ended(sim):
+				falling += 1
+				_check(sim.player_wall_dust(LOSER).is_empty(), "no dust while he falls")
 		if ended_at >= 0 and frame > ended_at + 2 * AFTER:
 			break
 	_check(ended_at >= 0, "the match on the wall ends")
+	_check(falling > 0, "he falls from the wall")
 	for slot in 2:
 		var sim := hosts[slot]
 		_check(is_equal_approx(sim.player_feet_px(LOSER).y, floor_y),
