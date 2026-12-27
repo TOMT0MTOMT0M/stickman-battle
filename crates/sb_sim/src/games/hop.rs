@@ -1,9 +1,10 @@
 //! Hop, de 1 à 8 joueurs (spec 017, ADR 0026) : un laser bas à sauter, un laser haut à passer
 //! baissé, le dernier debout gagne ; seul, le score est le temps tenu.
 //!
-//! Socle (tâche 0) : l'état, les vues, l'arène, et des joueurs qui bougent avec le kit de Hop.
-//! Personne n'est éliminé et la manche ne finit pas : les règles (bords de la piste, accroupi,
-//! lasers, places, fin) sont la tâche 2.
+//! Un pas : les vivants bougent (kit de Hop, bords de la piste, accroupi), puis, si un laser est
+//! dans le plan, tous les vivants sont testés au même pas, puis viennent les places et la fin
+//! (`play`). Le tirage des passages et les angles sont dans `schedule.rs` : ils ne lisent jamais
+//! les joueurs.
 
 use alloc::vec::Vec;
 
@@ -11,14 +12,15 @@ use crate::arena::Arena;
 use crate::checksum::Checksum;
 use crate::collision::{Obstacles, detect_surfaces};
 use crate::geom::{Rect, Vec2};
-use crate::input::{Button, StepInput};
+use crate::input::{Button, Horizontal, StepInput, Vertical};
 use crate::movement::{KitTuning, SHEET_TUNING};
-use crate::player::{PlayerState, PlayerView};
+use crate::player::{BODY_WIDTH, PlayerState, PlayerView, Pose};
 use crate::rng::Rng;
 use crate::sandbox::move_player;
+use crate::trig::ANGLE_TURN;
 use crate::{MAX_PLAYERS, MiniGame};
 
-// Unused until the draw (task 1) and the rules (task 2): task 2 removes both permissions.
+// Unused until the draw (task 1), which brings the last uses: both permissions go then.
 #[allow(dead_code)]
 mod schedule;
 #[allow(dead_code)]
@@ -28,7 +30,7 @@ pub use schedule::Beam;
 use schedule::Schedule;
 
 /// Kit values of Hop: no bunnyhop, no ceiling hang. The dash, the double jump and the buttons
-/// without a use are cut in `advance`, not here.
+/// without a use are cut in `Hopper::advance`, not here.
 const HOP_TUNING: KitTuning = KitTuning {
     bunnyhop: false,
     ceiling_hang: false,
@@ -55,7 +57,7 @@ const HOP_FRAME: Rect = Rect {
 };
 
 /// Outside `ArenaId`, like the courses of the Parkour. The game places its players itself, and
-/// nobody falls: `spawn` is the foot of the post, `bounds` the frame.
+/// nobody falls (`keep_on_track`): `spawn` is the foot of the post, `bounds` the frame.
 static HOP_ARENA: Arena = Arena {
     frame: HOP_FRAME,
     solids: &HOP_SOLIDS,
@@ -92,20 +94,38 @@ pub struct HopperView {
 /// What Godot may read about the round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HopRoundView {
-    /// Step E: one survivor or none. 0 = not yet.
+    /// Step E: one survivor or none; solo, the elimination. 0 = not yet, and for good when the
+    /// safety end leaves several survivors.
     pub decided_at: u32,
     /// 0 until the round is over.
     pub over_at: u32,
+    /// Versus only. A round over before it stays without it.
     pub sudden_death: bool,
     pub survivors: u8,
 }
 
 /// Angles of a beam in play, kept because a pass changes the path that gave the previous one.
-#[allow(dead_code)] // Built by task 2, which removes this permission.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct BeamAngles {
     prev: i32,
     now: i32,
+}
+
+impl BeamAngles {
+    /// The angles of a step that ends at `now`, in `[0, ANGLE_TURN[`, after `before`. `prev` is
+    /// the previous angle, moved by whole turns so that `now - prev` is the way really covered:
+    /// the short one, since a beam covers less than a quarter of a turn per step. No previous
+    /// step in play: nothing covered.
+    fn after(before: Option<BeamAngles>, now: i32) -> Self {
+        const HALF: i32 = ANGLE_TURN / 2;
+        let covered = before.map_or(0, |before| {
+            (now - before.now + HALF).rem_euclid(ANGLE_TURN) - HALF
+        });
+        Self {
+            prev: now - covered,
+            now,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,6 +138,49 @@ struct Hopper {
 }
 
 impl Hopper {
+    /// One step of a player in play: the kit, the ends of the track, then the crouch of Hop
+    /// (spec 017, « Les commandes »): Down held on the ground = low box, from this very step.
+    fn advance(&mut self, input: &StepInput, step: u32, obstacles: &Obstacles) {
+        let body = &mut self.body;
+        let down = input.direction.vertical == Vertical::Down;
+        // Jump and direction only: no dash, no action, no parry.
+        let mut input = StepInput {
+            action: Button::default(),
+            defense: Button::default(),
+            parry: Button::default(),
+            ..*input
+        };
+        // Low on the ground, the player brakes on the spot; the slide ignores the direction.
+        if down && body.on_ground {
+            input.direction.horizontal = Horizontal::None;
+        }
+        let (pose_before, pose_since_before) = (body.pose, body.pose_since);
+        move_player(body, &input, step, obstacles, HOP_TUNING);
+        // No double jump: the kit gives it back on the ground, so it is taken away after each
+        // step, and never there at the next one.
+        body.double_jump_ready = false;
+        keep_on_track(body);
+        if body.on_ground {
+            if down && !body.sliding {
+                body.low_box = true;
+                body.pose = Pose::Slide;
+                body.pose_since = if pose_before == Pose::Slide {
+                    pose_since_before
+                } else {
+                    step
+                };
+            }
+        } else if body.pose == Pose::Slide {
+            // The kit keeps the pose of a slide jump, Down held, but the box stands: the high
+            // beam would seem to kill a crouched player.
+            body.pose = if body.vel.y < 0 {
+                Pose::Jump
+            } else {
+                Pose::Fall
+            };
+        }
+    }
+
     fn write_to(&self, sum: &mut Checksum) {
         let Hopper {
             body,
@@ -128,6 +191,30 @@ impl Hopper {
         sum.write_u32(*eliminated_at);
         sum.write_u8(*place);
     }
+}
+
+/// The body box stays above the floor, from end to end: stopped there as by a wall, without a
+/// wall to jump from. A step covers less than the width of the body (14.4 px at 864 px/s, the
+/// fastest of the kit without a dash), so the ground is never lost before this.
+fn keep_on_track(body: &mut PlayerState) {
+    let x = body.pos.x.clamp(
+        tuning::FLOOR_LEFT + BODY_WIDTH / 2,
+        tuning::FLOOR_RIGHT - BODY_WIDTH / 2,
+    );
+    if x != body.pos.x {
+        body.place_x(x);
+        body.vel.x = 0;
+    }
+}
+
+/// `beam`, in the plane at this step, touches `body`: its box shares some height with a killing
+/// band. Touching by the edge does not count, and neither does x: the beam covers the track.
+fn touches(body: &PlayerState, beam: Beam) -> bool {
+    let feet = tuning::FLOOR_TOP - body.pos.y;
+    let head = feet + body.body_size().y;
+    Hop::beam_bands(beam)
+        .iter()
+        .any(|&(bottom, top)| feet < top && bottom < head)
 }
 
 /// One round. One player alone plays solo.
@@ -174,6 +261,7 @@ impl Hop {
                     y: tuning::FLOOR_TOP,
                 };
                 let mut body = PlayerState::spawned(spawn, 0);
+                body.double_jump_ready = false;
                 detect_surfaces(&mut body, &obstacles);
                 Hopper {
                     body,
@@ -223,14 +311,27 @@ impl Hop {
     }
 
     pub fn round_view(&self) -> HopRoundView {
-        let survivors = self.hoppers.iter().filter(|h| h.eliminated_at == 0).count();
+        // Once the round is over, the clock stops with it.
+        let clock = if self.over_at == 0 {
+            self.step
+        } else {
+            self.over_at
+        };
         HopRoundView {
             decided_at: self.decided_at,
             over_at: self.over_at,
-            // Skeleton: task 2.
-            sudden_death: false,
-            survivors: u8::try_from(survivors).expect("8 players at most"),
+            sudden_death: self.versus() && clock >= tuning::SUDDEN_DEATH_STEP,
+            survivors: self.survivors(),
         }
+    }
+
+    fn versus(&self) -> bool {
+        self.hoppers.len() > 1
+    }
+
+    fn survivors(&self) -> u8 {
+        let left = self.hoppers.iter().filter(|h| h.eliminated_at == 0).count();
+        u8::try_from(left).expect("8 players at most")
     }
 
     /// `None` when the beam is not in play.
@@ -284,30 +385,108 @@ impl Hop {
     }
 }
 
-impl MiniGame for Hop {
-    fn advance(&mut self, inputs: &[StepInput]) {
+impl Hop {
+    /// Draws and turns the beams for the step to come; returns the one in the plane. Once the
+    /// round is over, they stay where they are.
+    fn turn_beams(&mut self) -> Option<Beam> {
+        if self.over_at != 0 {
+            for angles in self.beams.iter_mut().flatten() {
+                angles.prev = angles.now;
+            }
+            return None;
+        }
+        let step = self.step + 1;
+        let in_plane = self.schedule.advance(step, &mut self.rng);
+        for beam in [Beam::Low, Beam::High] {
+            let angles = &mut self.beams[beam.index()];
+            *angles = self
+                .schedule
+                .angle(beam, step)
+                .map(|now| BeamAngles::after(*angles, now));
+        }
+        in_plane
+    }
+
+    /// The rules of one step, `in_plane` being the beam in the plane at this step.
+    fn play(&mut self, inputs: &[StepInput], in_plane: Option<Beam>) {
         assert_eq!(
             inputs.len(),
             self.hoppers.len(),
             "one input per player is required"
         );
         self.step += 1;
+        let step = self.step;
+        let over = self.over_at != 0;
         let obstacles = Obstacles {
             solids: HOP_ARENA.solids,
         };
         for (hopper, input) in self.hoppers.iter_mut().zip(inputs) {
-            // Jump and direction only: no dash, no action, no parry, no double jump.
-            let input = StepInput {
-                action: Button::default(),
-                defense: Button::default(),
-                parry: Button::default(),
-                ..*input
-            };
-            hopper.body.double_jump_ready = false;
-            move_player(&mut hopper.body, &input, self.step, &obstacles, HOP_TUNING);
+            if over || hopper.eliminated_at != 0 {
+                // Frozen, inputs ignored.
+                hopper.body.prev_pos = hopper.body.pos;
+            } else {
+                hopper.advance(input, step, &obstacles);
+            }
         }
-        // Skeleton: task 2 reads the beam in the plane, then the angles.
-        let _in_plane = self.schedule.advance(self.step, &mut self.rng);
+        if over {
+            // Only the step goes on.
+            return;
+        }
+        if let Some(beam) = in_plane {
+            self.pass(beam);
+        }
+        self.end_round();
+    }
+
+    /// `beam` is in the plane: everyone it touches is eliminated at once and takes the same
+    /// place, right after the survivors.
+    fn pass(&mut self, beam: Beam) {
+        self.passes += 1;
+        for hopper in &mut self.hoppers {
+            if hopper.eliminated_at == 0 && touches(&hopper.body, beam) {
+                hopper.eliminated_at = self.step;
+            }
+        }
+        let place = self.survivors() + 1;
+        for hopper in &mut self.hoppers {
+            if hopper.eliminated_at == self.step {
+                hopper.place = place;
+            }
+        }
+    }
+
+    /// Decides the round, then ends it. Versus: decided with one survivor or none, over
+    /// `CLOSING_STEPS` later so that a wrong prediction is corrected before the end, and at
+    /// `SAFETY_END_STEP` at the latest. Solo: over at the elimination.
+    fn end_round(&mut self) {
+        let versus = self.versus();
+        if self.decided_at == 0 && self.survivors() <= u8::from(versus) {
+            self.decided_at = self.step;
+        }
+        let decided = self.decided_at != 0;
+        let over = if versus {
+            (decided && self.step >= self.decided_at + tuning::CLOSING_STEPS)
+                || self.step >= tuning::SAFETY_END_STEP
+        } else {
+            decided
+        };
+        if over {
+            self.over_at = self.step;
+            for hopper in &mut self.hoppers {
+                if hopper.eliminated_at == 0 {
+                    hopper.place = 1;
+                }
+            }
+        }
+    }
+}
+
+impl MiniGame for Hop {
+    fn advance(&mut self, inputs: &[StepInput]) {
+        // The draw never reads the players, nor they the angles: turning the beams before the
+        // moves or after them gives the same state.
+        let in_plane = self.turn_beams();
+        self.play(inputs, in_plane);
     }
 
     fn step(&self) -> u32 {
