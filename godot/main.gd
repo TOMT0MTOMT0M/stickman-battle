@@ -714,6 +714,8 @@ func _process(delta: float) -> void:
 	var event := _sim.take_event()
 	if not event.is_empty():
 		_show_notice(event)
+		# Dans la sortie aussi : les sommes d'une relecture arrêtée ne passent qu'une fois à l'écran.
+		_print_without_ids(event)
 	_show_playback_banner()
 	var eliminated := false
 	# Événements de cette image, par son : plusieurs joueurs au même pas ne lancent qu'un son,
