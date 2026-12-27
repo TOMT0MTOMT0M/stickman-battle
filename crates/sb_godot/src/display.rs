@@ -96,16 +96,63 @@ impl SimDisplay {
         outcome(result)
     }
 
-    /// `--arena=<nom>` (spec 016, provisoire) : lance en local Les Corniches (`ledges`) ou Le
-    /// Toit suspendu (`hanging_roof`, à `players` joueurs). `online_asked` : un `--duel` ou un
-    /// `--room` est aussi là, ce qui est refusé. Dictionnaire : `ok` et `message`.
+    /// `--arena=<nom>` (spec 016) : lance en local l'arène nouvelle `name`, dans son jeu, ou une
+    /// arène tirée (`random`) du Sabre, de Last Stand si `last_stand_asked`. `players` : joueurs
+    /// de Last Stand. `online_asked` : un `--duel` ou un `--room` est aussi là, ce qui est refusé.
+    /// Dictionnaire : `ok` et `message`.
     #[func]
-    fn start_arena(&mut self, name: GString, players: i64, online_asked: bool) -> VarDictionary {
-        let result = self
-            .host
-            .start_arena(&name.to_string(), players, online_asked);
+    fn start_arena(
+        &mut self,
+        name: GString,
+        players: i64,
+        online_asked: bool,
+        #[opt(default = false)] last_stand_asked: bool,
+    ) -> VarDictionary {
+        let result =
+            self.host
+                .start_arena(&name.to_string(), players, online_asked, last_stand_asked);
         self.provoke_panic &= result.is_err();
         outcome(result)
+    }
+
+    /// Partie locale neuve (spec 016, critère 19) : `game` 1 Sabre ou 2 Last Stand, `arena` un nom
+    /// de `arena_names(game)` ou `random` (« Au hasard » : l'arène et la partie d'une graine
+    /// neuve), `players` lu pour Last Stand seulement. Dictionnaire : `ok` et `message`. Un refus
+    /// ne touche rien ; celui d'un nom inconnu rappelle les noms.
+    #[func]
+    fn start_local(&mut self, game: i64, arena: GString, players: i64) -> VarDictionary {
+        let result = match u8::try_from(game) {
+            Ok(game) => self.host.start_local(game, &arena.to_string(), players),
+            Err(_) => Err(format!("jeu {game} inconnu.")),
+        };
+        self.provoke_panic &= result.is_err();
+        outcome(result)
+    }
+
+    /// Les noms des arènes du jeu `game` (1 Sabre, 2 Last Stand), la plate d'abord : le rang d'un
+    /// nom est le numéro de l'arène. Sans « Au hasard ». Vide pour un autre jeu.
+    #[func]
+    fn arena_names(game: i64) -> PackedStringArray {
+        u8::try_from(game)
+            .map(crate::arena_choice::names)
+            .unwrap_or_default()
+            .into_iter()
+            .map(GString::from)
+            .collect()
+    }
+
+    /// Nom de l'arène de la partie affichée, relecture comprise : celle qui se joue, tirée ou
+    /// choisie, jamais `random`. Vide au bac à sable, au Parkour et sans partie.
+    #[func]
+    fn arena_name(&self) -> GString {
+        GString::from(self.host.shown_arena().unwrap_or_default())
+    }
+
+    /// Le CHOIX qui a lancé la partie affichée, à redonner à `start_local` pour la revanche :
+    /// `random` si l'arène a été tirée, sinon comme `arena_name`.
+    #[func]
+    fn arena_choice(&self) -> GString {
+        GString::from(self.host.arena_choice().unwrap_or_default())
     }
 
     /// Nombre de joueurs du Last Stand local quand rien ne le précise (8).
