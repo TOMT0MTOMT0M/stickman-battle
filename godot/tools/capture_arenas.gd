@@ -6,7 +6,8 @@ extends SceneTree
 ##   bash scripts/dev/capture-fenetre.sh --taille 1920x1080 --duree 300 -- \
 ##       --script res://tools/capture_arenas.gd -- --out=<folder> [--only=<file,file>] [--suffix=<text>]
 ## `--exact`: the scene is drawn in a 1920x1080 viewport of its own; the title bar takes 19 px of a
-## window that size on a 1080p screen. Without it, the picture is the window (other sizes).
+## window that size on a 1080p screen. `--exact=1920x1200` or `--exact=2560x1080`: the same for a
+## 16:10 or a wide screen. Without it, the picture is the window (other sizes).
 ## With `--cost=<seconds>`: no picture, nothing written: the mean time per frame of each arena of
 ## `--only`, at its step. Compare two runs on the same machine, one after the other.
 ## With --replay=<folder of a Last Stand replay on the roof>, one more picture, `toit-8-fin`:
@@ -47,6 +48,8 @@ const SHOTS := [
 	# J1 jumps twice from the middle of the roof: the head behind the top texts, then the highest.
 	["toit-saut-textes", "hanging_roof", 0, "jump-texts"],
 	["toit-saut-sommet", "hanging_roof", 0, "jump-top"],
+	# J1 walks off, the others stay: the ranking of eight, a second after the end.
+	["toit-8-classement", "hanging_roof", 60, "over"],
 ]
 
 ## Players put by the tool in front of the decor (`toit-8-devant-decor`): their real drawing, but
@@ -108,6 +111,8 @@ func _run() -> void:
 		var how: String = shot[3] if shot.size() > 3 else ""
 		if how == "band":
 			await _stand_on_band(main, shot[2])
+		elif how == "over":
+			await _wait_for_the_end(main, shot[2])
 		elif how.begins_with("jump"):
 			await _jump_from_roof(main, how == "jump-texts")
 		else:
@@ -132,13 +137,16 @@ func _run() -> void:
 	quit(1 if failed else 0)
 
 
-## Where the scene goes: the window, or with `--exact` a viewport of the base size.
+## Where the scene goes: the window, or with `--exact` a viewport of the base size or of the given one.
 func _holder() -> Viewport:
-	if "--exact" not in OS.get_cmdline_user_args():
+	var exact := _argument("exact")
+	if exact.is_empty() and "--exact" not in OS.get_cmdline_user_args():
 		return root
 	if _viewport == null:
 		_viewport = SubViewport.new()
 		_viewport.size = Vector2i(1920, 1080)
+		if not exact.is_empty():
+			_viewport.size = Vector2i(int(exact.get_slice("x", 0)), int(exact.get_slice("x", 1)))
 		_viewport.msaa_2d = root.msaa_2d
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(_viewport)
@@ -195,18 +203,32 @@ func _stand_on_band(main: Node, step: int) -> void:
 	sim.test_clear_input()
 
 
+## The round to its end, then `after` more steps.
+func _wait_for_the_end(main: Node, after: int) -> void:
+	var sim: SimDisplay = main._sim
+	sim.test_set_input(-1, 0, 0, 0)
+	for i in 3000:
+		if sim.match_over():
+			break
+		main._process(STEP * 5.0)
+		await process_frame
+	await _until(main, sim.step_count() + after)
+	sim.test_clear_input()
+
+
 func _jump_from_roof(main: Node, at_texts: bool) -> void:
 	var sim: SimDisplay = main._sim
 	var jump := RoofJump.new()
+	var head := INF
 	for i in 900:
 		jump.play(sim)
 		main._process(STEP)
 		await process_frame
-		var head: float = sim.player_box_px(0).position.y * main._zoom
+		head = (main.get_global_transform_with_canvas() * sim.player_box_px(0)).position.y
 		# The chest is behind « 8 joueurs en jeu » and the head behind the clock.
 		if jump.over or (at_texts and jump.jumping and head < 40.0):
 			break
-	print("capture_arenas: head at %.0f px" % (sim.player_box_px(0).position.y * main._zoom))
+	print("capture_arenas: head at %.0f px" % head)
 
 
 func _until(main: Node, step: int) -> void:
