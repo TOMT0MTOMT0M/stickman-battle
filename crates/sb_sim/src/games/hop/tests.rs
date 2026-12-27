@@ -338,7 +338,8 @@ fn tight_sequences_leave_the_margins_of_the_spec() {
     // pass whatever the length of the press: a held jump comes down 3 steps later than a tapped
     // one, so it leaves 3 more steps before a low beam and 3 fewer before the next high one.
     type Presses = core::ops::RangeInclusive<i32>;
-    let cases: [(&[(i32, Beam)], Presses, Presses, Presses); 5] = [
+    type Case = (&'static [(i32, Beam)], Presses, Presses, Presses);
+    let cases: [Case; 5] = [
         (&[(0, High), (16, Low), (62, High)], 1..=15, 1..=15, 1..=15),
         (&[(0, Low), (20, High)], -42..=-25, -39..=-22, -39..=-25),
         (&[(0, High), (8, Low), (62, High)], 1..=7, 1..=7, 1..=7),
@@ -505,6 +506,20 @@ fn down_held_in_the_air_crouches_at_the_step_of_the_landing() {
             assert_eq!((view.pose, view.pose_since), (Pose::Slide, landing));
         }
     }
+}
+
+#[test]
+fn down_held_in_the_air_does_not_stop_the_direction() {
+    let mut game = Hop::new(1, 0);
+    game.play(&[with_jump(PRESS, idle())], None);
+    let mut without = game.clone();
+    for step in 2..43 {
+        game.play(&[down(L)], None);
+        without.play(&[go(L)], None);
+        let (a, b) = (body(&game, 0), body(&without, 0));
+        assert_eq!((a.pos, a.vel), (b.pos, b.vel), "step {step}");
+    }
+    assert_eq!(body(&game, 0).vel.x, -RUN_SPEED);
 }
 
 // Cas limite : un saut gardé en mémoire relève le joueur au pas du passage haut.
