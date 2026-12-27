@@ -95,16 +95,17 @@ func _run() -> void:
 	await _finish(30, "16-finish-first-record", JUMP_SHOTS)
 	await _restart()
 	await _save("17-ready-over-the-ghost")
-	await _finish(0, "20-finish-record-beaten", {900.0: "19-ghost-behind"}, "18-gap-ahead")
+	await _finish(0, "21-finish-record-beaten", {900.0: "19-ghost-behind"}, "18-gap-ahead",
+			"20-ghost-finishing-behind")
 	_device(true)
-	await _save("21-finish-record-beaten-gamepad")
-	await _medals("22-finish-with-medals")
+	await _save("22-finish-record-beaten-gamepad")
+	await _medals("23-finish-with-medals")
 	await _restart()
 	_device(false)
-	await _finish(30, "26-finish-record-kept", {900.0: "23-ghost-ahead", 2150.0: "25-ghost-arrived"},
-			"24-gap-behind")
+	await _finish(30, "27-finish-record-kept", {900.0: "24-ghost-ahead", 2150.0: "26-ghost-arrived"},
+			"25-gap-behind")
 	await _restart()
-	await _finish(4, "", {700.0: "27-ghost-over-the-player", 1300.0: "28-ghost-over-the-player-jump"})
+	await _finish(4, "", {700.0: "28-ghost-over-the-player", 1300.0: "29-ghost-over-the-player-jump"})
 	await _close_flow()
 	# A damaged record file: said before the start.
 	var file := FileAccess.open(records.path_join("parkour-255.rec"), FileAccess.WRITE)
@@ -112,14 +113,14 @@ func _run() -> void:
 	file.close()
 	_open_flow()
 	await _steps(30)
-	await _save("29-record-damaged")
+	await _save("30-record-damaged")
 	# A folder in the place of the temporary file: the record cannot be written.
 	var blocked := records.path_join("parkour-255.%d.tmp" % OS.get_process_id())
 	DirAccess.make_dir_absolute(blocked)
 	await _steps(150)
-	await _finish(10, "30-finish-record-not-saved")
+	await _finish(10, "31-finish-record-not-saved")
 	await _restart()
-	await _finish(40, "31-finish-record-kept-not-saved")
+	await _finish(40, "32-finish-record-kept-not-saved")
 	DirAccess.remove_absolute(blocked)
 	await _close_flow()
 
@@ -205,8 +206,8 @@ func _restart() -> void:
 
 
 ## Runs to the finish line, standing still `pause` steps on the way. `gap_shot`: the name of a
-## picture at the first gap shown.
-func _finish(pause: int, shot: String, on_the_way := {}, gap_shot := "") -> void:
+## picture at the first gap shown. `after_shot`: that of one just after the finish.
+func _finish(pause: int, shot: String, on_the_way := {}, gap_shot := "", after_shot := "") -> void:
 	var shots: Dictionary = on_the_way.duplicate()
 	var sim: FlowDisplay = _flow.sim
 	var next := 0
@@ -242,7 +243,10 @@ func _finish(pause: int, shot: String, on_the_way := {}, gap_shot := "") -> void
 		if sim.phase_name() != "running":
 			break
 	sim.test_set_input(0, 0, 0, 0)
-	await _steps(60)
+	await _steps(12)
+	if not after_shot.is_empty():
+		await _save(after_shot)
+	await _steps(48)
 	if shot.is_empty():
 		return
 	print("capture_flow: %s: phase %s, %s" % [shot, sim.phase_name(), _flow._hud.texts()])
