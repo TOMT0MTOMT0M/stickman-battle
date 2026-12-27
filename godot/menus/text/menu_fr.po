@@ -161,6 +161,10 @@ msgid "ROOM_STEAM_IDS_BLANK"
 msgstr "vide : virgule en trop ?"
 
 #. PROVISOIRE
+msgid "ROOM_STEAM_IDS_EXTRA"
+msgstr "de trop : %d joueurs au plus"
+
+#. PROVISOIRE
 msgid "ROOM_UDP_TITLE"
 msgstr "GROUPE UDP LOCAL"
 

@@ -21,6 +21,12 @@ extends "res://menus/menu_dev_screen.gd"
 const MenuOptionRow := preload("res://menus/menu_option_row.gd")
 const Reglages := preload("res://reglages.gd")
 
+## Longest text a paste reads: eight identifiers take 143 characters, a whole web page is cut.
+const PASTE_MAX := 1024
+## Characters nobody sees, brought by a chat or a web page (first and last of each range). Left in,
+## the bridge refuses a number that looks right.
+const INVISIBLE := [[0x200B, 0x200F], [0x202A, 0x202E], [0x2060, 0x2060], [0xFEFF, 0xFEFF]]
+
 ## The chosen arena, as written in the settings file and given to launch.gd.
 var arena := Launch.FLAT_ARENA
 ## The own identifier the bridge gave, "" until it did.
@@ -29,6 +35,8 @@ var _settings: Node
 ## The entry as last shown, and the catalogue key the scene gives to the caption.
 var _shown_entry := ""
 var _context_menu_taken := false
+## What the Paste of the right click does, decided when that menu opens.
+var _context_menu_replaces := false
 var _caption_key := ""
 
 @onready var _arena_row: Button = $Form/Arena
@@ -82,7 +90,7 @@ func _field_input(event: InputEvent, field: LineEdit) -> void:
 		field.accept_event()
 		# A held Ctrl+V pastes once.
 		if not event.echo:
-			_paste(field, not field.is_editing())
+			_paste(field, _paste_replaces(field))
 		return
 	if event.is_pressed() and (event.is_action(&"ui_menu") \
 			or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT)):
@@ -93,8 +101,13 @@ func _field_input(event: InputEvent, field: LineEdit) -> void:
 	super(event, field)
 
 
+## True if a paste replaces the whole field: when the player is not writing in it.
+func _paste_replaces(field: LineEdit) -> bool:
+	return not field.is_editing()
+
+
 ## Pastes over the selection, or over everything. LineEdit's own paste is not used: it removes the
-## line breaks, so a list of one identifier per line became a single number. Undo still works.
+## line breaks, so a list of one identifier per line became a single number.
 func _paste(field: LineEdit, everything: bool) -> void:
 	var text := _pasted(clipboard_source.call())
 	if text.is_empty():
@@ -107,6 +120,7 @@ func _paste(field: LineEdit, everything: bool) -> void:
 	elif field.has_selection():
 		from = field.get_selection_from_column()
 		to = field.get_selection_to_column()
+	text = _joined(field.text.left(from), text, field.text.substr(to))
 	field.deselect()
 	if to > from:
 		field.delete_text(from, to)
@@ -114,17 +128,27 @@ func _paste(field: LineEdit, everything: bool) -> void:
 	field.insert_text_at_caret(text)
 
 
-## What the clipboard gives, on one line: every blank is a space, none around.
+## `text` as it is written between `before` and `after`, what stays in the field around it.
+func _joined(_before: String, text: String, _after: String) -> String:
+	return text
+
+
+## What the clipboard gives, on one line: every blank is a space, none around, nothing invisible.
 func _pasted(text: String) -> String:
 	var line := ""
-	for character in text:
-		line += " " if character.unicode_at(0) in Reglages.BLANKS else character
+	for character in text.left(PASTE_MAX):
+		var code := character.unicode_at(0)
+		if INVISIBLE.any(func(ends: Array) -> bool: return code >= ends[0] and code <= ends[1]):
+			continue
+		line += " " if code in Reglages.BLANKS else character
 	return line.strip_edges()
 
 
 ## The Paste of the right click goes the same way as Ctrl+V; the rest of the menu is LineEdit's. Taken
 ## when the menu is about to open: asking for it creates it, with text fields of its own.
 func _take_context_menu(field: LineEdit) -> void:
+	# Now: the click that opens the menu puts the field in edition.
+	_context_menu_replaces = _paste_replaces(field)
 	if _context_menu_taken:
 		return
 	_context_menu_taken = true
@@ -133,7 +157,7 @@ func _take_context_menu(field: LineEdit) -> void:
 		popup.id_pressed.disconnect(connection["callable"])
 	popup.id_pressed.connect(func(id: int):
 		if id == LineEdit.MENU_PASTE:
-			_paste(field, false)
+			_paste(field, _context_menu_replaces)
 		else:
 			field.menu_option(id))
 

@@ -140,6 +140,18 @@ func _group_list() -> void:
 		_check(field.text == case[0], "\"%s\": the field itself is never rewritten" % case[0])
 	await _type(field, ",".join(_ids(9)))
 	_check(_count(screen) == screen.tr(&"ROOM_STEAM_COUNT") % [9, 8], "one too many is counted (%s)" % _count(screen))
+	# After the eighth place: the empty one with its number, else how many are too many.
+	var extra: String = screen.tr(&"ROOM_STEAM_IDS_EXTRA") % 8
+	var beyond: Control = screen.get_node("Players/Line9")
+	for case in [[_ids(9), "+1", extra], [_ids(10), "+2", extra], [_ids(8) + PackedStringArray([""]), "9", blank],
+			[_ids(9) + PackedStringArray([""]), "10", blank]]:
+		await _type(field, ",".join(case[0]))
+		_check(beyond.visible and beyond.get_node("Number").text == case[1] and beyond.get_node("Id").text == case[2],
+				"%d places: the line after the last one (%s %s)" % [case[0].size(), beyond.get_node("Number").text, beyond.get_node("Id").text])
+		_check(_shown_ids(screen) == Array(case[0]).slice(0, 8), "%d places: the first eight stay" % case[0].size())
+	for text in ["", ",".join(_ids(8)), ",".join(_ids(7)) + ","]:
+		await _type(field, text)
+		_check(not beyond.visible, "\"%s\": no line after the last place" % text)
 	await _close(form[0])
 
 	# The remembered list is there from the first picture.
@@ -159,22 +171,25 @@ func _group_layout() -> void:
 		MenuText.set_language(code)
 		var form := await _open(&"room_steam")
 		var screen: Control = form[1]
-		# Seven identifiers and an empty place: every text the column can hold.
-		await _type(screen.get_node("Form/Ids"), ",".join(_ids(7)) + ",")
+		# Every text the column can hold: identifiers, an empty place, and the line after the last one.
 		var column: Control = screen.get_node("Players")
-		var box := column.get_global_rect()
-		_check(box.size.x <= 510.0, "%s: no text widens the column (%s)" % [code, box.size.x])
-		_check(ZONE.encloses(box), "%s: the column is in the window (%s)" % [code, box])
-		for other in ["Form", "Sub", "Title", "Message"]:
-			_check(not box.intersects(screen.get_node(other).get_global_rect()), "%s: the column is clear of %s" % [code, other])
-		_check(not box.intersects(form[0].ui_root().get_node("HelpBar").get_global_rect()), "%s: clear of the bar" % code)
-		var labels: Array = [column.get_node("Count")]
-		for number in range(1, 9):
-			labels.append(column.get_node("Line%d/Id" % number))
-		for label in labels:
-			_check(_text_width(label) <= label.size.x and box.encloses(label.get_global_rect()),
-					"%s: \"%s\" is whole (%s of %s)" % [code, label.text, _text_width(label), label.size.x])
-			_check(label.get_theme_font_size("font_size") >= 28, "%s: at least the size of the captions" % code)
+		for text in [",".join(_ids(8)), ",".join(_ids(7)) + ",", ",".join(_ids(8)) + ",", ",".join(_ids(10))]:
+			await _type(screen.get_node("Form/Ids"), text)
+			var box := column.get_global_rect()
+			_check(box.size.x <= 510.0, "%s: no text widens the column (%s)" % [code, box.size.x])
+			_check(ZONE.encloses(box), "%s: the column is in the window (%s)" % [code, box])
+			for other in ["Form", "Sub", "Title", "Message"]:
+				_check(not box.intersects(screen.get_node(other).get_global_rect()),
+						"%s: the column is clear of %s (%s)" % [code, other, box])
+			_check(not box.intersects(form[0].ui_root().get_node("HelpBar").get_global_rect()), "%s: clear of the bar" % code)
+			var labels: Array = [column.get_node("Count")]
+			for number in range(1, 10):
+				if column.get_node("Line%d" % number).visible:
+					labels.append(column.get_node("Line%d/Id" % number))
+			for label in labels:
+				_check(_text_width(label) <= label.size.x and box.encloses(label.get_global_rect()),
+						"%s: \"%s\" is whole (%s of %s)" % [code, label.text, _text_width(label), label.size.x])
+				_check(label.get_theme_font_size("font_size") >= 28, "%s: at least the size of the captions" % code)
 		await _close(form[0])
 	MenuText.set_language("")
 	sections_done += 1
@@ -289,10 +304,27 @@ func _paste() -> void:
 		field.caret_column = 1
 		await _ctrl_v()
 		await _ctrl_v(true)
-		_check(field.text == "2922" and field.caret_column == 2, "%s: at the caret (%s)" % [id, field.text])
-		field.select(1, 3)
-		await _ctrl_v()
-		_check(field.text == "292" and field.is_editing(), "%s: over the selection (%s)" % [id, field.text])
+		# One identifier in the duel: the whole of it. In a group, a number never joins its neighbour.
+		var group: bool = id == &"room_steam"
+		_check(field.text == ("2,9,22" if group else "9"), "%s: at the caret, once (%s)" % [id, field.text])
+		_check(field.is_editing(), "%s: still being written" % id)
+		if group:
+			field.select(2, 3)
+			_clipboard(screen, "8")
+			await _ctrl_v()
+			_check(field.text == "2,8,22", "%s: over the selection (%s)" % [id, field.text])
+		field.text = ""
+		for friend in _ids(3):
+			_clipboard(screen, friend + "\n")
+			await _ctrl_v()
+		_check(field.text == (",".join(_ids(3)) if group else _ids(3)[2]), "%s: friends one by one (%s)" % [id, field.text])
+		if group:
+			for case in [["1,", 2, "1,9"], ["1", 0, "9,1"], ["1,2", 2, "1,9,2"], ["1,2", 1, "1,9,2"], ["1 ", 2, "1 ,9"], ["", 0, "9"]]:
+				field.text = case[0]
+				field.caret_column = case[1]
+				_clipboard(screen, "9")
+				await _ctrl_v()
+				_check(field.text == case[2], "\"%s\" at %d: \"%s\" (%s)" % [case[0], case[1], case[2], field.text])
 		# The gamepad, and the Paste of the right click.
 		_clipboard(screen, " 333\n")
 		await _pad(JOY_BUTTON_A)
@@ -303,12 +335,26 @@ func _paste() -> void:
 		_clipboard(screen, "444")
 		await _right_click(field.get_global_rect().get_center())
 		_check(field.is_menu_visible(), "%s: the right click opens the menu of the field" % id)
-		field.select_all()
 		field.get_menu().id_pressed.emit(LineEdit.MENU_PASTE)
-		_check(field.text == "444", "%s: the Paste of the right click (%s)" % [id, field.text])
+		_check(field.text == ("333,444" if group else "444"), "%s: the Paste of the right click, writing (%s)" % [id, field.text])
 		field.get_menu().id_pressed.emit(LineEdit.MENU_CLEAR)
 		field.get_menu().hide()
 		_check(field.text == "", "%s: the rest of that menu still works (%s)" % [id, field.text])
+		# The same Paste on a field reached with the arrows replaces the entry, like Ctrl+V.
+		field.text = "111"
+		await _reach_with_arrows(screen, field, id)
+		await _right_click(field.get_global_rect().get_center())
+		field.get_menu().id_pressed.emit(LineEdit.MENU_PASTE)
+		field.get_menu().hide()
+		_check(field.text == "444", "%s: the Paste of the right click, not writing (%s)" % [id, field.text])
+		# Invisible characters go away, without cutting the number; a huge text is cut.
+		for code in [0x200B, 0x200E, 0x200F, 0x202A, 0x202E, 0x2060, 0xFEFF]:
+			_clipboard(screen, char(code) + "12" + char(code) + "34" + char(code))
+			await _pad(JOY_BUTTON_A)
+			_check(field.text == "1234", "%s: U+%04X is removed (%s)" % [id, code, field.text.c_escape()])
+		_clipboard(screen, "7".repeat(5_000_000))
+		await _pad(JOY_BUTTON_A)
+		_check(field.text.length() == 1024, "%s: a huge text is cut (%d)" % [id, field.text.length()])
 		await _close(form[0])
 
 	# A list written another way: commas, on one line, and the right places.

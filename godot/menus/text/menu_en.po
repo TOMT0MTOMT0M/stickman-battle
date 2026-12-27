@@ -162,6 +162,10 @@ msgid "ROOM_STEAM_IDS_BLANK"
 msgstr "empty: extra comma?"
 
 #. PROVISOIRE
+msgid "ROOM_STEAM_IDS_EXTRA"
+msgstr "too many: %d players at most"
+
+#. PROVISOIRE
 msgid "ROOM_UDP_TITLE"
 msgstr "LOCAL UDP ROOM"
 

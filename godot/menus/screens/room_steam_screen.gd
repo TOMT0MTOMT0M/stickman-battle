@@ -6,16 +6,18 @@ extends "res://menus/menu_steam_screen.gd"
 ## writes each one in full on its own line, in the order of the list. Nothing to focus or scroll, so
 ## it reads the same with the keyboard, the mouse and the gamepad. An item is shown as typed, even
 ## wrong: only the bridge judges it. An empty item (two commas in a row, a last comma) keeps its place
-## and is counted, as the bridge reads it.
+## and is counted, as the bridge reads it. A longer list has one more line, which says what is wrong
+## after the last place.
 
-## Lines of the column (a group is 2 to 8, spec 006). A longer list is counted, not shown whole.
+## Lines of the column (a group is 2 to 8, spec 006).
 const PLACES := 8
-const LINE_HEIGHT := 44.0
+const LINE_HEIGHT := 42.0
 const NUMBER_WIDTH := 44.0
-const SIZE_ID := 32
+const SIZE_COUNT := 32
+const SIZE_ID := 30
 const EMPTY_PLACE := "—"
 
-## The identifier labels, first place first.
+## The identifier labels, first place first, then the one of the line after the last place.
 var _lines: Array[Label] = []
 
 @onready var _ids: LineEdit = $Form/Ids
@@ -24,10 +26,10 @@ var _lines: Array[Label] = []
 
 func _ready() -> void:
 	# Before the base, which shows the entry.
-	for place in PLACES:
+	for place in PLACES + 1:
 		_add_line(place + 1)
 	_count.add_theme_font_override("font", MenuTheme.bold_font())
-	_count.add_theme_font_size_override("font_size", SIZE_ID)
+	_count.add_theme_font_size_override("font_size", SIZE_COUNT)
 	super()
 
 
@@ -67,12 +69,35 @@ func _write_entry() -> void:
 		var text := items[place] if filled else EMPTY_PLACE
 		MenuText.show_raw(_lines[place], tr(&"ROOM_STEAM_IDS_BLANK") if text.is_empty() else text)
 		_lines[place].add_theme_color_override("font_color", MenuTheme.TEXT if filled else MenuTheme.TEXT_DIM)
+	_write_beyond(items)
+
+
+## The line after the last place, hidden when there is nothing there: the first empty item, with its
+## number, else how many identifiers are too many.
+func _write_beyond(items: PackedStringArray) -> void:
+	var line: Control = _lines[PLACES].get_parent()
+	line.visible = items.size() > PLACES
+	if not line.visible:
+		return
+	var blank := items.find("", PLACES)
+	MenuText.show_raw(line.get_node("Number"), str(blank + 1) if blank >= 0 else "+%d" % (items.size() - PLACES))
+	MenuText.show_raw(_lines[PLACES], tr(&"ROOM_STEAM_IDS_BLANK") if blank >= 0
+			else tr(&"ROOM_STEAM_IDS_EXTRA") % PLACES)
 
 
 ## A list pasted with one identifier per line, or with spaces or semicolons, is written with commas.
 ## Two commas in a row stay: an identifier is missing there.
 func _pasted(text: String) -> String:
 	return RegEx.create_from_string(" *[,;] *| +").sub(super(text), ",", true)
+
+
+## Friends pasted one by one: a number never joins its neighbour, the missing comma is added.
+func _joined(before: String, pasted: String, after: String) -> String:
+	if RegEx.create_from_string("[0-9]\\s*$").search(before) != null and not pasted.begins_with(","):
+		pasted = "," + pasted
+	if RegEx.create_from_string("^\\s*[0-9]").search(after) != null and not pasted.ends_with(","):
+		pasted += ","
+	return pasted
 
 
 func _launch_attempt(sim: SimDisplay) -> Dictionary:

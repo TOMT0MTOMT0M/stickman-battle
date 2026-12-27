@@ -17,6 +17,11 @@ func _entry_field() -> LineEdit:
 	return _peer
 
 
+## One identifier: a paste is always the whole of it.
+func _paste_replaces(_field: LineEdit) -> bool:
+	return true
+
+
 func _entry_caption() -> Label:
 	return $Form/PeerCaption
 
