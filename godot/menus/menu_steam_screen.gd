@@ -26,8 +26,6 @@ var arena := Launch.FLAT_ARENA
 ## The own identifier the bridge gave, "" until it did.
 var steam_id := ""
 var _settings: Node
-## Where a paste comes from. A test puts its own text here: it never touches the player's clipboard.
-var clipboard_source: Callable = clipboard_text
 ## The entry as last shown, and the catalogue key the scene gives to the caption.
 var _shown_entry := ""
 var _context_menu_taken := false
@@ -85,11 +83,6 @@ func _field_input(event: InputEvent, field: LineEdit) -> void:
 		# A held Ctrl+V pastes once.
 		if not event.echo:
 			_paste(field, not field.is_editing())
-		return
-	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_A:
-		field.accept_event()
-		field.text = _pasted(clipboard_source.call())
-		field.caret_column = field.text.length()
 		return
 	if event.is_pressed() and (event.is_action(&"ui_menu") \
 			or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT)):
@@ -238,7 +231,7 @@ func _id_attempt(_sim: SimDisplay) -> Dictionary:
 
 func _on_show_id() -> void:
 	if not steam_id.is_empty():
-		_show_message(tr(&"STEAM_COPIED") if copy_to_clipboard(steam_id) else "")
+		_show_message(tr(&"STEAM_COPIED") if clipboard_sink.call(steam_id) else "")
 		return
 	# Not a launch: the result is the identifier alone (or a refusal), and no game starts.
 	_try_launch(_id_attempt, _show_id)

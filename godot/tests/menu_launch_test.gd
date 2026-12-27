@@ -427,13 +427,15 @@ func _steam_identifier() -> void:
 		screen._after_attempt({"ok": true, "message": "x", "duel": false, "steam_id": FAKE_STEAM_ID})
 		_check(own.text.contains(FAKE_STEAM_ID) and screen.steam_id == FAKE_STEAM_ID, "%s: the identifier is shown" % id)
 		_check(show.text != label_before, "%s: the button now says copy" % id)
-		var has_clipboard := DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD)
-		if has_clipboard:
-			DisplayServer.clipboard_set("")
+		# Never the player's clipboard, even when this test runs in a window.
+		var copied: Array[String] = []
+		screen.clipboard_sink = func(text: String) -> bool:
+			copied.append(text)
+			return true
 		show.pressed.emit()
 		await process_frame
-		if has_clipboard:
-			_check(DisplayServer.clipboard_get() == FAKE_STEAM_ID, "%s: the button copies the identifier" % id)
+		_check(copied == [FAKE_STEAM_ID], "%s: the button copies the identifier, once (%s)" % [id, copied])
+		_check(screen.get_node("Message").text == screen.tr(&"STEAM_COPIED"), "%s: the copy is told" % id)
 		_check(menu.game == null, "%s: copying starts nothing" % id)
 		await _close(menu)
 	sections_done += 1
@@ -740,14 +742,13 @@ func _fields_do_not_trap_the_focus() -> void:
 			_key_event(KEY_X, false, 120)
 			await process_frame
 			_check(field.text == "x", "%s: typing works" % at)
-			if DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
-				DisplayServer.clipboard_set("pasted")
-				await _pad(JOY_BUTTON_A)
-				_check(field.text == "pasted", "%s: gamepad A pastes the clipboard (%s)" % [at, field.text])
-			else:
-				# Pressing A with no clipboard must not fail (no clipboard: an empty text is pasted).
-				await _pad(JOY_BUTTON_A)
-				_check(field.text == "", "%s: gamepad A with no clipboard pastes an empty text, no error" % at)
+			# Never the player's clipboard, even when this test runs in a window.
+			screen.clipboard_source = func() -> String: return "pasted"
+			await _pad(JOY_BUTTON_A)
+			_check(field.text == "pasted", "%s: gamepad A pastes the clipboard (%s)" % [at, field.text])
+			screen.clipboard_source = func() -> String: return ""
+			await _pad(JOY_BUTTON_A)
+			_check(field.text == "pasted", "%s: gamepad A with an empty clipboard erases nothing (%s)" % [at, field.text])
 		await _close(menu)
 	sections_done += 1
 

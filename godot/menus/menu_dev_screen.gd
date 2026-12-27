@@ -20,6 +20,11 @@ const SIZE_CAPTION := 28
 const SIZE_OTHER := 44
 const SIZE_SELECTED := 52
 
+## Where a paste comes from, and where a copy goes (true if it got there). A test puts its own here:
+## it never touches the player's clipboard.
+var clipboard_source: Callable = clipboard_text
+var clipboard_sink: Callable = copy_to_clipboard
+
 
 func _ready() -> void:
 	var bold := MenuTheme.bold_font()
@@ -164,5 +169,13 @@ func _field_input(event: InputEvent, field: LineEdit) -> void:
 		_move(field, SIDE_TOP)
 	elif event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_A:
 		field.accept_event()
-		field.text = clipboard_text()
-		field.caret_column = field.text.length()
+		var text := _pasted(clipboard_source.call())
+		# An empty clipboard (or a picture) erases nothing.
+		if not text.is_empty():
+			field.text = text
+			field.caret_column = text.length()
+
+
+## What a paste writes in a field, from the text of the clipboard.
+func _pasted(text: String) -> String:
+	return text
