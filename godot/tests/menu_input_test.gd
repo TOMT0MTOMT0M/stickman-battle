@@ -362,6 +362,7 @@ func _check_keys(menu: Node, at: String) -> void:
 
 ## The words of the bar for A of the gamepad, once `control` is selected.
 func _pad_word(menu: Node, control: Control) -> Array:
+	TranslationServer.set_locale("fr")
 	_source(menu).last = &"gamepad"
 	control.grab_focus()
 	_bar(menu).refresh()

@@ -862,10 +862,12 @@ func _fields_do_not_trap_the_focus() -> void:
 			# Never the player's clipboard, even when this test runs in a window.
 			screen.clipboard_source = func() -> String: return "pasted"
 			await _pad(JOY_BUTTON_A)
-			_check(field.text == "pasted", "%s: gamepad A pastes the clipboard (%s)" % [at, field.text])
+			# One entry is added to the group's list, and is the whole of any other field.
+			var entry := "x,pasted" if id == &"room_steam" else "pasted"
+			_check(field.text == entry, "%s: gamepad A pastes the clipboard (%s)" % [at, field.text])
 			screen.clipboard_source = func() -> String: return ""
 			await _pad(JOY_BUTTON_A)
-			_check(field.text == "pasted", "%s: gamepad A with an empty clipboard erases nothing (%s)" % [at, field.text])
+			_check(field.text == entry, "%s: gamepad A with an empty clipboard erases nothing (%s)" % [at, field.text])
 		await _close(menu)
 	sections_done += 1
 
