@@ -4,14 +4,17 @@ extends SceneTree
 ##
 ## 1. Match local joué jusqu'au bout : garde pendant tout le match, puis le perdant s'affaisse, le
 ##    gagnant reste debout, l'épée levée. Le replay donne les mêmes images. F4 remet la garde.
-## 2. Match en UDP à 2 hôtes dans ce processus (127.0.0.1), avec des rollbacks : les deux écrans
-##    montrent le même perdant, et une fois commencée la chute ne revient jamais en arrière.
+## 2. Match en UDP à 2 hôtes dans ce processus (127.0.0.1), avec des rollbacks avant, pendant et
+##    juste après la fin : les deux écrans montrent le même perdant, et une fois commencée la
+##    chute ne revient jamais en arrière.
+## 3. Même chose, le perdant battu en l'air, collé au mur : il retombe au sol, sans poussière
+##    murale, et son épée finit dans l'arène.
 ##
 ## Borné en images (MAX_FRAMES), jamais en durée.
 ## Lancer : godot --headless --path godot --script res://tests/sabre_defeat_test.gd
 
 const STEP := 1.0 / 60.0
-const MAX_FRAMES := 30000
+const MAX_FRAMES := 10000
 ## Images regardées après la fin du match : le délai et la chute, avec de la marge.
 const AFTER := 90
 const LOSER := 1
@@ -24,7 +27,8 @@ func _init() -> void:
 	await process_frame
 	_local_match()
 	await _online_match()
-	_check(sections_done == 2, "every part of the test ran to its end (%d of 2)" % sections_done)
+	await _beaten_on_the_wall()
+	_check(sections_done == 3, "every part of the test ran to its end (%d of 3)" % sections_done)
 	if failures == 0:
 		print("sabre defeat ok")
 	quit(1 if failures > 0 else 0)
@@ -81,12 +85,14 @@ func _local_match() -> void:
 	_check(_ended(sim), "the local match ends")
 	_check(on_guard, "a lost round is not a lost match: the guard stays")
 	_check(_height(sim, LOSER) > 80.0, "the loser does not fall at once")
+	_check(sim.draw_order() == PackedInt64Array([0, 1]), "the order changes with the pose, not before")
 	# Ce que chaque pas montre, pour le comparer à la relecture.
 	var shown := {}
 	for i in AFTER:
 		shown[sim.step_count()] = var_to_str(sim.player_skeleton(LOSER))
 		sim.update(STEP, null)
 	_loser_is_down(sim, "local")
+	_check(sim.draw_order() == PackedInt64Array([1, 0]), "the winner is drawn in front")
 
 	var dir := ProjectSettings.globalize_path("user://sabre_defeat_%d" % OS.get_process_id())
 	var saved := sim.save_recording(dir)
@@ -151,16 +157,21 @@ func _online_match() -> void:
 		return
 	var ended_at := -1
 	var last := [INF, INF]
+	# Pas rejoués par J1, image par image : il en faut juste avant et juste après la fin.
+	var replayed: Array[int] = []
 	for frame in MAX_FRAMES:
 		_attack(hosts[0], frame)
 		hosts[0].update(STEP, null)
 		# J2 va et vient sans frapper, et n'avance par moments qu'une image sur deux : J1 prédit
-		# mal ses entrées, c'est ce qui provoque des rollbacks sur la boucle locale.
+		# mal ses entrées, c'est ce qui provoque des rollbacks sur la boucle locale. Toute la
+		# dernière manche se joue ainsi : la fin du match est d'abord une prédiction de J1.
 		hosts[1].test_set_input(1 if frame % 14 < 7 else -1, 0, 0, 0)
-		if frame % 60 < 30 or frame % 2 == 0:
+		var last_round: bool = hosts[0].sabre_hud()["score_0"] >= 2
+		if frame % 2 == 0 or (frame % 60 < 30 and not last_round):
 			hosts[1].update(STEP, null)
 		if frame % 8 == 0 or hosts[0].online_status() != "running":
 			await process_frame
+		replayed.append(hosts[0].online_replayed_total())
 		for slot in 2:
 			var sim := hosts[slot]
 			if not _ended(sim):
@@ -171,14 +182,68 @@ func _online_match() -> void:
 				_check(height <= last[slot] + 0.01, "host %d: the fall never goes back (%f after %f)"
 						% [slot, height, last[slot]])
 			last[slot] = height
-		if ended_at < 0 and _ended(hosts[0]) and _ended(hosts[1]):
+		if ended_at < 0 and _ended(hosts[0]):
 			ended_at = frame
-		if ended_at >= 0 and frame > ended_at + 2 * AFTER:
+		if ended_at >= 0 and frame > ended_at + 3 * AFTER:
 			break
-	print("steps simulated again: %d" % (hosts[0].online_replayed_total() + hosts[1].online_replayed_total()))
-	_check(ended_at >= 0, "the online match ends on both hosts")
-	_check(hosts[0].online_replayed_total() + hosts[1].online_replayed_total() > 0,
-			"the match had rollbacks")
+	_check(ended_at >= 0, "the online match ends")
+	if ended_at >= 0:
+		var before := replayed[ended_at - 1] - replayed[ended_at - 20]
+		var after := replayed[ended_at + 20] - replayed[ended_at]
+		print("steps simulated again around the end: %d before, %d after" % [before, after])
+		_check(before > 0 and after > 0, "rollbacks around the end (%d, %d)" % [before, after])
 	for slot in 2:
 		_loser_is_down(hosts[slot], "host %d" % slot)
+	sections_done += 1
+
+
+# --- 3. battu en l'air, contre un mur ---
+
+func _beaten_on_the_wall() -> void:
+	var hosts := _launch()
+	if hosts.is_empty():
+		return
+	var wall_slide := -1
+	var ended_at := -1
+	var strike := 0
+	var floor_y := hosts[0].player_feet_px(LOSER).y
+	for frame in MAX_FRAMES:
+		var height := floor_y - hosts[0].player_feet_px(LOSER).y
+		var pose: String = SimDisplay.pose_name(hosts[0].player_pose(LOSER))
+		# J2 court au mur de droite, saute, et glisse contre lui ; J1 le rejoint et ne frappe que
+		# pendant cette glissade.
+		hosts[1].test_set_input(1, 0, 2 if height < 1.0 and frame % 20 == 0 else 1, 0)
+		var gap := hosts[0].player_feet_px(LOSER).x - hosts[0].player_feet_px(0).x
+		hosts[0].test_set_input(0 if absf(gap) <= 60.0 else int(signf(gap)), 0, 0, 0)
+		strike -= 1
+		if strike <= 0 and absf(gap) <= 60.0 and pose == "WallSlide":
+			strike = 30
+		hosts[0].test_set_action(2 if strike == 30 else 0)
+		for sim in hosts:
+			sim.update(STEP, null)
+		if frame % 8 == 0 or hosts[0].online_status() != "running":
+			await process_frame
+		if ended_at < 0 and _ended(hosts[0]) and _ended(hosts[1]):
+			ended_at = frame
+			for slot in 2:
+				var sim := hosts[slot]
+				print("beaten %s, %d px up" % [SimDisplay.pose_name(sim.player_pose(LOSER)),
+						floor_y - sim.player_feet_px(LOSER).y])
+				_check(SimDisplay.pose_name(sim.player_pose(LOSER)) == "WallSlide"
+						and floor_y - sim.player_feet_px(LOSER).y > 5.0,
+						"host %d: the loser is beaten on the wall, in the air" % slot)
+				_check(not sim.player_wall_dust(LOSER).is_empty(), "host %d: dust at first" % slot)
+		if ended_at >= 0 and frame > ended_at + 2 * AFTER:
+			break
+	_check(ended_at >= 0, "the match on the wall ends")
+	for slot in 2:
+		var sim := hosts[slot]
+		_check(is_equal_approx(sim.player_feet_px(LOSER).y, floor_y),
+				"host %d: the loser is back on the ground (%f)" % [slot, sim.player_feet_px(LOSER).y])
+		_check(floor_y - sim.player_box_px(LOSER).end.y > 5.0, "host %d: on screen only" % slot)
+		_check(sim.player_wall_dust(LOSER).is_empty(), "host %d: no dust on the ground" % slot)
+		_loser_is_down(sim, "host %d, on the wall" % slot)
+		for q: Vector2 in sim.player_skeleton(LOSER)["blade"]:
+			for solid in sim.solids_px():
+				_check(not solid.has_point(q), "host %d: the sword %s in the wall %s" % [slot, q, solid])
 	sections_done += 1

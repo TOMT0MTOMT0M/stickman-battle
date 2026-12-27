@@ -852,6 +852,10 @@ impl SimDisplay {
     /// de course (toutes les 12 images de simulation en courant), même règle que les autres sons.
     #[func]
     fn take_footstep_sound(&mut self, slot: i64) -> bool {
+        // La simulation figée garde la pose de course : plus personne ne court après la fin.
+        if self.match_end_of(slot).is_some() {
+            return false;
+        }
         let step = self.game().map_or(0, |g| g.step());
         self.take_player_sound(
             slot,
@@ -1059,6 +1063,22 @@ impl SimDisplay {
         self.game().map_or(0, |g| g.player_count() as i64)
     }
 
+    /// Les emplacements, dans l'ordre où les dessiner : 0, 1, 2..., sauf à la fin d'un match de
+    /// Sabre, où le perdant passe d'abord (`sabre_display::defeat::draw_order`).
+    #[func]
+    fn draw_order(&self) -> PackedInt64Array {
+        let kneels: Vec<bool> = (0..self.player_count())
+            .map(|slot| {
+                self.match_end_of(slot)
+                    .is_some_and(|end| end.kneels_right.is_some())
+            })
+            .collect();
+        sabre_display::defeat::draw_order(&kneels)
+            .into_iter()
+            .map(|slot| slot as i64)
+            .collect()
+    }
+
     /// Milieu des pieds affiché (interpolé), en px de simulation.
     #[func]
     fn player_feet_px(&self, slot: i64) -> Vector2 {
@@ -1218,7 +1238,7 @@ impl SimDisplay {
         let (Some(v), Some(a)) = (self.view_of(slot), self.anim_of(slot)) else {
             return PackedVector3Array::new();
         };
-        if self.defeat_of(slot).is_some() {
+        if self.match_end_of(slot).is_some() {
             return PackedVector3Array::new();
         }
         let feet = self.shown_feet(slot, &v);
@@ -1310,10 +1330,13 @@ impl SimDisplay {
             !self.has_strikes(),
         );
         // Le perdant du match lâche son épée et tombe à genoux (`sabre_display::defeat`).
-        let kneel_age = self.defeat_of(slot).and_then(|defeat| defeat.kneel_age);
-        let (sk, blade) = match (kneel_age, blade) {
-            (Some(age), Some(b)) => {
-                let (sk, b) = sabre_display::defeat::kneel(self.anim_kit, &sk, &b, a.right, age);
+        let kneels = self
+            .match_end_of(slot)
+            .and_then(|end| end.kneels_right.zip(end.landed));
+        let (sk, blade) = match (kneels, blade) {
+            (Some((right, age)), Some(b)) => {
+                let kit = self.anim_kit;
+                let (sk, b) = sabre_display::defeat::kneel(kit, &sk, &b, a.right, right, age);
                 (sk, Some(b))
             }
             (_, blade) => (sk, blade),
@@ -1965,7 +1988,7 @@ impl SimDisplay {
         let inputs: Vec<_> = (0..count as i64)
             .filter_map(|slot| {
                 let v = self.view_of(slot)?;
-                let a = skeleton::anim_of(&v, step);
+                let a = self.anim_of(slot)?;
                 let air = sabre_display::airborne(v.pose);
                 Some((
                     slot as usize,
@@ -2037,16 +2060,18 @@ impl SimDisplay {
         let feet = view::interpolated_pos(v, self.alpha());
         let offset =
             usize::try_from(slot).map_or(Px { x: 0.0, y: 0.0 }, |i| self.host.display_offset(i));
-        // Un perdant du Sabre battu en l'air retombe au sol, à l'écran seulement.
-        let drop = self.defeat_of(slot).map_or(0.0, |defeat| defeat.drop);
+        // Fin d'un match de Sabre : retour au sol et écart du perdant, à l'écran seulement.
+        let (shift, drop) = self
+            .match_end_of(slot)
+            .map_or((0.0, 0.0), |end| (end.shift, end.drop));
         Px {
-            x: feet.x + offset.x,
+            x: feet.x + offset.x + shift,
             y: feet.y + offset.y + drop,
         }
     }
 
-    /// Défaite du joueur `slot` au Sabre, une fois le match perdu pour de bon ; `None` sinon.
-    fn defeat_of(&self, slot: i64) -> Option<sabre_display::defeat::Defeat> {
+    /// La fin du match de Sabre pour le joueur `slot`, une fois acquise ; `None` sinon.
+    fn match_end_of(&self, slot: i64) -> Option<sabre_display::defeat::End> {
         sabre_display::defeat::of(
             self.host.sabre()?,
             usize::try_from(slot).ok()?,
@@ -2090,7 +2115,11 @@ impl SimDisplay {
     /// Ce qu'il faut pour dessiner `slot`, lu sur le dernier pas.
     fn anim_of(&self, slot: i64) -> Option<skeleton::Anim> {
         let game = self.game()?;
-        Some(skeleton::anim_of(&self.view_of(slot)?, game.step()))
+        let a = skeleton::anim_of(&self.view_of(slot)?, game.step());
+        Some(match self.match_end_of(slot) {
+            Some(end) => sabre_display::defeat::resting(a, &end, game.step()),
+            None => a,
+        })
     }
 }
 

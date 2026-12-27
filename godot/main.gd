@@ -914,7 +914,7 @@ func _draw() -> void:
 		for band: Rect2 in last_stand["bands"]:
 			draw_rect(band, last_stand["band_color"])
 	_drawn_pose.resize(_sim.player_count())
-	for slot in _sim.player_count():
+	for slot in _sim.draw_order():
 		# Un joueur éliminé du Last Stand n'est plus dessiné : il éclate en traits.
 		if not _sim.player_drawn(slot):
 			StickmanDraw.draw_burst(self, _sim.player_burst(slot), _sim.slot_color(slot))

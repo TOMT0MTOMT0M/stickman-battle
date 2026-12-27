@@ -68,6 +68,9 @@ fn anim(pose: Pose, right: bool) -> Anim {
     }
 }
 
+/// Sens du dessin avant et après la chute : sans et avec demi-tour.
+const SIDES: [(bool, bool); 4] = [(true, true), (false, false), (true, false), (false, true)];
+
 /// Le haut de la tête, en px au-dessus du sol.
 fn top(sk: &Skeleton) -> f64 {
     -sk.head.y + HEAD_RADIUS
@@ -81,14 +84,18 @@ fn only_the_loser_kneels_and_only_once_the_match_is_over() {
         assert_eq!(of(&game, loser, u32::MAX, 1.0), None, "not at once");
         wait(&mut game, DELAY_STEPS + 1);
         let start = of(&game, loser, u32::MAX, 0.0).unwrap();
-        assert_eq!((start.drop, start.kneel_age), (0.0, Some(0.0)));
+        assert_eq!(
+            (start.drop, start.shift, start.landed),
+            (0.0, 0.0, Some(0.0))
+        );
+        assert!(start.kneels_right.is_some());
         // Entre deux pas simulés, l'âge avance avec l'affichage (144 et 240 Hz).
-        let half = of(&game, loser, u32::MAX, 0.5).unwrap();
-        assert_eq!(half.kneel_age, Some(0.5));
-        wait(&mut game, 300);
-        assert!(of(&game, loser, u32::MAX, 1.0).unwrap().kneel_age.unwrap() > 200.0);
-        assert_eq!(of(&game, winner, u32::MAX, 1.0), None, "the winner stands");
+        assert_eq!(of(&game, loser, u32::MAX, 0.5).unwrap().landed, Some(0.5));
+        let stands = of(&game, winner, u32::MAX, 0.5).unwrap();
+        assert_eq!((stands.kneels_right, stands.shift), (None, 0.0));
         assert_eq!(of(&game, 2, u32::MAX, 1.0), None);
+        wait(&mut game, 300);
+        assert!(of(&game, loser, u32::MAX, 1.0).unwrap().landed.unwrap() > 200.0);
     }
 }
 
@@ -127,21 +134,111 @@ fn a_loser_hit_in_the_air_lands_before_it_kneels() {
             let mut last = 0.0;
             for _ in 0..120 {
                 game.advance(&[StepInput::default(); 2]);
-                let Some(d) = of(&game, loser, u32::MAX, 1.0) else {
+                let Some(end) = of(&game, loser, u32::MAX, 1.0) else {
                     continue;
                 };
-                assert!(d.drop >= last && d.drop <= gap, "it only goes down");
-                last = d.drop;
-                assert!(
-                    d.kneel_age.is_none() || d.drop == gap,
-                    "it kneels on the ground"
-                );
+                assert!(end.drop >= last && end.drop <= gap, "it only goes down");
+                last = end.drop;
+                match end.landed {
+                    None => assert!(game.step() < end.rest_at && end.shift == 0.0),
+                    Some(_) => assert!(game.step() >= end.rest_at && end.drop == gap),
+                }
             }
             assert_eq!(last, gap);
-            assert!(of(&game, loser, u32::MAX, 1.0).unwrap().kneel_age.is_some());
+            assert!(of(&game, loser, u32::MAX, 1.0).unwrap().landed.is_some());
         }
     }
     assert!(in_the_air > 0, "no match ended with the loser in the air");
+}
+
+const ARENA: [PxRect; 3] = [
+    PxRect {
+        pos: Px { x: 0.0, y: 500.0 },
+        size: Px { x: 1000.0, y: 20.0 },
+    },
+    PxRect {
+        pos: Px { x: 0.0, y: 0.0 },
+        size: Px { x: 16.0, y: 520.0 },
+    },
+    PxRect {
+        pos: Px { x: 984.0, y: 0.0 },
+        size: Px { x: 16.0, y: 520.0 },
+    },
+];
+
+#[test]
+fn close_to_the_winner_the_loser_falls_away_from_him() {
+    let at = |x: f64, winner: f64, faces_right: bool| {
+        side(p(x, 500.0), winner, faces_right, true, &ARENA)
+    };
+    for faces_right in [true, false] {
+        // Près : à l'opposé, un peu écarté ; plus l'écart est grand, moins il s'écarte.
+        assert_eq!(at(508.0, 500.0, faces_right), (true, 12.0));
+        assert_eq!(at(492.0, 500.0, faces_right), (false, -12.0));
+        assert_eq!(at(520.0, 500.0, faces_right), (true, 4.0));
+        assert_eq!(at(530.0, 500.0, faces_right), (true, 0.0));
+        // Loin : devant lui, sans bouger.
+        assert_eq!(at(545.0, 500.0, faces_right), (faces_right, 0.0));
+        // L'un sur l'autre : dans le dos du gagnant.
+        assert_eq!(at(500.0, 500.0, faces_right), (false, -12.0));
+    }
+}
+
+#[test]
+fn the_dropped_sword_never_ends_in_a_wall() {
+    let mut turned = 0;
+    for x in 30..=970 {
+        for gap in [-300.0, -60.0, -20.0, 0.0, 9.0, 39.0, 200.0] {
+            for faces_right in [true, false] {
+                let ground = p(f64::from(x), 500.0);
+                let (right, shift) = side(ground, ground.x + gap, faces_right, true, &ARENA);
+                turned += u32::from(right != faces_right);
+                for kit in Kit::ALL {
+                    let (sk, blade) = guard(kit, &anim(Pose::Idle, faces_right));
+                    let (_, sword) = kneel(kit, &sk, &blade, faces_right, right, 100.0);
+                    for q in [sword.hilt, sword.tip] {
+                        let q = ground.x + shift + q.x;
+                        assert!(
+                            q - BLADE_WIDTH / 2.0 > 16.0 && q + BLADE_WIDTH / 2.0 < 984.0,
+                            "x {x}, winner at {gap}, facing right: {faces_right}: {q}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(turned > 0);
+}
+
+#[test]
+fn the_loser_is_drawn_first_so_the_winner_stays_in_front() {
+    assert_eq!(draw_order(&[false, false]), [0, 1]);
+    assert_eq!(draw_order(&[true, false]), [0, 1]);
+    assert_eq!(draw_order(&[false, true]), [1, 0]);
+    assert_eq!(draw_order(&[false; 8]), [0, 1, 2, 3, 4, 5, 6, 7]);
+}
+
+#[test]
+fn nobody_keeps_running_or_floating_after_the_end() {
+    let end = End {
+        drop: 30.0,
+        shift: 0.0,
+        landed: None,
+        rest_at: 110,
+        kneels_right: None,
+    };
+    let run = anim(Pose::Run, true);
+    assert_eq!(resting(run, &end, 109), run, "not before the ground");
+    let rest = resting(run, &end, 113);
+    assert_eq!(
+        (rest.pose, rest.age, rest.land_age),
+        (Pose::Idle, 3, Some(3))
+    );
+    let flat = End { drop: 0.0, ..end };
+    assert_eq!(resting(run, &flat, 113).land_age, None, "he did not fall");
+    // Debout : la respiration en cours continue, sans repartir de zéro.
+    let idle = anim(Pose::Idle, false);
+    assert_eq!(resting(idle, &end, 113), idle);
 }
 
 #[test]
@@ -164,28 +261,33 @@ fn the_ground_is_the_first_solid_under_the_body() {
 #[test]
 fn the_fall_starts_on_the_guard_and_ends_low_without_the_sword_in_hand() {
     for kit in Kit::ALL {
-        for right in [true, false] {
-            let a = anim(Pose::Idle, right);
-            let (sk, blade) = guard(kit, &a);
-            let (first, held) = kneel(kit, &sk, &blade, right, 0.0);
+        for (from, to) in SIDES {
+            let (sk, blade) = guard(kit, &anim(Pose::Idle, from));
+            let (first, held) = kneel(kit, &sk, &blade, from, to, 0.0);
             for (x, y) in first.points().iter().zip(sk.points()) {
-                assert!((x.x - y.x).hypot(x.y - y.y) < 1e-6, "{kit:?}: no jump");
+                let gap = (x.x - y.x).hypot(x.y - y.y);
+                assert!(gap < 1e-6, "{kit:?} {from} {to}: a jump of {gap}");
             }
             assert!((held.tip.x - blade.tip.x).hypot(held.tip.y - blade.tip.y) < 1e-6);
+            assert!((held.hilt.x - blade.hilt.x).hypot(held.hilt.y - blade.hilt.y) < 1e-6);
 
-            let (end, dropped) = kneel(kit, &sk, &blade, right, kneel_steps(kit));
+            let last = kneel_steps(kit).max(BLADE_TOSS_STEPS);
+            let (end, dropped) = kneel(kit, &sk, &blade, from, to, last);
             assert_eq!(
                 (end, dropped),
-                kneel(kit, &sk, &blade, right, 5_000.0),
+                kneel(kit, &sk, &blade, from, to, 5_000.0),
                 "it stays down"
             );
             // Lisible en miniature : un tiers de moins qu'un stickman debout, la tête basse.
             assert!(top(&end) < 0.67 * top(&sk), "{kit:?}: {}", top(&end));
-            let sign = if right { 1.0 } else { -1.0 };
+            let sign = if to { 1.0 } else { -1.0 };
             assert!((end.head.x - end.torso[1].x) * sign > 5.0, "bowed head");
-            // L'épée est à terre, plus dans une main.
+            for leg in end.legs {
+                assert!((leg[1].x - leg[0].x) * sign > 10.0, "knees in front");
+            }
+            // L'épée est à terre, du côté de la chute, plus dans une main.
             for q in [dropped.hilt, dropped.tip] {
-                assert!(q.y > -10.0 && q.y < 0.0, "{q:?}");
+                assert!(q.y > -10.0 && q.y < 0.0 && q.x * sign > 15.0, "{q:?}");
                 for arm in end.arms {
                     assert!((arm[2].x - q.x).hypot(arm[2].y - q.y) > 8.0);
                 }
@@ -194,49 +296,65 @@ fn the_fall_starts_on_the_guard_and_ends_low_without_the_sword_in_hand() {
     }
 }
 
+/// Distance de `q` au segment `a`-`b`.
+fn to_segment(q: Px, a: Px, b: Px) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let along = ((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy);
+    let along = along.clamp(0.0, 1.0);
+    (q.x - a.x - along * dx).hypot(q.y - a.y - along * dy)
+}
+
+/// Vide entre la lame et le corps (tête, cou, torse, jambes), épaisseurs comprises.
+fn blade_gap(sk: &Skeleton, sword: &Blade) -> f64 {
+    let far = |q: Px| to_segment(q, sword.hilt, sword.tip) - BLADE_WIDTH / 2.0;
+    let mut gap = far(sk.head) - HEAD_RADIUS;
+    let mut lines = vec![sk.neck.to_vec(), sk.torso.to_vec()];
+    lines.extend(sk.legs.iter().map(|leg| leg.to_vec()));
+    for line in lines {
+        for w in line.windows(2) {
+            for i in 0..=8 {
+                let k = f64::from(i) / 8.0;
+                let q = p(lerp(w[0].x, w[1].x, k), lerp(w[0].y, w[1].y, k));
+                gap = gap.min(far(q) - STROKE / 2.0);
+            }
+        }
+    }
+    gap
+}
+
 #[test]
 fn the_fall_stays_in_the_strict_box_from_any_pose_and_the_blade_stays_off_the_body() {
     let half = BOX_WIDTH / 2.0;
     for kit in Kit::ALL {
         for pose in ALL_POSES {
-            for right in [true, false] {
-                let (sk, blade) = guard(kit, &anim(pose, right));
-                let mut before = None;
+            for (from, to) in SIDES {
+                let (sk, blade) = guard(kit, &anim(pose, from));
+                let mut before: Option<Skeleton> = None;
                 for i in 0..=120 {
                     let age = f64::from(i) * 0.25;
-                    let (now, sword) = kneel(kit, &sk, &blade, right, age);
-                    assert!(now.body_inside_box(HEIGHT), "{kit:?} {pose:?} {age}");
+                    let what = format!("{kit:?} {pose:?} {from} {to} {age}");
+                    let (now, sword) = kneel(kit, &sk, &blade, from, to, age);
+                    assert!(now.body_inside_box(HEIGHT), "{what}");
                     for q in now.arms.iter().flatten() {
-                        assert!(q.x.abs() <= half + ARM_OVERSHOOT + 1e-6);
-                        assert!(q.y <= 0.0, "{kit:?} {pose:?} {age}: a hand in the ground");
+                        assert!(q.x.abs() <= half + ARM_OVERSHOOT + 1e-6, "{what}");
+                        assert!(q.y <= 0.0, "{what}: a hand in the ground");
                     }
                     for q in [sword.hilt, sword.tip] {
-                        assert!(q.y < 0.0, "{kit:?} {pose:?} {age}: the blade in the ground");
+                        assert!(q.y < 0.0, "{what}: the blade in the ground");
                     }
                     let length = (sword.tip.x - sword.hilt.x).hypot(sword.tip.y - sword.hilt.y);
                     assert!((length - crate::sabre_display::BLADE_LENGTH).abs() < 1e-6);
-                    // Pas de saut entre deux quarts de pas.
+                    // Rien ne saute d'un quart de pas à l'autre, genoux compris.
                     if let Some(last) = before.replace(now) {
-                        let last: Skeleton = last;
                         for (a, b) in now.points().iter().zip(last.points()) {
                             let gap = (a.x - b.x).hypot(a.y - b.y);
-                            assert!(gap < 5.0, "{kit:?} {pose:?} {age}: {gap}");
+                            assert!(gap < 5.0, "{what}: {gap}");
                         }
                     }
+                    // Le corps au repos, d'où part toute chute (`resting`).
                     if pose == Pose::Idle {
-                        let sign = if right { 1.0 } else { -1.0 };
-                        let front = now
-                            .legs
-                            .iter()
-                            .flatten()
-                            .chain(&now.torso)
-                            .map(|q| q.x * sign)
-                            .fold(now.head.x * sign + HEAD_RADIUS - STROKE / 2.0, f64::max);
-                        let back = (sword.hilt.x * sign).min(sword.tip.x * sign);
-                        assert!(
-                            back - BLADE_WIDTH / 2.0 >= front + STROKE / 2.0 - 1e-6,
-                            "{kit:?} {age}: the blade at {back} crosses the body at {front}"
-                        );
+                        let gap = blade_gap(&now, &sword);
+                        assert!(gap > 0.0, "{what}: the blade crosses the body ({gap})");
                     }
                 }
             }
@@ -256,8 +374,9 @@ fn both_sides_mirror_each_other_and_a_replayed_step_gives_the_same_picture() {
         let v = game.player_view(1);
         let a = anim_of(&v, game.step());
         let (sk, blade) = guard(Kit::Souple, &a);
-        let age = of(game, 1, u32::MAX, 0.3)?.kneel_age?;
-        Some(kneel(Kit::Souple, &sk, &blade, a.right, age))
+        let end = of(game, 1, u32::MAX, 0.3)?;
+        let (right, age) = end.kneels_right.zip(end.landed)?;
+        Some(kneel(Kit::Souple, &sk, &blade, a.right, right, age))
     };
     let (mut one, mut two) = (finished(0, false, 9), finished(0, false, 9));
     let mut drawn = 0;
@@ -272,11 +391,13 @@ fn both_sides_mirror_each_other_and_a_replayed_step_gives_the_same_picture() {
     let (a, b) = (anim(Pose::Idle, true), anim(Pose::Idle, false));
     let ((ra, rb), (la, lb)) = (guard(Kit::Sec, &a), guard(Kit::Sec, &b));
     for age in [0.0, 3.0, 6.5, 12.0] {
-        let (r, rs) = kneel(Kit::Sec, &ra, &rb, true, age);
-        let (l, ls) = kneel(Kit::Sec, &la, &lb, false, age);
-        for (x, y) in r.points().iter().zip(l.points()) {
-            assert!((x.x + y.x).abs() < 1e-9 && (x.y - y.y).abs() < 1e-9);
+        for turns in [false, true] {
+            let (r, rs) = kneel(Kit::Sec, &ra, &rb, true, !turns, age);
+            let (l, ls) = kneel(Kit::Sec, &la, &lb, false, turns, age);
+            for (x, y) in r.points().iter().zip(l.points()) {
+                assert!((x.x + y.x).abs() < 1e-9 && (x.y - y.y).abs() < 1e-9);
+            }
+            assert!((rs.tip.x + ls.tip.x).abs() < 1e-9);
         }
-        assert!((rs.tip.x + ls.tip.x).abs() < 1e-9);
     }
 }

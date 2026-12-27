@@ -6,7 +6,10 @@ extends Node
 ## par scripts/dev/capture-fenetre.sh :
 ##   res://tools/capture_match_end.tscn -- --out=<dossier> --game=last-stand|sabre --slot=<0 à 7>
 ## `--steps=0,12,18` ajoute une image à chacun de ces pas comptés depuis la fin du match ;
-## `--gap=95` règle la distance (px) où J1 s'arrête pour frapper, au Sabre (60 sans rien dire).
+## `--name=essai` remplace le début du nom des images. Au Sabre : `--gap=95` règle la distance (px)
+## où le gagnant s'arrête pour frapper (60 sans rien dire), `--winner=1` fait gagner J2,
+## `--loser=wall` colle le perdant au mur de droite, `--loser=jump` le fait sauter à chaque coup,
+## `--kit=sec` choisit le kit d'animation.
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const STEP := 1.0 / 60.0
@@ -54,12 +57,17 @@ func _inputs(sabre: bool, frame: int) -> void:
 		for i in _hosts.size():
 			_hosts[i].test_set_input(0 if i == 7 else 1, 0, 0, 0)
 		return
-	# J1 va au contact et frappe ; J2 ne fait rien.
-	var gap := _hosts[0].player_feet_px(1).x - _hosts[0].player_feet_px(0).x
+	# Le gagnant va au contact et frappe ; l'autre ne frappe jamais.
+	var winner := int(_arg("winner", "0"))
+	var loser := 1 - winner
+	var gap := _hosts[0].player_feet_px(loser).x - _hosts[0].player_feet_px(winner).x
 	var near := absf(gap) <= float(_arg("gap", "60"))
-	_hosts[0].test_set_input(0 if near else int(signf(gap)), 0, 0, 0)
-	_hosts[0].test_set_action(2 if near and frame % 30 == 0 else 0)
-	_hosts[1].test_set_input(0, 0, 0, 0)
+	var strikes := near and frame % 30 == 9
+	_hosts[winner].test_set_input(0 if near else int(signf(gap)), 0, 0, 0)
+	_hosts[winner].test_set_action(2 if strikes else 0)
+	var how := _arg("loser", "")
+	var jumps := how == "jump" and near and frame % 30 == 9
+	_hosts[loser].test_set_input(1 if how == "wall" else 0, 0, 2 if jumps else 0, 0)
 
 
 func _run() -> void:
@@ -81,6 +89,8 @@ func _run() -> void:
 	menu.game.set_process(false)
 	menu.game.silence()
 	menu.game.hide_dev_measure()
+	_hosts[slot].set_anim_kit(_arg("kit", _hosts[slot].anim_kit_name()))
+	var prefix := _arg("name", "%s-j%d" % ["sabre" if sabre else "last-stand", slot + 1])
 	var after := 0
 	for frame in MAX_FRAMES:
 		_inputs(sabre, frame)
@@ -93,14 +103,12 @@ func _run() -> void:
 		var hud := _hosts[slot].sabre_hud() if sabre else _hosts[slot].last_stand_hud()
 		if "GAGNE" in str(hud["banner"]):
 			if str(after) in steps:
-				await _shot("%s/%s-j%d-pas-%02d.png" % [out, "sabre" if sabre else "last-stand",
-						slot + 1, after])
+				await _shot("%s/%s-pas-%02d.png" % [out, prefix, after])
 			after += 1
 		if after >= 60:
 			break
 	menu.game.hide_notice()
-	var name := "%s-j%d-%dx%d" % ["sabre" if sabre else "last-stand", slot + 1,
-			get_window().size.x, get_window().size.y]
+	var name := "%s-%dx%d" % [prefix, get_window().size.x, get_window().size.y]
 	await _shot("%s/%s.png" % [out, name])
 	menu.push(&"game_over", {"error": false})
 	for i in 30:
