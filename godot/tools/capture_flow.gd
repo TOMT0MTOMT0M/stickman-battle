@@ -4,6 +4,7 @@ extends Node
 ## keyboard and gamepad reminder, messages about a damaged and an unwritten record), in a real window (never --headless). The run is driven by scripted inputs. The window is left
 ## where the capture script puts it: never moved, resized or focused here.
 ##   bash scripts/dev/capture-fenetre.sh -- res://tools/capture_flow.tscn -- --out=<folder>
+## `--solo-only`: the pictures of the Solo screen alone.
 
 const FlowScene := preload("res://flow.tscn")
 const FlowScript := preload("res://flow.gd")
@@ -30,6 +31,11 @@ func _ready() -> void:
 			_out = a.substr(6)
 	if _out.is_empty():
 		_out = ProjectSettings.globalize_path("res://../target/captures-flow")
+	DirAccess.make_dir_recursive_absolute(_out)
+	if "--solo-only" in OS.get_cmdline_user_args():
+		await _solo_screen()
+		get_tree().quit()
+		return
 	DirAccess.make_dir_recursive_absolute(_out.path_join("records"))
 	# Le record des captures ne va pas dans le dossier du joueur.
 	FlowScript.records_dir = _out.path_join("records")
@@ -110,21 +116,35 @@ func _solo_screen() -> void:
 	add_child(menu)
 	await get_tree().process_frame
 	menu.push(&"main_menu")
+	# Today's list, then a longer one, as when the three courses are there.
 	menu.push(&"solo")
-	menu.finish_transitions()
-	for i in 3:
-		await get_tree().process_frame
-	await _save("01-solo-screen")
-	# A button that moves nothing: only the help bar changes.
-	var pad := InputEventJoypadButton.new()
-	pad.button_index = JOY_BUTTON_BACK
-	pad.pressed = true
-	Input.parse_input_event(pad)
-	for i in 3:
-		await get_tree().process_frame
-	await _save("02-solo-screen-gamepad")
+	await _solo_shot(menu, "01-solo-screen", "Flow", false)
+	await _solo_shot(menu, "01b-solo-one-course-selected", "Course", false)
+	await _solo_shot(menu, "02-solo-screen-gamepad", "Flow", true)
+	menu.pop()
+	menu.flow_course = 2
+	menu.push(&"solo", {"courses": [1, 2, 3]})
+	await _solo_shot(menu, "01c-solo-courses", "Flow", false)
+	await _solo_shot(menu, "01d-solo-courses-selected", "Course", false)
+	await _solo_shot(menu, "02b-solo-courses-selected-gamepad", "Course", true)
 	remove_child(menu)
 	menu.free()
+
+
+func _solo_shot(menu: Node, shot: String, entry: String, gamepad: bool) -> void:
+	menu.finish_transitions()
+	menu.stack().top().get_node("List/" + entry).grab_focus()
+	# A press that moves nothing: only the help bar changes.
+	var event: InputEvent = InputEventJoypadButton.new() if gamepad else InputEventKey.new()
+	if gamepad:
+		event.button_index = JOY_BUTTON_BACK
+	else:
+		event.physical_keycode = KEY_SHIFT
+	event.pressed = true
+	Input.parse_input_event(event)
+	for i in 3:
+		await get_tree().process_frame
+	await _save(shot)
 
 
 ## The reminder of the gamepad or of the keyboard: a press the flow scene alone sees.

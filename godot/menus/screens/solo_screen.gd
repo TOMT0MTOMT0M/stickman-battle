@@ -1,16 +1,22 @@
 extends "res://menus/menu_dev_screen.gd"
 ## PROVISIONAL Solo screen (spec 008, criterion 43, without the three record tables of the GDD):
-## Flow, the course to run, the two trainings, back. The choice of the course only says which
+## Flow, the course to run (a setting of Flow, not a game: menu_setting_row.gd), the two trainings,
+## back. The choice of the course only says which
 ## number FlowDisplay starts; the list comes from the bridge.
 
-const MenuOptionRow := preload("res://menus/menu_option_row.gd")
+const MenuSettingRow := preload("res://menus/menu_setting_row.gd")
 
 var _courses := FlowDisplay.playable_courses()
 
 @onready var _flow: Button = $List/Flow
-@onready var _course: MenuOptionRow = $List/Course
+@onready var _course: MenuSettingRow = $List/Course
 @onready var _sabre: Button = $List/Sabre
 @onready var _last_stand: Button = $List/LastStand
+
+
+## `courses`: other numbers than the ones of the bridge (tests and captures of a longer list).
+func setup(params: Dictionary) -> void:
+	_courses = params.get("courses", _courses)
 
 
 func _ready() -> void:
@@ -20,9 +26,7 @@ func _ready() -> void:
 	for button in [_flow, _sabre, _last_stand]:
 		button.add_to_group(Launch.GROUP)
 	_flow.pressed.connect(func(): menu.launch_flow(menu.flow_course))
-	_course.kind = MenuOptionRow.KIND_CHOICE
-	# One course only: the row has nothing to change.
-	_course.greyed = _courses.size() < 2
+	_course.set_choice_count(_courses.size())
 	_course.stepped.connect(_step)
 	_course.pressed.connect(_step.bind(1))
 	_sabre.pressed.connect(func(): _try_launch(Launch.sabre_local, _sabre))
@@ -32,6 +36,12 @@ func _ready() -> void:
 			func(sim): return Launch.last_stand_local(sim, Launch.last_stand_players()), _last_stand))
 	$List/Back.pressed.connect(func(): menu.pop())
 	_show_course()
+
+
+## A setting row has its own look, smaller than the games.
+func _style_button(button: Button, bold: Font) -> void:
+	if not button is MenuSettingRow:
+		super(button, bold)
 
 
 func _notification(what: int) -> void:
@@ -61,7 +71,9 @@ func _course_name(number: int) -> String:
 
 
 func help_actions() -> Array:
-	return [&"choose", &"confirm", &"back"]
+	if _courses.size() < 2:
+		return [&"choose", &"confirm", &"back"]
+	return [&"choose", &"change", &"confirm", &"back"]
 
 
 func initial_focus() -> Control:
