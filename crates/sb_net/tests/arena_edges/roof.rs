@@ -304,5 +304,5 @@ fn three_sessions_play_a_whole_round_under_the_hanging_roof() {
 
 #[test]
 fn five_sessions_play_a_whole_round_under_the_hanging_roof() {
-    a_whole_round(5, 2);
+    a_whole_round(5, 3);
 }
