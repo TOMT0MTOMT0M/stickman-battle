@@ -291,7 +291,7 @@ func _ready() -> void:
 	_banner_label.visible = false
 	_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_banner_label.add_theme_font_size_override("font_size", 28)
+	_banner_label.add_theme_font_size_override("font_size", 24)
 	_banner_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_banner_label)
 	_steam_label.visible = false

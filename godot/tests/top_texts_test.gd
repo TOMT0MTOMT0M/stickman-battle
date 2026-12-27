@@ -109,7 +109,7 @@ func _jump_over_the_texts() -> void:
 		lowest = minf(lowest, hud.top_alpha)
 	_check(jump.over and behind > 5, "the jump passes behind the texts: %d steps, over %s" % [behind, jump.over])
 	_check(highest < 0.0, "the head leaves the screen: %s" % highest)
-	_check(lowest == LastStandHud.PASSING_ALPHA, "the lowest opacity: %s" % lowest)
+	_check(lowest == LastStandHud.PASSING_ALPHA and lowest <= 0.4, "the texts are faint: %s" % lowest)
 	sim.test_set_input(0, 0, 0, 0)
 	for i in 90:
 		main._process(STEP)

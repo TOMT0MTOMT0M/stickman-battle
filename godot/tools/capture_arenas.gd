@@ -162,7 +162,7 @@ func _stand_on_band(main: Node, step: int) -> void:
 		var target := platform.get_center().x - 40.0 if sim.step_count() < step - 200 \
 				else platform.position.x + 60.0
 		var gap := target - sim.player_feet_px(0).x
-		sim.test_set_input(0 if absf(gap) < 10.0 else int(signf(gap)), 0, 0, 0)
+		sim.test_set_input(0 if absf(gap) < 24.0 else int(signf(gap)), 0, 0, 0)
 		main._process(STEP if sim.step_count() >= step - 205 else STEP * 3.0)
 		await process_frame
 	sim.test_clear_input()
@@ -175,7 +175,7 @@ func _jump_from_roof(main: Node, at_texts: bool) -> void:
 		jump.play(sim)
 		main._process(STEP)
 		await process_frame
-		var head := sim.player_box_px(0).position.y * main._zoom
+		var head: float = sim.player_box_px(0).position.y * main._zoom
 		# The chest is behind « 8 joueurs en jeu » and the head behind the clock.
 		if jump.over or (at_texts and jump.jumping and head < 40.0):
 			break

@@ -1223,6 +1223,6 @@ Affichage seulement, aucune règle touchée. Le contour plein est accordé par l
 | 14 | Contour de 4 px en 1080p, peint dans la bande, et remplissage pâle à 30 % gardé : il dit quelle partie part, le contour dit où elle s'arrête | Contour seul, l'intérieur reste blanc |
 | 15 | Un étage qui part en entier (le toit à 50 s) n'a qu'un contour | Un contour par bande, avec un double trait au milieu |
 | 16 | Le temps et « 8 joueurs en jeu » pâlissent à 25 % quand un joueur passe derrière eux, puis reviennent | Les laisser pleins, ou les écarter sur les côtés |
-| 17 | Le texte « RELECTURE … » est en haut à droite, sur deux lignes, à côté du score ou du temps | En bas de l'écran, où passent déjà les phrases d'information |
+| 17 | Le texte « RELECTURE … » est en haut à droite, sur deux lignes et un peu plus petit (24 px), à côté du score ou du temps | En bas de l'écran, où passent déjà les phrases d'information |
 
-Limite : un double saut depuis le toit fait toujours sortir la tête par le haut de l'écran un court instant (spec 016, L1). L'éviter demanderait de changer la caméra ou le zoom.
+Limite, vue sur capture : au sommet d'un double saut depuis le toit, il ne reste que les pieds à l'écran, un court instant (spec 016, L1). L'éviter demanderait de changer la caméra ou le zoom.
