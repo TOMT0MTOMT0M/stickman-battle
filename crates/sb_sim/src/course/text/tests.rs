@@ -332,6 +332,7 @@ fn refusal_12_out_of_range() {
     let course = accepted(&[
         (4, "frame -100000 -100000 100000 100000"),
         (5, "bounds -100000 -100000 100000 100000"),
+        (10, "finish 900 -100000 100000"),
     ]);
     assert_eq!(course.frame.x0, -25_600_000);
     assert_eq!(course.bounds.y1, 25_600_000);
@@ -507,8 +508,128 @@ fn refusal_23_start_on_gate() {
     // One pixel beside, and end to end in height.
     for segment in ["85 -100 600", "115 -100 600", "100 400 600", "100 -100 304"] {
         accepted(&[(11, &format!("gate {segment}"))]);
-        accepted(&[(10, &format!("finish {segment}"))]);
+        // The block above the head closes the last one (refusal 24).
+        accepted(&[
+            (10, &format!("finish {segment}")),
+            (11, "solid 60 290 140 304"),
+        ]);
     }
+}
+
+// In `BASE`, the line is at x = 900 and the floor goes from y = 400 to 416.
+#[test]
+fn refusal_24_finish_not_closed() {
+    let ceiling = (11, "solid 800 180 1000 200");
+    // From edge to edge of the bounds, without any block near the line.
+    accepted(&[(7, "solid 0 400 200 416")]);
+    // From a ceiling to the floor, then each end open in turn.
+    accepted(&[(10, "finish 900 200 400"), ceiling]);
+    refused(&[(10, "finish 900 200 400")], 10, FinishNotClosed);
+    refused(&[(10, "finish 900 200 399"), ceiling], 10, FinishNotClosed);
+    // One end on the edge of the bounds does not close the other one.
+    accepted(&[(10, "finish 900 -100 400")]);
+    refused(&[(10, "finish 900 -100 399")], 10, FinishNotClosed);
+    accepted(&[(10, "finish 900 200 600"), ceiling]);
+    refused(&[(10, "finish 900 201 600"), ceiling], 10, FinishNotClosed);
+    // Near the edge of the bounds is not on it.
+    refused(&[(10, "finish 900 -99 600")], 10, FinishNotClosed);
+    refused(&[(10, "finish 900 -100 599")], 10, FinishNotClosed);
+}
+
+#[test]
+fn an_end_of_the_finish_is_closed_from_face_to_face_of_a_block() {
+    for (y, closed) in [
+        (179, false),
+        (180, true),
+        (190, true),
+        (200, true),
+        (201, false),
+    ] {
+        let (top, bottom) = (
+            format!("finish 900 {y} 400"),
+            format!("finish 900 -100 {y}"),
+        );
+        for finish in [top, bottom] {
+            let changes = [(10, finish.as_str()), (11, "solid 800 180 1000 200")];
+            if closed {
+                accepted(&changes);
+            } else {
+                refused(&changes, 10, FinishNotClosed);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_block_that_closes_the_finish_reaches_31_px_on_each_side() {
+    let finish = (10, "finish 900 200 400");
+    accepted(&[finish, (11, "solid 869 180 931 200")]);
+    // Too short on one side only, whatever the other one.
+    refused(
+        &[finish, (11, "solid 870 180 1000 200")],
+        10,
+        FinishNotClosed,
+    );
+    refused(
+        &[finish, (11, "solid 800 180 930 200")],
+        10,
+        FinishNotClosed,
+    );
+    // Beside the line.
+    refused(
+        &[finish, (11, "solid 700 180 800 200")],
+        10,
+        FinishNotClosed,
+    );
+    // The same for the bottom end.
+    let finish = (10, "finish 900 -100 200");
+    accepted(&[finish, (11, "solid 869 200 931 220")]);
+    refused(
+        &[finish, (11, "solid 870 200 1000 220")],
+        10,
+        FinishNotClosed,
+    );
+    refused(
+        &[finish, (11, "solid 800 200 930 220")],
+        10,
+        FinishNotClosed,
+    );
+
+    // To the unit, which a file cannot write.
+    let (x, y) = (900 * PX, 200 * PX);
+    let block = |left: i32, right: i32| TextRect {
+        x0: x - left,
+        y0: y,
+        x1: x + right,
+        y1: y + PX,
+    };
+    let margin = 31 * PX;
+    assert!(block(margin, margin).closes(x, y));
+    assert!(!block(margin - 1, margin).closes(x, y));
+    assert!(!block(margin, margin - 1).closes(x, y));
+    assert!(block(margin, margin).closes(x, y + PX));
+    assert!(!block(margin, margin).closes(x, y - 1));
+    assert!(!block(margin, margin).closes(x, y + PX + 1));
+}
+
+// ADR 0023, point 12: "a block". Provisional: several blocks end to end do not count as one.
+#[test]
+fn two_blocks_end_to_end_do_not_close_the_finish() {
+    refused(
+        &[
+            (10, "finish 900 200 400"),
+            (11, "solid 800 180 900 200"),
+            (12, "solid 900 180 1000 200"),
+        ],
+        10,
+        FinishNotClosed,
+    );
+}
+
+// The rule is only for the finish line.
+#[test]
+fn a_gate_may_be_open() {
+    accepted(&[(9, "gate 300 100 200")]);
 }
 
 // --- The order of the refusals ---
@@ -579,6 +700,7 @@ fn rules_between_elements_are_checked_in_order() {
         StartInSpikes,
     );
     refused(&[(7, "#"), (11, "gate 100 0 600")], 6, StartNotGrounded);
+    refused(&[(10, "finish 100 0 600")], 6, StartOnGate);
 }
 
 #[test]
@@ -607,11 +729,12 @@ fn every_refusal_has_its_own_text() {
         StartInSpikes,
         StartNotGrounded,
         StartOnGate,
+        FinishNotClosed,
     ];
     let mut texts: Vec<String> = kinds.iter().map(ToString::to_string).collect();
     texts.sort();
     texts.dedup();
-    assert_eq!(texts.len(), 23);
+    assert_eq!(texts.len(), 24);
 }
 
 // --- The print ---

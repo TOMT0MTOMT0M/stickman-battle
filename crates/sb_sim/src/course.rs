@@ -70,6 +70,9 @@ impl CourseId {
 }
 
 #[cfg(test)]
+mod content_tests;
+
+#[cfg(test)]
 mod tests {
     extern crate std;
 
@@ -184,19 +187,5 @@ mod tests {
              (crates/sb_sim/src/lib.rs), then copy the new print in FROZEN_COURSE_PRINTS. \
              A course only added needs its line here, and no bump (ADR 0022, point 4)"
         );
-    }
-
-    // Content rule, not a refusal of the parser (ADR 0023, to come).
-    #[test]
-    fn spikes_are_at_least_4_px_wide_and_high() {
-        let min = 4 * crate::UNITS_PER_PIXEL;
-        for (id, _) in courses() {
-            for Spikes { zone, .. } in id.data().spikes {
-                assert!(
-                    zone.max.x - zone.min.x >= min && zone.max.y - zone.min.y >= min,
-                    "{id:?}: {zone:?}"
-                );
-            }
-        }
     }
 }

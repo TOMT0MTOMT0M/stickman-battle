@@ -38,7 +38,7 @@ Durées en secondes et en pas de jeu (60 pas par seconde). « (provisoire) » : 
 ## Parade
 
 - Bouton à part : clic droit, ou B à la manette. Le dash est sur Maj, ou la gâchette droite.
-- Fenêtre de 7 pas (environ 0,12 s), au sol comme en l'air, en mouvement. On ne pare jamais de dos.
+- Fenêtre de **14 pas** (environ 0,23 s ; Tom, 25/12/2026, (P) à confirmer par Hugo ; alternative 9), au sol comme en l'air, en mouvement. On ne pare jamais de dos : la direction tenue tourne le joueur à chaque pas de la fenêtre, avant que le coup soit jugé, donc se tourner vers l'attaquant au pas même du contact pare. Exception (P) : pendant les 8 pas d'un saut mural, la direction est ignorée et le joueur garde le dos au mur (spec 005, critères 5 à 6 bis).
 - Parade réussie : l'attaquant est étourdi 0,5 s (30 pas) et **figé sur place** : il ne peut ni bouger, ni sauter, ni attaquer, ni parer, ni dasher. Le contre est garanti (réponse 89). Codé (spec 009, tâche 1) ; en l'air, il tombe tout droit sans contrôle (2e série, n° 3).
 - Parade ratée : 0,3 s (18 pas) vulnérable, et **immobile** : ni déplacement, ni saut, ni dash, ni attaque, ni parade, comme à Last Stand (2e série, n° 7) ; sa vitesse horizontale passe à 0 et un dash en cours s'arrête net ; en l'air, le joueur tombe tout droit sans contrôle (provisoire : Hugo a dit seulement « immobile, comme à Last Stand » ; question 6 de la spec 009). La fenêtre de parade, elle, laisse le déplacement libre. Codé (spec 009, tâche 6).
 - Parade et dash pressés au même pas : la parade part (2e série, n° 5).

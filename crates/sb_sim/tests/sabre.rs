@@ -159,7 +159,7 @@ fn drawn_inputs_dash_and_rest() {
 const LONG_STEPS: u32 = 10_800;
 
 /// Seed of the drawn inputs of the long run.
-const LONG_DRAW_SEED: u64 = 2029;
+const LONG_DRAW_SEED: u64 = 2000;
 
 /// Seed of the first match of the long run; the next ones take the following seeds.
 const MATCH_SEED: u64 = 0x5eed_0004;
@@ -327,7 +327,7 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the long run, for `SIM_VERSION` 10 (spec 009, task 2 and the walls restart; the same for 8, spec 006 task 11 only adds Last Stand, spec 007 task 11 the Parkour; draw seed 2029 since task 2):
+/// Frozen values of the long run, for `SIM_VERSION` 11 (the parry window of 14 steps; draw seed 2000 since then):
 /// checksum of the state after the last step, `digest` of the checksums, one per step, and the
 /// matches over. The same on Windows and Linux, in debug and in release (criterion 9). Version 3
 /// was recorded again without a bump by spec 005, tasks 4 (a single guard) and 5 (no replacement
@@ -337,7 +337,7 @@ fn digest(sums: &[u64]) -> u64 {
 /// point 9), the failure message of `long_run_is_deterministic_and_frozen` prints the new
 /// values to copy here; the procedure of `SIM_VERSION` then records the frozen replays of
 /// `sb_replay` again, `sabre.sbr` included.
-const FROZEN_SABRE_RUN: (u64, u64, u64) = (0x1591_8b3a_40b7_c674, 0x1cf2_0f92_35cb_136c, 3);
+const FROZEN_SABRE_RUN: (u64, u64, u64) = (0xf52f_ad4a_97cd_862f, 0x4ca5_01b2_a496_6f6e, 3);
 
 // Critère 9 et tests attendus : deux exécutions identiques de la partie longue (entrées tirées
 // en lisant la partie, mêmes entrées, mêmes sommes, même état) ; les mêmes entrées, passées par
@@ -385,7 +385,7 @@ fn long_run_is_deterministic_and_frozen() {
     assert_eq!(live, end);
 
     assert_eq!(
-        SIM_VERSION, 10,
+        SIM_VERSION, 11,
         "new simulation version: freeze the new values below"
     );
     let actual = (end.game.checksum(), digest(&sums), end.played);
@@ -433,8 +433,10 @@ struct Seen {
 // glissade du choc et l'invincibilité perdue en attaquant, 2050 ne donnait plus qu'une parade
 // réussie et aucune mort subite ; 2003 depuis la spec 009, tâche 6 : avec la parade ratée immobile,
 // 2020 ne donnait plus qu'une parade réussie ; 2029 depuis la spec 009, tâche 2 : avec les murs
-// qui se rapprochent, 2003 ne donnait plus aucune manche gagnée au chrono). Elle traverse aussi
-// l'avance des murs (1 121 pas d'avance en tout).
+// qui se rapprochent, 2003 ne donnait plus aucune manche gagnée au chrono ;
+// 2000 depuis la fenêtre de parade de 14 pas, `SIM_VERSION` 11 : 2029 ne donnait plus que 16
+// touches, aucune mort subite et une seule fin de match). Elle traverse aussi l'avance des murs
+// (1 200 pas d'avance en tout).
 #[test]
 fn long_run_goes_through_every_rule() {
     let (seen, matches) = seen_in(LONG_DRAW_SEED);
