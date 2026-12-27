@@ -8,7 +8,7 @@ const Reglages := preload("res://reglages.gd")
 const Touches := preload("res://touches.gd")
 const TEST_PATH := "user://settings_two_windows_test.cfg"
 const MISSING_FOLDER := "user://two_windows_test_missing"
-const SECTIONS := 17
+const SECTIONS := 18
 
 var failures := 0
 var sections_done := 0
@@ -34,6 +34,7 @@ func _init() -> void:
 	_interrupted_write()
 	_lines_not_understood()
 	_damaged_lines()
+	_keys_of_a_later_version()
 	_close_windows()
 	DirAccess.remove_absolute(TEST_PATH)
 	_check(sections_done == SECTIONS, "every part of the test ran to its end (%d of %d)" % [sections_done, SECTIONS])
@@ -486,4 +487,36 @@ func _damaged_lines() -> void:
 		w.set_value(&"volume_music", 30)
 		w.set_value(&"volume_music", 40)
 		_check(_music_on_disk() == 40 and _hex_lines().size() == size, "%s: the file does not grow" % bad)
+	sections_done += 1
+
+
+## A key this version refuses and a later one allows, in a file of any version number: only the
+## actions the player changes here are written.
+func _keys_of_a_later_version() -> void:
+	var later := {"jump": "\"pedal:7\"", "action": "[\"mouse:1\", \"key:80\"]", "parry": "\"mouse:4\"", "dash_2": "\"key:81\"",
+			"left": "\"key:70\"", "right": "\"key:70\""}
+	for version in [1, 3]:
+		_close_windows()
+		_write("[file]\n\nversion=%d\n\n[keyboard]\n\n%s\n" % [version,
+				"\n".join(later.keys().map(func(name): return "%s=%s" % [name, later[name]]))])
+		var w := _window()
+		_check(Touches.repair("keyboard", w.bindings("keyboard")) == w.bindings("keyboard"), "version %d: a valid table in memory" % version)
+		_check(w.set_binding("keyboard", &"defense", "key:69")["ok"], "premise: defense on E")
+		var text := _text()
+		_check("defense=\"key:69\"\n" in text, "version %d: the changed action is written" % version)
+		for name in later:
+			_check("\n%s=%s\n" % [name, later[name]] in text, "version %d: %s stays as it was:\n%s" % [version, name, text])
+		_check(_next_launch().bindings("keyboard") == w.bindings("keyboard"), "version %d: the next launch has the same keys" % version)
+		# The player takes a key that lines of the file hold: those give it up, the others stay.
+		w.set_binding("keyboard", &"defense", "key:70")
+		var held := Array(_text().split("\n")).filter(func(line): return line.ends_with("=\"key:70\""))
+		_check(held == ["defense=\"key:70\""], "version %d: one action on the key taken here (%s)" % [version, held])
+		_check("\njump=\"pedal:7\"\n" in _text() and "\nparry=\"mouse:4\"\n" in _text(), "version %d: the rest stays" % version)
+		_check(_next_launch().bindings("keyboard") == w.bindings("keyboard"), "version %d: the same keys again" % version)
+	# Two windows, two actions: both changes stay.
+	var w := _two_windows()
+	w[1].set_binding("keyboard", &"jump", "key:69")
+	w[0].set_binding("keyboard", &"parry", "key:71")
+	_check(_next_launch().binding_of("keyboard", &"jump") == "key:69" and _next_launch().binding_of("keyboard", &"parry") == "key:71",
+			"two windows changed one key each: both are kept")
 	sections_done += 1

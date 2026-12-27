@@ -21,8 +21,8 @@ extends Node
 ## fichier : on écrit ce que le joueur a choisi (`_stored`), pas ce que l'argument a imposé.
 ##
 ## Deux fenêtres du jeu sur un même PC partagent le fichier : une écriture repart du fichier sur
-## disque et n'y change que ce que cette fenêtre a changé (`_pending`). Les touches d'un
-## périphérique forment un seul bloc, à cause des échanges. Le même réglage changé des deux côtés :
+## disque et n'y change que ce que cette fenêtre a changé (`_pending`), touche par touche (voir
+## `_keys_to_write` pour deux actions sur une touche). Le même réglage changé des deux côtés :
 ## la dernière écriture gagne. Une fenêtre n'applique pas en direct les changements de l'autre.
 ##
 ## Identifiants Steam (spec 008, critère 47) : `[steam] duel_peer` et `group_ids`, la dernière saisie
@@ -130,8 +130,8 @@ var _values := {}
 var _stored := {}
 ## Réglages dont la valeur affichée vient d'un argument de lancement.
 var _imposed := {}
-## Ce que cette fenêtre a changé et pas encore écrit : clés de FIELDS, `keyboard`, `gamepad` (le
-## bloc des touches), `move`, `dead_zone`, `language`, `duel_peer`, `group_ids`,
+## Ce que cette fenêtre a changé et pas encore écrit : clés de FIELDS, `keyboard/<action>`,
+## `gamepad/<action>`, `move`, `dead_zone`, `language`, `duel_peer`, `group_ids`,
 ## `duel_arena`, `group_arena`.
 var _pending := {}
 ## Place que prend la barre de titre autour d'une fenêtre, en px, pour ne proposer que des tailles
@@ -544,7 +544,7 @@ func save_file() -> bool:
 			value = "%dx%d" % [value.x, value.y]
 		_put(file, newer, field[0], field[1], key, value)
 	for device in Touches.ACTIONS:
-		var table := _block_to_write(file, device, newer)
+		var table := _keys_to_write(file, device, newer)
 		for action in table:
 			file.put(device, action, table[action])
 	for entry in [["game", &"language", _language], ["game", &"steam_language", _noted_steam],
@@ -624,24 +624,28 @@ func _put(file: Lines, newer: bool, section: String, name: String, id: StringNam
 		file.put(section, name, mine)
 
 
-## Les touches d'un périphérique à écrire : toutes celles de cette fenêtre si elle en a changé une,
-## sinon celles que le disque n'a pas. Si le mélange n'est pas une table valide (deux actions sur
-## une touche), les siennes sont écrites en entier. Sauf dans un fichier d'une version plus récente
-## (`newer`) : ce qui est faux ici peut y être juste.
-func _block_to_write(file: Lines, device: String, newer: bool) -> Dictionary:
+func _key_id(device: String, action: StringName) -> StringName:
+	return StringName("%s/%s" % [device, action])
+
+
+## Les touches à écrire : celles que le joueur a changées ici, et celles que le disque n'a pas (sauf
+## dans un fichier plus récent). Les autres lignes du disque restent, même refusées par cette
+## version. Une seule exception : une action dont la touche du disque vient d'être écrite pour une
+## autre action la cède, et reçoit celle qu'elle a dans cette fenêtre.
+func _keys_to_write(file: Lines, device: String, newer: bool) -> Dictionary:
 	var mine: Dictionary = _bindings[device]
-	if _pending.has(StringName(device)):
-		return mine
-	if newer:
-		return {}
-	var missing := {}
-	var merged := mine.duplicate()
+	var out := {}
 	for action in Touches.ACTIONS[device]:
-		if file.has(device, action):
-			merged[action] = file.read(device, action)
-		else:
-			missing[action] = mine[action]
-	return missing if Touches.repair(device, merged) == merged else mine
+		if _pending.has(_key_id(device, action)) or not (newer or file.has(device, action)):
+			out[action] = mine[action]
+	var settled := false
+	while not settled:
+		settled = true
+		for action in Touches.ACTIONS[device]:
+			if not out.has(action) and file.read(device, action) in out.values():
+				out[action] = mine[action]
+				settled = false
+	return out
 
 
 ## `raw` ramené à une valeur permise de `key`, ou à sa valeur par défaut.
@@ -861,8 +865,10 @@ func dead_zone() -> int:
 func set_binding(device: String, action: StringName, binding: String) -> Dictionary:
 	var result := Touches.swap(device, _bindings[device], action, binding)
 	if result["ok"] and result["table"] != _bindings[device]:
+		for name in Touches.ACTIONS[device]:
+			if result["table"][name] != _bindings[device][name]:
+				_pending[_key_id(device, name)] = true
 		_bindings[device] = result["table"]
-		_pending[StringName(device)] = true
 		save_file()
 		changed.emit(&"bindings")
 	return result
@@ -891,7 +897,8 @@ func set_dead_zone(raw) -> void:
 func reset_controls() -> void:
 	_reset_controls_values()
 	for device in Touches.ACTIONS:
-		_pending[StringName(device)] = true
+		for action in Touches.ACTIONS[device]:
+			_pending[_key_id(device, action)] = true
 	_pending[&"move"] = true
 	_pending[&"dead_zone"] = true
 	save_file()
