@@ -453,6 +453,9 @@ func _process(delta: float) -> void:
 	_ended = true
 	_stack.reset()
 	_hide_dev_measure()
+	# "Synchronising...", said at the launch, must not stay next to "the match has stopped".
+	if panicked and game.has_method("hide_notice"):
+		game.hide_notice()
 	push(&"game_over", {"panic": true} if panicked else {"error": failed})
 
 

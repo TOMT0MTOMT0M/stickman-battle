@@ -291,7 +291,7 @@ msgstr "VOLVER AL MENÚ"
 
 #. PROVISOIRE
 msgid "GAME_OVER_PANIC_TEXT"
-msgstr "El juego ha tenido un error y no puede empezar otra partida. Ciérralo y vuelve a abrirlo."
+msgstr "El juego ha tenido un error y no puede empezar otra partida.\nCiérralo y vuelve a abrirlo."
 
 #. PROVISOIRE
 msgid "GAME_OVER_QUIT"

@@ -174,6 +174,7 @@ func _nothing_starts_again(what: String) -> void:
 	_check(screen.panic and message.visible and message.text == tr(&"GAME_OVER_PANIC_TEXT")
 			and button.text == tr(&"GAME_OVER_QUIT"), "%s: the player reads what to do (%s, %s)" % [what, message.text, button.text])
 	_check(not menu.game.get_node("ErrorLayer").visible, "%s: one message, not two" % what)
+	_check(not menu.game._notice_label.visible, "%s: no old message under the card" % what)
 	_check(card.find_children("*", "BaseButton", true, false).size() == 1, "%s: one button" % what)
 	_check(root.gui_get_focus_owner() == button, "%s: it has the focus" % what)
 	# Mashing in the first moment closes nothing.
