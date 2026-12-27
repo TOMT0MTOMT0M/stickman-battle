@@ -347,7 +347,7 @@ const AFTER_OVER: u32 = 60;
 /// A round longer than this is stuck.
 const MAX_STEPS: u32 = 12_000;
 
-/// Frozen values of the rounds of `ROUNDS` (`hop/pilot.rs`), for `SIM_VERSION` 12: number of
+/// Frozen values of the rounds of `ROUNDS` (`hop/pilot.rs`), for `SIM_VERSION` 14: number of
 /// players, step at which the round ends, checksum of the state after the last step
 /// (`AFTER_OVER` steps later), and `digest` of the checksums, one per step. The same on Windows
 /// and Linux, in debug and in release (spec 017, criterion 10).
@@ -432,7 +432,7 @@ fn whole_rounds_are_deterministic_and_frozen() {
     }
 
     assert_eq!(
-        SIM_VERSION, 12,
+        SIM_VERSION, 14,
         "new simulation version: freeze the new values below"
     );
     let new_values: String = actual

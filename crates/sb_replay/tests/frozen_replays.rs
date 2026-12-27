@@ -47,8 +47,8 @@
 //! (procédure de `SIM_VERSION`, ADR 0002) : monter `sb_sim::SIM_VERSION`, réenregistrer le
 //! replay de référence de `sb_sim` (`SB_SIM_RECORD_REPLAY=1 cargo test -p sb_sim --test
 //! reference_replay`), recopier les valeurs figées des parties longues (`FROZEN_LONG_RUN`,
-//! `FROZEN_SABRE_RUN`, `FROZEN_LAST_STAND_RUN` et `FROZEN_PARKOUR_RUN`, que leurs messages d'échec
-//! affichent), puis :
+//! `FROZEN_SABRE_RUN`, `FROZEN_LAST_STAND_RUN`, `FROZEN_PARKOUR_RUN` et `FROZEN_HOP_RUN`, que leurs
+//! messages d'échec affichent), puis :
 //!
 //! ```text
 //! SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays
@@ -107,7 +107,8 @@ const RECORD_VAR: &str = "SB_REPLAY_RECORD";
 const PROCEDURE: &str = "If the simulation changed on purpose: bump sb_sim::SIM_VERSION \
      (ADR 0002), record the reference replay of sb_sim again (SB_SIM_RECORD_REPLAY=1 cargo test \
      -p sb_sim --test reference_replay), copy the frozen values of the long runs \
-     (FROZEN_LONG_RUN, FROZEN_SABRE_RUN, FROZEN_LAST_STAND_RUN, FROZEN_PARKOUR_RUN), then the \
+     (FROZEN_LONG_RUN, FROZEN_SABRE_RUN, FROZEN_LAST_STAND_RUN, FROZEN_PARKOUR_RUN, \
+     FROZEN_HOP_RUN), then the \
      frozen replays of sb_replay \
      (SB_REPLAY_RECORD=1 cargo test -p sb_replay --test frozen_replays), then their verified \
      times (FROZEN_PARKOUR_TIMES, FROZEN_HOP_TIME). If not, the \
