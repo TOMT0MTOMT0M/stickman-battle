@@ -8,6 +8,8 @@
 #[path = "hop/pilot.rs"]
 mod pilot;
 
+use std::collections::{BTreeMap, VecDeque};
+
 use pilot::{
     Fault, HELD, HELD_FLIGHT, Next, Pilot, ROUNDS, Round, Style, TAPPED, TAPPED_FLIGHT, read_queue,
     round_inputs,
@@ -74,8 +76,12 @@ impl Watch {
     }
 }
 
-/// What a player who reads the beams knows of the passes: a pass `after` steps after the start
-/// of its path, a tricked one `after` steps after the start of the notice (24 steps).
+/// What the pilot of criterion 24 knows of the passes: a pass `after` steps after the start of
+/// its path, a tricked one `after` steps after the start of the notice (24 steps).
+///
+/// It knows more than a player sees: from the start of a tricked path, it knows that the path is
+/// tricked, so it holds no date at all where a player would hold a wrong one. A feint of 100 steps
+/// starts like a steady path of 62. `Eyes` is the one that can be fooled.
 struct Reader<'a> {
     passes: &'a [Pass],
     /// First pass still to come.
@@ -245,18 +251,41 @@ fn the_pilot_that_reads_the_queue_survives_every_solo_run() {
 }
 
 // Critère 24 : le pilote « qui lit » connaît un passage 15 pas après le début de son trajet, un
-// passage piégé 15 pas après le début du préavis. Il agit au plus tôt au pas suivant.
+// passage piégé 15 pas après le début du préavis. Il agit au plus tôt au pas suivant. Les suites
+// lues contiennent des passages piégés des deux lasers, sinon le test ne dirait rien d'eux.
 #[test]
 fn the_pilot_that_reads_the_beams_survives() {
-    let failures: Vec<String> = seeds(250, 30)
-        .filter_map(|seed| {
-            let styles = [HELD, TAPPED];
-            survive(seed, &styles, VERSUS_STEPS, None)
-                .and_then(|passes| survive(seed, &styles, VERSUS_STEPS, Some((&passes, 15))))
-                .err()
-        })
-        .collect();
+    let styles = [HELD, TAPPED];
+    let mut tricked = [0, 0];
+    let mut failures = Vec::new();
+    for seed in seeds(250, 30) {
+        let read = survive(seed, &styles, VERSUS_STEPS, None).and_then(|passes| {
+            for (count, beam) in tricked.iter_mut().zip([Beam::Low, Beam::High]) {
+                *count += passes
+                    .iter()
+                    .filter(|pass| pass.tricked && pass.beam == beam)
+                    .count();
+            }
+            survive(seed, &styles, VERSUS_STEPS, Some((&passes, 15)))
+        });
+        failures.extend(read.err());
+    }
     no_failure(&failures);
+    println!("tricked passes read, low and high: {tricked:?}");
+    assert!(tricked.iter().all(|&count| count > 100), "{tricked:?}");
+}
+
+// Témoin du critère 24 : le retard de lecture compte vraiment. Sur la même graine, 16 pas passent
+// en saut tenu et 19 en saut tapé, un pas de plus tue.
+#[test]
+fn reading_one_step_too_late_kills() {
+    let passes = survive(0, &[HELD, TAPPED], VERSUS_STEPS, None).unwrap();
+    for (style, after) in [(HELD, 16), (TAPPED, 19)] {
+        let read = |after| survive(0, &[style; 2], VERSUS_STEPS, Some((&passes, after)));
+        no_failure(&Vec::from_iter(read(after).err()));
+        let late = read(after + 1).expect_err("one step more has to kill");
+        assert!(late.starts_with("out"), "{late}");
+    }
 }
 
 // La marge du tableau « Le calcul », jouée pour de bon en saut tenu : on peut perdre 8 pas sur
@@ -281,20 +310,439 @@ fn every_jump_can_be_late_by_the_margin_of_the_table() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The player who can be fooled: a measure, not a criterion.
+
+/// Steps a player takes to read a new speed.
+const READING_STEPS: u32 = 15;
+
+/// What a player sees of one beam.
+#[derive(Clone, Copy)]
+struct Sight {
+    /// Step at which the speed of the moment started, and the signed way covered since.
+    since: u32,
+    way: i32,
+    /// The date of the next pass, as the last speed read gives it.
+    believed: Option<u32>,
+}
+
+/// Reads the angles of the beams, nothing else: no date, no path. A pass, a new speed or a new
+/// direction takes `READING_STEPS` steps to be read. After a pass, the player has no date until
+/// then; on the way, it keeps the wrong one.
+#[derive(Clone, Default)]
+struct Eyes {
+    sights: [Option<Sight>; 2],
+}
+
+impl Eyes {
+    /// To call after each `advance`.
+    fn look(&mut self, game: &Hop) {
+        let step = game.step();
+        for (sight, beam) in self.sights.iter_mut().zip([Beam::Low, Beam::High]) {
+            let Some(view) = game.beam_view(beam) else {
+                continue;
+            };
+            // From 0 in the plane to 2 047 just before it.
+            let from_plane = view.angle.rem_euclid(2_048);
+            let Some(seen) = sight.as_mut().filter(|_| from_plane != 0) else {
+                *sight = Some(Sight {
+                    since: step,
+                    way: 0,
+                    believed: None,
+                });
+                continue;
+            };
+            let covered = view.angle - view.prev_angle;
+            let before = i32::try_from(step - 1 - seen.since).unwrap();
+            // More than the rounding of a steady speed.
+            if before > 0 && (covered * before - seen.way).abs() >= 2 * before {
+                seen.since = step - 1;
+                seen.way = covered;
+            } else {
+                seen.way += covered;
+            }
+            let steps = step - seen.since;
+            if steps >= READING_STEPS && seen.way != 0 {
+                let left = if seen.way > 0 {
+                    2_048 - from_plane
+                } else {
+                    from_plane
+                };
+                let (left, way) = (left.unsigned_abs(), seen.way.unsigned_abs());
+                seen.believed = Some(step + (left * steps + way / 2) / way);
+            }
+        }
+    }
+
+    /// Low then high, as `read_queue`.
+    fn next(&self) -> [Next; 2] {
+        self.sights.map(|sight| match sight {
+            None => Next::Absent,
+            Some(Sight { believed: None, .. }) => Next::Unread,
+            Some(Sight {
+                believed: Some(date),
+                ..
+            }) => Next::At(date),
+        })
+    }
+
+    /// By beam, believed date minus true date when it is wrong. One step is a rounding.
+    fn errors(&self, game: &Hop) -> [Option<i64>; 2] {
+        let truth = read_queue(game);
+        [0, 1].map(|beam| match (self.next()[beam], truth[beam]) {
+            (Next::At(believed), Next::At(real)) if believed.abs_diff(real) > 1 => {
+                Some(i64::from(believed) - i64::from(real))
+            }
+            _ => None,
+        })
+    }
+}
+
+/// Slot 0 believes its eyes. Slot 1 reads the queue: it keeps the round going.
+#[derive(Clone)]
+struct Fooled {
+    game: Hop,
+    eyes: Eyes,
+    pilot: Pilot,
+    guide: Pilot,
+}
+
+impl Fooled {
+    fn new(seed: u64, style: Style) -> Self {
+        Self {
+            game: Hop::new(2, seed),
+            eyes: Eyes::default(),
+            pilot: Pilot::new(seed * 8, style),
+            guide: Pilot::new(seed * 8 + 1, TAPPED),
+        }
+    }
+
+    fn advance(&mut self, next: [Next; 2]) {
+        let inputs = [
+            self.pilot.input_knowing(&self.game, 0, next),
+            self.guide.input(&self.game, 1),
+        ];
+        self.game.advance(&inputs);
+        self.eyes.look(&self.game);
+    }
+
+    fn out_at(&self) -> u32 {
+        self.game.hopper_view(0).eliminated_at
+    }
+
+    /// The dates in mind cannot both be true for a player who jumps now or later: low first, and
+    /// even the shortest jump lands after the high pass.
+    fn dates_clash(&self) -> bool {
+        matches!(self.eyes.next(), [Next::At(low), Next::At(high)]
+            if low < high && self.game.step() + 1 + TAPPED_FLIGHT > high)
+    }
+
+    /// What slot 0 acts on. When its dates clash, a player who `doubts` waits for the last moment.
+    fn mind(&self, doubts: bool) -> [Next; 2] {
+        let next = self.eyes.next();
+        if doubts && self.dates_clash() {
+            [next[0], Next::Unread]
+        } else {
+            next
+        }
+    }
+
+    fn errors(&self) -> [Option<i64>; 2] {
+        self.eyes.errors(&self.game)
+    }
+
+    /// Whether slot 0 can still live up to `step`, from now on with the whole truth and the
+    /// shortest jumps.
+    fn can_be_saved(&self, seed: u64, step: u32) -> bool {
+        let mut saved = self.clone();
+        saved.pilot = Pilot::new(seed, TAPPED);
+        while saved.game.step() < step && saved.out_at() == 0 {
+            let next = read_queue(&saved.game);
+            saved.advance(next);
+        }
+        saved.out_at() == 0
+    }
+
+    /// The last step for a jump that lasts `flight` steps, as far as the dates in mind tell:
+    /// before the low pass, and landed at the high one if it comes after. When no jump fits any
+    /// more, the high date is left aside. `None` without a date for the low pass.
+    fn last_chance(&self, flight: u32) -> Option<u32> {
+        let step = self.game.step() + 1;
+        match self.eyes.next() {
+            [Next::At(low), Next::At(high)] if low < high && step + flight <= high => {
+                Some((low - 1).min(high - flight))
+            }
+            [Next::At(low), _] => Some(low - 1),
+            _ => None,
+        }
+    }
+
+    /// Whether slot 0, still fooled, lives by waiting `wait` steps before its next jump, of
+    /// `style`, but never past the last chance that its dates give. Judged at the pass that
+    /// killed it, `out_at`: another feint after it is another story.
+    fn waiting_saves(&self, style: Style, wait: u32, out_at: u32, horizon: u32) -> bool {
+        let mut run = self.clone();
+        run.pilot = Pilot::new(0, style);
+        let until = run.game.step() + wait;
+        let mut waits = true;
+        while run.game.step() < out_at {
+            let step = run.game.step() + 1;
+            let mut next = run.mind(true);
+            let last = run.last_chance(flight(style));
+            waits &= step <= until && last.is_none_or(|last| step < last);
+            if waits {
+                next[0] = Next::Unread;
+            }
+            run.advance(next);
+        }
+        run.can_be_saved(0, horizon)
+    }
+}
+
+fn flight(style: Style) -> u32 {
+    if style.held {
+        HELD_FLIGHT
+    } else {
+        TAPPED_FLIGHT
+    }
+}
+
+/// How a fooled player dies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Death {
+    /// When it saw the truth, another gesture still saved it.
+    Avoidable,
+    /// Too late when it saw the truth, but its dates clashed: no jump was good for both, a sign
+    /// that one was false. Waiting saved it.
+    Clash,
+    /// Too late when it saw the truth, its dates went together, and it jumped as soon as it could.
+    /// The same jump later, still good for these dates, left the time to see the truth.
+    TooSoon,
+    /// The same, but only a tapped jump was still possible that late: certain for a held one.
+    TooSoonAndTooLong,
+    /// Too late when it saw the truth, and every jump good for its dates kills.
+    Certain,
+}
+
+struct Case {
+    out_at: u32,
+    death: Death,
+    /// The beam that kills, then the wrong dates in mind when it chose to jump.
+    kind: (&'static str, &'static str),
+    /// For the deaths that waiting avoids: steps to wait at least, and steps left after that
+    /// before the last chance.
+    wait: Option<(u32, u32)>,
+    /// The whole story.
+    story: String,
+}
+
+/// The first death of a fooled player, if any, and the number of passes it had a wrong date for.
+fn fool(seed: u64, style: Style, doubts: bool, from: u32) -> (Option<Case>, u32) {
+    /// Longer than the longest chain that leads to a death.
+    const BACK: usize = 240;
+    let mut run = Fooled::new(seed, style);
+    let mut history: VecDeque<Fooled> = VecDeque::new();
+    let mut watch = Watch::default();
+    let mut wrong = [false; 2];
+    let mut lies = 0;
+    while run.game.step() < VERSUS_STEPS && run.out_at() == 0 {
+        if history.len() == BACK {
+            history.pop_front();
+        }
+        history.push_back(run.clone());
+        let next = if run.game.step() < from {
+            read_queue(&run.game)
+        } else {
+            run.mind(doubts)
+        };
+        run.advance(next);
+        watch.look(&run.game);
+        for (beam, error) in run.errors().iter().enumerate() {
+            wrong[beam] |= error.is_some() && run.game.step() >= from;
+        }
+        if let Some(&pass) = watch.passes.last().filter(|p| p.step == run.game.step()) {
+            lies += u32::from(std::mem::take(&mut wrong[pass.beam as usize]));
+            check_the_eyes(&history, pass);
+        }
+    }
+    let out_at = run.out_at();
+    if out_at == 0 {
+        return (None, lies);
+    }
+
+    // The last state that could be saved, then the one where the last jump was chosen, if it is
+    // already in the air there.
+    let horizon = (out_at + 150).min(VERSUS_STEPS);
+    let last = history
+        .iter()
+        .rposition(|state| state.can_be_saved(seed, horizon))
+        .expect("no way out over 240 steps: a pattern that cannot be passed");
+    let chosen = history
+        .iter()
+        .rposition(|state| state.pilot.jump_at != run.pilot.jump_at)
+        .expect("a jump within 240 steps")
+        .min(last);
+    let choice = &history[chosen];
+    let wait_with = |style| {
+        let wait = (1..=80).find(|&wait| choice.waiting_saves(style, wait, out_at, horizon))?;
+        let last = choice.last_chance(flight(style)).unwrap_or(0);
+        Some((wait, last.saturating_sub(choice.game.step() + 1 + wait)))
+    };
+    let own = wait_with(Style { late: 0, ..style });
+    let wait = own.or_else(|| wait_with(TAPPED));
+    let death = if history[last].errors() == [None, None] {
+        Death::Avoidable
+    } else if wait.is_none() {
+        Death::Certain
+    } else if choice.dates_clash() {
+        Death::Clash
+    } else if own.is_none() {
+        Death::TooSoonAndTooLong
+    } else {
+        Death::TooSoon
+    };
+
+    // The passes around, up to the next ones, played by the guide alone.
+    let mut after = run.clone();
+    while after.game.step() < out_at + 24 && after.game.round_view().over_at == 0 {
+        let next = read_queue(&after.game);
+        after.advance(next);
+        watch.look(&after.game);
+    }
+    let name = |beam| if beam == Beam::Low { "low" } else { "high" };
+    let around: Vec<String> = watch
+        .passes
+        .iter()
+        .filter(|pass| pass.step + 130 > out_at)
+        .map(|pass| {
+            let trick = if pass.tricked { " tricked" } else { "" };
+            format!(
+                "{} {}{trick} (from {})",
+                name(pass.beam),
+                pass.step,
+                pass.start
+            )
+        })
+        .collect();
+    let killer = watch.passes.iter().find(|p| p.step == out_at).unwrap().beam;
+    let belief = match choice.errors().map(|error| error.map(i64::signum)) {
+        [None, None] => "no wrong date",
+        [Some(1), None] => "low believed too late",
+        [Some(_), None] => "low believed too soon",
+        [None, Some(1)] => "high believed too late",
+        [None, Some(_)] => "high believed too soon",
+        [Some(_), Some(_)] => "both dates wrong",
+    };
+    let story = format!(
+        "seed {seed}, out at step {out_at} by the {}, last jump {}, last saving input {}, believes \
+         [low, high] = {:?} instead of {:?}, (saving wait, steps left) {wait:?} ; {}",
+        name(killer),
+        run.pilot.jump_at,
+        history[last].game.step() + 1,
+        choice.eyes.next(),
+        read_queue(&choice.game),
+        around.join(", "),
+    );
+    let case = Case {
+        out_at,
+        death,
+        kind: (name(killer), belief),
+        wait,
+        story,
+    };
+    (Some(case), lies)
+}
+
+/// The eyes read well what is not a feint: 39 steps before a pass at a steady speed, when a jump
+/// becomes possible, the date is the true one if there was time to read it. And 9 steps before
+/// any pass, 15 after the start of the notice, it is the true one to one step.
+fn check_the_eyes(history: &VecDeque<Fooled>, pass: Pass) {
+    let date_at = |step: u32| {
+        let state = history.iter().rfind(|state| state.game.step() == step)?;
+        match state.eyes.next()[pass.beam as usize] {
+            Next::At(date) => Some(date),
+            _ => None,
+        }
+    };
+    if !pass.tricked && pass.step - pass.start >= 39 + READING_STEPS {
+        assert_eq!(date_at(pass.step - 39), Some(pass.step), "{pass:?}");
+    }
+    let date = date_at(pass.step - 9).expect("read by then");
+    assert!(date.abs_diff(pass.step) <= 1, "{pass:?}: {date}");
+}
+
+// Une mesure, pas un critère (spec 017, critère 24) : un joueur qui croit ses yeux. Il lit la
+// vitesse du moment en 15 pas, en déduit la date du passage, et garde cette date 15 pas après un
+// changement de vitesse ou de sens. Il saute dès qu'il peut ; « prudent », il attend le dernier
+// moment quand ses deux dates se contredisent. Le test affiche où il meurt, et si un autre geste
+// le sauvait.
+//
+// Le mécanisme : pendant la partie lente d'une feinte, la vitesse annonce le passage 36 pas trop
+// tard, quelle que soit la longueur du trajet. La vraie date T se lit à T − 9, donc on agit au plus
+// tôt à T − 8. Pour un laser haut, un saut tenu calé sur la fausse date part au plus tard à T − 9.
+#[test]
+fn deaths_of_a_player_who_believes_its_eyes() {
+    for (doubts, from) in [(false, 0), (true, 0), (true, 7_200)] {
+        for style in [HELD, TAPPED] {
+            let seeds = seeds(250, 10);
+            let count = seeds.end;
+            let mut cases = Vec::new();
+            let mut lies = 0;
+            for seed in seeds {
+                let (case, told) = fool(seed, style, doubts, from);
+                lies += told;
+                cases.extend(case);
+            }
+            println!(
+                "\n== {}, {}, believes its eyes from step {from}: {} deaths over {count} seeds, \
+                 {lies} passes with a wrong date",
+                if style.held { "held" } else { "tapped" },
+                if doubts { "careful" } else { "naive" },
+                cases.len(),
+            );
+            let mut by_step: BTreeMap<u32, u32> = BTreeMap::new();
+            let mut by_kind: BTreeMap<_, Vec<&Case>> = BTreeMap::new();
+            for case in &cases {
+                *by_step.entry(case.out_at / 600 * 600).or_default() += 1;
+                let kind = (case.death, case.kind);
+                by_kind.entry(kind).or_default().push(case);
+            }
+            println!("deaths by slice of 600 steps: {by_step:?}");
+            for ((death, (killer, belief)), cases) in &by_kind {
+                let waits = cases.iter().filter_map(|case| case.wait);
+                let range = |of: fn((u32, u32)) -> u32| {
+                    let steps = || waits.clone().map(of);
+                    (steps().min(), steps().max())
+                };
+                println!(
+                    "-- {death:?}, by the {killer}, {belief}: {}; saving wait {:?}, steps left {:?}",
+                    cases.len(),
+                    range(|(wait, _)| wait),
+                    range(|(_, left)| left),
+                );
+                for case in cases.iter().take(2) {
+                    println!("   {}", case.story);
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Criteria 9 and 10.
 
-/// The beams after each step of `round`, up to its end.
-fn beams(round: &Round) -> Vec<[Option<BeamView>; 2]> {
+/// The beams after each step of `round`, up to its end, and the round over.
+fn beams(round: &Round) -> (Vec<[Option<BeamView>; 2]>, Hop) {
     let (inputs, over_at) = round_inputs(round, 0, 0, VERSUS_STEPS);
     assert_eq!(inputs.len(), over_at as usize, "{round:?}");
     let mut game = Hop::new(round.players, round.game_seed);
-    inputs
+    let beams = inputs
         .iter()
         .map(|step| {
             game.advance(step);
             [Beam::Low, Beam::High].map(|beam| game.beam_view(beam))
         })
-        .collect()
+        .collect();
+    (beams, game)
 }
 
 // Critère 9 : à 2 ou 8 joueurs, tous debout, six tombés en route ou tous tombés au premier
@@ -318,14 +766,26 @@ fn the_passes_do_not_depend_on_the_players() {
                 faults,
             })
         };
-        let two = play(2, &[]);
+        // The slots out before the safety end.
+        let out = |game: &Hop| -> Vec<usize> {
+            (0..game.player_count())
+                .filter(|&slot| game.hopper_view(slot).eliminated_at != 0)
+                .collect()
+        };
+        let (two, end) = play(2, &[]);
         assert_eq!(two.len(), VERSUS_STEPS as usize);
-        assert!(play(8, &[]) == two, "seed {game_seed}: 8 players");
-        assert!(play(8, SIX_OUT) == two, "seed {game_seed}: 6 out of 8");
+        assert!(out(&end).is_empty(), "seed {game_seed}");
+        let (eight, end) = play(8, &[]);
+        assert!(eight == two, "seed {game_seed}: 8 players");
+        assert!(out(&end).is_empty(), "seed {game_seed}");
+        let (six_out, end) = play(8, SIX_OUT);
+        assert!(six_out == two, "seed {game_seed}: 6 out of 8");
+        assert_eq!(out(&end), [0, 2, 3, 4, 6, 7], "seed {game_seed}");
         // The closing goes on without anybody.
-        let nobody = play(2, ALL_OUT);
+        let (nobody, end) = play(2, ALL_OUT);
         assert_eq!(nobody.len(), 270, "seed {game_seed}");
         assert!(nobody == two[..270], "seed {game_seed}: nobody left");
+        assert_eq!(out(&end), [0, 1], "seed {game_seed}");
     }
 }
 
