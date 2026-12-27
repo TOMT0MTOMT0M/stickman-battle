@@ -20,7 +20,7 @@ Dans `docs/playtests/<date>-<sujet>.md` : la version jouée (commit), qui jouait
 | **Affichage, son, menus** | ce qui se voit ou s'entend sans changer une règle | lot de `dir-ecran` ; capture avant et après |
 | **Règle** | le comportement du jeu change, ou une valeur des fiches change | **pas de code** : question pour Hugo, ou décision de Tom notée ; puis spec, puis code |
 | **Idée** | un nouveau jeu, un nouveau mode, une envie | `docs/questions/`, pour Hugo ; rien d'autre |
-| **Réseau** | lag, décalage, déconnexion, désynchronisation | `dir-reseau`, avec le relevé des compteurs et, si possible, le replay |
+| **Réseau** | lag, décalage, déconnexion, désynchronisation | `dir-reseau` est en sommeil : noté avec le relevé des compteurs et, si possible, le replay, et dit à Tom ; aucun chantier réseau sans sa demande |
 
 Dans le doute entre « réglage » et « règle » : c'est une règle. Rappels du GDD à opposer d'office : pas d'élimination en sautant sur la tête, pas de 1 contre tous, aucun coup de pouce au dernier, une couleur = un sens.
 

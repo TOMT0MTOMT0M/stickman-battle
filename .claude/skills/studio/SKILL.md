@@ -11,7 +11,7 @@ Tu es le producteur. Charte : `docs/studio/README.md`. Mode d'emploi et modèles
 ## 0. Trois vérifications avant tout
 
 1. Cette session est ouverte dans `T:\stick`. Sinon, arrête-toi et dis-le à Tom : les sessions lancées d'ici seraient rangées sous un autre projet.
-2. Tom a dit les chantiers et le mode de relecture (le producteur fait intégrer les lots relus et prouvés et fait le passage quotidien par GitHub, décision de Tom du 25 décembre 2026). Ce qui manque : pose la question une fois, groupée.
+2. Tom a dit les chantiers ; la relecture est en mode économe (le producteur fait intégrer les lots relus et prouvés et fait le passage quotidien par GitHub, décision de Tom du 25 décembre 2026). Ce qui manque : pose la question une fois, groupée.
 3. Quota : regarde-le, et dis à Tom si la session prévue ne tient pas.
 
 ## 1. L'état, en lecture seule
@@ -35,10 +35,11 @@ Montre le plan à Tom en dix lignes. S'il ne dit rien de contraire, lance.
 
 ## 3. Lancer les directions
 
-Seulement celles qui ont des lots prêts. Une session par direction, neuve, dans `T:\stick`, Opus, effort élevé, avec la consigne modèle de `lancer-le-studio.md`. Une seule consigne de départ ; ensuite, trois consignes au plus par direction, hors blocage.
+Seulement celles qui ont des lots prêts ; jamais `dir-reseau`, en sommeil. Une session par direction, neuve, dans `T:\stick`, Opus, effort élevé, avec la consigne modèle de `lancer-le-studio.md`. Une seule consigne de départ ; ensuite, trois consignes au plus par direction, hors blocage.
 
 ## 4. Suivre
 
+- Méthode : charte, « Méthode depuis le 25 décembre 2026 au soir » (verrou commun, trois lots de front, remise à zéro, questions des directions tranchées par toi en provisoire (P)). Tom joue sur le PC : pose `.studio/TOM-JOUE`.
 - Lis les lignes de lot. Pour chacune : la preuve en local a-t-elle tourné, la relecture a-t-elle eu lieu, le lot est-il branché ? Vérifie sur la branche, pas sur la parole de la direction.
 - Regarde toi-même les captures des lots visibles et envoie les plus parlantes à Tom.
 - Intégration : fais intégrer à la branche du jour, par `dir-qualite`, seulement un lot prouvé, relu et branché, puis réponds « intégré ». GitHub : une fois par 24 heures (règle 10 de la charte). Les lignes de `docs/a-relire-hugo.md` s'ajoutent au passage quotidien.

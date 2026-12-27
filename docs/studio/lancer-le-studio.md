@@ -6,7 +6,7 @@
 
 1. **Ouvrir la session du producteur dans le dossier `T:\stick`**, pas ailleurs. Une session garde le dossier où elle est née : ouverte au mauvais endroit, elle range toutes les sessions qu'elle lance sous le mauvais projet, et sa mémoire avec.
 2. Modèle Fable, effort élevé, mode Auto.
-3. Tom dit deux choses : **les chantiers de la session** (specs et jalons) et **le mode de relecture** (à trois, ou économe). Le producteur fait intégrer les lots relus et prouvés à la branche du jour et fait le passage quotidien par GitHub (décision de Tom du 25 décembre 2026).
+3. Tom dit **les chantiers de la session** (specs et jalons). La relecture est en mode économe (charte, « Méthode depuis le 25 décembre 2026 au soir »). Le producteur fait intégrer les lots relus et prouvés à la branche du jour et fait le passage quotidien par GitHub (décision de Tom du 25 décembre 2026).
 
 ## Consigne de départ du producteur
 
@@ -17,7 +17,7 @@ l'état de la branche du jour (jour/AAAA-MM-JJ). Lance /studio.
 
 Chantiers de la session : <specs et jalons>.
 Intégration : branche du jour, lots relus et prouvés ; GitHub une fois par 24 heures.
-Relecture : <à trois | économe>.
+Relecture : économe (une Sonnet par lot ; à trois pour les règles d'un jeu et le cœur du réseau).
 Point d'étape : <heure>.
 ```
 
@@ -32,18 +32,25 @@ Lis CLAUDE.md, docs/studio/README.md, puis ton tableau T:\stick\.studio\<dir-…
 
 Ton périmètre : <ligne du tableau des directions>.
 Tes lots, dans l'ordre : <spec, numéros de tâche, dépendances>.
-Intégration : dir-qualite, à la demande du producteur. Relecture : <mode>. Point d'étape : <heure>.
+Intégration : dir-qualite, à la demande du producteur. Relecture : économe. Point d'étape : <heure>.
+Méthode : docs/studio/README.md, « Méthode depuis le 25 décembre 2026 au soir » (trois lots de front, verrou commun,
+aucune question à Tom : au producteur, avec ta recommandation).
 
 Pour chaque lot : un agent dans son arbre, sur la branche locale de la tâche, partie du bout de la
 branche du jour ; /preuve ; reviewer ; /fin-de-lot ; une ligne au producteur. Aucun push, aucune PR. Tu ne changes jamais la branche de T:\stick.
 ```
 
-Le producteur ne lance que les directions qui ont un chantier : deux directions actives valent mieux que quatre à moitié vides.
+Le producteur ne lance que les directions qui ont un chantier : deux directions actives valent mieux que quatre à moitié vides. `dir-reseau` est en sommeil : il ne la lance pas.
+
+## Consigne de relance après une remise à zéro
+
+Courte : le rôle ; lire la section « Reprise à neuf » de `T:\stick\.studio\<dir-…>.md` et rien d'autre ; ce qui a changé depuis ; les règles courtes ; les lots à lancer maintenant.
 
 ## Pendant la session
 
 - Le producteur lit les lignes, regarde les captures, fait intégrer les lots à la branche du jour par `dir-qualite`, et prépare pour Hugo le paquet de questions et le résumé des lots de règles.
-- Il ne relance pas une direction qui travaille. Il remplit une place d'agent vide, découpe un lot qui dépasse deux heures, et vide une direction qui a écrit « à vider ».
+- Il ne relance pas une direction qui travaille. Il remplit une place d'agent vide, découpe un lot qui dépasse deux heures, et vide une direction qui a dit « prêt pour la remise à zéro ».
+- Quand Tom joue sur le PC, il pose `.studio/TOM-JOUE`, et le retire ensuite.
 - Quota : il le regarde à chaque point d'étape et le dit à Tom.
 
 ## Fin de session

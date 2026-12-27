@@ -26,10 +26,10 @@ La spec 001 est validée et l'interface d'état est fixée. Lance en parallèle 
 
 ## 2. Relecture d'une PR critique (workflow, 3 relecteurs)
 
-Pour toute PR qui touche au réseau, au rollback ou aux règles d'un jeu.
+Seulement pour un lot qui change les règles d'un jeu, ou le cœur du réseau (session GGRS, rollback, format des paquets). Les autres lots ont une seule relecture Sonnet (mode économe, 25 décembre 2026).
 
 ```
-ultracode: relis la PR #<n> avec 3 relecteurs en parallèle, chacun en lecture seule et sur Opus (agent reviewer) :
+ultracode: relis le lot de la branche <b> avec 3 relecteurs en parallèle, chacun en lecture seule (agent reviewer), la conformité sur Sonnet, les deux autres sur Opus :
 - un sur le déterminisme de sb_sim (flottants, collections, horloge, tirage, taille de l'état) ;
 - un sur le rollback et le réseau (sauvegarde et restauration de l'état, délai d'entrée, test de synchronisation) ;
 - un sur la conformité aux fiches du prototype et à l'étude game feel (valeurs, durées en images, fenêtres).
@@ -54,7 +54,7 @@ ultracode: pour chacun de ces jeux : <liste>, et en suivant le skill new-minigam
 2. sim-dev code la simulation et ses tests dans un worktree, pendant que godot-dev code l'affichage dans un autre ;
 3. test-runner lance le test de synchronisation sur 600 pas et enregistre un replay de référence ;
 4. le reviewer relit contre la spec ;
-5. une PR par jeu.
+5. un lot par jeu, sur sa branche locale, sans PR (GitHub une fois par jour).
 Arrête un jeu dès qu'une étape échoue deux fois de suite, et liste ce qui bloque.
 ```
 

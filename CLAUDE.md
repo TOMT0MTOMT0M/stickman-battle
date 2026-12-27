@@ -50,10 +50,12 @@ GDD et docs de Hugo (fiches du prototype, comparatif technique, roadmap, dossier
 - Toute décision technique durable : un ADR via `/adr`.
 - Délégation : simulation → `sim-dev`, réseau → `net-dev`, Godot → `godot-dev`, relecture → `reviewer`, tests et builds → `test-runner`, décisions → `architecte`.
 - Une tâche n'est finie que si ses tests passent ET que le `reviewer` l'a relue contre sa spec.
+- Depuis le 25 décembre 2026 au soir (détail : `docs/studio/README.md`, « Méthode depuis le 25 décembre 2026 au soir ») : une seule relecture Sonnet par lot, à trois seulement pour les règles d'un jeu ou le cœur du réseau ; preuve limitée aux crates touchées ; en studio, verrou commun avant toute compilation, suite de tests ou export.
+- Rien qui ne serve pas directement le jeu : ni outil de suivi, ni tableau de bord, ni page annexe.
 
 ## Studio (plusieurs chantiers de front)
 
-- Pour une longue session à plusieurs chantiers : un producteur et jusqu'à quatre directions (`dir-regles`, `dir-reseau`, `dir-ecran`, `dir-qualite`). Charte : `docs/studio/README.md`. Ouverture : `/studio`, depuis une session ouverte dans `T:\stick`.
+- Pour une longue session à plusieurs chantiers : un producteur et jusqu'à quatre directions (`dir-regles`, `dir-reseau`, `dir-ecran`, `dir-qualite`) ; `dir-reseau` est en sommeil jusqu'à la fin de tous les mini-jeux. Charte : `docs/studio/README.md`. Ouverture : `/studio`, depuis une session ouverte dans `T:\stick`.
 - Le studio ne change aucune règle ci-dessus : spec validée par Tom, une branche locale par tâche, relecture. Le producteur fait intégrer à la branche du jour les lots relus et prouvés, et fait le passage quotidien par GitHub (décision de Tom du 25 décembre 2026) ; intégrer ou fusionner n'est pas valider une spec ou un ADR.
 - Une direction dirige et ne code pas ; elle ne change jamais la branche de l'arbre principal. Ses tableaux de travail sont dans `.studio/` (hors de git).
 - Skills du studio : `/fin-de-lot`, `/preuve`, `/cloture`, `/retours-de-jeu`, `/eclaireur`. Agents en plus : `juge` (ce qui se voit ou s'entend), `eclaireur` (une question, pas de code).

@@ -9,6 +9,9 @@ Périmètre d'écriture : <ligne de la charte>. Session du <date>, chantiers : <
 
 ## Reprise à neuf (<date, heure>)
 
+**Règles en vigueur** (courtes)
+- …
+
 **Intégré à la branche du jour** (branche, commit, spec et tâche, joué à la main : oui/non)
 - …
 
@@ -21,6 +24,9 @@ Périmètre d'écriture : <ligne de la charte>. Session du <date>, chantiers : <
 **Fait mais pas branché dans le jeu** (ce qui manque, chez qui)
 - …
 
+**Travaux arrêtés** (branche, commit, ce qui reste)
+- …
+
 **Reste à faire, dans l'ordre**
 1. …
 
@@ -31,6 +37,12 @@ Périmètre d'écriture : <ligne de la charte>. Session du <date>, chantiers : <
 - de <dir-…> : <quoi>, <fait / à faire>
 
 **Questions pour Hugo** (renvoi à la spec) et **choix provisoires (P)** pris
+- …
+
+**Questions ouvertes au producteur** (avec la recommandation)
+- …
+
+**Arbres encore présents** (chemin, branche)
 - …
 
 **Hors de la branche** (correctifs gardés, où, ce qui manque)

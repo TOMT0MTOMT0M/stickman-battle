@@ -14,3 +14,5 @@ Repères :
 - Toute session doit pouvoir tourner en test de synchronisation GGRS sans réseau : c'est le test principal.
 
 Méthode : spec d'abord, tests ensuite, code enfin. Commit sur ta branche, ne fusionne rien. Rends un résumé avec ce qui a été testé en local et ce qui demande un test entre deux machines.
+
+En session de studio, avant toute compilation, suite de tests ou export : prends une place avec `mkdir T:/stick/.studio/verrou-lourd` (sinon `verrou-lourd-2`, jamais celle-ci si `T:/stick/.studio/TOM-JOUE` existe, et alors aucune fenêtre de jeu ni son). Les deux prises : réessaie toutes les 30 à 60 s sans rien compiler. Écris `qui.txt` dedans (direction, branche, heure) et rends la place (`rm -r`) dès la fin, même en cas d'échec.
