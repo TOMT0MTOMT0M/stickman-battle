@@ -16,10 +16,6 @@ const CLOCK_BASELINE := SabreHud.SCORE_BASELINE
 const CLOCK_SIZE := SabreHud.SCORE_SIZE
 const IN_PLAY_BASELINE := SabreHud.ROUND_BASELINE
 const IN_PLAY_SIZE := SabreHud.ROUND_SIZE
-## Ces deux textes s'effacent quand un joueur passe derrière eux (double saut depuis le toit, coup
-## vers le haut) : opacité au plus bas, et distance en px d'écran où ils commencent à pâlir.
-const PASSING_ALPHA := 0.25
-const PASSING_AIR := 48.0
 ## Classement de fin de manche : une ligne par joueur, du premier au dernier (H). Hauteurs en px
 ## d'écran (1080p) : le titre a sa ligne de base à 230 (capitales de 84 pt, sommet vers 170) ; les
 ## lignes font 60 px, tous les 64, de 250 à 502 au plus, au-dessus des têtes des stickmen (vers
@@ -27,8 +23,8 @@ const PASSING_AIR := 48.0
 ## de 5 joueurs, deux colonnes, la première à gauche. En 16:10 le terrain descend de 60 px et le
 ## texte non ; en 21:9 seule la largeur change.
 ## Sur une arène qui n'est pas plate (spec 016), un sol est là-haut : le classement passe sous la
-## plateforme, à RANK_UNDER px de son bas à l'écran (haut à 700 en 16:9, fin à 952), et y reste
-## même quand ce sol a disparu. En 16:10 il commence à 760 et finit à 1 012.
+## plateforme, à RANK_UNDER px de son bas à l'écran (haut à 698 en 16:9, fin à 950), et y reste
+## même quand ce sol a disparu. En 16:10 il commence à 758 et finit à 1 010.
 const BANNER_Y := 230.0
 const RANK_TOP := 250.0
 const RANK_UNDER := 40.0
@@ -40,8 +36,6 @@ const RANK_ROWS := 4
 const RANK_COLUMN := 420.0
 
 var sim: SimDisplay
-## Opacité des textes du haut au dernier dessin (lue par top_texts_test.gd).
-var top_alpha := 1.0
 
 
 func _draw() -> void:
@@ -54,11 +48,9 @@ func _draw() -> void:
 	var cx := get_viewport_rect().size.x / 2.0
 	# En haut au centre : le temps, ou « MORT SUBITE » en blanc à sa place.
 	var sudden: bool = hud["sudden_death"]
-	top_alpha = passing_alpha(sim, get_viewport_rect().size, top_place(font, hud, cx))
 	_text(font, Vector2(cx - 300.0, CLOCK_BASELINE), hud["clock"], CLOCK_SIZE,
-			Color(TEXT if sudden else DIM, top_alpha), 600.0)
-	_text(font, Vector2(cx - 200.0, IN_PLAY_BASELINE), hud["in_play"], IN_PLAY_SIZE,
-			Color(DIM, top_alpha), 400.0)
+			TEXT if sudden else DIM, 600.0)
+	_text(font, Vector2(cx - 200.0, IN_PLAY_BASELINE), hud["in_play"], IN_PLAY_SIZE, DIM, 400.0)
 	var banner: String = hud["banner"]
 	if banner.is_empty():
 		return
@@ -72,32 +64,6 @@ func _draw() -> void:
 				sim.slot_color(line["slot"]), rect.size.x)
 		if line.has("you"):
 			YouMark.draw(self, font, line["you"], RANK_SIZE, baseline)
-
-
-## Ce que couvrent les deux textes du haut, autour de l'abscisse `cx`.
-static func top_place(font: Font, hud: Dictionary, cx: float) -> Rect2:
-	var width := maxf(
-			font.get_string_size(hud["clock"], HORIZONTAL_ALIGNMENT_LEFT, -1, CLOCK_SIZE).x,
-			font.get_string_size(hud["in_play"], HORIZONTAL_ALIGNMENT_LEFT, -1, IN_PLAY_SIZE).x)
-	# 0,72 : hauteur d'une capitale ; 0,25 : descente du « j ».
-	var top := CLOCK_BASELINE - 0.72 * CLOCK_SIZE
-	return Rect2(cx - width / 2.0, top, width, IN_PLAY_BASELINE + 0.25 * IN_PLAY_SIZE - top)
-
-
-## Opacité des textes qui couvrent `place` (px d'écran), dans une fenêtre de taille `view` : pleine,
-## puis de moins en moins à l'approche d'un joueur dessiné, jusqu'à PASSING_ALPHA quand il les touche.
-static func passing_alpha(display: SimDisplay, view: Vector2, place: Rect2) -> float:
-	var zoom := display.game_zoom()
-	var corner := display.camera_center_px(view / zoom) - view / zoom / 2.0
-	var nearest := PASSING_AIR
-	for slot in display.player_count():
-		if not display.player_drawn(slot):
-			continue
-		var box := display.player_box_px(slot)
-		var shown := Rect2((box.position - corner) * zoom, box.size * zoom)
-		var gap := (place.position - shown.end).max(shown.position - place.end).max(Vector2.ZERO)
-		nearest = minf(nearest, gap.length())
-	return remap(nearest, 0.0, PASSING_AIR, PASSING_ALPHA, 1.0)
 
 
 ## Le haut du classement, dans une fenêtre de taille `view`.

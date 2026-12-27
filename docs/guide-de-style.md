@@ -14,7 +14,7 @@ Valeurs mesurées sur la planche 01b, la référence retenue par Tom.
 
 | Élément | Valeur | Remarque |
 | --- | --- | --- |
-| Hauteur à l’écran | 130 px en 1080p | 96 px de simulation × zoom 130/96 (ADR 0003). Exception Last Stand : 110 px (zoom 110/96), pour garder une marge d'environ 10 % de chaque côté de la plateforme (Hugo, 20/12, série 2, n° 20) |
+| Hauteur à l’écran | 130 px en 1080p | 96 px de simulation × zoom 130/96 (ADR 0003). Exception Last Stand : 110 px (zoom 110/96 ; au Toit suspendu, 96 px, zoom 1, P), pour garder une marge d'environ 10 % de chaque côté de la plateforme (Hugo, 20/12, série 2, n° 20) |
 | Trait | environ 4,5 % de la hauteur, soit 6 px | Arrondi aux extrémités, épaisseur constante |
 | Tête | disque plein, diamètre environ 18 % de la hauteur | Identique dans toutes les poses |
 | Cou | environ 6 % | Un vrai trait visible entre tête et épaules |
