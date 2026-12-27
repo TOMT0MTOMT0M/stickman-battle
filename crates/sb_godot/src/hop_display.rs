@@ -162,10 +162,17 @@ pub struct ShownBeam {
 /// Tout ce qui se dessine autour des joueurs, en px de simulation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
-    pub disc: Vec<Px>,
     pub floor: PxRect,
     pub post: PxRect,
     pub beams: Vec<ShownBeam>,
+}
+
+/// Le bord du disque du sol, que les bouts des barres suivent. Il ne change pas de la partie.
+pub fn disc(arena: &Arena) -> Vec<Px> {
+    let track = Track::of(arena);
+    (0..DISC_POINTS)
+        .map(|i| track.point(track.reach, TAU * i as f64 / DISC_POINTS as f64, 0.0))
+        .collect()
 }
 
 /// La scène à l'avancement `alpha` du pas `step`. `beams` : les lasers en jeu.
@@ -184,9 +191,6 @@ pub fn scene(
         .fold(0.0, f64::max);
     let height = top + POST_RISE;
     Scene {
-        disc: (0..DISC_POINTS)
-            .map(|i| track.point(track.reach, TAU * i as f64 / DISC_POINTS as f64, 0.0))
-            .collect(),
         floor: track.floor,
         post: PxRect {
             pos: Px {
@@ -550,6 +554,11 @@ fn color([r, g, b]: [u8; 3]) -> Color {
     Color::from_rgba8(r, g, b, 255)
 }
 
+/// Le bord du disque, à lire une fois par partie.
+pub fn disc_points(game: &Hop) -> PackedVector2Array {
+    points(&disc(game.arena()))
+}
+
 /// La scène de la partie, pour `hop_draw.gd`.
 pub fn scene_dict(game: &Hop, alpha: f64) -> VarDictionary {
     let beams: Vec<(Beam, BeamView)> = [Beam::Low, Beam::High]
@@ -565,7 +574,7 @@ pub fn scene_dict(game: &Hop, alpha: f64) -> VarDictionary {
     ))
 }
 
-/// `disc`, `floor`, `post`, `danger`, `danger_far` (moitié arrière) et `halves` : une entrée par
+/// `floor`, `post`, `danger`, `danger_far` (moitié arrière) et `halves` : une entrée par
 /// moitié de barre, avec `front`, `bars`, `shadow`, `plumb`, `trail` et `fill` (opacité).
 pub fn scene_to_dict(s: &Scene) -> VarDictionary {
     let mut halves = Array::<VarDictionary>::new();
@@ -583,7 +592,6 @@ pub fn scene_to_dict(s: &Scene) -> VarDictionary {
         }
     }
     let mut d = VarDictionary::new();
-    d.set("disc", &points(&s.disc).to_variant());
     d.set("floor", rect2(s.floor));
     d.set("post", rect2(s.post));
     d.set("danger", color(ANNOUNCE_COLOR));

@@ -119,6 +119,8 @@ var _last_stand_hud: Node2D
 ## Hop (spec 017) : la piste et les lasers de cette image (SimDisplay.hop_scene), vide hors de Hop,
 ## et ses textes, sur le calque d'interface (hop_hud.gd).
 var _hop := {}
+## Le disque de son sol (hop_draw.gd), lu une fois par partie.
+var _hop_disc := {}
 var _hop_hud: Node2D
 ## Les autres joueurs de Hop, semi-transparents : dessinés pleins dans un groupe, qui s'efface d'un
 ## bloc. Joueur par joueur, les traits superposés d'un corps laisseraient voir leurs jointures.
@@ -689,6 +691,7 @@ func _read_arena() -> void:
 	_frame = _sim.frame_px()
 	_solids = _sim.solids_px()
 	_view_epoch = _sim.view_epoch()
+	_hop_disc = HopDraw.make_disc(_sim.hop_disc())
 	_read_hop()
 
 
@@ -1068,7 +1071,7 @@ func _draw() -> void:
 	if not _hop.is_empty():
 		# Hop : le sol et la moitié arrière des lasers ici ; les joueurs et la moitié avant sur les
 		# calques au-dessus.
-		HopDraw.draw_back(self, _hop)
+		HopDraw.draw_back(self, _hop, _hop_disc)
 		return
 	for slot in _sim.player_count():
 		_draw_player(self, slot, last_stand.is_empty())

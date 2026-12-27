@@ -1097,6 +1097,15 @@ impl SimDisplay {
         })
     }
 
+    /// Le bord du disque de Hop (96 points), à lire une fois par partie : il ne bouge pas. Vide hors
+    /// de Hop.
+    #[func]
+    fn hop_disc(&self) -> PackedVector2Array {
+        self.host
+            .hop()
+            .map_or_else(PackedVector2Array::new, hop_display::disc_points)
+    }
+
     /// Les textes de la manche de Hop, pour `hop_hud.gd` (voir `hop_display::hud_to_dict`). Vide
     /// hors de Hop.
     #[func]

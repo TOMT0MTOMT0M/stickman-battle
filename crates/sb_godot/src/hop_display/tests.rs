@@ -155,7 +155,7 @@ fn the_track_comes_from_the_arena() {
     let game = Hop::new(8, 1);
     let s = scene(game.arena(), &[], &round(0, false, 8), 0, 0.0);
     assert!(s.beams.is_empty(), "no beam in play");
-    let (x0, x1, y0, y1) = bounds(&s.disc);
+    let (x0, x1, y0, y1) = bounds(&disc(game.arena()));
     assert!(close(x0, 58.0) && close(x1, 1358.0));
     assert!(
         (y0 - 502.5).abs() < 0.1 && (y1 - 697.5).abs() < 0.1,

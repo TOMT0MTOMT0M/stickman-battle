@@ -25,7 +25,7 @@ func _arrivals() -> Dictionary:
 		return out
 	var floor_y: float = scene["floor"].position.y
 	var depth := 0.0
-	for point: Vector2 in scene["disc"]:
+	for point: Vector2 in _sim.hop_disc():
 		depth = maxf(depth, floor_y - point.y)
 	var seen := {}
 	for half: Dictionary in scene["halves"]:

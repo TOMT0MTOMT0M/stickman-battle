@@ -21,14 +21,22 @@ const PLUMB_PX := 1.5
 const TRAIL_PX := 4.0
 
 
+## Le disque du sol prêt à tracer : sa face et son bord refermé. À faire une fois par partie.
+static func make_disc(points: PackedVector2Array) -> Dictionary:
+	if points.is_empty():
+		return {}
+	var edge := points.duplicate()
+	edge.append(points[0])
+	return {"face": points, "edge": edge}
+
+
 ## Tout ce qui est derrière les joueurs : le disque, ses repères (ombres, traînées), la piste, la
 ## moitié arrière des barres, puis le poteau.
-static func draw_back(canvas: CanvasItem, scene: Dictionary) -> void:
-	if scene.is_empty():
+static func draw_back(canvas: CanvasItem, scene: Dictionary, disc: Dictionary) -> void:
+	if scene.is_empty() or disc.is_empty():
 		return
-	var disc: PackedVector2Array = scene["disc"]
-	canvas.draw_colored_polygon(disc, DISC)
-	_outline(canvas, disc, DISC_EDGE, EDGE_PX)
+	canvas.draw_colored_polygon(disc["face"], DISC)
+	canvas.draw_polyline(disc["edge"], DISC_EDGE, EDGE_PX, true)
 	canvas.draw_rect(scene["floor"], FLOOR)
 	for half: Dictionary in scene["halves"]:
 		_fan(canvas, half["shadow"], SHADOW)
