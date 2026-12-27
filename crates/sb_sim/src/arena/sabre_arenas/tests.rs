@@ -25,9 +25,10 @@ fn solids(id: SabreArenaId) -> Vec<Rect> {
 fn numbers_are_frozen_and_unknown_ones_refused() {
     assert_eq!(SabreArenaId::Flat as u8, 0);
     assert_eq!(SabreArenaId::Ledges as u8, 1);
+    assert_eq!(SabreArenaId::Dojo as u8, 2);
     for number in 0..=u8::MAX {
         let id = SabreArenaId::from_u8(number);
-        assert_eq!(id.map(|i| i as u8), (number < 2).then_some(number));
+        assert_eq!(id.map(|i| i as u8), (number < 3).then_some(number));
     }
     assert!(SabreArenaId::ALL.iter().all(|&id| (id as u8) < 15));
 }
@@ -50,6 +51,20 @@ fn ledges_have_the_geometry_of_the_spec() {
             px_rect(16, 440, 216, 456),
             px_rect(1096, 440, 1296, 456),
             px_rect(556, 280, 756, 296),
+        ]
+    );
+}
+
+#[test]
+fn the_dojo_has_the_geometry_of_the_spec() {
+    let data = SabreArenaId::Dojo.data();
+    assert!(core::ptr::eq(data.arena, ArenaId::Sabre.data()));
+    assert_eq!(
+        data.inner,
+        [
+            px_rect(556, 432, 756, 448),
+            px_rect(16, 272, 256, 288),
+            px_rect(1056, 272, 1296, 288),
         ]
     );
 }
@@ -121,18 +136,37 @@ fn every_stage_is_reached_without_a_dash() {
     assert!(reaches(&floor, &beam, true), "floor to beam");
 }
 
+// Critère 8, au Dojo : la poutre d'un saut simple ; les galeries depuis la poutre, et depuis le sol
+// sans passer par elle, au double saut (344 px pour un double saut d'environ 360).
+#[test]
+fn every_stage_of_the_dojo_is_reached_without_a_dash() {
+    let all = solids(SabreArenaId::Dojo);
+    let floor = all[3];
+    let beam = all[4];
+    let reaches = |from: &Rect, to: &Rect, double: bool| {
+        some_jump_reaches(&all, SABRE_KIT, from, double, true, |p| stands_on(p, to))
+    };
+    assert!(reaches(&floor, &beam, false), "floor to beam");
+    for gallery in &all[5..] {
+        assert!(reaches(&beam, gallery, true), "beam to {gallery:?}");
+        assert!(reaches(&floor, gallery, true), "floor to {gallery:?}");
+    }
+}
+
 // Critère 9.
 #[test]
 fn one_hangs_under_every_inner_solid() {
-    let all = solids(SabreArenaId::Ledges);
-    let floor = all[3];
-    for solid in &all[4..] {
-        assert!(
-            some_jump_reaches(&all, SABRE_KIT, &floor, true, false, |p| hangs_under(
-                p, solid
-            )),
-            "{solid:?}"
-        );
+    for id in SabreArenaId::ALL {
+        let all = solids(id);
+        let floor = all[3];
+        for solid in &all[4..] {
+            assert!(
+                some_jump_reaches(&all, SABRE_KIT, &floor, true, false, |p| hangs_under(
+                    p, solid
+                )),
+                "{id:?}: {solid:?}"
+            );
+        }
     }
 }
 

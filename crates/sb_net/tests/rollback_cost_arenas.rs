@@ -147,7 +147,7 @@ where
 #[test]
 fn a_rollback_of_8_frames_on_the_new_arenas_costs_less_than_2_ms() {
     let inputs = drawn_inputs(DRAWN_SEED, Sabre::PLAYERS, WARM_UP + FIGHT_STEPS);
-    for arena in [SabreArenaId::Flat, SabreArenaId::Ledges] {
+    for arena in SabreArenaId::ALL {
         let new_game = || Sabre::in_arena(Sabre::PLAYERS, GAME_SEED, arena);
         let mut game = new_game();
         let mut from = 0;
@@ -157,7 +157,7 @@ fn a_rollback_of_8_frames_on_the_new_arenas_costs_less_than_2_ms() {
         }
         measure(new_game(), &inputs, from, &format!("Sabre {arena:?}"));
     }
-    for arena in [LastStandArenaId::Flat, LastStandArenaId::HangingRoof] {
+    for arena in LastStandArenaId::ALL {
         let (inputs, from) = busy_state(arena);
         let game = LastStand::in_arena(PLAYERS, GAME_SEED, arena);
         measure(game, &inputs, from, &format!("Last Stand {arena:?}"));

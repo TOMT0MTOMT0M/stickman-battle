@@ -128,6 +128,8 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 - Cadre 1 312 × 632. Quatre côtés, plus `(556, 432, 756, 448)`, `(16, 272, 256, 288)`, `(1056, 272, 1296, 288)`. Étages à 184 et 344 px. Départs : x = 456 et 856.
 - **Intention** : l'inverse des Corniches. La poutre est basse, au milieu du duel : passer dessous (168 px, saut coupé), dessus, ou se pendre. Les galeries hautes servent à plonger.
 - **Risques** : un premier échange gêné par la poutre pour un débutant ; galeries un peu loin du jeu.
+- **Accès, mesurés dans la simulation** : du sol à la poutre, un saut simple (encore possible 10 px plus haut, plus à 16). De la poutre à une galerie, 300 px de travers : le double saut, encore possible galerie 100 px plus loin. Du sol à une galerie sans la poutre, 344 px : le double saut aussi, avec 14 pas de tolérance au mieux sur le second appui et 8 à 12 px de marge en hauteur. Sans dash ni saut mural. Géométrie gardée telle quelle.
+- **Fait** (lot 7) : numéro 2, critères 2, 3, 5 à 10 et 17 (part de la simulation). Reste : dessin, menus, partie en ligne, partie à la main.
 - **Maquette** : `07-dojo.jpg` (poutres et lanternes).
 
 ## Last Stand

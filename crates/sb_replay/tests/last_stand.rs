@@ -372,7 +372,7 @@ fn a_file_with_a_wrong_count_or_with_options_is_refused_when_reading() {
         check_replay_bytes("neuf.sbr", &nine).text,
         "Fichier : neuf.sbr\nRefusé : 9 joueurs, attendu de 1 à 8\n"
     );
-    for number in [0, 3] {
+    for number in [0, 4] {
         assert_eq!(
             Replay::from_bytes(&forged_file(2, 8, &[number])),
             Err(ReplayError::UnknownArena(number))

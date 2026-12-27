@@ -62,13 +62,15 @@ fn arena_start(name: &str, players: i64) -> Result<(Start, String), String> {
 }
 
 impl Host {
-    /// Nom de l'arène de la partie affichée, celui de `--arena` ; `None` sur une arène plate, au
-    /// bac à sable et sans partie.
+    /// Nom de l'arène de la partie affichée ; `None` sur une arène plate, au bac à sable et sans
+    /// partie. C'est celui de `--arena`, qui n'accepte pas encore `dojo` : son dessin et ses menus
+    /// viennent dans un autre lot (spec 016).
     pub(super) fn arena_name(&self) -> Option<&'static str> {
         match self.game()? {
             Game::Sabre(sabre) => match sabre.arena_id() {
                 SabreArenaId::Flat => None,
                 SabreArenaId::Ledges => Some("ledges"),
+                SabreArenaId::Dojo => Some("dojo"),
             },
             Game::LastStand(last_stand) => match last_stand.arena_id() {
                 LastStandArenaId::Flat => None,

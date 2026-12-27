@@ -177,6 +177,7 @@ fn describe_info(text: &mut String, info: &ReplayInfo, accepted: bool) {
             let arena = match arena {
                 SabreArenaId::Flat => "arène du sabre",
                 SabreArenaId::Ledges => "Les Corniches",
+                SabreArenaId::Dojo => "Le Dojo",
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }

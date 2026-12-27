@@ -90,8 +90,11 @@ pub const MAX_PLAYERS: usize = 8;
 /// frozen files only carry the new version); 12 since the sabre duel and Last Stand have arenas
 /// (spec 016, ADR 0025: the arena is part of the state and, outside the flat one, of the checksum;
 /// no checksum of the flat arenas, of the sandbox nor of the Parkour changes, the frozen files only
-/// carry the new version).
-pub const SIM_VERSION: u32 = 12;
+/// carry the new version); 13 since four more arenas can be played, two in each game (spec 016, tasks
+/// 5 to 8: two versions of the same number would not have the same list of arenas; no checksum of
+/// the arenas of version 12, of the sandbox nor of the Parkour changes, the frozen files only carry
+/// the new version).
+pub const SIM_VERSION: u32 = 13;
 
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.

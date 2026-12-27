@@ -479,7 +479,7 @@ mod tests {
             }
             let inner = match arena {
                 SabreArenaId::Flat => 0,
-                SabreArenaId::Ledges => 3,
+                SabreArenaId::Ledges | SabreArenaId::Dojo => 3,
             };
             assert_eq!(sabre_shown_solids(&game, 0.5).len(), 4 + inner);
             assert_eq!(

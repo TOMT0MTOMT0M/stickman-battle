@@ -9,8 +9,6 @@ mod last_stand_arenas;
 mod sabre_arenas;
 #[cfg(test)]
 mod test_support;
-#[cfg(test)]
-mod probe;
 
 pub use last_stand_arenas::{LAST_STAND_STAGES, LastStandArena, LastStandArenaId};
 pub use sabre_arenas::{SabreArena, SabreArenaId};

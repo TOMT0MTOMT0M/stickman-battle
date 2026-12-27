@@ -50,7 +50,7 @@ fn the_arena_options_round_trip_and_create_the_game_in_its_arena() {
 #[test]
 fn a_null_or_unknown_arena_byte_and_a_longer_option_are_refused() {
     for game in [SABRE_GAME_ID, LAST_STAND_GAME_ID] {
-        for number in [0, 2, 15, 255] {
+        for number in [0, 4, 15, 255] {
             assert_eq!(
                 GameSetup::decode(game, &[number]),
                 Err(ReplayError::UnknownArena(number))

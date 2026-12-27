@@ -961,7 +961,7 @@ mod tests {
     fn an_unknown_arena_is_refused_before_steam() {
         let mut host = sabre_host();
         let epoch = host.epoch();
-        for arena in [2, 15, 16, 256, -1, i64::MAX, i64::MIN] {
+        for arena in [4, 15, 16, 256, -1, i64::MAX, i64::MIN] {
             for peer in [String::new(), HIGH.0.to_string()] {
                 let error = read_and_start::<FakeSteam>(&mut host, &peer, arena, || {
                     panic!("Steam is not opened for arena {arena}")
@@ -975,7 +975,7 @@ mod tests {
             }
         }
         // Le vrai lancement, avec ou sans la feature `steam` : refusé pour l'arène, sans ouvrir Steam.
-        let error = start_steam(&mut host, &HIGH.0.to_string(), 2).unwrap_err();
+        let error = start_steam(&mut host, &HIGH.0.to_string(), 4).unwrap_err();
         assert!(
             error.starts_with("cette arène n'existe pas au Sabre."),
             "{error}"

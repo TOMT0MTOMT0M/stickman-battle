@@ -1,4 +1,4 @@
-//! Arenas of Last Stand (spec 016, ADR 0025): constant data, not yet read by the game.
+//! Arenas of Last Stand (spec 016, ADR 0025): constant data, read by the game.
 //!
 //! An arena gives, for each stage of the shrinking, the list of its floors, the main platform
 //! always first. The main platform is the one that the game computes today (`platform_at`).

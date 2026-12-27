@@ -1115,7 +1115,7 @@ fn a_sabre_file_reads_as_game_1() {
 #[test]
 fn refuses_options_for_the_sabre() {
     // One byte is an arena number (spec 016): 0 and an unknown number are refused as such.
-    for number in [0, 2] {
+    for number in [0, 4] {
         let raw = Raw {
             options: vec![number],
             ..raw_sabre()

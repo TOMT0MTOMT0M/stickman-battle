@@ -1,4 +1,4 @@
-//! Arenas of the sabre duel (spec 016, ADR 0025): constant data, not yet read by the game.
+//! Arenas of the sabre duel (spec 016, ADR 0025): constant data, read by the game.
 //!
 //! An arena is the four sides (which move during a match) plus inner solids (which do not).
 //! A narrower arena would point to another `Arena` for its frame and sides.
@@ -14,6 +14,8 @@ pub enum SabreArenaId {
     Flat = 0,
     /// "Les Corniches".
     Ledges = 1,
+    /// "Le Dojo".
+    Dojo = 2,
 }
 
 #[derive(Debug)]
@@ -46,9 +48,22 @@ static LEDGES: SabreArena = SabreArena {
     start_x: [px(456), px(856)],
 };
 
+/// A low beam in the middle of the duel and two high galleries against the walls.
+static DOJO_INNER: [Rect; 3] = [
+    px_rect(556, 432, 756, 448),
+    px_rect(16, 272, 256, 288),
+    px_rect(1056, 272, 1296, 288),
+];
+
+static DOJO: SabreArena = SabreArena {
+    arena: &SABRE_ARENA,
+    inner: &DOJO_INNER,
+    start_x: [px(456), px(856)],
+};
+
 impl SabreArenaId {
     /// Every arena, by number.
-    pub const ALL: [Self; 2] = [Self::Flat, Self::Ledges];
+    pub const ALL: [Self; 3] = [Self::Flat, Self::Ledges, Self::Dojo];
 
     /// `None` for an unknown number.
     pub fn from_u8(number: u8) -> Option<Self> {
@@ -59,6 +74,7 @@ impl SabreArenaId {
         match self {
             Self::Flat => &FLAT,
             Self::Ledges => &LEDGES,
+            Self::Dojo => &DOJO,
         }
     }
 }
