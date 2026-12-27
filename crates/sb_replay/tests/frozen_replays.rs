@@ -35,8 +35,9 @@
 //! **Hop** (spec 017, critère 11, tâche 4) : `hop.sbr`, une manche entière à 4 joueurs, et
 //! `hop-solo.sbr`, un solo sur la graine des records, jusqu'à la fin puis 60 pas, intervalle par
 //! défaut. Les entrées viennent d'un pilote par joueur (`common/hop.rs`), qui lâche tout à un pas
-//! écrit ici. Le test vérifie dans les vues que chaque replay voit passer les deux lasers, des
-//! feintes et des demi-tours. Le temps vérifié du solo est figé ici (`FROZEN_HOP_TIME`).
+//! écrit ici. Le test vérifie dans les vues que chaque replay dépasse le plafond et voit passer les
+//! deux lasers, des feintes, des demi-tours et des croisements serrés ; la manche va jusqu'à la
+//! mort subite et finit après sa clôture. Le temps vérifié du solo est figé ici (`FROZEN_HOP_TIME`).
 //!
 //! Pour chaque fichier, le test le lit, le rejoue à l'identique (la CI le lance sous Windows et
 //! Linux, en debug et en release ; `replay_check.rs` le passe aussi à `replay-check`), puis
@@ -981,24 +982,29 @@ const HOP_ROUNDS: [FrozenHop; 2] = [
         file: "hop.sbr",
         seed: 0x5eed_0017,
         pilot_seed: 100,
-        stops_at: &[2600, 1300, u32::MAX, 600],
+        stops_at: &[7600, 1300, u32::MAX, 600],
         ranking: &[2, 3, 1, 4],
     },
     FrozenHop {
         file: "hop-solo.sbr",
         seed: HOP_SOLO_SEED,
         pilot_seed: 200,
-        stops_at: &[3200],
+        stops_at: &[5600],
         ranking: &[1],
     },
 ];
 
 /// Verified time of `hop-solo.sbr`: step of the elimination, then milliseconds, for `SIM_VERSION`
 /// 14. The same on Windows and Linux, in debug and in release.
-const FROZEN_HOP_TIME: (u32, i32) = (3278, 54_633);
+const FROZEN_HOP_TIME: (u32, i32) = (5684, 94_733);
 
 /// A round longer than this is stuck.
-const HOP_MAX_STEPS: u32 = 6000;
+const HOP_MAX_STEPS: u32 = 9000;
+
+/// Step from which the passes come at their fastest, sudden death apart, and length of the closing
+/// of a round of several players (spec 017, « Réglages »).
+const HOP_PLATEAU: u32 = 5400;
+const HOP_CLOSING: u32 = 30;
 
 fn hop_header(round: &FrozenHop) -> Header {
     Header {
@@ -1060,7 +1066,11 @@ fn the_frozen_hop_replays_play_back_identical_and_see_both_beams() {
             replay.checkpoints().len()
         );
         assert!(
-            seen.low_passes > 0 && seen.high_passes > 0 && seen.feints > 0 && seen.returns > 0,
+            seen.low_passes > 0
+                && seen.high_passes > 0
+                && seen.feints > 0
+                && seen.returns > 0
+                && seen.tight_crossings > 0,
             "{file}: {seen:?}: choose another seed of the game. {PROCEDURE}"
         );
         for (fall, stops_at) in falls.iter().zip(round.stops_at) {
@@ -1069,7 +1079,14 @@ fn the_frozen_hop_replays_play_back_identical_and_see_both_beams() {
                 "{file}: a pilot fell before letting go: {falls:?}. {PROCEDURE}"
             );
         }
-        assert_eq!(end.step(), end.round_view().over_at + AFTER_OVER, "{file}");
+        let view = end.round_view();
+        assert_eq!(end.step(), view.over_at + AFTER_OVER, "{file}");
+        assert!(view.over_at > HOP_PLATEAU, "{file}: {view:?}");
+        // The sudden death and the closing: several players only.
+        let versus = round.stops_at.len() > 1;
+        assert_eq!(view.sudden_death, versus, "{file}: {view:?}");
+        let closing = if versus { HOP_CLOSING } else { 0 };
+        assert_eq!(view.over_at, view.decided_at + closing, "{file}");
         assert_eq!(end.ranking(), round.ranking, "{file}");
 
         assert!(
