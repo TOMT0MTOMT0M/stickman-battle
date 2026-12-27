@@ -98,17 +98,21 @@ pub struct Style {
     pub held: bool,
     /// Steps lost on each jump, from the first step at which it was possible.
     pub late: u32,
+    /// The end of the track the player pushes against from start to end. `None`: it strolls.
+    pub against: Horizontal,
 }
 
 /// The button let go at once, no time lost.
 pub const TAPPED: Style = Style {
     held: false,
     late: 0,
+    against: Horizontal::None,
 };
 /// The button held, no time lost: the longest jump, so the hardest.
 pub const HELD: Style = Style {
     held: true,
     late: 0,
+    against: Horizontal::None,
 };
 
 /// Plays one slot (module doc).
@@ -202,6 +206,13 @@ impl Pilot {
 impl Pilot {
     /// Draws the next walk, and how the pilot crouches and chains its jumps during it.
     fn stroll(&mut self, game: &Hop, slot: usize, step: u32) {
+        self.crouch = 1 + self.draw.below(60);
+        self.early = self.draw.below(EARLY_STEPS + 1);
+        if self.style.against != Horizontal::None {
+            self.walk = self.style.against;
+            self.walk_until = step + 30;
+            return;
+        }
         let x = game.player_view(slot).pos.x;
         let track = game.arena().solids[0];
         let (left, right) = (x - track.min.x, track.max.x - x);
@@ -224,8 +235,6 @@ impl Pilot {
             self.draw.below(100)
         };
         self.walk_until = step + steps;
-        self.crouch = 1 + self.draw.below(60);
-        self.early = self.draw.below(EARLY_STEPS + 1);
     }
 }
 
@@ -272,6 +281,49 @@ pub struct Round {
     /// Slot, first step of its fault, fault. The slots without one play to the end.
     pub faults: &'static [(usize, u32, Fault)],
 }
+
+/// Whole rounds, one per number of players: single falls, falls together, sudden death, closing.
+/// What each one goes through is checked by `the_frozen_rounds_go_through_every_rule`
+/// (`tests/hop.rs`). The seeds of 5 and 8 players are chosen for it: the last player standing at 5
+/// falls during the closing, and the last two at 8 fall together.
+pub const ROUNDS: [Round; 4] = [
+    Round {
+        players: 1,
+        game_seed: 0,
+        faults: &[(0, 9_000, Fault::Stands)],
+    },
+    Round {
+        players: 2,
+        game_seed: 1,
+        faults: &[(1, 7_600, Fault::Stands)],
+    },
+    Round {
+        players: 5,
+        game_seed: 20,
+        faults: &[
+            (1, 2_900, Fault::Stands),
+            (3, 2_900, Fault::Stands),
+            (0, 1_300, Fault::Crouches),
+            // A high pass takes slot 4, a low one 30 steps later at most takes slot 2.
+            (4, 7_400, Fault::Stands),
+            (2, 7_400, Fault::Crouches),
+        ],
+    },
+    Round {
+        players: 8,
+        game_seed: 2,
+        faults: &[
+            (5, 300, Fault::Crouches),
+            (0, 1_500, Fault::Crouches),
+            (1, 3_600, Fault::Stands),
+            (3, 3_600, Fault::Stands),
+            (6, 3_600, Fault::Stands),
+            (2, 6_000, Fault::Stands),
+            (4, 8_200, Fault::Stands),
+            (7, 8_200, Fault::Crouches),
+        ],
+    },
+];
 
 /// The inputs of `round`, played with an input delay of `delay` steps: the round receives nothing
 /// during the first `delay` steps, then `inputs[i]` at step `i + 1 + delay`. So a session under
