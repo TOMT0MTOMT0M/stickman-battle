@@ -758,7 +758,9 @@ mod tests {
 
     fn sabre_recording() -> Recording {
         Recording::new(Header {
-            game: GameSetup::Sabre,
+            game: GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat,
+            },
             players: 2,
             seed: 1,
             checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -1591,7 +1593,12 @@ mod tests {
         // La partie neuve a son propre enregistrement, vide, à son en-tête ; F5 n'y est pas refusé.
         let fresh = host.recording().unwrap();
         assert_eq!(fresh.step_count(), 0);
-        assert_eq!(fresh.replay().unwrap().header().game, GameSetup::Sabre);
+        assert_eq!(
+            fresh.replay().unwrap().header().game,
+            GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat
+            }
+        );
         assert!(host.recording_refusal().is_none());
         // Pareil pour un bac à sable.
         let sandbox = crate::host::Start::sandbox(1, 3, sb_sim::ArenaId::TestArena);

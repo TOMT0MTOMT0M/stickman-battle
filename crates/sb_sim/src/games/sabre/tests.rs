@@ -14,6 +14,7 @@ use alloc::vec::Vec;
 use core::mem::size_of;
 
 use super::*;
+use crate::arena::ArenaId;
 use crate::input::{Direction, Horizontal, Vertical};
 use crate::movement::{DASH_STEPS, RUN_SPEED, WALL_JUMP_STEPS};
 use crate::player::Pose;
@@ -90,6 +91,13 @@ fn idle_until(game: &mut Sabre, next: u32) {
         game.advance(&[idle(); 2]);
     }
     assert_eq!(game.step() + 1, next);
+}
+
+/// The solids of the flat arena.
+fn flat_obstacles() -> Obstacles<'static> {
+    Obstacles {
+        solids: ArenaId::Sabre.data().solids,
+    }
 }
 
 /// A new game whose next step is `next`, in the fighting phase (`next` >= 25).
@@ -467,7 +475,13 @@ fn defense_without_a_horizontal_direction_is_a_dash_too() {
     for v in VERTICALS {
         let mut game = fighting_at(100);
         let mut kit = game.fighters[0].body.clone();
-        move_player(&mut kit, &defense(N, v), 100, &obstacles(), SABRE_TUNING);
+        move_player(
+            &mut kit,
+            &defense(N, v),
+            100,
+            &flat_obstacles(),
+            SABRE_TUNING,
+        );
         let p = adv(&mut game, defense(N, v));
         assert_eq!(p, kit, "{v:?}");
         assert_eq!((p.pose, p.pose_since), (Pose::Dash, 100), "{v:?}");
@@ -605,6 +619,7 @@ fn every_field_changes_the_checksum() {
         wall_steps: _,
         walls_moved_at: _,
         touched_in_round: _,
+        arena: _,
     } = &base;
     let Fighter {
         body: _,
@@ -669,6 +684,7 @@ fn every_field_changes_the_checksum() {
         ("quiet_steps high byte", |g| g.quiet_steps += 256),
         ("wall_steps", |g| g.wall_steps += 1),
         ("wall_steps high byte", |g| g.wall_steps += 256),
+        ("arena", |g| g.arena = SabreArenaId::Ledges),
         ("walls_moved_at", |g| g.walls_moved_at += 1),
         ("touched_in_round", |g| {
             g.touched_in_round = !g.touched_in_round
@@ -971,10 +987,20 @@ fn leaving_the_bounds_brings_back_to_the_start_of_the_slot() {
             inputs[slot] = wild(R);
             game.advance(&inputs);
             let f = &game.fighters[slot];
-            assert_eq!(f.body, start_body(slot, 100), "slot {slot} {pos:?}");
+            assert_eq!(
+                f.body,
+                start_body(slot, 100, SabreArenaId::Flat),
+                "slot {slot} {pos:?}"
+            );
             assert_eq!(f.dash_rest_left, 0);
             let v = game.player_view(slot);
-            assert_eq!((v.pos, v.prev_pos), (start_pos(slot), start_pos(slot)));
+            assert_eq!(
+                (v.pos, v.prev_pos),
+                (
+                    start_pos(slot, SabreArenaId::Flat),
+                    start_pos(slot, SabreArenaId::Flat),
+                )
+            );
             assert_eq!((v.pose, v.pose_since), (Pose::Idle, 100));
             assert_eq!(v.facing, START_FACING[slot]);
             // The other fighter only stood there.
@@ -3049,6 +3075,8 @@ fn back_to_back_nothing_is_parried() {
 mod rounds;
 
 mod after_touch;
+
+mod arenas;
 
 mod missed_parry;
 

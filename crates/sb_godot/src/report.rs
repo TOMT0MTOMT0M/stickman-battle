@@ -22,6 +22,8 @@ use crate::online_loop::{OnlineStatus, UnplayedSteps};
 pub struct ReportInfo<'a> {
     /// Nom court du jeu (`sandbox`, `sabre`).
     pub game: &'a str,
+    /// Nom de l'arène (spec 016), `None` sur l'arène plate : sa ligne est alors absente.
+    pub arena: Option<&'a str>,
     pub players: usize,
     pub local_slot: Option<usize>,
     pub status: &'a OnlineStatus,
@@ -86,6 +88,10 @@ fn looks_private(word: &str) -> bool {
 pub fn render(info: &ReportInfo<'_>, counters: Option<&SessionCounters>) -> String {
     let mut out = String::new();
     out.push_str(&format!("game {}\n", info.game));
+    // Une ligne à part : ceux qui lisent `game` (playtest-reports.sh, tests) ne changent pas.
+    if let Some(arena) = info.arena {
+        out.push_str(&format!("arena {arena}\n"));
+    }
     out.push_str(&format!("state {}\n", state_word(info.status)));
     match info.status {
         OnlineStatus::Disconnected { .. } => {
@@ -218,6 +224,7 @@ mod tests {
     fn info<'a>(status: &'a OnlineStatus, disconnected: &'a [usize]) -> ReportInfo<'a> {
         ReportInfo {
             game: "sandbox",
+            arena: None,
             players: 3,
             local_slot: Some(1),
             status,
