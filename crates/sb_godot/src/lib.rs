@@ -6,6 +6,7 @@ mod duel;
 #[cfg_attr(not(feature = "steam"), allow(dead_code))]
 mod duel_steam;
 mod game_loop;
+mod hop_display;
 mod host;
 mod input;
 mod input_reader;
