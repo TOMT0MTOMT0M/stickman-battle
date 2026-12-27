@@ -9,16 +9,16 @@ use crate::geom::Rect;
 /// Stages of a round: the start, then one per shrink.
 pub const LAST_STAND_STAGES: usize = 6;
 
-/// Number of a Last Stand arena. Frozen, never reused: it goes in replay headers. From 0 to 14
-/// only, 15 is "at random" in the match card (ADR 0025).
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LastStandArenaId {
-    Flat = 0,
-    /// "Le Toit suspendu".
-    HangingRoof = 1,
-    /// "Les Gradins".
-    Bleachers = 2,
+numbered_arenas! {
+    /// Number of a Last Stand arena. Frozen, never reused: it goes in replay headers. From 0 to 14
+    /// only, 15 is "at random" in the match card (ADR 0025).
+    pub enum LastStandArenaId -> LastStandArena {
+        Flat = 0 => FLAT,
+        /// "Le Toit suspendu".
+        HangingRoof = 1 => HANGING_ROOF,
+        /// "Les Gradins".
+        Bleachers = 2 => BLEACHERS,
+    }
 }
 
 #[derive(Debug)]
@@ -90,24 +90,6 @@ static BLEACHERS: LastStandArena = LastStandArena {
         &[MAIN[5]],
     ],
 };
-
-impl LastStandArenaId {
-    /// Every arena, by number.
-    pub const ALL: [Self; 3] = [Self::Flat, Self::HangingRoof, Self::Bleachers];
-
-    /// `None` for an unknown number.
-    pub fn from_u8(number: u8) -> Option<Self> {
-        Self::ALL.into_iter().find(|&id| id as u8 == number)
-    }
-
-    pub fn data(self) -> &'static LastStandArena {
-        match self {
-            Self::Flat => &FLAT,
-            Self::HangingRoof => &HANGING_ROOF,
-            Self::Bleachers => &BLEACHERS,
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests;

@@ -6,18 +6,18 @@
 use super::{Arena, SABRE_ARENA, SABRE_FLOOR_TOP_PX, SABRE_HEIGHT_PX, THICKNESS_PX, px, px_rect};
 use crate::geom::{Rect, Vec2};
 
-/// Number of a sabre arena. Frozen, never reused: it goes in replay headers. From 0 to 14 only,
-/// 15 is "at random" in the match card (ADR 0025).
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SabreArenaId {
-    Flat = 0,
-    /// "Les Corniches".
-    Ledges = 1,
-    /// "Le Dojo".
-    Dojo = 2,
-    /// "Le Puits".
-    Well = 3,
+numbered_arenas! {
+    /// Number of a sabre arena. Frozen, never reused: it goes in replay headers. From 0 to 14 only,
+    /// 15 is "at random" in the match card (ADR 0025).
+    pub enum SabreArenaId -> SabreArena {
+        Flat = 0 => FLAT,
+        /// "Les Corniches".
+        Ledges = 1 => LEDGES,
+        /// "Le Dojo".
+        Dojo = 2 => DOJO,
+        /// "Le Puits".
+        Well = 3 => WELL,
+    }
 }
 
 #[derive(Debug)]
@@ -97,25 +97,6 @@ static WELL: SabreArena = SabreArena {
     inner: &WELL_INNER,
     start_x: [px(216), px(616)],
 };
-
-impl SabreArenaId {
-    /// Every arena, by number.
-    pub const ALL: [Self; 4] = [Self::Flat, Self::Ledges, Self::Dojo, Self::Well];
-
-    /// `None` for an unknown number.
-    pub fn from_u8(number: u8) -> Option<Self> {
-        Self::ALL.into_iter().find(|&id| id as u8 == number)
-    }
-
-    pub fn data(self) -> &'static SabreArena {
-        match self {
-            Self::Flat => &FLAT,
-            Self::Ledges => &LEDGES,
-            Self::Dojo => &DOJO,
-            Self::Well => &WELL,
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests;

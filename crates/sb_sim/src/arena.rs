@@ -5,6 +5,41 @@
 //! solides ni la place de chaque élément : toutes les positions ci-dessous sont des choix
 //! provisoires de Claude (H), à valider par Tom et Hugo à la séance de ressenti (tâche 13).
 
+/// The numbered arenas of a game (ADR 0025): one line per arena, its number and its data. The
+/// enum, `ALL` and `data` come from the same lines, so no arena can be missing from `ALL`, which is
+/// what the menus and the draw read.
+macro_rules! numbered_arenas {
+    (
+        $(#[$meta:meta])*
+        pub enum $id:ident -> $data:ty {
+            $($(#[$doc:meta])* $arena:ident = $number:literal => $value:path,)+
+        }
+    ) => {
+        $(#[$meta])*
+        #[repr(u8)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum $id {
+            $($(#[$doc])* $arena = $number,)+
+        }
+
+        impl $id {
+            /// Every arena, by number.
+            pub const ALL: [Self; [$($number),+].len()] = [$(Self::$arena),+];
+
+            /// `None` for an unknown number.
+            pub fn from_u8(number: u8) -> Option<Self> {
+                Self::ALL.into_iter().find(|&id| id as u8 == number)
+            }
+
+            pub fn data(self) -> &'static $data {
+                match self {
+                    $(Self::$arena => &$value,)+
+                }
+            }
+        }
+    };
+}
+
 mod last_stand_arenas;
 mod sabre_arenas;
 #[cfg(test)]

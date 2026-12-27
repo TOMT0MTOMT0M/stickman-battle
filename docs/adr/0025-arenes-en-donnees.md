@@ -10,7 +10,7 @@ La spec 016 ajoute des arènes au Sabre et à Last Stand. Le rollback sauvegarde
 
 ## Décision
 
-1. **Données.** Une arène est une donnée constante de `sb_sim`, désignée par un numéro figé, jamais réutilisé, de 0 (arène plate) à 14. Un numéro inconnu est refusé. Une énumération par jeu : `SabreArenaId`, `LastStandArenaId`.
+1. **Données.** Une arène est une donnée constante de `sb_sim`, désignée par un numéro figé, jamais réutilisé, de 0 (arène plate) à 14. Un numéro inconnu est refusé. Une énumération par jeu : `SabreArenaId`, `LastStandArenaId`. Une arène s'écrit sur une seule ligne (numéro et données), d'où viennent l'énumération et la liste complète `ALL` : on ne peut pas en oublier une dans `ALL`, que lisent les menus et le tirage.
 2. **Sabre.** Les quatre côtés, dont les murs bougent pendant la partie, plus des solides intérieurs fixes, et les deux x de départ.
 3. **Last Stand.** Pour chaque palier (0 à 5), la liste des sols, la plateforme principale en premier à tous les paliers. Chaque sol garde son rang d'un palier à l'autre : un sol ne disparaît que par la fin de la liste (la vue d'un étage le retrouve par son rang). Le schéma de L3 (Les Marches), où une marche basse disparaît la première, devra être réordonné avant d'être codé.
 4. **Replays.** L'arène va dans les options. L'arène plate écrit toujours des options vides : son replay garde ses octets, numéro de version mis à part. Une arène nouvelle écrit exactement 1 octet, son numéro. Au décodage : 0 octet = plate ; 1 octet inconnu = refus ; 1 octet valant 0 = refus (une seule écriture par arène) ; autre longueur = refus. Le numéro du jeu de l'en-tête ne change pas.
