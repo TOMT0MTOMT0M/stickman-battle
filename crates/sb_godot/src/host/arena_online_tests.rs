@@ -9,14 +9,14 @@
 //! Aucun réseau, aucun Godot.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sb_net::transport::memory::LinkSettings;
 use sb_net::transport::mesh::MemoryMesh;
 use sb_net::{PeerId, Session, SessionSettings};
 use sb_sim::{Button, Horizontal, LastStandArenaId, MiniGame, Pose, SabreArenaId};
 
-use super::last_stand_online_tests::alone;
+use super::last_stand_online_tests::{DEADLINE, alone};
 use super::*;
 use crate::smoothing::SIGNAL_WINDOW_STEPS;
 
@@ -276,7 +276,8 @@ impl Table {
 
     /// Images jusqu'à `steps` pas confirmés chez tous.
     fn play_to(&mut self, steps: u32, script: &impl Fn(usize, &Game) -> StepInput) {
-        for _ in 0..steps * 3 {
+        let start = Instant::now();
+        while start.elapsed() < DEADLINE {
             let reached = |host: &Host| host.online().unwrap().confirmed_step() >= steps;
             if self.hosts.iter().all(reached) {
                 for host in &self.hosts {
@@ -287,7 +288,7 @@ impl Table {
             }
             self.frame(script);
         }
-        panic!("{steps} steps are not confirmed in {} frames", steps * 3);
+        panic!("{steps} steps are not confirmed in {DEADLINE:?}");
     }
 
     /// La partie de l'hôte `slot` rejouée d'une traite : `see` reçoit le jeu avant et après chaque

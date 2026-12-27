@@ -4,7 +4,7 @@
 //! pas confirmés. Aucun réseau, aucun Godot.
 
 use std::collections::BTreeSet;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sb_net::transport::memory::LinkSettings;
 use sb_net::transport::mesh::MemoryMesh;
@@ -27,6 +27,9 @@ pub(super) fn alone() -> std::sync::MutexGuard<'static, ()> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
+
+/// Temps réel laissé à une partie simulée, large : seule une partie vraiment arrêtée l'atteint.
+pub(super) const DEADLINE: Duration = Duration::from_secs(120);
 
 /// Ce qu'un hôte a joué, son par son.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -150,18 +153,23 @@ impl Room {
         self.mesh.next_tour();
     }
 
-    /// Images jusqu'à `steps` pas confirmés chez tous. Une image n'est pas toujours un pas (attente
-    /// conseillée, fenêtre pleine) : compter les images dépendrait de la charge de la machine.
+    /// Images jusqu'à `steps` pas confirmés chez tous, sans limite en images : fenêtres pleines des
+    /// deux côtés, plus rien ne part avant la relance de GGRS, 200 ms d'horloge réelle, et une boucle
+    /// rapide y passe des centaines d'images (876 mesurées). La limite est donc en temps réel.
     fn play_to(&mut self, steps: u32, script: &mut impl FnMut(usize, &LastStand) -> StepInput) {
         let all = self.hosts.len();
-        for _ in 0..steps * 2 {
+        let start = Instant::now();
+        while start.elapsed() < DEADLINE {
             let reached = |host: &Host| host.online().unwrap().confirmed_step() >= steps;
             if self.hosts.iter().all(reached) {
                 return;
             }
             self.frame(all, script);
+            if self.hosts.iter().any(Host::online_waiting) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
-        panic!("{steps} steps are not confirmed in {} frames", steps * 2);
+        panic!("{steps} steps are not confirmed in {DEADLINE:?}");
     }
 
     fn synchronize(&mut self) {
