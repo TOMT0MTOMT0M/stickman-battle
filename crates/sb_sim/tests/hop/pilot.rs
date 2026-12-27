@@ -102,6 +102,8 @@ pub struct Style {
     pub late: u32,
     /// The end of the track the player pushes against from start to end. `None`: it strolls.
     pub against: Horizontal,
+    /// Trial: the earliest jump over a low pass, in steps before it.
+    pub reach: u32,
 }
 
 /// The button let go at once, no time lost.
@@ -109,12 +111,14 @@ pub const TAPPED: Style = Style {
     held: false,
     late: 0,
     against: Horizontal::None,
+    reach: EARLIEST_JUMP,
 };
 /// The button held, no time lost: the longest jump, so the hardest.
 pub const HELD: Style = Style {
     held: true,
     late: 0,
     against: Horizontal::None,
+    reach: EARLIEST_JUMP,
 };
 
 /// Plays one slot (module doc).
@@ -172,7 +176,7 @@ impl Pilot {
         let grounded = game.player_view(slot).pos.y == game.arena().spawn.y;
         if self.jump_at == step {
             // Asked for in the air: not a second press, that would hide a press lost by the kit.
-        } else if grounded && may_jump(step, next) {
+        } else if grounded && may_jump(step, next, self.style.reach) {
             let since = *self.possible_since.get_or_insert(step);
             if step >= since + self.style.late {
                 self.possible_since = None;
@@ -192,7 +196,7 @@ impl Pilot {
                 && self.style.late == 0
                 && self.early > 0
                 && step + self.early == chained
-                && may_jump(chained, next)
+                && may_jump(chained, next, self.style.reach)
             {
                 self.jump_at = chained;
                 input.jump = PRESSED;
@@ -241,12 +245,12 @@ impl Pilot {
 }
 
 /// Whether a jump leaving the ground at `step` is the one for the low pass to come.
-fn may_jump(step: u32, [low, high]: [Next; 2]) -> bool {
+fn may_jump(step: u32, [low, high]: [Next; 2], reach: u32) -> bool {
     let Next::At(low) = low else {
         return false;
     };
     // Already there, or still too far.
-    if step >= low || step + EARLIEST_JUMP < low {
+    if step >= low || step + reach < low {
         return false;
     }
     match high {

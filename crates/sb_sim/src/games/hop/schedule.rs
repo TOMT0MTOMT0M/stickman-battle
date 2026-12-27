@@ -5,13 +5,14 @@
 //! repoussé au premier pas permis, jamais retiré : chaque passage coûte quatre tirages, toujours.
 
 use super::tuning::{
-    ENTRY_STEPS, FEINT_FAST_PERCENT, FEINT_FROM_STEP, FEINT_PERCENT, FIRST_PASS_STEP,
-    GAP_VARIATION_PERCENT, HIGH_FROM_STEP, HIGH_HIGH_GAP, HIGH_LOW_GAP, HIGH_PERCENT,
-    HIGHS_AROUND_LOWS_EXTRA, LOOSE_CROSS_GAP, LOW_HIGH_GAP, LOW_LOW_GAP, MAX_SAME_IN_A_ROW,
-    NOTICE_STEPS, PLATEAU_GAP, PLATEAU_STEP, QUEUE_LEN, RETURN_FROM_STEP, RETURN_PERCENT,
-    START_GAP, STEPS_PER_LOW, SUDDEN_DEATH_GAP, SUDDEN_DEATH_RAMP_STEPS, SUDDEN_DEATH_STEP,
-    SUDDEN_HIGH_HIGH_GAP, SUDDEN_HIGH_LOW_GAP, SUDDEN_HIGHS_AROUND_LOWS_EXTRA, SUDDEN_LOW_HIGH_GAP,
-    SUDDEN_LOW_LOW_GAP, TIGHT_FROM_STEP, TIGHT_PERCENT, TRICK_MIN_STEPS,
+    ENTRY_STEPS, FEINT_FAST_PERCENT, FEINT_FROM_STEP, FEINT_NOTICE_STEPS, FEINT_PERCENT,
+    FIRST_PASS_STEP, GAP_VARIATION_PERCENT, HIGH_FROM_STEP, HIGH_HIGH_GAP, HIGH_LOW_GAP,
+    HIGH_PERCENT, HIGHS_AROUND_LOWS_EXTRA, LOOSE_CROSS_GAP, LOW_HIGH_GAP, LOW_LOW_GAP,
+    MAX_SAME_IN_A_ROW, MIRROR_FEINTS_ONLY, NOTICE_STEPS, ONE_FEINT, PLATEAU_GAP, PLATEAU_STEP,
+    QUEUE_LEN, RETURN_FROM_STEP, RETURN_PERCENT, START_GAP, STEPS_PER_LOW, SUDDEN_DEATH_GAP,
+    SUDDEN_DEATH_RAMP_STEPS, SUDDEN_DEATH_STEP, SUDDEN_HIGH_HIGH_GAP, SUDDEN_HIGH_LOW_GAP,
+    SUDDEN_HIGHS_AROUND_LOWS_EXTRA, SUDDEN_LOW_HIGH_GAP, SUDDEN_LOW_LOW_GAP, TIGHT_FROM_STEP,
+    TIGHT_PERCENT, TRICK_MIN_STEPS, TRICKED_HIGH_LOW_GAP,
 };
 use crate::checksum::Checksum;
 use crate::rng::Rng;
@@ -69,7 +70,7 @@ impl Path {
     fn way(self, t: u32, length: u32) -> i32 {
         let t = i32::try_from(t).expect("a path is short");
         let length = i32::try_from(length).expect("a path is short");
-        let notice = i32::try_from(NOTICE_STEPS).expect("the notice is short");
+        let notice = i32::try_from(FEINT_NOTICE_STEPS).expect("the notice is short");
         // Until there, a feint is off the steady path.
         let feinting = length - notice;
         match self {
@@ -166,6 +167,10 @@ struct Spacing {
     /// No high pass before this step, because of the tricked low passes since the last high.
     /// 0 = none.
     high_not_before: u32,
+    /// Trial A: no low pass before this step, because of a tricked high. 0 = none.
+    low_not_before: u32,
+    /// Trial D: step of the last feint drawn of each beam, 0 = none.
+    feints: [u32; Beam::COUNT],
 }
 
 impl Spacing {
@@ -178,6 +183,8 @@ impl Spacing {
             last: first.beam,
             in_a_row: 1,
             high_not_before: 0,
+            low_not_before: 0,
+            feints: [0; Beam::COUNT],
         }
     }
 
@@ -205,9 +212,10 @@ impl Spacing {
                 step = step.max(previous + STEPS_PER_LOW * self.in_a_row + extra);
             }
         }
-        if beam == Beam::High {
-            step = step.max(self.high_not_before);
-        }
+        step = step.max(match beam {
+            Beam::High => self.high_not_before,
+            Beam::Low => self.low_not_before,
+        });
         step
     }
 
@@ -256,6 +264,7 @@ impl Spacing {
             Path::Return
         } else if from >= FEINT_FROM_STEP
             && (RETURN_PERCENT..RETURN_PERCENT + FEINT_PERCENT).contains(&rolls.path)
+            && !(ONE_FEINT && self.feints[beam.other().index()] > previous)
         {
             Path::Feint
         } else {
@@ -273,6 +282,17 @@ impl Spacing {
 
     fn remember(&mut self, pass: Pass) {
         let Pass { step, beam, path } = pass;
+        if path == Path::Feint {
+            self.feints[beam.index()] = step;
+        }
+        let mirrored = if MIRROR_FEINTS_ONLY {
+            path == Path::Feint
+        } else {
+            path.is_trick()
+        };
+        if beam == Beam::High && mirrored {
+            self.low_not_before = step + TRICKED_HIGH_LOW_GAP;
+        }
         match beam {
             Beam::High => self.high_not_before = 0,
             Beam::Low => {
@@ -300,6 +320,8 @@ impl Spacing {
             last,
             in_a_row,
             high_not_before,
+            low_not_before: _,
+            feints: _,
         } = self;
         for step in drawn {
             sum.write_u32(step);

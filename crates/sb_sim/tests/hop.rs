@@ -37,13 +37,15 @@ struct Pass {
     start: u32,
     /// The beam did not get there at a steady speed: feint or return.
     tricked: bool,
+    /// Tricked, and ahead of the steady speed at first: a feint.
+    feint: bool,
 }
 
 /// Reads the passes in the views, step after step.
 #[derive(Default)]
 struct Watch {
     /// By beam, low then high: start of the path under way, signed way covered since, tricked.
-    paths: [Option<(u32, i32, bool)>; 2],
+    paths: [Option<(u32, i32, bool, bool)>; 2],
     passes: Vec<Pass>,
 }
 
@@ -55,22 +57,26 @@ impl Watch {
             let Some(view) = game.beam_view(beam) else {
                 continue;
             };
-            let (start, way, tricked) = path.get_or_insert((step, 0, false));
+            let (start, way, tricked, feint) = path.get_or_insert((step, 0, false, false));
             if view.last_pass == step {
                 self.passes.push(Pass {
                     step,
                     beam,
                     start: *start,
                     tricked: *tricked,
+                    feint: *feint,
                 });
-                *path = Some((step, 0, false));
+                *path = Some((step, 0, false, false));
                 continue;
             }
             *way += view.angle - view.prev_angle;
             // The entry is always steady. Two units: one rounding on each side.
             if view.last_pass != 0 {
                 let steady = 2_048 * (step - *start) / (view.next_pass - *start);
-                *tricked |= way.unsigned_abs().abs_diff(steady) > 2;
+                if way.unsigned_abs().abs_diff(steady) > 2 {
+                    *feint |= !*tricked && way.unsigned_abs() > steady;
+                    *tricked = true;
+                }
             }
         }
     }
@@ -721,6 +727,229 @@ fn deaths_of_a_player_who_believes_its_eyes() {
                 );
                 for case in cases.iter().take(2) {
                     println!("   {}", case.story);
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// TRIAL ONLY: every death of the 250 rounds, the player being put back on its feet each time.
+
+struct Fall {
+    out_at: u32,
+    /// No jump of its kind, good for the dates it believed, saved it.
+    stuck: bool,
+    /// Neither did a tapped one.
+    stuck_tapped: bool,
+    wait: Option<u32>,
+    /// Steps left after that wait, before the last chance.
+    left: u32,
+    story: String,
+}
+
+/// Every state from `from` to `out_at`, waiting `wait` steps before the next jump.
+fn replay(from: &Fooled, style: Style, wait: u32, out_at: u32) -> Vec<Fooled> {
+    let mut run = from.clone();
+    run.pilot = Pilot::new(0, style);
+    run.pilot.jump_at = from.pilot.jump_at;
+    let until = run.game.step() + wait;
+    let mut waits = true;
+    let mut states = Vec::new();
+    while run.game.step() < out_at {
+        let step = run.game.step() + 1;
+        let mut next = run.mind(true);
+        let last = run.last_chance(flight(style));
+        waits &= step <= until && last.is_none_or(|last| step < last);
+        if waits {
+            next[0] = Next::Unread;
+        }
+        run.advance(next);
+        states.push(run.clone());
+    }
+    states
+}
+
+fn falls(seed: u64, style: Style, doubts: bool, passes: &[Pass]) -> (Vec<Fall>, [u32; 2]) {
+    let mut run = Fooled::new(seed, style);
+    let mut history: Vec<Fooled> = Vec::new();
+    let mut falls = Vec::new();
+    let mut wrong = [false; 2];
+    let mut lies = [0; 2];
+    while run.game.step() < VERSUS_STEPS {
+        history.push(run.clone());
+        let next = run.mind(doubts);
+        run.advance(next);
+        let step = run.game.step();
+        for (beam, error) in run.errors().iter().enumerate() {
+            wrong[beam] |= error.is_some();
+        }
+        if let Ok(at) = passes.binary_search_by_key(&step, |pass| pass.step)
+            && std::mem::take(&mut wrong[passes[at].beam as usize])
+        {
+            lies[usize::from(step >= 7_200)] += 1;
+        }
+        let out_at = run.out_at();
+        if out_at == 0 {
+            continue;
+        }
+        let horizon = (out_at + 150).min(VERSUS_STEPS);
+        let last = history
+            .iter()
+            .rposition(|state| state.can_be_saved(seed, horizon))
+            .expect("a pattern that cannot be passed");
+        let chosen = history
+            .iter()
+            .rposition(|state| state.pilot.jump_at != run.pilot.jump_at)
+            .unwrap_or(last)
+            .min(last);
+        let choice = &history[chosen];
+        let save = |style: Style| {
+            (1..=80).find_map(|wait| {
+                let states = replay(choice, style, wait, out_at);
+                let saved = states.last().unwrap();
+                (saved.out_at() == 0 && saved.can_be_saved(seed, horizon)).then_some((wait, states))
+            })
+        };
+        let own = save(Style { late: 0, ..style });
+        let stuck = own.is_none();
+        let saved = own.or_else(|| save(TAPPED));
+        let around: Vec<String> = passes
+            .iter()
+            .filter(|pass| pass.step + 130 > out_at && pass.step < out_at + 80)
+            .map(|pass| {
+                let name = if pass.beam == Beam::Low {
+                    "bas"
+                } else {
+                    "haut"
+                };
+                let trick = match (pass.feint, pass.tricked) {
+                    (true, _) => " feinté",
+                    (_, true) => " demi-tour",
+                    _ => "",
+                };
+                format!("{name} {}{trick} (depuis {})", pass.step, pass.start)
+            })
+            .collect();
+        let left = saved.as_ref().map_or(0, |(wait, _)| {
+            let last = choice.last_chance(flight(style)).unwrap_or(0);
+            last.saturating_sub(choice.game.step() + 1 + wait)
+        });
+        falls.push(Fall {
+            out_at,
+            left,
+            stuck,
+            stuck_tapped: saved.is_none(),
+            wait: saved.as_ref().map(|(wait, _)| *wait),
+            story: format!(
+                "graine {seed}, mort {out_at}, saut {}, dernier geste qui sauve {}, croit {:?} au lieu de {:?} ; {}",
+                run.pilot.jump_at,
+                history[last].game.step() + 1,
+                choice.eyes.next(),
+                read_queue(&choice.game),
+                around.join(", ")
+            ),
+        });
+        // Back on its feet, and fooled again after the pass that killed it.
+        let (from, states) = match saved {
+            Some((_, states)) => (chosen, states),
+            None => {
+                let mut truth = history[last].clone();
+                truth.pilot = Pilot::new(seed, TAPPED);
+                let mut states = Vec::new();
+                while truth.game.step() < out_at {
+                    let next = read_queue(&truth.game);
+                    truth.advance(next);
+                    states.push(truth.clone());
+                }
+                (last, states)
+            }
+        };
+        history.truncate(from + 1);
+        history.extend(states);
+        run = history.pop().unwrap();
+        let jump_at = run.pilot.jump_at;
+        run.pilot = Pilot::new(seed * 8 + u64::from(out_at), style);
+        run.pilot.jump_at = jump_at;
+        assert_eq!((run.out_at(), run.game.step()), (0, out_at));
+        if history.len() > 2_000 {
+            history.drain(..1_000);
+        }
+    }
+    (falls, lies)
+}
+
+#[test]
+fn trial_of_the_remedies() {
+    let all: Vec<Vec<Pass>> = (0..250)
+        .map(|seed| survive(seed, &[HELD, TAPPED], VERSUS_STEPS, None).unwrap())
+        .collect();
+    for (name, from, to) in [("plafond", 5_400, 7_200), ("mort subite", 7_200, 10_800)] {
+        let minutes = 250 * (to - from) / 3_600;
+        let inside = all
+            .iter()
+            .flatten()
+            .filter(|p| (from..to).contains(&p.step));
+        let count = |what: fn(&Pass) -> bool| {
+            let tenths = 10 * inside.clone().filter(|pass| what(pass)).count() / minutes as usize;
+            format!("{},{}", tenths / 10, tenths % 10)
+        };
+        let total = inside.clone().count();
+        let gap = 10 * 250 * (to - from) as usize / total;
+        println!(
+            "PACE {name}: passages/min {}, écart moyen {},{}, bas feintés/min {}, hauts feintés/min {}, demi-tours bas {}, hauts {}",
+            count(|_| true),
+            gap / 10,
+            gap % 10,
+            count(|p| p.feint && p.beam == Beam::Low),
+            count(|p| p.feint && p.beam == Beam::High),
+            count(|p| p.tricked && !p.feint && p.beam == Beam::Low),
+            count(|p| p.tricked && !p.feint && p.beam == Beam::High),
+        );
+    }
+    for style in [Style { reach: 42, ..HELD }, TAPPED] {
+        for doubts in [false, true] {
+            let mut every = Vec::new();
+            let mut lies = [0; 2];
+            let mut rounds = 0;
+            for (seed, passes) in (0..).zip(&all) {
+                let (falls, told) = falls(seed, style, doubts, passes);
+                lies = [lies[0] + told[0], lies[1] + told[1]];
+                rounds += u32::from(!falls.is_empty());
+                every.extend(falls);
+            }
+            println!(
+                "== {} {}: {rounds} manches avec au moins une mort",
+                if style.held { "tenu" } else { "tapé" },
+                if doubts { "prudent" } else { "naïf" },
+            );
+            for (name, sudden) in [("avant 7200", false), ("mort subite", true)] {
+                let part: Vec<&Fall> = every
+                    .iter()
+                    .filter(|f| (f.out_at >= 7_200) == sudden)
+                    .collect();
+                let stuck = part.iter().filter(|fall| fall.stuck).count();
+                let both = part.iter().filter(|fall| fall.stuck_tapped).count();
+                let mut waits: Vec<u32> = part
+                    .iter()
+                    .filter(|f| !f.stuck)
+                    .filter_map(|f| f.wait)
+                    .collect();
+                waits.sort_unstable();
+                let tight = part.iter().filter(|f| !f.stuck && f.left <= 2).count();
+                let at = |percent: usize| waits.get((waits.len().max(1) - 1) * percent / 100);
+                println!(
+                    "  {name}: mal datés {}, morts {}, SANS ISSUE {stuck} (dont même en tapant {both}), évitables {} (dont {tight} à 3 pas de choix ou moins), attente min {:?} méd {:?} p90 {:?} max {:?}",
+                    lies[usize::from(sudden)],
+                    part.len(),
+                    part.len() - stuck,
+                    at(0),
+                    at(50),
+                    at(90),
+                    at(100)
+                );
+                for fall in part.iter().filter(|fall| fall.stuck).take(4) {
+                    println!("     {}", fall.story);
                 }
             }
         }

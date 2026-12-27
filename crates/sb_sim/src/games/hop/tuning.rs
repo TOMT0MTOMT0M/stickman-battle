@@ -57,7 +57,27 @@ pub(crate) const ENTRY_STEPS: u32 = 120;
 /// a high one is put off (`STEPS_PER_LOW`).
 pub(crate) const TRICK_MIN_STEPS: u32 = 72;
 /// Part of the way to the notice that a feint covers in the first half of that time.
-pub(crate) const FEINT_FAST_PERCENT: i32 = 80;
+pub(crate) const FEINT_FAST_PERCENT: i32 = trial(option_env!("HOP_FAST"), 80).cast_signed();
+
+// TRIAL ONLY, never to be merged: remedies against the feints that lie, set at build time.
+
+const fn trial(value: Option<&str>, default: u32) -> u32 {
+    match value {
+        None => default,
+        Some(text) => match u32::from_str_radix(text, 10) {
+            Ok(value) => value,
+            Err(_) => panic!("not a number"),
+        },
+    }
+}
+/// A: no low pass before this many steps after a tricked high one. 0 = no rule.
+pub(crate) const TRICKED_HIGH_LOW_GAP: u32 = trial(option_env!("HOP_MIRROR"), 0);
+/// A: 1 = only after a feint, not after a return.
+pub(crate) const MIRROR_FEINTS_ONLY: bool = trial(option_env!("HOP_MIRROR_FEINTS"), 0) == 1;
+/// B: notice of the feints alone.
+pub(crate) const FEINT_NOTICE_STEPS: u32 = trial(option_env!("HOP_NOTICE"), 24);
+/// D: 1 = no feint on a beam while the one of the other is not over.
+pub(crate) const ONE_FEINT: bool = trial(option_env!("HOP_ONE"), 0) == 1;
 
 // Minimum gaps between passes, normal then in sudden death. `NOTICE_STEPS` is one more.
 
