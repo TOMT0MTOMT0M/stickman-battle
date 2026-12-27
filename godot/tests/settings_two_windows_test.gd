@@ -8,7 +8,7 @@ const Reglages := preload("res://reglages.gd")
 const Touches := preload("res://touches.gd")
 const TEST_PATH := "user://settings_two_windows_test.cfg"
 const MISSING_FOLDER := "user://two_windows_test_missing"
-const SECTIONS := 15
+const SECTIONS := 17
 
 var failures := 0
 var sections_done := 0
@@ -32,6 +32,8 @@ func _init() -> void:
 	_failed_write_is_tried_again()
 	await _failed_write_is_tried_when_the_game_closes()
 	_interrupted_write()
+	_lines_not_understood()
+	_damaged_lines()
 	_close_windows()
 	DirAccess.remove_absolute(TEST_PATH)
 	_check(sections_done == SECTIONS, "every part of the test ran to its end (%d of %d)" % [sections_done, SECTIONS])
@@ -75,7 +77,7 @@ func _next_launch() -> Node:
 
 
 func _text() -> String:
-	return FileAccess.get_file_as_string(TEST_PATH)
+	return FileAccess.get_file_as_bytes(TEST_PATH).get_string_from_ascii()
 
 
 func _write(text: String) -> void:
@@ -411,4 +413,77 @@ func _interrupted_write() -> void:
 			w[0].set_value(&"show_fps", true)
 		_check(_next_launch().get_value(&"volume_music") == 20 and not FileAccess.file_exists(beside),
 				"only the new file is left: it is used, by reading %s" % by_reading)
+	sections_done += 1
+
+
+## The lines of the file as bytes in hexadecimal, so that an accent of any encoding compares.
+func _hex_lines() -> PackedStringArray:
+	return FileAccess.get_file_as_bytes(TEST_PATH).hex_encode().replace("0a", "0a|").split("|", false)
+
+
+## What a later version may write: this one copies it byte for byte, in its section, and never takes
+## it for a setting of its own.
+func _lines_not_understood() -> void:
+	var later := {
+		"[sound]": ["x=1e-05", "Vol 2=[1, 2]", "recent=[\"a\", \"b\"]", "\"a=b\"=3", "place=Vector2(1, 2) ; here"],
+		"[image]": ["map={\n\"vsync\": 1,\n\"b\": [\"}\"]\n}", "note=\"two\nshow_fps=true\n[sound]\nmusic=5\nlines \\\" \"", "; a comment = 3"],
+		"[slot_2]": ["name=\"Zoé\"", "music=70", "short=&\"b\""],
+		"[Sect.A/b 3]": ["empty=\"\"", "typed=Array[int]([1, 2])"],
+	}
+	_close_windows()
+	var text := ""
+	for title in later:
+		text += "%s\n\n" % title + "\n".join(later[title]) + "\n\n"
+	_write(text.replace("[sound]\n\n", "[sound]\n\nmusic=40\n"))
+	var bytes := FileAccess.get_file_as_bytes(TEST_PATH)
+	# The same accent in Latin-1: no valid UTF-8, kept too.
+	bytes.append_array("[old]\nname=\"Zo".to_ascii_buffer() + PackedByteArray([0xE9]) + "\"\r\n".to_ascii_buffer())
+	var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	file.store_buffer(bytes)
+	file.close()
+	var before := _hex_lines()
+	var w := _window()
+	_check(w.get_value(&"volume_music") == 40 and not w.get_value(&"show_fps"), "a line inside a value is not a setting")
+	w.set_value(&"volume_music", 20)
+	w.remember_duel_peer("11111111111111111")
+	w.steam_language = func() -> String: return "en"
+	w.remember_steam_language()
+	var after := _hex_lines()
+	var lost: Array = []
+	var at := 0
+	for line in before:
+		if line == "music=40\n".to_ascii_buffer().hex_encode():
+			continue
+		var found := after.find(line, at)
+		if found < 0:
+			lost.append(line.hex_decode().get_string_from_ascii())
+		else:
+			at = found + 1
+	_check(lost.is_empty(), "every line is copied byte for byte, in order: lost %s\n%s" % [lost, _text()])
+	_check("[sound]\n\nmusic=20\n" in _text(), "the setting changes on its own line")
+	_check("steam_language=\"en\"" in _text(), "the Steam language is noted in such a file")
+	_check(_next_launch().get_value(&"volume_music") == 20 and _next_launch().duel_peer() == "11111111111111111", "and read back")
+	# No growth.
+	var size := after.size()
+	for volume in [30, 40, 50]:
+		w.set_value(&"volume_music", volume)
+	_check(_hex_lines().size() == size, "writing again adds no line (%d, %d)" % [size, _hex_lines().size()])
+	sections_done += 1
+
+
+## A line cut or never closed: it neither stops the writes nor makes the file grow, and takes no
+## other line with it.
+func _damaged_lines() -> void:
+	for bad in ["later=\"cut", "later=[1, 2", "later=", "later", "later=1)", "later=\"a\"b", "=3", "[slot", "music=\"3", "map={\"a\": \"b}"]:
+		_close_windows()
+		_write("[sound]\n\nmaster=50\n\n[image]\n\nshow_fps=true\nvsync=false\n\n[game]\n\nlanguage=\"es\"\nkept=[1]\n%s\n[steam]\n\nduel_peer=\"111\"\n" % bad)
+		var w := _window()
+		_check(w.get_value(&"volume_master") == 50 and w.get_value(&"show_fps") and not w.get_value(&"vsync")
+				and w.language() == "es" and w.duel_peer() == "111", "%s: the other lines are read" % bad)
+		w.set_value(&"volume_music", 20)
+		var size := _hex_lines().size()
+		_check(_music_on_disk() == 20 and "kept=[1]" in _text(), "%s: the write goes through:\n%s" % [bad, _text()])
+		w.set_value(&"volume_music", 30)
+		w.set_value(&"volume_music", 40)
+		_check(_music_on_disk() == 40 and _hex_lines().size() == size, "%s: the file does not grow" % bad)
 	sections_done += 1

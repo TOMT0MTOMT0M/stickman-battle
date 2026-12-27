@@ -4,12 +4,13 @@ extends Node
 ## et la limite d'images. La simulation reste à 60 pas par seconde quoi qu'il arrive (elle
 ## accumule le temps écoulé, voir `host.rs`).
 ##
-## Stockage : un `ConfigFile` dans `user://settings.cfg`. Fichier absent, abîmé ou valeur hors
+## Stockage : `user://settings.cfg`, au format de `ConfigFile`, lu et écrit ligne par ligne
+## (`Lines`) : ce que cette version ne comprend pas est recopié octet pour octet. Fichier absent, abîmé ou valeur hors
 ## bornes : valeur par défaut, sans plantage. Les valeurs par défaut donnent le jeu d'avant les
 ## options (volumes à 100 %, plein écran fenêtré, synchronisation verticale, pas de limite).
 ## Touches (ADR 0020, spec 008, tâche 24) : une ligne par action dans `[keyboard]` et `[gamepad]`,
 ## plus `move` et `dead_zone`, et `[file] version=1`. Les règles (échange, réparation) sont dans
-## `touches.gd`. Une ligne illisible est ignorée seule ; un contenu binaire donne les défauts.
+## `touches.gd`. Une ligne abîmée est ignorée seule ; un contenu binaire donne les défauts.
 ## En `--headless` rien ne touche à la fenêtre, rien ne s'écrit et le vrai fichier n'est pas lu
 ## (les réglages d'un PC n'influencent pas les tests). Pareil pour un outil (`res://tools/`), avec
 ## ou sans fenêtre.
@@ -311,34 +312,26 @@ func _read_file() -> void:
 	_finish_replacing()
 	if not FileAccess.file_exists(path):
 		return
-	var content = _file_text()
-	if content == null:
-		return
-	# ConfigFile écrit une erreur sur un fichier abîmé : on ne lui donne que les lignes qu'il sait
-	# lire, les autres sont perdues seules.
-	var file := ConfigFile.new()
-	if file.parse(readable_text(content)) != OK:
-		return
+	var file := _disk_file()
 	for key in FIELDS:
 		var field: Array = FIELDS[key]
-		if file.has_section_key(field[0], field[1]):
-			_stored[key] = sanitize(key, file.get_value(field[0], field[1], field[2]))
+		if file.has(field[0], field[1]):
+			_stored[key] = sanitize(key, file.read(field[0], field[1]))
 	_values = _stored.duplicate()
 	for device in Touches.ACTIONS:
 		var table := {}
 		for action in Touches.ACTIONS[device]:
-			if file.has_section_key(device, action):
-				table[action] = file.get_value(device, action)
+			if file.has(device, action):
+				table[action] = file.read(device, action)
 		_bindings[device] = Touches.repair(device, table)
-	_language = _language_code(file.get_value("game", "language", ""))
-	_noted_steam = _language_code(file.get_value("game", "steam_language", ""))
-	_duel_peer = _steam_entry(file.get_value("steam", "duel_peer", ""), DUEL_PEER_MAX)
-	_group_ids = _steam_entry(file.get_value("steam", "group_ids", ""), GROUP_IDS_MAX)
-	_duel_arena = _arena_entry(file.get_value("steam", "duel_arena", ""), DUEL_ARENAS)
-	_group_arena = _arena_entry(file.get_value("steam", "group_arena", ""), GROUP_ARENAS)
-	_move = Touches.sanitize_move(file.get_value(Touches.GAMEPAD, "move", Touches.DEFAULT_MOVE))
-	_dead_zone = Touches.sanitize_dead_zone(
-			file.get_value(Touches.GAMEPAD, "dead_zone", Touches.DEAD_ZONE_DEFAULT))
+	_language = _language_code(file.read("game", "language"))
+	_noted_steam = _language_code(file.read("game", "steam_language"))
+	_duel_peer = _steam_entry(file.read("steam", "duel_peer"), DUEL_PEER_MAX)
+	_group_ids = _steam_entry(file.read("steam", "group_ids"), GROUP_IDS_MAX)
+	_duel_arena = _arena_entry(file.read("steam", "duel_arena"), DUEL_ARENAS)
+	_group_arena = _arena_entry(file.read("steam", "group_arena"), GROUP_ARENAS)
+	_move = Touches.sanitize_move(file.read(Touches.GAMEPAD, "move"))
+	_dead_zone = Touches.sanitize_dead_zone(file.read(Touches.GAMEPAD, "dead_zone"))
 
 
 ## Le texte du fichier, ou null s'il ne s'ouvre pas, ne se lit pas en entier ou n'est pas du texte.
@@ -353,19 +346,24 @@ func _file_text() -> Variant:
 	# BOM UTF-8 (ajouté par certains éditeurs) : sauté.
 	if bytes.size() >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
 		bytes = bytes.slice(3)
-	# Un octet de contrôle : ce n'est pas du texte, tout est par défaut. Un accent (commentaire
-	# ajouté à la main) ne rend pas le fichier illisible : remplacé par « ? », car le décodage d'un
-	# encodage inattendu écrirait des erreurs.
-	for i in bytes.size():
-		var code := bytes[i]
+	# Un octet de contrôle : ce n'est pas du texte, tout est par défaut.
+	for code in bytes:
 		if code < 9 or (code > 13 and code < 32) or code == 127:
 			return null
-		if code > 127:
-			bytes[i] = 63
+	# Un caractère par octet, accents compris, quel que soit l'encodage : `_bytes_of` rend les mêmes.
 	return bytes.get_string_from_ascii()
 
 
-## Une ligne que ce fichier sait relire : vide, commentaire, `[section]`, `nom=nombre`,
+## L'inverse de `_file_text` : un octet par caractère (`to_ascii_buffer` refuse ceux après 127).
+static func _bytes_of(text: String) -> PackedByteArray:
+	var bytes := PackedByteArray()
+	bytes.resize(text.length())
+	for i in text.length():
+		bytes[i] = text.unicode_at(i)
+	return bytes
+
+
+## Une ligne que cette version écrit : vide, commentaire, `[section]`, `nom=nombre`,
 ## `nom=true|false` ou `nom="texte"`.
 const _LINE := '^\\s*(;.*|\\[[a-z_]+\\]|[a-z_]+\\s*=\\s*(-?[0-9]+(\\.[0-9]+)?|true|false|"[^"\\\\]*"))?\\s*$'
 
@@ -379,19 +377,148 @@ static func looks_valid(text: String) -> bool:
 	return true
 
 
-## `text` sans les lignes illisibles. Après un titre de section abîmé, les lignes suivantes sont
-## ignorées jusqu'au prochain titre lisible : elles iraient sinon dans la section précédente.
-static func readable_text(text: String) -> String:
-	var line_ok := RegEx.create_from_string(_LINE)
-	var kept: PackedStringArray = []
-	var skipping := false
-	for line in text.split("\n"):
-		var readable := line_ok.search(line) != null
-		if line.strip_edges().begins_with("["):
-			skipping = not readable
-		if readable and not skipping:
-			kept.append(line)
-	return "\n".join(kept)
+## Le texte du fichier, ligne par ligne. Seules les valeurs d'un type que cette version écrit se
+## lisent (`read`). Le reste (sections et noms inconnus, listes, valeurs sur plusieurs lignes,
+## commentaires) est gardé tel quel sans être interprété. Une ligne abîmée (titre ou valeur jamais
+## refermés, ligne sans « = ») est laissée de côté : elle disparaît à la prochaine écriture. Après
+## un titre abîmé, les lignes suivantes aussi, jusqu'au prochain titre : elles iraient sinon dans la
+## section précédente.
+class Lines:
+	const _TITLE := '^\\s*\\[((?:\\\\.|[^\\\\\\[\\]])+)\\]\\s*(;.*)?$'
+	const _NAME := '^\\s*("(?:\\\\.|[^"\\\\])*"|[^"=;\\[\\s][^"=]*?)\\s*=\\s*'
+	const _VALUE := '^(-?[0-9]+(\\.[0-9]+)?|true|false|"[^"\\\\]*")$'
+
+	## [texte, section, nom, valeur] : sans nom, un titre, un commentaire ou une ligne vide. Le texte
+	## d'une valeur sur plusieurs lignes les contient toutes.
+	var items: Array[Array] = []
+	## Vrai si des lignes abîmées ont été laissées de côté.
+	var damaged := false
+
+	static func parse(text: String) -> Lines:
+		var out := Lines.new()
+		var title := RegEx.create_from_string(_TITLE)
+		var name := RegEx.create_from_string(_NAME)
+		var section := ""
+		var skipping := false
+		var at := 0
+		while at < text.length():
+			var end := text.find("\n", at)
+			if end < 0:
+				end = text.length()
+			var line := text.substr(at, end - at)
+			var bare := line.strip_edges()
+			if bare.is_empty() or bare.begins_with(";"):
+				out.items.append([line, section, "", ""])
+			elif bare.begins_with("["):
+				var found := title.search(line)
+				skipping = found == null
+				if skipping:
+					out.damaged = true
+				else:
+					section = found.get_string(1)
+					out.items.append([line, section, "", ""])
+			else:
+				var found := name.search(line)
+				var stop := -1 if found == null else _end_of_value(text, at + found.get_end())
+				if stop >= 0:
+					end = stop
+				if stop < 0 or skipping:
+					out.damaged = true
+				else:
+					var from := at + found.get_end()
+					out.items.append([text.substr(at, end - at), section, found.get_string(1),
+							text.substr(from, end - from).strip_edges()])
+			at = end + 1
+		return out
+
+	## La fin de la dernière ligne de la valeur qui commence en `at`, ou -1 si elle est vide, jamais
+	## refermée, ou suivie d'autre chose qu'un commentaire.
+	static func _end_of_value(text: String, at: int) -> int:
+		var depth := 0
+		var quoted := false
+		var closed := false
+		var word := ""
+		var i := at
+		while i < text.length():
+			var c := text[i]
+			if quoted:
+				if c == "\\":
+					i += 1
+				elif c == "\"":
+					quoted = false
+					closed = depth == 0
+			elif c == "\"":
+				if depth == 0 and (closed or word not in ["", "&", "^"]):
+					return -1
+				quoted = true
+			elif c in "([{":
+				depth += 1
+			elif c in ")]}":
+				depth -= 1
+				if depth < 0:
+					return -1
+				closed = depth == 0
+			elif depth == 0 and c == "\n":
+				break
+			elif depth == 0 and c == ";":
+				var end := text.find("\n", i)
+				i = text.length() if end < 0 else end
+				break
+			elif depth == 0 and c not in " \t\r":
+				if closed:
+					return -1
+				word += c
+			i += 1
+		if quoted or depth > 0 or (word.is_empty() and not closed):
+			return -1
+		return mini(i, text.length())
+
+	## La dernière ligne de `name` : comme pour ConfigFile, c'est elle qui compte. -1 sans.
+	func _find(section: String, name: String) -> int:
+		for i in range(items.size() - 1, -1, -1):
+			if items[i][1] == section and items[i][2] == name:
+				return i
+		return -1
+
+	func has(section: String, name: String) -> bool:
+		return _find(section, name) >= 0
+
+	## La valeur, ou null si la ligne manque ou si cette version ne la comprend pas.
+	func read(section: String, name: String) -> Variant:
+		var i := _find(section, name)
+		if i < 0 or RegEx.create_from_string(_VALUE).search(items[i][3]) == null:
+			return null
+		return str_to_var(items[i][3])
+
+	## Change la ligne de `name`, ou l'ajoute à la fin de sa section. La même valeur ne change rien.
+	func put(section: String, name: String, value) -> void:
+		var written := var_to_str(value)
+		var line := [name + "=" + written, section, name, written]
+		var i := _find(section, name)
+		if i >= 0:
+			if items[i][3] != written:
+				if items[i][0].ends_with("\r"):
+					line[0] += "\r"
+				items[i] = line
+			return
+		for j in items.size():
+			if items[j][1] == section and (not items[j][2].is_empty() or items[j][0].strip_edges().begins_with("[")):
+				i = j
+		if i < 0:
+			if not items.is_empty() and not items[-1][0].strip_edges().is_empty():
+				items.append(["", section, "", ""])
+			items.append(["[%s]" % section, section, "", ""])
+			items.append(["", section, "", ""])
+			i = items.size() - 1
+		elif items[i][2].is_empty() and i + 1 < items.size() and items[i + 1][0].strip_edges().is_empty():
+			i += 1
+		items.insert(i + 1, line)
+
+	func text() -> String:
+		var out := PackedStringArray()
+		for item in items:
+			out.append(item[0])
+		return "" if out.is_empty() else "\n".join(out) + "\n"
 
 
 ## Écrit le fichier : ce qui est sur disque, avec les changements de cette fenêtre par-dessus. Ce
@@ -406,35 +533,27 @@ func save_file() -> bool:
 	# maintenant perdrait ce qu'il contient.
 	if FileAccess.file_exists(path) and FileAccess.open(path, FileAccess.READ) == null:
 		return false
-	var disk := _disk_file()
-	var disk_version = disk.get_value("file", "version", FILE_VERSION)
-	var newer: bool = _is_number(disk_version) and disk_version > FILE_VERSION
-	var file := ConfigFile.new()
-	file.set_value("file", "version", disk_version if newer else FILE_VERSION)
+	var file := _disk_file()
+	var newer := _is_newer(file)
+	if not newer:
+		file.put("file", "version", FILE_VERSION)
 	for key in FIELDS:
 		var field: Array = FIELDS[key]
 		var value = _stored[key]
 		if value is Vector2i:
 			value = "%dx%d" % [value.x, value.y]
-		file.set_value(field[0], field[1], _to_write(disk, field[0], field[1], key, value))
+		_put(file, newer, field[0], field[1], key, value)
 	for device in Touches.ACTIONS:
-		var table := _block_to_write(disk, device, newer)
-		for action in Touches.ACTIONS[device]:
-			file.set_value(device, action, table[action])
+		var table := _block_to_write(file, device, newer)
+		for action in table:
+			file.put(device, action, table[action])
 	for entry in [["game", &"language", _language], ["game", &"steam_language", _noted_steam],
 			["steam", &"duel_peer", _duel_peer], ["steam", &"group_ids", _group_ids],
 			["steam", &"duel_arena", _duel_arena], ["steam", &"group_arena", _group_arena]]:
-		var text = _to_write(disk, entry[0], entry[1], entry[1], entry[2])
-		if not (text is String and text.is_empty()):
-			file.set_value(entry[0], entry[1], text)
-	file.set_value(Touches.GAMEPAD, "move", _to_write(disk, Touches.GAMEPAD, "move", &"move", _move))
-	file.set_value(Touches.GAMEPAD, "dead_zone",
-			_to_write(disk, Touches.GAMEPAD, "dead_zone", &"dead_zone", _dead_zone))
-	# Les lignes que cette version ne connaît pas sont gardées.
-	for section in disk.get_sections():
-		for name in disk.get_section_keys(section):
-			if not file.has_section_key(section, name):
-				file.set_value(section, name, disk.get_value(section, name))
+		if not entry[2].is_empty():
+			_put(file, newer, entry[0], entry[1], entry[1], entry[2])
+	_put(file, newer, Touches.GAMEPAD, "move", &"move", _move)
+	_put(file, newer, Touches.GAMEPAD, "dead_zone", &"dead_zone", _dead_zone)
 	if not _replace_file(file):
 		return false
 	_pending.clear()
@@ -457,15 +576,15 @@ func _notification(what: int) -> void:
 ## Écrit `file` à côté, le relit, puis le met à la place du fichier : un jeu arrêté en pleine
 ## écriture ou un disque plein ne laisse jamais un fichier à moitié écrit (`ConfigFile.save` vide
 ## d'abord le fichier, et rend OK même sur un disque plein).
-func _replace_file(file: ConfigFile) -> bool:
-	var text := file.encode_to_text()
+func _replace_file(file: Lines) -> bool:
+	var bytes := _bytes_of(file.text())
 	var beside := path + BESIDE
 	var target := FileAccess.open(beside, FileAccess.WRITE)
 	if target == null:
 		return false
-	target.store_string(text)
+	target.store_buffer(bytes)
 	target.close()
-	var whole := FileAccess.get_file_as_string(beside) == text
+	var whole := FileAccess.get_file_as_bytes(beside) == bytes
 	if whole and DirAccess.rename_absolute(beside, path) == OK:
 		return true
 	# L'ancien fichier déjà effacé : le nouveau est le seul qui reste (`_finish_replacing`).
@@ -484,37 +603,45 @@ func _finish_replacing() -> bool:
 	return DirAccess.rename_absolute(beside, path) == OK
 
 
-## Les lignes lisibles du fichier sur disque ; vide s'il est absent ou illisible.
-func _disk_file() -> ConfigFile:
-	var file := ConfigFile.new()
-	if not FileAccess.file_exists(path):
-		return file
-	var content = _file_text()
-	if content == null or file.parse(readable_text(content)) != OK:
-		return ConfigFile.new()
-	return file
+## Le fichier sur disque ; vide s'il est absent ou si ce n'est pas du texte.
+func _disk_file() -> Lines:
+	var content = _file_text() if FileAccess.file_exists(path) else ""
+	return Lines.new() if content == null else Lines.parse(content)
 
 
-## `mine` si cette fenêtre a changé `id` ou si le disque ne l'a pas, sinon la valeur du disque.
-func _to_write(disk: ConfigFile, section: String, name: String, id: StringName, mine) -> Variant:
-	if not _pending.has(id) and disk.has_section_key(section, name):
-		return disk.get_value(section, name)
-	return mine
+## Vrai pour un fichier écrit par une version du jeu qui a changé le sens d'une clé.
+static func _is_newer(file: Lines) -> bool:
+	var version = file.read("file", "version")
+	if version == null:
+		return file.has("file", "version")
+	return _is_number(version) and version > FILE_VERSION
 
 
-## La table des touches d'un périphérique à écrire : celle de cette fenêtre si elle l'a changée,
-## sinon celle du disque. Des lignes perdues sont complétées par les siennes ; si le mélange n'est
-## pas une table valide (deux actions sur une touche), la sienne est écrite en entier. Sauf dans un
-## fichier d'une version plus récente (`newer`) : ce qui est faux ici peut y être juste.
-func _block_to_write(disk: ConfigFile, device: String, newer: bool) -> Dictionary:
+## Pose `mine` si cette fenêtre a changé `id` ou si le disque ne l'a pas. Sinon la ligne du disque
+## reste. Dans un fichier d'une version plus récente, rien d'autre que les changements n'est ajouté.
+func _put(file: Lines, newer: bool, section: String, name: String, id: StringName, mine) -> void:
+	if _pending.has(id) or not (newer or file.has(section, name)):
+		file.put(section, name, mine)
+
+
+## Les touches d'un périphérique à écrire : toutes celles de cette fenêtre si elle en a changé une,
+## sinon celles que le disque n'a pas. Si le mélange n'est pas une table valide (deux actions sur
+## une touche), les siennes sont écrites en entier. Sauf dans un fichier d'une version plus récente
+## (`newer`) : ce qui est faux ici peut y être juste.
+func _block_to_write(file: Lines, device: String, newer: bool) -> Dictionary:
 	var mine: Dictionary = _bindings[device]
 	if _pending.has(StringName(device)):
 		return mine
+	if newer:
+		return {}
+	var missing := {}
 	var merged := mine.duplicate()
 	for action in Touches.ACTIONS[device]:
-		if disk.has_section_key(device, action):
-			merged[action] = disk.get_value(device, action)
-	return merged if newer or Touches.repair(device, merged) == merged else mine
+		if file.has(device, action):
+			merged[action] = file.read(device, action)
+		else:
+			missing[action] = mine[action]
+	return missing if Touches.repair(device, merged) == merged else mine
 
 
 ## `raw` ramené à une valeur permise de `key`, ou à sa valeur par défaut.
@@ -597,14 +724,14 @@ func remember_steam_language() -> void:
 func _write_noted_steam(code: String) -> bool:
 	if not _finish_replacing():
 		return false
-	var file := ConfigFile.new()
-	if FileAccess.file_exists(path):
-		var content = _file_text()
-		if content == null or not looks_valid(content) or file.parse(content) != OK:
-			return false
-		if _language_code(file.get_value("game", "steam_language", "")) == code:
-			return true
-	file.set_value("game", "steam_language", code)
+	if FileAccess.file_exists(path) and _file_text() == null:
+		return false
+	var file := _disk_file()
+	if file.damaged:
+		return false
+	if _language_code(file.read("game", "steam_language")) == code:
+		return true
+	file.put("game", "steam_language", code)
 	return _replace_file(file)
 
 
