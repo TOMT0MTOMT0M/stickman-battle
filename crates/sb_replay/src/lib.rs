@@ -24,8 +24,11 @@
 //!
 //! Spec 007, tâche 12 (ADR 0023, point 8) : le Parkour est le jeu 3, à un joueur, et son temps
 //! vérifié ([`verify_record`], [`VerifiedRecord`], [`RecordRefusal`]).
+//! Spec 007, critère 33 (ADR 0022, point 6) : le temps du créateur d'un parcours
+//! ([`creator_time_ms`]).
 
 mod check;
+mod creator;
 mod error;
 mod fnv;
 mod format;
@@ -40,6 +43,7 @@ mod verify;
 mod verify_tool;
 
 pub use check::{CheckReport, CheckStatus, USAGE, check_replay_bytes, replay_check};
+pub use creator::creator_time_ms;
 pub use error::{BuildError, PlaybackError, RecordError, ReplayError};
 pub use fnv::Fnv1a64;
 pub use format::{

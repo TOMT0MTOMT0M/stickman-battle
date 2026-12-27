@@ -147,6 +147,9 @@ Hors de l'analyseur, dans le script de build, sans numéro de ligne : fichier il
 - **Hors du fichier de géométrie, hors de l'empreinte, hors de `sb_sim`.** Régler une médaille ne change ni une somme, ni une empreinte, ni `SIM_VERSION` : aucun record n'est touché.
 - **Une table Rust dans `sb_replay`**, à côté de `verify_replay` : par parcours, le temps du créateur en millisecondes, avec la `SIM_VERSION` et l'empreinte sur lesquelles il a été couru. Les trois médailles se calculent en entiers depuis ce temps (+10 %, +25 %, +50 %, au centième vers le haut : Hugo, réponse 42 et série 2, n° 31).
 - Une ligne de la table ne vaut que pour sa version et son empreinte. Après un réglage, le parcours n'a plus de temps du créateur tant que Hugo ou Tom n'a pas recouru. Le jeu ne montre alors aucune médaille (P, pris par le producteur, à confirmer par Hugo). La CI ne bloque pas en attendant. Proposition (P), question ouverte de la spec 007 : ce temps vient d'un replay rangé dans le dépôt, et un test contrôle que la table dit le temps vérifié de ce replay.
+- **Codé (27/12/2026)** : `crates/sb_replay/src/creator.rs`. `creator_time_ms(course)` rend le temps en millisecondes (`i32`, comme `verify_record`), ou rien. Une ligne porte aussi le nom de son replay. Le test rejoue le replay de chaque ligne qui vaut encore, et refuse un autre temps, un autre parcours, un replay absent ou refusé, un temps nul ou négatif, et deux lignes valables pour un parcours. Une ligne périmée n'est pas rejouée et ne bloque pas la CI.
+- **Rangement (P)** : les replays du créateur vont dans `crates/sb_replay/creator_times/`, à part des replays figés de `tests/data/`, qui se réenregistrent par une commande : une course de Hugo ou de Tom ne se refait qu'à la main. Le dossier naîtra avec le premier replay.
+- **Reste à faire** : la table livrée est **vide**, donc aucun parcours n'a de temps du créateur. Hugo ou Tom court chaque parcours, une fois les tracés définitifs, puis ajoute sa ligne (marche à suivre dans le commentaire de la table). Les médailles se calculent côté écran (spec 007, tâche 16), à brancher sur `creator_time_ms`.
 
 ## Alternatives écartées
 
@@ -210,7 +213,7 @@ Repères utiles. « Calculé » : refait à la main sur les formules de `movemen
 
 **Pris, réversible** (Tom peut les changer sans rien casser)
 - Limites (H) : 100 000 px, 1 000 blocs, 1 000 zones de piques, 5 points de passage, 4 096 lignes, 200 octets par ligne, nom de 40 caractères. À resserrer après mesure.
-- Table des temps du créateur dans `sb_replay`, remplie depuis un replay rangé dans le dépôt (le point (P) de la spec 007).
+- Table des temps du créateur dans `sb_replay`, remplie depuis un replay rangé dans le dépôt (le point (P) de la spec 007). Codée, encore vide (point 6).
 - Le parcours de test (`id 255`) reste dans le binaire après l'arrivée des 3 parcours, absent du choix du joueur : les replays figés des tâches 10 à 12 en dépendent.
 
 **Pris en provisoire (P), à corriger par Hugo** (détails à régler en jouant ; chacun est dans `docs/decisions-jour.md`)
