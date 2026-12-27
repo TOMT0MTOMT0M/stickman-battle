@@ -73,8 +73,20 @@ func _sync_panic() -> void:
 	main._process(STEP)
 	await process_frame
 	_check(sim.online_refused() and main._refused and not main._crashed, "a panic while synchronizing is a refusal")
-	_check(main._error_label.visible and main._error_label.text == sim.failure_message()
-			and not main._hud.visible, "only the bridge's text: %s" % main._error_label.text)
+	_check(main._error_label.visible and not main._hud.visible and main._error_label.text
+			== sim.failure_message() + "\n\nPour le fermer : Échap, ou Start à la manette.",
+			"the bridge's text, then how to close the game: %s" % main._error_label.text)
+	var quits := [0]
+	main.quit_call = func(): quits[0] += 1
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_ESCAPE
+	key.pressed = true
+	main._input(key)
+	var start := InputEventJoypadButton.new()
+	start.button_index = JOY_BUTTON_START
+	start.pressed = true
+	main._input(start)
+	_check(quits[0] == 2, "Escape and Start close the game (%d)" % quits[0])
 	_check(main._error_label.text.begins_with("Duel refusé : "), "a duel says so: %s" % main._error_label.text)
 	_check("Ferme-le, puis relance-le." in main._error_label.text
 			and not ("panic" in main._error_label.text), "a sentence for the player, not the panic: %s"

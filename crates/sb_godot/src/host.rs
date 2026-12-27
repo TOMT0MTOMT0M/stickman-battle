@@ -538,6 +538,12 @@ impl Host {
         self.online.as_ref().is_some_and(OnlineLoop::refused)
     }
 
+    /// Ce refus est-il une panique pendant la synchronisation ? Seule une panique retire son jeu à
+    /// la boucle en ligne.
+    pub fn synchronization_panicked(&self) -> bool {
+        self.online_refused() && self.online.as_ref().is_some_and(|o| o.game().is_none())
+    }
+
     pub fn is_replaying(&self) -> bool {
         self.replay.is_some()
     }

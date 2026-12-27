@@ -77,6 +77,8 @@ var _crashed := false
 var quit_call := func(): get_tree().quit()
 ## Vrai après le refus d'une partie en ligne (`_show_refusal`) : il ne reste que le message.
 var _refused := false
+## Panique pendant la synchronisation, sans le menu : Échap ou Start ferme le jeu.
+var _sync_panicked := false
 ## Calque de tout l'affichage de partie (HUD, textes, identifiant Steam).
 var _hud: CanvasLayer
 ## Nombre de sons de refus de dash lancés (lu par les tests).
@@ -673,7 +675,11 @@ func _process(delta: float) -> void:
 	# Refus à la synchronisation (critère 59) : l'arène ouverte se ferme, le texte du pont est
 	# affiché tel quel. Ce n'est pas l'écran d'erreur d'une partie commencée.
 	if _sim.online_refused():
-		_show_refusal(_sim.failure_message())
+		var text := _sim.failure_message()
+		if _sim.synchronization_panicked() and not _adopted:
+			_sync_panicked = true
+			text += "\n\nPour le fermer : Échap, ou Start à la manette."
+		_show_refusal(text)
 		return
 	if not running:
 		_stop_on_crash()
@@ -809,7 +815,7 @@ func _update_camera() -> void:
 ## Échap ou Start sur l'écran d'erreur d'une partie lancée sans le menu : fermer le jeu, comme la
 ## croix de la fenêtre.
 func _quits_after_crash(event: InputEvent) -> bool:
-	if not _crashed or _adopted:
+	if not (_crashed or _sync_panicked) or _adopted:
 		return false
 	if event is InputEventKey:
 		return event.physical_keycode == KEY_ESCAPE and event.pressed and not event.echo

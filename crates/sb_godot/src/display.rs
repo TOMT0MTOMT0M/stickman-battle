@@ -470,6 +470,12 @@ impl SimDisplay {
         self.host.online_refused()
     }
 
+    /// Vrai si ce refus est une panique pendant la synchronisation, et pas un refus ordinaire.
+    #[func]
+    fn synchronization_panicked(&self) -> bool {
+        self.host.synchronization_panicked()
+    }
+
     /// La boucle en ligne attend-elle : synchronisation, fenêtre de prédiction pleine ou conseil
     /// d'attente de GGRS ? Faux hors ligne et dans un état final. L'interpolation est alors figée.
     #[func]
