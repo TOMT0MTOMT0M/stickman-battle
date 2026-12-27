@@ -334,6 +334,84 @@ Les tâches 7 et 11 à 16, 21 touchent aux règles ou au réseau : relecture par
     - b) **Une durée maximale**, par exemple 3 min : la manche s'arrête, et le départage se fait aux poussées, puis au tirage, pas à la dernière sortie du critère 9 (sinon le dernier à sauter gagne). Simple, mais la fin tombe sans action.
     - c) **Un joueur sans aucune entrée pendant 20 s est éliminé.** Règle le cas des absents, pas celui de deux joueurs d'accord pour attendre.
 
+### Sortir du cadre par les côtés (proposé, rien de codé, attend Hugo)
+
+> Ajouté le 26 décembre 2026. Deux choix au choix de Hugo. Tant qu'il n'a pas répondu, le critère 8 reste tel quel.
+
+**La question.** Faut-il éliminer aussi un joueur qui sort par les côtés du cadre ?
+
+**Ce qui est écrit.** La fiche (Roi de la plateforme, « Règles ») : « Passer sous le bas de l'écran élimine ». Le GDD, jeu n° 12 : « Tomber élimine ». Rien sur les côtés ni le haut. Pour un autre jeu, Zero G (n° 13), le GDD dit « sortir de l'écran par n'importe quel côté élimine ». Le critère 8 a pris en (P) : aucune limite sur les côtés ni en haut.
+
+**Ce qui gêne.** Deux derniers joueurs sont éjectés ensemble. Le dernier à tomber gagne, et la partie se fige alors qu'il est encore en vol, à x = 8 616 (vu en essayant l'écran de fin ; le cadre fait 1 676 px). L'écran de fin montre une plateforme vide.
+
+#### Choix A : la règle ne change pas, seule l'image de fin change
+
+- **A1.** Quand la manche est finie et que la boîte du gagnant n'est pas entièrement dans le cadre (à gauche, à droite, en haut ou en bas), son stickman est dessiné debout, au repos, au milieu de la plateforme du dernier pas, dans sa couleur (P). Sinon, il reste dessiné là où il est.
+- **A2.** Ce dessin apparaît 30 pas (0,5 s) après le dernier pas de la manche, le temps de l'éclatement du dernier éliminé (P). Avant, l'image est celle d'aujourd'hui.
+- **A3.** La caméra ne bouge pas et ne dézoome pas. Le texte du gagnant, le classement et les boutons de fin ne changent pas.
+- **A4.** Pendant la manche, rien ne change : un joueur hors de l'image reste invisible et reste en jeu.
+- **A5.** La simulation ne change pas : ni position, ni somme, ni replay, ni `SIM_VERSION`. Les fichiers figés restent les mêmes.
+- **A6.** Le dessin se calcule depuis le seul état (manche finie, pas de fin, boîte du gagnant), comme l'éclatement : en ligne, un retour en arrière qui annule la fin l'efface. Aucune règle côté Godot.
+- **A7.** Preuve : un test sur un gagnant hors du cadre de chacun des quatre côtés et sur un gagnant dans le cadre ; une capture de la fin, à regarder.
+- **Alternatives écartées (P).** Une flèche de la couleur du gagnant au bord de l'écran (plus fidèle, mais l'image reste vide) ; un dézoom jusqu'au gagnant (à 8 616 px, les stickmen deviennent illisibles).
+
+#### Choix B : on est aussi éliminé par les côtés
+
+- **B1. Ligne.** Un joueur dont la boîte est entièrement à **2 000 px (P)** ou plus hors du cadre, à gauche ou à droite, est éliminé à la fin de ce pas : bord droit de la boîte à x = −2 000 ou moins, ou bord gauche à x = 3 676 ou plus. Raison : d'après le calcul plus bas, un joueur frappé par quelqu'un resté sur la plateforme ne peut plus revenir au-delà, quel que soit le coup. Alternative : 950 px (voir le tableau). Le bas ne change pas (943 px).
+- **B2. Effet.** Le même que par le bas (critère 8) : corps figé, entrées ignorées, plus de coup donné ni reçu.
+- **B3. Au même pas.** Les sorties par les côtés et par le bas du même pas sont traitées ensemble, avec le départage du critère 9 : dernière sortie de la plateforme, puis poussées, puis tirage. Pas d'égalité (Hugo, 20/12, réponse 1 c). La fiche disait « Deux joueurs qui tombent à la même image sont à égalité » ; cette réponse l'a remplacée, et B ne la remet pas.
+- **B4. Haut du cadre.** Aucune limite (P) : un joueur envoyé très haut reste en jeu et finit par sortir par le bas ou par un côté. Raison : en mort subite, un coup vers le haut monte à des milliers de px et l'on peut en revenir. Alternative : une ligne en haut, qui éliminerait des joueurs capables de revenir.
+- **B5. Crédit.** La règle du critère 17 ne change pas : les auteurs du dernier coup reçu gagnent une poussée si l'élimination a lieu 180 pas au plus après ce coup. Un joueur projeté de côté est éliminé plus tôt qu'aujourd'hui : la poussée est donc plus souvent dans les temps.
+- **B6. Éclatement.** Pour une sortie par un côté, la gerbe part du bord gauche ou droit de l'écran, à la hauteur du joueur (ramenée dans l'écran), et vole vers l'intérieur (P). Alternative : la gerbe du bas, inchangée, dans le coin le plus proche.
+- **B7. Mort subite.** La distance reste la même quel que soit le multiplicateur (P). Alternative : une distance qui grandit avec lui, plus juste très tard, mais invisible pour le joueur.
+- **B8. Nouvelles arènes (spec 016).** La même ligne pour toutes : elle se mesure depuis le cadre, pas depuis la plateforme ni les étages.
+- **B9. Bot.** Aucune règle nouvelle : il revient déjà vers la plateforme. Un test vérifie que, seul et frappé une fois, il n'est pas éliminé par un côté quand il pouvait revenir.
+- **B10. Version et fichiers figés.** `SIM_VERSION` monte d'un cran (le premier numéro libre : 11 aujourd'hui, 12 pris par la spec 016). L'état ne gagne aucun champ. Refaire, avec la procédure écrite au-dessus de `SIM_VERSION` : le replay de référence, les valeurs figées des longues parties (bac à sable, Sabre, Last Stand, Parkour), les replays figés de `sb_replay` (dont `last_stand.sbr`) et les temps figés du Parkour. Seul Last Stand peut changer de sommes ; les autres ne changent que de version.
+- **B11. Preuve.** Tests : sortie à gauche et à droite, à une unité près de la ligne ; deux sorties au même pas, côté et bas ; poussée créditée ; un retour depuis le point le plus loin du tableau (pas d'élimination) ; 100 manches à 8 aux entrées tirées, sans panique.
+- **B ne règle pas à lui seul l'écran vide.** Le gagnant peut encore être figé à 2 000 px hors de l'écran, ou très haut. Il faut A en plus.
+
+#### D'où viennent les 2 000 px
+
+Calcul fait avec une copie des formules du kit dans un petit script à part (`last_stand.rs` et `movement.rs`), pas avec la simulation.
+
+1. Un coup remplace la vitesse : normal, 900 × m px/s de côté et 300 × m vers le haut ; vers le haut, 200 × m de côté et 1 000 × m vers le haut. m = charge (1 à 1,8) × mort subite (1, puis 1,5 à 10), donc 18 au plus. Une parade renvoie les mêmes valeurs.
+2. Pendant 18 pas, aucun contrôle et la vitesse de côté est gardée : 270 × m px (coup normal).
+3. Ensuite, en tenant la direction de la plateforme, on freine de 135 px/s par pas : 50 × m² px de plus. Total avant de repartir vers la plateforme : **270 m + 50 m²** (normal), soit 320 px à m = 1, 650 px à m = 1,8 ; **60 m + 2,5 m²** (vers le haut).
+4. Le retour n'est possible que s'il reste assez de temps en l'air : vitesse de retour 540 px/s au plus, chute 1 500 px/s au plus, un double saut (1 012 px/s), accroche jusqu'à 48 px sous le dessus de la plateforme (pas avant le 31e pas après le coup).
+5. Le script cherche, pour chaque coup, le point le plus loin d'où l'on revient encore. La plateforme est prise au début (1 400 px, le cas le plus favorable au retour).
+
+Distance nécessaire hors du cadre, en px (la plus grande trouvée pour des contacts de 0 à 360 px au-dessus de la plateforme) :
+
+| m | Quand | Normal, frappeur sur la plateforme | Vers le haut, frappeur sur la plateforme | Normal, contact n'importe où | Vers le haut, contact n'importe où |
+|---|---|---|---|---|---|
+| 1 | coup normal | 285 | 30 | 385 | 600 |
+| 1,8 | chargé | 390 | 80 | 390 | 850 |
+| 2,7 | chargé, dès 70 s | 400 | 145 | 400 | 1 220 |
+| 4,5 | chargé, dès 90 s | 455 | 285 | 455 | 2 230 |
+| 10 | dès 240 s | 805 | 810 | 805 | 7 575 |
+| 18 | chargé, dès 240 s | 1 865 | 1 845 | 1 865 | 17 460 |
+
+- « Frappeur sur la plateforme » : le milieu de la cible est à x = 1 655 au plus au contact (portée 90 px depuis un attaquant au bord).
+- Nouvelles arènes : un contact 540 px au-dessus, ou la marche basse des Marches, ajoute jusqu'à 100 px (pire cas trouvé, frappeur sur la plateforme : 1 965 px).
+- **2 000 px** couvre tous les coups d'un frappeur resté sur la plateforme, et tout contact jusqu'à m = 4.
+- **950 px** couvre tout avant 70 s, et un frappeur sur la plateforme jusqu'à m = 10. Au-delà, il éliminerait des joueurs qui pouvaient revenir.
+- **Ce que 2 000 px ne couvre pas** : un coup vers le haut donné très loin de la plateforme, dès m = 4,5. Aucune distance raisonnable ne le couvre (17 460 px). Non couvert non plus : un joueur envoyé très haut qui choisirait de s'éloigner avant de revenir.
+
+**Reste à mesurer** avant de coder B : refaire ce calcul par des tests dans la simulation (le script ignore le saut mural sur le flanc, la correction de coin et un second coup, et suppose le double saut encore disponible) ; compter, en vraies parties, les éliminations que la ligne avance et les gagnants encore hors de l'écran.
+
+#### Ce que voit le joueur, recommandation, questions
+
+- **A** : le jeu se joue comme aujourd'hui. À la fin, on voit toujours le gagnant debout sur la plateforme, même s'il était parti très loin.
+- **B** : un joueur éjecté très loin éclate sur le côté de l'écran sans attendre de retomber, et le gagnant entre deux éjectés peut changer. En jeu normal, la ligne ne se voit presque jamais, et le gagnant peut rester hors de l'écran à la fin.
+- **Recommandation : A maintenant.** Elle corrige l'écran vide sans toucher à la règle ; B ne le corrige pas seul et ne sert que dans les coups extrêmes.
+
+**Questions pour Hugo**
+
+1. A ou B ? Au n° 12, « Tomber élimine » veut-il dire « par le bas seulement » ?
+2. Si A : le gagnant replacé debout sur la plateforme, ou une flèche à sa couleur au bord de l'écran ? Veut-on aussi une flèche pendant la manche pour un joueur hors de l'image ?
+3. Si B : 2 000 px (ne gêne presque jamais un retour) ou plus près, quitte à éliminer des joueurs qui pouvaient revenir en mort subite ? Le haut reste-t-il sans limite ?
+4. Si B : pour les sorties au même pas, garde-t-on le départage de la réponse 1 c, sans égalité ?
+
 ## Questions pour Tom
 
 1. **Paramètre de vitesse dans `KitTuning`** (mécanisme, pas une valeur ; la demi-vitesse au sol et en l'air est décidée par Hugo, réponse 6 d, et le bunnyhop est coupé, réponse 2) pour la demi-vitesse pendant la charge, à 100 % pour tous les autres jeux, sommes existantes inchangées : d'accord ? Sinon, la charge ne ralentit pas (on perd une règle de la fiche, p. 7) ou on ralentit en filtrant l'entrée (on perd la netteté de la course).
