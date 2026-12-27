@@ -26,6 +26,10 @@ mod tuning;
 pub use schedule::Beam;
 use schedule::Schedule;
 
+/// (P) Seed of every solo: the same passes for everyone, so that two times compare. The header of
+/// the replay of a record has to carry this one.
+pub const SOLO_SEED: u64 = 0;
+
 /// Kit values of Hop: no bunnyhop, no ceiling hang. The dash, the double jump and the buttons
 /// without a use are cut in `Hopper::advance`, not here.
 const HOP_TUNING: KitTuning = KitTuning {
