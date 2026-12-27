@@ -34,6 +34,8 @@ const Touches := preload("res://touches.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 ## Version du format : absente = 1. Elle ne monte que si le sens d'une clé change.
 const FILE_VERSION := 1
+## Suffixe du fichier écrit à côté avant de remplacer le vrai.
+const BESIDE := ".tmp"
 ## Longueur maximale gardée pour un identifiant Steam et pour la liste d'un groupe de 8.
 const DUEL_PEER_MAX := 32
 const GROUP_IDS_MAX := 256
@@ -145,8 +147,8 @@ func _ready() -> void:
 	if isolated:
 		reset_values()
 	else:
-		had_file = FileAccess.file_exists(path)
 		load_file()
+		had_file = FileAccess.file_exists(path)
 	var actual := {}
 	if video_enabled:
 		actual = {
@@ -306,6 +308,7 @@ func _read_file() -> void:
 		_values[key] = FIELDS[key][2]
 	_stored = _values.duplicate()
 	_reset_controls_values()
+	_finish_replacing()
 	if not FileAccess.file_exists(path):
 		return
 	var content = _file_text()
@@ -397,7 +400,11 @@ static func readable_text(text: String) -> String:
 ## continue). Un fichier d'une version plus récente du jeu garde son numéro de version, et ses
 ## valeurs telles quelles tant que le joueur ne les change pas ici.
 func save_file() -> bool:
-	if not writes_enabled:
+	if not writes_enabled or not _finish_replacing():
+		return false
+	# Un fichier qui ne s'ouvre pas (tenu par un autre programme) n'est pas un fichier vide : écrire
+	# maintenant perdrait ce qu'il contient.
+	if FileAccess.file_exists(path) and FileAccess.open(path, FileAccess.READ) == null:
 		return false
 	var disk := _disk_file()
 	var disk_version = disk.get_value("file", "version", FILE_VERSION)
@@ -428,10 +435,53 @@ func save_file() -> bool:
 		for name in disk.get_section_keys(section):
 			if not file.has_section_key(section, name):
 				file.set_value(section, name, disk.get_value(section, name))
-	if file.save(path) != OK:
+	if not _replace_file(file):
 		return false
 	_pending.clear()
 	return true
+
+
+## Une écriture ratée est retentée quand le joueur revient dans la fenêtre (il a pu faire de la
+## place ou fermer un autre programme), au retour d'une partie et à la fermeture du jeu, une fois à
+## chaque fois. Un autre changement la retente aussi.
+func _retry_failed_write() -> void:
+	if not _pending.is_empty():
+		save_file()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_retry_failed_write()
+
+
+## Écrit `file` à côté, le relit, puis le met à la place du fichier : un jeu arrêté en pleine
+## écriture ou un disque plein ne laisse jamais un fichier à moitié écrit (`ConfigFile.save` vide
+## d'abord le fichier, et rend OK même sur un disque plein).
+func _replace_file(file: ConfigFile) -> bool:
+	var text := file.encode_to_text()
+	var beside := path + BESIDE
+	var target := FileAccess.open(beside, FileAccess.WRITE)
+	if target == null:
+		return false
+	target.store_string(text)
+	target.close()
+	var whole := FileAccess.get_file_as_string(beside) == text
+	if whole and DirAccess.rename_absolute(beside, path) == OK:
+		return true
+	# L'ancien fichier déjà effacé : le nouveau est le seul qui reste (`_finish_replacing`).
+	if not whole or FileAccess.file_exists(path):
+		DirAccess.remove_absolute(beside)
+	return false
+
+
+## Sous Windows, Godot remplace un fichier en deux temps : il efface l'ancien, puis renomme le
+## nouveau. Arrêté entre les deux, il ne reste que le nouveau, complet : on finit ici. Faux si ce
+## n'est pas possible pour l'instant (il ne faut alors pas écrire par-dessus).
+func _finish_replacing() -> bool:
+	var beside := path + BESIDE
+	if FileAccess.file_exists(path) or not FileAccess.file_exists(beside):
+		return true
+	return DirAccess.rename_absolute(beside, path) == OK
 
 
 ## Les lignes lisibles du fichier sur disque ; vide s'il est absent ou illisible.
@@ -530,8 +580,10 @@ func language() -> String:
 
 
 ## Lit la langue de Steam (au retour d'une partie et à la fermeture du jeu) et la note si elle a
-## changé. Ni appliquée ni signalée : elle servira au prochain lancement.
+## changé. Ni appliquée ni signalée : elle servira au prochain lancement. Aux mêmes moments, une
+## écriture ratée est retentée.
 func remember_steam_language() -> void:
+	_retry_failed_write()
 	var code := _language_code(steam_language.call())
 	if code.is_empty() or code == _noted_steam or not writes_enabled:
 		return
@@ -543,6 +595,8 @@ func remember_steam_language() -> void:
 ## change que `game/steam_language`. Un fichier qui existe sans être lisible en entier n'est pas
 ## touché ; un fichier absent est créé avec cette seule clé. Faux si le fichier ne la porte pas.
 func _write_noted_steam(code: String) -> bool:
+	if not _finish_replacing():
+		return false
 	var file := ConfigFile.new()
 	if FileAccess.file_exists(path):
 		var content = _file_text()
@@ -551,7 +605,7 @@ func _write_noted_steam(code: String) -> bool:
 		if _language_code(file.get_value("game", "steam_language", "")) == code:
 			return true
 	file.set_value("game", "steam_language", code)
-	return file.save(path) == OK
+	return _replace_file(file)
 
 
 ## `raw` si c'est une de nos langues, "" sinon.

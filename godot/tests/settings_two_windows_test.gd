@@ -8,7 +8,7 @@ const Reglages := preload("res://reglages.gd")
 const Touches := preload("res://touches.gd")
 const TEST_PATH := "user://settings_two_windows_test.cfg"
 const MISSING_FOLDER := "user://two_windows_test_missing"
-const SECTIONS := 12
+const SECTIONS := 15
 
 var failures := 0
 var sections_done := 0
@@ -29,6 +29,9 @@ func _init() -> void:
 	_format_unchanged()
 	_steam_entries()
 	_file_of_a_newer_version()
+	_failed_write_is_tried_again()
+	await _failed_write_is_tried_when_the_game_closes()
+	_interrupted_write()
 	_close_windows()
 	DirAccess.remove_absolute(TEST_PATH)
 	_check(sections_done == SECTIONS, "every part of the test ran to its end (%d of %d)" % [sections_done, SECTIONS])
@@ -325,4 +328,87 @@ func _file_of_a_newer_version() -> void:
 		_write("[file]\nversion=%s\n[sound]\nmusic=40\n" % bad)
 		_window().set_value(&"volume_master", 50)
 		_check("version=1\n" in _text() and "music=40" in _text(), "version %s is not a newer one:\n%s" % [bad, _text()])
+	sections_done += 1
+
+
+## A folder where the settings node writes its new file: every write fails.
+func _block_writes(blocked: bool) -> void:
+	if blocked:
+		DirAccess.make_dir_absolute(TEST_PATH + ".tmp")
+	else:
+		DirAccess.remove_absolute(TEST_PATH + ".tmp")
+
+
+func _music_on_disk() -> int:
+	var file := ConfigFile.new()
+	return file.get_value("sound", "music", -1) if file.load(TEST_PATH) == OK else -1
+
+
+## A failed write goes again by itself: back in the window, back from a game. The file on disk is
+## untouched meanwhile.
+func _failed_write_is_tried_again() -> void:
+	var moments := {
+		"back in the window": func(w: Node): w.notification(NOTIFICATION_APPLICATION_FOCUS_IN),
+		"back from a game": func(w: Node): w.remember_steam_language(),
+	}
+	for moment in moments:
+		var w: Node = _two_windows()[0]
+		w.steam_language = func() -> String: return ""
+		var before := _text()
+		_block_writes(true)
+		w.set_value(&"volume_music", 20)
+		moments[moment].call(w)
+		_check(_text() == before and w.get_value(&"volume_music") == 20,
+				"%s: a write that keeps failing changes nothing on disk, and the game goes on" % moment)
+		_block_writes(false)
+		moments[moment].call(w)
+		_check(_music_on_disk() == 20, "%s: the failed write goes again (%d)" % [moment, _music_on_disk()])
+		# Nothing left to write: the other window's change is not overwritten.
+		_window().set_value(&"volume_music", 70)
+		moments[moment].call(w)
+		_check(_music_on_disk() == 70, "%s: once written, nothing is written again" % moment)
+	sections_done += 1
+
+
+## Leaving the tree is what closing the game does to the autoload.
+func _failed_write_is_tried_when_the_game_closes() -> void:
+	_two_windows()
+	for blocked in [true, false]:
+		var w: Node = Reglages.new()
+		root.add_child(w)
+		await process_frame
+		w.use_test_path(TEST_PATH)
+		w.load_file()
+		w.steam_language = func() -> String: return ""
+		_block_writes(true)
+		w.set_value(&"volume_music", 20)
+		_block_writes(blocked)
+		root.remove_child(w)
+		w.free()
+		_check(_music_on_disk() == (100 if blocked else 20), "closing: one last try, blocked %s (%d)" % [blocked, _music_on_disk()])
+	_block_writes(false)
+	sections_done += 1
+
+
+func _interrupted_write() -> void:
+	var beside := TEST_PATH + ".tmp"
+	var w := _two_windows()
+	w[0].set_value(&"volume_music", 20)
+	_check(not FileAccess.file_exists(beside), "nothing is left beside the file")
+	# Stopped while writing the new file: the old one is whole, and the next write goes through.
+	var half := FileAccess.open(beside, FileAccess.WRITE)
+	half.store_string("[sound]\nmus")
+	half.close()
+	_check(_next_launch().get_value(&"volume_music") == 20, "a half written file beside is not read")
+	w[0].set_value(&"show_fps", true)
+	_check(_music_on_disk() == 20 and not FileAccess.file_exists(beside), "and does not stop the next write")
+	# Stopped between the removal of the old file and the renaming of the new one (Windows).
+	for by_reading in [true, false]:
+		w = _two_windows()
+		w[1].set_value(&"volume_music", 20)
+		DirAccess.rename_absolute(TEST_PATH, beside)
+		if not by_reading:
+			w[0].set_value(&"show_fps", true)
+		_check(_next_launch().get_value(&"volume_music") == 20 and not FileAccess.file_exists(beside),
+				"only the new file is left: it is used, by reading %s" % by_reading)
 	sections_done += 1
