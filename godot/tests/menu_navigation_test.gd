@@ -204,6 +204,8 @@ func _reachability() -> void:
 			menu.push(id)
 		await process_frame
 		var screen: Control = menu.stack().top()
+		if id == &"result":
+			screen.set("guard", 0.0)  # it also eats the arrows; menu_rematch_screen_test.gd covers it
 		var start: Control = _focus()
 		_check(start != null and (screen.is_ancestor_of(start) or start == screen),
 				"%s: a control of the screen has the focus" % id)
