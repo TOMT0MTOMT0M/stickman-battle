@@ -682,8 +682,9 @@ fn a_player_back_from_a_freeze_agrees_with_the_others() {
     }
 }
 
-// Panique pendant l'ouverture de la revanche : l'erreur, plus aucun écran de résultat, et rien ne
-// repart (critère 32).
+// Panique pendant l'ouverture de la revanche : l'erreur, plus aucun écran de résultat, et cet hôte
+// refuse tout (revanche, départ, changement d'arène). Seul le pont est testé ici : que les menus ne
+// laissent pas relancer une partie ensuite (critère 32) ne l'est pas.
 #[test]
 fn a_panic_while_the_rematch_opens_ends_everything() {
     let _alone = alone();
