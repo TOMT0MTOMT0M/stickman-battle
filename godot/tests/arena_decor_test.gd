@@ -122,13 +122,51 @@ func _check_stone() -> void:
 	_check(is_equal_approx(moved.shapes[0].position.x - start.shapes[0].position.x, 0.25)
 			and moved.shapes[0].position.y == start.shapes[0].position.y, "joints follow the wall")
 	_check(_details(ArenaDecor.Decor.LEDGES, [], [], Rect2()).calls == 0, "no solid, no joint")
+	_check_pixels()
+
+
+## Un joint montant reste à un nombre entier de vrais pixels de la face, sur un nombre entier de
+## pixels, quelle que soit la taille de la fenêtre : sinon il tremble quand le mur avance.
+func _check_pixels() -> void:
+	for stretch: float in [2.0 / 3.0, 0.75, 1.0, 4.0 / 3.0, 2.0]:
+		var pixels := ZOOM * stretch
+		var seen: Array[int] = []
+		for step in 8:
+			var solids := _ledges(60.0 + step * 440.0 / 600.0)
+			var canvas := Recorder.new()
+			ArenaDecor.draw_details(canvas, ArenaDecor.Decor.LEDGES, FRAME, solids, Rect2(), [],
+					Rect2(), ZOOM, stretch)
+			var offsets: Array[int] = []
+			for shape in canvas.shapes:
+				if shape.size.x > shape.size.y or not solids[0].encloses(shape):
+					continue
+				for edge: float in [shape.position.x, shape.end.x]:
+					var offset := (solids[0].end.x - edge) * pixels
+					_check(absf(offset - roundf(offset)) < 0.02,
+							"a joint is on whole pixels (stretch %s): %s" % [stretch, offset])
+					offsets.append(roundi(offset))
+			_check(not offsets.is_empty(), "the wall has upright joints")
+			if step == 0:
+				seen = offsets
+			_check(offsets == seen, "the joints keep their distance to the face: %s, then %s" % [
+					seen, offsets])
 
 
 func _check_background() -> void:
 	var canvas := Recorder.new()
 	ArenaDecor.draw_background(canvas, ArenaDecor.Decor.LEDGES, FRAME, ZOOM)
-	_check(canvas.shapes[0] == FRAME and canvas.colors[0] == ArenaDecor.LEDGES_BACKGROUND,
-			"the frame is filled first")
+	# Le fond passe en premier et remplit le cadre et toute la zone de jeu autour (1920x1080 px
+	# d'écran) ; les bandes d'un écran large prennent la même couleur.
+	var zone := Vector2(1920, 1080) / ZOOM
+	_check(canvas.shapes[0] == FRAME.grow(ArenaDecor.LEDGES_MARGIN)
+			and canvas.shapes[0].encloses(Rect2(FRAME.get_center() - zone / 2.0, zone))
+			and canvas.colors[0] == ArenaDecor.LEDGES_BACKGROUND,
+			"the frame and the play zone around it are filled first")
+	for decor: ArenaDecor.Decor in [ArenaDecor.Decor.LEDGES, ArenaDecor.Decor.HANGING_ROOF]:
+		_check(ArenaDecor.surround_color(decor, Color.RED)
+				== ArenaDecor.background_color(decor, Color.BLUE), "the bands carry on the background")
+	_check(ArenaDecor.surround_color(ArenaDecor.Decor.NONE, Color.RED) == Color.RED,
+			"a flat arena keeps the interface bands")
 	var rocks := 0
 	var score := Rect2(FRAME.get_center().x - 220.0, -200.0, 440.0, 200.0)
 	for i in range(1, canvas.shapes.size()):
@@ -143,7 +181,18 @@ func _check_background() -> void:
 	var frame := Rect2(0, 0, 1676, 943)
 	canvas = Recorder.new()
 	ArenaDecor.draw_background(canvas, ArenaDecor.Decor.HANGING_ROOF, frame, 110.0 / 96.0)
-	_check(canvas.calls == 2, "the roof background takes two calls: %d" % canvas.calls)
+	# Fond, trame, puis le grand toit du fond : deux chevrons, la tenture, deux glands.
+	_check(canvas.calls == 7, "the roof background takes seven calls: %d" % canvas.calls)
+	var far := 0
+	for i in canvas.shapes.size():
+		if canvas.colors[i] not in [ArenaDecor.FAR_ROOF, ArenaDecor.FAR_CURTAIN]:
+			continue
+		far += 1
+		_check(frame.encloses(canvas.shapes[i]) and canvas.shapes[i].end.y < frame.size.y * 0.3,
+				"the far roof stays at the top of the frame: %s" % canvas.shapes[i])
+		_check(canvas.colors[i].get_luminance() - ArenaDecor.ROOF_BACKGROUND.get_luminance() < 0.05,
+				"the far roof stays close to the background")
+	_check(far == 5, "the far roof is drawn: %d" % far)
 	for point in ArenaDecor.stripe_segments(frame):
 		_check(frame.grow(EPS).has_point(point), "a stripe ends on the frame: %s" % point)
 
