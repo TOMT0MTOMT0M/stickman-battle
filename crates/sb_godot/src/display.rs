@@ -871,7 +871,7 @@ impl SimDisplay {
     /// première manche comprise), `ready` (début d'un neutre), `sudden_death` (première vue de la
     /// mort subite) et `over` (le match est fini). Lu une fois par image. Le neutre ne dure que
     /// 24 pas : il n'y a pas de décompte. Au Last Stand, seuls `shrink` (annonce d'un
-    /// rétrécissement) et `sudden_death` existent.
+    /// rétrécissement), `sudden_death` et `victory` (la manche est finie, pas confirmé) existent.
     #[func]
     fn take_match_sounds(&mut self) -> VarDictionary {
         let due = self.host.take_match_sounds();
@@ -882,7 +882,56 @@ impl SimDisplay {
         d.set("sudden_death", due.sudden_death);
         d.set("over", due.over);
         d.set("shrink", due.shrink);
+        d.set("victory", due.victory);
         d
+    }
+
+    /// Vrai une seule fois par charge du joueur `slot` de Last Stand, quand Action est tenue depuis
+    /// 10 pas : le son de la charge qui monte doit partir maintenant.
+    #[func]
+    fn take_charge_sound(&mut self, slot: i64) -> bool {
+        self.take_contender_sound(slot, ContenderSound::Charge)
+    }
+
+    /// Le joueur `slot` de Last Stand charge-t-il à cette image ? À lire à chaque image : faux, le
+    /// son de sa charge se fond. Ne consomme rien.
+    #[func]
+    fn player_charging(&self, slot: i64) -> bool {
+        usize::try_from(slot).is_ok_and(|slot| self.host.contender_charging(slot))
+    }
+
+    /// Vrai une seule fois par charge pleine (36 pas tenus) du joueur `slot` de Last Stand.
+    #[func]
+    fn take_full_charge_sound(&mut self, slot: i64) -> bool {
+        self.take_contender_sound(slot, ContenderSound::FullCharge)
+    }
+
+    /// Le coup du joueur `slot` de Last Stand est-il chargé à moitié ou plus ? À lire à l'image où
+    /// `take_attack_sound` répond vrai : il choisit alors le son. Faux hors du Last Stand.
+    #[func]
+    fn is_strong_strike(&self, slot: i64) -> bool {
+        usize::try_from(slot).is_ok_and(|slot| self.host.strong_strike(slot))
+    }
+
+    /// Vrai une seule fois par parade ratée du joueur `slot` de Last Stand. À part de
+    /// `take_parry_missed_sound` (Sabre) : le niveau du son n'est pas le même.
+    #[func]
+    fn take_contender_parry_missed_sound(&mut self, slot: i64) -> bool {
+        self.take_contender_sound(slot, ContenderSound::ParryMissed)
+    }
+
+    /// Vrai une seule fois par accroche au rebord du joueur `slot` de Last Stand.
+    #[func]
+    fn take_ledge_sound(&mut self, slot: i64) -> bool {
+        self.take_contender_sound(slot, ContenderSound::Ledge)
+    }
+
+    /// L'élimination du joueur `slot` est-elle due à un coup ? À lire à l'image où
+    /// `take_elimination_sound` répond vrai : le ding ne part que dans ce cas. Toujours vrai au
+    /// Sabre.
+    #[func]
+    fn is_elimination_by_hit(&self, slot: i64) -> bool {
+        usize::try_from(slot).is_ok_and(|slot| self.host.elimination_by_hit(slot))
     }
 
     /// Vrai une seule fois par double saut du joueur `slot` (pose `DoubleJump`).
@@ -1002,7 +1051,9 @@ impl SimDisplay {
     /// `sudden_death` (bool), `in_play` (« 5 joueurs en jeu »), `banner` et `banner_slot` (le
     /// gagnant à la fin de la manche, -1 sinon), `ranking` (à la fin : un tableau de
     /// `{place, slot}`, de la première place à la dernière), `you` (en ligne, une fois la manche
-    /// finie : l'emplacement du joueur local ; -1 sinon). Vide hors du Last Stand.
+    /// finie : l'emplacement du joueur local ; -1 sinon). Pour la musique : `steps_left` (pas avant
+    /// la mort subite, figé à la fin de la manche) et `over_confirmed` (la manche est finie, son
+    /// pas de fin confirmé). Vide hors du Last Stand.
     #[func]
     fn last_stand_hud(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
@@ -1012,7 +1063,10 @@ impl SimDisplay {
         let contenders: Vec<_> = (0..last_stand.player_count())
             .map(|slot| last_stand.contender_view(slot))
             .collect();
-        let h = last_stand_display::hud(&last_stand.round_view(), &contenders);
+        let round = last_stand.round_view();
+        let h = last_stand_display::hud(&round, &contenders);
+        d.set("steps_left", i64::from(round.steps_left));
+        d.set("over_confirmed", self.host.last_stand_over_settled());
         d.set("clock", &GString::from(&h.clock).to_variant());
         d.set("sudden_death", h.sudden_death);
         d.set("in_play", &GString::from(&h.in_play).to_variant());

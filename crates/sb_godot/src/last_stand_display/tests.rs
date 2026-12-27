@@ -449,3 +449,46 @@ fn the_shown_floors_and_bands_are_the_ones_of_the_simulation() {
         assert_eq!(shown_floors(&game, 1.0).len(), 1, "{arena:?}: flat at 50 s");
     }
 }
+
+// Spec 012 : ce que les lectures des sons rendent sur des vues figées par la simulation. Les vraies
+// parties sont dans `host/last_stand_sound_tests.rs`.
+#[test]
+fn a_frozen_charge_is_not_a_charge() {
+    let running = round(3000, 3, 0, false);
+    let over = round(3000, 1, 160, false);
+    let mut c = contender(0, 0);
+    (c.action, c.action_since) = (ContenderAction::Charging, 106);
+    for (held, charge, full) in [(9, 0, 0), (10, 106, 0), (35, 106, 0), (36, 106, 135)] {
+        c.held_steps = held;
+        let heard = (
+            charge_signal(&c, &running),
+            full_charge_signal(&c, &running),
+        );
+        assert_eq!(heard, (charge, full), "{held} steps held");
+    }
+    // Le numéro du cran ne suit pas le pas courant : tenue 5 s, c'est toujours le même.
+    c.held_steps = 300;
+    assert_eq!(full_charge_signal(&c, &running), 135);
+    assert!(is_charging(&c, &running) && !is_charging(&c, &over));
+    assert_eq!(charge_signal(&c, &over) + full_charge_signal(&c, &over), 0);
+    c.eliminated_at = 150;
+    assert!(!is_charging(&c, &running));
+    assert_eq!(
+        charge_signal(&c, &running) + full_charge_signal(&c, &running),
+        0
+    );
+}
+
+#[test]
+fn only_a_hit_of_the_last_three_seconds_makes_a_ding() {
+    let mut c = contender(2, 0);
+    c.hit_at = 100;
+    assert!(!eliminated_by_hit(&c), "still in play");
+    for (at, ding) in [(100, true), (280, true), (281, false)] {
+        c.eliminated_at = at;
+        assert_eq!(eliminated_by_hit(&c), ding, "eliminated at {at}");
+    }
+    c.hit_at = 0;
+    c.eliminated_at = 100;
+    assert!(!eliminated_by_hit(&c), "never hit");
+}

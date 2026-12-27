@@ -10,9 +10,11 @@
 //! Le signe **(H)** marque un choix d'affichage que la spec ne tranche pas.
 
 use sb_sim::{
-    ContenderAction, ContenderView, LastStand, PlatformView, RoundView, STEPS_PER_SECOND,
+    ContenderAction, ContenderView, LAST_STAND_CHARGE_STEPS, LAST_STAND_PREPARATION_STEPS,
+    LastStand, PlatformView, RoundView, STEPS_PER_SECOND,
 };
 
+use crate::last_stand_poses::charge_level;
 use crate::sabre_display;
 use crate::view::{Px, PxRect, units_to_px};
 
@@ -180,13 +182,73 @@ pub fn hud(round: &RoundView, contenders: &[ContenderView]) -> Hud {
 /// déjà passé, et le son part alors à la récupération au lieu d'être perdu. En ligne seulement :
 /// les deux numéros sont à moins de 9 pas, donc un seul son par coup (ADR 0011). Hors ligne
 /// (`online` faux), la règle de l'ADR 0006 jouerait les deux : seul `Active` compte.
-/// Les trois coups et la charge relâchée ont le même son provisoire (H).
+/// Les trois coups ont le même son (P) ; seule la force le change (`strong_strike`).
 pub fn strike_signal(c: &ContenderView, online: bool) -> u32 {
     match c.action {
         ContenderAction::Active => c.action_since,
         ContenderAction::Recovery if online => c.action_since,
         _ => 0,
     }
+}
+
+/// (P) Pas tenus à partir desquels une charge s'entend (spec 012, choix 2) : un appui un peu long
+/// n'est pas encore une charge.
+pub const CHARGE_SOUND_STEPS: u32 = 10;
+
+/// (P) Force de charge à partir de laquelle un coup est « chargé » : la moitié, 21 pas tenus (spec
+/// 012, choix 4).
+const STRONG_STRIKE_LEVEL: f64 = 0.5;
+
+/// Pas entre le dernier coup reçu et la chute, au plus, pour que la chute soit due à ce coup : la
+/// règle de la poussée (spec 006, critère 17). La simulation n'expose pas ce nombre ;
+/// `the_ding_follows_the_pushes_of_a_real_round` casse s'il y change.
+const PUSH_STEPS: u32 = 180;
+
+/// Le joueur charge-t-il en ce moment ? La simulation fige `action` à `Charging` quand le joueur est
+/// éliminé ou que la manche finit : ce n'est plus une charge.
+pub fn is_charging(c: &ContenderView, round: &RoundView) -> bool {
+    c.action == ContenderAction::Charging && c.eliminated_at == 0 && round.over_at == 0
+}
+
+/// Numéro de pas de la charge à faire entendre : son premier pas, une fois Action tenue depuis
+/// `CHARGE_SOUND_STEPS` pas ; 0 sinon.
+pub fn charge_signal(c: &ContenderView, round: &RoundView) -> u32 {
+    if is_charging(c, round) && c.held_steps >= CHARGE_SOUND_STEPS {
+        c.action_since
+    } else {
+        0
+    }
+}
+
+/// Numéro du pas où la charge est devenue pleine (36 pas tenus), 0 avant et hors d'une charge. Tiré
+/// du début de la charge, jamais du pas courant : il ne bouge pas tant qu'elle est tenue.
+pub fn full_charge_signal(c: &ContenderView, round: &RoundView) -> u32 {
+    let full = LAST_STAND_PREPARATION_STEPS + LAST_STAND_CHARGE_STEPS;
+    if is_charging(c, round) && c.held_steps >= full {
+        c.action_since + LAST_STAND_CHARGE_STEPS - 1
+    } else {
+        0
+    }
+}
+
+/// Le coup en cours, ou le dernier, était-il chargé à moitié ou plus ?
+pub fn strong_strike(c: &ContenderView) -> bool {
+    charge_level(c.held_steps) >= STRONG_STRIKE_LEVEL
+}
+
+/// Numéro de pas de la parade ratée en cours, 0 sinon.
+pub fn parry_missed_signal(c: &ContenderView) -> u32 {
+    if c.action == ContenderAction::ParryMissed {
+        c.action_since
+    } else {
+        0
+    }
+}
+
+/// La chute du joueur est-elle due à un coup ? `hit_at` compte aussi le recul d'une parade. Faux
+/// tant que le joueur est en jeu.
+pub fn eliminated_by_hit(c: &ContenderView) -> bool {
+    c.eliminated_at != 0 && c.hit_at != 0 && c.eliminated_at.saturating_sub(c.hit_at) <= PUSH_STEPS
 }
 
 /// Le dernier recul du joueur `slot` vient-il seulement de parades ? Le simulateur le note alors

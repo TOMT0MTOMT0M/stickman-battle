@@ -167,7 +167,7 @@ impl Shown for Game {
 }
 
 /// Dernier numéro de pas joué, par signal (0 : rien encore joué dans cette partie).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SoundMarks {
     pub refusal: u32,
     pub hit: u32,
@@ -184,6 +184,10 @@ pub struct SoundMarks {
     pub parry_missed: u32,
     pub clash: u32,
     pub stunned: u32,
+    /// Last Stand : charge entendue, charge pleine, accroche au rebord.
+    pub charge: u32,
+    pub full_charge: u32,
+    pub ledge: u32,
 }
 
 /// Les sons propres à un joueur de Last Stand (`Host::take_contender_sound`).
@@ -193,6 +197,13 @@ pub enum ContenderSound {
     Hit,
     Parry,
     Elimination,
+    /// La charge s'entend (`last_stand_display::charge_signal`).
+    Charge,
+    /// La charge est pleine.
+    FullCharge,
+    ParryMissed,
+    /// Accroche au rebord.
+    Ledge,
 }
 
 /// Les sons du match à jouer à cette image (`Host::take_match_sounds`).
@@ -205,13 +216,17 @@ pub struct MatchSounds {
     pub over: bool,
     /// Last Stand : l'annonce d'un rétrécissement de la plateforme.
     pub shrink: bool,
+    /// Last Stand : la manche est finie, son pas de fin confirmé.
+    pub victory: bool,
 }
 
 /// Sons de la manche de Last Stand qui attendent un pas confirmé.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct RoundMarks {
     shrink: SettledMark,
     sudden_death: SettledMark,
+    /// Pas de fin de la manche dont la victoire a été jouée.
+    victory: u32,
 }
 
 mod arena_launch;
@@ -723,6 +738,53 @@ impl Host {
         }
     }
 
+    /// Le pas de fin de la manche de Last Stand affichée s'il ne changera plus, 0 sinon : manche en
+    /// cours, fin encore prédite, autre jeu.
+    fn settled_round_end(&self) -> u32 {
+        self.last_stand()
+            .map(|last_stand| last_stand.round_view().over_at)
+            .filter(|&over_at| over_at <= self.settled_step())
+            .unwrap_or(0)
+    }
+
+    /// La manche de Last Stand affichée est-elle finie pour de bon (pas confirmé en ligne ; tout
+    /// de suite hors ligne et en relecture) ? La musique la lit. Faux hors de Last Stand.
+    pub fn last_stand_over_settled(&self) -> bool {
+        self.settled_round_end() != 0
+    }
+
+    /// Le joueur `slot` de Last Stand, `None` hors de ce jeu ou de la partie.
+    fn contender(&self, slot: usize) -> Option<sb_sim::ContenderView> {
+        self.last_stand()
+            .filter(|last_stand| slot < last_stand.player_count())
+            .map(|last_stand| last_stand.contender_view(slot))
+    }
+
+    /// Le joueur `slot` de Last Stand charge-t-il en ce moment ? Dès que c'est faux, son bruit de
+    /// charge n'a plus de raison d'être : coup relâché, joueur touché ou éliminé, manche finie,
+    /// charge annulée par une correction. Ne consomme rien.
+    pub fn contender_charging(&self, slot: usize) -> bool {
+        self.contender(slot)
+            .zip(self.last_stand())
+            .is_some_and(|(c, game)| last_stand_display::is_charging(&c, &game.round_view()))
+    }
+
+    /// Le coup du joueur `slot` de Last Stand, celui de `ContenderSound::Strike` à cette image,
+    /// est-il chargé à moitié ou plus ? Ne consomme rien.
+    pub fn strong_strike(&self, slot: usize) -> bool {
+        self.contender(slot)
+            .is_some_and(|c| last_stand_display::strong_strike(&c))
+    }
+
+    /// L'élimination du joueur `slot` est-elle due à un coup ? Au Sabre, toujours : seule une touche
+    /// gagne la manche. À lire quand son élimination sonne ; ne consomme rien.
+    pub fn elimination_by_hit(&self, slot: usize) -> bool {
+        match self.contender(slot) {
+            Some(c) => last_stand_display::eliminated_by_hit(&c),
+            None => self.sabre().is_some() && slot < Sabre::PLAYERS,
+        }
+    }
+
     /// La partie en ligne est-elle finie pour de bon, résultat confirmé (manche au Last Stand, match
     /// au Sabre) ? Un départ ne change alors plus rien.
     pub fn online_round_settled(&self) -> bool {
@@ -779,9 +841,9 @@ impl Host {
     }
 
     /// Ce que le joueur `slot` de Last Stand fait entendre à cette image, chaque son une seule
-    /// fois par événement. Coup, touche et parade partent à la prédiction, avec la règle de
-    /// `signal_due` (ADR 0011) ; l'élimination attend que son pas soit confirmé (8 pas au plus) :
-    /// elle ne sonne jamais pour une chute que la correction annule. Rien hors de Last Stand.
+    /// fois par événement. Tous partent à la prédiction, avec la règle de `signal_due` (ADR 0011),
+    /// sauf l'élimination, qui attend que son pas soit confirmé (8 pas au plus) : elle ne sonne
+    /// jamais pour une chute que la correction annule. Rien hors de Last Stand.
     pub fn take_contender_sound(&mut self, slot: usize, sound: ContenderSound) -> bool {
         let (Some(last_stand), Some(mut marks)) =
             (self.last_stand(), self.sound_marks.get(slot).copied())
@@ -791,6 +853,7 @@ impl Host {
         let contenders: Vec<_> = (0..last_stand.player_count())
             .map(|slot| last_stand.contender_view(slot))
             .collect();
+        let round = last_stand.round_view();
         let Some(c) = contenders.get(slot) else {
             return false;
         };
@@ -812,6 +875,19 @@ impl Host {
                 c.eliminated_at <= self.settled_step()
                     && crate::view::refusal_sound_due(&mut marks.elimination, c.eliminated_at)
             }
+            ContenderSound::Charge => self.signal_due(
+                &mut marks.charge,
+                last_stand_display::charge_signal(c, &round),
+            ),
+            ContenderSound::FullCharge => self.signal_due(
+                &mut marks.full_charge,
+                last_stand_display::full_charge_signal(c, &round),
+            ),
+            ContenderSound::ParryMissed => self.signal_due(
+                &mut marks.parry_missed,
+                last_stand_display::parry_missed_signal(c),
+            ),
+            ContenderSound::Ledge => self.signal_due(&mut marks.ledge, c.ledge_since),
         };
         self.sound_marks[slot] = marks;
         due
@@ -819,14 +895,19 @@ impl Host {
 
     /// Sons du match à jouer maintenant, chacun vrai une seule fois par événement réel, avec la
     /// règle de `signal_due` (ADR 0006 hors ligne, ADR 0011 en ligne). Au Last Stand, seuls
-    /// `shrink` et `sudden_death` existent, sur des pas confirmés. Tout est faux au bac à sable.
+    /// `shrink`, `sudden_death` et `victory` existent, sur des pas confirmés. Tout est faux au bac
+    /// à sable.
     pub fn take_match_sounds(&mut self) -> MatchSounds {
         if let Some(last_stand) = self.last_stand() {
             let round = last_stand.round_view();
             let change_at = last_stand.platform_view().change_at;
             let step = sb_sim::MiniGame::step(last_stand);
             let settled = self.settled_step();
+            let end = self.settled_round_end();
             return MatchSounds {
+                // Le pas de fin confirmé, comme l'élimination qui finit la manche : ils partent à la
+                // même image.
+                victory: crate::view::refusal_sound_due(&mut self.round_marks.victory, end),
                 shrink: self.round_marks.shrink.due(change_at, step, settled),
                 sudden_death: self.round_marks.sudden_death.due(
                     u32::from(round.sudden_death && round.in_play > 1),
@@ -848,6 +929,7 @@ impl Host {
             sudden_death: self.signal_due(&mut marks.sudden, s.sudden),
             over: self.signal_due(&mut marks.over, s.over),
             shrink: false,
+            victory: false,
         };
         self.match_marks = marks;
         due
@@ -1925,6 +2007,9 @@ mod tests {
 
 #[cfg(test)]
 mod last_stand_online_tests;
+
+#[cfg(test)]
+mod last_stand_sound_tests;
 
 #[cfg(test)]
 mod rematch_tests;
