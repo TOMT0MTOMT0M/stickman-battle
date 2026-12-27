@@ -45,8 +45,9 @@ fn digest(sums: &[u64]) -> u64 {
 /// (`AFTER_OVER` steps later), and `digest` of the checksums, one per step.
 type FrozenRun = (u32, RunStatus, i32, [i32; MAX_GATES], u64, u64);
 
-/// Frozen values of the runs of `RUNS`, for `SIM_VERSION` 10. The same on Windows and Linux, in
-/// debug and in release (spec 007, criterion 22).
+/// Frozen values of the runs of `RUNS`, for `SIM_VERSION` 11 (the same as for 10: the parry
+/// window does not exist here). The same on Windows and Linux, in debug and in release (spec 007,
+/// criterion 22).
 ///
 /// After a change of the rules of the Parkour (bump `SIM_VERSION`, ADR 0002 and ADR 0023 point
 /// 9), or of the test course (ADR 0022, point 4), the failure message of
@@ -157,7 +158,7 @@ fn whole_runs_are_deterministic_and_frozen() {
     }
 
     assert_eq!(
-        SIM_VERSION, 10,
+        SIM_VERSION, 11,
         "new simulation version: freeze the new values below"
     );
     let new_values: String = actual

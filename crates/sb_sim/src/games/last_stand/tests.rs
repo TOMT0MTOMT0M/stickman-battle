@@ -1534,4 +1534,5 @@ mod bot;
 mod charge;
 mod ledge;
 mod parry;
+mod parry_facing;
 mod strikes;
