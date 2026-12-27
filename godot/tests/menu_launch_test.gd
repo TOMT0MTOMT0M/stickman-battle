@@ -715,6 +715,19 @@ func _solo_course() -> void:
 	_check(menu.flow_course == FlowDisplay.test_course() and menu.game == null, "nothing changes, nothing starts")
 	await _close(menu)
 
+	# One course and today's arenas: the bar on screen says change, except on the row with one value.
+	menu = await _open_menu()
+	menu.push(&"main_menu")
+	screen = menu.push(&"solo", {"courses": [FlowDisplay.test_course()]})
+	await process_frame
+	var bar: Node = menu.ui_root().get_node("HelpBar")
+	var says_change := func() -> bool: return bar.shown.any(func(item): return item[1] == screen.tr(&"HELP_CHANGE"))
+	for selected in MenuScreen.focusables(screen):
+		_check(_focus() == selected and says_change.call() == (selected.name != &"Course"),
+				"%s selected: the bar (%s)" % [selected.name, bar.shown])
+		await _tap_key(KEY_DOWN)
+	await _close(menu)
+
 	# Several courses, on the keyboard then on the gamepad. Only the last number exists in the
 	# simulation today: the list ends on it, and it is what must run.
 	var courses := [1, 2, 3, FlowDisplay.test_course()]

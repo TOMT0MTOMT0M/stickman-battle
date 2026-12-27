@@ -41,6 +41,8 @@ func _ready() -> void:
 	for game: int in _arenas:
 		_setup_training(game)
 	$List/Back.pressed.connect(func(): menu.pop())
+	for entry: Control in $List.get_children():
+		entry.focus_entered.connect(_refresh_help)
 	_show_course()
 
 
@@ -111,10 +113,19 @@ func _course_name(number: int) -> String:
 	return tr(&"SOLO_COURSE_TEST")
 
 
-## "Change" as soon as one row has something to change.
+## What the help bar says depends on the selected row, which it does not follow by itself.
+func _refresh_help() -> void:
+	var bar: Node = menu.ui_root().get_node_or_null(^"HelpBar") if menu.has_method("ui_root") else null
+	if bar != null:
+		bar.refresh()
+
+
+## "Change" as soon as one row has something to change, but not while a row with a single value is
+## selected.
 func help_actions() -> Array:
+	var row := get_viewport().gui_get_focus_owner() as MenuSettingRow
 	var lists: Array = [_courses] + _arenas.values()
-	if lists.any(func(list): return list.size() > 1):
+	if (row == null or row.has_arrows()) and lists.any(func(list): return list.size() > 1):
 		return [&"choose", &"change", &"confirm", &"back"]
 	return [&"choose", &"confirm", &"back"]
 
