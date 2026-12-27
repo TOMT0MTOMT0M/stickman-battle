@@ -112,6 +112,7 @@ run --script res://tests/sabre_texts_test.gd || exit 1
 run --script res://tests/last_stand_local_test.gd || exit 1
 # Flow en solo (spec 007, tâches 15 et 16) : compte à rebours, mort, relance, arrivée, Recommencer.
 run --script res://tests/flow_solo_test.gd || exit 1
+run --script res://tests/flow_splits_test.gd || exit 1
 run --script res://tests/flow_argument_test.gd -- --flow || exit 1
 PANIC_FILE=parkour_host run_expecting_panic --script res://tests/flow_panic_test.gd || exit 1
 # `--arena=<nom>` (spec 016) : Les Corniches, Le Toit suspendu, les refus.
@@ -135,10 +136,19 @@ run --script res://tests/arena_number_test.gd || exit 1
 run --script res://tests/refusal_screen_test.gd -- --duel=carrier-pigeon --provoke-panic || exit 1
 # Duel en UDP entre deux hôtes d'un même processus (critères 45 et 46). Le test se borne lui-même
 # (images et temps réel) ; `timeout` est la ceinture : le script ne reste jamais bloqué. Les ports
-# viennent du système, rien n'est lié hors de 127.0.0.1.
+# sont réservés par `udp_ports.gd` (plusieurs suites à la fois), rien n'est lié hors de 127.0.0.1.
 export -f run
+timeout -k 10 60 bash -c 'run "$@"' _ --script res://tests/udp_ports_test.gd || {
+  echo "udp_ports_test.gd failed or timed out" >&2
+  exit 1
+}
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/duel_udp_test.gd || {
   echo "duel_udp_test.gd failed or timed out" >&2
+  exit 1
+}
+# Son de la parade sous rollback (spec 012, critère 6) : retard compté en pas, borné en tours.
+timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/parry_sound_rollback_test.gd || {
+  echo "parry_sound_rollback_test.gd failed or timed out" >&2
   exit 1
 }
 # Groupes en UDP dans un seul processus (spec 006, tâches 20 et 22), quelques secondes chacun :
@@ -167,7 +177,7 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/match_end_you_test.g
 # contient ERROR ni WARNING : `menu_text_test.gd` imprime les clés provisoires, et `run` les lirait
 # comme une erreur. Les tests qui jouent l'UDP (groupe de 3 hôtes) sont sous `timeout` comme le duel. Le test du retour au menu provoque une
 # panique exprès : il passe par le même contrôle que panic_test.gd.
-for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test settings_two_windows_test dev_keys_test; do
+for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test menu_background_test settings_two_windows_test dev_keys_test; do
   run --script "res://tests/$test.gd" || exit 1
 done
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_launch_test.gd || {

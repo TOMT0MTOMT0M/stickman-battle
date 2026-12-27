@@ -50,31 +50,31 @@ offset_bottom = 750.0
 theme_override_constants/separation = 4
 
 [node name="DuelSteam" type="Button" parent="List"]
-custom_minimum_size = Vector2(0, 64)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 text = "LAUNCH_DUEL_STEAM"
 alignment = 0
 
 [node name="RoomSteam" type="Button" parent="List"]
-custom_minimum_size = Vector2(0, 64)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 text = "LAUNCH_ROOM_STEAM"
 alignment = 0
 
 [node name="Sandbox" type="Button" parent="List" groups=["dev_tool"]]
-custom_minimum_size = Vector2(0, 64)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 text = "LAUNCH_SANDBOX"
 alignment = 0
 
 [node name="RoomUdp" type="Button" parent="List" groups=["dev_tool"]]
-custom_minimum_size = Vector2(0, 64)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 text = "LAUNCH_ROOM_UDP"
 alignment = 0
 
 [node name="Back" type="Button" parent="List"]
-custom_minimum_size = Vector2(0, 64)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 text = "LAUNCH_BACK"
 alignment = 0

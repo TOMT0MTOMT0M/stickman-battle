@@ -2,14 +2,16 @@ extends SceneTree
 ## The in-game menu (spec 008, task 19; Hugo, answers 57 and 59, series 2, 38 and 39): offline it
 ## pauses the game, online the game goes on, and leaving asks first. Keyboard, gamepad and mouse.
 ## No display; the online part is a duel in UDP between two displays of this process (127.0.0.1
-## only, ports from the system).
+## only, ports kept for this process by udp_ports.gd).
 ## Run: godot --headless --path godot --script res://tests/menu_pause_test.gd
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
+const UdpPorts := preload("res://tests/udp_ports.gd")
 const MAX_FRAMES := 3000
 const STEP := 1.0 / 60.0
 
 var failures := 0
+var _ports := UdpPorts.new()
 var sections_done := 0
 
 
@@ -277,21 +279,8 @@ func _exchange(other: SimDisplay, count: int) -> void:
 		await process_frame
 
 
-func _free_ports(count: int) -> Array[int]:
-	var sockets: Array[PacketPeerUDP] = []
-	var ports: Array[int] = []
-	for i in count:
-		var socket := PacketPeerUDP.new()
-		socket.bind(0, "127.0.0.1")
-		sockets.append(socket)
-		ports.append(socket.get_local_port())
-	for socket in sockets:
-		socket.close()
-	return ports
-
-
 func _online_goes_on() -> void:
-	var ports := _free_ports(2)
+	var ports := _ports.take(2)
 	var here := "127.0.0.1:%d" % ports[0]
 	var there := "127.0.0.1:%d" % ports[1]
 	var menu := MenuRootScene.instantiate()

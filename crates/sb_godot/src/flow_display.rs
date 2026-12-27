@@ -16,9 +16,11 @@ use crate::anim_kit::{self, Animator, Kit};
 use crate::display::burst_to_dict;
 use crate::input_reader::InputReader;
 use crate::parkour_display;
+use crate::parkour_ghost::{GHOST_OPACITY, GhostPose, RecordGhost};
 use crate::parkour_host::FlowHost;
+use crate::parkour_splits;
 use crate::sabre_display;
-use crate::skeleton;
+use crate::skeleton::{self, Skeleton};
 use crate::view::{self, Px, PxRect};
 
 /// Repères des sons de mouvement de l'essai affiché (ADR 0006).
@@ -55,6 +57,7 @@ struct FlowDisplay {
     test_input: Option<StepInput>,
     animator: Animator,
     anim_clock: f64,
+    ghost_pose: GhostPose,
     marks: Marks,
     /// Essai vu au dernier `update` : un essai neuf remet poses et repères à zéro.
     seen_attempt: u32,
@@ -83,6 +86,8 @@ impl FlowDisplay {
         let Some(id) = u8::try_from(course).ok().and_then(CourseId::from_number) else {
             return false;
         };
+        // La session d'avant écrit d'abord : la nouvelle lit alors le fichier à jour.
+        self.close_host();
         let dir = record_dir.to_string();
         let host = if dir.is_empty() {
             FlowHost::new(id)
@@ -92,8 +97,12 @@ impl FlowDisplay {
         if let Some(detail) = host.record_detail() {
             godot_print!("sb_godot: {detail}");
         }
+        if let Some(why) = ghost_problem(&host) {
+            godot_print!("sb_godot: {why}");
+        }
         self.host = Some(host);
         self.animator = Animator::default();
+        self.ghost_pose.reset();
         self.marks = Marks::default();
         self.seen_attempt = 0;
         true
@@ -109,6 +118,7 @@ impl FlowDisplay {
         let test_input = &mut self.test_input;
         let was_new_record = host.new_record();
         let detail = host.record_detail().map(str::to_owned);
+        let ghost_was = ghost_problem(host);
         let result = host.run_frame(delta, || match test_input {
             Some(input) => {
                 let out = *input;
@@ -126,6 +136,13 @@ impl FlowDisplay {
         {
             godot_print!("sb_godot: {detail}");
         }
+        // Pourquoi il n'y a pas de fantôme, une fois : rien à l'écran (P).
+        let ghost_now = ghost_problem(host);
+        if ghost_now != ghost_was
+            && let Some(why) = ghost_now
+        {
+            godot_print!("sb_godot: {why}");
+        }
         let paused = host.is_paused();
         let attempt = host.attempts();
         match result {
@@ -133,6 +150,7 @@ impl FlowDisplay {
                 if attempt != self.seen_attempt {
                     self.seen_attempt = attempt;
                     self.animator = Animator::default();
+                    self.ghost_pose.reset();
                     self.marks = Marks::default();
                 }
                 if !paused {
@@ -223,8 +241,8 @@ impl FlowDisplay {
     }
 
     /// Valeurs du HUD : `clock`, `countdown`, `final_time` (textes), `finished`, et à l'arrivée
-    /// `new_record` et `record_time` (vide pour un nouveau record : le temps n'est écrit qu'une
-    /// fois). `notice` : clé de catalogue d'un message sur le record. Vide sans partie.
+    /// `new_record`, `beaten_time` (le temps que ce nouveau record bat, vide pour un premier) et
+    /// `record_time` (vide pour un nouveau record : le temps n'est écrit qu'une fois). `notice` : clé de catalogue d'un message sur le record. Vide sans partie.
     #[func]
     fn hud(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
@@ -239,17 +257,43 @@ impl FlowDisplay {
             }
             _ => String::new(),
         };
+        let beaten_time = host
+            .beaten_ms()
+            .map_or_else(String::new, parkour_display::time_text);
         for (key, text) in [
             ("clock", hud.clock.as_str()),
             ("countdown", &hud.countdown),
             ("final_time", &hud.final_time),
             ("record_time", &record_time),
+            ("beaten_time", &beaten_time),
             ("notice", host.record_notice_key().unwrap_or("")),
         ] {
             d.set(key, &GString::from(text).to_variant());
         }
         d.set("finished", hud.finished);
         d.set("new_record", new_record);
+        d
+    }
+
+    /// Écart et médailles, pour `parkour_splits_hud.gd` : `gap` (texte, vide : rien),
+    /// `gap_behind`, `medals` (liste de `key`, `time`, `reached`). Vide sans partie.
+    #[func]
+    fn splits_hud(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(host) = self.host.as_ref() else {
+            return d;
+        };
+        let gap = host.gap();
+        let text = gap.as_ref().map_or("", |gap| gap.text.as_str());
+        d.set("gap", &GString::from(text).to_variant());
+        d.set("gap_behind", gap.as_ref().is_some_and(|gap| gap.behind));
+        // Aucun parcours n'a encore de temps du créateur : la liste est vide.
+        let record_ms = host.record().map(|record| record.time_ms);
+        let medals: VarArray = parkour_splits::medal_rows(None, record_ms)
+            .iter()
+            .map(|row| medal_to_dict(row).to_variant())
+            .collect();
+        d.set("medals", &medals.to_variant());
         d
     }
 
@@ -359,9 +403,8 @@ impl FlowDisplay {
     /// Le stickman à la position affichée, même dictionnaire que `SimDisplay.player_skeleton`.
     #[func]
     fn player_skeleton(&self) -> VarDictionary {
-        let mut d = VarDictionary::new();
         let (Some(v), Some(solo)) = (self.view(), self.solo()) else {
-            return d;
+            return VarDictionary::new();
         };
         let step = solo.game().step();
         let feet = self.shown_feet(&v);
@@ -375,25 +418,27 @@ impl FlowDisplay {
             step,
             true,
         );
-        let list = |lines: [&[Px]; 2]| -> VarArray {
-            lines
-                .iter()
-                .map(|l| polyline(l, feet).to_variant())
-                .collect()
+        skeleton_to_dict(&sk, feet)
+    }
+
+    /// Le fantôme du record, même dictionnaire que `player_skeleton` ; vide : rien à dessiner.
+    #[func]
+    fn ghost_skeleton(&self) -> VarDictionary {
+        let Some(host) = self.host.as_ref() else {
+            return VarDictionary::new();
         };
-        d.set(
-            "head",
-            vector(Px {
-                x: sk.head.x + feet.x,
-                y: sk.head.y + feet.y,
-            }),
-        );
-        d.set("head_radius", skeleton::HEAD_RADIUS);
-        d.set("stroke", skeleton::STROKE);
-        d.set("far", &list([&sk.arms[0], &sk.legs[0]]).to_variant());
-        d.set("body", &list([&sk.neck, &sk.torso]).to_variant());
-        d.set("near", &list([&sk.legs[1], &sk.arms[1]]).to_variant());
-        d
+        let Some((ghost, v)) = host.ghost().and_then(|ghost| Some((ghost, ghost.view()?))) else {
+            return VarDictionary::new();
+        };
+        skeleton_to_dict(
+            &self.ghost_pose.skeleton(&v, ghost.step()),
+            view::interpolated_pos(&v, host.alpha()),
+        )
+    }
+
+    #[func]
+    fn ghost_opacity() -> f64 {
+        GHOST_OPACITY
     }
 
     /// Poussière de la glissade murale (x, y, rayon), comme au bac à sable.
@@ -490,7 +535,20 @@ impl FlowDisplay {
     }
 }
 
+/// Retour au menu ou fermeture du jeu : ce qui n'a pas pu être écrit se dit dans la console.
+impl Drop for FlowDisplay {
+    fn drop(&mut self) {
+        self.close_host();
+    }
+}
+
 impl FlowDisplay {
+    fn close_host(&mut self) {
+        if let Some(why) = self.host.as_mut().and_then(FlowHost::close) {
+            godot_print!("sb_godot: {why}");
+        }
+    }
+
     fn solo(&self) -> Option<&ParkourSolo> {
         self.host.as_ref()?.solo()
     }
@@ -522,7 +580,49 @@ impl FlowDisplay {
             step,
             view::interpolated_pos(&v, 1.0),
         );
+        if let Some(ghost) = self.host.as_ref().and_then(FlowHost::ghost)
+            && let Some(v) = ghost.view()
+        {
+            self.ghost_pose.advance(&v, ghost.step(), delta);
+        }
     }
+}
+
+fn ghost_problem(host: &FlowHost) -> Option<String> {
+    let why = host.ghost().and_then(RecordGhost::problem)?;
+    Some(format!("pas de fantôme : {why}"))
+}
+
+fn medal_to_dict(row: &parkour_splits::MedalRow) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    d.set("key", &GString::from(row.key).to_variant());
+    d.set("time", &GString::from(row.time.as_str()).to_variant());
+    d.set("reached", row.reached);
+    d
+}
+
+/// Un corps aux pieds `feet`, tel que `stickman_draw.gd` le lit.
+fn skeleton_to_dict(sk: &Skeleton, feet: Px) -> VarDictionary {
+    let list = |lines: [&[Px]; 2]| -> VarArray {
+        lines
+            .iter()
+            .map(|l| polyline(l, feet).to_variant())
+            .collect()
+    };
+    let mut d = VarDictionary::new();
+    d.set(
+        "head",
+        vector(Px {
+            x: sk.head.x + feet.x,
+            y: sk.head.y + feet.y,
+        }),
+    );
+    d.set("head_radius", skeleton::HEAD_RADIUS);
+    d.set("stroke", skeleton::STROKE);
+    d.set("far", &list([&sk.arms[0], &sk.legs[0]]).to_variant());
+    d.set("body", &list([&sk.neck, &sk.torso]).to_variant());
+    d.set("near", &list([&sk.legs[1], &sk.arms[1]]).to_variant());
+    d
 }
 
 fn vector(p: Px) -> Vector2 {

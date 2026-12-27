@@ -18,12 +18,14 @@ const MenuSettingRow := preload("res://menus/menu_setting_row.gd")
 const MenuTheme := preload("res://menus/menu_theme.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 const ArenaText := preload("res://menus/arena_text.gd")
+const UdpPorts := preload("res://tests/udp_ports.gd")
 const REMEMBER_PATH := "user://settings_steam_entries_test.cfg"
 const PLAYERS := 3
 const MAX_FRAMES := 3000
 const STEP := 1.0 / 60.0
 
 var failures := 0
+var _ports := UdpPorts.new()
 var sections_done := 0
 
 
@@ -226,19 +228,6 @@ func _local_modes() -> void:
 
 # --- task 7: the entry forms ---
 
-func _free_ports(count: int) -> Array[int]:
-	var sockets: Array[PacketPeerUDP] = []
-	var ports: Array[int] = []
-	for i in count:
-		var socket := PacketPeerUDP.new()
-		socket.bind(0, "127.0.0.1")
-		sockets.append(socket)
-		ports.append(socket.get_local_port())
-	for socket in sockets:
-		socket.close()
-	return ports
-
-
 func _addresses(ports: Array[int]) -> PackedStringArray:
 	var out := PackedStringArray()
 	for port in ports:
@@ -283,7 +272,7 @@ func _expect_refusal(menu: Node, screen: Control, expected: String, what: String
 ## Criteria 22 and 25: for refused values, the screen shows what the bridge says for the same
 ## texts, which is what the command line shows (main.gd adds its own prefix, nothing else).
 func _refusals_are_shown_as_is() -> void:
-	var addrs := _addresses(_free_ports(3))
+	var addrs := _addresses(_ports.take(3))
 	var peers := ",".join(addrs)
 	var main := await _main_by_arguments()
 	main.set_process(false)
@@ -338,7 +327,7 @@ func _refusals_are_shown_as_is() -> void:
 ## starts the group, and its three hosts reach `running`. Real time: the handshake needs a few
 ## milliseconds, as in room_udp_test.gd.
 func _group_udp() -> void:
-	var addrs := _addresses(_free_ports(PLAYERS))
+	var addrs := _addresses(_ports.take(PLAYERS))
 	var peers := ",".join(addrs)
 	# Another host already holds slot 0's port.
 	var occupant := SimDisplay.new()
@@ -716,7 +705,8 @@ func _solo_course() -> void:
 	_check(menu.flow_course == FlowDisplay.test_course() and menu.game == null, "nothing changes, nothing starts")
 	await _close(menu)
 
-	# One course and today's arenas: the bar on screen says change, except on the row with one value.
+	# One course and today's arenas: the bar on screen says change and stays the same on every row
+	# (the grid behind it does not move with the selection).
 	menu = await _open_menu()
 	menu.push(&"main_menu")
 	screen = menu.push(&"solo", {"courses": [FlowDisplay.test_course()]})
@@ -724,7 +714,7 @@ func _solo_course() -> void:
 	var bar: Node = menu.ui_root().get_node("HelpBar")
 	var says_change := func() -> bool: return bar.shown.any(func(item): return item[1] == screen.tr(&"HELP_CHANGE"))
 	for selected in MenuScreen.focusables(screen):
-		_check(_focus() == selected and says_change.call() == (selected.name != &"Course"),
+		_check(_focus() == selected and says_change.call(),
 				"%s selected: the bar (%s)" % [selected.name, bar.shown])
 		await _tap_key(KEY_DOWN)
 	await _close(menu)

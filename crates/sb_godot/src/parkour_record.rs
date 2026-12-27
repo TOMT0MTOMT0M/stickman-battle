@@ -29,13 +29,11 @@
 //! chaque écriture : un record plus rapide d'une autre fenêtre du jeu, déjà écrit, est gardé. Il
 //! n'y a pas de verrou : si deux fenêtres écrivent au même instant, la dernière l'emporte.
 
-// Some of it waits for the ghost and the split gaps (spec 007, tasks 16 and 18).
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use sb_replay::{
     DEFAULT_CHECKPOINT_INTERVAL, GameSetup, Header, Limits, VerifiedRecord, verify_record,
@@ -54,6 +52,9 @@ const MAX_FILE_BYTES: u64 = 1 << 20;
 
 /// How many `.damaged` names are tried before giving up.
 const MAX_DAMAGED_COPIES: u32 = 100;
+
+/// From this age, a `.tmp` file is no longer being written.
+const LEFTOVER_AGE: Duration = Duration::from_secs(60);
 
 const DAMAGED: &str = "Fichier de record abîmé : aucun record affiché.";
 const UNREADABLE: &str = "Record illisible";
@@ -130,6 +131,15 @@ enum Disk {
     Newer,
 }
 
+/// What the file on disk lacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unsaved {
+    Nothing,
+    /// The record is in it, but old times known by this session are not.
+    OldTimes,
+    Record,
+}
+
 /// The local record of one course, and the recording of the run going on.
 #[derive(Debug)]
 pub struct ParkourRecords {
@@ -138,10 +148,10 @@ pub struct ParkourRecords {
     record: Option<LocalRecord>,
     old: OldTimes,
     disk: Disk,
-    /// What is in memory is not in the file yet.
-    unsaved: bool,
+    /// What of the memory is not in the file yet.
+    unsaved: Unsaved,
     /// Why the last try to write it failed.
-    not_saved: Option<String>,
+    failed: Option<String>,
     notice: Option<String>,
     /// `None` only if the recorder refuses the header.
     attempt: Option<Recording>,
@@ -157,19 +167,13 @@ impl ParkourRecords {
             record: None,
             old: OldTimes::new(),
             disk: Disk::Replaceable,
-            unsaved: false,
-            not_saved: None,
+            unsaved: Unsaved::Nothing,
+            failed: None,
             notice: None,
             attempt: new_attempt(course),
         };
         records.load();
         records
-    }
-
-    /// To call when the screen makes a new `ParkourSolo` for the same course (it starts without
-    /// `new_attempt`): the recording starts again.
-    pub fn on_new_session(&mut self) {
-        self.attempt = new_attempt(self.course);
     }
 
     pub fn record(&self) -> Option<&LocalRecord> {
@@ -182,9 +186,12 @@ impl ParkourRecords {
         self.notice.as_deref()
     }
 
-    /// Why the record is still not written, as long as it is not.
+    /// Why the record is still not written, as long as it is not. `None` when only old times are
+    /// missing: the record shown is in the file.
     pub fn not_saved(&self) -> Option<&str> {
-        self.not_saved.as_deref()
+        self.failed
+            .as_deref()
+            .filter(|_| self.unsaved == Unsaved::Record)
     }
 
     /// Catalogue key (Godot, three languages) of [`ParkourRecords::notice`].
@@ -252,11 +259,11 @@ impl ParkourRecords {
         let beaten = previous_ms.is_none_or(|record_ms| time_ms < record_ms);
         if beaten {
             self.record = Some(run);
-            self.unsaved = true;
+            self.unsaved = Unsaved::Record;
         }
         // A record not written yet is tried again, whatever this run is worth.
         self.save_if_needed();
-        let not_saved = self.not_saved.clone();
+        let not_saved = self.not_saved().map(str::to_owned);
         match previous_ms {
             Some(record_ms) if !beaten => RunOutcome::NoRecord { time_ms, record_ms },
             _ => RunOutcome::NewRecord {
@@ -269,17 +276,29 @@ impl ParkourRecords {
 
     /// One more try for a record not written yet; nothing if there is none.
     fn retry(&mut self) {
-        if self.unsaved {
+        if self.unsaved != Unsaved::Nothing {
             self.reload();
             self.save_if_needed();
         }
     }
 
+    /// Leaving the course: the last try for what still waits, and what is lost if it fails, in
+    /// French and without the folder.
+    pub fn close(&mut self) -> Option<String> {
+        self.retry();
+        let lost = match std::mem::replace(&mut self.unsaved, Unsaved::Nothing) {
+            Unsaved::Nothing => return None,
+            Unsaved::OldTimes => "temps d'anciennes versions perdus, le record est bien enregistré",
+            Unsaved::Record => "record perdu, il n'a pas pu être enregistré",
+        };
+        Some(format!("{lost} : {}", self.failed.take()?))
+    }
+
     fn save_if_needed(&mut self) {
-        self.not_saved = if self.unsaved {
-            self.save().err()
-        } else {
+        self.failed = if self.unsaved == Unsaved::Nothing {
             None
+        } else {
+            self.save().err()
         };
     }
 
@@ -294,7 +313,11 @@ impl ParkourRecords {
             return;
         }
         // Old times that the file lost (deleted or damaged since the last read) are written back.
-        self.unsaved = self.record.is_some() && self.old != old_in_file;
+        self.unsaved = if self.record.is_some() && self.old != old_in_file {
+            Unsaved::OldTimes
+        } else {
+            Unsaved::Nothing
+        };
         if let Some(session) = session
             && self
                 .record
@@ -302,7 +325,7 @@ impl ParkourRecords {
                 .is_none_or(|read| session.time_ms < read.time_ms)
         {
             self.record = Some(session);
-            self.unsaved = true;
+            self.unsaved = Unsaved::Record;
         }
     }
 
@@ -397,7 +420,7 @@ impl ParkourRecords {
         let text = render(&self.old, self.course, record);
         let dir = self.path.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir)
-            .map_err(|error| format!("dossier {} impossible ({error})", dir.display()))?;
+            .map_err(|error| format!("dossier des records impossible ({error})"))?;
         let temporary = temporary_path(&self.path);
         let written = std::fs::File::create(&temporary).and_then(|mut file| {
             file.write_all(text.as_bytes())?;
@@ -411,20 +434,22 @@ impl ParkourRecords {
         });
         if let Err(error) = replaced {
             let _ = std::fs::remove_file(&temporary);
+            // The name alone: the folder holds the name of the user, and this goes to the console.
             return Err(format!(
                 "écriture de {} impossible ({error})",
-                self.path.display()
+                file_name(self.course)
             ));
         }
         remove_leftovers(&self.path);
-        self.unsaved = false;
+        self.unsaved = Unsaved::Nothing;
         // What was wrong with the file is over: it holds the record now.
         self.notice = None;
         Ok(())
     }
 }
 
-/// Leaving the course (back to the menu, or the game closing) is the last try.
+/// Leaving the course (back to the menu, or the game closing) is the last try, unless
+/// [`ParkourRecords::close`] made it.
 impl Drop for ParkourRecords {
     fn drop(&mut self) {
         self.retry();
@@ -482,8 +507,8 @@ fn temporary_path(path: &Path) -> PathBuf {
     path.with_extension(format!("{}.tmp", std::process::id()))
 }
 
-/// Removes the `.tmp` files of `path` left by games that were killed. If one belongs to another
-/// window writing right now, its rename fails and its record stays waiting for the next try.
+/// Removes the `.tmp` files of `path` left by games that were killed. A recent one is kept: another
+/// window may be writing it right now. The clock of the system is only read for this.
 fn remove_leftovers(path: &Path) {
     let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else {
         return;
@@ -492,10 +517,18 @@ fn remove_leftovers(path: &Path) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(&start) && name.ends_with(".tmp") {
+        if name.starts_with(&start) && name.ends_with(".tmp") && is_old(&entry) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
+}
+
+/// Not written for [`LEFTOVER_AGE`]. Unknown, or dated in the future: no.
+fn is_old(entry: &std::fs::DirEntry) -> bool {
+    entry
+        .metadata()
+        .and_then(|data| data.modified())
+        .is_ok_and(|written| written.elapsed().is_ok_and(|age| age >= LEFTOVER_AGE))
 }
 
 /// Copies `path` under the first free `.damaged` name, unless a copy of the same bytes is there:

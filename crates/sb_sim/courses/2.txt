@@ -1,0 +1,62 @@
+# Parcours 2. Provisoire, à valider par Hugo (P) : docs/specs/007-parcours-provisoires.md.
+course 1
+id 2
+name Dash et glissade (provisoire)
+
+frame 0 -700 15400 1400
+bounds 0 -1300 15400 1400
+start 150 800
+
+# Mise en jambes, commune : un passage bas à glisser, une fosse large (dash, double saut, ou saut
+# tenu pris au bord).
+solid 0 -700 40 800
+solid 0 800 1800 1400
+solid 1290 -700 1540 728
+solid 1800 940 2200 1400
+spikes 1800 900 2200 940 up
+solid 2200 800 7700 1400
+
+# Choix 1 : par-dessus la tour (sûre), ou dessous, au plafond au-dessus des piques (rapide).
+solid 3300 630 3460 654
+solid 3040 460 3200 484
+solid 3300 290 3460 314
+solid 3580 290 4140 524
+spikes 3750 636 3990 800 up
+solid 4660 710 4800 800
+
+# Les marches basses, communes : glisser, sauter, glisser.
+solid 5300 -700 5540 728
+solid 5860 690 6060 800
+solid 6340 -700 6580 728
+
+# Choix 2 : le mur, par les corniches (sûre) ou tout droit au dash vers le haut (rapide).
+solid 7560 640 7700 680
+solid 7240 480 7380 520
+solid 7700 320 8800 1400
+
+# Choix 3 : par la vallée (sûre), ou trois grands vides au-dessus (rapide).
+solid 8800 780 12060 1400
+solid 9800 320 10240 440
+spikes 9420 740 9580 780 up
+solid 9800 440 10060 708
+spikes 10460 740 10860 780 up
+solid 11100 320 11440 440
+solid 11160 440 11420 708
+solid 11920 610 12060 780
+solid 11700 440 11840 480
+solid 12060 320 12600 1400
+
+# Fin commune : une fosse large (dash, double saut, ou saut tenu pris au bord), un dernier passage
+# bas.
+solid 12600 800 13260 1400
+solid 13260 940 13680 1400
+spikes 13260 900 13680 940 up
+solid 13680 800 15400 1400
+solid 14400 -700 14640 728
+
+# Points de passage, puis l'arrivée
+gate 2600 -1300 1400
+gate 4850 -1300 1400
+gate 8000 -1300 1400
+gate 12300 -1300 1400
+finish 15200 -1300 1400

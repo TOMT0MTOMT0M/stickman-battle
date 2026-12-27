@@ -8,10 +8,14 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
-use sb_sim::{CourseId, PARKOUR_RESTART_STEPS, ParkourSolo, RunStatus, SoloPhase, StepInput};
+use sb_sim::{
+    CourseId, MiniGame, PARKOUR_RESTART_STEPS, ParkourSolo, RunStatus, SoloPhase, StepInput,
+};
 
 use crate::game_loop::{StepError, panic_message};
+use crate::parkour_ghost::RecordGhost;
 use crate::parkour_record::{LocalRecord, ParkourRecords, RunOutcome};
+use crate::parkour_splits::{Gap, SplitGaps};
 use crate::view::StepClock;
 
 pub struct FlowHost {
@@ -30,6 +34,10 @@ pub struct FlowHost {
     records: Option<ParkourRecords>,
     /// Ce que l'arrivée de l'essai affiché a donné.
     outcome: Option<RunOutcome>,
+    /// Écarts de l'essai avec le record de son départ.
+    gaps: SplitGaps,
+    /// Fantôme du record, `None` sans dossier.
+    ghost: Option<RecordGhost>,
 }
 
 impl FlowHost {
@@ -44,13 +52,19 @@ impl FlowHost {
             provoke_panic: false,
             records: None,
             outcome: None,
+            gaps: SplitGaps::default(),
+            ghost: None,
         }
     }
 
     /// Comme [`FlowHost::new`], avec le record local du parcours, lu et écrit dans `dir`.
     pub fn with_records(course: CourseId, dir: &Path) -> Self {
+        let records = ParkourRecords::open(dir, course);
+        let record = records.record();
         Self {
-            records: Some(ParkourRecords::open(dir, course)),
+            gaps: SplitGaps::new(record.map_or(&[], |record| &record.gate_ms)),
+            ghost: Some(RecordGhost::new(course, record)),
+            records: Some(records),
             ..Self::new(course)
         }
     }
@@ -62,6 +76,23 @@ impl FlowHost {
     /// L'arrivée affichée a battu le record (ou c'est le premier).
     pub fn new_record(&self) -> bool {
         matches!(self.outcome, Some(RunOutcome::NewRecord { .. }))
+    }
+
+    /// Le temps que l'arrivée affichée vient de battre ; `None` pour un premier record.
+    pub fn beaten_ms(&self) -> Option<i32> {
+        match self.outcome {
+            Some(RunOutcome::NewRecord { previous_ms, .. }) => previous_ms,
+            _ => None,
+        }
+    }
+
+    /// Écart avec le record au dernier point de passage, tant qu'il est affiché.
+    pub fn gap(&self) -> Option<Gap> {
+        self.gaps.shown()
+    }
+
+    pub fn ghost(&self) -> Option<&RecordGhost> {
+        self.ghost.as_ref()
     }
 
     /// Clé de catalogue du message sur le record, `None` s'il n'y a rien à dire.
@@ -83,6 +114,12 @@ impl FlowHost {
             Some(_) => None,
             None => self.records.as_ref()?.notice(),
         }
+    }
+
+    /// En quittant le parcours : dernière tentative d'écrire un record en attente. Rend, en
+    /// français et sans dossier, ce qui est perdu et pourquoi.
+    pub fn close(&mut self) -> Option<String> {
+        self.records.as_mut()?.close()
     }
 
     /// Pourquoi un record de la session n'est pas encore écrit.
@@ -173,6 +210,16 @@ impl FlowHost {
             }));
             match result {
                 Ok((solo, tick, outcome)) => {
+                    let record = self.records.as_ref().and_then(ParkourRecords::record);
+                    let gates = record.map_or(&[][..], |record| &record.gate_ms);
+                    self.gaps
+                        .on_tick(tick.new_attempt, &solo.game().run_view(), gates);
+                    if let Some(ghost) = &mut self.ghost {
+                        if outcome.is_some() {
+                            ghost.prepare(record);
+                        }
+                        ghost.after_tick(tick, solo.game().step(), record);
+                    }
                     self.solo = Some(solo);
                     self.attempts += u32::from(tick.new_attempt);
                     if tick.new_attempt {

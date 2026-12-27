@@ -11,11 +11,16 @@ const StickmanDraw := preload("res://stickman_draw.gd")
 const GameSounds := preload("res://game_sounds.gd")
 const RefusalSound := preload("res://refusal_sound.gd")
 const ParkourHud := preload("res://parkour_hud.gd")
+const SplitsHud := preload("res://parkour_splits_hud.gd")
+const FlowGhost := preload("res://flow_ghost.gd")
+const FlowColors := preload("res://flow_colors.gd")
 const Touches := preload("res://touches.gd")
 const NomTouche := preload("res://nom_touche.gd")
 const Build := preload("res://build.gd")
 const InputSource := preload("res://menus/input_source.gd")
 const FINISH_WIDTH := 8.0
+## Le fond déborde du parcours d'autant (px de simulation) : jamais celui des menus autour.
+const BACKGROUND_MARGIN := 4000.0
 
 ## Dossier du record local. Un test y met un dossier à part AVANT d'instancier la scène : aucun
 ## test n'écrit dans celui du joueur.
@@ -43,6 +48,10 @@ var _players := {}
 ## Sons demandés depuis le début, par nom (lu par les tests).
 var launches := {}
 var _hud: Node2D
+var _splits_hud: Node2D
+## Entre le décor, dessiné par ce nœud, et le joueur.
+var _ghost := FlowGhost.new()
+var _runner := Node2D.new()
 ## Option « afficher les FPS », comme dans main.gd.
 var _stats_label := Label.new()
 var _stats_at_ms := -1000
@@ -69,7 +78,12 @@ func _ready() -> void:
 	_teeth = sim.spike_teeth_px()
 	_finish = sim.finish_line_px()
 	_camera.zoom = Vector2(_zoom, _zoom)
-	_bands.color = Main.BACKGROUND
+	_bands.color = FlowColors.BACKGROUND
+	_ghost.setup(FlowDisplay.ghost_opacity(), SimDisplay.slot_color(0), SimDisplay.slot_far_color(0))
+	add_child(_ghost)
+	_runner.name = &"Runner"
+	_runner.draw.connect(_draw_runner)
+	add_child(_runner)
 	_add_player(&"saut", Main.JUMP_SOUNDS, null)
 	_add_player(&"atterrissage", Main.LANDING_SOUNDS, null)
 	_add_player(&"dash", Main.DASH_SOUNDS, null)
@@ -81,6 +95,8 @@ func _ready() -> void:
 	_hud = ParkourHud.new()
 	_hud.sim = sim
 	layer.add_child(_hud)
+	_splits_hud = SplitsHud.new()
+	layer.add_child(_splits_hud)
 	_stats_label.visible = false
 	_stats_label.position = Vector2(32, 1022)
 	_stats_label.custom_minimum_size = Vector2(1856, 0)
@@ -132,12 +148,14 @@ func _push_controls() -> void:
 	_reader.set_dead_zone(settings.dead_zone())
 
 
-## Le nom de la touche de Recommencer du dernier appareil utilisé : on ne mélange pas clavier et
-## manette (guide de style).
+## Les touches de l'aide, du dernier appareil utilisé : on ne mélange pas clavier et manette (guide
+## de style). Sans MenuRoot (`--flow`), il n'y a pas de menu à ouvrir.
 func _write_reminder() -> void:
 	var playstation := NomTouche.is_playstation(joy_name.call(_pad))
-	_hud.restart_key = NomTouche.name_of(
-			_restart_binding("keyboard" if keys_last else "gamepad"), playstation)
+	var bindings := _bindings("keyboard" if keys_last else "gamepad")
+	_hud.gamepad = not keys_last
+	_hud.restart_key = NomTouche.name_of(bindings[&"restart"], playstation)
+	_hud.menu_key = NomTouche.name_of(bindings[&"pause"], playstation) if adopted else ""
 
 
 ## Retient l'appareil d'un vrai geste, selon la règle des menus (un stick qui bruite et une gâchette
@@ -240,7 +258,11 @@ func _process(delta: float) -> void:
 			_sounds.play(key, 1)
 	_update_camera()
 	_update_stats()
-	_hud.queue_redraw()
+	_hud.update()
+	_splits_hud.values = sim.splits_hud()
+	_splits_hud.queue_redraw()
+	_ghost.show_skeleton(sim.ghost_skeleton())
+	_runner.queue_redraw()
 	queue_redraw()
 
 
@@ -267,7 +289,7 @@ func silence() -> void:
 
 
 func _draw() -> void:
-	draw_rect(_frame, Main.BACKGROUND)
+	draw_rect(_frame.grow(BACKGROUND_MARGIN), FlowColors.BACKGROUND)
 	# Repères du fond dans les deux sens : la caméra suit aussi en hauteur.
 	var x := _frame.position.x + Main.GRID_STEP_PX
 	while x < _frame.end.x:
@@ -284,14 +306,18 @@ func _draw() -> void:
 		draw_rect(solid, Main.SOLID)
 	for tooth in _teeth:
 		draw_colored_polygon(tooth, FlowDisplay.spike_color())
+
+
+## Le joueur, au-dessus de son fantôme.
+func _draw_runner() -> void:
 	var color := SimDisplay.slot_color(0)
 	# Mort dans les piques : il éclate en traits au lieu d'être dessiné.
 	if sim.player_spiked():
-		StickmanDraw.draw_burst(self, sim.player_burst(), color)
+		StickmanDraw.draw_burst(_runner, sim.player_burst(), color)
 		return
-	StickmanDraw.draw_skeleton(self, sim.player_skeleton(), color, SimDisplay.slot_far_color(0))
-	StickmanDraw.draw_wall_dust(self, sim.player_wall_dust())
+	StickmanDraw.draw_skeleton(_runner, sim.player_skeleton(), color, SimDisplay.slot_far_color(0))
+	StickmanDraw.draw_wall_dust(_runner, sim.player_wall_dust())
 	var flashing := sim.player_dash_flash_gray()
-	StickmanDraw.draw_recharge_bar(self, sim.player_recharge_bar_px(), sim.player_recharge_fill(),
+	StickmanDraw.draw_recharge_bar(_runner, sim.player_recharge_bar_px(), sim.player_recharge_fill(),
 			SimDisplay.stroke_px(), Main.FLASH_GRAY if flashing else color,
 			Main.FLASH_GRAY_EMPTY if flashing else SimDisplay.slot_far_color(0))

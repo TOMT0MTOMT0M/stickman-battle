@@ -78,7 +78,7 @@ func _keys_used_and_present() -> void:
 	# nom_touche.gd (names of the keys), Flow and main.gd live outside the menus: the sweep reads
 	# them too.
 	for path in _files(["res://menus"], ["gd"]) + ["res://nom_touche.gd", "res://flow.gd",
-			"res://parkour_hud.gd", "res://main.gd"]:
+			"res://parkour_hud.gd", "res://parkour_splits_hud.gd", "res://main.gd"]:
 		var source := FileAccess.get_file_as_string(path)
 		var regex := RegEx.create_from_string('tr\\(&?"([A-Z0-9_]+)"\\)')
 		for found in regex.search_all(source):

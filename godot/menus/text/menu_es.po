@@ -274,8 +274,12 @@ msgid "HELP_PAD_B"
 msgstr "B"
 
 #. PROVISOIRE
-msgid "HELP_PAD_DPAD"
-msgstr "Cruceta"
+msgid "HELP_PAD_UP_DOWN"
+msgstr "Cruceta arriba/abajo"
+
+#. PROVISOIRE
+msgid "HELP_PAD_LEFT_RIGHT"
+msgstr "Cruceta izquierda/derecha"
 
 #. PROVISOIRE
 msgid "GAME_OVER_TEXT"
@@ -711,8 +715,12 @@ msgid "FLOW_FINISH"
 msgstr "META"
 
 #. PROVISOIRE
-msgid "FLOW_RESTART_HINT"
-msgstr "Reiniciar: %s"
+msgid "FLOW_HELP_RESTART"
+msgstr "REINICIAR"
+
+#. PROVISOIRE
+msgid "FLOW_HELP_MENU"
+msgstr "MENÚ"
 
 #. PROVISOIRE
 msgid "FLOW_RECORD"
@@ -721,6 +729,10 @@ msgstr "Récord: %s"
 #. PROVISOIRE
 msgid "FLOW_NEW_RECORD"
 msgstr "Nuevo récord"
+
+#. PROVISOIRE
+msgid "FLOW_NEW_RECORD_OVER"
+msgstr "Nuevo récord (antes: %s)"
 
 #. PROVISOIRE
 msgid "FLOW_CRASHED"
@@ -752,8 +764,28 @@ msgstr "Récord sin verificar: no se muestra."
 
 #. PROVISOIRE
 msgid "FLOW_RECORD_NOT_SAVED"
-msgstr "No se ha podido guardar el récord."
+msgstr "Mejor tiempo, pero no guardado"
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_KEPT_NOT_SAVED"
+msgstr "Récord: %s (no guardado)"
 
 #. PROVISOIRE
 msgid "FLOW_RECORD_REFUSED"
 msgstr "Intento sin verificar: no cuenta."
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_CREATOR"
+msgstr "Creador"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_GOLD"
+msgstr "Oro"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_SILVER"
+msgstr "Plata"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_BRONZE"
+msgstr "Bronce"

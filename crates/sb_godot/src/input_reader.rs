@@ -64,6 +64,10 @@ pub struct InputReader {
     /// focus, mais distinct de `focused` (un retour du focus de la fenêtre ne le lève pas). Jamais
     /// vrai si `set_suspended` n'est pas appelé.
     suspended: bool,
+    /// Vrai du retour du focus à la fin de l'image : un clic qui arrive là est celui qui a ramené
+    /// le joueur dans la fenêtre (Windows active la fenêtre, puis lui donne le clic). Il ne compte
+    /// pas en jeu ; les menus, eux, le reçoivent comme les autres.
+    just_focused: bool,
     base: Base<Node>,
 }
 
@@ -74,6 +78,7 @@ impl INode for InputReader {
             acc: InputAccumulator::default(),
             focused: true,
             suspended: false,
+            just_focused: false,
             base,
         }
     }
@@ -104,6 +109,7 @@ impl INode for InputReader {
 
     /// Le stick est appliqué une fois par image, après tous ses événements.
     fn process(&mut self, _delta: f64) {
+        self.just_focused = false;
         self.acc.apply_stick();
     }
 
@@ -116,7 +122,12 @@ impl INode for InputReader {
                 self.acc.release_all();
             }
             NodeNotification::APPLICATION_FOCUS_IN | NodeNotification::WM_WINDOW_FOCUS_IN => {
+                self.just_focused |= !self.focused;
+                let resuming = !self.focused && !self.suspended;
                 self.focused = true;
+                if resuming {
+                    self.latch_held_triggers();
+                }
             }
             _ => {}
         }
@@ -138,9 +149,13 @@ fn set_suspension(acc: &mut InputAccumulator, flag: &mut bool, suspended: bool) 
 }
 
 impl InputReader {
-    /// À la reprise, les gâchettes encore tirées (tenues pendant le menu) sont retenues : leur
-    /// prochain frémissement n'est pas un appui. Lu dans `Input`, que la suspension n'arrête pas.
+    /// À la reprise (menu fermé, fenêtre revenue), les gâchettes encore tirées sont retenues : leur
+    /// prochain frémissement n'est pas un appui. Lu dans `Input`, que ni la suspension ni la perte
+    /// du focus n'arrêtent. Les boutons et les touches n'en ont pas besoin : tenus, ils n'envoient
+    /// rien, ou des répétitions que `handle_key` ignore.
     fn latch_held_triggers(&mut self) {
+        // Rien n'a été lu pendant la pause : ce qui était retenu avant a pu être relâché.
+        self.acc.release_all();
         let input = Input::singleton();
         for device in 0..PAD_COUNT {
             for (joy_axis, axis) in [
@@ -184,6 +199,9 @@ impl InputReader {
     }
 
     fn handle_mouse(&mut self, mouse: &Gd<InputEventMouseButton>) {
+        if self.just_focused && mouse.is_pressed() {
+            return;
+        }
         self.acc
             .mouse(mouse.get_button_index().ord(), mouse.is_pressed());
     }
@@ -264,7 +282,7 @@ impl InputReader {
     /// tant qu'un écran est ouvert (ADR 0018, point 4).
     #[func]
     fn set_suspended(&mut self, suspended: bool) {
-        let resuming = self.suspended && !suspended;
+        let resuming = self.suspended && !suspended && self.focused;
         set_suspension(&mut self.acc, &mut self.suspended, suspended);
         if resuming {
             self.latch_held_triggers();

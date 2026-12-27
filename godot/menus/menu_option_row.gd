@@ -131,3 +131,14 @@ func _gui_input(event: InputEvent) -> void:
 func _fraction_at(x: float) -> float:
 	var track := _track()
 	return clampf((x - track.position.x) / track.size.x, 0.0, 1.0)
+
+
+## Where the value may be, triangles included, in the coordinates of the row: the grid of the menus
+## stays out of it. It does not depend on the selection.
+func value_area() -> Rect2:
+	return Rect2(size.x - MARGIN_RIGHT - VALUE_WIDTH, 0.0, VALUE_WIDTH, size.y)
+
+
+## Font size of the name when the row is selected; `of_screen`: the one of the other entries.
+func selected_name_size(of_screen: int) -> int:
+	return of_screen
