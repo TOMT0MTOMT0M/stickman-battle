@@ -1358,6 +1358,7 @@ Une spec proposée, dans `docs/specs/012-sons-last-stand.md` : aucun son n'est p
 | Quand le choix est enregistré | Dès qu'il change, comme une option | Après un lancement accepté seulement, comme sur les écrans Steam |
 | RÉINITIALISER des options | Ne touche pas au choix d'arène, comme pour les écrans Steam | Le remettre sur l'arène plate |
 | Clic sur le triangle de gauche d'une ligne de réglage (PARCOURS compris) | Valeur précédente ; un clic ailleurs sur la ligne passe à la suivante | Toujours la suivante |
+| Réglage qui n'a qu'une valeur (PARCOURS aujourd'hui) | La ligne garde le focus : blanc pur sélectionnée, gris des autres réglages sinon, sans triangles ni « changer » | Sauter la ligne ; ou la griser davantage (ancien rendu, illisible en 720p) |
 | Arène sans nom traduit | Son nom de code s'affiche, et un test échoue | Une ligne vide |
 | Graine de « Au hasard » | Neuve à chaque lancement ; une arène choisie garde la graine fixe du jeu local | Une graine neuve partout |
 | `--arena=random` | Lance le Sabre, ou Last Stand avec `--last-stand-players=<n>` | Un argument qui nomme le jeu |

@@ -686,8 +686,8 @@ func _online_entries() -> void:
 # --- criterion 43: the course is a setting of Flow, under it, not one more game ---
 
 func _solo_course() -> void:
-	# One course (today): darker than the games, no triangles, nothing to change. With one arena per
-	# training too, nothing in the bar.
+	# One course (today): the colours of the other rows, no triangles, nothing to change. With one
+	# arena per training too, nothing in the bar.
 	var menu := await _open_menu()
 	menu.push(&"main_menu")
 	var screen: Control = menu.push(&"solo", {"courses": [FlowDisplay.test_course()],
@@ -700,13 +700,14 @@ func _solo_course() -> void:
 	_check(row.get_theme_font_size("font_size") < sabre.get_theme_font_size("font_size"), "smaller than a game")
 	_check(row.get_theme_stylebox("normal").content_margin_left > sabre.get_theme_stylebox("normal").content_margin_left,
 			"set back from the games")
-	var back: Color = MenuTheme.BACKGROUND
 	var name_color := row.get_theme_color("font_color")
-	_check(name_color == row._color() and _contrast(name_color, back) >= 3.0, "one course: readable (%.2f)" % _contrast(name_color, back))
-	_check(_contrast(name_color, back) < 0.7 * _contrast(sabre.get_theme_color("font_color"), back), "and much darker than a game")
+	_check(name_color == sabre.get_theme_color("font_color") and name_color == row._color()
+			and _contrast(name_color, MenuTheme.BACKGROUND) >= 4.5, "one course, not selected: the usual grey")
 	_check(not &"change" in screen.help_actions(), "one course: the bar does not say change")
 	await _tap_key(KEY_DOWN)
 	_check(_focus() == row, "the row still takes the focus")
+	_check(row.get_theme_color("font_focus_color") == MenuTheme.SELECTED and row._color() == MenuTheme.SELECTED,
+			"one course, selected: name and value in pure white, like any selected row")
 	_check(row.get_theme_font_size("font_size") < sabre.get_theme_font_size("font_size"), "selected: still smaller than a game")
 	await _tap_key(KEY_RIGHT)
 	await _pad(JOY_BUTTON_DPAD_LEFT)

@@ -1,8 +1,8 @@
 extends "res://menus/menu_option_row.gd"
 ## A setting UNDER a game, in a list of games (the course of Flow, the arena of a training): set back and smaller than the games, close to the game above it, so that it does
 ## not read as one more game. It styles itself: a screen that styles its buttons skips it.
-## The page tells how many values there are with `set_choice_count`. With one, the row is much
-## darker, has no triangles and changes nothing; it still takes the focus, like any greyed row.
+## The page tells how many values there are with `set_choice_count`. With one, the row has
+## no triangles and changes nothing; it takes the focus and shows it like the others, in pure white.
 
 ## How far the row, bar included, is set back from the games.
 const INDENT := 48
@@ -16,8 +16,8 @@ const TRIANGLE := 12.0
 ## Between a triangle and the text.
 const GAP := 16.0
 ## Empty room under the row, before the next game.
-const SPACE_BELOW := 14
-const ROW_HEIGHT := 62
+const SPACE_BELOW := 16
+const ROW_HEIGHT := 66
 
 
 func _ready() -> void:
@@ -44,11 +44,6 @@ func _ready() -> void:
 ## To call at least once: how many values the setting has.
 func set_choice_count(count: int) -> void:
 	greyed = count < 2
-	for state in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-		if greyed:
-			add_theme_color_override(state, MenuTheme.SINGLE_VALUE if state == "font_color" else MenuTheme.TEXT_DIM)
-		else:
-			remove_theme_color_override(state)
 
 
 func _size_name() -> void:
@@ -59,11 +54,9 @@ func _name_size() -> int:
 	return NAME_SIZE_SELECTED if has_focus() else NAME_SIZE
 
 
-## The colour of the value: the one of the name.
+## The colour of the value: the one of the name, also with a single value.
 func _color() -> Color:
-	if greyed:
-		return MenuTheme.TEXT_DIM if has_focus() else MenuTheme.SINGLE_VALUE
-	return super()
+	return MenuTheme.SELECTED if has_focus() else MenuTheme.TEXT_DIM
 
 
 ## A click on the left triangle goes back; anywhere else the row is pressed (the next value).
