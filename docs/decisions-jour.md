@@ -1359,6 +1359,7 @@ Prouvé par les tests et vu sur captures, pas joué à la main.
 | RÉINITIALISER des options | Ne touche pas au choix d'arène, comme pour les écrans Steam | Le remettre sur l'arène plate |
 | Clic sur le triangle de gauche d'une ligne de réglage (PARCOURS compris) | Valeur précédente ; un clic ailleurs sur la ligne passe à la suivante | Toujours la suivante |
 | Réglage qui n'a qu'une valeur (PARCOURS aujourd'hui) | La ligne garde le focus : blanc pur sélectionnée, gris des autres réglages sinon, sans triangles ; la barre d'aide ne dit plus « changer » tant qu'elle est sélectionnée | Sauter la ligne ; ou la griser davantage (ancien rendu, illisible en 720p) |
+| Réglage changé au stick (options et volumes compris) | Un cran par poussée, comme à la croix. Limite connue : si une autre manette ou le clavier tient déjà la même direction, la poussée ne compte pas | Répéter tant que le stick est poussé |
 | Arène sans nom traduit | Son nom de code s'affiche, et un test échoue | Une ligne vide |
 | Graine de « Au hasard » | Neuve à chaque lancement ; une arène choisie garde la graine fixe du jeu local | Une graine neuve partout |
 | `--arena=random` | Lance le Sabre, ou Last Stand avec `--last-stand-players=<n>` | Un argument qui nomme le jeu |
