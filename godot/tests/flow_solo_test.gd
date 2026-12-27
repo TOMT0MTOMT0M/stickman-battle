@@ -12,6 +12,9 @@ const Flow := preload("res://flow.gd")
 const STEP := 1.0 / 60.0
 ## Positions (px) où le script appuie sur saut : le trou aux piques, le bloc bas, le second trou.
 const JUMPS := [760.0, 1040.0, 1470.0]
+## Où une course lente s'arrête un moment (px), avant le premier trou, et combien de pas.
+const PAUSE_AT := 300.0
+const PAUSE := 30
 
 var _failed := false
 ## Le record du test, à part : aucun test n'écrit dans le dossier du joueur.
@@ -111,6 +114,58 @@ func _device_reminder(flow: Node) -> void:
 	_check(flow._hud.restart_key == "Y", "a resting stick (%s)" % flow._hud.restart_key)
 	_key(KEY_SHIFT)
 	_check(flow._hud.restart_key == "R", "the keyboard again (%s)" % flow._hud.restart_key)
+	# Une gâchette au repos vaut -1 avec certains pilotes ; tirée, elle compte.
+	_trigger(JOY_AXIS_TRIGGER_RIGHT, -1.0)
+	_check(flow._hud.restart_key == "R", "a resting trigger (%s)" % flow._hud.restart_key)
+	_trigger(JOY_AXIS_TRIGGER_RIGHT, 0.9)
+	_check(flow._hud.restart_key == "Y", "a pulled trigger (%s)" % flow._hud.restart_key)
+	_trigger(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	_key(KEY_SHIFT)
+
+
+## Les images par seconde suivent l'option, comme dans les autres jeux.
+func _fps_option(flow: Node) -> void:
+	var settings: Node = root.get_node(^"/root/Reglages")
+	_check(not flow._stats_label.visible, "no FPS by default")
+	settings.set_value(&"show_fps", true)
+	_frame(flow)
+	_check(flow._stats_label.visible and flow._stats_label.text.ends_with(" FPS"),
+			"the FPS option works in Flow (%s)" % flow._stats_label.text)
+	settings.set_value(&"show_fps", false)
+	_frame(flow)
+	_check(not flow._stats_label.visible, "and goes away")
+
+
+## Le message sur le record arrive au HUD, dans les trois langues, avant le départ seulement.
+func _record_notice() -> void:
+	var locale := TranslationServer.get_locale()
+	var file := _records.path_join("parkour-255.rec")
+	for case in [["not a record\n", &"FLOW_RECORD_DAMAGED"], ["sb-parkour-record 2\n", &"FLOW_RECORD_NEWER"]]:
+		var damaged := FileAccess.open(file, FileAccess.WRITE)
+		damaged.store_string(case[0])
+		damaged.close()
+		var flow: Node = load("res://flow.tscn").instantiate()
+		root.add_child(flow)
+		await process_frame
+		flow.set_process(false)
+		var seen := {}
+		for code in ["fr", "en", "es"]:
+			TranslationServer.set_locale(code)
+			var notice: String = flow._hud.texts()["notice"]
+			_check(notice == flow.tr(case[1]) and notice != str(case[1]) and not notice.is_empty(),
+					"%s in %s (%s)" % [case[1], code, notice])
+			seen[notice] = true
+		_check(seen.size() == 3, "%s: three texts (%s)" % [case[1], seen.keys()])
+		_frames(flow, 200)
+		_check(flow.sim.phase_name() == "running" and flow._hud.texts()["notice"] == "",
+				"no message during the run")
+		flow.silence()
+		for i in 40:
+			await process_frame
+		root.remove_child(flow)
+		flow.free()
+	TranslationServer.set_locale(locale)
+	DirAccess.remove_absolute(file)
 
 
 ## Recommencer remappé dans les réglages : la nouvelle touche, le bouton, la gâchette.
@@ -197,13 +252,19 @@ func _exported_f9() -> void:
 	Build.exported = exported
 
 
-## Court à droite et saute aux positions de JUMPS (double saut au sommet). Rend la phase où
-## l'essai s'arrête.
-func _scripted_run(flow: Node) -> String:
+## Court à droite et saute aux positions de JUMPS (double saut au sommet), après `pause` pas à
+## l'arrêt sur le premier sol. Rend la phase où l'essai s'arrête.
+func _scripted_run(flow: Node, pause := 0) -> String:
 	var next := 0
 	var held := 0
+	var waited := 0
 	for i in 900:
 		var x: float = flow.sim.player_feet_px().x
+		if waited < pause and x >= PAUSE_AT:
+			waited += 1
+			flow.sim.test_set_input(0, 0, 0, 0)
+			_frame(flow)
+			continue
 		var jump := 0
 		if next < JUMPS.size() and x >= JUMPS[next]:
 			jump = 2
@@ -266,7 +327,7 @@ func _run() -> void:
 	_check(sim.player_feet_px() == start and sim.hud()["clock"] == "0:00,000", "at the start, clock at 0")
 
 	# To the finish line.
-	var reached := _scripted_run(flow)
+	var reached := _scripted_run(flow, PAUSE)
 	_check(reached == "finished", "the finish line is reached (%s at %s)" % [reached, sim.player_feet_px()])
 	_check(sim.splits_ms().size() == 3, "three gates (%s)" % sim.splits_ms())
 	var texts: Dictionary = flow._hud.texts()
@@ -280,22 +341,28 @@ func _run() -> void:
 	_check(sim.phase_name() == "finished" and flow._hud.texts()["final_time"] == time, "it waits, the time is kept")
 	_check(flow.launches.get(&"saut", 0) >= 1, "the movement sounds (%s)" % flow.launches)
 
-	# The same run again: the record is read under the time, or beaten if this run was faster.
+	# Half a second faster: the record is beaten. As slow as the first run: it is kept, and read
+	# under the time. Times "m:ss,mmm" of one digit of minutes compare as texts.
 	sim.test_set_input(0, 0, 0, 0)
 	_key(KEY_R)
 	_frames(flow, 25)
-	_check(_scripted_run(flow) == "finished", "the same run again")
+	_check(_scripted_run(flow) == "finished", "a run without a stop")
 	texts = flow._hud.texts()
-	# Times "m:ss,mmm" of one digit of minutes compare as texts. No bet on the exact step.
-	var expected: String = flow.tr(&"FLOW_NEW_RECORD") if texts["final_time"] < time \
-			else flow.tr(&"FLOW_RECORD") % time
-	_check(texts["record"] == expected, "the record under the time (%s)" % texts)
+	var best: String = texts["final_time"]
+	_check(best < time and texts["record"] == flow.tr(&"FLOW_NEW_RECORD"), "a record beaten (%s)" % texts)
+	sim.test_set_input(0, 0, 0, 0)
+	_key(KEY_R)
+	_frames(flow, 25)
+	_check(_scripted_run(flow, PAUSE) == "finished", "a slow run again")
+	texts = flow._hud.texts()
+	_check(texts["final_time"] > best and texts["record"] == flow.tr(&"FLOW_RECORD") % best,
+			"the record kept, under the time (%s)" % texts)
 
 	# Restart on the keyboard, then on the gamepad.
 	sim.test_set_input(0, 0, 0, 0)
 	_key(KEY_R)
 	_frames(flow, 25)
-	_check(sim.phase_name() == "ready" and sim.attempt_count() == 3, "R restarts (%s)" % sim.phase_name())
+	_check(sim.phase_name() == "ready" and sim.attempt_count() == 4, "R restarts (%s)" % sim.phase_name())
 	sim.test_set_input(1, 0, 0, 0)
 	_frames(flow, 10)
 	_pad(JOY_BUTTON_Y)
@@ -304,6 +371,7 @@ func _run() -> void:
 
 	_focus_rule(flow)
 	_device_reminder(flow)
+	_fps_option(flow)
 	_remapped(flow)
 
 	# Pause: nothing moves.
@@ -318,6 +386,8 @@ func _run() -> void:
 		await process_frame
 	root.remove_child(flow)
 	flow.free()
+
+	await _record_notice()
 
 	# From the menu: the Solo screen, then back to it by "change game", then to the title.
 	var menu: Node = load("res://menus/menu_root.tscn").instantiate()
