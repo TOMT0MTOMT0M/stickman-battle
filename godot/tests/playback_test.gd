@@ -9,6 +9,7 @@ extends SceneTree
 ## l'arène d'avant ; F6 pendant une relecture l'arrête ; un fichier abîmé donne un message et la
 ## partie continue. Aucun calcul ni lecture de bits de replay ici : tout passe par le pont.
 
+const UdpPorts := preload("res://tests/udp_ports.gd")
 const STEP := 1.0 / 60.0
 
 var _failed := false
@@ -45,6 +46,40 @@ func _clean(dir: String) -> void:
 	for file in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(file))
 	DirAccess.remove_absolute(dir)
+
+
+## F6 après le départ de l'autre joueur : l'hôte n'a plus ni partie locale ni partie en ligne, et la
+## relecture tourne jusqu'à sa fin.
+func _after_the_other_left(main: Node) -> void:
+	var sim: SimDisplay = main._sim
+	var other := SimDisplay.new()
+	var ports := UdpPorts.new()
+	var pair := ports.take(2)
+	var addrs := ["127.0.0.1:%d" % pair[0], "127.0.0.1:%d" % pair[1]]
+	_check(sim.start_duel_udp("0", addrs[0], addrs[1])["ok"] and other.start_duel_udp("1", addrs[1], addrs[0])["ok"],
+			"both hosts launch")
+	for i in 3000:
+		await _frame(main)
+		other.update(STEP, null)
+		if sim.step_count() > 20:
+			break
+		OS.delay_msec(2)
+	_check(sim.online_status() == "running" and sim.step_count() > 20, "the duel runs")
+	other = null
+	sim.test_expire_the_others()
+	_check(sim.online_status() == "disconnected", "the other left: %s" % sim.online_status())
+	_key(KEY_F6)
+	_check(sim.is_playing_back() and sim.online_status() == "offline", "F6 plays: %s" % main._last_playback)
+	for i in 10:
+		await _frame(main)
+	_check(sim.step_count() == 10 and not main._crashed and not main._error_label.visible,
+			"the playback runs, no error screen (step %d)" % sim.step_count())
+	for i in 2000:
+		if not sim.is_playing_back():
+			break
+		await _frame(main)
+	await _frame(main)
+	_check(not sim.is_playing_back() and not main._crashed and sim.player_count() > 0, "then a new game runs")
 
 
 func _run() -> void:
@@ -185,6 +220,9 @@ func _run() -> void:
 	_check(not sim.is_playing_back() and sim.step_count() == 12, "the game was not lost")
 	await _frame(main)
 	_check(sim.step_count() == 13, "and it goes on")
+
+	DirAccess.remove_absolute(dir.path_join("replay-99991231-235959.sbr"))
+	await _after_the_other_left(main)
 
 	_clean(dir)
 	_check(not DirAccess.dir_exists_absolute(dir), "nothing left behind")

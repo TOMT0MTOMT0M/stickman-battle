@@ -709,7 +709,7 @@ impl<G: MiniGame + 'static> OnlineLoop<G> {
         self.skip_left = self.skip_left.max(frames);
     }
 
-    #[cfg(test)]
+    /// RÉSERVÉ AUX TESTS : la session elle-même, pour son horloge.
     pub fn session_mut(&mut self) -> Option<&mut DuelSession<G>> {
         self.session.as_mut()
     }

@@ -490,6 +490,25 @@ impl Host {
         Err(online.provoke_panic())
     }
 
+    /// RÉSERVÉ AUX TESTS : les autres joueurs se sont tus, et le délai de déconnexion passe d'un
+    /// coup (horloge manuelle). À appeler quand plus aucun d'eux n'avance.
+    pub fn expire_the_others(&mut self) {
+        const FRAME: f64 = 1.0 / 60.0;
+        let clock = sb_net::SessionClock::manual();
+        let Some(session) = self.online.as_mut().and_then(OnlineLoop::session_mut) else {
+            return;
+        };
+        session.set_clock(clock.clone());
+        for _ in 0..60 {
+            let _ = self.update(FRAME, StepInput::default);
+        }
+        clock.advance(
+            sb_net::SessionSettings::default().disconnect_timeout
+                + std::time::Duration::from_secs(1),
+        );
+        let _ = self.update(FRAME, StepInput::default);
+    }
+
     /// RÉSERVÉ AUX TESTS : l'ouverture de la prochaine revanche paniquera, dans son lancement.
     pub fn provoke_rematch_panic(&mut self) {
         let Some(mut online) = self.online.take() else {

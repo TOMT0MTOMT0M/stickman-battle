@@ -228,8 +228,10 @@ impl SimDisplay {
         if self.host.is_replaying() && std::mem::take(&mut self.provoke_panic) {
             self.host.provoke_playback_panic();
         }
+        // La relecture d'après une partie en ligne n'a aucune partie mise de côté.
+        let shows_nothing = !online && !self.host.is_replaying();
         let result = match self.host.lp_mut() {
-            None if !online => return false,
+            None if shows_nothing => return false,
             // Même chemin gardé que les vrais pas : un nombre d'entrées faux fait paniquer la partie.
             Some(lp) if std::mem::take(&mut self.provoke_panic) => lp.session.advance(&[]),
             None if online && std::mem::take(&mut self.provoke_panic) => {
@@ -725,6 +727,13 @@ impl SimDisplay {
     #[func]
     fn debug_provoke_panic(&mut self) {
         self.provoke_panic = true;
+    }
+
+    /// RÉSERVÉ AUX TESTS : les autres joueurs de la partie en ligne, qui n'avancent plus, sont
+    /// déclarés partis sans attendre le délai.
+    #[func]
+    fn test_expire_the_others(&mut self) {
+        self.host.expire_the_others();
     }
 
     /// RÉSERVÉ AUX TESTS : l'ouverture de la prochaine revanche en ligne paniquera.
