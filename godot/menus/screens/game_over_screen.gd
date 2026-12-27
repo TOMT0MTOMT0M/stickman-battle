@@ -128,7 +128,7 @@ func _write_text() -> void:
 		_text.text = tr(&"GAME_OVER_STOPPED_TEXT")
 	if panic:
 		$Card/Box/Message.text = tr(&"GAME_OVER_PANIC_TEXT")
-		_back.text = &"GAME_OVER_QUIT"
+		_back.text = tr(&"GAME_OVER_QUIT")
 
 
 func _input(event: InputEvent) -> void:
