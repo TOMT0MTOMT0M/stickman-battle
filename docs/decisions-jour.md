@@ -1184,7 +1184,7 @@ Pris là où l'ADR 0023 se tait. `SIM_VERSION` passe à 10 : les replays enregis
 
 ## 26 décembre 2026 : nouvelles arènes (spec 016), choix provisoires (P)
 
-Validés par le producteur à la place de Tom, à confirmer par Hugo à son retour. Les Corniches et Le Toit suspendu sont branchés dans les règles et les replays (`SIM_VERSION` 12 : les replays d'avant ne se relisent plus, deux PC doivent avoir le même jeu) ; le choix dans les menus est un autre lot.
+Validés par le producteur à la place de Tom, à confirmer par Hugo à son retour. Les Corniches et Le Toit suspendu sont branchés dans les règles et les replays (`SIM_VERSION` 12 : les replays d'avant ne se relisent plus, deux PC doivent avoir le même jeu). En ligne, l'arène se choisit dans les menus : les deux écrans Steam (duel et groupe) ont une ligne ARÈNE. En local, pas encore : ni choix dans les menus, ni « Au hasard » (critère 19 de la spec 016, ouvert).
 
 | N° | Choix provisoire | Alternative |
 |---|---|---|
@@ -1196,5 +1196,8 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 | 8 | Se suspendre sous les poutres du Sabre | Plafond de l'arène seulement |
 | 9 | Un coup vers le haut ou vers le bas touche à travers un étage fin de Last Stand. **Pour Hugo** | Un étage arrête les coups |
 | 10 | Quitter le toit compte comme quitter la plateforme pour départager deux joueurs éliminés au même pas, et se poser sur le toit recharge l'accroche au rebord | Seule la plateforme principale compte |
+| 11 | (P) L'arène du dernier lancement en ligne accepté est proposée d'office au suivant, même après avoir fermé le jeu ; une pour le duel, une pour le groupe | Toujours repartir de l'arène plate |
+| 12 | (P) Sur Le Toit suspendu, le classement de fin de manche s'affiche sous la plateforme ; sur l'arène plate, il reste au-dessus | Même place partout, par-dessus le toit |
+| 13 | (P) La phrase d'information du bas passe sous le sol, sur toutes les arènes, et descend avec lui en 16:10. À la fin d'une manche sur Le Toit suspendu, si elle devait couvrir le classement (message long, ou menu ouvert), elle se met à sa gauche | La laisser sur le sol, ou en haut de l'écran |
 
 **Critère 16 de la spec 016 baissé** (bot sur Le Toit suspendu). Tenu : seul, il reste 70 s sur 100 graines. Non tenu : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version. Sans effet pour le joueur : le bot n'est branché dans aucune partie.
