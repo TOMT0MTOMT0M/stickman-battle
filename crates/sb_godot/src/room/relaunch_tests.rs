@@ -274,8 +274,13 @@ fn an_old_message_during_the_game(players: usize, duel: bool, from: usize) {
     for me in table.everyone() {
         table.launch(me, NEW_ARENA);
     }
+    plays_on_when_it_arrives(table, &context);
+}
+
+/// Tout le monde joue ; les messages retenus arrivent alors chez J2, et la partie doit continuer.
+fn plays_on_when_it_arrives(mut table: Table, context: &str) {
     table.settle();
-    table.assert_playing_together(&context);
+    table.assert_playing_together(context);
     table.relay.arrive(1);
     let steps = table.hosts[1].online_confirmed_steps();
     let start = std::time::Instant::now();
@@ -296,7 +301,7 @@ fn an_old_message_during_the_game(players: usize, duel: bool, from: usize) {
         after.iter().all(|&after| after > steps + 300),
         "{context}: stuck at {after:?}, {steps} steps before the old message"
     );
-    table.assert_playing_together(&context);
+    table.assert_playing_together(context);
 }
 
 // La vieille carte de l'arène plate arrive une fois la partie commencée : elle n'arrête rien.
@@ -315,4 +320,19 @@ fn an_old_card_of_another_arena_during_the_game_changes_nothing() {
 #[ignore = "known defect: an old handshake with the same card freezes a running game"]
 fn an_old_handshake_of_the_same_arena_during_the_game_changes_nothing() {
     an_old_message_during_the_game(4, false, 2);
+}
+
+// Même défaut en duel, sans aucun refus : J1 lance son jeu, le ferme et le relance avant que J2
+// n'arrive. La poignée de main de son premier lancement porte la même carte, et n'arrive chez J2
+// qu'une fois le duel commencé.
+#[test]
+#[ignore = "known defect: an old handshake with the same card freezes a running game"]
+fn an_old_handshake_of_a_first_launch_during_the_duel_changes_nothing() {
+    let mut table = Table::new(2, true);
+    table.launch(0, NEW_ARENA);
+    table.run(&[0], |relay, _| relay.waiting(1) > 0);
+    assert!(table.relay.hold_back(1, 0) > 0, "nothing old");
+    table.launch(0, NEW_ARENA);
+    table.launch(1, NEW_ARENA);
+    plays_on_when_it_arrives(table, "duel, J1 launched twice");
 }
