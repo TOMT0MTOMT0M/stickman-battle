@@ -42,8 +42,10 @@ const BLADE_REST_X: f64 = 20.0;
 const BLADE_REST_DEGREES: f64 = 6.0;
 
 /// (P) En dessous de cet écart entre les deux joueurs, en px, le perdant tombe du côté opposé au
-/// gagnant, tête, genoux et épée : sinon on ne sait plus à qui est quoi.
-const CLOSE_PX: f64 = 40.0;
+/// gagnant, tête, genoux et épée : sinon on ne sait plus à qui est quoi. C'est la distance où
+/// l'épée, posée devant le perdant, arriverait dans la boîte du gagnant : plus loin, elle ne le
+/// touche pas.
+const CLOSE_PX: f64 = BLADE_REST_X + super::BLADE_LENGTH + BOX_WIDTH / 2.0;
 /// (P) Le perdant s'écarte alors un peu, à l'écran seulement, pour que sa tête dégage la main du
 /// gagnant : jusqu'à être à `CLEAR_PX`, de `SHIFT_MAX_PX` au plus, en `SHIFT_STEPS` pas.
 const CLEAR_PX: f64 = 24.0;

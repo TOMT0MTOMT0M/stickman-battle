@@ -178,9 +178,70 @@ fn close_to_the_winner_the_loser_falls_away_from_him() {
         assert_eq!(at(520.0, 500.0, faces_right), (true, 4.0));
         assert_eq!(at(530.0, 500.0, faces_right), (true, 0.0));
         // Loin : devant lui, sans bouger.
-        assert_eq!(at(545.0, 500.0, faces_right), (faces_right, 0.0));
+        assert_eq!(at(583.0, 500.0, faces_right), (faces_right, 0.0));
+        assert_eq!(at(417.0, 500.0, faces_right), (faces_right, 0.0));
+        for dx in [45.0, 69.0, 70.0, 71.0, 81.0] {
+            assert_eq!(at(500.0 + dx, 500.0, faces_right), (true, 0.0), "{dx}");
+            assert_eq!(at(500.0 - dx, 500.0, faces_right), (false, 0.0), "{dx}");
+        }
         // L'un sur l'autre : dans le dos du gagnant.
         assert_eq!(at(500.0, 500.0, faces_right), (false, -12.0));
+    }
+}
+
+#[test]
+fn the_dropped_sword_never_ends_at_the_winners_feet() {
+    let half = BOX_WIDTH / 2.0;
+    for tenths in 0..=1_500 {
+        for behind in [-1.0, 1.0] {
+            for faces_right in [true, false] {
+                let ground = p(500.0, 500.0);
+                let winner = 500.0 + behind * f64::from(tenths) / 10.0;
+                let (right, shift) = side(ground, winner, faces_right, true, &ARENA);
+                let (sk, blade) = guard(Kit::Souple, &anim(Pose::Idle, faces_right));
+                let (_, sword) = kneel(Kit::Souple, &sk, &blade, faces_right, right, 100.0);
+                for q in [sword.hilt, sword.tip] {
+                    let gap = (ground.x + shift + q.x - winner).abs();
+                    assert!(gap >= half - 0.5, "winner at {winner}: {gap}");
+                }
+                // La lame entière d'un seul côté du gagnant.
+                let x = |q: Px| ground.x + shift + q.x - winner;
+                assert!(x(sword.hilt) * x(sword.tip) > 0.0, "winner at {winner}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_side_never_changes_once_the_fall_can_be_seen() {
+    for seed in 0..4 {
+        for winner in 0..2 {
+            for jumps in [false, true] {
+                let mut game = finished(winner, jumps, seed);
+                let over = game.match_view().phase_since;
+                let mut seen: Option<End> = None;
+                for _ in 0..150 {
+                    game.advance(&[StepInput::default(); 2]);
+                    // Le pire retard en ligne : tant que l'écart peut encore changer, rien.
+                    let settled = game.step() - sb_net::MAX_PREDICTION as u32;
+                    for alpha in [0.0, 0.5, 1.0] {
+                        let now = of(&game, 1 - winner, settled, alpha);
+                        assert!(settled >= over || now.is_none());
+                        let (Some(now), before) = (now, seen) else {
+                            assert_eq!(seen, None, "it never goes away");
+                            continue;
+                        };
+                        if let Some(before) = before {
+                            assert_eq!(now.kneels_right, before.kneels_right);
+                            assert!(now.shift.abs() >= before.shift.abs());
+                            assert!((now.shift - before.shift).abs() < 2.0, "no jump");
+                        }
+                        seen = Some(now);
+                    }
+                }
+                assert!(seen.is_some());
+            }
+        }
     }
 }
 

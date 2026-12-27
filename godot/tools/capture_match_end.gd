@@ -9,6 +9,7 @@ extends Node
 ## `--name=essai` remplace le début du nom des images. Au Sabre : `--gap=95` règle la distance (px)
 ## où le gagnant s'arrête pour frapper (60 sans rien dire), `--winner=1` fait gagner J2,
 ## `--loser=wall` colle le perdant au mur de droite, `--loser=jump` le fait sauter à chaque coup,
+## `--strike=jump` fait frapper le gagnant en sautant, `--strike=run` sans s'arrêter de courir,
 ## `--kit=sec` choisit le kit d'animation.
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
@@ -63,7 +64,10 @@ func _inputs(sabre: bool, frame: int) -> void:
 	var gap := _hosts[0].player_feet_px(loser).x - _hosts[0].player_feet_px(winner).x
 	var near := absf(gap) <= float(_arg("gap", "60"))
 	var strikes := near and frame % 30 == 9
-	_hosts[winner].test_set_input(0 if near else int(signf(gap)), 0, 0, 0)
+	var strike := _arg("strike", "")
+	var stops := near and strike != "run"
+	var leaps := strike == "jump" and near and frame % 30 == 22
+	_hosts[winner].test_set_input(0 if stops else int(signf(gap)), 0, 2 if leaps else 0, 0)
 	_hosts[winner].test_set_action(2 if strikes else 0)
 	var how := _arg("loser", "")
 	var jumps := how == "jump" and near and frame % 30 == 9
