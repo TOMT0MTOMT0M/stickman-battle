@@ -3,9 +3,10 @@
 //! `main.gd` ne fait que demander et afficher la réponse.
 
 use sb_replay::GameSetup;
-use sb_sim::{HOP_SOLO_SEED, Hop};
+use sb_sim::{HOP_SOLO_SEED, Hop, MiniGame};
 
-use super::{Host, ONLINE_REFUSAL, STOPPED, Start};
+use super::{Host, MatchSounds, ONLINE_REFUSAL, STOPPED, Start};
+use crate::hop_display::{self, Banner};
 
 /// Nombre de joueurs de F10 quand rien ne le précise : 1, le solo (spec 017, découpage).
 pub const LOCAL_HOP_PLAYERS: usize = 1;
@@ -83,6 +84,66 @@ impl Host {
     }
 }
 
+impl Host {
+    /// Les textes de la manche de Hop pour cet écran, `None` hors de Hop.
+    pub fn hop_hud(&self) -> Option<hop_display::Hud> {
+        let hop = self.hop()?;
+        let hoppers: Vec<_> = (0..hop.player_count())
+            .map(|slot| hop.hopper_view(slot))
+            .collect();
+        Some(hop_display::hud(
+            &hop.round_view(),
+            &hoppers,
+            hop.step(),
+            self.local_slot(),
+            self.settled_step(),
+        ))
+    }
+
+    /// L'élimination du joueur `slot` de Hop s'entend-elle à cette image ? Celle du joueur de cet
+    /// écran tout de suite : aucune correction ne la change. Celle d'un autre une fois son pas
+    /// confirmé : elle ne sonne jamais pour une chute qu'une correction annule. Faux hors de Hop.
+    pub fn take_hopper_elimination(&mut self, slot: usize) -> bool {
+        let (Some(hop), Some(mut marks)) = (self.hop(), self.sound_marks.get(slot).copied()) else {
+            return false;
+        };
+        if slot >= hop.player_count() {
+            return false;
+        }
+        let at = hop.hopper_view(slot).eliminated_at;
+        let mine = self.local_slot() == Some(slot);
+        let due = elimination_due(&mut marks.elimination, at, mine, self.settled_step());
+        self.sound_marks[slot] = marks;
+        due
+    }
+
+    /// Sons de la manche de Hop, sur des pas confirmés. La mort subite se tait si la manche est déjà
+    /// décidée : la voix partirait après la victoire. La victoire sonne quand le texte nomme un
+    /// gagnant : ni seul, où le résultat est un temps, ni à égalité (P).
+    pub(super) fn take_hop_match_sounds(&mut self) -> MatchSounds {
+        let (Some(hop), Some(hud)) = (self.hop(), self.hop_hud()) else {
+            return MatchSounds::default();
+        };
+        let (round, step, settled) = (hop.round_view(), hop.step(), self.settled_step());
+        let sudden = u32::from(round.sudden_death && round.decided_at == 0);
+        let won_at = match hud.banner {
+            Banner::Winner(_) => round.over_at,
+            _ => 0,
+        };
+        MatchSounds {
+            sudden_death: self.round_marks.sudden_death.due(sudden, step, settled),
+            over: crate::view::refusal_sound_due(&mut self.round_marks.victory, won_at),
+            ..MatchSounds::default()
+        }
+    }
+}
+
+/// Une chute au pas `at` (0 : aucune) s'entend une fois : tout de suite si c'est la mienne, au pas
+/// confirmé sinon.
+fn elimination_due(mark: &mut u32, at: u32, mine: bool, settled: u32) -> bool {
+    (mine || at <= settled) && crate::view::refusal_sound_due(mark, at)
+}
+
 /// Refus d'un nombre de joueurs, quel que soit son texte (`-1` : illisible).
 pub fn players_refusal(players: impl std::fmt::Display) -> String {
     format!(
@@ -95,7 +156,7 @@ pub fn players_refusal(players: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use sb_replay::HOP_GAME_ID;
-    use sb_sim::{ArenaId, MiniGame, StepInput};
+    use sb_sim::{ArenaId, StepInput};
 
     use super::*;
 
@@ -139,6 +200,37 @@ mod tests {
         host.start_hop(3, false).unwrap();
         host.toggle_last_stand(2).unwrap();
         assert!(host.hop().is_none() && host.last_stand().is_some());
+    }
+
+    #[test]
+    fn my_fall_is_heard_at_once_and_the_others_when_settled() {
+        let mut mark = 0;
+        assert!(elimination_due(&mut mark, 500, true, 495));
+        assert!(!elimination_due(&mut mark, 500, true, 510), "once");
+        let mut mark = 0;
+        assert!(!elimination_due(&mut mark, 500, false, 495), "predicted");
+        assert!(!elimination_due(&mut mark, 0, false, 500), "cancelled");
+        assert!(elimination_due(&mut mark, 520, false, 520), "the real one");
+        assert!(!elimination_due(&mut mark, 520, false, 530), "once");
+    }
+
+    #[test]
+    fn a_draw_and_a_solo_have_no_victory_and_everybody_is_heard_falling() {
+        for players in [1, 3] {
+            let mut host = Host::default();
+            host.start_hop(players, false).unwrap();
+            let (mut falls, mut wins) = (0, 0);
+            for _ in 0..400 {
+                idle(&mut host, 1);
+                falls += (0..players)
+                    .filter(|&slot| host.take_hopper_elimination(slot))
+                    .count();
+                let sounds = host.take_match_sounds();
+                wins += u32::from(sounds.over);
+                assert!(!sounds.sudden_death && !sounds.round_end);
+            }
+            assert_eq!((falls, wins), (players, 0));
+        }
     }
 
     #[test]

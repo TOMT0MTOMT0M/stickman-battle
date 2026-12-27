@@ -210,11 +210,13 @@ pub struct MatchSounds {
     pub shrink: bool,
 }
 
-/// Sons de la manche de Last Stand qui attendent un pas confirmé.
+/// Sons de la manche de Last Stand ou de Hop qui attendent un pas confirmé.
 #[derive(Clone, Copy, Debug, Default)]
 struct RoundMarks {
     shrink: SettledMark,
     sudden_death: SettledMark,
+    /// Hop : pas de la fin dont la victoire a été jouée.
+    victory: u32,
 }
 
 mod arena_launch;
@@ -834,8 +836,12 @@ impl Host {
 
     /// Sons du match à jouer maintenant, chacun vrai une seule fois par événement réel, avec la
     /// règle de `signal_due` (ADR 0006 hors ligne, ADR 0011 en ligne). Au Last Stand, seuls
-    /// `shrink` et `sudden_death` existent, sur des pas confirmés. Tout est faux au bac à sable.
+    /// `shrink` et `sudden_death` existent, sur des pas confirmés ; à Hop, `sudden_death` et
+    /// `over`, de même. Tout est faux au bac à sable.
     pub fn take_match_sounds(&mut self) -> MatchSounds {
+        if self.hop().is_some() {
+            return self.take_hop_match_sounds();
+        }
         if let Some(last_stand) = self.last_stand() {
             let round = last_stand.round_view();
             let change_at = last_stand.platform_view().change_at;

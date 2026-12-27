@@ -797,7 +797,7 @@ func _process(delta: float) -> void:
 			_count(counts, &"etourdi")
 		if _sim.take_clash_sound(slot):
 			counts[&"choc"] = 1
-		# Touche qui gagne la manche (Sabre) ou joueur éliminé (Last Stand) : le ding et
+		# Touche qui gagne la manche (Sabre) ou joueur éliminé (Last Stand, Hop) : le ding et
 		# l'élimination partent une seule fois même si plusieurs joueurs le sont au même pas.
 		if _sim.take_elimination_sound(slot):
 			eliminated = true
@@ -806,9 +806,9 @@ func _process(delta: float) -> void:
 		counts[&"ding"] = 1
 		counts[&"elimination"] = 1
 	_fire_all(counts)
-	# « K.O. ! » finit une manche de Sabre ; jusqu'à 7 fois par manche de Last Stand, ce serait
-	# trop (H).
-	if eliminated and _sim.last_stand_hud().is_empty():
+	# « K.O. ! » finit une manche de Sabre ; jusqu'à 7 fois par manche de Last Stand ou de Hop, ce
+	# serait trop (H).
+	if eliminated and not _sim.match_view().is_empty():
 		_sounds.speak(&"ko")
 	var match_sounds := _sim.take_match_sounds()
 	# Le match fini a sa victoire : elle remplace le son de fin de manche, qui tombe au même pas.

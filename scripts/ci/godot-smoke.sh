@@ -110,6 +110,11 @@ run --script res://tests/notice_test.gd || exit 1
 run --script res://tests/sabre_texts_test.gd || exit 1
 # Last Stand local à 8 joueurs (spec 006, tâche 17) : F8, cadre fixe, plateforme, HUD, replay F5/F6.
 run --script res://tests/last_stand_local_test.gd || exit 1
+# Hop jouable seul (spec 017, critère 14) : F10, un laser bas, une herse, une élimination, F4 et F8,
+# les sons, le replay ; puis `--hop=8` jusqu'à la fin de la manche, et `--hop=9`, refusé.
+run --script res://tests/hop_local_test.gd || exit 1
+run --script res://tests/hop_local_test.gd -- --hop=8 || exit 1
+run --script res://tests/hop_local_test.gd -- --hop=9 || exit 1
 # `--arena=<nom>` (spec 016) : Les Corniches, Le Toit suspendu, les refus.
 run --script res://tests/arena_launch_test.gd || exit 1
 # Le vrai lancement : `_ready` lit la ligne de commande, seul puis avec un duel (refusé).

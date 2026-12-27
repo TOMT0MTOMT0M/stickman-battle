@@ -21,6 +21,11 @@ fn round(over_at: u32, sudden_death: bool, survivors: u8) -> HopRoundView {
     }
 }
 
+/// The texts when every step is settled: offline.
+fn told(round: &HopRoundView, hoppers: &[HopperView], step: u32, local: Option<usize>) -> Hud {
+    hud(round, hoppers, step, local, u32::MAX)
+}
+
 fn hopper(eliminated_at: u32, place: u8) -> HopperView {
     HopperView {
         eliminated_at,
@@ -271,13 +276,13 @@ fn the_times_are_exact() {
 #[test]
 fn a_round_shows_the_time_and_the_players_left() {
     let mut hs = [hopper(0, 0); 3];
-    let h = hud(&round(0, false, 3), &hs, 130, Some(0));
+    let h = told(&round(0, false, 3), &hs, 130, Some(0));
     assert_eq!((h.clock.as_str(), h.survivors), ("0:02", Some(3)));
     assert!(!h.over && !h.sudden_death && h.ranking.is_empty());
     assert_eq!(h.banner, Banner::None);
     // Somebody else falls: nothing more for me.
     hs[1] = hopper(240, 3);
-    let h = hud(&round(0, false, 2), &hs, 300, Some(0));
+    let h = told(&round(0, false, 2), &hs, 300, Some(0));
     assert_eq!((h.clock.as_str(), h.survivors), ("0:05", Some(2)));
     assert!(h.ranking.is_empty());
 }
@@ -286,9 +291,9 @@ fn a_round_shows_the_time_and_the_players_left() {
 fn an_eliminated_player_sees_a_frozen_time_and_the_ranking() {
     let hs = [hopper(240, 4), hopper(0, 0), hopper(500, 3), hopper(0, 0)];
     let playing = round(0, false, 2);
-    let h = hud(&playing, &hs, 600, Some(0));
+    let h = told(&playing, &hs, 600, Some(0));
     assert_eq!(h.clock, "0:04.000");
-    assert_eq!(h, hud(&playing, &hs, 700, Some(0)), "frozen");
+    assert_eq!(h, told(&playing, &hs, 700, Some(0)), "frozen");
     let rows: Vec<_> = h
         .ranking
         .iter()
@@ -306,18 +311,19 @@ fn an_eliminated_player_sees_a_frozen_time_and_the_ranking() {
     );
     // Correction by a rollback: back in play, everything goes back.
     let back = [hopper(0, 0), hs[1], hs[2], hs[3]];
-    let h = hud(&round(0, false, 3), &back, 601, Some(0));
+    let h = told(&round(0, false, 3), &back, 601, Some(0));
     assert!(h.ranking.is_empty() && h.clock == "0:10");
     // A viewer without a player sees the race, not a ranking.
-    assert!(hud(&playing, &hs, 600, None).ranking.is_empty());
+    assert!(told(&playing, &hs, 600, None).ranking.is_empty());
 }
 
 #[test]
 fn the_sudden_death_needs_several_survivors_and_a_round_in_play() {
     let hs = [hopper(0, 0); 2];
-    assert!(hud(&round(0, true, 2), &hs, 7_300, Some(0)).sudden_death);
-    assert!(!hud(&round(0, true, 1), &hs, 7_300, Some(0)).sudden_death);
-    assert!(!hud(&round(10_800, true, 2), &hs, 10_900, Some(0)).sudden_death);
+    assert!(told(&round(0, true, 2), &hs, 7_300, Some(0)).sudden_death);
+    let alone = [hopper(0, 0), hopper(7_250, 2)];
+    assert!(!told(&round(0, true, 1), &alone, 7_300, Some(0)).sudden_death);
+    assert!(!told(&round(10_800, true, 2), &hs, 10_900, Some(0)).sudden_death);
 }
 
 #[test]
@@ -326,10 +332,10 @@ fn the_end_names_the_winner_or_the_tie() {
     let hs = [hopper(900, 2), hopper(915, 1), hopper(240, 3)];
     // The closing says nothing yet.
     assert_eq!(
-        hud(&round(0, false, 0), &hs, 920, Some(2)).banner,
+        told(&round(0, false, 0), &hs, 920, Some(2)).banner,
         Banner::None
     );
-    let h = hud(&round(930, false, 0), &hs, 5_000, None);
+    let h = told(&round(930, false, 0), &hs, 5_000, None);
     assert_eq!(h.banner, Banner::Winner(1));
     assert_eq!((h.clock.as_str(), h.survivors), ("0:15.500", None));
     assert_eq!(
@@ -337,19 +343,80 @@ fn the_end_names_the_winner_or_the_tie() {
         [1, 0, 2]
     );
     let tie = [hopper(240, 1), hopper(240, 1)];
-    let h = hud(&round(270, false, 0), &tie, 271, Some(1));
+    let h = told(&round(270, false, 0), &tie, 271, Some(1));
     assert_eq!(h.banner, Banner::Draw);
     assert_eq!(h.ranking.len(), 2);
 }
 
+/// Online, slot 1 is thought fallen at step 500 while 495 is settled, then turns out to have jumped.
+#[test]
+fn a_predicted_fall_changes_no_count_no_place_and_no_winner() {
+    let standing = [hopper(0, 0); 2];
+    let predicted = [hopper(0, 0), hopper(500, 2)];
+    let before = hud(&round(0, false, 2), &standing, 503, Some(0), 495);
+    let mut closing = round(0, false, 1);
+    closing.decided_at = 500;
+    let thought = hud(&closing, &predicted, 503, Some(0), 495);
+    assert_eq!(thought, before, "nothing moves before the step is settled");
+    // Cancelled: as if it had never been thought.
+    assert_eq!(
+        hud(&round(0, false, 2), &standing, 504, Some(0), 503),
+        hud(&round(0, false, 2), &standing, 504, Some(0), u32::MAX)
+    );
+    // Settled instead: the count moves, then the winner at the settled end only.
+    assert_eq!(
+        hud(&closing, &predicted, 508, Some(0), 500).survivors,
+        Some(1)
+    );
+    let ended = [hopper(0, 1), hopper(500, 2)];
+    let over = round(530, false, 1);
+    let early = hud(&over, &ended, 533, Some(0), 529);
+    assert!(!early.over && early.banner == Banner::None && early.ranking.is_empty());
+    assert_eq!(early.clock, "0:08", "the end is known, the time stops");
+    let sure = hud(&over, &ended, 540, Some(0), 530);
+    assert_eq!(sure.banner, Banner::Winner(0));
+}
+
+/// Never corrected: my own time freezes at once. My place counts the others: it waits.
+#[test]
+fn my_own_fall_freezes_my_time_at_once_and_my_place_waits() {
+    let hs = [hopper(500, 2), hopper(0, 0), hopper(500, 2)];
+    let h = hud(&round(0, false, 1), &hs, 503, Some(0), 495);
+    assert_eq!(h.clock, "0:08.333");
+    assert!(h.ranking.is_empty() && h.survivors == Some(3));
+    let h = hud(&round(0, false, 1), &hs, 508, Some(0), 500);
+    assert_eq!(h.ranking.len(), 3);
+    assert_eq!(h.survivors, Some(1));
+}
+
+#[test]
+fn nobody_left_during_the_closing_is_not_written() {
+    let hs = [hopper(240, 1), hopper(240, 1)];
+    let mut closing = round(0, false, 0);
+    closing.decided_at = 240;
+    assert_eq!(told(&closing, &hs, 250, Some(0)).survivors, None);
+}
+
+#[test]
+fn crouching_in_place_has_no_slide_signal() {
+    let mut v = body(Pose::Slide);
+    v.pose_since = 77;
+    v.prev_pos = v.pos;
+    assert_eq!(slide_signal(&v), 0);
+    v.prev_pos.x -= 1;
+    assert_eq!(slide_signal(&v), 77);
+    v.pose = Pose::Run;
+    assert_eq!(slide_signal(&v), 0);
+}
+
 #[test]
 fn alone_the_result_is_the_time() {
-    let playing = hud(&round(0, false, 1), &[hopper(0, 0)], 100, Some(0));
+    let playing = told(&round(0, false, 1), &[hopper(0, 0)], 100, Some(0));
     assert_eq!(
         (playing.clock.as_str(), playing.survivors),
         ("0:01.666", None)
     );
-    let h = hud(&round(780, false, 0), &[hopper(780, 1)], 900, Some(0));
+    let h = told(&round(780, false, 0), &[hopper(780, 1)], 900, Some(0));
     assert_eq!(h.banner, Banner::Time("0:13.000".to_owned()));
     assert!(h.clock.is_empty() && h.ranking.is_empty() && h.survivors.is_none());
 }
@@ -440,7 +507,7 @@ fn the_views_of_a_real_round_are_drawn_at_every_step() {
             let s = scene(game.arena(), &beams, &game.round_view(), game.step(), 0.5);
             assert_eq!(s.beams.len(), beams.len());
             let hoppers: Vec<_> = (0..players).map(|slot| game.hopper_view(slot)).collect();
-            let h = hud(&game.round_view(), &hoppers, game.step(), Some(0));
+            let h = told(&game.round_view(), &hoppers, game.step(), Some(0));
             assert_eq!(h.over, game.round_view().over_at != 0);
             for (slot, hop) in hoppers.iter().enumerate() {
                 let v = game.player_view(slot);

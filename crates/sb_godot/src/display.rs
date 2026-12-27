@@ -886,10 +886,13 @@ impl SimDisplay {
 
     /// Vrai une seule fois par touche qui gagne la manche, reçue par le joueur `slot` : le ding
     /// et le son d'élimination doivent partir maintenant, avec le son de touche (Sabre). Au Last
-    /// Stand : l'élimination du joueur `slot`, une fois son pas confirmé.
+    /// Stand et à Hop : l'élimination du joueur `slot`, une fois son pas confirmé (à Hop, celle du
+    /// joueur de cet écran tout de suite).
     #[func]
     fn take_elimination_sound(&mut self, slot: i64) -> bool {
-        if self.take_contender_sound(slot, ContenderSound::Elimination) {
+        if self.take_contender_sound(slot, ContenderSound::Elimination)
+            || usize::try_from(slot).is_ok_and(|slot| self.host.take_hopper_elimination(slot))
+        {
             return true;
         }
         let (Some(f), Some(sabre), Ok(i)) = (
@@ -913,7 +916,7 @@ impl SimDisplay {
     /// première manche comprise), `ready` (début d'un neutre), `sudden_death` (première vue de la
     /// mort subite) et `over` (le match est fini). Lu une fois par image. Le neutre ne dure que
     /// 24 pas : il n'y a pas de décompte. Au Last Stand, seuls `shrink` (annonce d'un
-    /// rétrécissement) et `sudden_death` existent.
+    /// rétrécissement) et `sudden_death` existent ; à Hop, `sudden_death` et `over`.
     #[func]
     fn take_match_sounds(&mut self) -> VarDictionary {
         let due = self.host.take_match_sounds();
@@ -939,16 +942,26 @@ impl SimDisplay {
         self.take_player_sound(slot, view::wall_jump_signal, |m| &mut m.wall_jump)
     }
 
-    /// Vrai une seule fois par glissade du joueur `slot` (début de la pose `Slide`).
+    /// Vrai une seule fois par glissade du joueur `slot` (début de la pose `Slide`). À Hop,
+    /// l'accroupi sur place a la même pose : seulement si le joueur se déplace.
     #[func]
     fn take_slide_sound(&mut self, slot: i64) -> bool {
-        self.take_player_sound(slot, view::slide_signal, |m| &mut m.slide)
+        let signal = if self.host.hop().is_some() {
+            hop_display::slide_signal
+        } else {
+            view::slide_signal
+        };
+        self.take_player_sound(slot, signal, |m| &mut m.slide)
     }
 
     /// Vrai une seule fois par pas de course du joueur `slot` : un par contact de pied du cycle
     /// de course (toutes les 12 images de simulation en courant), même règle que les autres sons.
+    /// Jamais à Hop : la spec 017 ne les compte pas dans ses sons.
     #[func]
     fn take_footstep_sound(&mut self, slot: i64) -> bool {
+        if self.host.hop().is_some() {
+            return false;
+        }
         let step = self.game().map_or(0, |g| g.step());
         self.take_player_sound(
             slot,
@@ -1088,8 +1101,8 @@ impl SimDisplay {
     /// hors de Hop.
     #[func]
     fn hop_hud(&self) -> VarDictionary {
-        self.host.hop().map_or_else(VarDictionary::new, |hop| {
-            hop_display::hud_dict(hop, self.host.local_slot())
+        self.host.hop_hud().map_or_else(VarDictionary::new, |hud| {
+            hop_display::hud_to_dict(&hud, self.host.local_slot())
         })
     }
 

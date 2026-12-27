@@ -373,24 +373,53 @@ fn ranking(hoppers: &[HopperView]) -> Vec<Row> {
 }
 
 /// Les textes de la manche. `hoppers` dans l'ordre des emplacements ; `local` : le joueur de cet
-/// écran, `None` pour un simple spectateur.
-pub fn hud(round: &HopRoundView, hoppers: &[HopperView], step: u32, local: Option<usize>) -> Hud {
-    let over = round.over_at != 0;
+/// écran, `None` pour un simple spectateur ; `settled` : dernier pas qui ne changera plus.
+///
+/// Une prédiction peut éliminer un autre joueur à tort : le nombre de survivants, les places et le
+/// gagnant ne comptent donc que les éliminations confirmées. Le temps du joueur de cet écran se fige
+/// tout de suite : sa propre élimination ne change jamais.
+pub fn hud(
+    round: &HopRoundView,
+    hoppers: &[HopperView],
+    step: u32,
+    local: Option<usize>,
+    settled: u32,
+) -> Hud {
+    let over = round.over_at != 0 && round.over_at <= settled;
     let versus = hoppers.len() > 1;
-    let fallen_at = local
-        .and_then(|slot| hoppers.get(slot))
-        .map_or(0, |h| h.eliminated_at);
-    let clock = if fallen_at != 0 {
-        time_text(fallen_at)
-    } else if over {
-        time_text(round.over_at)
-    } else if versus {
-        clock_text(step)
-    } else {
-        // Seul, le temps est le score : il court à la milliseconde.
-        time_text(step)
+    let sure: Vec<HopperView> = hoppers
+        .iter()
+        .map(|&h| match h.eliminated_at {
+            // La place 1 d'un survivant arrive avec la fin.
+            0 if over => h,
+            at if at != 0 && at <= settled => h,
+            _ => HopperView {
+                eliminated_at: 0,
+                place: 0,
+            },
+        })
+        .collect();
+    let left = sure.iter().filter(|h| h.eliminated_at == 0).count();
+    let fallen_at = |hoppers: &[HopperView]| {
+        local
+            .and_then(|slot| hoppers.get(slot))
+            .map_or(0, |h| h.eliminated_at)
     };
-    let mut firsts = (0..hoppers.len()).filter(|&slot| hoppers[slot].place == 1);
+    let mine = fallen_at(hoppers);
+    // La fin connue mais pas confirmée arrête déjà le temps.
+    let now = match round.over_at {
+        0 => step,
+        over_at => step.min(over_at),
+    };
+    let clock = if mine != 0 {
+        time_text(mine)
+    } else if over || !versus {
+        // Seul, le temps est le score : il court à la milliseconde.
+        time_text(now)
+    } else {
+        clock_text(now)
+    };
+    let mut firsts = (0..sure.len()).filter(|&slot| sure[slot].place == 1);
     let (clock, banner) = match (over, versus) {
         (false, _) => (clock, Banner::None),
         (true, false) => (String::new(), Banner::Time(clock)),
@@ -404,15 +433,27 @@ pub fn hud(round: &HopRoundView, hoppers: &[HopperView], step: u32, local: Optio
         over,
         clock,
         // Pendant la clôture, quand les derniers sont tombés ensemble : rien plutôt que « 0 ».
-        survivors: (versus && !over && round.survivors > 0).then_some(round.survivors),
+        survivors: (versus && !over && left > 0).then(|| left as u8),
         // Comme au Last Stand : elle ne s'annonce que s'il reste plusieurs survivants.
-        sudden_death: round.sudden_death && !over && round.survivors > 1,
-        ranking: if versus && (over || fallen_at != 0) {
-            ranking(hoppers)
+        sudden_death: round.sudden_death && !over && left > 1,
+        ranking: if versus && (over || fallen_at(&sure) != 0) {
+            ranking(&sure)
         } else {
             Vec::new()
         },
         banner,
+    }
+}
+
+// ---------------------------------------------------------------- sons
+
+/// Le signal de glissade de Hop : l'accroupi sur place a aussi la pose `Slide`, sans bruit. (P) Il
+/// ne part que si le joueur se déplace.
+pub fn slide_signal(v: &PlayerView) -> u32 {
+    if v.pos.x == v.prev_pos.x {
+        0
+    } else {
+        crate::view::slide_signal(v)
     }
 }
 
@@ -552,17 +593,7 @@ pub fn scene_to_dict(s: &Scene) -> VarDictionary {
     d
 }
 
-/// Les textes de la partie, pour `hop_hud.gd`.
-pub fn hud_dict(game: &Hop, local: Option<usize>) -> VarDictionary {
-    let hoppers: Vec<_> = (0..game.player_count())
-        .map(|slot| game.hopper_view(slot))
-        .collect();
-    hud_to_dict(
-        &hud(&game.round_view(), &hoppers, game.step(), local),
-        local,
-    )
-}
-
+/// Les textes de la partie, pour `hop_hud.gd` :
 /// `clock`, `survivors` (-1 : rien à dire), `sudden_death`, `ranking` (`slot`, `place`, `time`),
 /// `over`, `winner` (-1 : aucun ou plusieurs), `draw`, `time` (temps tenu en solo) et `you` (-1
 /// sans joueur local).
