@@ -7,6 +7,7 @@ extends Node
 ##   bash scripts/dev/capture-fenetre.sh -- res://tools/capture_flow.tscn -- --out=<folder>
 ## `--short`: only a run with its ghost and the fullest finish, to look at another window size
 ## (`--taille 1280x720` before the first `--`).
+## `--solo-only`: the pictures of the Solo screen alone.
 
 const FlowScene := preload("res://flow.tscn")
 const FlowScript := preload("res://flow.gd")
@@ -17,8 +18,8 @@ const PAUSE_AT := 300.0
 ## Where the script presses jump (px): the pit of spikes, the low block, the second pit.
 const JUMPS := [760.0, 1040.0, 1470.0]
 ## Pictures taken on the way of the first run that finishes (px -> name).
-const JUMP_SHOTS := {860.0: "08-first-run-no-ghost", 1230.0: "09-jump-middle", 1570.0: "10-jump-last-pit",
-		1850.0: "11-one-second-before-the-finish"}
+const JUMP_SHOTS := {860.0: "12-first-run-no-ghost", 1230.0: "13-jump-middle", 1570.0: "14-jump-last-pit",
+		1850.0: "15-one-second-before-the-finish"}
 ## MADE UP, for the pictures only: no course has a creator time yet. The rows that the bridge gives
 ## for a creator time of 0:03,800 and a record of 0:04,108.
 const MEDALS := [
@@ -44,6 +45,11 @@ func _ready() -> void:
 		_short = _short or a == "--short"
 	if _out.is_empty():
 		_out = ProjectSettings.globalize_path("res://../target/captures-flow")
+	DirAccess.make_dir_recursive_absolute(_out)
+	if "--solo-only" in OS.get_cmdline_user_args():
+		await _solo_screen()
+		get_tree().quit()
+		return
 	DirAccess.make_dir_recursive_absolute(_out.path_join("records"))
 	# Le record des captures ne va pas dans le dossier du joueur.
 	FlowScript.records_dir = _out.path_join("records")
@@ -69,36 +75,36 @@ func _run() -> void:
 		return
 	var sim: FlowDisplay = _flow.sim
 	await _steps(30)
-	await _save("03-countdown")
+	await _save("07-countdown")
 	await _steps(150)
 	# Walks right: the spikes come into view, then the death.
 	sim.test_set_input(1, 0, 0, 0)
 	while sim.player_feet_px().x < 640.0 and sim.phase_name() == "running":
 		await _steps(1)
-	await _save("04-run-spikes")
+	await _save("08-run-spikes")
 	while sim.phase_name() == "running":
 		await _steps(1)
 	await _steps(4)
-	await _save("05-death-burst")
+	await _save("09-death-burst")
 	await _steps(4)
-	await _save("06-death-burst-later")
+	await _save("10-death-burst-later")
 	sim.test_set_input(0, 0, 0, 0)
 	await _steps(20)
-	await _save("07-ready")
+	await _save("11-ready")
 	# A slow run (first record), a faster one (beaten), a slow one again (kept).
-	await _finish(30, "12-finish-first-record", JUMP_SHOTS)
+	await _finish(30, "16-finish-first-record", JUMP_SHOTS)
 	await _restart()
-	await _save("13-ready-over-the-ghost")
-	await _finish(0, "15-finish-record-beaten", {900.0: "14-ghost-behind"}, "14-gap-ahead")
+	await _save("17-ready-over-the-ghost")
+	await _finish(0, "20-finish-record-beaten", {900.0: "19-ghost-behind"}, "18-gap-ahead")
 	_device(true)
-	await _save("16-finish-record-beaten-gamepad")
-	await _medals("17-finish-with-medals")
+	await _save("21-finish-record-beaten-gamepad")
+	await _medals("22-finish-with-medals")
 	await _restart()
 	_device(false)
-	await _finish(30, "19-finish-record-kept", {900.0: "18-ghost-ahead", 2150.0: "18-ghost-arrived"},
-			"18-gap-behind")
+	await _finish(30, "26-finish-record-kept", {900.0: "23-ghost-ahead", 2150.0: "25-ghost-arrived"},
+			"24-gap-behind")
 	await _restart()
-	await _finish(4, "", {700.0: "20-ghost-over-the-player", 1300.0: "20-ghost-over-the-player-jump"})
+	await _finish(4, "", {700.0: "27-ghost-over-the-player", 1300.0: "28-ghost-over-the-player-jump"})
 	await _close_flow()
 	# A damaged record file: said before the start.
 	var file := FileAccess.open(records.path_join("parkour-255.rec"), FileAccess.WRITE)
@@ -106,14 +112,14 @@ func _run() -> void:
 	file.close()
 	_open_flow()
 	await _steps(30)
-	await _save("21-record-damaged")
+	await _save("29-record-damaged")
 	# A folder in the place of the temporary file: the record cannot be written.
 	var blocked := records.path_join("parkour-255.%d.tmp" % OS.get_process_id())
 	DirAccess.make_dir_absolute(blocked)
 	await _steps(150)
-	await _finish(10, "22-finish-record-not-saved")
+	await _finish(10, "30-finish-record-not-saved")
 	await _restart()
-	await _finish(40, "23-finish-record-kept-not-saved")
+	await _finish(40, "31-finish-record-kept-not-saved")
 	DirAccess.remove_absolute(blocked)
 	await _close_flow()
 
@@ -140,21 +146,35 @@ func _solo_screen() -> void:
 	add_child(menu)
 	await get_tree().process_frame
 	menu.push(&"main_menu")
+	# Today's list, then a longer one, as when the three courses are there.
 	menu.push(&"solo")
-	menu.finish_transitions()
-	for i in 3:
-		await get_tree().process_frame
-	await _save("01-solo-screen")
-	# A button that moves nothing: only the help bar changes.
-	var pad := InputEventJoypadButton.new()
-	pad.button_index = JOY_BUTTON_BACK
-	pad.pressed = true
-	Input.parse_input_event(pad)
-	for i in 3:
-		await get_tree().process_frame
-	await _save("02-solo-screen-gamepad")
+	await _solo_shot(menu, "01-solo-screen", "Flow", false)
+	await _solo_shot(menu, "02-solo-one-course-selected", "Course", false)
+	await _solo_shot(menu, "03-solo-screen-gamepad", "Flow", true)
+	menu.pop()
+	menu.flow_course = 2
+	menu.push(&"solo", {"courses": [1, 2, 3]})
+	await _solo_shot(menu, "04-solo-courses", "Flow", false)
+	await _solo_shot(menu, "05-solo-courses-selected", "Course", false)
+	await _solo_shot(menu, "06-solo-courses-selected-gamepad", "Course", true)
 	remove_child(menu)
 	menu.free()
+
+
+func _solo_shot(menu: Node, shot: String, entry: String, gamepad: bool) -> void:
+	menu.finish_transitions()
+	menu.stack().top().get_node("List/" + entry).grab_focus()
+	# A press that moves nothing: only the help bar changes.
+	var event: InputEvent = InputEventJoypadButton.new() if gamepad else InputEventKey.new()
+	if gamepad:
+		event.button_index = JOY_BUTTON_BACK
+	else:
+		event.physical_keycode = KEY_SHIFT
+	event.pressed = true
+	Input.parse_input_event(event)
+	for i in 3:
+		await get_tree().process_frame
+	await _save(shot)
 
 
 ## The reminder of the gamepad or of the keyboard: a press the flow scene alone sees.

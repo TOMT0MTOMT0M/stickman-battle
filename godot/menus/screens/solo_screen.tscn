@@ -1,7 +1,7 @@
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://menus/screens/solo_screen.gd" id="1"]
-[ext_resource type="Script" path="res://menus/menu_option_row.gd" id="2"]
+[ext_resource type="Script" path="res://menus/menu_setting_row.gd" id="2"]
 
 [node name="SoloScreen" type="Control"]
 layout_mode = 3
@@ -56,7 +56,6 @@ text = "SOLO_FLOW"
 alignment = 0
 
 [node name="Course" type="Button" parent="List"]
-custom_minimum_size = Vector2(0, 90)
 layout_mode = 2
 text = "SOLO_COURSE"
 alignment = 0
