@@ -225,6 +225,10 @@ impl SimDisplay {
         let mut reader = reader;
         let test_input = &mut self.test_input;
         let online = self.host.is_online();
+        // Pendant une relecture, c'est elle qui panique, pas la partie mise de côté.
+        if self.host.is_replaying() && std::mem::take(&mut self.provoke_panic) {
+            self.host.provoke_playback_panic();
+        }
         let result = match self.host.lp_mut() {
             None if !online => return false,
             // Même chemin gardé que les vrais pas : un nombre d'entrées faux fait paniquer la partie.

@@ -28,6 +28,15 @@ func _key(code: Key, down: bool) -> void:
 	Input.flush_buffered_events()
 
 
+func _start_button() -> void:
+	for down in [true, false]:
+		var ev := InputEventJoypadButton.new()
+		ev.button_index = JOY_BUTTON_START
+		ev.pressed = down
+		Input.parse_input_event(ev)
+		Input.flush_buffered_events()
+
+
 func _frame(main: Node, delta: float = STEP) -> void:
 	main._process(delta)
 	await process_frame
@@ -49,6 +58,14 @@ func _run() -> void:
 	_check(steps == 20 and feet.x > 300.0, "the game runs before the panic")
 	_check(sim.failure_message() == "" and not main._crashed and not main._error_label.visible,
 			"no error before the panic")
+
+	# Échap et Start ne ferment le jeu que sur l'écran d'erreur.
+	var quits := [0]
+	main.quit_call = func(): quits[0] += 1
+	_key(KEY_ESCAPE, true)
+	_key(KEY_ESCAPE, false)
+	_start_button()
+	_check(quits[0] == 0, "Escape and Start do not quit a running game")
 
 	# La panique : le prochain pas fait paniquer la simulation par le chemin gardé normal.
 	sim.debug_provoke_panic()
@@ -80,6 +97,17 @@ func _run() -> void:
 	_check(not refused_f2["ok"] and not refused_f4["ok"], "the bridge refuses F2 and F4 itself")
 	_check("relance" in refused_f4["message"] and sim.player_count() == 0, "with a message, and no game")
 	_check(main._error_label.visible, "the message stays")
+	_check("Échap" in main._error_label.text and quits[0] == 0, "the screen says how to quit")
+	_key(KEY_ESCAPE, true)
+	_key(KEY_ESCAPE, false)
+	_check(quits[0] == 1, "Escape quits, once")
+	_start_button()
+	_check(quits[0] == 2, "Start quits, once")
+	# Lancée par le menu, c'est sa carte qui ferme le jeu.
+	main._adopted = true
+	_key(KEY_ESCAPE, true)
+	_key(KEY_ESCAPE, false)
+	_check(quits[0] == 2, "under the menu, its card decides")
 
 	# Départ refusé : pas de partie, l'écran d'erreur ne reste pas vide.
 	var bare: Node = load("res://main.tscn").instantiate()

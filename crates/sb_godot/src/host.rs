@@ -490,6 +490,13 @@ impl Host {
         Err(online.provoke_panic())
     }
 
+    /// RÉSERVÉ AUX TESTS : le prochain pas de la relecture panique, par le chemin gardé normal.
+    pub fn provoke_playback_panic(&mut self) {
+        if let Some(replay) = self.replay.as_mut() {
+            replay.provoke_panic();
+        }
+    }
+
     /// État de la partie en ligne, `None` hors ligne.
     pub fn online_status(&self) -> Option<OnlineStatus> {
         self.online.as_ref().map(OnlineLoop::status)
@@ -1372,14 +1379,14 @@ mod tests {
         play_and_save(&mut host, &dir, 50, 1);
         host.begin_playback(&dir).unwrap();
         host.update(STEP, StepInput::default).unwrap();
-        host.replay.as_mut().unwrap().fail_for_test("boom");
+        host.provoke_playback_panic();
         assert_eq!(
-            host.update(STEP, StepInput::default),
-            Err(StepError::Panicked("boom".to_owned()))
+            host.update(2.0 * STEP, StepInput::default),
+            Err(StepError::Panicked("debug_provoke_panic".to_owned()))
         );
         // Ni relecture ni partie neuve : comme après une panique en partie.
         assert!(!host.is_replaying() && host.game().is_none());
-        assert_eq!(host.failure(), Some("boom"));
+        assert_eq!(host.failure(), Some("debug_provoke_panic"));
         assert_eq!(host.take_event(), "");
         assert_eq!(
             host.update(STEP, StepInput::default),

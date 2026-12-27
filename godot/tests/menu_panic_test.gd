@@ -3,7 +3,8 @@ extends SceneTree
 ## ADR 0002), whatever the game was: local games, a playback, an online game, a rematch that opens.
 ## The same card everywhere: a sentence and one button, which closes the game. Exception: a panic
 ## while a game launched by the menu synchronizes keeps "back to menu". No display. The panics are
-## provoked on purpose: godot-smoke.sh expects exactly PANICS of them.
+## provoked on purpose: godot-smoke.sh expects exactly PANICS of them, and the warning of each
+## refused rematch.
 ## Run: godot --headless --path godot --script res://tests/menu_panic_test.gd
 
 const Launch := preload("res://launch.gd")
@@ -243,8 +244,9 @@ func _playback() -> void:
 	var dir := ProjectSettings.globalize_path("user://menu_panic_test/replays")
 	_check(display.save_recording(dir)["ok"] and display.toggle_playback(dir)["ok"] and display.is_playing_back(),
 			"a playback runs")
-	display = null
 	await _panic()
+	_check(not display.is_playing_back(), "the playback itself stopped")
+	display = null
 	await _nothing_starts_again("playback")
 	await _close()
 	sections_done += 1

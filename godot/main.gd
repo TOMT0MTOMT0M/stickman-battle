@@ -73,6 +73,8 @@ var _solids: Array[Rect2] = []
 var _drawn_pose: Array[int] = []
 ## Vrai après une panique de la simulation : plus rien n'avance, plus rien ne repart.
 var _crashed := false
+## Ce qui ferme le programme (un test met le sien, pour rester en vie).
+var quit_call := func(): get_tree().quit()
 ## Vrai après le refus d'une partie en ligne (`_show_refusal`) : il ne reste que le message.
 var _refused := false
 ## Calque de tout l'affichage de partie (HUD, textes, identifiant Steam).
@@ -789,8 +791,9 @@ func _stop_on_crash() -> void:
 	var message := _sim.failure_message()
 	if message.is_empty():
 		message = "no game is running (SimDisplay.start refused its parameters)"
-	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelance le jeu." \
-			% message
+	# Par le menu, sa carte remplace ce texte et propose de quitter ; sans lui, ce sont ces touches.
+	_error_label.text = ("La simulation s'est arrêtée sur une erreur.\n\n%s\n\n"
+			+ "Quitte le jeu (Échap, ou Start à la manette), puis relance-le.") % message
 	_error_label.visible = true
 	queue_redraw()
 
@@ -802,7 +805,21 @@ func _update_camera() -> void:
 	_camera.force_update_scroll()
 
 
+## Échap ou Start sur l'écran d'erreur d'une partie lancée sans le menu : fermer le jeu, comme la
+## croix de la fenêtre.
+func _quits_after_crash(event: InputEvent) -> bool:
+	if not _crashed or _adopted:
+		return false
+	if event is InputEventKey:
+		return event.physical_keycode == KEY_ESCAPE and event.pressed and not event.echo
+	return event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START and event.pressed
+
+
 func _input(event: InputEvent) -> void:
+	if _quits_after_crash(event):
+		_write_report_on_exit()
+		quit_call.call()
+		return
 	# Jeu exporté : les touches de développement ne font rien (`--dev-keys` les rend).
 	if Build.blocks(event):
 		return

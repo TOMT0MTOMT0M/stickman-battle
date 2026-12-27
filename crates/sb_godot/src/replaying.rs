@@ -31,6 +31,8 @@ pub struct PlaybackSession {
     playback: Playback<Game>,
     clock: StepClock,
     state: PlayState,
+    /// Test seulement : le prochain pas panique (`provoke_panic`).
+    provoke_panic: bool,
 }
 
 impl PlaybackSession {
@@ -67,6 +69,7 @@ impl PlaybackSession {
             playback,
             clock: StepClock::default(),
             state,
+            provoke_panic: false,
         })
     }
 
@@ -82,10 +85,10 @@ impl PlaybackSession {
         self.playback.step()
     }
 
-    /// Tests seulement : comme si le dernier pas avait paniqué.
-    #[cfg(test)]
-    pub(crate) fn fail_for_test(&mut self, text: &str) {
-        self.state = PlayState::Panicked(text.to_owned());
+    /// RÉSERVÉ AUX TESTS DE GODOT (`debug_provoke_panic`) : le prochain pas panique, par le chemin
+    /// gardé normal.
+    pub fn provoke_panic(&mut self) {
+        self.provoke_panic = true;
     }
 
     pub fn total_steps(&self) -> u32 {
@@ -116,7 +119,11 @@ impl PlaybackSession {
         let mut played = 0;
         for _ in 0..due {
             // Le pas est gardé comme ceux de la partie : après une panique, l'hôte arrête tout.
-            let result = catch_unwind(AssertUnwindSafe(|| self.playback.advance()));
+            let provoked = std::mem::take(&mut self.provoke_panic);
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                assert!(!provoked, "debug_provoke_panic");
+                self.playback.advance()
+            }));
             match result {
                 Ok(Advance::Played { .. } | Advance::Checked { .. }) => played += 1,
                 Ok(Advance::Diverged(divergence)) => {
