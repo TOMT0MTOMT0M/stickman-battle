@@ -266,8 +266,11 @@ msgstr "A"
 msgid "HELP_PAD_B"
 msgstr "B"
 
-msgid "HELP_PAD_DPAD"
-msgstr "Croix"
+msgid "HELP_PAD_UP_DOWN"
+msgstr "Croix haut/bas"
+
+msgid "HELP_PAD_LEFT_RIGHT"
+msgstr "Croix gauche/droite"
 
 # Fin de partie provisoire (tâche 9) : le contenu réel attend Hugo (H6, H7).
 #. PROVISOIRE
@@ -524,6 +527,10 @@ msgid "CTL_PAUSE"
 msgstr "PAUSE"
 
 #. PROVISOIRE
+msgid "CTL_RESTART"
+msgstr "RECOMMENCER"
+
+#. PROVISOIRE
 msgid "CTL_RESET"
 msgstr "TOUT RÉINITIALISER"
 
@@ -574,10 +581,6 @@ msgstr "Cette touche ne peut pas être utilisée. Essaie une autre."
 #. PROVISOIRE
 msgid "CTL_REFUSED_RESERVED"
 msgstr "%s est réservée. Essaie une autre touche."
-
-#. PROVISOIRE
-msgid "CTL_REFUSED_RESTART"
-msgstr "%s est gardée pour recommencer. Essaie une autre touche."
 
 #. PROVISOIRE
 msgid "CTL_MOVE"
@@ -659,3 +662,115 @@ msgstr "La revanche n'a pas pu s'ouvrir"
 #. PROVISOIRE
 msgid "RESULT_CONTINUE"
 msgstr "CONTINUER"
+
+#. PROVISOIRE
+msgid "SOLO_SUBTITLE"
+msgstr "Choisis un jeu."
+
+#. PROVISOIRE
+msgid "SOLO_FLOW"
+msgstr "FLOW"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE"
+msgstr "PARCOURS"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_1"
+msgstr "1 : Premiers bonds"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_2"
+msgstr "2 : Dash et glissade"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_3"
+msgstr "3 : Tout enchaîner"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_TEST"
+msgstr "Parcours de test"
+
+#. PROVISOIRE
+msgid "SOLO_BACK"
+msgstr "RETOUR"
+
+#. PROVISOIRE
+msgid "FLOW_FINISH"
+msgstr "ARRIVÉE"
+
+#. PROVISOIRE
+msgid "FLOW_HELP_RESTART"
+msgstr "RECOMMENCER"
+
+#. PROVISOIRE
+msgid "FLOW_HELP_MENU"
+msgstr "MENU"
+
+#. PROVISOIRE
+msgid "FLOW_RECORD"
+msgstr "Record : %s"
+
+#. PROVISOIRE
+msgid "FLOW_NEW_RECORD"
+msgstr "Nouveau record"
+
+#. PROVISOIRE
+msgid "FLOW_NEW_RECORD_OVER"
+msgstr "Nouveau record (avant : %s)"
+
+#. PROVISOIRE
+msgid "FLOW_CRASHED"
+msgstr "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelance le jeu."
+
+#. PROVISOIRE
+msgid "FLOW_NO_F9_ONLINE"
+msgstr "F9 est indisponible pendant une partie en ligne."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_DAMAGED"
+msgstr "Fichier de record abîmé : aucun record affiché."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_OUTDATED"
+msgstr "Record d'une ancienne version : le classement repart à zéro."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_NEWER"
+msgstr "Record d'une version plus récente du jeu : il n'est pas affiché."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_UNREADABLE"
+msgstr "Fichier de record illisible."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_UNVERIFIED"
+msgstr "Record non vérifié : il n'est pas affiché."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_NOT_SAVED"
+msgstr "Meilleur temps, mais non enregistré"
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_KEPT_NOT_SAVED"
+msgstr "Record : %s (non enregistré)"
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_REFUSED"
+msgstr "Essai non vérifié : il ne compte pas."
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_CREATOR"
+msgstr "Créateur"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_GOLD"
+msgstr "Or"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_SILVER"
+msgstr "Argent"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_BRONZE"
+msgstr "Bronze"

@@ -6,6 +6,9 @@ extends Node2D
 ## le pont, `camera_center_px`). Les bandes autour de la zone de jeu sont dessinées par bands.gd
 ## (étirement `canvas_items` + `expand`, project.godot) : voir ce fichier pour la raison.
 
+## F9 dans une partie lancée par le menu : MenuRoot remplace la partie par Flow.
+signal flow_requested
+
 ## Fond de l'arène ET des bandes (critère 30). `default_clear_color` de project.godot (fenêtre
 ## avant le premier dessin) doit rester égal ; display_smoke.gd le vérifie.
 const BACKGROUND := Color("#1E2230")
@@ -205,7 +208,7 @@ static func _wants_menu(args: PackedStringArray, exported := false) -> bool:
 	if not asked and not exported:
 		return false
 	for arg in args:
-		for launch_argument in ["--duel", "--room", "--track", "--box", "--arena"]:
+		for launch_argument in ["--duel", "--room", "--track", "--box", "--flow", "--arena"]:
 			if arg == launch_argument or arg.begins_with(launch_argument + "="):
 				if asked:
 					print("--menu ignored: %s starts the game directly" % arg)
@@ -224,7 +227,10 @@ func adopt_display(display: SimDisplay, launch: Dictionary) -> void:
 
 
 func _ready() -> void:
-	if not _adopted and _wants_menu(OS.get_cmdline_user_args(), Build.exported):
+	# `--flow` : la scène de Flow à la place de celle-ci, par le même chemin que `--menu`.
+	var flow := not _adopted and "--flow" in OS.get_cmdline_user_args() \
+			and not get_tree().root.has_meta(&"flow_argument_used")
+	if flow or (not _adopted and _wants_menu(OS.get_cmdline_user_args(), Build.exported)):
 		set_process(false)
 		set_process_input(false)
 		# Les nœuds créés par les valeurs initiales des champs n'entrent jamais dans l'arbre
@@ -234,7 +240,11 @@ func _ready() -> void:
 				_round_start_player, _sounds, _speed_label, _stats_label, _notice_label,
 				_kit_label, _banner_label, _steam_label]:
 			orphan.free()
-		get_tree().change_scene_to_file.call_deferred("res://menus/menu_root.tscn")
+		if flow:
+			# Une seule fois : F9 dans Flow revient ici.
+			get_tree().root.set_meta(&"flow_argument_used", true)
+		get_tree().change_scene_to_file.call_deferred(
+				"res://flow.tscn" if flow else "res://menus/menu_root.tscn")
 		return
 	_sound_player.stream = _sound_or(DASH_REFUSED_SOUND, RefusalSound.make())
 	add_child(_sound_player)
@@ -859,6 +869,8 @@ func _input(event: InputEvent) -> void:
 			_show_notice(result["message"])
 			if result["ok"]:
 				_after_new_game()
+		elif event.physical_keycode == KEY_F9 and not _crashed:
+			_open_flow()
 		elif event.physical_keycode == KEY_F3:
 			_speed_label.visible = not _speed_label.visible
 		elif event.physical_keycode == KEY_F5:
@@ -877,6 +889,16 @@ func _input(event: InputEvent) -> void:
 				var window := get_window()
 				var full := window.mode == Window.MODE_FULLSCREEN
 				window.mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
+
+
+## F9 : Flow en solo (outil de développement). Jamais pendant une partie en ligne.
+func _open_flow() -> void:
+	if _sim.online_status() != "offline":
+		_show_notice(tr(&"FLOW_NO_F9_ONLINE"))
+	elif _adopted:
+		flow_requested.emit()
+	else:
+		get_tree().change_scene_to_file.call_deferred("res://flow.tscn")
 
 
 ## Option « afficher les FPS » (reglages.gd) : le nombre d'images par seconde, en bas à droite.

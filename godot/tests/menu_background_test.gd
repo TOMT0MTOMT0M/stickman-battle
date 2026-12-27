@@ -10,6 +10,7 @@ const MenuScreen := preload("res://menus/menu_screen.gd")
 const MenuTheme := preload("res://menus/menu_theme.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 const MenuOptionRow := preload("res://menus/menu_option_row.gd")
+const MenuSettingRow := preload("res://menus/menu_setting_row.gd")
 const MenuKeyCap := preload("res://menus/menu_key_cap.gd")
 const MenuLogo := preload("res://menus/menu_logo.gd")
 const Background := preload("res://menus/menu_background.gd")
@@ -26,6 +27,9 @@ const MARK_SPACE := 25.0
 const PIXEL_SIZES := [Vector2i(1920, 1080), Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1720, 720),
 		Vector2i(1366, 768), Vector2i(2560, 1440)]
 const LONG_MESSAGE := "Un message du pont assez long pour passer à la ligne, comme ceux des refus de lancement : il traverse presque tout l'écran, de la marge de gauche jusqu'à celle de droite, puis continue."
+
+## The Solo screen again, with one course, then with several.
+const SOLO_CASES := [[&"solo", {"courses": [1]}, "solo, 1 course"], [&"solo", {"courses": [1, 2, 3]}, "solo, 3 courses"]]
 
 var failures := 0
 var sections_done := 0
@@ -49,6 +53,7 @@ func _init() -> void:
 	background.draw.connect(func(): drawn = background.dashes())
 	_colours()
 	await _every_screen()
+	await _solo_values()
 	await _slide()
 	await _message()
 	await _whole_pixels()
@@ -59,7 +64,7 @@ func _init() -> void:
 	MenuText.set_language("")
 	DirAccess.remove_absolute(TEST_PATH)
 	# A script error stops a section without failing it: count them.
-	_check(sections_done == 6, "every section ran to its end (%d of 6)" % sections_done)
+	_check(sections_done == 7, "every section ran to its end (%d of 7)" % sections_done)
 	if failures == 0:
 		print("menu background ok: %d texts" % texts_seen)
 	quit(1 if failures > 0 else 0)
@@ -109,8 +114,12 @@ func _glyphs(control: Control, out: Array[Rect2]) -> void:
 		var left: float = control.get_theme_stylebox("normal").get_margin(SIDE_LEFT)
 		if control.alignment == HORIZONTAL_ALIGNMENT_CENTER:
 			left = (control.size.x - shown.x) / 2.0
-		out.append(Rect2(at + Vector2(left, (control.size.y - shown.y) / 2.0), shown))
-		if control is MenuOptionRow and control.kind != MenuOptionRow.KIND_SLIDER:
+		# A setting row is written above an empty room.
+		var height: float = control.size.y - (MenuSettingRow.SPACE_BELOW if control is MenuSettingRow else 0)
+		out.append(Rect2(at + Vector2(left, (height - shown.y) / 2.0), shown))
+		if control is MenuSettingRow:
+			_setting_value(control, height / 2.0, out)
+		elif control is MenuOptionRow and control.kind != MenuOptionRow.KIND_SLIDER:
 			var value := MenuTheme.bold_font().get_string_size(control.value_label, HORIZONTAL_ALIGNMENT_LEFT,
 					-1, MenuOptionRow.VALUE_SIZE)
 			var middle: float = control.size.x - MenuOptionRow.MARGIN_RIGHT - MenuOptionRow.VALUE_WIDTH / 2.0
@@ -121,6 +130,20 @@ func _glyphs(control: Control, out: Array[Rect2]) -> void:
 	for child in control.get_children():
 		if child is Control:
 			_glyphs(child, out)
+
+
+## The value of a setting row, on the left of the row, and its triangles.
+func _setting_value(row: MenuSettingRow, middle: float, out: Array[Rect2]) -> void:
+	var at := row.global_position + Vector2(MenuSettingRow.VALUE_LEFT, middle)
+	var value := MenuTheme.bold_font().get_string_size(row.value_label, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			MenuSettingRow.NAME_SIZE)
+	if not row.has_arrows():
+		out.append(Rect2(at - Vector2(0.0, value.y / 2.0), value))
+		return
+	out.append(Rect2(at + Vector2(MenuSettingRow.VALUE_ROOM / 2.0, 0.0) - value / 2.0, value))
+	var triangle := Vector2(MenuSettingRow.TRIANGLE, 2.0 * MenuSettingRow.TRIANGLE)
+	for left in [0.0, MenuSettingRow.VALUE_ROOM - triangle.x]:
+		out.append(Rect2(at + Vector2(left, -triangle.y / 2.0), triangle))
 
 
 func _free_of_grid(label: String) -> void:
@@ -222,12 +245,15 @@ func _every_screen() -> void:
 		root.size = size
 		for language in ["fr", "en", "es"]:
 			MenuText.set_language(language)
+			var cases := SOLO_CASES.duplicate()
 			for id in MenuScreens.LIST:
+				cases.append([id, {}, id])
+			for case in cases:
 				menu.stack().reset()
-				menu.push(id)
+				menu.push(case[0], case[1])
 				menu.finish_transitions()
 				await _settle()
-				var label := "%dx%d %s %s" % [size.x, size.y, language, id]
+				var label := "%dx%d %s %s" % [size.x, size.y, language, case[2]]
 				_free_of_grid(label)
 				_grid_is_there(label)
 				if size != SIZES[0]:
@@ -238,6 +264,33 @@ func _every_screen() -> void:
 					await _settle()
 					_check(background.dashes() == grid, "%s: selecting %s changes the grid" % [label, control.name])
 					_free_of_grid("%s, %s selected" % [label, control.name])
+	sections_done += 1
+
+
+## The course of the Solo screen: a change of value leaves the grid still, and nothing is cleared on
+## the right of the row, where the other rows have their value.
+func _solo_values() -> void:
+	root.size = SIZES[0]
+	for language in ["fr", "en", "es"]:
+		MenuText.set_language(language)
+		for case in SOLO_CASES:
+			menu.stack().reset()
+			menu.push(case[0], case[1])
+			menu.finish_transitions()
+			await _settle()
+			var row: MenuSettingRow = menu.stack().top().get_node("List/Course")
+			row.grab_focus()
+			await _settle()
+			var grid: Array[Rect2] = background.dashes()
+			for course in case[1]["courses"]:
+				row.stepped.emit(1)
+				await _settle()
+				_free_of_grid("%s %s, %s" % [language, case[2], row.value_label])
+				_check(background.dashes() == grid, "%s %s: another value changes the grid" % [language, case[2]])
+			var right := Rect2(row.global_position + Vector2(MenuSettingRow.VALUE_LEFT + MenuSettingRow.VALUE_ROOM
+					+ 40.0, 0.0), Vector2(200.0, row.size.y))
+			_check(not background.text_areas().any(func(area: Rect2) -> bool: return area.intersects(right)),
+					"%s %s: no hole on the right of the value" % [language, case[2]])
 	sections_done += 1
 
 

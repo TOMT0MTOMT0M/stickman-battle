@@ -2307,7 +2307,7 @@ fn set_fist(d: &mut VarDictionary, fist: Option<last_stand_poses::Fist>, origin:
     }
 }
 
-fn burst_to_dict(b: &last_stand_poses::Burst) -> VarDictionary {
+pub(crate) fn burst_to_dict(b: &last_stand_poses::Burst) -> VarDictionary {
     let origin = Px { x: 0.0, y: 0.0 };
     let lines: VarArray = b
         .lines

@@ -604,7 +604,7 @@ func _leave_and_relaunch() -> void:
 	DirAccess.remove_absolute(report)
 	_close_later(second[0])
 	for mode in [&"Sandbox", &"Sabre", &"LastStand"]:
-		menu.push(&"launch")
+		menu.push(&"launch" if mode == &"Sandbox" else &"solo")
 		await process_frame
 		menu.stack().top().get_node("List/%s" % mode).pressed.emit()
 		menu.finish_transitions()

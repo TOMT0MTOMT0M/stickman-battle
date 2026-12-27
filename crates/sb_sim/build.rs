@@ -17,7 +17,7 @@ use text::{CourseText, TextGate, TextRect};
 
 /// The courses of the game: file in `courses/` and the number it must carry. Each one has its
 /// variant of `CourseId`, in `src/course.rs`.
-const COURSES: [(&str, u8); 1] = [("test.txt", 255)];
+const COURSES: [(&str, u8); 4] = [("test.txt", 255), ("1.txt", 1), ("2.txt", 2), ("3.txt", 3)];
 
 fn main() -> ExitCode {
     println!("cargo::rerun-if-changed=build.rs");
