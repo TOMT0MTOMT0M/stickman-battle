@@ -24,6 +24,7 @@ mod parkour_host;
 #[path = "../../sb_sim/tests/parkour/pilot.rs"]
 mod parkour_pilot;
 mod parkour_record;
+mod parkour_splits;
 mod recording;
 mod replaying;
 mod report;
