@@ -8,7 +8,7 @@ const Reglages := preload("res://reglages.gd")
 const Touches := preload("res://touches.gd")
 const TEST_PATH := "user://settings_two_windows_test.cfg"
 const MISSING_FOLDER := "user://two_windows_test_missing"
-const SECTIONS := 18
+const SECTIONS := 20
 
 var failures := 0
 var sections_done := 0
@@ -35,6 +35,8 @@ func _init() -> void:
 	_lines_not_understood()
 	_damaged_lines()
 	_keys_of_a_later_version()
+	_file_held_at_launch()
+	_file_held_later()
 	_close_windows()
 	DirAccess.remove_absolute(TEST_PATH)
 	_check(sections_done == SECTIONS, "every part of the test ran to its end (%d of %d)" % [sections_done, SECTIONS])
@@ -519,4 +521,98 @@ func _keys_of_a_later_version() -> void:
 	w[0].set_binding("keyboard", &"parry", "key:71")
 	_check(_next_launch().binding_of("keyboard", &"jump") == "key:69" and _next_launch().binding_of("keyboard", &"parry") == "key:71",
 			"two windows changed one key each: both are kept")
+	sections_done += 1
+
+
+## Another program holds the settings file: it exists and does not open.
+func _hold(w: Node, held: bool) -> void:
+	w.open_file = func(file_path: String, mode: int) -> FileAccess:
+		return null if held and file_path == TEST_PATH and mode == FileAccess.READ else FileAccess.open(file_path, mode)
+
+
+## The player's file, with two keys, a volume and a language of their own.
+func _personal_file() -> void:
+	var w: Node = _two_windows()[0]
+	w.set_binding("keyboard", &"jump", "key:69")
+	w.set_binding("keyboard", &"parry", "key:71")
+	w.set_value(&"volume_music", 40)
+	w.set_language("es")
+	w.set_dead_zone(40)
+
+
+func _held_window() -> Node:
+	var w: Node = Reglages.new()
+	w.use_test_path(TEST_PATH)
+	_windows.append(w)
+	_hold(w, true)
+	w.load_file()
+	return w
+
+
+func _file_held_at_launch() -> void:
+	# Read again by itself, and told.
+	_personal_file()
+	var before := _text()
+	var w := _held_window()
+	_check(w.get_value(&"volume_music") == 100 and w.is_processing(), "premise: the defaults, for want of a file")
+	var told: Array = []
+	w.changed.connect(func(key): told.append(key))
+	w._process(5.0)
+	_check(told.is_empty() and w.is_processing(), "still held: nothing yet")
+	_hold(w, false)
+	w._process(5.0)
+	_check(w.get_value(&"volume_music") == 40 and w.binding_of("keyboard", &"jump") == "key:69" and w.dead_zone() == 40
+			and w.language() == "es", "let go: the player's settings are there")
+	_check(told == [&"language", &"volume_music", &"bindings", &"dead_zone"] and not w.is_processing(), "told once, and no more reading (%s)" % [told])
+	_check(_text() == before, "reading writes nothing")
+	# Changes made while it is held, then one that finds it free.
+	w = _held_window()
+	w.set_binding("keyboard", &"action", "key:71")
+	w.set_value(&"volume_effects", 30)
+	_check(_text() == before, "held: nothing is written")
+	_hold(w, false)
+	w.set_binding("keyboard", &"up", "key:73")
+	var after := _next_launch()
+	_check(after.binding_of("keyboard", &"jump") == "key:69" and after.binding_of("keyboard", &"action") == "key:71"
+			and after.binding_of("keyboard", &"up") == "key:73", "the saved keys and the changed ones: %s" % after.bindings("keyboard"))
+	_check(after.get_value(&"volume_music") == 40 and after.get_value(&"volume_effects") == 30 and after.language() == "es",
+			"and the other settings")
+	_check(w.bindings("keyboard") == after.bindings("keyboard"), "the window plays with what it wrote")
+	_sound_keys("held at launch")
+	# Let go only when the game closes.
+	_personal_file()
+	w = _held_window()
+	w.steam_language = func() -> String: return ""
+	w.set_value(&"volume_effects", 30)
+	_hold(w, false)
+	w._exit_tree()
+	after = _next_launch()
+	_check(after.get_value(&"volume_effects") == 30 and after.get_value(&"volume_music") == 40
+			and after.binding_of("keyboard", &"jump") == "key:69", "closing: the change joins the saved settings")
+	# A reset is for good, and keeps what it never touches.
+	w = _held_window()
+	w.reset_controls()
+	_hold(w, false)
+	w._process(5.0)
+	after = _next_launch()
+	_check(after.bindings("keyboard") == Touches.defaults("keyboard") and after.dead_zone() == 25
+			and after.get_value(&"volume_music") == 40, "a reset made while it was held")
+	sections_done += 1
+
+
+## Held during the game, after a normal launch: an unreadable file is not an empty one.
+func _file_held_later() -> void:
+	var w := _two_windows()
+	w[1].set_language("es")
+	var before := _text()
+	_hold(w[0], true)
+	_check(not w[0].save_file(), "a held file is not written over")
+	w[0].set_value(&"volume_music", 20)
+	w[0].steam_language = func() -> String: return "en"
+	w[0].remember_steam_language()
+	_check(_text() == before, "nothing changes on disk")
+	_hold(w[0], false)
+	w[0].notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	var after := _next_launch()
+	_check(after.get_value(&"volume_music") == 20 and after.language() == "es", "let go: both changes are there")
 	sections_done += 1

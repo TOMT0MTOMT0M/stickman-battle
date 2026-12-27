@@ -83,6 +83,12 @@ const FIELDS := {
 	&"show_ping": ["image", "show_ping", true],
 }
 
+## Changements qui sont une seule variable : `_<nom>`.
+const SINGLES: Array[StringName] = [&"move", &"dead_zone", &"language", &"duel_peer", &"group_ids",
+		&"duel_arena", &"group_arena"]
+## Un fichier tenu par un autre programme est réessayé à cet intervalle, en secondes.
+const READ_AGAIN := 1.0
+
 ## Fichier lu et écrit. Les tests le changent (`use_test_path`) : jamais le vrai fichier.
 var path := DEFAULT_PATH
 ## Faux : rien n'est écrit (par défaut en `--headless`).
@@ -134,6 +140,15 @@ var _imposed := {}
 ## `gamepad/<action>`, `move`, `dead_zone`, `language`, `duel_peer`, `group_ids`,
 ## `duel_arena`, `group_arena`.
 var _pending := {}
+## Vrai quand le fichier existe et n'a pas encore pu être lu (tenu par un autre programme) : les
+## valeurs en mémoire ne sont pas celles du joueur, et rien ne s'écrit avant de l'avoir lu.
+var _unread := false
+var _since_read := 0.0
+## Vrai à la fermeture du jeu : les réglages lus en retard servent à écrire, plus à la fenêtre.
+var _closing := false
+## Ouvre un fichier (chemin, mode) ; les tests la remplacent par une ouverture qui échoue.
+var open_file: Callable = func(file_path: String, mode: int) -> FileAccess:
+	return FileAccess.open(file_path, mode)
 ## Place que prend la barre de titre autour d'une fenêtre, en px, pour ne proposer que des tailles
 ## dont la barre reste visible. Mesurée sur la vraie fenêtre une fois en mode fenêtre ; les tests
 ## la fixent.
@@ -149,7 +164,7 @@ func _ready() -> void:
 		reset_values()
 	else:
 		load_file()
-		had_file = FileAccess.file_exists(path)
+		had_file = FileAccess.file_exists(path) and not _unread
 	var actual := {}
 	if video_enabled:
 		actual = {
@@ -165,6 +180,15 @@ func _ready() -> void:
 				int(ProjectSettings.get_setting("display/window/size/mode", 0)) >= Window.MODE_FULLSCREEN))
 	start_with(args, had_file, actual)
 	apply_all()
+	set_process(_unread)
+
+
+## Tourne seulement tant que le fichier n'a pas pu être lu.
+func _process(delta: float) -> void:
+	_since_read += delta
+	if _since_read >= READ_AGAIN:
+		_since_read = 0.0
+		_retry_failed_write()
 
 
 ## Vrai si le jeu est lancé sur une scène ou un script de `res://tools/` (captures, mesures) : les
@@ -264,6 +288,7 @@ func use_test_path(test_path: String) -> void:
 func reset_values() -> void:
 	_imposed.clear()
 	_pending.clear()
+	_unread = false
 	_values.clear()
 	for key in FIELDS:
 		_values[key] = FIELDS[key][2]
@@ -292,27 +317,20 @@ func _reset_controls_values() -> void:
 ## suite : le premier écran (et l'annonceur, avec ou sans menus) la voit.
 func load_file() -> void:
 	_pending.clear()
-	_language = ""
-	_noted_steam = ""
-	_duel_peer = ""
-	_group_ids = ""
-	_duel_arena = ""
-	_group_arena = ""
-	_read_file()
-	_detected = _noted_steam if not _noted_steam.is_empty() else str(system_locale.call())
+	var file := _disk_file()
+	_unread = file == null
+	set_process(_unread)
+	_take(Lines.new() if _unread else file)
 	_apply_language()
 
 
-func _read_file() -> void:
+## Prend les réglages de `file` : ce qu'il n'a pas, ou qui n'est pas permis, est par défaut.
+func _take(file: Lines) -> void:
 	_values.clear()
 	for key in FIELDS:
 		_values[key] = FIELDS[key][2]
 	_stored = _values.duplicate()
 	_reset_controls_values()
-	_finish_replacing()
-	if not FileAccess.file_exists(path):
-		return
-	var file := _disk_file()
 	for key in FIELDS:
 		var field: Array = FIELDS[key]
 		if file.has(field[0], field[1]):
@@ -332,17 +350,92 @@ func _read_file() -> void:
 	_group_arena = _arena_entry(file.read("steam", "group_arena"), GROUP_ARENAS)
 	_move = Touches.sanitize_move(file.read(Touches.GAMEPAD, "move"))
 	_dead_zone = Touches.sanitize_dead_zone(file.read(Touches.GAMEPAD, "dead_zone"))
+	_detected = _noted_steam if not _noted_steam.is_empty() else str(system_locale.call())
 
 
-## Le texte du fichier, ou null s'il ne s'ouvre pas, ne se lit pas en entier ou n'est pas du texte.
-func _file_text() -> Variant:
-	var source := FileAccess.open(path, FileAccess.READ)
+## Le fichier tenu au lancement se laisse enfin lire : ses réglages arrivent maintenant, sauf ceux
+## que le joueur a changés entre-temps. Appelée avant tout changement et toute écriture.
+func _catch_up() -> void:
+	if not _unread:
+		return
+	var file := _disk_file()
+	if file == null:
+		return
+	_unread = false
+	set_process(false)
+	var values := _values
+	var stored := _stored
+	var tables := _bindings
+	var singles := {}
+	for name in SINGLES:
+		singles[name] = get("_" + name)
+	var spoken := language()
+	_values = {}
+	_bindings = {}
+	_take(file)
+	for key in FIELDS:
+		if _pending.has(key):
+			_stored[key] = stored[key]
+			_values[key] = stored[key]
+		if _imposed.has(key):
+			_values[key] = values[key]
+	for name in SINGLES:
+		if _pending.has(name):
+			set("_" + name, singles[name])
+	for device in Touches.ACTIONS:
+		_bindings[device] = _with_changes(device, _bindings[device], tables[device])
+	if _closing:
+		return
+	if not _imposed.has(&"fullscreen"):
+		_window_free = true
+	apply_all()
+	if language() != spoken:
+		_apply_language()
+		changed.emit(&"language")
+	for key in FIELDS:
+		if _values[key] != values[key]:
+			changed.emit(key)
+	if _bindings != tables:
+		changed.emit(&"bindings")
+	for name in [&"move", &"dead_zone"]:
+		if get("_" + name) != singles[name]:
+			changed.emit(name)
+
+
+## `table` avec les touches de `mine` que le joueur a changées (même règle que `_keys_to_write`).
+func _with_changes(device: String, table: Dictionary, mine: Dictionary) -> Dictionary:
+	var out := {}
+	for action in table:
+		if _pending.has(_key_id(device, action)):
+			out[action] = mine[action]
+	_give_up_taken_keys(device, func(action): return table[action], mine, out)
+	return Touches.repair(device, table.merged(out, true))
+
+
+## Le fichier sur disque : vide s'il est absent ou si ce n'est pas du texte (`damaged`), null s'il
+## existe et ne se laisse pas lire pour l'instant. Un fichier tenu n'est pas un fichier vide.
+func _disk_file() -> Lines:
+	if not _finish_replacing():
+		return null
+	if not FileAccess.file_exists(path):
+		return Lines.new()
+	var source: FileAccess = open_file.call(path, FileAccess.READ)
 	if source == null:
 		return null
 	var length := source.get_length()
 	var bytes := source.get_buffer(length)
 	if bytes.size() != length:
 		return null
+	var content = _text_of(bytes)
+	if content == null:
+		var binary := Lines.new()
+		binary.damaged = true
+		return binary
+	return Lines.parse(content)
+
+
+## Le texte de `bytes`, ou null si ce n'est pas du texte.
+static func _text_of(bytes: PackedByteArray) -> Variant:
 	# BOM UTF-8 (ajouté par certains éditeurs) : sauté.
 	if bytes.size() >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
 		bytes = bytes.slice(3)
@@ -350,11 +443,11 @@ func _file_text() -> Variant:
 	for code in bytes:
 		if code < 9 or (code > 13 and code < 32) or code == 127:
 			return null
-	# Un caractère par octet, accents compris, quel que soit l'encodage : `_bytes_of` rend les mêmes.
+	# Un caractère par octet, accents compris, quel que soit l'encodage ; `_bytes_of` rend les mêmes.
 	return bytes.get_string_from_ascii()
 
 
-## L'inverse de `_file_text` : un octet par caractère (`to_ascii_buffer` refuse ceux après 127).
+## L'inverse de `_text_of` : un octet par caractère (`to_ascii_buffer` refuse ceux après 127).
 static func _bytes_of(text: String) -> PackedByteArray:
 	var bytes := PackedByteArray()
 	bytes.resize(text.length())
@@ -527,13 +620,12 @@ class Lines:
 ## continue). Un fichier d'une version plus récente du jeu garde son numéro de version, et ses
 ## valeurs telles quelles tant que le joueur ne les change pas ici.
 func save_file() -> bool:
-	if not writes_enabled or not _finish_replacing():
+	if not writes_enabled:
 		return false
-	# Un fichier qui ne s'ouvre pas (tenu par un autre programme) n'est pas un fichier vide : écrire
-	# maintenant perdrait ce qu'il contient.
-	if FileAccess.file_exists(path) and FileAccess.open(path, FileAccess.READ) == null:
-		return false
+	_catch_up()
 	var file := _disk_file()
+	if file == null:
+		return false
 	var newer := _is_newer(file)
 	if not newer:
 		file.put("file", "version", FILE_VERSION)
@@ -564,6 +656,7 @@ func save_file() -> bool:
 ## place ou fermer un autre programme), au retour d'une partie et à la fermeture du jeu, une fois à
 ## chaque fois. Un autre changement la retente aussi.
 func _retry_failed_write() -> void:
+	_catch_up()
 	if not _pending.is_empty():
 		save_file()
 
@@ -579,7 +672,7 @@ func _notification(what: int) -> void:
 func _replace_file(file: Lines) -> bool:
 	var bytes := _bytes_of(file.text())
 	var beside := path + BESIDE
-	var target := FileAccess.open(beside, FileAccess.WRITE)
+	var target: FileAccess = open_file.call(beside, FileAccess.WRITE)
 	if target == null:
 		return false
 	target.store_buffer(bytes)
@@ -601,12 +694,6 @@ func _finish_replacing() -> bool:
 	if FileAccess.file_exists(path) or not FileAccess.file_exists(beside):
 		return true
 	return DirAccess.rename_absolute(beside, path) == OK
-
-
-## Le fichier sur disque ; vide s'il est absent ou si ce n'est pas du texte.
-func _disk_file() -> Lines:
-	var content = _file_text() if FileAccess.file_exists(path) else ""
-	return Lines.new() if content == null else Lines.parse(content)
 
 
 ## Vrai pour un fichier écrit par une version du jeu qui a changé le sens d'une clé.
@@ -638,14 +725,20 @@ func _keys_to_write(file: Lines, device: String, newer: bool) -> Dictionary:
 	for action in Touches.ACTIONS[device]:
 		if _pending.has(_key_id(device, action)) or not (newer or file.has(device, action)):
 			out[action] = mine[action]
+	_give_up_taken_keys(device, func(action): return file.read(device, action), mine, out)
+	return out
+
+
+## Ajoute à `out` (les touches prises) celles de `mine` pour chaque autre action dont la touche, rendue
+## par `current`, y est déjà.
+func _give_up_taken_keys(device: String, current: Callable, mine: Dictionary, out: Dictionary) -> void:
 	var settled := false
 	while not settled:
 		settled = true
 		for action in Touches.ACTIONS[device]:
-			if not out.has(action) and file.read(device, action) in out.values():
+			if not out.has(action) and current.call(action) in out.values():
 				out[action] = mine[action]
 				settled = false
-	return out
 
 
 ## `raw` ramené à une valeur permise de `key`, ou à sa valeur par défaut.
@@ -687,6 +780,7 @@ func get_value(key: StringName) -> Variant:
 ## Pose une valeur (ramenée aux bornes), l'applique, l'enregistre, la signale. Sans effet si elle
 ## ne change pas.
 func set_value(key: StringName, raw) -> void:
+	_catch_up()
 	var value = sanitize(key, raw)
 	# Une taille choisie s'applique aussi quand la fenêtre ne suivait pas encore l'option.
 	if _values.get(key) == value and not _imposed.has(key) and (key != &"resolution" or _window_free):
@@ -726,12 +820,8 @@ func remember_steam_language() -> void:
 ## change que `game/steam_language`. Un fichier qui existe sans être lisible en entier n'est pas
 ## touché ; un fichier absent est créé avec cette seule clé. Faux si le fichier ne la porte pas.
 func _write_noted_steam(code: String) -> bool:
-	if not _finish_replacing():
-		return false
-	if FileAccess.file_exists(path) and _file_text() == null:
-		return false
 	var file := _disk_file()
-	if file.damaged:
+	if file == null or file.damaged:
 		return false
 	if _language_code(file.read("game", "steam_language")) == code:
 		return true
@@ -745,12 +835,14 @@ static func _language_code(raw) -> String:
 
 
 func _exit_tree() -> void:
+	_closing = true
 	remember_steam_language()
 
 
 ## Le choix du joueur ("fr", "en" ou "es") : appliqué à chaud, enregistré, signalé. Un autre code
 ## est ignoré.
 func set_language(code: String) -> void:
+	_catch_up()
 	if code not in MenuText.LANGUAGES or code == _language:
 		return
 	_language = code
@@ -863,6 +955,7 @@ func dead_zone() -> int:
 ## Donne `binding` à `action` avec les règles de `Touches.swap`, dont le dictionnaire est rendu.
 ## La table change seulement si `ok`.
 func set_binding(device: String, action: StringName, binding: String) -> Dictionary:
+	_catch_up()
 	var result := Touches.swap(device, _bindings[device], action, binding)
 	if result["ok"] and result["table"] != _bindings[device]:
 		for name in Touches.ACTIONS[device]:
@@ -875,6 +968,7 @@ func set_binding(device: String, action: StringName, binding: String) -> Diction
 
 
 func set_move(raw) -> void:
+	_catch_up()
 	var value := Touches.sanitize_move(raw)
 	if value != _move:
 		_move = value
@@ -884,6 +978,7 @@ func set_move(raw) -> void:
 
 
 func set_dead_zone(raw) -> void:
+	_catch_up()
 	var value := Touches.sanitize_dead_zone(raw)
 	if value != _dead_zone:
 		_dead_zone = value
