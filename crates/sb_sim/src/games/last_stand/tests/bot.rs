@@ -1,5 +1,6 @@
 //! Tests des tâches 12 et 13 de la spec 013 : le bot de Last Stand survit (choix 4, règles 1 à 4 ;
-//! critères 17, 18 et 19), puis attaque (règles 5 et 6 ; critère 20). Convention : l'entrée du pas 101 se lit dans l'état de la fin du
+//! critères 17, 18 et 19), puis attaque (règles 5 et 6 ; critère 20), et ne se fige pas dans une
+//! arène à étages (critère 20 bis). Convention : l'entrée du pas 101 se lit dans l'état de la fin du
 //! pas 100.
 //!
 //! « Seul sur la plateforme » : la manche finit quand il reste un joueur, donc un autre reste en
@@ -1158,6 +1159,328 @@ fn the_bot_only_reads_what_a_player_sees_of_its_opponents() {
                 assert_eq!(other.bot_input(0), input, "{name}, step {}", game.step());
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Critère 20 bis : l'arène à étages. Le Toit suspendu, le toit 180 px au-dessus de la plateforme.
+
+/// Top of the hanging roof.
+const ROOF_TOP: i32 = 380 * PX;
+
+/// A step of each stage where the roof is there, far from the changes.
+const ROOF_STAGES: [u32; 5] = [100, 650, 1250, 1850, 2450];
+
+/// The game of the hanging roof at the end of `step`, a still player at each place.
+fn under_the_roof(step: u32, places: &[Vec2]) -> LastStand {
+    let mut game = LastStand::in_arena(places.len(), 26, LastStandArenaId::HangingRoof);
+    game.step = step;
+    for (slot, &place) in places.iter().enumerate() {
+        game.place(slot, place);
+    }
+    game
+}
+
+fn on_the_roof(x: i32) -> Vec2 {
+    Vec2 { x, y: ROOF_TOP }
+}
+
+fn on_the_floor(x: i32) -> Vec2 {
+    Vec2 { x, y: PLATFORM_TOP }
+}
+
+/// Places where a body stands on the roof of `game`, from an end to the other: a pixel on it at
+/// both ends, and every 7 px.
+fn roof_places(game: &LastStand) -> Vec<i32> {
+    let roof = game.upper_floor_view(0).expect("a roof");
+    let (first, last) = (roof.left - HALF_BODY + PX, roof.right + HALF_BODY - PX);
+    (first..last).step_by(7 * 256).chain([last]).collect()
+}
+
+/// Plays the bot of slot 0, which starts at the height of the roof or on it, until it stands on
+/// the platform. It keeps the side of its first run as long as it stands on the roof, does not
+/// stand on it again once it has left it, and never goes under the top of the platform. The
+/// number of steps.
+fn comes_down(game: &mut LastStand, case: &str) -> u32 {
+    let mut side = None;
+    let mut left_the_roof = !body(game, 0).on_ground;
+    for n in 1..=200 {
+        let on_roof = body(game, 0).on_ground;
+        let h = game.bot_input(0).direction.horizontal;
+        if on_roof {
+            assert_ne!(h, N, "{case}: still on the roof after {n} steps");
+            assert_eq!(*side.get_or_insert(h), h, "{case}: turns on the roof");
+        }
+        play_bot(game);
+        let p = body(game, 0);
+        assert!(p.pos.y <= PLATFORM_TOP, "{case}: falls beside");
+        if p.on_ground && p.pos.y == PLATFORM_TOP {
+            return n;
+        }
+        assert!(!(p.on_ground && left_the_roof), "{case}: back on the roof");
+        left_the_roof |= !p.on_ground;
+    }
+    panic!("{case}: does not come down");
+}
+
+// Le bot est sur le toit, l'adversaire dessous, à l'aplomb ou non : il descend par le côté où il
+// est, sans changer de sens ni reprendre le toit, ne tombe pas à côté de la plateforme, et touche
+// l'adversaire en moins de 10 s. À chaque palier où le toit existe, de tout point du toit.
+#[test]
+fn a_bot_on_the_roof_comes_down_to_an_opponent_below() {
+    let mut slowest = 0;
+    for step in ROOF_STAGES {
+        let mut sides = [0; 2];
+        for x in roof_places(&under_the_roof(step, &[on_the_floor(MIDDLE_X); 2])) {
+            for facing in [Facing::Left, Facing::Right] {
+                // Inside the last platform: no change drops the still opponent.
+                for other in [-130, -60, -14, 0, 14, 60, 130] {
+                    let other = MIDDLE_X + px(other);
+                    let mut game = under_the_roof(step, &[on_the_roof(x), on_the_floor(other)]);
+                    game.players[0].body.facing = facing;
+                    let case = std::format!("step {step}, {x} {facing:?}, opponent at {other}");
+                    let out = if x < MIDDLE_X { L } else { R };
+                    assert_eq!(game.bot_input(0), go(out), "{case}");
+                    sides[usize::from(out == R)] += 1;
+                    slowest = slowest.max(comes_down(&mut game, &case));
+                    while view(&game, 1).hit_at == 0 {
+                        assert!(game.step() - step < TEN_SECONDS, "{case}: no touch");
+                        play_bot(&mut game);
+                        assert_eq!(body(&game, 0).pos.y, PLATFORM_TOP, "{case}");
+                    }
+                }
+            }
+        }
+        assert!(sides.iter().all(|&n| n > 0));
+    }
+    std::println!("slowest way down: {slowest} steps");
+}
+
+// Un palier tombe pendant qu'il descend, à n'importe quel pas : de l'annonce jusqu'au rétrécissement,
+// y compris le dernier, où le toit disparaît sous lui. Il finit sur la plateforme.
+#[test]
+fn a_shrink_during_the_way_down_does_not_lose_the_bot() {
+    let mut dropped = 0;
+    for change in CHANGE_STEPS {
+        for before in 1..=ANNOUNCE_STEPS + 5 {
+            let step = change - before;
+            for x in roof_places(&under_the_roof(step, &[on_the_floor(MIDDLE_X); 2])) {
+                for other in [-130, 0, 130] {
+                    let other = on_the_floor(MIDDLE_X + px(other));
+                    let mut game = under_the_roof(step, &[on_the_roof(x), other]);
+                    let case = std::format!("{before} steps before {change}, {x}, {other:?}");
+                    comes_down(&mut game, &case);
+                    dropped += u32::from(view(&game, 0).left_platform_at == change);
+                }
+            }
+        }
+    }
+    std::println!("{dropped} bots dropped by a shrink of the roof");
+    assert!(dropped > 0);
+}
+
+// Dernière plateforme et mort subite : plus de toit. Lâché à sa hauteur, lancé vers l'un ou l'autre
+// côté à la vitesse de la course, le bot retombe sur les 300 px qui restent.
+#[test]
+fn without_the_roof_any_more_the_bot_lands_on_the_last_platform() {
+    for step in [3000, 3100, SUDDEN_DEATH_STEP - 10, SUDDEN_DEATH_STEP, 5000] {
+        for x in (-70..=70).step_by(5) {
+            for speed in [-540, 0, 540] {
+                for other in [-130, 0, 130] {
+                    let places = [
+                        on_the_roof(MIDDLE_X + px(x)),
+                        on_the_floor(MIDDLE_X + px(other)),
+                    ];
+                    let mut game = under_the_roof(step, &places);
+                    assert_eq!(game.upper_floor_view(0), None);
+                    game.players[0].body.vel.x = px(speed);
+                    let case = std::format!("step {step}, {x} px, {speed} px/s, {other} px");
+                    comes_down(&mut game, &case);
+                }
+            }
+        }
+    }
+}
+
+// Deux bots l'un au-dessus de l'autre : celui du toit descend, et l'un des deux touche l'autre en
+// moins de 10 s, au lieu de rester figés tous les deux.
+#[test]
+fn two_bots_one_above_the_other_fight() {
+    let mut slowest = 0;
+    for step in ROOF_STAGES {
+        for x in roof_places(&under_the_roof(step, &[on_the_floor(MIDDLE_X); 2])) {
+            for apart in [-100, -50, 0, 50, 100] {
+                for perched in [0, 1] {
+                    let mut places = [on_the_floor(x + px(apart)); 2];
+                    places[perched] = on_the_roof(x);
+                    let mut game = under_the_roof(step, &places);
+                    while (0..2).all(|slot| view(&game, slot).hit_at == 0) {
+                        let inputs = [game.bot_input(0), game.bot_input(1)];
+                        game.advance(&inputs);
+                        assert!(
+                            game.step() - step < TEN_SECONDS,
+                            "step {step}, {x}, {apart} px apart, slot {perched} above"
+                        );
+                    }
+                    slowest = slowest.max(game.step() - step);
+                }
+            }
+        }
+    }
+    std::println!("two bots: slowest first touch after {slowest} steps");
+}
+
+// Un adversaire perché au-dessus de lui, un autre au sol plus loin : il va vers celui qu'il peut
+// atteindre, de face comme de dos, et le touche. Pareil sur le toit : celui du toit d'abord.
+#[test]
+fn an_opponent_at_its_level_goes_before_a_nearer_one_above_or_below() {
+    for step in ROOF_STAGES {
+        for side in SIDES {
+            let sign = if side == LedgeSide::Left { -1 } else { 1 };
+            for facing in [Facing::Left, Facing::Right] {
+                for level_slot in [1, 2] {
+                    let mut places = [on_the_floor(MIDDLE_X); 3];
+                    places[3 - level_slot] = on_the_roof(MIDDLE_X);
+                    places[level_slot] = on_the_floor(MIDDLE_X + sign * px(240));
+                    let mut game = under_the_roof(step, &places);
+                    game.players[0].body.facing = facing;
+                    let case = std::format!("step {step}, {side:?}, {facing:?}, {level_slot}");
+                    assert_eq!(game.bot_input(0), go(away(side)), "{case}");
+                    while view(&game, level_slot).hit_at == 0 {
+                        assert!(game.step() - step < 150, "{case}: no touch");
+                        play_bot(&mut game);
+                    }
+                    assert_eq!(view(&game, 3 - level_slot).hit_at, 0, "{case}");
+                }
+            }
+        }
+    }
+    // On the roof, 200 px wide or more: the one below is nearer, the other is on the roof.
+    for (from, other, towards) in [(-190, 190, R), (190, -190, L)] {
+        let places = [
+            on_the_roof(MIDDLE_X + px(from)),
+            on_the_floor(MIDDLE_X + px(from)),
+            on_the_roof(MIDDLE_X + px(other)),
+        ];
+        assert_eq!(under_the_roof(100, &places).bot_input(0), go(towards));
+    }
+}
+
+// Personne à son niveau : le plus proche, comme avant. Et un corps plus bas, pas un pixel de moins,
+// pour descendre.
+#[test]
+fn without_anyone_at_its_level_the_bot_aims_at_the_nearest() {
+    let input = |places: &[Vec2]| under_the_roof(100, places).bot_input(0);
+    let x = |dx: i32| MIDDLE_X + px(dx);
+    // Both above.
+    let both = |left: i32, right: i32| {
+        input(&[
+            on_the_floor(x(0)),
+            on_the_roof(x(left)),
+            on_the_roof(x(right)),
+        ])
+    };
+    assert_eq!(both(-110, 150), go(L));
+    assert_eq!(both(-150, 110), go(R));
+    // On the roof, left of its middle: an opponent on the right, in the air, a body lower or not.
+    let lower = |by: i32| {
+        input(&[
+            on_the_roof(x(-10)),
+            Vec2 {
+                x: x(250),
+                y: ROOF_TOP + by,
+            },
+        ])
+    };
+    assert_eq!(lower(BODY_HEIGHT - 1), go(R), "at its level: towards it");
+    assert_eq!(lower(BODY_HEIGHT), go(L), "below: outwards");
+    // An opponent above the roof: nothing to come down for.
+    assert_eq!(
+        input(&[
+            on_the_roof(x(-10)),
+            Vec2 {
+                x: x(0),
+                y: px(100)
+            }
+        ]),
+        idle()
+    );
+}
+
+// Accepté (P) : seul sous un joueur perché, le bot l'attend dessous ; il ne sait pas monter.
+#[test]
+fn alone_under_a_perched_opponent_the_bot_waits() {
+    let mut game = under_the_roof(100, &[on_the_floor(px(400)), on_the_roof(MIDDLE_X)]);
+    for _ in 0..200 {
+        play_bot(&mut game);
+    }
+    for _ in 0..200 {
+        assert_eq!(game.bot_input(0), idle());
+        play_bot(&mut game);
+    }
+    assert!((body(&game, 0).pos.x - MIDDLE_X).abs() < REACH + HALF_BODY);
+}
+
+// Sans étage au-dessus, rien ne change : le plus proche compte, à quelque hauteur qu'il soit. C'est
+// le cas de l'arène plate, et du Toit suspendu quand le toit a disparu.
+#[test]
+fn without_an_upper_floor_the_nearest_counts_whatever_its_height() {
+    let places = [
+        on_the_floor(MIDDLE_X),
+        // 216 px away, at the height of the roof, then 230 px away at its level.
+        on_the_roof(MIDDLE_X - px(120)),
+        on_the_floor(MIDDLE_X + px(230)),
+    ];
+    let mut flat = steady(3, 26);
+    for (slot, place) in places.into_iter().enumerate() {
+        flat.place(slot, place);
+    }
+    assert_eq!(flat.bot_input(0), go(L));
+    assert_eq!(under_the_roof(2999, &places).bot_input(0), go(R));
+    assert_eq!(under_the_roof(3000, &places).bot_input(0), go(L));
+}
+
+// Déterminisme sur Le Toit suspendu : des bots partout, l'un remis sur le toit de temps en temps,
+// un emplacement sur deux tiré les graines impaires. Deux exécutions donnent la même somme à chaque
+// pas, et une copie prise au pas 300 finit dans le même état avec les mêmes entrées.
+#[test]
+fn games_with_bots_under_the_roof_are_deterministic() {
+    fn run(game: &mut LastStand, rng: &mut Rng, last: &mut [StepInput], steps: u32) -> Vec<u64> {
+        let mut sums = Vec::new();
+        for _ in 0..steps {
+            if game.step() % 150 == 100 && game.is_active(0) && game.upper_floor_view(0).is_some() {
+                game.place(0, on_the_roof(MIDDLE_X));
+            }
+            for (slot, input) in last.iter_mut().enumerate() {
+                *input = if slot % 2 == 0 {
+                    game.bot_input(slot)
+                } else {
+                    draw_input(rng, *input)
+                };
+            }
+            game.advance(last);
+            sums.push(game.checksum());
+        }
+        sums
+    }
+    for players in [2, 3, 5, 8] {
+        let start = || {
+            (
+                LastStand::in_arena(players, 9, LastStandArenaId::HangingRoof),
+                Rng::from_seed(33),
+                vec![idle(); players],
+            )
+        };
+        let (mut game, mut rng, mut last) = start();
+        let first = run(&mut game, &mut rng, &mut last, SAVE_AT);
+        let (mut copy, mut copy_rng, mut copy_last) = (game.clone(), rng.clone(), last.clone());
+        let second = run(&mut game, &mut rng, &mut last, 3000);
+        assert_eq!(run(&mut copy, &mut copy_rng, &mut copy_last, 3000), second);
+        assert_eq!(copy, game);
+        let (mut again, mut rng, mut last) = start();
+        assert_eq!(run(&mut again, &mut rng, &mut last, SAVE_AT), first);
+        assert_eq!(run(&mut again, &mut rng, &mut last, 3000), second);
+        assert_eq!(again, game);
     }
 }
 

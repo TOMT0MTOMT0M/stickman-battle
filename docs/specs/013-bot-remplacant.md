@@ -183,7 +183,7 @@ Les messages `Leave`, `Report` et `Excluded` passent par les mêmes transports (
 
 ### 4. Le bot de Last Stand (P)
 
-Sans mémoire, sans hasard, sans triche : il lit seulement ce qu'un joueur voit (positions, vitesses, regards, actions et leur ancienneté, plateforme et bande annoncée), plus son propre double saut et depuis quand il a quitté la plateforme. Il ne lit ni le tirage, ni les entrées des autres, ni un rétrécissement pas encore annoncé. Première règle vraie, première appliquée :
+Sans mémoire, sans hasard, sans triche : il lit seulement ce qu'un joueur voit (positions, vitesses, regards, actions et leur ancienneté, plateforme et bande annoncée, présence d'un étage), plus son propre double saut et depuis quand il a quitté la plateforme. Il ne lit ni le tirage, ni les entrées des autres, ni un rétrécissement pas encore annoncé. Première règle vraie, première appliquée :
 
 1. Éliminé, sans contrôle ou en parade ratée : rien.
 2. Accroché au rebord : sauter vers la plateforme après 12 pas (H).
@@ -191,6 +191,10 @@ Sans mémoire, sans hasard, sans triche : il lit seulement ce qu'un joueur voit 
 4. Trop près du bord, bande annoncée comprise : revenir vers le centre.
 5. Un adversaire à portée devant lui, et aucune attaque de sa part depuis 30 pas (H) : un coup normal, jamais chargé. Les 30 pas se comptent depuis la fin de sa dernière action, quelle qu'elle soit, parade de l'humain remplacé comprise ; au début d'une manche, depuis le pas 0. Il ne donne donc aucun coup avant le pas 31 de la manche (P, à confirmer par Hugo).
 6. Sinon : avancer vers l'adversaire en jeu le plus proche sans quitter la zone sûre. À égalité, le plus petit emplacement.
+   - Tant qu'un étage existe (spec 016), un adversaire à sa hauteur (les corps se recouvrent en hauteur) passe avant un plus proche d'un autre niveau (P).
+   - Debout sur un étage, cible plus basse d'au moins un corps : il court vers l'extérieur, du côté du milieu de la plateforme où il est, et se laisse tomber (P).
+
+Ce qu'il ne sait toujours pas faire : monter sur un étage (seul sous un joueur perché, il attend dessous, accepté (P)) ; jouer dans une arène à marches, qui ne doit pas lui être proposée.
 
 Valeurs de travail (H), à régler en jouant : « trop près du bord » veut dire à moins de 60 px ; le double saut part quand les pieds sont 80 px sous le dessus ; la tête sous la plateforme, il vise 12 px à côté du flanc, pour ne pas se cogner dessous, et ne saute que si, à sa vitesse, il ressort avant que sa tête touche le dessous (oui ou non pour le pas présent, sans comparer plusieurs moments).
 
@@ -387,6 +391,9 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 18. Seul sur la plateforme, le bot n'en tombe pas pendant les 70 premières secondes, rétrécissements compris, sur 100 graines.
 19. Projeté hors de la plateforme avec son double saut, il y revient jusqu'à la distance choisie au choix 4 : 300 px du bord, pieds à hauteur du dessus, à la vitesse que laisse un coup normal non chargé quand le contrôle revient, et de toute distance plus courte, des deux côtés. Un vrai coup normal non chargé, reçu au bord hors mort subite et sans rétrécissement pendant le vol, ne l'élimine pas. Témoin : un départ plus lointain où un autre moment de saut ramène, et où il tombe.
 20. Il touche un adversaire immobile en moins de 10 s (H), laisse au moins 30 pas entre deux coups (H), ne charge pas et ne pare pas.
+
+    20 bis. (Arène à étages, P.) Sur Le Toit suspendu, à chaque palier où le toit existe : du toit, le bot descend vers un adversaire resté dessous, des deux côtés, sans changer de sens ni remonter, sans tomber à côté de la plateforme, même si un palier tombe pendant la descente, et le touche en moins de 10 s (H). Deux bots l'un au-dessus de l'autre se battent en moins de 10 s (H). Un joueur à sa hauteur passe avant un joueur perché plus proche. Sans étage, il joue exactement comme avant.
+
 21. Un rollback de 8 images à 8 joueurs dont 6 bots reste sous 2 ms en release (médiane, comme `rollback_cost.rs`).
 
 **Compatibilité**
