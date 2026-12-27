@@ -306,7 +306,14 @@ fn measure_last_stand(profile: &Profile, conditions: Conditions) -> GroupMeasure
     );
     inputs.truncate(TARGET_STEPS as usize + 1);
     let game = LastStand::new(PLAYERS, LAST_STAND_SEED);
-    let game = (game, "Last Stand", GameSetup::LastStand, LAST_STAND_SEED);
+    let game = (
+        game,
+        "Last Stand",
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
+        LAST_STAND_SEED,
+    );
     measure(game, inputs, profile, conditions)
 }
 

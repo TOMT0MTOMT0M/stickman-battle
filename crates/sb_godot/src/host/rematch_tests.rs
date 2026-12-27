@@ -9,7 +9,9 @@
 use std::net::{SocketAddr, UdpSocket};
 use std::time::Duration;
 
-use sb_sim::{Button, Direction, Horizontal, MatchPhase, MiniGame, Vertical};
+use sb_sim::{
+    Button, Direction, Horizontal, LastStandArenaId, MatchPhase, MiniGame, SabreArenaId, Vertical,
+};
 
 use super::last_stand_online_tests::alone;
 use super::*;
@@ -169,7 +171,7 @@ fn mash(tour: u32, slot: usize) -> StepInput {
 }
 
 /// Une image d'un hôte. Une fois le match fini, le joueur martèle ses touches.
-fn frame(host: &mut Host, slot: usize, tour: u32) {
+pub fn frame(host: &mut Host, slot: usize, tour: u32) {
     let input = if end_of(host).is_some() {
         mash(tour, slot)
     } else {
@@ -185,6 +187,15 @@ struct Group {
 
 impl Group {
     fn launch(players: usize, sabre: bool) -> Self {
+        let setup = if sabre {
+            Start::sabre().game
+        } else {
+            Start::last_stand(players).game
+        };
+        Self::launch_on(players, setup)
+    }
+
+    fn launch_on(players: usize, setup: GameSetup) -> Self {
         let mut last = String::new();
         // Un port sondé peut être repris par un autre test avant d'être lié.
         for _ in 0..5 {
@@ -192,12 +203,13 @@ impl Group {
             let launched: Result<Vec<_>, String> = (0..players)
                 .map(|slot| {
                     let peers = relay.peers(slot);
-                    let online = if sabre {
-                        crate::duel::launch_udp(UdpArgs {
+                    let online = if let GameSetup::Sabre { arena } = setup {
+                        let args = UdpArgs {
                             slot,
                             local: relay.hosts[slot],
                             peer: peers[1 - slot],
-                        })?
+                        };
+                        crate::duel::launch_udp(args, arena)?
                     } else {
                         crate::room::launch_udp(
                             &RoomUdpArgs {
@@ -205,7 +217,7 @@ impl Group {
                                 local: relay.hosts[slot],
                                 peers,
                             },
-                            GameSetup::LastStand,
+                            setup,
                         )?
                     };
                     let mut host = Host::default();
@@ -368,7 +380,12 @@ fn first_seed(sabre: bool) -> u64 {
 /// Un match, puis `rematches` revanches acceptées par tous ; les touches sont martelées à chaque fin.
 fn matches_in_a_row(players: usize, sabre: bool, rematches: u32) {
     let _alone = alone();
-    let mut group = Group::launch(players, sabre);
+    rematches_of(Group::launch(players, sabre), sabre, rematches);
+}
+
+fn rematches_of(mut group: Group, sabre: bool, rematches: u32) {
+    let players = group.hosts.len();
+    let arena = group.host(0).arena_number();
     let mut seed = first_seed(sabre);
     for number in 1..=rematches {
         group.play_the_match();
@@ -400,7 +417,34 @@ fn matches_in_a_row(players: usize, sabre: bool, rematches: u32) {
             assert_eq!(group.setup(slot), setup, "same game, options and players");
             let host = group.host(slot);
             assert_eq!(host.online().unwrap().local_slot(), slots[slot]);
+            assert_eq!(host.arena_number(), arena, "the arena never changes");
         }
+    }
+}
+
+// Spec 016 : l'arène du premier match est celle de toutes ses revanches, chez tous les joueurs, à 2
+// comme à 3.
+#[test]
+fn the_rematches_stay_on_the_arena_of_the_first_match() {
+    let _alone = alone();
+    for (players, setup) in [
+        (
+            2,
+            GameSetup::Sabre {
+                arena: SabreArenaId::Ledges,
+            },
+        ),
+        (
+            3,
+            GameSetup::LastStand {
+                arena: LastStandArenaId::HangingRoof,
+            },
+        ),
+    ] {
+        let group = Group::launch_on(players, setup);
+        assert_eq!(group.host(0).arena_number(), 1);
+        assert_eq!(group.setup(players - 1), (setup, players as u8));
+        rematches_of(group, players == 2, 2);
     }
 }
 
