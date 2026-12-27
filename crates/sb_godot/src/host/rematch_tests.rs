@@ -605,10 +605,14 @@ enum Freeze {
     Accepted,
     /// Il a lu l'accord de tous, pas encore la décision.
     Agreed,
+    /// Il connaît la décision, sa session est encore ouverte : ce qu'il a envoyé suffit aux autres
+    /// pour décider aussi.
+    Decided,
 }
 
 // Un jeu figé 6 s, puis de retour : les autres l'ont tenu pour parti, il doit lire qu'ils partent.
-// S'il avait lu l'accord, soit tous jouent la revanche, soit personne.
+// S'il avait lu l'accord, soit tous jouent vraiment la revanche, soit personne ; s'il connaissait la
+// décision, tous la jouent.
 #[test]
 fn a_player_back_from_a_freeze_agrees_with_the_others() {
     let _alone = alone();
@@ -618,6 +622,8 @@ fn a_player_back_from_a_freeze_agrees_with_the_others() {
         (2, Freeze::Agreed),
         (3, Freeze::Accepted),
         (3, Freeze::Agreed),
+        (2, Freeze::Decided),
+        (3, Freeze::Decided),
     ] {
         let what = format!("{players} players, {moment:?}");
         let sabre = players == 2;
@@ -630,18 +636,23 @@ fn a_player_back_from_a_freeze_agrees_with_the_others() {
                 assert!(group.host_mut(slot).accept_rematch());
             }
         }
-        if moment == Freeze::Agreed {
+        let agreed = matches!(moment, Freeze::Agreed | Freeze::Decided);
+        if agreed {
             group.until(5, "the agreement", |group| {
                 group.host(last).rematch_state() == RematchState::Starting
             });
+        }
+        if moment == Freeze::Decided {
+            group.until(5, "the decision", |group| decision(group, last).is_some());
+            assert_eq!(group.host(last).online_seed(), Some(first_seed(sabre)));
         }
         let frozen = group.hosts[last].take();
         let start = std::time::Instant::now();
         group.until(15, &what, |group| {
             let gone = group.states().iter().all(|&s| s == RematchState::Left);
-            start.elapsed() >= Duration::from_secs(6) && (gone || moment == Freeze::Agreed)
+            start.elapsed() >= Duration::from_secs(6) && (gone || agreed)
         });
-        if moment != Freeze::Agreed {
+        if !agreed {
             for slot in 0..last {
                 assert_eq!(group.host(slot).rematch_slots(), [last], "{what}");
             }
@@ -652,9 +663,15 @@ fn a_player_back_from_a_freeze_agrees_with_the_others() {
             let nobody = states.iter().all(|&s| s == RematchState::Left);
             let everybody = states.iter().all(|&s| s == RematchState::Off)
                 && group.seeds().iter().all(|&s| s == Some(next));
-            nobody || (everybody && moment == Freeze::Agreed)
+            nobody || (everybody && agreed)
         });
-        if moment != Freeze::Agreed {
+        // `Off` est aussi l'état d'une session en erreur : seuls des pas joués prouvent la revanche.
+        let played = group.states().iter().all(|&s| s == RematchState::Off);
+        assert!(played || moment != Freeze::Decided, "{what}: nobody plays");
+        if played {
+            group.play_the_rematch(next, 60);
+        }
+        if !agreed {
             let left = group.host(last).rematch_slots();
             assert!(
                 !left.is_empty() && !left.contains(&last),
