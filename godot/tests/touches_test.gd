@@ -62,8 +62,8 @@ func _parse_and_refusals() -> void:
 		_check(Touches.refusal(kb, &"jump", "mouse:%d" % button) == Touches.WHEEL, "the wheel is refused")
 	for button in [1, 2, 3, 8, 9]:
 		_check(Touches.refusal(kb, &"jump", "mouse:%d" % button) == &"", "click %d is accepted" % button)
-	_check(Touches.refusal(kb, &"jump", "key:%d" % KEY_R) == Touches.RESTART, "R is kept for Restart")
-	_check(Touches.refusal("gamepad", &"jump", "button:%d" % JOY_BUTTON_Y) == Touches.RESTART, "Y is kept for Restart")
+	_check(Touches.swap(kb, Touches.defaults(kb), &"jump", "key:%d" % KEY_R)["other"] == &"restart", "R is Restart: a swap")
+	_check(Touches.swap("gamepad", Touches.defaults("gamepad"), &"jump", "button:%d" % JOY_BUTTON_Y)["other"] == &"restart", "Y is Restart: a swap")
 	_check(Touches.refusal(kb, &"jump", "key:%d" % KEY_ESCAPE) == Touches.RESERVED, "Escape is only for Pause")
 	_check(Touches.refusal(kb, &"pause", "key:%d" % KEY_ESCAPE) == &"", "Pause takes Escape")
 	_check(Touches.refusal("gamepad", &"jump", "button:%d" % JOY_BUTTON_START) == Touches.RESERVED, "Start is only for Pause")
@@ -143,13 +143,14 @@ func _repairs() -> void:
 	# La seule touche par défaut libre est Échap : Pause la reprend et cède la sienne.
 	var only_escape := {
 		&"left": "key:65", &"right": "key:68", &"up": "key:87", &"down": "key:83",
-		&"jump": "key:32", &"action": "mouse:1", &"defense": "key:4194325", &"pause": "mouse:2",
+		&"jump": "key:32", &"action": "mouse:1", &"defense": "key:4194325", &"restart": "key:82", &"pause": "mouse:2",
 	}
 	var escaped := Touches.repair(kb, only_escape)
 	_is_complete(kb, escaped, "only Escape left")
 	_check(escaped[&"pause"] == "key:%d" % KEY_ESCAPE and escaped[&"parry"] == "mouse:2", "Pause takes Escape back, parry gets the rest")
 	# Chaînes au lieu de StringName (fichier relu) et table de manette.
-	var pad := Touches.repair("gamepad", {"jump": "button:2", "action": "button:2", "pause": "button:0"})
+	var pad := Touches.repair("gamepad", {"jump": "button:2", "action": "button:2", "restart": "button:3",
+			"pause": "button:0"})
 	_is_complete("gamepad", pad, "gamepad from strings")
 	# Le seul défaut libre pour PARER est Start : Pause le reprend et cède sa touche.
 	_check(pad[&"jump"] == "button:2" and pad[&"action"] != "button:2" and pad[&"pause"] == "button:6"
@@ -179,7 +180,8 @@ func _defaults_give_the_same_steps() -> void:
 	_check(other.set_bindings(_strings(Touches.defaults("keyboard")), gamepad), "the bridge accepts the defaults")
 	for device in Touches.ACTIONS:
 		for action in Touches.ACTIONS[device]:
-			if action == &"pause":
+			# Lus par Godot, pas par le pont.
+			if action in [&"pause", &"restart"]:
 				continue
 			var binding: String = Touches.DEFAULTS[device][action]
 			_send(binding, true)
@@ -206,7 +208,8 @@ func _the_bridge_defaults_are_these() -> void:
 	}
 	for device in Touches.ACTIONS:
 		for action in Touches.ACTIONS[device]:
-			if action == &"pause":
+			# Lus par Godot, pas par le pont.
+			if action in [&"pause", &"restart"]:
 				continue
 			var binding: String = Touches.DEFAULTS[device][action]
 			_send(binding, true)

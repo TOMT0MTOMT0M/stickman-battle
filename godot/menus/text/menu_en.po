@@ -274,8 +274,12 @@ msgid "HELP_PAD_B"
 msgstr "B"
 
 #. PROVISOIRE
-msgid "HELP_PAD_DPAD"
-msgstr "D-pad"
+msgid "HELP_PAD_UP_DOWN"
+msgstr "D-pad up/down"
+
+#. PROVISOIRE
+msgid "HELP_PAD_LEFT_RIGHT"
+msgstr "D-pad left/right"
 
 #. PROVISOIRE
 msgid "GAME_OVER_TEXT"
@@ -566,6 +570,10 @@ msgid "CTL_PAUSE"
 msgstr "PAUSE"
 
 #. PROVISOIRE
+msgid "CTL_RESTART"
+msgstr "RESTART"
+
+#. PROVISOIRE
 msgid "CTL_RESET"
 msgstr "RESET EVERYTHING"
 
@@ -616,10 +624,6 @@ msgstr "You can't use this key. Try another one."
 #. PROVISOIRE
 msgid "CTL_REFUSED_RESERVED"
 msgstr "%s is reserved. Try another key."
-
-#. PROVISOIRE
-msgid "CTL_REFUSED_RESTART"
-msgstr "%s is kept for restarting. Try another key."
 
 #. PROVISOIRE
 msgid "CTL_MOVE"
@@ -701,3 +705,115 @@ msgstr "The rematch could not start"
 #. PROVISOIRE
 msgid "RESULT_CONTINUE"
 msgstr "CONTINUE"
+
+#. PROVISOIRE
+msgid "SOLO_SUBTITLE"
+msgstr "Choose a game."
+
+#. PROVISOIRE
+msgid "SOLO_FLOW"
+msgstr "FLOW"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE"
+msgstr "COURSE"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_1"
+msgstr "1: First leaps"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_2"
+msgstr "2: Dash and slide"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_3"
+msgstr "3: Chain it all"
+
+#. PROVISOIRE
+msgid "SOLO_COURSE_TEST"
+msgstr "Test course"
+
+#. PROVISOIRE
+msgid "SOLO_BACK"
+msgstr "BACK"
+
+#. PROVISOIRE
+msgid "FLOW_FINISH"
+msgstr "FINISH"
+
+#. PROVISOIRE
+msgid "FLOW_HELP_RESTART"
+msgstr "RESTART"
+
+#. PROVISOIRE
+msgid "FLOW_HELP_MENU"
+msgstr "MENU"
+
+#. PROVISOIRE
+msgid "FLOW_RECORD"
+msgstr "Record: %s"
+
+#. PROVISOIRE
+msgid "FLOW_NEW_RECORD"
+msgstr "New record"
+
+#. PROVISOIRE
+msgid "FLOW_NEW_RECORD_OVER"
+msgstr "New record (was %s)"
+
+#. PROVISOIRE
+msgid "FLOW_CRASHED"
+msgstr "The simulation stopped on an error.\n\n%s\n\nRestart the game."
+
+#. PROVISOIRE
+msgid "FLOW_NO_F9_ONLINE"
+msgstr "F9 is not available during an online game."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_DAMAGED"
+msgstr "Damaged record file: no record shown."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_OUTDATED"
+msgstr "Record from an older version: the ranking starts again."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_NEWER"
+msgstr "Record from a newer version of the game: it is not shown."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_UNREADABLE"
+msgstr "The record file cannot be read."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_UNVERIFIED"
+msgstr "Unverified record: it is not shown."
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_NOT_SAVED"
+msgstr "Best time, but not saved"
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_KEPT_NOT_SAVED"
+msgstr "Record: %s (not saved)"
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_REFUSED"
+msgstr "Unverified run: it does not count."
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_CREATOR"
+msgstr "Creator"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_GOLD"
+msgstr "Gold"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_SILVER"
+msgstr "Silver"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_BRONZE"
+msgstr "Bronze"

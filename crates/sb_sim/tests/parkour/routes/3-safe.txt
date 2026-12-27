@@ -1,0 +1,74 @@
+# Parcours 3, route sûre : sans technique avancée.
+# Provisoire (P), à réécrire avec le parcours. Format : parkour/route.rs.
+
+# Mise en jambes, commune : une fosse large (dash, double saut, ou saut tenu pris au bord), un
+# passage bas.
+x>0 : right
+x>640 ground : jump
+t>16 : dash
+x>1220 ground : down
+x>1600 : level
+
+# Choix 1 : par la cave (sûre), ou deux plafonds de suite (rapide).
+x>3320 ground : down
+x>3700 : level
+x>3840 ground : jump
+x>4270 ground : jump
+x>4500 ground : left
+x<4550 ground : jump
+x<4340 ground : right
+x>4330 ground : jump
+
+# Choix 2 : la tour, par les corniches (sûre) ou par la cheminée aux murs (rapide).
+x>5820 ground : jump
+x>6000 ground : left
+x<5990 ground : jump
+x<5740 ground : right
+x>5740 ground : jump
+x>6000 ground : left
+x<5990 ground : jump
+x<5740 ground : right
+x>5740 ground : jump
+x>6000 ground : left
+x<5990 ground : jump
+x<5740 ground : right
+x>5740 ground : jump
+x>6060 ground : jump
+x>6250 ground : jump
+
+# Choix 3 : par la vallée haute (sûre), ou deux grands vides et une glissade (rapide).
+x>7970 ground : jump
+x>8300 ground : down
+x>8740 : level
+x>8940 ground : jump
+t>16 : dash
+x>10160 ground : jump
+x>10400 ground : left
+x<10450 ground : jump
+x<10240 ground : right
+x>10230 ground : jump
+
+# Choix 4 : la descente, par les terrasses (sûre) ou tout droit dans le puits (rapide).
+y>-260 ground : left
+y>80 ground : right
+y>420 ground : left
+y>760 ground : right
+
+# Les piliers, communs.
+x>12790 ground : jump
+x>13195 ground : jump
+x>13605 ground : jump
+x>14100 ground : jump
+
+# Choix 5 : par la dernière cave (sûre), ou un dash-saut puis le plafond (rapide).
+x>15660 ground : jump
+x>16020 ground : down
+x>16420 : level
+x>16500 ground : jump
+x>16740 ground : left
+x<16790 ground : jump
+x<16580 ground : right
+x>16570 ground : jump
+
+# Arrivée, commune.
+x>17450 ground : jump

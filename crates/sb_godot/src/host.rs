@@ -802,11 +802,7 @@ impl Host {
                     last_stand_display::strike_signal(c, online),
                 )
             }
-            ContenderSound::Hit => {
-                // Le repère avance aussi pour un recul de parade : il ne sonnera pas plus tard.
-                self.signal_due(&mut marks.hit, c.hit_at)
-                    && !last_stand_display::knocked_by_parry(&contenders, slot)
-            }
+            ContenderSound::Hit => self.hit_due(&mut marks.hit, &contenders, slot),
             ContenderSound::Parry => self.signal_due(&mut marks.parry, c.parried_at),
             ContenderSound::Elimination => {
                 c.eliminated_at <= self.settled_step()
@@ -815,6 +811,14 @@ impl Host {
         };
         self.sound_marks[slot] = marks;
         due
+    }
+
+    /// Le joueur `slot` de Last Stand fait-il entendre une touche ? Un recul de parade n'en est pas une.
+    fn hit_due(&self, mark: &mut u32, contenders: &[sb_sim::ContenderView], slot: usize) -> bool {
+        // Un recul de parade ne touche pas au repère : annulé par une correction, il ne rend pas
+        // muette une vraie touche. La question se repose donc à chaque image, comme pour le flash.
+        !last_stand_display::knocked_by_parry_since(contenders, slot)
+            && self.signal_due(mark, contenders[slot].hit_at)
     }
 
     /// Sons du match à jouer maintenant, chacun vrai une seule fois par événement réel, avec la

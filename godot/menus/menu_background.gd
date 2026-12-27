@@ -226,12 +226,10 @@ static func _areas_of(control: Control, selected_size: int) -> Array[Rect2]:
 	if control is Button:
 		if control.text.is_empty():
 			return []
-		var areas: Array[Rect2] = [_button_area(control, selected_size)]
 		if control is MenuOptionRow:
-			# The value, drawn by the row, in a block of a fixed width on the right.
-			var left: float = control.size.x - MenuOptionRow.MARGIN_RIGHT - MenuOptionRow.VALUE_WIDTH
-			areas.append(Rect2(left, 0.0, MenuOptionRow.VALUE_WIDTH, control.size.y))
-		return areas
+			# The value is drawn by the row, which knows where.
+			return [_button_area(control, control.selected_name_size(selected_size)), control.value_area()]
+		return [_button_area(control, selected_size)]
 	# Texts drawn by code, and any other control that has a text (a field...): all of it.
 	var other_text: bool = "text" in control and not str(control.get("text")).is_empty()
 	if control is MenuKeyCap or control is MenuLogo or control is LineEdit or other_text:
