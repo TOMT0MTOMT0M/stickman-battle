@@ -6,7 +6,8 @@
 //! privés et `sb_sim` ne change pas. Aussi : la construction à la main des requêtes de GGRS, la
 //! conduite d'une session de test de synchronisation (`sync`) et celle de deux sessions pair à
 //! pair reliées en mémoire (`duel`, spec 003), et celle de N sessions sur un maillage en mémoire
-//! (`group`, spec 006). Les manches de Last Stand et la lecture de leurs événements (`last_stand`,
+//! (`group`, spec 006). Le socket UDP gardé d'une session à la suivante (`held`). Les manches
+//! de Last Stand et la lecture de leurs événements (`last_stand`,
 //! spec 006, tâches 21 et 23).
 
 // Chaque fichier de test n'utilise qu'une partie de ce module.
@@ -14,6 +15,7 @@
 
 pub mod duel;
 pub mod group;
+pub mod held;
 pub mod last_stand;
 pub mod sync;
 
