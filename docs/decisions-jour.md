@@ -415,7 +415,7 @@ Trois écrans de développement, ouverts depuis l'écran de lancement : `duel_st
 - **Liaisons** : `InputSource.bind_gamepad_actions()`, appelé par `MenuRoot._ready` (donc seulement avec `--menu`), ajoute A (bouton sud) à `ui_accept` et B (bouton est) à `ui_cancel` avec `InputMap.action_add_event`. Un bouton déjà lié n'est pas rajouté : rouvrir la racine ne double rien. `project.godot` inchangé ; les boutons de jeu A et B restent à isoler sous un menu (tâches 8 et 9).
 - **Zone morte du stick** : celle des actions `ui_*`, 0,5, inchangée. Un stick sous 0,5 ne navigue pas et ne bascule pas vers la manette.
 - **Règle de bascule** : touche ou clic enfoncé, ou mouvement de souris d'au moins 2 unités de viewport (base 1920 x 1080) = clavier-souris ; bouton de manette enfoncé, stick (axes 0 à 3) à 0,5 ou plus en valeur absolue, gâchette (axes 4 et 5) tirée à 0,5 ou plus = manette. Un mouvement de souris de relatif nul ou sous 2 (fenêtre qui bouge sous le curseur, jitter), un relâchement et un `InputEventAction` ne prouvent rien. Les gâchettes comptent seulement tirées : certains pilotes les reposent à -1. La source est le DERNIER enfant de `MenuRoot` pour voir l'événement avant l'écran titre, qui le consomme.
-- **Barre d'aide** : un seul composant (`menu_help_bar.gd`) dans `UiRoot`, en bas à gauche ; chaque écran déclare `help_actions()` (défaut : valider, retour ; titre : aucune, barre cachée). Pastilles dessinées par le code (`menu_key_cap.gd`) : disque pour A et B, cadre pour une touche ou la croix. Sur les formulaires, A colle à la manette : la barre le dit pour tout l'écran, même si le focus est sur LANCER (A y valide).
+- **Barre d'aide** : un seul composant (`menu_help_bar.gd`) dans `UiRoot`, en bas à gauche ; chaque écran déclare `help_actions()` (défaut : valider, retour ; titre : aucune, barre cachée). Pastilles dessinées par le code (`menu_key_cap.gd`) : disque pour A et B, cadre pour une touche ou la croix. Sur les formulaires, A colle à la manette quand le champ est sélectionné, et valide sur LANCER. *(Depuis le 27 décembre, la barre ne montre une touche qu'une fois : un formulaire déjà rempli dit « A VALIDER » et plus « A COLLER », même sur le champ où A colle. Défaut connu, à corriger avec les écrans Steam.)*
 - **Textes** : VALIDER et RETOUR viennent du guide ; CHOISIR, CHAMP, SUIVANT, COLLER sont PROVISOIRE. Les noms de touches sont au catalogue ; `menu_input_test.gd` vérifie que chaque touche ou bouton montré est lié dans l'`InputMap`.
 
 # Spec 008, tâche 9 : cycle de vie de la partie, 19 décembre 2026, en autonomie
@@ -1242,7 +1242,7 @@ Retour de jeu de Tom. Les textes ont été réécrits ensuite pour un joueur, au
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
-| « SOLO » | Ouvre Flow dès que son écran existe, « À venir » d'ici là | Garder « À venir » jusqu'au vrai écran Solo |
+| « SOLO » | Ouvre Flow dès que son écran existe, « À venir » d'ici là *(fait le 27 décembre)* | Garder « À venir » jusqu'au vrai écran Solo |
 | Sabre et Last Stand en local dans le jeu exporté | Restent proposés, « ENTRAÎNEMENT SABRE » et « ENTRAÎNEMENT LAST STAND » (le GDD dit : en ligne seulement) | Les retirer du jeu exporté |
 | Bac à sable et « GROUPE UDP LOCAL » | Retirés du jeu exporté, gardés en développement | Tout garder |
 | Jeux en ligne | Proposés par leur nom, aussi sur les écrans Steam qui suivent | Par mode : duel, groupe |
@@ -1391,3 +1391,26 @@ Sans effet pour le joueur : le bot n'est branché dans aucune partie. Sans étag
 | Preuve d'un temps du créateur | Il ne vaut que s'il vient d'un replay rangé dans le dépôt et revérifié par un test | Un temps écrit à la main |
 | Table des temps. **Visible du joueur** | Livrée vide, car ni Hugo ni Tom n'a couru : pas de temps du créateur, donc pas de médaille | Un temps provisoire : écarté, il se ferait passer pour une vraie course |
 | Place des replays du créateur | `crates/sb_replay/creator_times/` | À côté des parcours, dans `crates/sb_sim/courses/` |
+
+## 27 décembre 2026 : Flow à l'écran, SOLO, fantôme et records (spec 007, tâches 16 à 18), choix provisoires (P)
+
+Vu sur captures, pas joué.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Fin d'une course | Le fantôme continue seul jusqu'à l'essai suivant : après un record battu, on le voit finir derrière soi | Le figer en même temps que le joueur |
+| Avant le départ | Le fantôme attend à la place du joueur, derrière lui | Le cacher tant que la course n'est pas partie |
+| Aspect du fantôme | Son corps seul : ni bruit, ni poussière, ni trait de recharge du dash | Les montrer aussi |
+| Fantôme impossible à rejouer | Absent, sans message ; la raison est dans la console | Un message à l'écran |
+| Record battu | « Nouveau record (avant : 0:04,608) », et « Nouveau record » seul pour un premier | Le gain, déjà donné au dernier point de passage |
+| Record non enregistré | « Meilleur temps, mais non enregistré », et « (non enregistré) » après le record tant qu'il n'est pas écrit | « Record : … », sans rien dire |
+| Écran d'arrivée | Le temps en plus grand, puis ARRIVÉE, le record, et l'aide avec les touches du joueur | ARRIVÉE en premier |
+| Lisibilité | Contour ou fond plein de la couleur du fond derrière les textes | Rien derrière eux |
+| Recommencer | Une ligne remappable, R et Y par défaut | Une touche fixe |
+| Mort | Aucun signal : le stickman reste figé 0,3 s dans les piques | L'éclatement du Last Stand, déjà codé |
+| F5 dans Flow | Ne fait rien : le replay du record est déjà gardé | L'enregistrer comme dans les autres jeux |
+| PARCOURS dans SOLO | Un réglage en retrait sous FLOW, qui prend la sélection même avec un seul parcours | Cacher ou sauter la ligne tant qu'il n'y en a qu'un |
+| Fichiers des records | Un par parcours, avec les anciens temps. Un fichier abîmé est copié avant d'être remplacé ; un fichier illisible ou plus récent n'est jamais remplacé | Un seul fichier ; écraser |
+| Record d'une ancienne version | Un message sans le temps, à chaque lancement jusqu'au prochain record | Une seule fois |
+
+Vu et pas corrigé : un record battu et un record manqué se ressemblent ; le panneau des médailles coupe la ligne jaune ; aucune capture en anglais ni en espagnol.
