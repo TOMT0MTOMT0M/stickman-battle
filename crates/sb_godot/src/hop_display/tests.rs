@@ -1,5 +1,5 @@
 use super::*;
-use sb_sim::{Pose, StepInput, UNITS_PER_PIXEL};
+use sb_sim::{Button, Direction, Horizontal, Pose, StepInput, Vertical};
 
 const RIM: f64 = 650.0;
 
@@ -491,33 +491,109 @@ fn the_burst_follows_the_state_under_rollback() {
 
 // ------------------------------------------------ with the real game
 
-/// Whatever the draw and the rules give, the views make a scene and texts at every step. On the
-/// base without them (task 0), no beam is in play and nobody falls.
+fn beams_of(game: &Hop) -> Vec<(Beam, BeamView)> {
+    [Beam::Low, Beam::High]
+        .into_iter()
+        .filter_map(|b| game.beam_view(b).map(|v| (b, v)))
+        .collect()
+}
+
+/// Keeps one player alive, reading `next_pass`: always down, except to jump 22 steps before a low
+/// pass, once the high ones that come before it are over.
+fn stay_alive(game: &Hop) -> StepInput {
+    let ahead = |beam| {
+        let next = game.beam_view(beam).map_or(0, |v| v.next_pass);
+        next.checked_sub(game.step()).filter(|&left| left > 0)
+    };
+    let on_ground = game.player_view(0).pos.y == game.arena().solids[0].min.y;
+    let jump = on_ground
+        && ahead(Beam::Low)
+            .is_some_and(|low| low <= 23 && ahead(Beam::High).is_none_or(|high| high > low));
+    StepInput {
+        jump: Button {
+            pressed: jump,
+            held: jump,
+        },
+        direction: Direction {
+            horizontal: Horizontal::None,
+            vertical: if jump { Vertical::None } else { Vertical::Down },
+        },
+        ..StepInput::default()
+    }
+}
+
+/// The drawing meets the rules: at each real pass the beam lies in the plane, full, exactly on its
+/// killing bands, and it is in the plane at no other step. Covers the turn copied in `TURN`.
 #[test]
-fn the_views_of_a_real_round_are_drawn_at_every_step() {
+fn at_each_real_pass_the_drawing_is_the_killing_bands() {
+    for seed in 0..6 {
+        let mut game = Hop::new(1, seed);
+        let mut passes = [0, 0];
+        for _ in 0..4_000 {
+            game.advance(&[stay_alive(&game)]);
+            let step = game.step();
+            let beams = beams_of(&game);
+            let s = scene(game.arena(), &beams, &game.round_view(), step, 1.0);
+            for ((which, view), shown) in beams.iter().zip(&s.beams) {
+                let sin = shown_angle(view, 1.0).sin().abs();
+                if view.last_pass != step {
+                    assert!(sin > 1e-3, "seed {seed}, step {step}: in the plane");
+                    continue;
+                }
+                passes[usize::from(*which == Beam::High)] += 1;
+                assert!(sin < 1e-9, "seed {seed}, step {step}: {sin}");
+                assert_eq!(shown.fill, Fill::Full, "seed {seed}, step {step}");
+                let bands = Hop::beam_bands(*which);
+                for (i, &(low, high)) in bands.iter().enumerate() {
+                    let bars = shown.halves.iter().flat_map(|h| h.bars[i].clone());
+                    let (x0, x1, y0, y1) = bounds(&bars.collect::<Vec<_>>());
+                    let top = s.floor.pos.y;
+                    assert!(close(x0, s.floor.pos.x) && close(x1, x0 + s.floor.size.x));
+                    assert!(close(y0, top - units_to_px(high)), "{y0}");
+                    assert!(close(y1, top - units_to_px(low)), "{y1}");
+                }
+                assert!(shown.halves.iter().all(|h| h.bars.len() == bands.len()));
+            }
+        }
+        assert_eq!(game.hopper_view(0).eliminated_at, 0, "seed {seed}");
+        assert!(passes[0] >= 10 && passes[1] >= 10, "{passes:?}");
+    }
+}
+
+/// Without any input, everybody falls at the first pass: each one is drawn, then bursts for its 30
+/// steps, and the round ends on a time or on a draw.
+#[test]
+fn a_real_round_without_inputs_is_drawn_to_its_end() {
     for players in [1, 2, 8] {
         let mut game = Hop::new(players, 7);
         let inputs = vec![StepInput::default(); players];
+        let (mut drawn, mut bursting) = (0, 0);
         for _ in 0..600 {
             game.advance(&inputs);
-            let beams: Vec<_> = [Beam::Low, Beam::High]
-                .into_iter()
-                .filter_map(|b| game.beam_view(b).map(|v| (b, v)))
-                .collect();
-            let s = scene(game.arena(), &beams, &game.round_view(), game.step(), 0.5);
-            assert_eq!(s.beams.len(), beams.len());
-            let hoppers: Vec<_> = (0..players).map(|slot| game.hopper_view(slot)).collect();
-            let h = told(&game.round_view(), &hoppers, game.step(), Some(0));
-            assert_eq!(h.over, game.round_view().over_at != 0);
-            for (slot, hop) in hoppers.iter().enumerate() {
-                let v = game.player_view(slot);
-                let feet = Px {
-                    x: f64::from(v.pos.x) / f64::from(UNITS_PER_PIXEL),
-                    y: f64::from(v.pos.y) / f64::from(UNITS_PER_PIXEL),
-                };
-                let bursting = burst(hop, &v, feet, game.step(), 0.0).is_some();
-                assert!(!bursting || !is_drawn(hop));
+            for slot in 0..players {
+                let (hop, v) = (game.hopper_view(slot), game.player_view(slot));
+                let feet = vec_to_px(v.pos);
+                drawn += u32::from(is_drawn(&hop));
+                bursting += u32::from(burst(&hop, &v, feet, game.step(), 0.0).is_some());
             }
         }
+        let players_u32 = players as u32;
+        let first_pass = game.hopper_view(0).eliminated_at;
+        assert_eq!(
+            drawn,
+            players_u32 * (first_pass - 1),
+            "until the step before"
+        );
+        assert_eq!(bursting, players_u32 * BURST_STEPS);
+        assert_eq!(beams_of(&game).len(), 1, "the low beam, stopped");
+        let hoppers: Vec<_> = (0..players).map(|slot| game.hopper_view(slot)).collect();
+        let h = told(&game.round_view(), &hoppers, game.step(), Some(0));
+        let expected = if players == 1 {
+            Banner::Time(time_text(first_pass))
+        } else {
+            Banner::Draw
+        };
+        assert_eq!(h.banner, expected);
+        assert!(h.over);
     }
 }
