@@ -146,6 +146,18 @@ msgid "ROOM_STEAM_IDS_HINT"
 msgstr "id,id,id"
 
 #. PROVISOIRE
+msgid "DUEL_STEAM_PEER_EMPTY"
+msgstr "Campo vacío: pega aquí el ID de Steam del otro jugador (17 cifras)."
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_IDS_EMPTY"
+msgstr "Campo vacío: pega aquí el ID de cada jugador, separados por comas."
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_COUNT"
+msgstr "JUGADORES: %d DE %d"
+
+#. PROVISOIRE
 msgid "ROOM_UDP_TITLE"
 msgstr "GRUPO UDP LOCAL"
 

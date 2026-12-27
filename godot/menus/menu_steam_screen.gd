@@ -1,7 +1,7 @@
 extends "res://menus/menu_dev_screen.gd"
 ## Base of the two PROVISIONAL Steam screens (duel and group). Nodes the scene must have, under
 ## Form: Arena (a `menu_option_row.gd` choice), Launch, ShowId (Button), OwnId (Label), Back
-## (Button).
+## (Button), and the caption of the entry field, above it.
 ##
 ## The own Steam identifier comes from the bridge only (`steam_id` of a launch result: asking for
 ## it initialises Steam), so only a press on ShowId or on Launch with the list empty can show it;
@@ -14,6 +14,9 @@ extends "res://menus/menu_dev_screen.gd"
 ##
 ## The arena row (spec 016): Left and Right, Enter, A or a click change it. It is remembered like the
 ## entry, after an accepted launch only. Every player has to choose the same one.
+##
+## The entry is only shown, never judged (the bridge does that): while the field is empty, its caption
+## says what to put in it.
 
 const MenuOptionRow := preload("res://menus/menu_option_row.gd")
 const Reglages := preload("res://reglages.gd")
@@ -23,6 +26,9 @@ var arena := Launch.FLAT_ARENA
 ## The own identifier the bridge gave, "" until it did.
 var steam_id := ""
 var _settings: Node
+## The entry as last shown, and the catalogue key the scene gives to the caption.
+var _shown_entry := ""
+var _caption_key := ""
 
 @onready var _arena_row: Button = $Form/Arena
 @onready var _launch_button: Button = $Form/Launch
@@ -47,6 +53,16 @@ func _ready() -> void:
 	_arena_row.stepped.connect(_step_arena)
 	_arena_row.pressed.connect(_step_arena.bind(1))
 	_show_arena()
+	_entry_field().gui_input.connect(_entry_input)
+	_caption_key = _entry_caption().text
+	_write_entry()
+
+
+## The text of the field changes by typing, by the paste of the gamepad (which emits nothing) and
+## by code: it is compared rather than listened to.
+func _process(_delta: float) -> void:
+	if _entry_field().text != _shown_entry:
+		_write_entry()
 
 
 func initial_focus() -> Control:
@@ -58,18 +74,50 @@ func _submitted(_field: LineEdit) -> void:
 	_launch_button.grab_focus()
 
 
-## A filled field opens on Launch: Enter then launches, it does not go to the next control.
+## A field reached with the arrows is focused without being edited: Godot's LineEdit would then
+## take Enter as "edit" and ignore Ctrl+V. Both do at once what the help bar says.
+func _entry_input(event: InputEvent) -> void:
+	var field := _entry_field()
+	if event is InputEventKey and event.pressed and not event.echo and not field.is_editing() \
+			and (event.is_action(&"ui_text_submit", true) or event.is_action(&"ui_paste", true)):
+		field.edit()
+
+
+## What the keys do on the focused control, and nothing else: Enter goes on from the field, and
+## presses a button; the arena row is changed. The bar asks again when the focus moves.
 func help_actions() -> Array:
-	var actions := super()
-	actions.insert(actions.find(&"next"), &"change")
-	if not _entry_field().text.is_empty():
-		actions[actions.find(&"next")] = &"confirm"
-	return actions
+	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if focused == null or not is_ancestor_of(focused):
+		focused = initial_focus()
+	if focused == _entry_field():
+		return [&"choose", &"change", &"next", &"paste", &"back"]
+	if focused == _arena_row:
+		return [&"choose", &"change", &"back"]
+	return [&"choose", &"confirm", &"back"]
 
 
 ## The field of the screen: the opponent, or the list of the group.
 func _entry_field() -> LineEdit:
 	return null
+
+
+## The label above the field.
+func _entry_caption() -> Label:
+	return null
+
+
+## What the caption says while the field is empty: what to put in it (translated).
+func _empty_caption() -> String:
+	return ""
+
+
+## Shows the entry as it is now: here the caption, brighter while something is missing.
+func _write_entry() -> void:
+	_shown_entry = _entry_field().text
+	var empty := _shown_entry.strip_edges().is_empty()
+	var caption := _entry_caption()
+	MenuText.show_raw(caption, _empty_caption() if empty else tr(_caption_key))
+	caption.add_theme_color_override("font_color", MenuTheme.TEXT if empty else MenuTheme.TEXT_DIM)
 
 
 ## What `Reglages` kept for this screen.
@@ -151,6 +199,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
 		_write_id()
 		_show_arena()
+		_write_entry()
 
 
 ## The two texts written by code once the bridge gave the identifier.

@@ -53,6 +53,8 @@ var _stack: Node
 var _source: Node
 ## What is drawn now: an array of [shown key text, label text] pairs (for tests).
 var shown: Array = []
+## The actions drawn now, as the screen gave them.
+var _wanted: Array = []
 
 
 func setup(stack: Node, source: Node) -> void:
@@ -60,6 +62,8 @@ func setup(stack: Node, source: Node) -> void:
 	_source = source
 	_stack.changed.connect(refresh)
 	_source.changed.connect(func(_device): refresh())
+	# A key may do something else on another control of the same screen.
+	get_viewport().gui_focus_changed.connect(_on_focus_changed)
 	refresh()
 
 
@@ -80,6 +84,11 @@ func _notification(what: int) -> void:
 		refresh.call_deferred()
 
 
+func _on_focus_changed(_control: Control) -> void:
+	if _actions_of_top() != _wanted:
+		refresh()
+
+
 ## The device whose keys are shown.
 func device() -> StringName:
 	return _source.last
@@ -90,13 +99,13 @@ func refresh() -> void:
 		remove_child(child)
 		child.free()
 	shown.clear()
-	var wanted: Array = _actions_of_top()
+	_wanted = _actions_of_top()
 	visible = false
-	if _stack == null or _stack.is_empty() or wanted.is_empty():
+	if _stack == null or _stack.is_empty() or _wanted.is_empty():
 		return
 	var pad: bool = _source.last == &"gamepad"
 	var words := _words()
-	for id in wanted:
+	for id in _wanted:
 		var spec: Dictionary = ACTIONS[id]
 		var glyph = spec["gamepad"] if pad else spec["keyboard"]
 		if glyph == null:

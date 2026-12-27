@@ -17,6 +17,14 @@ func _entry_field() -> LineEdit:
 	return _peer
 
 
+func _entry_caption() -> Label:
+	return $Form/PeerCaption
+
+
+func _empty_caption() -> String:
+	return tr(&"DUEL_STEAM_PEER_EMPTY")
+
+
 func _remembered_entry() -> String:
 	return _settings.duel_peer()
 

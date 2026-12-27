@@ -1,8 +1,70 @@
 extends "res://menus/menu_steam_screen.gd"
 ## PROVISIONAL Steam group screen (spec 008, task 7): the list of identifiers, then launch. Same
 ## function as `--room=steam --ids=<list>` (launch.gd); the file variant stays on the command line.
+##
+## The field cannot show eight identifiers: the Players column says how many are in the list and
+## writes each one in full on its own line, in the order of the list. Nothing to focus or scroll, so
+## it reads the same with the keyboard, the mouse and the gamepad. An item is shown as typed, even
+## wrong: only the bridge judges it.
+
+## Lines of the column (a group is 2 to 8, spec 006). A longer list is counted, not shown whole.
+const PLACES := 8
+const LINE_HEIGHT := 44.0
+const NUMBER_WIDTH := 44.0
+const SIZE_ID := 32
+const EMPTY_PLACE := "—"
+
+## The identifier labels, first place first.
+var _lines: Array[Label] = []
 
 @onready var _ids: LineEdit = $Form/Ids
+@onready var _count: Label = $Players/Count
+
+
+func _ready() -> void:
+	# Before the base, which shows the entry.
+	for place in PLACES:
+		_add_line(place + 1)
+	_count.add_theme_font_override("font", MenuTheme.bold_font())
+	_count.add_theme_font_size_override("font_size", SIZE_ID)
+	super()
+
+
+## One place of the column: its number, then the identifier.
+func _add_line(number: int) -> void:
+	var line := HBoxContainer.new()
+	line.name = "Line%d" % number
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.custom_minimum_size.y = LINE_HEIGHT
+	for column in ["Number", "Id"]:
+		var label := Label.new()
+		label.name = column
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.size_flags_vertical = Control.SIZE_FILL
+		label.add_theme_font_size_override("font_size", SIZE_ID)
+		line.add_child(label)
+	var place: Label = line.get_node("Number")
+	place.custom_minimum_size.x = NUMBER_WIDTH
+	place.add_theme_color_override("font_color", MenuTheme.TEXT_DIM)
+	MenuText.show_raw(place, str(number))
+	var id: Label = line.get_node("Id")
+	id.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	id.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_lines.append(id)
+	$Players.add_child(line)
+
+
+func _write_entry() -> void:
+	super()
+	var items := PackedStringArray()
+	for item in _ids.text.split(",", false):
+		if not item.strip_edges().is_empty():
+			items.append(item.strip_edges())
+	MenuText.show_raw(_count, tr(&"ROOM_STEAM_COUNT") % [items.size(), PLACES])
+	for place in PLACES:
+		var filled := place < items.size()
+		MenuText.show_raw(_lines[place], items[place] if filled else EMPTY_PLACE)
+		_lines[place].add_theme_color_override("font_color", MenuTheme.TEXT if filled else MenuTheme.TEXT_DIM)
 
 
 func _launch_attempt(sim: SimDisplay) -> Dictionary:
@@ -15,6 +77,14 @@ func _id_attempt(sim: SimDisplay) -> Dictionary:
 
 func _entry_field() -> LineEdit:
 	return _ids
+
+
+func _entry_caption() -> Label:
+	return $Form/IdsCaption
+
+
+func _empty_caption() -> String:
+	return tr(&"ROOM_STEAM_IDS_EMPTY")
 
 
 func _remembered_entry() -> String:

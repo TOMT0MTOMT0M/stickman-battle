@@ -150,6 +150,8 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/match_end_you_test.g
 for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test settings_two_windows_test dev_keys_test; do
   run --script "res://tests/$test.gd" || exit 1
 done
+# Écrans Steam lisibles : liste du groupe, barre d'aide, champ vide. Rien n'est lancé.
+run --script res://tests/menu_steam_screens_test.gd || exit 1
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_launch_test.gd || {
   echo "menu_launch_test.gd failed or timed out" >&2
   exit 1
