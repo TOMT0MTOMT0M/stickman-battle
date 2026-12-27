@@ -27,11 +27,12 @@ use sb_net::{DuelSession, PeerId};
 use sb_replay::{Game, SABRE_GAME_ID};
 use sb_sim::SabreArenaId;
 
-use crate::duel::{game_tracks, match_card, read_arena, sabre_header};
+use crate::duel::{Meeting, game_tracks, match_card, read_arena, sabre_header};
 #[cfg(not(feature = "steam"))]
 use crate::host::note_detail;
 use crate::host::{Host, internal_refusal};
-use crate::online_loop::OnlineLoop;
+use crate::match_end::end_step;
+use crate::online_loop::{OnlineLoop, Relaunch};
 use crate::recording::Recording;
 
 /// Message de `--duel=steam` dans un binaire compilé sans la feature `steam`.
@@ -102,7 +103,8 @@ impl SteamRequest {
 /// Ce qui ouvre un duel par Steam : le vrai client Steam (feature `steam`), ou le transport en
 /// mémoire dans les tests. `session` crée la session sur son transport, avec l'emplacement et
 /// l'adversaire de `pairing` et les réglages du pont, et seulement avec une machine qui a la même
-/// `card`.
+/// `card`. Appelée une fois par match : une revanche ouvre un nouveau socket sur le même client,
+/// l'ancien étant déjà fermé.
 pub trait SteamSide {
     /// Identifiant Steam 64 bits du joueur connecté.
     fn local_id(&self) -> PeerId;
@@ -111,6 +113,7 @@ pub trait SteamSide {
         game: Game,
         pairing: &SteamPairing,
         card: MatchCard,
+        meeting: Meeting,
     ) -> Result<DuelSession<Game>, String>;
 }
 
@@ -139,23 +142,33 @@ pub fn launch_steam<S: SteamSide>(
     arena: SabreArenaId,
 ) -> Result<(OnlineLoop<Game>, SteamPairing), String> {
     let pairing = SteamPairing::new(steam.local_id(), peer).ok_or_else(own_id_refusal)?;
-    let header = sabre_header(pairing.seed, arena);
+    let online = steam_match(steam, &pairing, arena, pairing.seed, Meeting::First)?;
+    Ok((online, pairing))
+}
+
+/// Un match entre les deux joueurs de `pairing`, sur `arena` et la graine `seed`.
+fn steam_match<S: SteamSide>(
+    steam: &S,
+    pairing: &SteamPairing,
+    arena: SabreArenaId,
+    seed: u64,
+    meeting: Meeting,
+) -> Result<OnlineLoop<Game>, String> {
+    let header = sabre_header(seed, arena);
     let game = Game::from_header(&header).map_err(internal_refusal)?;
-    let session = steam.session(game, &pairing, match_card(&header))?;
+    let session = steam.session(game, pairing, match_card(&header), meeting)?;
     let recording = Recording::new(header).map_err(internal_refusal)?;
-    Ok((
-        OnlineLoop::new(session)
-            .with_duel_texts()
-            .with_recording(recording)
-            .with_smoothing(game_tracks),
-        pairing,
-    ))
+    Ok(OnlineLoop::new(session)
+        .with_duel_texts()
+        .with_recording(recording)
+        .with_smoothing(game_tracks))
 }
 
 /// Tout le lancement, Steam fourni par `init`, appelé seulement si les arguments sont lus et
 /// que l'hôte accepte un duel. En cas de refus, l'hôte n'a pas bougé ; le client Steam éventuel
-/// est relâché (Steam s'arrête avec lui s'il n'a pas donné de socket).
-pub fn start_with<S: SteamSide>(
+/// est relâché (Steam s'arrête avec lui s'il n'a pas donné de socket). Une fois le duel lancé, la
+/// partie garde le client pour une revanche (ADR 0012).
+pub fn start_with<S: SteamSide + 'static>(
     host: &mut Host,
     request: SteamRequest,
     arena: SabreArenaId,
@@ -182,6 +195,11 @@ pub fn start_with<S: SteamSide>(
         SteamRequest::Duel(peer) => peer,
     };
     let (online, pairing) = launch_steam(&steam, peer, arena)?;
+    // `arena` est celle du premier match, retenue ici (spec 016) : la revanche rejoue la même, quoi
+    // que le joueur ait choisi depuis dans son menu.
+    let online = online.with_relaunch(Relaunch::new(pairing.seed, end_step, move |seed| {
+        steam_match(&steam, &pairing, arena, seed, Meeting::Rematch)
+    }));
     host.start_online(online)?;
     Ok(SteamStarted {
         message: format!(
@@ -197,7 +215,7 @@ pub fn start_with<S: SteamSide>(
 
 /// Lit l'identifiant et le numéro d'arène (`SabreArenaId`, 0 : l'arène plate), puis `start_with` :
 /// un texte ou un numéro refusé n'ouvre pas Steam et ne touche à rien.
-fn read_and_start<S: SteamSide>(
+fn read_and_start<S: SteamSide + 'static>(
     host: &mut Host,
     peer: &str,
     arena: i64,
@@ -247,7 +265,7 @@ pub(crate) mod real {
     use sb_replay::Game;
 
     use super::{STEAM_INIT_FAILED, STEAM_NOT_RUNNING, STEAM_OUTDATED, SteamSide, own_id_refusal};
-    use crate::duel::card_session;
+    use crate::duel::{Meeting, card_session};
     use crate::host::note_detail;
 
     impl SteamSide for SteamClient {
@@ -260,9 +278,17 @@ pub(crate) mod real {
             game: Game,
             pairing: &SteamPairing,
             card: MatchCard,
+            meeting: Meeting,
         ) -> Result<DuelSession<Game>, String> {
             let socket = self.socket(pairing.peer.1).map_err(|e| error_text(&e))?;
-            card_session(game, pairing.local_slot, pairing.peer, socket, card)
+            card_session(
+                game,
+                pairing.local_slot,
+                pairing.peer,
+                socket,
+                card,
+                meeting,
+            )
         }
     }
 
@@ -314,7 +340,8 @@ pub(crate) mod fake_relay {
     use sb_net::PeerId;
     use sb_net::transport::udp::UdpPeerSocket;
 
-    use crate::host::Host;
+    use crate::duel::match_card;
+    use crate::host::{Host, RematchState};
 
     /// Les messages qui attendent sur une machine : qui les a envoyés, et leurs octets.
     type Queue = VecDeque<(usize, Vec<u8>)>;
@@ -405,6 +432,101 @@ pub(crate) mod fake_relay {
             queue.extend(std::iter::repeat_n(last, count));
         }
 
+        /// Un match sur l'arène `arena`, puis sa revanche, chaque jeu lancé par `launch`. La machine 1
+        /// ouvre la revanche la dernière : elle y trouve de vieilles cartes, plus que ce qu'un appel
+        /// lit, et les premières demandes des autres. Pendant le match, chacun a demandé l'arène
+        /// `other` : rien ne change. Tous rejouent sur la même arène et la même graine, tirée de
+        /// `seed`, avec la même carte.
+        pub fn play_a_rematch(
+            &self,
+            hosts: &mut [Host],
+            launch: impl Fn(&mut Host, usize, u8) -> Result<(), String>,
+            [arena, other]: [u8; 2],
+            seed: u64,
+        ) {
+            const LATE: usize = 1;
+            let everybody: Vec<usize> = (0..hosts.len()).collect();
+            launch(&mut hosts[0], 0, arena).unwrap();
+            self.run(hosts, &[0], |_| self.waiting(LATE) > 0);
+            let old_card = self.queues[LATE].borrow().back().unwrap().clone();
+            for &me in &everybody[1..] {
+                launch(&mut hosts[me], me, arena).unwrap();
+            }
+            let mut tour = 0;
+            // `late` : la machine 1 tourne-t-elle, et reçoit-elle ses messages ?
+            let mut turn = |hosts: &mut [Host], late: [bool; 2], real: u64| {
+                for &me in &everybody {
+                    let [runs, receives] = if me == LATE { late } else { [true; 2] };
+                    if !runs {
+                        continue;
+                    }
+                    if receives {
+                        self.deliver(me);
+                    }
+                    let slot = hosts[me].online().and_then(|o| o.local_slot());
+                    crate::host::play_rematch_frame(&mut hosts[me], slot.unwrap(), tour);
+                    self.carry();
+                }
+                tour += 1;
+                assert!(tour < 40_000, "stuck");
+                std::thread::sleep(std::time::Duration::from_millis(real));
+            };
+            let header = |host: &Host| {
+                let replay = host
+                    .online()
+                    .unwrap()
+                    .recording()
+                    .unwrap()
+                    .replay()
+                    .unwrap();
+                *replay.header()
+            };
+            while hosts
+                .iter()
+                .any(|h| h.rematch_state() != RematchState::Vote)
+            {
+                turn(hosts, [true; 2], 1);
+            }
+            let first = header(&hosts[0]);
+            assert_eq!(first.seed, seed);
+            for (me, host) in hosts.iter_mut().enumerate() {
+                assert_eq!(host.arena_number(), arena);
+                assert!(launch(host, me, other).is_err(), "a match is still open");
+                assert!(host.accept_rematch());
+            }
+            // La machine 1 s'arrête une fois la décision lue, le temps qu'une autre change de match ;
+            // ensuite plus rien ne lui arrive avant qu'elle change à son tour.
+            while hosts.iter().all(|host| host.online_seed() == Some(seed)) {
+                let ballot = hosts[LATE].online().and_then(|online| online.ballot());
+                let decided = ballot.is_some_and(|ballot| ballot.verdict().is_some());
+                turn(hosts, [!decided; 2], 16);
+            }
+            assert_eq!(hosts[LATE].online_seed(), Some(seed), "the last to open");
+            self.queues[LATE]
+                .borrow_mut()
+                .extend(std::iter::repeat_n(old_card, 200));
+            let before = self.waiting(LATE);
+            while hosts[LATE].online_seed() == Some(seed) {
+                turn(hosts, [true, false], 16);
+            }
+            assert!(before >= 200);
+            while hosts.iter().any(|host| {
+                host.rematch_state() != RematchState::Off || host.online_confirmed_steps() < 60
+            }) {
+                let states: Vec<_> = hosts.iter().map(Host::rematch_state).collect();
+                assert!(!states.contains(&RematchState::Left), "{states:?}");
+                turn(hosts, [true; 2], 16);
+            }
+            for host in hosts.iter() {
+                assert_eq!(host.failure(), None);
+                assert_eq!(host.arena_number(), arena, "the arena of the first match");
+                let again = header(host);
+                assert_eq!(again.seed, crate::rematch::rematch_seed(seed, 1));
+                assert_eq!((again.game, again.players), (first.game, first.players));
+                assert!(match_card(&again) == match_card(&header(&hosts[0])));
+            }
+        }
+
         /// Fait tourner les jeux des machines `who`, et elles seules, jusqu'à `done`. Un jeu arrêté
         /// ne lit plus sa file.
         pub fn run(&self, hosts: &mut [Host], who: &[usize], done: impl Fn(&[Host]) -> bool) {
@@ -430,6 +552,7 @@ pub(crate) mod fake_relay {
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
 
     use sb_net::transport::memory::{LinkSettings, MemoryLink, MemorySocket};
     use sb_net::transport::udp::UdpPeerSocket;
@@ -462,6 +585,7 @@ mod tests {
             game: Game,
             pairing: &SteamPairing,
             card: MatchCard,
+            _meeting: Meeting,
         ) -> Result<DuelSession<Game>, String> {
             self.card.set(Some(card));
             let socket = self
@@ -771,6 +895,107 @@ mod tests {
         }
     }
 
+    /// Un faux client Steam qui ouvre un socket UDP neuf par match, sur la même adresse, et compte
+    /// ce qui est ouvert : le port encore pris, un second socket actif serait refusé.
+    struct OneClient {
+        id: PeerId,
+        local: std::net::SocketAddr,
+        peer: std::net::SocketAddr,
+        clients: Rc<Cell<usize>>,
+        matches: Rc<RefCell<Vec<(u64, Meeting)>>>,
+    }
+
+    impl Drop for OneClient {
+        fn drop(&mut self) {
+            self.clients.set(self.clients.get() - 1);
+        }
+    }
+
+    impl SteamSide for OneClient {
+        fn local_id(&self) -> PeerId {
+            self.id
+        }
+
+        fn session(
+            &self,
+            game: Game,
+            pairing: &SteamPairing,
+            card: MatchCard,
+            meeting: Meeting,
+        ) -> Result<DuelSession<Game>, String> {
+            let mut socket =
+                UdpPeerSocket::bind(self.local).map_err(|error| format!("bind : {error}"))?;
+            socket
+                .add_peer(pairing.peer.1, self.peer)
+                .map_err(|error| format!("peer : {error}"))?;
+            self.matches.borrow_mut().push((card.seed, meeting));
+            card_session(
+                game,
+                pairing.local_slot,
+                pairing.peer,
+                socket,
+                card,
+                meeting,
+            )
+        }
+    }
+
+    // Spec 008, critère 31 bis : un seul client Steam d'un match à l'autre, un seul socket à la
+    // fois, et le client part avec la partie.
+    #[test]
+    fn a_rematch_keeps_one_steam_client_and_one_socket() {
+        let _alone = crate::host::alone_for_tests();
+        let launch = || -> Result<_, String> {
+            let addresses = {
+                let probes =
+                    [0, 1].map(|_| UdpPeerSocket::bind("127.0.0.1:0".parse().unwrap()).unwrap());
+                probes.each_ref().map(|s| s.local_addr().unwrap())
+            };
+            let mut hosts = [sabre_host(), sabre_host()];
+            let clients = [0, 1].map(|_| Rc::new(Cell::new(0)));
+            let matches = [0, 1].map(|_| Rc::new(RefCell::new(Vec::new())));
+            for (slot, (id, peer)) in [(LOW, HIGH), (HIGH, LOW)].into_iter().enumerate() {
+                start_with(
+                    &mut hosts[slot],
+                    SteamRequest::Duel(peer),
+                    SabreArenaId::Ledges,
+                    || {
+                        clients[slot].set(clients[slot].get() + 1);
+                        Ok(OneClient {
+                            id,
+                            local: addresses[slot],
+                            peer: addresses[1 - slot],
+                            clients: clients[slot].clone(),
+                            matches: matches[slot].clone(),
+                        })
+                    },
+                )?;
+            }
+            Ok((hosts, clients, matches))
+        };
+        // Un port sondé peut être repris par un autre test avant d'être lié.
+        let mut launched = launch();
+        for _ in 1..5 {
+            if launched.is_ok() {
+                break;
+            }
+            launched = launch();
+        }
+        let (mut hosts, clients, matches) = launched.unwrap_or_else(|e| panic!("{e}"));
+        crate::host::play_a_sabre_rematch(&mut hosts);
+        let seed = SteamPairing::new(LOW, HIGH).unwrap().seed;
+        let expected = vec![
+            (seed, Meeting::First),
+            (crate::rematch::rematch_seed(seed, 1), Meeting::Rematch),
+        ];
+        for slot in [0, 1] {
+            assert_eq!(*matches[slot].borrow(), expected);
+            assert_eq!(clients[slot].get(), 1, "one client for the two matches");
+        }
+        drop(hosts);
+        assert!(clients.iter().all(|count| count.get() == 0));
+    }
+
     /// Un faux Steam dont le relais est un socket UDP, qui lit les cartes comme celui de Steam,
     /// et dont le jeu a les règles `sim_version`.
     struct UdpSteam {
@@ -789,13 +1014,21 @@ mod tests {
             game: Game,
             pairing: &SteamPairing,
             card: MatchCard,
+            meeting: Meeting,
         ) -> Result<DuelSession<Game>, String> {
             let socket = self.socket.take().ok_or("socket already taken")?;
             let card = MatchCard {
                 sim_version: self.sim_version,
                 ..card
             };
-            card_session(game, pairing.local_slot, pairing.peer, socket, card)
+            card_session(
+                game,
+                pairing.local_slot,
+                pairing.peer,
+                socket,
+                card,
+                meeting,
+            )
         }
     }
 
@@ -857,12 +1090,12 @@ mod tests {
     }
 
     /// La machine `me` d'un `FakeRelay`.
-    struct QueuedSteam<'a> {
-        relay: &'a FakeRelay,
+    struct QueuedSteam {
+        relay: Rc<FakeRelay>,
         me: usize,
     }
 
-    impl SteamSide for QueuedSteam<'_> {
+    impl SteamSide for QueuedSteam {
         fn local_id(&self) -> PeerId {
             self.relay.id(self.me)
         }
@@ -872,9 +1105,17 @@ mod tests {
             game: Game,
             pairing: &SteamPairing,
             card: MatchCard,
+            meeting: Meeting,
         ) -> Result<DuelSession<Game>, String> {
             let socket = self.relay.open(self.me);
-            card_session(game, pairing.local_slot, pairing.peer, socket, card)
+            card_session(
+                game,
+                pairing.local_slot,
+                pairing.peer,
+                socket,
+                card,
+                meeting,
+            )
         }
     }
 
@@ -884,11 +1125,14 @@ mod tests {
     #[test]
     fn a_duel_starts_again_after_a_refusal() {
         for first in [0, 1] {
-            let relay = FakeRelay::new(&[LOW, HIGH]);
+            let relay = Rc::new(FakeRelay::new(&[LOW, HIGH]));
             let mut hosts = [sabre_host(), sabre_host()];
             let launch = |hosts: &mut [Host; 2], me: usize, arena: SabreArenaId| {
                 let peer = relay.id(1 - me).0.to_string();
-                let steam = QueuedSteam { relay: &relay, me };
+                let steam = QueuedSteam {
+                    relay: relay.clone(),
+                    me,
+                };
                 // Comme le jeu, qui relance avec un hôte neuf : l'ancien a fermé son client Steam.
                 hosts[me] = sabre_host();
                 read_and_start(&mut hosts[me], &peer, arena as i64, || Ok(steam)).unwrap();
@@ -918,6 +1162,51 @@ mod tests {
                 assert_eq!(host.failure(), None, "{first} first");
                 assert_eq!(host.arena_number(), SabreArenaId::Ledges as u8);
             }
+        }
+    }
+
+    // Spec 008, critère 31 bis, et spec 016 : la revanche par Steam (`play_a_rematch`).
+    #[test]
+    fn a_duel_rematch_keeps_the_arena_despite_the_old_cards() {
+        let _alone = crate::host::alone_for_tests();
+        let relay = Rc::new(FakeRelay::new(&[LOW, HIGH]));
+        let mut hosts = [sabre_host(), sabre_host()];
+        let ledges = SabreArenaId::Ledges as u8;
+        let launch = |host: &mut Host, me: usize, arena: u8| {
+            let steam = QueuedSteam {
+                relay: relay.clone(),
+                me,
+            };
+            let peer = relay.id(1 - me).0.to_string();
+            read_and_start(host, &peer, i64::from(arena), || Ok(steam)).map(|_| ())
+        };
+        let seed = SteamPairing::new(LOW, HIGH).unwrap().seed;
+        relay.play_a_rematch(&mut hosts, launch, [ledges, 0], seed);
+    }
+
+    // Spec 008, critère 31 bis : les jeux d'avant la revanche (règles 10 et 11) ne votent jamais. Ils
+    // sont refusés à la poignée de main, avec la version, et aucun vote ne s'ouvre.
+    #[test]
+    fn a_game_from_before_the_rematch_is_refused_at_the_start() {
+        for old in [10, 11] {
+            let now = sb_sim::SIM_VERSION;
+            let [low, high] = udp_linked([old, now]);
+            let mut hosts = [sabre_host(), sabre_host()];
+            let flat = SabreArenaId::Flat;
+            start_with(&mut hosts[0], SteamRequest::Duel(HIGH), flat, || Ok(low)).unwrap();
+            start_with(&mut hosts[1], SteamRequest::Duel(LOW), flat, || Ok(high)).unwrap();
+            until_stopped(&mut hosts);
+            let host = &mut hosts[1];
+            assert_eq!(
+                host.failure().unwrap(),
+                format!(
+                    "Duel refusé : ton adversaire a les règles {old}, toi les {now}. Mets le jeu à \
+                     jour sur les deux PC, puis relance le duel."
+                )
+            );
+            assert!(host.online_refused());
+            assert_eq!(host.rematch_state(), crate::host::RematchState::Off);
+            assert!(!host.accept_rematch());
         }
     }
 

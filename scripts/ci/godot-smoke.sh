@@ -110,6 +110,11 @@ run --script res://tests/notice_test.gd || exit 1
 run --script res://tests/sabre_texts_test.gd || exit 1
 # Last Stand local à 8 joueurs (spec 006, tâche 17) : F8, cadre fixe, plateforme, HUD, replay F5/F6.
 run --script res://tests/last_stand_local_test.gd || exit 1
+# Hop jouable seul (spec 017, critère 14) : F10, un laser bas, une herse, une élimination, F4 et F8,
+# les sons, le replay ; puis `--hop=8` jusqu'à la fin de la manche, et `--hop=9`, refusé.
+run --script res://tests/hop_local_test.gd || exit 1
+run --script res://tests/hop_local_test.gd -- --hop=8 || exit 1
+run --script res://tests/hop_local_test.gd -- --hop=9 || exit 1
 # `--arena=<nom>` (spec 016) : Les Corniches, Le Toit suspendu, les refus.
 run --script res://tests/arena_launch_test.gd || exit 1
 # Le vrai lancement : `_ready` lit la ligne de commande, seul puis avec un duel (refusé).
@@ -158,7 +163,7 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/match_end_you_test.g
 # contient ERROR ni WARNING : `menu_text_test.gd` imprime les clés provisoires, et `run` les lirait
 # comme une erreur. Les tests qui jouent l'UDP (groupe de 3 hôtes) sont sous `timeout` comme le duel. Le test du retour au menu provoque une
 # panique exprès : il passe par le même contrôle que panic_test.gd.
-for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test settings_two_windows_test dev_keys_test; do
+for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test menu_rematch_screen_test settings_two_windows_test dev_keys_test; do
   run --script "res://tests/$test.gd" || exit 1
 done
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_launch_test.gd || {
@@ -175,6 +180,16 @@ export -f run_expecting_panic
 # Résultat d'un match local : joue de vrais matchs, et provoque une panique exprès.
 PANIC_FILE=last_stand timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_result_test.gd || {
   echo "menu_result_test.gd failed or timed out" >&2
+  exit 1
+}
+# Revanche en ligne : deux hôtes en UDP, plusieurs matchs joués en temps réel.
+timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_rematch_online_test.gd || {
+  echo "menu_rematch_online_test.gd failed or timed out" >&2
+  exit 1
+}
+# La même revanche avec les arènes : perdant d'un Sabre, puis 8 hôtes sur Le Toit suspendu.
+timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_rematch_arena_test.gd || {
+  echo "menu_rematch_arena_test.gd failed or timed out" >&2
   exit 1
 }
 timeout -k 10 180 bash -c 'run_expecting_panic "$@"' _ --script res://tests/menu_return_test.gd || {

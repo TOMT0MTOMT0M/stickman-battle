@@ -4,7 +4,8 @@ extends SceneTree
 ##
 ## 1. Mise en page du classement, de 2 à 8 joueurs, en 16:9, 16:10 et 21:9 : lignes deux fois plus
 ##    grosses qu'avant, sous le texte du gagnant, au-dessus d'un gagnant debout sur la plateforme,
-##    jamais sous la carte du vrai écran de résultat (en local) ni de fin de partie (en ligne).
+##    jamais sous la carte des vrais écrans : le résultat (en local, et en ligne avec son texte le
+##    plus haut) et la fin de partie (en ligne, quand un joueur part pendant le match).
 ##    Au Toit suspendu (spec 016) : sous la plateforme, sans toucher un sol.
 ## 2. Last Stand en UDP à 8 hôtes dans ce processus (127.0.0.1), joué jusqu'à la fin : chaque hôte
 ##    marque sa ligne et elle seule, rien avant la fin ; le replay écrit par un hôte ne marque rien.
@@ -104,16 +105,23 @@ func _ranking_fits_on(arena: String) -> void:
 	var head := platform.position.y - display.player_box_px(0).size.y
 	for size: Vector2i in SIZES:
 		root.size = size
-		for screen: StringName in [&"result", &"game_over"]:
+		for screen: Array in [["local result", &"result", {}], ["online result", &"result", {"online": true}],
+				["game over", &"game_over", {"error": false}]]:
 			menu.stack().reset()
-			menu.push(screen, {"error": false} if screen == &"game_over" else {})
+			menu.push(screen[1], screen[2])
 			menu.finish_transitions()
+			if screen[2].has("online"):
+				# Deux lignes : qui est attendu, qui a accepté. La partie locale n'a pas de vote.
+				var status: Label = menu.stack().top().get_node("Card/Row/Status")
+				_check(status.visible, "%s: the online screen has its status" % size)
+				status.text = "%s\n%s" % [status.tr(&"RESULT_WAITING") % "J5, J6, J7, J8",
+						status.tr(&"RESULT_ACCEPTED") % "J2, J3, J4"]
 			for i in 3:
 				await process_frame
 			var view := root.get_visible_rect().size
 			var node: Control = menu.stack().top().get_node("Card")
 			var card := node.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, node.size)
-			_check(card.has_area(), "%s, %s: the card is measured" % [size, screen])
+			_check(card.has_area(), "%s, %s: the card is measured" % [size, screen[0]])
 			var head_y := view.y / 2.0 + (head - camera.y) * zoom
 			var top := LastStandHud.ranking_top(display, view)
 			# Les sols à l'écran, au départ : le toit est encore là.
@@ -123,7 +131,7 @@ func _ranking_fits_on(arena: String) -> void:
 				_check(top == LastStandHud.RANK_TOP, "%s: the flat arena has not moved" % size)
 			for players in range(2, 9):
 				for you in players:
-					var what := "%s, %s, %s, %d players, J%d" % [arena, size, screen, players, you + 1]
+					var what := "%s, %s, %s, %d players, J%d" % [arena, size, screen[0], players, you + 1]
 					if roofed:
 						_check_under(_fake_hud(players, you), view, top, shown_floors, card, what)
 					else:

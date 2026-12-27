@@ -1,0 +1,959 @@
+//! La revanche en ligne de bout en bout (spec 008, critère 31 bis) : N hôtes lancés comme dans le
+//! jeu (`duel::launch_udp`, `room::launch_udp`), donc avec de vrais sockets et leurs cartes de
+//! partie, à travers un relais local qui retarde, mélange, perd ou coupe les paquets. Les
+//! transports en mémoire ne lisent pas les cartes : ils ne prouveraient pas la relance.
+//!
+//! GGRS compte ses renvois (200 ms) et ses coupures en temps réel : pendant le vote et la poignée de
+//! main, une image dure ici autant que dans le jeu ; le match lui-même est joué plus vite.
+
+use std::net::{SocketAddr, UdpSocket};
+use std::time::Duration;
+
+use sb_sim::{
+    Button, Direction, Horizontal, LastStandArenaId, MatchPhase, MiniGame, SabreArenaId, Vertical,
+};
+
+use super::last_stand_online_tests::alone;
+use super::*;
+use crate::duel::{DUEL_SEED, UdpArgs};
+use crate::match_end::end_step;
+use crate::rematch::{KNOWN_AFTER, SETTLE_AFTER, Verdict, Vote, rematch_seed};
+use crate::room::{ROOM_SEED, RoomUdpArgs};
+
+const STEP: f64 = 1.0 / 60.0;
+const REAL_FRAME: Duration = Duration::from_millis(16);
+
+/// Le relais : `views[a][b]` est l'adresse de `b` vue par `a`.
+struct Relay {
+    views: Vec<Vec<UdpSocket>>,
+    hosts: Vec<SocketAddr>,
+    queue: Vec<(u32, usize, usize, Vec<u8>)>,
+    tour: u32,
+    random: u64,
+    loss_percent: u64,
+    /// `cut[a][b]` : rien de ce que `a` envoie n'arrive à `b`.
+    cut: Vec<Vec<bool>>,
+}
+
+impl Relay {
+    fn new(players: usize) -> Self {
+        let bind = || {
+            let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+            socket.set_nonblocking(true).unwrap();
+            socket
+        };
+        let probes: Vec<UdpSocket> = (0..players).map(|_| bind()).collect();
+        Self {
+            views: (0..players)
+                .map(|_| (0..players).map(|_| bind()).collect())
+                .collect(),
+            hosts: probes.iter().map(|s| s.local_addr().unwrap()).collect(),
+            queue: Vec::new(),
+            tour: 0,
+            random: 0x9e37_79b9,
+            loss_percent: 5,
+            cut: vec![vec![false; players]; players],
+        }
+    }
+
+    /// Les adresses de tous, vues par `slot` : la sienne, et le relais pour les autres.
+    fn peers(&self, slot: usize) -> Vec<SocketAddr> {
+        (0..self.hosts.len())
+            .map(|other| {
+                if other == slot {
+                    self.hosts[slot]
+                } else {
+                    self.views[slot][other].local_addr().unwrap()
+                }
+            })
+            .collect()
+    }
+
+    fn draw(&mut self, below: u64) -> u64 {
+        self.random = rematch_seed(self.random, 1);
+        self.random % below
+    }
+
+    /// Un tour : prend ce qui est arrivé, rend ce qui est dû (2 à 4 tours plus tard).
+    fn turn(&mut self) {
+        self.tour += 1;
+        let mut buffer = [0; 2048];
+        for from in 0..self.hosts.len() {
+            for to in 0..self.hosts.len() {
+                // Une erreur autre que « rien à lire » vient d'un port fermé : on continue.
+                for _ in 0..256 {
+                    match self.views[from][to].recv_from(&mut buffer) {
+                        Ok((size, source)) => {
+                            let lost = self.draw(100) < self.loss_percent;
+                            let due = self.tour + 2 + self.draw(3) as u32;
+                            if source == self.hosts[from] && !lost && !self.cut[from][to] {
+                                self.queue.push((due, from, to, buffer[..size].to_vec()));
+                            }
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                        Err(_) => {}
+                    }
+                }
+            }
+        }
+        for (due, from, to, bytes) in std::mem::take(&mut self.queue) {
+            if due > self.tour {
+                self.queue.push((due, from, to, bytes));
+            } else {
+                let _ = self.views[to][from].send_to(&bytes, self.hosts[to]);
+            }
+        }
+    }
+}
+
+/// Le pas de la fin du match affiché, s'il est fini.
+fn end_of(host: &Host) -> Option<u32> {
+    end_step(host.game()?)
+}
+
+/// Ce que chaque joueur fait pour que le match se termine : au Sabre, J1 va au contact et frappe ; au
+/// Last Stand, tous sauf J1 marchent dans le vide.
+fn to_the_end(host: &Host, slot: usize) -> StepInput {
+    let mut input = StepInput::default();
+    let horizontal = if let Some(sabre) = host.sabre() {
+        let gap = sabre.player_view(1).pos.x - sabre.player_view(0).pos.x;
+        match slot {
+            0 if gap > 60 * 256 => Horizontal::Right,
+            0 if gap < -60 * 256 => Horizontal::Left,
+            0 => {
+                let strike = sabre.step().is_multiple_of(30);
+                input.action = Button {
+                    pressed: strike,
+                    held: strike,
+                };
+                Horizontal::None
+            }
+            _ => Horizontal::None,
+        }
+    } else if slot == 0 {
+        Horizontal::None
+    } else {
+        Horizontal::Left
+    };
+    input.direction.horizontal = horizontal;
+    input
+}
+
+/// Toutes les touches martelées, dont les combinaisons des votes.
+fn mash(tour: u32, slot: usize) -> StepInput {
+    let on = |period: u32| (tour + slot as u32).is_multiple_of(period);
+    if (tour / 8).is_multiple_of(2) {
+        let vote = if (tour / 16).is_multiple_of(2) {
+            Vote::Rematch
+        } else {
+            Vote::Leave
+        };
+        return vote.input();
+    }
+    let button = |period| Button {
+        pressed: on(period),
+        held: on(period) || on(5),
+    };
+    StepInput {
+        direction: Direction {
+            horizontal: if on(2) {
+                Horizontal::Left
+            } else {
+                Horizontal::Right
+            },
+            vertical: if on(3) { Vertical::Up } else { Vertical::Down },
+        },
+        jump: button(2),
+        action: button(2),
+        defense: button(3),
+        parry: button(2),
+    }
+}
+
+/// Une image d'un hôte. Une fois le match fini, le joueur martèle ses touches.
+pub fn frame(host: &mut Host, slot: usize, tour: u32) {
+    let input = if end_of(host).is_some() {
+        mash(tour, slot)
+    } else {
+        to_the_end(host, slot)
+    };
+    host.update(STEP, || input).unwrap();
+}
+
+struct Group {
+    relay: Relay,
+    hosts: Vec<Option<Host>>,
+}
+
+impl Group {
+    fn launch(players: usize, sabre: bool) -> Self {
+        let setup = if sabre {
+            Start::sabre().game
+        } else {
+            Start::last_stand(players).game
+        };
+        Self::launch_on(players, setup)
+    }
+
+    fn launch_on(players: usize, setup: GameSetup) -> Self {
+        let mut last = String::new();
+        // Un port sondé peut être repris par un autre test avant d'être lié.
+        for _ in 0..5 {
+            let relay = Relay::new(players);
+            let launched: Result<Vec<_>, String> = (0..players)
+                .map(|slot| {
+                    let peers = relay.peers(slot);
+                    let online = if let GameSetup::Sabre { arena } = setup {
+                        let args = UdpArgs {
+                            slot,
+                            local: relay.hosts[slot],
+                            peer: peers[1 - slot],
+                        };
+                        crate::duel::launch_udp(args, arena)?
+                    } else {
+                        crate::room::launch_udp(
+                            &RoomUdpArgs {
+                                slot,
+                                local: relay.hosts[slot],
+                                peers,
+                            },
+                            setup,
+                        )?
+                    };
+                    let mut host = Host::default();
+                    host.start_online(online)?;
+                    host.keep_confirmed(true);
+                    Ok(Some(host))
+                })
+                .collect();
+            match launched {
+                Ok(hosts) => return Self { relay, hosts },
+                Err(error) => last = error,
+            }
+        }
+        panic!("the group never launched: {last}");
+    }
+
+    fn host(&self, slot: usize) -> &Host {
+        self.hosts[slot].as_ref().unwrap()
+    }
+
+    fn host_mut(&mut self, slot: usize) -> &mut Host {
+        self.hosts[slot].as_mut().unwrap()
+    }
+
+    fn present(&self) -> Vec<usize> {
+        (0..self.hosts.len())
+            .filter(|&slot| self.hosts[slot].is_some())
+            .collect()
+    }
+
+    fn states(&self) -> Vec<RematchState> {
+        self.present()
+            .into_iter()
+            .map(|slot| self.host(slot).rematch_state())
+            .collect()
+    }
+
+    fn turn(&mut self, real: Duration) {
+        let tour = self.relay.tour;
+        for (slot, host) in self.hosts.iter_mut().enumerate() {
+            if let Some(host) = host {
+                frame(host, slot, tour);
+            }
+        }
+        self.relay.turn();
+        std::thread::sleep(real);
+    }
+
+    /// Tourne au rythme du jeu jusqu'à `done`, au plus `seconds`.
+    fn until(&mut self, seconds: u32, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
+        for _ in 0..seconds * 60 {
+            if done(self) {
+                return;
+            }
+            self.turn(REAL_FRAME);
+        }
+        panic!("{what}: never in {seconds} s, {:?}", self.states());
+    }
+
+    /// Joue jusqu'à ce que chacun puisse voter.
+    fn play_the_match(&mut self) {
+        for _ in 0..40_000 {
+            if self.states().iter().all(|&s| s == RematchState::Vote) {
+                return;
+            }
+            let running = self
+                .present()
+                .into_iter()
+                .all(|slot| self.host(slot).online_status() == Some(OnlineStatus::Running));
+            self.turn(Duration::from_millis(if running { 1 } else { 5 }));
+        }
+        panic!("the match never ended: {:?}", self.states());
+    }
+
+    fn all_accept(&mut self) {
+        for slot in self.present() {
+            assert!(self.host_mut(slot).accept_rematch());
+        }
+    }
+
+    fn seeds(&self) -> Vec<Option<u64>> {
+        self.present()
+            .into_iter()
+            .map(|slot| self.host(slot).online_seed())
+            .collect()
+    }
+
+    /// Attend que chacun joue le match de graine `seed`, puis `steps` pas confirmés identiques.
+    fn play_the_rematch(&mut self, seed: u64, steps: usize) {
+        self.until(15, "the rematch starts", |group| {
+            group.seeds().iter().all(|&s| s == Some(seed))
+                && group.states().iter().all(|&s| s == RematchState::Off)
+        });
+        self.until(30, "the rematch runs", |group| {
+            group
+                .present()
+                .into_iter()
+                .all(|slot| group.host(slot).peek_confirmed().len() >= steps)
+        });
+        self.assert_same_steps(steps);
+    }
+
+    /// Les pas confirmés de chacun sont les mêmes, avec les mêmes sommes.
+    fn assert_same_steps(&self, at_least: usize) {
+        let all: Vec<_> = self
+            .present()
+            .into_iter()
+            .map(|slot| self.host(slot).peek_confirmed())
+            .collect();
+        let common = all.iter().map(|steps| steps.len()).min().unwrap();
+        assert!(common >= at_least, "{common} common steps");
+        for steps in &all {
+            for (a, b) in steps[..common].iter().zip(all[0]) {
+                assert_eq!((a.step, a.checksum), (b.step, b.checksum));
+            }
+        }
+    }
+
+    /// L'en-tête du match enregistré, graine mise à part : ce que la revanche garde.
+    fn setup(&self, slot: usize) -> (GameSetup, u8) {
+        let replay = self.host(slot).recording().unwrap().replay().unwrap();
+        (replay.header().game, replay.header().players)
+    }
+
+    fn replay(&self, slot: usize) -> Vec<u8> {
+        let recording = self.host(slot).recording().unwrap();
+        recording.replay().unwrap().to_bytes()
+    }
+}
+
+/// Mène deux duels directement reliés au bout d'un Sabre, accepte la revanche des deux côtés, et
+/// attend que la revanche confirme des pas (pour les autres modules de tests).
+pub fn play_a_sabre_rematch(hosts: &mut [Host; 2]) {
+    let run = |real: Duration, hosts: &mut [Host; 2], done: fn(&Host) -> bool| {
+        for tour in 0..40_000 {
+            if hosts.iter().all(done) {
+                return;
+            }
+            for (slot, host) in hosts.iter_mut().enumerate() {
+                frame(host, slot, tour);
+            }
+            std::thread::sleep(real);
+        }
+        panic!("never reached");
+    };
+    let fast = Duration::from_millis(1);
+    run(fast, hosts, |h| h.rematch_state() == RematchState::Vote);
+    for host in hosts.iter_mut() {
+        assert!(host.accept_rematch());
+    }
+    run(REAL_FRAME, hosts, |h| {
+        h.rematch_state() == RematchState::Off && h.online_confirmed_steps() > 30
+    });
+}
+
+fn first_seed(sabre: bool) -> u64 {
+    if sabre { DUEL_SEED } else { ROOM_SEED }
+}
+
+/// Un match, puis `rematches` revanches acceptées par tous ; les touches sont martelées à chaque fin.
+fn matches_in_a_row(players: usize, sabre: bool, rematches: u32) {
+    let _alone = alone();
+    rematches_of(Group::launch(players, sabre), sabre, rematches);
+}
+
+fn rematches_of(mut group: Group, sabre: bool, rematches: u32) {
+    let players = group.hosts.len();
+    let arena = group.host(0).arena_number();
+    let mut seed = first_seed(sabre);
+    for number in 1..=rematches {
+        group.play_the_match();
+        assert!(group.seeds().iter().all(|&s| s == Some(seed)));
+        // Au moins 0,5 s de martèlement : personne n'a rien choisi.
+        for _ in 0..30 {
+            group.turn(REAL_FRAME);
+        }
+        for slot in group.present() {
+            let host = group.host(slot);
+            assert_eq!(host.rematch_state(), RematchState::Vote);
+            assert!(host.rematch_accepted().is_empty());
+            assert_eq!(host.rematch_slots().len(), players - 1);
+        }
+        group.assert_same_steps(100);
+        let setup = group.setup(0);
+        let slots: Vec<_> = group
+            .hosts
+            .iter()
+            .flatten()
+            .map(|h| h.online().unwrap().local_slot())
+            .collect();
+        group.all_accept();
+        let next = rematch_seed(seed, number);
+        assert_ne!(next, seed);
+        seed = next;
+        group.play_the_rematch(seed, 60);
+        for slot in group.present() {
+            assert_eq!(group.setup(slot), setup, "same game, options and players");
+            let host = group.host(slot);
+            assert_eq!(host.online().unwrap().local_slot(), slots[slot]);
+            assert_eq!(host.arena_number(), arena, "the arena never changes");
+        }
+    }
+}
+
+// Spec 016 : l'arène du premier match est celle de toutes ses revanches, chez tous les joueurs, à 2
+// comme à 3.
+#[test]
+fn the_rematches_stay_on_the_arena_of_the_first_match() {
+    let _alone = alone();
+    for (players, setup) in [
+        (
+            2,
+            GameSetup::Sabre {
+                arena: SabreArenaId::Ledges,
+            },
+        ),
+        (
+            3,
+            GameSetup::LastStand {
+                arena: LastStandArenaId::HangingRoof,
+            },
+        ),
+    ] {
+        let group = Group::launch_on(players, setup);
+        assert_eq!(group.host(0).arena_number(), 1);
+        assert_eq!(group.setup(players - 1), (setup, players as u8));
+        rematches_of(group, players == 2, 2);
+    }
+}
+
+// F5 écrit le match qui vient de finir pendant tout le vote, et encore pendant que la revanche
+// s'ouvre ; puis la revanche, dès son premier pas.
+#[test]
+fn the_finished_match_can_be_saved_until_the_rematch_plays() {
+    let _alone = alone();
+    let mut group = Group::launch(2, true);
+    group.play_the_match();
+    group.until(5, "the recording is complete", |group| {
+        let end = end_of(group.host(0)).unwrap();
+        group.host(0).recording().unwrap().step_count() == end + KNOWN_AFTER - 1
+    });
+    let finished = group.replay(0);
+    group.all_accept();
+    let mut seen = [false; 2];
+    group.until(15, "the rematch plays", |group| {
+        let host = group.host(0);
+        if host.rematch_state() == RematchState::Off {
+            return true;
+        }
+        seen[usize::from(host.online_seed() != Some(DUEL_SEED))] = true;
+        assert_eq!(host.recording_refusal(), None);
+        assert!(group.replay(0) == finished, "still the finished match");
+        false
+    });
+    assert_eq!(seen, [true, true], "before and after the session changed");
+    let replay = group.host(0).recording().unwrap().replay().unwrap();
+    assert_eq!(replay.header().seed, rematch_seed(DUEL_SEED, 1));
+}
+
+#[test]
+fn three_sabre_rematches_in_a_row() {
+    matches_in_a_row(2, true, 3);
+}
+
+#[test]
+fn a_last_stand_rematch_starts_with_3_players() {
+    matches_in_a_row(3, false, 2);
+}
+
+#[test]
+fn a_last_stand_rematch_starts_with_8_players() {
+    matches_in_a_row(8, false, 1);
+}
+
+/// L'état après la fin : tout sauf le compteur de pas.
+fn picture(host: &Host) -> String {
+    if let Some(sabre) = host.sabre() {
+        assert_eq!(sabre.match_view().phase, MatchPhase::Over);
+        return format!(
+            "{:?} {:?}",
+            sabre.match_view(),
+            [0, 1].map(|s| (sabre.player_view(s).pos, sabre.player_view(s).facing))
+        );
+    }
+    let game = host.last_stand().unwrap();
+    format!(
+        "{:?} {:?}",
+        game.round_view(),
+        (0..game.player_count())
+            .map(|s| game.player_view(s).pos)
+            .collect::<Vec<_>>()
+    )
+}
+
+// La session avance après la fin, l'état ne change plus, et le replay s'arrête avant le vote.
+#[test]
+fn the_session_goes_on_after_a_frozen_end_and_the_replay_holds_no_vote() {
+    let _alone = alone();
+    for sabre in [true, false] {
+        let mut group = Group::launch(2, sabre);
+        group.play_the_match();
+        let ends = [0, 1].map(|slot| end_of(group.host(slot)).unwrap());
+        assert_eq!(ends[0], ends[1]);
+        let end = ends[0];
+        let before = [0, 1].map(|slot| picture(group.host(slot)));
+        let confirmed = group.host(0).online_confirmed_steps();
+        for host in group.hosts.iter_mut().flatten() {
+            assert!(host.accept_rematch());
+        }
+        // Le dernier moment du match fini : l'accord est lu, la session est encore ouverte.
+        group.until(5, "the agreement", |group| {
+            (0..2).all(|slot| group.host(slot).rematch_state() == RematchState::Starting)
+        });
+        assert!(group.host(0).online_confirmed_steps() > confirmed);
+        assert!(group.host(0).online_seed() == Some(first_seed(sabre)));
+        let last = end + KNOWN_AFTER - 1;
+        let replays = [0, 1].map(|slot| group.replay(slot));
+        assert_eq!(replays[0], replays[1], "the same file on both machines");
+        for slot in [0, 1] {
+            let host = group.host(slot);
+            assert_eq!(picture(host), before[slot]);
+            assert!(host.online_confirmed_steps() > last);
+            assert_eq!(host.recording().unwrap().step_count(), last);
+        }
+        let run = sb_replay::verify_replay(&replays[0], sb_replay::Limits::UNLIMITED).unwrap();
+        assert_eq!((run.steps, run.header.seed), (last, first_seed(sabre)));
+        group.play_the_rematch(rematch_seed(first_seed(sabre), 1), 30);
+    }
+}
+
+// « Retour au menu » : l'autre lit qui est parti, celui qui part s'en va une fois lu.
+#[test]
+fn a_refusal_is_read_by_everyone() {
+    let _alone = alone();
+    let mut group = Group::launch(3, false);
+    group.play_the_match();
+    assert!(group.host_mut(0).accept_rematch());
+    group.until(5, "J1 waits, J2 and J3 read it", |group| {
+        group.host(1).rematch_accepted() == [0] && group.host(2).rematch_accepted() == [0]
+    });
+    assert_eq!(group.host(0).rematch_state(), RematchState::Waiting);
+    assert_eq!(group.host(0).rematch_slots(), [1, 2]);
+    assert!(group.host_mut(1).leave_rematch());
+    assert!(!group.host_mut(1).accept_rematch(), "leaving is final");
+    group.until(3, "J2 can go", |group| {
+        group.host(1).rematch_state() == RematchState::Bye
+    });
+    group.hosts[1] = None;
+    group.until(3, "the others read it", |group| {
+        [0, 2].iter().all(|&slot| {
+            group.host(slot).rematch_state() == RematchState::Left
+                && group.host(slot).rematch_slots() == [1]
+        })
+    });
+}
+
+// Un joueur qui a accepté peut encore partir.
+#[test]
+fn a_player_who_accepted_can_still_leave() {
+    let _alone = alone();
+    let mut group = Group::launch(2, true);
+    group.play_the_match();
+    assert!(group.host_mut(0).accept_rematch());
+    group.until(5, "J2 reads it", |group| {
+        group.host(1).rematch_accepted() == [0]
+    });
+    assert!(group.host_mut(0).leave_rematch());
+    group.until(5, "J2 reads the departure", |group| {
+        group.host(1).rematch_state() == RematchState::Left
+    });
+    assert_eq!(group.host(1).rematch_slots(), [0]);
+}
+
+// Acceptation et départ au même moment : jamais l'un en revanche et l'autre parti sans le savoir.
+#[test]
+fn an_acceptance_and_a_departure_at_the_same_time_agree() {
+    let _alone = alone();
+    // Images entre l'acceptation et le départ ; `None` : juste après que J2 a lu l'accord.
+    let mut read_before_leaving = [0; 2];
+    for wait in [Some(0), Some(4), Some(8), Some(12), None] {
+        let mut group = Group::launch(2, true);
+        group.play_the_match();
+        group.all_accept();
+        match wait {
+            Some(frames) => {
+                for _ in 0..frames {
+                    group.turn(REAL_FRAME);
+                }
+            }
+            None => group.until(5, "J2 reads the agreement", |group| {
+                group.host(1).rematch_state() == RematchState::Starting
+            }),
+        }
+        // Tant que l'accord n'est pas lu chez lui, son départ compte chez tous.
+        let before_the_agreement = group.host(1).rematch_state() == RematchState::Waiting;
+        read_before_leaving[usize::from(!before_the_agreement)] += 1;
+        assert!(group.host_mut(1).leave_rematch());
+        if before_the_agreement {
+            group.until(5, "J1 reads the departure", |group| {
+                group.host(0).rematch_state() == RematchState::Left
+            });
+            assert_eq!(
+                group.host(0).online_seed(),
+                Some(DUEL_SEED),
+                "wait {wait:?}"
+            );
+        } else {
+            // Trop tard : il part tout de suite, J1 l'attend au match suivant puis le lit.
+            assert_eq!(group.host(1).rematch_state(), RematchState::Bye);
+            group.hosts[1] = None;
+            group.until(16, "J1 stops waiting", |group| {
+                group.host(0).rematch_state() == RematchState::Left
+            });
+        }
+        assert_eq!(group.host(0).rematch_slots(), [1], "wait {wait:?}");
+    }
+    let [before, after] = read_before_leaving;
+    assert!(
+        before > 0 && after > 0,
+        "{before} before the agreement, {after} after"
+    );
+}
+
+/// Quand le jeu d'un joueur se fige.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Freeze {
+    BeforeVoting,
+    /// Il a accepté, son vote n'est pas encore parti.
+    Accepted,
+    /// Il a lu l'accord de tous, pas encore la décision.
+    Agreed,
+    /// Il connaît la décision, sa session est encore ouverte : ce qu'il a envoyé suffit aux autres
+    /// pour décider aussi.
+    Decided,
+}
+
+// Un jeu figé 6 s, puis de retour : les autres l'ont tenu pour parti, il doit lire qu'ils partent.
+// S'il avait lu l'accord, soit tous jouent vraiment la revanche, soit personne ; s'il connaissait la
+// décision, tous la jouent.
+#[test]
+fn a_player_back_from_a_freeze_agrees_with_the_others() {
+    let _alone = alone();
+    for (players, moment) in [
+        (2, Freeze::BeforeVoting),
+        (2, Freeze::Accepted),
+        (2, Freeze::Agreed),
+        (3, Freeze::Accepted),
+        (3, Freeze::Agreed),
+        (2, Freeze::Decided),
+        (3, Freeze::Decided),
+    ] {
+        let what = format!("{players} players, {moment:?}");
+        let sabre = players == 2;
+        let last = players - 1;
+        let next = rematch_seed(first_seed(sabre), 1);
+        let mut group = Group::launch(players, sabre);
+        group.play_the_match();
+        for slot in 0..players {
+            if slot != last || moment != Freeze::BeforeVoting {
+                assert!(group.host_mut(slot).accept_rematch());
+            }
+        }
+        let agreed = matches!(moment, Freeze::Agreed | Freeze::Decided);
+        if agreed {
+            group.until(5, "the agreement", |group| {
+                group.host(last).rematch_state() == RematchState::Starting
+            });
+        }
+        if moment == Freeze::Decided {
+            group.until(5, "the decision", |group| decision(group, last).is_some());
+            assert_eq!(group.host(last).online_seed(), Some(first_seed(sabre)));
+        }
+        let frozen = group.hosts[last].take();
+        let start = std::time::Instant::now();
+        group.until(15, &what, |group| {
+            let gone = group.states().iter().all(|&s| s == RematchState::Left);
+            start.elapsed() >= Duration::from_secs(6) && (gone || agreed)
+        });
+        if !agreed {
+            for slot in 0..last {
+                assert_eq!(group.host(slot).rematch_slots(), [last], "{what}");
+            }
+        }
+        group.hosts[last] = frozen;
+        group.until(30, &what, |group| {
+            let states = group.states();
+            let nobody = states.iter().all(|&s| s == RematchState::Left);
+            let everybody = states.iter().all(|&s| s == RematchState::Off)
+                && group.seeds().iter().all(|&s| s == Some(next));
+            nobody || (everybody && agreed)
+        });
+        // `Off` est aussi l'état d'une session en erreur : seuls des pas joués prouvent la revanche.
+        let played = group.states().iter().all(|&s| s == RematchState::Off);
+        assert!(played || moment != Freeze::Decided, "{what}: nobody plays");
+        if played {
+            group.play_the_rematch(next, 60);
+        }
+        if !agreed {
+            let left = group.host(last).rematch_slots();
+            assert!(
+                !left.is_empty() && !left.contains(&last),
+                "{what}: {left:?}"
+            );
+            assert_eq!(group.host(last).online_seed(), Some(first_seed(sabre)));
+        }
+    }
+}
+
+// Panique pendant l'ouverture de la revanche : l'erreur, plus aucun écran de résultat, et cet hôte
+// refuse tout (revanche, départ, changement d'arène). Seul le pont est testé ici : que les menus ne
+// laissent pas relancer une partie ensuite (critère 32) ne l'est pas.
+#[test]
+fn a_panic_while_the_rematch_opens_ends_everything() {
+    let _alone = alone();
+    let mut group = Group::launch(2, true);
+    group.play_the_match();
+    group.all_accept();
+    group.until(12, "J1 opens the rematch", |group| {
+        group.host(0).online_seed() != Some(DUEL_SEED)
+    });
+    let host = group.host_mut(0);
+    assert_eq!(host.rematch_state(), RematchState::Starting);
+    assert!(matches!(
+        host.provoke_online_panic(),
+        Err(StepError::Panicked(_))
+    ));
+    assert!(host.failure().is_some());
+    assert_eq!(host.rematch_state(), RematchState::Off);
+    assert!(!host.accept_rematch() && !host.leave_rematch());
+    assert!(host.online_refusal().is_some() && host.switch_arena().is_err());
+    // L'autre l'attend, puis lit qu'il est parti.
+    group.hosts[0] = None;
+    group.until(20, "J2 stops waiting", |group| {
+        group.host(1).rematch_state() == RematchState::Left
+    });
+    assert_eq!(group.host(1).rematch_slots(), [0]);
+}
+
+// Coupure pendant le vote (jeu fermé, câble débranché) : l'absent est nommé après 5 s environ.
+#[test]
+fn a_cut_during_the_vote_ends_it() {
+    let _alone = alone();
+    let mut group = Group::launch(3, false);
+    group.play_the_match();
+    for slot in [0, 1] {
+        assert!(group.host_mut(slot).accept_rematch());
+    }
+    group.hosts[2] = None;
+    let start = std::time::Instant::now();
+    group.until(12, "the others give up", |group| {
+        group.states().iter().all(|&s| s == RematchState::Left)
+    });
+    assert!(start.elapsed() > Duration::from_secs(4), "not on a hiccup");
+    for slot in [0, 1] {
+        assert_eq!(group.host(slot).rematch_slots(), [2]);
+    }
+}
+
+// Coupure juste après la poignée de main de la revanche, sans aucun pas confirmé : `JOIN_LIMIT` ne
+// compte plus chez qui l'a finie, et c'est le silence des autres qui l'arrête.
+#[test]
+fn a_cut_right_after_the_handshake_of_the_rematch_ends_it() {
+    let _alone = alone();
+    for (players, sabre) in [(2, true), (3, false)] {
+        let next = rematch_seed(first_seed(sabre), 1);
+        let mut group = Group::launch(players, sabre);
+        group.play_the_match();
+        group.all_accept();
+        let runs = |group: &Group, slot: usize| {
+            let host = group.host(slot);
+            host.online_seed() == Some(next) && host.online_status() == Some(OnlineStatus::Running)
+        };
+        group.until(15, "a first handshake is over", |group| {
+            (0..players).any(|slot| runs(group, slot))
+        });
+        let first = (0..players).find(|&slot| runs(&group, slot)).unwrap();
+        group.relay.cut = vec![vec![true; players]; players];
+        group.relay.queue.clear();
+        assert_eq!(group.host(first).rematch_state(), RematchState::Starting);
+        let start = group.relay.tour;
+        let mut stopped = None;
+        group.until(20, "everybody stops waiting", |group| {
+            for slot in 0..players {
+                if group.host(slot).online_seed() == Some(next) {
+                    assert_eq!(
+                        group.host(slot).online_confirmed_steps(),
+                        0,
+                        "J{}",
+                        slot + 1
+                    );
+                }
+            }
+            if group.host(first).rematch_state() == RematchState::Left {
+                stopped.get_or_insert(group.relay.tour - start);
+            }
+            group.states().iter().all(|&s| s == RematchState::Left)
+        });
+        // Le silence, pas l'échéance de la poignée de main (`JOIN_LIMIT`, 600 images).
+        let stopped = stopped.unwrap();
+        assert!(stopped < 540, "{players} players: {stopped} frames");
+        for slot in 0..players {
+            let left = group.host(slot).rematch_slots();
+            assert!(
+                !left.is_empty() && !left.contains(&slot),
+                "J{}: {left:?}",
+                slot + 1
+            );
+        }
+    }
+}
+
+// Un trou de réseau d'une seconde pendant le vote ne coûte pas la revanche.
+#[test]
+fn a_one_second_hole_during_the_vote_is_survived() {
+    let _alone = alone();
+    let mut group = Group::launch(2, true);
+    group.play_the_match();
+    group.all_accept();
+    group.relay.cut = vec![vec![true; 2]; 2];
+    for _ in 0..60 {
+        group.turn(REAL_FRAME);
+    }
+    group.relay.cut = vec![vec![false; 2]; 2];
+    group.play_the_rematch(rematch_seed(DUEL_SEED, 1), 60);
+}
+
+/// Pas de la décision chez `slot`, s'il la connaît.
+fn decision(group: &Group, slot: usize) -> Option<u32> {
+    let ballot = group.host(slot).online()?.ballot()?;
+    match ballot.verdict()? {
+        Verdict::Rematch { step } => Some(step),
+        Verdict::Left { .. } => None,
+    }
+}
+
+// Le cas délicat : J1 a tout lu et ferme sa session, ses derniers paquets se perdent. J2 connaît la
+// décision mais n'aura jamais les pas suivants : il change de match après un court silence.
+#[test]
+fn the_last_packets_lost_do_not_split_the_group() {
+    let _alone = alone();
+    // Rien ne passe de J1 à J2 dès que J2 a confirmé ce nombre de pas après la décision, pas même
+    // ce qui est en route. À 0, aucun des deux n'a les derniers pas ; ensuite, J1 seul les a.
+    let mut left_behind = 0;
+    for after in [0, 4, 8] {
+        let mut group = Group::launch(2, true);
+        group.play_the_match();
+        group.all_accept();
+        let mut switched_alone = false;
+        group.until(12, "both are in the next match", |group| {
+            let confirmed = group.host(1).online_confirmed_steps();
+            if decision(group, 1).is_some_and(|step| confirmed >= step + after) {
+                group.relay.cut[0][1] = true;
+                group
+                    .relay
+                    .queue
+                    .retain(|&(_, from, to, _)| (from, to) != (0, 1));
+            }
+            let next = [0, 1].map(|slot| group.host(slot).online_seed() != Some(DUEL_SEED));
+            switched_alone |= next == [true, false];
+            if next == [true, true] {
+                group.relay.cut[0][1] = false;
+            }
+            next == [true, true]
+        });
+        left_behind += u32::from(switched_alone);
+        group.play_the_rematch(rematch_seed(DUEL_SEED, 1), 60);
+    }
+    assert!(left_behind > 0, "J1 never closed its session before J2");
+}
+
+// Les paquets de l'ancien match, rejoués à la nouvelle session, ne la gênent pas.
+#[test]
+fn old_packets_do_not_disturb_the_rematch() {
+    let _alone = alone();
+    let mut group = Group::launch(2, true);
+    group.play_the_match();
+    group.all_accept();
+    let mut old: Vec<(usize, usize, Vec<u8>)> = Vec::new();
+    group.until(12, "both are in the next match", |group| {
+        let seeds = group.seeds();
+        if seeds.iter().all(|&s| s == Some(DUEL_SEED)) {
+            old.extend(
+                group
+                    .relay
+                    .queue
+                    .iter()
+                    .map(|(_, a, b, bytes)| (*a, *b, bytes.clone())),
+            );
+        }
+        seeds.iter().all(|&s| s != Some(DUEL_SEED))
+    });
+    assert!(old.len() > 50, "{} old packets", old.len());
+    let tour = group.relay.tour;
+    for (index, (from, to, bytes)) in old.into_iter().enumerate() {
+        // Étalés sur la poignée de main et le début du match.
+        let due = tour + 1 + (index % 90) as u32;
+        group.relay.queue.push((due, from, to, bytes));
+    }
+    group.play_the_rematch(rematch_seed(DUEL_SEED, 1), 120);
+}
+
+// La revanche ne peut pas s'ouvrir chez J1 (port pris) : il le dit, sans panique, et J2 aussi.
+#[test]
+fn a_rematch_that_cannot_open_says_so() {
+    let _alone = alone();
+    let mut group = Group::launch(2, true);
+    group.play_the_match();
+    let online = group.host_mut(0).online.as_mut().unwrap();
+    let mut relaunch = online.take_relaunch().unwrap();
+    relaunch.launch = Box::new(|_| Err("port pris".to_owned()));
+    let online = group.host_mut(0).online.take().unwrap();
+    group.host_mut(0).online = Some(online.with_relaunch(relaunch));
+    group.all_accept();
+    group.until(20, "both stop", |group| {
+        group.states().iter().all(|&s| s == RematchState::Left)
+    });
+    assert!(group.host(0).rematch_slots().is_empty());
+    assert!(group.host(0).game().is_some(), "something is still drawn");
+    assert_eq!(group.host(1).rematch_slots(), [0]);
+    let finished = group.host_mut(0).take_finished_match().unwrap();
+    assert!(finished.report.contains("state running"));
+    assert!(group.host_mut(0).take_finished_match().is_none());
+}
+
+// Hors ligne, au bac à sable en ligne ou pendant le match, rien n'est proposé.
+#[test]
+fn nothing_is_proposed_before_the_end() {
+    let _alone = alone();
+    let mut local = Host::default();
+    assert!(local.start(Start::sabre()));
+    assert!(!local.accept_rematch() && !local.leave_rematch());
+    let mut group = Group::launch(2, true);
+    for _ in 0..120 {
+        group.turn(Duration::from_millis(5));
+    }
+    assert!(group.states().iter().all(|&s| s == RematchState::Off));
+    assert!(!group.host_mut(0).accept_rematch() && !group.host_mut(0).leave_rematch());
+    const { assert!(SETTLE_AFTER > KNOWN_AFTER) };
+}

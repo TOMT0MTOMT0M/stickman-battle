@@ -9,7 +9,8 @@ use crate::anim_kit::{self, Animator, Kit};
 use crate::duel;
 use crate::duel_steam;
 use crate::game_loop::StepError;
-use crate::host::{ContenderSound, Host, Shown, Start};
+use crate::hop_display;
+use crate::host::{ContenderSound, Host, RematchState, Shown, Start};
 use crate::input_reader::InputReader;
 use crate::last_stand_display;
 use crate::last_stand_poses;
@@ -55,6 +56,8 @@ struct SimDisplay {
     animators: Vec<Animator>,
     /// Partie, époque et pas vus au dernier `update` : un changement remet les animateurs à zéro.
     anim_seen: (i64, u32, u32),
+    /// Hop : depuis quand chaque laser va dans le même sens, pour sa traînée. Affichage seulement.
+    hop_headings: hop_display::Headings,
     /// Relevé des compteurs d'un groupe en ligne (spec 006, critères 27 et 38) : où et quand.
     report: ReportPlan,
     base: Base<RefCounted>,
@@ -108,14 +111,34 @@ impl SimDisplay {
         outcome(result)
     }
 
+    /// F10 et `--hop=<n>` (spec 017) : une partie neuve de Hop à `players` joueurs (1 à 8 ; le
+    /// joueur 1 aux commandes, les autres sans entrée), même si Hop est déjà affiché.
+    /// `online_asked` : un `--duel` ou un `--room` est aussi là, ce qui est refusé. Dictionnaire :
+    /// `ok` et `message`.
+    #[func]
+    fn start_hop(&mut self, players: i64, online_asked: bool) -> VarDictionary {
+        let result = match usize::try_from(players) {
+            Ok(players) => self.host.start_hop(players, online_asked),
+            Err(_) => Err(crate::host::hop::players_refusal(players)),
+        };
+        self.provoke_panic &= result.is_err();
+        outcome(result)
+    }
+
+    /// Nombre de joueurs du Hop local quand rien ne le précise (1).
+    #[func]
+    fn default_hop_players() -> i64 {
+        crate::host::hop::LOCAL_HOP_PLAYERS as i64
+    }
+
     /// Nombre de joueurs du Last Stand local quand rien ne le précise (8).
     #[func]
     fn default_last_stand_players() -> i64 {
         crate::host::LOCAL_LAST_STAND_PLAYERS as i64
     }
 
-    /// Jeu affiché : 0 bac à sable, 1 Sabre, 2 Last Stand (numéros de l'en-tête des replays), -1
-    /// sans partie.
+    /// Jeu affiché : 0 bac à sable, 1 Sabre, 2 Last Stand, 4 Hop (numéros de l'en-tête des
+    /// replays), -1 sans partie.
     #[func]
     fn game_id(&self) -> i64 {
         self.host.game_id().map_or(-1, i64::from)
@@ -236,6 +259,16 @@ impl SimDisplay {
                 .host
                 .update(delta, || next_input(test_input, reader.as_mut())),
         };
+        // Une revanche vient de remplacer le match fini : son relevé s'écrit, le suivant est dû.
+        if let Some(finished) = self.host.take_finished_match()
+            && self.report.enabled()
+        {
+            if !self.report.final_written() {
+                let path = self.report.path(None, finished.local_slot, unix_seconds());
+                log_report(report::write(&path, &finished.report).map(|()| Some(path)));
+            }
+            self.report.next_match();
+        }
         // Fin de la session d'un groupe : le relevé s'écrit, une seule fois.
         if self.report.enabled()
             && self.report.final_due(
@@ -354,6 +387,11 @@ impl SimDisplay {
     /// (chemin du fichier, vide en cas d'échec). Une erreur ne fait jamais paniquer le jeu.
     #[func]
     fn save_recording(&self, dir: GString) -> VarDictionary {
+        let write = |rec: &recording::Recording| {
+            let dir = dir.to_string();
+            recording::save(rec, std::path::Path::new(&dir), unix_seconds())
+                .map_err(|e| e.message())
+        };
         let outcome = match self.host.lp() {
             _ if self.host.recording_refusal().is_some() => {
                 Err(self.host.recording_refusal().unwrap_or_default().to_owned())
@@ -361,22 +399,19 @@ impl SimDisplay {
             _ if self.host.is_replaying() => {
                 Err("Rien n'est écrit : une relecture est en cours.".to_owned())
             }
+            // Une revanche s'ouvre : c'est encore le match qui vient de finir.
+            _ if self.host.kept_recording().is_some() => self
+                .host
+                .kept_recording()
+                .map_or_else(|| Err(String::new()), write),
             // Duel en ligne : l'enregistrement est celui de la boucle, même après une erreur.
             None if self.host.is_online() => self.host.recording().map_or_else(
                 || Err("Rien n'est écrit : ce duel n'est pas enregistré.".to_owned()),
-                |rec| {
-                    let dir = dir.to_string();
-                    recording::save(rec, std::path::Path::new(&dir), unix_seconds())
-                        .map_err(|e| e.message())
-                },
+                write,
             ),
             Some(lp) if lp.session.game().is_some() => lp.recording().map_or_else(
                 || Err("Rien n'est écrit : cette partie n'est pas enregistrée.".to_owned()),
-                |rec| {
-                    let dir = dir.to_string();
-                    recording::save(rec, std::path::Path::new(&dir), unix_seconds())
-                        .map_err(|e| e.message())
-                },
+                write,
             ),
             _ => Err("Rien n'est écrit : la simulation est arrêtée.".to_owned()),
         };
@@ -503,6 +538,30 @@ impl SimDisplay {
         let mut d = self.steam_outcome(result, false);
         d.set("asked_arena", arena);
         d
+    }
+
+    /// RÉSERVÉ AUX TESTS et aux captures : `start_room_udp` du Last Stand sur l'arène de numéro
+    /// `arena` (`ArenaNumber.GROUP`). Aucun usage en jeu.
+    #[func]
+    fn test_start_room_udp_arena(
+        &mut self,
+        slot: GString,
+        local: GString,
+        peers: GString,
+        arena: i64,
+    ) -> VarDictionary {
+        let result = room::start_udp_arena(
+            &mut self.host,
+            &slot.to_string(),
+            &local.to_string(),
+            &peers.to_string(),
+            arena,
+        );
+        if result.is_ok() {
+            self.provoke_panic = false;
+            self.report.enable();
+        }
+        outcome(result)
     }
 
     /// Lance un groupe de 2 à 8 joueurs en UDP sur la boucle locale (`--room=udp --slot --local
@@ -662,9 +721,18 @@ impl SimDisplay {
             online.group_view(),
         );
         if self.host.online_round_settled()
-            && let Some(banner) = online_texts::after_round_banner(&status, online.group_view())
+            && let Some(banner) = online_texts::after_round_banner(
+                &status,
+                online.group_view(),
+                self.game().is_some_and(|game| game.as_sabre().is_some()),
+            )
         {
             hud.banner = banner;
+        }
+        // La revanche ne s'est pas ouverte : l'écran de résultat dit pourquoi, plus rien n'est
+        // attendu ici.
+        if self.host.rematch_state() == RematchState::Left && !status.is_final() {
+            hud.banner = online_texts::Banner::default();
         }
         d.set("online", true);
         d.set("ping", &GString::from(&hud.ping).to_variant());
@@ -820,10 +888,13 @@ impl SimDisplay {
 
     /// Vrai une seule fois par touche qui gagne la manche, reçue par le joueur `slot` : le ding
     /// et le son d'élimination doivent partir maintenant, avec le son de touche (Sabre). Au Last
-    /// Stand : l'élimination du joueur `slot`, une fois son pas confirmé.
+    /// Stand et à Hop : l'élimination du joueur `slot`, une fois son pas confirmé (à Hop, celle du
+    /// joueur de cet écran tout de suite).
     #[func]
     fn take_elimination_sound(&mut self, slot: i64) -> bool {
-        if self.take_contender_sound(slot, ContenderSound::Elimination) {
+        if self.take_contender_sound(slot, ContenderSound::Elimination)
+            || usize::try_from(slot).is_ok_and(|slot| self.host.take_hopper_elimination(slot))
+        {
             return true;
         }
         let (Some(f), Some(sabre), Ok(i)) = (
@@ -847,7 +918,7 @@ impl SimDisplay {
     /// première manche comprise), `ready` (début d'un neutre), `sudden_death` (première vue de la
     /// mort subite) et `over` (le match est fini). Lu une fois par image. Le neutre ne dure que
     /// 24 pas : il n'y a pas de décompte. Au Last Stand, seuls `shrink` (annonce d'un
-    /// rétrécissement) et `sudden_death` existent.
+    /// rétrécissement) et `sudden_death` existent ; à Hop, `sudden_death` et `over`.
     #[func]
     fn take_match_sounds(&mut self) -> VarDictionary {
         let due = self.host.take_match_sounds();
@@ -873,16 +944,26 @@ impl SimDisplay {
         self.take_player_sound(slot, view::wall_jump_signal, |m| &mut m.wall_jump)
     }
 
-    /// Vrai une seule fois par glissade du joueur `slot` (début de la pose `Slide`).
+    /// Vrai une seule fois par glissade du joueur `slot` (début de la pose `Slide`). À Hop,
+    /// l'accroupi sur place a la même pose : seulement si le joueur se déplace.
     #[func]
     fn take_slide_sound(&mut self, slot: i64) -> bool {
-        self.take_player_sound(slot, view::slide_signal, |m| &mut m.slide)
+        let signal = if self.host.hop().is_some() {
+            hop_display::slide_signal
+        } else {
+            view::slide_signal
+        };
+        self.take_player_sound(slot, signal, |m| &mut m.slide)
     }
 
     /// Vrai une seule fois par pas de course du joueur `slot` : un par contact de pied du cycle
     /// de course (toutes les 12 images de simulation en courant), même règle que les autres sons.
+    /// Jamais à Hop : la spec 017 ne les compte pas dans ses sons.
     #[func]
     fn take_footstep_sound(&mut self, slot: i64) -> bool {
+        if self.host.hop().is_some() {
+            return false;
+        }
         let step = self.game().map_or(0, |g| g.step());
         self.take_player_sound(
             slot,
@@ -1009,10 +1090,51 @@ impl SimDisplay {
         d
     }
 
-    /// Faut-il dessiner le joueur `slot` ? Faux pour un joueur éliminé du Last Stand (son
-    /// éclatement en traits est une tâche à part) ; vrai partout ailleurs.
+    /// La piste et les lasers de Hop au même alpha que les joueurs, pour `hop_draw.gd` (voir
+    /// `hop_display::scene_to_dict`). Vide hors de Hop.
+    #[func]
+    fn hop_scene(&self) -> VarDictionary {
+        self.host.hop().map_or_else(VarDictionary::new, |hop| {
+            hop_display::scene_dict(hop, &self.hop_headings, self.alpha())
+        })
+    }
+
+    /// Le bord du disque de Hop (96 points), à lire une fois par partie : il ne bouge pas. Vide hors
+    /// de Hop.
+    #[func]
+    fn hop_disc(&self) -> PackedVector2Array {
+        self.host
+            .hop()
+            .map_or_else(PackedVector2Array::new, hop_display::disc_points)
+    }
+
+    /// Les textes de la manche de Hop, pour `hop_hud.gd` (voir `hop_display::hud_to_dict`). Vide
+    /// hors de Hop.
+    #[func]
+    fn hop_hud(&self) -> VarDictionary {
+        self.host.hop_hud().map_or_else(VarDictionary::new, |hud| {
+            hop_display::hud_to_dict(&hud, self.host.local_slot())
+        })
+    }
+
+    /// Opacité du joueur `slot` : à Hop, les autres joueurs sont semi-transparents (spec 017).
+    /// 1.0 pour celui de cet écran, pendant une relecture et dans les autres jeux.
+    #[func]
+    fn player_alpha(&self, slot: i64) -> f64 {
+        match (self.host.hop(), usize::try_from(slot)) {
+            (Some(_), Ok(slot)) => hop_display::player_alpha(slot, self.host.local_slot()),
+            _ => 1.0,
+        }
+    }
+
+    /// Faut-il dessiner le joueur `slot` ? Faux pour un joueur éliminé du Last Stand ou de Hop
+    /// (`player_burst` donne son éclatement) ; vrai partout ailleurs. Relu à chaque image : une
+    /// correction peut faire revenir un éliminé.
     #[func]
     fn player_drawn(&self, slot: i64) -> bool {
+        if let Some((hop, slot)) = self.hopper_of(slot) {
+            return hop_display::is_drawn(&hop.hopper_view(slot));
+        }
         let (Some(last_stand), Ok(slot)) = (self.host.last_stand(), usize::try_from(slot)) else {
             return true;
         };
@@ -1048,8 +1170,8 @@ impl SimDisplay {
             return Vector2::ZERO;
         };
         let frame = view::rect_to_px(game.arena().frame);
-        // Last Stand : cadre fixe, la caméra ne suit personne (ADR 0003, exception).
-        if self.host.last_stand().is_some() {
+        // Last Stand et Hop : cadre fixe, la caméra ne suit personne (ADR 0003, spec 017).
+        if self.host.last_stand().is_some() || self.host.hop().is_some() {
             return vector(last_stand_display::camera_center(frame));
         }
         let visible = Px {
@@ -1090,6 +1212,60 @@ impl SimDisplay {
     #[func]
     fn match_over(&self) -> bool {
         crate::match_end::match_over(&self.host)
+    }
+
+    /// Où en est la revanche en ligne (spec 008, critère 31 bis ; `host/rematch.rs`) : "" (pas de
+    /// match en ligne fini), "vote" (le joueur n'a pas choisi), "waiting" (il a accepté, d'autres
+    /// non), "starting" (tous ont accepté), "leaving" (il part, les autres sont prévenus), "bye"
+    /// (il peut quitter la partie), "left" (des joueurs sont partis : `rematch_slots`, vide si la
+    /// revanche n'a pas pu s'ouvrir).
+    #[func]
+    fn rematch_state(&self) -> GString {
+        GString::from(match self.host.rematch_state() {
+            RematchState::Off => "",
+            RematchState::Vote => "vote",
+            RematchState::Waiting => "waiting",
+            RematchState::Starting => "starting",
+            RematchState::Leaving => "leaving",
+            RematchState::Bye => "bye",
+            RematchState::Left => "left",
+        })
+    }
+
+    /// Emplacements des autres joueurs attendus, ou partis dans l'état "left".
+    #[func]
+    fn rematch_slots(&self) -> PackedInt32Array {
+        self.host
+            .rematch_slots()
+            .iter()
+            .map(|&s| s as i32)
+            .collect()
+    }
+
+    /// Emplacements des autres joueurs qui ont accepté la revanche.
+    #[func]
+    fn rematch_accepted(&self) -> PackedInt32Array {
+        let accepted = self.host.rematch_accepted();
+        accepted.iter().map(|&s| s as i32).collect()
+    }
+
+    /// « Revanche ». Faux si ce n'est pas le moment (état autre que "vote").
+    #[func]
+    fn accept_rematch(&mut self) -> bool {
+        self.host.accept_rematch()
+    }
+
+    /// « Retour au menu » : l'état passe à "leaving" puis "bye", où Godot quitte la partie. Faux
+    /// sans match en ligne fini.
+    #[func]
+    fn leave_rematch(&mut self) -> bool {
+        self.host.leave_rematch()
+    }
+
+    /// Graine de l'enregistrement de la partie en ligne, 0 sans elle. Lue par les tests.
+    #[func]
+    fn online_seed(&self) -> i64 {
+        self.host.online_seed().map_or(0, |seed| seed as i64)
     }
 
     #[func]
@@ -1323,7 +1499,7 @@ impl SimDisplay {
             return VarDictionary::new();
         };
         let feet = self.shown_feet(slot, &v);
-        let step = self.game().map_or(0, |g| g.step());
+        let step = self.pose_step();
         let animator = usize::try_from(slot)
             .ok()
             .and_then(|i| self.animators.get(i));
@@ -1356,12 +1532,19 @@ impl SimDisplay {
         d
     }
 
-    /// Éclatement en traits d'un éliminé du Last Stand (spec 006, critère 34) : `lines` (tableau
-    /// de `PackedVector2Array`), `head`, `head_radius`, `stroke` et `alpha`, aux coordonnées de
-    /// l'arène. Vide s'il est en jeu, une fois l'effet fini, et hors du Last Stand. Relu dans
-    /// l'état à chaque image : un rollback qui annule l'élimination efface l'effet.
+    /// Éclatement en traits d'un éliminé du Last Stand (spec 006, critère 34) ou de Hop : `lines`
+    /// (tableau de `PackedVector2Array`), `head`, `head_radius`, `stroke` et `alpha`, aux
+    /// coordonnées de l'arène. Vide s'il est en jeu, une fois l'effet fini, et dans les autres
+    /// jeux. Relu dans l'état à chaque image : un rollback qui annule l'élimination efface l'effet.
     #[func]
     fn player_burst(&self, slot: i64) -> VarDictionary {
+        if let Some((hop, i)) = self.hopper_of(slot) {
+            let view = hop.player_view(i);
+            let feet = self.shown_feet(slot, &view);
+            let step = sb_sim::MiniGame::step(hop);
+            return hop_display::burst(&hop.hopper_view(i), &view, feet, step, self.alpha())
+                .map_or_else(VarDictionary::new, |b| burst_to_dict(&b));
+        }
         let (Some(last_stand), Ok(i)) = (self.host.last_stand(), usize::try_from(slot)) else {
             return VarDictionary::new();
         };
@@ -1910,22 +2093,33 @@ impl SimDisplay {
         if !self.report.enabled() {
             return Ok(None);
         }
-        let Some(text) = self.host.online_report() else {
+        // Avec F5 pendant qu'une revanche s'ouvre, le replay est celui du match fini : son relevé
+        // aussi.
+        let kept = self.host.kept_match().filter(|_| replay.is_some());
+        let text = match kept {
+            Some(finished) => Some(finished.report.clone()),
+            None => self.host.online_report(),
+        };
+        let Some(text) = text else {
             return Ok(None);
         };
-        let slot = self.host.online().and_then(|online| online.local_slot());
-        let path = self.report.path(replay, slot, unix_seconds());
+        let path = match kept {
+            Some(finished) => {
+                let slot = finished.local_slot;
+                self.report.finished_path(replay, slot, unix_seconds())
+            }
+            None => {
+                let slot = self.host.online().and_then(|online| online.local_slot());
+                self.report.path(replay, slot, unix_seconds())
+            }
+        };
         report::write(&path, &text)?;
         Ok(Some(path))
     }
 
     /// Comme `write_report_file`, avec le résultat dans la sortie (fin de partie, sans appelant).
     fn report_and_log(&self, replay: Option<&std::path::Path>) {
-        match self.write_report_file(replay) {
-            Ok(Some(path)) => godot_print!("Relevé écrit : {}", path.display()),
-            Ok(None) => {}
-            Err(message) => godot_error!("sb_godot: {message}"),
-        }
+        log_report(self.write_report_file(replay));
     }
 
     fn report_and_log_quiet(&self, replay: Option<&std::path::Path>) -> VarDictionary {
@@ -1974,6 +2168,7 @@ impl SimDisplay {
             return;
         };
         let (step, count) = (game.step(), game.player_count());
+        let pose_step = self.pose_step();
         let seen = (
             self.host.game_id().map_or(-1, i64::from),
             self.host.epoch(),
@@ -1987,13 +2182,17 @@ impl SimDisplay {
         self.anim_seen = seen;
         if new_game || self.animators.len() != count {
             self.animators = vec![Animator::default(); count];
+            self.hop_headings = hop_display::Headings::default();
+        }
+        if let Some(hop) = self.host.hop() {
+            self.hop_headings.watch(hop);
         }
         self.anim_clock += anim_kit::clock_advance(delta);
         let (now, kit) = (self.anim_clock, self.anim_kit);
         let inputs: Vec<_> = (0..count as i64)
             .filter_map(|slot| {
                 let v = self.view_of(slot)?;
-                let a = skeleton::anim_of(&v, step);
+                let a = skeleton::anim_of(&v, pose_step);
                 let air = sabre_display::airborne(v.pose);
                 Some((
                     slot as usize,
@@ -2008,7 +2207,7 @@ impl SimDisplay {
         for (slot, a, feet, fighter, air) in inputs {
             let animator = &mut self.animators[slot];
             animator.set_wide(wide);
-            animator.advance(now, kit, &a, step, feet);
+            animator.advance(now, kit, &a, pose_step, feet);
             match fighter {
                 Some(f) => anim_kit::advance_sabre(animator, now, kit, &f, air, step),
                 None => animator.clear_free_hand(),
@@ -2105,8 +2304,24 @@ impl SimDisplay {
 
     /// Ce qu'il faut pour dessiner `slot`, lu sur le dernier pas.
     fn anim_of(&self, slot: i64) -> Option<skeleton::Anim> {
-        let game = self.game()?;
-        Some(skeleton::anim_of(&self.view_of(slot)?, game.step()))
+        Some(skeleton::anim_of(&self.view_of(slot)?, self.pose_step()))
+    }
+
+    /// Le pas dont on dessine les poses : le dernier, ou celui de la fin à Hop. Ses corps sont
+    /// figés ensuite, alors que le pas continue : un survivant courrait sur place.
+    fn pose_step(&self) -> u32 {
+        let step = self.game().map_or(0, sb_sim::MiniGame::step);
+        match self.host.hop().map(|hop| hop.round_view().over_at) {
+            Some(over_at) if over_at != 0 => step.min(over_at),
+            _ => step,
+        }
+    }
+
+    /// Le Hop affiché et son joueur `slot`, s'il existe.
+    fn hopper_of(&self, slot: i64) -> Option<(&sb_sim::Hop, usize)> {
+        let hop = self.host.hop()?;
+        let slot = usize::try_from(slot).ok()?;
+        (slot < hop.player_count()).then_some((hop, slot))
     }
 }
 
@@ -2293,6 +2508,15 @@ fn skeleton_to_dict(sk: &skeleton::Skeleton, origin: Px) -> VarDictionary {
     d.set("body", &list([&sk.neck, &sk.torso]).to_variant());
     d.set("near", &list([&sk.legs[1], &sk.arms[1]]).to_variant());
     d
+}
+
+/// Le résultat d'un relevé écrit sans appelant, dans la sortie.
+fn log_report(result: Result<Option<std::path::PathBuf>, String>) {
+    match result {
+        Ok(Some(path)) => godot_print!("Relevé écrit : {}", path.display()),
+        Ok(None) => {}
+        Err(message) => godot_error!("sb_godot: {message}"),
+    }
 }
 
 /// Entrée du prochain pas : l'entrée imposée des tests si elle existe (ses appuis ne valent que

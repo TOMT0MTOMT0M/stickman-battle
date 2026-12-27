@@ -669,3 +669,60 @@ msgstr "CAMBIAR DE JUEGO"
 #. PROVISOIRE
 msgid "RESULT_MAIN_MENU"
 msgstr "VOLVER AL MENÚ"
+
+#. PROVISOIRE
+msgid "RESULT_WAITING"
+msgstr "Esperando a %s"
+
+#. PROVISOIRE
+msgid "RESULT_ACCEPTED"
+msgstr "Revancha aceptada por %s"
+
+#. PROVISOIRE
+msgid "RESULT_STARTING"
+msgstr "Nueva partida…"
+
+#. PROVISOIRE
+msgid "RESULT_LEAVING"
+msgstr "Volviendo al menú…"
+
+#. PROVISOIRE
+msgid "RESULT_LEFT_ONE"
+msgstr "%s se ha ido"
+
+#. PROVISOIRE
+msgid "RESULT_LEFT_MANY"
+msgstr "%s se han ido"
+
+#. PROVISOIRE
+msgid "RESULT_REMATCH_FAILED"
+msgstr "No se pudo abrir la revancha"
+
+#. PROVISOIRE
+msgid "RESULT_CONTINUE"
+msgstr "CONTINUAR"
+
+# Hop, pendant la partie (hop_hud.gd, spec 017).
+#. PROVISOIRE
+msgid "HOP_SURVIVORS"
+msgstr "%d jugadores en juego"
+
+#. PROVISOIRE
+msgid "HOP_SURVIVORS_ONE"
+msgstr "1 jugador en juego"
+
+#. PROVISOIRE
+msgid "HOP_SUDDEN_DEATH"
+msgstr "MUERTE SÚBITA"
+
+#. PROVISOIRE
+msgid "HOP_WINNER"
+msgstr "GANA EL JUGADOR %d"
+
+#. PROVISOIRE
+msgid "HOP_DRAW"
+msgstr "EMPATE"
+
+#. PROVISOIRE
+msgid "HOP_PLAYER"
+msgstr "J%d"

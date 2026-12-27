@@ -1,8 +1,8 @@
 extends Node
 ## Outil de développement (spec 008, critère 31) : joue une vraie partie en ligne (hôtes en UDP
 ## dans ce processus, 127.0.0.1) jusqu'à la fin, montrée par la vraie scène vue par un des joueurs,
-## et écrit une image pleine de la fin, puis une avec la carte qui s'ouvre quand un joueur part
-## (« game_over », la seule en ligne). Ne fait partie ni du jeu ni de la CI. Avec une fenêtre,
+## et écrit une image pleine de la fin, puis une avec l'écran de résultat en ligne (« result »,
+## critère 31 bis), ouvert par le menu comme dans le jeu. Ne fait partie ni du jeu ni de la CI. Avec une fenêtre,
 ## par scripts/dev/capture-fenetre.sh :
 ##   res://tools/capture_match_end.tscn -- --out=<dossier> --game=last-stand|sabre --slot=<0 à 7>
 
@@ -74,17 +74,15 @@ func _run() -> void:
 		return
 	var menu := MenuRootScene.instantiate()
 	add_child(menu)
+	# L'écran de résultat attend la première image.
+	menu.result_delay = INF
 	menu.start_game(_hosts[slot], {"ok": true, "message": ""})
 	menu.game.set_process(false)
 	menu.game.silence()
 	menu.game.hide_dev_measure()
 	var after := 0
 	for frame in MAX_FRAMES:
-		_inputs(sabre, frame)
-		for i in _hosts.size():
-			if i != slot:
-				_hosts[i].update(STEP, null)
-		menu.game._process(STEP)
+		_advance(menu, sabre, slot, frame)
 		if frame % 8 == 0 or _hosts[slot].online_status() != "running":
 			await get_tree().process_frame
 		var hud := _hosts[slot].sabre_hud() if sabre else _hosts[slot].last_stand_hud()
@@ -96,11 +94,29 @@ func _run() -> void:
 	var name := "%s-j%d-%dx%d" % ["sabre" if sabre else "last-stand", slot + 1,
 			get_window().size.x, get_window().size.y]
 	await _shot("%s/%s.png" % [out, name])
-	menu.push(&"game_over", {"error": false})
-	for i in 30:
+	# Le menu ouvre l'écran quand le pont dit la fin confirmée : les hôtes avancent encore.
+	menu.result_delay = 0.0
+	for frame in MAX_FRAMES:
+		if menu.stack().ids() == [&"result"]:
+			break
+		_advance(menu, sabre, slot, frame)
 		await get_tree().process_frame
-	await _shot("%s/%s-carte.png" % [out, name])
+	if menu.stack().ids() != [&"result"]:
+		printerr("capture_match_end: the result screen did not open")
+		get_tree().quit(1)
+		return
+	menu.finish_transitions()
+	await _shot("%s/%s-resultat.png" % [out, name])
 	get_tree().quit()
+
+
+## Une image de tous les hôtes, celui de l'emplacement `slot` par la scène de partie.
+func _advance(menu: Node, sabre: bool, slot: int, frame: int) -> void:
+	_inputs(sabre, frame)
+	for i in _hosts.size():
+		if i != slot:
+			_hosts[i].update(STEP, null)
+	menu.game._process(STEP)
 
 
 func _shot(path: String) -> void:

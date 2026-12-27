@@ -262,7 +262,7 @@ Pas dans la CI : `godot/tests/room_udp_test.gd` n'est pas dans la liste de `scri
 
 **Quand** : à la fin de la session (une seule fois, à la première image dans un état final, dans `SimDisplay.update`) ; avec F5, au même moment que le replay (même dossier, nom `replay-...counters.txt`) ; à la fermeture de la fenêtre (sauf s'il est déjà écrit à la fin) ; à la sortie de `--quit-after`. Seulement pour un groupe lancé par `--room` : le duel (`--duel=`) n'écrit rien de plus. Une erreur d'écriture est affichée (message de F5, sortie de Godot) et ignorée.
 
-**Arguments** (après `--`) : `--report-file=<chemin>` (sinon `counters-slot<i>-<secondes unix>.txt` dans le dossier des replays, quand rien n'a été écrit par F5) ; `--quit-after=<pas>` (entier positif, sinon refus avec message ; sans effet hors d'une partie en ligne ; l'instance écrit son relevé puis quitte, aussi si la partie finit avant : déconnexion, désynchronisation, échec).
+**Arguments** (après `--`) : `--report-file=<chemin>` (une revanche ajoute son numéro au nom : `releve-1.txt` ; sinon `counters-slot<i>-<secondes unix>.txt` dans le dossier des replays, quand rien n'a été écrit par F5) ; `--quit-after=<pas>` (entier positif, sinon refus avec message ; sans effet hors d'une partie en ligne ; l'instance écrit son relevé puis quitte, aussi si la partie finit avant : déconnexion, désynchronisation, échec).
 
 | Choix provisoire | Où le changer | Alternative |
 |---|---|---|

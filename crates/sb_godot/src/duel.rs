@@ -17,7 +17,8 @@ use sb_replay::{DEFAULT_CHECKPOINT_INTERVAL, Game, GameSetup, Header};
 use sb_sim::{SIM_VERSION, Sabre, SabreArenaId};
 
 use crate::host::{Host, Shown, internal_refusal, note_detail};
-use crate::online_loop::OnlineLoop;
+use crate::match_end::end_step;
+use crate::online_loop::{OnlineLoop, Relaunch};
 use crate::online_texts::unknown_arena_text;
 use crate::recording::Recording;
 use crate::smoothing::Track;
@@ -55,6 +56,16 @@ pub fn match_card(header: &Header) -> MatchCard {
         players: header.players,
         seed: header.seed,
     }
+}
+
+/// Première rencontre, ou revanche entre les mêmes joueurs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Meeting {
+    /// Une autre carte arrête la session avec son texte (critère 58).
+    First,
+    /// Les cartes viennent d'être comparées. Une machine en retard montre encore celle du match
+    /// d'avant : le socket la jette, la session attend (`host/rematch.rs`).
+    Rematch,
 }
 
 /// Part du numéro de l'arène dans l'octet du jeu d'une carte (spec 016, ADR 0025, point 5) : 16
@@ -102,7 +113,8 @@ const DISCARD_READS: usize = 64;
 /// Jette ce qui attend déjà sur `socket`, avant sa carte : Steam peut garder les messages d'une
 /// partie refusée, et une vieille carte ferait refuser la bonne partie. Rien n'est perdu d'une
 /// machine lancée avant celle-ci : elle renvoie sa poignée de main, carte comprise, jusqu'à la
-/// réponse.
+/// réponse. Une revanche passe aussi par ici : de la nouvelle partie, il ne peut attendre que des
+/// demandes de poignée de main, puisque personne n'y entre en jeu avant nos réponses.
 pub fn discard_waiting(socket: &mut impl CardSocket) {
     for _ in 0..DISCARD_READS {
         socket.receive_all_messages();
@@ -110,13 +122,14 @@ pub fn discard_waiting(socket: &mut impl CardSocket) {
 }
 
 /// La session d'un duel sur `socket`, UDP ou Steam : elle ne joue qu'avec une machine qui a la même
-/// `card`, et s'arrête sur `NetError::OtherMatch` devant une autre (critère 58).
+/// `card`, et s'arrête sur `NetError::OtherMatch` devant une autre (critère 58), sauf en revanche.
 pub fn card_session(
     game: Game,
     local_slot: usize,
     peer: (usize, PeerId),
     mut socket: impl CardSocket,
     card: MatchCard,
+    meeting: Meeting,
 ) -> Result<DuelSession<Game>, String> {
     discard_waiting(&mut socket);
     let check = socket.require_card(card);
@@ -129,7 +142,9 @@ pub fn card_session(
         duel_settings(),
     )
     .map_err(internal_refusal)?;
-    session.watch_match(check);
+    if meeting == Meeting::First {
+        session.watch_match(check);
+    }
     Ok(session)
 }
 
@@ -197,17 +212,25 @@ fn address(name: &str, text: &str) -> Result<SocketAddr, String> {
 /// Le Sabre à 2 joueurs sous une session UDP, prêt à être confié à l'hôte. Le socket est lié ici :
 /// un port pris donne une erreur et rien n'est gardé. La poignée de main commence au premier
 /// appel de la boucle.
-pub fn launch_udp(args: UdpArgs) -> Result<OnlineLoop<Game>, String> {
-    launch_udp_with(args, match_card)
+pub fn launch_udp(args: UdpArgs, arena: SabreArenaId) -> Result<OnlineLoop<Game>, String> {
+    let first = launch_udp_with(args, arena, DUEL_SEED, Meeting::First, match_card)?;
+    Ok(
+        first.with_relaunch(Relaunch::new(DUEL_SEED, end_step, move |seed| {
+            launch_udp_with(args, arena, seed, Meeting::Rematch, match_card)
+        })),
+    )
 }
 
-/// `launch_udp`, avec la carte que rend `card` : le jeu n'y passe que `match_card`. Les tests y
-/// donnent celle d'une autre version ; privée, donc rien ne la règle dans le jeu livré.
+/// Un match de `launch_udp`, avec la carte que rend `card` : le jeu n'y passe que `match_card`. Les
+/// tests y donnent celle d'une autre version ; privée, donc rien ne la règle dans le jeu livré.
 fn launch_udp_with(
     args: UdpArgs,
+    arena: SabreArenaId,
+    seed: u64,
+    meeting: Meeting,
     card: impl FnOnce(&Header) -> MatchCard,
 ) -> Result<OnlineLoop<Game>, String> {
-    let header = sabre_header(DUEL_SEED, SabreArenaId::Flat);
+    let header = sabre_header(seed, arena);
     let game = Game::from_header(&header).map_err(internal_refusal)?;
     let mut socket = UdpPeerSocket::bind(args.local).map_err(|error| {
         note_detail(format!("cannot bind {}: {error}", args.local));
@@ -220,7 +243,14 @@ fn launch_udp_with(
     let remote_slot = 1 - args.slot;
     let peer = PeerId(remote_slot as u64);
     socket.add_peer(peer, args.peer).map_err(internal_refusal)?;
-    let session = card_session(game, args.slot, (remote_slot, peer), socket, card(&header))?;
+    let session = card_session(
+        game,
+        args.slot,
+        (remote_slot, peer),
+        socket,
+        card(&header),
+        meeting,
+    )?;
     // L'enregistrement part avec la session, au pas 0 : il reçoit les pas confirmés dès le pas 1
     // (tâche 13), même celui d'avant une panique ou une erreur.
     let recording = Recording::new(header).map_err(internal_refusal)?;
@@ -238,7 +268,7 @@ pub fn start_udp(host: &mut Host, slot: &str, local: &str, peer: &str) -> Result
     if let Some(refusal) = host.online_refusal() {
         return Err(refusal);
     }
-    let online = launch_udp(args)?;
+    let online = launch_udp(args, SabreArenaId::Flat)?;
     host.start_online(online)?;
     Ok(format!(
         "Duel en ligne (UDP) : emplacement {}, {} vers {}. Synchronisation en cours.",
@@ -333,7 +363,7 @@ mod tests {
             local,
             peer: free_addr().parse().unwrap(),
         };
-        let error = launch_udp(args).expect_err("the port is taken");
+        let error = launch_udp(args, SabreArenaId::Flat).expect_err("the port is taken");
         assert!(error.contains("déjà pris"), "{error}");
         assert!(error.contains(&local.to_string()), "{error}");
     }
@@ -383,7 +413,7 @@ mod tests {
                 local: free_addr().parse().unwrap(),
                 peer: free_addr().parse().unwrap(),
             };
-            let online = launch_udp(args).unwrap();
+            let online = launch_udp(args, SabreArenaId::Flat).unwrap();
             assert_eq!(online.local_slot(), Some(slot));
             assert!(online.game().and_then(Game::as_sabre).is_some());
         }
@@ -404,7 +434,13 @@ mod tests {
                     local: addresses[slot],
                     peer: addresses[1 - slot],
                 };
-                launch_udp_with(args, cards[slot])
+                launch_udp_with(
+                    args,
+                    SabreArenaId::Flat,
+                    DUEL_SEED,
+                    Meeting::First,
+                    cards[slot],
+                )
             };
             match (launch(0), launch(1)) {
                 (Ok(a), Ok(b)) => {

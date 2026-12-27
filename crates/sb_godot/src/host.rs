@@ -210,14 +210,17 @@ pub struct MatchSounds {
     pub shrink: bool,
 }
 
-/// Sons de la manche de Last Stand qui attendent un pas confirmé.
+/// Sons de la manche de Last Stand ou de Hop qui attendent un pas confirmé.
 #[derive(Clone, Copy, Debug, Default)]
 struct RoundMarks {
     shrink: SettledMark,
     sudden_death: SettledMark,
+    /// Hop : pas de la fin dont la victoire a été jouée.
+    victory: u32,
 }
 
 mod arena_launch;
+pub mod hop;
 
 #[derive(Debug, Default)]
 pub struct Host {
@@ -250,6 +253,8 @@ pub struct Host {
     failure: Option<String>,
     /// Un écran de menu est ouvert par-dessus la partie (dit par Godot, `set_menu_open`).
     menu_open: bool,
+    /// Où en est la revanche en ligne.
+    rematch: rematch::Rematch,
 }
 
 impl Host {
@@ -277,6 +282,7 @@ impl Host {
         debug_assert!(recording, "a new game is at step 0 and 1 to 8 players");
         self.lp = Some(lp);
         self.online = None;
+        self.rematch = rematch::Rematch::default();
         self.replay = None;
         self.last_start = Some(start);
         if matches!(start.game, GameSetup::Sandbox { .. }) {
@@ -326,6 +332,13 @@ impl Host {
         if let Some(refusal) = self.online_refusal() {
             return Err(refusal);
         }
+        self.rematch = rematch::Rematch::default();
+        self.install_online(online);
+        Ok(())
+    }
+
+    /// `online` devient la partie affichée, sons et flashs remis à zéro.
+    fn install_online(&mut self, online: OnlineLoop<Game>) {
         let players = online.game().map_or(0, Shown::player_count);
         self.sound_marks = vec![SoundMarks::default(); players];
         self.hit_flashes = vec![HitFlash::default(); players];
@@ -334,7 +347,6 @@ impl Host {
         self.online = Some(online);
         self.lp = None;
         self.epoch = self.epoch.wrapping_add(1);
-        Ok(())
     }
 
     /// La partie en ligne, s'il y en a une.
@@ -391,8 +403,12 @@ impl Host {
     }
 
     /// L'enregistrement de la partie affichée : celui du duel s'il y en a un (pas confirmés
-    /// seulement), sinon celui de la partie locale.
+    /// seulement), sinon celui de la partie locale. Pendant qu'une revanche s'ouvre, celui du match
+    /// qui vient de finir.
     pub fn recording(&self) -> Option<&Recording> {
+        if let Some(kept) = self.kept_recording() {
+            return Some(kept);
+        }
         match &self.online {
             Some(online) => online.recording(),
             None => self.lp.as_ref()?.recording(),
@@ -432,17 +448,18 @@ impl Host {
         Some(crate::report::render(&info, online.counters().as_ref()))
     }
 
-    /// Pas confirmés de la partie en ligne (ceux de l'enregistrement), 0 hors ligne.
+    /// Pas confirmés de la partie en ligne, 0 hors ligne. L'enregistrement s'arrête à la fin du
+    /// match, pas ce compte.
     pub fn online_confirmed_steps(&self) -> u32 {
-        self.online
-            .as_ref()
-            .and_then(OnlineLoop::recording)
-            .map_or(0, Recording::step_count)
+        self.online.as_ref().map_or(0, OnlineLoop::confirmed_step)
     }
 
     /// Pourquoi F5 n'écrit rien en ligne, `None` hors ligne et quand il y a de quoi écrire :
     /// pendant la synchronisation, ou avant le premier pas confirmé, il n'y a rien.
     pub fn recording_refusal(&self) -> Option<&'static str> {
+        if self.kept_recording().is_some() {
+            return None;
+        }
         let online = self.online.as_ref()?;
         if online.status() == OnlineStatus::Synchronizing {
             return Some(
@@ -593,6 +610,9 @@ impl Host {
         if self.last_stand().is_some() {
             return Err("F2 est refusé au Last Stand : F8 revient au bac à sable.".to_owned());
         }
+        if self.hop().is_some() {
+            return Err("F2 est refusé à Hop : F4 ou F8 changent de jeu.".to_owned());
+        }
         let current = self
             .last_sandbox
             .unwrap_or_else(|| Start::sandbox(1, 1, ArenaId::TestArena));
@@ -713,9 +733,12 @@ impl Host {
         }
     }
 
-    /// La manche en ligne est-elle finie pour de bon, classement confirmé (Last Stand) ? Un départ
-    /// ne change alors plus rien.
+    /// La partie en ligne est-elle finie pour de bon, résultat confirmé (manche au Last Stand, match
+    /// au Sabre) ? Un départ ne change alors plus rien.
     pub fn online_round_settled(&self) -> bool {
+        if self.online.as_ref().is_some_and(|o| o.ballot().is_some()) {
+            return true;
+        }
         self.online.is_some()
             && self.last_stand().is_some_and(|last_stand| {
                 let over_at = last_stand.round_view().over_at;
@@ -813,8 +836,12 @@ impl Host {
 
     /// Sons du match à jouer maintenant, chacun vrai une seule fois par événement réel, avec la
     /// règle de `signal_due` (ADR 0006 hors ligne, ADR 0011 en ligne). Au Last Stand, seuls
-    /// `shrink` et `sudden_death` existent, sur des pas confirmés. Tout est faux au bac à sable.
+    /// `shrink` et `sudden_death` existent, sur des pas confirmés ; à Hop, `sudden_death` et
+    /// `over`, de même. Tout est faux au bac à sable.
     pub fn take_match_sounds(&mut self) -> MatchSounds {
+        if self.hop().is_some() {
+            return self.take_hop_match_sounds();
+        }
         if let Some(last_stand) = self.last_stand() {
             let round = last_stand.round_view();
             let change_at = last_stand.platform_view().change_at;
@@ -897,9 +924,14 @@ impl Host {
             }
             return Ok(());
         }
+        if self.rematch.is_parked() {
+            let _ = next_input();
+            return Ok(());
+        }
         if let Some(online) = self.online.as_mut() {
             online.run_frame(dt, next_input)?;
             self.watch_hit_flashes();
+            self.follow_rematch(dt);
             return Ok(());
         }
         let Some(lp) = self.lp.as_mut() else {
@@ -940,6 +972,7 @@ impl Host {
         self.match_marks = crate::view::MatchMarks::default();
         self.round_marks = RoundMarks::default();
         self.replay = Some(session);
+        self.rematch = rematch::Rematch::default();
         if ended {
             // La fin de la relecture relance une partie locale : du même jeu, sur la même arène
             // (spec 016), si l'hôte n'en a jamais eu.
@@ -1000,6 +1033,9 @@ impl Host {
         }
     }
 }
+
+mod rematch;
+pub use rematch::RematchState;
 
 #[cfg(test)]
 mod tests {
@@ -1910,6 +1946,17 @@ mod tests {
 
 #[cfg(test)]
 mod last_stand_online_tests;
+
+#[cfg(test)]
+mod rematch_tests;
+#[cfg(test)]
+pub use rematch_tests::{frame as play_rematch_frame, play_a_sabre_rematch};
+
+/// Le tour des tests lourds, pour les autres modules (`last_stand_online_tests::alone`).
+#[cfg(test)]
+pub fn alone_for_tests() -> std::sync::MutexGuard<'static, ()> {
+    last_stand_online_tests::alone()
+}
 
 #[cfg(test)]
 mod hit_flash_tests;

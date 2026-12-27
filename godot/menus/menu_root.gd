@@ -74,6 +74,12 @@ var _ended := false
 var result_delay := 2.0
 ## Seconds the match has been over without any screen open.
 var _over_for := 0.0
+## Seconds "J2 left" stays on screen before the online screen (a test shortens it).
+var left_delay := 3.0
+## True while the result screen of an online match is open, and for how long it has said that a
+## player left.
+var _online_result := false
+var _left_for := 0.0
 ## True while several screens are stacked at once: no slide, no sound.
 var _rebuilding := false
 
@@ -288,6 +294,7 @@ func start_game(display: SimDisplay, result: Dictionary) -> Node:
 	_background.visible = false
 	_ended = false
 	_over_for = 0.0
+	_online_result = false
 	_music_to(&"combat")
 	return game
 
@@ -328,7 +335,7 @@ func _drop_game() -> void:
 	gone.queue_free()
 
 
-## --- Result screen of a local match (spec 008, criterion 31; Hugo, answer 58) ---
+## --- Result screen (spec 008, criteria 31 and 31 bis; Hugo, answer 58) ---
 
 ## Rematch: the same game with the same number of players, through the functions of launch.gd (a
 ## new display, so the same draw), behind the same fade as a launch.
@@ -359,8 +366,41 @@ func change_game() -> void:
 	_leave_to([&"main_menu", &"launch"])
 
 
+## Online, the bridge tells the others first: the game is left when it says "bye" (a moment later).
 func leave_to_main_menu() -> void:
-	_leave_to([&"main_menu"])
+	if not (_online_result and sim.leave_rematch()):
+		_leave_to([&"main_menu"])
+
+
+## The player wants a rematch of an online match. The bridge counts the votes.
+func accept_rematch() -> void:
+	sim.accept_rematch()
+
+
+## The end of an online match, as the bridge tells it (criterion 31 bis). The result screen opens
+## after `result_delay`, like after a local match, and closes when the next match runs. Once a
+## player left, the online screen comes back by itself. True while there is a result to show.
+func _follow_rematch(delta: float) -> bool:
+	var state: String = sim.rematch_state() if sim.has_method("rematch_state") else ""
+	if state.is_empty():
+		if _online_result:
+			_online_result = false
+			_over_for = 0.0
+			_stack.reset()
+		return false
+	if state == "bye":
+		_leave_to([&"main_menu"])
+	elif _online_result:
+		_left_for = _left_for + delta if state == "left" else 0.0
+		if _left_for >= left_delay:
+			change_game()
+	elif _stack.is_empty():
+		_over_for += delta
+		if _over_for >= result_delay:
+			_online_result = true
+			_left_for = 0.0
+			push(&"result", {"online": true})
+	return true
 
 
 ## Leaves the game and stacks `screens` over the root, at once and in silence.
@@ -399,7 +439,7 @@ func _isolate_game() -> void:
 ## (criterion 32). `interrupted` is a wait (the other host may come back): no screen. Anything
 ## open (the in-game menu) is closed first. Offline, a match that is over opens the result screen.
 func _process(delta: float) -> void:
-	if game == null or _ended:
+	if game == null or _follow_rematch(delta) or _ended:
 		return
 	var status: String = sim.online_status()
 	var failed: bool = status in ["desynchronized", "failed"]

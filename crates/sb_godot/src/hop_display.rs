@@ -8,9 +8,6 @@
 //!
 //! Le signe **(P)** marque un choix d'affichage que la spec ne tranche pas.
 
-// Not wired yet: task 6 calls this file from `display.rs`. The lint then asks to remove this line.
-#![expect(dead_code)]
-
 use std::f64::consts::TAU;
 
 use godot::prelude::*;
@@ -35,7 +32,8 @@ const POST_WIDTH: f64 = 10.0;
 const POST_RISE: f64 = 14.0;
 /// (P) Demi-largeur de l'ombre d'une barre, dans le sens de la profondeur, au moins.
 const SHADOW_HALF_DEPTH: f64 = 1.5;
-/// (P) La traînée au sol montre le chemin des derniers pas, un quart de tour au plus.
+/// (P) La traînée au sol montre le chemin des derniers pas, un quart de tour au plus, et jamais
+/// au-delà du dernier demi-tour (`Headings`).
 const TRAIL_STEPS: f64 = 10.0;
 const TRAIL_POINTS: usize = 12;
 
@@ -110,6 +108,69 @@ pub fn fill(b: &BeamView, round: &HopRoundView, step: u32) -> Fill {
     }
 }
 
+/// Depuis quand chaque laser va dans le même sens. Les vues ne le disent pas : après un demi-tour,
+/// un laser a les mêmes angles qu'un laser régulier venu de l'autre côté. Sans cela, la traînée
+/// montrerait un arc que la barre n'a jamais parcouru. Affichage seulement ; les angles ne sont
+/// jamais corrigés en ligne (spec 017, « En ligne »), donc ce repère non plus.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Headings([Heading; 2]);
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Heading {
+    /// Vu en jeu au dernier relevé.
+    in_play: bool,
+    /// L'angle monte (`None` : il n'a pas encore bougé).
+    up: Option<bool>,
+    /// Pas du départ dans ce sens.
+    since: u32,
+}
+
+impl Headings {
+    fn index(beam: Beam) -> usize {
+        match beam {
+            Beam::Low => 0,
+            Beam::High => 1,
+        }
+    }
+
+    /// Relève les lasers de la partie, une fois par image.
+    pub fn watch(&mut self, game: &Hop) {
+        for beam in [Beam::Low, Beam::High] {
+            self.observe(beam, game.beam_view(beam), game.step());
+        }
+    }
+
+    fn observe(&mut self, beam: Beam, view: Option<BeamView>, step: u32) {
+        let heading = &mut self.0[Self::index(beam)];
+        let Some(view) = view else {
+            *heading = Heading::default();
+            return;
+        };
+        if !heading.in_play || step < heading.since {
+            *heading = Heading {
+                in_play: true,
+                up: None,
+                since: step,
+            };
+        }
+        let up = match view.angle - view.prev_angle {
+            0 => return,
+            turned => turned > 0,
+        };
+        if heading.up.is_some_and(|before| before != up) {
+            heading.since = step.saturating_sub(1);
+        }
+        heading.up = Some(up);
+    }
+
+    /// Longueur de la traînée, en pas.
+    fn trail_steps(&self, beam: Beam, step: u32, alpha: f64) -> f64 {
+        let since = self.0[Self::index(beam)].since;
+        (f64::from(step.saturating_sub(since)) - 1.0 + alpha.clamp(0.0, 1.0))
+            .clamp(0.0, TRAIL_STEPS)
+    }
+}
+
 /// La piste vue très légèrement de haut, lue dans l'arène.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Track {
@@ -165,16 +226,24 @@ pub struct ShownBeam {
 /// Tout ce qui se dessine autour des joueurs, en px de simulation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
-    pub disc: Vec<Px>,
     pub floor: PxRect,
     pub post: PxRect,
     pub beams: Vec<ShownBeam>,
+}
+
+/// Le bord du disque du sol, que les bouts des barres suivent. Il ne change pas de la partie.
+pub fn disc(arena: &Arena) -> Vec<Px> {
+    let track = Track::of(arena);
+    (0..DISC_POINTS)
+        .map(|i| track.point(track.reach, TAU * i as f64 / DISC_POINTS as f64, 0.0))
+        .collect()
 }
 
 /// La scène à l'avancement `alpha` du pas `step`. `beams` : les lasers en jeu.
 pub fn scene(
     arena: &Arena,
     beams: &[(Beam, BeamView)],
+    headings: &Headings,
     round: &HopRoundView,
     step: u32,
     alpha: f64,
@@ -187,9 +256,6 @@ pub fn scene(
         .fold(0.0, f64::max);
     let height = top + POST_RISE;
     Scene {
-        disc: (0..DISC_POINTS)
-            .map(|i| track.point(track.reach, TAU * i as f64 / DISC_POINTS as f64, 0.0))
-            .collect(),
         floor: track.floor,
         post: PxRect {
             pos: Px {
@@ -206,19 +272,20 @@ pub fn scene(
             .map(|(beam, view)| {
                 let angle = shown_angle(view, alpha);
                 let turned = f64::from(view.angle - view.prev_angle) / TURN * TAU;
+                let trail = turned * headings.trail_steps(*beam, step, alpha);
                 ShownBeam {
                     beam: *beam,
                     fill: fill(view, round, step),
-                    halves: [1.0, -1.0].map(|side| half(&track, *beam, angle, turned, side)),
+                    halves: [1.0, -1.0].map(|side| half(&track, *beam, angle, trail, side)),
                 }
             })
             .collect(),
     }
 }
 
-/// La moitié de barre du côté `side` (1 : rayon positif, -1 : négatif). `turned` : chemin du
-/// dernier pas, en radians.
-fn half(track: &Track, beam: Beam, angle: f64, turned: f64, side: f64) -> Half {
+/// La moitié de barre du côté `side` (1 : rayon positif, -1 : négatif). `trail` : chemin que
+/// montre la traînée, en radians.
+fn half(track: &Track, beam: Beam, angle: f64, trail: f64, side: f64) -> Half {
     let r = side * track.reach;
     let sin = angle.sin();
     let bands = Hop::beam_bands(beam);
@@ -246,7 +313,7 @@ fn half(track: &Track, beam: Beam, angle: f64, turned: f64, side: f64) -> Half {
         .iter()
         .map(|&(low, _)| units_to_px(low))
         .fold(f64::INFINITY, f64::min);
-    let back = (turned * TRAIL_STEPS).clamp(-TAU / 4.0, TAU / 4.0);
+    let back = trail.clamp(-TAU / 4.0, TAU / 4.0);
     Half {
         front: side * sin < IN_PLANE,
         bars,
@@ -259,7 +326,7 @@ fn half(track: &Track, beam: Beam, angle: f64, turned: f64, side: f64) -> Half {
             },
         ),
         plumb: [track.point(r, angle, lowest), track.point(r, angle, 0.0)],
-        trail: if turned == 0.0 {
+        trail: if trail == 0.0 {
             Vec::new()
         } else {
             (0..=TRAIL_POINTS)
@@ -335,7 +402,7 @@ pub struct Hud {
     pub over: bool,
     /// Temps tenu, figé pour un éliminé et à la fin ; vide quand le résultat le montre en grand.
     pub clock: String,
-    /// À versus, tant que la manche court.
+    /// À versus, tant que la manche court et qu'il en reste.
     pub survivors: Option<u8>,
     pub sudden_death: bool,
     /// En direct pour un éliminé, puis pour tous à la fin ; vide sinon, et toujours vide en solo.
@@ -376,24 +443,53 @@ fn ranking(hoppers: &[HopperView]) -> Vec<Row> {
 }
 
 /// Les textes de la manche. `hoppers` dans l'ordre des emplacements ; `local` : le joueur de cet
-/// écran, `None` pour un simple spectateur.
-pub fn hud(round: &HopRoundView, hoppers: &[HopperView], step: u32, local: Option<usize>) -> Hud {
-    let over = round.over_at != 0;
+/// écran, `None` pour un simple spectateur ; `settled` : dernier pas qui ne changera plus.
+///
+/// Une prédiction peut éliminer un autre joueur à tort : le nombre de survivants, les places et le
+/// gagnant ne comptent donc que les éliminations confirmées. Le temps du joueur de cet écran se fige
+/// tout de suite : sa propre élimination ne change jamais.
+pub fn hud(
+    round: &HopRoundView,
+    hoppers: &[HopperView],
+    step: u32,
+    local: Option<usize>,
+    settled: u32,
+) -> Hud {
+    let over = round.over_at != 0 && round.over_at <= settled;
     let versus = hoppers.len() > 1;
-    let fallen_at = local
-        .and_then(|slot| hoppers.get(slot))
-        .map_or(0, |h| h.eliminated_at);
-    let clock = if fallen_at != 0 {
-        time_text(fallen_at)
-    } else if over {
-        time_text(round.over_at)
-    } else if versus {
-        clock_text(step)
-    } else {
-        // Seul, le temps est le score : il court à la milliseconde.
-        time_text(step)
+    let sure: Vec<HopperView> = hoppers
+        .iter()
+        .map(|&h| match h.eliminated_at {
+            // La place 1 d'un survivant arrive avec la fin.
+            0 if over => h,
+            at if at != 0 && at <= settled => h,
+            _ => HopperView {
+                eliminated_at: 0,
+                place: 0,
+            },
+        })
+        .collect();
+    let left = sure.iter().filter(|h| h.eliminated_at == 0).count();
+    let fallen_at = |hoppers: &[HopperView]| {
+        local
+            .and_then(|slot| hoppers.get(slot))
+            .map_or(0, |h| h.eliminated_at)
     };
-    let mut firsts = (0..hoppers.len()).filter(|&slot| hoppers[slot].place == 1);
+    let mine = fallen_at(hoppers);
+    // La fin connue mais pas confirmée arrête déjà le temps.
+    let now = match round.over_at {
+        0 => step,
+        over_at => step.min(over_at),
+    };
+    let clock = if mine != 0 {
+        time_text(mine)
+    } else if over || !versus {
+        // Seul, le temps est le score : il court à la milliseconde.
+        time_text(now)
+    } else {
+        clock_text(now)
+    };
+    let mut firsts = (0..sure.len()).filter(|&slot| sure[slot].place == 1);
     let (clock, banner) = match (over, versus) {
         (false, _) => (clock, Banner::None),
         (true, false) => (String::new(), Banner::Time(clock)),
@@ -406,15 +502,28 @@ pub fn hud(round: &HopRoundView, hoppers: &[HopperView], step: u32, local: Optio
     Hud {
         over,
         clock,
-        survivors: (versus && !over).then_some(round.survivors),
+        // Pendant la clôture, quand les derniers sont tombés ensemble : rien plutôt que « 0 ».
+        survivors: (versus && !over && left > 0).then_some(left as u8),
         // Comme au Last Stand : elle ne s'annonce que s'il reste plusieurs survivants.
-        sudden_death: round.sudden_death && !over && round.survivors > 1,
-        ranking: if versus && (over || fallen_at != 0) {
-            ranking(hoppers)
+        sudden_death: round.sudden_death && !over && left > 1,
+        ranking: if versus && (over || fallen_at(&sure) != 0) {
+            ranking(&sure)
         } else {
             Vec::new()
         },
         banner,
+    }
+}
+
+// ---------------------------------------------------------------- sons
+
+/// Le signal de glissade de Hop : l'accroupi sur place a aussi la pose `Slide`, sans bruit. (P) Il
+/// ne part que si le joueur se déplace.
+pub fn slide_signal(v: &PlayerView) -> u32 {
+    if v.pos.x == v.prev_pos.x {
+        0
+    } else {
+        crate::view::slide_signal(v)
     }
 }
 
@@ -511,8 +620,13 @@ fn color([r, g, b]: [u8; 3]) -> Color {
     Color::from_rgba8(r, g, b, 255)
 }
 
+/// Le bord du disque, à lire une fois par partie.
+pub fn disc_points(game: &Hop) -> PackedVector2Array {
+    points(&disc(game.arena()))
+}
+
 /// La scène de la partie, pour `hop_draw.gd`.
-pub fn scene_dict(game: &Hop, alpha: f64) -> VarDictionary {
+pub fn scene_dict(game: &Hop, headings: &Headings, alpha: f64) -> VarDictionary {
     let beams: Vec<(Beam, BeamView)> = [Beam::Low, Beam::High]
         .into_iter()
         .filter_map(|b| game.beam_view(b).map(|v| (b, v)))
@@ -520,13 +634,14 @@ pub fn scene_dict(game: &Hop, alpha: f64) -> VarDictionary {
     scene_to_dict(&scene(
         game.arena(),
         &beams,
+        headings,
         &game.round_view(),
         game.step(),
         alpha,
     ))
 }
 
-/// `disc`, `floor`, `post`, `danger`, `danger_far` (moitié arrière) et `halves` : une entrée par
+/// `floor`, `post`, `danger`, `danger_far` (moitié arrière) et `halves` : une entrée par
 /// moitié de barre, avec `front`, `bars`, `shadow`, `plumb`, `trail` et `fill` (opacité).
 pub fn scene_to_dict(s: &Scene) -> VarDictionary {
     let mut halves = Array::<VarDictionary>::new();
@@ -544,7 +659,6 @@ pub fn scene_to_dict(s: &Scene) -> VarDictionary {
         }
     }
     let mut d = VarDictionary::new();
-    d.set("disc", &points(&s.disc).to_variant());
     d.set("floor", rect2(s.floor));
     d.set("post", rect2(s.post));
     d.set("danger", color(ANNOUNCE_COLOR));
@@ -554,17 +668,7 @@ pub fn scene_to_dict(s: &Scene) -> VarDictionary {
     d
 }
 
-/// Les textes de la partie, pour `hop_hud.gd`.
-pub fn hud_dict(game: &Hop, local: Option<usize>) -> VarDictionary {
-    let hoppers: Vec<_> = (0..game.player_count())
-        .map(|slot| game.hopper_view(slot))
-        .collect();
-    hud_to_dict(
-        &hud(&game.round_view(), &hoppers, game.step(), local),
-        local,
-    )
-}
-
+/// Les textes de la partie, pour `hop_hud.gd` :
 /// `clock`, `survivors` (-1 : rien à dire), `sudden_death`, `ranking` (`slot`, `place`, `time`),
 /// `over`, `winner` (-1 : aucun ou plusieurs), `draw`, `time` (temps tenu en solo) et `you` (-1
 /// sans joueur local).

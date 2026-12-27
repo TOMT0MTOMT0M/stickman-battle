@@ -27,9 +27,14 @@
 //!
 //! La carte commence par `MAGIC`, qu'aucun message de GGRS ne peut porter (le numéro de variante
 //! y serait hors limites) : une version du jeu d'avant la carte la jette comme illisible.
-//! `PROTOCOL` en est le dernier octet : à augmenter quand le format des messages ou les réglages
-//! d'un groupe ou d'un duel (`SessionSettings::group`, `SessionSettings::default`) changent sans
-//! que `SIM_VERSION` change.
+//! `PROTOCOL` en est le dernier octet : à augmenter quand change, sans que `SIM_VERSION` change, ce
+//! que les machines doivent toutes savoir faire en plus des règles : le format des messages, les
+//! réglages d'un groupe ou d'un duel (`SessionSettings::group`, `SessionSettings::default`), et la
+//! revanche, dont les votes passent par les entrées après la fin (spec 008, critère 31 bis). Les
+//! replays et les records ne le portent pas : ils restent lisibles.
+//!
+//! - 1 : jusqu'à la 0.1.3, sans revanche. Ce jeu ne vote jamais, et ne lit pas un vote.
+//! - 2 : la revanche.
 //!
 //! La graine d'un groupe Steam est une empreinte des identifiants : elle sert à comparer, et
 //! n'apparaît ni dans `MatchDifference`, ni dans un `Debug`.
@@ -45,8 +50,9 @@ use crate::PeerId;
 
 const MAGIC: [u8; 7] = *b"SB-ROOM";
 
-/// Version of what a group or a duel exchanges beside the rules: message format and session settings.
-pub const PROTOCOL: u8 = 1;
+/// Version of what a group or a duel exchanges beside the rules: message format, session settings,
+/// and the votes of a rematch.
+pub const PROTOCOL: u8 = 2;
 
 /// Length of a card on the wire: magic, protocol, game, rules, players, seed.
 const CARD_BYTES: usize = 7 + 1 + 1 + 4 + 1 + 8;

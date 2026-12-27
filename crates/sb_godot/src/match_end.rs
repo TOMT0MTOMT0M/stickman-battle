@@ -1,6 +1,7 @@
 //! La partie locale affichée est-elle finie pour de bon (spec 008, critère 31) ? Lecture seule de
 //! l'état de la simulation : Godot ne fait que demander, pour ouvrir son écran de résultat.
 
+use sb_replay::Game;
 use sb_sim::MatchPhase;
 
 use crate::host::Host;
@@ -17,6 +18,17 @@ pub fn match_over(host: &Host) -> bool {
     }
     host.last_stand()
         .is_some_and(|last_stand| last_stand.round_view().over_at != 0)
+}
+
+/// Le pas où le match affiché s'est terminé (match entier au Sabre, manche au Last Stand), `None`
+/// tant qu'il se joue et au bac à sable. En ligne, il n'est sûr qu'une fois ce pas confirmé.
+pub fn end_step(game: &Game) -> Option<u32> {
+    if let Some(sabre) = game.as_sabre() {
+        let view = sabre.match_view();
+        return (view.phase == MatchPhase::Over).then_some(view.phase_since);
+    }
+    let over_at = game.as_last_stand()?.round_view().over_at;
+    (over_at != 0).then_some(over_at)
 }
 
 #[cfg(test)]
