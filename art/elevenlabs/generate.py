@@ -129,8 +129,9 @@ def process(raw: Path, sound: dict, cfg: dict) -> dict:
     fam = cfg["families"][sound["family"]]
     x = audio.decode(raw, channels(sound))
     src = audio.measure(x, loop=bool(sound.get("loop")))
-    y = audio.shape(x, sound["kind"], sound.get("max_s"), COMBAT_ONSET_DB if sound["family"] == "combat"
-                    and sound["id"] not in SLOW_ATTACK else audio.ONSET_BELOW_PEAK_DB)
+    onset_db = (COMBAT_ONSET_DB if sound["family"] == "combat" and sound["id"] not in SLOW_ATTACK
+                else audio.ONSET_BELOW_PEAK_DB)
+    y = audio.shape(x, sound["kind"], sound.get("max_s"), sound.get("onset_db", onset_db))
     pre = audio.measure(y, loop=bool(sound.get("loop")))
     gain, capped = audio.gain_for(pre, sound["kind"], fam["lufs"], fam["ceiling"])
     y = y * 10 ** (gain / 20)

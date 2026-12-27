@@ -1,5 +1,5 @@
 {
-  "_doc": "Catalogue des sons (spec 012, direction « bâtons et encre »). id = nom du fichier dans godot/sons/. kind : sfx (effet, mono WAV), music (boucle stéréo Ogg), voice (annonceur, mono WAV). family fixe la sonie visée (la plus forte sur 100 ms ; intégrée pour la musique) et le plafond de crête vraie (families). max_s = durée gardée après coupe de la tête. variants = fichiers gardés dans le jeu (1 = son unique). n = candidats générés.",
+  "_doc": "Catalogue des sons (spec 012, direction « bâtons et encre »). id = nom du fichier dans godot/sons/. kind : sfx (effet, mono WAV), music (boucle stéréo Ogg), voice (annonceur, mono WAV). family fixe la sonie visée (la plus forte sur 100 ms ; intégrée pour la musique) et le plafond de crête vraie (families). max_s = durée gardée après coupe de la tête. variants = fichiers gardés dans le jeu (1 = son unique). n = candidats générés. onset_db (facultatif) = la tête est coupée à cet écart sous la crête, au lieu de 30 dB (18 au combat) : pour un son dont l'attaque arrive en retard derrière un souffle très bas.",
   "style": {
     "sfx": "clean modern stylized game sound effect, dry, close-miked, natural dynamics, no distortion, no music, no voice, no reverb tail",
     "music": "modern minimal instrumental game soundtrack loop, organic wooden percussion, clean mix with natural dynamics and headroom, no distortion, no vocals, seamless loop"
@@ -57,6 +57,12 @@
      "prompt": "short soft fabric slide on a smooth wooden floor, quick gentle friction swoosh, small and subtle"},
     {"id": "saut_mural", "kind": "sfx", "family": "mouvement", "hook": "saut mural", "duration": 0.5, "max_s": 0.22, "variants": 1, "n": 3,
      "prompt": "very short soft palm push on a wall followed by a quick light swish, small and subtle"},
+    {"id": "charge", "kind": "sfx", "family": "mouvement", "hook": "Last Stand : charge du coup qui monte (10 à 36 pas tenus)", "duration": 0.6, "max_s": 0.43, "variants": 1, "n": 4,
+     "prompt": "one long strained creak of a thin flexible wooden stick being bent, creak rising in pitch as the tension grows, no snap, no thud, no low rumble"},
+    {"id": "charge_pleine", "kind": "sfx", "family": "mouvement", "hook": "Last Stand : charge pleine (36 pas tenus)", "duration": 0.5, "max_s": 0.12, "onset_db": 18, "variants": 1, "n": 3,
+     "prompt": "one tiny dry bright wooden click, a peg locking into place"},
+    {"id": "poussee", "kind": "sfx", "family": "mouvement", "hook": "Last Stand : coup relâché, moins de la moitié de la charge", "duration": 0.5, "max_s": 0.25, "onset_db": 12, "variants": 1, "n": 4,
+     "prompt": "one quick light airy cloth swish, a sleeve pushed fast through the air, breathy, no blade, no thud, no low rumble"},
 
     {"id": "decompte", "kind": "sfx", "family": "partie", "hook": "décompte avant la manche", "duration": 0.5, "max_s": 0.25, "variants": 1, "n": 3,
      "prompt": "one short clean wooden marimba note, mid pitch, round soft tick for a countdown"},
@@ -68,6 +74,10 @@
      "prompt": "short triumphant victory jingle, bright marimba and glass bells rising to a warm major chord with deep soft bass, clean modern, no drums"},
     {"id": "objectif", "kind": "sfx", "family": "partie", "hook": "objectif atteint (Parkour)", "duration": 0.7, "max_s": 0.5, "variants": 1, "n": 3,
      "prompt": "short bright positive two-note glass chime, rising, checkpoint reached, clean and rewarding"},
+    {"id": "poussee_chargee", "kind": "sfx", "family": "partie", "hook": "Last Stand : coup relâché, moitié de la charge ou plus", "duration": 0.5, "max_s": 0.35, "variants": 1, "n": 4,
+     "prompt": "one deep broad heavy whoosh of a large brush stroke, powerful, no blade, no impact"},
+    {"id": "retrecissement", "kind": "sfx", "family": "partie", "hook": "Last Stand : annonce d'un rétrécissement de la plateforme", "duration": 0.8, "max_s": 0.6, "variants": 1, "n": 3,
+     "prompt": "one long strained creak of a wooden plank under tension, no crack, no thud"},
 
     {"id": "menu_deplacement", "kind": "sfx", "family": "menus", "hook": "tic : naviguer (MenuRoot)", "duration": 0.5, "max_s": 0.06, "variants": 1, "n": 4,
      "prompt": "one tiny soft dry tick of a felt pen tapping paper, very short and subtle"},
