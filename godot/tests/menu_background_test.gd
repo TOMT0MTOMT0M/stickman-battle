@@ -20,6 +20,11 @@ const SIZES := [Vector2i(1920, 1080), Vector2i(1280, 800), Vector2i(2560, 1080),
 ## grid with the background: beyond, it competes with the texts.
 const TEXT_CONTRAST := 4.5
 const GRID_CONTRAST := 1.35
+## Least space between a text and a mark: the 30 px of the background, less its tolerance.
+const MARK_SPACE := 25.0
+## Windows of several stretches; the second has the shape of the first (nothing is resized).
+const PIXEL_SIZES := [Vector2i(1920, 1080), Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1720, 720),
+		Vector2i(1366, 768), Vector2i(2560, 1440)]
 const LONG_MESSAGE := "Un message du pont assez long pour passer à la ligne, comme ceux des refus de lancement : il traverse presque tout l'écran, de la marge de gauche jusqu'à celle de droite, puis continue."
 
 var failures := 0
@@ -28,6 +33,8 @@ var texts_seen := 0
 var now := 0
 var menu: Node
 var background: Control
+## The grid as it was at the last real drawing of the background.
+var drawn: Array[Rect2] = []
 
 
 func _init() -> void:
@@ -39,17 +46,20 @@ func _init() -> void:
 	root.add_child(menu)
 	menu.transitions().clock = func(): return now
 	background = menu.get_node("Layer/Background")
+	background.draw.connect(func(): drawn = background.dashes())
 	_colours()
 	await _every_screen()
 	await _slide()
 	await _message()
+	await _whole_pixels()
+	await _open_screen()
 	root.remove_child(menu)
 	menu.free()
 	await process_frame
 	MenuText.set_language("")
 	DirAccess.remove_absolute(TEST_PATH)
 	# A script error stops a section without failing it: count them.
-	_check(sections_done == 4, "every section ran to its end (%d of 4)" % sections_done)
+	_check(sections_done == 6, "every section ran to its end (%d of 6)" % sections_done)
 	if failures == 0:
 		print("menu background ok: %d texts" % texts_seen)
 	quit(1 if failures > 0 else 0)
@@ -118,31 +128,85 @@ func _free_of_grid(label: String) -> void:
 	_glyphs(menu.ui_root(), glyphs)
 	texts_seen += glyphs.size()
 	_check(not glyphs.is_empty(), "%s: a text" % label)
-	var lines: PackedVector2Array = background.dashes()
 	var crossed := 0
-	for i in range(0, lines.size(), 2):
-		var dash := Rect2(lines[i], lines[i + 1] - lines[i]).grow(Background.LINE_WIDTH / 2.0)
+	for dash in background.dashes():
 		if glyphs.any(func(g: Rect2) -> bool: return g.intersects(dash)):
 			crossed += 1
+	_check(drawn == background.dashes(), "%s: the grid was drawn again" % label)
+	_check(crossed == 0, "%s: %d dashes cross a text" % [label, crossed])
 	for mark in background.marks():
-		if glyphs.any(func(g: Rect2) -> bool: return g.intersects(mark)):
-			crossed += 1
-	_check(crossed == 0, "%s: %d dashes or marks cross a text" % [label, crossed])
+		_check(not glyphs.any(func(g: Rect2) -> bool: return g.grow(MARK_SPACE).intersects(mark)),
+				"%s: the mark at %s is too close to a text" % [label, mark.get_center()])
+	_no_stray_dash(label)
+
+
+## No short run of dashes between two holes; the runs that reach an edge of the window are free.
+func _no_stray_dash(label: String) -> void:
+	var lines := {}
+	for dash: Rect2 in background.dashes():
+		# As thick as a vertical line and on a column: a dash cut by the edge may be short.
+		var column := dash.get_center().x - (background.size.x - Background.ZONE.x) / 2.0
+		var vertical := dash.size.x < 4.0 and absf(column - roundf(column / 160.0) * 160.0) < 2.0
+		var axis := Vector2.AXIS_Y if vertical else Vector2.AXIS_X
+		var key := [axis, dash.position[1 - axis]]
+		if not lines.has(key):
+			lines[key] = []
+		lines[key].append(Vector2(dash.position[axis], dash.end[axis]))
+	for key in lines:
+		var dashes: Array = lines[key]
+		var length: float = background.size[key[0]]
+		var from := 0
+		for i in dashes.size():
+			# The gap between two neighbours is one dash long; a hole is at least three.
+			if i + 1 < dashes.size() and dashes[i + 1].x - dashes[i].y < 2.0 * Background.DASH:
+				continue
+			var at_edge: bool = dashes[from].x < 2.0 * Background.DASH or dashes[i].y > length - 2.0 * Background.DASH
+			_check(at_edge or i - from + 1 >= 4, "%s: a stray run of %d dashes at %s on line %s"
+					% [label, i - from + 1, dashes[from], key])
+			from = i + 1
+
+
+## Every line of the grid is as thick as the others and on whole pixels of the real window.
+func _whole_pixels() -> void:
+	menu.stack().reset()
+	menu.push(&"main_menu")
+	menu.finish_transitions()
+	for size in PIXEL_SIZES:
+		root.size = size
+		await _settle()
+		var pixels: Vector2 = Vector2(size) / background.get_viewport_rect().size
+		var expected := ceilf(2.0 * pixels.x - 0.01)
+		var off := 0
+		var widths := {}
+		var lengths := {}
+		for dash: Rect2 in background.dashes():
+			var on_screen := Rect2(dash.position * pixels, dash.size * pixels)
+			if not on_screen.position.is_equal_approx(on_screen.position.round()) and \
+					on_screen.position.distance_to(on_screen.position.round()) > 0.02:
+				off += 1
+			widths[roundi(minf(on_screen.size.x, on_screen.size.y) * 100.0)] = true
+			var inside := background.get_viewport_rect().grow(-1.0).encloses(dash)
+			if inside:
+				lengths[roundi(maxf(on_screen.size.x, on_screen.size.y) * 100.0)] = true
+		_check(off == 0, "%s: %d dashes off the pixels" % [size, off])
+		_check(lengths.size() == 1, "%s: dashes of one length (%s)" % [size, lengths.keys()])
+		_check(widths.has(roundi(expected * 100.0)) and widths.size() <= 2, "%s: lines of %d px (%s)" % [size, expected, widths.keys()])
+	sections_done += 1
 
 
 ## The grid still fills the window: dashes near its four edges, and most of them drawn.
 func _grid_is_there(label: String) -> void:
-	var lines: PackedVector2Array = background.dashes()
+	var lines: Array[Rect2] = background.dashes()
 	var texts: Array[Rect2] = background._texts
 	background._texts = [] as Array[Rect2]
 	var full: int = background.dashes().size()
 	background._texts = texts
-	_check(lines.size() > full * 0.5, "%s: %d dashes left of %d" % [label, lines.size() / 2, full / 2])
+	_check(lines.size() > full * 0.5, "%s: %d dashes left of %d" % [label, lines.size(), full])
 	var window := background.get_viewport_rect()
 	_check(background.get_global_rect().is_equal_approx(window), "%s: the background is the window" % label)
-	var box := Rect2(lines[0], Vector2.ZERO)
-	for point in lines:
-		box = box.expand(point)
+	var box: Rect2 = lines[0]
+	for dash in lines:
+		box = box.merge(dash)
 	var gap: float = maxf(Background.CELL.x, Background.CELL.y)
 	_check(box.position.x < gap and box.position.y < gap and box.end.x > window.size.x - gap
 			and box.end.y > window.size.y - gap, "%s: the grid reaches the edges (%s)" % [label, box])
@@ -168,9 +232,11 @@ func _every_screen() -> void:
 				_grid_is_there(label)
 				if size != SIZES[0]:
 					continue
+				var grid: Array[Rect2] = background.dashes()
 				for control in MenuScreen.focusables(menu.stack().top()):
 					control.grab_focus()
 					await _settle()
+					_check(background.dashes() == grid, "%s: selecting %s changes the grid" % [label, control.name])
 					_free_of_grid("%s, %s selected" % [label, control.name])
 	sections_done += 1
 
@@ -187,7 +253,7 @@ func _slide() -> void:
 	await _settle()
 	var screen: Control = menu.stack().top()
 	_check(screen.offset_left != 0.0, "the screen is sliding")
-	var during: PackedVector2Array = background.dashes()
+	var during: Array[Rect2] = background.dashes()
 	now += 100_000
 	await _settle()
 	_check(screen.offset_left != 0.0, "the screen is still sliding")
@@ -206,7 +272,7 @@ func _message() -> void:
 	menu.push(&"duel_steam")
 	menu.finish_transitions()
 	await _settle()
-	var before: PackedVector2Array = background.dashes()
+	var before: Array[Rect2] = background.dashes()
 	var screen: Control = menu.stack().top()
 	screen._show_message(LONG_MESSAGE)
 	await _settle()
@@ -216,4 +282,26 @@ func _message() -> void:
 	screen._show_message("")
 	await _settle()
 	_check(background.dashes() == before, "the grid comes back when the message goes")
+	sections_done += 1
+
+
+## The language, then the window, change while a screen is open.
+func _open_screen() -> void:
+	for id in [&"main_menu", &"options_controls", &"duel_steam"]:
+		root.size = SIZES[0]
+		MenuText.set_language("fr")
+		menu.stack().reset()
+		menu.push(id)
+		menu.finish_transitions()
+		await _settle()
+		var french: Array[Rect2] = background.dashes()
+		for language in ["en", "es", "fr"]:
+			MenuText.set_language(language)
+			await _settle()
+			_free_of_grid("%s, language changed to %s" % [id, language])
+			_check((background.dashes() == french) == (language == "fr"), "%s: the grid follows the texts in %s" % [id, language])
+		for size in SIZES + PIXEL_SIZES:
+			root.size = size
+			await _settle()
+			_free_of_grid("%s, window changed to %s" % [id, size])
 	sections_done += 1

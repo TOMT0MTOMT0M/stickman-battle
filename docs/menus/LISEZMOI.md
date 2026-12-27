@@ -10,7 +10,7 @@ Fichiers : `<écran>.png` (focus initial), `<écran>-focus-<n>.png` (n-ième con
 
 ## La grille du fond
 
-Elle ne barre jamais un texte : un tiret ou un repère qui toucherait un texte visible n'est pas dessiné (`godot/menus/menu_background.gd`, une seule règle pour tous les écrans, rien à déclarer dans un écran). Ailleurs elle est à 60 % du gris des cadres (contraste avec le fond 1,28, contre 1,54 avant le 27 décembre 2026) (P). Les images de ce dossier datent d'avant ce changement. Le test est `godot/tests/menu_background_test.gd`.
+Écran posé, elle ne barre aucun texte : un tiret qui toucherait un texte visible (marge de 12 px), un repère à moins de 30 px d'un texte et une suite de moins de quatre tirets entre deux trous ne sont pas dessinés (`godot/menus/menu_background.gd`, une seule règle pour tous les écrans, rien à déclarer dans un écran). Pendant le glissement d'un écran (0,2 s), la grille a déjà sa forme d'arrivée et ne bouge pas : le texte qui glisse peut croiser quelques tirets. Elle ne change pas non plus quand la sélection se déplace. Les traits sont calés sur des pixels d'écran entiers. Ailleurs elle est à 60 % du gris des cadres (contraste avec le fond 1,28, contre 1,54 avant le 27 décembre 2026) (P). Les images de ce dossier datent d'avant ce changement. Le test est `godot/tests/menu_background_test.gd`.
 
 ## Régénérer
 
