@@ -20,7 +20,9 @@ mod rng;
 mod sandbox;
 mod trig;
 
-pub use arena::{Arena, ArenaId};
+pub use arena::{
+    Arena, ArenaId, LAST_STAND_STAGES, LastStandArena, LastStandArenaId, SabreArena, SabreArenaId,
+};
 pub use course::text::{
     CourseError, CourseErrorKind, CourseText, MAX_GATES, TextGate, TextPoint, TextRect, TextSpikes,
     parse as parse_course, print as course_print,
@@ -87,8 +89,11 @@ pub const MAX_PLAYERS: usize = 8;
 /// version); 11 since the parry window lasts 14 steps, not 7, in the sabre duel and in Last Stand
 /// (decided by Tom on 25/12/2026, provisional until Hugo confirms it, the alternative is 9; spec 005
 /// criterion 5, spec 006 criterion 15: no checksum of the sandbox nor of the Parkour changes, their
-/// frozen files only carry the new version).
-pub const SIM_VERSION: u32 = 11;
+/// frozen files only carry the new version); 12 since the sabre duel and Last Stand have arenas
+/// (spec 016, ADR 0025: the arena is part of the state and, outside the flat one, of the checksum;
+/// no checksum of the flat arenas, of the sandbox nor of the Parkour changes, the frozen files only
+/// carry the new version).
+pub const SIM_VERSION: u32 = 12;
 
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.

@@ -90,6 +90,7 @@ use sb_sim::{
     ArenaId, Button, CourseId, FighterAction, FighterView, Horizontal, MAX_GATES, MatchPhase,
     MiniGame, PARKOUR_SOLO_SEED, Pose, RunStatus, SIM_VERSION, Sabre, StepInput, UNITS_PER_PIXEL,
 };
+use sb_sim::{LastStandArenaId, SabreArenaId};
 
 /// Environment variable that records the frozen replays again before checking them.
 const RECORD_VAR: &str = "SB_REPLAY_RECORD";
@@ -479,7 +480,9 @@ impl Script {
 
 fn sabre_header() -> Header {
     Header {
-        game: GameSetup::Sabre,
+        game: GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        },
         players: 2,
         seed: SABRE_SEED,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -720,7 +723,7 @@ const SABRE_SIM2_FILE: &str = "sabre-sim2.sbr";
 fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
     let bytes = std::fs::read(frozen_path(SABRE_SIM2_FILE)).unwrap();
     assert_eq!(
-        SIM_VERSION, 11,
+        SIM_VERSION, 12,
         "the old replay of this test is the one of version 2"
     );
     let error = Replay::from_bytes(&bytes).unwrap_err();
@@ -728,19 +731,19 @@ fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
         error,
         ReplayError::SimVersion {
             recorded: 2,
-            expected: 11
+            expected: 12
         }
     );
     assert_eq!(
         error.to_string(),
-        "replay recorded with simulation version 2, this build has version 11"
+        "replay recorded with simulation version 2, this build has version 12"
     );
     let report = check_replay_bytes(SABRE_SIM2_FILE, &bytes);
     assert_eq!(report.status, CheckStatus::Refused, "{}", report.text);
     assert_eq!(
         report.text,
         "Fichier : sabre-sim2.sbr\n\
-         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 11\n"
+         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 12\n"
     );
 }
 
@@ -759,7 +762,9 @@ const LAST_STAND_MAX_STEPS: usize = 12_000;
 
 fn last_stand_header() -> Header {
     Header {
-        game: GameSetup::LastStand,
+        game: GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        },
         players: FROZEN_PLAYERS,
         seed: LAST_STAND_SEED,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,

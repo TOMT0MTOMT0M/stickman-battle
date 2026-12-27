@@ -67,6 +67,44 @@ pub fn whole_round(players: usize, game_seed: u64, draw_seed: u64, after_over: u
     }
 }
 
+/// The events a drawn fight (`drawn_fight`) is there to go through, whatever its length.
+pub const FIGHT_EVENTS: [Event; 9] = [
+    Event::StrikeNormal,
+    Event::StrikeUp,
+    Event::StrikeDown,
+    Event::Charge,
+    Event::ChargedStrike,
+    Event::Parry,
+    Event::MissedParry,
+    Event::Knockback,
+    Event::Elimination,
+];
+
+/// What the probe reads after each step of `received`, the inputs as `game` (never advanced) gets
+/// them, played straight through. Panics if one of `FIGHT_EVENTS` never happens.
+pub fn fight_events(
+    mut game: LastStand,
+    received: &[Vec<StepInput>],
+    context: &str,
+) -> Vec<Events> {
+    let events: Vec<Events> = received
+        .iter()
+        .map(|step| {
+            game.advance(step);
+            probed(&game)
+        })
+        .collect();
+    let counts = round::count(&events);
+    eprintln!("{context}: {}", round::named(&counts));
+    for event in FIGHT_EVENTS {
+        assert!(
+            counts[event as usize] > 0,
+            "{context}: no {event:?} in the fight"
+        );
+    }
+    events
+}
+
 /// First bit of the open parry windows, one bit per slot, after the bits of the events.
 const PARRYING: usize = 8 * Event::ALL.len();
 
