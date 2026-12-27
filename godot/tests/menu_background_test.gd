@@ -1,0 +1,219 @@
+extends SceneTree
+## The grid behind the menus never crosses a text (spec 008, look of the menus): every screen, three
+## window shapes, three languages, every selected control, and during a slide. Also: the grid is
+## still there, it covers the whole window, and it stays discreet. No display.
+## Run: godot --headless --path godot --script res://tests/menu_background_test.gd
+
+const MenuRootScene := preload("res://menus/menu_root.tscn")
+const MenuScreens := preload("res://menus/menu_screens.gd")
+const MenuScreen := preload("res://menus/menu_screen.gd")
+const MenuTheme := preload("res://menus/menu_theme.gd")
+const MenuText := preload("res://menus/menu_text.gd")
+const MenuOptionRow := preload("res://menus/menu_option_row.gd")
+const MenuKeyCap := preload("res://menus/menu_key_cap.gd")
+const MenuLogo := preload("res://menus/menu_logo.gd")
+const Background := preload("res://menus/menu_background.gd")
+const TEST_PATH := "user://test_menu_background.cfg"
+## 16:9, 16:10, 21:9, and an odd size that puts the zone on half a unit.
+const SIZES := [Vector2i(1920, 1080), Vector2i(1280, 800), Vector2i(2560, 1080), Vector2i(2561, 1080)]
+## Least contrast of the plain gray text with what is behind it (WCAG AA), and most contrast of the
+## grid with the background: beyond, it competes with the texts.
+const TEXT_CONTRAST := 4.5
+const GRID_CONTRAST := 1.35
+const LONG_MESSAGE := "Un message du pont assez long pour passer à la ligne, comme ceux des refus de lancement : il traverse presque tout l'écran, de la marge de gauche jusqu'à celle de droite, puis continue."
+
+var failures := 0
+var sections_done := 0
+var texts_seen := 0
+var now := 0
+var menu: Node
+var background: Control
+
+
+func _init() -> void:
+	await process_frame
+	root.size = SIZES[0]
+	root.get_node("Reglages").use_test_path(TEST_PATH)
+	DirAccess.remove_absolute(TEST_PATH)
+	menu = MenuRootScene.instantiate()
+	root.add_child(menu)
+	menu.transitions().clock = func(): return now
+	background = menu.get_node("Layer/Background")
+	_colours()
+	await _every_screen()
+	await _slide()
+	await _message()
+	root.remove_child(menu)
+	menu.free()
+	await process_frame
+	MenuText.set_language("")
+	DirAccess.remove_absolute(TEST_PATH)
+	# A script error stops a section without failing it: count them.
+	_check(sections_done == 4, "every section ran to its end (%d of 4)" % sections_done)
+	if failures == 0:
+		print("menu background ok: %d texts" % texts_seen)
+	quit(1 if failures > 0 else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		failures += 1
+		if failures <= 40:
+			printerr("FAIL ", what)
+
+
+static func _luminance(c: Color) -> float:
+	var l := c.srgb_to_linear()
+	return 0.2126 * l.r + 0.7152 * l.g + 0.0722 * l.b
+
+
+static func _contrast(a: Color, b: Color) -> float:
+	var la := _luminance(a)
+	var lb := _luminance(b)
+	return (maxf(la, lb) + 0.05) / (minf(la, lb) + 0.05)
+
+
+func _colours() -> void:
+	var grid: Color = Background.grid_color()
+	_check(_contrast(MenuTheme.TEXT_DIM, MenuTheme.BACKGROUND) >= TEXT_CONTRAST, "the gray text reads on the background")
+	var contrast := _contrast(grid, MenuTheme.BACKGROUND)
+	_check(contrast <= GRID_CONTRAST and contrast >= 1.1, "the grid is discreet but visible (%.2f)" % contrast)
+	_check(_contrast(MenuTheme.BORDER, MenuTheme.BACKGROUND) > GRID_CONTRAST, "guard: the former gray is refused")
+	sections_done += 1
+
+
+## The boxes of the characters on screen, measured here and not with the code under test.
+func _glyphs(control: Control, out: Array[Rect2]) -> void:
+	if not control.is_visible_in_tree():
+		return
+	var at := control.global_position
+	if control is Label:
+		for i in control.get_total_character_count():
+			var bounds: Rect2 = control.get_character_bounds(i)
+			if bounds.has_area():
+				out.append(Rect2(at + bounds.position, bounds.size))
+	elif control is Button and not control.text.is_empty():
+		var font_size: int = control.get_theme_font_size("font_size")
+		var font: Font = control.get_theme_font("font")
+		var shown := font.get_string_size(control.atr(control.text), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+		var left: float = control.get_theme_stylebox("normal").get_margin(SIDE_LEFT)
+		if control.alignment == HORIZONTAL_ALIGNMENT_CENTER:
+			left = (control.size.x - shown.x) / 2.0
+		out.append(Rect2(at + Vector2(left, (control.size.y - shown.y) / 2.0), shown))
+		if control is MenuOptionRow and control.kind != MenuOptionRow.KIND_SLIDER:
+			var value := MenuTheme.bold_font().get_string_size(control.value_label, HORIZONTAL_ALIGNMENT_LEFT,
+					-1, MenuOptionRow.VALUE_SIZE)
+			var middle: float = control.size.x - MenuOptionRow.MARGIN_RIGHT - MenuOptionRow.VALUE_WIDTH / 2.0
+			value.x = minf(value.x, MenuOptionRow.VALUE_WIDTH - 80.0)
+			out.append(Rect2(at + Vector2(middle, control.size.y / 2.0) - value / 2.0, value))
+	elif control is MenuKeyCap or control is MenuLogo:
+		out.append(control.get_global_rect())
+	for child in control.get_children():
+		if child is Control:
+			_glyphs(child, out)
+
+
+func _free_of_grid(label: String) -> void:
+	var glyphs: Array[Rect2] = []
+	_glyphs(menu.ui_root(), glyphs)
+	texts_seen += glyphs.size()
+	_check(not glyphs.is_empty(), "%s: a text" % label)
+	var lines: PackedVector2Array = background.dashes()
+	var crossed := 0
+	for i in range(0, lines.size(), 2):
+		var dash := Rect2(lines[i], lines[i + 1] - lines[i]).grow(Background.LINE_WIDTH / 2.0)
+		if glyphs.any(func(g: Rect2) -> bool: return g.intersects(dash)):
+			crossed += 1
+	for mark in background.marks():
+		if glyphs.any(func(g: Rect2) -> bool: return g.intersects(mark)):
+			crossed += 1
+	_check(crossed == 0, "%s: %d dashes or marks cross a text" % [label, crossed])
+
+
+## The grid still fills the window: dashes near its four edges, and most of them drawn.
+func _grid_is_there(label: String) -> void:
+	var lines: PackedVector2Array = background.dashes()
+	var texts: Array[Rect2] = background._texts
+	background._texts = [] as Array[Rect2]
+	var full: int = background.dashes().size()
+	background._texts = texts
+	_check(lines.size() > full * 0.5, "%s: %d dashes left of %d" % [label, lines.size() / 2, full / 2])
+	var window := background.get_viewport_rect()
+	_check(background.get_global_rect().is_equal_approx(window), "%s: the background is the window" % label)
+	var box := Rect2(lines[0], Vector2.ZERO)
+	for point in lines:
+		box = box.expand(point)
+	var gap: float = maxf(Background.CELL.x, Background.CELL.y)
+	_check(box.position.x < gap and box.position.y < gap and box.end.x > window.size.x - gap
+			and box.end.y > window.size.y - gap, "%s: the grid reaches the edges (%s)" % [label, box])
+
+
+func _settle() -> void:
+	for i in 3:
+		await process_frame
+
+
+func _every_screen() -> void:
+	for size in SIZES:
+		root.size = size
+		for language in ["fr", "en", "es"]:
+			MenuText.set_language(language)
+			for id in MenuScreens.LIST:
+				menu.stack().reset()
+				menu.push(id)
+				menu.finish_transitions()
+				await _settle()
+				var label := "%dx%d %s %s" % [size.x, size.y, language, id]
+				_free_of_grid(label)
+				_grid_is_there(label)
+				if size != SIZES[0]:
+					continue
+				for control in MenuScreen.focusables(menu.stack().top()):
+					control.grab_focus()
+					await _settle()
+					_free_of_grid("%s, %s selected" % [label, control.name])
+	sections_done += 1
+
+
+## A screen that slides in: the grid is at once the one of the screen at its place, and stays still.
+func _slide() -> void:
+	root.size = SIZES[0]
+	MenuText.set_language("fr")
+	menu.stack().reset()
+	menu.push(&"main_menu")
+	menu.finish_transitions()
+	await _settle()
+	menu.push(&"options")
+	await _settle()
+	var screen: Control = menu.stack().top()
+	_check(screen.offset_left != 0.0, "the screen is sliding")
+	var during: PackedVector2Array = background.dashes()
+	now += 100_000
+	await _settle()
+	_check(screen.offset_left != 0.0, "the screen is still sliding")
+	_check(background.dashes() == during, "the grid does not move during the slide")
+	now += 1_000_000
+	await _settle()
+	_check(screen.offset_left == 0.0, "the screen is at its place")
+	_check(background.dashes() == during, "the grid does not change when the slide ends")
+	_free_of_grid("after the slide")
+	sections_done += 1
+
+
+## A message that appears on an open screen clears its place, and gives it back when it goes.
+func _message() -> void:
+	menu.stack().reset()
+	menu.push(&"duel_steam")
+	menu.finish_transitions()
+	await _settle()
+	var before: PackedVector2Array = background.dashes()
+	var screen: Control = menu.stack().top()
+	screen._show_message(LONG_MESSAGE)
+	await _settle()
+	_check(screen.get_node("Message").get_line_count() > 1, "the message has several lines")
+	_check(background.dashes().size() < before.size(), "the message clears its place")
+	_free_of_grid("duel_steam with a message")
+	screen._show_message("")
+	await _settle()
+	_check(background.dashes() == before, "the grid comes back when the message goes")
+	sections_done += 1

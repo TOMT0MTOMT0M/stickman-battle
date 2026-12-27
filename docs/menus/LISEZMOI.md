@@ -8,6 +8,10 @@ Fichiers : `<écran>.png` (focus initial), `<écran>-focus-<n>.png` (n-ième con
 
 **1280 × 800 (Steam Deck)** : `--size=1280x800` rend la vraie fenêtre de cette taille, avec l'étirement du projet (`canvas_items`, `expand`) : zone 16:9 de 1280 × 720 au centre, 40 px de marge en haut et en bas. Les fichiers sont dans `1280x800/` (mêmes noms). Le fond des menus couvre toute la fenêtre, donc les marges ne se distinguent pas du fond : on voit seulement que rien d'utile n'en sort. Pas d'écran de Steam Deck réel derrière ces images.
 
+## La grille du fond
+
+Elle ne barre jamais un texte : un tiret ou un repère qui toucherait un texte visible n'est pas dessiné (`godot/menus/menu_background.gd`, une seule règle pour tous les écrans, rien à déclarer dans un écran). Ailleurs elle est à 60 % du gris des cadres (contraste avec le fond 1,28, contre 1,54 avant le 27 décembre 2026) (P). Les images de ce dossier datent d'avant ce changement. Le test est `godot/tests/menu_background_test.gd`.
+
 ## Régénérer
 
 ```
