@@ -9,6 +9,7 @@ use crate::anim_kit::{self, Animator, Kit};
 use crate::duel;
 use crate::duel_steam;
 use crate::game_loop::StepError;
+use crate::hop_display;
 use crate::host::{ContenderSound, Host, RematchState, Shown, Start};
 use crate::input_reader::InputReader;
 use crate::last_stand_display;
@@ -108,14 +109,34 @@ impl SimDisplay {
         outcome(result)
     }
 
+    /// F10 et `--hop=<n>` (spec 017) : une partie neuve de Hop à `players` joueurs (1 à 8 ; le
+    /// joueur 1 aux commandes, les autres sans entrée), même si Hop est déjà affiché.
+    /// `online_asked` : un `--duel` ou un `--room` est aussi là, ce qui est refusé. Dictionnaire :
+    /// `ok` et `message`.
+    #[func]
+    fn start_hop(&mut self, players: i64, online_asked: bool) -> VarDictionary {
+        let result = match usize::try_from(players) {
+            Ok(players) => self.host.start_hop(players, online_asked),
+            Err(_) => Err(crate::host::hop::players_refusal(players)),
+        };
+        self.provoke_panic &= result.is_err();
+        outcome(result)
+    }
+
+    /// Nombre de joueurs du Hop local quand rien ne le précise (1).
+    #[func]
+    fn default_hop_players() -> i64 {
+        crate::host::hop::LOCAL_HOP_PLAYERS as i64
+    }
+
     /// Nombre de joueurs du Last Stand local quand rien ne le précise (8).
     #[func]
     fn default_last_stand_players() -> i64 {
         crate::host::LOCAL_LAST_STAND_PLAYERS as i64
     }
 
-    /// Jeu affiché : 0 bac à sable, 1 Sabre, 2 Last Stand (numéros de l'en-tête des replays), -1
-    /// sans partie.
+    /// Jeu affiché : 0 bac à sable, 1 Sabre, 2 Last Stand, 4 Hop (numéros de l'en-tête des
+    /// replays), -1 sans partie.
     #[func]
     fn game_id(&self) -> i64 {
         self.host.game_id().map_or(-1, i64::from)
@@ -1054,10 +1075,42 @@ impl SimDisplay {
         d
     }
 
-    /// Faut-il dessiner le joueur `slot` ? Faux pour un joueur éliminé du Last Stand (son
-    /// éclatement en traits est une tâche à part) ; vrai partout ailleurs.
+    /// La piste et les lasers de Hop au même alpha que les joueurs, pour `hop_draw.gd` (voir
+    /// `hop_display::scene_to_dict`). Vide hors de Hop.
+    #[func]
+    fn hop_scene(&self) -> VarDictionary {
+        self.host.hop().map_or_else(VarDictionary::new, |hop| {
+            hop_display::scene_dict(hop, self.alpha())
+        })
+    }
+
+    /// Les textes de la manche de Hop, pour `hop_hud.gd` (voir `hop_display::hud_to_dict`). Vide
+    /// hors de Hop.
+    #[func]
+    fn hop_hud(&self) -> VarDictionary {
+        self.host.hop().map_or_else(VarDictionary::new, |hop| {
+            hop_display::hud_dict(hop, self.host.local_slot())
+        })
+    }
+
+    /// Opacité du joueur `slot` : à Hop, les autres joueurs sont semi-transparents (spec 017).
+    /// 1.0 pour celui de cet écran, pendant une relecture et dans les autres jeux.
+    #[func]
+    fn player_alpha(&self, slot: i64) -> f64 {
+        match (self.host.hop(), usize::try_from(slot)) {
+            (Some(_), Ok(slot)) => hop_display::player_alpha(slot, self.host.local_slot()),
+            _ => 1.0,
+        }
+    }
+
+    /// Faut-il dessiner le joueur `slot` ? Faux pour un joueur éliminé du Last Stand ou de Hop
+    /// (`player_burst` donne son éclatement) ; vrai partout ailleurs. Relu à chaque image : une
+    /// correction peut faire revenir un éliminé.
     #[func]
     fn player_drawn(&self, slot: i64) -> bool {
+        if let Some((hop, slot)) = self.hopper_of(slot) {
+            return hop_display::is_drawn(&hop.hopper_view(slot));
+        }
         let (Some(last_stand), Ok(slot)) = (self.host.last_stand(), usize::try_from(slot)) else {
             return true;
         };
@@ -1093,8 +1146,8 @@ impl SimDisplay {
             return Vector2::ZERO;
         };
         let frame = view::rect_to_px(game.arena().frame);
-        // Last Stand : cadre fixe, la caméra ne suit personne (ADR 0003, exception).
-        if self.host.last_stand().is_some() {
+        // Last Stand et Hop : cadre fixe, la caméra ne suit personne (ADR 0003, spec 017).
+        if self.host.last_stand().is_some() || self.host.hop().is_some() {
             return vector(last_stand_display::camera_center(frame));
         }
         let visible = Px {
@@ -1422,7 +1475,7 @@ impl SimDisplay {
             return VarDictionary::new();
         };
         let feet = self.shown_feet(slot, &v);
-        let step = self.game().map_or(0, |g| g.step());
+        let step = self.pose_step();
         let animator = usize::try_from(slot)
             .ok()
             .and_then(|i| self.animators.get(i));
@@ -1455,12 +1508,19 @@ impl SimDisplay {
         d
     }
 
-    /// Éclatement en traits d'un éliminé du Last Stand (spec 006, critère 34) : `lines` (tableau
-    /// de `PackedVector2Array`), `head`, `head_radius`, `stroke` et `alpha`, aux coordonnées de
-    /// l'arène. Vide s'il est en jeu, une fois l'effet fini, et hors du Last Stand. Relu dans
-    /// l'état à chaque image : un rollback qui annule l'élimination efface l'effet.
+    /// Éclatement en traits d'un éliminé du Last Stand (spec 006, critère 34) ou de Hop : `lines`
+    /// (tableau de `PackedVector2Array`), `head`, `head_radius`, `stroke` et `alpha`, aux
+    /// coordonnées de l'arène. Vide s'il est en jeu, une fois l'effet fini, et dans les autres
+    /// jeux. Relu dans l'état à chaque image : un rollback qui annule l'élimination efface l'effet.
     #[func]
     fn player_burst(&self, slot: i64) -> VarDictionary {
+        if let Some((hop, i)) = self.hopper_of(slot) {
+            let view = hop.player_view(i);
+            let feet = self.shown_feet(slot, &view);
+            let step = sb_sim::MiniGame::step(hop);
+            return hop_display::burst(&hop.hopper_view(i), &view, feet, step, self.alpha())
+                .map_or_else(VarDictionary::new, |b| burst_to_dict(&b));
+        }
         let (Some(last_stand), Ok(i)) = (self.host.last_stand(), usize::try_from(slot)) else {
             return VarDictionary::new();
         };
@@ -2084,6 +2144,7 @@ impl SimDisplay {
             return;
         };
         let (step, count) = (game.step(), game.player_count());
+        let pose_step = self.pose_step();
         let seen = (
             self.host.game_id().map_or(-1, i64::from),
             self.host.epoch(),
@@ -2103,7 +2164,7 @@ impl SimDisplay {
         let inputs: Vec<_> = (0..count as i64)
             .filter_map(|slot| {
                 let v = self.view_of(slot)?;
-                let a = skeleton::anim_of(&v, step);
+                let a = skeleton::anim_of(&v, pose_step);
                 let air = sabre_display::airborne(v.pose);
                 Some((
                     slot as usize,
@@ -2118,7 +2179,7 @@ impl SimDisplay {
         for (slot, a, feet, fighter, air) in inputs {
             let animator = &mut self.animators[slot];
             animator.set_wide(wide);
-            animator.advance(now, kit, &a, step, feet);
+            animator.advance(now, kit, &a, pose_step, feet);
             match fighter {
                 Some(f) => anim_kit::advance_sabre(animator, now, kit, &f, air, step),
                 None => animator.clear_free_hand(),
@@ -2215,8 +2276,24 @@ impl SimDisplay {
 
     /// Ce qu'il faut pour dessiner `slot`, lu sur le dernier pas.
     fn anim_of(&self, slot: i64) -> Option<skeleton::Anim> {
-        let game = self.game()?;
-        Some(skeleton::anim_of(&self.view_of(slot)?, game.step()))
+        Some(skeleton::anim_of(&self.view_of(slot)?, self.pose_step()))
+    }
+
+    /// Le pas dont on dessine les poses : le dernier, ou celui de la fin à Hop. Ses corps sont
+    /// figés ensuite, alors que le pas continue : un survivant courrait sur place.
+    fn pose_step(&self) -> u32 {
+        let step = self.game().map_or(0, sb_sim::MiniGame::step);
+        match self.host.hop().map(|hop| hop.round_view().over_at) {
+            Some(over_at) if over_at != 0 => step.min(over_at),
+            _ => step,
+        }
+    }
+
+    /// Le Hop affiché et son joueur `slot`, s'il existe.
+    fn hopper_of(&self, slot: i64) -> Option<(&sb_sim::Hop, usize)> {
+        let hop = self.host.hop()?;
+        let slot = usize::try_from(slot).ok()?;
+        (slot < hop.player_count()).then_some((hop, slot))
     }
 }
 

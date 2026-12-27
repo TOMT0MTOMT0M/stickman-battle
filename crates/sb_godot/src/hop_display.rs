@@ -8,9 +8,6 @@
 //!
 //! Le signe **(P)** marque un choix d'affichage que la spec ne tranche pas.
 
-// Not wired yet: task 6 calls this file from `display.rs`. The lint then asks to remove this line.
-#![expect(dead_code)]
-
 use std::f64::consts::TAU;
 
 use godot::prelude::*;
@@ -335,7 +332,7 @@ pub struct Hud {
     pub over: bool,
     /// Temps tenu, figé pour un éliminé et à la fin ; vide quand le résultat le montre en grand.
     pub clock: String,
-    /// À versus, tant que la manche court.
+    /// À versus, tant que la manche court et qu'il en reste.
     pub survivors: Option<u8>,
     pub sudden_death: bool,
     /// En direct pour un éliminé, puis pour tous à la fin ; vide sinon, et toujours vide en solo.
@@ -406,7 +403,8 @@ pub fn hud(round: &HopRoundView, hoppers: &[HopperView], step: u32, local: Optio
     Hud {
         over,
         clock,
-        survivors: (versus && !over).then_some(round.survivors),
+        // Pendant la clôture, quand les derniers sont tombés ensemble : rien plutôt que « 0 ».
+        survivors: (versus && !over && round.survivors > 0).then_some(round.survivors),
         // Comme au Last Stand : elle ne s'annonce que s'il reste plusieurs survivants.
         sudden_death: round.sudden_death && !over && round.survivors > 1,
         ranking: if versus && (over || fallen_at != 0) {

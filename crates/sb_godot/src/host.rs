@@ -218,6 +218,7 @@ struct RoundMarks {
 }
 
 mod arena_launch;
+pub mod hop;
 
 #[derive(Debug, Default)]
 pub struct Host {
@@ -606,6 +607,9 @@ impl Host {
         }
         if self.last_stand().is_some() {
             return Err("F2 est refusé au Last Stand : F8 revient au bac à sable.".to_owned());
+        }
+        if self.hop().is_some() {
+            return Err("F2 est refusé à Hop : F4 ou F8 changent de jeu.".to_owned());
         }
         let current = self
             .last_sandbox

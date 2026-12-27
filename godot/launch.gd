@@ -37,6 +37,23 @@ static func last_stand_local(sim: SimDisplay, players: int) -> Dictionary:
 	return sim.toggle_last_stand(players)
 
 
+## A new local game of Hop with `players` (1 to 8): what F10 and `--hop=<n>` do (spec 017).
+## `online_asked`: the command line also asks for an online game, which the bridge refuses.
+## {ok, message}.
+static func hop_local(sim: SimDisplay, players: int, online_asked := false) -> Dictionary:
+	return sim.start_hop(players, online_asked)
+
+
+## Number of players of the local Hop: `--hop=<n>` in `args`, else the bridge's default (1, also
+## for `--hop` alone). Text that is not an integer gives -1, which the bridge refuses.
+static func hop_players(args := OS.get_cmdline_user_args()) -> int:
+	for arg in args:
+		if arg.begins_with("--hop="):
+			var text := arg.substr("--hop=".length())
+			return int(text) if text.is_valid_int() else -1
+	return SimDisplay.default_hop_players()
+
+
 ## Local game on a new arena, by name (`--arena=<nom>`, spec 016). `online_asked`: the command
 ## line also asks for an online game, which the bridge refuses. {ok, message}.
 static func arena_local(sim: SimDisplay, name: String, online_asked: bool) -> Dictionary:

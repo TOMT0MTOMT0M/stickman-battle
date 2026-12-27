@@ -701,3 +701,28 @@ msgstr "The rematch could not start"
 #. PROVISOIRE
 msgid "RESULT_CONTINUE"
 msgstr "CONTINUE"
+
+# Hop, pendant la partie (hop_hud.gd, spec 017).
+#. PROVISOIRE
+msgid "HOP_SURVIVORS"
+msgstr "%d players in"
+
+#. PROVISOIRE
+msgid "HOP_SURVIVORS_ONE"
+msgstr "1 player in"
+
+#. PROVISOIRE
+msgid "HOP_SUDDEN_DEATH"
+msgstr "SUDDEN DEATH"
+
+#. PROVISOIRE
+msgid "HOP_WINNER"
+msgstr "PLAYER %d WINS"
+
+#. PROVISOIRE
+msgid "HOP_DRAW"
+msgstr "DRAW"
+
+#. PROVISOIRE
+msgid "HOP_PLAYER"
+msgstr "P%d"

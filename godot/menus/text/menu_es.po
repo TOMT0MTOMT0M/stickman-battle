@@ -701,3 +701,28 @@ msgstr "No se pudo abrir la revancha"
 #. PROVISOIRE
 msgid "RESULT_CONTINUE"
 msgstr "CONTINUAR"
+
+# Hop, pendant la partie (hop_hud.gd, spec 017).
+#. PROVISOIRE
+msgid "HOP_SURVIVORS"
+msgstr "%d jugadores en juego"
+
+#. PROVISOIRE
+msgid "HOP_SURVIVORS_ONE"
+msgstr "1 jugador en juego"
+
+#. PROVISOIRE
+msgid "HOP_SUDDEN_DEATH"
+msgstr "MUERTE SÚBITA"
+
+#. PROVISOIRE
+msgid "HOP_WINNER"
+msgstr "GANA EL JUGADOR %d"
+
+#. PROVISOIRE
+msgid "HOP_DRAW"
+msgstr "EMPATE"
+
+#. PROVISOIRE
+msgid "HOP_PLAYER"
+msgstr "J%d"

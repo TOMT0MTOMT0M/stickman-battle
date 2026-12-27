@@ -1,5 +1,5 @@
 extends SceneTree
-## Criterion 48: in the exported game F1 to F4 and F6 to F8 do nothing (title, game, pause, end
+## Criterion 48: in the exported game F1 to F4, F6 to F8 and F10 do nothing (title, game, pause, end
 ## screens), unless `--dev-keys` is given; from the editor they work; F5 and F11 work for everyone
 ## (F5 in an online game: duel_udp_test.gd).
 ## Run: godot --headless --path godot --script res://tests/dev_keys_test.gd
@@ -178,14 +178,14 @@ func _shown_path() -> void:
 	sections_done += 1
 
 
-## From the editor, or exported with the argument: the keys work (F1, F3, F7, F4 as witnesses).
+## From the editor, or exported with the argument: the keys work (F1, F3, F7, F4, F10 as witnesses).
 func _development(exported: bool, args: PackedStringArray) -> void:
 	Build.exported = exported
 	Build.args = args
 	var where := "exported with --dev-keys" if exported else "editor"
 	var main := _game_scene()
 	await _frames(3)
-	for code in [KEY_F1, KEY_F3, KEY_F7, KEY_F4]:
+	for code in [KEY_F1, KEY_F3, KEY_F7, KEY_F4, KEY_F10]:
 		var before := _state(main)
 		await _tap(code)
 		_check(_state(main) != before, "%s: %s works" % [where, OS.get_keycode_string(code)])

@@ -57,6 +57,9 @@ const SabreHud := preload("res://sabre_hud.gd")
 const Build := preload("res://build.gd")
 const LastStandHud := preload("res://last_stand_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
+const HopDraw := preload("res://hop_draw.gd")
+const HopHud := preload("res://hop_hud.gd")
+const PaintLayer := preload("res://paint_layer.gd")
 const Launch := preload("res://launch.gd")
 
 var _sim := SimDisplay.new()
@@ -113,6 +116,16 @@ var _sabre_hud: Node2D
 ## Temps, joueurs en jeu et classement du Last Stand, sur le calque d'interface
 ## (last_stand_hud.gd).
 var _last_stand_hud: Node2D
+## Hop (spec 017) : la piste et les lasers de cette image (SimDisplay.hop_scene), vide hors de Hop,
+## et ses textes, sur le calque d'interface (hop_hud.gd).
+var _hop := {}
+var _hop_hud: Node2D
+## Les autres joueurs de Hop, semi-transparents : dessinés pleins dans un groupe, qui s'efface d'un
+## bloc. Joueur par joueur, les traits superposés d'un corps laisseraient voir leurs jointures.
+var _hop_others: CanvasGroup
+var _hop_others_layer: Node2D
+## Par-dessus : le joueur de cet écran, puis la moitié avant des lasers.
+var _hop_front: Node2D
 ## Ping et textes d'état du duel en ligne (online_hud.gd), vides hors d'un duel.
 var _online_hud: Node2D
 ## Vitesse horizontale du joueur 0 en px/s, en haut à gauche (F3). Outil de mise au point.
@@ -194,14 +207,14 @@ var _pushed_bindings: Array = []
 
 ## `--menu` ouvre le menu à la place de la partie directe. Le jeu exporté (`exported`, spec 015)
 ## l'ouvre sans `--menu` : le double-clic arrive sur les menus. Les arguments de lancement
-## (`--duel`, `--room`, `--track`, `--box`, `--arena`) gagnent dans les deux cas. ADR 0018,
+## (`--duel`, `--room`, `--track`, `--box`, `--arena`, `--hop`) gagnent dans les deux cas. ADR 0018,
 ## point 2.
 static func _wants_menu(args: PackedStringArray, exported := false) -> bool:
 	var asked := "--menu" in args
 	if not asked and not exported:
 		return false
 	for arg in args:
-		for launch_argument in ["--duel", "--room", "--track", "--box", "--arena"]:
+		for launch_argument in ["--duel", "--room", "--track", "--box", "--arena", "--hop"]:
 			if arg == launch_argument or arg.begins_with(launch_argument + "="):
 				if asked:
 					print("--menu ignored: %s starts the game directly" % arg)
@@ -299,6 +312,16 @@ func _ready() -> void:
 	_last_stand_hud = LastStandHud.new()
 	_last_stand_hud.sim = _sim
 	hud.add_child(_last_stand_hud)
+	_hop_hud = HopHud.new()
+	hud.add_child(_hop_hud)
+	_hop_others = CanvasGroup.new()
+	_hop_others_layer = PaintLayer.new()
+	_hop_others_layer.paint = _draw_hop_others
+	_hop_others.add_child(_hop_others_layer)
+	add_child(_hop_others)
+	_hop_front = PaintLayer.new()
+	_hop_front.paint = _draw_hop_front
+	add_child(_hop_front)
 	_online_hud = OnlineHud.new()
 	_online_hud.sim = _sim
 	hud.add_child(_online_hud)
@@ -316,9 +339,10 @@ func _ready() -> void:
 		_start_game(0)
 		if "--track" in OS.get_cmdline_user_args():
 			_start_game(1)
-		# `--arena` prend la main : avec `--duel` ou `--room`, le pont refuse et rien d'autre
+		# `--arena` et `--hop` prennent la main : avec `--duel` ou `--room`, le pont refuse et rien d'autre
 		# ne démarre.
-		if not _start_arena_from_arguments(OS.get_cmdline_user_args()):
+		if not _start_arena_from_arguments(OS.get_cmdline_user_args()) \
+				and not _start_hop_from_arguments(OS.get_cmdline_user_args()):
 			_start_duel_from_arguments(OS.get_cmdline_user_args())
 			# Un duel refusé n'ouvre rien d'autre derrière son écran.
 			if not _refused:
@@ -503,6 +527,8 @@ func _duel_refused(message: String) -> void:
 func _show_refusal(text: String) -> void:
 	_refused = true
 	_hud.visible = false
+	_hop_others.visible = false
+	_hop_front.visible = false
 	_error_label.text = text
 	_error_label.visible = true
 	# La musique de combat déjà lancée (refus à la synchronisation) cède à celle des menus (P).
@@ -526,6 +552,28 @@ func _start_arena_from_arguments(args: PackedStringArray) -> bool:
 		if arg.get_slice("=", 0) in ["--duel", "--room"]:
 			online_asked = true
 	var result := Launch.arena_local(_sim, name, online_asked)
+	if not result["ok"]:
+		_show_refusal(result["message"])
+		return true
+	_show_notice(result["message"])
+	print(result["message"])
+	_after_new_game()
+	return true
+
+
+## `--hop=<n>` (spec 017, P) : Hop en local à `n` joueurs, 1 sans nombre. Comme `--arena` : le pont
+## vérifie tout et décide, un refus ne laisse que son message. Rend vrai si l'argument est là, même
+## refusé.
+func _start_hop_from_arguments(args: PackedStringArray) -> bool:
+	var asked := false
+	var online_asked := false
+	for arg in args:
+		var name := arg.get_slice("=", 0)
+		asked = asked or name == "--hop"
+		online_asked = online_asked or name in ["--duel", "--room"]
+	if not asked:
+		return false
+	var result := Launch.hop_local(_sim, Launch.hop_players(args), online_asked)
 	if not result["ok"]:
 		_show_refusal(result["message"])
 		return true
@@ -641,6 +689,23 @@ func _read_arena() -> void:
 	_frame = _sim.frame_px()
 	_solids = _sim.solids_px()
 	_view_epoch = _sim.view_epoch()
+	_read_hop()
+
+
+## Hop, relu dans l'état à chaque image, sans rien garder : une correction en ligne peut faire
+## revenir un éliminé (spec 017). Hors de Hop, tout est vide et rien ne se dessine.
+func _read_hop() -> void:
+	_hop = _sim.hop_scene()
+	_hop_hud.hud = _sim.hop_hud()
+	var others := 1.0
+	for slot in _sim.player_count():
+		others = minf(others, _sim.player_alpha(slot))
+	_hop_others.self_modulate.a = others
+	_hop_others.visible = not _hop.is_empty() and others < 1.0
+	_hop_front.visible = not _hop.is_empty()
+	_hop_others_layer.queue_redraw()
+	_hop_front.queue_redraw()
+	_hop_hud.queue_redraw()
 
 
 ## Pour les tests qui ne parlent pas de son : retire tous les flux. Un son encore en cours à la
@@ -774,8 +839,12 @@ func _process(delta: float) -> void:
 	_solids = _sim.solids_px()
 	_sabre_hud.queue_redraw()
 	_last_stand_hud.queue_redraw()
+	_read_hop()
 	_online_hud.queue_redraw()
 	_speed_label.text = "%d px/s" % roundi(absf(_sim.player_velocity_px(0).x))
+	# Éliminé à Hop : le classement en direct prend cette place, et sa vitesse ne dit plus rien.
+	if not _hop.is_empty() and not _hop_hud.hud["ranking"].is_empty():
+		_speed_label.text = ""
 	queue_redraw()
 
 
@@ -792,6 +861,7 @@ func _stop_on_crash() -> void:
 	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelance le jeu." \
 			% message
 	_error_label.visible = true
+	_read_hop()
 	queue_redraw()
 
 
@@ -832,6 +902,12 @@ func _input(event: InputEvent) -> void:
 			# Last Stand local (2 à 8 joueurs, `--last-stand-players=<n>`, 8 par défaut), ou retour
 			# au bac à sable : le pont décide, ici on relit et on affiche.
 			var result := Launch.last_stand_local(_sim, Launch.last_stand_players())
+			_show_notice(result["message"])
+			if result["ok"]:
+				_after_new_game()
+		elif event.physical_keycode == KEY_F10 and not _crashed:
+			# Hop local (`--hop=<n>` joueurs, 1 par défaut), toujours une partie neuve (spec 017).
+			var result := Launch.hop_local(_sim, Launch.hop_players())
 			_show_notice(result["message"])
 			if result["ok"]:
 				_after_new_game()
@@ -974,7 +1050,7 @@ func _draw() -> void:
 	# Last Stand : sols et bandes annoncées, relues dans la vue à chaque image. Le cadre est
 	# fixe, donc sans repères de défilement.
 	var last_stand := _sim.last_stand_platform()
-	if last_stand.is_empty():
+	if last_stand.is_empty() and _hop.is_empty():
 		var x := _frame.position.x + GRID_STEP_PX
 		while x < _frame.end.x:
 			draw_line(Vector2(x, _frame.position.y), Vector2(x, _frame.end.y), GRID, 2.0 / _zoom)
@@ -989,41 +1065,65 @@ func _draw() -> void:
 		for band: Rect2 in last_stand["bands"]:
 			draw_rect(band, last_stand["band_color"])
 	_drawn_pose.resize(_sim.player_count())
+	if not _hop.is_empty():
+		# Hop : le sol et la moitié arrière des lasers ici ; les joueurs et la moitié avant sur les
+		# calques au-dessus.
+		HopDraw.draw_back(self, _hop)
+		return
 	for slot in _sim.player_count():
-		# Un joueur éliminé du Last Stand n'est plus dessiné : il éclate en traits.
-		if not _sim.player_drawn(slot):
-			StickmanDraw.draw_burst(self, _sim.player_burst(slot), _sim.slot_color(slot))
-			_drawn_pose[slot] = -1
-			continue
-		# Pose et taille de boîte du dernier pas, position interpolée (critère 38) : tout est lu
-		# dans le pont, rien n'est décidé ici.
-		_drawn_pose[slot] = _sim.player_pose(slot)
-		var skeleton := _sim.player_skeleton(slot)
-		# Flash blanc d'une image sur le joueur touché : tout le corps, lame comprise.
-		var hit := _sim.player_hit_flash(slot)
-		# Invincibilité (critère 17) : seule l'opacité change, jamais la teinte. Le flash blanc
-		# du pas de la touche passe avant (pleine opacité).
-		var alpha := 1.0 if hit else _sim.player_blink_alpha(slot)
-		var body_color: Color = HIT_FLASH if hit else _sim.slot_color(slot)
-		var far_color: Color = HIT_FLASH if hit else _sim.slot_far_color(slot)
-		var blade_color: Color = HIT_FLASH if hit else BLADE
-		body_color.a *= alpha
-		far_color.a *= alpha
-		blade_color.a *= alpha
-		StickmanDraw.draw_skeleton(self, skeleton, body_color, far_color)
-		StickmanDraw.draw_blade(self, skeleton, blade_color)
-		StickmanDraw.draw_fist(self, skeleton, body_color)
-		StickmanDraw.draw_wall_dust(self, _sim.player_wall_dust(slot))
-		StickmanDraw.draw_touch_bar(self, _sim.player_touch_bar(slot), _sim.slot_color(slot),
-				TOUCH_LOST)
-		var flashing := _sim.player_dash_flash_gray(slot)
-		# Pas de dash au Last Stand : pas de trait de recharge.
-		if last_stand.is_empty():
-			StickmanDraw.draw_recharge_bar(self, _sim.player_recharge_bar_px(slot),
-					_sim.player_recharge_fill(slot), SimDisplay.stroke_px(), _bar_color(slot, flashing),
-					FLASH_GRAY_EMPTY if flashing else _sim.slot_far_color(slot))
-		if _show_box:
-			draw_rect(_sim.player_box_px(slot), BODY_BOX, false, 2.0 / _zoom)
+		_draw_player(self, slot, last_stand.is_empty())
+
+
+## Les autres joueurs de Hop. L'opacité est celle du groupe (`_read_hop`).
+func _draw_hop_others(canvas: CanvasItem) -> void:
+	for slot in _sim.player_count():
+		if _sim.player_alpha(slot) < 1.0:
+			_draw_player(canvas, slot, false)
+
+
+func _draw_hop_front(canvas: CanvasItem) -> void:
+	for slot in _sim.player_count():
+		if _sim.player_alpha(slot) >= 1.0:
+			_draw_player(canvas, slot, false)
+	HopDraw.draw_front(canvas, _hop)
+
+
+## Un joueur, ou son éclatement s'il est éliminé. `dash_bar` : ce jeu a un dash, donc un trait de
+## recharge (ni au Last Stand, ni à Hop).
+func _draw_player(canvas: CanvasItem, slot: int, dash_bar: bool) -> void:
+	# Un éliminé du Last Stand ou de Hop n'est plus dessiné : il éclate en traits.
+	if not _sim.player_drawn(slot):
+		StickmanDraw.draw_burst(canvas, _sim.player_burst(slot), _sim.slot_color(slot))
+		_drawn_pose[slot] = -1
+		return
+	# Pose et taille de boîte du dernier pas, position interpolée (critère 38) : tout est lu
+	# dans le pont, rien n'est décidé ici.
+	_drawn_pose[slot] = _sim.player_pose(slot)
+	var skeleton := _sim.player_skeleton(slot)
+	# Flash blanc d'une image sur le joueur touché : tout le corps, lame comprise.
+	var hit := _sim.player_hit_flash(slot)
+	# Invincibilité (critère 17) : seule l'opacité change, jamais la teinte. Le flash blanc
+	# du pas de la touche passe avant (pleine opacité).
+	var alpha := 1.0 if hit else _sim.player_blink_alpha(slot)
+	var body_color: Color = HIT_FLASH if hit else _sim.slot_color(slot)
+	var far_color: Color = HIT_FLASH if hit else _sim.slot_far_color(slot)
+	var blade_color: Color = HIT_FLASH if hit else BLADE
+	body_color.a *= alpha
+	far_color.a *= alpha
+	blade_color.a *= alpha
+	StickmanDraw.draw_skeleton(canvas, skeleton, body_color, far_color)
+	StickmanDraw.draw_blade(canvas, skeleton, blade_color)
+	StickmanDraw.draw_fist(canvas, skeleton, body_color)
+	StickmanDraw.draw_wall_dust(canvas, _sim.player_wall_dust(slot))
+	StickmanDraw.draw_touch_bar(canvas, _sim.player_touch_bar(slot), _sim.slot_color(slot),
+			TOUCH_LOST)
+	var flashing := _sim.player_dash_flash_gray(slot)
+	if dash_bar:
+		StickmanDraw.draw_recharge_bar(canvas, _sim.player_recharge_bar_px(slot),
+				_sim.player_recharge_fill(slot), SimDisplay.stroke_px(), _bar_color(slot, flashing),
+				FLASH_GRAY_EMPTY if flashing else _sim.slot_far_color(slot))
+	if _show_box:
+		canvas.draw_rect(_sim.player_box_px(slot), BODY_BOX, false, 2.0 / _zoom)
 
 
 ## Couleur du trait de recharge du dash (critère 37) : celle du joueur, ou le gris du clignotement
