@@ -75,15 +75,13 @@ const TASSEL_MAX := 4
 const TASSEL_SPACING := 80.0
 const TASSEL_MIN_ROOF := 40.0
 const TASSEL_INSET := 48.0
-## Gland, depuis le dessous du toit : cordon, corps (petite tête, longue jupe à franges), lien au
-## cou. 34 px en tout.
+## Gland, depuis le dessous du toit : cordon, nœud plat, longue jupe à franges. 34 px en tout. Pas de
+## petite tête ronde : en 720p, elle le faisait ressembler à un pion.
 const TASSEL_CORD := Vector2(0, 6)
-const TASSEL_NECK := Rect2(-2, 11, 4, 2)
+const TASSEL_KNOT := Rect2(-5.5, 6, 11, 4)
 static var TASSEL_BODY: PackedVector2Array = PackedVector2Array([
-	Vector2(-1.5, 5), Vector2(1.5, 5), Vector2(3, 7), Vector2(3, 9), Vector2(1.5, 12),
-	Vector2(4, 16), Vector2(5.5, 34), Vector2(3.5, 28), Vector2(2, 34), Vector2(0, 28),
-	Vector2(-2, 34), Vector2(-3.5, 28), Vector2(-5.5, 34), Vector2(-4, 16), Vector2(-1.5, 12),
-	Vector2(-3, 9), Vector2(-3, 7)])
+	Vector2(-3, 9), Vector2(3, 9), Vector2(5.5, 34), Vector2(3.5, 28), Vector2(2, 34),
+	Vector2(0, 28), Vector2(-2, 34), Vector2(-3.5, 28), Vector2(-5.5, 34)])
 
 ## Grand toit du fond, depuis le milieu du haut du cadre : deux chevrons en pente et, entre eux,
 ## une tenture relevée au milieu, avec un gland à chaque bout. Aucun bord horizontal : rien qui
@@ -427,5 +425,5 @@ static func _draw_tassels(canvas: Object, roof: Rect2, width: float) -> void:
 		canvas.draw_set_transform(Vector2(x, roof.end.y))
 		canvas.draw_line(Vector2.ZERO, TASSEL_CORD, color, width)
 		canvas.draw_colored_polygon(TASSEL_BODY, color)
-		canvas.draw_rect(TASSEL_NECK, color.darkened(0.35))
+		canvas.draw_rect(TASSEL_KNOT, color)
 	canvas.draw_set_transform(Vector2.ZERO)
