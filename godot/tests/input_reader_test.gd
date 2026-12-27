@@ -342,6 +342,7 @@ func _run() -> void:
 	await _clear()
 
 	await _held_when_the_window_comes_back()
+	await _click_that_brings_the_window_back()
 	await _remapping()
 
 
@@ -434,6 +435,48 @@ func _held_when_the_window_comes_back() -> void:
 	_pad(JOY_BUTTON_A, false)
 	_mouse(MOUSE_BUTTON_LEFT, false)
 	_key(KEY_SHIFT, false)
+	await _clear()
+
+
+## Sous Windows, le clic qui ramène dans la fenêtre arrive juste après le retour du focus, dans la
+## même image : il ne fait rien en jeu. Le suivant, si.
+func _click_that_brings_the_window_back() -> void:
+	for notes in [[Node.NOTIFICATION_APPLICATION_FOCUS_OUT, Node.NOTIFICATION_APPLICATION_FOCUS_IN],
+			[Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT, Node.NOTIFICATION_WM_WINDOW_FOCUS_IN]]:
+		for button in [[MOUSE_BUTTON_LEFT, "action"], [MOUSE_BUTTON_RIGHT, "parry"]]:
+			reader.notification(notes[0])
+			await _step()
+			reader.notification(notes[1])
+			_mouse(button[0], true)
+			Input.flush_buffered_events()
+			_expect("click back", reader.take_step(), _all_false())
+			_expect("click back, held", await _step(), _all_false())
+			_mouse(button[0], false)
+			_expect("click back, let go", await _step(), _all_false())
+			_mouse(button[0], true)
+			_expect("next click", await _step(), {button[1] + "_pressed": true, button[1] + "_held": true})
+			# Une seconde notification de retour, fenêtre déjà là, n'avale rien.
+			_mouse(button[0], false)
+			await _step()
+			reader.notification(notes[1])
+			_mouse(button[0], true)
+			Input.flush_buffered_events()
+			_expect("click without leaving", reader.take_step(), {button[1] + "_pressed": true})
+			_mouse(button[0], false)
+			await _step()
+
+	# Revenue autrement (Alt-Tab) : le premier clic, une image plus tard, compte. Une touche ou un
+	# bouton de manette appuyé dans l'image du retour aussi : ils ne ramènent pas la fenêtre.
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_key(KEY_SPACE, true)
+	Input.flush_buffered_events()
+	_expect("key of the same frame", reader.take_step(), {"jump_pressed": true})
+	await _step()
+	_mouse(MOUSE_BUTTON_LEFT, true)
+	_expect("first click later", await _step(), {"action_pressed": true})
+	_key(KEY_SPACE, false)
+	_mouse(MOUSE_BUTTON_LEFT, false)
 	await _clear()
 
 
