@@ -91,9 +91,11 @@ static func build() -> Theme:
 
 	var field_normal := _box(BACKGROUND, BORDER, 0)
 	field_normal.set_border_width_all(2)
-	# Godot draws the focus box OVER the normal one: it paints only the bar of the buttons, so the
-	# gray frame under it stays. No white outline: it means "this is you" (style guide).
+	# Godot draws the focus box OVER the normal one: the bar of the buttons and a white frame in place
+	# of the gray one (P). "This is you" is a white outline around the line of a player, without the bar.
 	var field_focus := _box(BACKGROUND, SELECTED, BAR_WIDTH)
+	field_focus.set_border_width_all(2)
+	field_focus.border_width_left = BAR_WIDTH
 	field_focus.draw_center = false
 	theme.set_stylebox("normal", "LineEdit", field_normal)
 	theme.set_stylebox("focus", "LineEdit", field_focus)

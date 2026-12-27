@@ -1,5 +1,5 @@
 extends "res://menus/menu_steam_screen.gd"
-## PROVISIONAL Steam duel screen (spec 008, task 7): the identifier of the opponent, then launch.
+## PROVISIONAL Steam duel screen (spec 008, task 7): the identifier of the other player, then launch.
 ## Same function as `--duel=steam --peer=<id>` (launch.gd), the field is passed as typed.
 
 @onready var _peer: LineEdit = $Form/Peer
@@ -15,11 +15,6 @@ func _id_attempt(sim: SimDisplay) -> Dictionary:
 
 func _entry_field() -> LineEdit:
 	return _peer
-
-
-## One identifier: a paste is always the whole of it.
-func _paste_replaces(_field: LineEdit) -> bool:
-	return true
 
 
 func _entry_caption() -> Label:

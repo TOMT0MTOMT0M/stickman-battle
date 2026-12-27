@@ -1,7 +1,8 @@
 extends SceneTree
 ## The two Steam screens can be read (spec 008, criteria 9, 20 and 47; spec 006, group of 2 to 8):
-## the group shows how many identifiers it holds and each one in full, the help bar says what the
-## keys do on the focused control, and an empty field says what to put in it.
+## the group shows how many identifiers it holds and each one in full, and marks what is to correct;
+## the help bar says what the keys do on the focused control, and an empty field says what to put in
+## it; a paste does the same thing with every device.
 ## No display and no Steam: nothing is launched here.
 ## Run: godot --headless --path godot --script res://tests/menu_steam_screens_test.gd
 
@@ -29,11 +30,14 @@ func _init() -> void:
 	await _help_bar()
 	await _keys_do_what_the_bar_says()
 	await _paste()
+	await _paste_in_the_list()
+	await _paste_in_the_udp_form()
 	await _empty_field()
+	await _words_and_refusal()
 	MenuText.set_language("")
 	DirAccess.remove_absolute(TEST_PATH)
 	# A script error stops a section without failing it: count them.
-	_check(sections_done == 6, "every section ran to its end (%d of 6)" % sections_done)
+	_check(sections_done == 9, "every section ran to its end (%d of 9)" % sections_done)
 	if failures == 0:
 		print("menu steam screens ok")
 	quit(1 if failures > 0 else 0)
@@ -115,40 +119,72 @@ func _words(menu: Node, key: String) -> Array:
 
 # --- the group list ---
 
+## The title of a list with `count` identifiers and nothing to correct.
+func _title(screen: Control, count: int) -> String:
+	match count:
+		0:
+			return screen.tr(&"ROOM_STEAM_COUNT_NONE")
+		1:
+			return screen.tr(&"ROOM_STEAM_COUNT_ONE")
+	return screen.tr(&"ROOM_STEAM_COUNT") % count
+
+
+## The marked lines of the column, by number. A marked line is bold and bright, another is not bold.
+func _marked(screen: Control) -> Array:
+	var out: Array = []
+	for number in range(1, 10):
+		var line: Control = screen.get_node("Players/Line%d" % number)
+		var marked: bool = line.get_node("Mark").text == "!"
+		for label in line.get_children():
+			_check((label.get_theme_font("font") == MenuTheme.bold_font()) == marked, "line %d: bold if to correct" % number)
+			_check(not marked or label.get_theme_color("font_color") == MenuTheme.TEXT, "line %d: bright" % number)
+		if marked and line.visible:
+			out.append(number)
+	return out
+
+
 func _group_list() -> void:
 	var form := await _open(&"room_steam")
 	var screen: Control = form[1]
 	var field: LineEdit = screen.get_node("Form/Ids")
 	var none: Array = range(8).map(func(_i): return "—")
-	_check(_shown_ids(screen) == none and _count(screen) == screen.tr(&"ROOM_STEAM_COUNT") % [0, 8],
-			"an empty list: no player (%s)" % _count(screen))
-	for count in [2, 8]:
+	for count in [0, 1, 2, 8]:
 		var ids := _ids(count)
 		await _type(field, ",".join(ids))
 		_check(_shown_ids(screen) == Array(ids) + none.slice(count), "%d identifiers, in the order of the list (%s)"
 				% [count, _shown_ids(screen)])
-		_check(_count(screen) == screen.tr(&"ROOM_STEAM_COUNT") % [count, 8], "%d are counted (%s)" % [count, _count(screen)])
-	# Items as typed, not judged. An empty place is shown where it is, and counted as the bridge does.
+		_check(_count(screen) == _title(screen, count) and _marked(screen).is_empty(), "%d are counted (%s)" % [count, _count(screen)])
+	_check([0, 1, 2].map(func(count): return _title(screen, count)) == ["0 JOUEUR (de 2 à 8)", "1 JOUEUR (de 2 à 8)",
+			"2 JOUEURS (de 2 à 8)"], "singular and plural")
+	# Items as typed, not judged. An empty place is shown where it is, and marked.
 	var blank := screen.tr(&"ROOM_STEAM_IDS_BLANK")
-	_check(not blank.is_empty() and blank != "ROOM_STEAM_IDS_BLANK", "an empty place has its text")
+	var to_correct := screen.tr(&"ROOM_STEAM_LIST_TO_CORRECT")
+	_check(to_correct == "LISTE À CORRIGER" and blank != "ROOM_STEAM_IDS_BLANK", "the texts of a wrong list")
 	for case in [[" 12 , abc", ["12", "abc"]], ["12,,34", ["12", blank, "34"]], ["12,34,", ["12", "34", blank]],
 			[",12", [blank, "12"]], ["12, ,34", ["12", blank, "34"]], [",", [blank, blank]], ["   ", []]]:
 		await _type(field, case[0])
 		var places: Array = case[1]
+		var holes: Array = range(1, places.size() + 1).filter(func(number): return places[number - 1] == blank)
 		_check(_shown_ids(screen) == places + none.slice(places.size()), "\"%s\": every place (%s)" % [case[0], _shown_ids(screen)])
-		_check(_count(screen) == screen.tr(&"ROOM_STEAM_COUNT") % [places.size(), 8], "\"%s\": counted (%s)" % [case[0], _count(screen)])
+		_check(_count(screen) == (_title(screen, places.size()) if holes.is_empty() else to_correct), "\"%s\": the title (%s)" % [case[0], _count(screen)])
+		_check(_marked(screen) == holes, "\"%s\": the empty places are marked (%s)" % [case[0], _marked(screen)])
 		_check(field.text == case[0], "\"%s\": the field itself is never rewritten" % case[0])
-	await _type(field, ",".join(_ids(9)))
-	_check(_count(screen) == screen.tr(&"ROOM_STEAM_COUNT") % [9, 8], "one too many is counted (%s)" % _count(screen))
-	# After the eighth place: the empty one with its number, else how many are too many.
+	# After the eighth place: the empty one with its number, else how many are too many, else the
+	# identifier that an empty place pushed there.
 	var extra: String = screen.tr(&"ROOM_STEAM_IDS_EXTRA") % 8
 	var beyond: Control = screen.get_node("Players/Line9")
-	for case in [[_ids(9), "+1", extra], [_ids(10), "+2", extra], [_ids(8) + PackedStringArray([""]), "9", blank],
-			[_ids(9) + PackedStringArray([""]), "10", blank]]:
+	var pushed := _ids(9)
+	pushed[2] = ""
+	for case in [[_ids(9), "+1", extra, [9]], [_ids(10), "+2", extra, [9]], [_ids(8) + PackedStringArray([""]), "9", blank, [9]],
+			[_ids(9) + PackedStringArray([""]), "10", blank, [9]], [pushed, "9", _ids(9)[8], [3]]]:
 		await _type(field, ",".join(case[0]))
 		_check(beyond.visible and beyond.get_node("Number").text == case[1] and beyond.get_node("Id").text == case[2],
 				"%d places: the line after the last one (%s %s)" % [case[0].size(), beyond.get_node("Number").text, beyond.get_node("Id").text])
-		_check(_shown_ids(screen) == Array(case[0]).slice(0, 8), "%d places: the first eight stay" % case[0].size())
+		_check(_count(screen) == to_correct and _marked(screen) == case[3], "%d places: to correct (%s)" % [case[0].size(), _marked(screen)])
+		_check(_shown_ids(screen) == Array(case[0]).slice(0, 8).map(func(id): return blank if id.is_empty() else id),
+				"%d places: the first eight stay" % case[0].size())
+	# The screen warns, only the bridge refuses.
+	_check(not screen.get_node("Form/Launch").disabled, "a wrong list does not block Launch")
 	for text in ["", ",".join(_ids(8)), ",".join(_ids(7)) + ","]:
 		await _type(field, text)
 		_check(not beyond.visible, "\"%s\": no line after the last place" % text)
@@ -173,7 +209,8 @@ func _group_layout() -> void:
 		var screen: Control = form[1]
 		# Every text the column can hold: identifiers, an empty place, and the line after the last one.
 		var column: Control = screen.get_node("Players")
-		for text in [",".join(_ids(8)), ",".join(_ids(7)) + ",", ",".join(_ids(8)) + ",", ",".join(_ids(10))]:
+		var form_before: Array = []
+		for text in ["", _ids(1)[0], ",".join(_ids(8)), ",".join(_ids(7)) + ",", ",".join(_ids(8)) + ",", ",".join(_ids(10))]:
 			await _type(screen.get_node("Form/Ids"), text)
 			var box := column.get_global_rect()
 			_check(box.size.x <= 510.0, "%s: no text widens the column (%s)" % [code, box.size.x])
@@ -181,11 +218,16 @@ func _group_layout() -> void:
 			for other in ["Form", "Sub", "Title", "Message"]:
 				_check(not box.intersects(screen.get_node(other).get_global_rect()),
 						"%s: the column is clear of %s (%s)" % [code, other, box])
+			var places := ["ShowId", "OwnId", "IdsCaption", "Ids", "ArenaCaption", "Arena", "Launch", "Back"]
+			var places_now: Array = places.map(func(name): return screen.get_node("Form/" + name).get_global_rect())
+			_check(form_before.is_empty() or places_now == form_before, "%s: the form stays still when the list changes" % code)
+			form_before = places_now
+			_check(places_now[-1].end.y <= screen.get_node("Message").get_global_rect().position.y, "%s: the form ends above the message" % code)
 			_check(not box.intersects(form[0].ui_root().get_node("HelpBar").get_global_rect()), "%s: clear of the bar" % code)
 			var labels: Array = [column.get_node("Count")]
 			for number in range(1, 10):
 				if column.get_node("Line%d" % number).visible:
-					labels.append(column.get_node("Line%d/Id" % number))
+					labels.append_array(column.get_node("Line%d" % number).get_children())
 			for label in labels:
 				_check(_text_width(label) <= label.size.x and box.encloses(label.get_global_rect()),
 						"%s: \"%s\" is whole (%s of %s)" % [code, label.text, _text_width(label), label.size.x])
@@ -285,73 +327,50 @@ func _paste() -> void:
 		var form := await _open(id)
 		var screen: Control = form[1]
 		var field: LineEdit = screen.get_node("Form/%s" % FIELDS[id])
-		# Reached with the arrows, already filled: the new entry replaces the old one, once.
-		field.text = "111"
-		await _reach_with_arrows(screen, field, id)
+		# Held, Ctrl+V pastes once.
 		_clipboard(screen, "222")
 		await _ctrl_v()
-		_check(field.text == "222", "%s: Ctrl+V replaces the entry (%s)" % [id, field.text])
 		await _ctrl_v(true)
-		await _ctrl_v()
-		_check(field.text == "222", "%s: held or pressed again, never twice (%s)" % [id, field.text])
+		_check(field.text == "222", "%s: held, never twice (%s)" % [id, field.text])
 		_clipboard(screen, "")
 		await _ctrl_v()
 		_check(field.text == "222", "%s: an empty clipboard erases nothing (%s)" % [id, field.text])
-		# Being written: at the caret, over the selection, once even when held.
-		_clipboard(screen, "9")
-		field.edit()
-		field.deselect()
-		field.caret_column = 1
-		await _ctrl_v()
-		await _ctrl_v(true)
-		# One identifier in the duel: the whole of it. In a group, a number never joins its neighbour.
+		await _close(form[0])
+	for id in FIELDS:
+		var form := await _open(id)
+		var screen: Control = form[1]
+		var field: LineEdit = screen.get_node("Form/%s" % FIELDS[id])
+		var ids := _ids(4)
 		var group: bool = id == &"room_steam"
-		_check(field.text == ("2,9,22" if group else "9"), "%s: at the caret, once (%s)" % [id, field.text])
-		_check(field.is_editing(), "%s: still being written" % id)
-		if group:
-			field.select(2, 3)
-			_clipboard(screen, "8")
-			await _ctrl_v()
-			_check(field.text == "2,8,22", "%s: over the selection (%s)" % [id, field.text])
-		field.text = ""
-		for friend in _ids(3):
-			_clipboard(screen, friend + "\n")
-			await _ctrl_v()
-		_check(field.text == (",".join(_ids(3)) if group else _ids(3)[2]), "%s: friends one by one (%s)" % [id, field.text])
-		if group:
-			for case in [["1,", 2, "1,9"], ["1", 0, "9,1"], ["1,2", 2, "1,9,2"], ["1,2", 1, "1,9,2"], ["1 ", 2, "1 ,9"], ["", 0, "9"]]:
-				field.text = case[0]
-				field.caret_column = case[1]
-				_clipboard(screen, "9")
-				await _ctrl_v()
-				_check(field.text == case[2], "\"%s\" at %d: \"%s\" (%s)" % [case[0], case[1], case[2], field.text])
-		# The gamepad, and the Paste of the right click.
-		_clipboard(screen, " 333\n")
-		await _pad(JOY_BUTTON_A)
-		_check(field.text == "333", "%s: A replaces the entry (%s)" % [id, field.text])
-		_clipboard(screen, " \n")
-		await _pad(JOY_BUTTON_A)
-		_check(field.text == "333", "%s: A with a blank clipboard erases nothing (%s)" % [id, field.text])
-		_clipboard(screen, "444")
+		# The menu of the right click keeps the rest of its entries.
+		field.text = "111"
 		await _right_click(field.get_global_rect().get_center())
 		_check(field.is_menu_visible(), "%s: the right click opens the menu of the field" % id)
-		field.get_menu().id_pressed.emit(LineEdit.MENU_PASTE)
-		_check(field.text == ("333,444" if group else "444"), "%s: the Paste of the right click, writing (%s)" % [id, field.text])
 		field.get_menu().id_pressed.emit(LineEdit.MENU_CLEAR)
 		field.get_menu().hide()
 		_check(field.text == "", "%s: the rest of that menu still works (%s)" % [id, field.text])
-		# The same Paste on a field reached with the arrows replaces the entry, like Ctrl+V.
-		field.text = "111"
-		await _reach_with_arrows(screen, field, id)
-		await _right_click(field.get_global_rect().get_center())
-		field.get_menu().id_pressed.emit(LineEdit.MENU_PASTE)
-		field.get_menu().hide()
-		_check(field.text == "444", "%s: the Paste of the right click, not writing (%s)" % [id, field.text])
+		# The same result with every device, whether the field is being edited or not: in the duel the
+		# paste is the entry; in the group several identifiers are the list, one is added at the end.
+		for way in _ways(screen, field, id):
+			for case in [["", ids[0], ids[0]], [ids[0], ids[1], "%s,%s" % [ids[0], ids[1]]],
+					[ids[0] + ",", ids[1] + "\n", "%s,%s" % [ids[0], ids[1]]], [ids[0] + " ", ids[1] + ",", "%s ,%s" % [ids[0], ids[1]]],
+					["%s,%s" % [ids[0], ids[1]], "%s,%s" % [ids[2], ids[3]], "%s,%s" % [ids[2], ids[3]]],
+					["%s,%s" % [ids[0], ids[1]], " \n", "%s,%s" % [ids[0], ids[1]]]]:
+				field.text = case[0]
+				await way[1].call()
+				_clipboard(screen, case[1])
+				await way[2].call()
+				var wanted: String = case[2] if group or case[1] == " \n" else screen._pasted(case[1])
+				_check(field.text == wanted, "%s, %s: \"%s\" on \"%s\" (%s)" % [id, way[0], case[1].c_escape(), case[0], field.text])
+				_check(field.text != wanted or case[1] == " \n" or field.caret_column == wanted.length(),
+						"%s, %s: the caret is after the paste (%d)" % [id, way[0], field.caret_column])
 		# Invisible characters go away, without cutting the number; a huge text is cut.
-		for code in [0x200B, 0x200E, 0x200F, 0x202A, 0x202E, 0x2060, 0xFEFF]:
+		for code in [0x00AD, 0x180E, 0x200B, 0x200F, 0x202A, 0x202E, 0x2060, 0x2061, 0x2064, 0x2066, 0x2069, 0xFEFF]:
+			field.text = ""
 			_clipboard(screen, char(code) + "12" + char(code) + "34" + char(code))
 			await _pad(JOY_BUTTON_A)
 			_check(field.text == "1234", "%s: U+%04X is removed (%s)" % [id, code, field.text.c_escape()])
+		field.text = ""
 		_clipboard(screen, "7".repeat(5_000_000))
 		await _pad(JOY_BUTTON_A)
 		_check(field.text.length() == 1024, "%s: a huge text is cut (%d)" % [id, field.text.length()])
@@ -383,6 +402,84 @@ func _paste() -> void:
 	sections_done += 1
 
 
+## The ways to paste: [name, how the field is reached, the paste].
+func _ways(screen: Control, field: LineEdit, id: StringName) -> Array:
+	var arrows := _reach_with_arrows.bind(screen, field, id)
+	var caret := func(): field.caret_column = mini(3, field.text.length())
+	var mouse := func():
+		screen.get_node("Form/Launch").grab_focus()
+		await _hover(field.get_global_rect().get_center())
+		_check(root.gui_get_focus_owner() == field and field.is_editing(), "%s: the mouse over the field edits it" % id)
+	var from_menu := func():
+		await _right_click(field.get_global_rect().get_center())
+		field.get_menu().id_pressed.emit(LineEdit.MENU_PASTE)
+		field.get_menu().hide()
+	return [["Ctrl+V, arrows", arrows, _ctrl_v], ["Ctrl+V, mouse over", mouse, _ctrl_v],
+			["Ctrl+V, caret inside", caret, _ctrl_v], ["A, arrows", arrows, _pad.bind(JOY_BUTTON_A)],
+			["A, caret inside", caret, _pad.bind(JOY_BUTTON_A)], ["right click, mouse over", mouse, from_menu],
+			["right click, arrows", arrows, from_menu]]
+
+
+## A real motion of the mouse, to `point`.
+func _hover(point: Vector2) -> void:
+	for step in [Vector2(-20.0, 0.0), Vector2.ZERO]:
+		var motion := InputEventMouseMotion.new()
+		motion.position = root.get_final_transform() * (point + step)
+		motion.global_position = motion.position
+		motion.relative = Vector2(20.0, 0.0)
+		Input.parse_input_event(motion)
+		Input.flush_buffered_events()
+		await process_frame
+
+
+## Over a selection of the list, with the three devices; two numbers never become one.
+func _paste_in_the_list() -> void:
+	var form := await _open(&"room_steam")
+	var screen: Control = form[1]
+	var field: LineEdit = screen.get_node("Form/Ids")
+	var pastes := {"Ctrl+V": _ctrl_v, "A": _pad.bind(JOY_BUTTON_A), "right click": func():
+		await _right_click(field.get_global_rect().get_center())
+		_check(field.has_selection(), "the right click keeps the selection")
+		field.get_menu().id_pressed.emit(LineEdit.MENU_PASTE)
+		field.get_menu().hide()}
+	for paste in pastes:
+		# [the list, selected from, to, the clipboard, the list after, the caret after]
+		for case in [["2,9,22", 2, 3, "8", "2,8,22", 3], ["2,9,22", 2, 4, "8", "2,8,22", 3], ["2,9,22", 1, 3, "8", "2,8,22", 3],
+				["2,9,22", 2, 3, "7,8", "2,7,8,22", 5], ["2,9,22", 0, 6, "8", "8", 1], ["2,9,22", 2, 3, " ", "2,9,22", -1]]:
+			field.text = case[0]
+			field.grab_focus()
+			field.select(case[1], case[2])
+			_clipboard(screen, case[3])
+			await pastes[paste].call()
+			_check(field.text == case[4], "%s: \"%s\" over %d-%d of \"%s\" (%s)" % [paste, case[3], case[1], case[2], case[0], field.text])
+			_check(case[5] < 0 or field.caret_column == case[5], "%s: the caret is after the paste (%d)" % [paste, field.caret_column])
+	# Friends one by one.
+	field.text = ""
+	for friend in _ids(3):
+		_clipboard(screen, friend + "\n")
+		await _pad(JOY_BUTTON_A)
+	_check(field.text == ",".join(_ids(3)), "friends one by one (%s)" % field.text)
+	await _close(form[0])
+	sections_done += 1
+
+
+## The local UDP form: a clipboard with nothing but blanks erases nothing.
+func _paste_in_the_udp_form() -> void:
+	var form := await _open(&"room_udp")
+	var field: LineEdit = form[1].get_node("Form/Slot")
+	field.text = "1"
+	field.grab_focus()
+	for blank in ["", " ", "\n", " \t\r\n", "\u00a0\u2003"]:
+		_clipboard(form[1], blank)
+		await _pad(JOY_BUTTON_A)
+		_check(field.text == "1", "udp: \"%s\" erases nothing (%s)" % [blank.c_escape(), field.text])
+	_check(_words(form[0], "A") == ["COLLER"], "udp: on a field, A pastes")
+	form[1].get_node("Form/Launch").grab_focus()
+	_check(_words(form[0], "A") == ["VALIDER"], "udp: on Launch, A validates")
+	await _close(form[0])
+	sections_done += 1
+
+
 func _reach_with_arrows(screen: Control, field: LineEdit, id: StringName) -> void:
 	screen.get_node("Form/ShowId").grab_focus()
 	await _key(KEY_DOWN)
@@ -406,9 +503,47 @@ func _empty_field() -> void:
 				_check(caption.text == screen.tr(keys[id][0]) and caption.text != String(keys[id][0]),
 						"%s, %s: empty, what to put in it (%s)" % [id, code, caption.text])
 			_check(caption.get_theme_color("font_color") == MenuTheme.TEXT, "%s: brighter than a caption" % id)
-			_check(_text_width(caption) <= 1100.0, "%s, %s: on one line of the form (%s)" % [id, code, _text_width(caption)])
+			var height := caption.get_line_count() * caption.get_line_height()
+			_check(caption.get_line_count() <= 2 and height <= caption.custom_minimum_size.y,
+					"%s, %s: whole in its place (%d of %s)" % [id, code, height, caption.custom_minimum_size.y])
+			_check(caption.autowrap_mode != TextServer.AUTOWRAP_OFF or _text_width(caption) <= 1100.0,
+					"%s, %s: inside the form (%s)" % [id, code, _text_width(caption)])
 			await _type(field, "12")
 			_check(caption.text == screen.tr(keys[id][1]), "%s, %s: filled, the plain caption (%s)" % [id, code, caption.text])
 		await _close(form[0])
 	MenuText.set_language("")
+	sections_done += 1
+
+
+# --- the words, and the refusal ---
+
+func _words_and_refusal() -> void:
+	# One other player in the duel, everywhere.
+	var form := await _open(&"duel_steam")
+	for label in form[1].find_children("*", "Label", true, false):
+		var words: String = label.atr(label.text)
+		_check(not "adversaire" in words and not "autres" in words, "duel: one other player (%s)" % words)
+	_check(form[1].atr(form[1].get_node("Form/ArenaCaption").text).ends_with("l'autre joueur."), "duel: the arena too")
+	await _close(form[0])
+	for id in FIELDS:
+		form = await _open(id)
+		var screen: Control = form[1]
+		var field: LineEdit = screen.get_node("Form/%s" % FIELDS[id])
+		var arena: Control = screen.get_node("Form/Arena")
+		var caption: Label = screen.get_node("Form/ArenaCaption")
+		var words_top := caption.global_position.y + caption.size.y - caption.get_line_height()
+		_check(words_top - field.get_global_rect().end.y >= 3.0 * (arena.global_position.y - caption.get_global_rect().end.y),
+				"%s: the sentence of the arena is nearer to the arena than to the field" % id)
+		# The refusal is about the entry that was launched: it goes away with the next one. No bridge.
+		field.text = "111"
+		field.grab_focus()
+		screen._try_launch(func(_sim): return {"ok": false, "message": "refused"}, field)
+		await process_frame
+		await process_frame
+		_check(screen.get_node("Message").visible and screen.get_node("Message").text == "refused", "%s: the refusal stays" % id)
+		_clipboard(screen, "222")
+		await _ctrl_v()
+		await process_frame
+		_check(not screen.get_node("Message").visible, "%s: the refusal goes when the entry changes" % id)
+		await _close(form[0])
 	sections_done += 1

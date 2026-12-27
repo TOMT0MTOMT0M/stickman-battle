@@ -108,9 +108,8 @@ func _run() -> void:
 		_check(theme.has_stylebox(state, "Button"), "Button style %s exists" % state)
 	_check(theme.has_color("font_focus_color", "Button"), "Button focus font color")
 
-	# Champ sélectionné : la barre des boutons et rien d'autre. Le style « focus » est dessiné
-	# par-dessus « normal » : il ne peint ni le centre ni un cadre, donc le cadre gris reste (un
-	# contour blanc veut dire « c'est toi »). Le blanc pur du texte est réservé à la sélection,
+	# Champ sélectionné : la barre des boutons et un cadre blanc à la place du gris (P). Le style
+	# « focus » est dessiné par-dessus « normal » : il ne peint pas le centre. Le blanc pur du texte est réservé à la sélection,
 	# qu'un thème ne sait pas donner au texte d'un champ.
 	var field := theme.get_stylebox("focus", "LineEdit") as StyleBoxFlat
 	var button := theme.get_stylebox("focus", "Button") as StyleBoxFlat
@@ -118,8 +117,8 @@ func _run() -> void:
 	_check(field.border_width_left == button.border_width_left, "field bar %d is not the button bar %d"
 			% [field.border_width_left, button.border_width_left])
 	_check(field.border_color == button.border_color, "the field bar has the colour of the button bar")
-	_check(field.border_width_top == 0 and field.border_width_right == 0 and field.border_width_bottom == 0,
-			"a focused field draws no frame of its own")
+	_check(field.border_width_top == rest.border_width_top and field.border_width_right == rest.border_width_right
+			and field.border_width_bottom == rest.border_width_bottom, "the white frame covers the gray one")
 	_check(not field.draw_center, "the focus box of a field does not paint over it")
 	_check(rest.border_width_top > 0 and rest.border_width_right > 0 and rest.border_width_bottom > 0
 			and rest.border_width_left > 0 and rest.border_color == MenuTheme.BORDER, "a field has a gray frame")

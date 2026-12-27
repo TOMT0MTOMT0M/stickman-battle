@@ -123,7 +123,7 @@ msgstr "Give your ID to the other player, paste theirs, then launch."
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_PEER_LABEL"
-msgstr "Your opponent's Steam ID"
+msgstr "The other player's Steam ID"
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_PEER_HINT"
@@ -135,7 +135,7 @@ msgstr "LAST STAND"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_SUBTITLE"
-msgstr "Give your ID, paste the same list on every PC (yours included), then launch."
+msgstr "One player collects everyone's ID and sends the list. Everybody pastes the same one."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_LABEL"
@@ -151,11 +151,23 @@ msgstr "Empty field: paste the other player's Steam ID here (17 digits)."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_EMPTY"
-msgstr "Empty field: paste every player's Steam ID here, separated by commas."
+msgstr "Empty field: paste the Steam IDs of all the players here, yours included, separated by commas."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_COUNT"
-msgstr "PLAYERS: %d OF %d"
+msgstr "%d PLAYERS (2 to 8)"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_COUNT_NONE"
+msgstr "0 PLAYERS (2 to 8)"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_COUNT_ONE"
+msgstr "1 PLAYER (2 to 8)"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_LIST_TO_CORRECT"
+msgstr "FIX THE LIST"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_BLANK"
@@ -680,6 +692,10 @@ msgstr "Hanging Roof"
 #. PROVISOIRE
 msgid "ARENA_SAME"
 msgstr "Pick the same arena as the other players."
+
+#. PROVISOIRE
+msgid "ARENA_SAME_DUEL"
+msgstr "Pick the same arena as the other player."
 
 # Résultat d'un match local (réponse 58).
 #. PROVISOIRE

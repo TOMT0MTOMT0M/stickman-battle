@@ -13,6 +13,7 @@ const MenuText := preload("res://menus/menu_text.gd")
 const Launch := preload("res://launch.gd")
 const InputSource := preload("res://menus/input_source.gd")
 const MenuVeil := preload("res://menus/menu_veil.gd")
+const Reglages := preload("res://reglages.gd")
 
 const SIZE_TITLE := 72
 const SIZE_SUB := 28
@@ -133,9 +134,16 @@ func _after_attempt(_result: Dictionary) -> void:
 	pass
 
 
-## The forms: move between fields, Enter goes to the next, paste (Ctrl+V, or A on the gamepad).
+## What the keys do on the selected control: in a field Enter goes to the next one and A pastes, a
+## button is pressed. The bar asks again when the focus moves.
 func help_actions() -> Array:
-	return [&"choose", &"next", &"paste", &"back"]
+	return [&"choose", &"confirm", &"back"] if _selected() is Button else [&"choose", &"next", &"paste", &"back"]
+
+
+## The selected control of this screen, or the one it selects when it opens.
+func _selected() -> Control:
+	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	return focused if focused != null and is_ancestor_of(focused) else initial_focus()
 
 
 ## Focus moves in the direction of `side` (the neighbours are the stack's, edges included).
@@ -169,13 +177,29 @@ func _field_input(event: InputEvent, field: LineEdit) -> void:
 		_move(field, SIDE_TOP)
 	elif event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_A:
 		field.accept_event()
-		var text := _pasted(clipboard_source.call())
-		# An empty clipboard (or a picture) erases nothing.
-		if not text.is_empty():
-			field.text = text
-			field.caret_column = text.length()
+		_paste(field)
 
 
-## What a paste writes in a field, from the text of the clipboard.
+## Pastes the clipboard in `field`. Nothing in it but blanks (or a picture) changes nothing.
+func _paste(field: LineEdit) -> void:
+	var text := _pasted(clipboard_source.call())
+	if not _is_blank(text):
+		_write_paste(field, text)
+
+
+## What the field takes from the text of the clipboard.
 func _pasted(text: String) -> String:
 	return text
+
+
+## Here a paste is the whole entry.
+func _write_paste(field: LineEdit, text: String) -> void:
+	field.text = text
+	field.caret_column = text.length()
+
+
+static func _is_blank(text: String) -> bool:
+	for character in text:
+		if character.unicode_at(0) not in Reglages.BLANKS:
+			return false
+	return true

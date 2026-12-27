@@ -48,7 +48,7 @@ offset_left = 100.0
 offset_top = 250.0
 offset_right = 1200.0
 offset_bottom = 950.0
-theme_override_constants/separation = 10
+theme_override_constants/separation = 4
 
 [node name="ShowId" type="Button" parent="Form"]
 custom_minimum_size = Vector2(0, 68)
@@ -62,7 +62,7 @@ layout_mode = 2
 vertical_alignment = 1
 
 [node name="PeerCaption" type="Label" parent="Form"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
 text = "DUEL_STEAM_PEER_LABEL"
 
@@ -72,9 +72,10 @@ layout_mode = 2
 placeholder_text = "DUEL_STEAM_PEER_HINT"
 
 [node name="ArenaCaption" type="Label" parent="Form"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 64)
 layout_mode = 2
-text = "ARENA_SAME"
+vertical_alignment = 2
+text = "ARENA_SAME_DUEL"
 
 [node name="Arena" type="Button" parent="Form"]
 custom_minimum_size = Vector2(0, 68)

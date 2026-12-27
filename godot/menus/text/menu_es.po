@@ -123,7 +123,7 @@ msgstr "Pasa tu ID al otro jugador, pega el suyo y lanza."
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_PEER_LABEL"
-msgstr "ID de Steam de tu rival"
+msgstr "ID de Steam del otro jugador"
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_PEER_HINT"
@@ -135,7 +135,7 @@ msgstr "LAST STAND"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_SUBTITLE"
-msgstr "Pasa tu ID, pega la misma lista en cada PC (tú incluido) y lanza."
+msgstr "Un jugador reúne los ID de todos y envía la lista. Todos pegan la misma."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_LABEL"
@@ -151,11 +151,23 @@ msgstr "Campo vacío: pega aquí el ID de Steam del otro jugador (17 cifras)."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_EMPTY"
-msgstr "Campo vacío: pega aquí el ID de cada jugador, separados por comas."
+msgstr "Campo vacío: pega aquí los ID de Steam de todos los jugadores, incluido el tuyo, separados por comas."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_COUNT"
-msgstr "JUGADORES: %d DE %d"
+msgstr "%d JUGADORES (de 2 a 8)"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_COUNT_NONE"
+msgstr "0 JUGADORES (de 2 a 8)"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_COUNT_ONE"
+msgstr "1 JUGADOR (de 2 a 8)"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_LIST_TO_CORRECT"
+msgstr "LISTA POR CORREGIR"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_BLANK"
@@ -680,6 +692,10 @@ msgstr "El Tejado Colgante"
 #. PROVISOIRE
 msgid "ARENA_SAME"
 msgstr "Elige la misma arena que los demás."
+
+#. PROVISOIRE
+msgid "ARENA_SAME_DUEL"
+msgstr "Elige la misma arena que el otro jugador."
 
 # Résultat d'un match local (réponse 58).
 #. PROVISOIRE

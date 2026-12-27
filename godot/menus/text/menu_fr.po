@@ -122,7 +122,7 @@ msgstr "Donne ton identifiant à l'autre joueur, colle le sien, puis lance."
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_PEER_LABEL"
-msgstr "Identifiant Steam de l'adversaire"
+msgstr "Identifiant Steam de l'autre joueur"
 
 #. PROVISOIRE
 msgid "DUEL_STEAM_PEER_HINT"
@@ -134,7 +134,7 @@ msgstr "LAST STAND"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_SUBTITLE"
-msgstr "Donne ton identifiant, colle la même liste sur chaque PC (toi compris), puis lance."
+msgstr "Un joueur réunit les identifiants de tous et envoie la liste. Tout le monde colle la même."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_LABEL"
@@ -150,11 +150,23 @@ msgstr "Champ vide : colle ici l'identifiant Steam de l'autre joueur (17 chiffre
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_EMPTY"
-msgstr "Champ vide : colle ici l'identifiant de chaque joueur, séparés par des virgules."
+msgstr "Champ vide : colle ici les identifiants de tous les joueurs, le tien compris, séparés par des virgules."
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_COUNT"
-msgstr "JOUEURS : %d SUR %d"
+msgstr "%d JOUEURS (de 2 à 8)"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_COUNT_NONE"
+msgstr "0 JOUEUR (de 2 à 8)"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_COUNT_ONE"
+msgstr "1 JOUEUR (de 2 à 8)"
+
+#. PROVISOIRE
+msgid "ROOM_STEAM_LIST_TO_CORRECT"
+msgstr "LISTE À CORRIGER"
 
 #. PROVISOIRE
 msgid "ROOM_STEAM_IDS_BLANK"
@@ -629,6 +641,10 @@ msgstr "Le Toit suspendu"
 #. PROVISOIRE
 msgid "ARENA_SAME"
 msgstr "Choisis la même arène que les autres joueurs."
+
+#. PROVISOIRE
+msgid "ARENA_SAME_DUEL"
+msgstr "Choisis la même arène que l'autre joueur."
 
 # Résultat d'un match local (réponse 58).
 #. PROVISOIRE

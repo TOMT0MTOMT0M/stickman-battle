@@ -19,13 +19,13 @@ extends "res://menus/menu_dev_screen.gd"
 ## says what to put in it.
 
 const MenuOptionRow := preload("res://menus/menu_option_row.gd")
-const Reglages := preload("res://reglages.gd")
 
 ## Longest text a paste reads: eight identifiers take 143 characters, a whole web page is cut.
 const PASTE_MAX := 1024
 ## Characters nobody sees, brought by a chat or a web page (first and last of each range). Left in,
 ## the bridge refuses a number that looks right.
-const INVISIBLE := [[0x200B, 0x200F], [0x202A, 0x202E], [0x2060, 0x2060], [0xFEFF, 0xFEFF]]
+const INVISIBLE := [[0x00AD, 0x00AD], [0x180E, 0x180E], [0x200B, 0x200F], [0x202A, 0x202E],
+		[0x2060, 0x2064], [0x2066, 0x2069], [0xFEFF, 0xFEFF]]
 
 ## The chosen arena, as written in the settings file and given to launch.gd.
 var arena := Launch.FLAT_ARENA
@@ -35,8 +35,6 @@ var _settings: Node
 ## The entry as last shown, and the catalogue key the scene gives to the caption.
 var _shown_entry := ""
 var _context_menu_taken := false
-## What the Paste of the right click does, decided when that menu opens.
-var _context_menu_replaces := false
 var _caption_key := ""
 
 @onready var _arena_row: Button = $Form/Arena
@@ -71,6 +69,8 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _entry_field().text != _shown_entry:
 		_write_entry()
+		# The refusal was about the previous entry.
+		_show_message("")
 
 
 func initial_focus() -> Control:
@@ -83,14 +83,15 @@ func _submitted(_field: LineEdit) -> void:
 
 
 ## A field reached with the arrows is focused without being edited: Godot's LineEdit would then take
-## Enter as "edit" and ignore Ctrl+V. Here Enter goes on, and Ctrl+V replaces the whole entry, like A
-## on the gamepad. While the player is writing, Ctrl+V pastes at the caret as everywhere.
+## Enter as "edit" and ignore Ctrl+V. Here Enter goes on, and Ctrl+V, the Paste of the right click and
+## A of the gamepad do one and the same thing, whether the field is being edited or not: a player
+## cannot tell, the mouse passing over the field is enough to edit it.
 func _field_input(event: InputEvent, field: LineEdit) -> void:
 	if event is InputEventKey and event.pressed and event.is_action(&"ui_paste", true):
 		field.accept_event()
 		# A held Ctrl+V pastes once.
 		if not event.echo:
-			_paste(field, _paste_replaces(field))
+			_paste(field)
 		return
 	if event.is_pressed() and (event.is_action(&"ui_menu") \
 			or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT)):
@@ -99,38 +100,6 @@ func _field_input(event: InputEvent, field: LineEdit) -> void:
 			and event.is_action(&"ui_text_submit", true):
 		field.edit()
 	super(event, field)
-
-
-## True if a paste replaces the whole field: when the player is not writing in it.
-func _paste_replaces(field: LineEdit) -> bool:
-	return not field.is_editing()
-
-
-## Pastes over the selection, or over everything. LineEdit's own paste is not used: it removes the
-## line breaks, so a list of one identifier per line became a single number.
-func _paste(field: LineEdit, everything: bool) -> void:
-	var text := _pasted(clipboard_source.call())
-	if text.is_empty():
-		return
-	var from := field.caret_column
-	var to := from
-	if everything:
-		from = 0
-		to = field.text.length()
-	elif field.has_selection():
-		from = field.get_selection_from_column()
-		to = field.get_selection_to_column()
-	text = _joined(field.text.left(from), text, field.text.substr(to))
-	field.deselect()
-	if to > from:
-		field.delete_text(from, to)
-	field.caret_column = from
-	field.insert_text_at_caret(text)
-
-
-## `text` as it is written between `before` and `after`, what stays in the field around it.
-func _joined(_before: String, text: String, _after: String) -> String:
-	return text
 
 
 ## What the clipboard gives, on one line: every blank is a space, none around, nothing invisible.
@@ -147,8 +116,6 @@ func _pasted(text: String) -> String:
 ## The Paste of the right click goes the same way as Ctrl+V; the rest of the menu is LineEdit's. Taken
 ## when the menu is about to open: asking for it creates it, with text fields of its own.
 func _take_context_menu(field: LineEdit) -> void:
-	# Now: the click that opens the menu puts the field in edition.
-	_context_menu_replaces = _paste_replaces(field)
 	if _context_menu_taken:
 		return
 	_context_menu_taken = true
@@ -157,22 +124,18 @@ func _take_context_menu(field: LineEdit) -> void:
 		popup.id_pressed.disconnect(connection["callable"])
 	popup.id_pressed.connect(func(id: int):
 		if id == LineEdit.MENU_PASTE:
-			_paste(field, _context_menu_replaces)
+			_paste(field)
 		else:
 			field.menu_option(id))
 
 
-## What the keys do on the focused control, and nothing else: Enter goes on from the field, and
-## presses a button; the arena row is changed. The bar asks again when the focus moves.
+## The arena row is changed. The field shows it as well: there is something to change on this screen.
 func help_actions() -> Array:
-	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
-	if focused == null or not is_ancestor_of(focused):
-		focused = initial_focus()
-	if focused == _entry_field():
+	if _selected() == _entry_field():
 		return [&"choose", &"change", &"next", &"paste", &"back"]
-	if focused == _arena_row:
+	if _selected() == _arena_row:
 		return [&"choose", &"change", &"back"]
-	return [&"choose", &"confirm", &"back"]
+	return super()
 
 
 ## The field of the screen: the opponent, or the list of the group.
@@ -262,6 +225,8 @@ func _on_show_id() -> void:
 
 
 func _after_attempt(result: Dictionary) -> void:
+	# The message that follows is about the entry as it is now.
+	_write_entry()
 	# `duel` is true only when a game starts with what was typed: never a refusal, never the own
 	# identifier alone (empty field, or ShowId).
 	if _settings != null and result.get("ok", false) and result.get("duel", false):
