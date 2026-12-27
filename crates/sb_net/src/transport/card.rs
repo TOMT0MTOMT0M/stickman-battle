@@ -251,9 +251,9 @@ impl MatchCheck {
 #[derive(Default)]
 pub(crate) struct CardGate {
     card: Option<(MatchCard, MatchCheck)>,
-    /// Numbers of our `SyncRequest`s without an answer yet, for every peer. As many as GGRS keeps:
-    /// forgetting one would miss a reply that GGRS counts.
-    asked: RefCell<Vec<[u8; 4]>>,
+    /// Numbers of our `SyncRequest`s without an answer yet, with the peer asked. As many as GGRS
+    /// keeps: forgetting one would miss a reply that GGRS counts.
+    asked: RefCell<Vec<(PeerId, [u8; 4])>>,
     handshakes: RefCell<Vec<(PeerId, Handshake)>>,
 }
 
@@ -281,7 +281,7 @@ impl CardGate {
             return;
         };
         let mut asked = self.asked.borrow_mut();
-        let Some(rank) = asked.iter().position(|&known| known == nonce) else {
+        let Some(rank) = asked.iter().position(|&known| known == (from, nonce)) else {
             return;
         };
         asked.swap_remove(rank);
@@ -312,15 +312,16 @@ impl CardGate {
                 .any(|(peer, handshake)| *peer == from && handshake.session == session)
     }
 
-    /// `wire::encode`, with the card before a handshake message.
-    pub(crate) fn encode(&self, message: &Message, out: &mut Vec<u8>) -> bool {
+    /// `wire::encode` of a message for `to`, with the card before a handshake message.
+    pub(crate) fn encode(&self, to: PeerId, message: &Message, out: &mut Vec<u8>) -> bool {
         if !encode(message, out) {
             return false;
         }
         if let Some((card, _)) = &self.card
             && is_handshake(out)
         {
-            self.asked.borrow_mut().extend(nonce_of(out, 0));
+            let nonce = nonce_of(out, 0).map(|nonce| (to, nonce));
+            self.asked.borrow_mut().extend(nonce);
             let mut prefix = Vec::with_capacity(CARD_BYTES);
             card.write(&mut prefix);
             out.splice(..0, prefix);
@@ -431,7 +432,7 @@ pub(crate) mod tests {
 
     fn bytes(gate: &CardGate, message: &Message) -> Vec<u8> {
         let mut out = Vec::new();
-        assert!(gate.encode(message, &mut out));
+        assert!(gate.encode(B, message, &mut out));
         out
     }
 
@@ -542,6 +543,26 @@ pub(crate) mod tests {
                 assert!(check.others().is_empty());
             }
         }
+    }
+
+    // La réponse d'un pair à la demande faite à un autre ne compte pas : GGRS compte par pair.
+    #[test]
+    fn a_reply_to_another_peer_does_not_count() {
+        let (gate, _) = gate(CARD);
+        let other = PeerId(B.0 + 1);
+        let playing = bincode::serialize(&input(SESSION)).unwrap();
+        for nonce in 0..SYNC_ROUNDTRIPS {
+            bytes(&gate, &sync(99, 0, nonce));
+            let reply = bytes(&gate, &sync(SESSION, 1, nonce));
+            gate.read(other, &reply);
+            assert_eq!(gate.read(other, &playing), Incoming::Refused);
+        }
+        // Les demandes faites à `B` attendent toujours ses réponses à lui.
+        for nonce in 0..SYNC_ROUNDTRIPS {
+            let reply = bytes(&gate, &sync(SESSION, 1, nonce));
+            gate.read(B, &reply);
+        }
+        assert_eq!(gate.read(B, &playing), Incoming::Message(input(SESSION)));
     }
 
     // Une réponse répétée par le réseau ne compte qu'une fois, comme chez GGRS.

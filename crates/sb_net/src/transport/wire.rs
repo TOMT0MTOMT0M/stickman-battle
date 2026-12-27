@@ -195,7 +195,7 @@ impl PeerSet {
             self.stats.unknown_peer += 1;
             return None;
         }
-        if !self.gate.encode(message, &mut self.out) {
+        if !self.gate.encode(to, message, &mut self.out) {
             self.stats.too_large += 1;
             return None;
         }
