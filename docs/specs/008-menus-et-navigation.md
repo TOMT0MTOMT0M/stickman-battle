@@ -130,8 +130,10 @@ Vocabulaire. Un **écran** est une scène d'interface placée dans la pile. La *
     **31 bis. Revanche en ligne (retour de jeu de Tom, 25/12 ; règle tranchée par le producteur, d'après la réponse 58).** À la fin d'un match en ligne (Sabre à 2, Last Stand de 2 à 8 ; ni le bac à sable, ni une relecture), le même écran de résultat s'ouvre avec deux choix, « Revanche » et « Retour au menu », sans « Changer de jeu ».
     - **Ouverture** : quand la fin est **confirmée** chez ce joueur (jamais sur une fin prédite), après le même délai qu'en local.
     - **Accord** : quand tous les joueurs ont choisi « Revanche », un nouveau match repart avec les mêmes joueurs, aux mêmes places, sur un nouveau tirage commun. Celui qui a accepté lit qui a accepté et qui est attendu ; « Retour au menu » reste possible jusqu'au départ du match.
-    - **Départ** (« Retour au menu », coupure, jeu fermé) : pas de revanche. Les autres lisent qui est parti, puis reviennent à l'écran en ligne sans quitter le jeu. Celui qui part revient au menu principal.
-    - **Aucun vote involontaire** : après la fin confirmée, les touches de jeu ne sont plus envoyées. Marteler ses touches à la fin ne choisit rien.
+    - **Départ** (« Retour au menu », « Quitter la partie » du menu de partie après la fin, coupure, jeu fermé) : pas de revanche. Les autres lisent qui est parti, puis reviennent à l'écran en ligne sans quitter le jeu. Celui qui part revient au menu principal. Seuls ceux dont l'absence est sûre sont nommés ; dans le doute, « La revanche n'a pas pu s'ouvrir ».
+    - **Aucun vote involontaire** : après la fin confirmée, les touches de jeu ne sont plus envoyées. Marteler ses touches à la fin ne choisit rien : l'écran de résultat, en ligne comme en local, n'écoute qu'après 0,4 s sans aucun nouvel appui. Une touche ou un stick tenu ne le bloque pas.
+    - **Jamais « forfait »** sur une fin affichée, même seulement prédite, ni pendant qu'une revanche s'ouvre.
+    - **Versions** : un jeu d'avant la revanche (0.1.3, mêmes règles) est refusé à la poignée de main, des deux côtés (`PROTOCOL`, spec 003, critère 58).
     - **Replay** : celui du match fini est complet, le même chez tous, et ne contient aucun vote.
     - Les règles (vote, accord, graine) sont dans le pont ; Godot affiche un état et transmet un choix. Mécanisme : ADR 0011, « Revanche en ligne ».
     - Tests : deux hôtes au Sabre, 3 et 8 au Last Stand, cartes de partie comprises, avec retard, gigue et pertes ; accord puis second match synchronisé sur une autre graine commune ; trois revanches de suite ; votes simultanés ; refus ; coupure pendant le vote ; derniers paquets perdus ; martèlement. Par Steam entre deux PC : à la main.
@@ -427,7 +429,7 @@ Restent ouverts après la 2e série (aucun ne bloque la piste technique) :
   - accord de **tous** les joueurs, pas de la majorité (n° 37) : la majorité demande de repartir avec moins de joueurs, donc d'autres places ;
   - aucun temps limite pour répondre ; autre option : un compte à rebours ;
   - un joueur muet 5 s après la fin est tenu pour parti ; autre option : les 60 s de la partie en cours ;
-  - 10 s au plus pour se retrouver au match suivant ; autre option : 30 s, comme au premier lancement d'un groupe ;
+  - pour se retrouver au match suivant, 10 s de poignée de main par machine, puis 5 s de silence : environ 15 s en tout à 3 joueurs ou plus, quand l'un renonce après l'autre ; autre option : 30 s, comme au premier lancement d'un groupe ;
   - « … est parti » reste 3 s, ou jusqu'à une validation, avant l'écran en ligne ; autre option : attendre la validation.
 - **Langue au premier lancement** : (P, tranché par le producteur le 25/12) choix du joueur, puis langue de Steam si elle est connue, puis langue du système, l'anglais si elle n'est ni fr, ni en, ni es. Le jeu n'ouvre jamais Steam pour la lire. Alternative : français au premier lancement. **Codé le 25/12** (`feat/008-langue-detectee`, `6cd8340`, dans la branche du jour) : la langue de Steam est notée au retour d'une partie et sert au lancement suivant ; pas essayé avec une vraie partie Steam
 

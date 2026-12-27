@@ -1184,8 +1184,10 @@ mod tests {
         relay.play_a_rematch(&mut hosts, launch, [ledges, 0], seed);
     }
 
-    // Spec 008, critère 31 bis : les jeux d'avant la revanche (règles 10 et 11) ne votent jamais. Ils
-    // sont refusés à la poignée de main, avec la version, et aucun vote ne s'ouvre.
+    // Spec 008, critère 31 bis : deux jeux d'avant la revanche, aux règles 10 et 11, sont refusés à la
+    // poignée de main avec le numéro de leurs règles, et aucun vote ne s'ouvre. La 0.1.3, elle, a les
+    // règles 12, comme ce jeu : c'est le protocole qui la refuse
+    // (`room::tests::a_game_of_protocol_1_is_refused_on_both_sides`).
     #[test]
     fn a_game_from_before_the_rematch_is_refused_at_the_start() {
         for old in [10, 11] {

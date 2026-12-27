@@ -56,12 +56,20 @@ Spec 008, critère 31 bis. Code : `rematch.rs` (vote et graine, fonctions pures)
 - **Une seule borne, 11 pas** (`MAX_PREDICTION + INPUT_DELAY + 1`) : une machine qui a confirmé le pas `c` date son entrée du pas `c + 10` au plus. Les votes ne sont donc lus qu'à partir de `fin + 11` (aucune touche de jeu ne peut plus y arriver), et doivent tenir 6 pas de suite. L'enregistrement s'arrête au pas `fin + 10`.
 - **Décision** : un départ l'emporte ; l'accord de tous au pas `a` devient une décision au pas `a + 17`, le temps qu'un « Retour au menu » choisi avant de lire l'accord soit arrivé chez tous.
 - **Fermeture** : qui a confirmé `décision + 11` sait que tous ont lu la décision, et ferme sa session. S'il manque à une autre machine ces derniers pas (paquets perdus), elle connaît déjà la décision : après 2 s sans nouveau pas confirmé, elle change aussi de match.
-- **Relance** : la même fonction de lancement, avec la graine suivante (SplitMix64 de la graine d'avant et du numéro de la revanche). La carte de partie sépare les deux sessions. Une machine en retard répond avec sa carte de l'ancien match : la session d'une revanche ne surveille donc pas les cartes différentes, elle les jette et attend, 10 s au plus.
+- **Relance** : la même fonction de lancement, avec la graine suivante (SplitMix64 de la graine d'avant et du numéro de la revanche). La carte de partie sépare les deux sessions. Une machine en retard répond avec sa carte de l'ancien match : la session d'une revanche ne surveille donc pas les cartes différentes, elle les jette et attend. Sa poignée de main a 10 s ; une fois faite, 5 s de silence d'un joueur l'arrêtent. À 3 joueurs ou plus, l'un peut renoncer après l'autre : environ 15 s en tout.
 - **Un joueur tenu pour parti (5 s de silence) peut revenir** : ceux qui ont renoncé envoient « Retour au menu », il le lit et renonce aussi. S'il avait déjà lu l'accord, ce départ arrive trop tard : il ouvre la revanche, attend 10 s, puis lit qu'ils sont partis. Une revanche ne commence qu'avec tout le monde.
+- **Ces délais courts valent jusqu'à 11 pas confirmés** dans la revanche, pas jusqu'au premier : confirmer un pas prouve que tous ont envoyé une entrée, pas que tous ont reçu les nôtres. L'écran de résultat, lui, se ferme au premier pas confirmé.
+- **Qui est nommé « parti »** : ceux dont plus rien n'arrive, tus en même temps que le premier. La session montre aussi interrompus ceux que le jeu attend, qui sont peut-être là. Dans le doute, personne n'est nommé.
 - **F5** : pendant le vote et tant que la revanche n'a aucun pas confirmé, F5 écrit le match qui vient de finir (l'hôte en garde l'enregistrement), avec son relevé. L'enregistrement s'arrête à `fin + 10`, au même pas partout, avant le premier vote lu.
 - **Même partie** : ce qui relance retient tout du premier lancement (jeu, options comme l'arène, places) ; seule la graine change.
 - **Steam** : ce qui relance garde le client ouvert d'un match à l'autre (ADR 0012) ; l'ancien socket est fermé avant d'ouvrir le nouveau.
 - **Version d'avant la revanche** : la 0.1.3 a les mêmes règles (12) mais ne vote jamais. `PROTOCOL`, dans la carte de partie, la refuse dès la poignée de main, des deux côtés, avec un texte sur la version du jeu et sans numéro de règles. `SIM_VERSION` ne bouge pas : les replays et les records de la 0.1.3 restent lisibles.
+- **Panne ou panique à l'ouverture** : si le lancement est refusé (port pris, Steam arrêté), le match fini et son classement restent affichés, sans session. S'il panique, tout s'arrête, comme pour un pas (ADR 0002).
+- **Limites connues**, personne n'y reste bloqué plus que ces délais, sauf la dernière :
+  - une coupure de 2 à 5 s à cheval sur la décision fait perdre la revanche ;
+  - un départ pendant « Nouveau match… » est lu par les autres après 5 à 12 s ;
+  - une direction tenue pendant l'ouverture est à réappuyer au départ ;
+  - un joueur coupé alors qu'il a confirmé 1 à 11 pas de la revanche renonce, et un autre, qui en a confirmé plus de 11, attend le forfait comme dans un match. Fenêtre de moins d'un quart de seconde ; aucun message échangé ne peut la fermer tout à fait.
 - Écarté : un message de vote à part (demande un canal fiable dans `sb_net`) ; garder l'ancienne session ouverte à côté de la nouvelle (deux sockets actifs).
 
 ## Alternatives écartées
