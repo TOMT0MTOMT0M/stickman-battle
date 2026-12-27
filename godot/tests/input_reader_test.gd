@@ -341,7 +341,143 @@ func _run() -> void:
 	_expect("active pad unplugged", await _step(), _all_false())
 	await _clear()
 
+	await _held_when_the_window_comes_back()
+	await _click_that_brings_the_window_back()
 	await _remapping()
+
+
+## Le joueur quitte la fenêtre et revient, une gâchette, un bouton ou une touche tenus : ce n'est
+## pas un nouvel appui. Le suivant, si.
+func _held_when_the_window_comes_back() -> void:
+	var rt := JOY_AXIS_TRIGGER_RIGHT
+	for notes in [[Node.NOTIFICATION_APPLICATION_FOCUS_OUT, Node.NOTIFICATION_APPLICATION_FOCUS_IN],
+			[Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT, Node.NOTIFICATION_WM_WINDOW_FOCUS_IN]]:
+		for pulled_before in [true, false]:
+			var name := "trigger pulled %s leaving" % ("before" if pulled_before else "after")
+			if pulled_before:
+				_axis(rt, 1.0)
+				_expect(name + ": premise", await _step(), {"defense_pressed": true})
+			reader.notification(notes[0])
+			if not pulled_before:
+				_axis(rt, 1.0)
+				await _step()
+			reader.notification(notes[1])
+			_expect(name + ": back", await _step(), _all_false())
+			_axis(rt, 0.95)
+			_expect(name + ": a quiver", await _step(), _all_false())
+			# Une seconde notification de retour ne retient pas un appui en cours.
+			_axis(rt, 0.0)
+			_axis(rt, 1.0)
+			_expect(name + ": a new pull", await _step(), {"defense_pressed": true, "defense_held": true})
+			reader.notification(notes[1])
+			_expect(name + ": still held", await _step(), {"defense_pressed": false, "defense_held": true})
+			_axis(rt, 0.0)
+			_expect(name + ": let go", await _step(), {"defense_held": false})
+
+	# Relâchée pendant l'absence : l'appui suivant compte, même sans passer sous le seuil avant.
+	_axis(rt, 1.0)
+	await _step()
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_axis(rt, 0.0)
+	await _step()
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_axis(rt, 1.0)
+	_expect("released while away", await _step(), {"defense_pressed": true})
+	_axis(rt, 0.0)
+	await _step()
+
+	# Fenêtre revenue pendant un menu, gâchette relâchée dans le menu : rien n'est retenu à tort.
+	reader.set_suspended(true)
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_axis(rt, 1.0)
+	await _step()
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_axis(rt, 0.0)
+	await _step()
+	reader.set_suspended(false)
+	_axis(rt, 1.0)
+	_expect("released in the menu", await _step(), {"defense_pressed": true})
+	_axis(rt, 0.0)
+	await _step()
+
+	# Menu fermé fenêtre absente, gâchette tirée puis relâchée avant le retour : pareil.
+	reader.set_suspended(true)
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_axis(rt, 1.0)
+	await _step()
+	reader.set_suspended(false)
+	_axis(rt, 0.0)
+	await _step()
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_axis(rt, 1.0)
+	_expect("menu closed while away", await _step(), {"defense_pressed": true})
+	_axis(rt, 0.0)
+	await _step()
+
+	# Bouton, clic et touche tenus : Godot n'envoie rien pour les deux premiers, et la répétition du
+	# clavier porte `echo`. Seul un nouvel appui compte.
+	_pad(JOY_BUTTON_A, true)
+	_mouse(MOUSE_BUTTON_LEFT, true)
+	_key(KEY_SHIFT, true)
+	await _step()
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_key(KEY_SHIFT, true, true)
+	_expect("held button, click and key", await _step(), _all_false())
+	_pad(JOY_BUTTON_A, false)
+	_mouse(MOUSE_BUTTON_LEFT, false)
+	_key(KEY_SHIFT, false)
+	_expect("released, no press", await _step(), _all_false())
+	_pad(JOY_BUTTON_A, true)
+	_mouse(MOUSE_BUTTON_LEFT, true)
+	_key(KEY_SHIFT, true)
+	_expect("pressed again", await _step(), {"jump_pressed": true, "action_pressed": true, "defense_pressed": true})
+	_pad(JOY_BUTTON_A, false)
+	_mouse(MOUSE_BUTTON_LEFT, false)
+	_key(KEY_SHIFT, false)
+	await _clear()
+
+
+## Sous Windows, le clic qui ramène dans la fenêtre arrive juste après le retour du focus, dans la
+## même image : il ne fait rien en jeu. Le suivant, si.
+func _click_that_brings_the_window_back() -> void:
+	for notes in [[Node.NOTIFICATION_APPLICATION_FOCUS_OUT, Node.NOTIFICATION_APPLICATION_FOCUS_IN],
+			[Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT, Node.NOTIFICATION_WM_WINDOW_FOCUS_IN]]:
+		for button in [[MOUSE_BUTTON_LEFT, "action"], [MOUSE_BUTTON_RIGHT, "parry"]]:
+			reader.notification(notes[0])
+			await _step()
+			reader.notification(notes[1])
+			_mouse(button[0], true)
+			Input.flush_buffered_events()
+			_expect("click back", reader.take_step(), _all_false())
+			_expect("click back, held", await _step(), _all_false())
+			_mouse(button[0], false)
+			_expect("click back, let go", await _step(), _all_false())
+			_mouse(button[0], true)
+			_expect("next click", await _step(), {button[1] + "_pressed": true, button[1] + "_held": true})
+			# Une seconde notification de retour, fenêtre déjà là, n'avale rien.
+			_mouse(button[0], false)
+			await _step()
+			reader.notification(notes[1])
+			_mouse(button[0], true)
+			Input.flush_buffered_events()
+			_expect("click without leaving", reader.take_step(), {button[1] + "_pressed": true})
+			_mouse(button[0], false)
+			await _step()
+
+	# Revenue autrement (Alt-Tab) : le premier clic, une image plus tard, compte. Une touche ou un
+	# bouton de manette appuyé dans l'image du retour aussi : ils ne ramènent pas la fenêtre.
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	reader.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_key(KEY_SPACE, true)
+	Input.flush_buffered_events()
+	_expect("key of the same frame", reader.take_step(), {"jump_pressed": true})
+	await _step()
+	_mouse(MOUSE_BUTTON_LEFT, true)
+	_expect("first click later", await _step(), {"action_pressed": true})
+	_key(KEY_SPACE, false)
+	_mouse(MOUSE_BUTTON_LEFT, false)
+	await _clear()
 
 
 # --- touches et zone morte réglables (ADR 0020, spec 008, tâche 22) ---

@@ -126,8 +126,12 @@ run --script res://tests/arena_number_test.gd || exit 1
 run --script res://tests/refusal_screen_test.gd -- --duel=carrier-pigeon --provoke-panic || exit 1
 # Duel en UDP entre deux hôtes d'un même processus (critères 45 et 46). Le test se borne lui-même
 # (images et temps réel) ; `timeout` est la ceinture : le script ne reste jamais bloqué. Les ports
-# viennent du système, rien n'est lié hors de 127.0.0.1.
+# sont réservés par `udp_ports.gd` (plusieurs suites à la fois), rien n'est lié hors de 127.0.0.1.
 export -f run
+timeout -k 10 60 bash -c 'run "$@"' _ --script res://tests/udp_ports_test.gd || {
+  echo "udp_ports_test.gd failed or timed out" >&2
+  exit 1
+}
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/duel_udp_test.gd || {
   echo "duel_udp_test.gd failed or timed out" >&2
   exit 1
@@ -163,7 +167,7 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/sabre_defeat_test.gd
 # contient ERROR ni WARNING : `menu_text_test.gd` imprime les clés provisoires, et `run` les lirait
 # comme une erreur. Les tests qui jouent l'UDP (groupe de 3 hôtes) sont sous `timeout` comme le duel. Le test du retour au menu provoque une
 # panique exprès : il passe par le même contrôle que panic_test.gd.
-for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test settings_two_windows_test dev_keys_test; do
+for test in menu_screens_test menu_navigation_test menu_theme_test menu_text_test menu_title_test menu_input_test menu_traversal_test menu_sounds_test menu_options_test menu_keys_test menu_transitions_test menu_language_test menu_details_test menu_background_test settings_two_windows_test dev_keys_test; do
   run --script "res://tests/$test.gd" || exit 1
 done
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/menu_launch_test.gd || {
