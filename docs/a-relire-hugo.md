@@ -220,3 +220,6 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | `chore/006-tirages-sur-arenes` | 27 décembre 2026 | tests (réseau) | Les combats tirés des tests passent par tous les coups, à chaque nombre de joueurs, avec la parade à 14 images. Aucun code du jeu changé. |
 | `docs/012-sons-last-stand` | 27 décembre 2026 | docs, **règles de son** (proposition, spec 012) | Les sons du Last Stand, à relire : la charge doit-elle s'entendre, deux forces de coup, le « ding » seulement si un coup a causé la chute. Aucun son produit. |
 | `docs/passage-2026-12-26` | 27 décembre 2026 | docs | Cette liste, les choix provisoires et un défaut connu en ligne. Rien à relire. |
+| `fix/008-grille-des-menus` | 27 décembre 2026 | affichage (menus) | La grille du fond ne dispute plus l'œil aux textes et ne bouge plus quand la sélection se déplace. Pas joué. |
+| `fix/008-reglages-et-gachette` | 27 décembre 2026 | contrôles, menus (réglages) | Un réglage n'est plus perdu si le fichier est occupé ou abîmé. Le clic qui ramène dans la fenêtre n'attaque plus. Pas joué, pas essayé avec un vrai clic sous Windows. |
+| `fix/008-ports-suite-godot` | 27 décembre 2026 | tests | Plusieurs suites de tests Godot peuvent tourner en même temps. Aucun code du jeu changé. |

@@ -1346,3 +1346,28 @@ Une spec proposée, dans `docs/specs/012-sons-last-stand.md` : aucun son n'est p
 - **Cause** : une vieille poignée de main, portant la même carte de partie, arrive en retard et remplace la session en cours (`CardGate::greet`, `crates/sb_net/src/transport/card.rs`).
 - **Où** : reproduit sur un faux relais, en duel et à 4. Fréquence avec le vrai Steam inconnue. Le code date du 21 décembre : le défaut est aussi dans les versions 0.1.1 et 0.1.2, il ne vient pas des arènes.
 - **Suite** : pas corrigé. Un lot à part, avant la Revanche en ligne. Le producteur juge qu'il n'empêche pas de publier la 0.1.3.
+
+## 27 décembre 2026 : grille du fond des menus (spec 008), choix provisoires (P)
+
+Affichage seulement. Vu sur captures, pas joué.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Force de la grille | 60 % du gris des cadres, partout | 100 % comme avant : elle dispute l'œil aux textes. Moins de 20 % : elle disparaît |
+| Près d'un texte | Les tirets qui le toucheraient (marge de 12 px) et les repères à moins de 30 px ne sont pas dessinés | Les dessiner très pâles, ou un aplat derrière chaque texte |
+| Tirets isolés | Une suite de moins de quatre tirets entre deux trous n'est pas dessinée, sauf au bord de la fenêtre | Les garder tous |
+| Pendant une transition | La grille prend tout de suite la forme de l'écran arrivé ; le texte peut croiser des tirets pendant 0,2 s | Suivre le texte qui glisse : la grille clignoterait |
+| Quand la sélection se déplace | La grille ne bouge pas | Laisser les tirets s'effacer et revenir |
+
+## 27 décembre 2026 : réglages gardés, clic de retour dans la fenêtre (spec 008), choix provisoires (P)
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Clic qui ramène dans la fenêtre. **Visible du joueur** | Il ne fait rien en jeu, le suivant compte ; dans un menu il agit normalement | Le compter comme un appui |
+| Écriture ratée des réglages | Retentée au retour dans la fenêtre, au retour d'une partie, au changement suivant et à la fermeture. Aucun message au joueur | Une minuterie ; une ligne dans Options |
+| Fichier tenu au lancement | Réessayé chaque seconde jusqu'à sa lecture : les réglages du joueur arrivent alors en cours de route | Seulement au prochain changement |
+| Ligne du fichier | Non comprise : recopiée telle quelle. Abîmée : effacée à la prochaine écriture | Garder aussi la ligne abîmée : le fichier ne serait jamais réparé |
+| Deux actions sur une même touche | La ligne qui tient déjà la touche prise par le joueur la cède | Refuser la touche |
+| Écriture arrêtée au milieu | Le fichier d'avant revient : on perd au pire le changement en cours | Relire le fichier provisoire, prouvé entier par une empreinte |
+
+Laissé de côté : avec deux fenêtres du jeu, une écriture ratée qui réussit tard peut remplacer un choix plus récent.
