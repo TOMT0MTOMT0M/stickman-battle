@@ -646,6 +646,10 @@ msgid "ARENA_ROW"
 msgstr "ARENA"
 
 #. PROVISOIRE
+msgid "ARENA_RANDOM"
+msgstr "Random"
+
+#. PROVISOIRE
 msgid "ARENA_FLAT"
 msgstr "Flat arena"
 

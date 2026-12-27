@@ -17,6 +17,7 @@ const Build := preload("res://build.gd")
 const MenuSettingRow := preload("res://menus/menu_setting_row.gd")
 const MenuTheme := preload("res://menus/menu_theme.gd")
 const MenuText := preload("res://menus/menu_text.gd")
+const ArenaText := preload("res://menus/arena_text.gd")
 const UdpPorts := preload("res://tests/udp_ports.gd")
 const REMEMBER_PATH := "user://settings_steam_entries_test.cfg"
 const PLAYERS := 3
@@ -40,9 +41,12 @@ func _init() -> void:
 	await _arena_choice()
 	await _online_entries()
 	await _solo_course()
+	await _solo_arenas()
+	await _solo_arena_is_kept()
+	await _one_step_per_push()
 	await _fields_do_not_trap_the_focus()
 	# A script error ends a coroutine silently: every part counts itself when it reaches its end.
-	_check(sections_done == 9, "every part of the test ran to its end (%d of 9)" % sections_done)
+	_check(sections_done == 12, "every part of the test ran to its end (%d of 12)" % sections_done)
 	if failures == 0:
 		print("menu launch ok")
 	quit(1 if failures > 0 else 0)
@@ -554,6 +558,13 @@ func _arena_choice() -> void:
 			_check(screen.arena == (other if before == "flat" else "flat") and _focus() == row,
 					"%s: %s changes the value (%s)" % [id, press, screen.arena])
 		_check(screen.arena == other and row.value_label != screen.tr(&"ARENA_FLAT"), "%s: the other arena is shown" % id)
+		# A name without a text is seen, never shown as the flat arena.
+		for nameless in ["moon", ""]:
+			screen.arena = nameless
+			screen._show_arena()
+			_check(row.value_label == nameless, "%s: a name without a text shows itself (%s)" % [id, row.value_label])
+		screen.arena = other
+		screen._show_arena()
 
 		# Given to the bridge by its number. The entry is not the identifier of a player: the bridge
 		# refuses it before Steam, with or without the feature. A second try gives the same arena.
@@ -646,7 +657,7 @@ func _online_entries() -> void:
 		menu.pop()
 		var solo: Control = menu.push(&"solo")
 		await process_frame
-		var wanted := ["Flow", "Course", "Sabre", "LastStand", "Back"]
+		var wanted := ["Flow", "Course", "Sabre", "SabreArena", "LastStand", "LastStandArena", "Back"]
 		_check(names.call(solo) == wanted, "%s: the Solo entries (%s)" % [at, names.call(solo)])
 		_check(_focus() == solo.get_node("List/Flow"), "%s: the focus starts on Flow" % at)
 		for entry in ["Flow", "Sabre", "LastStand"]:
@@ -668,10 +679,12 @@ func _online_entries() -> void:
 # --- criterion 43: the course is a setting of Flow, under it, not one more game ---
 
 func _solo_course() -> void:
-	# One course: darker than the games, no triangles, nothing to change, nothing in the bar.
+	# One course: the colours of the other rows, no triangles, nothing to change. With one
+	# arena per training too, nothing in the bar.
 	var menu := await _open_menu()
 	menu.push(&"main_menu")
-	var screen: Control = menu.push(&"solo", {"courses": [FlowDisplay.test_course()]})
+	var screen: Control = menu.push(&"solo", {"courses": [FlowDisplay.test_course()],
+			"arenas": {1: PackedStringArray(["flat"]), 2: PackedStringArray(["flat"])}})
 	await process_frame
 	var flow: Button = screen.get_node("List/Flow")
 	var sabre: Button = screen.get_node("List/Sabre")
@@ -680,18 +693,33 @@ func _solo_course() -> void:
 	_check(row.get_theme_font_size("font_size") < sabre.get_theme_font_size("font_size"), "smaller than a game")
 	_check(row.get_theme_stylebox("normal").content_margin_left > sabre.get_theme_stylebox("normal").content_margin_left,
 			"set back from the games")
-	var back: Color = MenuTheme.BACKGROUND
 	var name_color := row.get_theme_color("font_color")
-	_check(name_color == row._color() and _contrast(name_color, back) >= 3.0, "one course: readable (%.2f)" % _contrast(name_color, back))
-	_check(_contrast(name_color, back) < 0.7 * _contrast(sabre.get_theme_color("font_color"), back), "and much darker than a game")
+	_check(name_color == sabre.get_theme_color("font_color") and name_color == row._color()
+			and _contrast(name_color, MenuTheme.BACKGROUND) >= 4.5, "one course, not selected: the usual grey")
 	_check(not &"change" in screen.help_actions(), "one course: the bar does not say change")
 	await _tap_key(KEY_DOWN)
 	_check(_focus() == row, "the row still takes the focus")
+	_check(row.get_theme_color("font_focus_color") == MenuTheme.SELECTED and row._color() == MenuTheme.SELECTED,
+			"one course, selected: name and value in pure white, like any selected row")
 	_check(row.get_theme_font_size("font_size") < sabre.get_theme_font_size("font_size"), "selected: still smaller than a game")
 	await _tap_key(KEY_RIGHT)
 	await _pad(JOY_BUTTON_DPAD_LEFT)
 	await _pad(JOY_BUTTON_A)
 	_check(menu.flow_course == FlowDisplay.test_course() and menu.game == null, "nothing changes, nothing starts")
+	await _close(menu)
+
+	# One course and today's arenas: the bar on screen says change and stays the same on every row
+	# (the grid behind it does not move with the selection).
+	menu = await _open_menu()
+	menu.push(&"main_menu")
+	screen = menu.push(&"solo", {"courses": [FlowDisplay.test_course()]})
+	await process_frame
+	var bar: Node = menu.ui_root().get_node("HelpBar")
+	var says_change := func() -> bool: return bar.shown.any(func(item): return item[1] == screen.tr(&"HELP_CHANGE"))
+	for selected in MenuScreen.focusables(screen):
+		_check(_focus() == selected and says_change.call(),
+				"%s selected: the bar (%s)" % [selected.name, bar.shown])
+		await _tap_key(KEY_DOWN)
 	await _close(menu)
 
 	# Several courses, on the keyboard then on the gamepad. The list ends on the
@@ -752,6 +780,268 @@ func _solo_course() -> void:
 			var wide: float = width.call(catalogue.get_message(key), MenuSettingRow.NAME_SIZE)
 			_check(wide > 0.0 and wide <= MenuSettingRow.value_room(), "%s: %s is whole (%d)" % [code, key, wide])
 	sections_done += 1
+
+
+# --- spec 016, criterion 19: the arena of each training, a setting under it ---
+
+const GAMES := {1: ["Sabre", "SabreArena"], 2: ["LastStand", "LastStandArena"]}
+
+
+## The Solo screen with the pointer able to land on a row; a longer list if `arenas` is given.
+func _open_solo(arenas := {}) -> Array:
+	var menu := await _open_menu()
+	menu.push(&"main_menu")
+	var screen: Control = menu.push(&"solo", {"arenas": arenas})
+	menu.finish_transitions()
+	for i in 2:
+		await process_frame
+	return [menu, screen]
+
+
+## Lists, devices, room on the screen and names, today's list then one of seven.
+func _solo_arenas() -> void:
+	var settings := root.get_node("Reglages")
+	settings.use_test_path(REMEMBER_PATH)
+	settings.writes_enabled = false
+	var size_before := root.size
+	root.size = Vector2i(1152, 648)
+	var long := {}
+	for game: int in GAMES:
+		long[game] = Launch.local_arenas(game)
+		while long[game].size() < 7:
+			long[game].append("arena_%d" % long[game].size())
+	for lists: Dictionary in [{}, long]:
+		for game: int in GAMES:
+			settings.reset_values()
+			var offered: PackedStringArray = lists.get(game, Launch.local_arenas(game))
+			var opened := await _open_solo(lists)
+			var menu: Node = opened[0]
+			var screen: Control = opened[1]
+			var row: Button = screen.get_node("List/%s" % GAMES[game][1])
+			var training: Button = screen.get_node("List/%s" % GAMES[game][0])
+			var what := "%s, %d choices" % [GAMES[game][0], offered.size()]
+			_check(_focus() == screen.get_node("List/Flow"), "%s: the focus starts on Flow" % what)
+			_check(row is MenuSettingRow and row.has_arrows() and row.text == "ARENA_ROW", "%s: a setting row" % what)
+			_check(&"change" in screen.help_actions(), "%s: the bar says change" % what)
+			_check(offered[0] == Launch.RANDOM_ARENA and offered[1] == Launch.FLAT_ARENA, "%s: at random, flat, then the others" % what)
+			_check(row.value_label == screen.tr(&"ARENA_FLAT"), "%s: the flat arena without a choice (%s)" % [what, row.value_label])
+			training.grab_focus()
+			await _tap_key(KEY_DOWN)
+			_check(_focus() == row, "%s: down from the training reaches its arena" % what)
+
+			# One turn to the right then to the left, on each device: every value once, in order.
+			for way in [[_tap_key.bind(KEY_RIGHT), 1], [_tap_key.bind(KEY_LEFT), -1],
+					[_pad.bind(JOY_BUTTON_DPAD_RIGHT), 1], [_pad.bind(JOY_BUTTON_DPAD_LEFT), -1],
+					[_tap_key.bind(KEY_ENTER), 1], [_pad.bind(JOY_BUTTON_A), 1],
+					[_click_row.bind(row, MenuSettingRow.VALUE_LEFT + MenuSettingRow.VALUE_ROOM - 4.0), 1],
+					[_click_row.bind(row, 120.0), 1], [_click_row.bind(row, MenuSettingRow.VALUE_LEFT + 4.0), -1]]:
+				for i in range(1, offered.size() + 1):
+					await way[0].call()
+					var name := offered[posmod(1 + i * way[1], offered.size())]
+					_check(row.value_label == ArenaText.label(name) and _focus() == row,
+							"%s: %s, press %d: %s (%s)" % [what, way[0], i, name, row.value_label])
+			var other: int = 3 - game
+			_check(screen._chosen[other] == Launch.FLAT_ARENA, "%s: the other training keeps its own" % what)
+			_check(menu.game == null and not menu.is_entering_game(), "%s: a choice starts nothing" % what)
+			_solo_layout(screen, what)
+			await _close(menu)
+
+	# Under the mouse, then with its button held: the name keeps the white of the value.
+	var pointed := await _open_solo()
+	var under: Button = pointed[1].get_node("List/SabreArena")
+	await _click(under.get_global_rect().get_center())
+	_check(under.has_focus() and under.get_draw_mode() == BaseButton.DRAW_HOVER, "the row is selected, under the mouse")
+	for state in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		_check(under.get_theme_color(state) == under._color() and under._color() == MenuTheme.SELECTED,
+				"selected: %s is the white of the value (%s)" % [state, under.get_theme_color(state)])
+	pointed[1].get_node("List/Flow").grab_focus()
+	_check(under.get_theme_color("font_hover_color") == MenuTheme.HOVER, "not selected: the usual colour under the mouse")
+	await _close(pointed[0])
+
+	# The names, whole and before the value, in the three languages.
+	var font := MenuTheme.bold_font()
+	var width := func(text: String, size: int) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	for code in MenuText.LANGUAGES:
+		var catalogue: Translation = MenuText.catalogue(code)
+		var end: float = MenuTheme.MARGIN + MenuTheme.BAR_WIDTH + MenuSettingRow.INDENT \
+				+ width.call(catalogue.get_message(&"ARENA_ROW"), MenuSettingRow.NAME_SIZE_SELECTED)
+		_check(end < MenuSettingRow.VALUE_LEFT, "%s: ARENA_ROW stops before the value (%d)" % [code, end])
+		for game: int in GAMES:
+			for arena in Launch.local_arenas(game):
+				var wide: float = width.call(catalogue.get_message(ArenaText.key(arena)), MenuSettingRow.NAME_SIZE)
+				_check(wide > 0.0 and wide <= MenuSettingRow.value_room(), "%s: the name of %s is whole (%d)" % [code, arena, wide])
+
+	# A value of the bridge without a text shows its own name; a change of language writes it again.
+	var nameless := await _open_solo({1: PackedStringArray(["random", "flat", "moon"])})
+	var moon_row: Button = nameless[1].get_node("List/SabreArena")
+	moon_row.stepped.emit(1)
+	_check(moon_row.value_label == "moon", "a name without a text shows itself (%s)" % moon_row.value_label)
+	moon_row.stepped.emit(1)
+	MenuText.set_language("es")
+	await process_frame
+	_check(moon_row.value_label == MenuText.catalogue("es").get_message(&"ARENA_RANDOM"), "in Spanish (%s)" % moon_row.value_label)
+	MenuText.set_language("fr")
+	# Refused by the bridge: its text, nothing started; the next choice takes the text away.
+	moon_row.stepped.emit(-1)
+	nameless[1].get_node("List/Sabre").pressed.emit()
+	await process_frame
+	var message: Label = nameless[1].get_node("Message")
+	_check(message.visible and "moon" in message.text and nameless[0].game == null
+			and _focus() == nameless[1].get_node("List/Sabre"), "an unknown arena is refused (%s)" % message.text)
+	moon_row.stepped.emit(1)
+	_check(not message.visible, "a new choice hides the refusal")
+	await _close(nameless[0])
+	settings.reset_values()
+	root.size = size_before
+	sections_done += 1
+
+
+## `x` from the left edge of the row.
+func _click_row(row: Button, x: float) -> void:
+	await _click(row.get_global_rect().position + Vector2(x, (row.size.y - MenuSettingRow.SPACE_BELOW) / 2.0))
+
+
+## Whatever is selected, the list ends above the message, no row moves, none cuts its text.
+func _solo_layout(screen: Control, what: String) -> void:
+	var tops := {}
+	for selected in MenuScreen.focusables(screen):
+		selected.grab_focus()
+		screen.get_node("List").queue_sort()
+		screen.get_node("List").notification(Container.NOTIFICATION_SORT_CHILDREN)
+		for entry: Control in screen.get_node("List").get_children():
+			_check(tops.get(entry.name, entry.position.y) == entry.position.y, "%s: %s moves when %s is selected" % [what, entry.name, selected.name])
+			tops[entry.name] = entry.position.y
+			_check(entry.size.y >= entry.get_combined_minimum_size().y, "%s: %s is cut" % [what, entry.name])
+		var last: Control = screen.get_node("List/Back")
+		var end: float = last.get_global_rect().end.y
+		_check(end <= screen.get_node("Message").position.y, "%s: the list ends at %d, over the message" % [what, end])
+
+
+## The arena chosen is the one that runs; it is still chosen after a rematch, "change game", the
+## main menu and the next start of the program. One key per game, never those of the Steam screens.
+func _solo_arena_is_kept() -> void:
+	var settings := root.get_node("Reglages")
+	for game: int in GAMES:
+		for wanted in Launch.local_arenas(game):
+			DirAccess.remove_absolute(REMEMBER_PATH)
+			settings.use_test_path(REMEMBER_PATH)
+			var what := "%s on %s" % [GAMES[game][0], wanted]
+			var opened := await _open_solo()
+			var menu: Node = opened[0]
+			var row: Button = opened[1].get_node("List/%s" % GAMES[game][1])
+			row.grab_focus()
+			# At least one press: the flat arena is chosen again after a whole turn.
+			for i in Launch.local_arenas(game).size():
+				await _tap_key(KEY_RIGHT)
+				if opened[1]._chosen[game] == wanted:
+					break
+			await _tap_key(KEY_UP)
+			_check(_focus() == opened[1].get_node("List/%s" % GAMES[game][0]), "%s: up goes to the training" % what)
+			await _enter()
+			menu.finish_transitions()
+			await process_frame
+			_check(menu.game != null and menu.sim.game_id() == game and menu.sim.arena_choice() == wanted, "%s: it runs" % what)
+			_check(wanted == Launch.RANDOM_ARENA or menu.sim.arena_name() == wanted, "%s: on this arena" % what)
+			_check(game == 1 or menu.sim.player_count() == Launch.last_stand_players(), "%s: the F8 player count" % what)
+			menu.rematch()
+			menu.finish_transitions()
+			await process_frame
+			_check(menu.sim.arena_choice() == wanted, "%s: after a rematch (%s)" % [what, menu.sim.arena_choice()])
+			menu.change_game()
+			await process_frame
+			var label := ArenaText.label(wanted)
+			var back: Control = menu.stack().top()
+			_check(back.screen_id == &"solo" and _focus() == back.get_node("List/%s" % GAMES[game][0])
+					and back.get_node("List/%s" % GAMES[game][1]).value_label == label, "%s: after change game" % what)
+			await _enter()
+			menu.finish_transitions()
+			await process_frame
+			_check(menu.sim != null and menu.sim.arena_choice() == wanted, "%s: launched again as it is" % what)
+			menu.leave_game()
+			menu.push(&"main_menu")
+			var again: Control = menu.push(&"solo")
+			await process_frame
+			_check(again.get_node("List/%s" % GAMES[game][1]).value_label == label, "%s: after the main menu" % what)
+			await _close(menu)
+
+			# The next start of the game reads the file.
+			var text := FileAccess.get_file_as_string(REMEMBER_PATH)
+			_check(text.contains('%s="%s"' % [settings.SOLO_ARENA_NAMES[game], wanted])
+					and not text.contains("duel_arena") and not text.contains("group_arena"), "%s: its own key" % what)
+			settings.reset_values()
+			settings.load_file()
+			opened = await _open_solo()
+			_check(opened[1].get_node("List/%s" % GAMES[game][1]).value_label == label, "%s: after a new start" % what)
+			_check(opened[1].get_node("List/%s" % GAMES[3 - game][1]).value_label == ArenaText.label("flat"), "%s: the other game is untouched" % what)
+			await _close(opened[0])
+	DirAccess.remove_absolute(REMEMBER_PATH)
+	settings.use_test_path(REMEMBER_PATH)
+	sections_done += 1
+
+
+## A push of the left stick sends several events: one change of value for each crossing of the
+## threshold, whether the events come in one frame or in several.
+func _one_step_per_push() -> void:
+	var settings := root.get_node("Reglages")
+	settings.use_test_path(REMEMBER_PATH)
+	settings.writes_enabled = false
+	for spread in [false, true]:
+		var how := "one event per frame" if spread else "one frame"
+		var opened := await _open_solo()
+		var row: Button = opened[1].get_node("List/SabreArena")
+		var other: Button = opened[1].get_node("List/LastStandArena")
+		var steps := []
+		row.stepped.connect(func(direction): steps.append(direction))
+		other.stepped.connect(func(direction): steps.append(direction * 10))
+		row.grab_focus()
+		for push in [[[0.6, 0.8, 1.0, 0.7, 0.0], [1]], [[-0.6, -0.8, -1.0, -0.7, 0.0], [-1]],
+				[[0.6, 1.0, 0.0, 0.7, 1.0, 0.0], [1, 1]],
+				[[-0.8, -1.0, 0.7, 1.0, 0.0], [-1, 1]],
+				# Held to the right, the centre never seen: the push to the left counts.
+				[[0.8, 1.0, -0.7, -1.0, 0.0], [1, -1]], [[0.3, 0.4, 0.0], []]]:
+			steps.clear()
+			await _stick(push[0], spread)
+			_check(steps == push[1] and _focus() == row, "stick %s, %s: %s" % [push[0], how, steps])
+		# The focus leaves with the stick held: the row reached does not change, the next push does.
+		steps.clear()
+		await _stick([0.8, 1.0], spread)
+		other.grab_focus()
+		await _stick([0.9, 1.0, 0.8], spread)
+		_check(steps == [1] and _focus() == other, "a row reached with the stick held, %s: %s" % [how, steps])
+		await _stick([0.0, 0.9, 1.0, 0.0], spread)
+		_check(steps == [1, 10], "the next push there, %s: %s" % [how, steps])
+		row.grab_focus()
+		await _stick([0.8, 0.0], spread)
+		_check(steps == [1, 10, 1], "and back on the first row, %s: %s" % [how, steps])
+		# A held arrow repeats, the D-pad steps once.
+		steps.clear()
+		for echo in [false, true, true]:
+			var key := InputEventKey.new()
+			key.keycode = KEY_RIGHT
+			key.physical_keycode = KEY_RIGHT
+			key.pressed = true
+			key.echo = echo
+			Input.parse_input_event(key)
+			Input.flush_buffered_events()
+		_key_event(KEY_RIGHT, false)
+		await _pad(JOY_BUTTON_DPAD_LEFT)
+		_check(steps == [1, 1, 1, -1], "a held arrow and the D-pad, %s: %s" % [how, steps])
+		await _close(opened[0])
+	settings.reset_values()
+	sections_done += 1
+
+
+## The left stick, sideways, through `values`; `spread`: a frame after each.
+func _stick(values: Array, spread: bool) -> void:
+	for value: float in values:
+		var event := InputEventJoypadMotion.new()
+		event.axis = JOY_AXIS_LEFT_X
+		event.axis_value = value
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+		if spread:
+			await process_frame
+	await process_frame
 
 
 ## Contrast of two colours (WCAG).

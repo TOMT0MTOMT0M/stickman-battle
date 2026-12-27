@@ -284,6 +284,43 @@ func _arena_entries() -> void:
 		next.free()
 
 
+## Spec 016, criterion 19: the choice of the Solo screen, one key per game, at random included. The
+## Steam arenas never take it, nor give theirs.
+func _solo_arena_entries() -> void:
+	DirAccess.remove_absolute(TEST_PATH)
+	settings.use_test_path(TEST_PATH)
+	_check(settings.solo_arena(1) == "flat" and settings.solo_arena(2) == "flat", "no file: the flat arenas")
+	settings.remember_solo_arena(1, "random")
+	settings.remember_solo_arena(2, "hanging_roof")
+	settings.remember_solo_arena(1, "hanging_roof")
+	settings.remember_solo_arena(2, "ledges")
+	settings.remember_solo_arena(2, "moon")
+	settings.remember_duel_arena("random")
+	settings.remember_group_arena("random")
+	settings.reset_all()
+	var next := _next_start()
+	_check(next.solo_arena(1) == "random" and next.solo_arena(2) == "hanging_roof",
+			"one choice per game, an unknown one replaces nothing, RESET keeps both")
+	_check(next.duel_arena() == "flat" and next.group_arena() == "flat", "the Steam arenas are apart, never at random")
+	next.free()
+	for list: Array in [settings.DUEL_ARENAS, settings.GROUP_ARENAS]:
+		_check(not "random" in list, "no random online (%s)" % [list])
+	var file := FileAccess.get_file_as_string(TEST_PATH)
+	_check(file.contains('sabre_arena="random"') and file.contains('last_stand_arena="hanging_roof"'), "the written values")
+	for bad in ['"moon"', '""', '12', 'true', '"random']:
+		_write("[sound]\nmusic=40\n[solo]\nsabre_arena=%s\nlast_stand_arena=%s\n" % [bad, bad])
+		next = _next_start()
+		_check(next.solo_arena(1) == "flat" and next.solo_arena(2) == "flat" and next.get_value(&"volume_music") == 40,
+				"an unknown choice is the flat arena, the rest is read (%s)" % bad)
+		next.free()
+	# An arena of a newer version of the game: read as the flat one, left in the file until changed.
+	_write("[solo]\nsabre_arena=\"moon\"\nlast_stand_arena=\"moon\"\n")
+	settings.load_file()
+	settings.remember_solo_arena(1, "ledges")
+	file = FileAccess.get_file_as_string(TEST_PATH)
+	_check(file.contains('sabre_arena="ledges"') and file.contains('last_stand_arena="moon"'), "only the changed one is written")
+
+
 ## Criterion 47: the last accepted Steam entries. Every identifier here is made up.
 func _steam_entries() -> void:
 	DirAccess.remove_absolute(TEST_PATH)
@@ -324,6 +361,7 @@ func _steam_entries() -> void:
 				"a damaged entry gives an empty field, the rest is read (%s)" % bad.left(12))
 		next.free()
 	_arena_entries()
+	_solo_arena_entries()
 	DirAccess.remove_absolute(TEST_PATH)
 	settings.use_test_path(TEST_PATH)
 	sections_done += 1

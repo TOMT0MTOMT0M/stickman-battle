@@ -44,13 +44,13 @@ vertical_alignment = 0
 [node name="List" type="VBoxContainer" parent="."]
 layout_mode = 0
 offset_left = 100.0
-offset_top = 260.0
+offset_top = 240.0
 offset_right = 1200.0
-offset_bottom = 780.0
-theme_override_constants/separation = 10
+offset_bottom = 800.0
+theme_override_constants/separation = 8
 
 [node name="Flow" type="Button" parent="List"]
-custom_minimum_size = Vector2(0, 90)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 text = "SOLO_FLOW"
 alignment = 0
@@ -62,19 +62,31 @@ alignment = 0
 script = ExtResource("2")
 
 [node name="Sabre" type="Button" parent="List"]
-custom_minimum_size = Vector2(0, 90)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 text = "LAUNCH_SABRE"
 alignment = 0
 
+[node name="SabreArena" type="Button" parent="List"]
+layout_mode = 2
+text = "ARENA_ROW"
+alignment = 0
+script = ExtResource("2")
+
 [node name="LastStand" type="Button" parent="List"]
-custom_minimum_size = Vector2(0, 90)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 text = "LAUNCH_LAST_STAND"
 alignment = 0
 
+[node name="LastStandArena" type="Button" parent="List"]
+layout_mode = 2
+text = "ARENA_ROW"
+alignment = 0
+script = ExtResource("2")
+
 [node name="Back" type="Button" parent="List"]
-custom_minimum_size = Vector2(0, 90)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 text = "SOLO_BACK"
 alignment = 0

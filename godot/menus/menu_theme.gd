@@ -15,9 +15,6 @@ const BACKGROUND := Color("#1E2230")
 const TEXT := Color("#F2F2F2")
 # Origine : main.gd::BODY_BOX, online_hud.gd::DIM.
 const TEXT_DIM := Color("#8A90A0")
-## (P) Réglage qui n'a qu'une valeur (menu_setting_row.gd) : entre TEXT_DIM et DISABLED, contraste
-## de 3 pour 1 sur le fond.
-const SINGLE_VALUE := Color("#666C7E")
 # Origine : main.gd::FLASH_GRAY_EMPTY, TOUCH_LOST.
 const DISABLED := Color("#505668")
 # Origine : main.gd::GRID.

@@ -90,6 +90,9 @@ pub struct Start {
     pub players: usize,
     pub seed: u64,
     pub game: GameSetup,
+    /// L'arène de `game` a été tirée « Au hasard » (spec 016) : la revanche la tire de nouveau.
+    /// La partie n'en sait rien, son en-tête non plus.
+    pub random_arena: bool,
 }
 
 impl Start {
@@ -99,6 +102,7 @@ impl Start {
             players,
             seed,
             game: GameSetup::Sandbox { arena },
+            random_arena: false,
         }
     }
 
@@ -110,6 +114,7 @@ impl Start {
             game: GameSetup::Sabre {
                 arena: sb_sim::SabreArenaId::Flat,
             },
+            random_arena: false,
         }
     }
 
@@ -121,6 +126,7 @@ impl Start {
             game: GameSetup::LastStand {
                 arena: sb_sim::LastStandArenaId::Flat,
             },
+            random_arena: false,
         }
     }
 }

@@ -7,6 +7,8 @@ extends SceneTree
 const MenuScreens := preload("res://menus/menu_screens.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 const MenuRootScene := preload("res://menus/menu_root.tscn")
+const Launch := preload("res://launch.gd")
+const ArenaText := preload("res://menus/arena_text.gd")
 const SCREENS_DIR := "res://menus/screens"
 const TEXT_PROPERTIES := ["text", "placeholder_text", "tooltip_text"]
 
@@ -83,6 +85,19 @@ func _keys_used_and_present() -> void:
 			used[found.get_string(1)] = true
 			_check(MenuText.has_key(StringName(found.get_string(1))), "%s: tr key %s is not in the catalogue" % [path, found.get_string(1)])
 	_check(count > 0, "at least one text control was found")
+	# The arenas come from the bridge and their keys from their names: each has a text in every
+	# language, and an unknown one is not taken for another.
+	for game in [1, 2]:
+		var arenas := Launch.local_arenas(game)
+		_check(arenas.size() > 2, "game %d: arenas to name (%s)" % [game, arenas])
+		for arena in arenas:
+			used[String(ArenaText.key(arena))] = true
+			for code in MenuText.LANGUAGES:
+				_check(MenuText.has_key(ArenaText.key(arena), code) and not String(
+						MenuText.catalogue(code).get_message(ArenaText.key(arena))).is_empty(),
+						"the arena %s has no text %s in %s" % [arena, ArenaText.key(arena), code])
+			_check(ArenaText.label(arena) == String(TranslationServer.translate(ArenaText.key(arena))), "%s is named" % arena)
+	_check(ArenaText.label("moon") == "moon", "an arena without a text shows its name")
 	for key in MenuText.keys():
 		_check(used.has(key), "catalogue key %s is used by no screen" % key)
 

@@ -1,9 +1,9 @@
 extends "res://menus/menu_option_row.gd"
-## A setting UNDER a game, in a list of games (the course of Flow; later the arena of the
-## trainings): set back and smaller than the games, close to the game above it, so that it does
-## not read as one more game. It styles itself: a screen that styles its buttons skips it.
-## The page tells how many values there are with `set_choice_count`. With one, the row is much
-## darker, has no triangles and changes nothing; it still takes the focus, like any greyed row.
+## A setting UNDER a game, in a list of games (the course of Flow, the arena of a training): set
+## back and smaller than the games, close to the game above it, so that it does not read as one
+## more game. It styles itself: a screen that styles its buttons skips it.
+## The page tells how many values there are with `set_choice_count`. With one, the row has
+## no triangles and changes nothing; it takes the focus and shows it like the others, in pure white.
 
 ## How far the row, bar included, is set back from the games.
 const INDENT := 48
@@ -17,8 +17,8 @@ const TRIANGLE := 12.0
 ## Between a triangle and the text.
 const GAP := 16.0
 ## Empty room under the row, before the next game.
-const SPACE_BELOW := 20
-const ROW_HEIGHT := 78
+const SPACE_BELOW := 16
+const ROW_HEIGHT := 66
 
 
 func _ready() -> void:
@@ -37,34 +37,43 @@ func _ready() -> void:
 		add_theme_stylebox_override(state, box)
 	for state in ["hover", "pressed"]:
 		add_theme_stylebox_override(state, get_theme_stylebox("normal"))
-	focus_entered.connect(_size_name)
-	focus_exited.connect(_size_name)
-	_size_name()
+	focus_entered.connect(_style_name)
+	focus_exited.connect(_style_name)
+	_style_name()
 
 
 ## To call at least once: how many values the setting has.
 func set_choice_count(count: int) -> void:
 	greyed = count < 2
-	for state in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-		if greyed:
-			add_theme_color_override(state, MenuTheme.SINGLE_VALUE if state == "font_color" else MenuTheme.TEXT_DIM)
+
+
+## Selected: bigger, and as white as the value under the mouse too (the theme has another colour).
+func _style_name() -> void:
+	add_theme_font_size_override("font_size", _name_size())
+	for state in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		if has_focus():
+			add_theme_color_override(state, MenuTheme.SELECTED)
 		else:
 			remove_theme_color_override(state)
-
-
-func _size_name() -> void:
-	add_theme_font_size_override("font_size", _name_size())
 
 
 func _name_size() -> int:
 	return NAME_SIZE_SELECTED if has_focus() else NAME_SIZE
 
 
-## The colour of the value: the one of the name.
+## The colour of the value: the one of the name, also with a single value.
 func _color() -> Color:
-	if greyed:
-		return MenuTheme.TEXT_DIM if has_focus() else MenuTheme.SINGLE_VALUE
-	return super()
+	return MenuTheme.SELECTED if has_focus() else MenuTheme.TEXT_DIM
+
+
+## A click on the left triangle goes back; anywhere else the row is pressed (the next value).
+func _gui_input(event: InputEvent) -> void:
+	if has_arrows() and event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT and absf(event.position.x - VALUE_LEFT) <= TRIANGLE + GAP:
+		accept_event()
+		stepped.emit(-1)
+		return
+	super(event)
 
 
 ## Room for the text of the value.

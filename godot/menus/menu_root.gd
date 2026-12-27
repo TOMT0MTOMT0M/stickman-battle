@@ -36,9 +36,6 @@ const MENU_ACTIONS := [&"ui_accept", &"ui_cancel", &"ui_up", &"ui_down", &"ui_le
 		&"ui_focus_next", &"ui_focus_prev"]
 ## Screens that close on back while alone on the stack (the end prompts, the in-game menu).
 const CLOSING_ALONE := [&"game_over", &"in_game", &"result"]
-## Numbers of `SimDisplay.game_id` of the two games that have a result screen.
-const GAME_SABRE := 1
-const GAME_LAST_STAND := 2
 
 ## Emitted for every menu sound asked (also without a file): tests count them instead of listening.
 signal sound_played(sound: StringName)
@@ -381,18 +378,14 @@ func _drop_game() -> void:
 
 ## --- Result screen of a local match (spec 008, criterion 31; Hugo, answer 58) ---
 
-## Rematch: the same game with the same number of players, through the functions of launch.gd (a
-## new display, so the same draw), behind the same fade as a launch.
+## Rematch: the same game with the same number of players and the same CHOICE of arena, through
+## launch.gd, behind the same fade as a launch. A chosen arena returns, "at random" draws again
+## (spec 016, criterion 19).
 func rematch() -> void:
 	if game == null or is_entering_game():
 		return
 	var display := SimDisplay.new()
-	var result := {}
-	match sim.game_id():
-		GAME_SABRE:
-			result = Launch.sabre_local(display)
-		GAME_LAST_STAND:
-			result = Launch.last_stand_local(display, sim.player_count())
+	var result := Launch.game_local(display, sim.game_id(), sim.arena_choice(), sim.player_count())
 	if not Launch.started(result):
 		push_warning("MenuRoot.rematch: refused: %s" % result)
 		refused()

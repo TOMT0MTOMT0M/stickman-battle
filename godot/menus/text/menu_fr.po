@@ -595,6 +595,10 @@ msgid "ARENA_ROW"
 msgstr "ARÈNE"
 
 #. PROVISOIRE
+msgid "ARENA_RANDOM"
+msgstr "Au hasard"
+
+#. PROVISOIRE
 msgid "ARENA_FLAT"
 msgstr "Arène plate"
 

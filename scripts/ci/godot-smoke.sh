@@ -128,6 +128,11 @@ run --script res://tests/arena_launch_test.gd || exit 1
 # Le vrai lancement : `_ready` lit la ligne de commande, seul puis avec un duel (refusé).
 run --script res://tests/arena_command_line_test.gd -- --arena=ledges || exit 1
 run --script res://tests/arena_command_line_test.gd -- --arena=ledges --duel=udp || exit 1
+# « Au hasard » (critère 19) : au Sabre, puis à Last Stand.
+run --script res://tests/arena_command_line_test.gd -- --arena=random || exit 1
+run --script res://tests/arena_command_line_test.gd -- --arena=random --last-stand-players=3 || exit 1
+# Choix de l'arène en local, tirage, replay et revanche (critère 19).
+run --script res://tests/arena_choice_test.gd || exit 1
 # Sons de la spec 012 : bus, routage, déclencheurs, annonceur, musique (une quarantaine de secondes).
 run --script res://tests/sounds_test.gd || exit 1
 # `--duel=steam` refusé sans jamais initialiser Steam (critère 55) : sans la feature, le message

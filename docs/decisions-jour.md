@@ -1274,7 +1274,7 @@ Pour qui dessine un parcours. Rien à jouer.
 
 ## 26 décembre 2026 : nouvelles arènes (spec 016), choix provisoires (P)
 
-Validés par le producteur à la place de Tom, à confirmer par Hugo à son retour. Les Corniches et Le Toit suspendu sont branchés dans les règles et les replays (`SIM_VERSION` 12 : les replays d'avant ne se relisent plus, deux PC doivent avoir le même jeu). En ligne, l'arène se choisit dans les menus : les deux écrans Steam (duel et groupe) ont une ligne ARÈNE. En local, pas encore : ni choix dans les menus, ni « Au hasard » (critère 19 de la spec 016, ouvert).
+Validés par le producteur à la place de Tom, à confirmer par Hugo à son retour. Les Corniches et Le Toit suspendu sont branchés dans les règles et les replays (`SIM_VERSION` 12 : les replays d'avant ne se relisent plus, deux PC doivent avoir le même jeu). En ligne, l'arène se choisit dans les menus : les deux écrans Steam (duel et groupe) ont une ligne ARÈNE. En local, depuis le 27 décembre : une ligne ARÈNE par entraînement sur l'écran SOLO, « Au hasard » compris (voir plus bas).
 
 | N° | Choix provisoire | Alternative |
 |---|---|---|
@@ -1393,3 +1393,24 @@ Une spec proposée, dans `docs/specs/012-sons-last-stand.md` : aucun son n'est p
 - **Trouvé en route** : avec l'ancienne règle, une vieille poignée de main suivie de vieilles entrées, arrivées avant la bonne, faisait déjà jouer ces entrées dans la nouvelle partie.
 - **Limite, inchangée** (elle vient de GGRS) : si un seul joueur ferme et relance dès qu'un autre a fini sa poignée de main avec lui, même si la partie n'a pas commencé, cet autre n'écoute toujours que sa session fermée : « Connexion interrompue », puis arrêt au bout de 60 s, ou arrêt au bout de 30 s si le groupe se formait encore. **Consigne : si l'un relance, tout le monde relance.**
 - **Reste à prouver à la main** : le vrai Steam entre deux machines, et une partie avec une 0.1.3.
+
+## 27 décembre 2026 : choix de l'arène en local (spec 016, tâche 3b, critère 19), choix provisoires (P)
+
+Prouvé par les tests et vu sur captures, pas joué à la main.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Forme sur l'écran SOLO | Une ligne ARÈNE sous chaque entraînement, comme PARCOURS sous FLOW ; les lignes de l'écran sont resserrées pour tenir | Un écran par entraînement, ou une seule ligne ARÈNE pour les deux jeux |
+| Arène proposée tant que rien n'est choisi | L'arène plate | « Au hasard » |
+| Quand le choix est enregistré | Dès qu'il change, comme une option | Après un lancement accepté seulement, comme sur les écrans Steam |
+| RÉINITIALISER des options | Ne touche pas au choix d'arène, comme pour les écrans Steam | Le remettre sur l'arène plate |
+| Clic sur le triangle de gauche d'une ligne de réglage (PARCOURS compris) | Valeur précédente ; un clic ailleurs sur la ligne passe à la suivante | Toujours la suivante |
+| Réglage qui n'a qu'une valeur (aucun aujourd'hui : PARCOURS en a trois) | La ligne garde le focus : blanc pur sélectionnée, gris des autres réglages sinon, sans triangles ; la barre d'aide reste la même sur tout l'écran (elle dit « changer » dès qu'une ligne a un choix), pour que la grille du fond ne bouge pas avec la sélection | Sauter la ligne ; ou la griser davantage (ancien rendu, illisible en 720p) |
+| Réglage changé au stick (options et volumes compris) | Un cran par poussée, comme à la croix. Limite connue : si une autre manette ou le clavier tient déjà la même direction, la poussée ne compte pas | Répéter tant que le stick est poussé |
+| Arène sans nom traduit | Son nom de code s'affiche, et un test échoue | Une ligne vide |
+| Graine de « Au hasard » | Neuve à chaque lancement ; une arène choisie garde la graine fixe du jeu local | Une graine neuve partout |
+| `--arena=random` | Lance le Sabre, ou Last Stand avec `--last-stand-players=<n>` | Un argument qui nomme le jeu |
+| `--arena=flat` | Reste refusé en ligne de commande | L'accepter |
+| Fin d'une relecture d'une partie « Au hasard » | La même partie repart, et le choix « Au hasard » reste pour la revanche | Tirer de nouveau |
+| Message de lancement | Dit l'arène tirée | Garder la surprise |
+| « Au hasard » en ligne | Refusé avec son propre texte ; il viendra quand la revanche changera le tirage | Le proposer dès maintenant |
