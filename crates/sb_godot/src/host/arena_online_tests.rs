@@ -16,7 +16,7 @@ use sb_net::transport::mesh::MemoryMesh;
 use sb_net::{PeerId, Session, SessionSettings};
 use sb_sim::{Button, Horizontal, LastStandArenaId, MiniGame, Pose, SabreArenaId};
 
-use super::last_stand_online_tests::{DEADLINE, alone};
+use super::last_stand_online_tests::{DEADLINE, alone, assert_never_frozen};
 use super::*;
 use crate::smoothing::SIGNAL_WINDOW_STEPS;
 
@@ -284,6 +284,7 @@ impl Table {
                     assert_eq!(host.online_status(), Some(OnlineStatus::Running));
                     assert!(host.online().unwrap().replayed_total() > 0, "rollbacks");
                 }
+                assert_never_frozen(&self.hosts);
                 return;
             }
             self.frame(script);
