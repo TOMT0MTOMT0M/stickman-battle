@@ -359,7 +359,7 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 12. Toute désynchronisation ou entrée introuvable arrête la session avec une erreur nommée, jamais une panique ni une suite silencieuse.
 
     12 bis. (Règle A.) Un éliminé qu'un joueur en jeu ne sert plus, pendant que les autres le servent encore, finit sa session avec une erreur nommée, sans panique : aucun message portant un écart de plus de 112 images n'arrive à son GGRS. Témoin sans la garde : GGRS panique chez lui (`input_queue.rs`, file de 128). **Le test bloque `Excluded` vers lui** : sinon `Excluded` l'arrête avant la garde, et la garde n'est pas essayée. Second cas, sans aucun abandon : un éliminé figé deux fois 70 pas, à 10 passages d'écart, finit de même ; à 70 passages d'écart (le cas de la tâche 1), la garde ne se déclenche pas et il rattrape.
-13. Le duel ne change pas : après 60 s sans l'autre joueur, la session s'arrête, sans bot. Les tests de session du duel passent sans modification. Seul un paquet truqué y change la fin : la garde de file (règle A) arrête la session avec une erreur nommée, sans panique. **Cet arrêt n'est pas encore la règle de Hugo** (fiche p. 6 ; n° 33) : pause automatique, puis forfait du joueur qui ne revient pas. L'arrêt d'aujourd'hui ne désigne aucun perdant. Le forfait est hors de cette spec (spec 003, question « déconnexion »).
+13. Le duel ne change pas : après 60 s sans l'autre joueur, la session s'arrête, sans bot. Les tests de session du duel passent sans modification. Seul un paquet truqué y change la fin : la garde de file (règle A) arrête la session avec une erreur nommée, sans panique. **Ce que fait l'arrêt d'aujourd'hui (27/12/2026)** : la session nomme le joueur déconnecté, sans rendre de vainqueur ni de classement ; c'est le pont qui l'annonce. **Au duel** : pause, puis à 60 s « Victoire par forfait » pour le joueur resté en ligne ; si seul le lien est coupé, chacun des deux voit donc sa propre victoire. **En groupe (3 joueurs ou plus)** : jamais de forfait ; le texte nomme le joueur déconnecté et dit la partie terminée pour tous. Si la manche était déjà finie et confirmée, le classement reste, au duel comme en groupe. Pour le duel, c'est la règle de Hugo pour le prototype (fiche p. 6 ; n° 33), sauf le forfait immédiat de celui qui quitte (n° 59), pas encore codé : l'autre attend 60 s. Le forfait est hors de cette spec (spec 003, question « déconnexion » ; spec 008).
 
 **Règles**
 
@@ -451,7 +451,9 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 
 ## Découpage
 
-**Tâches réseau repoussées** (décision de Tom du 25 décembre 2026, relayée par le producteur) : les tâches 3 à 11 et la tâche 14 passent après tous les mini-jeux. La tâche 13 est la dernière faite d'ici là.
+**Tâches réseau repoussées** (décision de Tom du 25 décembre 2026, relayée par le producteur) : la tâche 1c, les tâches 3 à 11 et la tâche 14 passent après tous les mini-jeux. La tâche 13 est la dernière faite d'ici là.
+
+**État au 27 décembre 2026.** Faites : 1, 1b, 2, 3a, 12, 13 et 19. Pas faites : 1c, 3, 3b à 11 et 14 à 18. **Le bot n'est donc pas en service** : ses règles sont dans `sb_sim`, mais `sb_net` n'appelle ni `bot_input` ni `is_active`, et le décodeur de la tâche 3a n'est pas branché. Un départ arrête la partie pour tous.
 
 Une demi-journée au plus par tâche. Les tâches réseau 1, 3, 4, 7, 8 et 9 ont la relecture à 3 (conformité, déterminisme, rollback) ; de même 1b, 1c, 3a, 3b, 7b, 10 et 10b (P). La tâche 1 est **faite** (PR 140, contenue dans la PR 143). Les tâches 1b, 1c, 3a, 7b et 10b ont été ajoutées le 25 décembre 2026. « Tom 1 » est le n° 1 de la section « Tranché par le producteur à la place de Tom », qui réunit les anciennes questions 1, 2 et 3 : il est tranché, ce n'est plus une attente. **Aucune tâche n'attend plus Hugo, sauf l'essai à la main 18** : les n° 2, 3, 4, 8, 10 et 13 sont pris par le producteur (P), et les tâches 9, 11 et 16 gardent chacun de ces choix dans une fonction ou une constante à part, pour qu'il se change seul au retour de Hugo. Aucune question restée ouverte (1, 7, 12, 14) ne bloque une tâche.
 
@@ -484,7 +486,7 @@ Une demi-journée au plus par tâche. Les tâches réseau 1, 3, 4, 7, 8 et 9 ont
 | 16 | Pont : politique de groupe, `Leave` à « Quitter », liste des bots, fin par manque d'humains, « Connexion perdue » | `godot-dev` | 8, 11 | `cargo test -p sb_godot` |
 | 17 | Affichage : marque, texte, message du joueur exclu et de l'éliminé qui perd le spectacle (provisoires n° 6 et 11 pour Hugo) | `godot-dev` | 16 | critère 24, test sans affichage et captures |
 | 18 | Essai à la main sur Steam, 3 PC ou plus : quitter, câble débranché, jeu tué | Tom, Hugo | 6, 15, 17 | relevé des compteurs ; ressenti du bot |
-| 19 | Mise à jour de la spec 006 (critères 9, 25, 40 ; tâches 7, 21, 25 ; T10) et des ADR 0014 et 0015 | `architecte` | validation | relecture |
+| 19 | **Faite (27/12/2026).** Mise à jour de la spec 006 (critères 9, 25, 40 ; tâches 7, 21, 25 ; T10) et des ADR 0014 et 0015 | `architecte` | validation | relecture |
 
 Ordre utile : 1, 1b, 2, 3 et 3a, puis **3b avant toute autre tâche réseau** ; 3a est à part parce que 3b, avec ses 3 sessions et ses deux transports, remplit déjà sa demi-journée ; 6 assez tôt pour que 8b suive 8 ; 2, 12 et 13 peuvent avancer en parallèle, car elles ne dépendent pas du réseau. La tâche 18 reste l'essai complet. Les tâches 1b et 1c ne touchent que l'essai : elles peuvent avancer en même temps que 2, 3 et 3a. 1b doit être finie avant 3b (donc avant 10b), 1c avant 4. Si l'une échoue, la règle qu'elle essaie revient à Tom avant tout code. 7b suit 7 et précède 9 et 10 : la réception d'`Excluded` existe avant tout critère qui la vérifie (14 quater, 9 bis, 10).
 
