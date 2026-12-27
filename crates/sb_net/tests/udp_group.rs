@@ -14,6 +14,9 @@
 //! très probablement avant qu'un autre bout en ait besoin, donc le test n'affirme rien sur les
 //! prédictions fausses ni les rollbacks (prouvés en mémoire, `group_session.rs`).
 //!
+//! Le combat de Last Stand passe par les trois coups, la charge, la parade, la parade ratée, la
+//! projection et l'élimination en 600 pas (vérifié par `fight_events`).
+//!
 //! Le temps est réel. La durée est courte (300 et 600 pas) pour rester rapide en CI ;
 //! les délais limites sont des garde-fous larges, pas des seuils de réussite, et aucune boucle ne
 //! réessaie. La durée affichée est une mesure.
@@ -33,6 +36,7 @@ use std::time::{Duration, Instant};
 
 use common::duel::{Network, in_game};
 use common::group::{GROUP_IDS, Group};
+use common::last_stand::fight_events;
 use common::sync::{delayed, straight_sums};
 use common::{DRAWN_SEED, drawn_fight, drawn_inputs};
 use ggrs::{Message, NonBlockingSocket};
@@ -290,17 +294,26 @@ fn eight_sessions_over_the_loopback_play_the_same_confirmed_steps() {
 
 #[test]
 fn eight_sessions_over_the_loopback_play_the_last_stand() {
+    let new_game = || LastStand::new(PLAYERS, GAME_SEED);
+    let inputs = drawn_fight(
+        DRAWN_SEED,
+        new_game(),
+        PLAYERS,
+        steps_to_play(LAST_STAND_STEPS) as usize + 1,
+    );
+    // Les 600 pas confirmés passent par les coups, la charge, la parade et les éliminations.
+    let received = delayed(&inputs, INPUT_DELAY);
+    fight_events(
+        new_game(),
+        &received[..LAST_STAND_STEPS],
+        "Last Stand over UDP",
+    );
     eight_play(
-        LastStand::new(PLAYERS, GAME_SEED),
+        new_game(),
         GameSetup::LastStand {
             arena: sb_sim::LastStandArenaId::Flat,
         },
-        drawn_fight(
-            DRAWN_SEED,
-            LastStand::new(PLAYERS, GAME_SEED),
-            PLAYERS,
-            steps_to_play(LAST_STAND_STEPS) as usize + 1,
-        ),
+        inputs,
         LAST_STAND_STEPS,
         Some(MatchCard {
             game: 2,

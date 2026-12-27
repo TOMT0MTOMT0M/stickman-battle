@@ -62,7 +62,8 @@ static func duel_udp(sim: SimDisplay, slot: String, local: String, peer: String)
 ## Steam duel, or (empty `peer`) the own Steam identifier only. {ok, message, duel, steam_id}.
 ## An empty `peer` initialises Steam. `arena`: a name of `ArenaNumber.DUEL`; both players must
 ## choose the same, or the bridge refuses the game before its first step (spec 016). The result also
-## has `arena`, the number the bridge received.
+## has `asked_arena`, the number the bridge received, and `arena`, the number of the arena of the
+## game that started (-1 without a game).
 static func duel_steam(sim: SimDisplay, peer: String, arena := FLAT_ARENA) -> Dictionary:
 	var number := ArenaNumber.of(ArenaNumber.DUEL, arena)
 	if number == ArenaNumber.UNKNOWN:

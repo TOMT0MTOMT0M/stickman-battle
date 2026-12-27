@@ -69,6 +69,23 @@ static func ranking_top(display: SimDisplay, view: Vector2) -> float:
 	return view.y / 2.0 + (platform.end.y - camera.y) * zoom + RANK_UNDER
 
 
+## Ce que couvre le classement affiché sous la plateforme (les textes et la place du repère « c'est
+## toi »), dans une fenêtre de taille `view` ; vide s'il n'est pas affiché, ou s'il est en haut
+## (arène plate).
+static func low_ranking(display: SimDisplay, view: Vector2) -> Rect2:
+	var hud := display.last_stand_hud()
+	if display.arena_number() == 0 or hud.is_empty() or str(hud["banner"]).is_empty():
+		return Rect2()
+	var font := ThemeDB.fallback_font
+	var place := Rect2()
+	for line in ranking_lines(font, hud, view.x / 2.0, ranking_top(display, view)):
+		var rect: Rect2 = line["rect"]
+		var drawn := YouMark.outline(font, line["text"], RANK_SIZE, rect.get_center().x,
+				rect.position.y, rect.size.y).grow(YouMark.WIDTH)
+		place = place.merge(drawn) if place.has_area() else drawn
+	return place
+
+
 ## Les lignes du classement autour de l'abscisse `cx`, à partir de la hauteur `top` : `slot`, `text`, `rect` (la place de la
 ## ligne, texte au centre) et, pour le joueur local seulement, `you` (son contour).
 static func ranking_lines(font: Font, hud: Dictionary, cx: float,

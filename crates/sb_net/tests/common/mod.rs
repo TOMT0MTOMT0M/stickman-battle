@@ -6,7 +6,8 @@
 //! privés et `sb_sim` ne change pas. Aussi : la construction à la main des requêtes de GGRS, la
 //! conduite d'une session de test de synchronisation (`sync`) et celle de deux sessions pair à
 //! pair reliées en mémoire (`duel`, spec 003), et celle de N sessions sur un maillage en mémoire
-//! (`group`, spec 006). Les manches de Last Stand et la lecture de leurs événements (`last_stand`,
+//! (`group`, spec 006). Le socket UDP gardé d'une session à la suivante (`held`). Les manches
+//! de Last Stand et la lecture de leurs événements (`last_stand`,
 //! spec 006, tâches 21 et 23).
 
 // Chaque fichier de test n'utilise qu'une partie de ce module.
@@ -14,6 +15,7 @@
 
 pub mod duel;
 pub mod group;
+pub mod held;
 pub mod last_stand;
 pub mod sync;
 
@@ -116,7 +118,8 @@ pub fn save<G: MiniGame + 'static>(cell: &GameStateCell<G>, frame: Frame) -> Req
 /// Drawn inputs for `game` (Last Stand of `players` players, never advanced), played along
 /// here: every player walks to the nearest one, stays off the edges, then strikes, charges or
 /// parries at random. Played with an input delay, the game drifts from the one played here but
-/// keeps the fights; what they reach is checked in `sync_test.rs`.
+/// keeps the fights; what they reach depends on the seed: each test that plays one checks it
+/// (`last_stand::fight_events`).
 pub fn drawn_fight(
     seed: u64,
     mut game: LastStand,
