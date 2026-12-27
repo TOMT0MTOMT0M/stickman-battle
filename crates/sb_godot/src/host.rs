@@ -141,6 +141,7 @@ impl Shown for Game {
             Game::Sabre(_) => Sabre::PLAYERS,
             Game::LastStand(last_stand) => last_stand.player_count(),
             Game::Parkour(_) => Parkour::PLAYERS,
+            Game::Hop(hop) => hop.player_count(),
         }
     }
 
@@ -150,6 +151,7 @@ impl Shown for Game {
             Game::Sabre(sabre) => sabre.arena(),
             Game::LastStand(last_stand) => last_stand.arena(),
             Game::Parkour(parkour) => &parkour.course().arena,
+            Game::Hop(hop) => hop.arena(),
         }
     }
 
@@ -162,6 +164,7 @@ impl Shown for Game {
                 assert!(slot < Parkour::PLAYERS, "no player {slot} in the Parkour");
                 parkour.player_view()
             }
+            Game::Hop(hop) => hop.player_view(slot),
         }
     }
 }
@@ -541,13 +544,14 @@ impl Host {
     }
 
     /// Le jeu affiché : numéro du jeu de l'en-tête (0 bac à sable, 1 Sabre, 2 Last Stand,
-    /// 3 Parkour), `None` sans partie.
+    /// 3 Parkour, 4 Hop), `None` sans partie.
     pub fn game_id(&self) -> Option<u8> {
         Some(match self.game()? {
             Game::Sandbox(_) => sb_replay::SANDBOX_GAME_ID,
             Game::Sabre(_) => sb_replay::SABRE_GAME_ID,
             Game::LastStand(_) => sb_replay::LAST_STAND_GAME_ID,
             Game::Parkour(_) => sb_replay::PARKOUR_GAME_ID,
+            Game::Hop(_) => sb_replay::HOP_GAME_ID,
         })
     }
 

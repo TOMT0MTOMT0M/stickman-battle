@@ -24,6 +24,8 @@
 //!
 //! Spec 007, tâche 12 (ADR 0023, point 8) : le Parkour est le jeu 3, à un joueur, et son temps
 //! vérifié ([`verify_record`], [`VerifiedRecord`], [`RecordRefusal`]).
+//!
+//! Spec 017, tâche 4 : Hop est le jeu 4, de 1 à 8 joueurs.
 
 mod check;
 mod error;
@@ -47,8 +49,8 @@ pub use format::{
     ReplayInfo, checkpoint_steps,
 };
 pub use game::{
-    Game, GameSetup, LAST_STAND_GAME_ID, PARKOUR_GAME_ID, SABRE_GAME_ID, SANDBOX_GAME_ID,
-    arena_from_number, arena_number,
+    Game, GameSetup, HOP_GAME_ID, LAST_STAND_GAME_ID, PARKOUR_GAME_ID, SABRE_GAME_ID,
+    SANDBOX_GAME_ID, arena_from_number, arena_number,
 };
 pub use ghost::{Ghost, GhostStatus};
 pub use playback::{
