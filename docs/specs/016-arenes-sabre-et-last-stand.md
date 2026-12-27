@@ -1,6 +1,6 @@
 # 016 — De nouvelles arènes pour le Sabre et Last Stand
 
-> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5 et 6 attendent leurs arènes. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`. Choix 9 à 13 : appliqués, à trancher par Hugo (11 à 13 : décor seulement).
+> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5 et 6 attendent leurs arènes. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`. Choix 9 et 10 : appliqués, à trancher par Hugo. Les choix suivants (réglages en ligne, décor, annonces, cadre du Toit) sont dans `docs/decisions-jour.md`, sections « spec 016 » des 26 et 27 décembre.
 
 ## But
 
@@ -29,7 +29,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 3. D'un étage au suivant : 190 px au plus en hauteur, donc à portée d'un saut simple (200 px) quand l'étage est au-dessus ou tout près. S'il est loin sur le côté, il peut demander le double saut, jamais le dash.
 4. Passage entre deux surfaces : 140 px au moins (un stickman debout fait 96 px).
 5. Pas de cloison verticale fine entre deux joueurs : le coup de sabre porte à 110 px et ne regarde pas les murs, il passerait à travers.
-6. Même taille de cadre en hauteur qu'aujourd'hui : ni le zoom ni la place du score ne changent.
+6. Même cadre de simulation qu'aujourd'hui, dans toutes les arènes, bas éliminatoire compris. Le zoom et la place du score ne changent pas non plus, sauf l'exception d'affichage du Toit suspendu, dont l'image montre plus que le cadre (ADR 0003).
 7. Rouge-orangé réservé au bord qui va disparaître. Surfaces en `#F2F2F2`, décor plus discret que les surfaces.
 
 ## Sabre
@@ -350,6 +350,5 @@ Plateformes qui bougent, pièges, glace, arènes à bonus, plateformes qu'on tra
 | 8 | Se suspendre sous les poutres du Sabre | Plafond de l'arène seulement |
 | 9 | Un coup vers le haut ou vers le bas touche à travers un étage fin de Last Stand | Un étage arrête les coups |
 | 10 | Quitter le toit compte comme quitter la plateforme pour départager deux joueurs éliminés au même pas, et se poser sur le toit recharge l'accroche au rebord | Seule la plateforme principale compte |
-| 14 | Tour du cadre des Corniches : le prune de l'arène | Le gris bleuté de l'interface, avec des rochers plus sombres |
-| 15 | Grand toit du ring dessiné tout au fond du Toit suspendu, presque ton sur ton | Pas de grand toit : seulement les diagonales |
-| 16 | Fond du Toit suspendu prune (la maquette) | Le vert sapin `#1C2A26` de la planche des fonds |
+
+Ce tableau s'arrête aux règles et au choix de l'arène. La liste complète des choix (P) de cette spec, avec leurs numéros, est dans `docs/decisions-jour.md` (sections « spec 016 » des 26 et 27 décembre 2026) ; seuls les choix 5 et 6, qui attendent leurs arènes, ne sont qu'ici.
