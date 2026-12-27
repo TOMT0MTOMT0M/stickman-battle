@@ -15,7 +15,8 @@ use std::fmt::Write as _;
 
 use route::Route;
 use sb_sim::{
-    CourseId, MAX_GATES, MiniGame, PARKOUR_SOLO_SEED, Parkour, RunStatus, UNITS_PER_PIXEL,
+    CourseId, Horizontal, MAX_GATES, MiniGame, PARKOUR_SOLO_SEED, Parkour, RunStatus, StepInput,
+    UNITS_PER_PIXEL,
 };
 use techniques::{Techniques, Watch};
 
@@ -59,7 +60,9 @@ const ROUTES: [Routes; 3] = [
 struct Run {
     time_ms: i32,
     gate_ms: [i32; MAX_GATES],
-    checksum: u64,
+    inputs: Vec<StepInput>,
+    /// Checksum after each step, the finish last.
+    sums: Vec<u64>,
     used: Techniques,
 }
 
@@ -68,11 +71,14 @@ fn play(course: CourseId, name: &str, text: &str) -> Run {
     let mut game = Parkour::new(Parkour::PLAYERS, PARKOUR_SOLO_SEED, course);
     let mut route = Route::parse(text);
     let mut watch = Watch::default();
+    let (mut inputs, mut sums) = (Vec::new(), Vec::new());
     let mut trace = String::from("step,x,y,height,pose\n");
     while game.run_view().status == RunStatus::Running {
         let before = game.player_view();
         let input = route.input(&game);
         game.advance(&[input]);
+        inputs.push(input);
+        sums.push(game.checksum());
         let me = game.player_view();
         watch.see(&before, &input, &me, game.step());
         let px = |units: i32| units.div_euclid(UNITS_PER_PIXEL);
@@ -111,7 +117,8 @@ fn play(course: CourseId, name: &str, text: &str) -> Run {
     Run {
         time_ms: view.elapsed_ms,
         gate_ms: view.gate_ms,
-        checksum: game.checksum(),
+        inputs,
+        sums,
         used: watch.used,
     }
 }
@@ -289,8 +296,126 @@ fn a_route_played_twice_gives_the_same_run() {
         for (name, text) in [("safe", routes.safe), ("fast", routes.fast)] {
             let first = play(routes.course, name, text);
             let second = play(routes.course, name, text);
-            assert_eq!(first.checksum, second.checksum, "{:?}", routes.course);
+            assert_eq!(first.sums, second.sums, "{:?}", routes.course);
             assert_eq!(first.time_ms, second.time_ms, "{:?}", routes.course);
+        }
+    }
+}
+
+/// Checksum of the state at the finish of each route: the same on Windows and Linux, in debug and
+/// in release. It covers the player, the time and the split times, and the number of the course,
+/// but neither `SIM_VERSION` nor the print of the course: bumping the version changes nothing
+/// here, nor does a change of the course that the route never meets.
+const FROZEN_ROUTE_SUMS: [(CourseId, &str, u64); 6] = [
+    (CourseId::One, "safe", 0x7023_141e_3c4c_e796),
+    (CourseId::One, "fast", 0x7028_5981_1413_8993),
+    (CourseId::Two, "safe", 0x86eb_e81e_a080_c076),
+    (CourseId::Two, "fast", 0xb5b4_e802_348a_91b4),
+    (CourseId::Three, "safe", 0x4e03_01fa_1dc2_3fb6),
+    (CourseId::Three, "fast", 0xb442_544c_5cf0_318f),
+];
+
+#[test]
+fn the_final_sums_of_the_routes_are_frozen() {
+    let mut actual = Vec::new();
+    for routes in &ROUTES {
+        for (name, text) in [("safe", routes.safe), ("fast", routes.fast)] {
+            let run = play(routes.course, name, text);
+            actual.push((routes.course, name, *run.sums.last().unwrap()));
+        }
+    }
+    let new_values: String = actual
+        .iter()
+        .map(|(course, name, sum)| {
+            let hex = format!("{sum:016x}");
+            let groups = [&hex[..4], &hex[4..8], &hex[8..12], &hex[12..]].join("_");
+            format!("    (CourseId::{course:?}, \"{name}\", 0x{groups}),\n")
+        })
+        .collect();
+    assert_eq!(
+        actual, FROZEN_ROUTE_SUMS,
+        "the final sum of a route changed. If a course or a route file was changed on purpose while \
+         courses 1 to 3 are provisional: copy the new print in FROZEN_COURSE_PRINTS \
+         (crates/sb_sim/src/course.rs) and the sums below, without bumping SIM_VERSION \
+         (docs/specs/007-parcours-provisoires.md; ADR 0022, point 4, says when this ends). If \
+         neither changed, a rule of the simulation did: bump SIM_VERSION and follow its procedure \
+         (crates/sb_sim/src/lib.rs), then copy the sums. If the sums differ only on one system, or \
+         only in debug or in release, copy nothing: the simulation is no longer deterministic. New \
+         values of FROZEN_ROUTE_SUMS:\n{new_values}"
+    );
+}
+
+/// Plays `inputs` on `course` with a rollback at each step, as a synchronisation test does: the
+/// game goes back `distance` steps, plays them with wrong inputs, goes back again, then plays them
+/// with the right ones and saves them again. Every sum has to be the one of `sums`.
+fn play_with_rollbacks(course: CourseId, inputs: &[StepInput], sums: &[u64], distance: usize) {
+    let mut game = Parkour::new(Parkour::PLAYERS, PARKOUR_SOLO_SEED, course);
+    // `saves[step]`: the game before `inputs[step]`.
+    let mut saves: Vec<Parkour> = Vec::new();
+    let mut other_branches = 0;
+    for (step, &input) in inputs.iter().enumerate() {
+        saves.push(game.clone());
+        game.advance(&[input]);
+        assert_eq!(game.checksum(), sums[step], "{course:?}, step {step}");
+        let Some(from) = (step + 1).checked_sub(distance) else {
+            continue;
+        };
+
+        game.clone_from(&saves[from]);
+        for input in &inputs[from..=step] {
+            let mut wrong = *input;
+            wrong.direction.horizontal = match input.direction.horizontal {
+                Horizontal::Left => Horizontal::Right,
+                Horizontal::Right | Horizontal::None => Horizontal::Left,
+            };
+            wrong.jump.pressed = !input.jump.pressed;
+            game.advance(&[wrong]);
+        }
+        other_branches += usize::from(game.checksum() != sums[step]);
+
+        game.clone_from(&saves[from]);
+        for again in from..=step {
+            saves[again].clone_from(&game);
+            game.advance(&[inputs[again]]);
+            assert_eq!(
+                game.checksum(),
+                sums[again],
+                "{course:?}, distance {distance}: step {again} played again from step {from}"
+            );
+        }
+    }
+    // Not idle: nearly all the wrong inputs led somewhere else.
+    assert!(
+        other_branches * 10 > inputs.len() * 9,
+        "{course:?}: {other_branches} other branches in {} steps",
+        inputs.len()
+    );
+}
+
+/// The synchronisation test of the Parkour (`crates/sb_net/tests/parkour_session.rs`) plays the
+/// test course under GGRS; this one does the same work on the routes, without GGRS.
+#[test]
+fn rollbacks_on_the_routes_change_no_sum() {
+    for routes in &ROUTES {
+        for (name, text) in [("safe", routes.safe), ("fast", routes.fast)] {
+            let Run {
+                mut inputs,
+                mut sums,
+                ..
+            } = play(routes.course, name, text);
+            // A few steps after the finish, so that it is played again as often as the others.
+            let mut game = Parkour::new(Parkour::PLAYERS, PARKOUR_SOLO_SEED, routes.course);
+            for input in &inputs {
+                game.advance(&[*input]);
+            }
+            for _ in 0..7 {
+                inputs.push(StepInput::default());
+                game.advance(&[StepInput::default()]);
+                sums.push(game.checksum());
+            }
+            for distance in [2, 7] {
+                play_with_rollbacks(routes.course, &inputs, &sums, distance);
+            }
         }
     }
 }
