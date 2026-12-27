@@ -17,11 +17,16 @@ const SIZE_SELECTED := 42
 ## Margins above and below the card and the button text: the row has little height.
 const PADDING := 4.0
 const SIZE_STATUS := 22
-## Seconds after the opening during which no new press counts: a player mashing a button at the end
-## of the match does not validate a choice he has not seen.
+## Nothing is chosen before this many seconds in a row without any new press, from the opening on: a
+## player still mashing his buttons at the end of the match (his jump is "Rematch", his parry "Back to
+## menu") does not validate a choice he has not seen, for everybody online. A key or a stick held down
+## is no new press, so it never blocks the screen. Once it ran out, the screen is live for good.
 const GUARD := 0.4
+## What the guard keeps from the menu; the moves too, so the focus stays where it is expected.
+const EATEN: Array[StringName] = [&"ui_accept", &"ui_cancel", &"ui_left", &"ui_right", &"ui_up",
+		&"ui_down", &"ui_focus_next", &"ui_focus_prev"]
 
-## What is left of GUARD.
+## What is left of GUARD, whole again at each press as long as it runs.
 var guard := GUARD
 var online := false
 ## The state of the bridge the texts were written for.
@@ -140,14 +145,21 @@ func _leave() -> void:
 		menu.leave_to_main_menu()
 
 
-## A press that began before the screen never reaches a button (a release alone does nothing);
-## this eats the new presses of the first moment.
+## A press that began before the screen never reaches a button (a release alone does nothing); this
+## eats the presses made during the guard. Any other key goes on to the game (F5, F11).
 func _input(event: InputEvent) -> void:
 	if guard <= 0.0:
 		return
-	if event.is_action_pressed(&"ui_accept", true) or event.is_action_pressed(&"ui_cancel", true) \
-			or (event is InputEventMouseButton and event.pressed):
+	if event.is_pressed() and not event.is_echo() and (event is InputEventKey
+			or event is InputEventJoypadButton or event is InputEventMouseButton):
+		guard = maxf(guard, GUARD)
+	if event is InputEventMouseButton and event.pressed:
 		get_viewport().set_input_as_handled()
+		return
+	for action in EATEN:
+		if event.is_action_pressed(action, true):
+			get_viewport().set_input_as_handled()
+			return
 
 
 ## Escape, B and the right click go back to the main menu. The stack cannot pop its last screen,
