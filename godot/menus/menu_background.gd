@@ -7,7 +7,8 @@ extends Control
 ## out, whole, and so is a short run of dashes left alone between two holes. One rule for every
 ## screen: the texts are found in the interface beside this node, no screen declares anything. A screen that slides in counts as already at its place, so the grid
 ## does not flicker behind it: the moving text may cross a few dashes during the slide (0.2 s).
-## Moving the selection does not change the grid either: a text has the place of its selected size.
+## Moving the selection does not change the grid either: a text has the place of its selected size, and
+## the help bar, whose words follow the selection, keeps its whole row.
 ##
 ## Lines and dashes are laid on whole pixels of the screen, whatever the stretch of the window: a
 ## line of 2 units is 1.33 pixels wide in 1280 x 800, and one line out of three stood out.
@@ -16,6 +17,7 @@ const MenuTheme := preload("res://menus/menu_theme.gd")
 const MenuScreen := preload("res://menus/menu_screen.gd")
 const MenuOptionRow := preload("res://menus/menu_option_row.gd")
 const MenuKeyCap := preload("res://menus/menu_key_cap.gd")
+const MenuHelpBar := preload("res://menus/menu_help_bar.gd")
 const MenuFlag := preload("res://menus/menu_flag.gd")
 const MenuLogo := preload("res://menus/menu_logo.gd")
 
@@ -207,6 +209,9 @@ func text_areas() -> Array[Rect2]:
 
 func _collect(control: Control, offset: Vector2, selected_size: int, out: Array[Rect2]) -> void:
 	if not control.visible:
+		return
+	if control is MenuHelpBar:
+		out.append(Rect2(control.global_position + offset, control.size))
 		return
 	for area in _areas_of(control, selected_size):
 		out.append(Rect2(control.global_position + offset + area.position, area.size))
