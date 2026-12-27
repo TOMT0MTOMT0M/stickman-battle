@@ -8,7 +8,7 @@ func _ready() -> void:
 	super()
 	$Veil.color = MenuTheme.VEIL
 	$List/Stay.pressed.connect(func(): menu.pop())
-	$List/Quit.pressed.connect(func(): menu.leave_game())
+	$List/Quit.pressed.connect(func(): menu.quit_match())
 
 
 func initial_focus() -> Control:

@@ -1,7 +1,8 @@
 extends SceneTree
 ## Online rematch (spec 008, criterion 31 bis): two hosts linked by UDP on 127.0.0.1, one of them
 ## behind the real menus, at Last Stand. Rematch accepted by both, then a departure read by the
-## menu, then a departure from the menu read by the other host. No display. Real time (GGRS), every
+## menu, then a departure from the menu read by the other host, then one from the in-game menu, before
+## the result screen. No display. Real time (GGRS), every
 ## wait is bounded.
 ## Run: godot --headless --path godot --script res://tests/menu_rematch_online_test.gd
 
@@ -20,7 +21,8 @@ func _init() -> void:
 	root.size = Vector2i(1920, 1080)
 	await _rematch_then_the_other_leaves()
 	await _the_menu_leaves()
-	_check(sections_done == 2, "every part of the test ran to its end (%d of 2)" % sections_done)
+	await _the_in_game_menu_leaves()
+	_check(sections_done == 3, "every part of the test ran to its end (%d of 3)" % sections_done)
 	if failures == 0:
 		print("menu rematch online ok")
 	quit(1 if failures > 0 else 0)
@@ -221,6 +223,32 @@ func _the_menu_leaves() -> void:
 	await _until(5.0, "the main menu comes", func(): return menu.game == null)
 	_check(menu.stack().ids() == [&"title", &"main_menu"], "main menu: %s" % [menu.stack().ids()])
 	await _until(5.0, "the other host reads it", func(): return other.rematch_state() == "left")
+	_check(other.rematch_slots() == PackedInt32Array([0]), "it knows who left")
+	await _close()
+	sections_done += 1
+
+
+# --- the player leaves by the in-game menu, right after the end ---
+
+func _the_in_game_menu_leaves() -> void:
+	if not await _open():
+		return
+	# The result screen never comes by itself here.
+	menu.result_delay = 1000.0
+	if not await _until(40.0, "the vote", func():
+			return menu.sim.rematch_state() == "vote" and other.rematch_state() == "vote"):
+		return
+	menu.push(&"in_game")
+	menu.push(&"quit_confirm")
+	await process_frame
+	menu.stack().top().get_node("List/Quit").pressed.emit()
+	_check(menu.sim != null and menu.sim.rematch_state() == "leaving", "the others are told first")
+	await process_frame
+	await process_frame
+	_check(menu.sim == null or menu.stack().ids() == [&"result"], "the screen says it: %s" % [menu.stack().ids()])
+	await _until(5.0, "the main menu comes", func(): return menu.game == null)
+	_check(menu.stack().ids() == [&"title", &"main_menu"], "main menu: %s" % [menu.stack().ids()])
+	await _until(2.0, "the other host reads it at once", func(): return other.rematch_state() == "left")
 	_check(other.rematch_slots() == PackedInt32Array([0]), "it knows who left")
 	await _close()
 	sections_done += 1

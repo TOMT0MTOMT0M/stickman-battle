@@ -372,6 +372,17 @@ func leave_to_main_menu() -> void:
 		_leave_to([&"main_menu"])
 
 
+## "Leave the game" of the in-game menu. Before the result screen of an online match, but once the
+## match is over, it is the same choice as "Back to menu" there: the others are told first, the
+## result screen says it, and the main menu follows.
+func quit_match() -> void:
+	if sim != null and sim.has_method("leave_rematch") and sim.leave_rematch():
+		_stack.reset()
+		_over_for = result_delay
+	else:
+		leave_game()
+
+
 ## The player wants a rematch of an online match. The bridge counts the votes.
 func accept_rematch() -> void:
 	sim.accept_rematch()
