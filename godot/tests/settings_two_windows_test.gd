@@ -8,7 +8,7 @@ const Reglages := preload("res://reglages.gd")
 const Touches := preload("res://touches.gd")
 const TEST_PATH := "user://settings_two_windows_test.cfg"
 const MISSING_FOLDER := "user://two_windows_test_missing"
-const SECTIONS := 11
+const SECTIONS := 12
 
 var failures := 0
 var sections_done := 0
@@ -28,6 +28,7 @@ func _init() -> void:
 	_launch_argument_never_written()
 	_format_unchanged()
 	_steam_entries()
+	_file_of_a_newer_version()
 	_close_windows()
 	DirAccess.remove_absolute(TEST_PATH)
 	_check(sections_done == SECTIONS, "every part of the test ran to its end (%d of %d)" % [sections_done, SECTIONS])
@@ -299,4 +300,29 @@ func _steam_entries() -> void:
 	w[0].remember_duel_peer("33333333333333333")
 	w[1].remember_duel_peer("11111111111111111")
 	_check(_next_launch().duel_peer() == "11111111111111111", "the last accepted entry wins, even an unchanged one")
+	sections_done += 1
+
+
+## An older build started on the file of a newer one: the version number never goes down, and what
+## the player does not change here stays as the newer build wrote it, understood or not.
+func _file_of_a_newer_version() -> void:
+	var newer := "[file]\n\nversion=3\n\n[sound]\n\nmaster=250\nmusic=40\nlater=3\n\n[keyboard]\n\njump=\"pedal:7\"\nparry=\"key:71\"\n\n[future]\n\nname=\"x\"\n"
+	_close_windows()
+	_write(newer)
+	var w := _window()
+	_check(w.get_value(&"volume_master") == 100 and w.get_value(&"volume_music") == 40, "premise: read as this build can")
+	w.set_value(&"volume_music", 20)
+	w.set_language("es")
+	var file := ConfigFile.new()
+	_check(file.load(TEST_PATH) == OK and file.get_value("file", "version") == 3, "the newer version number stays:\n%s" % _text())
+	_check(file.get_value("sound", "music") == 20 and file.get_value("game", "language") == "es", "the changes made here are written")
+	_check(file.get_value("sound", "master") == 250 and file.get_value("keyboard", "jump") == "pedal:7"
+			and file.get_value("keyboard", "parry") == "key:71", "values this build refuses are left alone:\n%s" % _text())
+	_check(file.get_value("sound", "later") == 3 and file.get_value("future", "name") == "x", "unknown lines too")
+	_check(w.set_binding("keyboard", &"jump", "key:69")["ok"], "premise: jump on E")
+	_check("version=3" in _text() and _next_launch().binding_of("keyboard", &"jump") == "key:69", "a key chosen here is written")
+	for bad in ["\"new\"", "true", "-4", "0"]:
+		_write("[file]\nversion=%s\n[sound]\nmusic=40\n" % bad)
+		_window().set_value(&"volume_master", 50)
+		_check("version=1\n" in _text() and "music=40" in _text(), "version %s is not a newer one:\n%s" % [bad, _text()])
 	sections_done += 1

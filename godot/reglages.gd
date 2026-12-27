@@ -394,13 +394,16 @@ static func readable_text(text: String) -> String:
 ## Écrit le fichier : ce qui est sur disque, avec les changements de cette fenêtre par-dessus. Ce
 ## que le disque n'a pas (fichier absent ou abîmé, ligne perdue) vient de la mémoire. Faux si les
 ## écritures sont coupées ou si l'écriture échoue (les changements restent à écrire, le jeu
-## continue).
+## continue). Un fichier d'une version plus récente du jeu garde son numéro de version, et ses
+## valeurs telles quelles tant que le joueur ne les change pas ici.
 func save_file() -> bool:
 	if not writes_enabled:
 		return false
 	var disk := _disk_file()
+	var disk_version = disk.get_value("file", "version", FILE_VERSION)
+	var newer: bool = _is_number(disk_version) and disk_version > FILE_VERSION
 	var file := ConfigFile.new()
-	file.set_value("file", "version", FILE_VERSION)
+	file.set_value("file", "version", disk_version if newer else FILE_VERSION)
 	for key in FIELDS:
 		var field: Array = FIELDS[key]
 		var value = _stored[key]
@@ -408,7 +411,7 @@ func save_file() -> bool:
 			value = "%dx%d" % [value.x, value.y]
 		file.set_value(field[0], field[1], _to_write(disk, field[0], field[1], key, value))
 	for device in Touches.ACTIONS:
-		var table := _block_to_write(disk, device)
+		var table := _block_to_write(disk, device, newer)
 		for action in Touches.ACTIONS[device]:
 			file.set_value(device, action, table[action])
 	for entry in [["game", &"language", _language], ["game", &"steam_language", _noted_steam],
@@ -451,8 +454,9 @@ func _to_write(disk: ConfigFile, section: String, name: String, id: StringName, 
 
 ## La table des touches d'un périphérique à écrire : celle de cette fenêtre si elle l'a changée,
 ## sinon celle du disque. Des lignes perdues sont complétées par les siennes ; si le mélange n'est
-## pas une table valide (deux actions sur une touche), la sienne est écrite en entier.
-func _block_to_write(disk: ConfigFile, device: String) -> Dictionary:
+## pas une table valide (deux actions sur une touche), la sienne est écrite en entier. Sauf dans un
+## fichier d'une version plus récente (`newer`) : ce qui est faux ici peut y être juste.
+func _block_to_write(disk: ConfigFile, device: String, newer: bool) -> Dictionary:
 	var mine: Dictionary = _bindings[device]
 	if _pending.has(StringName(device)):
 		return mine
@@ -460,7 +464,7 @@ func _block_to_write(disk: ConfigFile, device: String) -> Dictionary:
 	for action in Touches.ACTIONS[device]:
 		if disk.has_section_key(device, action):
 			merged[action] = disk.get_value(device, action)
-	return merged if Touches.repair(device, merged) == merged else mine
+	return merged if newer or Touches.repair(device, merged) == merged else mine
 
 
 ## `raw` ramené à une valeur permise de `key`, ou à sa valeur par défaut.
