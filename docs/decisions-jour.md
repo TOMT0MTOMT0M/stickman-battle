@@ -1198,3 +1198,15 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 | 10 | Quitter le toit compte comme quitter la plateforme pour départager deux joueurs éliminés au même pas, et se poser sur le toit recharge l'accroche au rebord | Seule la plateforme principale compte |
 
 **Critère 16 de la spec 016 baissé** (bot sur Le Toit suspendu). Tenu : seul, il reste 70 s sur 100 graines. Non tenu : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version. Sans effet pour le joueur : le bot n'est branché dans aucune partie.
+
+## 27 décembre 2026 : décor des Corniches et du Toit suspendu (spec 016), choix provisoires (P)
+
+Affichage seulement, aucune règle touchée. À confirmer par Tom et Hugo sur les captures.
+
+| N° | Choix provisoire | Alternative |
+|---|---|---|
+| 11 | Tour du cadre des Corniches : le prune de l'arène, et des rochers à peine plus clairs. Un seul fond, comme sur l'image de Tom : le cadre blanc ressort seul | Le gris bleuté de l'interface, avec des rochers plus sombres (essayé, capture gardée) : deux fonds se voient en même temps |
+| 12 | Grand toit du ring tout au fond du Toit suspendu, presque ton sur ton, sans bord horizontal pour ne pas passer pour un sol | Pas de grand toit : seulement les diagonales |
+| 13 | Fond du Toit suspendu prune `#2A1E2C`, comme la maquette et l'image de Tom | Le vert sapin `#1C2A26` de la planche des fonds de Hugo |
+| — | Traits de briques jusqu'au bord de la pierre ; un mur qui avance découvre la suite des briques | Petits groupes de joints enfermés dans une bande de 16 px (essayé : on aurait dit des lettres) |
+| — | Gland blanc de la maquette ramené à un gris `#8F8B84`, pour ne pas attirer l'œil devant les joueurs | Blanc cassé `#A9A59C` |

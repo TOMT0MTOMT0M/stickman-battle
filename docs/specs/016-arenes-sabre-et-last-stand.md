@@ -1,6 +1,6 @@
 # 016 — De nouvelles arènes pour le Sabre et Last Stand
 
-> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5 et 6 attendent leurs arènes. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`. Choix 9 et 10 : appliqués, à trancher par Hugo.
+> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5 et 6 attendent leurs arènes. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`. Choix 9 à 13 : appliqués, à trancher par Hugo (11 à 13 : décor seulement).
 
 ## But
 
@@ -260,6 +260,14 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 - **Risques** : départ en bas jugé injuste ; le plateau final est 100 px plus haut qu'aujourd'hui, donc plus de temps pour revenir ; le bot ne sait pas monter une marche.
 - **Maquette** : `06-toits.jpg` pour les toits en escalier, `08.jpg` pour le ring.
 
+## Décor des deux premières arènes
+
+Affichage seulement (`godot/arena_decor.gd`, `godot/arena_backdrop.gd`) : aucun rectangle de jeu n'est recopié, tout vient de ceux que le pont donne pour l'image. D'après les images de Tom, sans piliers ni rien de plein sous une plateforme. L'arène plate et le bac à sable gardent leur dessin, au pixel près.
+
+- **Les Corniches** : fond prune à points, le même dedans et autour du cadre, avec quelques rochers lointains à pointes. Traits de briques gris clair sur les murs, les corniches et la poutre. Le mur dessiné est exactement le mur touché : les joints sont dans la pierre, ils avancent d'un bloc avec la face, et le mur qui avance découvre ou avale les briques.
+- **Le Toit suspendu** : fond prune à diagonales, et le grand toit du ring tout en haut, loin derrière, à peine plus clair que le fond et sans bord horizontal. Corde beige **dans** la plateforme (le sol touché reste le haut du blanc) ; elle s'arrête avant les bandes annoncées. Glands vert, bleu ardoise, gris et anthracite sous le toit ; ils partent avec lui.
+- Traits fins et distances à la face du mur : un nombre entier de vrais pixels, à toute taille de fenêtre. Sans cela, les joints tremblaient d'un pixel en 1280×720 quand les murs avançaient.
+
 ## Comment on tombe sur une arène
 
 **Choix (P), tranché par le producteur le 26/12** : on choisit son arène dans l'écran où l'on lance la partie (en local, ce sera l'écran SOLO), en local comme en ligne. Les réponses possibles : « Au hasard » (en local seulement pour commencer), l'arène plate, puis chaque arène nouvelle.
@@ -299,6 +307,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 17. Un test de synchronisation par arène (2 joueurs au Sabre, 8 à Last Stand), avec retours en arrière, sans écart ; `cargo test` en debug et en `--release` pour `sb_sim`, `sb_net` et `sb_replay`.
 18. En ligne, deux machines qui ont choisi la même arène jouent dessus ; deux choix différents donnent le message de refus, avec les deux noms d'arène, avant le premier pas.
 19. Chaque arène est jouable depuis les menus, au clavier et à la manette ; la revanche locale garde le choix de l'arène. En local, « Au hasard » est proposé ; sur 1 000 graines, chaque arène sort à 5 points près de sa part.
+19 bis. **Décor** : joints et corde toujours dans les solides, rochers hors du cadre et loin du score, rien pour une arène plate ; un joint garde sa distance à la face du mur, en pixels entiers, pendant que le mur avance (`arena_decor_test.gd`). Joueurs, sols, murs et annonces se lisent avant le décor (captures en 1920×1080, 1280×720 et 21:9).
 20. L'image montre exactement les solides de la simulation, murs qui se ferment et paliers compris. Le `juge` confirme la lisibilité à 8 sur une capture.
 21. Joué à la main par Tom : au moins trois matchs par arène. **Sans cela, la ligne du lot dit « pas joué ».**
 
@@ -322,7 +331,7 @@ Ordre convenu avec le producteur le 26/12. `sabre.rs` et `last_stand.rs` sont à
 
 ## Hors de cette spec
 
-Plateformes qui bougent, pièges, glace, arènes à bonus, plateformes qu'on traverse par-dessous (elles changeraient le kit de tous les jeux), décors définitifs, vote d'arène, arène du Parkour.
+Plateformes qui bougent, pièges, glace, arènes à bonus, plateformes qu'on traverse par-dessous (elles changeraient le kit de tous les jeux), décors définitifs (ceux des deux premières arènes sont provisoires), vote d'arène, arène du Parkour.
 
 ## Choix provisoires, pour la liste de Hugo
 
@@ -338,3 +347,6 @@ Plateformes qui bougent, pièges, glace, arènes à bonus, plateformes qu'on tra
 | 8 | Se suspendre sous les poutres du Sabre | Plafond de l'arène seulement |
 | 9 | Un coup vers le haut ou vers le bas touche à travers un étage fin de Last Stand | Un étage arrête les coups |
 | 10 | Quitter le toit compte comme quitter la plateforme pour départager deux joueurs éliminés au même pas, et se poser sur le toit recharge l'accroche au rebord | Seule la plateforme principale compte |
+| 11 | Tour du cadre des Corniches : le prune de l'arène | Le gris bleuté de l'interface, avec des rochers plus sombres |
+| 12 | Grand toit du ring dessiné tout au fond du Toit suspendu, presque ton sur ton | Pas de grand toit : seulement les diagonales |
+| 13 | Fond du Toit suspendu prune (la maquette) | Le vert sapin `#1C2A26` de la planche des fonds |
