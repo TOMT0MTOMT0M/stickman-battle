@@ -249,7 +249,7 @@ fn a_failed_write_keeps_the_record_of_before() {
     let (folder, first, text) = with_record("failed");
     let mut records = folder.open();
     // The temporary file cannot be created: a folder has its name.
-    let temporary = folder.file().with_extension("tmp");
+    let temporary = temporary_path(&folder.file());
     std::fs::create_dir(&temporary).unwrap();
     let outcome = run(&mut records, 0);
     let RunOutcome::NewRecord {
@@ -271,11 +271,21 @@ fn a_failed_write_keeps_the_record_of_before() {
 #[test]
 fn a_leftover_temporary_file_changes_nothing() {
     let (folder, first, _) = with_record("leftover");
-    std::fs::write(folder.file().with_extension("tmp"), b"half a fi").unwrap();
+    // The name of before, this process, a game that was killed; and another course, left alone.
+    let other = folder.0.join("parkour-2.7.tmp");
+    let leftovers = [
+        folder.file().with_extension("tmp"),
+        temporary_path(&folder.file()),
+        folder.file().with_extension("7.tmp"),
+    ];
+    for path in leftovers.iter().chain([&other]) {
+        std::fs::write(path, b"half a fi").unwrap();
+    }
     let mut records = folder.open();
     assert_eq!(records.record(), Some(&first));
     run(&mut records, 0);
-    assert!(!folder.file().with_extension("tmp").exists());
+    assert_eq!(leftovers.map(|path| path.exists()), [false; 3]);
+    assert!(other.exists());
 }
 
 #[test]
@@ -370,26 +380,88 @@ fn bytes_that_are_not_text_are_a_damaged_file() {
     assert_eq!((records.record(), records.notice()), (None, Some(DAMAGED)));
 }
 
+/// The file as another program may hold it: it exists and cannot be read, and a rename over it
+/// would succeed. Released when the value is dropped.
+struct Unreadable {
+    #[cfg(unix)]
+    path: PathBuf,
+    #[cfg(windows)]
+    _held: std::fs::File,
+}
+
+impl Unreadable {
+    fn new(path: &Path) -> Self {
+        #[cfg(windows)]
+        let held = {
+            use std::os::windows::fs::OpenOptionsExt as _;
+            const FILE_SHARE_DELETE: u32 = 4;
+            Unreadable {
+                _held: std::fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(FILE_SHARE_DELETE)
+                    .open(path)
+                    .unwrap(),
+            }
+        };
+        #[cfg(unix)]
+        let held = {
+            set_mode(path, 0o000);
+            Unreadable {
+                path: path.to_owned(),
+            }
+        };
+        assert!(std::fs::read(path).is_err(), "not run as root");
+        held
+    }
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(unix)]
+impl Drop for Unreadable {
+    fn drop(&mut self) {
+        set_mode(&self.path, 0o644);
+    }
+}
+
 #[test]
 fn a_file_that_cannot_be_read_is_never_replaced() {
-    let folder = Folder::new("unreadable");
-    // A folder in the place of the file: it exists and cannot be read.
-    std::fs::create_dir_all(folder.file()).unwrap();
+    let (folder, first, text) = with_record("unreadable");
+    let held = Unreadable::new(&folder.file());
     let mut records = folder.open();
     assert_eq!(records.record(), None);
-    assert!(records.notice().is_some());
+    assert!(records.notice().unwrap().starts_with(UNREADABLE));
     let outcome = run(&mut records, 0);
-    assert!(
-        matches!(
-            outcome,
-            RunOutcome::NewRecord {
-                not_saved: Some(_),
-                ..
-            }
-        ),
-        "{outcome:?}"
+    assert!(not_saved(&outcome).contains("illisible"), "{outcome:?}");
+    drop(held);
+    assert_eq!(folder.text(), text);
+    assert_eq!(folder.open().record(), Some(&first));
+
+    // Once released, the record waiting is compared and written.
+    let slower = run(&mut records, 60);
+    assert!(matches!(slower, RunOutcome::NoRecord { .. }), "{slower:?}");
+    assert_eq!(
+        folder.open().record().unwrap().time_ms,
+        time_of(&outcome),
+        "written"
     );
-    assert!(folder.file().is_dir());
+}
+
+#[test]
+fn a_file_unreadable_for_a_moment_does_not_put_a_written_record_in_doubt() {
+    let (folder, first, text) = with_record("moment");
+    let mut records = folder.open();
+    let held = Unreadable::new(&folder.file());
+    let slower = run(&mut records, 60);
+    assert!(matches!(slower, RunOutcome::NoRecord { .. }), "{slower:?}");
+    assert_eq!(records.record(), Some(&first));
+    assert_eq!(records.not_saved(), None);
+    drop(held);
+    assert_eq!(folder.text(), text);
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -410,7 +482,7 @@ fn not_saved(outcome: &RunOutcome) -> &str {
 fn a_record_not_written_is_written_at_the_next_finish() {
     let folder = Folder::new("retry");
     let mut records = folder.open();
-    let temporary = folder.file().with_extension("tmp");
+    let temporary = temporary_path(&folder.file());
     std::fs::create_dir_all(&temporary).unwrap();
     let first = run(&mut records, 0);
     not_saved(&first);
@@ -469,8 +541,14 @@ fn a_file_readable_again_is_compared_before_being_written() {
 #[test]
 fn a_file_too_large_is_a_damaged_file() {
     let (_source, _, text) = with_record("large-source");
+    // A sound file up to the byte where the reading stops, so that only its size is wrong.
     let line = format!("old 1 {:016x} 5\n", 7);
-    let large = text + &line.repeat(MAX_FILE_BYTES as usize / line.len() + 1);
+    let room = MAX_FILE_BYTES as usize + 1 - text.len();
+    let padded = line.replace(" 5", &format!(" {}5", "0".repeat(room % line.len())));
+    let cut = text + &line.repeat(room / line.len() - 1) + &padded;
+    assert_eq!(cut.len() as u64, MAX_FILE_BYTES + 1);
+    assert!(parse(&cut).is_some_and(|(_, best)| best.is_some()));
+    let large = cut + &line;
     let folder = Folder::new("large");
     folder.put(&large);
     let mut records = folder.open();
@@ -622,4 +700,122 @@ fn a_saved_record_ends_the_notice_about_the_file() {
     assert_eq!(records.notice(), Some(DAMAGED));
     run(&mut records, 0);
     assert_eq!(records.notice(), None);
+}
+
+/// The damaged copies next to the file of the folder.
+fn copies(folder: &Folder) -> usize {
+    std::fs::read_dir(&folder.0)
+        .unwrap()
+        .filter(|entry| {
+            let name = entry.as_ref().unwrap().file_name();
+            name.to_string_lossy().ends_with(".damaged")
+        })
+        .count()
+}
+
+/// The file can be read but not replaced, as when another program has it open.
+#[cfg(windows)]
+#[test]
+fn a_damaged_file_that_cannot_be_replaced_is_copied_once_then_replaced() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const FILE_SHARE_READ: u32 = 1;
+    let folder = Folder::new("held-damaged");
+    folder.put("not a record\n");
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(folder.file())
+        .unwrap();
+    let mut records = folder.open();
+    let first = run(&mut records, 0);
+    not_saved(&first);
+    for _ in 0..3 {
+        run(&mut records, 30);
+        assert_eq!(copies(&folder), 1);
+    }
+    assert_eq!(folder.text(), "not a record\n");
+
+    drop(held);
+    run(&mut records, 30);
+    assert_eq!(copies(&folder), 1);
+    assert_eq!(folder.open().record().unwrap().time_ms, time_of(&first));
+}
+
+#[test]
+fn a_damaged_file_has_one_copy_and_another_one_its_own() {
+    let folder = Folder::new("copies");
+    for (content, expected) in [("one\n", 1), ("one\n", 1), ("two\n", 2), ("one\n", 2)] {
+        folder.put(content);
+        keep_copy(&folder.file()).unwrap();
+        assert_eq!(copies(&folder), expected);
+    }
+}
+
+#[test]
+fn a_record_waiting_is_said_until_a_restart_writes_it() {
+    let folder = Folder::new("waiting");
+    let mut records = folder.open();
+    let temporary = temporary_path(&folder.file());
+    std::fs::create_dir_all(&temporary).unwrap();
+    let mut solo = session();
+    let first = play(&mut solo, &mut records, &finishing(0)).remove(0);
+    not_saved(&first);
+
+    // A restart tries and fails; the slower run after it does not hide that nothing is written.
+    restart(&mut solo, &mut records);
+    let slower = play(&mut solo, &mut records, &finishing(30)).remove(0);
+    assert!(matches!(slower, RunOutcome::NoRecord { .. }), "{slower:?}");
+    assert!(records.not_saved().unwrap().contains("impossible"));
+    assert!(!folder.file().exists());
+
+    std::fs::remove_dir(&temporary).unwrap();
+    restart(&mut solo, &mut records);
+    assert_eq!(records.not_saved(), None);
+    assert_eq!(folder.open().record().unwrap().time_ms, time_of(&first));
+}
+
+#[test]
+fn a_record_waiting_is_written_when_the_course_is_left() {
+    let folder = Folder::new("leaving");
+    let mut records = folder.open();
+    let temporary = temporary_path(&folder.file());
+    std::fs::create_dir_all(&temporary).unwrap();
+    let first = run(&mut records, 0);
+    not_saved(&first);
+    std::fs::remove_dir(&temporary).unwrap();
+    assert!(!folder.file().exists());
+    drop(records);
+    assert_eq!(folder.open().record().unwrap().time_ms, time_of(&first));
+}
+
+#[test]
+fn old_times_survive_a_file_deleted_or_damaged_during_the_session() {
+    let old = format!("old {} {:016x} 1234", SIM_VERSION - 1, 7);
+    for (tag, content) in [("deleted", None), ("spoiled", Some("not a record\n"))] {
+        let (folder, first, text) = with_record(tag);
+        folder.put(&text.replacen('\n', &format!("\n{old}\n"), 1));
+        let mut records = folder.open();
+        assert_eq!(records.record(), Some(&first), "{tag}");
+        match content {
+            None => std::fs::remove_file(folder.file()).unwrap(),
+            Some(content) => folder.put(content),
+        }
+        // Even a run that beats nothing puts them back.
+        run(&mut records, 60);
+        assert_eq!(folder.text().lines().nth(1), Some(old.as_str()), "{tag}");
+        assert_eq!(folder.open().record(), Some(&first), "{tag}");
+    }
+}
+
+#[test]
+fn old_times_lost_by_another_window_are_written_back() {
+    let old = format!("old {} {:016x} 1234", SIM_VERSION - 1, 7);
+    let (folder, first, text) = with_record("lost");
+    folder.put(&text.replacen('\n', &format!("\n{old}\n"), 1));
+    let mut records = folder.open();
+    // The file made again by another window, with the same record and without the old time.
+    folder.put(&text);
+    run(&mut records, 60);
+    assert_eq!(folder.text().lines().nth(1), Some(old.as_str()));
+    assert_eq!(folder.open().record(), Some(&first));
 }

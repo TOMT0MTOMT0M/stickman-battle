@@ -68,9 +68,8 @@ impl FlowHost {
     pub fn record_notice_key(&self) -> Option<&'static str> {
         match &self.outcome {
             Some(RunOutcome::Refused(_)) => Some("FLOW_RECORD_REFUSED"),
-            Some(RunOutcome::NewRecord {
-                not_saved: Some(_), ..
-            }) => Some("FLOW_RECORD_NOT_SAVED"),
+            // Tant qu'un record attend d'être écrit, même après une arrivée plus lente.
+            _ if self.not_saved().is_some() => Some("FLOW_RECORD_NOT_SAVED"),
             Some(_) => None,
             None => self.records.as_ref()?.notice_key(),
         }
@@ -80,13 +79,15 @@ impl FlowHost {
     pub fn record_detail(&self) -> Option<&str> {
         match &self.outcome {
             Some(RunOutcome::Refused(why)) => Some(why),
-            Some(RunOutcome::NewRecord {
-                not_saved: Some(why),
-                ..
-            }) => Some(why),
+            _ if self.not_saved().is_some() => self.not_saved(),
             Some(_) => None,
             None => self.records.as_ref()?.notice(),
         }
+    }
+
+    /// Pourquoi un record de la session n'est pas encore écrit.
+    fn not_saved(&self) -> Option<&str> {
+        self.records.as_ref()?.not_saved()
     }
 
     /// Pas écoulés (interpolés) depuis la mort dans les piques, tant que l'essai mort est affiché.

@@ -272,6 +272,64 @@ fn a_finish_writes_the_record_and_says_whether_it_is_beaten() {
     assert_eq!(again.record().map(|record| record.time_ms), Some(time));
 }
 
+/// Tout ce que le HUD peut dire du record existe dans les trois catalogues (critère 30).
+#[test]
+fn every_record_notice_is_in_the_three_catalogues() {
+    let catalogues = [
+        include_str!("../../../../godot/menus/text/menu_fr.po"),
+        include_str!("../../../../godot/menus/text/menu_en.po"),
+        include_str!("../../../../godot/menus/text/menu_es.po"),
+    ];
+    let hud = include_str!("../../../../godot/parkour_hud.gd");
+    let mut keys = 0;
+    for source in [
+        include_str!("../parkour_host.rs"),
+        include_str!("../parkour_record.rs"),
+    ] {
+        for key in source.split('"').filter(|text| {
+            text.starts_with("FLOW_RECORD_") && !text.contains(|c: char| c.is_whitespace())
+        }) {
+            keys += 1;
+            for catalogue in catalogues {
+                let entry = format!("msgid \"{key}\"");
+                let mut lines = catalogue.lines().skip_while(|line| *line != entry);
+                assert!(lines.next().is_some(), "{key}");
+                let text = lines.next().unwrap_or_default();
+                assert!(
+                    text.starts_with("msgstr \"") && text != "msgstr \"\"",
+                    "{key}"
+                );
+            }
+            assert!(hud.contains(&format!("return tr(&\"{key}\")")), "{key}");
+        }
+    }
+    assert_eq!(keys, 7);
+}
+
+/// Le message dure tant que le record n'est pas écrit, même après une arrivée plus lente.
+#[test]
+fn a_record_waiting_keeps_its_notice_until_it_is_written() {
+    let folder = Folder::new("waiting-notice");
+    let temporary = format!("parkour-255.{}.tmp", std::process::id());
+    std::fs::create_dir_all(folder.0.join(&temporary)).unwrap();
+    let seed = (0..200)
+        .find(|&seed| finishes(seed).is_some())
+        .expect("a seed that finishes");
+    let mut host = FlowHost::with_records(CourseId::Test, &folder.0);
+    idle(&mut host, COUNTDOWN);
+    assert!(race(&mut host, seed));
+    assert!(host.new_record());
+    assert_eq!(host.record_notice_key(), Some("FLOW_RECORD_NOT_SAVED"));
+    restart(&mut host);
+    assert!(race(&mut host, seed));
+    assert!(!host.new_record());
+    assert_eq!(host.record_notice_key(), Some("FLOW_RECORD_NOT_SAVED"));
+    std::fs::remove_dir(folder.0.join(&temporary)).unwrap();
+    restart(&mut host);
+    assert_eq!(host.record_notice_key(), None);
+    assert!(folder.0.join("parkour-255.rec").exists());
+}
+
 #[test]
 fn without_a_folder_there_is_no_record() {
     let host = (0..200).find_map(finishes).expect("a seed that finishes");
