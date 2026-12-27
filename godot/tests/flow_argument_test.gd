@@ -33,6 +33,9 @@ func _run() -> void:
 	await process_frame
 	change_scene_to_file("res://main.tscn")
 	await _scene_is("res://flow.gd", "--flow opens Flow")
+	var test := FlowDisplay.new()
+	test.start(FlowDisplay.test_course(), "")
+	_check(current_scene.sim.frame_px() == test.frame_px(), "--flow runs the test course")
 	for down in [true, false]:
 		var event := InputEventKey.new()
 		event.physical_keycode = KEY_F9
