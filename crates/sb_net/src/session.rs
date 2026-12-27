@@ -2120,6 +2120,41 @@ mod tests {
         assert_eq!(session.status(), SessionStatus::Synchronizing);
     }
 
+    // `SYNC_ROUNDTRIPS` recopie une constante privée de GGRS, et la carte de partie compte avec
+    // (`transport::card`) : un vrai événement de GGRS dit la même valeur, et le dernier compte
+    // annoncé avant `Synchronized` est celui d'avant.
+    #[test]
+    fn the_round_trips_are_those_of_ggrs() {
+        let (link, a, b) = sockets();
+        let mut sessions = [(0, a), (1, b)].map(|(slot, socket)| {
+            let peers = [(1 - slot, PeerId(1 - slot as u64))];
+            DuelSession::new(sandbox(), 2, slot, &peers, socket, DuelSettings::default()).unwrap()
+        });
+        let mut counts = Vec::new();
+        let mut done = false;
+        for _ in 0..1000 {
+            for session in &mut sessions {
+                session.session.poll_remote_clients();
+            }
+            link.next_tour();
+            for event in sessions[0].session.events() {
+                match event {
+                    GgrsEvent::Synchronizing { total, count, .. } => {
+                        assert_eq!(total, SYNC_ROUNDTRIPS);
+                        counts.push(count);
+                    }
+                    GgrsEvent::Synchronized { .. } => done = true,
+                    _ => {}
+                }
+            }
+            if done {
+                break;
+            }
+        }
+        assert!(done, "never synchronized: {counts:?}");
+        assert_eq!(counts, (1..SYNC_ROUNDTRIPS).collect::<Vec<_>>());
+    }
+
     // Sans l'autre bout, la session reste en synchronisation : rien n'avance, aucune entrée
     // n'est prise, aucune erreur.
     #[test]

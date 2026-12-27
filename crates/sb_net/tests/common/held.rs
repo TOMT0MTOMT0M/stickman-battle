@@ -25,6 +25,14 @@ impl Held {
         Held(Rc::new(RefCell::new(socket)))
     }
 
+    /// A socket that reaches every machine of `peers`.
+    pub fn among(mut socket: UdpPeerSocket, peers: &[(PeerId, SocketAddr)]) -> Self {
+        for &(peer, address) in peers {
+            socket.add_peer(peer, address).unwrap();
+        }
+        Held(Rc::new(RefCell::new(socket)))
+    }
+
     /// Starts the socket over with `card`: it forgets the sessions of the match before.
     pub fn require_card(&self, card: MatchCard) -> MatchCheck {
         self.0.borrow_mut().require_card(card)

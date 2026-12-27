@@ -155,7 +155,7 @@ impl NonBlockingSocket<PeerId> for UdpPeerSocket {
             self.stats.unknown_peer += 1;
             return;
         };
-        if !self.gate.encode(msg, &mut self.out) {
+        if !self.gate.encode(*addr, msg, &mut self.out) {
             self.stats.too_large += 1;
             return;
         }

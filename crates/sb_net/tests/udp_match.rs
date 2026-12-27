@@ -8,7 +8,7 @@
 
 mod common;
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
 use common::held::{Held, drain};
@@ -16,7 +16,7 @@ use ggrs::NonBlockingSocket;
 use sb_net::transport::card::{MatchCard, MatchDifference};
 use sb_net::transport::udp::UdpPeerSocket;
 use sb_net::{NetError, PeerId, Session, SessionClock, SessionSettings, SessionStatus};
-use sb_sim::{LastStand, StepInput};
+use sb_sim::{Direction, Horizontal, LastStand, StepInput};
 
 /// Guard, far above the milliseconds these exchanges take.
 const DEADLINE: Duration = Duration::from_secs(20);
@@ -223,4 +223,137 @@ fn a_machine_left_in_the_previous_match_does_not_break_the_next_one() {
         sessions.iter().all(|s| s.counters().new_steps >= 60)
     });
     assert!(sessions.iter().all(|s| s.failure().is_none()));
+}
+
+/// Un relais entre les deux machines, qui garde tout ce que la première envoie à la seconde.
+struct Relay {
+    /// Le bout que chaque machine prend pour l'autre.
+    ends: [UdpSocket; 2],
+    machines: [SocketAddr; 2],
+    kept: Vec<Vec<u8>>,
+}
+
+impl Relay {
+    /// Le relais et les deux sockets qui passent par lui.
+    fn sockets() -> (Self, [Held; 2]) {
+        let ((a, at_a), (b, at_b)) = (socket(), socket());
+        let ends = [(); 2].map(|()| {
+            let end = UdpSocket::bind("127.0.0.1:0").unwrap();
+            end.set_nonblocking(true).unwrap();
+            end
+        });
+        let at = [&ends[0], &ends[1]].map(|end| end.local_addr().unwrap());
+        let held = [Held::connect(0, a, at[0]), Held::connect(1, b, at[1])];
+        let relay = Relay {
+            ends,
+            machines: [at_a, at_b],
+            kept: Vec::new(),
+        };
+        (relay, held)
+    }
+
+    /// Fait suivre ce qui attend.
+    fn carry(&mut self) {
+        let mut buffer = [0; 2048];
+        for from in [0, 1] {
+            while let Ok((length, _)) = self.ends[from].recv_from(&mut buffer) {
+                let packet = &buffer[..length];
+                self.ends[1 - from]
+                    .send_to(packet, self.machines[1 - from])
+                    .unwrap();
+                if from == 0 {
+                    self.kept.push(packet.to_vec());
+                }
+            }
+        }
+    }
+
+    /// Remet `packet` à la seconde machine, comme s'il venait de la première.
+    fn repeat(&self, packet: &[u8]) {
+        self.ends[1].send_to(packet, self.machines[1]).unwrap();
+    }
+}
+
+/// Quand les paquets de la partie d'avant arrivent chez la seconde machine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Old {
+    /// Tous, avant que la première ait relancé.
+    First,
+    /// Un par tour, à partir de la relance : pendant la poignée de main, puis en jeu.
+    OneByOne,
+    /// Tous, en pleine partie.
+    InGame,
+}
+
+// Spec 006, critère 41 : rejouer la même partie (même graine, même carte). La première machine
+// tenait « droite » dans la partie d'avant, et ne touche à rien dans la nouvelle ; tout ce qu'elle
+// avait envoyé, poignée de main puis entrées depuis la première image, arrive une seconde fois.
+// Aucune de ces entrées n'est jouée, et la partie va au bout.
+#[test]
+fn no_input_of_the_previous_match_enters_the_next_one() {
+    let right = StepInput {
+        direction: Direction {
+            horizontal: Horizontal::Right,
+            ..Direction::default()
+        },
+        ..StepInput::default()
+    };
+    for old in [Old::First, Old::OneByOne, Old::InGame] {
+        let (mut relay, [a, b]) = Relay::sockets();
+        let start = Instant::now();
+        let turn = |relay: &mut Relay, sessions: &mut [Session<LastStand>; 2], input| {
+            let _ = sessions[0].advance(input);
+            relay.carry();
+            let _ = sessions[1].advance(StepInput::default());
+            relay.carry();
+            assert!(start.elapsed() < DEADLINE, "{old:?}: stuck");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        let mut sessions = [side(0, &a, Some(CARD)), side(1, &b, Some(CARD))];
+        while sessions.iter().any(|s| s.counters().new_steps < 60) {
+            turn(&mut relay, &mut sessions, right);
+        }
+        let before = sessions[1].take_confirmed();
+        assert!(before.iter().any(|step| step.inputs[0] == right), "{old:?}");
+        drop(sessions);
+        relay.carry();
+        a.drain();
+        b.drain();
+
+        let mut kept = std::mem::take(&mut relay.kept).into_iter();
+        assert!(kept.len() > 60, "{old:?}: {} old packets", kept.len());
+        let mut second = side(1, &b, Some(CARD));
+        if old == Old::First {
+            for packet in kept.by_ref() {
+                relay.repeat(&packet);
+                let _ = second.advance(StepInput::default());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            second.poll();
+            assert_eq!(second.status(), SessionStatus::Synchronizing);
+        }
+        let mut sessions = [side(0, &a, Some(CARD)), second];
+        let mut confirmed = [0; 2];
+        while sessions.iter().any(|s| s.counters().new_steps < 300) {
+            if old == Old::OneByOne
+                && let Some(packet) = kept.next()
+            {
+                relay.repeat(&packet);
+            }
+            if old == Old::InGame && sessions[1].counters().new_steps >= 60 {
+                kept.by_ref().for_each(|packet| relay.repeat(&packet));
+            }
+            turn(&mut relay, &mut sessions, StepInput::default());
+            for (session, count) in sessions.iter_mut().zip(&mut confirmed) {
+                for step in session.take_confirmed() {
+                    let neutral = [StepInput::default(); 2];
+                    assert_eq!(step.inputs, neutral, "{old:?}: step {}", step.step);
+                    *count += 1;
+                }
+            }
+        }
+        assert_eq!(kept.len(), 0, "{old:?}: every old packet came");
+        assert!(sessions.iter().all(|s| s.failure().is_none()), "{old:?}");
+        assert!(confirmed.iter().all(|&count| count > 200), "{old:?}");
+    }
 }

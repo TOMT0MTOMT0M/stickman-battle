@@ -326,6 +326,8 @@ pub(crate) mod fake_relay {
         ids: Vec<PeerId>,
         wires: Vec<Vec<UdpSocket>>,
         queues: Vec<RefCell<Queue>>,
+        /// Messages encore en route vers chaque machine : aucun jeu ne peut les lire.
+        late: Vec<RefCell<Queue>>,
         /// Adresse du dernier jeu lancé sur chaque machine.
         games: Vec<Cell<Option<SocketAddr>>>,
     }
@@ -344,6 +346,7 @@ pub(crate) mod fake_relay {
                     .map(|_| (0..ids.len()).map(wire).collect())
                     .collect(),
                 queues: ids.iter().map(|_| RefCell::default()).collect(),
+                late: ids.iter().map(|_| RefCell::default()).collect(),
                 games: ids.iter().map(|_| Cell::new(None)).collect(),
             }
         }
@@ -403,6 +406,35 @@ pub(crate) mod fake_relay {
             let mut queue = self.queues[me].borrow_mut();
             let last = queue.back().unwrap().clone();
             queue.extend(std::iter::repeat_n(last, count));
+        }
+
+        /// Remet en route ce qui attend sur la machine `me` et vient de `from` : le jeu suivant ne le
+        /// trouve pas à son lancement, il n'arrive qu'avec `arrive`. Rend le nombre de messages.
+        pub fn hold_back(&self, me: usize, from: usize) -> usize {
+            let mut queue = self.queues[me].borrow_mut();
+            let (held, kept): (Queue, Queue) =
+                queue.drain(..).partition(|&(sender, _)| sender == from);
+            *queue = kept;
+            let mut late = self.late[me].borrow_mut();
+            late.extend(held);
+            late.len()
+        }
+
+        /// Les messages de `hold_back` arrivent sur la machine `me`, avant ceux qui y attendent.
+        pub fn arrive(&self, me: usize) {
+            let mut late = self.late[me].borrow_mut();
+            let mut queue = self.queues[me].borrow_mut();
+            late.append(&mut queue);
+            std::mem::swap(&mut *late, &mut *queue);
+        }
+
+        /// Le plus ancien des messages de `hold_back` arrive seul, après ceux qui attendent déjà.
+        /// `false` s'il n'en reste pas.
+        pub fn arrive_one(&self, me: usize) -> bool {
+            let one = self.late[me].borrow_mut().pop_front();
+            let any = one.is_some();
+            self.queues[me].borrow_mut().extend(one);
+            any
         }
 
         /// Fait tourner les jeux des machines `who`, et elles seules, jusqu'à `done`. Un jeu arrêté
