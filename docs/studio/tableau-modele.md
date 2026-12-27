@@ -15,7 +15,7 @@ Périmètre d'écriture : <ligne de la charte>. Session du <date>, chantiers : <
 **Intégré à la branche du jour** (branche, commit, spec et tâche, joué à la main : oui/non)
 - …
 
-**Lots pas encore intégrés** (branche, commit, prouvé en local, relu, ce qui manque pour intégrer)
+**Lots pas encore intégrés** (paquet, branche, commit, prouvé en local, relu, ce qui manque pour intégrer)
 - …
 
 **En cours** (agent, branche, arbre, parti à quelle heure, ce qu'il doit rendre)
@@ -42,7 +42,7 @@ Périmètre d'écriture : <ligne de la charte>. Session du <date>, chantiers : <
 **Questions ouvertes au producteur** (avec la recommandation)
 - …
 
-**Arbres encore présents** (chemin, branche)
+**Arbres encore présents** (chemin, branche, pourquoi la copie n'est pas supprimée)
 - …
 
 **Hors de la branche** (correctifs gardés, où, ce qui manque)
