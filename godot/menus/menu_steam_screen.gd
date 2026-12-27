@@ -26,6 +26,8 @@ var arena := Launch.FLAT_ARENA
 ## The own identifier the bridge gave, "" until it did.
 var steam_id := ""
 var _settings: Node
+## Where a paste comes from. A test puts its own text here: it never touches the player's clipboard.
+var clipboard_source: Callable = clipboard_text
 ## The entry as last shown, and the catalogue key the scene gives to the caption.
 var _shown_entry := ""
 var _caption_key := ""
@@ -53,7 +55,7 @@ func _ready() -> void:
 	_arena_row.stepped.connect(_step_arena)
 	_arena_row.pressed.connect(_step_arena.bind(1))
 	_show_arena()
-	_entry_field().gui_input.connect(_entry_input)
+	_own_context_menu(_entry_field())
 	_caption_key = _entry_caption().text
 	_write_entry()
 
@@ -74,13 +76,66 @@ func _submitted(_field: LineEdit) -> void:
 	_launch_button.grab_focus()
 
 
-## A field reached with the arrows is focused without being edited: Godot's LineEdit would then
-## take Enter as "edit" and ignore Ctrl+V. Both do at once what the help bar says.
-func _entry_input(event: InputEvent) -> void:
-	var field := _entry_field()
+## A field reached with the arrows is focused without being edited: Godot's LineEdit would then take
+## Enter as "edit" and ignore Ctrl+V. Here Enter goes on, and Ctrl+V replaces the whole entry, like A
+## on the gamepad. While the player is writing, Ctrl+V pastes at the caret as everywhere.
+func _field_input(event: InputEvent, field: LineEdit) -> void:
+	if event is InputEventKey and event.pressed and event.is_action(&"ui_paste", true):
+		field.accept_event()
+		# A held Ctrl+V pastes once.
+		if not event.echo:
+			_paste(field, not field.is_editing())
+		return
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_A:
+		field.accept_event()
+		field.text = _pasted(clipboard_source.call())
+		field.caret_column = field.text.length()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and not field.is_editing() \
-			and (event.is_action(&"ui_text_submit", true) or event.is_action(&"ui_paste", true)):
+			and event.is_action(&"ui_text_submit", true):
 		field.edit()
+	super(event, field)
+
+
+## Pastes over the selection, or over everything. LineEdit's own paste is not used: it removes the
+## line breaks, so a list of one identifier per line became a single number. Undo still works.
+func _paste(field: LineEdit, everything: bool) -> void:
+	var text := _pasted(clipboard_source.call())
+	if text.is_empty():
+		return
+	var from := field.caret_column
+	var to := from
+	if everything:
+		from = 0
+		to = field.text.length()
+	elif field.has_selection():
+		from = field.get_selection_from_column()
+		to = field.get_selection_to_column()
+	field.deselect()
+	if to > from:
+		field.delete_text(from, to)
+	field.caret_column = from
+	field.insert_text_at_caret(text)
+
+
+## What the clipboard gives, on one line: every blank is a space, none around.
+func _pasted(text: String) -> String:
+	var line := ""
+	for character in text:
+		line += " " if character.unicode_at(0) in Reglages.BLANKS else character
+	return line.strip_edges()
+
+
+## The Paste of the right click goes the same way as Ctrl+V; the rest of the menu is LineEdit's.
+func _own_context_menu(field: LineEdit) -> void:
+	var popup := field.get_menu()
+	for connection in popup.id_pressed.get_connections():
+		popup.id_pressed.disconnect(connection["callable"])
+	popup.id_pressed.connect(func(id: int):
+		if id == LineEdit.MENU_PASTE:
+			_paste(field, false)
+		else:
+			field.menu_option(id))
 
 
 ## What the keys do on the focused control, and nothing else: Enter goes on from the field, and

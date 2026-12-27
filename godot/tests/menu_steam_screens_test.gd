@@ -28,11 +28,12 @@ func _init() -> void:
 	await _group_layout()
 	await _help_bar()
 	await _keys_do_what_the_bar_says()
+	await _paste()
 	await _empty_field()
 	MenuText.set_language("")
 	DirAccess.remove_absolute(TEST_PATH)
 	# A script error stops a section without failing it: count them.
-	_check(sections_done == 5, "every section ran to its end (%d of 5)" % sections_done)
+	_check(sections_done == 6, "every section ran to its end (%d of 6)" % sections_done)
 	if failures == 0:
 		print("menu steam screens ok")
 	quit(1 if failures > 0 else 0)
@@ -127,10 +128,16 @@ func _group_list() -> void:
 		_check(_shown_ids(screen) == Array(ids) + none.slice(count), "%d identifiers, in the order of the list (%s)"
 				% [count, _shown_ids(screen)])
 		_check(_count(screen) == screen.tr(&"ROOM_STEAM_COUNT") % [count, 8], "%d are counted (%s)" % [count, _count(screen)])
-	# Spaces, a word, an empty item: shown as typed, not judged.
-	await _type(field, " 12 , abc,, ")
-	_check(_shown_ids(screen).slice(0, 3) == ["12", "abc", "—"], "items as typed (%s)" % [_shown_ids(screen)])
-	_check(field.text == " 12 , abc,, ", "the field itself is never rewritten")
+	# Items as typed, not judged. An empty place is shown where it is, and counted as the bridge does.
+	var blank := screen.tr(&"ROOM_STEAM_IDS_BLANK")
+	_check(not blank.is_empty() and blank != "ROOM_STEAM_IDS_BLANK", "an empty place has its text")
+	for case in [[" 12 , abc", ["12", "abc"]], ["12,,34", ["12", blank, "34"]], ["12,34,", ["12", "34", blank]],
+			[",12", [blank, "12"]], ["12, ,34", ["12", blank, "34"]], [",", [blank, blank]], ["   ", []]]:
+		await _type(field, case[0])
+		var places: Array = case[1]
+		_check(_shown_ids(screen) == places + none.slice(places.size()), "\"%s\": every place (%s)" % [case[0], _shown_ids(screen)])
+		_check(_count(screen) == screen.tr(&"ROOM_STEAM_COUNT") % [places.size(), 8], "\"%s\": counted (%s)" % [case[0], _count(screen)])
+		_check(field.text == case[0], "\"%s\": the field itself is never rewritten" % case[0])
 	await _type(field, ",".join(_ids(9)))
 	_check(_count(screen) == screen.tr(&"ROOM_STEAM_COUNT") % [9, 8], "one too many is counted (%s)" % _count(screen))
 	await _close(form[0])
@@ -152,7 +159,8 @@ func _group_layout() -> void:
 		MenuText.set_language(code)
 		var form := await _open(&"room_steam")
 		var screen: Control = form[1]
-		await _type(screen.get_node("Form/Ids"), ",".join(_ids(8)))
+		# Seven identifiers and an empty place: every text the column can hold.
+		await _type(screen.get_node("Form/Ids"), ",".join(_ids(7)) + ",")
 		var column: Control = screen.get_node("Players")
 		var box := column.get_global_rect()
 		_check(box.size.x <= 510.0, "%s: no text widens the column (%s)" % [code, box.size.x])
@@ -212,7 +220,7 @@ func _help_bar() -> void:
 	sections_done += 1
 
 
-## A field reached with the arrows (Godot does not edit it then): Enter goes on, Ctrl+V pastes.
+## A field reached with the arrows (Godot does not edit it then): Enter goes on.
 func _keys_do_what_the_bar_says() -> void:
 	for id in FIELDS:
 		var form := await _open(id)
@@ -221,16 +229,93 @@ func _keys_do_what_the_bar_says() -> void:
 		await _reach_with_arrows(screen, field, id)
 		await _key(KEY_ENTER)
 		_check(root.gui_get_focus_owner() == screen.get_node("Form/Launch"), "%s: one Enter leaves the field" % id)
-		await _reach_with_arrows(screen, field, id)
-		# Given to the handler alone: a headless run has no clipboard, and Godot prints an error for a
-		# real paste. An edited field is what takes it.
-		var paste := InputEventKey.new()
-		paste.keycode = KEY_V
-		paste.ctrl_pressed = true
-		paste.pressed = true
-		screen._entry_input(paste)
-		_check(root.gui_get_focus_owner() == field and field.is_editing(), "%s: Ctrl+V is taken by the field" % id)
 		await _close(form[0])
+	sections_done += 1
+
+
+# --- the paste ---
+
+## `text` stands for the clipboard: the player's own is never read nor written.
+func _clipboard(screen: Control, text: String) -> void:
+	screen.clipboard_source = func(): return text
+
+
+func _ctrl_v(echo := false) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = KEY_V
+		event.physical_keycode = KEY_V
+		event.ctrl_pressed = true
+		event.pressed = down
+		event.echo = echo and down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+	await process_frame
+
+
+func _paste() -> void:
+	for id in FIELDS:
+		var form := await _open(id)
+		var screen: Control = form[1]
+		var field: LineEdit = screen.get_node("Form/%s" % FIELDS[id])
+		# Reached with the arrows, already filled: the new entry replaces the old one, once.
+		field.text = "111"
+		await _reach_with_arrows(screen, field, id)
+		_clipboard(screen, "222")
+		await _ctrl_v()
+		_check(field.text == "222", "%s: Ctrl+V replaces the entry (%s)" % [id, field.text])
+		await _ctrl_v(true)
+		await _ctrl_v()
+		_check(field.text == "222", "%s: held or pressed again, never twice (%s)" % [id, field.text])
+		_clipboard(screen, "")
+		await _ctrl_v()
+		_check(field.text == "222", "%s: an empty clipboard erases nothing (%s)" % [id, field.text])
+		# Being written: at the caret, over the selection, once even when held.
+		_clipboard(screen, "9")
+		field.edit()
+		field.deselect()
+		field.caret_column = 1
+		await _ctrl_v()
+		await _ctrl_v(true)
+		_check(field.text == "2922" and field.caret_column == 2, "%s: at the caret (%s)" % [id, field.text])
+		field.select(1, 3)
+		await _ctrl_v()
+		_check(field.text == "292" and field.is_editing(), "%s: over the selection (%s)" % [id, field.text])
+		# The gamepad, and the Paste of the right click.
+		_clipboard(screen, " 333\n")
+		await _pad(JOY_BUTTON_A)
+		_check(field.text == "333", "%s: A replaces the entry (%s)" % [id, field.text])
+		field.select_all()
+		_clipboard(screen, "444")
+		field.get_menu().id_pressed.emit(LineEdit.MENU_PASTE)
+		_check(field.text == "444", "%s: the Paste of the right click (%s)" % [id, field.text])
+		field.get_menu().id_pressed.emit(LineEdit.MENU_CLEAR)
+		_check(field.text == "", "%s: the rest of that menu still works (%s)" % [id, field.text])
+		await _close(form[0])
+
+	# A list written another way: commas, on one line, and the right places.
+	var form := await _open(&"room_steam")
+	var screen: Control = form[1]
+	var field: LineEdit = screen.get_node("Form/Ids")
+	var ids := _ids(3)
+	for separator in ["\n", "\r\n", "\n\n", " ", "\t", "\u00a0", ";", "; ", ",", ", ", ",\n"]:
+		var what: String = separator.c_escape()
+		for pad in [false, true]:
+			field.text = "111"
+			await _reach_with_arrows(screen, field, &"room_steam")
+			_clipboard(screen, separator.join(ids) + "\n")
+			if pad:
+				await _pad(JOY_BUTTON_A)
+			else:
+				await _ctrl_v()
+			await process_frame
+			var at := "\"%s\", %s" % [what, "A" if pad else "Ctrl+V"]
+			_check(field.text == ",".join(ids), "%s: one line, commas (%s)" % [at, field.text.c_escape()])
+			_check(_shown_ids(screen).slice(0, 4) == Array(ids) + ["—"], "%s: the column (%s)" % [at, _shown_ids(screen)])
+	_clipboard(screen, "%s,,%s" % [ids[0], ids[1]])
+	await _pad(JOY_BUTTON_A)
+	_check(field.text == "%s,,%s" % [ids[0], ids[1]], "a missing identifier is not hidden (%s)" % field.text)
+	await _close(form[0])
 	sections_done += 1
 
 

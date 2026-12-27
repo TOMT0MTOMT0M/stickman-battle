@@ -158,6 +158,10 @@ msgid "ROOM_STEAM_COUNT"
 msgstr "PLAYERS: %d OF %d"
 
 #. PROVISOIRE
+msgid "ROOM_STEAM_IDS_BLANK"
+msgstr "empty: extra comma?"
+
+#. PROVISOIRE
 msgid "ROOM_UDP_TITLE"
 msgstr "LOCAL UDP ROOM"
 

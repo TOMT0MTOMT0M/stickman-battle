@@ -5,7 +5,8 @@ extends "res://menus/menu_steam_screen.gd"
 ## The field cannot show eight identifiers: the Players column says how many are in the list and
 ## writes each one in full on its own line, in the order of the list. Nothing to focus or scroll, so
 ## it reads the same with the keyboard, the mouse and the gamepad. An item is shown as typed, even
-## wrong: only the bridge judges it.
+## wrong: only the bridge judges it. An empty item (two commas in a row, a last comma) keeps its place
+## and is counted, as the bridge reads it.
 
 ## Lines of the column (a group is 2 to 8, spec 006). A longer list is counted, not shown whole.
 const PLACES := 8
@@ -57,14 +58,21 @@ func _add_line(number: int) -> void:
 func _write_entry() -> void:
 	super()
 	var items := PackedStringArray()
-	for item in _ids.text.split(",", false):
-		if not item.strip_edges().is_empty():
+	if not _ids.text.strip_edges().is_empty():
+		for item in _ids.text.split(","):
 			items.append(item.strip_edges())
 	MenuText.show_raw(_count, tr(&"ROOM_STEAM_COUNT") % [items.size(), PLACES])
 	for place in PLACES:
 		var filled := place < items.size()
-		MenuText.show_raw(_lines[place], items[place] if filled else EMPTY_PLACE)
+		var text := items[place] if filled else EMPTY_PLACE
+		MenuText.show_raw(_lines[place], tr(&"ROOM_STEAM_IDS_BLANK") if text.is_empty() else text)
 		_lines[place].add_theme_color_override("font_color", MenuTheme.TEXT if filled else MenuTheme.TEXT_DIM)
+
+
+## A list pasted with one identifier per line, or with spaces or semicolons, is written with commas.
+## Two commas in a row stay: an identifier is missing there.
+func _pasted(text: String) -> String:
+	return RegEx.create_from_string(" *[,;] *| +").sub(super(text), ",", true)
 
 
 func _launch_attempt(sim: SimDisplay) -> Dictionary:

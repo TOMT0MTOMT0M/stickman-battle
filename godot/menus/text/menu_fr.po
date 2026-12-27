@@ -157,6 +157,10 @@ msgid "ROOM_STEAM_COUNT"
 msgstr "JOUEURS : %d SUR %d"
 
 #. PROVISOIRE
+msgid "ROOM_STEAM_IDS_BLANK"
+msgstr "vide : virgule en trop ?"
+
+#. PROVISOIRE
 msgid "ROOM_UDP_TITLE"
 msgstr "GROUPE UDP LOCAL"
 
