@@ -1218,6 +1218,9 @@ impl SimDisplay {
         let (Some(v), Some(a)) = (self.view_of(slot), self.anim_of(slot)) else {
             return PackedVector3Array::new();
         };
+        if self.defeat_of(slot).is_some() {
+            return PackedVector3Array::new();
+        }
         let feet = self.shown_feet(slot, &v);
         let puffs: Vec<Vector3> = skeleton::wall_dust(&a, self.alpha())
             .iter()
@@ -1306,6 +1309,15 @@ impl SimDisplay {
             step,
             !self.has_strikes(),
         );
+        // Le perdant du match lâche son épée et tombe à genoux (`sabre_display::defeat`).
+        let kneel_age = self.defeat_of(slot).and_then(|defeat| defeat.kneel_age);
+        let (sk, blade) = match (kneel_age, blade) {
+            (Some(age), Some(b)) => {
+                let (sk, b) = sabre_display::defeat::kneel(self.anim_kit, &sk, &b, a.right, age);
+                (sk, Some(b))
+            }
+            (_, blade) => (sk, blade),
+        };
         let mut d = skeleton_to_dict(&sk, feet);
         if let Some(b) = blade {
             d.set("blade", &polyline(&[b.hilt, b.tip], feet).to_variant());
@@ -2025,10 +2037,22 @@ impl SimDisplay {
         let feet = view::interpolated_pos(v, self.alpha());
         let offset =
             usize::try_from(slot).map_or(Px { x: 0.0, y: 0.0 }, |i| self.host.display_offset(i));
+        // Un perdant du Sabre battu en l'air retombe au sol, à l'écran seulement.
+        let drop = self.defeat_of(slot).map_or(0.0, |defeat| defeat.drop);
         Px {
             x: feet.x + offset.x,
-            y: feet.y + offset.y,
+            y: feet.y + offset.y + drop,
         }
+    }
+
+    /// Défaite du joueur `slot` au Sabre, une fois le match perdu pour de bon ; `None` sinon.
+    fn defeat_of(&self, slot: i64) -> Option<sabre_display::defeat::Defeat> {
+        sabre_display::defeat::of(
+            self.host.sabre()?,
+            usize::try_from(slot).ok()?,
+            self.host.settled_step(),
+            self.alpha(),
+        )
     }
 
     /// Le dessin d'un joueur du Last Stand, lu dans sa vue (`last_stand_poses.rs`), `None` hors

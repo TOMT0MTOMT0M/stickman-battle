@@ -684,7 +684,7 @@ impl Host {
 
     /// Dernier pas du jeu affiché qui ne changera plus : le dernier confirmé en ligne, tous hors
     /// ligne et en relecture.
-    fn settled_step(&self) -> u32 {
+    pub fn settled_step(&self) -> u32 {
         match (&self.replay, &self.online) {
             (None, Some(online)) => online.confirmed_step(),
             _ => u32::MAX,

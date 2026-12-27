@@ -5,6 +5,8 @@ extends Node
 ## (« game_over », la seule en ligne). Ne fait partie ni du jeu ni de la CI. Avec une fenêtre,
 ## par scripts/dev/capture-fenetre.sh :
 ##   res://tools/capture_match_end.tscn -- --out=<dossier> --game=last-stand|sabre --slot=<0 à 7>
+## `--steps=0,12,18` ajoute une image à chacun de ces pas comptés depuis la fin du match ;
+## `--gap=95` règle la distance (px) où J1 s'arrête pour frapper, au Sabre (60 sans rien dire).
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const STEP := 1.0 / 60.0
@@ -54,7 +56,7 @@ func _inputs(sabre: bool, frame: int) -> void:
 		return
 	# J1 va au contact et frappe ; J2 ne fait rien.
 	var gap := _hosts[0].player_feet_px(1).x - _hosts[0].player_feet_px(0).x
-	var near := absf(gap) <= 60.0
+	var near := absf(gap) <= float(_arg("gap", "60"))
 	_hosts[0].test_set_input(0 if near else int(signf(gap)), 0, 0, 0)
 	_hosts[0].test_set_action(2 if near and frame % 30 == 0 else 0)
 	_hosts[1].test_set_input(0, 0, 0, 0)
@@ -64,6 +66,7 @@ func _run() -> void:
 	var sabre := _arg("game", "last-stand") == "sabre"
 	var slot := int(_arg("slot", "1"))
 	var out := _arg("out", "")
+	var steps := _arg("steps", "").split(",", false)
 	DirAccess.make_dir_recursive_absolute(out)
 	var launched := false
 	for attempt in 5:
@@ -89,6 +92,9 @@ func _run() -> void:
 			await get_tree().process_frame
 		var hud := _hosts[slot].sabre_hud() if sabre else _hosts[slot].last_stand_hud()
 		if "GAGNE" in str(hud["banner"]):
+			if str(after) in steps:
+				await _shot("%s/%s-j%d-pas-%02d.png" % [out, "sabre" if sabre else "last-stand",
+						slot + 1, after])
 			after += 1
 		if after >= 60:
 			break
