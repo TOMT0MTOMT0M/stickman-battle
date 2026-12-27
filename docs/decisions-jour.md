@@ -836,7 +836,7 @@ ADR 0022 (spec 007, tâche 8), accepté par le producteur à la place de Tom le 
 | (H) En-tête | `id` de 1 à 255, nom de 1 à 40 caractères | Autres bornes, sans effet sur le jeu |
 | (H) Blocs et piques dans le cadre | Un bloc ou une zone de piques qui dépasse du cadre de la caméra est refusé | Les laisser dépasser |
 | (H) Ordre des blocs | Triés par l'analyseur : l'ordre des lignes est sans effet sur l'empreinte | Ordre du fichier gardé dans l'empreinte, par prudence |
-| (H) Parcours de test | `id 255`, seul parcours de la liste au début, jamais proposé au joueur | Attendre les parcours de Hugo |
+| (H) Parcours de test | `id 255`, seul parcours de la liste au début, jamais proposé au joueur *(27 décembre : proposé dans SOLO tant que les trois parcours provisoires n'y sont pas)* | Attendre les parcours de Hugo |
 
 Une question pour Hugo : la durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ? Depuis le 27 décembre, prise en (P) sans l'attendre : la route sûre (section du 27 décembre sur les parcours provisoires). Les deux questions sur les médailles sont prises en (P) par le producteur (section de l'ADR 0023). Tranché par le producteur à la place de Tom : le script de build dans `sb_sim`, oui ; `SIM_VERSION` qui monte à chaque retouche d'un parcours, gardé au prototype, à revoir avant les 8 parcours de la sortie ; une exception depuis, pour les parcours provisoires (section du 27 décembre).
 
@@ -1226,7 +1226,7 @@ Retour de jeu de Tom. Les textes ont été réécrits ensuite pour un joueur, au
 | Réglages et replays | Partagés avec le jeu lancé depuis Godot | Un dossier propre au jeu exporté |
 | Démarrage | Fond uni sans logo de Godot ; l'icône reste celle de Godot | Tom fournit une icône et une image |
 | `version.txt` | Cinq clés ; on en ajoute, on n'en retire pas | `game_version` = le numéro donné à la publication par le launcher |
-| Touches de développement (pris le 26/12, à confirmer par Tom) | F1 à F4 et F6 à F8 ne font rien dans le jeu exporté, sauf avec `-- --dev-keys` ; F5, qui enregistre le replay, reste actif | Tout garder ; ou couper aussi F5 |
+| Touches de développement (pris le 26/12, à confirmer par Tom) | F1 à F4 et F6 à F9 (F9, qui ouvre Flow, ajoutée le 27 décembre) ne font rien dans le jeu exporté, sauf avec `-- --dev-keys` ; F5, qui enregistre le replay, reste actif | Tout garder ; ou couper aussi F5 |
 
 ## 25 décembre 2026 : replays de Flow (spec 007, tâche 12), choix provisoires (P)
 
@@ -1242,8 +1242,8 @@ Retour de jeu de Tom. Les textes ont été réécrits ensuite pour un joueur, au
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
-| « SOLO » | Ouvre Flow dès que son écran existe, « À venir » d'ici là *(fait le 27 décembre)* | Garder « À venir » jusqu'au vrai écran Solo |
-| Sabre et Last Stand en local dans le jeu exporté | Restent proposés, « ENTRAÎNEMENT SABRE » et « ENTRAÎNEMENT LAST STAND » (le GDD dit : en ligne seulement) | Les retirer du jeu exporté |
+| « SOLO » | Ouvre Flow dès que son écran existe, « À venir » d'ici là *(fait le 27 décembre : SOLO ouvre un écran avec FLOW, PARCOURS et les deux entraînements)* | Garder « À venir » jusqu'au vrai écran Solo |
+| Sabre et Last Stand en local dans le jeu exporté | Restent proposés, « ENTRAÎNEMENT SABRE » et « ENTRAÎNEMENT LAST STAND » (le GDD dit : en ligne seulement) *(depuis le 27 décembre, sur l'écran SOLO et plus sous JOUER EN LIGNE : choix du producteur, à voir par Tom et Hugo)* | Les retirer du jeu exporté |
 | Bac à sable et « GROUPE UDP LOCAL » | Retirés du jeu exporté, gardés en développement | Tout garder |
 | Jeux en ligne | Proposés par leur nom, aussi sur les écrans Steam qui suivent | Par mode : duel, groupe |
 
@@ -1294,11 +1294,11 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 
 ## 27 décembre 2026 : trois parcours provisoires pour Flow (spec 007, tâche 13), choix provisoires (P)
 
-En attendant les parcours de Hugo. Le détail et les questions sont dans `docs/specs/007-parcours-provisoires.md`.
+En attendant les parcours de Hugo. Le détail et les questions sont dans `docs/specs/007-parcours-provisoires.md`. **Pas encore jouables** : SOLO ne propose que le parcours de test. Les trois parcours sont dans la simulation et vérifiés par des tests ; il reste à les ajouter à la liste de SOLO.
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
-| Les trois parcours. **Visible du joueur** | Tracés, noms, points de passage et ordre : sauter ; dash et glissade ; tout enchaîner | Les parcours de Hugo |
+| Les trois parcours. Visible du joueur une fois dans SOLO | Tracés, noms, points de passage et ordre : sauter ; dash et glissade ; tout enchaîner | Les parcours de Hugo |
 | Durée visée (20, 30, 45 s) | Celle de la route sûre | Celle de la route rapide |
 | Route rapide du parcours 3 | Sa cheminée demande des sauts muraux, que la fiche ne cite pas | Pas donnée |
 | Fosses de 400, 420 et 440 px | Elles se passent aussi d'un saut tenu pris au bord | Les élargir, pour obliger au dash ou au double saut |
@@ -1341,11 +1341,11 @@ Une spec proposée, dans `docs/specs/012-sons-last-stand.md` : aucun son n'est p
 
 ## 27 décembre 2026 : défaut connu en ligne, partie bloquée après une relance
 
-- **Ce que voit le joueur** : après une relance, la partie se bloque pour tout le monde, sans message.
+- **Ce que voit le joueur** : après une relance, la partie se bloque pour tout le monde. Au bout de 1 s, le joueur lit « Connexion interrompue » avec le temps restant ; au bout de 60 s, un joueur pourtant présent est déclaré déconnecté : forfait injuste en duel, fin de la partie en groupe.
 - **Que faire** : tout le monde quitte et relance.
 - **Cause** : une vieille poignée de main, portant la même carte de partie, arrive en retard et remplace la session en cours (`CardGate::greet`, `crates/sb_net/src/transport/card.rs`).
-- **Où** : reproduit sur un faux relais, en duel et à 4. Fréquence avec le vrai Steam inconnue. Le code date du 21 décembre : le défaut est aussi dans les versions 0.1.1 et 0.1.2, il ne vient pas des arènes.
-- **Suite** : pas corrigé. Un lot à part, avant la Revanche en ligne. Le producteur juge qu'il n'empêche pas de publier la 0.1.3.
+- **Où** : reproduit sur un faux relais, en duel et à 4. Fréquence avec le vrai Steam inconnue. Le code date du 21 décembre : le défaut est aussi dans les versions 0.1.1, 0.1.2 et 0.1.3, il ne vient pas des arènes.
+- **Suite** : pas corrigé. Un lot à part, avant la Revanche en ligne. Le producteur a jugé qu'il n'empêchait pas de publier la 0.1.3, sortie le 27 décembre.
 
 ## 27 décembre 2026 : grille du fond des menus (spec 008), choix provisoires (P)
 
@@ -1389,10 +1389,10 @@ Sans effet pour le joueur : le bot n'est branché dans aucune partie. Sans étag
 | Point | Choix provisoire | Alternative |
 |---|---|---|
 | Preuve d'un temps du créateur | Il ne vaut que s'il vient d'un replay rangé dans le dépôt et revérifié par un test | Un temps écrit à la main |
-| Table des temps. **Visible du joueur** | Livrée vide, car ni Hugo ni Tom n'a couru : pas de temps du créateur, donc pas de médaille | Un temps provisoire : écarté, il se ferait passer pour une vraie course |
+| Table des temps. **Visible du joueur** | Livrée vide, car ni Hugo ni Tom n'a couru : pas de temps du créateur, donc pas de médaille. Une fois un temps couru, il restera à brancher l'écran dessus | Un temps provisoire : écarté, il se ferait passer pour une vraie course |
 | Place des replays du créateur | `crates/sb_replay/creator_times/` | À côté des parcours, dans `crates/sb_sim/courses/` |
 
-## 27 décembre 2026 : Flow à l'écran, SOLO, fantôme et records (spec 007, tâches 16 à 18), choix provisoires (P)
+## 27 décembre 2026 : Flow à l'écran, SOLO, fantôme et records (spec 007, tâches 15 à 18, sauf les médailles en jeu), choix provisoires (P)
 
 Vu sur captures, pas joué.
 
@@ -1407,10 +1407,15 @@ Vu sur captures, pas joué.
 | Écran d'arrivée | Le temps en plus grand, puis ARRIVÉE, le record, et l'aide avec les touches du joueur | ARRIVÉE en premier |
 | Lisibilité | Contour ou fond plein de la couleur du fond derrière les textes | Rien derrière eux |
 | Recommencer | Une ligne remappable, R et Y par défaut | Une touche fixe |
-| Mort | Aucun signal : le stickman reste figé 0,3 s dans les piques | L'éclatement du Last Stand, déjà codé |
+| Mort dans les piques. **Visible du joueur** | Le stickman éclate en traits, comme au Last Stand, pendant les 0,3 s avant le retour au départ | Aucun signal : il reste figé dans les piques |
+| Écart avec le record. **Visible du joueur** | Plus rapide : « − » en blanc ; plus lent : « + » en gris | Vert et rouge : le vert est la couleur d'un joueur, le rouge-orangé le danger |
+| Précision de l'écart | Coupé au centième ; moins d'un centième s'écrit « 0,00 s », sans signe | À la milliseconde, comme le chrono |
+| Point de passage que le record n'a pas franchi | Aucun écart | Garder l'écart du point d'avant |
+| Médailles, pas encore affichées | Obtenue à égalité de temps ; rond plein et texte blanc, sinon rond vide et texte gris ; temps au format du chrono | Strictement plus rapide ; ronds doré, argenté, bronze ; temps au centième |
+| Touches montrées | Bouger la souris compte comme « dernier appareil utilisé » : l'aide repasse au clavier | Seulement un clic ou une touche |
 | F5 dans Flow | Ne fait rien : le replay du record est déjà gardé | L'enregistrer comme dans les autres jeux |
 | PARCOURS dans SOLO | Un réglage en retrait sous FLOW, qui prend la sélection même avec un seul parcours | Cacher ou sauter la ligne tant qu'il n'y en a qu'un |
 | Fichiers des records | Un par parcours, avec les anciens temps. Un fichier abîmé est copié avant d'être remplacé ; un fichier illisible ou plus récent n'est jamais remplacé | Un seul fichier ; écraser |
 | Record d'une ancienne version | Un message sans le temps, à chaque lancement jusqu'au prochain record | Une seule fois |
 
-Vu et pas corrigé : un record battu et un record manqué se ressemblent ; le panneau des médailles coupe la ligne jaune ; aucune capture en anglais ni en espagnol.
+Vu et pas corrigé : un record battu et un record manqué se ressemblent ; le panneau des médailles, pas encore affiché en jeu, couperait la ligne d'arrivée jaune ; aucune capture en anglais ni en espagnol.
