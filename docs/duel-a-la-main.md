@@ -292,6 +292,10 @@ sans cocher cette liste ligne par ligne : tout est à vérifier avec la version 
 | [ ] | Identifiant illisible | `--peer=abc` : `Duel refusé : identifiant Steam « abc » illisible…`, ni arène ni jeu derrière, le message reste |
 | [ ] | Son propre identifiant | `Duel refusé : C'est ton propre identifiant Steam : il faut celui de l'autre joueur.` |
 | [ ] | Deux versions différentes par Steam (critère 58) | Un PC avec une version aux règles différentes, qui a déjà cette vérification : aucun duel, l'arène se ferme et `Duel refusé : ton adversaire a les règles N, toi les M…` reste seul sur les **deux** écrans |
+| [ ] | Les Corniches (spec 016) | Menu, écran `SABRE`, ligne `ARÈNE` : `Les Corniches` **sur les deux PC**, puis lancer. Un match entier, en laissant une fois les murs avancer : même arène et même gagnant des deux côtés, pas d'écran `Désynchronisation` |
+| [ ] | Le Toit suspendu, à 2 (spec 016) | Menu, écran `LAST STAND`, `ARÈNE` : `Le Toit suspendu` sur les deux PC. Une manche où les deux tiennent plus de 50 s : le toit rétrécit, puis disparaît au même moment des deux côtés, pas d'écran `Désynchronisation` |
+| [ ] | Deux arènes différentes (spec 016) | Un PC sur `Arène plate`, l'autre sur `Les Corniches` : aucun duel. Chacun lit `Duel refusé : ton adversaire joue sur …, tu joues sur …`, les deux arènes dans le bon sens |
+| [ ] | Relance après ce refus | Sans fermer les jeux : retour au menu, un seul PC change d'arène, les deux relancent. La partie part du premier coup ; si l'un est encore refusé, relancer une fois et noter si ça passe |
 | [ ] | Steam fermé (facultatif) | Steam fermé, étape 7 : `Duel refusé : Steam n'est pas lancé, ou le jeu ne le joint pas. Ouvre Steam, connecte-toi, puis relance le jeu.`, ni arène ni jeu derrière, le message reste |
 | [ ] | Jeu sans Steam (facultatif) | Après un `cargo build` simple, étape 7 : `Duel refusé : cette version du jeu ne contient pas Steam : …` (puis refaire les étapes 3 et 4) |
 
@@ -324,6 +328,23 @@ pour le bouton du menu (ajoutez alors `--menu`) :
 ```powershell
 & $godot --path godot -- --last-stand-players=4
 ```
+
+Pour essayer une arène nouvelle (spec 016), en local et sans passer par les menus, ajoutez
+`--arena=<nom>`. La partie s'ouvre directement, aucune touche à presser :
+
+```powershell
+& $godot --path godot -- --arena=ledges
+```
+
+| Nom | Arène | Jeu |
+|---|---|---|
+| `ledges` | Les Corniches | Sabre |
+| `hanging_roof` | Le Toit suspendu | Last Stand, à 8 ou selon `--last-stand-players` |
+| `flat` | Arène plate | Refusé : c'est déjà celle du jeu sans `--arena` (F4 ou F8) |
+
+`--arena` est réservé au jeu local : avec `--duel` ou `--room`, il est refusé. En ligne, l'arène se
+choisit dans les menus, ligne `ARÈNE` ; un duel lancé par la ligne de commande se joue sur l'arène
+plate.
 
 | Last Stand | Clavier et souris | Manette |
 |---|---|---|

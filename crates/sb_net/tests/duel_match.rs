@@ -5,10 +5,15 @@
 //! Les différences de jeu, de nombre et de graine, et la machine en retard, sont dans
 //! `udp_match.rs`, avec les réglages d'un groupe : ici, ce que le duel a en propre, dont l'absence
 //! d'échéance de synchronisation. Les textes sont testés dans le pont (`sb_godot`).
+//!
+//! Aucun test ne rend son port au système (`common::held`).
+
+mod common;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
+use common::held::Held;
 use ggrs::Message;
 use sb_net::transport::card::{MatchCard, MatchDifference};
 use sb_net::transport::udp::UdpPeerSocket;
@@ -78,36 +83,30 @@ fn socket() -> (UdpPeerSocket, SocketAddr) {
     (socket, address)
 }
 
-/// Side `slot` of a duel, reaching the other at `other`, with its card if its build has one.
-fn side(
-    slot: usize,
-    mut socket: UdpPeerSocket,
-    other: SocketAddr,
-    card: Option<MatchCard>,
-    frozen: bool,
-) -> Duel {
-    let peer = PeerId(1 - slot as u64);
-    socket.add_peer(peer, other).unwrap();
+/// A new duel of side `slot` on its socket, with its card if its build has one.
+fn side(slot: usize, socket: &Held, card: Option<MatchCard>, frozen: bool) -> Duel {
     let check = card.map(|card| socket.require_card(card));
     let game = Build {
         game: Sabre::new(Sabre::PLAYERS, SEED),
         frozen,
     };
-    let peers = [(1 - slot, peer)];
+    let peers = [(1 - slot, PeerId(1 - slot as u64))];
     let settings = DuelSettings::default();
-    let mut duel = Duel::new(game, Sabre::PLAYERS, slot, &peers, socket, settings).unwrap();
+    let mut duel = Duel::new(game, Sabre::PLAYERS, slot, &peers, socket.clone(), settings).unwrap();
     if let Some(check) = check {
         duel.watch_match(check);
     }
     duel
 }
 
-fn pair(cards: [Option<MatchCard>; 2]) -> [Duel; 2] {
+fn sockets() -> [Held; 2] {
     let ((a, at_a), (b, at_b)) = (socket(), socket());
-    [
-        side(0, a, at_b, cards[0], false),
-        side(1, b, at_a, cards[1], false),
-    ]
+    [Held::connect(0, a, at_b), Held::connect(1, b, at_a)]
+}
+
+fn pair(cards: [Option<MatchCard>; 2]) -> [Duel; 2] {
+    let [a, b] = sockets();
+    [side(0, &a, cards[0], false), side(1, &b, cards[1], false)]
 }
 
 /// Both walk toward each other.
@@ -204,8 +203,8 @@ fn relayed(change: fn(&mut Vec<u8>)) -> (Relay, [Duel; 2]) {
     middle.set_nonblocking(true).unwrap();
     let at = middle.local_addr().unwrap();
     let duels = [
-        side(0, a, at, Some(CARD), false),
-        side(1, b, at, Some(CARD), false),
+        side(0, &Held::connect(0, a, at), Some(CARD), false),
+        side(1, &Held::connect(1, b, at), Some(CARD), false),
     ];
     let relay = Relay {
         socket: middle,
@@ -220,8 +219,8 @@ fn relayed(change: fn(&mut Vec<u8>)) -> (Relay, [Duel; 2]) {
 // puis se désynchronisent.
 #[test]
 fn without_a_card_two_versions_play_then_desynchronize() {
-    let ((a, at_a), (b, at_b)) = (socket(), socket());
-    let mut duels = [side(0, a, at_b, None, false), side(1, b, at_a, None, true)];
+    let [a, b] = sockets();
+    let mut duels = [side(0, &a, None, false), side(1, &b, None, true)];
     play(&mut duels, |duels| {
         duels.iter().any(|duel| duel.failure().is_some())
     });
@@ -294,17 +293,18 @@ fn a_build_without_a_card_never_enters_the_duel() {
 // ni refus, puis joue quand l'autre relance aussi.
 #[test]
 fn a_player_left_in_the_previous_duel_does_not_break_the_next_one() {
-    let ((a, at_a), (b, at_b)) = (socket(), socket());
+    let [a, b] = sockets();
     let mut previous = [
-        side(0, a, at_b, Some(CARD), false),
-        side(1, b, at_a, Some(CARD), false),
+        side(0, &a, Some(CARD), false),
+        side(1, &b, Some(CARD), false),
     ];
     // Au-delà des 128 images que GGRS garde par joueur.
     play(&mut previous, both_played(300));
     let [first, mut left] = previous;
     drop(first);
-    let again = UdpPeerSocket::bind(at_a).expect("the port just freed");
-    let mut first = side(0, again, at_b, Some(CARD), false);
+    // Ce qui attendait la session quittée ne doit pas atteindre la suivante par la file.
+    a.drain();
+    let mut first = side(0, &a, Some(CARD), false);
     let start = Instant::now();
     while start.elapsed() < Duration::from_millis(700) {
         let _ = left.advance(walk(1));
@@ -314,8 +314,8 @@ fn a_player_left_in_the_previous_duel_does_not_break_the_next_one() {
         std::thread::sleep(Duration::from_millis(1));
     }
     drop(left);
-    let again = UdpPeerSocket::bind(at_b).expect("the port just freed");
-    let mut duels = [first, side(1, again, at_a, Some(CARD), false)];
+    b.drain();
+    let mut duels = [first, side(1, &b, Some(CARD), false)];
     play(&mut duels, both_played(100));
     assert!(duels.iter().all(|duel| duel.failure().is_none()));
     assert_same_duel(&mut duels, 60);

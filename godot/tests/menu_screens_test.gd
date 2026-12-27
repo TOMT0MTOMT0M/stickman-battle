@@ -166,7 +166,7 @@ func _start_argument() -> void:
 	_check(main._wants_menu(PackedStringArray(["--menu"])), "--menu opens the menu")
 	_check(not main._wants_menu(PackedStringArray()), "no argument: no menu")
 	_check(not main._wants_menu(PackedStringArray(["--box", "--report-file=x"])), "other arguments: no menu")
-	for launch_argument in ["--duel=udp", "--room=steam", "--track", "--box"]:
+	for launch_argument in ["--duel=udp", "--room=steam", "--track", "--box", "--arena=ledges"]:
 		_check(not main._wants_menu(PackedStringArray(["--menu", launch_argument])),
 				"%s wins over --menu" % launch_argument)
 	for setting in ["--report-file=r.txt", "--quit-after=5", "--anim-kit=a", "--provoke-panic"]:
@@ -176,6 +176,6 @@ func _start_argument() -> void:
 	_check(main._wants_menu(PackedStringArray(["--report-file=r.txt"]), true),
 			"exported, a setting: menu")
 	_check(main._wants_menu(PackedStringArray(["--dev-keys"]), true), "exported, --dev-keys: menu")
-	for launch_argument in ["--duel=udp", "--room=steam", "--track", "--box"]:
+	for launch_argument in ["--duel=udp", "--room=steam", "--track", "--box", "--arena=ledges"]:
 		_check(not main._wants_menu(PackedStringArray([launch_argument]), true),
 				"exported, %s starts the game directly" % launch_argument)

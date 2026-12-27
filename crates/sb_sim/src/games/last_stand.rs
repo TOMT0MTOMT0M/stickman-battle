@@ -45,12 +45,12 @@
 //!
 //! Tâche 13, la parade (critères 15 et 16, et sa part des critères 7 et 17) :
 //! - Parade pressée (`parry.pressed`, jamais `held` seul) en état neutre, au sol ou en l'air,
-//!   immobile ou en mouvement, hors de la perte de contrôle : fenêtre aux pas 100 à 106 pour un
+//!   immobile ou en mouvement, hors de la perte de contrôle : fenêtre aux pas 100 à 113 pour un
 //!   appui au pas 100, déplacement libre. Action et parade pressées au même pas : la parade part.
 //!   Défense ne fait toujours rien. Pressée dans un autre état : ignorée, sans mémoire.
-//! - Parade ratée (fenêtre finie sans rien parer) : pas 107 à 124, sans pouvoir bouger : le kit
-//!   reçoit l'entrée vide et la vitesse horizontale passe à 0 au pas 107 ; en l'air, le joueur
-//!   tombe tout droit, comme au Sabre. Neutre au pas 125. Un coup reçu l'annule, comme toute
+//! - Parade ratée (fenêtre finie sans rien parer) : pas 114 à 131, sans pouvoir bouger : le kit
+//!   reçoit l'entrée vide et la vitesse horizontale passe à 0 au pas 114 ; en l'air, le joueur
+//!   tombe tout droit, comme au Sabre. Neutre au pas 132. Un coup reçu l'annule, comme toute
 //!   action.
 //! - Parade réussie : un contact donné pendant la fenêtre à un parant qui regarde l'attaquant
 //!   (le milieu de l'attaquant du côté de son regard, ou (H) à la même abscisse) est paré, tous
@@ -169,7 +169,7 @@
 //! premier.
 
 use crate::arena::{
-    Arena, ArenaId, LAST_STAND_HEIGHT_PX, LAST_STAND_PLATFORM_TOP_PX, LAST_STAND_WIDTH_PX,
+    Arena, LAST_STAND_HEIGHT_PX, LAST_STAND_PLATFORM_TOP_PX, LAST_STAND_WIDTH_PX, LastStandArenaId,
 };
 use crate::checksum::Checksum;
 use crate::collision::{Obstacles, detect_surfaces};
@@ -304,10 +304,12 @@ const KNOCKBACK_GUARD: u64 = 1 << 29;
 /// Steps of loss of control after a hit, 18 (0.3 s, criterion 12).
 const KNOCKED_STEPS: u8 = 18;
 
-/// Parry window (criterion 15, convention): steps 100 to 106 for a parry pressed at step 100.
-const PARRY_STEPS: u32 = 7;
+/// Parry window (criterion 15, convention): steps 100 to 113 for a parry pressed at step 100. 14
+/// steps, not the 7 of the sheets: decision of Tom, 25/12/2026, (P) until Hugo confirms it; the
+/// alternative is 9.
+const PARRY_STEPS: u32 = 14;
 
-/// Missed parry (criterion 15, convention): vulnerable and immobile at steps 107 to 124.
+/// Missed parry (criterion 15, convention): vulnerable and immobile at steps 114 to 131.
 const PARRY_MISSED_STEPS: u32 = 18;
 
 /// Ledge grab (criterion 18, Hugo, 20/12, answer 8, values to tune in tests): the side of the
@@ -338,9 +340,9 @@ pub enum ContenderAction {
     Preparation = 1,
     Active = 2,
     Recovery = 3,
-    /// Parry window, 7 steps (criterion 15): 100 to 106 for a parry pressed at step 100.
+    /// Parry window, 14 steps (criterion 15): 100 to 113 for a parry pressed at step 100.
     Parry = 4,
-    /// Missed parry, 18 steps without moving (criterion 15): 107 to 124.
+    /// Missed parry, 18 steps without moving (criterion 15): 114 to 131.
     ParryMissed = 5,
     /// Charge, between `Preparation` and `Active`, as long as Action is held (criterion 13):
     /// 106 to 119 for a strike pressed at step 100 and released at step 120.
@@ -507,6 +509,8 @@ pub struct LastStand {
     players: Vec<Contender>,
     /// Step at the end of which the round ended, 0 = in progress.
     over_at: u32,
+    /// Number of the arena, fixed at creation. The floors stay out of the state (ADR 0025).
+    arena: LastStandArenaId,
 }
 
 impl LastStand {
@@ -521,6 +525,12 @@ impl LastStand {
     /// (Fisher-Yates, from the right). Everyone faces the middle; a player exactly in the middle
     /// (N odd) faces a side drawn after the places.
     pub fn new(players: usize, seed: u64) -> Self {
+        Self::in_arena(players, seed, LastStandArenaId::Flat)
+    }
+
+    /// Same as [`LastStand::new`], in `arena` (spec 016): the floors above the main platform
+    /// change nothing to the starts.
+    pub fn in_arena(players: usize, seed: u64, arena: LastStandArenaId) -> Self {
         assert!(
             (Self::MIN_PLAYERS..=Self::MAX_PLAYERS).contains(&players),
             "Last Stand takes {} to {} players, got {players}",
@@ -560,7 +570,7 @@ impl LastStand {
             detect_surfaces(
                 &mut body,
                 &Obstacles {
-                    solids: &[platform],
+                    solids: arena.data().floors[0],
                 },
             );
             contenders.push(Contender {
@@ -588,6 +598,7 @@ impl LastStand {
             rng,
             players: contenders,
             over_at: 0,
+            arena,
         }
     }
 
@@ -596,9 +607,13 @@ impl LastStand {
     }
 
     /// The frame of Last Stand (`ArenaId::LastStand`), without a solid: the platform is in
-    /// `platform_view`.
+    /// `platform_view`, the floors above it in `upper_floor_view`.
     pub fn arena(&self) -> &'static Arena {
-        ArenaId::LastStand.data()
+        self.arena.data().arena
+    }
+
+    pub fn arena_id(&self) -> LastStandArenaId {
+        self.arena
     }
 
     /// Panics if `slot` is not below the player count.
@@ -649,14 +664,7 @@ impl LastStand {
     /// After the end of the round, the platform stays as it was and nothing is announced.
     pub fn platform_view(&self) -> PlatformView {
         let now = platform_at(self.clock_step());
-        let announced = if self.over_at == 0 {
-            CHANGE_STEPS
-                .iter()
-                .copied()
-                .find(|&at| self.step < at && at - self.step <= ANNOUNCE_STEPS)
-        } else {
-            None
-        };
+        let announced = self.announced_change();
         let next = announced.map_or(now, platform_at);
         PlatformView {
             prev_left: now.min.x,
@@ -669,6 +677,50 @@ impl LastStand {
             next_right: next.max.x,
             change_at: announced.unwrap_or(0),
         }
+    }
+
+    /// The floor number `1 + index` of the current stage (spec 016), with its announced change,
+    /// like `platform_view`; `None` when the stage has no such floor. A floor that is gone at
+    /// the announced change has `next_left` == `next_right` == its middle: the two bands cover
+    /// it whole.
+    pub fn upper_floor_view(&self, index: usize) -> Option<PlatformView> {
+        let number = index.checked_add(1)?;
+        let floors = &self.arena.data().floors;
+        let now = *floors[stage_at(self.clock_step())].get(number)?;
+        let announced = self.announced_change();
+        let (next_left, next_right) = match announced {
+            None => (now.min.x, now.max.x),
+            Some(at) => match floors[stage_at(at)].get(number) {
+                Some(next) => (next.min.x, next.max.x),
+                None => {
+                    let middle = now.min.x + (now.max.x - now.min.x) / 2;
+                    (middle, middle)
+                }
+            },
+        };
+        Some(PlatformView {
+            prev_left: now.min.x,
+            prev_right: now.max.x,
+            left: now.min.x,
+            right: now.max.x,
+            top: now.min.y,
+            bottom: now.max.y,
+            next_left,
+            next_right,
+            change_at: announced.unwrap_or(0),
+        })
+    }
+
+    /// Step of the change announced at the end of the last step, if any (criterion 6): none
+    /// after the end of the round.
+    fn announced_change(&self) -> Option<u32> {
+        if self.over_at != 0 {
+            return None;
+        }
+        CHANGE_STEPS
+            .iter()
+            .copied()
+            .find(|&at| self.step < at && at - self.step <= ANNOUNCE_STEPS)
     }
 
     pub fn round_view(&self) -> RoundView {
@@ -856,6 +908,7 @@ impl LastStand {
             rng,
             players,
             over_at,
+            arena,
         } = self;
         sum.write_u32(*step);
         rng.write_to(sum);
@@ -864,26 +917,28 @@ impl LastStand {
             c.write_to(sum);
         }
         sum.write_u32(*over_at);
+        // Last, and only outside the flat arena: the sums of the flat arena stay byte for byte
+        // those of the versions without arenas (spec 016 criterion 1), while two machines on two
+        // arenas differ from the first step compared (criterion 3). The destructuring above has
+        // no `..`, so that a new field cannot be forgotten here.
+        if *arena != LastStandArenaId::Flat {
+            sum.write_u8(*arena as u8);
+        }
     }
 }
 
 #[cfg(test)]
 impl LastStand {
     /// Puts the player of `slot` at `pos` (its feet), still, remainders at 0, its contacts
-    /// detected against the platform of the last step. The facing is kept. A hanging player
+    /// detected against the floors of the last step. The facing is kept. A hanging player
     /// lets go of the ledge.
     pub(crate) fn place(&mut self, slot: usize, pos: Vec2) {
-        let platform = platform_at(self.step);
+        let floors = self.arena.data().floors[stage_at(self.step)];
         self.players[slot].ledge_since = 0;
         let p = &mut self.players[slot].body;
         (p.pos, p.prev_pos, p.vel) = (pos, pos, Vec2::default());
         (p.rem_x, p.rem_y) = (0, 0);
-        detect_surfaces(
-            p,
-            &Obstacles {
-                solids: &[platform],
-            },
-        );
+        detect_surfaces(p, &Obstacles { solids: floors });
     }
 }
 
@@ -905,11 +960,12 @@ impl MiniGame for LastStand {
             return;
         }
 
-        // The platform of this step: a change due at this step comes before any move.
-        let platform = platform_at(step);
+        // The floors of this step, the main platform first: a change due at this step comes
+        // before any move.
+        let solids = self.arena.data().floors[stage_at(step)];
+        let platform = solids[0];
         let shrinks = CHANGE_STEPS.contains(&step);
-        let solids = [platform];
-        let obstacles = Obstacles { solids: &solids };
+        let obstacles = Obstacles { solids };
         let mut knocked = [false; MAX_PLAYERS];
         for ((c, input), knocked) in self.players.iter_mut().zip(inputs).zip(&mut knocked) {
             if c.eliminated_at != 0 {
@@ -921,7 +977,7 @@ impl MiniGame for LastStand {
             // control, so that the knockback carries the player in the air.
             *knocked = c.knocked_left > 0;
             // Missed parry (criterion 15, Hugo, 20/12, answer 21 a): immobile for its 18 steps
-            // (107 to 124 for a parry pressed at step 100). `act` starts it after the moves, at
+            // (114 to 131 for a parry pressed at step 100). `act` starts it after the moves, at
             // the step after the window: its first step is read here, and `freeze` stops at once
             // what the kit would still do by itself. The kit gets the empty input: on the
             // ground, the player does not move; in the air, it falls straight, as in the Sabre.
@@ -981,8 +1037,9 @@ impl MiniGame for LastStand {
             }
             let was_on_platform = c.body.on_ground;
             move_player(&mut c.body, &kit_input, step, &obstacles, tuning);
-            // The platform is the only solid: a ground lost is the platform left (criterion 9,
-            // the last exit counts).
+            // A ground lost is the platform left (criterion 9, the last exit counts). (H) A floor
+            // above the platform (spec 016) counts as the platform here, as it does to recharge
+            // the ledge grab below.
             if was_on_platform && !c.body.on_ground {
                 c.left_platform_at = step;
             }
@@ -1445,10 +1502,15 @@ pub(crate) fn knockback_permille(step: u32) -> u32 {
     }
 }
 
+/// Stage of the shrinking simulated at `step`: 0 at the start, one more at each change.
+fn stage_at(step: u32) -> usize {
+    CHANGE_STEPS.iter().filter(|&&at| at <= step).count()
+}
+
 /// The platform simulated at `step` (criteria 4 and 5): 1 400 px wide at the start, centred in
 /// the frame, 105 px less on each side at each of steps 600 to 2 400, 300 px from step 3 000.
 fn platform_at(step: u32) -> Rect {
-    let changes = CHANGE_STEPS.iter().filter(|&&at| at <= step).count();
+    let changes = stage_at(step);
     let half = if changes == CHANGE_STEPS.len() {
         MIN_WIDTH / 2
     } else {

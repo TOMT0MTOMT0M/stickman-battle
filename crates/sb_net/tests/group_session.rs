@@ -17,6 +17,9 @@
 //! traite, leurs pas confirmés sont identiques et égaux à cette partie, et leurs replays sont
 //! égaux octet pour octet et se rejouent (`common/group.rs`).
 //!
+//! À Last Stand, chaque combat tiré et les rollbacks de ses bouts traversent les trois coups, la
+//! charge, la parade, la parade ratée, la projection et l'élimination : compté, pas supposé.
+//!
 //! Les chiffres affichés (rollbacks, pas rejoués, fenêtres pleines, messages et octets par
 //! seconde de jeu) sont des mesures, pas des limites : GGRS cadence une partie de ses messages
 //! (maintien, rapports de qualité, relances) sur l'horloge réelle, et ils varient d'une
@@ -24,9 +27,13 @@
 
 mod common;
 
+use std::any::Any;
 use std::time::{Duration, Instant};
 
+use common::duel::Flags;
 use common::group::{GROUP_IDS, Group};
+use common::last_stand::round::{Event, named};
+use common::last_stand::{FIGHT_EVENTS, crossed, fight_events, last_stand_probe};
 use common::sync::{delayed, straight_sums};
 use common::{DRAWN_SEED, DRAWN_STEPS, drawn_fight, drawn_inputs};
 use sb_net::transport::memory::LinkSettings;
@@ -35,6 +42,11 @@ use sb_replay::GameSetup;
 use sb_sim::{ArenaId, LastStand, MiniGame, Sandbox, StepInput};
 
 const GAME_SEED: u64 = 0x5eed_0006;
+
+/// Seed of the drawn fights of Last Stand. Not `DRAWN_SEED` since the parry window of 14 steps
+/// (`SIM_VERSION` 11): its fight of 3 players had no downward strike any more, those of 5 and 8
+/// a single one.
+const FIGHT_SEED: u64 = 2947;
 
 /// Seed of the losses and jitter of the mesh.
 const MESH_SEED: u64 = 0x0006_0005;
@@ -74,8 +86,14 @@ fn truth<G: MiniGame>(mut game: G, inputs: &[Vec<StepInput>]) -> (Vec<Vec<StepIn
     (expected, sums)
 }
 
-/// Synchronizes and plays one group, then checks criterion 23 and prints the measures.
-fn play_group<G: MiniGame + 'static>(game: G, setup: GameSetup, inputs: Vec<Vec<StepInput>>) {
+/// Synchronizes and plays one group, then checks criterion 23 and prints the measures. The logs of
+/// the sides, in the group returned, hold what `probe` read.
+fn play_group<G: MiniGame + 'static>(
+    game: G,
+    setup: GameSetup,
+    inputs: Vec<Vec<StepInput>>,
+    probe: Option<fn(&dyn Any) -> Flags>,
+) -> Group<G> {
     let players = inputs[0].len();
     let context = format!("{players} players, {setup:?}");
     let started = Instant::now();
@@ -90,6 +108,9 @@ fn play_group<G: MiniGame + 'static>(game: G, setup: GameSetup, inputs: Vec<Vec<
         },
         MESH_SEED,
     );
+    for side in &group.sides {
+        side.log.borrow_mut().probe = probe;
+    }
     let (first, last) = (GROUP_IDS[0], GROUP_IDS[players - 1]);
     let slow = |loss_percent| LinkSettings {
         loss_percent,
@@ -183,6 +204,7 @@ fn play_group<G: MiniGame + 'static>(game: G, setup: GameSetup, inputs: Vec<Vec<
             group.divergent_steps(slot, &sums)
         );
     }
+    group
 }
 
 fn play_sandbox(players: usize, arena: ArenaId) {
@@ -190,21 +212,49 @@ fn play_sandbox(players: usize, arena: ArenaId) {
         Sandbox::new(players, GAME_SEED, arena),
         GameSetup::Sandbox { arena },
         drawn_inputs(DRAWN_SEED, players, TARGET_STEPS as usize + 1),
+        None,
     );
 }
 
 /// Last Stand past the end of the round: `drawn_fight` finishes it well before `CHECKED_STEPS`.
+/// The fight goes through all of `FIGHT_EVENTS`, and so do the rollbacks of the sides, each
+/// event counted when a replayed step sees it again as in the confirmed game.
 fn play_last_stand(players: usize) {
-    play_group(
-        LastStand::new(players, GAME_SEED),
-        GameSetup::LastStand,
-        drawn_fight(
-            DRAWN_SEED,
-            LastStand::new(players, GAME_SEED),
-            players,
-            TARGET_STEPS as usize + 1,
-        ),
+    let context = format!("Last Stand, {players} players");
+    let new_game = || LastStand::new(players, GAME_SEED);
+    let inputs = drawn_fight(FIGHT_SEED, new_game(), players, TARGET_STEPS as usize + 1);
+    let received = delayed(&inputs, INPUT_DELAY);
+    let group = play_group(
+        new_game(),
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
+        inputs,
+        Some(last_stand_probe),
     );
+
+    let mut through = [0; Event::ALL.len()];
+    let events = fight_events(new_game(), &received[..CHECKED_STEPS], &context);
+    assert!(
+        events.iter().any(|step| step & Event::Over.mask() != 0),
+        "{context}: the round is not over"
+    );
+    for side in &group.sides {
+        let crossed = crossed(&side.log.borrow(), &events, &context);
+        for (total, count) in through.iter_mut().zip(crossed.through) {
+            *total += count;
+        }
+    }
+    eprintln!(
+        "{context}: rollbacks through each event: {}",
+        named(&through)
+    );
+    for event in FIGHT_EVENTS {
+        assert!(
+            through[event as usize] > 0,
+            "{context}: no rollback went through {event:?}"
+        );
+    }
 }
 
 // Critère 23 (bac à sable) : 3 joueurs, dans l'arène.
@@ -225,8 +275,8 @@ fn eight_players_in_the_arena() {
     play_sandbox(8, ArenaId::TestArena);
 }
 
-// Critère 23 (Last Stand) : 3, 5 et 8 joueurs. Ce que les entrées font passer (coups, charges,
-// parades, touches, éliminations) est vérifié dans `sync_test.rs`.
+// Critère 23 (Last Stand) : 3, 5 et 8 joueurs. Ce que chaque combat et ses rollbacks traversent
+// (coups, charges, parades, touches, éliminations) est vérifié par `play_last_stand`.
 #[test]
 fn three_players_at_the_last_stand() {
     play_last_stand(3);

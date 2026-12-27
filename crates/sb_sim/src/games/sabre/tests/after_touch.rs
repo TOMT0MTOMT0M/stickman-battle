@@ -61,7 +61,7 @@ fn nobody_is_moved_after_a_touch() {
             let mut expected = at.clone();
             let input = if slot == a { run } else { idle() };
             // The defender rests: the kit gets the empty input (criterion 8 of spec 003).
-            move_player(&mut expected, &input, 105, &obstacles(), SABRE_TUNING);
+            move_player(&mut expected, &input, 105, &flat_obstacles(), SABRE_TUNING);
             assert_eq!(body(&game, slot), &expected, "{a} slot {slot}");
             assert_eq!(body(&game, slot).facing, at.facing);
         }
@@ -203,7 +203,7 @@ fn a_hit_touches_again_from_step_135() {
 }
 
 // Spec 009, critère 3 (réponse 90) : l'invincible se déplace et pare sans perdre son
-// invincibilité ; elle baisse comme sans rien faire (20 pas à venir après le pas 114). Il attaque
+// invincibilité ; elle baisse comme sans rien faire (20 pas à venir après le pas 114, 13 après le pas 121). Il attaque
 // au pas 105 : son invincibilité tombe à 0 dès ce pas, et sa touche au pas 114 compte (cas limite
 // de la spec 005). L'autre est alors invincible aux pas 119 à 148.
 #[test]
@@ -225,9 +225,9 @@ fn the_invincible_one_keeps_it_moving_and_parrying_and_loses_it_attacking() {
         parrying.advance(&pair(d, parry(Vertical::None), idle()));
         assert_eq!(action_of(&parrying, d), (FighterAction::Parry, 105));
         assert_eq!(invincible(&parrying, d), 29, "{a}: kept while parrying");
-        hold_until(&mut parrying, 115, [idle(); 2]);
-        assert_eq!(action_of(&parrying, d), (FighterAction::ParryMissed, 112));
-        assert_eq!(invincible(&parrying, d), 20, "{a}");
+        hold_until(&mut parrying, 122, [idle(); 2]);
+        assert_eq!(action_of(&parrying, d), (FighterAction::ParryMissed, 119));
+        assert_eq!(invincible(&parrying, d), 13, "{a}");
 
         // It attacks at step 105: invincibility at 0 from this step; touch at step 114.
         let mut game = touch_at_100(a);
@@ -293,8 +293,8 @@ fn a_hit_touches_the_invincible_one_at_the_step_its_attack_starts() {
 
 // (H) Un coup sur un invincible ne donne aucun contact, même dans sa fenêtre de parade : rien
 // n'est paré, l'attaquant n'est pas étourdi, la fenêtre se ferme en parade ratée. Coup actif aux
-// pas 114 à 116 (attaque pressée au pas 105), parade pressée au pas 112, fenêtre aux pas 112 à 118,
-// parade ratée au pas 119.
+// pas 114 à 116 (attaque pressée au pas 105), parade pressée au pas 112, fenêtre aux pas 112 à 125,
+// parade ratée au pas 126.
 #[test]
 fn a_parry_parries_nothing_while_invincible() {
     for a in 0..2 {
@@ -304,10 +304,10 @@ fn a_parry_parries_nothing_while_invincible() {
         game.advance(&pair(a, attack(), idle()));
         hold_until(&mut game, 112, [idle(); 2]);
         game.advance(&pair(d, parry(Vertical::None), idle()));
-        hold_until(&mut game, 120, [idle(); 2]);
+        hold_until(&mut game, 127, [idle(); 2]);
         assert_eq!(signals(&game, d), (100, 0, 0, 2), "{a}");
         assert_eq!(action_of(&game, a), (FighterAction::Recovery, 117));
-        assert_eq!(action_of(&game, d), (FighterAction::ParryMissed, 119));
+        assert_eq!(action_of(&game, d), (FighterAction::ParryMissed, 126));
     }
 }
 

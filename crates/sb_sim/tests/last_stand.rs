@@ -23,8 +23,10 @@ const MAX_STEPS: usize = 12_000;
 
 /// The frozen rounds: number of players, and seed of the pilot. Seeds chosen among the first 40
 /// for rounds that go through every event of `Event::ALL`; with 5 and 8 players, two players are
-/// also eliminated at the same step (the tie break of criterion 9), the last two at 5.
-const ROUNDS: [(usize, u64); 4] = [(2, 8), (3, 7), (5, 13), (8, 2)];
+/// also eliminated at the same step (the tie break of criterion 9), the last two at 5. With the
+/// parry window of 14 steps (`SIM_VERSION` 11), the seeds 7, 13 and 2 of 3, 5 and 8 players no longer
+/// went through all of that: no ledge grab with 7 and 13, no two eliminated together with 13 and 2.
+const ROUNDS: [(usize, u64); 4] = [(2, 8), (3, 18), (5, 38), (8, 20)];
 
 fn new_game(players: usize) -> LastStand {
     LastStand::new(players, GAME_SEED)
@@ -50,8 +52,8 @@ fn digest(sums: &[u64]) -> u64 {
     hash
 }
 
-/// Frozen values of the rounds of `ROUNDS`, for `SIM_VERSION` 10 (the same as for 9: spec 007
-/// task 11 only adds the Parkour): number of players, step at which the round ends, checksum of
+/// Frozen values of the rounds of `ROUNDS`, for `SIM_VERSION` 11 (the parry window
+/// of 14 steps): number of players, step at which the round ends, checksum of
 /// the state after the last step (`AFTER_OVER` steps later), and `digest` of the checksums, one
 /// per step. The same on Windows and Linux, in debug and in release (spec 006, criterion 20).
 ///
@@ -60,10 +62,10 @@ fn digest(sums: &[u64]) -> u64 {
 /// to copy here; the procedure of `SIM_VERSION` then records the frozen replays of `sb_replay`
 /// again, `last_stand.sbr` included.
 const FROZEN_LAST_STAND_RUN: [(usize, u32, u64, u64); 4] = [
-    (2, 4833, 0xfbd6_8466_15eb_b300, 0x6930_45a8_9268_1a9f),
-    (3, 4747, 0x434d_be7d_3782_f868, 0x6bea_ed40_277c_de0c),
-    (5, 4340, 0xbd92_113c_bd86_0953, 0xdc3f_50b4_a5b6_0d53),
-    (8, 5069, 0x81dd_b522_4885_0f22, 0xa5cf_5dec_8f17_6434),
+    (2, 4938, 0x4477_9d55_0315_0ac1, 0x6c9e_dbe7_fc15_8127),
+    (3, 4545, 0x1ca2_fbee_769a_f710, 0xa58f_a258_3659_25d7),
+    (5, 4361, 0x735a_f031_214f_b29f, 0x6a1b_b606_52b5_5ac7),
+    (8, 4938, 0x2d01_5e29_e496_c558, 0x3356_7662_167e_d880),
 ];
 
 // Critère 20 : à 2, 3, 5 et 8 joueurs, une manche entière. Le pilote, relancé, tire les mêmes
@@ -129,7 +131,7 @@ fn whole_rounds_are_deterministic_and_frozen() {
     }
 
     assert_eq!(
-        SIM_VERSION, 10,
+        SIM_VERSION, 12,
         "new simulation version: freeze the new values below"
     );
     let new_values: String = actual
@@ -184,5 +186,9 @@ fn the_frozen_rounds_go_through_every_rule() {
         out.sort_unstable();
         let together = out.windows(2).any(|pair| pair[0] == pair[1]);
         assert_eq!(together, players >= 5, "{players} players: {out:?}");
+        if players == 5 {
+            // The last two eliminated fall together: the tie break decides the second place.
+            assert_eq!(out[out.len() - 2], out[out.len() - 1], "{out:?}");
+        }
     }
 }

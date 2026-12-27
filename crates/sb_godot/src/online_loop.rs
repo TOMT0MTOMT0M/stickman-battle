@@ -758,7 +758,9 @@ mod tests {
 
     fn sabre_recording() -> Recording {
         Recording::new(Header {
-            game: GameSetup::Sabre,
+            game: GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat,
+            },
             players: 2,
             seed: 1,
             checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -1591,7 +1593,12 @@ mod tests {
         // La partie neuve a son propre enregistrement, vide, à son en-tête ; F5 n'y est pas refusé.
         let fresh = host.recording().unwrap();
         assert_eq!(fresh.step_count(), 0);
-        assert_eq!(fresh.replay().unwrap().header().game, GameSetup::Sabre);
+        assert_eq!(
+            fresh.replay().unwrap().header().game,
+            GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat
+            }
+        );
         assert!(host.recording_refusal().is_none());
         // Pareil pour un bac à sable.
         let sandbox = crate::host::Start::sandbox(1, 3, sb_sim::ArenaId::TestArena);
@@ -2007,10 +2014,12 @@ mod tests {
                 binding::MOUSE_LEFT,
                 !approach && (slot == 0 || (t / 150) % 2 == 1) && (t + 5 * slot) % 17 < 2,
             );
+            // Un appui tous les 36 tours : la fenêtre (14 pas) et la parade ratée (18 pas) sont
+            // finies avant le suivant.
             acc.set(
                 Control::Parry,
                 binding::MOUSE_RIGHT,
-                !approach && slot == 1 && (t / 150).is_multiple_of(2) && t % 20 < 1,
+                !approach && slot == 1 && (t / 150).is_multiple_of(2) && t % 36 < 1,
             );
         }
     }
@@ -2372,6 +2381,7 @@ mod tests {
             ready, real_ready,
             "one ready announcement per neutral phase"
         );
+        assert!(real_over >= 1, "the script ends a match: {real_over}");
         assert_eq!(over, real_over, "one victory per match end ({real_over})");
     }
 

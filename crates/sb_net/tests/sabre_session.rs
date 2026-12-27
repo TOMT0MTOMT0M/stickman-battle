@@ -36,9 +36,15 @@
 //! partie confirmée au même pas : dans chaque réglage du test de synchronisation, et sur
 //! l'ensemble des deux bouts du match en pair à pair (le bout qui reçoit le plus tard n'y rejoue
 //! guère qu'un pas à la fois). Au match, il exige aussi un rejeu qui a fait apparaître ou
-//! disparaître une touche du premier passage. Enfin, ce que la sonde a lu au dernier passage de
-//! chaque pas vérifié est ce qu'elle lit dans la partie confirmée, et le journal compte les mêmes
-//! rollbacks et pas rejoués que la session.
+//! disparaître une touche du premier passage. Les deux tests du match entier exigent aussi un
+//! rollback qui rejoue le pas d'une parade réussie de la partie confirmée et y revoit cette
+//! parade ; au test de synchronisation, qui rejoue chaque pas, cela dit seulement que le match a
+//! une parade. La fenêtre de parade (14 pas, `SIM_VERSION` 11) dépasse la fenêtre de prédiction
+//! (8) : au match en pair à pair, au moins un rollback part donc d'un état où la fenêtre d'une
+//! parade réussie est déjà ouverte, et rejoue la suite jusqu'au coup paré ; et un rejeu y a fait
+//! apparaître ou disparaître une parade du premier passage. Enfin, ce que la sonde a lu au
+//! dernier passage de chaque pas vérifié est ce qu'elle lit dans la partie confirmée, et le
+//! journal compte les mêmes rollbacks et pas rejoués que la session.
 //!
 //! Entrées du match : un match va au premier à 3 manches de 3 touches, ce que des entrées tirées
 //! sans regarder la partie n'atteignent pas en un temps raisonnable. Elles sont donc tirées en
@@ -72,10 +78,10 @@ const CHECK_DISTANCES: [usize; 2] = [2, 7];
 
 const INPUT_DELAYS: [usize; 2] = [0, 2];
 
-/// Seed of the inputs of the match, which read the game. 2057 since spec 009, task 1 (frozen
-/// stun, clash slide, invincibility lost by attacking): with 2040, the match had no successful
-/// parry any more.
-const MATCH_DRAW_SEED: u64 = 2057;
+/// Seed of the inputs of the match, which read the game. 3202 since the parry window of 14 steps
+/// (`SIM_VERSION` 11): with 2057, only 3 rollbacks crossed a successful parry between two
+/// sessions, and none changed one.
+const MATCH_DRAW_SEED: u64 = 3202;
 
 /// Most steps drawn for the match: it must be over before.
 const MATCH_MAX_STEPS: usize = 6000;
@@ -118,10 +124,14 @@ const REACH_MARGIN_PX: i32 = 4;
 const TOUCH: Flags = 1;
 /// A fighter is invincible (`invincible_left` > 0).
 const INVINCIBLE: Flags = 2;
-/// A fighter parried at this step (`parried_at`).
-const PARRIED: Flags = 4;
 /// The fighters clashed at this step (`clashed_at`).
-const CLASH: Flags = 8;
+const CLASH: Flags = 4;
+/// Slot 0 parried at this step (`parried_at`); the next bit is slot 1.
+const PARRIED_0: Flags = 1 << 4;
+/// Either of them.
+const PARRIED: Flags = PARRIED_0 | PARRIED_0 << 1;
+/// The parry window of slot 0 is open after this step; the next bit is slot 1.
+const PARRYING_0: Flags = 1 << 6;
 
 /// What the probe reads in `game`, right after its last step.
 fn flags(game: &Sabre) -> Flags {
@@ -136,7 +146,10 @@ fn flags(game: &Sabre) -> Flags {
             flags |= INVINCIBLE;
         }
         if f.parried_at == t {
-            flags |= PARRIED;
+            flags |= PARRIED_0 << slot;
+        }
+        if f.action == FighterAction::Parry {
+            flags |= PARRYING_0 << slot;
         }
         if f.clashed_at == t {
             flags |= CLASH;
@@ -298,6 +311,13 @@ struct Crossed {
     /// Replayed steps whose touch flag differs from the one of the first pass of the same step:
     /// the rollback made a touch appear or disappear.
     touches_changed: usize,
+    /// Rollbacks that replayed the step of a successful parry of the confirmed game and saw it
+    /// there: they cross a successful parry.
+    through_confirmed_parry: usize,
+    /// Of those, the ones that loaded a state where the window of this parry was already open.
+    inside_parry_window: usize,
+    /// Replayed steps whose parry flag differs from the one of the first pass of the same step.
+    parries_changed: usize,
 }
 
 /// Reads the rollbacks of `log` (`StepLog::rollbacks`), against `truth`.
@@ -312,11 +332,15 @@ fn crossed(log: &StepLog, truth: &[Flags]) -> Crossed {
         crossed.replayed += rollback.flags.len();
         let mut touch = None;
         let mut through = false;
+        let mut through_parry = false;
         for (offset, &flags) in rollback.flags.iter().enumerate() {
             let step = rollback.from as usize + offset;
+            let changed = flags ^ first[step - 1].unwrap_or_default();
+            let confirmed = truth.get(step - 1).copied().unwrap_or_default();
             crossed.replayed_invincible += usize::from(flags & INVINCIBLE != 0);
-            crossed.touches_changed +=
-                usize::from((flags ^ first[step - 1].unwrap_or_default()) & TOUCH != 0);
+            crossed.touches_changed += usize::from(changed & TOUCH != 0);
+            crossed.parries_changed += usize::from(changed & PARRIED != 0);
+            through_parry |= flags & confirmed & PARRIED != 0;
             if let Some(touched) = touch
                 && flags & INVINCIBLE != 0
                 && !through
@@ -333,6 +357,11 @@ fn crossed(log: &StepLog, truth: &[Flags]) -> Crossed {
                 touch = Some(step);
             }
         }
+        crossed.through_confirmed_parry += usize::from(through_parry);
+        crossed.inside_parry_window += usize::from(
+            (0..PLAYERS)
+                .any(|slot| rollback.resumes_window(truth, PARRYING_0 << slot, PARRIED_0 << slot)),
+        );
     }
     crossed
 }
@@ -435,6 +464,10 @@ fn sync_test_passes_on_a_whole_sabre_match() {
             crossed.through_confirmed_touch > 0,
             "{context}: {crossed:?}"
         );
+        assert!(
+            crossed.through_confirmed_parry > 0,
+            "{context}: no rollback crossed a successful parry, {crossed:?}"
+        );
     }
 }
 
@@ -529,7 +562,7 @@ fn whole_match() -> (Vec<Vec<StepInput>>, usize) {
 // Critère 40, match entier : deux `DuelSession` en mémoire, retard de 3 tours et 10 % de perte,
 // jouent un match de Sabre jusqu'à `Over`, avec les vérifications des critères 31, 32 et 34.
 // Spec 005, critère 20 : le match confirmé traverse les règles finales, et au moins un des deux
-// bouts a des rollbacks qui traversent une touche et son invincibilité.
+// bouts a des rollbacks qui traversent une touche et son invincibilité, et une parade réussie.
 #[test]
 fn a_sabre_match_is_played_to_the_end_between_two_sessions() {
     let context = "Sabre, delay 3 tours, loss 10 %";
@@ -566,7 +599,9 @@ fn a_sabre_match_is_played_to_the_end_between_two_sessions() {
     // Critères 32 et 34.
     duel.assert_confirmed_steps(&expected[..checked], &sums[..checked], context);
     duel.assert_confirmed_replays(
-        GameSetup::Sabre,
+        GameSetup::Sabre {
+            arena: sb_sim::SabreArenaId::Flat,
+        },
         GAME_SEED,
         (&expected, &sums),
         checked,
@@ -618,12 +653,27 @@ fn a_sabre_match_is_played_to_the_end_between_two_sessions() {
         crossed[0].through_confirmed_touch + crossed[1].through_confirmed_touch > 0,
         "{context}: no rollback crossed a touch and its invincibility, {crossed:?}"
     );
+    // De même pour une parade réussie de la partie confirmée, sur l'ensemble des deux bouts.
+    assert!(
+        crossed[0].through_confirmed_parry + crossed[1].through_confirmed_parry > 0,
+        "{context}: no rollback crossed a successful parry, {crossed:?}"
+    );
+    // Et au moins un part d'un état où la fenêtre de cette parade est déjà ouverte.
+    assert!(
+        crossed[0].inside_parry_window + crossed[1].inside_parry_window > 0,
+        "{context}: no rollback started inside the window of a successful parry, {crossed:?}"
+    );
     // Cas limite de la spec 005 : un rollback qui fait disparaître (ou apparaître) une touche du
     // premier passage. Ce que la sonde lit au dernier passage est la partie confirmée
     // (`assert_last_flags`) : l'invincibilité a suivi la touche corrigée.
     assert!(
         crossed[0].touches_changed + crossed[1].touches_changed > 0,
         "{context}: no rollback changed a touch, {crossed:?}"
+    );
+    // De même pour une parade.
+    assert!(
+        crossed[0].parries_changed + crossed[1].parries_changed > 0,
+        "{context}: no rollback changed a parry, {crossed:?}"
     );
     let sent = stats.sent - sent_at_sync;
     assert!(

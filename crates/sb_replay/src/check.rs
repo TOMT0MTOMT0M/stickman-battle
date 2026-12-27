@@ -16,7 +16,7 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use sb_sim::{ArenaId, CourseId, MiniGame as _};
+use sb_sim::{ArenaId, CourseId, LastStandArenaId, MiniGame as _, SabreArenaId};
 
 use crate::{GameSetup, Playback, PlaybackError, Replay, ReplayError, Verdict};
 
@@ -161,13 +161,21 @@ fn describe_header(text: &mut String, replay: &Replay) {
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }
-        GameSetup::Sabre => {
+        GameSetup::Sabre { arena } => {
             writeln!(text, "Jeu : duel au sabre").unwrap();
-            writeln!(text, "Arène : arène du sabre").unwrap();
+            let arena = match arena {
+                SabreArenaId::Flat => "arène du sabre",
+                SabreArenaId::Ledges => "Les Corniches",
+            };
+            writeln!(text, "Arène : {arena}").unwrap();
         }
-        GameSetup::LastStand => {
+        GameSetup::LastStand { arena } => {
             writeln!(text, "Jeu : Last Stand").unwrap();
-            writeln!(text, "Arène : cadre du Last Stand").unwrap();
+            let arena = match arena {
+                LastStandArenaId::Flat => "cadre du Last Stand",
+                LastStandArenaId::HangingRoof => "Le Toit suspendu",
+            };
+            writeln!(text, "Arène : {arena}").unwrap();
         }
         GameSetup::Parkour { course } => describe_course(text, course),
     }

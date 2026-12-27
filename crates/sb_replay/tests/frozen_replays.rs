@@ -89,6 +89,7 @@ use sb_sim::{
     ArenaId, Button, CourseId, FighterAction, FighterView, Horizontal, MAX_GATES, MatchPhase,
     MiniGame, PARKOUR_SOLO_SEED, Pose, RunStatus, SIM_VERSION, Sabre, StepInput, UNITS_PER_PIXEL,
 };
+use sb_sim::{LastStandArenaId, SabreArenaId};
 
 /// Environment variable that records the frozen replays again before checking them.
 const RECORD_VAR: &str = "SB_REPLAY_RECORD";
@@ -248,7 +249,7 @@ fn the_frozen_replays_play_back_identical_and_match_a_new_recording() {
 // de deux combattants immobiles et neutres, à portée l'un de l'autre (`Scene::Close`), puis
 // appuie à des pas fixés, comptés depuis le début de la scène. Les pas des actions sont ceux de
 // la convention de la spec 003 : préparation de 9 pas, coup actif de 3, récupération de 15 ;
-// fenêtre de parade de 7, parade ratée de 18 ; étourdi 30 (spec 005, critère 8). La parade se
+// fenêtre de parade de 14, parade ratée de 18 ; étourdi 30 (spec 005, critère 8). La parade se
 // fait sur son propre bouton (spec 005, critère 11). Une seule garde, ni bloc ni feinte (spec
 // 005, critères 4 et 4 bis). Après une touche qui ne finit pas la manche, les combattants restent
 // où ils sont et le touché est invincible 30 pas (spec 005, critères 14 à 16) : `Vulnerable`
@@ -318,14 +319,14 @@ const CLASH: Scene = Scene::Timed {
     presses: &[press(0, 0, Key::Action), press(1, 0, Key::Action)],
 };
 
-/// Slot 1 parries with nothing to parry: window from 0 to 6, missed parry from 7 to 24
-/// (criterion 22). Slot 0 attacks at 5: its hit, from 14, touches slot 1 in its missed parry.
+/// Slot 1 parries with nothing to parry: window from 0 to 13, missed parry from 14 to
+/// 31 (criterion 22). Slot 0 attacks at 12: its hit, from 21, touches slot 1 in its missed parry.
 const MISSED_PARRY: Scene = Scene::Timed {
-    steps: 20,
-    presses: &[press(1, 0, Key::Parry), press(0, 5, Key::Action)],
+    steps: 27,
+    presses: &[press(1, 0, Key::Parry), press(0, 12, Key::Action)],
 };
 
-/// Slot 1 attacks (hit from 9); slot 0 parries at 3 (window from 3 to 9): parried at 9, slot 1
+/// Slot 1 attacks (hit from 9); slot 0 parries at 3 (window from 3 to 16): parried at 9, slot 1
 /// stunned from 10 to 39, and standing still. Slot 0 counters at 10: its hit, from 19, touches
 /// (criterion 21).
 const PARRY_COUNTER: Scene = Scene::Timed {
@@ -345,7 +346,7 @@ const TOUCH: Scene = Scene::Timed {
 };
 
 /// Slot 1 turns its back to slot 0 at 0 (Right for one step), then parries at 3 (window from 3
-/// to 9); slot 0 attacks at 0: its hit, from 9, touches slot 1 in its parry window, from behind
+/// to 16); slot 0 attacks at 0: its hit, from 9, touches slot 1 in its parry window, from behind
 /// (spec 005 criterion 6 and edge case "back to back").
 const BACK_PARRY: Scene = Scene::Timed {
     steps: 15,
@@ -477,7 +478,9 @@ impl Script {
 
 fn sabre_header() -> Header {
     Header {
-        game: GameSetup::Sabre,
+        game: GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        },
         players: 2,
         seed: SABRE_SEED,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -718,7 +721,7 @@ const SABRE_SIM2_FILE: &str = "sabre-sim2.sbr";
 fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
     let bytes = std::fs::read(frozen_path(SABRE_SIM2_FILE)).unwrap();
     assert_eq!(
-        SIM_VERSION, 10,
+        SIM_VERSION, 12,
         "the old replay of this test is the one of version 2"
     );
     let error = Replay::from_bytes(&bytes).unwrap_err();
@@ -726,19 +729,19 @@ fn the_sabre_replay_of_version_2_is_refused_with_a_readable_message() {
         error,
         ReplayError::SimVersion {
             recorded: 2,
-            expected: 10
+            expected: 12
         }
     );
     assert_eq!(
         error.to_string(),
-        "replay recorded with simulation version 2, this build has version 10"
+        "replay recorded with simulation version 2, this build has version 12"
     );
     let report = check_replay_bytes(SABRE_SIM2_FILE, &bytes);
     assert_eq!(report.status, CheckStatus::Refused, "{}", report.text);
     assert_eq!(
         report.text,
         "Fichier : sabre-sim2.sbr\n\
-         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 10\n"
+         Refusé : enregistré avec la version 2 de la simulation, ce build a la version 12\n"
     );
 }
 
@@ -750,14 +753,16 @@ const LAST_STAND_FILE: &str = "last_stand.sbr";
 /// The 8-player round of `FROZEN_LAST_STAND_RUN` (`crates/sb_sim/tests/last_stand.rs`): seed of
 /// the game, seed of the pilot.
 const LAST_STAND_SEED: u64 = 0x5eed_0021;
-const LAST_STAND_PILOT_SEED: u64 = 2;
+const LAST_STAND_PILOT_SEED: u64 = 20;
 
 /// A round longer than this is stuck.
 const LAST_STAND_MAX_STEPS: usize = 12_000;
 
 fn last_stand_header() -> Header {
     Header {
-        game: GameSetup::LastStand,
+        game: GameSetup::LastStand {
+            arena: LastStandArenaId::Flat,
+        },
         players: FROZEN_PLAYERS,
         seed: LAST_STAND_SEED,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
@@ -851,7 +856,7 @@ const PARKOUR_FILE: &str = "parkour-test.sbr";
 const PARKOUR_PILOT_SEED: u64 = 25;
 const PARKOUR_WANDER: u32 = 1200;
 
-/// Verified time and split times of each frozen replay of the Parkour, for `SIM_VERSION` 10. The
+/// Verified time and split times of each frozen replay of the Parkour, for `SIM_VERSION` 11. The
 /// same on Windows and Linux, in debug and in release.
 const FROZEN_PARKOUR_TIMES: [(&str, i32, [i32; MAX_GATES]); 1] =
     [(PARKOUR_FILE, 22899, [1056, 11988, 13315, 0, 0])];

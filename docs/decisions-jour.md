@@ -1272,6 +1272,26 @@ Pour qui dessine un parcours. Rien à jouer.
 | Blocs près de l'arrivée | Aucun bord gauche ou droit de bloc à moins de 31 px de l'arrivée, à sa hauteur : la plus petite unité de hauteur en commun suffit, bout à bout ne compte pas (ADR 0023, point 4) | Pas donnée |
 | Ordre des messages d'erreur | Le refus 24 (arrivée) passe après ceux du départ (19 à 23) | Pas donnée |
 
+## 26 décembre 2026 : nouvelles arènes (spec 016), choix provisoires (P)
+
+Validés par le producteur à la place de Tom, à confirmer par Hugo à son retour. Les Corniches et Le Toit suspendu sont branchés dans les règles et les replays (`SIM_VERSION` 12 : les replays d'avant ne se relisent plus, deux PC doivent avoir le même jeu). En ligne, l'arène se choisit dans les menus : les deux écrans Steam (duel et groupe) ont une ligne ARÈNE. En local, pas encore : ni choix dans les menus, ni « Au hasard » (critère 19 de la spec 016, ouvert).
+
+| N° | Choix provisoire | Alternative |
+|---|---|---|
+| 1 | Plusieurs arènes au Sabre, alors que la fiche n'en prévoit qu'une « pour le moment » | Garder la seule arène plate en classé |
+| 2 | Étages à Last Stand, alors que la fiche la dit plate « pour l'instant » | Garder la seule plateforme plate |
+| 3 | Les étages rétrécissent avec la plateforme et disparaissent avant la mort subite | Étages fixes |
+| 4 | Accroche aux seuls bouts au-dessus du vide | Accroche à tous les bords |
+| 7 | Arène choisie dans l'écran où l'on lance la partie (SOLO en local), la même pour tous en ligne ; « Au hasard » (tiré de la graine, à parts égales) en local seulement pour commencer, en ligne plus tard | Tirage obligatoire à chaque match, ou une arène par manche |
+| 8 | Se suspendre sous les poutres du Sabre | Plafond de l'arène seulement |
+| 9 | Un coup vers le haut ou vers le bas touche à travers un étage fin de Last Stand. **Pour Hugo** | Un étage arrête les coups |
+| 10 | Quitter le toit compte comme quitter la plateforme pour départager deux joueurs éliminés au même pas, et se poser sur le toit recharge l'accroche au rebord | Seule la plateforme principale compte |
+| 11 | (P) L'arène du dernier lancement en ligne accepté est proposée d'office au suivant, même après avoir fermé le jeu ; une pour le duel, une pour le groupe | Toujours repartir de l'arène plate |
+| 12 | (P) Sur Le Toit suspendu, le classement de fin de manche s'affiche sous la plateforme ; sur l'arène plate, il reste au-dessus | Même place partout, par-dessus le toit |
+| 13 | (P) La phrase d'information du bas passe sous le sol, sur toutes les arènes, et descend avec lui en 16:10. À la fin d'une manche sur Le Toit suspendu, si elle devait couvrir le classement (message long, ou menu ouvert), elle se met à sa gauche | La laisser sur le sol, ou en haut de l'écran |
+
+**Critère 16 de la spec 016 baissé** (bot sur Le Toit suspendu). Tenu : seul, il reste 70 s sur 100 graines. Non tenu : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version. Sans effet pour le joueur : le bot n'est branché dans aucune partie.
+
 ## 27 décembre 2026 : trois parcours provisoires pour Flow (spec 007, tâche 13), choix provisoires (P)
 
 En attendant les parcours de Hugo. Le détail et les questions arrivent avec le lot, dans `docs/specs/007-parcours-provisoires.md`.
@@ -1305,3 +1325,24 @@ Aujourd'hui, le gagnant peut finir loin hors de l'image : l'écran de fin montre
 | Mini-jeu après Flow | Hop (sauter un laser bas, glisser sous un laser haut, le dernier debout gagne). Jouable de 1 à 8, donc Tom peut l'essayer seul ; il reprend le kit de mouvement et le chemin en ligne de Last Stand, alors que le GDD le met en classe A (chacun simule chez soi) | Bang Bang, premier de la liste écrite pour l'après-jalon 6 (Hop n'y est pas) et plus chiffré, mais à deux joueurs seulement ; nos appuis datés à 1/60 s y feraient trop d'égalités, et le corriger toucherait au réseau, en sommeil |
 
 La vitesse, la hauteur et la cadence des lasers seront prises en (P) dans la spec de Hop.
+
+## 27 décembre 2026 : sons du Last Stand (spec 012, suite), choix provisoires (P)
+
+Une spec proposée, dans `docs/specs/012-sons-last-stand.md` : aucun son n'est produit ni écouté. Ses dix-huit choix y sont, avec leur alternative. Les plus discutables :
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Charge | Elle s'entend, par tous. La fiche dit seulement qu'elle se voit | Muette |
+| Coups | Deux forces, seuil à la moitié de la charge | Un seul son |
+| « Ding » d'élimination | Seulement si un coup a causé la chute | À chaque élimination, comme aujourd'hui |
+| Parade | Elle garde l'acier du Sabre | Du bois |
+| Musique de tension | Dès 60 s | Seulement à la mort subite, à 70 s |
+| « Victoire ! » | Pour tous, perdants compris | Un autre son pour les perdants |
+
+## 27 décembre 2026 : défaut connu en ligne, partie bloquée après une relance
+
+- **Ce que voit le joueur** : après une relance, la partie se bloque pour tout le monde, sans message.
+- **Que faire** : tout le monde quitte et relance.
+- **Cause** : une vieille poignée de main, portant la même carte de partie, arrive en retard et remplace la session en cours (`CardGate::greet`, `crates/sb_net/src/transport/card.rs`).
+- **Où** : reproduit sur un faux relais, en duel et à 4. Fréquence avec le vrai Steam inconnue. Le code date du 21 décembre : le défaut est aussi dans les versions 0.1.1 et 0.1.2, il ne vient pas des arènes.
+- **Suite** : pas corrigé. Un lot à part, avant la Revanche en ligne. Le producteur juge qu'il n'empêche pas de publier la 0.1.3.
