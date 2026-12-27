@@ -18,6 +18,8 @@ use sb_sim::{FighterAction, FighterView, MatchPhase, MatchView, Pose, STEPS_PER_
 use crate::skeleton::{self, ARM_LENGTH, HEIGHT, Skeleton, p, two_bone};
 use crate::view::Px;
 
+pub mod defeat;
+
 /// Longueur de la lame, de la garde à la pointe, en px de simulation.
 pub const BLADE_LENGTH: f64 = 48.0;
 /// Longueur de la lame du coup plongeant, seule exception aux 48 px (Hugo, 20/12, réponse 12) :

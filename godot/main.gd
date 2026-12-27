@@ -1068,7 +1068,7 @@ func _draw() -> void:
 		LastStandHud.draw_top(self, _sim, get_viewport_rect().size.x / 2.0)
 		draw_set_transform_matrix(Transform2D.IDENTITY)
 	_drawn_pose.resize(_sim.player_count())
-	for slot in _sim.player_count():
+	for slot in _sim.draw_order():
 		# Un joueur éliminé du Last Stand n'est plus dessiné : il éclate en traits.
 		if not _sim.player_drawn(slot):
 			StickmanDraw.draw_burst(self, _sim.player_burst(slot), _sim.slot_color(slot))
