@@ -280,11 +280,31 @@ pub fn unconfirmed_end_banner(status: &OnlineStatus, group: Option<&GroupView>) 
 }
 
 /// La même chose pendant qu'une revanche s'ouvre : personne ne gagne un match qui n'a pas commencé.
-pub fn rematch_opening_banner(status: &OnlineStatus, group: Option<&GroupView>) -> Option<Banner> {
+/// `gone` : ceux dont le silence est sûr. L'état de la session nomme aussi ceux que le jeu attend,
+/// qui sont peut-être là : sans certitude, aucun nom.
+pub fn rematch_opening_banner(status: &OnlineStatus, gone: &[usize]) -> Option<Banner> {
+    if !matches!(status, OnlineStatus::Interrupted { .. }) {
+        return None;
+    }
+    let who = match gone {
+        [] => "Un joueur ne répond plus".to_owned(),
+        [one] => format!("{} ne répond plus", slot_name(*one)),
+        many => format!("{} ne répondent plus", slot_names(many)),
+    };
     Some(Banner {
-        text: format!("{}. La revanche attend.", departure(status, group)?),
+        text: format!("{who}. La revanche attend."),
         slot: None,
     })
+}
+
+/// La revanche s'est arrêtée avant que tous y jouent, `gone` comme ci-dessus.
+pub fn rematch_left_banner(gone: &[usize]) -> Banner {
+    let text = match gone {
+        [] => "La revanche n'a pas pu s'ouvrir.".to_owned(),
+        [one] => format!("{} est parti : pas de revanche.", slot_name(*one)),
+        many => format!("{} sont partis : pas de revanche.", slot_names(many)),
+    };
+    Banner { text, slot: None }
 }
 
 /// Ce qu'il faut écrire au milieu de l'écran.

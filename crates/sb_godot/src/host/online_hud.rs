@@ -15,8 +15,12 @@ impl Host {
         let status = online.status();
         let group = online.group_view();
         let mut hud = online_texts::hud_for(&status, online.local_slot(), online.ping_ms(), group);
+        let left = self.rematch_state() == RematchState::Left;
         let special = if self.rematch.is_opening() {
-            online_texts::rematch_opening_banner(&status, group)
+            online_texts::rematch_opening_banner(&status, &self.rematch.gone())
+        } else if left && self.rematch.is_parked() {
+            // Le match avait commencé, l'écran de résultat était fermé : il se rouvre un moment après.
+            Some(online_texts::rematch_left_banner(&self.rematch_slots()))
         } else if self.online_round_settled() {
             online_texts::after_round_banner(&status, group, self.sabre().is_some())
         } else if self.game().and_then(end_step).is_some() {
@@ -27,10 +31,13 @@ impl Host {
         if let Some(banner) = special {
             hud.banner = banner;
         }
-        // La revanche ne s'est pas ouverte : l'écran de résultat dit pourquoi, plus rien n'est
-        // attendu ici.
-        let left = self.rematch_state() == RematchState::Left;
-        if left && (self.rematch.is_parked() || !status.is_final()) {
+        // L'écran de résultat dit pourquoi il n'y a pas de revanche, plus rien n'est attendu ici.
+        let said_there = if self.rematch.is_parked() {
+            self.menu_open
+        } else {
+            !status.is_final()
+        };
+        if left && said_there {
             hud.banner = Banner::default();
         }
         Some(hud)

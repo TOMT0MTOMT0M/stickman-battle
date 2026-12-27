@@ -2,24 +2,22 @@
 //! dit « JOUEUR 2 GAGNE » et liste J1 à J8 : le repère « toi » montre lequel est le joueur local.
 //! Lecture seule de l'hôte ; Godot ne fait que dessiner le repère (`you_mark.gd`).
 
-use sb_sim::MatchPhase;
-
 use crate::host::Host;
+use crate::match_end::end_step;
 
 /// Emplacement du joueur local, seulement en ligne et une fois le match entier (Sabre) ou la
 /// manche (Last Stand) fini, en même temps que le texte du gagnant ; il reste si un joueur part
-/// ensuite. `None` pendant le match, en local, en relecture et au bac à sable.
+/// ensuite, ou si la revanche n'a pas pu s'ouvrir : le match fini est alors affiché sans session, et
+/// l'hôte en garde la place du joueur. `None` pendant le match, en local, en relecture et au bac à sable.
 pub fn slot_at_end(host: &Host) -> Option<usize> {
     if host.is_replaying() {
         return None;
     }
-    let slot = host.online()?.local_slot()?;
-    let over = match (host.sabre(), host.last_stand()) {
-        (Some(sabre), _) => sabre.match_view().phase == MatchPhase::Over,
-        (None, Some(last_stand)) => last_stand.round_view().over_at != 0,
-        (None, None) => false,
+    let slot = match host.online() {
+        Some(online) => online.local_slot(),
+        None => host.kept_match()?.local_slot,
     };
-    over.then_some(slot)
+    end_step(host.game()?).and(slot)
 }
 
 #[cfg(test)]

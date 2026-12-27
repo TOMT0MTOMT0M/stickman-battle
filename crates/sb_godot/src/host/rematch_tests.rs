@@ -968,7 +968,7 @@ fn a_rematch_that_cannot_open_says_so() {
     // Le match fini et son résultat restent à l'écran, et F5 l'écrit encore.
     assert!(!group.host(0).is_online());
     assert_eq!(picture(group.host(0)), shown);
-    assert!(end_of(group.host(0)).is_some());
+    assert_eq!(crate::local_player::slot_at_end(group.host(0)), Some(0));
     let end = end_of(group.host(0)).unwrap();
     assert!(group.host(0).recording().unwrap().step_count() >= end);
     assert_eq!(group.host(1).rematch_slots(), [0]);
@@ -1121,6 +1121,15 @@ fn a_player_already_in_the_rematch_does_not_wait_for_the_forfeit() {
     assert!(playing, "J1 confirmed at least one step");
     group.relay.cut[0][1] = false;
     everybody_gives_up(&mut group, 8, "J1 gives up too");
+    // Son écran de résultat était fermé : le bandeau le dit, jusqu'à ce qu'il se rouvre.
+    let banner = |host: &Host| host.online_hud().unwrap().banner.text;
+    let read = banner(group.host(0));
+    assert!(
+        read.contains("revanche") && !read.contains("orfait"),
+        "{read}"
+    );
+    group.host_mut(0).set_menu_open(true);
+    assert_eq!(banner(group.host(0)), "");
     // J2 parlait encore quand le jeu s'est bloqué chez J1 : il n'est nommé que si plus rien n'arrive.
     let left = group.host(0).rematch_slots();
     assert!(left.is_empty() || left == [1], "{left:?}");
@@ -1152,7 +1161,23 @@ fn a_crash_while_the_rematch_opens_names_nobody_else() {
             })
         });
         group.hosts[2] = None;
-        everybody_gives_up(&mut group, 18, what);
+        let mut read = 0;
+        group.until(18, what, |group| {
+            for slot in [0, 1] {
+                let host = group.host(slot);
+                if host.online_seed() != Some(next) {
+                    continue;
+                }
+                let text = host.online_hud().unwrap().banner.text;
+                if text.contains("répond") || text.contains("parti") {
+                    read += 1;
+                    let other = format!("J{}", 2 - slot);
+                    assert!(!text.contains(&other), "{what}, J{}: {text}", slot + 1);
+                }
+            }
+            group.states().iter().all(|&s| s == RematchState::Left)
+        });
+        assert!(read > 0, "{what}: the banner was read");
         for slot in [0, 1] {
             let left = group.host(slot).rematch_slots();
             assert!(

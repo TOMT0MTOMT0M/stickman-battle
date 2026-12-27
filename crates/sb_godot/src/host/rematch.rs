@@ -172,7 +172,7 @@ impl Rematch {
 
     /// Les joueurs dont l'absence est sûre, à nommer. Vide dans le doute : l'écran dit alors
     /// seulement que la revanche ne s'est pas ouverte.
-    fn gone(&self) -> Vec<usize> {
+    pub(super) fn gone(&self) -> Vec<usize> {
         let longest = self.others.values().map(|h| h.quiet).fold(0.0, f64::max);
         self.others
             .iter()
