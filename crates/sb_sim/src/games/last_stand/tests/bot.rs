@@ -1490,10 +1490,14 @@ fn a_jump_on_the_spot_does_not_turn_the_bot_away() {
 // Pas de tremblement près d'un bout du toit, à chaque palier et pendant chaque annonce jusqu'au
 // rétrécissement : l'adversaire saute sur place, posé de part et d'autre du bout, au sol ou sur le
 // toit ; le bot part du sol ou du toit. Un autre, au niveau du sol, est tenu trop loin pour être
-// jamais le plus proche : seul un changement de niveau pourrait tourner le bot vers lui.
+// jamais le plus proche : seul un changement de niveau pourrait tourner le bot vers lui. Parti du
+// niveau de l'adversaire et sans palier pendant l'essai, il ne court que vers lui, et le touche.
 #[test]
 fn near_an_end_of_the_roof_a_hopper_does_not_make_the_bot_tremble() {
+    /// Steps of each scene.
+    const ESSAY: u32 = 300;
     let mut count = [0; 6];
+    let (mut strict, mut wrong) = (0, Vec::new());
     let steps = ROOF_STAGES.into_iter().chain(
         CHANGE_STEPS
             .into_iter()
@@ -1533,19 +1537,35 @@ fn near_an_end_of_the_roof_a_hopper_does_not_make_the_bot_tremble() {
                                 on_the_floor(MIDDLE_X - sign * px(3000)),
                             ];
                             let mut game = under_the_roof(step, &places);
-                            let runs = runs_before_a_hopper(&mut game, 300);
+                            let runs = runs_before_a_hopper(&mut game, ESSAY);
                             count[runs.len().min(5)] += 1;
-                            assert!(
-                                runs.len() <= 3,
-                                "step {step}, {side:?}, {places:?}: {runs:?}"
-                            );
+                            let shrinks = CHANGE_STEPS
+                                .iter()
+                                .any(|&at| step < at && at <= step + ESSAY);
+                            let case =
+                                || std::format!("step {step}, {side:?}, {places:?}: {runs:?}");
+                            if bot_y == hopper_y && !shrinks {
+                                strict += 1;
+                                let touched = view(&game, 1).hit_at != 0;
+                                if runs.len() > 1 || !touched {
+                                    wrong.push(std::format!("{}, touched {touched}", case()));
+                                }
+                            }
+                            assert!(runs.len() <= 3, "{}", case());
                         }
                     }
                 }
             }
         }
     }
-    std::println!("games by number of runs: {count:?}");
+    std::println!("games by number of runs: {count:?}; {strict} from the same level");
+    assert!(strict > 1000);
+    assert!(
+        wrong.is_empty(),
+        "{} wrong, first {:?}",
+        wrong.len(),
+        wrong.first()
+    );
 }
 
 // Le milieu exact de la plateforme choisit la droite, une unité avant, la gauche. Repris lancé vers
@@ -1616,6 +1636,13 @@ fn without_an_upper_floor_the_nearest_counts_whatever_its_height() {
     }
     assert_eq!(flat.bot_input(0), go(L));
     assert_eq!(under_the_roof(100, &places).bot_input(0), go(R));
+    // At the very step where the roof goes: 1 px on it, 209 px away, against 215 px at its level.
+    let places = [
+        on_the_floor(MIDDLE_X + px(52)),
+        on_the_roof(MIDDLE_X - px(55)),
+        on_the_floor(MIDDLE_X + px(267)),
+    ];
+    assert_eq!(under_the_roof(2999, &places).bot_input(0), go(R));
     assert_eq!(under_the_roof(3000, &places).bot_input(0), go(L));
 }
 
