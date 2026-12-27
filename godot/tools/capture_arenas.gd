@@ -48,6 +48,10 @@ const SHOTS := [
 	# J1 jumps twice from the middle of the roof: the head behind the top texts, then the highest.
 	["toit-saut-textes", "hanging_roof", 0, "jump-texts"],
 	["toit-saut-sommet", "hanging_roof", 0, "jump-top"],
+	# The same top of the jump, with J8 and J6 put by the tool beside J1.
+	["toit-saut-couleurs", "hanging_roof_top", 0, "jump-top"],
+	# J1 walks off: four steps into its burst (more pictures with --follow).
+	["toit-eclatement", "hanging_roof", 4, "burst"],
 	# J1 walks off, the others stay: the ranking, a second after the end. Seven players, still two
 	# columns: with eight, two idle players stay on the last stage for ever.
 	["toit-7-classement", "hanging_roof_7", 60, "over"],
@@ -62,11 +66,16 @@ const STAGED := [
 ]
 
 
+## Beside J1 at the top of its double jump, on the figures of the clock (`toit-saut-couleurs`).
+const STAGED_TOP := [[7, Vector2(798, 22), 7, true], [5, Vector2(880, 22), 7, false]]
+
+
 class Staged:
 	extends Node2D
+	var players := STAGED
 
 	func _draw() -> void:
-		for player: Array in STAGED:
+		for player: Array in players:
 			draw_set_transform(player[1])
 			StickmanDraw.draw_skeleton(self,
 					SimDisplay.preview_last_stand_skeleton(player[2], 0, player[3], true, 0),
@@ -112,6 +121,8 @@ func _run() -> void:
 		var how: String = shot[3] if shot.size() > 3 else ""
 		if how == "band":
 			await _stand_on_band(main, shot[2])
+		elif how == "burst":
+			await _walk_off(main, shot[2])
 		elif how == "over":
 			await _wait_for_the_end(main, shot[2])
 		elif how.begins_with("jump"):
@@ -166,6 +177,11 @@ func _open(main: Node, arena: String) -> bool:
 			main._sim.toggle_last_stand(8)
 			main._after_new_game()
 			return main._sim.game_id() == 2 and main._sim.arena_number() == 0
+		"hanging_roof_top":
+			var top := Staged.new()
+			top.players = STAGED_TOP
+			main.add_child(top)
+			return main._start_arena_from_arguments(PackedStringArray(["--arena=hanging_roof"]))
 		"hanging_roof_7":
 			var ok: bool = main._sim.start_arena("hanging_roof", 7, false)["ok"]
 			main._after_new_game()
@@ -206,6 +222,18 @@ func _stand_on_band(main: Node, step: int) -> void:
 		main._process(STEP if sim.step_count() >= step - 205 else STEP * 3.0)
 		await process_frame
 	sim.test_clear_input()
+
+
+## J1 walks off the platform; `after` steps into its burst.
+func _walk_off(main: Node, after: int) -> void:
+	var sim: SimDisplay = main._sim
+	sim.test_set_input(-1, 0, 0, 0)
+	for i in 900:
+		if not sim.player_drawn(0):
+			break
+		main._process(STEP)
+		await process_frame
+	await _until(main, sim.step_count() + after)
 
 
 ## The round to its end, then `after` more steps.
