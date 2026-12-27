@@ -8,12 +8,14 @@
 //!
 //! **Pilote** (`Pilot`). Il ne connaît que le prochain passage de chaque laser (`Next`). Il saute
 //! le laser bas dès que le saut le permet, jamais avant un laser haut qui passe d'abord : sauter
-//! au plus tôt, c'est aussi retomber au plus tôt, donc aucun autre choix ne laisse plus de place
-//! à la suite. S'il meurt, la suite est donc infranchissable pour ce qu'il sait. S'il ne sait pas
-//! encore quand passe le laser haut, il attend le dernier moment. Il tient Bas au passage du laser
-//! haut. Le reste est tiré au hasard et ne doit rien changer : la marche, surtout
-//! près des bords de la piste, le moment où il se baisse, et l'appui en l'air juste avant l'atterrissage, que
-//! le kit garde en mémoire, pour deux sauts qui s'enchaînent.
+//! au plus tôt, c'est aussi retomber au plus tôt, ce qui laisse le plus de place à la suite. S'il
+//! survit, la suite se passe : jamais de faux succès. S'il meurt, elle est sans doute
+//! infranchissable, sans que ce soit sûr : il ignore qu'un saut tenu peut partir 3 pas plus tôt
+//! (L − 42), donc une fausse alerte est possible. S'il ne sait pas encore quand passe le laser
+//! haut, il attend le dernier moment. Il tient Bas au passage du laser haut. Le reste est tiré au
+//! hasard et ne doit rien changer : la marche, surtout près des bords de la piste, le moment où il
+//! se baisse, et l'appui en l'air juste avant l'atterrissage, que le kit garde en mémoire, pour
+//! deux sauts qui s'enchaînent.
 //!
 //! **Manche écrite** (`Round`). Chaque joueur a au plus une faute (`Fault`), à partir d'un pas
 //! donné : il tombe au premier passage qu'elle ne franchit pas. Un éliminé continue d'appuyer au
