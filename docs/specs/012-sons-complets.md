@@ -23,7 +23,7 @@ Le jeu montre des traits sur un fond sombre ; le son reprend cette matière au l
 
 - Licence commerciale : le plan gratuit d'ElevenLabs est non commercial. Ces sons restent provisoires et ne partent pas dans une version Steam (`art/elevenlabs/README.md`). Plan payant : décision de Tom.
 - La musique par l'API musique d'ElevenLabs (réservée aux plans payants) : les boucles sont faites avec l'API d'effets sonores, en mode boucle.
-- Sons de jeux qui n'existent pas encore (Parkour hors l'objectif, Last Stand, Flow).
+- Sons de jeux qui n'existent pas encore (Parkour hors l'objectif, Last Stand, Flow). Last Stand : suite proposée (P) le 27/12/2026, `012-sons-last-stand.md`.
 - Sons de marque cosmétiques (paquet 38) ; écran d'options des volumes (spec 008) : seuls les bus sont créés.
 
 ## Critères de réussite

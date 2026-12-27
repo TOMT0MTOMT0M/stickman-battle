@@ -131,11 +131,17 @@ var _notice_until_ms := 0
 var _kit_label := Label.new()
 var _kit_until_ms := 0
 const NOTICE_MS := 8000
-## Sous le cadre du Sabre, qui finit vers y = 968. Un message trop long pour l'écran remonte :
-## son bas s'arrête à NOTICE_BOTTOM.
+## La place basse, comptée en 16:9 : sous le cadre du Sabre, qui finit vers y = 968. Un message trop
+## long pour l'écran remonte : son bas s'arrête à NOTICE_BOTTOM. Dans une fenêtre plus haute (16:10),
+## le terrain reste au milieu, donc descend : cette place descend d'autant (`notice_shift`).
 const NOTICE_Y := 980
 const NOTICE_BOTTOM := 1064
+## Sous un écran de menu qui occupe le bas (barre d'aide, carte de résultat).
 const NOTICE_OVER_SCREEN_Y := 860
+const NOTICE_X := 32.0
+const NOTICE_WIDTH := 1856.0
+## Écart avec le classement, quand la phrase est à sa gauche.
+const NOTICE_GAP := 18.0
 ## Le nom du kit d'animation (F7) ne reste qu'un instant.
 const KIT_NOTICE_MS := 2000
 ## Dossier des replays (critère 22), et résultat du dernier F5 (dictionnaire de
@@ -174,6 +180,9 @@ var _launch := {}
 ## Faux tant qu'un écran de menu est ouvert par-dessus la partie : les touches de développement
 ## (F1 à F7) sont alors ignorées. F11 reste à cette scène. Posé par MenuRoot (ADR 0018, point 4).
 var keys_enabled := true
+## Vrai quand l'écran de menu ouvert ne montre rien en bas (écran de fin en ligne) : la phrase
+## d'information garde alors sa place basse. MenuRoot l'écrit avec `keys_enabled`.
+var low_place_free := false
 ## Table des touches donnée au lecteur la dernière fois : il n'est rappelé que si elle change,
 ## car `set_bindings` relâche toutes les touches à chaque appel accepté (F11 ou un volume changé
 ## en partie ne doivent rien relâcher).
@@ -255,8 +264,8 @@ func _ready() -> void:
 	_stats_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_stats_label)
 	_notice_label.visible = false
-	_notice_label.position = Vector2(32, NOTICE_Y)
-	_notice_label.custom_minimum_size = Vector2(1856, 0)
+	_notice_label.position = Vector2(NOTICE_X, NOTICE_Y)
+	_notice_label.custom_minimum_size = Vector2(NOTICE_WIDTH, 0)
 	_notice_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_notice_label.add_theme_font_size_override("font_size", 28)
 	_notice_label.add_theme_color_override("font_color", BODY_BOX)
@@ -649,6 +658,8 @@ func _process(delta: float) -> void:
 	_update_stats()
 	if _notice_label.visible and Time.get_ticks_msec() >= _notice_until_ms:
 		_notice_label.visible = false
+	elif _notice_label.visible:
+		_place_notice()
 	if _kit_label.visible and Time.get_ticks_msec() >= _kit_until_ms:
 		_kit_label.visible = false
 	if _crashed:
@@ -909,12 +920,38 @@ static func without_user(message: String, path: String, appdata: String,
 
 func _show_notice(text: String) -> void:
 	_notice_label.text = text
-	# Sous un écran de menu, plus haut : la carte de l'écran de résultat couvre le bas.
-	_notice_label.position.y = NOTICE_OVER_SCREEN_Y
-	if keys_enabled:
-		_notice_label.position.y = minf(NOTICE_Y, NOTICE_BOTTOM - _notice_label.get_minimum_size().y)
+	_place_notice()
 	_notice_label.visible = true
 	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS
+
+
+## De combien la place basse descend dans une fenêtre de hauteur logique `view_height` : comme le
+## terrain. Rien en 16:9 ni en écran large, dont la hauteur logique est 1080.
+static func notice_shift(view_height: float) -> float:
+	return (view_height - 1080.0) / 2.0
+
+
+## La phrase est en bas de l'écran si rien d'autre n'y est, sinon au-dessus de ce que montre l'écran
+## de menu. Si elle y couvrirait le classement (sous la plateforme du Toit), elle passe à sa gauche,
+## sur plus de lignes. Relu tant qu'elle est affichée : un menu s'ouvre, la manche finit, la fenêtre
+## change.
+func _place_notice() -> void:
+	var view := get_viewport_rect().size
+	_set_notice_width(NOTICE_WIDTH)
+	var height := _notice_label.get_minimum_size().y
+	var top := float(NOTICE_OVER_SCREEN_Y)
+	if keys_enabled or low_place_free:
+		top = notice_shift(view.y) + minf(NOTICE_Y, NOTICE_BOTTOM - height)
+	var ranking := LastStandHud.low_ranking(_sim, view)
+	if ranking.intersects(Rect2(NOTICE_X, top, NOTICE_WIDTH, height)):
+		_set_notice_width(ranking.position.x - NOTICE_GAP - NOTICE_X)
+		top = ranking.position.y - LastStandHud.RANK_UNDER + NOTICE_GAP
+	_notice_label.position.y = top
+
+
+func _set_notice_width(width: float) -> void:
+	_notice_label.custom_minimum_size.x = width
+	_notice_label.size = Vector2(width, 0.0)
 
 
 ## Le nom du kit d'animation, un instant, au-dessus du texte d'information.

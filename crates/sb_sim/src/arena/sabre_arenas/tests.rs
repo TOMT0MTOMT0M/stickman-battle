@@ -189,7 +189,7 @@ fn every_stage_of_the_dojo_is_reached_without_a_dash() {
 
 // Critère 8, au Puits : la poutre basse d'un saut simple ; la poutre haute, au-dessus d'elle,
 // depuis elle en sortant du bord et en revenant, ou par le mur ; et depuis le sol, à 368 px, plus
-// qu'un double saut, avec un saut mural (choix 12 : il compte, il se fait sans dash).
+// qu'un double saut, avec un saut mural (choix 15 : il compte, il se fait sans dash).
 #[test]
 fn every_stage_of_the_well_is_reached_without_a_dash() {
     let all = solids(SabreArenaId::Well);

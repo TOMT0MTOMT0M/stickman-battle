@@ -106,6 +106,8 @@ run --script res://tests/playback_test.gd || exit 1
 run --script res://tests/sabre_local_test.gd || exit 1
 # La phrase d'information : sous le cadre du Sabre, entière dans l'écran.
 run --script res://tests/notice_test.gd || exit 1
+# Score, chrono et grand texte du Sabre : hors du cadre, des solides et des joueurs (spec 016).
+run --script res://tests/sabre_texts_test.gd || exit 1
 # Last Stand local à 8 joueurs (spec 006, tâche 17) : F8, cadre fixe, plateforme, HUD, replay F5/F6.
 run --script res://tests/last_stand_local_test.gd || exit 1
 # `--arena=<nom>` (spec 016) : Les Corniches, Le Toit suspendu, les refus.

@@ -641,7 +641,7 @@ fn the_outline_is_the_main_platform_but_in_the_stairs() {
     assert_eq!(stepped, 2400);
 }
 
-// Critère 13 et choix 11 : mêmes places en x que partout, chacun sur le sol le plus haut sous son
+// Critère 13 et choix 14 : mêmes places en x que partout, chacun sur le sol le plus haut sous son
 // corps. À 6, deux joueurs sont à cheval sur le bord de la marche du milieu (4 px d'appui) : ils y
 // tiennent.
 #[test]

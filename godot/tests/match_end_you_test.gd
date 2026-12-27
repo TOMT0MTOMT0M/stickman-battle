@@ -26,8 +26,7 @@ const BASE := Vector2(1920.0, 1080.0)
 const SIZES := [Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(2560, 1080)]
 ## Taille du classement avant ce changement, en pt.
 const OLD_RANK_SIZE := 26
-## Haut de la phrase d'information, en bas de l'écran (main.gd).
-const NOTICE_Y := preload("res://main.gd").NOTICE_Y
+const Main := preload("res://main.gd")
 
 var failures := 0
 var sections_done := 0
@@ -138,8 +137,7 @@ func _ranking_fits_on(arena: String) -> void:
 
 
 ## Spec 016 : sous la plateforme, sans toucher un sol ni la carte, et au-dessus de la phrase du
-## bas. En 16:10, le terrain est plus bas de 60 px et la phrase ne bouge pas : la place manque
-## pour elle (dernière ligne jusqu'à 1 012, phrase à 980), elle n'est donc pas vérifiée là.
+## bas (main.gd), qui descend avec le terrain en 16:10.
 func _check_under(hud: Dictionary, view: Vector2, top: float, floors: Array, card: Rect2,
 		what: String) -> void:
 	var lines := LastStandHud.ranking_lines(font, hud, view.x / 2.0, top)
@@ -154,8 +152,8 @@ func _check_under(hud: Dictionary, view: Vector2, top: float, floors: Array, car
 		_check(not rect.intersects(card), "%s: line %d not under the card (%s, %s)"
 				% [what, i, rect, card])
 		_check(rect.end.y < view.y, "%s: line %d in the screen" % [what, i])
-		if view.y <= BASE.y:
-			_check(rect.end.y < NOTICE_Y, "%s: line %d above the notice (%s)" % [what, i, rect])
+		_check(rect.end.y < Main.NOTICE_Y + Main.notice_shift(view.y),
+				"%s: line %d above the notice (%s)" % [what, i, rect])
 
 
 func _check_layout(hud: Dictionary, view: Vector2, head_y: float, card: Rect2, what: String) -> void:

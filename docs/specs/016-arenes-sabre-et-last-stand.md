@@ -1,6 +1,6 @@
 # 016 — De nouvelles arènes pour le Sabre et Last Stand
 
-> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5, 6, 11 et 12 sont appliqués dans la simulation avec Le Dojo, Le Puits, Les Gradins et Les Marches, hors de la version 0.1.3. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`. Choix 9 et 10 : appliqués, à trancher par Hugo.
+> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5, 6, 14 et 15 sont appliqués dans la simulation avec Le Dojo, Le Puits, Les Gradins et Les Marches, hors de la version 0.1.3. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`. Choix 9 et 10 : appliqués, à trancher par Hugo.
 
 ## But
 
@@ -98,7 +98,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 - **Intention** : les murs sont toujours à portée. On grimpe d'un saut mural à l'autre dans les deux couloirs de 300 px, on tourne autour des poutres. L'arène la plus rapide.
 - **Murs** : ils avancent de 200 px chacun au lieu de 440, en 10 s comme aujourd'hui ; même fin à 400 px **(P)**. Alternative : même vitesse qu'aujourd'hui, donc fermés en 4,5 s.
 - **Risques** : fuir en grimpant sans fin ; se retrouver collé à l'adversaire sans place pour parer (100 px de chaque côté des poutres à la fin). À mesurer dans des parties entre bots simples et à jouer à la main.
-- **Accès, mesurés dans la simulation**, murs ouverts, à mi-course et fermés : du sol à la poutre basse, un saut simple. De la poutre basse à la haute, sortir du bord et revenir au double saut (jusqu'à 32 pas de tolérance), ou par le mur. Du sol à la poutre haute, 368 px : un saut mural puis le double saut (30 à 36 pas de tolérance). **(P) 12** : un saut mural compte pour « atteint depuis le sol » (critère 8), puisqu'il se fait sans dash.
+- **Accès, mesurés dans la simulation**, murs ouverts, à mi-course et fermés : du sol à la poutre basse, un saut simple. De la poutre basse à la haute, sortir du bord et revenir au double saut (jusqu'à 32 pas de tolérance), ou par le mur. Du sol à la poutre haute, 368 px : un saut mural puis le double saut (30 à 36 pas de tolérance). **(P) 15** : un saut mural compte pour « atteint depuis le sol » (critère 8), puisqu'il se fait sans dash.
 - **Fait** (lot 5) : numéro 3, critères 2, 3, 5 à 9 et 17 (part de la simulation ; le 10 ne la concerne pas, aucune corniche). Reste : dessin, menus, partie en ligne, partie à la main ; les deux risques ci-dessus ne sont pas mesurés, le Sabre n'a pas de bot.
 - **Maquette** : `07-bambouseraie.jpg` (les tiges deviennent les murs).
 
@@ -262,7 +262,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 
 - **Intention** : le centre est aussi le sommet. Poussé dehors, on descend d'une marche avant le vide : deux chances de revenir au lieu d'une.
 - **Ordre des sols (ADR 0025)** : plateau, marches du milieu, montants hauts, marches basses, montants bas ; la gauche avant la droite. Chaque sol garde son rang, on n'enlève que par la fin de la liste. La plateforme principale est le plateau.
-- **Départs (P)** : à distance égale en x, comme la fiche, mais pas à la même hauteur dès 3 joueurs ; places tirées au sort. Alternative : tous sur le plateau, serrés à 62 px l'un de l'autre à 8. **(P) 11** : chacun part du sol le plus haut sous son corps ; à 6 joueurs, deux d'entre eux sont à cheval sur le bord de la marche du milieu, avec 4 px d'appui, et y tiennent. Alternative : les décaler de quelques px vers le centre.
+- **Départs (P)** : à distance égale en x, comme la fiche, mais pas à la même hauteur dès 3 joueurs ; places tirées au sort. Alternative : tous sur le plateau, serrés à 62 px l'un de l'autre à 8. **(P) 14** : chacun part du sol le plus haut sous son corps ; à 6 joueurs, deux d'entre eux sont à cheval sur le bord de la marche du milieu, avec 4 px d'appui, et y tiennent. Alternative : les décaler de quelques px vers le centre.
 - **Risques** : départ en bas jugé injuste ; le plateau final est 100 px plus haut qu'aujourd'hui, donc plus de temps pour revenir ; le bot ne sait pas monter une marche.
 - **Accès, mesurés dans la simulation** : chaque marche d'un saut simple depuis celle du dessous, des deux côtés, à chaque palier. De la marche basse au plateau, il faut le double saut.
 - **Cachette sous le plateau, essayée** : contre la face intérieure d'un montant haut, un joueur tient en sauts muraux et double saut jusqu'à ce que le montant disparaisse, à 40 s. Il n'y est pas à l'abri : un coup ne lit pas les montants, un adversaire debout sur la marche du milieu le touche en 99 pas au plus en frappant sans viser. La géométrie n'est donc pas changée. Reste à dire à la main si c'est agréable.
@@ -321,8 +321,8 @@ Ordre convenu avec le producteur le 26/12. `sabre.rs` et `last_stand.rs` sont à
 | 1 | Données | Les Corniches et Le Toit suspendu en données constantes, dans des fichiers nouveaux ; critères 2, 7 et 8 sans murs mobiles, 9, 11 et 13. Spec, choix (P), ADR 0025 | `sim-dev` | rien |
 | 2 | Raccord des règles | L'arène devient une donnée du Sabre et de Last Stand, et une option du replay ; critères 1, 3 à 17. `SIM_VERSION` 12 | `sim-dev` (`sb_sim`, `sb_replay`), `net-dev` (tests de synchronisation de `sb_net`), `godot-dev` (ce que `sb_godot` doit adapter pour compiler) | 1, parade 14 intégrée, ordre pris avec `dir-regles` |
 | 3a | Dessin | Solides et bandes des nouvelles arènes ; critères 12 et 20. Argument de lancement provisoire, en local seulement, qui ouvre une arène nouvelle pour que Tom l'essaie avant les menus ; pas de touche | `godot-dev` | 2 |
-| 3b | Menus | Choix de l'arène, au-dessus de LANCER, noms en trois langues ; critère 19 | `godot-dev` | 3a, et le lot de `dir-ecran` qui déplace les entraînements locaux vers SOLO (`feat/007-solo-ouvre-flow`) |
-| 4 | En ligne | Arène dans la carte de partie, message de refus ; critères 17 et 18 | `net-dev` ponctuel | 3b, `feat/008-revanche-en-ligne`, `fix/003-refus-texte-joueur` |
+| 3b | Menus | Choix de l'arène, au-dessus de LANCER, noms en trois langues ; critère 19. **En ligne : livré** avec la tâche 4, avant le local (ligne ARÈNE des deux écrans Steam). **En local : à faire**, ni choix ni « Au hasard » ; le critère 19 reste ouvert | `godot-dev` | 3a, et le lot de `dir-ecran` qui déplace les entraînements locaux vers SOLO (`feat/007-solo-ouvre-flow`) |
+| 4 | En ligne | Arène dans la carte de partie, message de refus ; critères 17 et 18. **Livré avant 3b en local**, dont il ne dépendait pas | `net-dev` ponctuel | `feat/008-revanche-en-ligne`, `fix/003-refus-texte-joueur` |
 | 5 | Le Puits | Largeur d'arène et course des murs en données | `sim-dev` | 2, retours de Tom |
 | 6 | Les Gradins | Données seules, plus les essais | `sim-dev` | 2, retours de Tom |
 | 7 | Le Dojo | Données seules, plus les essais | `sim-dev` | 5 |
@@ -348,5 +348,7 @@ Plateformes qui bougent, pièges, glace, arènes à bonus, plateformes qu'on tra
 | 8 | Se suspendre sous les poutres du Sabre | Plafond de l'arène seulement |
 | 9 | Un coup vers le haut ou vers le bas touche à travers un étage fin de Last Stand | Un étage arrête les coups |
 | 10 | Quitter le toit compte comme quitter la plateforme pour départager deux joueurs éliminés au même pas, et se poser sur le toit recharge l'accroche au rebord | Seule la plateforme principale compte |
-| 11 | Les Marches : chacun part du sol le plus haut sous son corps, même avec 4 px d'appui (à 6 joueurs) | Décaler ces deux joueurs de quelques px vers le centre |
-| 12 | Le Puits : la poutre haute s'atteint depuis le sol par un saut mural, sans dash | Baisser la poutre haute pour l'atteindre sans le mur |
+| 14 | Les Marches : chacun part du sol le plus haut sous son corps, même avec 4 px d'appui (à 6 joueurs) | Décaler ces deux joueurs de quelques px vers le centre |
+| 15 | Le Puits : la poutre haute s'atteint depuis le sol par un saut mural, sans dash | Baisser la poutre haute pour l'atteindre sans le mur |
+
+Les choix 11 à 13 portent sur les menus et l'affichage : ils sont dans `docs/decisions-jour.md`.

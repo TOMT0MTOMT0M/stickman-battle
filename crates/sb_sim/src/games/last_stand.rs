@@ -1539,7 +1539,7 @@ fn end_floors(floors: &[Rect]) -> [Rect; 2] {
 }
 
 /// Top of the floor on which a player starts at `x` in `arena`: the highest of its starting floors
-/// under the body (P, spec 016 choice 11).
+/// under the body (P, spec 016 choice 14).
 fn start_top(arena: LastStandArenaId, x: i32) -> i32 {
     let data = arena.data();
     data.floors[0][..data.start_floors]
