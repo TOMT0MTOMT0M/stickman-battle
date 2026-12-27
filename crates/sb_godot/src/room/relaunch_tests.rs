@@ -372,10 +372,8 @@ fn old_handshakes_from_j1(players: usize, launches: usize, arrival: Arrival) {
     match arrival {
         Arrival::First => others.iter().for_each(|&me| table.relay.arrive(me)),
         Arrival::OneByOne => loop {
-            let any = others
-                .iter()
-                .fold(false, |any, &me| table.relay.arrive_one(me) || any);
-            if !any {
+            let came = others.iter().filter(|&&me| table.relay.arrive_one(me));
+            if came.count() == 0 {
                 break;
             }
             let calls = std::cell::Cell::new(0);
