@@ -6,8 +6,8 @@
 //!
 //! L'état mesuré n'est pas tiré d'une graine choisie à la main : le test prend le premier, parmi
 //! des parties d'entrées tirées, qui est chargé. Sabre : en combat. Last Stand : les 8 en jeu, la
-//! moitié en action, une projection dans les pas rejoués, et sur le toit, un joueur dessus ou la
-//! tête contre lui.
+//! moitié en action, une projection dans les pas rejoués, et sur une arène à étages, un joueur sur
+//! un étage (toit, gradin ou marche) ou la tête contre lui.
 //!
 //! Seul ce test est dans ce fichier, pour qu'aucun autre ne tourne pendant la mesure.
 
@@ -19,8 +19,8 @@ use common::{DRAWN_SEED, advance, drawn_fight, drawn_inputs, load, save};
 use ggrs::{Frame, GameStateCell};
 use sb_net::{MAX_PREDICTION, Request, apply_requests};
 use sb_sim::{
-    ContenderAction, LastStand, LastStandArenaId, MatchPhase, MiniGame, Sabre, SabreArenaId,
-    StepInput,
+    BODY_HEIGHT, ContenderAction, LastStand, LastStandArenaId, MatchPhase, MiniGame, Sabre,
+    SabreArenaId, StepInput,
 };
 
 const GAME_SEED: u64 = 0x5eed_0162;
@@ -32,7 +32,6 @@ const WARM_UP: usize = 600;
 /// Steps of each fight searched after the warm up, and fights tried.
 const FIGHT_STEPS: usize = 600;
 const FIGHTS: u64 = 500;
-const PX: i32 = 256;
 
 fn frame(step: usize) -> Frame {
     Frame::try_from(step).unwrap()
@@ -48,17 +47,21 @@ fn busy(warm: &LastStand, replayed: &[Vec<StepInput>]) -> bool {
     }
     let mut game = warm.clone();
     let mut hit = false;
-    let mut roof = warm.arena_id() == LastStandArenaId::Flat;
+    // The floors but the main platform: their heights are the same at every stage.
+    let others = &warm.arena_id().data().floors[1][1..];
+    let mut on_other = others.is_empty();
     for step in replayed {
         game.advance(step);
         for slot in 0..PLAYERS {
             hit |= game.contender_view(slot).hit_at == game.step();
-            // Feet on the roof (380 px), or head against its underside (492 px).
+            // Feet on one of them, or head against its underside (on the roof: 380 and 492 px).
             let y = game.player_view(slot).pos.y;
-            roof |= y == 380 * PX || y == 492 * PX;
+            on_other |= others
+                .iter()
+                .any(|floor| y == floor.min.y || y == floor.max.y + BODY_HEIGHT);
         }
     }
-    hit && roof && usize::from(game.round_view().in_play) == PLAYERS
+    hit && on_other && usize::from(game.round_view().in_play) == PLAYERS
 }
 
 /// The first fight of `arena` and the first step of it from which the replayed steps are busy.
