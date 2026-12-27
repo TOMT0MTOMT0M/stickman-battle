@@ -68,10 +68,10 @@ func _inputs(sabre: bool, frame: int) -> void:
 	var strikes := near and frame % 30 == 9
 	var strike := _arg("strike", "")
 	var stops := near and strike != "run"
-	# Le saut part huit images avant le coup, touche tenue : il frappe en l'air.
+	# Le saut part trois images avant le coup, touche tenue.
 	var jump := 0
-	if strike == "jump" and near and (frame % 30 >= 1 and frame % 30 <= 14):
-		jump = 2 if frame % 30 == 1 else 1
+	if strike == "jump" and near and frame % 30 >= 6 and frame % 30 <= 19:
+		jump = 2 if frame % 30 == 6 else 1
 	_hosts[winner].test_set_input(0 if stops else int(signf(gap)), 0, jump, 0)
 	_hosts[winner].test_set_action(2 if strikes else 0)
 	var how := _arg("loser", "")

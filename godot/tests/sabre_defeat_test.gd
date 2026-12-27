@@ -15,6 +15,8 @@ extends SceneTree
 ## Borné en images (MAX_FRAMES), jamais en durée.
 ## Lancer : godot --headless --path godot --script res://tests/sabre_defeat_test.gd
 
+const UdpPorts := preload("res://tests/udp_ports.gd")
+
 const STEP := 1.0 / 60.0
 const MAX_FRAMES := 10000
 ## Images regardées après la fin du match : le délai et la chute, avec de la marge.
@@ -23,6 +25,7 @@ const LOSER := 1
 
 var failures := 0
 var sections_done := 0
+var _ports := UdpPorts.new()
 
 
 func _init() -> void:
@@ -30,7 +33,7 @@ func _init() -> void:
 	_local_match()
 	await _online_match()
 	await _beaten_on_the_wall()
-	_winner_at_rest("jump", 9)
+	_winner_at_rest("jump", 4)
 	_winner_at_rest("run", 0)
 	_check(sections_done == 5, "every part of the test ran to its end (%d of 5)" % sections_done)
 	if failures == 0:
@@ -130,29 +133,18 @@ func _local_match() -> void:
 
 # --- 2. en ligne ---
 
-## Un port sondé peut avoir été repris entre-temps : au plus 5 essais, avec de nouveaux ports.
 func _launch() -> Array[SimDisplay]:
 	var hosts: Array[SimDisplay] = []
-	for attempt in 5:
-		var probes := [PacketPeerUDP.new(), PacketPeerUDP.new()]
-		var addrs := PackedStringArray()
-		for probe in probes:
-			probe.bind(0, "127.0.0.1")
-			addrs.append("127.0.0.1:%d" % probe.get_local_port())
-		for probe in probes:
-			probe.close()
-		hosts.clear()
-		for slot in 2:
-			var sim := SimDisplay.new()
-			var result := sim.start_duel_udp(str(slot), addrs[slot], addrs[1 - slot])
-			if not result["ok"]:
-				print("launch of host %d refused: %s" % [slot, result["message"]])
-				break
-			hosts.append(sim)
-		if hosts.size() == 2:
-			return hosts
-	_check(false, "two hosts launch")
-	return []
+	var ports := _ports.take(2)
+	for slot in 2:
+		var sim := SimDisplay.new()
+		var result := sim.start_duel_udp(str(slot), "127.0.0.1:%d" % ports[slot],
+				"127.0.0.1:%d" % ports[1 - slot])
+		_check(result["ok"], "host %d launches: %s" % [slot, result["message"]])
+		if not result["ok"]:
+			return []
+		hosts.append(sim)
+	return hosts
 
 
 func _online_match() -> void:
@@ -255,6 +247,7 @@ func _beaten_on_the_wall() -> void:
 
 # --- 4. le gagnant en l'air ou en pleine course ---
 
+## `beat` : l'image, sur trente, où le coup part.
 func _winner_at_rest(how: String, beat: int) -> void:
 	var sim := SimDisplay.new()
 	sim.toggle_sabre()
@@ -263,7 +256,7 @@ func _winner_at_rest(how: String, beat: int) -> void:
 	for frame in MAX_FRAMES:
 		var gap := sim.player_feet_px(1).x - sim.player_feet_px(0).x
 		var near := absf(gap) <= 60.0
-		# Le saut part huit images avant le coup, touche tenue.
+		# Le saut part trois images avant le coup, touche tenue.
 		var jump := 0
 		if how == "jump" and near and frame % 30 >= 1 and frame % 30 <= 14:
 			jump = 2 if frame % 30 == 1 else 1
