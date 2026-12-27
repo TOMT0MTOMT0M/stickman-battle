@@ -17,7 +17,7 @@ const InputSource := preload("res://menus/input_source.gd")
 const Touches := preload("res://touches.gd")
 const GameSounds := preload("res://game_sounds.gd")
 const Reglages := preload("res://reglages.gd")
-const FAKE_GAME_SIM := "extends RefCounted\nfunc write_report_on_exit(): return {\"message\": \"\"}\n"
+const FAKE_GAME_SIM := "extends RefCounted\nfunc online_status(): return \"offline\"\nfunc failure_message(): return \"\"\nfunc write_report_on_exit(): return {\"message\": \"\"}\n"
 const FAKE_GAME := "extends Node\nvar keys_enabled := true\n"
 const TEST_PATH := "user://settings_language_test.cfg"
 const ENTRIES := ["Online", "Solo", "Profile", "Pass", "Options"]
