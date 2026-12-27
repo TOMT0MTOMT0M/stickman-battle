@@ -10,15 +10,14 @@ use crate::input::{Horizontal, StepInput};
 use crate::player::PlayerState;
 use crate::{LastStand, MiniGame};
 
-const ROOF_TOP: i32 = 380 * PX;
-
 #[test]
 fn numbers_are_frozen_and_unknown_ones_refused() {
     assert_eq!(LastStandArenaId::Flat as u8, 0);
     assert_eq!(LastStandArenaId::HangingRoof as u8, 1);
+    assert_eq!(LastStandArenaId::Bleachers as u8, 2);
     for number in 0..=u8::MAX {
         let id = LastStandArenaId::from_u8(number);
-        assert_eq!(id.map(|i| i as u8), (number < 2).then_some(number));
+        assert_eq!(id.map(|i| i as u8), (number < 3).then_some(number));
     }
     assert!(LastStandArenaId::ALL.iter().all(|&id| (id as u8) < 15));
 }
@@ -39,8 +38,17 @@ fn floors_have_the_literal_values_of_the_spec() {
         assert!(core::ptr::eq(data.arena, ArenaId::LastStand.data()));
         for stage in 0..LAST_STAND_STAGES {
             let mut expected = vec![px_rect(lefts[stage], 560, 1676 - lefts[stage], 576)];
-            if let (LastStandArenaId::HangingRoof, Some((x0, x1))) = (id, roofs[stage]) {
-                expected.push(px_rect(x0, 380, x1, 396));
+            match id {
+                LastStandArenaId::Flat => {}
+                LastStandArenaId::HangingRoof => {
+                    expected.extend(roofs[stage].map(|(x0, x1)| px_rect(x0, 380, x1, 396)));
+                }
+                LastStandArenaId::Bleachers => {
+                    if let Some(&x0) = [278, 383, 488].get(stage) {
+                        expected.push(px_rect(x0, 400, 578, 416));
+                        expected.push(px_rect(1098, 400, 1676 - x0, 416));
+                    }
+                }
             }
             assert_eq!(data.floors[stage], expected, "{id:?} stage {stage}");
         }
@@ -124,53 +132,64 @@ fn starts_stand_clear_of_every_solid() {
     }
 }
 
-// Critère 8 : le toit, d'un saut simple depuis la plateforme, à chaque palier où il existe.
+/// Each floor above the main platform, at each stage of each arena: the floors of the stage, and
+/// that one.
+fn upper_floors() -> impl Iterator<Item = (&'static [Rect], Rect)> {
+    LastStandArenaId::ALL
+        .into_iter()
+        .flat_map(|id| id.data().floors)
+        .flat_map(|floors| floors[1..].iter().map(move |&upper| (floors, upper)))
+}
+
+// Critère 8 : chaque étage, d'un saut simple depuis la plateforme, à chaque palier où il existe.
 #[test]
-fn the_roof_is_reached_from_the_platform() {
-    let data = LastStandArenaId::HangingRoof.data();
-    for floors in &data.floors[..LAST_STAND_STAGES - 1] {
-        let (main, roof) = (floors[0], floors[1]);
+fn every_upper_floor_is_reached_from_the_platform() {
+    assert_eq!(upper_floors().count(), 5 + 6);
+    for (floors, upper) in upper_floors() {
+        let main = floors[0];
         assert!(
             some_jump_reaches(floors, LAST_STAND_KIT, &main, false, true, |p| stands_on(
-                p, &roof
+                p, &upper
             )),
-            "{roof:?}"
+            "{upper:?}"
         );
     }
 }
 
-// Critère 9 : sous le toit, on se cogne et on ne s'y suspend pas.
+// Critère 9 : sous un étage, on se cogne et on ne s'y suspend pas. La recherche de ce qui n'arrive
+// jamais essaie tous les sauts : à chaque palier du toit, et au départ des autres arènes.
 #[test]
-fn nobody_hangs_under_the_roof() {
-    let data = LastStandArenaId::HangingRoof.data();
-    for floors in &data.floors[..LAST_STAND_STAGES - 1] {
-        let (main, roof) = (floors[0], floors[1]);
-        let bumps = |p: &PlayerState| p.on_ceiling && p.body_box().min.y == roof.max.y;
-        assert!(some_jump_reaches(
-            floors,
-            LAST_STAND_KIT,
-            &main,
-            false,
-            false,
-            bumps
-        ));
-        assert!(!some_jump_reaches(
-            floors,
-            LAST_STAND_KIT,
-            &main,
-            true,
-            false,
-            |p| p.hanging
-        ));
+fn nobody_hangs_under_an_upper_floor() {
+    let reaches = |floors: &[Rect], double: bool, goal: &dyn Fn(&PlayerState) -> bool| {
+        some_jump_reaches(floors, LAST_STAND_KIT, &floors[0], double, false, goal)
+    };
+    for (floors, upper) in upper_floors() {
+        assert!(
+            reaches(floors, false, &|p| p.on_ceiling
+                && p.body_box().min.y == upper.max.y),
+            "{upper:?}"
+        );
+    }
+    for id in LastStandArenaId::ALL {
+        for (stage, floors) in id.data().floors.iter().enumerate() {
+            if floors.len() > 1 && (stage == 0 || id == LastStandArenaId::HangingRoof) {
+                assert!(!reaches(floors, true, &|p| p.hanging), "{id:?}, {stage}");
+            }
+        }
     }
 }
 
-/// No input, except to walk off the roof: the stickman ends on the main platform.
+/// No input, except to walk off the upper floor, towards the middle, or right from one that covers
+/// it: the stickman ends on the main platform.
 fn comes_back_to_the_platform(mut p: PlayerState, step: u32, floors: &[Rect]) -> bool {
     (0..180).any(|t| {
         let mut input = StepInput::default();
-        if p.on_ground && p.pos.y == ROOF_TOP {
-            input.direction.horizontal = Horizontal::Right;
+        if let Some(upper) = floors[1..].iter().find(|upper| stands_on(&p, upper)) {
+            input.direction.horizontal = if upper.min.x > 838 * PX {
+                Horizontal::Left
+            } else {
+                Horizontal::Right
+            };
         }
         advance(&mut p, &input, step + t, floors, LAST_STAND_KIT);
         assert!(free(floors, &p.body_box()));
@@ -187,10 +206,10 @@ fn drawn_inputs_never_enter_a_solid_nor_get_stuck() {
         for (stage, floors) in id.data().floors.iter().enumerate() {
             let main = floors[0];
             let inside = (main.min.x + 100 * PX)..=(main.max.x - 100 * PX);
-            let mut visited = [false; 2];
-            let mut checked_on_roof = false;
+            let mut visited = [false; 3];
+            let mut checked_upstairs = false;
             for seed in 0..200u64 {
-                let run = |check: bool, visited: &mut [bool; 2], on_roof: &mut bool| {
+                let run = |check: bool, visited: &mut [bool; 3], upstairs: &mut bool| {
                     let mut drawn = Drawn::new(seed, false);
                     let span = u64::try_from(main.max.x - main.min.x).expect("positive");
                     let x = main.min.x + i32::try_from(seed * 7_919 * 256 % span).expect("small");
@@ -208,7 +227,7 @@ fn drawn_inputs_never_enter_a_solid_nor_get_stuck() {
                             && p.pos.y <= main.min.y
                             && inside.contains(&p.pos.x)
                         {
-                            *on_roof |= p.on_ground && p.pos.y == ROOF_TOP;
+                            *upstairs |= floors[1..].iter().any(|upper| stands_on(&p, upper));
                             assert!(
                                 comes_back_to_the_platform(p.clone(), step + 1, floors),
                                 "stage {stage} seed {seed} step {step}: {:?}",
@@ -221,16 +240,16 @@ fn drawn_inputs_never_enter_a_solid_nor_get_stuck() {
                     }
                     p
                 };
-                let first = run(true, &mut visited, &mut checked_on_roof);
-                let second = run(false, &mut visited, &mut checked_on_roof);
+                let first = run(true, &mut visited, &mut checked_upstairs);
+                let second = run(false, &mut visited, &mut checked_upstairs);
                 assert_eq!(first, second, "stage {stage} seed {seed}");
             }
             for k in 0..floors.len() {
                 assert!(visited[k], "{id:?} stage {stage}: never on {:?}", floors[k]);
             }
             // The narrowest roof is stood on too seldom to be asked for.
-            if floors.len() == 2 && stage < 3 {
-                assert!(checked_on_roof, "stage {stage}");
+            if floors.len() > 1 && stage < 3 {
+                assert!(checked_upstairs, "{id:?} stage {stage}");
             }
         }
     }

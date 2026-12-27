@@ -1,12 +1,24 @@
-//! Spec 016, tâche 2 : Le Toit suspendu dans les règles de Last Stand.
+//! Spec 016, tâches 2, 6 et 8 : les arènes à étages dans les règles de Last Stand.
 
 use super::*;
 
 const ROOF_Y: i32 = 380;
 const FLOOR_Y: i32 = 560;
+const STAND_Y: i32 = 400;
 
 fn roofed(players: usize) -> LastStand {
     LastStand::in_arena(players, 7, LastStandArenaId::HangingRoof)
+}
+
+fn stands(players: usize) -> LastStand {
+    LastStand::in_arena(players, 7, LastStandArenaId::Bleachers)
+}
+
+/// The arenas other than the flat one.
+fn staged() -> impl Iterator<Item = LastStandArenaId> {
+    LastStandArenaId::ALL
+        .into_iter()
+        .filter(|&id| id != LastStandArenaId::Flat)
 }
 
 fn at(x: i32, y: i32) -> Vec2 {
@@ -208,9 +220,9 @@ fn the_flank_of_the_roof_is_not_a_ledge() {
 }
 
 #[test]
-fn roofed_runs_are_deterministic() {
-    let run = || {
-        let mut game = roofed(8);
+fn runs_in_every_arena_are_deterministic() {
+    let run = |id| {
+        let mut game = LastStand::in_arena(8, 7, id);
         let mut rng = crate::rng::Rng::from_seed(16);
         let mut sums = Vec::new();
         for _ in 0..1200 {
@@ -226,7 +238,9 @@ fn roofed_runs_are_deterministic() {
         }
         (sums, game)
     };
-    assert_eq!(run(), run());
+    for id in staged() {
+        assert_eq!(run(id), run(id), "{id:?}");
+    }
 }
 
 /// Slot 0 strikes `strike` at the next step, from `from`, on slot 1 at `to`. True if it hits.
@@ -257,12 +271,11 @@ fn a_strike_up_or_down_goes_through_the_roof() {
     assert!(!strikes(Strike::Normal, above, under));
 }
 
-// Critère 16, la part tenue : seul, le bot tient 70 s sur 100 graines sur Le Toit suspendu.
-#[test]
-fn alone_the_bot_lasts_70_s_in_the_hanging_roof() {
+/// `arena`, `players` players, 100 seeds: the bot in slot 0 is alone and still in play at 70 s.
+fn alone_the_bot_lasts_70_s(arena: LastStandArenaId) {
     for players in [2, 8] {
         for seed in 0..100 {
-            let mut game = LastStand::in_arena(players, seed, LastStandArenaId::HangingRoof);
+            let mut game = LastStand::in_arena(players, seed, arena);
             // Slot 1 falls from very high beside the frame for more than 70 s; the others are out
             // at the first step.
             let x = if seed % 2 == 0 {
@@ -281,11 +294,23 @@ fn alone_the_bot_lasts_70_s_in_the_hanging_roof() {
                 assert_eq!(
                     game.contender_view(0).eliminated_at,
                     0,
-                    "{players} players, seed {seed}"
+                    "{arena:?}, {players} players, seed {seed}, step {}",
+                    game.step()
                 );
             }
         }
     }
+}
+
+// Critère 16, la part tenue : seul, le bot tient 70 s sur 100 graines.
+#[test]
+fn alone_the_bot_lasts_70_s_in_the_hanging_roof() {
+    alone_the_bot_lasts_70_s(LastStandArenaId::HangingRoof);
+}
+
+#[test]
+fn alone_the_bot_lasts_70_s_in_the_bleachers() {
+    alone_the_bot_lasts_70_s(LastStandArenaId::Bleachers);
 }
 
 // ADR 0025 : la plateforme principale est le premier sol à tous les paliers, et chaque sol garde
@@ -429,9 +454,9 @@ fn held_back(game: &LastStand, slot: usize, mut input: StepInput) -> StepInput {
 
 /// 100 rounds of 8 players in `arena`, drawn inputs held back from the ends (`held_back`), up to
 /// the end of the round or step 3 100: nobody in a solid. Returns the rounds that go past step
-/// 3 000, and the steps at which someone stands at the height of the roof.
+/// 3 000, and the steps at which someone stands on a floor other than the main one.
 fn hundred_drawn_rounds(arena: LastStandArenaId) -> (u32, u32) {
-    let (mut past_the_roof, mut on_the_roof) = (0u32, 0u32);
+    let (mut past_the_end, mut upstairs) = (0u32, 0u32);
     for seed in 0..100 {
         let mut game = LastStand::in_arena(8, seed, arena);
         let mut rng = crate::rng::Rng::from_seed(seed);
@@ -444,27 +469,131 @@ fn hundred_drawn_rounds(arena: LastStandArenaId) -> (u32, u32) {
                 .collect();
             game.advance(&inputs);
             assert_free(&game);
-            on_the_roof += u32::from(
+            let main = arena.data().floors[0][0].min.y;
+            upstairs += u32::from(
                 game.players
                     .iter()
-                    .any(|c| c.body.on_ground && c.body.pos.y == px(ROOF_Y)),
+                    .any(|c| c.eliminated_at == 0 && c.body.on_ground && c.body.pos.y != main),
             );
         }
-        past_the_roof += u32::from(game.step() > 3000);
+        past_the_end += u32::from(game.step() > 3000);
     }
     std::println!(
-        "{arena:?}: rounds past step 3000: {past_the_roof}, steps with the roof in use: {on_the_roof}"
+        "{arena:?}: rounds past step 3000: {past_the_end}, steps with another floor in use: {upstairs}"
     );
-    (past_the_roof, on_the_roof)
+    (past_the_end, upstairs)
 }
 
 // Critère 15 : 100 parties à 8 aux entrées tirées, par arène, aucun joueur dans un solide.
 #[test]
 fn a_hundred_drawn_rounds_of_8_never_enter_a_solid() {
     for arena in LastStandArenaId::ALL {
-        let (past_the_roof, on_the_roof) = hundred_drawn_rounds(arena);
+        let (past_the_end, upstairs) = hundred_drawn_rounds(arena);
         // All 100 go past it when this is written.
-        assert!(past_the_roof >= 95, "{arena:?}: {past_the_roof}");
-        assert_eq!(on_the_roof > 0, arena == LastStandArenaId::HangingRoof);
+        assert!(past_the_end >= 95, "{arena:?}: {past_the_end}");
+        assert_eq!(upstairs > 0, arena != LastStandArenaId::Flat, "{arena:?}");
+    }
+}
+
+// Critères 11 et 12, Les Gradins : chaque gradin ne perd que son bout extérieur, annoncé 1 s avant,
+// et disparaît en entier à 30 s.
+#[test]
+fn the_stands_lose_their_outer_end_and_vanish_at_30_s() {
+    let mut game = stands(2);
+    let mut lefts = [278, 383, 488].into_iter();
+    let mut left = lefts.next().unwrap();
+    for change in [600, 1200, 1800] {
+        idle_until(&mut game, change - 100);
+        game.place(0, at(800, FLOOR_Y));
+        game.place(1, at(870, FLOOR_Y));
+        idle_until(&mut game, change - 60);
+        let views = |game: &LastStand| {
+            [0, 1].map(|index| roof_edges(game.upper_floor_view(index).unwrap()))
+        };
+        assert_eq!(
+            views(&game),
+            [
+                (left, 578, left, 578),
+                (1098, 1676 - left, 1098, 1676 - left)
+            ]
+        );
+        let next = lefts.next();
+        // Gone: both ends meet in the middle, the two bands cover it whole.
+        let (next_left, next_right) = next.map_or((533, 533), |x| (x, 578));
+        while game.step() + 1 < change {
+            game.advance(&[idle(); 2]);
+            assert_eq!(
+                views(&game),
+                [
+                    (left, 578, next_left, next_right),
+                    (1098, 1676 - left, 1676 - next_right, 1676 - next_left)
+                ]
+            );
+            assert_eq!(game.upper_floor_view(0).unwrap().change_at, change);
+        }
+        game.advance(&[idle(); 2]);
+        let Some(next) = next else {
+            assert_eq!(game.upper_floor_view(0), None);
+            assert_eq!(game.upper_floor_view(1), None);
+            return;
+        };
+        left = next;
+    }
+    unreachable!("the stands never vanished");
+}
+
+// Critère 14 : les flancs des gradins ne s'accrochent pas, les bouts de la plateforme si.
+#[test]
+fn no_flank_of_the_stands_is_a_ledge() {
+    for step in [100, 700, 1300] {
+        for index in [0, 1] {
+            for (right, facing) in [(false, Facing::Right), (true, Facing::Left)] {
+                let mut game = stands(2);
+                game.step = step;
+                let stand = game.upper_floor_view(index).unwrap();
+                let x = if right {
+                    stand.right + px(18)
+                } else {
+                    stand.left - px(18)
+                };
+                let y = px(STAND_Y + 96);
+                game.place(0, Vec2 { x, y });
+                game.players[0].body.facing = facing;
+                game.advance(&[idle(); 2]);
+                assert_eq!(game.contender_view(0).ledge_side, LedgeSide::None);
+            }
+        }
+        let mut game = stands(2);
+        game.step = step;
+        let x = game.platform_view().left - px(18);
+        game.place(
+            0,
+            Vec2 {
+                x,
+                y: px(FLOOR_Y + 96),
+            },
+        );
+        game.players[0].body.facing = Facing::Right;
+        game.advance(&[idle(); 2]);
+        assert_eq!(game.contender_view(0).ledge_side, LedgeSide::Left);
+    }
+}
+
+// Critère 14 bis, aux Gradins : le gradin qui disparaît laisse tomber sur la plateforme.
+#[test]
+fn a_stand_vanishes_under_a_player_who_lands_on_the_platform() {
+    for x in [533, 1143] {
+        let mut game = stands(2);
+        idle_until(&mut game, 1790);
+        game.place(0, at(x, STAND_Y));
+        game.place(1, at(838, FLOOR_Y));
+        assert!(body(&game, 0).on_ground);
+        idle_until(&mut game, 1799);
+        assert!(body(&game, 0).on_ground);
+        idle_until(&mut game, 1802);
+        assert!(!body(&game, 0).on_ground && body(&game, 0).double_jump_ready);
+        idle_until(&mut game, 1900);
+        assert!(body(&game, 0).on_ground);
+        assert_eq!(body(&game, 0).pos.y, px(FLOOR_Y));
     }
 }

@@ -216,6 +216,8 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 
 - **Intention** : trois zones de combat à 8 au lieu d'une ligne, puis tout le monde ramené au centre. Un gradin aide à revenir quand on a été projeté haut.
 - **Risques** : camper sur un gradin pendant 30 s ; à 2 ou 3 joueurs, on peut s'éviter ; la tête peut sortir de 56 px en haut.
+- **Accès, mesurés dans la simulation** : de la plateforme à un gradin, un saut simple à chaque palier (encore possible 36 px plus haut). D'un gradin à l'autre, 520 px puis 610 px de travers : le double saut.
+- **Fait** (lot 6) : numéro 2, critères 2, 3, 8, 9 et 11 à 17 (part de la simulation) ; seul, le bot tient 70 s sur 100 graines. Reste : dessin, menus, partie en ligne, partie à la main.
 - **Maquette** : `08.jpg`, gradins de spectateurs du ring.
 
 ### L3 — Les Marches

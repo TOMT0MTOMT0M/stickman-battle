@@ -186,6 +186,7 @@ fn describe_info(text: &mut String, info: &ReplayInfo, accepted: bool) {
             let arena = match arena {
                 LastStandArenaId::Flat => "cadre du Last Stand",
                 LastStandArenaId::HangingRoof => "Le Toit suspendu",
+                LastStandArenaId::Bleachers => "Les Gradins",
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }

@@ -357,6 +357,7 @@ fn arena_name(game: u8, arena: u8) -> &'static str {
         sb_replay::LAST_STAND_GAME_ID => match LastStandArenaId::from_u8(arena) {
             Some(LastStandArenaId::Flat) => FLAT,
             Some(LastStandArenaId::HangingRoof) => "Le Toit suspendu",
+            Some(LastStandArenaId::Bleachers) => "Les Gradins",
             None => UNKNOWN,
         },
         _ => UNKNOWN,
@@ -1160,7 +1161,7 @@ mod tests {
              arène sur tous les PC, puis relance la partie."
         );
         // Une arène inconnue ici (dont 15, « Au hasard ») se dit sans numéro.
-        for there in [2 + 16 * 2, 2 + 16 * 15] {
+        for there in [2 + 16 * 4, 2 + 16 * 15] {
             assert!(
                 other_match_text(&[(1, arena(2, there))])
                     .starts_with("J2 joue sur une arène inconnue, tu joues sur l'arène plate."),

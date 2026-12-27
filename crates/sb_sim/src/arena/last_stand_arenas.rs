@@ -17,6 +17,8 @@ pub enum LastStandArenaId {
     Flat = 0,
     /// "Le Toit suspendu".
     HangingRoof = 1,
+    /// "Les Gradins".
+    Bleachers = 2,
 }
 
 #[derive(Debug)]
@@ -63,9 +65,35 @@ static HANGING_ROOF: LastStandArena = LastStandArena {
     ],
 };
 
+/// The flat platform and two stands 160 px above it, which lose their outer end and are gone at
+/// stage 3.
+static BLEACHERS: LastStandArena = LastStandArena {
+    arena: &LAST_STAND_ARENA,
+    floors: [
+        &[
+            MAIN[0],
+            px_rect(278, 400, 578, 416),
+            px_rect(1098, 400, 1398, 416),
+        ],
+        &[
+            MAIN[1],
+            px_rect(383, 400, 578, 416),
+            px_rect(1098, 400, 1293, 416),
+        ],
+        &[
+            MAIN[2],
+            px_rect(488, 400, 578, 416),
+            px_rect(1098, 400, 1188, 416),
+        ],
+        &[MAIN[3]],
+        &[MAIN[4]],
+        &[MAIN[5]],
+    ],
+};
+
 impl LastStandArenaId {
     /// Every arena, by number.
-    pub const ALL: [Self; 2] = [Self::Flat, Self::HangingRoof];
+    pub const ALL: [Self; 3] = [Self::Flat, Self::HangingRoof, Self::Bleachers];
 
     /// `None` for an unknown number.
     pub fn from_u8(number: u8) -> Option<Self> {
@@ -76,6 +104,7 @@ impl LastStandArenaId {
         match self {
             Self::Flat => &FLAT,
             Self::HangingRoof => &HANGING_ROOF,
+            Self::Bleachers => &BLEACHERS,
         }
     }
 }

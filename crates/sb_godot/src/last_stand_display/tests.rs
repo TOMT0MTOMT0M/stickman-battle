@@ -430,19 +430,36 @@ fn the_shown_floors_and_bands_are_the_ones_of_the_simulation() {
                     assert!(floor.bands.is_empty(), "{arena:?}, step {step}");
                     continue;
                 }
-                assert_eq!(floor.bands.len(), 2, "{arena:?}, step {step}");
-                let (left, right) = (floor.bands[0], floor.bands[1]);
-                assert_eq!(left.pos, body.pos);
-                assert_eq!(right.pos.x + right.size.x, body.pos.x + body.size.x);
-                match data.floors[stage + 1].get(number) {
-                    // Entre les deux bandes : exactement ce qui reste.
-                    Some(next) => {
+                // Ce qui reste du sol ; d'un sol qui disparaît, rien : ses deux bandes se
+                // rejoignent au milieu et le couvrent en entier.
+                let next = data.floors[stage + 1].get(number).map_or_else(
+                    || {
+                        let middle = body.pos.x + body.size.x / 2.0;
+                        (middle, middle)
+                    },
+                    |next| {
                         let next = crate::view::rect_to_px(*next);
-                        assert_eq!(left.pos.x + left.size.x, next.pos.x);
-                        assert_eq!(right.pos.x, next.pos.x + next.size.x);
-                    }
-                    // Le toit qui disparaît : couvert en entier, sans recouvrement.
-                    None => assert_eq!(left.pos.x + left.size.x, right.pos.x),
+                        (next.pos.x, next.pos.x + next.size.x)
+                    },
+                );
+                // Une bande de chaque côté qui recule, et aucune autre (spec 016, critère 12).
+                let end = body.pos.x + body.size.x;
+                let expected: Vec<(f64, f64)> = [(body.pos.x, next.0), (next.1, end)]
+                    .into_iter()
+                    .filter(|(from, to)| from < to)
+                    .collect();
+                let bands: Vec<(f64, f64)> = floor
+                    .bands
+                    .iter()
+                    .map(|band| (band.pos.x, band.pos.x + band.size.x))
+                    .collect();
+                assert_eq!(bands, expected, "{arena:?}, step {step}, floor {number}");
+                for band in &floor.bands {
+                    assert_eq!(
+                        (band.pos.y, band.size.y),
+                        (body.pos.y, body.size.y),
+                        "{arena:?}, step {step}"
+                    );
                 }
             }
         }

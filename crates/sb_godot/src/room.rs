@@ -1228,7 +1228,7 @@ mod tests {
         assert!(host.start(crate::host::Start::sabre()));
         let epoch = host.epoch();
         let ids = id_text(&[id(1), id(2)]);
-        let cases = [2, 15, 16, 256, -1, i64::MAX, i64::MIN]
+        let cases = [4, 15, 16, 256, -1, i64::MAX, i64::MIN]
             .map(|arena| ("", arena, "à Last Stand"))
             .into_iter()
             .chain([("sandbox", 1, "au bac à sable")]);
@@ -1248,7 +1248,7 @@ mod tests {
             }
         }
         // Le vrai lancement, avec ou sans la feature `steam` : refusé pour l'arène, sans ouvrir Steam.
-        let error = start_steam(&mut host, &ids, "", "", 2).unwrap_err();
+        let error = start_steam(&mut host, &ids, "", "", 4).unwrap_err();
         assert!(
             error.starts_with("cette arène n'existe pas à Last Stand."),
             "{error}"

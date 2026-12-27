@@ -175,6 +175,7 @@ fn describe_header(text: &mut String, replay: &Replay) {
             let arena = match arena {
                 LastStandArenaId::Flat => "cadre du Last Stand",
                 LastStandArenaId::HangingRoof => "Le Toit suspendu",
+                LastStandArenaId::Bleachers => "Les Gradins",
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }
