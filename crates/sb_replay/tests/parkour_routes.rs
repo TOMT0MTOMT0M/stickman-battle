@@ -1,7 +1,8 @@
 //! Replays des deux routes de chaque parcours provisoire (P) de Flow (spec 007, critères 27 et 28,
 //! tâche 14) : le pilote de `sb_sim` joue la route, la course est enregistrée, écrite, relue et
-//! vérifiée. Les refus des options et de l'empreinte, sur les parcours 1 à 3, sont ici aussi ; ceux
-//! du parcours de test, et tout le reste du critère 28, dans `parkour.rs`.
+//! vérifiée. L'aller-retour des options et le refus d'une empreinte changée d'un bit, pour chacun des
+//! parcours 1 à 3, sont ici aussi ; ceux du parcours de test, et tout le reste du critère 28, dans
+//! `parkour.rs`.
 //!
 //! Tout se fait en mémoire : aucun replay de ces parcours n'est figé dans le dépôt tant que leurs
 //! tracés ne sont pas définitifs. Le pilote et les routes sont lus à leur place, dans `sb_sim`.
@@ -10,6 +11,8 @@
 mod route;
 
 mod common;
+
+use std::num::NonZeroU16;
 
 use common::{record_with_simulation, refused_by_every_reader, rehash};
 use route::Route;
@@ -128,41 +131,46 @@ fn the_options_of_each_course_write_and_read_back() {
     }
 }
 
-// The checkpoints of the file are false: a reader that played it before looking at the print
-// would say that it diverges, as the first assertion shows.
+// The file has a false checkpoint at each step: a reader that played even one step of it before
+// looking at the print would say that it diverges at step 1, as the first assertion shows.
 #[test]
-fn one_bit_of_the_print_of_course_1_is_enough_to_refuse_the_replay() {
-    let (course, _, fast) = ROUTES[0];
-    let (inputs, _) = play(course, fast);
-    let good = record_with_simulation(header(course), &inputs);
-    let false_checkpoints: Vec<Checkpoint> = good
-        .checkpoints()
-        .iter()
-        .map(|checkpoint| Checkpoint {
-            state: !checkpoint.state,
-            ..*checkpoint
-        })
-        .collect();
-    let bytes = Replay::new(header(course), &inputs, false_checkpoints)
-        .unwrap()
-        .to_bytes();
-    assert!(matches!(
-        verify_replay(&bytes, Limits::UNLIMITED),
-        Err(Refusal::Diverged(_))
-    ));
+fn one_bit_of_the_print_of_a_course_is_enough_to_refuse_its_replay() {
+    for (course, _, fast) in ROUTES {
+        let header = Header {
+            checkpoint_interval: NonZeroU16::MIN,
+            ..header(course)
+        };
+        let (inputs, _) = play(course, fast);
+        let good = record_with_simulation(header, &inputs);
+        let false_checkpoints: Vec<Checkpoint> = good
+            .checkpoints()
+            .iter()
+            .map(|checkpoint| Checkpoint {
+                state: !checkpoint.state,
+                ..*checkpoint
+            })
+            .collect();
+        let bytes = Replay::new(header, &inputs, false_checkpoints)
+            .unwrap()
+            .to_bytes();
+        match verify_replay(&bytes, Limits::UNLIMITED) {
+            Err(Refusal::Diverged(divergence)) => assert_eq!(divergence.step(), 1, "{course:?}"),
+            other => panic!("{course:?}: {other:?}"),
+        }
 
-    let expected = course.data().print;
-    for bit in 0..64 {
-        let mut changed = bytes.clone();
-        changed[PRINT_AT + bit / 8] ^= 1 << (bit % 8);
-        rehash(&mut changed);
-        refused_by_every_reader(
-            &changed,
-            ReplayError::CoursePrint {
-                course: 1,
-                recorded: expected ^ (1 << bit),
-                expected,
-            },
-        );
+        let expected = course.data().print;
+        for bit in 0..64 {
+            let mut changed = bytes.clone();
+            changed[PRINT_AT + bit / 8] ^= 1 << (bit % 8);
+            rehash(&mut changed);
+            refused_by_every_reader(
+                &changed,
+                ReplayError::CoursePrint {
+                    course: course as u8,
+                    recorded: expected ^ (1 << bit),
+                    expected,
+                },
+            );
+        }
     }
 }

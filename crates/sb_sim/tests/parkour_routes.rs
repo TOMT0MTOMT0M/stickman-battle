@@ -302,44 +302,88 @@ fn a_route_played_twice_gives_the_same_run() {
     }
 }
 
-/// Checksum of the state at the finish of each route: the same on Windows and Linux, in debug and
-/// in release. It covers the player, the time and the split times, and the number of the course,
-/// but neither `SIM_VERSION` nor the print of the course: bumping the version changes nothing
-/// here, nor does a change of the course that the route never meets.
-const FROZEN_ROUTE_SUMS: [(CourseId, &str, u64); 6] = [
-    (CourseId::One, "safe", 0x7023_141e_3c4c_e796),
-    (CourseId::One, "fast", 0x7028_5981_1413_8993),
-    (CourseId::Two, "safe", 0x86eb_e81e_a080_c076),
-    (CourseId::Two, "fast", 0xb5b4_e802_348a_91b4),
-    (CourseId::Three, "safe", 0x4e03_01fa_1dc2_3fb6),
-    (CourseId::Three, "fast", 0xb442_544c_5cf0_318f),
+/// FNV-1a 64 of the checksums of a run, little-endian bytes, one after the other (as in
+/// `determinism.rs`).
+fn digest(sums: &[u64]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in sums.iter().flat_map(|sum| sum.to_le_bytes()) {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// For each route, the checksum of the state at the finish, then the `digest` of the checksums,
+/// one per step: the same on Windows and Linux, in debug and in release. The digest is needed: two
+/// runs with other jumps on the way often end in the same state, at the same time.
+///
+/// A checksum covers the player, the time and the split times, and the number of the course, but
+/// neither `SIM_VERSION` nor the print of the course: bumping the version changes nothing here,
+/// nor does a change of the course that the route never meets.
+const FROZEN_ROUTE_SUMS: [(CourseId, &str, u64, u64); 6] = [
+    (
+        CourseId::One,
+        "safe",
+        0x7023_141e_3c4c_e796,
+        0x7c1e_10bd_4f96_8154,
+    ),
+    (
+        CourseId::One,
+        "fast",
+        0x7028_5981_1413_8993,
+        0x5c5d_c60e_4309_927f,
+    ),
+    (
+        CourseId::Two,
+        "safe",
+        0x86eb_e81e_a080_c076,
+        0xfa97_e9a9_3bc2_3652,
+    ),
+    (
+        CourseId::Two,
+        "fast",
+        0xb5b4_e802_348a_91b4,
+        0x33da_359f_67a9_85f2,
+    ),
+    (
+        CourseId::Three,
+        "safe",
+        0x4e03_01fa_1dc2_3fb6,
+        0xd6ef_f606_945f_8878,
+    ),
+    (
+        CourseId::Three,
+        "fast",
+        0xb442_544c_5cf0_318f,
+        0xaa5a_2e42_9415_503a,
+    ),
 ];
 
 #[test]
-fn the_final_sums_of_the_routes_are_frozen() {
+fn the_sums_of_the_routes_are_frozen() {
     let mut actual = Vec::new();
     for routes in &ROUTES {
         for (name, text) in [("safe", routes.safe), ("fast", routes.fast)] {
             let run = play(routes.course, name, text);
-            actual.push((routes.course, name, *run.sums.last().unwrap()));
+            let last = *run.sums.last().unwrap();
+            actual.push((routes.course, name, last, digest(&run.sums)));
         }
     }
     let new_values: String = actual
         .iter()
-        .map(|(course, name, sum)| {
-            let hex = format!("{sum:016x}");
-            let groups = [&hex[..4], &hex[4..8], &hex[8..12], &hex[12..]].join("_");
-            format!("    (CourseId::{course:?}, \"{name}\", 0x{groups}),\n")
+        .map(|(course, name, last, digest)| {
+            format!("    (CourseId::{course:?}, \"{name}\", 0x{last:016x}, 0x{digest:016x}),\n")
         })
         .collect();
     assert_eq!(
         actual, FROZEN_ROUTE_SUMS,
-        "the final sum of a route changed. If a course or a route file was changed on purpose while \
+        "the sums of a route changed. If a course or a route file was changed on purpose while \
          courses 1 to 3 are provisional: copy the new print in FROZEN_COURSE_PRINTS \
          (crates/sb_sim/src/course.rs) and the sums below, without bumping SIM_VERSION \
-         (docs/specs/007-parcours-provisoires.md; ADR 0022, point 4, says when this ends). If \
-         neither changed, a rule of the simulation did: bump SIM_VERSION and follow its procedure \
-         (crates/sb_sim/src/lib.rs), then copy the sums. If the sums differ only on one system, or \
+         (docs/specs/007-parcours-provisoires.md; ADR 0022, point 4, says when this ends). If only \
+         the pilot changed (parkour/route.rs, TAP_STEPS for example): copy the sums, without \
+         bumping SIM_VERSION. If neither a course, nor a route, nor the pilot changed, a rule of \
+         the simulation did: bump SIM_VERSION and follow its procedure (crates/sb_sim/src/lib.rs), \
+         then copy the sums. If the sums differ only on one system, or \
          only in debug or in release, copy nothing: the simulation is no longer deterministic. New \
          values of FROZEN_ROUTE_SUMS:\n{new_values}"
     );
