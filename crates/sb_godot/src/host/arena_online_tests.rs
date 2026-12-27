@@ -332,7 +332,10 @@ fn check_flashes(host: &Host, changes: &[MarkChange], real: &Real, context: &str
         );
         for pair in lit.windows(2) {
             let cancelled = own.iter().any(|&(index, c)| {
-                (pair[0]..pair[1]).contains(&index) && c.mark < at && c.confirmed < at
+                (pair[0]..pair[1]).contains(&index)
+                    && c.mark < at
+                    && !near(c.mark, at)
+                    && c.confirmed < at
             });
             assert!(cancelled, "{context}: J{} lit twice at {at}", player + 1);
         }
