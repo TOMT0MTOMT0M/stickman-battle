@@ -285,7 +285,11 @@ fn plays_on_when_it_arrives(mut table: Table, context: &str) {
     plays_on(&mut table, context);
 }
 
-/// La partie en cours continue, longtemps, pour tout le monde.
+/// Sans un pas gagné par tout le monde pendant ce temps, la partie est bloquée. Bien plus que les
+/// 200 ms de la relance de GGRS ; 0,22 s au plus mesuré sur une machine chargée (396 parties).
+const FROZEN: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// La partie en cours continue, longtemps, pour tout le monde, sans un arrêt de `FROZEN`.
 fn plays_on(table: &mut Table, context: &str) {
     let steps = table.hosts[1].online_confirmed_steps();
     let everyone = table.everyone();
@@ -294,15 +298,15 @@ fn plays_on(table: &mut Table, context: &str) {
     // Le dernier pas gagné par tout le monde, quand, et la plus longue attente entre deux.
     let last = std::cell::Cell::new((slowest(&table.hosts), start));
     let longest = std::cell::Cell::new(std::time::Duration::ZERO);
-    // Bloquée : 10 s sans un pas, bien plus que les 200 ms de la relance de GGRS. Pas de limite sur
-    // la durée totale, sauf les 30 s de `FakeRelay::run` : à 8, une machine chargée prend 15 s.
+    // Pas de limite sur la durée totale, sauf les 30 s de `FakeRelay::run` : à 8, une machine
+    // chargée prend 15 s.
     table.run(&everyone, |_, hosts| {
         let (now, step) = (std::time::Instant::now(), slowest(hosts));
         longest.set(longest.get().max(now - last.get().1));
         if step != last.get().0 {
             last.set((step, now));
         }
-        last.get().1.elapsed().as_secs() >= 10
+        longest.get() >= FROZEN
             || hosts
                 .iter()
                 .all(|h| h.failure().is_some() || h.online_confirmed_steps() > steps + 300)
@@ -313,7 +317,7 @@ fn plays_on(table: &mut Table, context: &str) {
         .map(Host::online_confirmed_steps)
         .collect();
     assert!(
-        after.iter().all(|&after| after > steps + 300),
+        longest.get() < FROZEN && after.iter().all(|&after| after > steps + 300),
         "{context}: at {after:?}, {steps} steps before the old message; {:?} at most without a step",
         longest.get()
     );
