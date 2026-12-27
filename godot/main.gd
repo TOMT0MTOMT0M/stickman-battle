@@ -791,9 +791,10 @@ func _stop_on_crash() -> void:
 	var message := _sim.failure_message()
 	if message.is_empty():
 		message = "no game is running (SimDisplay.start refused its parameters)"
-	# Par le menu, sa carte remplace ce texte et propose de quitter ; sans lui, ce sont ces touches.
-	_error_label.text = ("La simulation s'est arrêtée sur une erreur.\n\n%s\n\n"
-			+ "Quitte le jeu (Échap, ou Start à la manette), puis relance-le.") % message
+	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s" % message
+	# Par le menu, sa carte reprend ce texte et porte son propre bouton.
+	if not _adopted:
+		_error_label.text += "\n\nQuitte le jeu (Échap, ou Start à la manette), puis relance-le."
 	_error_label.visible = true
 	queue_redraw()
 

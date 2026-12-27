@@ -12,7 +12,7 @@ const MenuRootScene := preload("res://menus/menu_root.tscn")
 const MenuText := preload("res://menus/menu_text.gd")
 const SIZES := [Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(1440, 1080), Vector2i(2560, 1080)]
 const PANICS := 8
-const SECTIONS := 7
+const SECTIONS := 8
 
 var failures := 0
 var sections_done := 0
@@ -31,6 +31,7 @@ func _init() -> void:
 	await _rematch_that_opens()
 	await _rematch_that_never_opens()
 	await _synchronization()
+	await _error_that_is_not_a_panic()
 	await _texts_fit()
 	_check(panics == PANICS, "%d panics provoked, the CI expects %d" % [panics, PANICS])
 	_check(sections_done == SECTIONS, "every part of the test ran to its end (%d of %d)" % [sections_done, SECTIONS])
@@ -334,6 +335,28 @@ func _synchronization() -> void:
 		display = null
 		await _frames(5)
 		_check(menu.sim.game_id() == 1 and menu.stack().is_empty(), "another game starts")
+	await _close()
+	sections_done += 1
+
+
+# --- a desynchronisation or a network error: the way back, and no word about quitting ---
+
+func _error_that_is_not_a_panic() -> void:
+	await _open_menu()
+	var display := SimDisplay.new()
+	menu.start_game(display, Launch.sandbox(display, 0))
+	display = null
+	await _frames(2)
+	# What main.gd does when the bridge says the game stopped, then what the menu does.
+	menu.game._stop_on_crash()
+	menu.push(&"game_over", {"error": true})
+	await _frames(2)
+	var box: Node = menu.stack().top().get_node("Card/Box")
+	var message: Label = box.get_node("Message")
+	_check(message.is_visible_in_tree() and message.text.begins_with("La simulation s'est arrêtée")
+			and message.text == menu.game._error_label.text, "the card holds the error: %s" % message.text)
+	_check(not ("Quitte" in message.text) and not ("Échap" in message.text), "it does not ask to quit: %s" % message.text)
+	_check(box.get_node("Back").text == "GAME_OVER_BACK", "the button leads back to the menu")
 	await _close()
 	sections_done += 1
 
