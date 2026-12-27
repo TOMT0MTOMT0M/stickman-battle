@@ -9,7 +9,7 @@ use std::path::Path;
 use godot::prelude::*;
 use sb_sim::{
     Button, Course, CourseId, Direction, Facing, Horizontal, MiniGame, ParkourSolo, PlayerView,
-    SoloPhase, StepInput, Vertical,
+    Pose, SLIDE_HEIGHT, SoloPhase, StepInput, Vertical,
 };
 
 use crate::anim_kit::{self, Animator, Kit};
@@ -32,9 +32,9 @@ struct Marks {
 
 const SIGNALS: usize = 7;
 
-/// Les parcours proposés à l'écran Solo. Le parcours de test tant que les parcours provisoires ne
-/// sont pas intégrés (`feat/007-parcours-provisoires`).
-const PLAYABLE: [CourseId; 1] = [CourseId::Test];
+/// Les parcours proposés à l'écran Solo, dans cet ordre ; le premier est choisi au départ (P). Le
+/// parcours de test n'y est pas : `--flow` et F9 l'ouvrent.
+const PLAYABLE: [CourseId; 3] = [CourseId::One, CourseId::Two, CourseId::Three];
 
 /// Les sons de mouvement, sous les noms de `main.gd` et `game_sounds.gd`.
 fn signals(v: &PlayerView, step: u32) -> [(&'static str, u32); SIGNALS] {
@@ -525,6 +525,30 @@ impl FlowDisplay {
             defense: button(defense),
             parry: Button::default(),
         });
+    }
+
+    /// RÉSERVÉ AUX TESTS : ce que lit le pilote des routes (`godot/tests/flow_route.gd`), au pas
+    /// près, avec les mêmes règles que `crates/sb_sim/tests/parkour/route.rs`. Les pieds sont en
+    /// unités de la simulation. Vide sans partie.
+    #[func]
+    fn test_player_state(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(v) = self.view() else {
+            return d;
+        };
+        let ground = match v.pose {
+            Pose::Idle | Pose::Run | Pose::Land => true,
+            Pose::Slide => v.body_size.y == SLIDE_HEIGHT,
+            _ => false,
+        };
+        d.set("x", i64::from(v.pos.x));
+        d.set("y", i64::from(v.pos.y));
+        d.set("ground", ground);
+        d.set("falling", v.vel.y > 0);
+        d.set("wall", v.pose == Pose::WallSlide);
+        d.set("ceiling", v.pose == Pose::Ceiling);
+        d.set("ready", v.dash_cooldown == 0);
+        d
     }
 
     #[func]

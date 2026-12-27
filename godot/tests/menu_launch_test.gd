@@ -651,12 +651,15 @@ func _online_entries() -> void:
 		_check(_focus() == solo.get_node("List/Flow"), "%s: the focus starts on Flow" % at)
 		for entry in ["Flow", "Sabre", "LastStand"]:
 			_check(solo.get_node("List/%s" % entry).is_in_group(Launch.GROUP), "%s launches" % entry)
-		# One course today: the row has nothing to change.
+		# The three courses of the bridge, the first one at the start, never the test course.
 		var course: Button = solo.get_node("List/Course")
-		var shown: String = course.value_label
-		_check(not shown.is_empty() and course.greyed, "%s: the course row (%s)" % [at, shown])
-		course.pressed.emit()
-		_check(course.value_label == shown and menu.game == null, "%s: it starts nothing" % at)
+		var shown: Array[String] = []
+		for number in [1, 2, 3]:
+			_check(menu.flow_course == number and not course.greyed, "%s: course %d (%d)" % [at, number, menu.flow_course])
+			shown.append(course.value_label)
+			course.pressed.emit()
+		_check(shown == ["1 : Premiers bonds", "2 : Dash et glissade", "3 : Tout enchaîner"], "%s: their names (%s)" % [at, shown])
+		_check(menu.flow_course == 1 and menu.game == null, "%s: it loops and starts nothing" % at)
 		await _close(menu)
 	Build.exported = false
 	sections_done += 1
@@ -665,7 +668,7 @@ func _online_entries() -> void:
 # --- criterion 43: the course is a setting of Flow, under it, not one more game ---
 
 func _solo_course() -> void:
-	# One course (today): darker than the games, no triangles, nothing to change, nothing in the bar.
+	# One course: darker than the games, no triangles, nothing to change, nothing in the bar.
 	var menu := await _open_menu()
 	menu.push(&"main_menu")
 	var screen: Control = menu.push(&"solo", {"courses": [FlowDisplay.test_course()]})
@@ -691,8 +694,8 @@ func _solo_course() -> void:
 	_check(menu.flow_course == FlowDisplay.test_course() and menu.game == null, "nothing changes, nothing starts")
 	await _close(menu)
 
-	# Several courses, on the keyboard then on the gamepad. Only the last number exists in the
-	# simulation today: the list ends on it, and it is what must run.
+	# Several courses, on the keyboard then on the gamepad. The list ends on the
+	# test course, which is not in the list of the bridge: it is what must run.
 	var courses := [1, 2, 3, FlowDisplay.test_course()]
 	for device in ["keyboard", "gamepad"]:
 		var right: Callable = _tap_key.bind(KEY_RIGHT) if device == "keyboard" else _pad.bind(JOY_BUTTON_DPAD_RIGHT)

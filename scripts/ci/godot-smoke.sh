@@ -113,6 +113,8 @@ run --script res://tests/last_stand_local_test.gd || exit 1
 # Flow en solo (spec 007, tâches 15 et 16) : compte à rebours, mort, relance, arrivée, Recommencer.
 run --script res://tests/flow_solo_test.gd || exit 1
 run --script res://tests/flow_splits_test.gd || exit 1
+# Les trois parcours provisoires depuis l'écran Solo : lancés, courus, record et fantôme de chacun.
+run --script res://tests/flow_courses_test.gd || exit 1
 run --script res://tests/flow_argument_test.gd -- --flow || exit 1
 PANIC_FILE=parkour_host run_expecting_panic --script res://tests/flow_panic_test.gd || exit 1
 # `--arena=<nom>` (spec 016) : Les Corniches, Le Toit suspendu, les refus.
