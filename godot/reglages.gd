@@ -35,8 +35,10 @@ const Touches := preload("res://touches.gd")
 const MenuText := preload("res://menus/menu_text.gd")
 ## Version du format : absente = 1. Elle ne monte que si le sens d'une clé change.
 const FILE_VERSION := 1
-## Suffixe du fichier écrit à côté avant de remplacer le vrai.
+## Suffixes du nouveau fichier, écrit à côté avant de prendre la place du vrai, et de l'ancien,
+## gardé le temps du remplacement.
 const BESIDE := ".tmp"
+const ASIDE := ".old"
 ## Longueur maximale gardée pour un identifiant Steam et pour la liste d'un groupe de 8.
 const DUEL_PEER_MAX := 32
 const GROUP_IDS_MAX := 256
@@ -146,9 +148,11 @@ var _unread := false
 var _since_read := 0.0
 ## Vrai à la fermeture du jeu : les réglages lus en retard servent à écrire, plus à la fenêtre.
 var _closing := false
-## Ouvre un fichier (chemin, mode) ; les tests la remplacent par une ouverture qui échoue.
+## Ouvrir (chemin, mode) et renommer un fichier ; les tests les remplacent pour qu'ils échouent.
 var open_file: Callable = func(file_path: String, mode: int) -> FileAccess:
 	return FileAccess.open(file_path, mode)
+var rename_file: Callable = func(from: String, to: String) -> bool:
+	return DirAccess.rename_absolute(from, to) == OK
 ## Place que prend la barre de titre autour d'une fenêtre, en px, pour ne proposer que des tailles
 ## dont la barre reste visible. Mesurée sur la vraie fenêtre une fois en mode fenêtre ; les tests
 ## la fixent.
@@ -677,23 +681,40 @@ func _replace_file(file: Lines) -> bool:
 		return false
 	target.store_buffer(bytes)
 	target.close()
-	var whole := FileAccess.get_file_as_bytes(beside) == bytes
-	if whole and DirAccess.rename_absolute(beside, path) == OK:
+	if FileAccess.get_file_as_bytes(beside) == bytes and _swap(beside):
 		return true
-	# L'ancien fichier déjà effacé : le nouveau est le seul qui reste (`_finish_replacing`).
-	if not whole or FileAccess.file_exists(path):
-		DirAccess.remove_absolute(beside)
+	DirAccess.remove_absolute(beside)
 	return false
 
 
-## Sous Windows, Godot remplace un fichier en deux temps : il efface l'ancien, puis renomme le
-## nouveau. Arrêté entre les deux, il ne reste que le nouveau, complet : on finit ici. Faux si ce
-## n'est pas possible pour l'instant (il ne faut alors pas écrire par-dessus).
-func _finish_replacing() -> bool:
-	var beside := path + BESIDE
-	if FileAccess.file_exists(path) or not FileAccess.file_exists(beside):
+## Met `beside` à la place du fichier. Un renommage de Godot sous Windows efface d'abord le fichier
+## qui porte déjà ce nom : l'ancien est donc mis de côté, jamais effacé avant que le nouveau soit en
+## place. Un fichier que le joueur a mis en lecture seule reste le sien.
+func _swap(beside: String) -> bool:
+	if not FileAccess.file_exists(path):
+		return rename_file.call(beside, path)
+	var aside := path + ASIDE
+	if FileAccess.get_read_only_attribute(path) or not rename_file.call(path, aside):
+		return false
+	if rename_file.call(beside, path):
+		DirAccess.remove_absolute(aside)
 		return true
-	return DirAccess.rename_absolute(beside, path) == OK
+	rename_file.call(aside, path)
+	return false
+
+
+## Un remplacement arrêté au milieu laisse l'ancien fichier de côté : il reprend sa place si le
+## nouveau n'est pas arrivé, il est effacé sinon. Le fichier écrit à côté n'est jamais cru : rien ne
+## dit qu'il est entier, ni que le joueur n'a pas supprimé le vrai exprès. Faux si l'ancien ne peut
+## pas reprendre sa place pour l'instant (il ne faut alors ni lire ni écrire).
+func _finish_replacing() -> bool:
+	var aside := path + ASIDE
+	if not FileAccess.file_exists(aside):
+		return true
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(aside)
+		return true
+	return rename_file.call(aside, path)
 
 
 ## Vrai pour un fichier écrit par une version du jeu qui a changé le sens d'une clé.

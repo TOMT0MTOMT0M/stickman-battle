@@ -8,7 +8,7 @@ const Reglages := preload("res://reglages.gd")
 const Touches := preload("res://touches.gd")
 const TEST_PATH := "user://settings_two_windows_test.cfg"
 const MISSING_FOLDER := "user://two_windows_test_missing"
-const SECTIONS := 20
+const SECTIONS := 21
 
 var failures := 0
 var sections_done := 0
@@ -37,6 +37,7 @@ func _init() -> void:
 	_keys_of_a_later_version()
 	_file_held_at_launch()
 	_file_held_later()
+	_write_that_fails_half_way()
 	_close_windows()
 	DirAccess.remove_absolute(TEST_PATH)
 	_check(sections_done == SECTIONS, "every part of the test ran to its end (%d of %d)" % [sections_done, SECTIONS])
@@ -407,15 +408,32 @@ func _interrupted_write() -> void:
 	_check(_next_launch().get_value(&"volume_music") == 20, "a half written file beside is not read")
 	w[0].set_value(&"show_fps", true)
 	_check(_music_on_disk() == 20 and not FileAccess.file_exists(beside), "and does not stop the next write")
-	# Stopped between the removal of the old file and the renaming of the new one (Windows).
+	# Stopped while the new file takes the place of the old one: the old one, put aside, is back.
+	var aside := TEST_PATH + ".old"
 	for by_reading in [true, false]:
 		w = _two_windows()
 		w[1].set_value(&"volume_music", 20)
-		DirAccess.rename_absolute(TEST_PATH, beside)
+		DirAccess.rename_absolute(TEST_PATH, aside)
+		half = FileAccess.open(beside, FileAccess.WRITE)
+		half.store_string("[sound]\nmusic=3")
+		half.close()
 		if not by_reading:
 			w[0].set_value(&"show_fps", true)
-		_check(_next_launch().get_value(&"volume_music") == 20 and not FileAccess.file_exists(beside),
-				"only the new file is left: it is used, by reading %s" % by_reading)
+		_check(_next_launch().get_value(&"volume_music") == 20 and not FileAccess.file_exists(aside),
+				"only the old file is left: it is used, by reading %s" % by_reading)
+	# Stopped just after: the new file is in place, the old one goes.
+	DirAccess.copy_absolute(TEST_PATH, aside)
+	w[0].set_value(&"volume_music", 60)
+	_check(_next_launch().get_value(&"volume_music") == 60 and not FileAccess.file_exists(aside), "an old file never wins over the one in place")
+	# The player deleted the file: what a stopped write left beside, cut or whole, does not replace it.
+	for left in ["[sound]\nmusic=5", _text()]:
+		DirAccess.remove_absolute(TEST_PATH)
+		half = FileAccess.open(beside, FileAccess.WRITE)
+		half.store_string(left)
+		half.close()
+		_check(_next_launch().get_value(&"volume_music") == 100 and not FileAccess.file_exists(TEST_PATH),
+				"a deleted file stays deleted")
+	DirAccess.remove_absolute(beside)
 	sections_done += 1
 
 
@@ -615,4 +633,52 @@ func _file_held_later() -> void:
 	w[0].notification(NOTIFICATION_APPLICATION_FOCUS_IN)
 	var after := _next_launch()
 	_check(after.get_value(&"volume_music") == 20 and after.language() == "es", "let go: both changes are there")
+	sections_done += 1
+
+
+## The new file is not whole once read back (full disk), or one of the renames fails: the file on
+## disk stays as it was, and the next try goes through.
+func _write_that_fails_half_way() -> void:
+	var beside := TEST_PATH + ".tmp"
+	var aside := TEST_PATH + ".old"
+	var elsewhere := TEST_PATH + ".elsewhere"
+	var open := func(file_path: String, mode: int) -> FileAccess: return FileAccess.open(file_path, mode)
+	var rename := func(from: String, to: String) -> bool: return DirAccess.rename_absolute(from, to) == OK
+	var cut := func(file_path: String, mode: int) -> FileAccess:
+		if file_path != beside:
+			return FileAccess.open(file_path, mode)
+		var part := FileAccess.open(beside, FileAccess.WRITE)
+		part.store_string("[file]\n\nversion=1\n\n[sound]\n\nmaster=5")
+		part.close()
+		return FileAccess.open(elsewhere, mode)
+	var refuses := func(refused: Array) -> Callable:
+		return func(from: String, to: String) -> bool:
+			return false if from in refused else DirAccess.rename_absolute(from, to) == OK
+	for failure in [["read back", cut, rename], ["old file aside", open, refuses.call([TEST_PATH])],
+			["new file in place", open, refuses.call([beside])], ["neither back", open, refuses.call([beside, aside])]]:
+		var w: Node = _two_windows()[0]
+		var before := _text()
+		w.open_file = failure[1]
+		w.rename_file = failure[2]
+		w.set_value(&"volume_music", 20)
+		_check(not w.save_file(), "%s: the write says it failed" % failure[0])
+		if failure[0] == "neither back":
+			_check(not FileAccess.file_exists(TEST_PATH) and FileAccess.get_file_as_string(aside) == before, "%s: the old file is still there, aside" % failure[0])
+		else:
+			_check(_text() == before and not FileAccess.file_exists(beside) and not FileAccess.file_exists(aside),
+					"%s: the file is as it was, nothing beside" % failure[0])
+		w.open_file = open
+		w.rename_file = rename
+		w.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+		_check(_text() == before.replace("music=100", "music=20") and not FileAccess.file_exists(aside), "%s: the next try goes through" % failure[0])
+	DirAccess.remove_absolute(elsewhere)
+	# A first file: nothing to put aside.
+	DirAccess.remove_absolute(TEST_PATH)
+	var first := _window()
+	first.rename_file = refuses.call([beside])
+	first.set_value(&"volume_music", 20)
+	_check(not FileAccess.file_exists(TEST_PATH) and not FileAccess.file_exists(beside), "a first file that fails leaves nothing")
+	first.rename_file = rename
+	first.set_value(&"show_fps", true)
+	_check(_music_on_disk() == 20, "and goes through next time")
 	sections_done += 1
