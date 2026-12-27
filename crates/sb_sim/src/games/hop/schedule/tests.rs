@@ -171,7 +171,7 @@ fn check_passes(versus: bool, passes: &[Seen]) -> Vec<Fault> {
             "too late for the pace",
         );
 
-        if first_high.is_some_and(|h| i >= h + 3) {
+        if first_high.is_some_and(|h| i >= h + 2) {
             check(
                 passes[i - 2].beam != before.beam || crossing,
                 "three in a row",
@@ -515,14 +515,17 @@ fn the_other_rules_of_the_draw_bite() {
         &|p| p[high].path = Path::Steady,
         "entry at the first pass only",
     );
-    caught(
-        &|p| {
-            for pass in &mut p[high + 1..high + 4] {
-                pass.beam = LOW;
-            }
-        },
-        "three in a row",
-    );
+    // Right from the first high, and just after it.
+    for (from, beam) in [(high, HIGH), (high + 1, LOW)] {
+        caught(
+            &|p| {
+                for pass in &mut p[from..from + 3] {
+                    pass.beam = beam;
+                }
+            },
+            "three in a row",
+        );
+    }
     let crossing = (high..round.len())
         .find(|&i| round[i].step > 1_800 && round[i].beam != round[i - 1].beam)
         .unwrap();
@@ -664,6 +667,70 @@ fn a_high_is_put_off_only_if_it_had_the_room_for_a_trick() {
         let pass = spacing.draw_pass(false, rolls);
         assert_eq!((pass.beam, pass.step, pass.path), (HIGH, step, path));
     }
+}
+
+/// The smallest gaps that the draw almost never plays, in both columns: after a pass at step
+/// 10 000, with nothing else to wait for.
+#[test]
+fn the_rare_smallest_gaps_are_those_of_the_table() {
+    for (last, other, beam, normal, sudden) in [
+        (LOW, 9_000, HIGH, 20, 12),
+        (HIGH, 9_000, HIGH, 24, 24),
+        (HIGH, 9_000, LOW, 16, 8),
+        (LOW, 9_000, LOW, 52, 50),
+    ] {
+        let mut drawn = [other; 2];
+        drawn[last.index()] = 10_000;
+        let spacing = Spacing {
+            drawn,
+            last,
+            in_a_row: 1,
+            high_not_before: 0,
+        };
+        for (sudden_death, gap) in [(false, normal), (true, sudden)] {
+            assert_eq!(
+                spacing.earliest(beam, sudden_death),
+                10_000 + gap,
+                "{last:?} then {beam:?}, sudden death {sudden_death}"
+            );
+        }
+    }
+}
+
+/// Each novelty is allowed from its threshold on, that step included, read at the pass before.
+#[test]
+fn each_threshold_counts_from_its_own_step() {
+    let after_a_low_at = |from: u32, tight: u32, path: u32| {
+        let mut spacing = Spacing {
+            drawn: [from, from - 60],
+            last: LOW,
+            in_a_row: 1,
+            high_not_before: 0,
+        };
+        let rolls = Rolls {
+            beam: 0,
+            gap_percent: 100,
+            tight,
+            path,
+        };
+        let pass = spacing.draw_pass(false, rolls);
+        assert_eq!(pass.beam, HIGH);
+        (pass.step - from, pass.path)
+    };
+    assert_eq!(after_a_low_at(1_199, 99, 0).1, Path::Steady);
+    assert_eq!(after_a_low_at(1_200, 99, 0).1, Path::Return);
+    assert_eq!(after_a_low_at(1_799, 99, 15).1, Path::Steady);
+    assert_eq!(after_a_low_at(1_800, 99, 15).1, Path::Feint);
+    // Target gap at these steps: 96 - 56 / 2 = 68 (69 one step before, rounded down).
+    assert_eq!(after_a_low_at(2_699, 0, 99), (69, Path::Steady));
+    assert_eq!(after_a_low_at(2_700, 0, 99), (20, Path::Steady));
+}
+
+#[test]
+#[should_panic(expected = "was skipped")]
+fn skipping_a_pass_panics() {
+    let (mut schedule, mut rng) = start(0, true);
+    schedule.advance(241, &mut rng);
 }
 
 /// Four draws per pass, whatever happens: the draw of the round after n passes is known.
@@ -816,7 +883,9 @@ fn percent(part: u32, whole: u32) -> std::string::String {
     std::format!("{},{} %", share / 10, share % 10)
 }
 
-/// Passes whose previous pass is in `from..to`.
+/// Passes whose previous pass is in `from..to`. Also checks, from step 2 700 on, that the
+/// crossings drawn as tight (25 %) are really played at the smallest gap allowed, and the others
+/// at 32 steps at least.
 fn shares(versus: bool, from: u32, to: u32) -> Shares {
     let mut all = Shares::default();
     for seed in 0..SEEDS {
@@ -845,7 +914,17 @@ fn shares(versus: bool, from: u32, to: u32) -> Shares {
             path[2] += u32::from(now.path == Path::Return);
             path[3] += u32::from(now.path == Path::Feint);
             if now.beam != before.beam {
-                let pair = minimums(versus, &passes, i)[0].1 - before.step;
+                let rules = minimums(versus, &passes, i);
+                let pair = rules[0].1 - before.step;
+                if before.step >= 2_700 {
+                    let step = now.step;
+                    if tight[i] {
+                        let earliest = rules.iter().map(|&(_, step)| step).max().unwrap();
+                        assert_eq!(step, earliest, "seed {seed}: tight, at step {step}");
+                    } else {
+                        assert!(gap >= 32, "seed {seed}: not tight, {gap} at step {step}");
+                    }
+                }
                 let crossing = &mut all.crossings[now.beam.index()];
                 crossing[0] += 1;
                 crossing[1] += u32::from(tight[i]);
