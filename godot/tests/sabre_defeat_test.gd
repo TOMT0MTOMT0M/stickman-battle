@@ -9,6 +9,8 @@ extends SceneTree
 ##    chute ne revient jamais en arrière.
 ## 3. Même chose, le perdant battu en l'air, collé au mur : il retombe au sol, sans poussière
 ##    murale, et son épée finit dans l'arène.
+## 4. En local, le gagnant arrêté en plein saut puis en pleine course : il finit debout au sol, sans
+##    bruit de pas après la fin. Au contact, le perdant s'écarte du gagnant, à l'écran seulement.
 ##
 ## Borné en images (MAX_FRAMES), jamais en durée.
 ## Lancer : godot --headless --path godot --script res://tests/sabre_defeat_test.gd
@@ -28,7 +30,9 @@ func _init() -> void:
 	_local_match()
 	await _online_match()
 	await _beaten_on_the_wall()
-	_check(sections_done == 3, "every part of the test ran to its end (%d of 3)" % sections_done)
+	_winner_at_rest("jump", 9)
+	_winner_at_rest("run", 0)
+	_check(sections_done == 5, "every part of the test ran to its end (%d of 5)" % sections_done)
 	if failures == 0:
 		print("sabre defeat ok")
 	quit(1 if failures > 0 else 0)
@@ -247,3 +251,63 @@ func _beaten_on_the_wall() -> void:
 			for solid in sim.solids_px():
 				_check(not solid.has_point(q), "host %d: the sword %s in the wall %s" % [slot, q, solid])
 	sections_done += 1
+
+
+# --- 4. le gagnant en l'air ou en pleine course ---
+
+func _winner_at_rest(how: String, beat: int) -> void:
+	var sim := SimDisplay.new()
+	sim.toggle_sabre()
+	var floor_y := sim.player_feet_px(0).y
+	var footsteps := 0
+	for frame in MAX_FRAMES:
+		var gap := sim.player_feet_px(1).x - sim.player_feet_px(0).x
+		var near := absf(gap) <= 60.0
+		# Le saut part huit images avant le coup, touche tenue.
+		var jump := 0
+		if how == "jump" and near and frame % 30 >= 1 and frame % 30 <= 14:
+			jump = 2 if frame % 30 == 1 else 1
+		sim.test_set_input(0 if near and how == "jump" else int(signf(gap)), 0, jump, 0)
+		sim.test_set_action(2 if near and frame % 30 == beat else 0)
+		sim.update(STEP, null)
+		footsteps += int(sim.take_footstep_sound(0))
+		if _ended(sim):
+			break
+	_check(_ended(sim), "%s: the match ends" % how)
+	var pose: String = SimDisplay.pose_name(sim.player_pose(0))
+	var up := floor_y - sim.player_feet_px(0).y
+	print("winner stopped in %s, %d px up, %d px away" % [pose, up,
+			absf(sim.player_feet_px(1).x - sim.player_feet_px(0).x)])
+	if how == "jump":
+		_check(up > 5.0, "the winner is stopped in the air (%f)" % up)
+	else:
+		_check(pose == "Run" and footsteps > 0, "the winner is stopped in a run (%s)" % pose)
+	for i in AFTER:
+		sim.update(STEP, null)
+		_check(not sim.take_footstep_sound(0), "%s: no footstep after the end (frame %d)" % [how, i])
+	_loser_is_down(sim, how)
+	_check(is_equal_approx(sim.player_feet_px(0).y, floor_y), "%s: the winner is on the ground" % how)
+	# Au repos : la même garde qu'au début d'un match, aux respirations près.
+	var fresh := SimDisplay.new()
+	fresh.toggle_sabre()
+	fresh.update(STEP, null)
+	for foot in 2:
+		var stands: Vector2 = _foot(sim, 0, foot)
+		var guard: Vector2 = _foot(fresh, 0, foot)
+		_check(absf(absf(stands.x) - absf(guard.x)) < 3.0 and absf(stands.y - guard.y) < 3.0,
+				"%s: the winner stands on both feet (%s, %s on guard)" % [how, stands, guard])
+	# L'écart, à l'écran seulement.
+	var body := sim.player_box_px(LOSER)
+	var dx := body.get_center().x - sim.player_box_px(0).get_center().x
+	var shift := sim.player_feet_px(LOSER).x - body.get_center().x
+	if how == "run":
+		_check(absf(dx) < 24.0 and shift * signf(dx) > 0.5,
+				"the loser steps aside from the runner (%f, %f px away)" % [shift, dx])
+	sections_done += 1
+
+
+## La cheville dessinée, depuis les pieds du joueur.
+func _foot(sim: SimDisplay, slot: int, leg: int) -> Vector2:
+	var sk := sim.player_skeleton(slot)
+	var line: PackedVector2Array = sk["far"][1] if leg == 0 else sk["near"][0]
+	return line[2] - sim.player_feet_px(slot)

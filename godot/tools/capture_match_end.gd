@@ -10,7 +10,9 @@ extends Node
 ## où le gagnant s'arrête pour frapper (60 sans rien dire), `--winner=1` fait gagner J2,
 ## `--loser=wall` colle le perdant au mur de droite, `--loser=jump` le fait sauter à chaque coup,
 ## `--strike=jump` fait frapper le gagnant en sautant, `--strike=run` sans s'arrêter de courir,
-## `--kit=sec` choisit le kit d'animation.
+## `--kit=sec` choisit le kit d'animation. `--replay=<dossier>` montre la fin du dernier replay de ce
+## dossier au lieu de jouer : ceux des Corniches viennent de `SB_KEEP_SABRE_ENDS=<dossier>
+## cargo test -p sb_godot defeat`.
 
 const MenuRootScene := preload("res://menus/menu_root.tscn")
 const STEP := 1.0 / 60.0
@@ -66,8 +68,11 @@ func _inputs(sabre: bool, frame: int) -> void:
 	var strikes := near and frame % 30 == 9
 	var strike := _arg("strike", "")
 	var stops := near and strike != "run"
-	var leaps := strike == "jump" and near and frame % 30 == 22
-	_hosts[winner].test_set_input(0 if stops else int(signf(gap)), 0, 2 if leaps else 0, 0)
+	# Le saut part huit images avant le coup, touche tenue : il frappe en l'air.
+	var jump := 0
+	if strike == "jump" and near and (frame % 30 >= 1 and frame % 30 <= 14):
+		jump = 2 if frame % 30 == 1 else 1
+	_hosts[winner].test_set_input(0 if stops else int(signf(gap)), 0, jump, 0)
 	_hosts[winner].test_set_action(2 if strikes else 0)
 	var how := _arg("loser", "")
 	var jumps := how == "jump" and near and frame % 30 == 9
@@ -89,6 +94,16 @@ func _run() -> void:
 		return
 	var menu := MenuRootScene.instantiate()
 	add_child(menu)
+	var replay := _arg("replay", "")
+	if not replay.is_empty():
+		_hosts.assign([SimDisplay.new()])
+		slot = 0
+		_hosts[0].start(1, 1, 0)
+		var opened := _hosts[0].toggle_playback(replay)
+		if not opened["ok"]:
+			printerr("capture_match_end: ", opened["message"])
+			get_tree().quit(1)
+			return
 	menu.start_game(_hosts[slot], {"ok": true, "message": ""})
 	menu.game.set_process(false)
 	menu.game.silence()
@@ -97,11 +112,16 @@ func _run() -> void:
 	var prefix := _arg("name", "%s-j%d" % ["sabre" if sabre else "last-stand", slot + 1])
 	var after := 0
 	for frame in MAX_FRAMES:
-		_inputs(sabre, frame)
+		if replay.is_empty():
+			_inputs(sabre, frame)
 		for i in _hosts.size():
 			if i != slot:
 				_hosts[i].update(STEP, null)
 		menu.game._process(STEP)
+		if not replay.is_empty():
+			# Les textes de la relecture ne font pas partie du match.
+			menu.game._banner_label.visible = false
+			menu.game._notice_label.visible = false
 		if frame % 8 == 0 or _hosts[slot].online_status() != "running":
 			await get_tree().process_frame
 		var hud := _hosts[slot].sabre_hud() if sabre else _hosts[slot].last_stand_hud()

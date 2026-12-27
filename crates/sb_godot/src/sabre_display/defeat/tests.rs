@@ -607,6 +607,12 @@ fn near_a_wall_the_loser_still_turns_away_from_a_close_winner() {
                 let winner = p(ground.x - dx, 500.0);
                 let near = assert_sound(ground, winner, faces_right, &ARENA);
                 let fall = fall_of(ground, winner, faces_right, true, &ARENA);
+                if from_wall < FLAT_ROOM && dx <= SHIFT_MAX_PX {
+                    // Presque l'un sur l'autre : il est passé de l'autre côté, l'épée devant lui.
+                    assert_eq!((fall.right, fall.planted), (false, None));
+                    assert!(near >= half, "{from_wall}, {dx}: {near}");
+                    continue;
+                }
                 assert!(fall.right, "{from_wall}, {dx}: towards the winner");
                 // Il s'écarte moins avant de planter l'épée, et ne recule jamais sur le gagnant.
                 assert_eq!(fall.planted.is_some(), from_wall < FLAT_ROOM);
@@ -626,3 +632,5 @@ fn near_a_wall_the_loser_still_turns_away_from_a_close_winner() {
     let fall = fall_of(p(30.0, 500.0), p(30.0, 500.0), false, true, &ARENA);
     assert_eq!((fall.right, fall.shift, fall.planted), (true, 12.0, None));
 }
+
+mod played;

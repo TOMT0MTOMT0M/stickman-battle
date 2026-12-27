@@ -152,8 +152,8 @@ fn age(m: &MatchView, settled: u32, instant: f64) -> Option<f64> {
 
 /// Comment tombe le perdant, au sol en `ground`. Près du gagnant, à l'opposé de lui et un peu
 /// écarté ; sinon devant lui. S'il manque de place pour l'épée avant un mur ou un bord, dans
-/// l'ordre : il s'écarte moins ; loin du gagnant, il se tourne de l'autre côté ; sinon l'épée se
-/// plante droite, et il recule un peu pour elle.
+/// l'ordre : il s'écarte moins ; loin du gagnant, il se tourne de l'autre côté ; presque sur lui, il
+/// passe de l'autre côté ; sinon l'épée se plante droite, et il recule un peu pour elle.
 fn fall_of(
     ground: Px,
     winner: Px,
@@ -165,14 +165,9 @@ fn fall_of(
     // Sur un autre étage, le gagnant ne gêne pas.
     let close = dx.abs() < CLOSE_PX && (ground.y - winner.y).abs() < HEIGHT;
     let room = |right: bool| room(ground, right, solids);
+    // Exactement l'un sur l'autre : dans le dos du gagnant, loin de sa lame.
     let away = if dx == 0.0 {
-        // Exactement l'un sur l'autre : dans le dos du gagnant, loin de sa lame, s'il y a la place.
-        let back = !winner_faces_right;
-        if room(back) < FLAT_ROOM && room(!back) >= FLAT_ROOM {
-            !back
-        } else {
-            back
-        }
+        !winner_faces_right
     } else {
         dx > 0.0
     };
@@ -196,6 +191,11 @@ fn fall_of(
     }
     if !close && room(!right) >= FLAT_ROOM + inside(!right) {
         return fall(!right, inside(!right), None);
+    }
+    // Presque l'un sur l'autre : il passe derrière le gagnant, du côté où il y a la place.
+    let across = dx.abs() + SHIFT_MAX_PX;
+    if dx.abs() <= SHIFT_MAX_PX && close && room(!right) >= FLAT_ROOM + across {
+        return fall(!right, across, None);
     }
     // Il ne recule ni sur le gagnant, ni dans le vide derrière lui.
     let back = if close {
