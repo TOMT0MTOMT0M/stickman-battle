@@ -944,7 +944,7 @@ mod tests {
     // fois, et le client part avec la partie.
     #[test]
     fn a_rematch_keeps_one_steam_client_and_one_socket() {
-        let _alone = crate::host::alone_for_tests();
+        let _place = crate::host::place_for_tests();
         let launch = || -> Result<_, String> {
             let addresses = {
                 let probes =
@@ -1168,7 +1168,7 @@ mod tests {
     // Spec 008, critère 31 bis, et spec 016 : la revanche par Steam (`play_a_rematch`).
     #[test]
     fn a_duel_rematch_keeps_the_arena_despite_the_old_cards() {
-        let _alone = crate::host::alone_for_tests();
+        let _place = crate::host::place_for_tests();
         let relay = Rc::new(FakeRelay::new(&[LOW, HIGH]));
         let mut hosts = [sabre_host(), sabre_host()];
         let ledges = SabreArenaId::Ledges as u8;

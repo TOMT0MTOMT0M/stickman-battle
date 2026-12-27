@@ -1365,7 +1365,7 @@ mod tests {
     // Spec 008, critère 31 bis, et spec 016 : la revanche à 3 par Steam (`play_a_rematch`).
     #[test]
     fn a_room_rematch_keeps_the_arena_despite_the_old_cards() {
-        let _alone = crate::host::alone_for_tests();
+        let _place = crate::host::place_for_tests();
         let ids: Vec<PeerId> = (1..=3).map(id).collect();
         let relay = Rc::new(FakeRelay::new(&ids));
         let mut hosts: Vec<Host> = (0..3).map(|_| Host::default()).collect();

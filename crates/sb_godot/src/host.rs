@@ -1933,13 +1933,9 @@ mod last_stand_online_tests;
 #[cfg(test)]
 mod rematch_tests;
 #[cfg(test)]
-pub use rematch_tests::{frame as play_rematch_frame, play_a_sabre_rematch};
-
-/// Le tour des tests lourds, pour les autres modules (`last_stand_online_tests::alone`).
-#[cfg(test)]
-pub fn alone_for_tests() -> std::sync::MutexGuard<'static, ()> {
-    last_stand_online_tests::alone()
-}
+pub use rematch_tests::{
+    frame as play_rematch_frame, place as place_for_tests, play_a_sabre_rematch,
+};
 
 #[cfg(test)]
 mod hit_flash_tests;
