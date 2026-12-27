@@ -241,15 +241,25 @@ Ce que cette piste ne donne pas : un « record ». Sans Parkour, il n'y a ni arr
 | 23 | Tableau des temps et choix du fantôme, provisoires | `godot-dev` | 18, 22, H15, H17, H18 | 1/2 j | critères 39 (affichage), 35 |
 | 24 | Concours de records, à la main | Tom et les potes (aucun agent) | 23, T2, T11 | une soirée | critère 40 ; notes dans `docs/playtests/` |
 
-**Fait à l'écran (26/12, tâches 15 et 17, et le chrono de la tâche 16 ; choix d'affichage provisoires)** :
+**Fait à l'écran (26 et 27/12, tâches 15 à 18, sauf les médailles en jeu ; choix d'affichage provisoires (P), avec leur autre possibilité dans `docs/decisions-jour.md`)** :
 
 - Flow se lance depuis l'écran SOLO du menu principal (spec 008, critère 43), avec une ligne « PARCOURS » : le parcours de test seul tant que les parcours provisoires ne sont pas intégrés. `--flow` et F9 restent des outils de développement ; F9 ne fait rien dans le jeu exporté.
-- Record local : lu et écrit dans `user://records`. À l'arrivée, sous le temps final, « Nouveau record » ou « Record : m:ss,mmm » ; un message dit pourquoi un record n'est ni montré ni enregistré. Le chrono du haut se cache : le temps n'est écrit qu'une fois.
-- « Recommencer » ne nomme que la touche du dernier appareil utilisé (clavier-souris ou manette), en plus grand.
+- Record local : lu et écrit dans `user://records`. Un message dit pourquoi un record n'est ni montré ni enregistré. Une écriture ratée est dite, et retentée.
+- Écran d'arrivée (27/12, remplace celui du 26/12), de haut en bas : le temps final en plus grand ; ARRIVÉE ; le record ; l'aide, avec les touches de Recommencer et de Menu dans des pastilles. Le chrono du haut se cache : le temps n'est écrit qu'une fois. Ligne du record :
+  - battu : « Nouveau record (avant : m:ss,mmm) », sans parenthèse pour un premier ;
+  - pas battu : « Record : m:ss,mmm » ;
+  - écriture ratée : « Meilleur temps, mais non enregistré » après une course qui le bat, « Record : m:ss,mmm (non enregistré) » après une course plus lente.
+- L'aide ne nomme que les touches du dernier appareil utilisé (clavier-souris ou manette). Lancé par `--flow`, sans menu derrière la partie, elle ne parle pas du menu.
+- Écart avec son record à chaque point de passage (critère 32).
+- Fantôme de son record (critère 31) : seulement son corps, à 35 % ; il attend au départ avec le joueur, et finit sa course seul quand celle du joueur s'arrête. Un fantôme qui ne peut pas être rejoué est absent ; la raison est dans la console.
 - Mort dans les piques : éclatement en traits du Last Stand, resserré sur les 18 pas ; affichage seulement.
 - Tous les textes de Flow sont dans les trois catalogues, au tutoiement (spec 008, réponse 60).
 
-Reste : médailles et écarts aux points de passage (tâche 16), fantôme (tâche 18).
+Reste :
+
+- Médailles (critère 33) : l'affichage est codé et testé, mais rien n'apparaît en jeu, faute de temps du créateur. Il faut une course de Hugo ou de Tom, puis brancher l'écran sur `creator_time_ms` (`sb_replay`, ADR 0022, point 6). Avant de les montrer : leur panneau coupe la ligne d'arrivée.
+- Vus et laissés pour plus tard : un record battu et un record manqué se ressemblent ; ARRIVÉE s'intercale entre le temps et le résultat ; coureur figé en pleine foulée à l'arrivée ; pas de capture en anglais ni en espagnol.
+- Rien de tout cela n'a été joué à la main.
 
 ## Questions pour Hugo
 
