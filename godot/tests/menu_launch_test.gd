@@ -14,6 +14,9 @@ const MainScene := preload("res://main.tscn")
 const FAKE_STEAM_ID := "76561197960265729"
 const MenuScreen := preload("res://menus/menu_screen.gd")
 const Build := preload("res://build.gd")
+const MenuSettingRow := preload("res://menus/menu_setting_row.gd")
+const MenuTheme := preload("res://menus/menu_theme.gd")
+const MenuText := preload("res://menus/menu_text.gd")
 const UdpPorts := preload("res://tests/udp_ports.gd")
 const REMEMBER_PATH := "user://settings_steam_entries_test.cfg"
 const PLAYERS := 3
@@ -36,9 +39,10 @@ func _init() -> void:
 	await _remembered_entries()
 	await _arena_choice()
 	await _online_entries()
+	await _solo_course()
 	await _fields_do_not_trap_the_focus()
 	# A script error ends a coroutine silently: every part counts itself when it reaches its end.
-	_check(sections_done == 8, "every part of the test ran to its end (%d of 8)" % sections_done)
+	_check(sections_done == 9, "every part of the test ran to its end (%d of 9)" % sections_done)
 	if failures == 0:
 		print("menu launch ok")
 	quit(1 if failures > 0 else 0)
@@ -150,9 +154,9 @@ func _local_modes() -> void:
 	_check(sim.step_count() > steps, "sandbox: the game runs")
 	await _close(menu)
 
-	# Sabre local.
+	# Sabre local, on the Solo screen.
 	menu = await _open_menu()
-	screen = menu.push(&"launch")
+	screen = menu.push(&"solo")
 	await process_frame
 	screen.get_node("List/Sabre").grab_focus()
 	await _enter()
@@ -170,7 +174,7 @@ func _local_modes() -> void:
 	# from the first frame; then, after leaving, the sandbox, the Sabre and Last Stand again, each
 	# with its own frame and zoom. (The in-game menu, resume and leave are menu_return_test.gd's.)
 	menu = await _open_menu()
-	screen = menu.push(&"launch")
+	screen = menu.push(&"solo")
 	await process_frame
 	var button: Button = screen.get_node("List/LastStand")
 	_check(button.is_in_group(Launch.GROUP) and button.text == "LAUNCH_LAST_STAND",
@@ -194,7 +198,7 @@ func _local_modes() -> void:
 		menu.leave_game()
 		for i in 3:
 			await process_frame
-		menu.push(&"launch")
+		menu.push(&"launch" if mode[0] == &"Sandbox" else &"solo")
 		await process_frame
 		menu.stack().top().get_node("List/%s" % mode[0]).pressed.emit()
 		menu.finish_transitions()
@@ -611,7 +615,7 @@ func _arena_choice() -> void:
 func _online_entries() -> void:
 	var names := func(screen: Control) -> Array:
 		return MenuScreen.focusables(screen).map(func(control): return String(control.name))
-	var games := ["DuelSteam", "RoomSteam", "Sabre", "LastStand"]
+	var games := ["DuelSteam", "RoomSteam"]
 	for exported in [false, true]:
 		var menu := await _open_menu()
 		Build.exported = exported
@@ -638,9 +642,120 @@ func _online_entries() -> void:
 			_check(menu.stack().top().screen_id == entry[1], "%s: %s opens %s" % [at, entry[0], entry[1]])
 			menu.pop()
 			await process_frame
+		# The Solo screen is the same in the exported game: Flow is no development tool.
+		menu.pop()
+		var solo: Control = menu.push(&"solo")
+		await process_frame
+		var wanted := ["Flow", "Course", "Sabre", "LastStand", "Back"]
+		_check(names.call(solo) == wanted, "%s: the Solo entries (%s)" % [at, names.call(solo)])
+		_check(_focus() == solo.get_node("List/Flow"), "%s: the focus starts on Flow" % at)
+		for entry in ["Flow", "Sabre", "LastStand"]:
+			_check(solo.get_node("List/%s" % entry).is_in_group(Launch.GROUP), "%s launches" % entry)
+		# One course today: the row has nothing to change.
+		var course: Button = solo.get_node("List/Course")
+		var shown: String = course.value_label
+		_check(not shown.is_empty() and course.greyed, "%s: the course row (%s)" % [at, shown])
+		course.pressed.emit()
+		_check(course.value_label == shown and menu.game == null, "%s: it starts nothing" % at)
 		await _close(menu)
 	Build.exported = false
 	sections_done += 1
+
+
+# --- criterion 43: the course is a setting of Flow, under it, not one more game ---
+
+func _solo_course() -> void:
+	# One course (today): darker than the games, no triangles, nothing to change, nothing in the bar.
+	var menu := await _open_menu()
+	menu.push(&"main_menu")
+	var screen: Control = menu.push(&"solo", {"courses": [FlowDisplay.test_course()]})
+	await process_frame
+	var flow: Button = screen.get_node("List/Flow")
+	var sabre: Button = screen.get_node("List/Sabre")
+	var row: Button = screen.get_node("List/Course")
+	_check(row is MenuSettingRow and row.greyed and not row.has_arrows(), "one course: no triangles")
+	_check(row.get_theme_font_size("font_size") < sabre.get_theme_font_size("font_size"), "smaller than a game")
+	_check(row.get_theme_stylebox("normal").content_margin_left > sabre.get_theme_stylebox("normal").content_margin_left,
+			"set back from the games")
+	var back: Color = MenuTheme.BACKGROUND
+	var name_color := row.get_theme_color("font_color")
+	_check(name_color == row._color() and _contrast(name_color, back) >= 3.0, "one course: readable (%.2f)" % _contrast(name_color, back))
+	_check(_contrast(name_color, back) < 0.7 * _contrast(sabre.get_theme_color("font_color"), back), "and much darker than a game")
+	_check(not &"change" in screen.help_actions(), "one course: the bar does not say change")
+	await _tap_key(KEY_DOWN)
+	_check(_focus() == row, "the row still takes the focus")
+	_check(row.get_theme_font_size("font_size") < sabre.get_theme_font_size("font_size"), "selected: still smaller than a game")
+	await _tap_key(KEY_RIGHT)
+	await _pad(JOY_BUTTON_DPAD_LEFT)
+	await _pad(JOY_BUTTON_A)
+	_check(menu.flow_course == FlowDisplay.test_course() and menu.game == null, "nothing changes, nothing starts")
+	await _close(menu)
+
+	# Several courses, on the keyboard then on the gamepad. Only the last number exists in the
+	# simulation today: the list ends on it, and it is what must run.
+	var courses := [1, 2, 3, FlowDisplay.test_course()]
+	for device in ["keyboard", "gamepad"]:
+		var right: Callable = _tap_key.bind(KEY_RIGHT) if device == "keyboard" else _pad.bind(JOY_BUTTON_DPAD_RIGHT)
+		var left: Callable = _tap_key.bind(KEY_LEFT) if device == "keyboard" else _pad.bind(JOY_BUTTON_DPAD_LEFT)
+		var down: Callable = _tap_key.bind(KEY_DOWN) if device == "keyboard" else _pad.bind(JOY_BUTTON_DPAD_DOWN)
+		var up: Callable = _tap_key.bind(KEY_UP) if device == "keyboard" else _pad.bind(JOY_BUTTON_DPAD_UP)
+		var press: Callable = _enter if device == "keyboard" else _pad.bind(JOY_BUTTON_A)
+		menu = await _open_menu()
+		menu.push(&"main_menu")
+		screen = menu.push(&"solo", {"courses": courses})
+		await process_frame
+		flow = screen.get_node("List/Flow")
+		row = screen.get_node("List/Course")
+		_check(row.has_arrows() and not row.greyed and &"change" in screen.help_actions(), "%s: triangles and the bar" % device)
+		_check(row.get_theme_color("font_color") == screen.get_node("List/Sabre").get_theme_color("font_color"),
+				"%s: the colour of what can be used" % device)
+		await down.call()
+		_check(_focus() == row and row._color() == MenuTheme.SELECTED, "%s: down from Flow" % device)
+		var names := {}
+		for number in courses:
+			_check(menu.flow_course == number, "%s: course %d (%d)" % [device, number, menu.flow_course])
+			names[row.value_label] = true
+			await right.call()
+		_check(names.size() == courses.size(), "%s: a name each (%s)" % [device, names.keys()])
+		_check(menu.flow_course == 1, "%s: right loops" % device)
+		await press.call()
+		_check(menu.flow_course == 2 and menu.game == null, "%s: a press goes to the next one, starts nothing" % device)
+		await left.call()
+		await left.call()
+		_check(menu.flow_course == FlowDisplay.test_course(), "%s: left loops (%d)" % [device, menu.flow_course])
+		await up.call()
+		_check(_focus() == flow, "%s: back on Flow" % device)
+		await press.call()
+		menu.finish_transitions()
+		await process_frame
+		_check(menu.game != null and menu.game.course == courses[-1] and menu.sim.phase_name() == "countdown",
+				"%s: the course chosen is the one that runs" % device)
+		if menu.game != null:
+			menu.game.silence()
+			menu.leave_game()
+		for i in 40:
+			await process_frame
+		await _close(menu)
+
+	# No name is cut, none runs into the value, in the three languages.
+	var font := MenuTheme.bold_font()
+	var width := func(text: String, size: int) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	for code in ["fr", "en", "es"]:
+		var catalogue: Translation = MenuText.catalogue(code)
+		var end: float = MenuTheme.MARGIN + MenuTheme.BAR_WIDTH + MenuSettingRow.INDENT \
+				+ width.call(catalogue.get_message(&"SOLO_COURSE"), MenuSettingRow.NAME_SIZE_SELECTED)
+		_check(end < MenuSettingRow.VALUE_LEFT, "%s: the name stops before the value (%d)" % [code, end])
+		for key in [&"SOLO_COURSE_1", &"SOLO_COURSE_2", &"SOLO_COURSE_3", &"SOLO_COURSE_TEST"]:
+			var wide: float = width.call(catalogue.get_message(key), MenuSettingRow.NAME_SIZE)
+			_check(wide > 0.0 and wide <= MenuSettingRow.value_room(), "%s: %s is whole (%d)" % [code, key, wide])
+	sections_done += 1
+
+
+## Contrast of two colours (WCAG).
+func _contrast(a: Color, b: Color) -> float:
+	var la := a.srgb_to_linear().get_luminance() + 0.05
+	var lb := b.srgb_to_linear().get_luminance() + 0.05
+	return maxf(la, lb) / minf(la, lb)
 
 
 # --- criterion 28: text fields never trap the focus ---
