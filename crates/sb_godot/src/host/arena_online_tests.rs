@@ -488,7 +488,7 @@ impl Totals {
             let (real, checked) = (self.real[sound], self.checked[sound]);
             assert!(checked.exact > 0, "the script reaches {sound:?}");
             assert!(
-                checked.hidden * 4 <= real,
+                checked.hidden <= real / 20 + 1,
                 "{sound:?}: {checked:?} of {real}"
             );
         }
