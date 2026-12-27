@@ -838,7 +838,7 @@ ADR 0022 (spec 007, tâche 8), accepté par le producteur à la place de Tom le 
 | (H) Ordre des blocs | Triés par l'analyseur : l'ordre des lignes est sans effet sur l'empreinte | Ordre du fichier gardé dans l'empreinte, par prudence |
 | (H) Parcours de test | `id 255`, seul parcours de la liste au début, jamais proposé au joueur | Attendre les parcours de Hugo |
 
-Une question pour Hugo : la durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ? Depuis le 27 décembre, prise en (P) sans l'attendre : la route sûre (section du 27 décembre sur les parcours provisoires). Les deux questions sur les médailles sont prises en (P) par le producteur (section de l'ADR 0023). Tranché par le producteur à la place de Tom : le script de build dans `sb_sim`, oui ; `SIM_VERSION` qui monte à chaque retouche d'un parcours, gardé au prototype, à revoir avant les 8 parcours de la sortie ; une exception depuis, pour les parcours provisoires (même section).
+Une question pour Hugo : la durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la rapide ? Depuis le 27 décembre, prise en (P) sans l'attendre : la route sûre (section du 27 décembre sur les parcours provisoires). Les deux questions sur les médailles sont prises en (P) par le producteur (section de l'ADR 0023). Tranché par le producteur à la place de Tom : le script de build dans `sb_sim`, oui ; `SIM_VERSION` qui monte à chaque retouche d'un parcours, gardé au prototype, à revoir avant les 8 parcours de la sortie ; une exception depuis, pour les parcours provisoires (section du 27 décembre).
 
 Repères calculés à la main pour Hugo, à vérifier en jeu (tableau de l'ADR) : saut en courant de 414 px tenu et 387 px tapé, saut à 864 px/s de 619 à 662 px, dash-saut de 845 à 888 px, double saut au sommet de 621 à 648 px, saut mural de 172 px de haut.
 
@@ -1269,7 +1269,7 @@ Pour qui dessine un parcours. Rien à jouer.
 |---|---|---|
 | Bouts d'une arrivée courte (qui ne va pas du haut au bas du parcours) | Chacun est au bord des limites du parcours, ou pris dans un seul bloc qui dépasse d'au moins 31 px de chaque côté de la ligne ; deux blocs jointifs ne suffisent pas (ADR 0022, refus 24) | Pas donnée |
 | Points de passage près de l'arrivée | Aucun à moins de 31 px : du côté opposé au départ pour une ligne de haut en bas, des deux côtés pour une ligne courte (ADR 0023, point 12). Un point au même x que l'arrivée est accepté. La hauteur du point ne compte pas | Pas donnée |
-| Bord d'un bloc à la hauteur de la ligne | Dès la plus petite unité de hauteur en commun ; bout à bout ne compte pas | Pas donnée |
+| Blocs près de l'arrivée | Aucun bord gauche ou droit de bloc à moins de 31 px de l'arrivée, à sa hauteur : la plus petite unité de hauteur en commun suffit, bout à bout ne compte pas (ADR 0023, point 4) | Pas donnée |
 | Ordre des messages d'erreur | Le refus 24 (arrivée) passe après ceux du départ (19 à 23) | Pas donnée |
 
 ## 27 décembre 2026 : trois parcours provisoires pour Flow (spec 007, tâche 13), choix provisoires (P)
@@ -1286,7 +1286,7 @@ En attendant les parcours de Hugo. Le détail et les questions arrivent avec le 
 
 ## 27 décembre 2026 : Last Stand, sortir par les côtés (spec 006), proposition (P)
 
-Rien n'est codé : la réponse de Hugo est attendue. Recommandation : A.
+Aujourd'hui, le gagnant peut finir loin hors de l'image : l'écran de fin montre alors une plateforme vide. Rien n'est codé : la réponse de Hugo est attendue. Recommandation : A. B seul ne corrige pas l'image, il faudrait A en plus.
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
@@ -1302,6 +1302,6 @@ Rien n'est codé : la réponse de Hugo est attendue. Recommandation : A.
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
-| Mini-jeu après Flow | Hop (sauter un laser bas, glisser sous un laser haut, le dernier debout gagne). Jouable de 1 à 8, donc Tom peut l'essayer seul ; il reprend le kit de mouvement et le chemin en ligne de Last Stand | Bang Bang, premier dans l'ordre écrit de Hugo et plus chiffré, mais à deux joueurs seulement ; nos appuis datés à 1/60 s y feraient trop d'égalités, et le corriger toucherait au réseau, en sommeil |
+| Mini-jeu après Flow | Hop (sauter un laser bas, glisser sous un laser haut, le dernier debout gagne). Jouable de 1 à 8, donc Tom peut l'essayer seul ; il reprend le kit de mouvement et le chemin en ligne de Last Stand, alors que le GDD le met en classe A (chacun simule chez soi) | Bang Bang, premier de la liste écrite pour l'après-jalon 6 (Hop n'y est pas) et plus chiffré, mais à deux joueurs seulement ; nos appuis datés à 1/60 s y feraient trop d'égalités, et le corriger toucherait au réseau, en sommeil |
 
 La vitesse, la hauteur et la cadence des lasers seront prises en (P) dans la spec de Hop.
