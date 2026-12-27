@@ -30,6 +30,7 @@ var _settings: Node
 var clipboard_source: Callable = clipboard_text
 ## The entry as last shown, and the catalogue key the scene gives to the caption.
 var _shown_entry := ""
+var _context_menu_taken := false
 var _caption_key := ""
 
 @onready var _arena_row: Button = $Form/Arena
@@ -55,7 +56,6 @@ func _ready() -> void:
 	_arena_row.stepped.connect(_step_arena)
 	_arena_row.pressed.connect(_step_arena.bind(1))
 	_show_arena()
-	_own_context_menu(_entry_field())
 	_caption_key = _entry_caption().text
 	_write_entry()
 
@@ -91,6 +91,9 @@ func _field_input(event: InputEvent, field: LineEdit) -> void:
 		field.text = _pasted(clipboard_source.call())
 		field.caret_column = field.text.length()
 		return
+	if event.is_pressed() and (event.is_action(&"ui_menu") \
+			or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT)):
+		_take_context_menu(field)
 	if event is InputEventKey and event.pressed and not event.echo and not field.is_editing() \
 			and event.is_action(&"ui_text_submit", true):
 		field.edit()
@@ -126,8 +129,12 @@ func _pasted(text: String) -> String:
 	return line.strip_edges()
 
 
-## The Paste of the right click goes the same way as Ctrl+V; the rest of the menu is LineEdit's.
-func _own_context_menu(field: LineEdit) -> void:
+## The Paste of the right click goes the same way as Ctrl+V; the rest of the menu is LineEdit's. Taken
+## when the menu is about to open: asking for it creates it, with text fields of its own.
+func _take_context_menu(field: LineEdit) -> void:
+	if _context_menu_taken:
+		return
+	_context_menu_taken = true
 	var popup := field.get_menu()
 	for connection in popup.id_pressed.get_connections():
 		popup.id_pressed.disconnect(connection["callable"])

@@ -253,6 +253,18 @@ func _ctrl_v(echo := false) -> void:
 	await process_frame
 
 
+func _right_click(point: Vector2) -> void:
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_RIGHT
+		event.position = root.get_final_transform() * point
+		event.global_position = event.position
+		event.pressed = down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+	await process_frame
+
+
 func _paste() -> void:
 	for id in FIELDS:
 		var form := await _open(id)
@@ -285,11 +297,14 @@ func _paste() -> void:
 		_clipboard(screen, " 333\n")
 		await _pad(JOY_BUTTON_A)
 		_check(field.text == "333", "%s: A replaces the entry (%s)" % [id, field.text])
-		field.select_all()
 		_clipboard(screen, "444")
+		await _right_click(field.get_global_rect().get_center())
+		_check(field.is_menu_visible(), "%s: the right click opens the menu of the field" % id)
+		field.select_all()
 		field.get_menu().id_pressed.emit(LineEdit.MENU_PASTE)
 		_check(field.text == "444", "%s: the Paste of the right click (%s)" % [id, field.text])
 		field.get_menu().id_pressed.emit(LineEdit.MENU_CLEAR)
+		field.get_menu().hide()
 		_check(field.text == "", "%s: the rest of that menu still works (%s)" % [id, field.text])
 		await _close(form[0])
 
