@@ -9,6 +9,7 @@ extends SceneTree
 const NomTouche := preload("res://nom_touche.gd")
 const Build := preload("res://build.gd")
 const Flow := preload("res://flow.gd")
+const FlowColors := preload("res://flow_colors.gd")
 const STEP := 1.0 / 60.0
 ## Positions (px) où le script appuie sur saut : le trou aux piques, le bloc bas, le second trou.
 const JUMPS := [760.0, 1040.0, 1470.0]
@@ -182,6 +183,13 @@ func _remapped(flow: Node) -> void:
 	# Toujours tirée : pas un second appui.
 	_check(not _restarts(flow, _trigger.bind(JOY_AXIS_TRIGGER_LEFT, 1.0)), "a held trigger restarts once")
 	_trigger(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	settings.set_binding("keyboard", &"pause", "key:%d" % KEY_P)
+	flow.adopted = true
+	_key(KEY_T)
+	flow._write_reminder()
+	_check([flow._hud.restart_key, flow._hud.menu_key] == ["T", "P"],
+			"the help names the keys of the player (%s, %s)" % [flow._hud.restart_key, flow._hud.menu_key])
+	flow.adopted = false
 	settings.reset_controls()
 
 
@@ -253,8 +261,8 @@ func _exported_f9() -> void:
 
 
 ## Court à droite et saute aux positions de JUMPS (double saut au sommet), après `pause` pas à
-## l'arrêt sur le premier sol. Rend la phase où l'essai s'arrête.
-func _scripted_run(flow: Node, pause := 0) -> String:
+## l'arrêt sur le premier sol. Rend la phase où l'essai s'arrête, et dans `gaps` les écarts vus.
+func _scripted_run(flow: Node, pause := 0, gaps := []) -> String:
 	var next := 0
 	var held := 0
 	var waited := 0
@@ -278,6 +286,9 @@ func _scripted_run(flow: Node, pause := 0) -> String:
 				jump = 0
 		flow.sim.test_set_input(1, 0, jump, 0)
 		_frame(flow)
+		var gap: String = flow._splits_hud.texts()["gap"]
+		if not gap.is_empty() and gap not in gaps:
+			gaps.append(gap)
 		if flow.sim.phase_name() != "running":
 			break
 	return flow.sim.phase_name()
@@ -296,6 +307,10 @@ func _run() -> void:
 	_check(sim.frame_px() == Rect2(0, 0, 2400, 897), "the frame of the course (%s)" % sim.frame_px())
 	_check(not sim.solids_px().is_empty() and not sim.spike_teeth_px().is_empty(), "blocks and spikes")
 	_check(sim.finish_line_px()[0].x == 2300.0, "the finish line")
+	_check(FlowColors.BACKGROUND.to_html(false).to_upper() == "1B2233", "the background of the style guide")
+	_check(not flow._ghost.visible and sim.ghost_skeleton().is_empty(), "no record, no ghost")
+	_check(is_equal_approx(flow._ghost.self_modulate.a, 0.35), "the ghost at 35 %")
+	_check(flow._ghost.get_index() < flow._runner.get_index(), "the player over its ghost")
 	sim.test_set_input(1, 0, 0, 0)
 	var start: Vector2 = sim.player_feet_px()
 	_key(KEY_R)
@@ -327,14 +342,17 @@ func _run() -> void:
 	_check(sim.player_feet_px() == start and sim.hud()["clock"] == "0:00,000", "at the start, clock at 0")
 
 	# To the finish line.
-	var reached := _scripted_run(flow, PAUSE)
+	var gaps := []
+	var reached := _scripted_run(flow, PAUSE, gaps)
+	_check(gaps.is_empty() and not flow._ghost.visible, "a first run has no gap and no ghost (%s)" % [gaps])
 	_check(reached == "finished", "the finish line is reached (%s at %s)" % [reached, sim.player_feet_px()])
 	_check(sim.splits_ms().size() == 3, "three gates (%s)" % sim.splits_ms())
 	var texts: Dictionary = flow._hud.texts()
 	var time: String = texts["final_time"]
 	_check(texts["banner"] == flow.tr(&"FLOW_FINISH") and not time.is_empty() and texts["clock"] == "",
 			"the time is written once (%s)" % texts)
-	_check(texts["reminder"] == flow.tr(&"FLOW_RESTART_HINT") % "R", "the reminder (%s)" % texts)
+	_check(texts["help"] == [["R", flow.tr(&"FLOW_HELP_RESTART")]], "the help, no menu without MenuRoot (%s)" % texts)
+	_check(flow._hud.help().visible and flow._hud.help().shown == texts["help"], "the help bar shows it")
 	_check(texts["record"] == flow.tr(&"FLOW_NEW_RECORD"), "the first run is a record (%s)" % texts)
 	_check(FileAccess.file_exists(_records.path_join("parkour-255.rec")), "the record is written")
 	_frames(flow, 120)
@@ -346,14 +364,28 @@ func _run() -> void:
 	sim.test_set_input(0, 0, 0, 0)
 	_key(KEY_R)
 	_frames(flow, 25)
-	_check(_scripted_run(flow) == "finished", "a run without a stop")
+	_check(flow._ghost.visible and sim.ghost_skeleton()["head"] == sim.player_skeleton()["head"],
+			"the ghost waits at the start, with the player")
+	_check(_scripted_run(flow, 0, gaps) == "finished", "a run without a stop")
+	_check(gaps == ["\u22120,50 s"], "half a second ahead at each gate (%s)" % [gaps])
+	_check(sim.ghost_skeleton()["head"].x < sim.player_skeleton()["head"].x - 50.0, "the ghost is behind")
 	texts = flow._hud.texts()
 	var best: String = texts["final_time"]
-	_check(best < time and texts["record"] == flow.tr(&"FLOW_NEW_RECORD"), "a record beaten (%s)" % texts)
+	_check(best < time and texts["record"] == flow.tr(&"FLOW_NEW_RECORD_OVER") % time, "a record beaten (%s)" % texts)
+	_frames(flow, 60)
+	var ghost_end: Vector2 = sim.ghost_skeleton()["head"]
+	_check(ghost_end.x > 2250.0, "the ghost reaches the finish on its own (%s)" % ghost_end)
+	flow._process(STEP * 0.4)
+	_check(sim.ghost_skeleton()["head"].x == ghost_end.x, "and stays there")
+	_frames(flow, 60)
+	_check(sim.splits_hud()["gap"] == "" and sim.splits_hud()["medals"].is_empty(), "the gap is gone, no medal yet")
 	sim.test_set_input(0, 0, 0, 0)
 	_key(KEY_R)
 	_frames(flow, 25)
-	_check(_scripted_run(flow, PAUSE) == "finished", "a slow run again")
+	gaps.clear()
+	_check(_scripted_run(flow, PAUSE, gaps) == "finished", "a slow run again")
+	_check(gaps == ["+0,50 s"], "half a second behind (%s)" % [gaps])
+	_check(sim.ghost_skeleton()["head"].x > 2250.0, "against the new record, already there")
 	texts = flow._hud.texts()
 	_check(texts["final_time"] > best and texts["record"] == flow.tr(&"FLOW_RECORD") % best,
 			"the record kept, under the time (%s)" % texts)
@@ -416,6 +448,7 @@ func _run() -> void:
 	_pad(JOY_BUTTON_DPAD_DOWN)
 	var flow_pad: Node = menu.start_flow()
 	_check(not flow_pad.keys_last, "launched with the gamepad")
+	_check(flow_pad._hud.menu_key == flow_pad.tr(&"BIND_PAD_START") and flow_pad._hud.gamepad, "the menu on Start")
 	flow_pad.silence()
 	menu.leave_game()
 	for i in 40:
@@ -425,6 +458,7 @@ func _run() -> void:
 	_send(motion)
 	var flow_mouse: Node = menu.start_flow()
 	_check(flow_mouse.keys_last, "launched with the mouse")
+	_check(flow_mouse._hud.menu_key == flow_mouse.tr(&"BIND_ESCAPE"), "the menu on Escape (%s)" % flow_mouse._hud.menu_key)
 	flow_mouse.silence()
 	menu.leave_game()
 	for i in 40:

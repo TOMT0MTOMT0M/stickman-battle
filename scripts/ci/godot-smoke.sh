@@ -108,6 +108,7 @@ run --script res://tests/sabre_local_test.gd || exit 1
 run --script res://tests/last_stand_local_test.gd || exit 1
 # Flow en solo (spec 007, tâches 15 et 16) : compte à rebours, mort, relance, arrivée, Recommencer.
 run --script res://tests/flow_solo_test.gd || exit 1
+run --script res://tests/flow_splits_test.gd || exit 1
 run --script res://tests/flow_argument_test.gd -- --flow || exit 1
 PANIC_FILE=parkour_host run_expecting_panic --script res://tests/flow_panic_test.gd || exit 1
 # Sons de la spec 012 : bus, routage, déclencheurs, annonceur, musique (une quarantaine de secondes).

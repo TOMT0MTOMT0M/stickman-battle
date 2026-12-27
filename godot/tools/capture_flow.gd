@@ -1,9 +1,12 @@
 extends Node
 ## Dev tool (spec 007, tasks 15 to 17): PNG of the Solo screen (keyboard and gamepad) and of Flow
-## (countdown, run with spikes, death, jumps, finish with a first, a beaten and a kept record,
-## keyboard and gamepad reminder, messages about a damaged and an unwritten record), in a real window (never --headless). The run is driven by scripted inputs. The window is left
+## (countdown, run with spikes, death, jumps, ghost and gaps, finish with a first, a beaten and a
+## kept record, keyboard and gamepad help, medals, messages about a damaged and an unwritten record),
+## in a real window (never --headless). The run is driven by scripted inputs. The window is left
 ## where the capture script puts it: never moved, resized or focused here.
 ##   bash scripts/dev/capture-fenetre.sh -- res://tools/capture_flow.tscn -- --out=<folder>
+## `--short`: only a run with its ghost and the fullest finish, to look at another window size
+## (`--taille 1280x720` before the first `--`).
 
 const FlowScene := preload("res://flow.tscn")
 const FlowScript := preload("res://flow.gd")
@@ -14,9 +17,19 @@ const PAUSE_AT := 300.0
 ## Where the script presses jump (px): the pit of spikes, the low block, the second pit.
 const JUMPS := [760.0, 1040.0, 1470.0]
 ## Pictures taken on the way of the first run that finishes (px -> name).
-const JUMP_SHOTS := {860.0: "08-jump-over-spikes", 1230.0: "09-jump-middle", 1570.0: "10-jump-last-pit"}
+const JUMP_SHOTS := {860.0: "08-first-run-no-ghost", 1230.0: "09-jump-middle", 1570.0: "10-jump-last-pit",
+		1850.0: "11-one-second-before-the-finish"}
+## MADE UP, for the pictures only: no course has a creator time yet. The rows that the bridge gives
+## for a creator time of 0:03,800 and a record of 0:04,108.
+const MEDALS := [
+	{"key": "FLOW_MEDAL_CREATOR", "time": "0:03,800", "reached": false},
+	{"key": "FLOW_MEDAL_GOLD", "time": "0:04,180", "reached": true},
+	{"key": "FLOW_MEDAL_SILVER", "time": "0:04,750", "reached": true},
+	{"key": "FLOW_MEDAL_BRONZE", "time": "0:05,700", "reached": true},
+]
 
 var _out := ""
+var _short := false
 var _flow: Node
 
 
@@ -28,6 +41,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			_out = a.substr(6)
+		_short = _short or a == "--short"
 	if _out.is_empty():
 		_out = ProjectSettings.globalize_path("res://../target/captures-flow")
 	DirAccess.make_dir_recursive_absolute(_out.path_join("records"))
@@ -38,12 +52,21 @@ func _ready() -> void:
 
 
 func _run() -> void:
-	await _solo_screen()
+	if not _short:
+		await _solo_screen()
 	# A record left by an earlier capture would change what the finishes say.
 	var records := FlowScript.records_dir
 	for file in DirAccess.get_files_at(records):
 		DirAccess.remove_absolute(records.path_join(file))
 	_open_flow()
+	if _short:
+		await _steps(180)
+		await _finish(30, "")
+		await _restart()
+		await _finish(0, "02-finish", {1100.0: "01-run"})
+		await _medals("03-finish-with-medals")
+		await _close_flow()
+		return
 	var sim: FlowDisplay = _flow.sim
 	await _steps(30)
 	await _save("03-countdown")
@@ -63,16 +86,19 @@ func _run() -> void:
 	await _steps(20)
 	await _save("07-ready")
 	# A slow run (first record), a faster one (beaten), a slow one again (kept).
-	await _finish(30, "11-finish-first-record", JUMP_SHOTS)
+	await _finish(30, "12-finish-first-record", JUMP_SHOTS)
 	await _restart()
-	await _finish(0, "12-finish-record-beaten")
+	await _save("13-ready-over-the-ghost")
+	await _finish(0, "15-finish-record-beaten", {900.0: "14-ghost-behind"}, "14-gap-ahead")
 	_device(true)
-	await _save("13-finish-record-beaten-gamepad")
+	await _save("16-finish-record-beaten-gamepad")
+	await _medals("17-finish-with-medals")
 	await _restart()
 	_device(false)
-	await _finish(30, "14-finish-record-kept")
-	_device(true)
-	await _save("15-finish-record-kept-gamepad")
+	await _finish(30, "19-finish-record-kept", {900.0: "18-ghost-ahead", 2150.0: "18-ghost-arrived"},
+			"18-gap-behind")
+	await _restart()
+	await _finish(4, "", {700.0: "20-ghost-over-the-player", 1300.0: "20-ghost-over-the-player-jump"})
 	await _close_flow()
 	# A damaged record file: said before the start.
 	var file := FileAccess.open(records.path_join("parkour-255.rec"), FileAccess.WRITE)
@@ -80,18 +106,22 @@ func _run() -> void:
 	file.close()
 	_open_flow()
 	await _steps(30)
-	await _save("16-record-damaged")
+	await _save("21-record-damaged")
 	# A folder in the place of the temporary file: the record cannot be written.
 	var blocked := records.path_join("parkour-255.%d.tmp" % OS.get_process_id())
 	DirAccess.make_dir_absolute(blocked)
 	await _steps(150)
-	await _finish(0, "17-finish-record-not-saved")
+	await _finish(10, "22-finish-record-not-saved")
+	await _restart()
+	await _finish(40, "23-finish-record-kept-not-saved")
 	DirAccess.remove_absolute(blocked)
 	await _close_flow()
 
 
 func _open_flow() -> void:
 	_flow = FlowScene.instantiate()
+	# As from the menus: the help names the key of the menu.
+	_flow.adopted = true
 	add_child(_flow)
 	_flow.set_process(false)
 
@@ -138,7 +168,14 @@ func _device(gamepad: bool) -> void:
 		event.physical_keycode = KEY_SHIFT
 	event.pressed = true
 	_flow._follow_device(event)
-	_flow._hud.queue_redraw()
+	_flow._hud.update()
+
+
+## The medals of MEDALS over what is on the screen, until the next step.
+func _medals(shot: String) -> void:
+	_flow._splits_hud.values = {"gap": "\u22120,50 s", "gap_behind": false, "medals": MEDALS}
+	_flow._splits_hud.queue_redraw()
+	await _save(shot)
 
 
 func _restart() -> void:
@@ -147,8 +184,9 @@ func _restart() -> void:
 	await _steps(30)
 
 
-## Runs to the finish line, standing still `pause` steps on the way.
-func _finish(pause: int, shot: String, on_the_way := {}) -> void:
+## Runs to the finish line, standing still `pause` steps on the way. `gap_shot`: the name of a
+## picture at the first gap shown.
+func _finish(pause: int, shot: String, on_the_way := {}, gap_shot := "") -> void:
 	var shots: Dictionary = on_the_way.duplicate()
 	var sim: FlowDisplay = _flow.sim
 	var next := 0
@@ -177,10 +215,16 @@ func _finish(pause: int, shot: String, on_the_way := {}) -> void:
 		if not shots.is_empty() and x >= shots.keys()[0]:
 			await _save(shots[shots.keys()[0]])
 			shots.erase(shots.keys()[0])
+		if not gap_shot.is_empty() and sim.splits_hud()["gap"] != "":
+			await _steps(10)
+			await _save(gap_shot)
+			gap_shot = ""
 		if sim.phase_name() != "running":
 			break
 	sim.test_set_input(0, 0, 0, 0)
 	await _steps(60)
+	if shot.is_empty():
+		return
 	print("capture_flow: %s: phase %s, %s" % [shot, sim.phase_name(), _flow._hud.texts()])
 	await _save(shot)
 

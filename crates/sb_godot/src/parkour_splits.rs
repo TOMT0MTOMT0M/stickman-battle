@@ -9,9 +9,6 @@
 //!
 //! [`LocalRecord::gate_ms`]: crate::parkour_record::LocalRecord::gate_ms
 
-// Pas encore branché dans `parkour_host.rs` et `flow_display.rs` : à retirer à ce moment-là.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use sb_sim::RunView;
 
 use crate::parkour_display::{passed_splits, time_text};

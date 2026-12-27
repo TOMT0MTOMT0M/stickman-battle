@@ -657,8 +657,12 @@ msgid "FLOW_FINISH"
 msgstr "ARRIVÉE"
 
 #. PROVISOIRE
-msgid "FLOW_RESTART_HINT"
-msgstr "Recommencer : %s"
+msgid "FLOW_HELP_RESTART"
+msgstr "RECOMMENCER"
+
+#. PROVISOIRE
+msgid "FLOW_HELP_MENU"
+msgstr "MENU"
 
 #. PROVISOIRE
 msgid "FLOW_RECORD"
@@ -667,6 +671,10 @@ msgstr "Record : %s"
 #. PROVISOIRE
 msgid "FLOW_NEW_RECORD"
 msgstr "Nouveau record"
+
+#. PROVISOIRE
+msgid "FLOW_NEW_RECORD_OVER"
+msgstr "Nouveau record (avant : %s)"
 
 #. PROVISOIRE
 msgid "FLOW_CRASHED"
@@ -698,8 +706,28 @@ msgstr "Record non vérifié : il n'est pas affiché."
 
 #. PROVISOIRE
 msgid "FLOW_RECORD_NOT_SAVED"
-msgstr "Le record n'a pas pu être enregistré."
+msgstr "Meilleur temps, mais non enregistré"
+
+#. PROVISOIRE
+msgid "FLOW_RECORD_KEPT_NOT_SAVED"
+msgstr "Record : %s (non enregistré)"
 
 #. PROVISOIRE
 msgid "FLOW_RECORD_REFUSED"
 msgstr "Essai non vérifié : il ne compte pas."
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_CREATOR"
+msgstr "Créateur"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_GOLD"
+msgstr "Or"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_SILVER"
+msgstr "Argent"
+
+#. PROVISOIRE
+msgid "FLOW_MEDAL_BRONZE"
+msgstr "Bronze"

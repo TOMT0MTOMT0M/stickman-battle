@@ -360,3 +360,70 @@ fn only_a_death_on_spikes_has_an_age() {
     idle(&mut host, u32::from(PARKOUR_RESTART_STEPS));
     assert_eq!(host.spike_death_age(), None);
 }
+
+/// Joue les entrées `inputs` et note les écarts montrés.
+fn play(host: &mut FlowHost, inputs: &[StepInput]) -> Vec<Gap> {
+    let mut gaps: Vec<Gap> = Vec::new();
+    for input in inputs {
+        host.run_frame(STEP * 1.000_001, || *input).expect("a step");
+        gaps.extend(host.gap().filter(|gap| gaps.last() != Some(gap)));
+    }
+    gaps
+}
+
+/// Une course qui arrive, `wait` pas plus lente que la meilleure.
+fn finishing(wait: usize) -> Vec<StepInput> {
+    let (run, _, status) = pilot::run_inputs(0, 0, 0, 0);
+    assert_eq!(status, RunStatus::Finished);
+    let mut inputs = vec![StepInput::default(); wait];
+    inputs.extend(run);
+    inputs
+}
+
+fn ghost_step(host: &FlowHost) -> Option<u32> {
+    let ghost = host.ghost()?;
+    ghost.view().map(|_| ghost.step())
+}
+
+#[test]
+fn a_session_races_the_ghost_of_its_record_with_its_gaps() {
+    let folder = Folder::new("ghost");
+    let (slow, fast) = (finishing(30), finishing(0));
+    let steps = |inputs: &[StepInput]| u32::try_from(inputs.len()).unwrap();
+    let mut host = FlowHost::with_records(CourseId::Test, &folder.0);
+    idle(&mut host, COUNTDOWN);
+    // Première course : ni fantôme, ni écart, ni temps battu.
+    assert!(play(&mut host, &slow).is_empty());
+    assert_eq!((host.new_record(), host.beaten_ms()), (true, None));
+    assert_eq!(ghost_step(&host), None);
+    let first = host.record().unwrap().time_ms;
+
+    // Nouvelle session : le fantôme et les écarts du record relu, dès le premier essai.
+    let mut host = FlowHost::with_records(CourseId::Test, &folder.0);
+    idle(&mut host, COUNTDOWN);
+    assert_eq!(ghost_step(&host), Some(0));
+    let gaps = play(&mut host, &fast);
+    assert!(!gaps.is_empty());
+    assert!(
+        gaps.iter().all(|gap| gap.text == "\u{2212}0,50 s"),
+        "{gaps:?}"
+    );
+    assert_eq!((host.new_record(), host.beaten_ms()), (true, Some(first)));
+    assert_eq!(ghost_step(&host), Some(steps(&fast)));
+    idle(&mut host, 60);
+    assert_eq!(ghost_step(&host), Some(steps(&slow)), "its own finish");
+
+    // L'essai suivant court contre le nouveau record ; la pause arrête aussi le fantôme.
+    restart(&mut host);
+    assert_eq!((ghost_step(&host), host.gap()), (Some(0), None));
+    play(&mut host, &fast[..20]);
+    host.set_menu_open(true);
+    idle(&mut host, 30);
+    assert_eq!(ghost_step(&host), Some(20));
+    host.set_menu_open(false);
+    let gaps = play(&mut host, &fast[20..]);
+    assert!(gaps.iter().all(|gap| gap.text == "0,00 s"), "{gaps:?}");
+    idle(&mut host, 60);
+    assert_eq!(ghost_step(&host), Some(steps(&fast)), "the new ghost");
+    assert_eq!((host.new_record(), host.beaten_ms()), (false, None));
+}

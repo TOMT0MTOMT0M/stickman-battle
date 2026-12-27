@@ -14,9 +14,6 @@
 //! Replay refusé, écart ou panique : pas de fantôme jusqu'au prochain record, et la course
 //! continue. La raison est dans [`RecordGhost::problem`].
 
-// Wired to the screen of Flow by the second half of task 18.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use sb_replay::{Game, GameSetup, Ghost, Limits};
