@@ -85,8 +85,13 @@ func _step_on(count: int) -> void:
 
 
 func _run() -> void:
-	# Seul.
-	_start(1)
+	# Seul, par la touche : la phrase d'information est à l'écran.
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = KEY_F10
+		event.pressed = down
+		Input.parse_input_event(event)
+	Input.flush_buffered_events()
 	if await _play(func(): return _beam(1, 25.0, 40.0, 0, 0.3), 400):
 		await _shot("01-solo-bas-approche")
 	if await _play(func(): return _beam(1, 0.0, 6.0, 0, 1.0), 400):

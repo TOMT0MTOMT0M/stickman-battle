@@ -503,7 +503,7 @@ pub fn hud(
         over,
         clock,
         // Pendant la clôture, quand les derniers sont tombés ensemble : rien plutôt que « 0 ».
-        survivors: (versus && !over && left > 0).then(|| left as u8),
+        survivors: (versus && !over && left > 0).then_some(left as u8),
         // Comme au Last Stand : elle ne s'annonce que s'il reste plusieurs survivants.
         sudden_death: round.sudden_death && !over && left > 1,
         ranking: if versus && (over || fallen_at(&sure) != 0) {

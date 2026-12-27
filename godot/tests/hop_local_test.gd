@@ -201,8 +201,12 @@ func _alone() -> void:
 func _replay() -> void:
 	var dir := ProjectSettings.globalize_path("user://test-hop-local")
 	_main.replay_dir = dir
-	Launch.hop_local(_sim, 3)
-	_main._after_new_game()
+	# D'un joueur à trois : les calques se dessinent dès la première image, sans erreur.
+	for players in [1, 3]:
+		Launch.hop_local(_sim, players)
+		_main._after_new_game()
+		_check(_main._drawn_pose.size() == players, "the layers can draw %d players at once" % players)
+		await _frame()
 	_sim.test_set_input(0, 0, 0, 0)
 	for i in 30:
 		await _frame()

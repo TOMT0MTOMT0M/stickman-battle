@@ -700,6 +700,9 @@ func _read_arena() -> void:
 func _read_hop() -> void:
 	_hop = _sim.hop_scene()
 	_hop_hud.hud = _sim.hop_hud()
+	# Les calques de Hop peuvent se dessiner avant `_draw`.
+	if not _hop.is_empty():
+		_drawn_pose.resize(_sim.player_count())
 	var others := 1.0
 	for slot in _sim.player_count():
 		others = minf(others, _sim.player_alpha(slot))
