@@ -34,6 +34,23 @@ Scène (le jeu ou un outil, 600 images puis fermeture) :
 bash scripts/dev/capture-fenetre.sh --duree 20 -- res://main.tscn --quit-after 600
 ```
 
+Arènes nouvelles (spec 016), au départ et quand elles changent, une image par moment (Les Corniches,
+Le Toit suspendu à 8). `--replay=<dossier d'un replay de Last Stand au Toit suspendu>` ajoute la fin
+de cette manche, `toit-8-fin.png` :
+
+```bash
+bash scripts/dev/capture-fenetre.sh --taille 1920x1080 --duree 120 -- \
+  --script res://tools/capture_arenas.gd -- --out=T:/stick/.studio/captures/arenes
+```
+
+Fin d'un match de Sabre local, arène plate et Les Corniches, le vainqueur debout sur la poutre, murs
+ouverts puis refermés (`--shots=<nom>,<nom>` pour n'en prendre que certaines) :
+
+```bash
+bash scripts/dev/capture-fenetre.sh --taille 1920x1080 --duree 150 -- \
+  --script res://tools/capture_sabre_end.gd -- --out=T:/stick/.studio/captures/arenes-textes/apres
+```
+
 Film (le dossier doit exister ; `.png` donne une image par pas, `.avi` un seul fichier) :
 
 ```bash
