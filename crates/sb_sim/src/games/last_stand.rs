@@ -45,12 +45,12 @@
 //!
 //! Tâche 13, la parade (critères 15 et 16, et sa part des critères 7 et 17) :
 //! - Parade pressée (`parry.pressed`, jamais `held` seul) en état neutre, au sol ou en l'air,
-//!   immobile ou en mouvement, hors de la perte de contrôle : fenêtre aux pas 100 à 106 pour un
+//!   immobile ou en mouvement, hors de la perte de contrôle : fenêtre aux pas 100 à 113 pour un
 //!   appui au pas 100, déplacement libre. Action et parade pressées au même pas : la parade part.
 //!   Défense ne fait toujours rien. Pressée dans un autre état : ignorée, sans mémoire.
-//! - Parade ratée (fenêtre finie sans rien parer) : pas 107 à 124, sans pouvoir bouger : le kit
-//!   reçoit l'entrée vide et la vitesse horizontale passe à 0 au pas 107 ; en l'air, le joueur
-//!   tombe tout droit, comme au Sabre. Neutre au pas 125. Un coup reçu l'annule, comme toute
+//! - Parade ratée (fenêtre finie sans rien parer) : pas 114 à 131, sans pouvoir bouger : le kit
+//!   reçoit l'entrée vide et la vitesse horizontale passe à 0 au pas 114 ; en l'air, le joueur
+//!   tombe tout droit, comme au Sabre. Neutre au pas 132. Un coup reçu l'annule, comme toute
 //!   action.
 //! - Parade réussie : un contact donné pendant la fenêtre à un parant qui regarde l'attaquant
 //!   (le milieu de l'attaquant du côté de son regard, ou (H) à la même abscisse) est paré, tous
@@ -304,10 +304,12 @@ const KNOCKBACK_GUARD: u64 = 1 << 29;
 /// Steps of loss of control after a hit, 18 (0.3 s, criterion 12).
 const KNOCKED_STEPS: u8 = 18;
 
-/// Parry window (criterion 15, convention): steps 100 to 106 for a parry pressed at step 100.
-const PARRY_STEPS: u32 = 7;
+/// Parry window (criterion 15, convention): steps 100 to 113 for a parry pressed at step 100. 14
+/// steps, not the 7 of the sheets: decision of Tom, 25/12/2026, (P) until Hugo confirms it; the
+/// alternative is 9.
+const PARRY_STEPS: u32 = 14;
 
-/// Missed parry (criterion 15, convention): vulnerable and immobile at steps 107 to 124.
+/// Missed parry (criterion 15, convention): vulnerable and immobile at steps 114 to 131.
 const PARRY_MISSED_STEPS: u32 = 18;
 
 /// Ledge grab (criterion 18, Hugo, 20/12, answer 8, values to tune in tests): the side of the
@@ -338,9 +340,9 @@ pub enum ContenderAction {
     Preparation = 1,
     Active = 2,
     Recovery = 3,
-    /// Parry window, 7 steps (criterion 15): 100 to 106 for a parry pressed at step 100.
+    /// Parry window, 14 steps (criterion 15): 100 to 113 for a parry pressed at step 100.
     Parry = 4,
-    /// Missed parry, 18 steps without moving (criterion 15): 107 to 124.
+    /// Missed parry, 18 steps without moving (criterion 15): 114 to 131.
     ParryMissed = 5,
     /// Charge, between `Preparation` and `Active`, as long as Action is held (criterion 13):
     /// 106 to 119 for a strike pressed at step 100 and released at step 120.
@@ -921,7 +923,7 @@ impl MiniGame for LastStand {
             // control, so that the knockback carries the player in the air.
             *knocked = c.knocked_left > 0;
             // Missed parry (criterion 15, Hugo, 20/12, answer 21 a): immobile for its 18 steps
-            // (107 to 124 for a parry pressed at step 100). `act` starts it after the moves, at
+            // (114 to 131 for a parry pressed at step 100). `act` starts it after the moves, at
             // the step after the window: its first step is read here, and `freeze` stops at once
             // what the kit would still do by itself. The kit gets the empty input: on the
             // ground, the player does not move; in the air, it falls straight, as in the Sabre.
@@ -1031,8 +1033,8 @@ impl MiniGame for LastStand {
         self.players[slot].eliminated_at == 0 && self.over_at == 0
     }
 
-    /// The bot that takes over the player of `slot` (spec 013, choice 4): it survives; it does not
-    /// strike yet (task 13). Panics if `slot` is not below the player count.
+    /// The bot that takes over the player of `slot` (spec 013, choice 4): it survives, then
+    /// strikes, never charged, and never parries. Panics if `slot` is not below the player count.
     fn bot_input(&self, slot: usize) -> StepInput {
         bot::input(self, slot)
     }

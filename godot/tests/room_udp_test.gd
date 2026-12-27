@@ -3,8 +3,8 @@ extends SceneTree
 ## reliés par UDP sur 127.0.0.1, à Last Stand, avec des entrées différentes.
 ##
 ## 1. Arguments : un argument manquant ou invalide, une liste qui ne colle pas avec `--local`, une
-##    adresse hors de la boucle locale, un port pris donnent un message et laissent le jeu local,
-##    sans partie à moitié lancée (par main.gd, comme à la ligne de commande).
+##    adresse hors de la boucle locale, un port pris donnent un message seul à l'écran,
+##    sans arène ni partie à moitié lancée (par main.gd, comme à la ligne de commande).
 ## 2. Groupe à 3 : synchronisation (texte « n sur 2 prêts », ping « — »), puis TARGET_STEPS pas
 ##    confirmés sur les trois hôtes avec la même somme à chaque pas, un ping par pair.
 ## 3. Deux hôtes qui ne lancent pas le même jeu (`--room-game`) : refus des deux côtés pendant la
@@ -114,7 +114,6 @@ func _run_arguments() -> void:
 	var peers := ",".join(addrs)
 	var main := await _new_main()
 	var sim: SimDisplay = main._sim
-	var steps := sim.step_count()
 	var epoch := sim.view_epoch()
 	var bad := [
 		["no argument at all", ["--room=udp"]],
@@ -132,17 +131,24 @@ func _run_arguments() -> void:
 		["steam without the feature or with a bad list", ["--room=steam", "--ids=1,2,3"]],
 	]
 	for case in bad:
-		main._notice_label.visible = false
+		# Each case starts from a screen with no refusal.
+		main._refused = false
+		main._hud.visible = true
+		main._error_label.visible = false
 		main._start_room_from_arguments(PackedStringArray(case[1]))
-		_check(sim.online_status() == "offline", "%s: no group is started" % case[0])
-		_check(sim.view_epoch() == epoch and sim.player_count() > 0, "%s: the local game stays" % case[0])
-		_check(main._notice_label.visible and main._notice_label.text.begins_with("Partie en ligne refusée"),
-				"%s: a message is shown: %s" % [case[0], main._notice_label.text])
+		_check(sim.online_status() == "offline" and sim.view_epoch() == epoch, "%s: no group is started" % case[0])
+		_check(main._error_label.visible and main._error_label.text.begins_with("Partie en ligne refusée : "),
+				"%s: a message is shown: %s" % [case[0], main._error_label.text])
+		_check(not ("--" in main._error_label.text), "%s: no launch argument on screen: %s" % [case[0], main._error_label.text])
+		_check(not main._hud.visible, "%s: nothing of the game is shown" % case[0])
+		var steps := sim.step_count()
 		await _frame(main)
-	_check(sim.step_count() > steps, "the local game still runs after the refusals")
-	main._notice_label.visible = false
-	main._start_room_from_arguments(PackedStringArray(["--box"]))
-	_check(sim.online_status() == "offline" and not main._notice_label.visible, "no --room, nothing changes")
+		_check(sim.step_count() == steps, "%s: the simulation does not run" % case[0])
+	var plain := await _new_main()
+	plain._start_room_from_arguments(PackedStringArray(["--box"]))
+	_check(plain._sim.online_status() == "offline" and not plain._error_label.visible
+			and plain._hud.visible and not plain._notice_label.visible, "no --room, nothing changes")
+	plain.queue_free()
 
 	# Port pris : un premier hôte lie son port, un second qui le demande est refusé et reste local.
 	var first := SimDisplay.new()
@@ -153,7 +159,7 @@ func _run_arguments() -> void:
 	var second := SimDisplay.new()
 	_check(second.start(1, 1, 0), "the second host starts a local game")
 	var taken := second.start_room_udp("0", addrs[0], peers)
-	_check(not taken["ok"] and "lier" in taken["message"], "a taken port is refused: %s" % taken["message"])
+	_check(not taken["ok"] and "déjà pris" in taken["message"], "a taken port is refused: %s" % taken["message"])
 	_check(second.online_status() == "offline" and second.player_count() > 0, "the second host stays local")
 	var again := first.start_room_udp("1", addrs[1], peers)
 	_check(not again["ok"], "no second group during a group")
@@ -177,7 +183,7 @@ func _run_room() -> void:
 		var peers := ",".join(addrs)
 		var args := PackedStringArray(["--room=udp", "--slot=0", "--local=" + addrs[0], "--peers=" + peers])
 		launched = main_a._start_room_from_arguments(args)
-		last_message = main_a._notice_label.text
+		last_message = main_a._notice_label.text if launched else main_a._error_label.text
 		for slot in [1, 2]:
 			if not launched:
 				break
@@ -296,8 +302,15 @@ func _run_two_games() -> void:
 		if main._sim.online_status() == "failed" and other.online_status() == "failed":
 			break
 		OS.delay_msec(1)
-	for entry in [[main._sim, "J2 joue au bac à sable, vous jouez à Last Stand."],
-			[other, "J1 joue à Last Stand, vous jouez au bac à sable."]]:
+	# Refus à la synchronisation (spec 003, critère 59) : l'arène ouverte se ferme, le texte du pont
+	# est seul à l'écran, tel quel, et ne s'en va pas.
+	await _frame(main)
+	_check(main._sim.online_refused(), "the bridge says the game was refused")
+	_check(main._error_label.visible and main._error_label.text == main._sim.failure_message(),
+			"the refusal screen shows the bridge's text as is: %s" % main._error_label.text)
+	_check(not main._hud.visible and not main._crashed, "a refusal screen, not a game nor a crash")
+	for entry in [[main._sim, "Partie en ligne refusée : J2 joue au bac à sable, tu joues à Last Stand."],
+			[other, "Partie en ligne refusée : J1 joue à Last Stand, tu joues au bac à sable."]]:
 		var sim: SimDisplay = entry[0]
 		_check(sim.online_status() == "failed" and entry[1] in sim.failure_message(),
 				"the refusal is clear: %s" % sim.failure_message())

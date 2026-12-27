@@ -78,7 +78,7 @@ func _run() -> void:
 	var refused_f2 := sim.switch_arena()
 	var refused_f4 := sim.toggle_sabre()
 	_check(not refused_f2["ok"] and not refused_f4["ok"], "the bridge refuses F2 and F4 itself")
-	_check("relancez" in refused_f4["message"] and sim.player_count() == 0, "with a message, and no game")
+	_check("relance" in refused_f4["message"] and sim.player_count() == 0, "with a message, and no game")
 	_check(main._error_label.visible, "the message stays")
 
 	# Départ refusé : pas de partie, l'écran d'erreur ne reste pas vide.

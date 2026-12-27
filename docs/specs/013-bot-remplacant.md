@@ -79,7 +79,7 @@ fn is_active(&self, slot: usize) -> bool { true }
 | --- | --- |
 | Déterminisme | Le bot suit les garde-fous de `sb_sim` (entiers, pas de hasard, pas d'horloge). Même état, donc même entrée ; un rollback la recalcule |
 | État | Aucun champ ajouté, aucun tirage consommé : la taille et les sommes ne changent pas |
-| `SIM_VERSION` | Reste à 9 : les règles et les fichiers figés ne bougent pas |
+| `SIM_VERSION` | Inchangée par ce lot (10 depuis le Parkour, spec 007 ; 11 depuis la fenêtre de parade de 14 pas, spec 005, critère 5) : les règles et les fichiers figés ne bougent pas |
 | Contrat | Le jeu ne sait pas quels emplacements sont des bots (ADR 0015, point 12, respecté). Bac à sable et Sabre gardent les valeurs par défaut |
 | Replay | Il garde les entrées que le bot a jouées : format inchangé, et un replay reste juste si le bot est réglé plus tard |
 
@@ -189,7 +189,7 @@ Sans mémoire, sans hasard, sans triche : il lit seulement ce qu'un joueur voit 
 2. Accroché au rebord : sauter vers la plateforme après 12 pas (H).
 3. Hors de la plateforme : aller vers elle ; sauter, puis double saut, en retombant.
 4. Trop près du bord, bande annoncée comprise : revenir vers le centre.
-5. Un adversaire à portée devant lui, et aucune attaque de sa part depuis 30 pas (H) : un coup normal, jamais chargé.
+5. Un adversaire à portée devant lui, et aucune attaque de sa part depuis 30 pas (H) : un coup normal, jamais chargé. Les 30 pas se comptent depuis la fin de sa dernière action, quelle qu'elle soit, parade de l'humain remplacé comprise ; au début d'une manche, depuis le pas 0. Il ne donne donc aucun coup avant le pas 31 de la manche (P, à confirmer par Hugo).
 6. Sinon : avancer vers l'adversaire en jeu le plus proche sans quitter la zone sûre. À égalité, le plus petit emplacement.
 
 Valeurs de travail (H), à régler en jouant : « trop près du bord » veut dire à moins de 60 px ; le double saut part quand les pieds sont 80 px sous le dessus ; la tête sous la plateforme, il vise 12 px à côté du flanc, pour ne pas se cogner dessous, et ne saute que si, à sa vitesse, il ressort avant que sa tête touche le dessous (oui ou non pour le pas présent, sans comparer plusieurs moments).
@@ -391,7 +391,7 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 
 **Compatibilité**
 
-22. `SIM_VERSION` reste à 9 ; aucun fichier figé ne change ; `scripts/ci/check-no-floats.sh` passe.
+22. `SIM_VERSION` ne change pas : elle valait 10 depuis le Parkour (spec 007), et ce lot n'y touche pas (elle vaut 11 depuis la fenêtre de parade de 14 pas, spec 005, critère 5) ; aucun fichier figé ne change ; `scripts/ci/check-no-floats.sh` passe.
 23. Le replay d'une partie avec reprise se relit avec la même somme finale, sans réseau, au format actuel.
 
 **Affichage**
@@ -450,6 +450,8 @@ La session expose la liste des bots (emplacement, pas de reprise). Godot la lit 
 - **Non couvert par la CI** : Steam réel, coupure d'un vrai réseau, ressenti du bot. Tâche 18.
 
 ## Découpage
+
+**Tâches réseau repoussées** (décision de Tom du 25 décembre 2026, relayée par le producteur) : les tâches 3 à 11 et la tâche 14 passent après tous les mini-jeux. La tâche 13 est la dernière faite d'ici là.
 
 Une demi-journée au plus par tâche. Les tâches réseau 1, 3, 4, 7, 8 et 9 ont la relecture à 3 (conformité, déterminisme, rollback) ; de même 1b, 1c, 3a, 3b, 7b, 10 et 10b (P). La tâche 1 est **faite** (PR 140, contenue dans la PR 143). Les tâches 1b, 1c, 3a, 7b et 10b ont été ajoutées le 25 décembre 2026. « Tom 1 » est le n° 1 de la section « Tranché par le producteur à la place de Tom », qui réunit les anciennes questions 1, 2 et 3 : il est tranché, ce n'est plus une attente. **Aucune tâche n'attend plus Hugo, sauf l'essai à la main 18** : les n° 2, 3, 4, 8, 10 et 13 sont pris par le producteur (P), et les tâches 9, 11 et 16 gardent chacun de ces choix dans une fonction ou une constante à part, pour qu'il se change seul au retour de Hugo. Aucune question restée ouverte (1, 7, 12, 14) ne bloque une tâche.
 
@@ -683,6 +685,8 @@ Répéter toutes les 4 réduit le risque, sans l'annuler. Aucune partie n'a éch
 Hugo est absent jusqu'au début de janvier 2027 : rien ici n'a d'échéance plus tôt. Les numéros d'origine sont gardés. Trois tas. Cinq questions restent ouvertes, sans réponse. Six ont été prises par le producteur le 25 décembre 2026, option (a) à chaque fois, à confirmer par Hugo à son retour. Trois détails à régler en jouant sont pris en provisoire. Tout ce qui est pris est copié dans `docs/decisions-jour.md` avec son alternative.
 
 **Question 9, retirée : Hugo y a déjà répondu.** Le bot joue aussi les manches suivantes. La fiche p. 7 dit : « un bot simple reprend le stickman jusqu'à la fin du jeu ». Et un jeu compte ses manches : « En soirée, 3 manches avec les points cumulés » (GDD p. 20, Last Stand).
+
+**Pour information :** Le bot remplaçant en ligne est repoussé après les mini-jeux (décision de Tom du 25/12/2026) ; d'ici là, un départ arrête la partie pour tous.
 
 ### Change les règles ou le ressenti (questions ouvertes)
 

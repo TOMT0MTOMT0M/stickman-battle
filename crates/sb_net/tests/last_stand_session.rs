@@ -23,9 +23,12 @@
 //! pour chaque événement : les trois coups, charge, coup chargé, parade, parade ratée, projection,
 //! accroche, rétrécissement, élimination, mort subite et fin de manche. Il compte aussi les
 //! événements que le premier passage avait faux (manqués ou inventés), et l'exige pour les coups,
-//! la charge, la parade, la projection : la correction change vraiment ce qui s'est passé. Ces
-//! comptes sont pris sur l'ensemble des bouts, et à 3 et 5 joueurs sur plusieurs maillages aux
-//! pertes différentes, car la longueur des rejeux de chaque bout dépend des pertes tirées.
+//! la charge, la parade, la projection : la correction change vraiment ce qui s'est passé. La
+//! fenêtre de parade (14 pas) dépasse la fenêtre de prédiction (8) : il exige aussi un rollback
+//! parti d'un état où la fenêtre d'une parade réussie est déjà ouverte, et qui rejoue la suite
+//! jusqu'au coup paré. Ces comptes sont pris sur l'ensemble des bouts, et à 3 et 5 joueurs sur
+//! plusieurs maillages aux pertes différentes, car la longueur des rejeux de chaque bout dépend
+//! des pertes tirées.
 //!
 //! **Test de synchronisation** : la même manche sous une `SyncTestSession`, sans réseau, à 2, 3, 5
 //! et 8 joueurs.
@@ -86,13 +89,17 @@ const CUT_LINK: LinkSettings = LinkSettings {
     loss_percent: 5,
 };
 
-/// Seed of the pilot for each number of players.
+/// Seed of the pilot for each number of players. With the parry window of 14 steps (`SIM_VERSION`
+/// 11), the round of 2 players (seed 40) had no charge, no charged strike and no ledge grab any
+/// more, those of 3 (119) and 8 players (8) no ledge grab: chosen again among the first 600, for
+/// rounds with several of every event the inputs decide. That of 5 players (8) still had them all,
+/// but too few rollbacks through its sudden death (4 in debug, over 3 meshes) to rely on.
 fn draw_seed(players: usize) -> u64 {
     match players {
-        2 => 40,
-        3 => 119,
-        5 => 8,
-        8 => 8,
+        2 => 574,
+        3 => 16,
+        5 => 9,
+        8 => 101,
         _ => panic!("no round chosen for {players} players"),
     }
 }
@@ -118,6 +125,7 @@ fn round_of(players: usize, after_over: usize) -> Round {
 struct Totals {
     through: [u32; Event::ALL.len()],
     corrected: [u32; Event::ALL.len()],
+    inside_parry_window: u32,
     full_windows: usize,
 }
 
@@ -138,14 +146,20 @@ fn play_rounds(players: usize, meshes: u64) {
     println!(
         "{context}: {} calls with a full window\n\
          {context}: rollbacks through each event: {}\n\
-         {context}: events the first pass had wrong: {}",
+         {context}: events the first pass had wrong: {}\n\
+         {context}: rollbacks from inside the window of a parry: {}",
         totals.full_windows,
         named(&totals.through),
         named(&totals.corrected),
+        totals.inside_parry_window,
     );
     assert!(
         totals.full_windows > 0,
         "{context}: no prediction window was full"
+    );
+    assert!(
+        totals.inside_parry_window > 0,
+        "{context}: no rollback started inside the window of a successful parry"
     );
     for (index, event) in Event::ALL.iter().enumerate() {
         assert!(
@@ -250,6 +264,7 @@ fn play_round(round: &Round, players: usize, mesh_seed: u64, totals: &mut Totals
         for (total, count) in totals.corrected.iter_mut().zip(crossed.corrected) {
             *total += count;
         }
+        totals.inside_parry_window += crossed.inside_parry_window;
         totals.full_windows += side.stats.blocked;
         println!("{side_context}: {:?}", side.stats);
     }
@@ -270,7 +285,7 @@ fn a_whole_round_of_3_players_crosses_every_rule_under_rollback() {
 // Critère 23 (Last Stand) : 5 joueurs.
 #[test]
 fn a_whole_round_of_5_players_crosses_every_rule_under_rollback() {
-    play_rounds(5, 2);
+    play_rounds(5, 3);
 }
 
 // Critère 23 (Last Stand) : 8 joueurs.

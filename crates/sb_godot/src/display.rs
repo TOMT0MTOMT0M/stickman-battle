@@ -14,6 +14,7 @@ use crate::input_reader::InputReader;
 use crate::last_stand_display;
 use crate::last_stand_poses;
 use crate::last_stand_script;
+use crate::local_player;
 use crate::online_loop::OnlineStatus;
 use crate::online_texts;
 use crate::recording;
@@ -938,7 +939,8 @@ impl SimDisplay {
     /// Textes de la manche du Last Stand : `clock` (temps restant, ou « MORT SUBITE »),
     /// `sudden_death` (bool), `in_play` (« 5 joueurs en jeu »), `banner` et `banner_slot` (le
     /// gagnant à la fin de la manche, -1 sinon), `ranking` (à la fin : un tableau de
-    /// `{place, slot}`, de la première place à la dernière). Vide hors du Last Stand.
+    /// `{place, slot}`, de la première place à la dernière), `you` (en ligne, une fois la manche
+    /// finie : l'emplacement du joueur local ; -1 sinon). Vide hors du Last Stand.
     #[func]
     fn last_stand_hud(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
@@ -962,6 +964,10 @@ impl SimDisplay {
             ranking.push(&line);
         }
         d.set("ranking", &ranking.to_variant());
+        d.set(
+            "you",
+            local_player::slot_at_end(&self.host).map_or(-1, |s| s as i64),
+        );
         d
     }
 
@@ -1039,6 +1045,13 @@ impl SimDisplay {
             }
         }
         out
+    }
+
+    /// La partie locale est-elle finie (match entier au Sabre, manche au Last Stand) ? Faux en
+    /// ligne, en relecture, après une panique et au bac à sable (`match_end.rs`).
+    #[func]
+    fn match_over(&self) -> bool {
+        crate::match_end::match_over(&self.host)
     }
 
     #[func]
@@ -1508,7 +1521,8 @@ impl SimDisplay {
     /// Textes du match (critère 43), vides hors du Sabre : `score_0`, `score_1` (manches
     /// gagnées), `round_text`, `clock` (chrono, ou « MORT SUBITE »), `banner` (grand texte au
     /// milieu, vide le plus souvent) et `banner_slot` (joueur dont la couleur teinte le texte,
-    /// -1 sinon). Lu dans `MatchView` et `FighterView`, rien d'autre.
+    /// -1 sinon). Lu dans `MatchView` et `FighterView`, rien d'autre. `you` : en ligne, une fois le
+    /// match fini, l'emplacement du joueur local ; -1 sinon.
     #[func]
     fn sabre_hud(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
@@ -1525,6 +1539,10 @@ impl SimDisplay {
         d.set("clock", &GString::from(&h.clock).to_variant());
         d.set("banner", &GString::from(&h.banner).to_variant());
         d.set("banner_slot", h.banner_slot.map_or(-1, |s| s as i64));
+        d.set(
+            "you",
+            local_player::slot_at_end(&self.host).map_or(-1, |s| s as i64),
+        );
         d
     }
 
@@ -2080,6 +2098,9 @@ fn report_outcome(result: Result<Option<std::path::PathBuf>, String>) -> VarDict
 
 /// `ok` et `message` pour GDScript, d'après le résultat d'une touche de fonction.
 fn outcome(result: Result<String, String>) -> VarDictionary {
+    for detail in crate::host::take_details() {
+        godot_print!("sb_godot: {detail}");
+    }
     let (ok, message) = match result {
         Ok(message) => (true, message),
         Err(message) => (false, message),

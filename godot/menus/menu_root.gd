@@ -10,6 +10,7 @@ const MenuScreen := preload("res://menus/menu_screen.gd")
 const HelpBar := preload("res://menus/menu_help_bar.gd")
 const Touches := preload("res://touches.gd")
 const Transitions := preload("res://menus/menu_transitions.gd")
+const Launch := preload("res://launch.gd")
 
 @onready var _stack: Node = $Stack
 @onready var _ui_root: Control = $Layer/UiRoot
@@ -33,8 +34,11 @@ const BUS_EFFECTS := &"Effets"
 ## also the key of Pause.
 const MENU_ACTIONS := [&"ui_accept", &"ui_cancel", &"ui_up", &"ui_down", &"ui_left", &"ui_right",
 		&"ui_focus_next", &"ui_focus_prev"]
-## Screens that close on back while alone on the stack (the end prompt, the in-game menu).
-const CLOSING_ALONE := [&"game_over", &"in_game"]
+## Screens that close on back while alone on the stack (the end prompts, the in-game menu).
+const CLOSING_ALONE := [&"game_over", &"in_game", &"result"]
+## Numbers of `SimDisplay.game_id` of the two games that have a result screen.
+const GAME_SABRE := 1
+const GAME_LAST_STAND := 2
 
 ## Emitted for every menu sound asked (also without a file): tests count them instead of listening.
 signal sound_played(sound: StringName)
@@ -65,6 +69,13 @@ var _transitions: CanvasLayer
 var _source: Node
 ## True once the end-of-game screen was opened for this game (it opens once).
 var _ended := false
+## Seconds the end of a local match stays on screen alone before the result screen (a test
+## shortens it).
+var result_delay := 2.0
+## Seconds the match has been over without any screen open.
+var _over_for := 0.0
+## True while several screens are stacked at once: no slide, no sound.
+var _rebuilding := false
 
 
 func _ready() -> void:
@@ -115,7 +126,7 @@ func refused() -> void:
 ## the in-game menu closes) show at once, in silence.
 func _on_stack_changed() -> void:
 	var depth: int = _stack.depth()
-	if _depth >= 1 and depth >= 1 and depth != _depth:
+	if not _rebuilding and _depth >= 1 and depth >= 1 and depth != _depth:
 		_play(&"transition")
 		_transitions.slide_in(_stack.top(), depth > _depth)
 	else:
@@ -276,6 +287,7 @@ func start_game(display: SimDisplay, result: Dictionary) -> Node:
 	_game_host.add_child(game)
 	_background.visible = false
 	_ended = false
+	_over_for = 0.0
 	_music_to(&"combat")
 	return game
 
@@ -293,6 +305,14 @@ func close_game_menu() -> void:
 func leave_game() -> void:
 	if game == null:
 		return
+	_drop_game()
+	_background.visible = true
+	_music_to(&"menu")
+	_stack.push(MenuScreens.ROOT)
+
+
+## The end of the running game scene: report, empty stack, scene and display gone.
+func _drop_game() -> void:
 	var result: Dictionary = sim.write_report_on_exit()
 	if not str(result["message"]).is_empty():
 		print(result["message"])
@@ -306,9 +326,52 @@ func leave_game() -> void:
 	sim = null
 	_game_host.remove_child(gone)
 	gone.queue_free()
-	_background.visible = true
-	_music_to(&"menu")
-	_stack.push(MenuScreens.ROOT)
+
+
+## --- Result screen of a local match (spec 008, criterion 31; Hugo, answer 58) ---
+
+## Rematch: the same game with the same number of players, through the functions of launch.gd (a
+## new display, so the same draw), behind the same fade as a launch.
+func rematch() -> void:
+	if game == null or is_entering_game():
+		return
+	var display := SimDisplay.new()
+	var result := {}
+	match sim.game_id():
+		GAME_SABRE:
+			result = Launch.sabre_local(display)
+		GAME_LAST_STAND:
+			result = Launch.last_stand_local(display, sim.player_count())
+	if not Launch.started(result):
+		push_warning("MenuRoot.rematch: refused: %s" % result)
+		refused()
+		return
+	_transitions.fade_then(_restart.bind(display, result))
+
+
+func _restart(display: SimDisplay, result: Dictionary) -> void:
+	_drop_game()
+	start_game(display, result)
+
+
+## Change game: back to the screen where the game is chosen, with the menus under it.
+func change_game() -> void:
+	_leave_to([&"main_menu", &"launch"])
+
+
+func leave_to_main_menu() -> void:
+	_leave_to([&"main_menu"])
+
+
+## Leaves the game and stacks `screens` over the root, at once and in silence.
+func _leave_to(screens: Array[StringName]) -> void:
+	if game == null or is_entering_game():
+		return
+	_rebuilding = true
+	leave_game()
+	for id in screens:
+		push(id)
+	_rebuilding = false
 
 
 ## One condition drives the isolation of the game: a menu screen is open. The reader ignores every
@@ -331,19 +394,43 @@ func _isolate_game() -> void:
 ## of main.gd and get the same way back to the menu (criterion 31). A panic (a failure message
 ## with no failed session) keeps the error screen alone: no menu, no new game in this process
 ## (criterion 32). `interrupted` is a wait (the other host may come back): no screen. Anything
-## open (the in-game menu) is closed first.
-func _process(_delta: float) -> void:
+## open (the in-game menu) is closed first. Offline, a match that is over opens the result screen.
+func _process(delta: float) -> void:
 	if game == null or _ended:
 		return
 	var status: String = sim.online_status()
 	var failed: bool = status in ["desynchronized", "failed"]
 	var crashed: bool = not failed and not sim.failure_message().is_empty()
 	if not failed and not crashed and status != "disconnected":
+		if status == "offline":
+			_watch_result(delta)
 		return
 	_ended = true
 	_stack.reset()
+	_hide_dev_measure()
 	if not crashed:
 		push(&"game_over", {"error": failed})
+
+
+## The development measure of the game never stays on an end screen (a test's fake game has none).
+func _hide_dev_measure() -> void:
+	if game.has_method("hide_dev_measure"):
+		game.hide_dev_measure()
+
+
+## The bridge says when a local match is over (never online, in a playback or after a panic). The
+## screen comes after `result_delay`, once, so the end can be read; an open menu delays it.
+func _watch_result(delta: float) -> void:
+	if not (sim.has_method("match_over") and sim.match_over()):
+		_over_for = 0.0
+	elif _stack.is_empty():
+		_over_for += delta
+		if _over_for >= result_delay:
+			_ended = true
+			if game.has_method("hide_notice"):
+				game.hide_notice()
+			_hide_dev_measure()
+			push(&"result")
 
 
 func _unhandled_input(event: InputEvent) -> void:
