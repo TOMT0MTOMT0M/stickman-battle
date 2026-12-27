@@ -37,11 +37,6 @@ static var ACTIONS := {
 		"keyboard": {"name": &"HELP_KEY_LEFT_RIGHT", "action": &"ui_right", "key": KEY_RIGHT},
 		"gamepad": {"name": &"HELP_PAD_DPAD", "action": &"ui_right", "button": JOY_BUTTON_DPAD_RIGHT},
 	},
-	&"field": {
-		"label": &"HELP_FIELD",
-		"keyboard": {"name": &"HELP_KEY_UP_DOWN", "action": &"ui_down", "key": KEY_DOWN},
-		"gamepad": {"name": &"HELP_PAD_DPAD", "action": &"ui_down", "button": JOY_BUTTON_DPAD_DOWN},
-	},
 	&"next": {
 		"label": &"HELP_NEXT",
 		"keyboard": {"name": &"HELP_KEY_ENTER", "action": &"ui_accept", "key": KEY_ENTER},
@@ -121,7 +116,6 @@ func _words() -> Dictionary:
 		&"HELP_BACK": tr(&"HELP_BACK"),
 		&"HELP_CHOOSE": tr(&"HELP_CHOOSE"),
 		&"HELP_CHANGE": tr(&"HELP_CHANGE"),
-		&"HELP_FIELD": tr(&"HELP_FIELD"),
 		&"HELP_NEXT": tr(&"HELP_NEXT"),
 		&"HELP_PASTE": tr(&"HELP_PASTE"),
 		&"HELP_KEY_ENTER": tr(&"HELP_KEY_ENTER"),

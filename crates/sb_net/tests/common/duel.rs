@@ -114,6 +114,33 @@ pub struct Replayed {
     pub flags: Vec<Flags>,
 }
 
+impl Replayed {
+    /// Whether this rollback starts inside a window of the confirmed game (`truth[i]` after step
+    /// `i + 1`) and replays its outcome: the state it loads has the bit `open`, set at every step
+    /// of the window; the steps it replays go on with the window up to a step with the bit
+    /// `outcome`, and it sees this outcome there too. One bit each, for one player.
+    ///
+    /// `open` is read in the confirmed game, not in the state the rollback really loaded: with 3
+    /// players or more, that state may still hold a wrong prediction of another player, so the
+    /// count may be slightly too high.
+    pub fn resumes_window(&self, truth: &[Flags], open: Flags, outcome: Flags) -> bool {
+        let from = self.from as usize;
+        let loaded = from.checked_sub(2).and_then(|index| truth.get(index));
+        if loaded.is_none_or(|loaded| loaded & open == 0) {
+            return false;
+        }
+        for (truth, seen) in truth[from - 1..].iter().zip(&self.flags) {
+            if truth & outcome != 0 {
+                return seen & outcome != 0;
+            }
+            if truth & open == 0 {
+                return false;
+            }
+        }
+        false
+    }
+}
+
 impl StepLog {
     /// The rollbacks of this log, in order, read from `passes` alone: a pass of a step already
     /// simulated is a replay; replays of consecutive steps make one rollback, and a replay that

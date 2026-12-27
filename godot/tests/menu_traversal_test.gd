@@ -29,7 +29,7 @@ const PADS := {
 const BASE := Vector2(1920.0, 1080.0)
 
 # A game that reports its end (same fakes as menu_return_test.gd).
-const FAKE_SIM := "extends RefCounted\nvar status := \"running\"\nvar failure := \"\"\nfunc online_status(): return status\nfunc failure_message(): return failure\nfunc write_report_on_exit():\n\treturn {\"message\": \"\"}\n"
+const FAKE_SIM := "extends RefCounted\nvar status := \"running\"\nvar failure := \"\"\nvar over := false\nfunc match_over(): return over\nfunc online_status(): return status\nfunc failure_message(): return failure\nfunc write_report_on_exit():\n\treturn {\"message\": \"\"}\n"
 const FAKE_GAME := "extends Node\nvar keys_enabled := true\n"
 
 var failures := 0
@@ -53,7 +53,7 @@ func _init() -> void:
 	await _discover()
 	for id in MenuScreens.LIST:
 		cells[id] = {}
-		_check(paths.has(id) or id in [&"in_game", &"game_over", &"quit_confirm", &"quit_game"],
+		_check(paths.has(id) or id in [&"in_game", &"game_over", &"result", &"quit_confirm", &"quit_game"],
 				"screen %s is reachable from the root through its buttons (or is a game screen)" % id)
 	for id in MenuScreens.LIST:
 		for mode in MODES:
@@ -341,6 +341,20 @@ func _context(id: StringName, mode: String) -> Dictionary:
 		menu.sim = fake_sim
 		fake_sim.status = "disconnected"
 		await _frames(3)
+	elif id == &"result":
+		menu = await _open_menu()
+		var fake_game: Node = _script(FAKE_GAME)
+		var fake_sim: Object = _script(FAKE_SIM)
+		menu.get_node("GameHost").add_child(fake_game)
+		menu.stack().reset()
+		menu.game = fake_game
+		menu.sim = fake_sim
+		menu.result_delay = 0.0
+		fake_sim.status = "offline"
+		fake_sim.over = true
+		await _frames(3)
+		if menu.stack().top() != null:
+			menu.stack().top().set("guard", 0.0)  # menu_result_test.gd covers the guard
 	else:
 		if not paths.has(id):
 			return {}
@@ -577,7 +591,7 @@ func _back(label: String, mode: String, ctx: Dictionary) -> String:
 	_check_after_back(label, ctx)
 	# Again, down to the root: no more presses than the depth, and nothing more on the root.
 	var presses := 1
-	if id not in [&"in_game", &"game_over", &"quit_confirm"]:
+	if id not in [&"in_game", &"game_over", &"result", &"quit_confirm"]:
 		while _ids(menu).size() > 1 and presses <= before.size():
 			await _cancel(mode)
 			presses += 1
@@ -602,6 +616,11 @@ func _check_after_back(label: String, ctx: Dictionary) -> void:
 					"%s: leaving goes to the root screen (stack %s)" % [label, _ids(menu)])
 			_check(_focus() != null and menu.stack().top().is_ancestor_of(_focus()) or _focus() == menu.stack().top(),
 					"%s: the root screen has the focus" % label)
+		&"result":
+			_check(_ids(menu) == [MenuScreens.ROOT, &"main_menu"] and menu.game == null,
+					"%s: leaving goes to the main menu (stack %s)" % [label, _ids(menu)])
+			_check(_focus() != null and menu.stack().top().is_ancestor_of(_focus()),
+					"%s: the main menu has the focus" % label)
 		_:
 			_check(_ids(menu) == before.slice(0, before.size() - 1), "%s: the screen below is back (stack %s)" % [label, _ids(menu)])
 			var origin: Control = ctx["origin"]
@@ -661,7 +680,8 @@ func _mouse_back(label: String, id: StringName, button_paths: Array[NodePath]) -
 		var left: bool = not is_instance_valid(ctx["screen"]) or not ctx["screen"].is_inside_tree()
 		if left:
 			ways.append(String(button_name))
-			if button_name != &"Quit" and (id != &"game_over" or button_name != &"Leave"):
+			# "ChangeGame" is not a way back: it leads to the launch screen (menu_result_test.gd).
+			if button_name not in [&"Quit", &"ChangeGame"] and (id != &"game_over" or button_name != &"Leave"):
 				_check_after_back("%s: click on %s" % [label, button_name], ctx)
 		await _close(ctx["menu"])
 	var ctx := await _context(id, "mouse")
