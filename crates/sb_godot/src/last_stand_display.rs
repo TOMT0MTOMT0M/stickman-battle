@@ -10,16 +10,30 @@
 //! Le signe **(H)** marque un choix d'affichage que la spec ne tranche pas.
 
 use sb_sim::{
-    ContenderAction, ContenderView, LastStand, PlatformView, RoundView, STEPS_PER_SECOND,
+    ContenderAction, ContenderView, LastStand, LastStandArenaId, PlatformView, RoundView,
+    STEPS_PER_SECOND,
 };
 
 use crate::sabre_display;
 use crate::view::{Px, PxRect, units_to_px};
 
-/// Zoom du Last Stand (ADR 0003, exception) : 110 / 96. Le cadre de 1 676 × 943 px de
+/// Zoom de l'arène plate du Last Stand (ADR 0003, exception) : 110 / 96. Le cadre de 1 676 × 943 px de
 /// simulation tient alors exactement dans les 1 920 × 1 080 px de l'écran, sans défiler.
 pub const ZOOM_NUMERATOR: u32 = 110;
 pub const ZOOM_DENOMINATOR: u32 = 96;
+
+/// Zoom du Toit suspendu (ADR 0003, exception, 27/12) : un px de simulation = un px d'écran en
+/// 1080p. Un double saut depuis le toit monte la tête à 75 px au-dessus du cadre : à 110 / 96, il
+/// sortait de l'écran.
+const ROOF_ZOOM: f64 = 1.0;
+/// Haut de l'image au Toit suspendu, en px de simulation : la tête garde quelques px d'air au
+/// sommet du saut, et la plateforme reste à la même hauteur d'écran que sur l'arène plate.
+const ROOF_TOP: f64 = -82.0;
+/// Taille de l'écran de base (project.godot), en px.
+const SCREEN: Px = Px {
+    x: 1920.0,
+    y: 1080.0,
+};
 
 /// Teinte de la bande annoncée : le rouge-orangé du danger du guide de style. Elle ne sert nulle
 /// part ailleurs dans ce jeu (critère 33).
@@ -27,12 +41,36 @@ pub const ANNOUNCE_COLOR: [u8; 3] = [0xFF, 0x5A, 0x1F];
 /// Opacité de la bande annoncée : 30 % (guide de style, critère 33).
 pub const ANNOUNCE_ALPHA: f64 = 0.3;
 
-pub fn zoom() -> f64 {
-    f64::from(ZOOM_NUMERATOR) / f64::from(ZOOM_DENOMINATOR)
+pub fn zoom(arena: LastStandArenaId) -> f64 {
+    match arena {
+        LastStandArenaId::Flat => f64::from(ZOOM_NUMERATOR) / f64::from(ZOOM_DENOMINATOR),
+        LastStandArenaId::HangingRoof => ROOF_ZOOM,
+    }
 }
 
-/// Centre de la caméra : le milieu du cadre, toujours. Le cadre est aussi grand que la zone
-/// montrée, la caméra ne suit personne (ADR 0003, exception du Last Stand).
+/// Le cadre montré, en px de simulation : `frame`, celui de la simulation, sauf au Toit suspendu,
+/// où l'image va plus haut. Affichage seulement : on est toujours éliminé au bas de `frame`.
+pub fn shown_frame(arena: LastStandArenaId, frame: PxRect) -> PxRect {
+    match arena {
+        LastStandArenaId::Flat => frame,
+        LastStandArenaId::HangingRoof => {
+            let size = Px {
+                x: SCREEN.x / ROOF_ZOOM,
+                y: SCREEN.y / ROOF_ZOOM,
+            };
+            PxRect {
+                pos: Px {
+                    x: frame.pos.x + (frame.size.x - size.x) / 2.0,
+                    y: ROOF_TOP,
+                },
+                size,
+            }
+        }
+    }
+}
+
+/// Centre de la caméra : le milieu du cadre montré (`shown_frame`), toujours. Il est aussi grand
+/// que l'écran, la caméra ne suit personne (ADR 0003, exception du Last Stand).
 pub fn camera_center(frame: PxRect) -> Px {
     Px {
         x: frame.pos.x + frame.size.x / 2.0,

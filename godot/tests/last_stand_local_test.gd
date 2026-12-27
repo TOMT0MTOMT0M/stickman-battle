@@ -55,6 +55,49 @@ func _geometry(main: Node, last_stand: bool, what: String) -> void:
 			"%s: the zoom (%s)" % [what, main._zoom])
 
 
+## Du Toit suspendu à l'arène plate et retour, puis un replay du Toit relu depuis l'arène plate :
+## l'image est chaque fois celle de l'arène montrée.
+func _change_arenas(main: Node, sim: SimDisplay, dir: String) -> void:
+	if sim.game_id() == 2:
+		sim.toggle_last_stand(8)
+	for arena: String in ["hanging_roof", "flat", "hanging_roof"]:
+		_start_arena(main, sim, arena)
+		_arena_geometry(main, arena == "hanging_roof", "on " + arena)
+	for i in 60:
+		await _frame(main)
+	_clean(dir)
+	main._save_recording()
+	_start_arena(main, sim, "flat")
+	await _frame(main)
+	_arena_geometry(main, false, "before the roof replay")
+	main._toggle_playback()
+	_check(sim.is_playing_back() and sim.arena_number() == 1, "the roof replay runs: %s" % main._last_playback)
+	_arena_geometry(main, true, "in the roof replay, before its first frame")
+	await _frame(main)
+	_arena_geometry(main, true, "in the roof replay")
+	await _finish_playback(main, sim, "roof")
+	_arena_geometry(main, false, "back on the flat arena")
+
+
+func _start_arena(main: Node, sim: SimDisplay, arena: String) -> void:
+	var result := sim.start_arena(arena, 8, false) if arena != "flat" else sim.toggle_last_stand(8)
+	if arena == "flat" and sim.game_id() != 2:
+		result = sim.toggle_last_stand(8)
+	main._after_new_game()
+	_check(result["ok"] and sim.game_id() == 2 and sim.arena_number() == (0 if arena == "flat" else 1),
+			"%s starts: %s" % [arena, result])
+
+
+func _arena_geometry(main: Node, roof: bool, what: String) -> void:
+	var frame := Rect2(-122, -82, 1920, 1080) if roof else Rect2(0, 0, 1676, 943)
+	var zoom := 1.0 if roof else 110.0 / 96.0
+	_check(main._frame == frame, "%s: the frame (%s)" % [what, main._frame])
+	_check(is_equal_approx(main._zoom, zoom) and is_equal_approx(main._camera.zoom.x, zoom),
+			"%s: the zoom (%s)" % [what, main._zoom])
+	_check(main._camera.position.is_equal_approx(frame.get_center()),
+			"%s: the camera (%s)" % [what, main._camera.position])
+
+
 ## Joue la relecture en cours jusqu'à sa fin.
 func _finish_playback(main: Node, sim: SimDisplay, what: String) -> void:
 	var guard := 0
@@ -368,6 +411,8 @@ func _run() -> void:
 			"refused: %s" % refused)
 	var one := sim.toggle_last_stand(1)
 	_check(not one["ok"] and sim.game_id() == 0, "1 player is refused: %s" % one)
+
+	await _change_arenas(main, sim, dir)
 
 	main.silence()
 	for i in 40:

@@ -926,15 +926,13 @@ impl SimDisplay {
         self.take_fighter_sound(slot, view::stunned_signal, |m| &mut m.stunned)
     }
 
-    /// Zoom du jeu affiché : celui de l'ADR 0003, ou 110/96 au Last Stand (exception de l'ADR :
-    /// son cadre de 1 676 × 943 px tient en entier à l'écran).
+    /// Zoom du jeu affiché : celui de l'ADR 0003, ou celui de l'arène au Last Stand (exception de
+    /// l'ADR : 110/96 sur l'arène plate, 1 au Toit suspendu).
     #[func]
     fn game_zoom(&self) -> f64 {
-        if self.host.last_stand().is_some() {
-            last_stand_display::zoom()
-        } else {
-            view::zoom()
-        }
+        self.host
+            .last_stand()
+            .map_or_else(view::zoom, |game| last_stand_display::zoom(game.arena_id()))
     }
 
     /// Sols du Last Stand à dessiner, lus dans les vues du dernier pas et interpolés avec
@@ -1024,7 +1022,7 @@ impl SimDisplay {
     #[func]
     fn frame_px(&self) -> Rect2 {
         self.game().map_or(Rect2::default(), |g| {
-            rect2(view::rect_to_px(g.arena().frame))
+            rect2(self.shown_frame(view::rect_to_px(g.arena().frame)))
         })
     }
 
@@ -1047,7 +1045,7 @@ impl SimDisplay {
         let Some(v) = self.view_of(0) else {
             return Vector2::ZERO;
         };
-        let frame = view::rect_to_px(game.arena().frame);
+        let frame = self.shown_frame(view::rect_to_px(game.arena().frame));
         // Last Stand : cadre fixe, la caméra ne suit personne (ADR 0003, exception).
         if self.host.last_stand().is_some() {
             return vector(last_stand_display::camera_center(frame));
@@ -1373,7 +1371,7 @@ impl SimDisplay {
             &last_stand.player_view(i),
             sb_sim::MiniGame::step(last_stand),
             self.alpha(),
-            view::rect_to_px(last_stand.arena().frame),
+            self.shown_frame(view::rect_to_px(last_stand.arena().frame)),
         );
         burst.map_or_else(VarDictionary::new, |b| burst_to_dict(&b))
     }
@@ -1939,6 +1937,13 @@ impl SimDisplay {
     /// La partie, tant qu'elle existe (plus aucune après une panique).
     fn game(&self) -> Option<&Game> {
         self.host.game()
+    }
+
+    /// Le cadre montré : `frame`, sauf dans une arène du Last Stand qui en montre plus.
+    fn shown_frame(&self, frame: PxRect) -> PxRect {
+        self.host.last_stand().map_or(frame, |game| {
+            last_stand_display::shown_frame(game.arena_id(), frame)
+        })
     }
 
     /// Avancement dans le pas courant, 0 sans partie.

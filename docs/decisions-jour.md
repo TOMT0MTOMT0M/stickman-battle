@@ -1292,6 +1292,44 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 
 **Critère 16 de la spec 016 baissé** (bot sur Le Toit suspendu). Tenu : seul, il reste 70 s sur 100 graines. Non tenu : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version. Sans effet pour le joueur : le bot n'est branché dans aucune partie.
 
+## 27 décembre 2026 : décor des Corniches et du Toit suspendu (spec 016), choix provisoires (P)
+
+Affichage seulement, aucune règle touchée. À confirmer par Tom et Hugo sur les captures.
+
+| N° | Choix provisoire | Alternative |
+|---|---|---|
+| 14 | Tour du cadre des Corniches : le prune de l'arène, et des rochers à peine plus clairs. Un seul fond, comme sur l'image de Tom : le cadre blanc ressort seul | Le gris bleuté de l'interface, avec des rochers plus sombres (essayé, capture gardée) : deux fonds se voient en même temps |
+| 15 | Grand toit du ring tout au fond du Toit suspendu, presque ton sur ton, sans bord horizontal pour ne pas passer pour un sol | Pas de grand toit : seulement les diagonales |
+| 16 | Fond du Toit suspendu prune `#2A1E2C`, comme la maquette et l'image de Tom | Le vert sapin `#1C2A26` de la planche des fonds de Hugo |
+| 17 | Traits de briques jusqu'au bord de la pierre ; un mur qui avance découvre la suite des briques | Petits groupes de joints enfermés dans une bande de 16 px (essayé : on aurait dit des lettres) |
+| 18 | Gland blanc de la maquette ramené à un gris `#6E6A66`, moins clair que le joueur le plus sombre (le violet) ; c'est lui qui reste au dernier palier | Blanc cassé `#A9A59C` ; le vert en dernier |
+| 19 | Au Toit, sur un écran plus large ou plus haut que 16:9, la trame va jusqu'aux bords de la fenêtre | Trame arrêtée au bord de la zone de jeu : on croit voir une limite d'arène |
+| 20 | Une arène nouvelle sans décor prévu se joue sur le fond uni | Lui prêter le décor des Corniches ou du Toit |
+
+## 27 décembre 2026 : annonces de chute et haut de l'écran (spec 016), choix provisoires (P)
+
+Affichage seulement, aucune règle touchée. Le contour plein est accordé par le producteur et déjà écrit dans l'ADR 0005 (point 3). À confirmer par Tom et Hugo sur les captures.
+
+| N° | Choix provisoire | Alternative |
+|---|---|---|
+| 21 | Contour de 4 px en 1080p, peint dans la bande, et remplissage pâle à 30 % gardé : il dit quelle partie part, le contour dit où elle s'arrête | Contour seul, l'intérieur reste blanc |
+| 22 | Un étage qui part en entier (le toit à 50 s) n'a qu'un contour | Un contour par bande, avec un double trait au milieu |
+| 23 | Le temps et « 8 joueurs en jeu » remontent sur les lignes du score et de la manche du Sabre (56 et 90 px au lieu de 72 et 108), **sur l'arène plate aussi**. Toujours pleins. **Pour Hugo** | Garder les anciennes hauteurs, plus près des joueurs ; ou les faire pâlir quand un joueur passe derrière (essayé, retiré : pour que le temps reste lisible, il ne pouvait pâlir que de 30 %) |
+| 24 | Le texte « RELECTURE … » est en haut à droite, sur deux lignes et un peu plus petit (24 px), à côté du score ou du temps | En bas de l'écran, où passent déjà les phrases d'information |
+| 25 | Relecture arrêtée sur un écart : une phrase courte à la même place ; les sommes de contrôle passent une fois en bas de l'écran | Tout le détail en permanence (il descendait sur le terrain) |
+
+## 27 décembre 2026 : cadre du Toit suspendu (spec 016), choix provisoires (P)
+
+Avant, un double saut depuis le toit sortait de l'écran : au sommet, il ne restait que les pieds. Affichage seulement : aucune règle, aucune donnée de la simulation. L'arène plate ne change pas. À confirmer par Tom et Hugo sur les captures.
+
+| N° | Choix provisoire | Alternative |
+|---|---|---|
+| 26 | Au Toit suspendu seulement, l'image est un peu plus petite (zoom 1 au lieu de 110/96 : un stickman fait 96 px au lieu de 110) et montre 82 px de plus en haut. La caméra ne bouge pas, la plateforme reste à la même hauteur, le classement reste dessous | Garder la taille d'avant et accepter la sortie d'écran ; ou zoom 1,05, avec la plateforme 34 px plus bas et le classement qui touche la phrase d'information |
+| 27 | On voit aussi 55 px sous la ligne d'élimination : la gerbe d'un éliminé part toujours du bas de l'écran | La faire partir de la ligne d'élimination |
+| 28 | Le temps et « 8 joueurs en jeu » sont dessinés derrière les joueurs, dans les deux arènes de Last Stand : au sommet d’un double saut au Toit, le chiffre coupait la tête du joueur. **Pour Hugo** | Les laisser par-dessus les joueurs, comme le reste de l’interface |
+
+Reste possible : un joueur projeté vers le haut depuis le toit peut encore sortir de l'écran par le haut, comme sur l'arène plate.
+
 ## 27 décembre 2026 : trois parcours provisoires pour Flow (spec 007, tâche 13), choix provisoires (P)
 
 En attendant les parcours de Hugo. Le détail et les questions arrivent avec le lot, dans `docs/specs/007-parcours-provisoires.md`.

@@ -68,9 +68,9 @@ run_expecting_two_refusals() {
   ! grep -E 'ERROR|WARNING' <<< "$out" | grep -qv "$refusal"
 }
 
-# Refus à la synchronisation (critère 59) : le test provoque deux paniques de la boucle en ligne
-# (pendant la synchronisation, puis en cours de partie) et le refus de deux hôtes à deux jeux
-# différents. Exactement ces six lignes ERROR, et aucune autre ligne ERROR ou WARNING.
+# Refus à la synchronisation (critère 59) : le test provoque trois paniques de la boucle en ligne
+# (pendant la synchronisation, puis en cours de partie, sans et avec le menu) et le refus de deux
+# hôtes à deux jeux différents. Exactement ces huit lignes ERROR, et aucune autre ERROR ou WARNING.
 run_expecting_refusals_and_panics() {
   local out status panic='^ERROR: \[panic .*online_loop\.rs' stopped='^ERROR: sb_godot: the simulation panicked'
   local refusal='^ERROR: sb_godot: the online game stopped: .*le même jeu'
@@ -78,8 +78,8 @@ run_expecting_refusals_and_panics() {
   status=$?
   printf '%s\n' "$out"
   [ "$status" -eq 0 ] || return 1
-  [ "$(grep -cE "$panic" <<< "$out")" -eq 2 ] || return 1
-  [ "$(grep -c "$stopped" <<< "$out")" -eq 2 ] || return 1
+  [ "$(grep -cE "$panic" <<< "$out")" -eq 3 ] || return 1
+  [ "$(grep -c "$stopped" <<< "$out")" -eq 3 ] || return 1
   [ "$(grep -c "$refusal" <<< "$out")" -eq 2 ] || return 1
   ! grep -E 'ERROR|WARNING' <<< "$out" | grep -vE "$panic" | grep -v "$stopped" | grep -qv "$refusal"
 }
@@ -110,6 +110,12 @@ run --script res://tests/notice_test.gd || exit 1
 run --script res://tests/sabre_texts_test.gd || exit 1
 # Last Stand local à 8 joueurs (spec 006, tâche 17) : F8, cadre fixe, plateforme, HUD, replay F5/F6.
 run --script res://tests/last_stand_local_test.gd || exit 1
+# Annonce de chute (spec 016) : un contour plein autour de chaque morceau, à tous les paliers.
+run --script res://tests/last_stand_alert_test.gd || exit 1
+# Haut de l'écran (spec 016) : textes du Last Stand, saut depuis le toit, texte de la relecture.
+run --script res://tests/top_texts_test.gd || exit 1
+# Décor des arènes (spec 016) : joints et corde dans les solides, rien pour l'arène plate.
+run --script res://tests/arena_decor_test.gd || exit 1
 # Flow en solo (spec 007, tâches 15 et 16) : compte à rebours, mort, relance, arrivée, Recommencer.
 run --script res://tests/flow_solo_test.gd || exit 1
 run --script res://tests/flow_splits_test.gd || exit 1

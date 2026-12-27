@@ -57,8 +57,38 @@ fn platform(
 #[test]
 fn the_zoom_fits_the_frame_in_the_screen() {
     // 1 676 px de simulation à 110/96 : 1 920 px à l'écran, à un demi-pixel près.
-    assert!((1676.0 * zoom() - 1920.0).abs() < 1.0);
-    assert!((943.0 * zoom() - 1080.0).abs() < 1.0);
+    let zoom = zoom(LastStandArenaId::Flat);
+    assert!((1676.0 * zoom - 1920.0).abs() < 1.0);
+    assert!((943.0 * zoom - 1080.0).abs() < 1.0);
+}
+
+/// Hauteur d'écran (1080p) de `y`, en px de simulation, sur l'arène `arena`.
+fn on_screen(arena: LastStandArenaId, y: f64) -> f64 {
+    let game = LastStand::in_arena(2, 1, arena);
+    let shown = shown_frame(arena, crate::view::rect_to_px(game.arena().frame));
+    (y - camera_center(shown).y) * zoom(arena) + 540.0
+}
+
+#[test]
+fn the_flat_arena_shows_the_frame_of_the_simulation() {
+    let frame = crate::view::rect_to_px(LastStand::new(2, 1).arena().frame);
+    assert_eq!(shown_frame(LastStandArenaId::Flat, frame), frame);
+    assert_eq!(zoom(LastStandArenaId::Flat), 110.0 / 96.0);
+}
+
+#[test]
+fn the_roof_shows_more_above_with_the_platform_at_the_same_height() {
+    let (flat, roof) = (LastStandArenaId::Flat, LastStandArenaId::HangingRoof);
+    let frame = crate::view::rect_to_px(LastStand::in_arena(2, 1, roof).arena().frame);
+    let shown = shown_frame(roof, frame);
+    // L'image remplit l'écran, centrée comme le cadre, et le contient en entier.
+    assert_eq!(shown.size.x * zoom(roof), 1920.0);
+    assert_eq!(shown.size.y * zoom(roof), 1080.0);
+    assert_eq!(camera_center(shown).x, camera_center(frame).x);
+    assert!(shown.pos.x <= frame.pos.x && shown.pos.y <= frame.pos.y);
+    assert!(on_screen(roof, 943.0) <= 1080.0);
+    // Le haut de la plateforme (560) ne bouge pas de plus d'un pixel d'une arène à l'autre.
+    assert!((on_screen(roof, 560.0) - on_screen(flat, 560.0)).abs() < 1.0);
 }
 
 #[test]

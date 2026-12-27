@@ -312,8 +312,8 @@ Ouvrir les menus :
 & $godot --path godot -- --menu
 ```
 
-Appuyez sur une touche, choisissez JOUER EN LIGNE, puis SABRE LOCAL ou LAST STAND LOCAL (ces écrans
-sont provisoires). Échap (manette : Start) ouvre le menu de partie : la partie locale est en pause,
+Appuyez sur une touche, choisissez JOUER EN LIGNE, puis ENTRAÎNEMENT SABRE ou ENTRAÎNEMENT LAST STAND
+(ces écrans sont provisoires). Échap (manette : Start) ouvre le menu de partie : la partie locale est en pause,
 REPRENDRE ou QUITTER LA PARTIE.
 
 Sans les menus (le jeu s'ouvre sur le bac à sable, F4 lance le Sabre, F8 le Last Stand) :

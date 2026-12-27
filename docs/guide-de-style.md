@@ -14,7 +14,7 @@ Valeurs mesurées sur la planche 01b, la référence retenue par Tom.
 
 | Élément | Valeur | Remarque |
 | --- | --- | --- |
-| Hauteur à l’écran | 130 px en 1080p | 96 px de simulation × zoom 130/96 (ADR 0003). Exception Last Stand : 110 px (zoom 110/96), pour garder une marge d'environ 10 % de chaque côté de la plateforme (Hugo, 20/12, série 2, n° 20) |
+| Hauteur à l’écran | 130 px en 1080p | 96 px de simulation × zoom 130/96 (ADR 0003). Exception Last Stand : 110 px (zoom 110/96 ; au Toit suspendu, 96 px, zoom 1, P), pour garder une marge d'environ 10 % de chaque côté de la plateforme (Hugo, 20/12, série 2, n° 20) |
 | Trait | environ 4,5 % de la hauteur, soit 6 px | Arrondi aux extrémités, épaisseur constante |
 | Tête | disque plein, diamètre environ 18 % de la hauteur | Identique dans toutes les poses |
 | Cou | environ 6 % | Un vrai trait visible entre tête et épaules |
@@ -131,7 +131,7 @@ Lame de 48 px de simulation (58 px pour le seul coup plongeant, Hugo 20/12, rép
 | Touche | Arrêt sur image de 3 à 5 images (4 dans le sabre), flash blanc d’une image sur le stickman touché, puis recul visible. Son sec et claquant |
 | Coup qui gagne la manche | Ralenti de 0,5 s, plus un « ding » aigu |
 | Coup chargé (Last Stand) | La puissance monte pendant 36 images, puis reste au maximum tant qu'on tient ; le coup part au relâchement du bouton. Avance à demi-vitesse, pose de charge bien visible (accroupi, bras tiré en arrière) |
-| Bord qui va disparaître (Last Stand) | Rouge-orangé pâle (30 %) pendant la seconde qui précède le palier, palier final à 300 px compris |
+| Bord qui va disparaître (Last Stand) | L'alerte du code couleur : contour plein rouge-orangé `#FF5A1F` (4 px en 1080p) et remplissage à 30 %, pendant la seconde qui précède le palier, palier final à 300 px compris. Le contour reste dans le morceau qui va tomber ; un étage qui part en entier n'a qu'un contour |
 | Mort subite (Last Stand) | À 70 s, s'il reste plusieurs survivants : annonce « MORT SUBITE » et la musique monte (Hugo). Placement : en haut au centre, à la place du temps, comme le dit la spec 006 (critère 35, qui fait foi) ; texte blanc (jamais rouge-orangé : le rouge-orangé reste le danger) : (P), Hugo ne l'a pas précisé. Ce guide disait « au centre, en grand » : **question posée à Hugo** (en haut à la place du temps, ou au centre en grand). Les coups repoussent plus fort (×1,5 puis +0,25 toutes les 5 s) (Hugo, 20/12, série 2, n° 18) |
 | Élimination (Last Stand) | Une marge visible autour de la plateforme laisse voir le joueur tomber ; il éclate en traits comme à la mort |
 | Accroche au rebord (Last Stand) | Jusqu’à 60 images, suspendu d’une main au bord |

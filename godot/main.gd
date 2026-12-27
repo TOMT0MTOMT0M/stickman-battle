@@ -61,6 +61,9 @@ const Build := preload("res://build.gd")
 const LastStandHud := preload("res://last_stand_hud.gd")
 const OnlineHud := preload("res://online_hud.gd")
 const Launch := preload("res://launch.gd")
+const ArenaDecor := preload("res://arena_decor.gd")
+const ArenaBackdrop := preload("res://arena_backdrop.gd")
+const AlertDraw := preload("res://alert_draw.gd")
 
 var _sim := SimDisplay.new()
 var _zoom: float = SimDisplay.display_zoom()
@@ -68,12 +71,18 @@ var _show_box := false
 ## 0 = arène de test, 1 = piste de test (SimDisplay.start). F2 passe de l'une à l'autre.
 var _arena := 0
 ## Lus une seule fois au lancement (ADR 0006, section 4), puis seulement dessinés. Le zoom est
-## celui du jeu affiché (SimDisplay.game_zoom) : 110/96 au Last Stand, relu avec le cadre.
+## celui du jeu affiché (SimDisplay.game_zoom), relu avec le cadre : au Last Stand, il dépend de
+## l'arène (110/96 sur la plate, 1 au Toit suspendu).
 var _frame := Rect2()
 var _solids: Array[Rect2] = []
+## Décor de l'arène affichée (spec 016) et son fond, redessiné seulement quand elle change.
+var _decor := ArenaDecor.Decor.NONE
+var _backdrop: Node2D
 ## Pose lue (SimDisplay.player_pose) pour chaque stickman au dernier dessin : skeleton_test.gd
 ## vérifie que le dessin lit bien la pose exposée.
 var _drawn_pose: Array[int] = []
+## Morceaux entourés au dernier dessin (alert_draw.gd), lus par last_stand_alert_test.gd.
+var _drawn_alerts: Array[Rect2] = []
 ## Vrai après une panique de la simulation : plus rien n'avance, plus rien ne repart.
 var _crashed := false
 ## Vrai après le refus d'une partie en ligne (`_show_refusal`) : il ne reste que le message.
@@ -159,9 +168,15 @@ var _last_save := {}
 var _quit_after := 0
 ## Résultat du dernier F6 (dictionnaire de SimDisplay.toggle_playback, lu par les tests).
 var _last_playback := {}
-## Texte de la relecture, en haut sous la vitesse : permanent tant qu'elle dure (fabriqué par le
-## pont). Gris d'interface, comme F3 et F5 : ni danger, ni objectif.
+## Texte de la relecture, en haut à droite : permanent tant qu'elle dure (fabriqué par le pont).
+## Gris d'interface, comme F3 et F5 : ni danger, ni objectif.
 var _banner_label := Label.new()
+## « RELECTURE … » ou « RELECTURE ARRÊTÉE … », deux lignes au plus, les mêmes sur un écran large.
+## Sa place : à droite du score ou du temps (au plus 200 px de part et d'autre du milieu), au-dessus
+## du cadre du Sabre (y 110 en 16:9). À gauche il y a la vitesse et la carte de fin.
+const BANNER_TOP := 20.0
+const BANNER_WIDTH := 708.0
+const BANNER_MARGIN := 32.0
 ## Dernier SimDisplay.view_epoch() vu : quand il change, la partie affichée a changé (début ou
 ## fin d'une relecture) et le cadre et les solides sont relus.
 var _view_epoch := -1
@@ -286,10 +301,9 @@ func _ready() -> void:
 	_kit_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_kit_label)
 	_banner_label.visible = false
-	_banner_label.position = Vector2(32, 72)
-	_banner_label.custom_minimum_size = Vector2(1856, 0)
-	_banner_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
-	_banner_label.add_theme_font_size_override("font_size", 28)
+	_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_banner_label.add_theme_font_size_override("font_size", 24)
 	_banner_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_banner_label)
 	_steam_label.visible = false
@@ -311,6 +325,8 @@ func _ready() -> void:
 	hud.add_child(_online_hud)
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_bands.color = BACKGROUND
+	_backdrop = ArenaBackdrop.new()
+	add_child(_backdrop)
 	_push_controls()
 	var settings := get_node_or_null(^"/root/Reglages")
 	if settings != null:
@@ -517,6 +533,7 @@ func _show_refusal(text: String) -> void:
 	var music := _music()
 	if music != null and music.current != &"":
 		music.play_track(&"menu")
+	_show_decor()
 	queue_redraw()
 	printerr(_without_ids(text))
 
@@ -647,7 +664,24 @@ func _read_arena() -> void:
 	_camera.zoom = Vector2(_zoom, _zoom)
 	_frame = _sim.frame_px()
 	_solids = _sim.solids_px()
+	_show_decor()
 	_view_epoch = _sim.view_epoch()
+
+
+## Fond et bandes de l'arène affichée. Derrière un écran de refus ou d'erreur : rien, le fond uni
+## (le fond est un nœud à part, `_draw` ne suffit pas à le cacher).
+func _show_decor() -> void:
+	_decor = _decor_of_game()
+	_backdrop.show_arena(_decor, _frame, _zoom)
+	_bands.color = ArenaDecor.surround_color(_decor, BACKGROUND)
+	_bands.queue_redraw()
+
+
+## Décor de l'arène affichée : le jeu et le numéro d'arène viennent du pont.
+func _decor_of_game() -> ArenaDecor.Decor:
+	if _refused or _crashed:
+		return ArenaDecor.Decor.NONE
+	return ArenaDecor.of_arena(_sim.game_id(), _sim.arena_number())
 
 
 ## Pour les tests qui ne parlent pas de son : retire tous les flux. Un son encore en cours à la
@@ -690,8 +724,10 @@ func _process(delta: float) -> void:
 	var event := _sim.take_event()
 	if not event.is_empty():
 		_show_notice(event)
-	_banner_label.text = _sim.playback_banner()
-	_banner_label.visible = not _banner_label.text.is_empty()
+		# Dans la sortie aussi : les sommes d'une relecture arrêtée ne passent qu'une fois à l'écran.
+		# Sans `_print_without_ids`, qui cacherait une somme faite de chiffres.
+		print(event)
+	_show_playback_banner()
 	var eliminated := false
 	# Événements de cette image, par son : plusieurs joueurs au même pas ne lancent qu'un son,
 	# monté de min(3, 10 log10 n) dB (`_fire_all`).
@@ -777,7 +813,7 @@ func _process(delta: float) -> void:
 	# image, à la place que donne le pont (même alpha que les stickmen).
 	_solids = _sim.solids_px()
 	_sabre_hud.queue_redraw()
-	_last_stand_hud.queue_redraw()
+	_last_stand_hud.refresh()
 	_online_hud.queue_redraw()
 	_speed_label.text = "%d px/s" % roundi(absf(_sim.player_velocity_px(0).x))
 	queue_redraw()
@@ -796,6 +832,7 @@ func _stop_on_crash() -> void:
 	_error_label.text = "La simulation s'est arrêtée sur une erreur.\n\n%s\n\nRelance le jeu." \
 			% message
 	_error_label.visible = true
+	_show_decor()
 	queue_redraw()
 
 
@@ -913,8 +950,19 @@ func _toggle_playback() -> void:
 	if _sim.view_epoch() != _view_epoch:
 		_read_arena()
 		_update_camera()
+	_show_playback_banner()
+
+
+## Le texte de la relecture, ou rien. Placé à chaque fois : la fenêtre peut changer de forme.
+func _show_playback_banner() -> void:
 	_banner_label.text = _sim.playback_banner()
 	_banner_label.visible = not _banner_label.text.is_empty()
+	if not _banner_label.visible:
+		return
+	_banner_label.position = Vector2(
+			get_viewport_rect().size.x - BANNER_MARGIN - BANNER_WIDTH, BANNER_TOP)
+	_banner_label.custom_minimum_size = Vector2(BANNER_WIDTH, 0.0)
+	_banner_label.size = Vector2(BANNER_WIDTH, 0.0)
 
 
 ## Hides the passing message at once (the result screen: it lies over the floor).
@@ -984,26 +1032,41 @@ func _show_kit(text: String) -> void:
 
 
 func _draw() -> void:
-	if _refused:
+	# Derrière un écran de refus ou d'erreur : le fond uni, rien de l'arène.
+	if _refused or _crashed:
 		return
-	draw_rect(_frame, BACKGROUND)
+	# Une arène à décor a son propre fond, derrière ce nœud : ne pas le recouvrir.
+	if _decor == ArenaDecor.Decor.NONE:
+		draw_rect(_frame, BACKGROUND)
 	# Last Stand : sols et bandes annoncées, relues dans la vue à chaque image. Le cadre est
 	# fixe, donc sans repères de défilement.
 	var last_stand := _sim.last_stand_platform()
-	if last_stand.is_empty():
+	if last_stand.is_empty() and _decor == ArenaDecor.Decor.NONE:
 		var x := _frame.position.x + GRID_STEP_PX
 		while x < _frame.end.x:
 			draw_line(Vector2(x, _frame.position.y), Vector2(x, _frame.end.y), GRID, 2.0 / _zoom)
 			x += GRID_STEP_PX
 	for solid in _solids:
 		draw_rect(solid, SOLID)
+	_drawn_alerts.clear()
 	if not last_stand.is_empty():
 		# La plateforme, puis les sols au-dessus d'elle (spec 016).
 		for floor_rect: Rect2 in last_stand["floors"]:
 			draw_rect(floor_rect, SOLID)
-		# Par-dessus les sols : le rouge-orangé à 30 % ne sert qu'à cette annonce.
-		for band: Rect2 in last_stand["bands"]:
-			draw_rect(band, last_stand["band_color"])
+		# Par-dessus les sols, sous les joueurs : le rouge-orangé ne sert qu'à cette annonce.
+		_drawn_alerts = AlertDraw.draw(self, last_stand["bands"], last_stand["band_color"], _zoom,
+				ArenaBackdrop.pixel_stretch(self))
+	if _decor != ArenaDecor.Decor.NONE:
+		# Le toit est le sol au-dessus de la plateforme, tant qu'il existe.
+		var floors: Array = last_stand.get("floors", [])
+		ArenaDecor.draw_details(self, _decor, _frame, _solids,
+				last_stand.get("platform", Rect2()), last_stand.get("bands", []),
+				floors[1] if floors.size() > 1 else Rect2(), _zoom, ArenaBackdrop.pixel_stretch(self))
+	if not last_stand.is_empty():
+		# Le temps et les joueurs en jeu : à leur place sur l'écran, mais derrière les joueurs.
+		draw_set_transform_matrix(get_global_transform_with_canvas().affine_inverse())
+		LastStandHud.draw_top(self, _sim, get_viewport_rect().size.x / 2.0)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
 	_drawn_pose.resize(_sim.player_count())
 	for slot in _sim.player_count():
 		# Un joueur éliminé du Last Stand n'est plus dessiné : il éclate en traits.

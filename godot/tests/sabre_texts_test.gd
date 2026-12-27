@@ -103,6 +103,9 @@ func _texts_fit(arena: String, size: Vector2i) -> void:
 	var baseline: float = SabreHud.banner_baseline(shown, view.x / 2.0, sim.game_zoom())
 	if arena == "flat":
 		_check(baseline == 480.0, "%s: the text has not moved: %s" % [what, baseline])
+		var gap := shown[1].position.x - shown[0].end.x
+		_check(SabreHud.banner_size(font, WINNER, gap, baseline) == 84, "%s: the text is 84 px high: %s"
+				% [what, SabreHud.banner_size(font, WINNER, gap, baseline)])
 	_clear(shown, baseline, view.x / 2.0, sim.game_zoom(), what)
 	sections_done += 1
 
