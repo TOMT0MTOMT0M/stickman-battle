@@ -100,13 +100,21 @@ func _track() -> Rect2:
 	return Rect2(Vector2(left, (size.y - TRACK_HEIGHT) / 2.0), Vector2(TRACK_WIDTH, TRACK_HEIGHT))
 
 
+## A push of the stick sends an event for each position beyond the threshold: only the one that
+## crosses it counts. The engine remembers it, so a row reached with the stick held does not change.
+func _starts_step(event: InputEvent, action: StringName) -> bool:
+	return not event is InputEventJoypadMotion or Input.is_action_just_pressed_by_event(action, event)
+
+
 func _gui_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_left", true):
 		accept_event()
-		stepped.emit(-1)
+		if _starts_step(event, &"ui_left"):
+			stepped.emit(-1)
 	elif event.is_action_pressed(&"ui_right", true):
 		accept_event()
-		stepped.emit(1)
+		if _starts_step(event, &"ui_right"):
+			stepped.emit(1)
 	elif kind == KIND_SLIDER and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed and _track().grow(16.0).has_point(event.position):
 			# A click on the bar sets the slider where the pointer is; it does not "press" the row.

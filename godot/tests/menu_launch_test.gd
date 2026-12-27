@@ -41,9 +41,10 @@ func _init() -> void:
 	await _solo_course()
 	await _solo_arenas()
 	await _solo_arena_is_kept()
+	await _one_step_per_push()
 	await _fields_do_not_trap_the_focus()
 	# A script error ends a coroutine silently: every part counts itself when it reaches its end.
-	_check(sections_done == 11, "every part of the test ran to its end (%d of 11)" % sections_done)
+	_check(sections_done == 12, "every part of the test ran to its end (%d of 12)" % sections_done)
 	if failures == 0:
 		print("menu launch ok")
 	quit(1 if failures > 0 else 0)
@@ -971,6 +972,71 @@ func _solo_arena_is_kept() -> void:
 	DirAccess.remove_absolute(REMEMBER_PATH)
 	settings.use_test_path(REMEMBER_PATH)
 	sections_done += 1
+
+
+## A push of the left stick sends several events: one change of value for each crossing of the
+## threshold, whether the events come in one frame or in several.
+func _one_step_per_push() -> void:
+	var settings := root.get_node("Reglages")
+	settings.use_test_path(REMEMBER_PATH)
+	settings.writes_enabled = false
+	for spread in [false, true]:
+		var how := "one event per frame" if spread else "one frame"
+		var opened := await _open_solo()
+		var row: Button = opened[1].get_node("List/SabreArena")
+		var other: Button = opened[1].get_node("List/LastStandArena")
+		var steps := []
+		row.stepped.connect(func(direction): steps.append(direction))
+		other.stepped.connect(func(direction): steps.append(direction * 10))
+		row.grab_focus()
+		for push in [[[0.6, 0.8, 1.0, 0.7, 0.0], [1]], [[-0.6, -0.8, -1.0, -0.7, 0.0], [-1]],
+				[[0.6, 1.0, 0.0, 0.7, 1.0, 0.0], [1, 1]],
+				[[-0.8, -1.0, 0.7, 1.0, 0.0], [-1, 1]],
+				# Held to the right, the centre never seen: the push to the left counts.
+				[[0.8, 1.0, -0.7, -1.0, 0.0], [1, -1]], [[0.3, 0.4, 0.0], []]]:
+			steps.clear()
+			await _stick(push[0], spread)
+			_check(steps == push[1] and _focus() == row, "stick %s, %s: %s" % [push[0], how, steps])
+		# The focus leaves with the stick held: the row reached does not change, the next push does.
+		steps.clear()
+		await _stick([0.8, 1.0], spread)
+		other.grab_focus()
+		await _stick([0.9, 1.0, 0.8], spread)
+		_check(steps == [1] and _focus() == other, "a row reached with the stick held, %s: %s" % [how, steps])
+		await _stick([0.0, 0.9, 1.0, 0.0], spread)
+		_check(steps == [1, 10], "the next push there, %s: %s" % [how, steps])
+		row.grab_focus()
+		await _stick([0.8, 0.0], spread)
+		_check(steps == [1, 10, 1], "and back on the first row, %s: %s" % [how, steps])
+		# A held arrow repeats, the D-pad steps once.
+		steps.clear()
+		for echo in [false, true, true]:
+			var key := InputEventKey.new()
+			key.keycode = KEY_RIGHT
+			key.physical_keycode = KEY_RIGHT
+			key.pressed = true
+			key.echo = echo
+			Input.parse_input_event(key)
+			Input.flush_buffered_events()
+		_key_event(KEY_RIGHT, false)
+		await _pad(JOY_BUTTON_DPAD_LEFT)
+		_check(steps == [1, 1, 1, -1], "a held arrow and the D-pad, %s: %s" % [how, steps])
+		await _close(opened[0])
+	settings.reset_values()
+	sections_done += 1
+
+
+## The left stick, sideways, through `values`; `spread`: a frame after each.
+func _stick(values: Array, spread: bool) -> void:
+	for value: float in values:
+		var event := InputEventJoypadMotion.new()
+		event.axis = JOY_AXIS_LEFT_X
+		event.axis_value = value
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+		if spread:
+			await process_frame
+	await process_frame
 
 
 ## Contrast of two colours (WCAG).
