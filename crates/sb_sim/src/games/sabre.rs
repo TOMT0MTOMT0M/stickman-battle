@@ -127,7 +127,9 @@
 //! pas 100, avec `action_since` = 101, leur premier pas (comme `phase_since` pour l'arrêt sur
 //! image) : `action_since` peut donc dépasser le pas affiché d'une unité.
 
-use crate::arena::{Arena, ArenaId, SABRE_FLOOR_TOP_PX, SABRE_INNER_LEFT_PX, SABRE_INNER_RIGHT_PX};
+use crate::arena::{
+    Arena, SABRE_FLOOR_TOP_PX, SABRE_INNER_LEFT_PX, SABRE_INNER_RIGHT_PX, SabreArenaId,
+};
 use crate::checksum::Checksum;
 use crate::collision::{Obstacles, detect_surfaces, push_x};
 use crate::geom::{Rect, Vec2};
@@ -202,10 +204,6 @@ const ROUNDS_TO_WIN: u8 = 3;
 /// `last_round_winner` before the first round won, or after a drawn round.
 const NO_SLOT: u8 = 255;
 
-/// x of the feet of each slot at the start, in px (criterion 5): 440 and 840 px from the inner
-/// face of the left wall (x = 16), 400 px apart. The feet stand on the floor (y = 616).
-const START_X_PX: [i32; 2] = [456, 856];
-
 /// (H) Facing of each slot at the start: player 0 looks right, player 1 looks left
 /// (criterion 5).
 const START_FACING: [Facing; 2] = [Facing::Right, Facing::Left];
@@ -234,6 +232,9 @@ const WALL_TRAVEL: i32 =
 /// Index of the left and the right wall in the solids of the sabre arena (`Sabre::solids`).
 const LEFT_WALL: usize = 0;
 const RIGHT_WALL: usize = 1;
+
+/// Most solids of an arena of the duel, the four sides included.
+const MAX_SOLIDS: usize = 8;
 
 /// What a fighter does, besides moving. The rest after a dash is not one of them: it runs
 /// beside (`dash_rest_left`). Numbers never change.
@@ -390,6 +391,8 @@ pub struct Sabre {
     /// A touch happened in this round: the walls then start (again) after
     /// `WALLS_RESUME_QUIET_STEPS` without a touch, not `WALLS_FIRST_QUIET_STEPS`.
     touched_in_round: bool,
+    /// Number of the arena, fixed at creation. The geometry stays out of the state (ADR 0025).
+    arena: SabreArenaId,
 }
 
 impl Sabre {
@@ -397,6 +400,11 @@ impl Sabre {
 
     /// Panics unless `players` is 2 (ADR 0006 convention of creation, criterion 4).
     pub fn new(players: usize, seed: u64) -> Self {
+        Self::in_arena(players, seed, SabreArenaId::Flat)
+    }
+
+    /// Same as [`Sabre::new`], in `arena` (spec 016). Panics unless `players` is 2.
+    pub fn in_arena(players: usize, seed: u64, arena: SabreArenaId) -> Self {
         assert!(
             players == Self::PLAYERS,
             "the sabre duel takes {} players, got {players}",
@@ -405,7 +413,7 @@ impl Sabre {
         Self {
             step: 0,
             rng: Rng::from_seed(seed),
-            fighters: [Fighter::new(0, 0), Fighter::new(1, 0)],
+            fighters: [Fighter::new(0, 0, arena), Fighter::new(1, 0, arena)],
             phase: MatchPhase::Neutral,
             // The neutral phase covers steps 1 to 24 (convention of spec 003).
             phase_since: 1,
@@ -417,12 +425,23 @@ impl Sabre {
             wall_steps: 0,
             walls_moved_at: 0,
             touched_in_round: false,
+            arena,
         }
     }
 
-    /// The arena of the sabre duel (`ArenaId::Sabre`).
+    /// Frame, death limits and the four sides at the start (`ArenaId::Sabre`).
     pub fn arena(&self) -> &'static Arena {
-        ArenaId::Sabre.data()
+        self.arena.data().arena
+    }
+
+    pub fn arena_id(&self) -> SabreArenaId {
+        self.arena
+    }
+
+    /// The solids inside the four sides (spec 016): ledges and beams, which never move. A wall
+    /// that closes in covers those against it. None in the flat arena.
+    pub fn inner_solids(&self) -> &'static [Rect] {
+        self.arena.data().inner
     }
 
     /// Panics unless `slot` is 0 or 1.
@@ -480,16 +499,22 @@ impl Sabre {
         }
     }
 
-    /// The solids of the duel at the end of the last step: those of the arena (left wall, right
+    /// The four sides of the duel at the end of the last step, without `inner_solids`: those of
+    /// the arena (left wall, right
     /// wall, ceiling, floor, in this order), each wall reaching from the side of the arena to its
     /// inner face of `walls_view`.
     pub fn solids(&self) -> [Rect; 4] {
-        let base = ArenaId::Sabre.data().solids;
+        let base = self.arena.data().arena.solids;
         let mut solids = [base[0], base[1], base[2], base[3]];
         let (left, right) = wall_faces(self.wall_steps);
         solids[LEFT_WALL].max.x = left;
         solids[RIGHT_WALL].min.x = right;
         solids
+    }
+
+    /// Everything solid at the end of the last step: the four sides, then the inner solids.
+    fn collision_solids(&self) -> Solids {
+        Solids::of(&self.solids(), self.inner_solids())
     }
 
     /// The walls advance by one step at the start of a fighting step that follows 30 s of combat
@@ -534,6 +559,7 @@ impl Sabre {
             wall_steps,
             walls_moved_at,
             touched_in_round,
+            arena,
         } = self;
         sum.write_u32(*step);
         rng.write_to(sum);
@@ -550,6 +576,13 @@ impl Sabre {
         sum.write_u16(*wall_steps);
         sum.write_u32(*walls_moved_at);
         sum.write_bool(*touched_in_round);
+        // Last, and only outside the flat arena: the sums of the flat arena stay byte for byte
+        // those of the versions without arenas (spec 016 criterion 1), while two machines on two
+        // arenas differ from the first step compared (criterion 3). The destructuring above has
+        // no `..`, so that a new field cannot be forgotten here.
+        if *arena != SabreArenaId::Flat {
+            sum.write_u8(*arena as u8);
+        }
     }
 
     /// Resolution of the hits of a fighting step, for both fighters at once (ADR 0009 point 5):
@@ -749,7 +782,7 @@ impl Sabre {
     /// walls go back to their starts and the count of 30 s starts again (spec 009 criterion 5).
     fn restart(&mut self, step: u32) {
         for (slot, fighter) in self.fighters.iter_mut().enumerate() {
-            fighter.replace(slot, step);
+            fighter.replace(slot, step, self.arena);
         }
         self.quiet_steps = 0;
         self.wall_steps = 0;
@@ -809,11 +842,16 @@ impl Sabre {
     /// standing on the floor, or at rest in the air as at the apex of a jump. The facing is
     /// kept.
     pub(crate) fn place(&mut self, slot: usize, pos: Vec2) {
-        let solids = self.solids();
+        let solids = self.collision_solids();
         let p = &mut self.fighters[slot].body;
         (p.pos, p.prev_pos, p.vel) = (pos, pos, Vec2::default());
         (p.rem_x, p.rem_y) = (0, 0);
-        detect_surfaces(p, &Obstacles { solids: &solids });
+        detect_surfaces(
+            p,
+            &Obstacles {
+                solids: solids.as_slice(),
+            },
+        );
     }
 }
 
@@ -856,17 +894,20 @@ impl MiniGame for Sabre {
 
         // Each fighter moves, in slot order (ADR 0002), against the walls of the last step.
         let mut moved = [Moved::default(); 2];
-        let solids = self.solids();
-        let obstacles = Obstacles { solids: &solids };
+        let arena = self.arena;
+        let solids = self.collision_solids();
+        let obstacles = Obstacles {
+            solids: solids.as_slice(),
+        };
         for (slot, (fighter, input)) in self.fighters.iter_mut().zip(inputs).enumerate() {
-            moved[slot] = fighter.step(slot, input, step, &obstacles);
+            moved[slot] = fighter.step(slot, input, step, &obstacles, arena);
         }
         // Then the walls (spec 009 criterion 5): they advance, and push out a fighter they
         // reach; their order does not matter, each push only reads its own fighter.
         self.advance_walls(step);
-        let solids = self.solids();
+        let solids = self.collision_solids();
         for fighter in &mut self.fighters {
-            fighter.leave_walls(&solids);
+            fighter.leave_walls(solids.as_slice());
         }
         let resting = moved.map(|m| m.resting);
         // Then the actions of the sabre, once both have moved; their order does not matter, each
@@ -921,9 +962,9 @@ impl MiniGame for Sabre {
 
 impl Fighter {
     /// The fighter of `slot` at its start, at creation (`step` = 0).
-    fn new(slot: usize, step: u32) -> Self {
+    fn new(slot: usize, step: u32, arena: SabreArenaId) -> Self {
         Self {
-            body: start_body(slot, step),
+            body: start_body(slot, step, arena),
             action: FighterAction::Neutral,
             action_since: 0,
             action_end: 0,
@@ -944,7 +985,14 @@ impl Fighter {
     /// knows the solids of the arena, so the two stickmen run through each other (H). Decides
     /// here, before the kit, whether a parry opens at this step, since an opening parry keeps
     /// the dash from starting (spec 005 criterion 13).
-    fn step(&mut self, slot: usize, input: &StepInput, step: u32, obstacles: &Obstacles) -> Moved {
+    fn step(
+        &mut self,
+        slot: usize,
+        input: &StepInput,
+        step: u32,
+        obstacles: &Obstacles,
+        arena: SabreArenaId,
+    ) -> Moved {
         let resting = self.dash_rest_left > 0;
         // The stun ends in `act`, after the moves: at its last step + 1 the fighter dashes again
         // (neutral at step 134 for a parry at step 103).
@@ -1023,8 +1071,8 @@ impl Fighter {
         // the start of the slot, from a fresh body. (H) The rest after a dash and the clash slide
         // go back to 0 with the other cooldowns; the rest of the sabre state is kept. A wall that
         // covers the start pushes it out just after (`leave_walls`).
-        if ArenaId::Sabre.data().is_out(&self.body.body_box()) {
-            self.body = start_body(slot, step);
+        if arena.data().arena.is_out(&self.body.body_box()) {
+            self.body = start_body(slot, step, arena);
             self.dash_rest_left = 0;
             self.recoil_left = 0;
         }
@@ -1037,7 +1085,8 @@ impl Fighter {
     /// if it goes on towards it. When no wall overlaps it (the kit never enters a solid), only
     /// its contacts are read again: a wall that just came exactly against it touches it, so that
     /// a jump at the next step is a wall jump. (Not `push_x` with 0: it would reset `rem_x`.)
-    fn leave_walls(&mut self, solids: &[Rect; 4]) {
+    /// `solids`: the four sides first, then the inner solids.
+    fn leave_walls(&mut self, solids: &[Rect]) {
         let obstacles = Obstacles { solids };
         let b = self.body.body_box();
         let (left, right) = (solids[LEFT_WALL].max.x, solids[RIGHT_WALL].min.x);
@@ -1170,8 +1219,8 @@ impl Fighter {
     /// after a dash and the clash slide go back to 0 with the other cooldowns; the score and the
     /// signals are kept, and the action is already neutral since the touch or the end of the
     /// round on the clock.
-    fn replace(&mut self, slot: usize, step: u32) {
-        self.body = start_body(slot, step);
+    fn replace(&mut self, slot: usize, step: u32, arena: SabreArenaId) {
+        self.body = start_body(slot, step, arena);
         self.dash_rest_left = 0;
         self.recoil_left = 0;
     }
@@ -1272,28 +1321,48 @@ impl MatchPhase {
     }
 }
 
+/// The solids of one step, on the stack: no allocation.
+struct Solids {
+    rects: [Rect; MAX_SOLIDS],
+    len: usize,
+}
+
+impl Solids {
+    fn of(sides: &[Rect], inner: &[Rect]) -> Self {
+        let len = sides.len() + inner.len();
+        let mut rects = [sides[0]; MAX_SOLIDS];
+        rects[..sides.len()].copy_from_slice(sides);
+        rects[sides.len()..len].copy_from_slice(inner);
+        Self { rects, len }
+    }
+
+    fn as_slice(&self) -> &[Rect] {
+        &self.rects[..self.len]
+    }
+}
+
 /// Feet of `slot` at its start, in units.
-fn start_pos(slot: usize) -> Vec2 {
+fn start_pos(slot: usize, arena: SabreArenaId) -> Vec2 {
     Vec2 {
-        x: START_X_PX[slot] * UNITS_PER_PIXEL,
+        x: arena.data().start_x[slot],
         y: SABRE_FLOOR_TOP_PX * UNITS_PER_PIXEL,
     }
 }
 
 /// A fresh body at the start of `slot`: standing still, cooldowns at 0, `prev_pos` = `pos`,
 /// facing of the slot, contacts detected. `pose_since` = `step`.
-fn start_body(slot: usize, step: u32) -> PlayerState {
-    let mut body = PlayerState::spawned(start_pos(slot), step);
+fn start_body(slot: usize, step: u32, arena: SabreArenaId) -> PlayerState {
+    let mut body = PlayerState::spawned(start_pos(slot, arena), step);
     body.facing = START_FACING[slot];
-    detect_surfaces(&mut body, &obstacles());
+    let data = arena.data();
+    let solids = Solids::of(data.arena.solids, data.inner);
+    detect_surfaces(
+        &mut body,
+        &Obstacles {
+            solids: solids.as_slice(),
+        },
+    );
     body
-}
-
-/// The solids of the arena of the sabre duel.
-fn obstacles() -> Obstacles<'static> {
-    Obstacles {
-        solids: ArenaId::Sabre.data().solids,
-    }
 }
 
 /// What the move of a fighting step decided for the actions of the sabre.

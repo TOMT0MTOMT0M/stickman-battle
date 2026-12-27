@@ -16,8 +16,12 @@ const DIM := Color("#8A90A0")
 ## 532) et de la plateforme (642). Il n'y a la place que pour 4 lignes de cette taille : à partir
 ## de 5 joueurs, deux colonnes, la première à gauche. En 16:10 le terrain descend de 60 px et le
 ## texte non ; en 21:9 seule la largeur change.
+## Sur une arène qui n'est pas plate (spec 016), un sol est là-haut : le classement passe sous la
+## plateforme, à RANK_UNDER px de son bas à l'écran (haut à 700 en 16:9, fin à 952), et y reste
+## même quand ce sol a disparu. En 16:10 il commence à 760 et finit à 1 012.
 const BANNER_Y := 230.0
 const RANK_TOP := 250.0
+const RANK_UNDER := 40.0
 const RANK_LINE := 64.0
 const RANK_HEIGHT := 60.0
 const RANK_BASELINE := 48.0
@@ -46,7 +50,7 @@ func _draw() -> void:
 	var slot: int = hud["banner_slot"]
 	var color := TEXT if slot < 0 else sim.slot_color(slot)
 	_text(font, Vector2(cx - 600.0, BANNER_Y), banner, 84, color, 1200.0)
-	for line in ranking_lines(font, hud, cx):
+	for line in ranking_lines(font, hud, cx, ranking_top(sim, get_viewport_rect().size)):
 		var rect: Rect2 = line["rect"]
 		var baseline := rect.position.y + RANK_BASELINE
 		_text(font, Vector2(rect.position.x, baseline), line["text"], RANK_SIZE,
@@ -55,9 +59,37 @@ func _draw() -> void:
 			YouMark.draw(self, font, line["you"], RANK_SIZE, baseline)
 
 
-## Les lignes du classement autour de l'abscisse `cx` : `slot`, `text`, `rect` (la place de la
+## Le haut du classement, dans une fenêtre de taille `view`.
+static func ranking_top(display: SimDisplay, view: Vector2) -> float:
+	if display.arena_number() == 0:
+		return RANK_TOP
+	var zoom := display.game_zoom()
+	var camera := display.camera_center_px(view / zoom)
+	var platform: Rect2 = display.last_stand_platform()["platform"]
+	return view.y / 2.0 + (platform.end.y - camera.y) * zoom + RANK_UNDER
+
+
+## Ce que couvre le classement affiché sous la plateforme (les textes et la place du repère « c'est
+## toi »), dans une fenêtre de taille `view` ; vide s'il n'est pas affiché, ou s'il est en haut
+## (arène plate).
+static func low_ranking(display: SimDisplay, view: Vector2) -> Rect2:
+	var hud := display.last_stand_hud()
+	if display.arena_number() == 0 or hud.is_empty() or str(hud["banner"]).is_empty():
+		return Rect2()
+	var font := ThemeDB.fallback_font
+	var place := Rect2()
+	for line in ranking_lines(font, hud, view.x / 2.0, ranking_top(display, view)):
+		var rect: Rect2 = line["rect"]
+		var drawn := YouMark.outline(font, line["text"], RANK_SIZE, rect.get_center().x,
+				rect.position.y, rect.size.y).grow(YouMark.WIDTH)
+		place = place.merge(drawn) if place.has_area() else drawn
+	return place
+
+
+## Les lignes du classement autour de l'abscisse `cx`, à partir de la hauteur `top` : `slot`, `text`, `rect` (la place de la
 ## ligne, texte au centre) et, pour le joueur local seulement, `you` (son contour).
-static func ranking_lines(font: Font, hud: Dictionary, cx: float) -> Array[Dictionary]:
+static func ranking_lines(font: Font, hud: Dictionary, cx: float,
+		top := RANK_TOP) -> Array[Dictionary]:
 	var ranking: Array = hud["ranking"]
 	var columns := 1 if ranking.size() <= RANK_ROWS else 2
 	var rows := ceili(float(ranking.size()) / columns)
@@ -65,7 +97,7 @@ static func ranking_lines(font: Font, hud: Dictionary, cx: float) -> Array[Dicti
 	for i in ranking.size():
 		var slot: int = ranking[i]["slot"]
 		var rect := Rect2(cx - RANK_COLUMN * columns / 2.0 + RANK_COLUMN * (i / rows),
-				RANK_TOP + RANK_LINE * (i % rows), RANK_COLUMN, RANK_HEIGHT)
+				top + RANK_LINE * (i % rows), RANK_COLUMN, RANK_HEIGHT)
 		var line := {"slot": slot, "text": "%d.  J%d" % [ranking[i]["place"], slot + 1], "rect": rect}
 		if slot == hud["you"]:
 			line["you"] = YouMark.outline(font, line["text"], RANK_SIZE, rect.get_center().x,
