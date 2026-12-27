@@ -884,7 +884,9 @@ impl SimDisplay {
     #[func]
     fn take_footstep_sound(&mut self, slot: i64) -> bool {
         // La simulation figée garde la pose de course : plus personne ne court après la fin.
-        if self.match_end_of(slot).is_some() {
+        let settled = self.host.settled_step();
+        let sabre = self.host.sabre();
+        if sabre.is_some_and(|s| sabre_display::defeat::over(&s.match_view(), settled)) {
             return false;
         }
         let step = self.game().map_or(0, |g| g.step());
@@ -1108,7 +1110,7 @@ impl SimDisplay {
         let kneels: Vec<bool> = (0..self.player_count())
             .map(|slot| {
                 self.match_end_of(slot)
-                    .is_some_and(|end| end.kneels_right.is_some())
+                    .is_some_and(|end| end.fall.is_some())
             })
             .collect();
         sabre_display::defeat::draw_order(&kneels)
@@ -1370,11 +1372,11 @@ impl SimDisplay {
         // Le perdant du match lâche son épée et tombe à genoux (`sabre_display::defeat`).
         let kneels = self
             .match_end_of(slot)
-            .and_then(|end| end.kneels_right.zip(end.landed));
+            .and_then(|end| end.fall.zip(end.landed));
         let (sk, blade) = match (kneels, blade) {
-            (Some((right, age)), Some(b)) => {
+            (Some((fall, age)), Some(b)) => {
                 let kit = self.anim_kit;
-                let (sk, b) = sabre_display::defeat::kneel(kit, &sk, &b, a.right, right, age);
+                let (sk, b) = sabre_display::defeat::kneel(kit, &sk, &b, a.right, &fall, age);
                 (sk, Some(b))
             }
             (_, blade) => (sk, blade),

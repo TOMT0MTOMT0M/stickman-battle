@@ -12,7 +12,7 @@
 //!
 //! Le signe **(P)** marque un choix provisoire (`docs/animations/defaite-sabre.md`).
 
-use sb_sim::{MatchPhase, MatchView, Pose, Sabre};
+use sb_sim::{Facing, MatchPhase, MatchView, PlayerView, Pose, Sabre};
 
 use super::{BLADE_WIDTH, Blade, CROSSGUARD_HALF, lerp};
 use crate::anim_kit::{Kit, fit_in_box_of};
@@ -40,6 +40,12 @@ const TURN_SHARE: f64 = 0.4;
 /// (P) Où l'épée repose, devant le perdant : la garde et la pointe touchent le sol.
 const BLADE_REST_X: f64 = 20.0;
 const BLADE_REST_DEGREES: f64 = 6.0;
+/// Place qu'il faut devant le perdant pour l'épée à plat.
+const FLAT_ROOM: f64 = BLADE_REST_X + super::BLADE_LENGTH + BLADE_WIDTH;
+/// (P) Faute de place (mur, bord de plateforme), elle se plante droite, pointe au sol, contre ses
+/// genoux : où, et la place que prend alors la garde.
+const PLANTED_X: f64 = 18.0;
+const PLANTED_HALF: f64 = CROSSGUARD_HALF + BLADE_WIDTH;
 
 /// (P) En dessous de cet écart entre les deux joueurs, en px, le perdant tombe du côté opposé au
 /// gagnant, tête, genoux et épée : sinon on ne sait plus à qui est quoi. C'est la distance où
@@ -50,7 +56,7 @@ const CLOSE_PX: f64 = BLADE_REST_X + super::BLADE_LENGTH + BOX_WIDTH / 2.0;
 /// gagnant : jusqu'à être à `CLEAR_PX`, de `SHIFT_MAX_PX` au plus, en `SHIFT_STEPS` pas.
 const CLEAR_PX: f64 = 24.0;
 const SHIFT_MAX_PX: f64 = 12.0;
-const SHIFT_STEPS: f64 = 10.0;
+const SHIFT_STEPS: f64 = 14.0;
 
 /// Où en est un joueur après la fin du match, à l'instant affiché.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,8 +69,19 @@ pub struct End {
     pub landed: Option<f64>,
     /// Premier pas simulé où il est au sol.
     pub rest_at: u32,
-    /// Le perdant seulement : tombe-t-il tourné vers la droite ?
-    pub kneels_right: Option<bool>,
+    /// Le perdant seulement : comment il tombe.
+    pub fall: Option<Fall>,
+}
+
+/// Comment le perdant tombe à genoux.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fall {
+    /// Tourné vers la droite ?
+    pub right: bool,
+    /// Écart final, en px : positif vers la droite.
+    pub shift: f64,
+    /// L'épée à plat devant lui, ou plantée droite à cette distance de ses pieds.
+    pub planted: Option<f64>,
 }
 
 /// La fin du match pour le joueur `slot`, `None` tant qu'elle n'est pas acquise. `settled` :
@@ -76,89 +93,140 @@ pub fn of(sabre: &Sabre, slot: usize, settled: u32, alpha: f64) -> Option<End> {
     // L'instant montré est entre le pas précédent et le dernier pas simulé, comme les positions.
     let instant = f64::from(sb_sim::MiniGame::step(sabre)) - 1.0 + alpha;
     let age = age(&sabre.match_view(), settled, instant)?;
-    let solids = sabre.solids().map(view::rect_to_px);
-    let feet = [0, 1].map(|i| view::interpolated_pos(&sabre.player_view(i), 1.0));
-    let gap = ground_gap(feet[slot], &solids);
-    let landing = (2.0 * gap / DROP_GRAVITY).sqrt();
-    let start = sabre.match_view().phase_since + DELAY_STEPS;
-    let landed = (age >= landing).then_some(age - landing);
-    let mut end = End {
-        drop: (0.5 * DROP_GRAVITY * age * age).min(gap),
-        shift: 0.0,
-        landed,
-        rest_at: start + landing.ceil() as u32,
-        kneels_right: None,
-    };
+    let m = sabre.match_view();
+    let solids = view::sabre_shown_solids(sabre, 1.0);
+    let players = [0, 1].map(|i| sabre.player_view(i));
     let won = [0, 1].map(|i| sabre.fighter_view(i).rounds_won);
-    if won[slot] < won[1 - slot] {
-        let ground = p(feet[slot].x, feet[slot].y + gap);
-        let faces_right = |i: usize| sabre.player_view(i).facing == sb_sim::Facing::Right;
-        let (right, shift) = side(
-            ground,
-            feet[1 - slot].x,
-            faces_right(slot),
-            faces_right(1 - slot),
-            &solids,
-        );
-        end.kneels_right = Some(right);
-        end.shift = shift * smooth(landed.unwrap_or(0.0) / SHIFT_STEPS);
+    let lost = won[slot] < won[1 - slot];
+    Some(end_of(&players, slot, lost, m.phase_since, age, &solids))
+}
+
+/// Le match est-il fini pour de bon ? Vrai dès la confirmation, avant que la pose commence.
+pub fn over(m: &MatchView, settled: u32) -> bool {
+    m.phase == MatchPhase::Over && m.phase_since <= settled
+}
+
+/// Où en est `slot`, `age` pas après le début de la pose, dans un match fini au pas `over_at`.
+fn end_of(
+    players: &[PlayerView; 2],
+    slot: usize,
+    lost: bool,
+    over_at: u32,
+    age: f64,
+    solids: &[PxRect],
+) -> End {
+    // Les pieds de chacun une fois au sol, et la hauteur de sa chute.
+    let ground = |i: usize| {
+        let feet = view::interpolated_pos(&players[i], 1.0);
+        let gap = ground_gap(feet, solids);
+        (p(feet.x, feet.y + gap), gap)
+    };
+    let (feet, gap) = ground(slot);
+    let landing = (2.0 * gap / DROP_GRAVITY).sqrt();
+    let landed = (age >= landing).then_some(age - landing);
+    let fall = lost.then(|| {
+        let facing = |i: usize| players[i].facing == Facing::Right;
+        fall_of(
+            feet,
+            ground(1 - slot).0,
+            facing(slot),
+            facing(1 - slot),
+            solids,
+        )
+    });
+    let shift = fall.map_or(0.0, |fall| fall.shift);
+    End {
+        drop: (0.5 * DROP_GRAVITY * age * age).min(gap),
+        shift: shift * smooth(landed.unwrap_or(0.0) / SHIFT_STEPS),
+        landed,
+        rest_at: over_at + DELAY_STEPS + landing.ceil() as u32,
+        fall,
     }
-    Some(end)
 }
 
 /// Pas écoulés depuis que la fin du match peut se montrer.
 fn age(m: &MatchView, settled: u32, instant: f64) -> Option<f64> {
-    let over = m.phase == MatchPhase::Over && m.phase_since <= settled;
     let age = instant - f64::from(m.phase_since) - f64::from(DELAY_STEPS);
-    (over && age >= 0.0).then_some(age)
+    (over(m, settled) && age >= 0.0).then_some(age)
 }
 
-/// De quel côté le perdant tombe (vrai : tourné vers la droite) et de combien il s'écarte. Près
-/// du gagnant, à l'opposé ; sinon devant lui. S'il n'y a pas la place d'y poser l'épée avant un
-/// mur, de l'autre côté.
-fn side(
+/// Comment tombe le perdant, au sol en `ground`. Près du gagnant, à l'opposé de lui et un peu
+/// écarté ; sinon devant lui. S'il manque de place pour l'épée avant un mur ou un bord, dans
+/// l'ordre : il s'écarte moins ; loin du gagnant, il se tourne de l'autre côté ; sinon l'épée se
+/// plante droite, et il recule un peu pour elle.
+fn fall_of(
     ground: Px,
-    winner_x: f64,
+    winner: Px,
     faces_right: bool,
     winner_faces_right: bool,
     solids: &[PxRect],
-) -> (bool, f64) {
-    let dx = ground.x - winner_x;
-    let close = dx.abs() < CLOSE_PX;
-    // Exactement l'un sur l'autre : dans le dos du gagnant, loin de sa lame.
+) -> Fall {
+    let dx = ground.x - winner.x;
+    // Sur un autre étage, le gagnant ne gêne pas.
+    let close = dx.abs() < CLOSE_PX && (ground.y - winner.y).abs() < HEIGHT;
+    let room = |right: bool| room(ground, right, solids);
     let away = if dx == 0.0 {
-        !winner_faces_right
+        // Exactement l'un sur l'autre : dans le dos du gagnant, loin de sa lame, s'il y a la place.
+        let back = !winner_faces_right;
+        if room(back) < FLAT_ROOM && room(!back) >= FLAT_ROOM {
+            !back
+        } else {
+            back
+        }
     } else {
         dx > 0.0
     };
     let right = if close { away } else { faces_right };
-    let shift = if close {
+    // Écarts comptés vers l'avant de la chute.
+    let wanted = if close {
         (CLEAR_PX - dx.abs()).clamp(0.0, SHIFT_MAX_PX)
     } else {
         0.0
     };
-    let needed = BLADE_REST_X + super::BLADE_LENGTH + BLADE_WIDTH + shift;
-    if room(ground, right, solids) < needed {
-        (!right, 0.0)
-    } else {
-        (right, if right { shift } else { -shift })
+    // Ce qu'il faut avancer pour que le corps entier soit sur le sol, dos compris.
+    let inside = |right: bool| (BOX_WIDTH / 2.0 - room(!right)).max(0.0);
+    let fall = |right: bool, forward: f64, planted: Option<f64>| Fall {
+        right,
+        shift: if right { forward } else { -forward },
+        planted,
+    };
+    if room(right) >= FLAT_ROOM + inside(right) {
+        let forward = wanted.max(inside(right)).min(room(right) - FLAT_ROOM);
+        return fall(right, forward, None);
     }
+    if !close && room(!right) >= FLAT_ROOM + inside(!right) {
+        return fall(!right, inside(!right), None);
+    }
+    // Il ne recule ni sur le gagnant, ni dans le vide derrière lui.
+    let back = if close {
+        (dx.abs() - CLEAR_PX).max(0.0)
+    } else {
+        f64::INFINITY
+    }
+    .min((room(!right) - BOX_WIDTH / 2.0).max(0.0));
+    let forward = wanted
+        .min(room(right) - PLANTED_X - PLANTED_HALF)
+        .max(-back);
+    let planted = PLANTED_X.min(room(right) - forward - PLANTED_HALF);
+    fall(right, forward, Some(planted))
 }
 
-/// Place libre au ras du sol avant un mur, à droite ou à gauche des pieds, en px.
+/// Place libre au ras du sol, à droite ou à gauche des pieds, en px : jusqu'à un mur ou jusqu'à la
+/// fin du sol qui porte le joueur. Négative si les pieds sont déjà au-dessus du vide.
 fn room(ground: Px, right: bool, solids: &[PxRect]) -> f64 {
+    let ahead = |s: &PxRect, end: bool| match (right, end) {
+        (true, true) => s.pos.x + s.size.x - ground.x,
+        (true, false) => s.pos.x - ground.x,
+        (false, true) => ground.x - s.pos.x,
+        (false, false) => ground.x - s.pos.x - s.size.x,
+    };
+    let floor_end = ground_under(ground, solids).map_or(f64::INFINITY, |s| ahead(&s, true));
     solids
         .iter()
         .filter(|s| s.pos.y < ground.y - 1.0 && s.pos.y + s.size.y > ground.y - 10.0)
-        .map(|s| {
-            if right {
-                s.pos.x - ground.x
-            } else {
-                ground.x - s.pos.x - s.size.x
-            }
-        })
+        .map(|s| ahead(s, false))
         .filter(|&free| free >= 0.0)
-        .fold(f64::INFINITY, f64::min)
+        .fold(floor_end, f64::min)
 }
 
 /// L'ordre du dessin : le perdant d'abord, une fois la fin acquise, pour que le gagnant, sa lame
@@ -191,16 +259,20 @@ fn smooth(x: f64) -> f64 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// Hauteur des pieds au-dessus du premier solide sous le corps, 0 s'il n'y en a pas.
-fn ground_gap(feet: Px, solids: &[PxRect]) -> f64 {
+/// Le premier solide sous le corps.
+fn ground_under(feet: Px, solids: &[PxRect]) -> Option<PxRect> {
     let half = BOX_WIDTH / 2.0;
     solids
         .iter()
         .filter(|s| feet.x + half > s.pos.x && feet.x - half < s.pos.x + s.size.x)
-        .map(|s| s.pos.y - feet.y)
-        .filter(|&gap| gap >= 0.0)
-        .min_by(f64::total_cmp)
-        .unwrap_or(0.0)
+        .filter(|s| s.pos.y >= feet.y)
+        .min_by(|a, b| a.pos.y.total_cmp(&b.pos.y))
+        .copied()
+}
+
+/// Hauteur des pieds au-dessus de ce solide, 0 s'il n'y en a pas.
+fn ground_gap(feet: Px, solids: &[PxRect]) -> f64 {
+    ground_under(feet, solids).map_or(0.0, |s| s.pos.y - feet.y)
 }
 
 /// (P) Durée de la chute à genoux, en pas : chaque kit garde son caractère.
@@ -253,7 +325,7 @@ fn rig_of(sk: &Skeleton, right: bool) -> Rig {
 }
 
 /// Le perdant `age` pas après le début de sa chute à genoux, à partir du dessin en garde (`sk`,
-/// `blade`, tourné vers `from_right`), jusqu'à la pose finale tournée vers `to_right`. S'il doit
+/// `blade`, tourné vers `from_right`), jusqu'à la pose finale de `fall`. S'il doit
 /// se retourner, coudes et genoux passent d'un côté à l'autre pendant les premiers pas. Les genoux
 /// cèdent d'abord, puis le buste et la tête s'affaissent ; l'épée est lâchée tout de suite.
 /// Fonction pure.
@@ -262,9 +334,10 @@ pub fn kneel(
     sk: &Skeleton,
     blade: &Blade,
     from_right: bool,
-    to_right: bool,
+    fall: &Fall,
     age: f64,
 ) -> (Skeleton, Blade) {
+    let to_right = fall.right;
     let t = (age / kneel_steps(kit)).clamp(0.0, 1.0);
     let legs = (t / 0.6).min(1.0).powi(2);
     let body = smooth((t - 0.25) / 0.75);
@@ -300,17 +373,23 @@ pub fn kneel(
     }
     // L'épée est lâchée : aucun bras n'est plus exempt de la boîte.
     fit_in_box_of(&mut out, HEIGHT, BOX_WIDTH / 2.0, None);
-    (out, dropped_blade(blade, turns, to_right, age))
+    (out, dropped_blade(blade, turns, fall, age))
 }
 
-/// L'épée lâchée, jusqu'à plat devant le perdant. Elle tombe en basculant vers l'avant, donc loin
+/// L'épée lâchée, jusqu'à plat devant le perdant, ou plantée devant lui. Elle tombe en basculant vers l'avant, donc loin
 /// du corps ; s'il se retourne (`turns`), elle saute par-dessus sa tête : jamais à travers le corps.
-fn dropped_blade(held: &Blade, turns: bool, to_right: bool, age: f64) -> Blade {
-    let sign = if to_right { 1.0 } else { -1.0 };
+fn dropped_blade(held: &Blade, turns: bool, fall: &Fall, age: f64) -> Blade {
+    let sign = if fall.right { 1.0 } else { -1.0 };
     let (dx, dy) = ((held.tip.x - held.hilt.x) * sign, held.tip.y - held.hilt.y);
     let (length, held_angle) = (dx.hypot(dy), dy.atan2(dx));
-    let rest = BLADE_REST_DEGREES.to_radians();
-    let rest_y = -CROSSGUARD_HALF * rest.cos() - BLADE_WIDTH / 2.0;
+    let (rest, rest_x, rest_y) = match fall.planted {
+        Some(x) => (90_f64.to_radians(), x, -length - BLADE_WIDTH / 2.0),
+        None => {
+            let rest = BLADE_REST_DEGREES.to_radians();
+            let y = -CROSSGUARD_HALF * rest.cos() - BLADE_WIDTH / 2.0;
+            (rest, BLADE_REST_X, y)
+        }
+    };
     let (hilt, angle) = if turns {
         let t = (age / BLADE_TOSS_STEPS).clamp(0.0, 1.0);
         let angle = lerp(held_angle, rest, t);
@@ -319,7 +398,7 @@ fn dropped_blade(held: &Blade, turns: bool, to_right: bool, age: f64) -> Blade {
             p(hilt.x + angle.cos() * half, hilt.y + angle.sin() * half)
         };
         let from = middle(p(held.hilt.x * sign, held.hilt.y), held_angle);
-        let to = middle(p(BLADE_REST_X, rest_y), rest);
+        let to = middle(p(rest_x, rest_y), rest);
         // Une parabole par le sommet : montée et descente sous la même pesanteur.
         let top = BLADE_TOSS_TOP.min(from.y);
         let (up, down) = ((from.y - top).sqrt(), (to.y - top).sqrt());
@@ -331,7 +410,7 @@ fn dropped_blade(held: &Blade, turns: bool, to_right: bool, age: f64) -> Blade {
     } else {
         let t = (age / BLADE_FALL_STEPS).clamp(0.0, 1.0);
         let hilt = p(
-            lerp(held.hilt.x * sign, BLADE_REST_X, t),
+            lerp(held.hilt.x * sign, rest_x, t),
             lerp(held.hilt.y, rest_y, t * t),
         );
         (hilt, lerp(held_angle, rest, t))

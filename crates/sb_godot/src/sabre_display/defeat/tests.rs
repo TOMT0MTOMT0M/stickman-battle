@@ -71,6 +71,21 @@ fn anim(pose: Pose, right: bool) -> Anim {
 /// Sens du dessin avant et après la chute : sans et avec demi-tour.
 const SIDES: [(bool, bool); 4] = [(true, true), (false, false), (true, false), (false, true)];
 
+fn flat(right: bool) -> Fall {
+    Fall {
+        right,
+        shift: 0.0,
+        planted: None,
+    }
+}
+
+fn planted(right: bool) -> Fall {
+    Fall {
+        planted: Some(PLANTED_X),
+        ..flat(right)
+    }
+}
+
 /// Le haut de la tête, en px au-dessus du sol.
 fn top(sk: &Skeleton) -> f64 {
     -sk.head.y + HEAD_RADIUS
@@ -88,11 +103,11 @@ fn only_the_loser_kneels_and_only_once_the_match_is_over() {
             (start.drop, start.shift, start.landed),
             (0.0, 0.0, Some(0.0))
         );
-        assert!(start.kneels_right.is_some());
+        assert!(start.fall.is_some());
         // Entre deux pas simulés, l'âge avance avec l'affichage (144 et 240 Hz).
         assert_eq!(of(&game, loser, u32::MAX, 0.5).unwrap().landed, Some(0.5));
         let stands = of(&game, winner, u32::MAX, 0.5).unwrap();
-        assert_eq!((stands.kneels_right, stands.shift), (None, 0.0));
+        assert_eq!((stands.fall, stands.shift), (None, 0.0));
         assert_eq!(of(&game, 2, u32::MAX, 1.0), None);
         wait(&mut game, 300);
         assert!(of(&game, loser, u32::MAX, 1.0).unwrap().landed.unwrap() > 200.0);
@@ -128,7 +143,7 @@ fn a_loser_hit_in_the_air_lands_before_it_kneels() {
             let mut game = finished(winner, true, seed);
             let loser = 1 - winner;
             let feet = view::interpolated_pos(&game.player_view(loser), 1.0);
-            let solids = game.solids().map(view::rect_to_px);
+            let solids = view::sabre_shown_solids(&game, 1.0);
             let gap = ground_gap(feet, &solids);
             in_the_air += u32::from(gap > 1.0);
             let mut last = 0.0;
@@ -169,7 +184,9 @@ const ARENA: [PxRect; 3] = [
 #[test]
 fn close_to_the_winner_the_loser_falls_away_from_him() {
     let at = |x: f64, winner: f64, faces_right: bool| {
-        side(p(x, 500.0), winner, faces_right, true, &ARENA)
+        let fall = fall_of(p(x, 500.0), p(winner, 500.0), faces_right, true, &ARENA);
+        assert_eq!(fall.planted, None);
+        (fall.right, fall.shift)
     };
     for faces_right in [true, false] {
         // Près : à l'opposé, un peu écarté ; plus l'écart est grand, moins il s'écarte.
@@ -197,15 +214,15 @@ fn the_dropped_sword_never_ends_at_the_winners_feet() {
             for faces_right in [true, false] {
                 let ground = p(500.0, 500.0);
                 let winner = 500.0 + behind * f64::from(tenths) / 10.0;
-                let (right, shift) = side(ground, winner, faces_right, true, &ARENA);
+                let fall = fall_of(ground, p(winner, 500.0), faces_right, true, &ARENA);
                 let (sk, blade) = guard(Kit::Souple, &anim(Pose::Idle, faces_right));
-                let (_, sword) = kneel(Kit::Souple, &sk, &blade, faces_right, right, 100.0);
+                let (_, sword) = kneel(Kit::Souple, &sk, &blade, faces_right, &fall, 100.0);
                 for q in [sword.hilt, sword.tip] {
-                    let gap = (ground.x + shift + q.x - winner).abs();
+                    let gap = (ground.x + fall.shift + q.x - winner).abs();
                     assert!(gap >= half - 0.5, "winner at {winner}: {gap}");
                 }
                 // La lame entière d'un seul côté du gagnant.
-                let x = |q: Px| ground.x + shift + q.x - winner;
+                let x = |q: Px| ground.x + fall.shift + q.x - winner;
                 assert!(x(sword.hilt) * x(sword.tip) > 0.0, "winner at {winner}");
             }
         }
@@ -232,7 +249,7 @@ fn the_side_never_changes_once_the_fall_can_be_seen() {
                             continue;
                         };
                         if let Some(before) = before {
-                            assert_eq!(now.kneels_right, before.kneels_right);
+                            assert_eq!(now.fall, before.fall);
                             assert!(now.shift.abs() >= before.shift.abs());
                             assert!((now.shift - before.shift).abs() < 2.0, "no jump");
                         }
@@ -252,13 +269,14 @@ fn the_dropped_sword_never_ends_in_a_wall() {
         for gap in [-300.0, -60.0, -20.0, 0.0, 9.0, 39.0, 200.0] {
             for faces_right in [true, false] {
                 let ground = p(f64::from(x), 500.0);
-                let (right, shift) = side(ground, ground.x + gap, faces_right, true, &ARENA);
-                turned += u32::from(right != faces_right);
+                let winner = p(ground.x + gap, 500.0);
+                let fall = fall_of(ground, winner, faces_right, true, &ARENA);
+                turned += u32::from(fall.right != faces_right);
                 for kit in Kit::ALL {
                     let (sk, blade) = guard(kit, &anim(Pose::Idle, faces_right));
-                    let (_, sword) = kneel(kit, &sk, &blade, faces_right, right, 100.0);
+                    let (_, sword) = kneel(kit, &sk, &blade, faces_right, &fall, 100.0);
                     for q in [sword.hilt, sword.tip] {
-                        let q = ground.x + shift + q.x;
+                        let q = ground.x + fall.shift + q.x;
                         assert!(
                             q - BLADE_WIDTH / 2.0 > 16.0 && q + BLADE_WIDTH / 2.0 < 984.0,
                             "x {x}, winner at {gap}, facing right: {faces_right}: {q}"
@@ -286,7 +304,7 @@ fn nobody_keeps_running_or_floating_after_the_end() {
         shift: 0.0,
         landed: None,
         rest_at: 110,
-        kneels_right: None,
+        fall: None,
     };
     let run = anim(Pose::Run, true);
     assert_eq!(resting(run, &end, 109), run, "not before the ground");
@@ -324,7 +342,7 @@ fn the_fall_starts_on_the_guard_and_ends_low_without_the_sword_in_hand() {
     for kit in Kit::ALL {
         for (from, to) in SIDES {
             let (sk, blade) = guard(kit, &anim(Pose::Idle, from));
-            let (first, held) = kneel(kit, &sk, &blade, from, to, 0.0);
+            let (first, held) = kneel(kit, &sk, &blade, from, &flat(to), 0.0);
             for (x, y) in first.points().iter().zip(sk.points()) {
                 let gap = (x.x - y.x).hypot(x.y - y.y);
                 assert!(gap < 1e-6, "{kit:?} {from} {to}: a jump of {gap}");
@@ -333,10 +351,10 @@ fn the_fall_starts_on_the_guard_and_ends_low_without_the_sword_in_hand() {
             assert!((held.hilt.x - blade.hilt.x).hypot(held.hilt.y - blade.hilt.y) < 1e-6);
 
             let last = kneel_steps(kit).max(BLADE_TOSS_STEPS);
-            let (end, dropped) = kneel(kit, &sk, &blade, from, to, last);
+            let (end, dropped) = kneel(kit, &sk, &blade, from, &flat(to), last);
             assert_eq!(
                 (end, dropped),
-                kneel(kit, &sk, &blade, from, to, 5_000.0),
+                kneel(kit, &sk, &blade, from, &flat(to), 5_000.0),
                 "it stays down"
             );
             // Lisible en miniature : un tiers de moins qu'un stickman debout, la tête basse.
@@ -388,13 +406,15 @@ fn the_fall_stays_in_the_strict_box_from_any_pose_and_the_blade_stays_off_the_bo
     let half = BOX_WIDTH / 2.0;
     for kit in Kit::ALL {
         for pose in ALL_POSES {
-            for (from, to) in SIDES {
+            let falls = SIDES.map(|(from, to)| (from, flat(to)));
+            let planted = SIDES.map(|(from, to)| (from, planted(to)));
+            for (from, fall) in falls.into_iter().chain(planted) {
                 let (sk, blade) = guard(kit, &anim(pose, from));
                 let mut before: Option<Skeleton> = None;
                 for i in 0..=120 {
                     let age = f64::from(i) * 0.25;
-                    let what = format!("{kit:?} {pose:?} {from} {to} {age}");
-                    let (now, sword) = kneel(kit, &sk, &blade, from, to, age);
+                    let what = format!("{kit:?} {pose:?} {from} {fall:?} {age}");
+                    let (now, sword) = kneel(kit, &sk, &blade, from, &fall, age);
                     assert!(now.body_inside_box(HEIGHT), "{what}");
                     for q in now.arms.iter().flatten() {
                         assert!(q.x.abs() <= half + ARM_OVERSHOOT + 1e-6, "{what}");
@@ -436,8 +456,8 @@ fn both_sides_mirror_each_other_and_a_replayed_step_gives_the_same_picture() {
         let a = anim_of(&v, game.step());
         let (sk, blade) = guard(Kit::Souple, &a);
         let end = of(game, 1, u32::MAX, 0.3)?;
-        let (right, age) = end.kneels_right.zip(end.landed)?;
-        Some(kneel(Kit::Souple, &sk, &blade, a.right, right, age))
+        let (fall, age) = end.fall.zip(end.landed)?;
+        Some(kneel(Kit::Souple, &sk, &blade, a.right, &fall, age))
     };
     let (mut one, mut two) = (finished(0, false, 9), finished(0, false, 9));
     let mut drawn = 0;
@@ -453,12 +473,156 @@ fn both_sides_mirror_each_other_and_a_replayed_step_gives_the_same_picture() {
     let ((ra, rb), (la, lb)) = (guard(Kit::Sec, &a), guard(Kit::Sec, &b));
     for age in [0.0, 3.0, 6.5, 12.0] {
         for turns in [false, true] {
-            let (r, rs) = kneel(Kit::Sec, &ra, &rb, true, !turns, age);
-            let (l, ls) = kneel(Kit::Sec, &la, &lb, false, turns, age);
+            let (r, rs) = kneel(Kit::Sec, &ra, &rb, true, &flat(!turns), age);
+            let (l, ls) = kneel(Kit::Sec, &la, &lb, false, &flat(turns), age);
             for (x, y) in r.points().iter().zip(l.points()) {
                 assert!((x.x + y.x).abs() < 1e-9 && (x.y - y.y).abs() < 1e-9);
             }
             assert!((rs.tip.x + ls.tip.x).abs() < 1e-9);
         }
     }
+}
+
+/// Les Corniches : le sol, les murs, deux corniches (y 440) et la poutre (y 280).
+fn ledges() -> Vec<PxRect> {
+    let game = Sabre::in_arena(2, 1, sb_sim::SabreArenaId::Ledges);
+    view::sabre_shown_solids(&game, 1.0)
+}
+
+/// Un joueur arrêté en (x, y), en px, tourné vers la droite ou non.
+fn stopped(x: f64, y: f64, right: bool) -> PlayerView {
+    let pos = sb_sim::Vec2 {
+        x: (x * 256.0) as i32,
+        y: (y * 256.0) as i32,
+    };
+    PlayerView {
+        pos,
+        prev_pos: pos,
+        facing: if right { Facing::Right } else { Facing::Left },
+        ..Sabre::new(2, 1).player_view(0)
+    }
+}
+
+#[test]
+fn on_a_ledge_or_on_the_beam_both_land_there_and_not_on_the_floor() {
+    let solids = ledges();
+    for (x, y) in [(150.0, 440.0), (1150.0, 440.0), (650.0, 280.0)] {
+        for up in [0.0, 30.0] {
+            let players = [stopped(x, y - up, true), stopped(x + 40.0, y - up, false)];
+            for slot in 0..2 {
+                let end = end_of(&players, slot, slot == 1, 100, 60.0, &solids);
+                assert_eq!(end.drop, up, "slot {slot} from ({x}, {y})");
+                assert!(end.landed.is_some());
+            }
+        }
+    }
+}
+
+/// Le dessin final est-il sur ce qui porte le perdant, sans mur ? Rend le bout de l'épée le plus
+/// proche du gagnant, en px devant lui (négatif : derrière lui).
+fn assert_sound(ground: Px, winner: Px, faces_right: bool, solids: &[PxRect]) -> f64 {
+    let fall = fall_of(ground, winner, faces_right, true, solids);
+    let what = format!("{ground:?}, winner {winner:?}, {faces_right}: {fall:?}");
+    let floor = ground_under(ground, solids).unwrap();
+    let mut near = f64::INFINITY;
+    for kit in Kit::ALL {
+        let (sk, blade) = guard(kit, &anim(Pose::Idle, faces_right));
+        let (_, sword) = kneel(kit, &sk, &blade, faces_right, &fall, 100.0);
+        let x = |q: Px| ground.x + fall.shift + q.x;
+        for q in [
+            sword.hilt,
+            sword.tip,
+            sword.crossguard[0],
+            sword.crossguard[1],
+        ] {
+            // Ce qui touche le sol est sur le sol ; rien n'est dans un mur.
+            if q.y > -12.0 {
+                let on = x(q) > floor.pos.x && x(q) < floor.pos.x + floor.size.x;
+                assert!(on, "{what}: the sword over the void at {}", x(q));
+            }
+            for s in solids {
+                let inside = x(q) > s.pos.x
+                    && x(q) < s.pos.x + s.size.x
+                    && ground.y + q.y > s.pos.y
+                    && ground.y + q.y < s.pos.y + s.size.y;
+                assert!(!inside, "{what}: the sword in {s:?}");
+            }
+            let ahead = (x(q) - winner.x) * if fall.right { 1.0 } else { -1.0 };
+            near = near.min(ahead);
+        }
+    }
+    near
+}
+
+#[test]
+fn near_an_edge_the_sword_and_the_loser_stay_on_the_platform() {
+    let solids = ledges();
+    let half = BOX_WIDTH / 2.0;
+    // Le bord droit de la corniche de gauche, et les deux de la poutre.
+    for (edge, y, out) in [
+        (216.0, 440.0, 1.0),
+        (756.0, 280.0, 1.0),
+        (556.0, 280.0, -1.0),
+    ] {
+        for before in -13..=100 {
+            let before = f64::from(before);
+            let ground = p(edge - out * before, y);
+            for dx in [24.0, 45.0, 60.0, 81.0, 95.0] {
+                for faces_right in [true, false] {
+                    let winner = p(ground.x - out * dx, y);
+                    let near = assert_sound(ground, winner, faces_right, &solids);
+                    let fall = fall_of(ground, winner, faces_right, true, &solids);
+                    // Le corps entier reste sur la plateforme, dès que le gagnant laisse la place.
+                    if dx >= 60.0 {
+                        let left = before - fall.shift * out;
+                        assert!(left >= half - 1e-9, "{before} px from {edge}: {fall:?}");
+                    }
+                    if dx >= 45.0 && before >= half && fall.right == (out > 0.0) {
+                        assert!(
+                            near >= half,
+                            "{before}, {dx}: at the winner's feet ({near})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    // Loin du gagnant et tourné vers le vide : il se tourne vers l'intérieur.
+    let fall = fall_of(p(190.0, 440.0), p(80.0, 440.0), true, true, &solids);
+    assert_eq!((fall.right, fall.planted), (false, None));
+    // Le gagnant est sur le sol, en dessous : il ne compte pas.
+    let fall = fall_of(p(100.0, 440.0), p(90.0, 600.0), false, true, &solids);
+    assert!(!fall.right && fall.shift == 0.0);
+}
+
+#[test]
+fn near_a_wall_the_loser_still_turns_away_from_a_close_winner() {
+    let half = BOX_WIDTH / 2.0;
+    let mut planted = 0;
+    for from_wall in 14..=120 {
+        for dx in 1..=81 {
+            let (from_wall, dx) = (f64::from(from_wall), f64::from(dx));
+            for faces_right in [true, false] {
+                let ground = p(984.0 - from_wall, 500.0);
+                let winner = p(ground.x - dx, 500.0);
+                let near = assert_sound(ground, winner, faces_right, &ARENA);
+                let fall = fall_of(ground, winner, faces_right, true, &ARENA);
+                assert!(fall.right, "{from_wall}, {dx}: towards the winner");
+                // Il s'écarte moins avant de planter l'épée, et ne recule jamais sur le gagnant.
+                assert_eq!(fall.planted.is_some(), from_wall < FLAT_ROOM);
+                assert!(
+                    dx + fall.shift >= dx.min(CLEAR_PX),
+                    "{from_wall}, {dx}: {fall:?}"
+                );
+                if dx >= 45.0 {
+                    assert!(near >= half, "{from_wall}, {dx}: {near}");
+                }
+                planted += u32::from(fall.planted.is_some());
+            }
+        }
+    }
+    assert!(planted > 0);
+    // Exactement l'un sur l'autre contre le mur : devant le gagnant, où il y a la place.
+    let fall = fall_of(p(30.0, 500.0), p(30.0, 500.0), false, true, &ARENA);
+    assert_eq!((fall.right, fall.shift, fall.planted), (true, 12.0, None));
 }
