@@ -8,8 +8,8 @@
 
 | Parcours | Longueur | Visé | Route sûre | Route rapide | Ce qu'on y apprend |
 |---|---|---|---|---|---|
-| 1. Premiers bonds | 10 800 px | 20 s | 21,9 s | 13,7 s | Courir, sauter, double saut |
-| 2. Dash et glissade | 15 400 px | 30 s | 31,6 s | 21,3 s | Dash, glissade, dash vers le haut |
+| 1. Premiers bonds | 10 800 px | 20 s | 21,9 s | 13,7 s | Courir, sauter ; le double saut, sur la route rapide seulement |
+| 2. Dash et glissade | 15 400 px | 30 s | 31,6 s | 21,3 s | Dash, glissade, double saut ; le dash vers le haut, sur la route rapide seulement |
 | 3. Tout enchaîner | 18 300 px | 45 s | 46,5 s | 29,4 s | Tout, dans une tour et une descente plus hautes qu'un écran |
 
 **Ces temps sont ceux de pilotes automatiques** : ils ne ratent rien et n'hésitent jamais. Un humain sera plus lent, surtout aux premiers essais. Personne n'a encore joué ces parcours à la main.
@@ -38,11 +38,11 @@ Dans tout ce document, les positions sont en px de simulation depuis le bord gau
 
 | Où | Route sûre | Route rapide |
 |---|---|---|
-| 0 à 2 600, commun | Deux fosses de 160 et 240 px, une marche | Dash-saut au départ, puis bunnyhops |
-| 2 600 à 4 700, **choix 1** | Descendre dans la cave, remonter par deux corniches | Sauter, s'accrocher sous le grand bloc, passer au-dessus des piques |
-| 4 700 à 6 500, commun | Trois piliers au-dessus de piques | Les mêmes, en bunnyhop |
-| 6 500 à 9 800, **choix 2** | Courir dans la vallée, sauter trois rangées de piques, remonter par deux corniches | Dash-saut et double saut jusqu'à l'îlot (vide de 1 000 px), bunnyhop et double saut par-dessus le second (880 px) |
-| 9 800 à 10 800, commun | Une dernière fosse de 200 px, l'arrivée | Pareil |
+| 0 à 3 100, commun | Deux fosses de 160 et 240 px, une marche | Dash-saut au départ, puis bunnyhops |
+| 3 100 à 4 100, **choix 1** | Descendre dans la cave, remonter par deux corniches | Sauter, s'accrocher sous le grand bloc, passer au-dessus des piques |
+| 4 100 à 7 000, commun | Trois piliers au-dessus de piques | Les mêmes, en bunnyhop |
+| 7 000 à 9 300, **choix 2** | Courir dans la vallée, sauter trois rangées de piques, remonter par deux corniches | Dash-saut et double saut jusqu'à l'îlot (vide de 1 000 px), bunnyhop et double saut par-dessus le second (880 px) |
+| 9 300 à 10 800, commun | Une dernière fosse de 200 px, l'arrivée | Pareil |
 
 **Endroits dangereux** (toutes les piques du parcours) :
 
@@ -56,16 +56,17 @@ Dans tout ce document, les positions sont en px de simulation depuis le bord gau
 
 ## Parcours 2 : Dash et glissade
 
-**L'idée** : les passages bas obligent à glisser, les fosses larges se passent au dash (ou au double saut).
+**L'idée** : les passages bas obligent à glisser. Les fosses larges (400 et 420 px) se passent au dash ou au double saut avec de la marge ; un saut tenu pris juste au bord suffit aussi (question 10).
 
 | Où | Route sûre | Route rapide |
 |---|---|---|
-| 0 à 2 900, commun | Un passage bas, une fosse de 400 px | Dash-saut, glissade, saut de glissade |
-| 2 900 à 5 100, **choix 1** | Trois corniches en zigzag, puis par-dessus la tour | Glisser sous les corniches, sauter, s'accrocher sous la tour au-dessus des piques |
-| 5 100 à 6 800, commun | Glisser, sauter un bloc, glisser | Pareil, chaque glissade finie par un saut de glissade |
-| 6 800 à 8 300, **choix 2** | Deux corniches, puis un double saut jusqu'en haut du mur (480 px) | Saut, double saut et dash vers le haut contre le mur |
-| 8 300 à 12 600, **choix 3** | La vallée : deux rangées de piques, deux passages bas, deux corniches | Trois grands vides d'îlot en îlot : dash-saut, puis deux bunnyhops, avec double saut |
-| 12 600 à 15 400, commun | Descendre du mur, une fosse de 420 px, un passage bas | Pareil, en bunnyhop puis en saut de glissade |
+| 0 à 3 040, commun | Un passage bas, une fosse de 400 px | Dash-saut, glissade, saut de glissade |
+| 3 040 à 4 140, **choix 1** | Trois corniches en zigzag, puis par-dessus la tour | Glisser sous les corniches, sauter, s'accrocher sous la tour au-dessus des piques |
+| 4 140 à 7 240, commun | Sauter une marche, glisser, sauter un bloc, glisser | Pareil, chaque glissade finie par un saut de glissade |
+| 7 240 à 7 700, **choix 2** | Deux corniches, puis un double saut jusqu'en haut du mur (480 px) | Saut, double saut et dash vers le haut contre le mur |
+| 7 700 à 8 800, commun | Courir en haut du mur | Pareil, puis dash au bout |
+| 8 800 à 12 060, **choix 3** | La vallée : deux rangées de piques, deux passages bas, deux corniches | Trois grands vides d'îlot en îlot : dash-saut, puis deux bunnyhops, avec double saut |
+| 12 060 à 15 400, commun | Descendre du mur, une fosse de 420 px, un passage bas | Pareil, en bunnyhop puis en saut de glissade |
 
 **Endroits dangereux** (toutes les piques du parcours) :
 
@@ -83,14 +84,17 @@ Dans tout ce document, les positions sont en px de simulation depuis le bord gau
 
 | Où | Route sûre | Route rapide |
 |---|---|---|
-| 0 à 2 400, commun | Une fosse de 440 px au dash, un passage bas | Dash-saut, glissade, saut de glissade, bunnyhop |
-| 2 400 à 5 200, **choix 1** | La cave : un passage bas, des piques, deux corniches | Deux plafonds de suite, un seul appui au sol entre les deux |
-| 5 200 à 7 400, **choix 2** | Sept corniches en zigzag, puis sauter par-dessus le trou de la cheminée | La cheminée : sept sauts muraux entre deux murs, au-dessus de piques |
-| 7 400 à 10 900, **choix 3** | La vallée haute : piques, passage bas, 400 px de piques, deux corniches | Dash-saut, glissade sur l'îlot, saut de glissade |
-| 10 900 à 12 600, **choix 4** | Trois terrasses en zigzag | Sauter dans le puits et rester au milieu, entre les piques des murs |
-| 12 600 à 14 600, commun | Trois piliers au-dessus de piques | Les mêmes, en bunnyhop |
-| 14 600 à 17 300, **choix 5** | La dernière cave | Dash-saut jusqu'à l'îlot, puis le plafond au-dessus des piques |
-| 17 300 à 18 300, commun | Une fosse de 160 px, l'arrivée | Pareil |
+| 0 à 2 900, commun | Une fosse de 440 px (question 10), un passage bas | Dash-saut, glissade, saut de glissade, bunnyhop |
+| 2 900 à 4 600, **choix 1** | La cave : un passage bas, des piques, deux corniches | Deux plafonds de suite, un seul appui au sol entre les deux |
+| 4 600 à 5 640, commun | Courir | Dash-saut |
+| 5 640 à 6 440, **choix 2** | Sept corniches en zigzag, puis sauter par-dessus le trou de la cheminée | La cheminée : sept sauts muraux entre deux murs, au-dessus de piques |
+| 6 440 à 7 400, commun | Courir en haut de la tour | Pareil, puis dash au bout |
+| 7 400 à 10 500, **choix 3** | La vallée haute : piques, passage bas, 400 px de piques, deux corniches | Dash-saut, glissade sur l'îlot, saut de glissade |
+| 10 500 à 11 200, commun | Courir en haut du mur | Pareil |
+| 11 200 à 11 960, **choix 4** | Trois terrasses en zigzag | Sauter dans le puits et rester au milieu, entre les piques des murs |
+| 11 960 à 15 100, commun | Trois piliers au-dessus de piques | Les mêmes, en bunnyhop |
+| 15 100 à 16 840, **choix 5** | La dernière cave | Dash-saut jusqu'à l'îlot, puis le plafond au-dessus des piques |
+| 16 840 à 18 300, commun | Une fosse de 160 px, l'arrivée | Pareil |
 
 **Endroits dangereux** (toutes les piques du parcours) :
 
@@ -133,6 +137,7 @@ Mesuré dans la simulation, sur un sol plat, du saut jusqu'au retour au sol. « 
 7. Sortir par le haut ne tue qu'à 600 px au-dessus de l'image. Un mur ferme le bord gauche, derrière le départ.
 8. Les temps de médaille : **aucun n'est fixé**. Le temps du créateur viendra d'une vraie course de Hugo ou de Tom (réponse 42).
 9. Tant que ces parcours sont provisoires, les retoucher ne monte pas `SIM_VERSION` (P, tranché par le producteur le 26/12/2026). Cela s'arrête aussi dès que Flow se joue en ligne, ou qu'un classement en ligne existe. D'accord ?
+10. Les fosses larges de 400 et 420 px (parcours 2) et de 440 px (parcours 3) n'obligent pas au dash ni au double saut : un seul saut, bouton tenu, suffit s'il part au bord (essayé dans la simulation : sur au moins 94, 70 et 56 px autour du bord, délai de grâce compris, soit 6 images ou plus). Les garder, ou les élargir pour obliger au dash ? Les rangées de 400 px de piques des vallées, elles, ne passent pas en un saut.
 
 ## Pour changer un parcours
 

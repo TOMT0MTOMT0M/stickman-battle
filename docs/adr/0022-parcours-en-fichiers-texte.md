@@ -223,5 +223,5 @@ Repères utiles. « Calculé » : refait à la main sur les formules de `movemen
 - « Ajustés après les tests » : seul le temps du créateur se règle à la main ; les trois médailles en découlent (+10 %, +25 %, +50 %, réponse 42). Autre choix : régler chaque médaille, ou les pourcentages, parcours par parcours.
 - Après un réglage du parcours : aucune médaille tant que le créateur n'a pas recouru. Autre choix : garder les anciennes médailles, marquées comme anciennes.
 
-**Pour Hugo** (reste ouverte : aucune réponse n'est prise à sa place)
-1. La durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la route rapide ? Sans recommandation : c'est son choix. Ne bloque aucun code ; il faut la réponse avant de fixer la longueur des 3 parcours (tâche 13).
+**Pour Hugo** (prise en (P) par le producteur : Hugo confirme ou change)
+1. La durée visée (20, 30, 45 s) est-elle celle de la route sûre ou de la route rapide ? Pris en (P) : la route sûre. Les trois parcours provisoires sont dessinés dessus (`docs/specs/007-parcours-provisoires.md`). Hugo ne l'a pas encore validé ; s'il choisit la route rapide, leur longueur est à revoir (tâche 13).
