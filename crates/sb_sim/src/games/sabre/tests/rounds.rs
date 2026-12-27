@@ -151,7 +151,11 @@ fn pause(game: &mut Sabre, first: u32, last: u32) {
 /// touches are checked by `score`.
 fn assert_replaced(game: &Sabre, step: u32, neutral_since: u32) {
     for slot in 0..2 {
-        assert_eq!(body(game, slot), &start_body(slot, step), "slot {slot}");
+        assert_eq!(
+            body(game, slot),
+            &start_body(slot, step, SabreArenaId::Flat),
+            "slot {slot}"
+        );
         let v = game.fighter_view(slot);
         assert_eq!(
             (v.action, v.action_since),
@@ -426,7 +430,7 @@ fn the_match_starts_at_the_starts_with_no_invincibility() {
         for slot in 0..2 {
             assert_eq!(
                 body(&game, slot),
-                &start_body(slot, 0),
+                &start_body(slot, 0, SabreArenaId::Flat),
                 "step {t} slot {slot}"
             );
             assert_eq!(game.fighter_view(slot).invincible_left, 0);

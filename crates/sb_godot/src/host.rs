@@ -107,7 +107,9 @@ impl Start {
         Self {
             players: Sabre::PLAYERS,
             seed: LOCAL_SABRE_SEED,
-            game: GameSetup::Sabre,
+            game: GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat,
+            },
         }
     }
 
@@ -116,7 +118,9 @@ impl Start {
         Self {
             players,
             seed: LOCAL_LAST_STAND_SEED,
-            game: GameSetup::LastStand,
+            game: GameSetup::LastStand {
+                arena: sb_sim::LastStandArenaId::Flat,
+            },
         }
     }
 }
@@ -209,6 +213,8 @@ struct RoundMarks {
     shrink: SettledMark,
     sudden_death: SettledMark,
 }
+
+mod arena_launch;
 
 #[derive(Debug, Default)]
 pub struct Host {
@@ -425,6 +431,7 @@ impl Host {
         };
         let info = crate::report::ReportInfo {
             game,
+            arena: self.arena_name(),
             players: online.players(),
             local_slot: online.local_slot(),
             status: &status,
@@ -542,6 +549,17 @@ impl Host {
             Game::LastStand(_) => sb_replay::LAST_STAND_GAME_ID,
             Game::Parkour(_) => sb_replay::PARKOUR_GAME_ID,
         })
+    }
+
+    /// Numéro de l'arène de la partie affichée, relecture comprise (spec 016, pour le décor) :
+    /// celui de `SabreArenaId` ou de `LastStandArenaId`. 0 : l'arène plate, le bac à sable et sans
+    /// partie.
+    pub fn arena_number(&self) -> u8 {
+        match self.game() {
+            Some(Game::Sabre(sabre)) => sabre.arena_id() as u8,
+            Some(Game::LastStand(last_stand)) => last_stand.arena_id() as u8,
+            _ => 0,
+        }
     }
 
     /// Numéro de l'arène du bac à sable de la dernière partie de bac à sable (0 sans partie).
@@ -942,12 +960,22 @@ impl Host {
         self.replay = Some(session);
         self.rematch = rematch::Rematch::default();
         if ended {
-            // La fin de la relecture relance une partie locale : du même jeu si l'hôte n'en a
-            // jamais eu.
+            // La fin de la relecture relance une partie locale : du même jeu, sur la même arène
+            // (spec 016), si l'hôte n'en a jamais eu.
             let players = self.online.take().map_or(0, |online| online.players());
-            let start = match self.game_id() {
-                Some(sb_replay::LAST_STAND_GAME_ID) => Start::last_stand(players),
-                Some(sb_replay::SABRE_GAME_ID) => Start::sabre(),
+            let start = match self.game() {
+                Some(Game::LastStand(last_stand)) => Start {
+                    game: GameSetup::LastStand {
+                        arena: last_stand.arena_id(),
+                    },
+                    ..Start::last_stand(players)
+                },
+                Some(Game::Sabre(sabre)) => Start {
+                    game: GameSetup::Sabre {
+                        arena: sabre.arena_id(),
+                    },
+                    ..Start::sabre()
+                },
                 _ => Start::sandbox(1, 1, ArenaId::TestArena),
             };
             self.last_start.get_or_insert(start);
@@ -1450,7 +1478,12 @@ mod tests {
             .replay()
             .unwrap()
             .header();
-        assert_eq!(header.game, GameSetup::Sabre);
+        assert_eq!(
+            header.game,
+            GameSetup::Sabre {
+                arena: sb_sim::SabreArenaId::Flat
+            }
+        );
         assert_eq!(header.players, 2);
         // Les deux combattants sont dans l'arène du Sabre, lue dans le jeu.
         let arena = host.game().unwrap().arena();
@@ -1649,7 +1682,12 @@ mod tests {
                 .replay()
                 .unwrap()
                 .header();
-            assert_eq!(header.game, GameSetup::LastStand);
+            assert_eq!(
+                header.game,
+                GameSetup::LastStand {
+                    arena: sb_sim::LastStandArenaId::Flat
+                }
+            );
             assert_eq!(usize::from(header.players), players);
             // Les stickmen sont tous distincts, sur la plateforme (aucun présupposé de 2).
             let feet: Vec<_> = (0..players)
@@ -1898,7 +1936,7 @@ mod last_stand_online_tests;
 #[cfg(test)]
 mod rematch_tests;
 #[cfg(test)]
-pub use rematch_tests::play_a_sabre_rematch;
+pub use rematch_tests::{frame as play_rematch_frame, play_a_sabre_rematch};
 
 /// Le tour des tests lourds, pour les autres modules (`last_stand_online_tests::alone`).
 #[cfg(test)]

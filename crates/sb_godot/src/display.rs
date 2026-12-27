@@ -96,6 +96,18 @@ impl SimDisplay {
         outcome(result)
     }
 
+    /// `--arena=<nom>` (spec 016, provisoire) : lance en local Les Corniches (`ledges`) ou Le
+    /// Toit suspendu (`hanging_roof`, à `players` joueurs). `online_asked` : un `--duel` ou un
+    /// `--room` est aussi là, ce qui est refusé. Dictionnaire : `ok` et `message`.
+    #[func]
+    fn start_arena(&mut self, name: GString, players: i64, online_asked: bool) -> VarDictionary {
+        let result = self
+            .host
+            .start_arena(&name.to_string(), players, online_asked);
+        self.provoke_panic &= result.is_err();
+        outcome(result)
+    }
+
     /// Nombre de joueurs du Last Stand local quand rien ne le précise (8).
     #[func]
     fn default_last_stand_players() -> i64 {
@@ -107,6 +119,13 @@ impl SimDisplay {
     #[func]
     fn game_id(&self) -> i64 {
         self.host.game_id().map_or(-1, i64::from)
+    }
+
+    /// Numéro de l'arène de la partie affichée, relecture comprise (spec 016) : 0 pour l'arène
+    /// plate, le bac à sable et sans partie ; 1 pour Les Corniches ou Le Toit suspendu.
+    #[func]
+    fn arena_number(&self) -> i64 {
+        i64::from(self.host.arena_number())
     }
 
     /// Arène du dernier bac à sable démarré : 0 arène de test, 1 piste de test (celle que F2
@@ -486,10 +505,40 @@ impl SimDisplay {
     /// 55, `duel_steam.rs`), ou, `peer` vide, initialise Steam pour donner l'identifiant du
     /// joueur local. Dictionnaire : `ok`, `message`, `duel` (vrai si la partie locale est
     /// remplacée) et `steam_id` (texte, vide sans Steam). Un refus ne touche à rien.
+    /// `arena` : numéro de l'arène du Sabre (spec 016), 0 pour l'arène plate ; les deux joueurs
+    /// doivent choisir la même. Un numéro inconnu est refusé avant d'ouvrir Steam. Le dictionnaire
+    /// rend dans `arena` l'arène de la partie lancée, -1 sans partie, et dans `asked_arena` le
+    /// numéro reçu.
     #[func]
-    fn start_duel_steam(&mut self, peer: GString) -> VarDictionary {
-        let result = duel_steam::start_steam(&mut self.host, &peer.to_string());
-        self.steam_outcome(result, false)
+    fn start_duel_steam(&mut self, peer: GString, #[opt(default = 0)] arena: i64) -> VarDictionary {
+        let result = duel_steam::start_steam(&mut self.host, &peer.to_string(), arena);
+        let mut d = self.steam_outcome(result, false);
+        d.set("asked_arena", arena);
+        d
+    }
+
+    /// RÉSERVÉ AUX TESTS et aux captures : `start_room_udp` du Last Stand sur l'arène de numéro
+    /// `arena` (`ArenaNumber.GROUP`). Aucun usage en jeu.
+    #[func]
+    fn test_start_room_udp_arena(
+        &mut self,
+        slot: GString,
+        local: GString,
+        peers: GString,
+        arena: i64,
+    ) -> VarDictionary {
+        let result = room::start_udp_arena(
+            &mut self.host,
+            &slot.to_string(),
+            &local.to_string(),
+            &peers.to_string(),
+            arena,
+        );
+        if result.is_ok() {
+            self.provoke_panic = false;
+            self.report.enable();
+        }
+        outcome(result)
     }
 
     /// Lance un groupe de 2 à 8 joueurs en UDP sur la boucle locale (`--room=udp --slot --local
@@ -522,20 +571,26 @@ impl SimDisplay {
     /// critère 37, `room.rs`), ou, sans liste, initialise Steam pour donner l'identifiant du joueur
     /// local. `game` : comme `start_room_udp`. Même retour que `start_duel_steam` : `ok`, `message`, `duel` (vrai si la partie
     /// locale est remplacée) et `steam_id`.
+    /// `arena` : numéro de l'arène de Last Stand (spec 016), 0 pour l'arène plate et pour le bac à
+    /// sable ; même règle que `start_duel_steam`.
     #[func]
     fn start_room_steam(
         &mut self,
         ids: GString,
         ids_file: GString,
         #[opt(default = "")] game: GString,
+        #[opt(default = 0)] arena: i64,
     ) -> VarDictionary {
         let result = room::start_steam(
             &mut self.host,
             &ids.to_string(),
             &ids_file.to_string(),
             &game.to_string(),
+            arena,
         );
-        self.steam_outcome(result, true)
+        let mut d = self.steam_outcome(result, true);
+        d.set("asked_arena", arena);
+        d
     }
 
     /// Où écrire le relevé des compteurs d'un groupe (spec 006, critères 27 et 38) : `dir`, dossier
@@ -927,23 +982,30 @@ impl SimDisplay {
         }
     }
 
-    /// Plateforme du Last Stand à dessiner, lue dans la vue du dernier pas et interpolée avec
-    /// l'alpha du dessin ; Godot la relit à chaque image. Dictionnaire : `platform` (Rect2),
-    /// `bands` (Array de Rect2 : ce qui disparaît au prochain palier, vide hors annonce) et
-    /// `band_color` (rouge-orangé à 30 %). Vide hors du Last Stand.
+    /// Sols du Last Stand à dessiner, lus dans les vues du dernier pas et interpolés avec
+    /// l'alpha du dessin ; Godot les relit à chaque image. Dictionnaire : `platform` (Rect2, la
+    /// plateforme principale), `floors` (Array de Rect2 : tous les sols encore là, la plateforme
+    /// d'abord, puis le toit de l'arène qui en a un), `bands` (Array de Rect2 : ce qui disparaît
+    /// au prochain palier, de tous les sols, vide hors annonce) et `band_color` (rouge-orangé à
+    /// 30 %). Vide hors du Last Stand.
     #[func]
     fn last_stand_platform(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
         let Some(last_stand) = self.host.last_stand() else {
             return d;
         };
-        let shown = last_stand_display::shown_platform(&last_stand.platform_view(), self.alpha());
+        let shown = last_stand_display::shown_floors(last_stand, self.alpha());
+        let mut floors = Array::<Rect2>::new();
         let mut bands = Array::<Rect2>::new();
-        for band in shown.bands {
-            bands.push(rect2(band));
+        for floor in &shown {
+            floors.push(rect2(floor.body));
+            for band in &floor.bands {
+                bands.push(rect2(*band));
+            }
         }
         let [r, g, b] = last_stand_display::ANNOUNCE_COLOR;
-        d.set("platform", rect2(shown.body));
+        d.set("platform", rect2(shown[0].body));
+        d.set("floors", &floors.to_variant());
         d.set("bands", &bands.to_variant());
         d.set(
             "band_color",
@@ -1051,13 +1113,13 @@ impl SimDisplay {
 
     /// Solides de l'arène, en px de simulation. Au Sabre, les murs bougent (spec 009, critère
     /// 5) : ce sont ceux du dernier pas lus dans la vue des murs, faces intérieures interpolées
-    /// avec l'alpha du dessin (`view::sabre_solids`) ; Godot les relit à chaque image.
+    /// avec l'alpha du dessin, puis les solides intérieurs de l'arène, fixes (spec 016,
+    /// `view::sabre_shown_solids`) ; Godot les relit à chaque image.
     #[func]
     fn solids_px(&self) -> Array<Rect2> {
         let mut out = Array::new();
         if let Some(sabre) = self.host.sabre() {
-            let shown = view::sabre_solids(&sabre.solids(), &sabre.walls_view(), self.alpha());
-            for solid in shown {
+            for solid in view::sabre_shown_solids(sabre, self.alpha()) {
                 out.push(rect2(solid));
             }
         } else if let Some(game) = self.game() {
@@ -1932,6 +1994,8 @@ impl SimDisplay {
         }
         let mut d = outcome(result.map(|s| s.message));
         d.set("duel", started.as_ref().is_some_and(|s| s.duel));
+        let arena = started.as_ref().and_then(|s| s.arena);
+        d.set("arena", arena.map_or(-1, i64::from));
         let id = started.map_or(String::new(), |s| s.local_id.0.to_string());
         d.set("steam_id", &GString::from(&id).to_variant());
         d

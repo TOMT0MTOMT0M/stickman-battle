@@ -18,7 +18,7 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use sb_sim::ArenaId;
+use sb_sim::{ArenaId, LastStandArenaId, SabreArenaId};
 
 use crate::check::{describe_course, describe_ranking};
 use crate::{
@@ -172,13 +172,21 @@ fn describe_info(text: &mut String, info: &ReplayInfo, accepted: bool) {
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }
-        Some(GameSetup::Sabre) => {
+        Some(GameSetup::Sabre { arena }) => {
             writeln!(text, "Jeu : duel au sabre").unwrap();
-            writeln!(text, "Arène : arène du sabre").unwrap();
+            let arena = match arena {
+                SabreArenaId::Flat => "arène du sabre",
+                SabreArenaId::Ledges => "Les Corniches",
+            };
+            writeln!(text, "Arène : {arena}").unwrap();
         }
-        Some(GameSetup::LastStand) => {
+        Some(GameSetup::LastStand { arena }) => {
             writeln!(text, "Jeu : Last Stand").unwrap();
-            writeln!(text, "Arène : cadre du Last Stand").unwrap();
+            let arena = match arena {
+                LastStandArenaId::Flat => "cadre du Last Stand",
+                LastStandArenaId::HangingRoof => "Le Toit suspendu",
+            };
+            writeln!(text, "Arène : {arena}").unwrap();
         }
         Some(GameSetup::Parkour { course }) => describe_course(text, course),
         None => {

@@ -197,7 +197,9 @@ fn play_sandbox(players: usize, arena: ArenaId) {
 fn play_last_stand(players: usize) {
     play_group(
         LastStand::new(players, GAME_SEED),
-        GameSetup::LastStand,
+        GameSetup::LastStand {
+            arena: sb_sim::LastStandArenaId::Flat,
+        },
         drawn_fight(
             DRAWN_SEED,
             LastStand::new(players, GAME_SEED),

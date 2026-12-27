@@ -28,6 +28,7 @@ use sb_sim::{
     CourseId, Horizontal, MAX_GATES, MAX_RUN_STEPS, MiniGame, PARKOUR_SOLO_SEED, Parkour,
     RunStatus, SIM_VERSION, StepInput,
 };
+use sb_sim::{LastStandArenaId, SabreArenaId};
 
 // Header offsets (ADR 0008).
 const FORMAT_VERSION_AT: usize = 4;
@@ -338,7 +339,13 @@ fn a_file_too_large_is_refused_before_reading_it() {
     });
     assert_eq!(verify_record(&garbage, limits), Err(refusal.clone()));
     // Before the game, too.
-    let sabre = unplayed(GameSetup::Sabre, 2, 200);
+    let sabre = unplayed(
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        },
+        2,
+        200,
+    );
     let max = sabre.len() - 1;
     let limits = Limits {
         max_bytes: max,
@@ -369,7 +376,13 @@ fn an_unreadable_file_is_refused_by_the_format() {
         );
     }
     // The game of a damaged file is not read.
-    let mut damaged = unplayed(GameSetup::Sabre, 2, 5);
+    let mut damaged = unplayed(
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        },
+        2,
+        5,
+    );
     damaged[OPTIONS_LENGTH_AT - 1] ^= 1;
     assert!(matches!(
         verify_record(&damaged, Limits::UNLIMITED),
@@ -387,7 +400,13 @@ fn another_game_is_refused_before_the_length_and_the_content() {
         max_steps: 10,
         ..Limits::UNLIMITED
     };
-    let long = unplayed(GameSetup::Sabre, 2, MAX_RUN_STEPS + 1);
+    let long = unplayed(
+        GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        },
+        2,
+        MAX_RUN_STEPS + 1,
+    );
     assert!(verify_replay(&long, limits).is_err());
     let mut unknown = finished_bytes();
     unknown[GAME_AT] = 9;
@@ -398,7 +417,16 @@ fn another_game_is_refused_before_the_length_and_the_content() {
         (long, SABRE_GAME_ID),
         (old, SABRE_GAME_ID),
         (arena, 0),
-        (unplayed(GameSetup::LastStand, 8, 20), 2),
+        (
+            unplayed(
+                GameSetup::LastStand {
+                    arena: LastStandArenaId::Flat,
+                },
+                8,
+                20,
+            ),
+            2,
+        ),
         (unknown, 9),
     ] {
         for limits in [limits, Limits::UNLIMITED] {
@@ -616,7 +644,9 @@ fn a_header_gives_a_parkour_at_step_0() {
     assert!(game.as_sandbox().is_none() && game.as_sabre().is_none());
     assert!(game.as_last_stand().is_none());
     let sabre = Header {
-        game: GameSetup::Sabre,
+        game: GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        },
         players: 2,
         ..header()
     };

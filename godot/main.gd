@@ -131,11 +131,20 @@ var _notice_until_ms := 0
 var _kit_label := Label.new()
 var _kit_until_ms := 0
 const NOTICE_MS := 8000
-const NOTICE_Y := 940
+## La place basse, comptée en 16:9 : sous le cadre du Sabre, qui finit vers y = 968. Un message trop
+## long pour l'écran remonte : son bas s'arrête à NOTICE_BOTTOM. Dans une fenêtre plus haute (16:10),
+## le terrain reste au milieu, donc descend : cette place descend d'autant (`notice_shift`).
+const NOTICE_Y := 980
+const NOTICE_BOTTOM := 1064
+## Sous un écran de menu qui occupe le bas (barre d'aide, carte de résultat).
 const NOTICE_OVER_SCREEN_Y := 860
-## Sous un écran de menu, un message de plusieurs lignes finit ici, au-dessus de la carte de
-## l'écran de résultat (qui reste sous le sol du Sabre, à 946).
-const NOTICE_OVER_SCREEN_END := 940
+## Sous un tel écran, un message de plus de trois lignes finit ici, au-dessus de la carte de
+## l'écran de résultat (haut à 994).
+const NOTICE_OVER_SCREEN_END := 984
+const NOTICE_X := 32.0
+const NOTICE_WIDTH := 1856.0
+## Écart avec le classement, quand la phrase est à sa gauche.
+const NOTICE_GAP := 18.0
 ## Le nom du kit d'animation (F7) ne reste qu'un instant.
 const KIT_NOTICE_MS := 2000
 ## Dossier des replays (critère 22), et résultat du dernier F5 (dictionnaire de
@@ -173,10 +182,10 @@ var _adopted := false
 var _launch := {}
 ## Faux tant qu'un écran de menu est ouvert par-dessus la partie : les touches de développement
 ## (F1 à F7) sont alors ignorées. F11 reste à cette scène. Posé par MenuRoot (ADR 0018, point 4).
-var keys_enabled := true:
-	set(value):
-		keys_enabled = value
-		_place_notice()
+var keys_enabled := true
+## Vrai quand l'écran de menu ouvert ne montre rien en bas (écran de fin en ligne) : la phrase
+## d'information garde alors sa place basse. MenuRoot l'écrit avec `keys_enabled`.
+var low_place_free := false
 ## Table des touches donnée au lecteur la dernière fois : il n'est rappelé que si elle change,
 ## car `set_bindings` relâche toutes les touches à chaque appel accepté (F11 ou un volume changé
 ## en partie ne doivent rien relâcher).
@@ -185,13 +194,14 @@ var _pushed_bindings: Array = []
 
 ## `--menu` ouvre le menu à la place de la partie directe. Le jeu exporté (`exported`, spec 015)
 ## l'ouvre sans `--menu` : le double-clic arrive sur les menus. Les arguments de lancement
-## (`--duel`, `--room`, `--track`, `--box`) gagnent dans les deux cas. ADR 0018, point 2.
+## (`--duel`, `--room`, `--track`, `--box`, `--arena`) gagnent dans les deux cas. ADR 0018,
+## point 2.
 static func _wants_menu(args: PackedStringArray, exported := false) -> bool:
 	var asked := "--menu" in args
 	if not asked and not exported:
 		return false
 	for arg in args:
-		for launch_argument in ["--duel", "--room", "--track", "--box"]:
+		for launch_argument in ["--duel", "--room", "--track", "--box", "--arena"]:
 			if arg == launch_argument or arg.begins_with(launch_argument + "="):
 				if asked:
 					print("--menu ignored: %s starts the game directly" % arg)
@@ -257,8 +267,8 @@ func _ready() -> void:
 	_stats_label.add_theme_color_override("font_color", BODY_BOX)
 	hud.add_child(_stats_label)
 	_notice_label.visible = false
-	_notice_label.position = Vector2(32, NOTICE_Y)
-	_notice_label.custom_minimum_size = Vector2(1856, 0)
+	_notice_label.position = Vector2(NOTICE_X, NOTICE_Y)
+	_notice_label.custom_minimum_size = Vector2(NOTICE_WIDTH, 0)
 	_notice_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_notice_label.add_theme_font_size_override("font_size", 28)
 	_notice_label.add_theme_color_override("font_color", BODY_BOX)
@@ -306,10 +316,13 @@ func _ready() -> void:
 		_start_game(0)
 		if "--track" in OS.get_cmdline_user_args():
 			_start_game(1)
-		_start_duel_from_arguments(OS.get_cmdline_user_args())
-		# Un duel refusé n'ouvre rien d'autre derrière son écran.
-		if not _refused:
-			_start_room_from_arguments(OS.get_cmdline_user_args())
+		# `--arena` prend la main : avec `--duel` ou `--room`, le pont refuse et rien d'autre
+		# ne démarre.
+		if not _start_arena_from_arguments(OS.get_cmdline_user_args()):
+			_start_duel_from_arguments(OS.get_cmdline_user_args())
+			# Un duel refusé n'ouvre rien d'autre derrière son écran.
+			if not _refused:
+				_start_room_from_arguments(OS.get_cmdline_user_args())
 	_choose_anim_kit_from_arguments(OS.get_cmdline_user_args())
 	_configure_report_from_arguments(OS.get_cmdline_user_args())
 	# Lancée sans le menu : la musique de combat démarre ici. Lancée par le menu, c'est le menu qui
@@ -501,6 +514,27 @@ func _show_refusal(text: String) -> void:
 	printerr(_without_ids(text))
 
 
+## `--arena=<nom>` (spec 016, provisoire en attendant les menus) : une arène nouvelle, en local.
+## Le pont vérifie tout et décide ; un refus ne laisse que son message (`_show_refusal`). Rend
+## vrai si l'argument est là, même refusé.
+func _start_arena_from_arguments(args: PackedStringArray) -> bool:
+	var name := _argument(args, "arena")
+	if name.is_empty() and "--arena" not in args and "--arena=" not in args:
+		return false
+	var online_asked := false
+	for arg in args:
+		if arg.get_slice("=", 0) in ["--duel", "--room"]:
+			online_asked = true
+	var result := Launch.arena_local(_sim, name, online_asked)
+	if not result["ok"]:
+		_show_refusal(result["message"])
+		return true
+	_show_notice(result["message"])
+	print(result["message"])
+	_after_new_game()
+	return true
+
+
 ## Kit d'animation (spec 004) : `--anim-kit=souple|sec|lourd` après `--`, pour les tests et les
 ## captures. Sans l'argument, le kit souple. Un nom inconnu est refusé avec un message : le kit
 ## reste le souple. Réglage local, jamais enregistré.
@@ -627,6 +661,8 @@ func _process(delta: float) -> void:
 	_update_stats()
 	if _notice_label.visible and Time.get_ticks_msec() >= _notice_until_ms:
 		_notice_label.visible = false
+	elif _notice_label.visible:
+		_place_notice()
 	if _kit_label.visible and Time.get_ticks_msec() >= _kit_until_ms:
 		_kit_label.visible = false
 	if _crashed:
@@ -890,19 +926,38 @@ static func without_user(message: String, path: String, appdata: String,
 
 func _show_notice(text: String) -> void:
 	_notice_label.text = text
+	_place_notice()
 	_notice_label.visible = true
 	_notice_until_ms = Time.get_ticks_msec() + NOTICE_MS
-	_place_notice()
 
 
-## Sous un écran de menu, le message est plus haut : la carte de l'écran de résultat couvre le bas.
-## Appelé aussi quand un écran s'ouvre ou se ferme, pour un message déjà affiché.
+## De combien la place basse descend dans une fenêtre de hauteur logique `view_height` : comme le
+## terrain. Rien en 16:9 ni en écran large, dont la hauteur logique est 1080.
+static func notice_shift(view_height: float) -> float:
+	return (view_height - 1080.0) / 2.0
+
+
+## La phrase est en bas de l'écran si rien d'autre n'y est, sinon au-dessus de ce que montre l'écran
+## de menu. Si elle y couvrirait le classement (sous la plateforme du Toit), elle passe à sa gauche,
+## sur plus de lignes. Relu tant qu'elle est affichée : un menu s'ouvre, la manche finit, la fenêtre
+## change.
 func _place_notice() -> void:
-	if keys_enabled:
-		_notice_label.position.y = NOTICE_Y
-	else:
-		var height := _notice_label.get_combined_minimum_size().y
-		_notice_label.position.y = minf(NOTICE_OVER_SCREEN_Y, NOTICE_OVER_SCREEN_END - height)
+	var view := get_viewport_rect().size
+	_set_notice_width(NOTICE_WIDTH)
+	var height := _notice_label.get_minimum_size().y
+	var top := minf(NOTICE_OVER_SCREEN_Y, NOTICE_OVER_SCREEN_END - height)
+	if keys_enabled or low_place_free:
+		top = notice_shift(view.y) + minf(NOTICE_Y, NOTICE_BOTTOM - height)
+	var ranking := LastStandHud.low_ranking(_sim, view)
+	if ranking.intersects(Rect2(NOTICE_X, top, NOTICE_WIDTH, height)):
+		_set_notice_width(ranking.position.x - NOTICE_GAP - NOTICE_X)
+		top = ranking.position.y - LastStandHud.RANK_UNDER + NOTICE_GAP
+	_notice_label.position.y = top
+
+
+func _set_notice_width(width: float) -> void:
+	_notice_label.custom_minimum_size.x = width
+	_notice_label.size = Vector2(width, 0.0)
 
 
 ## Le nom du kit d'animation, un instant, au-dessus du texte d'information.
@@ -916,7 +971,7 @@ func _draw() -> void:
 	if _refused:
 		return
 	draw_rect(_frame, BACKGROUND)
-	# Last Stand : plateforme et bande annoncée, relues dans la vue à chaque image. Le cadre est
+	# Last Stand : sols et bandes annoncées, relues dans la vue à chaque image. Le cadre est
 	# fixe, donc sans repères de défilement.
 	var last_stand := _sim.last_stand_platform()
 	if last_stand.is_empty():
@@ -927,8 +982,10 @@ func _draw() -> void:
 	for solid in _solids:
 		draw_rect(solid, SOLID)
 	if not last_stand.is_empty():
-		draw_rect(last_stand["platform"], SOLID)
-		# Par-dessus la plateforme : le rouge-orangé à 30 % ne sert qu'à cette annonce.
+		# La plateforme, puis les sols au-dessus d'elle (spec 016).
+		for floor_rect: Rect2 in last_stand["floors"]:
+			draw_rect(floor_rect, SOLID)
+		# Par-dessus les sols : le rouge-orangé à 30 % ne sert qu'à cette annonce.
 		for band: Rect2 in last_stand["bands"]:
 			draw_rect(band, last_stand["band_color"])
 	_drawn_pose.resize(_sim.player_count())
