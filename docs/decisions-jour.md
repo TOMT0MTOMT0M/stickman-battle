@@ -1177,7 +1177,7 @@ Pris là où l'ADR 0023 se tait. `SIM_VERSION` passe à 10 : les replays enregis
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
-| (P) Arrivée courte dépassée en diagonale par-dessus un bout, au milieu d'un pas. **Visible du joueur**, à confirmer par Hugo avant de dessiner un parcours à arrivée courte (écart possible avec sa réponse n° 30, « toute traversée compte ») | Pas comptée. Le contrôle des parcours (tâche 13, pas encore codé) refusera une arrivée courte non fermée aux deux bouts, donc le cas ne doit pas arriver en jeu | Compter tout le trajet du pas ; fait après des records, ce changement les efface |
+| (P) Arrivée courte dépassée en diagonale par-dessus un bout, au milieu d'un pas. **Visible du joueur**, à confirmer par Hugo avant de dessiner un parcours à arrivée courte (écart possible avec sa réponse n° 30, « toute traversée compte ») | Pas comptée. Le contrôle des parcours (tâche 13, codé depuis) refuse une arrivée courte non fermée aux deux bouts, donc le cas ne doit pas arriver en jeu | Compter tout le trajet du pas ; fait après des records, ce changement les efface |
 | (P) Temps d'arrivée | La formule telle quelle, même s'il est plus petit que le dernier temps de passage (possible seulement si un point de passage est posé après l'arrivée et franchi au même pas) | Prendre le plus grand des deux |
 | (P) Essais figés des tests | Quatre essais à graine qui vont jusqu'à l'arrivée et un qui meurt sur les piques, joués par un pilote partagé avec `sb_net` | Un script fixe, plus court, qui couvre moins de mouvements |
 | (P) Cartes d'exemple des tests de `sb_net` | `sim_version: 9` y reste (valeurs arbitraires) | Les passer à 10 |
@@ -1249,15 +1249,15 @@ Retour de jeu de Tom. Les textes ont été réécrits ensuite pour un joueur, au
 
 ## 25 décembre 2026 : parade à 14 images, Sabre et Last Stand (specs 003, 005 et 006), choix provisoires (P)
 
-Décision de Tom après une partie par Steam, sans Hugo. `SIM_VERSION` passe à 11 : les replays d'avant ne se relisent plus, et les joueurs doivent avoir la même version.
+Tom a décidé, après une partie par Steam et sans Hugo, les 14 images et la parade qui suit la direction ; le producteur a pris les autres choix. `SIM_VERSION` passe à 11 : les replays d'avant ne se relisent plus, et les joueurs doivent avoir une version aux mêmes règles.
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
 | Fenêtre de parade. **Visible du joueur** | 14 images (233 ms) au lieu de 7, hors de la borne du GDD (p. 6, 100 à 150 ms). La parade ratée reste à 18 images | 9 images, le maximum du GDD |
 | Direction pendant la parade | Tenir gauche ou droite tourne déjà le joueur, et ce regard décide si le coup est paré. « Pas de parade de dos » ne change pas ; des tests garantissent qu'on pare en se tournant à l'image de l'impact | Si Tom dit que courir en parant le gêne : pendant la fenêtre, gauche et droite orientent sans faire courir |
 | Exceptions | Les 8 images après un saut mural, et accroché au rebord à Last Stand : la direction ne tourne pas le joueur | Pas donnée |
-| Sabre, parade puis dash-saut | La fenêtre pare de nouveau pendant ses 6 dernières images, après le temps mort du dash. Impossible avec 7 images | Un dash ferme la fenêtre |
-| Last Stand en ligne | Un seul appui peut donner deux sons de parade, si la première est annulée par une correction. Rare, son seulement | Pas donnée |
+| Sabre, parade puis dash-saut | La fenêtre pare de nouveau après le temps mort du dash, 6 images au plus (dash-saut lancé juste après la parade). Impossible avec 7 images | Un dash ferme la fenêtre |
+| Last Stand en ligne | Un seul appui peut donner deux sons de parade, si la première parade, déjà entendue, est annulée par une correction du réseau et qu'un autre coup est paré plus de 8 images après. Rare, son seulement | Pas donnée |
 
 Risque à juger en jouant : une parade trop forte. Celui qui la martèle est protégé 44 % du temps au lieu de 28 %.
 
@@ -1267,5 +1267,7 @@ Pour qui dessine un parcours. Rien à jouer.
 
 | Point | Choix provisoire | Alternative |
 |---|---|---|
-| Bouts d'une arrivée courte | Chacun pris dans un seul bloc qui dépasse de 31 px de chaque côté de la ligne ; deux blocs jointifs ne suffisent pas (ADR 0022, refus 24) | Pas donnée |
-| Points de passage près de l'arrivée | Aucun à moins de 31 px : du côté opposé au départ pour une ligne de haut en bas, des deux côtés pour une ligne courte (ADR 0023, point 12). Un point au même x que l'arrivée est accepté | Pas donnée |
+| Bouts d'une arrivée courte (qui ne va pas du haut au bas du parcours) | Chacun est au bord des limites du parcours, ou pris dans un seul bloc qui dépasse d'au moins 31 px de chaque côté de la ligne ; deux blocs jointifs ne suffisent pas (ADR 0022, refus 24) | Pas donnée |
+| Points de passage près de l'arrivée | Aucun à moins de 31 px : du côté opposé au départ pour une ligne de haut en bas, des deux côtés pour une ligne courte (ADR 0023, point 12). Un point au même x que l'arrivée est accepté. La hauteur du point ne compte pas | Pas donnée |
+| Bord d'un bloc à la hauteur de la ligne | Dès la plus petite unité de hauteur en commun ; bout à bout ne compte pas | Pas donnée |
+| Ordre des messages d'erreur | Le refus 24 (arrivée) passe après ceux du départ (19 à 23) | Pas donnée |
