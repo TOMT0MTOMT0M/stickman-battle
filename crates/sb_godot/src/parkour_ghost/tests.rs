@@ -5,7 +5,7 @@ use sb_replay::{
 };
 use sb_sim::{
     PARKOUR_COUNTDOWN_STEPS, PARKOUR_RESTART_STEPS, PARKOUR_SOLO_SEED, Parkour, ParkourSolo,
-    RunStatus, SIM_VERSION, SoloPhase, StepInput, Vec2,
+    RunStatus, SIM_VERSION, SabreArenaId, SoloPhase, StepInput, Vec2,
 };
 
 use super::*;
@@ -262,7 +262,9 @@ fn a_refused_replay_gives_no_ghost_and_the_race_goes_on() {
 #[test]
 fn the_replay_of_another_game_is_no_ghost() {
     let recorder = Recorder::new(Header {
-        game: GameSetup::Sabre,
+        game: GameSetup::Sabre {
+            arena: SabreArenaId::Flat,
+        },
         players: 2,
         seed: 1,
         checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
