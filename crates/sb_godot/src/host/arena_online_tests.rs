@@ -43,6 +43,9 @@ enum Sound {
     End,
     Over,
     Shrink,
+    /// Le retour d'un coup de Last Stand : jamais un son à part, mais un coup découvert trop tard
+    /// sonne sous ce numéro (`strike_signal`).
+    Recovery,
 }
 
 /// Ce qu'un hôte a fait entendre.
@@ -54,14 +57,17 @@ fn count(real: &Real, sound: Sound) -> usize {
     real.iter().filter(|event| event.0 == sound).count()
 }
 
-/// Le repère de flash d'un joueur a changé chez un hôte.
+/// Le repère d'un son, ou du flash (`Hit`) d'un joueur, a changé chez un hôte.
 #[derive(Clone, Copy, Debug)]
 struct MarkChange {
+    sound: Sound,
     player: usize,
     before: u32,
     mark: u32,
-    /// Le joueur s'est allumé à ce changement.
+    /// Le son est parti, ou le joueur s'est allumé, à ce changement.
     lit: bool,
+    /// Recul de parade à l'écran (Last Stand) : le repère de la touche avance, sans son.
+    knocked: bool,
     /// Dernier pas confirmé de l'hôte à ce moment.
     confirmed: u32,
 }
@@ -73,6 +79,7 @@ struct Table {
     heard: Vec<Heard>,
     /// Repères des sons que `display.rs` lit par `signal_due`, `[hôte][joueur]`.
     marks: Vec<Vec<BTreeMap<Sound, u32>>>,
+    sounds: Vec<Vec<MarkChange>>,
     flashes: Vec<Vec<MarkChange>>,
 }
 
@@ -131,6 +138,7 @@ impl Table {
             mesh,
             heard: vec![Heard::default(); players],
             marks: vec![vec![BTreeMap::new(); players]; players],
+            sounds: vec![Vec::new(); players],
             flashes: vec![Vec::new(); players],
         };
         for _ in 0..20_000 {
@@ -152,32 +160,92 @@ impl Table {
             let before: Vec<_> = host.hit_flashes.iter().map(HitFlash::probe).collect();
             host.update(STEP, || input).unwrap();
 
+            let confirmed = host.online().unwrap().confirmed_step();
             let heard = &mut self.heard[slot];
-            let mut hear = |sound, due: bool| {
-                *heard.entry(sound).or_default() += usize::from(due);
+            let sounds = &mut self.sounds[slot];
+            let mut note = |change: MarkChange| {
+                *heard.entry(change.sound).or_default() += usize::from(change.lit);
+                if change.lit || change.mark != change.before {
+                    sounds.push(change);
+                }
             };
             for player in 0..self.marks.len() {
                 for (sound, number) in signals(host.game().unwrap(), player) {
                     let mark = self.marks[slot][player].entry(sound).or_default();
-                    hear(sound, host.signal_due(mark, number));
+                    let before = *mark;
+                    let lit = host.signal_due(mark, number);
+                    note(MarkChange {
+                        sound,
+                        player,
+                        before,
+                        mark: *mark,
+                        lit,
+                        knocked: false,
+                        confirmed,
+                    });
                 }
+                let Some(last_stand) = host.last_stand() else {
+                    continue;
+                };
+                let contenders: Vec<_> = (0..last_stand.player_count())
+                    .map(|s| last_stand.contender_view(s))
+                    .collect();
+                let knocked = last_stand_display::knocked_by_parry(&contenders, player);
                 for (sound, contender) in [
                     (Sound::Strike, ContenderSound::Strike),
                     (Sound::Hit, ContenderSound::Hit),
                     (Sound::Parry, ContenderSound::Parry),
                     (Sound::Elimination, ContenderSound::Elimination),
                 ] {
-                    hear(sound, host.take_contender_sound(player, contender));
+                    let mark = |host: &Host| {
+                        let marks = &host.sound_marks[player];
+                        match contender {
+                            ContenderSound::Strike => marks.attack,
+                            ContenderSound::Hit => marks.hit,
+                            ContenderSound::Parry => marks.parry,
+                            ContenderSound::Elimination => marks.elimination,
+                        }
+                    };
+                    let before = mark(host);
+                    let lit = host.take_contender_sound(player, contender);
+                    note(MarkChange {
+                        sound,
+                        player,
+                        before,
+                        mark: mark(host),
+                        lit,
+                        knocked: knocked && sound == Sound::Hit,
+                        confirmed,
+                    });
                 }
             }
+            let old = host.match_marks;
             let round = host.take_match_sounds();
-            hear(Sound::Ready, round.ready);
-            hear(Sound::Start, round.round_start);
-            hear(Sound::End, round.round_end);
-            hear(Sound::Over, round.over);
-            hear(Sound::Shrink, round.shrink);
+            let new = host.match_marks;
+            for (sound, before, mark, lit) in [
+                (Sound::Ready, old.ready, new.ready, round.ready),
+                (
+                    Sound::Start,
+                    old.round_start,
+                    new.round_start,
+                    round.round_start,
+                ),
+                (Sound::End, old.round_end, new.round_end, round.round_end),
+                (Sound::Over, old.over, new.over, round.over),
+            ] {
+                note(MarkChange {
+                    sound,
+                    player: 0,
+                    before,
+                    mark,
+                    lit,
+                    knocked: false,
+                    confirmed,
+                });
+            }
+            // Le repère des annonces de rétrécissement est privé : compté seulement.
+            *heard.entry(Sound::Shrink).or_default() += usize::from(round.shrink);
 
-            let confirmed = host.online().unwrap().confirmed_step();
             for (player, (flash, old)) in host.hit_flashes.iter().zip(before).enumerate() {
                 let (mark, from) = flash.probe();
                 let lit = from != 0 && from != old.1;
@@ -188,10 +256,12 @@ impl Table {
                 );
                 if lit || mark != old.0 {
                     self.flashes[slot].push(MarkChange {
+                        sound: Sound::Hit,
                         player,
                         before: old.0,
                         mark,
                         lit,
+                        knocked: false,
                         confirmed,
                     });
                 }
@@ -256,17 +326,19 @@ impl Table {
                 (Game::Sabre(before), Game::Sabre(sabre)) => {
                     use sb_sim::MatchPhase::{Fighting, HitStop, Neutral, Over};
                     let (old, new) = (before.match_view().phase, sabre.match_view().phase);
+                    // Le numéro que lit l'affichage : le début de la phase.
+                    let since = sabre.match_view().phase_since;
                     if matches!(old, Fighting | HitStop) && matches!(new, Neutral | Over) {
-                        add(Sound::End, 0, now);
+                        add(Sound::End, 0, since);
                     }
                     if old != new && old == Neutral {
-                        add(Sound::Start, 0, now);
+                        add(Sound::Start, 0, since);
                     }
                     if old != new && new == Neutral {
-                        add(Sound::Ready, 0, now);
+                        add(Sound::Ready, 0, since);
                     }
                     if old != new && new == Over {
-                        add(Sound::Over, 0, now);
+                        add(Sound::Over, 0, since);
                     }
                 }
                 (_, Game::LastStand(last_stand)) => {
@@ -276,6 +348,9 @@ impl Table {
                     for (player, c) in contenders.iter().enumerate() {
                         let strike = last_stand_display::strike_signal(c, false);
                         add(Sound::Strike, player, strike);
+                        if c.action == sb_sim::ContenderAction::Recovery {
+                            add(Sound::Recovery, player, c.action_since);
+                        }
                         if c.hit_at == now
                             && !last_stand_display::knocked_by_parry(&contenders, player)
                         {
@@ -302,67 +377,103 @@ fn near(a: u32, b: u32) -> bool {
     a.abs_diff(b) <= SIGNAL_WINDOW_STEPS
 }
 
-/// Chaque touche réelle s'allume une fois chez l'hôte, et rien d'autre ne s'allume, aux exceptions de
-/// l'ADR 0011 : une touche à 8 pas au plus de la précédente ou de sa première prédiction n'a pas son
-/// propre flash, et une touche prédite puis annulée a flashé. Rend le nombre de touches allumées à
-/// leur pas exact.
-fn check_flashes(host: &Host, changes: &[MarkChange], real: &Real, context: &str) -> usize {
-    let last = host.peek_confirmed().last().unwrap().step;
-    let is_real = |c: &MarkChange| real.contains(&(Sound::Hit, c.player, c.mark));
-    let mut exact = 0;
-    for &(_, player, at) in real.iter().filter(|event| event.0 == Sound::Hit) {
-        let own: Vec<(usize, &MarkChange)> = changes
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| c.player == player)
-            .collect();
-        let lit: Vec<usize> = own
-            .iter()
-            .filter(|(_, c)| c.lit && c.mark == at)
-            .map(|&(index, _)| index)
-            .collect();
-        exact += usize::from(!lit.is_empty());
-        assert!(
-            !lit.is_empty()
-                || own.iter().any(|(_, c)| {
-                    (c.lit && near(c.mark, at)) || (c.mark == at && near(c.before, at))
-                }),
-            "{context}: J{} hit at {at}, never lit: {own:?}",
-            player + 1
-        );
-        for pair in lit.windows(2) {
-            let cancelled = own.iter().any(|&(index, c)| {
-                (pair[0]..pair[1]).contains(&index)
-                    && c.mark < at
-                    && !near(c.mark, at)
-                    && c.confirmed < at
-            });
-            assert!(cancelled, "{context}: J{} lit twice at {at}", player + 1);
-        }
-    }
-    for c in changes.iter().filter(|c| c.lit && !is_real(c)) {
-        assert!(
-            c.mark > last || c.mark > c.confirmed,
-            "{context}: lit for a confirmed step without a hit: {c:?}"
-        );
-    }
-    exact
+/// Compte de `check`.
+#[derive(Clone, Copy, Debug, Default)]
+struct Checked {
+    /// Événements réels entendus (ou allumés) à leur pas exact.
+    exact: usize,
+    /// Événements réels que l'écran n'a jamais montrés : découverts déjà finis par une correction.
+    hidden: usize,
 }
 
-/// Totaux de tous les hôtes d'un test.
+/// Compare les changements de repère de `sound` chez un hôte aux événements réels de sa partie,
+/// jusqu'à son dernier pas confirmé, `last`. Chaque événement réel s'entend une fois et rien d'autre
+/// ne s'entend, aux seules exceptions de l'ADR 0011 :
+/// - un événement à 8 pas au plus du précédent, ou de sa première prédiction, n'a pas son propre son ;
+/// - un son sans événement réel est parti avant la confirmation de son pas (prédiction fausse), ou
+///   porte un pas que personne n'a encore confirmé ;
+/// - un événement entendu deux fois avait été annulé entre-temps, son pas pas encore confirmé ;
+/// - un saut ou un coup peut être découvert déjà fini : l'écran ne l'a jamais montré.
+fn check(last: u32, changes: &[MarkChange], real: &Real, sound: Sound, context: &str) -> Checked {
+    let mut checked = Checked::default();
+    let is_real = |c: &MarkChange| {
+        real.contains(&(sound, c.player, c.mark))
+            || (sound == Sound::Strike && real.contains(&(Sound::Recovery, c.player, c.mark)))
+    };
+    for player in 0..sb_sim::MAX_PLAYERS {
+        let own: Vec<&MarkChange> = changes
+            .iter()
+            .filter(|c| c.sound == sound && c.player == player)
+            .collect();
+        let context = format!("{context}, {sound:?} of J{}", player + 1);
+        for &(_, _, at) in real.iter().filter(|e| e.0 == sound && e.1 == player) {
+            if own.iter().any(|c| c.lit && c.mark == at) {
+                checked.exact += 1;
+                continue;
+            }
+            let close = own.iter().any(|c| {
+                ((c.lit || c.knocked) && near(c.mark, at))
+                    || (c.mark == at && c.before != 0 && near(c.before, at))
+            });
+            if close {
+                continue;
+            }
+            let shown = own.iter().any(|c| c.mark == at);
+            assert!(
+                !shown && matches!(sound, Sound::Strike | Sound::Jump),
+                "{context}: lost at {at}: {own:?}"
+            );
+            checked.hidden += 1;
+        }
+        for (j, second) in own.iter().enumerate().filter(|(_, c)| c.lit) {
+            assert!(
+                is_real(second) || second.mark > last || second.mark > second.confirmed,
+                "{context}: nothing real, on a confirmed step: {second:?}"
+            );
+            for (i, first) in own[..j].iter().enumerate() {
+                // Le repère est redescendu entre les deux, l'événement encore prédit.
+                let cancelled = own[i + 1..j].iter().any(|c| {
+                    c.mark < second.mark && !near(c.mark, second.mark) && c.confirmed < second.mark
+                });
+                assert!(
+                    !first.lit || !near(first.mark, second.mark) || cancelled,
+                    "{context}: twice, at {} then {}: {own:?}",
+                    first.mark,
+                    second.mark
+                );
+            }
+        }
+    }
+    checked
+}
+
+/// Totaux de tous les hôtes d'un test, pour lire ce que le script atteint.
 #[derive(Default)]
 struct Totals {
     heard: Heard,
     real: BTreeMap<Sound, usize>,
+    checked: BTreeMap<Sound, Checked>,
     exact_flashes: usize,
 }
 
 impl Totals {
-    fn add(&mut self, table: &Table, context: &str) {
+    /// Compare `sounds` et les flashs de chaque hôte à sa partie.
+    fn add(&mut self, table: &Table, sounds: &[Sound], context: &str) {
         for (slot, host) in table.hosts.iter().enumerate() {
-            let context = format!("{context}, host {slot}");
             let real = table.real(slot);
-            self.exact_flashes += check_flashes(host, &table.flashes[slot], &real, &context);
+            let last = host.peek_confirmed().last().unwrap().step;
+            let (flash, context) = (
+                format!("{context}, host {slot}, flash"),
+                format!("{context}, host {slot}, sound"),
+            );
+            self.exact_flashes +=
+                check(last, &table.flashes[slot], &real, Sound::Hit, &flash).exact;
+            for &sound in sounds {
+                let one = check(last, &table.sounds[slot], &real, sound, &context);
+                let total = self.checked.entry(sound).or_default();
+                total.exact += one.exact;
+                total.hidden += one.hidden;
+            }
             for (&sound, &heard) in &table.heard[slot] {
                 *self.heard.entry(sound).or_default() += heard;
                 *self.real.entry(sound).or_default() += count(&real, sound);
@@ -370,19 +481,15 @@ impl Totals {
         }
     }
 
-    fn of(&self, sound: Sound) -> (usize, usize) {
-        (self.heard[&sound], self.real[&sound])
-    }
-
-    /// Sons partis à la prédiction : la même borne que sur l'arène plate
-    /// (`last_stand_sounds_follow_the_real_events_under_rollback`).
-    fn assert_follows(&self, sounds: &[Sound]) {
-        for &sound in sounds {
-            let (heard, real) = self.of(sound);
-            assert!(real > 0, "the script reaches {sound:?}");
+    /// Le script atteint chaque son, entendu à son pas exact au moins une fois ; les événements que
+    /// l'écran n'a jamais montrés restent rares.
+    fn assert_reached(&self, sounds: &[Sound]) {
+        for sound in sounds {
+            let (real, checked) = (self.real[sound], self.checked[sound]);
+            assert!(checked.exact > 0, "the script reaches {sound:?}");
             assert!(
-                heard.abs_diff(real) <= real / 4 + 2,
-                "{sound:?}: {heard} for {real} real"
+                checked.hidden * 4 <= real,
+                "{sound:?}: {checked:?} of {real}"
             );
         }
     }
@@ -509,37 +616,42 @@ fn upstairs(table: &Table, top: impl Fn(&Game) -> Option<i32>) -> [usize; 2] {
     seen
 }
 
-// Les Corniches : mêmes exigences que `online_loop.rs` sur l'arène plate pour la manche (une fois
-// par événement réel), et la borne de l'ADR 0011 pour ce qui part à la prédiction.
+// Les Corniches : chaque son du Sabre comparé à son événement, hôte par hôte et graine par graine
+// (`check`). Au Sabre, tout part à la prédiction : même l'élimination et la fin de la manche.
 #[test]
 fn sabre_sounds_and_flashes_follow_the_real_events_on_the_ledges() {
     let _alone = alone();
+    use Sound::{Elimination, End, Hit, Jump, Landing, Over, Parry, Ready, Start, Strike};
+    let sounds = [
+        Strike,
+        Hit,
+        Parry,
+        Elimination,
+        Jump,
+        Landing,
+        Ready,
+        Start,
+        End,
+        Over,
+    ];
     let mut totals = Totals::default();
     let mut up = [0; 2];
     for seed in 1..=3 {
         let arena = SabreArenaId::Ledges;
         let mut table = Table::new(GameSetup::Sabre { arena }, 2, seed);
         table.play_to(3_000, &on_the_ledge);
-        totals.add(&table, &format!("Ledges, seed {seed}"));
+        totals.add(&table, &sounds, &format!("Ledges, seed {seed}"));
         let seen = upstairs(&table, |_| Some(LEDGE.top));
         up = [up[0] + seen[0], up[1] + seen[1]];
     }
     println!(
-        "Ledges: heard {:?}, real {:?}, {} flashes at the exact step; on the ledge, hits and \
-         landings: {up:?}",
-        totals.heard, totals.real, totals.exact_flashes
+        "Ledges: heard {:?}, real {:?}, {:?}, {} flashes at the exact step; on the ledge, hits \
+         and landings: {up:?}",
+        totals.heard, totals.real, totals.checked, totals.exact_flashes
     );
     assert!(up.iter().all(|&seen| seen >= 3), "{up:?}");
     assert!(totals.exact_flashes > 0);
-    use Sound::{Elimination, End, Hit, Jump, Landing, Over, Parry, Ready, Start, Strike};
-    totals.assert_follows(&[Strike, Hit, Parry, Jump, Landing]);
-    for sound in [Ready, Start, End, Elimination] {
-        let (heard, real) = totals.of(sound);
-        assert!(real > 0, "the script reaches {sound:?}");
-        assert_eq!(heard, real, "{sound:?}: once per real event");
-    }
-    let (heard, real) = totals.of(Over);
-    assert_eq!(heard, real, "one victory per match end");
+    totals.assert_reached(&sounds);
 }
 
 /// Le toit, tant qu'il est là.
@@ -585,10 +697,12 @@ fn on_the_roof(slot: usize, game: &Game) -> StepInput {
 }
 
 // Le Toit suspendu, jusqu'après sa disparition : éliminations et annonces une fois par événement
-// réel, sur chaque hôte ; coups, touches, parades et déplacements dans la borne de l'ADR 0011.
+// réel, sur chaque hôte ; coups, touches, parades et déplacements comparés un par un (`check`).
 #[test]
 fn last_stand_sounds_and_flashes_follow_the_real_events_on_the_hanging_roof() {
     let _alone = alone();
+    use Sound::{Elimination, Hit, Jump, Landing, Parry, Strike};
+    let sounds = [Strike, Hit, Parry, Elimination, Jump, Landing];
     let mut totals = Totals::default();
     let mut up = [0; 2];
     for seed in 1..=3 {
@@ -612,19 +726,17 @@ fn last_stand_sounds_and_flashes_follow_the_real_events_on_the_hanging_roof() {
             );
             assert!(host.last_stand().unwrap().step() >= 3_200);
         }
-        totals.add(&table, &format!("Hanging roof, seed {seed}"));
+        totals.add(&table, &sounds, &format!("Hanging roof, seed {seed}"));
         let seen = upstairs(&table, |game| roof(game).map(|roof| roof.top));
         up = [up[0] + seen[0], up[1] + seen[1]];
     }
     println!(
-        "Hanging roof: heard {:?}, real {:?}, {} flashes at the exact step; on the roof, hits and \
-         landings: {up:?}",
-        totals.heard, totals.real, totals.exact_flashes
+        "Hanging roof: heard {:?}, real {:?}, {:?}, {} flashes at the exact step; on the roof, \
+         hits and landings: {up:?}",
+        totals.heard, totals.real, totals.checked, totals.exact_flashes
     );
     assert!(up.iter().all(|&seen| seen >= 3), "{up:?}");
     assert!(totals.exact_flashes > 0);
-    assert!(totals.real[&Sound::Elimination] > 0);
     assert!(totals.real[&Sound::Shrink] > 0);
-    use Sound::{Hit, Jump, Landing, Parry, Strike};
-    totals.assert_follows(&[Strike, Hit, Parry, Jump, Landing]);
+    totals.assert_reached(&sounds);
 }
