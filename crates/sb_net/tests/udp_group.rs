@@ -15,7 +15,7 @@
 //! prédictions fausses ni les rollbacks (prouvés en mémoire, `group_session.rs`).
 //!
 //! Le combat de Last Stand passe par les trois coups, la charge, la parade, la parade ratée, la
-//! projection et l'élimination en 600 pas (`fight_events`), mais pas par la fin de la manche.
+//! projection et l'élimination en 600 pas (vérifié par `fight_events`).
 //!
 //! Le temps est réel. La durée est courte (300 et 600 pas) pour rester rapide en CI ;
 //! les délais limites sont des garde-fous larges, pas des seuils de réussite, et aucune boucle ne
