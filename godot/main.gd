@@ -169,10 +169,10 @@ var _last_playback := {}
 ## Gris d'interface, comme F3 et F5 : ni danger, ni objectif.
 var _banner_label := Label.new()
 ## « RELECTURE … » ou « RELECTURE ARRÊTÉE … », deux lignes au plus.
-## Sa place : à droite du score ou du temps (au plus 200 px de part et d'autre du milieu), sur deux
+## Sa place, avec les mêmes lignes sur un écran large : à droite du score ou du temps (au plus 200 px de part et d'autre du milieu), sur deux
 ## lignes au-dessus du cadre du Sabre (y 110 en 16:9). À gauche il y a la vitesse et la carte de fin.
 const BANNER_TOP := 20.0
-const BANNER_FROM_CENTRE := 220.0
+const BANNER_WIDTH := 708.0
 const BANNER_MARGIN := 32.0
 ## Dernier SimDisplay.view_epoch() vu : quand il change, la partie affichée a changé (début ou
 ## fin d'une relecture) et le cadre et les solides sont relus.
@@ -934,11 +934,10 @@ func _show_playback_banner() -> void:
 	_banner_label.visible = not _banner_label.text.is_empty()
 	if not _banner_label.visible:
 		return
-	var width := get_viewport_rect().size.x
-	var left := width / 2.0 + BANNER_FROM_CENTRE
-	_banner_label.position = Vector2(left, BANNER_TOP)
-	_banner_label.custom_minimum_size = Vector2(width - BANNER_MARGIN - left, 0.0)
-	_banner_label.size = Vector2(width - BANNER_MARGIN - left, 0.0)
+	_banner_label.position = Vector2(
+			get_viewport_rect().size.x - BANNER_MARGIN - BANNER_WIDTH, BANNER_TOP)
+	_banner_label.custom_minimum_size = Vector2(BANNER_WIDTH, 0.0)
+	_banner_label.size = Vector2(BANNER_WIDTH, 0.0)
 
 
 ## Hides the passing message at once (the result screen: it lies over the floor).
