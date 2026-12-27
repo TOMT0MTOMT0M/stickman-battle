@@ -1290,7 +1290,7 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 | 12 | (P) Sur Le Toit suspendu, le classement de fin de manche s'affiche sous la plateforme ; sur l'arène plate, il reste au-dessus | Même place partout, par-dessus le toit |
 | 13 | (P) La phrase d'information du bas passe sous le sol, sur toutes les arènes, et descend avec lui en 16:10. À la fin d'une manche sur Le Toit suspendu, si elle devait couvrir le classement (message long, ou menu ouvert), elle se met à sa gauche | La laisser sur le sol, ou en haut de l'écran |
 
-**Critère 16 de la spec 016 baissé** (bot sur Le Toit suspendu). Tenu : seul, il reste 70 s sur 100 graines. Non tenu : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version. Sans effet pour le joueur : le bot n'est branché dans aucune partie.
+**Critère 16 de la spec 016 baissé** (bot sur Le Toit suspendu). Tenu : seul, il reste 70 s sur 100 graines. Non tenu : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version. Sans effet pour le joueur : le bot n'est branché dans aucune partie. *(27 décembre : corrigé. Le bot descend du toit et vise d'abord son étage ; il attend encore quand il est seul sous un joueur perché. Voir la section du bot dans les arènes à étages.)*
 
 ## 27 décembre 2026 : trois parcours provisoires pour Flow (spec 007, tâche 13), choix provisoires (P)
 
@@ -1371,3 +1371,15 @@ Affichage seulement. Vu sur captures, pas joué.
 | Écriture arrêtée au milieu | Le fichier d'avant revient : on perd au pire le changement en cours | Relire le fichier provisoire, prouvé entier par une empreinte |
 
 Laissé de côté : avec deux fenêtres du jeu, une écriture ratée qui réussit tard peut remplacer un choix plus récent.
+
+## 27 décembre 2026 : bot de Last Stand dans les arènes à étages (spec 013, critères 19 à 20 bis), choix provisoires (P)
+
+Sans effet pour le joueur : le bot n'est branché dans aucune partie. Sans étage, il joue exactement comme avant.
+
+| Point | Choix provisoire | Alternative |
+|---|---|---|
+| Qui il vise | D'abord un adversaire du même étage, même si un autre est plus proche au-dessus ou au-dessous | Le plus proche, atteignable ou non : il s'arrête sous un joueur perché et ignore celui du sol |
+| Comment il descend | Il court vers l'extérieur, du côté du milieu où il est, et se laisse tomber | Par le bout le plus proche de sa cible : plus direct, mais il peut hésiter quand elle bouge |
+| Seul sous un joueur perché | Il attend dessous : il ne sait pas monter | Lui apprendre à sauter sur l'étage : un lot de plus, et un bot plus fort |
+
+À savoir : il peut trembler sur l'arène des Gradins, pas encore jouable, et le coût d'un retour en arrière du réseau avec 6 bots n'est pas mesuré.

@@ -223,3 +223,4 @@ Les PR marquées « règles » changent le comportement du jeu : ce sont celles 
 | `fix/008-grille-des-menus` | 27 décembre 2026 | affichage (menus) | La grille du fond ne dispute plus l'œil aux textes et ne bouge plus quand la sélection se déplace. Pas joué. |
 | `fix/008-reglages-et-gachette` | 27 décembre 2026 | contrôles, menus (réglages) | Un réglage n'est plus perdu si le fichier est occupé ou abîmé. Le clic qui ramène dans la fenêtre n'attaque plus. Pas joué, pas essayé avec un vrai clic sous Windows. |
 | `fix/008-ports-suite-godot` | 27 décembre 2026 | tests | Plusieurs suites de tests Godot peuvent tourner en même temps. Aucun code du jeu changé. |
+| `feat/013-bot-etages` | 27 décembre 2026 | **règles** (bot de Last Stand) | Spec 013 critères 19 à 20 bis : le bot sait descendre du Toit suspendu et vise d'abord son étage. Il ne sait pas monter. Pas encore utilisé en partie. Rien à jouer. |
