@@ -14,25 +14,25 @@ Un essaim (workflow dynamique) coûte beaucoup plus de tokens : chaque agent con
 - Pour une session qui doit travailler à part (une tâche de code par exemple), activer « Worktree » avant de la démarrer.
 - Les équipes d'agents n'existent que dans le terminal. On ne s'en sert pas : les moments 2 et 3 passent par des workflows dynamiques.
 - Les workflows dynamiques se lancent avec le mot `ultracode` dans le prompt, ou en demandant « use a workflow ». On garde `/config workflowSizeGuideline=small` ou `medium` tant qu'on n'a pas mesuré le coût d'un essai.
-- Avant un gros run : `/usage`, et passer les étapes simples sur Sonnet ou Haiku.
+- Avant un gros run : `/usage`, et passer sur Sonnet ou Haiku les pures recherches et les simples lancements de commandes. Opus au moins pour tout ce qui écrit, relit, juge ou conseille.
 
 ## 1. Jalon 1 : simulation et affichage en parallèle (2 agents)
 
 Dès que la spec fixe l'état exposé par `sb_sim` à Godot (positions, poses, chronos), la simulation et l'affichage avancent en même temps.
 
 ```
-La spec 001 est validée et l'interface d'état est fixée. Lance en parallèle sim-dev sur le kit de mouvement dans sb_sim, et godot-dev sur l'arène de test et le rendu du stickman en squelette, avec un état factice qui respecte l'interface. Chacun dans son worktree. Quand les deux ont fini, branche le vrai état sur le rendu, puis demande au reviewer de relire les deux contre la spec 001.
+La spec 001 est relue et l'interface d'état est fixée. Lance en parallèle sim-dev sur le kit de mouvement dans sb_sim, et godot-dev sur l'arène de test et le rendu du stickman en squelette, avec un état factice qui respecte l'interface. Chacun dans son worktree. Quand les deux ont fini, branche le vrai état sur le rendu, puis demande au reviewer de relire les deux contre la spec 001.
 ```
 
 ## 2. Relecture d'une PR critique (workflow, 3 relecteurs)
 
-Pour toute PR qui touche au réseau, au rollback ou aux règles d'un jeu.
+Pour un lot qui touche les règles d'un jeu, le rollback, le réseau, les sauvegardes ou les replays. Les autres lots ont un seul `reviewer`, contre la spec. Toutes les relectures sont en Opus (27 décembre 2026).
 
 ```
-ultracode: relis la PR #<n> avec 3 relecteurs en parallèle, chacun en lecture seule et sur Opus (agent reviewer) :
+ultracode: relis le lot de la branche <b> avec 3 relecteurs en parallèle, chacun en lecture seule (agent reviewer), tous sur Opus :
 - un sur le déterminisme de sb_sim (flottants, collections, horloge, tirage, taille de l'état) ;
 - un sur le rollback et le réseau (sauvegarde et restauration de l'état, délai d'entrée, test de synchronisation) ;
-- un sur la conformité aux fiches du prototype et à l'étude game feel (valeurs, durées en images, fenêtres).
+- un sur la conformité à la spec, aux fiches du prototype et à l'étude game feel (valeurs, durées en images, fenêtres).
 Chacun rend ses points avec fichier et ligne, sans le style. Fais la synthèse et classe par gravité.
 ```
 
@@ -50,11 +50,11 @@ C'est là que l'essaim rapporte le plus : une trentaine de jeux qui suivent tous
 
 ```
 ultracode: pour chacun de ces jeux : <liste>, et en suivant le skill new-minigame :
-1. l'architecte écrit la spec via /spec à partir du GDD, et s'arrête si une question de design reste ouverte ;
+1. l'architecte écrit la spec via /spec à partir du GDD, et note en choix provisoire (P), avec l'alternative et une ligne pour Hugo, toute question de design ouverte ;
 2. sim-dev code la simulation et ses tests dans un worktree, pendant que godot-dev code l'affichage dans un autre ;
 3. test-runner lance le test de synchronisation sur 600 pas et enregistre un replay de référence ;
 4. le reviewer relit contre la spec ;
-5. une PR par jeu.
+5. un lot par jeu, sur sa branche locale, sans PR (passage par GitHub une fois par jour).
 Arrête un jeu dès qu'une étape échoue deux fois de suite, et liste ce qui bloque.
 ```
 
@@ -72,6 +72,6 @@ ultracode: pour chaque mini-jeu, enregistre 5 secondes en mode Movie Maker de Go
 
 ## Ce qu'on ne fait pas
 
-- Un « studio » de dizaines d'agents permanents : plus de coordination, pas plus de qualité. Le studio de `docs/studio/README.md` est autre chose : quatre directions au plus, ouvertes pour une session à plusieurs chantiers, deux ou trois agents chacune, fermées à la fin.
+- Un « studio » de dizaines d'agents permanents : plus de coordination, pas plus de qualité. Le studio de `docs/studio/README.md` est autre chose : cinq directions au plus, ouvertes pour une session à plusieurs chantiers, jusqu'à dix agents de front chacune sur des fichiers disjoints, fermées à la fin.
 - Deux agents qui modifient le même fichier en même temps : on découpe par crate ou par dossier.
 - Un essaim pour une tâche séquentielle ou une petite correction : une session suffit.

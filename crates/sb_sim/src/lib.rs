@@ -82,8 +82,11 @@ pub const MAX_PLAYERS: usize = 8;
 /// no checksum of the sandbox nor of the sabre duel changes, the frozen files only carry the new
 /// version); 10 since spec 007, task 11 (the rules of the Parkour, ADR 0023: no checksum of the
 /// sandbox, of the sabre duel nor of Last Stand changes, the frozen files only carry the new
-/// version).
-pub const SIM_VERSION: u32 = 10;
+/// version); 11 since the parry window lasts 14 steps, not 7, in the sabre duel and in Last Stand
+/// (decided by Tom on 25/12/2026, provisional until Hugo confirms it, the alternative is 9; spec 005
+/// criterion 5, spec 006 criterion 15: no checksum of the sandbox nor of the Parkour changes, their
+/// frozen files only carry the new version).
+pub const SIM_VERSION: u32 = 11;
 
 /// Common contract of the mini-games. Creation stays outside the trait:
 /// `new(players, seed, …game options)`, which panics on a wrong player count.

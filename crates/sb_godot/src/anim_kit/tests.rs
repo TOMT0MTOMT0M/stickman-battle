@@ -1878,7 +1878,7 @@ fn the_armed_stance_the_back_step_and_the_stagger_follow_the_view() {
             1.0
         );
         assert_eq!(at(FighterAction::Preparation, 8).armed, 1.0);
-        // Parade : pas en arrière pendant ses 7 pas, rien ensuite.
+        // Parade : pas en arrière pendant les premiers pas de la fenêtre de 14, rien ensuite.
         for age in 0..kit.back_step_curve().len() as u32 {
             assert!(
                 at(FighterAction::Parry, age).back_step > 0.0,
@@ -1887,9 +1887,15 @@ fn the_armed_stance_the_back_step_and_the_stagger_follow_the_view() {
         }
         assert!(
             kit.back_step_curve().len() <= 8,
-            "no longer than the parry plus its end"
+            "the step back is over well before the window"
         );
-        assert_eq!(at(FighterAction::Parry, 12).back_step, 0.0);
+        for age in kit.back_step_curve().len() as u32..14 {
+            assert_eq!(
+                at(FighterAction::Parry, age).back_step,
+                0.0,
+                "{kit:?} {age}"
+            );
+        }
         // Étourdi : le choc recule d'abord, le buste penché vient après.
         assert_eq!(at(FighterAction::Stunned, 0).stagger, 0.0);
         assert_eq!(at(FighterAction::Stunned, 6).stagger, 1.0);

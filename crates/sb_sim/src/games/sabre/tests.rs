@@ -1676,7 +1676,8 @@ fn drawn_runs_attack_and_touch() {
 
 // =============================================================================================
 // Tâche 3 (critères 20 à 24). Numéros de pas de la convention : parade pressée au pas 100,
-// fenêtre aux pas 100 à 106 ; ratée, vulnérable aux pas 107 à 124, neutre au pas 125 ; réussie au
+// fenêtre aux pas 100 à 113 (14 pas, 7 avant : Tom, 25/12/2026, (P)) ; ratée, vulnérable aux pas
+// 114 à 131, neutre au pas 132 ; réussie au
 // pas 103, défenseur neutre au pas 104, attaquant étourdi aux pas 104 à 133 (30 pas depuis la
 // spec 005, 24 avant), neutre au pas 134. Depuis la spec 005, la parade a son propre bouton.
 // Choc au pas 100 : les deux en récupération aux pas 101 à 115, neutres au pas 116.
@@ -1805,13 +1806,13 @@ fn a_parry_follows_the_convention() {
     }
 }
 
-// Fenêtre : un coup qui porte au pas 106 est paré ; au pas 107, la parade est ratée et le coup
+// Fenêtre : un coup qui porte au pas 113 est paré ; au pas 114, la parade est ratée et le coup
 // touche.
 #[test]
-fn the_parry_window_covers_steps_100_to_106() {
+fn the_parry_window_covers_steps_100_to_113() {
     for a in 0..2 {
         let d = 1 - a;
-        for (press, t, parried) in [(97, 106, true), (98, 107, false)] {
+        for (press, t, parried) in [(104, 113, true), (105, 114, false)] {
             let start = duel(a, 94, NEAR);
             let game = assert_swap(
                 &start,
@@ -1906,7 +1907,7 @@ fn a_parry_works_in_the_air() {
 }
 
 // (H) Pendant la fenêtre, le déplacement reste libre, dash compris : les corps sont ceux d'une
-// partie sans parade jusqu'au pas 106. La parade ratée qui suit est immobile (spec 009, critère
+// partie sans parade jusqu'au pas 113. La parade ratée qui suit est immobile (spec 009, critère
 // 11) : tests plus bas, « Spec 009, tâche 6 ».
 #[test]
 fn moves_stay_free_during_the_parry_window() {
@@ -1916,7 +1917,7 @@ fn moves_stay_free_during_the_parry_window() {
         let mut without = with.clone();
         with.advance(&pair(s, parry(HIGH), idle()));
         without.advance(&pair(s, go(N, HIGH), idle()));
-        for t in 101..=106 {
+        for t in 101..=113 {
             let input = match t {
                 101 => go(h, HIGH),
                 102 => with_jump(h, PRESS),
@@ -1930,7 +1931,7 @@ fn moves_stay_free_during_the_parry_window() {
         }
         assert_eq!(action_of(&with, s), (FighterAction::Parry, 100));
         // The dash at step 104 happened, in the window.
-        assert_eq!(body(&with, s).dash_cooldown, 60 - 3);
+        assert_eq!(body(&with, s).dash_cooldown, 60 - 10);
     }
 }
 
@@ -2154,22 +2155,22 @@ fn the_counter_after_a_parry_is_guaranteed() {
 // ---------------------------------------------------------------------------------------------
 // Critère 22 : parade ratée.
 
-// Fenêtre puis parade ratée de la convention, sans coup : parade aux pas 100 à 106, vulnérable
-// aux pas 107 à 124, neutre au pas 125.
+// Fenêtre puis parade ratée de la convention, sans coup : parade aux pas 100 à 113, vulnérable
+// aux pas 114 à 131, neutre au pas 132.
 #[test]
 fn a_missed_parry_follows_the_convention() {
     for s in 0..2 {
         for v in VERTICALS {
             let mut game = fighting_at(100);
             game.advance(&pair(s, parry(v), idle()));
-            for t in 100..=130 {
+            for t in 100..=137 {
                 if t > 100 {
                     game.advance(&[idle(); 2]);
                 }
                 let expected = match t {
-                    ..=106 => (FighterAction::Parry, 100),
-                    107..=124 => (FighterAction::ParryMissed, 107),
-                    _ => (FighterAction::Neutral, 125),
+                    ..=113 => (FighterAction::Parry, 100),
+                    114..=131 => (FighterAction::ParryMissed, 114),
+                    _ => (FighterAction::Neutral, 132),
                 };
                 assert_eq!(action_of(&game, s), expected, "{s} {v:?} step {t}");
                 assert_eq!(game.fighter_view(s).parried_at, 0);
@@ -2178,17 +2179,17 @@ fn a_missed_parry_follows_the_convention() {
     }
 }
 
-// Vulnérable jusqu'au pas 124 : Action et parade refusées, coup touché à la première et à la
-// dernière image ; au pas 125, Action et parade reviennent. (Depuis la spec 005, un coup qui porte
-// au pas 125 touche aussi : plus de bloc.)
+// Vulnérable jusqu'au pas 131 : Action et parade refusées, coup touché à la première et à la
+// dernière image ; au pas 132, Action et parade reviennent. (Depuis la spec 005, un coup qui porte
+// au pas 132 touche aussi : plus de bloc.)
 #[test]
-fn the_missed_parry_window_ends_at_step_124() {
+fn the_missed_parry_window_ends_at_step_131() {
     for s in 0..2 {
         for (input, action) in [
             (attack(), FighterAction::Preparation),
             (parry(HIGH), FighterAction::Parry),
         ] {
-            for (t, accepted) in [(124, false), (125, true)] {
+            for (t, accepted) in [(131, false), (132, true)] {
                 let mut game = fighting_at(100);
                 game.advance(&pair(s, parry(HIGH), idle()));
                 idle_until(&mut game, t);
@@ -2196,7 +2197,7 @@ fn the_missed_parry_window_ends_at_step_124() {
                 let expected = if accepted {
                     (action, t)
                 } else {
-                    (FighterAction::ParryMissed, 107)
+                    (FighterAction::ParryMissed, 114)
                 };
                 assert_eq!(action_of(&game, s), expected, "{s} {action:?} step {t}");
             }
@@ -2204,7 +2205,7 @@ fn the_missed_parry_window_ends_at_step_124() {
     }
     for a in 0..2 {
         let d = 1 - a;
-        for (press, t) in [(98, 107), (115, 124)] {
+        for (press, t) in [(105, 114), (122, 131)] {
             let start = duel(a, 98, NEAR);
             let game = assert_swap(
                 &start,
@@ -2231,13 +2232,13 @@ fn two_parries_face_to_face_are_two_missed_parries() {
         [idle(); 2],
         &[(100, [parry(HIGH), parry(LOW)])],
     );
-    for t in 101..=125 {
+    for t in 101..=132 {
         game.advance(&[idle(); 2]);
         for slot in 0..2 {
             let expected = match t {
-                ..=106 => (FighterAction::Parry, 100),
-                107..=124 => (FighterAction::ParryMissed, 107),
-                _ => (FighterAction::Neutral, 125),
+                ..=113 => (FighterAction::Parry, 100),
+                114..=131 => (FighterAction::ParryMissed, 114),
+                _ => (FighterAction::Neutral, 132),
             };
             assert_eq!(action_of(&game, slot), expected, "{slot} step {t}");
             assert_eq!(signals(&game, slot), (0, 0, 0, 3));
@@ -2605,7 +2606,7 @@ fn resolution_order_is_parry_clash_touch() {
         for resting in [false, true] {
             let mut game = geometry(a, NEAR, 0);
             let f = &mut game.fighters[d];
-            (f.action, f.action_end) = (FighterAction::Parry, 106);
+            (f.action, f.action_end) = (FighterAction::Parry, 113);
             let mut rest = [false; 2];
             rest[d] = resting;
             let r = resolve_both_ways(&game, rest);
@@ -2713,12 +2714,17 @@ fn towards_attacker(a: usize) -> Horizontal {
 
 // (H) Une fenêtre ouverte avant le temps mort ne pare pas pendant le temps mort (critère 8) :
 // parade pressée au pas 100, dash-saut vers l'attaquant au pas 101 (le dash finit à ce pas, temps
-// mort aux pas 102 à 107), coup qui porte au pas 102 : touche. Sans le dash, le même coup est paré.
+// mort aux pas 102 à 107), coup qui porte au premier ou au dernier pas du temps mort (102, 107) :
+// touche. La fenêtre dure plus que le temps mort : elle pare de nouveau aux pas 108 à 113 (spec 005,
+// critère 6 bis, (P)). Sans le dash, les mêmes coups sont parés.
 #[test]
 fn a_parry_window_does_not_parry_during_a_rest() {
     for a in 0..2 {
         let d = 1 - a;
-        for dashed in [true, false] {
+        for (contact, dashed) in [102, 107, 108, 113]
+            .map(|c| [(c, true), (c, false)])
+            .concat()
+        {
             let mut game = duel(a, 93, NEAR);
             let second = if dashed {
                 let dash_jump = StepInput {
@@ -2734,7 +2740,7 @@ fn a_parry_window_does_not_parry_during_a_rest() {
                 102,
                 [idle(); 2],
                 &[
-                    (93, pair(a, attack(), idle())),
+                    (contact - 9, pair(a, attack(), idle())),
                     (100, pair(a, idle(), parry(HIGH))),
                     (101, second),
                 ],
@@ -2743,13 +2749,15 @@ fn a_parry_window_does_not_parry_during_a_rest() {
             assert_eq!(game.fighter_view(d).dash_rest_left > 0, dashed);
             // Back in reach, still (the dash-jump took it away).
             close_in(&mut game, a, NEAR);
-            let game = assert_swap(&game, 103, [idle(); 2], &[]);
-            let expected = if dashed {
-                (102, 0, 0, 2)
+            let strike = [(contact - 9, pair(a, attack(), idle()))];
+            let game = assert_swap(&game, contact + 1, [idle(); 2], &strike);
+            let expected = if dashed && contact <= 107 {
+                (contact, 0, 0, 2)
             } else {
-                (0, 102, 0, 3)
+                (0, contact, 0, 3)
             };
-            assert_eq!(signals(&game, d), expected, "{a} dashed {dashed}");
+            let what = std::format!("{a} dashed {dashed} contact {contact}");
+            assert_eq!(signals(&game, d), expected, "{what}");
         }
     }
 }
@@ -2892,7 +2900,7 @@ fn a_parry_button_only_held_opens_nothing() {
         let mut game = fighting_at(100);
         game.advance(&pair(s, parry(HIGH), idle()));
         hold_until(&mut game, 160, pair(s, held, idle()));
-        assert_eq!(action_of(&game, s), (FighterAction::Neutral, 125), "{s}");
+        assert_eq!(action_of(&game, s), (FighterAction::Neutral, 132), "{s}");
     }
 }
 
@@ -3025,7 +3033,7 @@ fn back_to_back_nothing_is_parried() {
             let mut game = geometry(a, dx, 0);
             game.player_mut(d).facing = facing;
             let f = &mut game.fighters[d];
-            (f.action, f.action_end) = (FighterAction::Parry, 106);
+            (f.action, f.action_end) = (FighterAction::Parry, 113);
             assert!(contact(&game, a), "{a} {dx} {facing:?}");
             let r = resolve_both_ways(&game, [false; 2]);
             let expected = if parried {
@@ -3043,5 +3051,7 @@ mod rounds;
 mod after_touch;
 
 mod missed_parry;
+
+mod parry_facing;
 
 mod walls;

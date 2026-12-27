@@ -1,6 +1,6 @@
 //! Tests de la tâche 13 de la spec 006 : la parade (critères 15 et 16, et sa part des critères 7
 //! et 17). Positions posées à la main. Numéros de pas de la convention : parade pressée au pas P,
-//! fenêtre aux pas P à P + 6, parade ratée aux pas P + 7 à P + 24, neutre au pas P + 25 ; parade
+//! fenêtre aux pas P à P + 13, parade ratée aux pas P + 14 à P + 31, neutre au pas P + 32 ; parade
 //! réussie au pas R : le parant est neutre au pas R + 1, l'attaquant projeté au pas R et sans
 //! contrôle aux pas R + 1 à R + 18 (H).
 
@@ -86,40 +86,40 @@ fn assert_touched(game: &LastStand, contact: u32, since: u32) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Critère 15 : ouverture, fenêtre de 7 pas, parade ratée de 18 pas.
+// Critère 15 : ouverture, fenêtre de 14 pas (7 avant : Tom, 25/12/2026, (P)), parade ratée de 18 pas.
 
 // Parade pressée au pas 100, au sol à l'arrêt, au sol en courant, en l'air en courant : fenêtre
-// aux pas 100 à 106, parade ratée aux pas 107 à 124, neutre au pas 125. Pendant la fenêtre, le
+// aux pas 100 à 113, parade ratée aux pas 114 à 131, neutre au pas 132. Pendant la fenêtre, le
 // déplacement reste libre : le corps est celui de la même partie sans la parade.
 #[test]
-fn the_window_is_7_steps_then_the_missed_parry_18() {
+fn the_window_is_14_steps_then_the_missed_parry_18() {
     for (airborne, h) in [(false, N), (false, R), (true, L), (true, R)] {
         let mut game = duel(2, 2);
         idle_until(&mut game, 100);
         if airborne {
-            // High above the frame beside the platform: no landing before step 125.
+            // High above the frame beside the platform: no landing before step 132.
             game.place(0, at(-900, -2000));
         }
         let mut free = game.clone();
         play(&mut game, &[(0, with_parry(go(h)))]);
         play(&mut free, &[(0, go(h))]);
         assert_eq!(body(&game, 0).on_ground, !airborne);
-        for step in 100..=124 {
+        for step in 100..=131 {
             if step > 100 {
                 play(&mut game, &[(0, go(h))]);
                 play(&mut free, &[(0, go(h))]);
             }
             let expected = match step {
-                100..=106 => (ContenderAction::Parry, 100),
-                _ => (ContenderAction::ParryMissed, 107),
+                100..=113 => (ContenderAction::Parry, 100),
+                _ => (ContenderAction::ParryMissed, 114),
             };
             assert_eq!(action(&game, 0), expected, "{airborne} {h:?} {step}");
-            if step <= 106 {
+            if step <= 113 {
                 assert_eq!(body(&game, 0), body(&free, 0), "{step}: moves stay free");
             }
         }
         play(&mut game, &[]);
-        assert_eq!(action(&game, 0), (ContenderAction::Neutral, 125));
+        assert_eq!(action(&game, 0), (ContenderAction::Neutral, 132));
         assert_eq!(view(&game, 0).parried_at, 0);
     }
 }
@@ -154,12 +154,12 @@ fn escapes(h: Horizontal) -> Vec<StepInput> {
 }
 
 /// Slot 0 alone in the middle of the platform pressed the parry at step 100 and ran towards `h`
-/// through its window; the game after step 106 (its last step).
-fn missed_from_106(h: Horizontal) -> LastStand {
+/// through its window; the game after step 113 (its last step).
+fn missed_from_113(h: Horizontal) -> LastStand {
     let mut game = duel(2, 3);
     idle_until(&mut game, 100);
     play(&mut game, &[(0, with_parry(go(h)))]);
-    idle_until_with(&mut game, 107, go(h));
+    idle_until_with(&mut game, 114, go(h));
     assert_eq!(action(&game, 0), (ContenderAction::Parry, 100));
     game
 }
@@ -171,19 +171,19 @@ fn idle_until_with(game: &mut LastStand, next: u32, input: StepInput) {
     }
 }
 
-// Au sol : il courait pendant la fenêtre ; au pas 107, sa vitesse horizontale passe à 0 et il ne
-// bouge plus jusqu'au pas 124, quoi qu'il tienne ; la partie est celle où il ne presse rien, pas
-// après pas. Au pas 125, il court de nouveau.
+// Au sol : il courait pendant la fenêtre ; au pas 114, sa vitesse horizontale passe à 0 et il ne
+// bouge plus jusqu'au pas 131, quoi qu'il tienne ; la partie est celle où il ne presse rien, pas
+// après pas. Au pas 132, il court de nouveau.
 #[test]
 fn a_missed_parry_is_immobile_on_the_ground() {
     for h in [R, L] {
-        let start = missed_from_106(h);
+        let start = missed_from_113(h);
         let ran = body(&start, 0).clone();
         assert!(ran.on_ground && ran.vel.x != 0, "{h:?}: it runs");
         for (k, escape) in escapes(h).into_iter().enumerate() {
             let mut game = start.clone();
             let mut still = start.clone();
-            for step in 107..=124 {
+            for step in 114..=131 {
                 play(&mut game, &[(0, escape)]);
                 play(&mut still, &[]);
                 assert_eq!(game, still, "{h:?} {k} step {step}");
@@ -192,23 +192,23 @@ fn a_missed_parry_is_immobile_on_the_ground() {
                 assert_eq!(p.vel, Vec2::default());
                 assert_eq!(p.facing, ran.facing);
                 assert!(p.on_ground);
-                assert_eq!(action(&game, 0), (ContenderAction::ParryMissed, 107));
+                assert_eq!(action(&game, 0), (ContenderAction::ParryMissed, 114));
             }
             play(&mut game, &[(0, go(h))]);
-            assert_eq!(action(&game, 0), (ContenderAction::Neutral, 125));
+            assert_eq!(action(&game, 0), (ContenderAction::Neutral, 132));
             assert_ne!(body(&game, 0).pos, ran.pos, "{h:?} {k}: runs again");
         }
     }
 }
 
-// En l'air : à la fin du pas 106, il est en l'air, court vers `h` avec un saut gardé en mémoire et
-// son double saut. Au pas 107, sa vitesse horizontale passe à 0 ; x ne bouge plus, il tombe tout
+// En l'air : à la fin du pas 113, il est en l'air, court vers `h` avec un saut gardé en mémoire et
+// son double saut. Au pas 114, sa vitesse horizontale passe à 0 ; x ne bouge plus, il tombe tout
 // droit (la gravité continue), sans le saut gardé ni le double saut, quoi qu'il tienne.
 #[test]
 fn a_missed_parry_in_the_air_falls_straight() {
     for h in [R, L] {
         for (k, escape) in escapes(h).into_iter().enumerate() {
-            let mut game = missed_from_106(h);
+            let mut game = missed_from_113(h);
             game.place(0, at(0, -300));
             let p = &mut game.players[0].body;
             p.vel.x = if h == R { RUN_SPEED } else { -RUN_SPEED };
@@ -217,7 +217,7 @@ fn a_missed_parry_in_the_air_falls_straight() {
             let x = p.pos.x;
             let mut y = p.pos.y;
             let mut still = game.clone();
-            for step in 107..=124 {
+            for step in 114..=131 {
                 play(&mut game, &[(0, escape)]);
                 play(&mut still, &[]);
                 assert_eq!(game, still, "{h:?} {k} step {step}");
@@ -227,7 +227,7 @@ fn a_missed_parry_in_the_air_falls_straight() {
                 assert!(!p.on_ground);
                 y = p.pos.y;
             }
-            assert_eq!(action(&game, 0), (ContenderAction::ParryMissed, 107));
+            assert_eq!(action(&game, 0), (ContenderAction::ParryMissed, 114));
         }
     }
 }
@@ -265,7 +265,7 @@ fn action_and_parry_at_the_same_step_parry() {
         assert_eq!(game.players[0].strike, Strike::Normal, "{vertical:?}");
         idle_until(&mut game, 40);
         assert_eq!(view(&game, 1).hit_at, 0);
-        assert_eq!(action(&game, 0), (ContenderAction::Neutral, 26));
+        assert_eq!(action(&game, 0), (ContenderAction::Neutral, 33));
     }
 }
 
@@ -294,22 +294,22 @@ fn presses_in_another_state_are_ignored_with_no_memory() {
         play(&mut game, &[]);
         assert_eq!(action(&game, 0), (ContenderAction::Neutral, 23));
 
-        // During a parry pressed at step 30 and its missed parry: neutral at step 55.
+        // During a parry pressed at step 30 and its missed parry: neutral at step 62.
         idle_until(&mut game, 30);
         play(&mut game, &[(0, parry())]);
-        for step in 31..=54 {
+        for step in 31..=61 {
             play(&mut game, &[(0, press)]);
-            let expected = if step <= 36 {
+            let expected = if step <= 43 {
                 (ContenderAction::Parry, 30)
             } else {
-                (ContenderAction::ParryMissed, 37)
+                (ContenderAction::ParryMissed, 44)
             };
             assert_eq!(action(&game, 0), expected, "{k} {step}");
         }
         play(&mut game, &[]);
-        assert_eq!(action(&game, 0), (ContenderAction::Neutral, 55));
+        assert_eq!(action(&game, 0), (ContenderAction::Neutral, 62));
         play(&mut game, &[(0, parry())]);
-        assert_eq!(action(&game, 0), (ContenderAction::Parry, 56));
+        assert_eq!(action(&game, 0), (ContenderAction::Parry, 63));
     }
 }
 
@@ -332,17 +332,17 @@ fn no_parry_during_the_loss_of_control() {
 // ---------------------------------------------------------------------------------------------
 // Critère 16 : parade réussie, aux bornes exactes de la fenêtre.
 
-// Parade pressée au pas 10 : fenêtre aux pas 10 à 16. Un contact au pas 9 touche ; aux pas 10
-// (pressée au pas même du contact) et 16 (dernier pas de la fenêtre), il est paré ; au pas 17, la
+// Parade pressée au pas 10 : fenêtre aux pas 10 à 23. Un contact au pas 9 touche ; aux pas 10
+// (pressée au pas même du contact) et 23 (dernier pas de la fenêtre), il est paré ; au pas 24, la
 // parade est ratée et le contact touche, la parade ratée annulée.
 #[test]
 fn a_contact_in_the_window_is_parried_at_its_exact_steps() {
     assert_touched(&exchange(2, 3, 10, Facing::Left), 9, 0);
-    for strike_at in [4, 10] {
+    for strike_at in [4, 17] {
         assert_parried(&exchange(2, strike_at, 10, Facing::Left), strike_at + 6);
     }
-    let late = exchange(2, 11, 10, Facing::Left);
-    assert_touched(&late, 17, 17);
+    let late = exchange(2, 18, 10, Facing::Left);
+    assert_touched(&late, 24, 24);
 }
 
 // On ne pare pas de dos : le parant qui tourne le dos à l'attaquant est touché, sa parade
