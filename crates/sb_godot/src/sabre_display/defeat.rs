@@ -413,7 +413,15 @@ fn dropped_blade(held: &Blade, turns: bool, fall: &Fall, age: f64) -> Blade {
             lerp(held.hilt.x * sign, rest_x, t),
             lerp(held.hilt.y, rest_y, t * t),
         );
-        (hilt, lerp(held_angle, rest, t))
+        let angle = lerp(held_angle, rest, t);
+        // Celle qui se plante balaie jusqu'à la verticale : sa pointe glisse sur le sol.
+        let low = -length * angle.sin().max(0.0) - BLADE_WIDTH / 2.0;
+        let y = if fall.planted.is_some() {
+            hilt.y.min(low)
+        } else {
+            hilt.y
+        };
+        (p(hilt.x, y), angle)
     };
     let dir = p(angle.cos(), angle.sin());
     let at = |along: f64, across: f64| {
