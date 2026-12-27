@@ -188,6 +188,7 @@ fn describe_info(text: &mut String, info: &ReplayInfo, accepted: bool) {
                 LastStandArenaId::Flat => "cadre du Last Stand",
                 LastStandArenaId::HangingRoof => "Le Toit suspendu",
                 LastStandArenaId::Bleachers => "Les Gradins",
+                LastStandArenaId::Stairs => "Les Marches",
             };
             writeln!(text, "Arène : {arena}").unwrap();
         }

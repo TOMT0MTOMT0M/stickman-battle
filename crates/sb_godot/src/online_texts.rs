@@ -359,6 +359,7 @@ fn arena_name(game: u8, arena: u8) -> &'static str {
             Some(LastStandArenaId::Flat) => FLAT,
             Some(LastStandArenaId::HangingRoof) => "Le Toit suspendu",
             Some(LastStandArenaId::Bleachers) => "Les Gradins",
+            Some(LastStandArenaId::Stairs) => "Les Marches",
             None => UNKNOWN,
         },
         _ => UNKNOWN,

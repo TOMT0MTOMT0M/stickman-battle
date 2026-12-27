@@ -17,7 +17,7 @@ use crate::math::percent;
 use crate::movement::{
     BUNNYHOP_PERCENT, COYOTE_STEPS, RUN_SPEED, WALL_JUMP_OUT_SPEED, WALL_SLIDE_MAX_FALL,
 };
-use crate::player::{BODY_HEIGHT, BODY_WIDTH, Pose};
+use crate::player::{BODY_HEIGHT, Pose};
 
 const N: Horizontal = Horizontal::None;
 const L: Horizontal = Horizontal::Left;

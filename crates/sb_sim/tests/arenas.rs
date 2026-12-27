@@ -114,7 +114,7 @@ const SABRE: [(SabreArenaId, [u64; 2]); 4] = [
 ];
 
 /// `[drawn, still]`. Flat and HangingRoof: the values of version 12.
-const LAST_STAND: [(LastStandArenaId, [u64; 2]); 3] = [
+const LAST_STAND: [(LastStandArenaId, [u64; 2]); 4] = [
     (
         LastStandArenaId::Flat,
         [0xaee8_c301_4df3_5f78, 0x19d6_5e54_0224_61b0],
@@ -126,6 +126,10 @@ const LAST_STAND: [(LastStandArenaId, [u64; 2]); 3] = [
     (
         LastStandArenaId::Bleachers,
         [0xbfd3_37d4_bb8e_5959, 0x9d2e_648e_04e1_17c1],
+    ),
+    (
+        LastStandArenaId::Stairs,
+        [0x8f3d_b104_386d_ddfa, 0x771e_2db9_5caa_a256],
     ),
 ];
 

@@ -1192,9 +1192,15 @@ Validés par le producteur à la place de Tom, à confirmer par Hugo à son reto
 | 2 | Étages à Last Stand, alors que la fiche la dit plate « pour l'instant » | Garder la seule plateforme plate |
 | 3 | Les étages rétrécissent avec la plateforme et disparaissent avant la mort subite | Étages fixes |
 | 4 | Accroche aux seuls bouts au-dessus du vide | Accroche à tous les bords |
+| 5 | Le Puits : murs de 200 px de course chacun, en 10 s comme ailleurs | Même vitesse qu'ailleurs, donc fermés en 4,5 s |
+| 6 | Les Marches : départs à distance égale en x, donc à des hauteurs différentes dès 3 joueurs, tirés au sort | Tous sur le plateau, serrés à 62 px l'un de l'autre à 8 |
 | 7 | Arène choisie dans l'écran où l'on lance la partie (SOLO en local), la même pour tous en ligne ; « Au hasard » (tiré de la graine, à parts égales) en local seulement pour commencer, en ligne plus tard | Tirage obligatoire à chaque match, ou une arène par manche |
 | 8 | Se suspendre sous les poutres du Sabre | Plafond de l'arène seulement |
 | 9 | Un coup vers le haut ou vers le bas touche à travers un étage fin de Last Stand. **Pour Hugo** | Un étage arrête les coups |
 | 10 | Quitter le toit compte comme quitter la plateforme pour départager deux joueurs éliminés au même pas, et se poser sur le toit recharge l'accroche au rebord | Seule la plateforme principale compte |
+| 11 | Les Marches : chacun part du sol le plus haut sous son corps, même avec 4 px d'appui (deux joueurs, dans les parties à 6) | Décaler ces deux joueurs de quelques px vers le centre |
+| 12 | Le Puits : la poutre haute, à 368 px, s'atteint depuis le sol par un saut mural ; cela compte pour « atteint depuis le sol », puisqu'il se fait sans dash | Baisser la poutre haute pour l'atteindre sans le mur |
+
+Le Dojo, Le Puits, Les Gradins et Les Marches sont branchés dans les règles et les replays (Les Marches : en cours, un essai rouge), hors de la version 0.1.3 : `SIM_VERSION` passe à 13, une seule fois pour les quatre (les replays d'avant ne se relisent plus). Leur dessin et leur choix dans les menus sont un autre lot.
 
 **Critère 16 de la spec 016 baissé** (bot sur Le Toit suspendu). Tenu : seul, il reste 70 s sur 100 graines. Non tenu : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version. Sans effet pour le joueur : le bot n'est branché dans aucune partie.

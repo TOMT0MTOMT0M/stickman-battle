@@ -9,6 +9,10 @@
 //! 5. un adversaire à portée devant lui, et 30 pas sans attaque : un coup normal, jamais chargé ;
 //! 6. sinon, approcher l'adversaire en jeu le plus proche, sans quitter la zone sûre.
 //!
+//! Aux Marches (spec 016), « la plateforme » est le plateau : sur une marche, la règle 4 vaut
+//! toujours, il monte donc au plateau, en sautant quand une marche lui barre la route, et il s'y
+//! bat sans en redescendre. Dans le vide, la règle 3 revient vers le bout des sols de son côté.
+//!
 //! Il ne presse Action qu'un pas et ne presse jamais Parade. Une charge commencée par l'humain
 //! qu'il remplace part donc à son premier pas : il ne la tient pas.
 //!
@@ -22,7 +26,7 @@
 
 use super::{
     ContenderAction, LEDGE_ABOVE, LEDGE_REACH, LastStand, LedgeSide, PARRY_MISSED_STEPS,
-    PARRY_STEPS, PX, PlatformView, STRIKE_REACH,
+    PARRY_STEPS, PX, PlatformView, STRIKE_REACH, stage_at,
 };
 use crate::collision::CORNER_TOLERANCE;
 use crate::geom::{Rect, Vec2};
@@ -64,6 +68,10 @@ const FLANK_GAP: i32 = LEDGE_REACH / 2;
 /// (spec 001 criterion 8), which needs the button held.
 const HOLD_UNTIL: i32 = APEX_GRAVITY * APEX_STEPS as i32;
 
+/// (H, not in the spec) On a step of the Stairs, the jump goes once the next step is at most 40 px
+/// ahead: early enough to run on without being stopped, near enough to land on it.
+const CLIMB_REACH: i32 = 40 * PX;
+
 /// Steps without a strike before the next one, 30 (H, spec 013 choice 4, rule 5). Read as 30 whole
 /// steps between the last step of a strike and the next press, also when a hit cancelled it: a
 /// strike pressed at step 100 ends at step 121, the next one is pressed at step 153.
@@ -81,8 +89,14 @@ struct Sight {
     /// the player count. The rules need nothing else of them; they may also read their facing,
     /// their action and its age, and nothing more.
     opponents: [Option<Vec2>; MAX_PLAYERS],
-    /// Its `next_left`, `next_right` and `change_at` only tell a change already announced.
+    /// The main platform. Its `next_left`, `next_right` and `change_at` only tell a change already
+    /// announced.
     platform: PlatformView,
+    /// The ends of all the floors, where one comes back from the void: the main platform, but in
+    /// the Stairs.
+    outline: PlatformView,
+    /// The floors of the last step, the main platform first.
+    floors: &'static [Rect],
 }
 
 /// The stickman that the bot plays.
@@ -156,6 +170,8 @@ impl Sight {
                 double_jump_ready: c.body.double_jump_ready,
             },
             platform: game.platform_view(),
+            outline: game.outline_view(),
+            floors: game.arena.data().floors[stage_at(game.clock_step())],
         }
     }
 }
@@ -171,6 +187,8 @@ fn decide(sight: &Sight) -> StepInput {
         me,
         opponents,
         platform,
+        outline,
+        floors,
     } = sight;
     // Rule 1.
     if me.out || me.knocked || me.missed_parry {
@@ -184,19 +202,19 @@ fn decide(sight: &Sight) -> StepInput {
             climb(me.ledge_side)
         };
     }
-    // Rule 3. In the air above the platform, it lands by itself: rule 4 is enough.
-    let above = me.body.max.y <= platform.top
-        && me.body.max.x > platform.left
-        && me.body.min.x < platform.right;
+    // Rule 3. In the air above a floor, it lands by itself: rule 4 is enough.
+    let above = floors.iter().any(|floor| {
+        me.body.max.y <= floor.min.y && me.body.max.x > floor.min.x && me.body.min.x < floor.max.x
+    });
     if !me.on_ground && !above {
-        return come_back(me, platform);
+        return come_back(me, outline);
     }
-    // Rule 4.
+    // Rule 4. On the steps of the Stairs, always outside this zone, it climbs.
     if me.pos.x < platform.next_left + EDGE_MARGIN {
-        return steer(Horizontal::Right);
+        return walk_up(me, floors, Horizontal::Right);
     }
     if me.pos.x > platform.next_right - EDGE_MARGIN {
-        return steer(Horizontal::Left);
+        return walk_up(me, floors, Horizontal::Left);
     }
     // Rule 5.
     let in_play = || opponents.iter().flatten().copied();
@@ -295,6 +313,28 @@ fn approach_opponent(me: &Me, them: Vec2, platform: &PlatformView) -> StepInput 
 fn one_more_step(speed: i32) -> i64 {
     let next = speed.max((speed + GROUND_ACCEL).min(RUN_SPEED)).max(0);
     i64::from(next / STEPS_PER_SECOND) + braking_distance(next)
+}
+
+/// Rule 4: towards the middle, with a jump, held while it rises, when a floor bars the way to a bot
+/// lower than the main platform. Nothing ever bars it in the other arenas, where nobody stands lower.
+fn walk_up(me: &Me, floors: &[Rect], horizontal: Horizontal) -> StepInput {
+    let barred = me.body.max.y > floors[0].min.y
+        && floors.iter().any(|floor| {
+            let gap = match horizontal {
+                Horizontal::Left => me.body.min.x - floor.max.x,
+                _ => floor.min.x - me.body.max.x,
+            };
+            floor.min.y < me.body.max.y
+                && floor.max.y > me.body.min.y
+                && (0..=CLIMB_REACH).contains(&gap)
+        });
+    StepInput {
+        jump: Button {
+            pressed: barred && me.on_ground,
+            held: barred,
+        },
+        ..steer(horizontal)
+    }
 }
 
 /// Rule 2: the jump that climbs, towards the platform.

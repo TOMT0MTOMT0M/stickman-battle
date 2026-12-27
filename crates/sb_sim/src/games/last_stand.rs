@@ -176,7 +176,7 @@ use crate::collision::{Obstacles, detect_surfaces};
 use crate::geom::{Rect, Vec2};
 use crate::input::{Button, StepInput, Vertical};
 use crate::movement::{KitTuning, SHEET_TUNING, WALL_JUMP_STEPS};
-use crate::player::{Facing, PlayerState, PlayerView, Pose};
+use crate::player::{BODY_WIDTH, Facing, PlayerState, PlayerView, Pose};
 use crate::rng::Rng;
 use crate::sandbox::move_player;
 use crate::{MAX_PLAYERS, MiniGame, UNITS_PER_PIXEL};
@@ -528,8 +528,9 @@ impl LastStand {
         Self::in_arena(players, seed, LastStandArenaId::Flat)
     }
 
-    /// Same as [`LastStand::new`], in `arena` (spec 016): the floors above the main platform
-    /// change nothing to the starts.
+    /// Same as [`LastStand::new`], in `arena` (spec 016): same places from left to right, the floors
+    /// above the main platform change nothing to the starts. In the Stairs, each one stands on the
+    /// step under its place (`start_top`).
     pub fn in_arena(players: usize, seed: u64, arena: LastStandArenaId) -> Self {
         assert!(
             (Self::MIN_PLAYERS..=Self::MAX_PLAYERS).contains(&players),
@@ -565,7 +566,13 @@ impl LastStand {
                     }
                 }
             };
-            let mut body = PlayerState::spawned(Vec2 { x, y: PLATFORM_TOP }, 0);
+            let mut body = PlayerState::spawned(
+                Vec2 {
+                    x,
+                    y: start_top(arena, x),
+                },
+                0,
+            );
             body.facing = facing;
             detect_surfaces(
                 &mut body,
@@ -660,55 +667,50 @@ impl LastStand {
         }
     }
 
-    /// The platform at the end of the last step, and the band announced (criteria 5 and 6).
+    /// The main platform at the end of the last step, and the band announced (criteria 5 and 6).
     /// After the end of the round, the platform stays as it was and nothing is announced.
     pub fn platform_view(&self) -> PlatformView {
-        let now = platform_at(self.clock_step());
-        let announced = self.announced_change();
-        let next = announced.map_or(now, platform_at);
-        PlatformView {
-            prev_left: now.min.x,
-            prev_right: now.max.x,
-            left: now.min.x,
-            right: now.max.x,
-            top: now.min.y,
-            bottom: now.max.y,
-            next_left: next.min.x,
-            next_right: next.max.x,
-            change_at: announced.unwrap_or(0),
-        }
+        self.floor_view(0)
+            .expect("the main platform is there at every stage")
     }
 
     /// The floor number `1 + index` of the current stage (spec 016), with its announced change,
-    /// like `platform_view`; `None` when the stage has no such floor. A floor that is gone at
-    /// the announced change has `next_left` == `next_right` == its middle: the two bands cover
-    /// it whole.
+    /// like `platform_view`; `None` when the stage has no such floor. In the Stairs, these floors
+    /// are under the main platform, and some are vertical risers. A floor that is gone at the
+    /// announced change has `next_left` == `next_right` == its middle: the two bands cover it whole.
     pub fn upper_floor_view(&self, index: usize) -> Option<PlatformView> {
-        let number = index.checked_add(1)?;
+        self.floor_view(index.checked_add(1)?)
+    }
+
+    fn floor_view(&self, number: usize) -> Option<PlatformView> {
         let floors = &self.arena.data().floors;
         let now = *floors[stage_at(self.clock_step())].get(number)?;
-        let announced = self.announced_change();
-        let (next_left, next_right) = match announced {
-            None => (now.min.x, now.max.x),
-            Some(at) => match floors[stage_at(at)].get(number) {
-                Some(next) => (next.min.x, next.max.x),
-                None => {
-                    let middle = now.min.x + (now.max.x - now.min.x) / 2;
-                    (middle, middle)
-                }
+        let change = self.announced_change().map(|at| {
+            let next = floors[stage_at(at)].get(number);
+            let middle = now.min.x + (now.max.x - now.min.x) / 2;
+            (at, next.map_or((middle, middle), |r| (r.min.x, r.max.x)))
+        });
+        Some(platform_view(&now, change))
+    }
+
+    /// The outline of all the floors, like `platform_view`: the ends above the void (criterion 14 of
+    /// spec 016), with the top and the underside of the floors that end there, the same on both
+    /// sides. It is the main platform, but in the Stairs while a step is left.
+    fn outline_view(&self) -> PlatformView {
+        let ends_at = |step| end_floors(self.arena.data().floors[stage_at(step)]);
+        let [left, right] = ends_at(self.clock_step());
+        let now = Rect {
+            min: left.min,
+            max: Vec2 {
+                x: right.max.x,
+                y: left.max.y,
             },
         };
-        Some(PlatformView {
-            prev_left: now.min.x,
-            prev_right: now.max.x,
-            left: now.min.x,
-            right: now.max.x,
-            top: now.min.y,
-            bottom: now.max.y,
-            next_left,
-            next_right,
-            change_at: announced.unwrap_or(0),
-        })
+        let change = self.announced_change().map(|at| {
+            let [left, right] = ends_at(at);
+            (at, (left.min.x, right.max.x))
+        });
+        platform_view(&now, change)
     }
 
     /// Step of the change announced at the end of the last step, if any (criterion 6): none
@@ -963,7 +965,7 @@ impl MiniGame for LastStand {
         // The floors of this step, the main platform first: a change due at this step comes
         // before any move.
         let solids = self.arena.data().floors[stage_at(step)];
-        let platform = solids[0];
+        let ends = end_floors(solids);
         let shrinks = CHANGE_STEPS.contains(&step);
         let obstacles = Obstacles { solids };
         let mut knocked = [false; MAX_PLAYERS];
@@ -1037,16 +1039,16 @@ impl MiniGame for LastStand {
             }
             let was_on_platform = c.body.on_ground;
             move_player(&mut c.body, &kit_input, step, &obstacles, tuning);
-            // A ground lost is the platform left (criterion 9, the last exit counts). (H) A floor
-            // above the platform (spec 016) counts as the platform here, as it does to recharge
-            // the ledge grab below.
+            // A ground lost is the platform left (criterion 9, the last exit counts). (H) Any other
+            // floor (spec 016) counts as the platform here, as it does to recharge the ledge grab
+            // below.
             if was_on_platform && !c.body.on_ground {
                 c.left_platform_at = step;
             }
             c.knocked_left = c.knocked_left.saturating_sub(1);
             if c.body.on_ground {
                 c.ledge_used = false;
-            } else if let Some(side) = c.ledge_in_reach(&platform, step) {
+            } else if let Some(side) = c.ledge_in_reach(&ends, step) {
                 c.grab_ledge(side, &obstacles, step);
             }
         }
@@ -1209,25 +1211,27 @@ impl Contender {
         body.wall_jump_left = 0;
     }
 
-    /// The side of `platform` that the player grabs at the end of its move of `step`, if any
+    /// The side of the floors that the player grabs at the end of its move of `step`, if any
     /// (criterion 18): in the air, not rising, the box beside the flank and at most 24 px away,
     /// its top within the zone, both bounds included; no hit received in the last 30 steps, and
     /// (H) no other grab since the last time it stood on the platform or was hit. A box that
     /// passes the flank, under the platform, is never beside it: no grab there (criterion 3).
-    fn ledge_in_reach(&self, platform: &Rect, step: u32) -> Option<LedgeSide> {
+    /// `ends`: the floors whose outer ends are above the void (`end_floors`), the platform twice in
+    /// a flat arena.
+    fn ledge_in_reach(&self, ends: &[Rect; 2], step: u32) -> Option<LedgeSide> {
         let banned = self.hit_at != 0 && step - self.hit_at <= LEDGE_BAN_STEPS;
         if self.body.on_ground || self.body.vel.y < 0 || banned || self.ledge_used {
             return None;
         }
         let b = self.body.body_box();
-        let zone = platform.min.y - LEDGE_ABOVE..=platform.min.y + LEDGE_UNDER;
-        if !zone.contains(&b.min.y) {
-            return None;
-        }
+        let [left, right] = ends;
+        let in_zone = |floor: &Rect| {
+            (floor.min.y - LEDGE_ABOVE..=floor.min.y + LEDGE_UNDER).contains(&b.min.y)
+        };
         let reach = 0..=LEDGE_REACH;
-        if reach.contains(&(platform.min.x - b.max.x)) {
+        if in_zone(left) && reach.contains(&(left.min.x - b.max.x)) {
             Some(LedgeSide::Left)
-        } else if reach.contains(&(b.min.x - platform.max.x)) {
+        } else if in_zone(right) && reach.contains(&(b.min.x - right.max.x)) {
             Some(LedgeSide::Right)
         } else {
             None
@@ -1242,12 +1246,12 @@ impl Contender {
     /// has no pose for it: `Fall`; Godot draws the hang from the view. (H) The action in progress
     /// goes on: `act` says what becomes of a strike whose Action is held.
     fn grab_ledge(&mut self, side: LedgeSide, obstacles: &Obstacles, step: u32) {
-        let platform = &obstacles.solids[0];
+        let [left, right] = end_floors(obstacles.solids);
         let body = &mut self.body;
         let half = body.body_size().x / 2;
         let (x, facing) = match side {
-            LedgeSide::Left => (platform.min.x - half, Facing::Right),
-            LedgeSide::Right => (platform.max.x + half, Facing::Left),
+            LedgeSide::Left => (left.min.x - half, Facing::Right),
+            LedgeSide::Right => (right.max.x + half, Facing::Left),
             LedgeSide::None => unreachable!("a grab always has a side"),
         };
         body.place_x(x);
@@ -1502,12 +1506,57 @@ pub(crate) fn knockback_permille(step: u32) -> u32 {
     }
 }
 
+/// The view of the floor `now`: `change`, when one is announced, is its step and the ends left then.
+fn platform_view(now: &Rect, change: Option<(u32, (i32, i32))>) -> PlatformView {
+    let (change_at, (next_left, next_right)) = change.unwrap_or((0, (now.min.x, now.max.x)));
+    PlatformView {
+        prev_left: now.min.x,
+        prev_right: now.max.x,
+        left: now.min.x,
+        right: now.max.x,
+        top: now.min.y,
+        bottom: now.max.y,
+        next_left,
+        next_right,
+        change_at,
+    }
+}
+
+/// The floors that go the furthest to the left and to the right: their outer ends are the two that
+/// one grabs (spec 016, choice 4). The main platform for both, but in the Stairs while a step is
+/// left.
+fn end_floors(floors: &[Rect]) -> [Rect; 2] {
+    let mut ends = [floors[0]; 2];
+    for floor in &floors[1..] {
+        if floor.min.x < ends[0].min.x {
+            ends[0] = *floor;
+        }
+        if floor.max.x > ends[1].max.x {
+            ends[1] = *floor;
+        }
+    }
+    ends
+}
+
+/// Top of the floor on which a player starts at `x` in `arena`: the highest of its starting floors
+/// under the body (P, spec 016 choice 11).
+fn start_top(arena: LastStandArenaId, x: i32) -> i32 {
+    let data = arena.data();
+    data.floors[0][..data.start_floors]
+        .iter()
+        .filter(|floor| x - BODY_WIDTH / 2 < floor.max.x && floor.min.x < x + BODY_WIDTH / 2)
+        .map(|floor| floor.min.y)
+        .min()
+        .expect("a floor under each start")
+}
+
 /// Stage of the shrinking simulated at `step`: 0 at the start, one more at each change.
 fn stage_at(step: u32) -> usize {
     CHANGE_STEPS.iter().filter(|&&at| at <= step).count()
 }
 
-/// The platform simulated at `step` (criteria 4 and 5): 1 400 px wide at the start, centred in
+/// The flat platform simulated at `step` (criteria 4 and 5), whose ends are those of the floors in
+/// every arena (spec 016 criterion 11): 1 400 px wide at the start, centred in
 /// the frame, 105 px less on each side at each of steps 600 to 2 400, 300 px from step 3 000.
 fn platform_at(step: u32) -> Rect {
     let changes = stage_at(step);

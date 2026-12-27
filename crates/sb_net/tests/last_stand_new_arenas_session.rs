@@ -351,3 +351,8 @@ fn stays_synchronized(arena: LastStandArenaId) {
 fn the_bleachers_stay_synchronized() {
     stays_synchronized(LastStandArenaId::Bleachers);
 }
+
+#[test]
+fn the_stairs_stay_synchronized() {
+    stays_synchronized(LastStandArenaId::Stairs);
+}

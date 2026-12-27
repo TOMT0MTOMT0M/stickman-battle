@@ -76,6 +76,7 @@ impl Host {
                 LastStandArenaId::Flat => None,
                 LastStandArenaId::HangingRoof => Some("hanging_roof"),
                 LastStandArenaId::Bleachers => Some("bleachers"),
+                LastStandArenaId::Stairs => Some("stairs"),
             },
             _ => None,
         }
