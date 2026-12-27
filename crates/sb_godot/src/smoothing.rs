@@ -122,15 +122,22 @@ impl Smoothing {
 /// Faut-il jouer ce signal ? `mark` : dernier numéro de pas retenu (0 : rien encore joué dans
 /// cette partie). `number` : numéro de pas lu dans la vue (0 : pas d'événement). En ligne : un
 /// signal jamais joué part toujours ; sinon il part si son numéro dépasse le dernier de plus de
-/// 8 pas ; dans les autres cas le nouveau numéro est retenu sans rejouer le son. Le numéro 0
-/// n'est pas un événement et ne change rien. Un signal disparu après correction n'est pas
-/// rattrapé : le son est déjà parti (ADR 0011, section 3).
+/// 8 pas. Le numéro 0 n'est pas un événement et ne change rien. Un signal disparu après correction
+/// n'est pas rattrapé : le son est déjà parti (ADR 0011, section 3).
+///
+/// Le numéro lu devient le repère, sauf s'il est de plus de 8 pas **plus ancien** : une correction a
+/// alors annulé l'événement joué, et la vue montre de nouveau celui d'avant. Le repère reste, sinon
+/// l'événement rétabli par la correction suivante sonnerait une seconde fois. À 8 pas ou moins, le
+/// repère recule : c'est le même événement, avancé par une correction, et le garder trop haut
+/// rendrait muet l'événement suivant.
 pub fn online_signal_due(mark: &mut u32, number: u32) -> bool {
     if number == 0 {
         return false;
     }
     let due = *mark == 0 || number > mark.saturating_add(SIGNAL_WINDOW_STEPS);
-    *mark = number;
+    if number.saturating_add(SIGNAL_WINDOW_STEPS) >= *mark {
+        *mark = number;
+    }
     due
 }
 
@@ -162,7 +169,8 @@ impl HitFlash {
         if online_signal_due(&mut self.mark, hit_at) {
             self.from = step;
         } else if hit_at.saturating_add(SIGNAL_WINDOW_STEPS) < before {
-            // La correction a annulé la touche : `hit_at` est revenu à une bien plus ancienne.
+            // La correction a annulé la touche : `hit_at` est revenu à une bien plus ancienne. Le
+            // repère reste : rétablie, la touche ne flashe pas une seconde fois.
             self.from = 0;
         }
     }
@@ -385,6 +393,43 @@ mod tests {
         assert_eq!(mark, 2);
     }
 
+    /// Combien de sons font ces numéros, lus image après image.
+    fn sounds(numbers: &[u32]) -> usize {
+        let mut mark = 0;
+        numbers
+            .iter()
+            .filter(|&&number| online_signal_due(&mut mark, number))
+            .count()
+    }
+
+    // Une correction annule la parade 189 (la vue montre de nouveau celle du pas 129), la suivante
+    // la rétablit, au même pas ou à côté : un seul son en plus de celui de la parade 129.
+    #[test]
+    fn a_signal_cancelled_then_restored_plays_once() {
+        for restored in 181..=197 {
+            assert_eq!(sounds(&[129, 189, 129, restored]), 2, "back at {restored}");
+            let long = [129, 189, 129, 129, 129, restored, 129, restored, restored];
+            assert_eq!(sounds(&long), 2, "twice, back at {restored}");
+        }
+    }
+
+    // Un événement annulé ne rend muets que les 8 pas qui le suivent, qu'un plus ancien soit
+    // montré entre-temps (129) ou aucun (0) : c'est la limite de la fenêtre.
+    #[test]
+    fn a_cancelled_signal_silences_the_8_next_steps_only() {
+        for between in [0, 129] {
+            assert_eq!(sounds(&[129, 189, between, 197]), 2, "+8, {between}");
+            assert_eq!(sounds(&[129, 189, between, 198]), 3, "+9, {between}");
+        }
+    }
+
+    // Contacts de pied, tous les 12 pas : le contact 112 est avancé au pas 106 par une correction,
+    // le suivant tombe au pas 118. Un repère qui ne reculerait jamais le rendrait muet.
+    #[test]
+    fn a_signal_moved_earlier_does_not_silence_the_next_one() {
+        assert_eq!(sounds(&[100, 112, 106, 118, 130]), 4);
+    }
+
     /// Pas affichés blancs quand l'état affiché est `states[i]` = (pas, `hit_at`, montrable).
     fn lit(states: impl IntoIterator<Item = (u32, u32, bool)>) -> Vec<u32> {
         let mut flash = HitFlash::default();
@@ -439,6 +484,19 @@ mod tests {
             _ => 90,
         });
         assert_eq!(steps, [90, 91, 92, 120]);
+    }
+
+    // Annulée puis rétablie : le flash coupé ne se rallume pas, une touche ne flashe qu'une fois.
+    #[test]
+    fn a_hit_cancelled_then_restored_does_not_flash_again() {
+        for older in [0, 90] {
+            let steps = lit_hits(|s| match s {
+                120 | 122.. => 120,
+                _ => older,
+            });
+            let steps: Vec<u32> = steps.into_iter().filter(|&s| s >= 120).collect();
+            assert_eq!(steps, [120], "older hit: {older}");
+        }
     }
 
     #[test]

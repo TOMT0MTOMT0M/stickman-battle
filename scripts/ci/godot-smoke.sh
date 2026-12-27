@@ -136,6 +136,11 @@ timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/duel_udp_test.gd || 
   echo "duel_udp_test.gd failed or timed out" >&2
   exit 1
 }
+# Son de la parade sous rollback (spec 012, critère 6) : retard compté en pas, borné en tours.
+timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/parry_sound_rollback_test.gd || {
+  echo "parry_sound_rollback_test.gd failed or timed out" >&2
+  exit 1
+}
 # Groupes en UDP dans un seul processus (spec 006, tâches 20 et 22), quelques secondes chacun :
 # 3 hôtes, avec les refus d'arguments et d'une autre partie, puis 8 hôtes à Last Stand, avec
 # relevés et replays.
