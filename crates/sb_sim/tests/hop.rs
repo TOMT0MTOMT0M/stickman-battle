@@ -462,36 +462,47 @@ impl Fooled {
         saved.out_at() == 0
     }
 
-    /// Whether slot 0, still fooled, lives by waiting up to `wait` steps before its next jump,
-    /// a tapped one, but never past the last jump that its dates allow.
-    fn waiting_saves(&self, seed: u64, wait: u32, horizon: u32) -> bool {
+    /// The last step for a jump that lasts `flight` steps, as far as the dates in mind tell:
+    /// before the low pass, and landed at the high one if it comes after. When no jump fits any
+    /// more, the high date is left aside. `None` without a date for the low pass.
+    fn last_chance(&self, flight: u32) -> Option<u32> {
+        let step = self.game.step() + 1;
+        match self.eyes.next() {
+            [Next::At(low), Next::At(high)] if low < high && step + flight <= high => {
+                Some((low - 1).min(high - flight))
+            }
+            [Next::At(low), _] => Some(low - 1),
+            _ => None,
+        }
+    }
+
+    /// Whether slot 0, still fooled, lives by waiting `wait` steps before its next jump, of
+    /// `style`, but never past the last chance that its dates give. Judged at the pass that
+    /// killed it, `out_at`: another feint after it is another story.
+    fn waiting_saves(&self, style: Style, wait: u32, out_at: u32, horizon: u32) -> bool {
         let mut run = self.clone();
-        run.pilot = Pilot::new(seed, TAPPED);
+        run.pilot = Pilot::new(0, style);
         let until = run.game.step() + wait;
         let mut waits = true;
-        while run.game.step() < horizon {
+        while run.game.step() < out_at {
             let step = run.game.step() + 1;
             let mut next = run.mind(true);
-            let last_chance = match next {
-                [Next::At(low), Next::At(high)] if low < high => {
-                    (low - 1).min(high - TAPPED_FLIGHT)
-                }
-                [Next::At(low), _] => low - 1,
-                _ => u32::MAX,
-            };
-            waits &= step <= until && step < last_chance;
+            let last = run.last_chance(flight(style));
+            waits &= step <= until && last.is_none_or(|last| step < last);
             if waits {
                 next[0] = Next::Unread;
             }
             run.advance(next);
-            if run.out_at() != 0 {
-                return false;
-            }
-            if run.errors() == [None, None] {
-                return run.can_be_saved(seed, horizon);
-            }
         }
-        true
+        run.can_be_saved(0, horizon)
+    }
+}
+
+fn flight(style: Style) -> u32 {
+    if style.held {
+        HELD_FLIGHT
+    } else {
+        TAPPED_FLIGHT
     }
 }
 
@@ -504,8 +515,10 @@ enum Death {
     /// that one was false. Waiting saved it.
     Clash,
     /// Too late when it saw the truth, its dates went together, and it jumped as soon as it could.
-    /// A later jump, still good for these dates, left the time to see the truth.
+    /// The same jump later, still good for these dates, left the time to see the truth.
     TooSoon,
+    /// The same, but only a tapped jump was still possible that late: certain for a held one.
+    TooSoonAndTooLong,
     /// Too late when it saw the truth, and every jump good for its dates kills.
     Certain,
 }
@@ -515,8 +528,9 @@ struct Case {
     death: Death,
     /// The beam that kills, then the wrong dates in mind when it chose to jump.
     kind: (&'static str, &'static str),
-    /// Steps to wait at least, for the deaths that waiting avoids.
-    wait: Option<u32>,
+    /// For the deaths that waiting avoids: steps to wait at least, and steps left after that
+    /// before the last chance.
+    wait: Option<(u32, u32)>,
     /// The whole story.
     story: String,
 }
@@ -568,13 +582,21 @@ fn fool(seed: u64, style: Style, doubts: bool, from: u32) -> (Option<Case>, u32)
         .expect("a jump within 240 steps")
         .min(last);
     let choice = &history[chosen];
-    let wait = (1..=80).find(|&wait| choice.waiting_saves(seed, wait, horizon));
+    let wait_with = |style| {
+        let wait = (1..=80).find(|&wait| choice.waiting_saves(style, wait, out_at, horizon))?;
+        let last = choice.last_chance(flight(style)).unwrap_or(0);
+        Some((wait, last.saturating_sub(choice.game.step() + 1 + wait)))
+    };
+    let own = wait_with(Style { late: 0, ..style });
+    let wait = own.or_else(|| wait_with(TAPPED));
     let death = if history[last].errors() == [None, None] {
         Death::Avoidable
     } else if wait.is_none() {
         Death::Certain
     } else if choice.dates_clash() {
         Death::Clash
+    } else if own.is_none() {
+        Death::TooSoonAndTooLong
     } else {
         Death::TooSoon
     };
@@ -586,15 +608,15 @@ fn fool(seed: u64, style: Style, doubts: bool, from: u32) -> (Option<Case>, u32)
         after.advance(next);
         watch.look(&after.game);
     }
-    let name = |beam| if beam == Beam::Low { "bas" } else { "haut" };
+    let name = |beam| if beam == Beam::Low { "low" } else { "high" };
     let around: Vec<String> = watch
         .passes
         .iter()
         .filter(|pass| pass.step + 130 > out_at)
         .map(|pass| {
-            let trick = if pass.tricked { " piégé" } else { "" };
+            let trick = if pass.tricked { " tricked" } else { "" };
             format!(
-                "{} {}{trick} (depuis {})",
+                "{} {}{trick} (from {})",
                 name(pass.beam),
                 pass.step,
                 pass.start
@@ -603,16 +625,16 @@ fn fool(seed: u64, style: Style, doubts: bool, from: u32) -> (Option<Case>, u32)
         .collect();
     let killer = watch.passes.iter().find(|p| p.step == out_at).unwrap().beam;
     let belief = match choice.errors().map(|error| error.map(i64::signum)) {
-        [None, None] => "aucune date fausse",
-        [Some(1), None] => "bas cru trop tard",
-        [Some(_), None] => "bas cru trop tôt",
-        [None, Some(1)] => "haut cru trop tard",
-        [None, Some(_)] => "haut cru trop tôt",
-        [Some(_), Some(_)] => "les deux dates fausses",
+        [None, None] => "no wrong date",
+        [Some(1), None] => "low believed too late",
+        [Some(_), None] => "low believed too soon",
+        [None, Some(1)] => "high believed too late",
+        [None, Some(_)] => "high believed too soon",
+        [Some(_), Some(_)] => "both dates wrong",
     };
     let story = format!(
-        "graine {seed}, tué au pas {out_at} par le {}, dernier saut {}, dernier geste qui sauve {}, \
-         croit [bas, haut] = {:?} au lieu de {:?}, attente qui sauve {wait:?} ; {}",
+        "seed {seed}, out at step {out_at} by the {}, last jump {}, last saving input {}, believes \
+         [low, high] = {:?} instead of {:?}, (saving wait, steps left) {wait:?} ; {}",
         name(killer),
         run.pilot.jump_at,
         history[last].game.step() + 1,
@@ -653,6 +675,10 @@ fn check_the_eyes(history: &VecDeque<Fooled>, pass: Pass) {
 // changement de vitesse ou de sens. Il saute dès qu'il peut ; « prudent », il attend le dernier
 // moment quand ses deux dates se contredisent. Le test affiche où il meurt, et si un autre geste
 // le sauvait.
+//
+// Le mécanisme : pendant la partie lente d'une feinte, la vitesse annonce le passage 36 pas trop
+// tard, quelle que soit la longueur du trajet. La vraie date T se lit à T − 9, donc on agit au plus
+// tôt à T − 8. Pour un laser haut, un saut tenu calé sur la fausse date part au plus tard à T − 9.
 #[test]
 fn deaths_of_a_player_who_believes_its_eyes() {
     for (doubts, from) in [(false, 0), (true, 0), (true, 7_200)] {
@@ -667,14 +693,10 @@ fn deaths_of_a_player_who_believes_its_eyes() {
                 cases.extend(case);
             }
             println!(
-                "\n== {}, {}, croit ses yeux dès le pas {from} : {} morts sur {count} graines, \
-                 {lies} passages mal datés",
-                if style.held {
-                    "saut tenu"
-                } else {
-                    "saut tapé"
-                },
-                if doubts { "prudent" } else { "naïf" },
+                "\n== {}, {}, believes its eyes from step {from}: {} deaths over {count} seeds, \
+                 {lies} passes with a wrong date",
+                if style.held { "held" } else { "tapped" },
+                if doubts { "careful" } else { "naive" },
                 cases.len(),
             );
             let mut by_step: BTreeMap<u32, u32> = BTreeMap::new();
@@ -684,15 +706,18 @@ fn deaths_of_a_player_who_believes_its_eyes() {
                 let kind = (case.death, case.kind);
                 by_kind.entry(kind).or_default().push(case);
             }
-            println!("morts par tranche de 600 pas : {by_step:?}");
+            println!("deaths by slice of 600 steps: {by_step:?}");
             for ((death, (killer, belief)), cases) in &by_kind {
                 let waits = cases.iter().filter_map(|case| case.wait);
+                let range = |of: fn((u32, u32)) -> u32| {
+                    let steps = || waits.clone().map(of);
+                    (steps().min(), steps().max())
+                };
                 println!(
-                    "-- {death:?}, tué par le {killer}, {belief} : {} ; attente qui sauve de {:?} \
-                     à {:?}",
+                    "-- {death:?}, by the {killer}, {belief}: {}; saving wait {:?}, steps left {:?}",
                     cases.len(),
-                    waits.clone().min(),
-                    waits.max(),
+                    range(|(wait, _)| wait),
+                    range(|(_, left)| left),
                 );
                 for case in cases.iter().take(2) {
                     println!("   {}", case.story);
