@@ -14,6 +14,7 @@ use crate::input_reader::InputReader;
 use crate::last_stand_display;
 use crate::last_stand_poses;
 use crate::last_stand_script;
+use crate::local_player;
 use crate::online_loop::OnlineStatus;
 use crate::online_texts;
 use crate::recording;
@@ -492,10 +493,16 @@ impl SimDisplay {
     /// 55, `duel_steam.rs`), ou, `peer` vide, initialise Steam pour donner l'identifiant du
     /// joueur local. Dictionnaire : `ok`, `message`, `duel` (vrai si la partie locale est
     /// remplacée) et `steam_id` (texte, vide sans Steam). Un refus ne touche à rien.
+    /// `arena` : numéro de l'arène du Sabre (spec 016), 0 pour l'arène plate ; les deux joueurs
+    /// doivent choisir la même. Un numéro inconnu est refusé avant d'ouvrir Steam. Le dictionnaire
+    /// rend dans `arena` l'arène de la partie lancée, -1 sans partie, et dans `asked_arena` le
+    /// numéro reçu.
     #[func]
-    fn start_duel_steam(&mut self, peer: GString) -> VarDictionary {
-        let result = duel_steam::start_steam(&mut self.host, &peer.to_string());
-        self.steam_outcome(result, false)
+    fn start_duel_steam(&mut self, peer: GString, #[opt(default = 0)] arena: i64) -> VarDictionary {
+        let result = duel_steam::start_steam(&mut self.host, &peer.to_string(), arena);
+        let mut d = self.steam_outcome(result, false);
+        d.set("asked_arena", arena);
+        d
     }
 
     /// Lance un groupe de 2 à 8 joueurs en UDP sur la boucle locale (`--room=udp --slot --local
@@ -528,20 +535,26 @@ impl SimDisplay {
     /// critère 37, `room.rs`), ou, sans liste, initialise Steam pour donner l'identifiant du joueur
     /// local. `game` : comme `start_room_udp`. Même retour que `start_duel_steam` : `ok`, `message`, `duel` (vrai si la partie
     /// locale est remplacée) et `steam_id`.
+    /// `arena` : numéro de l'arène de Last Stand (spec 016), 0 pour l'arène plate et pour le bac à
+    /// sable ; même règle que `start_duel_steam`.
     #[func]
     fn start_room_steam(
         &mut self,
         ids: GString,
         ids_file: GString,
         #[opt(default = "")] game: GString,
+        #[opt(default = 0)] arena: i64,
     ) -> VarDictionary {
         let result = room::start_steam(
             &mut self.host,
             &ids.to_string(),
             &ids_file.to_string(),
             &game.to_string(),
+            arena,
         );
-        self.steam_outcome(result, true)
+        let mut d = self.steam_outcome(result, true);
+        d.set("asked_arena", arena);
+        d
     }
 
     /// Où écrire le relevé des compteurs d'un groupe (spec 006, critères 27 et 38) : `dir`, dossier
@@ -964,7 +977,8 @@ impl SimDisplay {
     /// Textes de la manche du Last Stand : `clock` (temps restant, ou « MORT SUBITE »),
     /// `sudden_death` (bool), `in_play` (« 5 joueurs en jeu »), `banner` et `banner_slot` (le
     /// gagnant à la fin de la manche, -1 sinon), `ranking` (à la fin : un tableau de
-    /// `{place, slot}`, de la première place à la dernière). Vide hors du Last Stand.
+    /// `{place, slot}`, de la première place à la dernière), `you` (en ligne, une fois la manche
+    /// finie : l'emplacement du joueur local ; -1 sinon). Vide hors du Last Stand.
     #[func]
     fn last_stand_hud(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
@@ -988,6 +1002,10 @@ impl SimDisplay {
             ranking.push(&line);
         }
         d.set("ranking", &ranking.to_variant());
+        d.set(
+            "you",
+            local_player::slot_at_end(&self.host).map_or(-1, |s| s as i64),
+        );
         d
     }
 
@@ -1065,6 +1083,13 @@ impl SimDisplay {
             }
         }
         out
+    }
+
+    /// La partie locale est-elle finie (match entier au Sabre, manche au Last Stand) ? Faux en
+    /// ligne, en relecture, après une panique et au bac à sable (`match_end.rs`).
+    #[func]
+    fn match_over(&self) -> bool {
+        crate::match_end::match_over(&self.host)
     }
 
     #[func]
@@ -1534,7 +1559,8 @@ impl SimDisplay {
     /// Textes du match (critère 43), vides hors du Sabre : `score_0`, `score_1` (manches
     /// gagnées), `round_text`, `clock` (chrono, ou « MORT SUBITE »), `banner` (grand texte au
     /// milieu, vide le plus souvent) et `banner_slot` (joueur dont la couleur teinte le texte,
-    /// -1 sinon). Lu dans `MatchView` et `FighterView`, rien d'autre.
+    /// -1 sinon). Lu dans `MatchView` et `FighterView`, rien d'autre. `you` : en ligne, une fois le
+    /// match fini, l'emplacement du joueur local ; -1 sinon.
     #[func]
     fn sabre_hud(&self) -> VarDictionary {
         let mut d = VarDictionary::new();
@@ -1551,6 +1577,10 @@ impl SimDisplay {
         d.set("clock", &GString::from(&h.clock).to_variant());
         d.set("banner", &GString::from(&h.banner).to_variant());
         d.set("banner_slot", h.banner_slot.map_or(-1, |s| s as i64));
+        d.set(
+            "you",
+            local_player::slot_at_end(&self.host).map_or(-1, |s| s as i64),
+        );
         d
     }
 
@@ -1865,6 +1895,8 @@ impl SimDisplay {
         }
         let mut d = outcome(result.map(|s| s.message));
         d.set("duel", started.as_ref().is_some_and(|s| s.duel));
+        let arena = started.as_ref().and_then(|s| s.arena);
+        d.set("arena", arena.map_or(-1, i64::from));
         let id = started.map_or(String::new(), |s| s.local_id.0.to_string());
         d.set("steam_id", &GString::from(&id).to_variant());
         d
@@ -2106,6 +2138,9 @@ fn report_outcome(result: Result<Option<std::path::PathBuf>, String>) -> VarDict
 
 /// `ok` et `message` pour GDScript, d'après le résultat d'une touche de fonction.
 fn outcome(result: Result<String, String>) -> VarDictionary {
+    for detail in crate::host::take_details() {
+        godot_print!("sb_godot: {detail}");
+    }
     let (ok, message) = match result {
         Ok(message) => (true, message),
         Err(message) => (false, message),

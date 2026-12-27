@@ -57,6 +57,10 @@ fn contact_after(
     game.players[1].body.facing = facing(first);
     while game.step() < contact {
         let step = game.step() + 1;
+        if step == contact {
+            // Read before the contact: the knockback of a touch takes slot 1 off the ground.
+            assert_eq!(body(&game, 1).on_ground, !airborne);
+        }
         if airborne {
             game.place(1, at(dx, -20));
         }
@@ -74,6 +78,7 @@ fn contact_after(
         };
         play(&mut game, &[(0, attacker), (1, defender)]);
     }
+    assert!(!(airborne && body(&game, 1).on_ground));
     game
 }
 
@@ -229,6 +234,81 @@ fn hanging_keeps_the_parry_turned_to_the_platform() {
                     }
                 }
                 assert_outcome(&game, contact, from_the_platform, &what);
+            }
+        }
+    }
+}
+
+// Rollback au milieu de la fenêtre (spec 006, critère 16), le cas en ligne : la direction de l'adversaire arrive en
+// retard. Coup au dernier pas de la fenêtre (113), direction qui retourne le joueur à ce seul pas.
+// État sauvé au milieu de la fenêtre (105) ou juste avant le contact (112), suite jouée avec une
+// direction fausse, puis état rechargé et vraies entrées : pas après pas, l'état et la somme de la
+// partie jouée d'une traite. Un cas paré (dos tourné, puis vers l'attaquant), un cas touché de dos.
+#[test]
+fn a_mispredicted_direction_in_the_window_is_corrected_by_the_rollback() {
+    const CONTACT: u32 = 113;
+    for side in [L, R] {
+        for parried in [true, false] {
+            let what = std::format!("{side:?}, parried {parried}");
+            // Slot 1 stands on the side `side` of slot 0: `side` turns its back to it.
+            let (right, wrong) = if parried {
+                (other(side), side)
+            } else {
+                (side, other(side))
+            };
+            // One step; the wrong direction held from `wrong_from` to the contact, or the right one
+            // at the contact only.
+            let play_on = |game: &mut LastStand, wrong_from: Option<u32>| {
+                let step = game.step() + 1;
+                let h = match wrong_from {
+                    Some(from) if (from..=CONTACT).contains(&step) => wrong,
+                    None if step == CONTACT => right,
+                    _ => N,
+                };
+                let defender = if step == 100 { parry_going(h) } else { go(h) };
+                let attacker = if step + 6 == CONTACT {
+                    strike(Vertical::None)
+                } else {
+                    idle()
+                };
+                play(game, &[(0, attacker), (1, defender)]);
+            };
+            let mut game = duel(2, 26);
+            idle_until(&mut game, 90);
+            game.players[0].body.facing = facing(side);
+            game.place(1, at(if side == L { -50 } else { 50 }, 0));
+            game.players[1].body.facing = facing(wrong);
+            // `straight[k]`: the state k steps after `first`, played in one go.
+            let first = game.step();
+            let mut straight = vec![game.clone()];
+            while game.step() < 150 {
+                play_on(&mut game, None);
+                straight.push(game.clone());
+            }
+            let after = |step: u32| usize::try_from(step - first).unwrap();
+            assert_outcome(&straight[after(CONTACT)], CONTACT, parried, &what);
+
+            for saved_after in [105, 112] {
+                let saved = &straight[after(saved_after)];
+                assert_eq!(view(saved, 1).action, ContenderAction::Parry, "{what}");
+                for wrong_from in [saved_after + 1, CONTACT] {
+                    for wrong_until in [CONTACT, CONTACT + 1, 130] {
+                        let mut game = saved.clone();
+                        while game.step() < wrong_until {
+                            play_on(&mut game, Some(wrong_from));
+                            if game.step() == CONTACT && wrong_from == CONTACT {
+                                assert_outcome(&game, CONTACT, !parried, &what);
+                            }
+                        }
+                        assert_ne!(game, straight[after(wrong_until)], "{what}");
+                        game.clone_from(saved);
+                        for expected in &straight[after(saved_after) + 1..] {
+                            play_on(&mut game, None);
+                            assert_eq!(game, *expected, "{what} {saved_after} {wrong_from}");
+                            assert_eq!(game.checksum(), expected.checksum(), "{what}");
+                        }
+                    }
+                }
             }
         }
     }

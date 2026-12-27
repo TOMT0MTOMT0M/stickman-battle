@@ -9,6 +9,8 @@ extends SceneTree
 ## window that size on a 1080p screen. Without it, the picture is the window (other sizes).
 ## With `--cost=<seconds>`: no picture, the mean time per frame of each arena of `--only`, at its
 ## step. Compare two runs on the same machine, one after the other.
+## With --replay=<folder of a Last Stand replay on the roof>, one more picture, `toit-8-fin`:
+## the end of that round (a second after the winner text).
 
 const STEP := 1.0 / 60.0
 ## [file, arena, step of the picture]. Sabre: the walls start at step 1800 and take 600 steps.
@@ -44,6 +46,7 @@ func _argument(name: String) -> String:
 
 func _run() -> void:
 	_out = _argument("out")
+	var replay := _argument("replay")
 	var cost := float(_argument("cost"))
 	if cost <= 0.0 and (_out.is_empty() or DirAccess.make_dir_recursive_absolute(_out) != OK):
 		printerr("capture_arenas: --out=<folder> is missing or cannot be created")
@@ -69,6 +72,8 @@ func _run() -> void:
 			failed = not await _save(main, shot[0] + _argument("suffix")) or failed
 		main.queue_free()
 		await process_frame
+	if not replay.is_empty():
+		failed = not await _end_of_round(replay, _out + "/toit-8-fin.png") or failed
 	quit(1 if failed else 0)
 
 
@@ -162,3 +167,31 @@ func _measure(main: Node, name: String, seconds: float) -> void:
 			name, main._sim.player_count(), count, total / count, frames[count / 2],
 			frames[int(count * 0.99)], cpu / count, gpu / count,
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
+
+
+func _end_of_round(replay: String, path: String) -> bool:
+	var main: Node = load("res://main.tscn").instantiate()
+	_holder().add_child(main)
+	await process_frame
+	main.set_process(false)
+	main.silence()
+	var sim: SimDisplay = main._sim
+	var opened: Dictionary = sim.toggle_playback(replay)
+	if not opened["ok"]:
+		printerr("capture_arenas: ", opened["message"])
+		return false
+	var after := 0
+	while sim.is_playing_back() and after < 60:
+		main._process(STEP)
+		await process_frame
+		if not str(sim.last_stand_hud().get("banner", "")).is_empty():
+			after += 1
+	# The playback texts are not part of a round.
+	main._banner_label.visible = false
+	main._notice_label.visible = false
+	await RenderingServer.frame_post_draw
+	var ok := after == 60 and _holder().get_texture().get_image().save_png(path) == OK
+	print("capture_arenas: %s at step %d, ok %s" % [path, sim.step_count(), ok])
+	main.queue_free()
+	await process_frame
+	return ok

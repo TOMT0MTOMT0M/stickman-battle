@@ -62,8 +62,9 @@ func _every_screen_opens_from_the_root() -> void:
 	for id in MenuScreens.LIST:
 		# These open over a running game (Escape, the end of a game), not from a button:
 		# menu_return_test.gd.
+		# "result" opens at the end of a local match: menu_result_test.gd.
 		# "quit_game" opens on back from the title, which has no button: menu_keys_test.gd.
-		if id in [&"in_game", &"game_over", &"quit_confirm", &"quit_game"]:
+		if id in [&"in_game", &"game_over", &"result", &"quit_confirm", &"quit_game"]:
 			continue
 		_check(reached.has(id), "%s opens from the root through buttons" % id)
 	root.remove_child(menu)
@@ -165,8 +166,16 @@ func _start_argument() -> void:
 	_check(main._wants_menu(PackedStringArray(["--menu"])), "--menu opens the menu")
 	_check(not main._wants_menu(PackedStringArray()), "no argument: no menu")
 	_check(not main._wants_menu(PackedStringArray(["--box", "--report-file=x"])), "other arguments: no menu")
-	for launch_argument in ["--duel=udp", "--room=steam", "--track", "--box"]:
+	for launch_argument in ["--duel=udp", "--room=steam", "--track", "--box", "--arena=ledges"]:
 		_check(not main._wants_menu(PackedStringArray(["--menu", launch_argument])),
 				"%s wins over --menu" % launch_argument)
 	for setting in ["--report-file=r.txt", "--quit-after=5", "--anim-kit=a", "--provoke-panic"]:
 		_check(main._wants_menu(PackedStringArray(["--menu", setting])), "%s keeps --menu" % setting)
+	# Exported game (spec 015): the menus without --menu; launch arguments still win.
+	_check(main._wants_menu(PackedStringArray(), true), "exported, no argument: menu")
+	_check(main._wants_menu(PackedStringArray(["--report-file=r.txt"]), true),
+			"exported, a setting: menu")
+	_check(main._wants_menu(PackedStringArray(["--dev-keys"]), true), "exported, --dev-keys: menu")
+	for launch_argument in ["--duel=udp", "--room=steam", "--track", "--box", "--arena=ledges"]:
+		_check(not main._wants_menu(PackedStringArray([launch_argument]), true),
+				"exported, %s starts the game directly" % launch_argument)

@@ -1,6 +1,6 @@
 # 016 — De nouvelles arènes pour le Sabre et Last Stand
 
-> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5 et 6 attendent leurs arènes. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`.
+> **Statut** : **validée en provisoire par le producteur à la place de Tom, le 26 décembre 2026**, pour les règles communes, Les Corniches (S1), Le Toit suspendu (L1) et les choix (P) 1, 2, 3, 4, 7 et 8. Les choix 5 et 6 attendent leurs arènes. À confirmer par Hugo à son retour. **(P)** = choix provisoire, avec son alternative. Schémas de travail hors de git, dans `.studio/arenes/`. Choix 9 et 10 : appliqués, à trancher par Hugo.
 
 ## But
 
@@ -264,9 +264,10 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 
 **Choix (P), tranché par le producteur le 26/12** : on choisit son arène dans l'écran où l'on lance la partie (en local, ce sera l'écran SOLO), en local comme en ligne. Les réponses possibles : « Au hasard » (en local seulement pour commencer), l'arène plate, puis chaque arène nouvelle.
 
-- **En ligne, tout le monde choisit la même.** Un écart arrête le lancement avec le message de refus existant, qui nomme les deux arènes (« J2 joue sur Les Corniches, vous jouez sur l'arène plate »).
+- **En ligne, tout le monde choisit la même.** Un écart arrête le lancement avant le premier pas, avec un refus qui nomme les deux arènes. Sabre : « Duel refusé : ton adversaire joue sur Les Corniches, tu joues sur l'arène plate. Choisis la même arène sur les deux PC, puis relance le duel. » Last Stand, même à 2 : « Partie en ligne refusée : J2 joue sur Le Toit suspendu, tu joues sur l'arène plate. Choisis la même arène sur tous les PC, puis relance la partie. » Si plusieurs choses diffèrent, une seule est dite, dans cet ordre : version, jeu, arène, nombre de joueurs, liste.
+- **Une arène que le jeu n'a pas** est refusée avant d'ouvrir Steam (« cette arène n'existe pas au Sabre… »), comme une arène demandée au bac à sable. Une arène inconnue chez l'autre joueur se dit « une arène inconnue ». Les lancements UDP de développement restent sur l'arène plate.
 - **Pas de « Au hasard » en ligne au début** : on choisit une arène, la même pour tous. « Au hasard » viendra en ligne plus tard, quand la revanche changera le tirage. En local, l'arène est alors tirée de la graine de la partie.
-- **Comment, sans toucher à `sb_net`** : la carte de partie que les machines comparent avant de jouer porte déjà le numéro du jeu, sur un octet que `sb_net` compare sans l'interpréter. Le pont y écrit `jeu + 16 × choix d'arène` (0 pour l'arène plate, 15, réservé à « Au hasard » pour plus tard). Aucun octet de plus sur le fil, `PROTOCOL` inchangé. Le numéro du jeu de l'en-tête d'un replay ne change pas : l'arène y va dans les options, et seule la fonction qui fabrique la carte de partie l'ajoute au numéro du jeu.
+- **Comment, sans toucher à `sb_net`** : la carte de partie que les machines comparent avant de jouer porte déjà le numéro du jeu, sur un octet que `sb_net` compare sans l'interpréter. Le pont y écrit `jeu + 16 × choix d'arène` (0 pour l'arène plate, 15, réservé à « Au hasard » pour plus tard). Aucun octet de plus sur le fil, `PROTOCOL` inchangé. Le numéro du jeu de l'en-tête d'un replay ne change pas : l'arène y va dans les options, et seule la fonction qui fabrique la carte de partie l'ajoute au numéro du jeu, d'après l'en-tête de la partie : jeu, replay et carte ne peuvent pas nommer deux arènes.
 - Alternatives : tirage obligatoire par la graine commune ; une arène par manche ; choix par l'hôte seul, qui demanderait un nouveau message.
 
 ## Critères de réussite
@@ -291,7 +292,7 @@ Le Sabre et Last Stand se jouent aujourd'hui chacun dans une seule arène plate.
 13. De 2 à 8 joueurs : départs à distance égale en x, chacun debout sur du sol, personne dans un solide.
 14. Accroche seulement aux deux bouts au-dessus du vide ; un joueur suspendu tombe si son bout disparaît.
 14 bis. **Sur le toit et dessous** : un coup pousse sur le toit comme au sol, mêmes valeurs. Projeté vers le haut sous le toit, on s'y cogne et on retombe, sans rester collé. Tomber du toit sur la tête d'un joueur ne fait rien : les corps se traversent, ni touche, ni rebond, ni élimination. Quand le toit disparaît sous un joueur, il tombe sur la plateforme et garde ses sauts.
-15. 100 parties à 8 aux entrées tirées, par arène : aucun joueur dans un solide, aucune panique.
+15. 100 parties à 8 aux entrées tirées, par arène : aucun joueur dans un solide, aucune panique. À moins de 60 px d'un bout de la plateforme (ou au-delà), la direction tirée est ramenée vers le centre, sans quoi aucune partie ne dure jusqu'à la disparition du toit ; les parties s'arrêtent au pas 3 100.
 16. L1 et L2 : seul, le bot tient 70 s sur 100 graines, comme au critère 18 de la spec 013. **Non tenu pour le reste aujourd'hui** : il peut rester planté sous un joueur perché, ou immobile sur le toit si sa cible est dessous. À la charge de `dir-regles`, dans un lot après cette version (viser d'abord un adversaire à sa hauteur, descendre du toit par l'extérieur). Sans effet pour le joueur : le bot n'est branché dans aucune partie. L3 : même exigence, après avoir appris les marches ; tant que ce n'est pas fait, L3 n'est pas proposée. Le bot garde sa seule plateforme, la principale : retour, marge de 60 px et approche se calculent sur elle. Il peut marcher sous un joueur perché sans pouvoir le toucher. Les bots en ligne viennent après les mini-jeux : apprendre les étages au bot n'est pas dans cette spec, sauf pour Les Marches.
 
 **En ligne et dans le jeu**

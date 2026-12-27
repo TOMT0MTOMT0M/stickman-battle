@@ -175,3 +175,151 @@ fn a_wall_jump_keeps_the_parry_turned_away_from_the_wall_for_8_steps() {
         }
     }
 }
+
+// Rollback au milieu de la fenêtre (spec 005, critère 6 bis), le cas en ligne : la direction de l'adversaire arrive en
+// retard. Coup au dernier pas de la fenêtre (113), direction qui retourne le joueur à ce seul pas.
+// État sauvé au milieu de la fenêtre (105) ou juste avant le contact (112), suite jouée avec une
+// direction fausse, puis état rechargé et vraies entrées : pas après pas, l'état et la somme de la
+// partie jouée d'une traite. Un cas paré (dos tourné, puis vers l'attaquant), un cas touché de dos.
+#[test]
+fn a_mispredicted_direction_in_the_window_is_corrected_by_the_rollback() {
+    const CONTACT: u32 = 113;
+    for a in 0..2 {
+        let d = 1 - a;
+        let towards = towards_attacker(a);
+        let away = if towards == L { R } else { L };
+        for parried in [true, false] {
+            let what = std::format!("attacker {a}, parried {parried}");
+            let (right, wrong) = if parried {
+                (towards, away)
+            } else {
+                (away, towards)
+            };
+            // One step; the wrong direction held from `wrong_from` to the contact, or the right one
+            // at the contact only.
+            let play_on = |game: &mut Sabre, wrong_from: Option<u32>| {
+                let step = game.step() + 1;
+                let h = match wrong_from {
+                    Some(from) if (from..=CONTACT).contains(&step) => wrong,
+                    None if step == CONTACT => right,
+                    _ => N,
+                };
+                let mut defender = go(h, Vertical::None);
+                if step == 100 {
+                    defender.parry = PRESS;
+                }
+                let attacker = if step + 9 == CONTACT {
+                    attack()
+                } else {
+                    idle()
+                };
+                game.advance(&pair(a, attacker, defender));
+            };
+            let mut game = duel(a, 100, NEAR);
+            if parried {
+                game.player_mut(d).facing = start_facing(a);
+            }
+            // `straight[k]`: the state k steps after `first`, played in one go.
+            let first = game.step();
+            let mut straight = vec![game.clone()];
+            while game.step() < 150 {
+                play_on(&mut game, None);
+                straight.push(game.clone());
+            }
+            let after = |step: u32| usize::try_from(step - first).unwrap();
+            assert_outcome(&straight[after(CONTACT)], a, CONTACT, parried, &what);
+
+            for saved_after in [105, 112] {
+                let saved = &straight[after(saved_after)];
+                assert_eq!(action_of(saved, d), (FighterAction::Parry, 100), "{what}");
+                for wrong_from in [saved_after + 1, CONTACT] {
+                    for wrong_until in [CONTACT, CONTACT + 1, 130] {
+                        let mut game = saved.clone();
+                        while game.step() < wrong_until {
+                            play_on(&mut game, Some(wrong_from));
+                            if game.step() == CONTACT && wrong_from == CONTACT {
+                                assert_outcome(&game, a, CONTACT, !parried, &what);
+                            }
+                        }
+                        assert_ne!(game, straight[after(wrong_until)], "{what}");
+                        game.clone_from(saved);
+                        for expected in &straight[after(saved_after) + 1..] {
+                            play_on(&mut game, None);
+                            assert_eq!(game, *expected, "{what} {saved_after} {wrong_from}");
+                            assert_eq!(game.checksum(), expected.checksum(), "{what}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Rollback sur un dash-saut du pareur, lancé dans la fenêtre et appris en retard (spec 005, critère
+// 6 bis, (P)) : parade au pas 100, dash-saut au pas 101, temps mort aux pas 102 à 107. État sauvé
+// avant le dash, suite jouée sans lui (tout contact est paré), puis état rechargé et vraies entrées :
+// pas après pas, l'état et la somme de la partie jouée d'une traite, touchée pendant le temps mort
+// (102, 107), parée après (108, 113).
+#[test]
+fn a_dash_in_the_window_learned_late_is_corrected_by_the_rollback() {
+    for a in 0..2 {
+        let d = 1 - a;
+        for (contact, parried) in [(102, false), (107, false), (108, true), (113, true)] {
+            let what = std::format!("attacker {a}, contact {contact}");
+            // One step, with the dash-jump or without it.
+            let play_on = |game: &mut Sabre, dashes: bool| {
+                let step = game.step() + 1;
+                if step == 102 {
+                    // Back in reach, still, in every branch (the dash-jump took it away).
+                    close_in(game, a, NEAR);
+                }
+                let defender = match step {
+                    100 => parry(HIGH),
+                    101 if dashes => StepInput {
+                        jump: PRESS,
+                        ..defense(towards_attacker(a), Vertical::None)
+                    },
+                    _ => idle(),
+                };
+                let attacker = if step + 9 == contact {
+                    attack()
+                } else {
+                    idle()
+                };
+                game.advance(&pair(a, attacker, defender));
+            };
+            let mut game = duel(a, 93, NEAR);
+            // `straight[k]`: the state k steps after `first`, played in one go.
+            let first = game.step();
+            let mut straight = vec![game.clone()];
+            while game.step() < 150 {
+                play_on(&mut game, true);
+                straight.push(game.clone());
+            }
+            let after = |step: u32| usize::try_from(step - first).unwrap();
+            assert_eq!(straight[after(102)].fighter_view(d).dash_rest_left, 5);
+            assert_outcome(&straight[after(contact)], a, contact, parried, &what);
+
+            // Before the press of the parry, then inside the window.
+            for saved_after in [99, 100] {
+                let saved = &straight[after(saved_after)];
+                for wrong_until in [101, contact, contact + 1, 130] {
+                    let mut game = saved.clone();
+                    while game.step() < wrong_until {
+                        play_on(&mut game, false);
+                        if game.step() == contact {
+                            assert_outcome(&game, a, contact, true, &what);
+                        }
+                    }
+                    assert_ne!(game, straight[after(wrong_until)], "{what}");
+                    game.clone_from(saved);
+                    for expected in &straight[after(saved_after) + 1..] {
+                        play_on(&mut game, true);
+                        assert_eq!(game, *expected, "{what} {saved_after} {wrong_until}");
+                        assert_eq!(game.checksum(), expected.checksum(), "{what}");
+                    }
+                }
+            }
+        }
+    }
+}
