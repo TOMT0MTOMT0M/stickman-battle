@@ -731,6 +731,59 @@ fn a_cut_during_the_vote_ends_it() {
     }
 }
 
+// Coupure juste après la poignée de main de la revanche, sans aucun pas confirmé : `JOIN_LIMIT` ne
+// compte plus chez qui l'a finie, et c'est le silence des autres qui l'arrête.
+#[test]
+fn a_cut_right_after_the_handshake_of_the_rematch_ends_it() {
+    let _alone = alone();
+    for (players, sabre) in [(2, true), (3, false)] {
+        let next = rematch_seed(first_seed(sabre), 1);
+        let mut group = Group::launch(players, sabre);
+        group.play_the_match();
+        group.all_accept();
+        let runs = |group: &Group, slot: usize| {
+            let host = group.host(slot);
+            host.online_seed() == Some(next) && host.online_status() == Some(OnlineStatus::Running)
+        };
+        group.until(15, "a first handshake is over", |group| {
+            (0..players).any(|slot| runs(group, slot))
+        });
+        let first = (0..players).find(|&slot| runs(&group, slot)).unwrap();
+        group.relay.cut = vec![vec![true; players]; players];
+        group.relay.queue.clear();
+        assert_eq!(group.host(first).rematch_state(), RematchState::Starting);
+        let start = group.relay.tour;
+        let mut stopped = None;
+        group.until(20, "everybody stops waiting", |group| {
+            for slot in 0..players {
+                if group.host(slot).online_seed() == Some(next) {
+                    assert_eq!(
+                        group.host(slot).online_confirmed_steps(),
+                        0,
+                        "J{}",
+                        slot + 1
+                    );
+                }
+            }
+            if group.host(first).rematch_state() == RematchState::Left {
+                stopped.get_or_insert(group.relay.tour - start);
+            }
+            group.states().iter().all(|&s| s == RematchState::Left)
+        });
+        // Le silence, pas l'échéance de la poignée de main (`JOIN_LIMIT`, 600 images).
+        let stopped = stopped.unwrap();
+        assert!(stopped < 540, "{players} players: {stopped} frames");
+        for slot in 0..players {
+            let left = group.host(slot).rematch_slots();
+            assert!(
+                !left.is_empty() && !left.contains(&slot),
+                "J{}: {left:?}",
+                slot + 1
+            );
+        }
+    }
+}
+
 // Un trou de réseau d'une seconde pendant le vote ne coûte pas la revanche.
 #[test]
 fn a_one_second_hole_during_the_vote_is_survived() {
