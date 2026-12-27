@@ -115,8 +115,12 @@ run --script res://tests/duel_steam_test.gd || exit 1
 run --script res://tests/refusal_screen_test.gd -- --duel=carrier-pigeon --provoke-panic || exit 1
 # Duel en UDP entre deux hôtes d'un même processus (critères 45 et 46). Le test se borne lui-même
 # (images et temps réel) ; `timeout` est la ceinture : le script ne reste jamais bloqué. Les ports
-# viennent du système, rien n'est lié hors de 127.0.0.1.
+# sont réservés par `udp_ports.gd` (plusieurs suites à la fois), rien n'est lié hors de 127.0.0.1.
 export -f run
+timeout -k 10 60 bash -c 'run "$@"' _ --script res://tests/udp_ports_test.gd || {
+  echo "udp_ports_test.gd failed or timed out" >&2
+  exit 1
+}
 timeout -k 10 180 bash -c 'run "$@"' _ --script res://tests/duel_udp_test.gd || {
   echo "duel_udp_test.gd failed or timed out" >&2
   exit 1
