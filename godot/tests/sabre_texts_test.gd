@@ -111,7 +111,7 @@ func _texts_fit(arena: String, size: Vector2i) -> void:
 ## sol, et restent au-dessus du texte de la partie en ligne.
 func _clear(solids: Array[Rect2], baseline: float, cx: float, zoom: float, what: String) -> void:
 	var gap := solids[1].position.x - solids[0].end.x
-	var block := _block(baseline, cx, SabreHud.banner_size(font, WINNER, gap))
+	var block := _block(baseline, cx, SabreHud.banner_size(font, WINNER, gap, baseline))
 	_check(block.end.y < ONLINE_TOP, "%s: above the online text (%s)" % [what, block])
 	for i in solids.size():
 		_check(not block.intersects(solids[i]), "%s: the text on solid %d (%s, %s)"
@@ -166,7 +166,7 @@ func _win_on_the_beam() -> void:
 	var baseline: float = SabreHud.banner_baseline(shown, 960.0, sim.game_zoom())
 	var gap := shown[1].position.x - shown[0].end.x
 	_check(gap < 1000.0, "the walls have moved: %s" % gap)
-	var block := _block(baseline, 960.0, SabreHud.banner_size(font, WINNER, gap))
+	var block := _block(baseline, 960.0, SabreHud.banner_size(font, WINNER, gap, baseline))
 	var player := _on_screen(sim, view, sim.player_box_px(0))
 	_check(not block.intersects(player), "the text on the winner (%s, %s)" % [block, player])
 	_clear(shown, baseline, 960.0, sim.game_zoom(), "walls closed")

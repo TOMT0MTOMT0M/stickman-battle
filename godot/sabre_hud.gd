@@ -21,6 +21,9 @@ const ROUND_SIZE := 30
 const BANNER_BASELINE := 480.0
 const BANNER_SIZE := 84
 const BANNER_WIDTH := 1200.0
+## Largeur au plus du grand texte quand il est remonté : il est alors à la hauteur de la carte de fin
+## en ligne (game_over_screen.gd, en haut à gauche, jusqu'à x 411) et reste à 24 px d'elle.
+const RAISED_WIDTH := 1050.0
 ## Air autour du grand texte, et pas de la recherche de sa place, en px d'écran.
 const BANNER_AIR := 12.0
 const BANNER_STEP := 2.0
@@ -58,7 +61,7 @@ func _draw() -> void:
 	var baseline := banner_baseline(solids, cx, sim.game_zoom())
 	var slot: int = hud["banner_slot"]
 	var color := TEXT if slot < 0 else sim.slot_color(slot)
-	var size := banner_size(font, banner, solids[1].position.x - solids[0].end.x)
+	var size := banner_size(font, banner, solids[1].position.x - solids[0].end.x, baseline)
 	_text(font, Vector2(cx - BANNER_WIDTH / 2.0, baseline), banner, size, color, BANNER_WIDTH)
 	var you := you_line(font, hud, cx, baseline)
 	if not you.is_empty():
@@ -86,13 +89,14 @@ static func shown_solids(display: SimDisplay, view: Vector2) -> Array[Rect2]:
 static func banner_baseline(solids: Array[Rect2], cx: float, zoom: float) -> float:
 	var top := BANNER_SIZE * 0.72 + BANNER_AIR
 	var bottom := YOU_UNDER + YOU_HEIGHT + YouMark.WIDTH / 2.0 + BANNER_AIR
+	var fixed := solids.slice(WALLS)
 	var best := BANNER_BASELINE
 	var least := INF
 	var baseline := BANNER_BASELINE
 	while baseline > top and least > 0.0:
 		var block := Rect2(cx - BANNER_WIDTH / 2.0, baseline - top, BANNER_WIDTH, top + bottom)
 		var hidden := 0.0
-		for solid: Rect2 in solids.slice(WALLS):
+		for solid: Rect2 in fixed:
 			var taken := solid.grow_side(SIDE_TOP, STANDING * zoom)
 			# Au carré : dans une place trop juste, le texte se centre au lieu de mordre d'un côté.
 			hidden += block.intersection(taken).size.y ** 2.0
@@ -103,10 +107,14 @@ static func banner_baseline(solids: Array[Rect2], cx: float, zoom: float) -> flo
 	return best
 
 
-## La taille du grand texte : BANNER_SIZE, ou moins pour tenir dans `gap`, l'écart entre les murs.
-static func banner_size(font: Font, text: String, gap: float) -> int:
+## La taille du grand texte posé à `baseline` : BANNER_SIZE, ou moins pour tenir dans `gap`, l'écart
+## entre les murs, et, remonté, dans RAISED_WIDTH.
+static func banner_size(font: Font, text: String, gap: float, baseline: float) -> int:
+	var room := gap - 2.0 * BANNER_AIR
+	if baseline < BANNER_BASELINE:
+		room = minf(room, RAISED_WIDTH)
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, BANNER_SIZE).x
-	return mini(BANNER_SIZE, floori(BANNER_SIZE * (gap - 2.0 * BANNER_AIR) / width))
+	return mini(BANNER_SIZE, floori(BANNER_SIZE * room / width))
 
 
 ## La ligne du joueur local, centrée sur `cx`, sous le grand texte posé à `baseline` : `slot`,
